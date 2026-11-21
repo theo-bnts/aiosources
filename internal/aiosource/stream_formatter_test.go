@@ -130,4 +130,18 @@ func TestFormatterShowsOnlyUsableBibliographicDetails(t *testing.T) {
 	if label := strings.Join(formatReleasePresentation(audio, Behavior{}).Details, "\n"); !strings.Contains(label, "📖 Audiobook • M4B") {
 		t.Fatal(label)
 	}
+	musicRecord := model.AIORecord{
+		Title:      "Synthetic Duo - Neon Horizon (2001) [FLAC]",
+		MusicHints: model.MusicHints{Kind: "lossless", Artist: "Synthetic Duo", CatalogNumber: "X0042"},
+	}
+	musicDetails := formatReleasePresentation(musicRecord, Behavior{}).Details
+	wantMusic := []string{"🎵 Lossless", "🎤 Synthetic Duo", "🏷️ X0042"}
+	if !reflect.DeepEqual(musicDetails[:min(len(musicDetails), 3)], wantMusic) {
+		t.Fatal(musicDetails, wantMusic)
+	}
+	musicRecord.MusicHints.Artist = "https://private.example/credential"
+	musicRecord.MusicHints.CatalogNumber = "https://private.example/catno"
+	if label := strings.Join(formatReleasePresentation(musicRecord, Behavior{}).Details, "\n"); strings.Contains(label, "private.example") {
+		t.Fatal("unvalidated music fields entered public presentation", label)
+	}
 }
