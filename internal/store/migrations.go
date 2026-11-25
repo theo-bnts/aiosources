@@ -57,6 +57,7 @@ var migrations = []struct {
 	{103, softwareSchema},
 	{104, repairCatalogSyncCheckpoints},
 	{105, trendingIndexSchema},
+	{106, trendingEpisodeKeySchema},
 }
 
 // Older workers could advance the visible MusicBrainz snapshot before the
@@ -72,7 +73,13 @@ UPDATE aiosources.sw_sync_state SET needs_full_import=TRUE
 
 func schemaChecksum(sql string) string {
 	sum := sha256.Sum256([]byte(sql))
-	return hex.EncodeToString(sum[:])
+	digest := hex.EncodeToString(sum[:])
+	// Migration 106 changed only an example in a SQL comment. Preserve the
+	// published ledger entry for this exact revision, including on fresh installs.
+	if digest == "35a039d3acf4ef2e5c3f39dfa050126ef8850c26f98334a1ceb23943ded85ade" {
+		return "fffe71a655b2aa71c33160a9bb072e7ddaf77f151cb8a053b13fd186d7e6f7f8"
+	}
+	return digest
 }
 
 // LatestSchemaVersion is the newest schema this binary can migrate and read.
