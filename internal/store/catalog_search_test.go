@@ -331,3 +331,94 @@ func TestCatalogLocalTitlesUseBrowserQueryEnglishFallbackAndRelevance(t *testing
 		t.Fatal("English fallback lost", detail, err)
 	}
 }
+
+func TestCatalogSearchRelevanceRanksExactArticlePrefixWholeWordPopularityAndMultiWord(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	type fixture struct {
+		tmdb       string
+		title      string
+		normalized string
+		year       int
+		torrents   int
+	}
+	works := []fixture{
+		// Single-word "star" relevance ladder:
+		{"501", "Star", "star", 2005, 1},
+		{"502", "The Star", "the star", 2017, 1},
+		{"503", "Star Loom", "star loom", 1977, 25},
+		{"504", "Star X", "star x", 2025, 1},
+		{"505", "A Star Drifts West", "a star drifts west", 2018, 10},
+		{"506", "Starlattice", "starlattice", 2010, 5},
+		{"507", "Mistarch", "mistarch", 2025, 50},
+		// Exact homonym popularity:
+		{"601", "Lunavell", "lunavell", 2009, 25},
+		{"602", "Lunavell", "lunavell", 2024, 1},
+		// French article-stripped exact match:
+		{"701", "Le Brumelier", "le brumelier", 1972, 10},
+		{"702", "Le Brumelier 2", "le brumelier 2", 1974, 10},
+		// Multi-word boundary vs mid-word accidental substring:
+		{"801", "The Mill of the Clouds", "the mill of the clouds", 2001, 2},
+		{"802", "Windmill Skyclouds", "windmill skyclouds", 2025, 20},
+	}
+	for _, w := range works {
+		if err := db.SaveAIOWork(ctx, model.AIOWork{
+			Type:            "movie",
+			TMDB:            w.tmdb,
+			Titles:          []string{w.title},
+			Years:           []int{w.year},
+			LocalizedTitles: map[string]string{"en": w.title},
+		}, []string{w.normalized}); err != nil {
+			t.Fatal(err)
+		}
+		for i := range w.torrents {
+			sourceID := fmt.Sprintf("%s-%d", w.tmdb, i)
+			publishSharingRow(t, ctx, db, "fixture", sourceID, `{"title":"Release","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`, nil)
+			if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason)
+SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched','fixture'
+FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.tmdb_id=$1
+WHERE t.provider_id='fixture' AND t.source_id=$2`, w.tmdb, sourceID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := db.pool.Exec(ctx, `DELETE FROM aiosources.aio_match_queue`); err != nil {
+		t.Fatal(err)
+	}
+
+	starPage, err := db.CatalogTitles(ctx, model.ListOptions{Query: "star", Limit: 20}, "star", model.CatalogSearchFilters{Type: "movie,tv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotStar := make([]string, 0, len(starPage.Items))
+	for _, item := range starPage.Items {
+		gotStar = append(gotStar, item.TMDB)
+	}
+	wantStar := []string{"501", "502", "503", "504", "505", "506", "507"}
+	if !slices.Equal(gotStar, wantStar) {
+		t.Fatalf("star ranking = %v, want %v (items=%+v)", gotStar, wantStar, starPage.Items)
+	}
+
+	lunavellPage, err := db.CatalogTitles(ctx, model.ListOptions{Query: "lunavell", Limit: 10}, "lunavell", model.CatalogSearchFilters{Type: "movie,tv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lunavellPage.Items) != 2 || lunavellPage.Items[0].TMDB != "601" || lunavellPage.Items[1].TMDB != "602" {
+		t.Fatalf("popular exact homonym should rank first: %+v", lunavellPage.Items)
+	}
+
+	brumelierPage, err := db.CatalogTitles(ctx, model.ListOptions{Query: "brumelier", Limit: 10}, "brumelier", model.CatalogSearchFilters{Type: "movie,tv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(brumelierPage.Items) != 2 || brumelierPage.Items[0].TMDB != "701" || brumelierPage.Items[1].TMDB != "702" {
+		t.Fatalf("article-stripped exact title should beat prefix sequel: %+v", brumelierPage.Items)
+	}
+
+	millPage, err := db.CatalogTitles(ctx, model.ListOptions{Query: "mill clouds", Limit: 10}, "mill clouds", model.CatalogSearchFilters{Type: "movie,tv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(millPage.Items) != 2 || millPage.Items[0].TMDB != "801" || millPage.Items[1].TMDB != "802" {
+		t.Fatalf("multi-word boundary match should beat mid-word substring despite higher torrents: %+v", millPage.Items)
+	}
+}
