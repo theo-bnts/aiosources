@@ -242,7 +242,7 @@ func TestCacheGenerationFenceRejectsConcurrentPreResetWriters(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rollback(tx)
-	if _, err := tx.Exec(ctx, `SELECT cache_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT cache_generation FROM aiosources.aio_cache_state WHERE singleton FOR UPDATE`); err != nil {
 		t.Fatal(err)
 	}
 	item := model.AIOAvailability{Generation: generation, Hash: strings.Repeat("a", 40), Cached: true, CheckedAt: time.Now()}
@@ -266,7 +266,7 @@ func TestCacheGenerationFenceRejectsConcurrentPreResetWriters(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE aiosources.aio_state SET cache_generation=cache_generation+1`); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE aiosources.aio_cache_state SET cache_generation=cache_generation+1 WHERE singleton`); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(ctx); err != nil {

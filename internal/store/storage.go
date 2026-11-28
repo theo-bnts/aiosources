@@ -12,13 +12,13 @@ import (
 // Admission and control changes share this lock. A data reset owns it
 // exclusively, so no scheduled import or Resume can race the reset boundary.
 func lockSourceData(ctx context.Context, tx pgx.Tx) error {
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(1768843109,5)`)
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared($1,$2)`, migrationLockNamespace, sourceDataLockID)
 	return databaseError("lock source data admission", err)
 }
 
 func lockSourceDataExclusive(ctx context.Context, tx pgx.Tx, operation string) error {
 	var locked bool
-	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(1768843109,5)`).Scan(&locked); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1,$2)`, migrationLockNamespace, sourceDataLockID).Scan(&locked); err != nil {
 		return databaseError(operation, err)
 	}
 	if !locked {
@@ -26,7 +26,7 @@ func lockSourceDataExclusive(ctx context.Context, tx pgx.Tx, operation string) e
 	}
 	// Retention locks diagnostic tables before publication. Wait for it before
 	// taking that lock or attempting TRUNCATE, using the same transaction order.
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1768843109,4)`)
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, historyCleanupLockID)
 	return databaseError("wait for source history cleanup", err)
 }
 
@@ -77,12 +77,24 @@ func (s *Store) UpdateStorageSettings(ctx context.Context, settings model.Storag
 	if err = lockSourceData(ctx, tx); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1768843109,3)`); err != nil {
-		return databaseError("lock data selection", err)
-	}
 	var historyChanged bool
+	if err = tx.QueryRow(ctx, `SELECT (options->>'publication_history')::boolean<>$1 FROM aiosources.storage_settings WHERE singleton`, opts.PublicationHistory).Scan(&historyChanged); err != nil {
+		return databaseError("read previous history selection", err)
+	}
+	if historyChanged {
+		// Changing publication_history advances torrent_history_metadata, so
+		// fence in-flight torrent publications in global lock order (5 -> 3).
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, catalogPublicationLockID); err != nil {
+			return databaseError("lock data selection", err)
+		}
+	}
 	if err = tx.QueryRow(ctx, `SELECT (options->>'publication_history')::boolean<>$1 FROM aiosources.storage_settings WHERE singleton FOR UPDATE`, opts.PublicationHistory).Scan(&historyChanged); err != nil {
 		return databaseError("read previous history selection", err)
+	}
+	if historyChanged {
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, catalogPublicationLockID); err != nil {
+			return databaseError("lock data selection", err)
+		}
 	}
 	result, err := tx.Exec(ctx, `UPDATE aiosources.storage_settings SET mode=$1,options=$3,revision=revision+1 WHERE singleton AND revision=$2`, mode, settings.Revision, encoded)
 	if err != nil {
@@ -133,8 +145,9 @@ func (s *Store) ResetSourceData(ctx context.Context, revision int64) error {
 	// Exports lock their recipient before their snapshot boundary. Lock recipients
 	// before clearing that boundary so an in-flight export cannot deadlock reset.
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1768843109,3);
-	SELECT id FROM aiosources.shares ORDER BY id FOR UPDATE;
+ SELECT revision FROM aiosources.aio_public_access WHERE singleton FOR UPDATE;
  SELECT revision FROM aiosources.public_catalog_policy WHERE singleton FOR UPDATE;
+ SELECT id FROM aiosources.shares ORDER BY id FOR UPDATE;
  SELECT aiosources.clear_catalog_tracking();
  SELECT set_config('aiosources.storage_reset','on',TRUE);
  SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE;

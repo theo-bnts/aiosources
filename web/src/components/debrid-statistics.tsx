@@ -69,6 +69,8 @@ export function DebridStatistics({ config }: { config: Config }) {
                 const cached = counts?.cached ?? 0,
                   uncached = counts?.uncached ?? 0,
                   total = cached + uncached
+                const positiveOnly =
+                  'positiveOnly' in provider && provider.positiveOnly && uncached === 0
                 return (
                   <section className="statistic-card flex h-full flex-col gap-4" key={service}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -100,13 +102,19 @@ export function DebridStatistics({ config }: { config: Config }) {
                           </InfoTip>
                         </dt>
                         <dd className="mt-1 tabular-nums text-primary">
-                          {number(cached)} ({percentage(cached, total)})
+                          {positiveOnly
+                            ? number(cached)
+                            : `${number(cached)} (${percentage(cached, total)})`}
                         </dd>
                       </div>
                       <div>
                         <dt className="text-muted-foreground">Not cached</dt>
                         <dd className="mt-1 tabular-nums">
-                          {number(uncached)} ({percentage(uncached, total)})
+                          {positiveOnly ? (
+                            <span className="text-muted-foreground">Not reported</span>
+                          ) : (
+                            `${number(uncached)} (${percentage(uncached, total)})`
+                          )}
                         </dd>
                       </div>
                     </dl>

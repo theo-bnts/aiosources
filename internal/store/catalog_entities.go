@@ -22,7 +22,8 @@ func lockCatalogEntityWrites(ctx context.Context, tx pgx.Tx) error {
 // lockCatalogPolicy serializes catalog export policy changes after native
 // publication (3) and before recipient rows or metadata entity writes (9).
 func lockCatalogPolicy(ctx context.Context, tx pgx.Tx, operation string) error {
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1768843109,3); SELECT pg_advisory_xact_lock(1768843109,9)`)
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2), pg_advisory_xact_lock($1,$3)`,
+		migrationLockNamespace, catalogPublicationLockID, catalogPolicyLockID)
 	return databaseError(operation, err)
 }
 
@@ -30,8 +31,16 @@ func seedCatalogEntities(ctx context.Context, tx pgx.Tx, share model.Share) erro
 	if share.Format != "catalog" || !share.Enabled || !share.CatalogEntities.Metadata {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1768843109,8)`); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, catalogEntityIndexLockID); err != nil {
 		return databaseError("lock shared metadata initialization", err)
+	}
+	var sample int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM aiosources.aio_works WHERE media_type IN ('movie','tv') LIMIT 2501) s`).Scan(&sample); err != nil {
+		return databaseError("estimate shared metadata initialization", err)
+	}
+	if sample > 2500 {
+		_, err := tx.Exec(ctx, `UPDATE aiosources.catalog_tracking SET entity_seed_pending=TRUE,entity_seed_work_id=0 WHERE singleton`)
+		return databaseError("schedule shared metadata initialization", err)
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO aiosources.catalog_entity_changes(kind,identity,changed_tx)
 SELECT 'metadata',w.media_type||':'||w.tmdb_id,pg_current_xact_id()::text::bigint FROM aiosources.aio_works w

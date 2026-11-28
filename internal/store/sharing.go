@@ -20,6 +20,7 @@ import (
 var ErrCatalogAuthentication = errors.New("catalogue authentication required")
 var ErrCatalogCursor = errors.New("invalid catalogue continuation")
 var ErrCatalogExpired = errors.New("catalogue snapshot expired")
+var ErrCatalogPreparing = errors.New("catalogue snapshot is preparing")
 
 const shareColumns = "id,name,enabled,scope,source_ids,fields,revision,created_at,updated_at,last_access_at,last_sync_at,expires_at,requests_per_minute,max_concurrent_downloads,format,media_types,stream_preferences,torznab_preferences,catalog_entities"
 
@@ -222,8 +223,10 @@ func (s *Store) CreateShare(ctx context.Context, input model.ShareInput) (model.
 		return result, databaseError("begin share creation", err)
 	}
 	defer rollback(tx)
-	if err = lockCatalogPolicy(ctx, tx, "lock share publication policy"); err != nil {
-		return model.ShareCredential{}, err
+	if shareFormat(input.Format) == "catalog" {
+		if err = lockCatalogPolicy(ctx, tx, "lock share publication policy"); err != nil {
+			return model.ShareCredential{}, err
+		}
 	}
 	result.Share, err = scanShare(tx.QueryRow(ctx, `INSERT INTO aiosources.shares(id,name,enabled,scope,source_ids,fields,password_hash,expires_at,requests_per_minute,max_concurrent_downloads,format,media_types,stream_preferences,torznab_preferences,catalog_entities) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,COALESCE($14::jsonb,'{}'::jsonb),$15::jsonb) RETURNING `+shareColumns, id, input.Name, input.Enabled, input.Scope, input.SourceIDs, input.Fields, hash, input.ExpiresAt, requests, concurrent, shareFormat(input.Format), input.MediaTypes, sharePreferencesJSON(input), torznabPreferencesJSON(input), catalogEntitiesJSON(input.CatalogEntities)))
 	if err != nil {
@@ -246,10 +249,20 @@ func lockShareRevision(ctx context.Context, tx pgx.Tx, id string, expected int64
 	if expected < 1 {
 		return model.ErrInvalid
 	}
-	// Policy triggers and source resets use publication before recipient rows.
-	// Acquiring it before the revision lock avoids a cycle with snapshot cleanup.
-	if err := lockCatalogPolicy(ctx, tx, "lock share publication policy"); err != nil {
-		return err
+	var format string
+	err := tx.QueryRow(ctx, "SELECT format FROM aiosources.shares WHERE id=$1", id).Scan(&format)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.ErrNotFound
+	}
+	if err != nil {
+		return databaseError("read share format", err)
+	}
+	if format == "catalog" {
+		// Policy triggers and source resets use publication before recipient rows.
+		// Acquiring it before the revision lock avoids a cycle with snapshot cleanup.
+		if err := lockCatalogPolicy(ctx, tx, "lock share publication policy"); err != nil {
+			return err
+		}
 	}
 	var revision int64
 	if err := tx.QueryRow(ctx, "SELECT revision FROM aiosources.shares WHERE id=$1 FOR UPDATE", id).Scan(&revision); err != nil {

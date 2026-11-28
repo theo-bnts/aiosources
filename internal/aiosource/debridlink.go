@@ -2,6 +2,7 @@ package aiosource
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -80,6 +81,17 @@ func (p *ProviderHTTP) dlAdd(ctx context.Context, key, hash, source string) (dlT
 	return item, nil
 }
 
+// dlBareHashUncached reports whether Debrid-Link rejected a bare-hash
+// seedbox/add probe with HTTP 422 because the torrent is not cached (rather
+// than an authentication, rate-limit, subscription, account-limit or server error).
+func dlBareHashUncached(err error) bool {
+	var failure *ProviderError
+	if !errors.As(err, &failure) || failure.HTTPCode != http.StatusUnprocessableEntity {
+		return false
+	}
+	return failure.Code == "provider_error" || failure.Code == "invalid_torrent" || failure.Code == "not_cached"
+}
+
 // The official API accepts a bare hash only if it is already cached. Unlike
 // submitting a magnet, this cannot start a new uncached transfer or send trackers.
 func (p *ProviderHTTP) DLCheck(ctx context.Context, key string, hashes []string) ([]model.AIOAvailability, error) {
@@ -90,6 +102,10 @@ func (p *ProviderHTTP) DLCheck(ctx context.Context, key string, hashes []string)
 	for _, hash := range hashes {
 		item, err := p.dlAdd(ctx, key, hash, hash)
 		if err != nil {
+			if dlBareHashUncached(err) {
+				out = append(out, model.AIOAvailability{Hash: hash, Cached: false, CheckedAt: time.Now(), Shareable: true})
+				continue
+			}
 			// Generic add failures do not prove a negative cache observation.
 			if stopProviderChecks(err) {
 				return out, err
@@ -105,7 +121,11 @@ func (p *ProviderHTTP) DLCheck(ctx context.Context, key string, hashes []string)
 			}
 			continue
 		}
-		if item.Percent == nil || *item.Percent != 100 {
+		if item.Percent == nil {
+			continue
+		}
+		if *item.Percent != 100 {
+			out = append(out, model.AIOAvailability{Hash: hash, Cached: false, CheckedAt: time.Now(), Shareable: true})
 			continue
 		}
 		files, err := dlFiles(item, true)
@@ -134,6 +154,9 @@ func (p *ProviderHTTP) dlPrepare(ctx context.Context, key, hash, magnet string, 
 		}
 		item, err = p.dlAdd(ctx, key, hash, source)
 		if err != nil {
+			if cachedOnly && dlBareHashUncached(err) {
+				return result, newProviderError("not_cached", "")
+			}
 			return result, err
 		}
 		id = item.ID

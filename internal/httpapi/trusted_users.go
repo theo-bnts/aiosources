@@ -83,6 +83,7 @@ func (s *server) registerTrustedUsers(mux *http.ServeMux) {
 			respondError(w, err)
 			return
 		}
+		s.options.AIOSource.WakeCatalogSeed()
 		status := 200
 		if r.Method == http.MethodPost {
 			status = 201

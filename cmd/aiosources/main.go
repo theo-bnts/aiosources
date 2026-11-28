@@ -78,11 +78,6 @@ Database commands require DATABASE_URL. Run <command> --help for flags.
 `)
 		return nil
 	}
-	if name != "version" {
-		if err := validateEnvironment(); err != nil {
-			return err
-		}
-	}
 	if name == "healthcheck" {
 		return healthcheck(ctx)
 	}
@@ -130,17 +125,6 @@ Database commands require DATABASE_URL. Run <command> --help for flags.
 			return nil
 		}
 		return err
-	}
-	if os.Getenv("DATA_DIR") == "" && (name == "init" || name == "password" || name == "serve" || name == "secret") {
-		explicit := false
-		flags.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "data-dir" })
-		if !explicit {
-			selected, err := defaultStateDirectory(".")
-			if err != nil {
-				return err
-			}
-			c.dataDir = selected
-		}
 	}
 	if name != "secret" && flags.NArg() != 0 {
 		return errors.New("unexpected positional arguments")

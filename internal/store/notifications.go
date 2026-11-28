@@ -412,7 +412,7 @@ func (s *Store) DueReleaseAlerts(ctx context.Context, now time.Time, limit int) 
 	if limit < 1 || limit > 200 {
 		limit = 50
 	}
-	rows, err := s.pool.Query(ctx, `SELECT `+releaseAlertColumns("'en'")+`
+	rows, err := s.workerPool().Query(ctx, `SELECT `+releaseAlertColumns("'en'")+`
  FROM aiosources.release_alerts a
  JOIN aiosources.aio_works w ON w.id=a.work_id
  JOIN aiosources.notification_channels c ON c.id=a.channel_id

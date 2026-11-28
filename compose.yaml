@@ -1,13 +1,11 @@
 name: aiosources
 
 services:
-  # Compatibility defaults preserve existing PostgreSQL volumes. New deployments
-  # use .env.example, which selects the AIOSources database and role explicitly.
   postgres:
     image: postgres:18.6@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-ingest}
-      POSTGRES_USER: ${POSTGRES_USER:-ingest}
+      POSTGRES_DB: ${POSTGRES_DB:-aiosources}
+      POSTGRES_USER: ${POSTGRES_USER:-aiosources}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
@@ -24,7 +22,7 @@ services:
   aiosources:
     image: ${AIOSOURCES_IMAGE:-ghcr.io/theo-bnts/aiosources:stable}
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-ingest}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-ingest}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-aiosources}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-aiosources}
       BIND: 0.0.0.0:7000
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       PUBLIC_URL: ${PUBLIC_URL:-}

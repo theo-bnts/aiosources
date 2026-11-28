@@ -113,18 +113,22 @@ func (s *Store) RecordStremioRequest(ctx context.Context, item model.StremioRequ
 		return databaseError("begin Stremio history", err)
 	}
 	defer rollback(tx)
-	// Serialize the bounded retention pass across concurrent addon calls.
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, providerLockKey("stremio-history")); err != nil {
-		return databaseError("lock Stremio history", err)
-	}
 	_, err = tx.Exec(ctx, `INSERT INTO aiosources.stremio_requests(created_at,media_type,resource,duration_ms,outcome,matched,eligible,invalid_hash,wrong_episode,private_unavailable,file_unavailable,returned,truncated,results,origin,kind,service,calls,language_excluded)
  SELECT created_at,media_type,resource,duration_ms,outcome,matched,eligible,invalid_hash,wrong_episode,private_unavailable,file_unavailable,returned,truncated,results,origin,kind,service,calls,language_excluded
  FROM jsonb_to_record($1::jsonb) AS x(created_at timestamptz,media_type text,resource text,duration_ms bigint,outcome text,matched int,eligible int,invalid_hash int,wrong_episode int,private_unavailable int,file_unavailable int,returned int,truncated boolean,results jsonb,origin text,kind text,service text,calls jsonb,language_excluded int)`, encoded)
 	if err != nil {
 		return databaseError("save Stremio request", err)
 	}
-	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.stremio_requests WHERE id IN(SELECT id FROM aiosources.stremio_requests WHERE created_at<$1 OR ($2>0 AND id<=COALESCE((SELECT id FROM aiosources.stremio_requests ORDER BY id DESC OFFSET $2 LIMIT 1),0)) ORDER BY id LIMIT 5000)`, cutoff, requestLimit); err != nil {
-		return databaseError("bound Stremio history", err)
+	// Prune bounded history only when uncontended so concurrent Stremio
+	// playback/stream requests never serialize behind a retention DELETE.
+	var pruneLock bool
+	if err = tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1)`, providerLockKey("stremio-history")).Scan(&pruneLock); err != nil {
+		return databaseError("lock Stremio history", err)
+	}
+	if pruneLock {
+		if _, err = tx.Exec(ctx, `DELETE FROM aiosources.stremio_requests WHERE id IN(SELECT id FROM aiosources.stremio_requests WHERE created_at<$1 OR ($2>0 AND id<=COALESCE((SELECT id FROM aiosources.stremio_requests ORDER BY id DESC OFFSET $2 LIMIT 1),0)) ORDER BY id LIMIT 5000)`, cutoff, requestLimit); err != nil {
+			return databaseError("bound Stremio history", err)
+		}
 	}
 	return databaseError("commit Stremio history", tx.Commit(ctx))
 }

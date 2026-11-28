@@ -19,6 +19,36 @@ LEFT JOIN aiosources.aio_match_queue q USING(provider_id,source_id)
 LEFT JOIN aiosources.aio_works w ON w.id=m.work_id`
 const aioDiagnosticSource = ` FROM aiosources.torrents t` + aioDiagnosticJoins
 
+func decisionCountForStatus(snap decisionCountsSnapshot, providers []string, status string) int64 {
+	var row decisionCountRow
+	if len(providers) == 0 {
+		row = snap.totals
+	} else {
+		for _, provider := range providers {
+			p := snap.byProvider[provider]
+			row.total += p.total
+			row.matched += p.matched
+			row.ambiguous += p.ambiguous
+			row.unmatched += p.unmatched
+			row.pending += p.pending
+		}
+	}
+	switch status {
+	case "":
+		return row.total
+	case "matched":
+		return row.matched
+	case "ambiguous":
+		return row.ambiguous
+	case "unmatched":
+		return row.unmatched
+	case "pending":
+		return row.pending
+	default:
+		return -1
+	}
+}
+
 func (s *Store) ListAIOMatchDiagnostics(ctx context.Context, opts model.ListOptions) (model.List[model.AIOMatchDiagnostic], error) {
 	status := opts.Status
 	opts, err := torrentSearchOptions(opts)
@@ -58,8 +88,14 @@ CASE WHEN status='pending' THEN NULL ELSE updated_at END FROM diagnostics` + fil
 ORDER BY provider_id,source_id` + fmt.Sprintf(` LIMIT $%d OFFSET $%d`, len(countArgs)+1, len(countArgs)+2)
 	listArgs := append(append([]any{}, countArgs...), opts.Limit, opts.Offset)
 	selectedKeys := `SELECT provider_id,source_id,fields_fingerprint` + sourceFilter
+	simpleTorrentFilter := opts.Query == "" && opts.Category == "" && opts.InfoHash == "" && opts.MinSize == "" && opts.MaxSize == "" && opts.PublishedAfter == "" && opts.PublishedBefore == ""
+	cachedTotal := int64(-1)
+	if simpleTorrentFilter {
+		if snap, ok := s.cachedDecisionCounts(); ok {
+			cachedTotal = decisionCountForStatus(snap, opts.Providers, opts.Status)
+		}
+	}
 	if opts.Status == "ambiguous" || opts.Status == "unmatched" {
-		simpleTorrentFilter := opts.Query == "" && opts.Category == "" && opts.InfoHash == "" && opts.MinSize == "" && opts.MaxSize == "" && opts.PublishedAfter == "" && opts.PublishedBefore == ""
 		if simpleTorrentFilter {
 			// Drive directly from aio_matches_diagnostic_status in (provider_id, source_id)
 			// order so listing/counting unmatched or ambiguous rows skips matched torrents
@@ -101,6 +137,25 @@ LEFT JOIN aiosources.aio_match_queue q USING(provider_id,source_id)
 WHERE m.status='matched' AND m.work_id IS NOT NULL AND q.provider_id IS NULL
 AND CASE WHEN w.id IS NULL OR m.fingerprint IS DISTINCT FROM t.fields_fingerprint OR m.revision IS DISTINCT FROM w.revision THEN false ELSE true END`
 		countArgs = args
+		if simpleTorrentFilter {
+			// Drive directly in (provider_id, source_id) order with COALESCE
+			// filters so PostgreSQL walks only LIMIT rows via aio_matches_pkey
+			// instead of hash-joining and sorting the entire matched catalog.
+			directArgs := []any{}
+			where := `m.status='matched' AND m.work_id IS NOT NULL`
+			if len(opts.Providers) > 0 {
+				directArgs = append(directArgs, opts.Providers)
+				where += ` AND m.provider_id=ANY($1::text[])`
+			}
+			directFrom := ` FROM aiosources.aio_matches m
+JOIN aiosources.torrents t ON t.provider_id=m.provider_id AND t.source_id=m.source_id AND COALESCE(m.fingerprint=t.fields_fingerprint,false)
+JOIN aiosources.aio_works w ON w.id=m.work_id AND COALESCE(w.revision=m.revision,false)
+LEFT JOIN aiosources.aio_match_queue q ON q.provider_id=t.provider_id AND q.source_id=t.source_id
+WHERE ` + where + ` AND q.provider_id IS NULL`
+			listSQL = `SELECT t.occurrence_id,m.provider_id,m.source_id,COALESCE(t.fields->>'title',''),m.status,COALESCE(m.reason,''),COALESCE(w.imdb_id,''),m.updated_at` +
+				directFrom + fmt.Sprintf(` ORDER BY m.provider_id,m.source_id LIMIT $%d OFFSET $%d`, len(directArgs)+1, len(directArgs)+2)
+			listArgs = append(append([]any{}, directArgs...), opts.Limit, opts.Offset)
+		}
 	}
 	if opts.Status == "pending" {
 		pendingSQL := `WITH selected AS (` + selectedKeys + `), page AS (
@@ -153,7 +208,9 @@ CASE WHEN status='matched' THEN COALESCE(imdb_id,'') ELSE '' END,
 CASE WHEN status='pending' THEN NULL ELSE updated_at END FROM diagnostics ORDER BY provider_id,source_id`
 		listArgs = append(append([]any{}, args...), opts.Limit, opts.Offset)
 	}
-	if err = tx.QueryRow(ctx, countSQL, countArgs...).Scan(&result.Total); err != nil {
+	if cachedTotal >= 0 {
+		result.Total = cachedTotal
+	} else if err = tx.QueryRow(ctx, countSQL, countArgs...).Scan(&result.Total); err != nil {
 		return result, databaseError("count identification diagnostics", err)
 	}
 	if result.Total <= int64(opts.Offset) {

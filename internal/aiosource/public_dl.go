@@ -63,6 +63,9 @@ func (p *ProviderHTTP) dlPublicCheck(ctx context.Context, key, hash string) (obs
 		}
 	}()
 	if err != nil {
+		if dlBareHashUncached(err) {
+			return []model.AIOAvailability{{Hash: hash, Cached: false, CheckedAt: time.Now(), Shareable: true}}, nil
+		}
 		return nil, err
 	}
 	if item.Zip || item.Hash == "" {
@@ -72,8 +75,11 @@ func (p *ProviderHTTP) dlPublicCheck(ctx context.Context, key, hash string) (obs
 	if err != nil {
 		return nil, err
 	}
-	if item.Percent == nil || *item.Percent != 100 {
+	if item.Percent == nil {
 		return nil, nil
+	}
+	if *item.Percent != 100 {
+		return []model.AIOAvailability{{Hash: hash, Cached: false, CheckedAt: time.Now(), Shareable: true}}, nil
 	}
 	files, err := dlFiles(item, true)
 	all, allErr := dlFiles(item, false)

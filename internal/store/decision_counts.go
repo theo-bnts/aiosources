@@ -54,6 +54,26 @@ func (s *Store) invalidateDecisionCounts() {
 	s.decisionCache = nil
 	s.decisionFlight = nil
 	s.decisionMu.Unlock()
+	s.torznabCountMu.Lock()
+	s.torznabCountGen++
+	s.torznabCounts = nil
+	s.torznabCountMu.Unlock()
+}
+
+// cachedDecisionCounts returns the in-memory decision count snapshot only when
+// a large/slow catalog cache entry is already warm, triggering background
+// revalidation if stale. Small catalogs always fall through to exact queries.
+func (s *Store) cachedDecisionCounts() (decisionCountsSnapshot, bool) {
+	s.decisionMu.Lock()
+	cached := s.decisionCache
+	s.decisionMu.Unlock()
+	if cached == nil || !cached.cacheable() {
+		return decisionCountsSnapshot{}, false
+	}
+	if time.Since(cached.computedAt) > decisionCountsCacheTTL {
+		s.refreshDecisionCountsAsync()
+	}
+	return *cached, true
 }
 
 func (snap decisionCountsSnapshot) cacheable() bool {

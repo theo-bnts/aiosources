@@ -16,18 +16,20 @@ import (
 // Global transaction lock order:
 //
 //	sourceDataLockID (5) -> historyCleanupLockID (4) -> catalogPublicationLockID (3)
+//	-> catalogJournalOrderLockID (7) / catalogPolicyLockID (9)
 //	-> recipient rows (aio_public_access, public_catalog_policy, shares, trusted_users)
-//	-> aio_state -> catalogPolicyLockID (9) -> catalogEntityIndexLockID (8).
+//	-> aio_state -> aio_cache_state -> catalogEntityIndexLockID (8).
 const (
-	migrationLockNamespace   int32 = 1768843109
-	migrationLockID          int32 = 1
-	legacyImportLockID       int32 = 2
-	catalogPublicationLockID int32 = 3
-	historyCleanupLockID     int32 = 4
-	sourceDataLockID         int32 = 5
-	catalogEntityIndexLockID int32 = 8
-	catalogPolicyLockID      int32 = 9
-	trendingSnapshotLockID   int32 = 10
+	migrationLockNamespace    int32 = 1768843109
+	migrationLockID           int32 = 1
+	legacyImportLockID        int32 = 2
+	catalogPublicationLockID  int32 = 3
+	historyCleanupLockID      int32 = 4
+	sourceDataLockID          int32 = 5
+	catalogJournalOrderLockID int32 = 7
+	catalogEntityIndexLockID  int32 = 8
+	catalogPolicyLockID       int32 = 9
+	trendingSnapshotLockID    int32 = 10
 )
 
 const applicationSchema = "aiosources"
@@ -64,6 +66,7 @@ var migrations = []struct {
 	{109, metadataFiltersSchema},
 	{110, trendingAccessSchema},
 	{111, releaseAlertsSchema},
+	{112, stabilitySchema},
 }
 
 // Older workers could advance the visible MusicBrainz snapshot before the
@@ -103,10 +106,6 @@ func (s *Store) migrateThrough(ctx context.Context, version int) error {
 	if err = recoverInterruptedDatabaseRestore(ctx, tx); err != nil {
 		return err
 	}
-	adopted, err := adoptApplicationSchema(ctx, tx)
-	if err != nil {
-		return err
-	}
 	var metadata, occupied, firstGeneration bool
 	if err = tx.QueryRow(ctx, `SELECT to_regclass('aiosources.schema_migrations') IS NOT NULL,
  EXISTS(SELECT 1 FROM pg_class WHERE relnamespace=to_regnamespace('aiosources')),
@@ -138,7 +137,7 @@ CREATE TABLE IF NOT EXISTS aiosources.schema_migrations(version INTEGER PRIMARY 
 			return databaseError("record schema baseline", err)
 		}
 		installed = minimumSchemaVersion
-	} else if err = consolidateSchemaBaseline(ctx, tx, adopted); err != nil {
+	} else if err = consolidateSchemaBaseline(ctx, tx); err != nil {
 		return err
 	}
 	for _, m := range migrations {
@@ -150,12 +149,7 @@ CREATE TABLE IF NOT EXISTS aiosources.schema_migrations(version INTEGER PRIMARY 
 		err = tx.QueryRow(ctx, `SELECT checksum FROM aiosources.schema_migrations WHERE version=$1`, m.version).Scan(&previous)
 		if err == nil {
 			if previous != checksum {
-				if !adopted || previous != releasedUpgradeChecksums[m.version] {
-					return errors.New("application schema migration checksum mismatch")
-				}
-				if _, err = tx.Exec(ctx, `UPDATE aiosources.schema_migrations SET checksum=$2 WHERE version=$1`, m.version, checksum); err != nil {
-					return databaseError("preserve schema upgrade history", err)
-				}
+				return errors.New("application schema migration checksum mismatch")
 			}
 			continue
 		}
@@ -187,7 +181,7 @@ CREATE TABLE IF NOT EXISTS aiosources.schema_migrations(version INTEGER PRIMARY 
 
 // Verify the released 2.3 history once before replacing its obsolete entries by
 // the baseline. Fingerprints retain integrity checking without shipping old SQL.
-func consolidateSchemaBaseline(ctx context.Context, tx pgx.Tx, adopted bool) error {
+func consolidateSchemaBaseline(ctx context.Context, tx pgx.Tx) error {
 	rows, err := tx.Query(ctx, `SELECT version,checksum FROM aiosources.schema_migrations WHERE version<=$1 ORDER BY version`, minimumSchemaVersion)
 	if err != nil {
 		return databaseError("read schema baseline", err)
@@ -218,10 +212,7 @@ func consolidateSchemaBaseline(ctx context.Context, tx pgx.Tx, adopted bool) err
 	if baseline && count == 1 {
 		return nil
 	}
-	expected := "4a927ac47f3ff42ad7f4a9c0c6637d8e1b567e9e6c02a06a400c76462cafdc5f"
-	if adopted {
-		expected = "e2ee592d791260240da387fcc2e113eabbbc13d69f596b3359e7632bbb72d244"
-	}
+	const expected = "4a927ac47f3ff42ad7f4a9c0c6637d8e1b567e9e6c02a06a400c76462cafdc5f"
 	if count != minimumSchemaVersion || schemaChecksum(history.String()) != expected {
 		return errors.New("application schema baseline checksum mismatch")
 	}

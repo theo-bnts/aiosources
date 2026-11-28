@@ -242,7 +242,7 @@ $8,$9,$10,FALSE) RETURNING id`
 				return model.Run{}, err
 			}
 			origin, err := json.Marshal(record.Origin)
-			if err != nil || record.Origin == nil || record.SourceID != model.CatalogItemID(*record.Origin) {
+			if err != nil || record.Origin == nil || !model.MatchesCatalogItemID(record.SourceID, *record.Origin) {
 				return model.Run{}, errors.New("invalid retained catalogue identity")
 			}
 			stagedUpdates = append(stagedUpdates, stagedUpdate{sourceID: record.SourceID, fields: fields, origin: origin, rawID: rawID, deleted: record.Deleted})

@@ -1,0 +1,226 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { subscribeLiveEvents } from '../src/lib/live-events.ts'
+
+class FakeEventSource {
+  static instances: FakeEventSource[] = []
+  url: string
+  closed = false
+  onopen: (() => void) | null = null
+  onerror: (() => void) | null = null
+  listeners = new Map<string, Set<() => void>>()
+
+  constructor(url: string) {
+    this.url = url
+    FakeEventSource.instances.push(this)
+  }
+  addEventListener(type: string, fn: () => void) {
+    let set = this.listeners.get(type)
+    if (!set) {
+      set = new Set()
+      this.listeners.set(type, set)
+    }
+    set.add(fn)
+  }
+  emit(type: 'open' | 'update' | 'error') {
+    if (this.closed) return
+    if (type === 'open') this.onopen?.()
+    else if (type === 'error') this.onerror?.()
+    else this.listeners.get(type)?.forEach((fn) => fn())
+  }
+  close() {
+    this.closed = true
+  }
+}
+
+class FakeBroadcastChannel {
+  static channels = new Map<string, Set<FakeBroadcastChannel>>()
+  name: string
+  onmessage: ((event: MessageEvent) => void) | null = null
+  closed = false
+
+  constructor(name: string) {
+    this.name = name
+    let set = FakeBroadcastChannel.channels.get(name)
+    if (!set) {
+      set = new Set()
+      FakeBroadcastChannel.channels.set(name, set)
+    }
+    set.add(this)
+  }
+  postMessage(data: unknown) {
+    if (this.closed) throw new Error('closed')
+    const set = FakeBroadcastChannel.channels.get(this.name)
+    if (!set) return
+    for (const peer of set) {
+      if (peer !== this && !peer.closed) {
+        peer.onmessage?.({ data } as MessageEvent)
+      }
+    }
+  }
+  close() {
+    this.closed = true
+    FakeBroadcastChannel.channels.get(this.name)?.delete(this)
+  }
+}
+
+function createFakeLocks() {
+  const queues = new Map<
+    string,
+    Array<{
+      signal?: AbortSignal
+      cb: () => Promise<void>
+      resolve: () => void
+      reject: (e: unknown) => void
+    }>
+  >()
+  const active = new Set<string>()
+
+  const pump = (name: string) => {
+    if (active.has(name)) return
+    const q = queues.get(name)
+    while (q && q.length > 0) {
+      const next = q.shift()!
+      if (next.signal?.aborted) {
+        next.reject(new DOMException('aborted', 'AbortError'))
+        continue
+      }
+      active.add(name)
+      Promise.resolve()
+        .then(() => next.cb())
+        .then(
+          () => {
+            active.delete(name)
+            next.resolve()
+            pump(name)
+          },
+          (err) => {
+            active.delete(name)
+            next.reject(err)
+            pump(name)
+          },
+        )
+      return
+    }
+  }
+
+  return {
+    request(name: string, options: { signal?: AbortSignal }, cb: () => Promise<void>) {
+      return new Promise<void>((resolve, reject) => {
+        if (options.signal?.aborted) {
+          reject(new DOMException('aborted', 'AbortError'))
+          return
+        }
+        let q = queues.get(name)
+        if (!q) {
+          q = []
+          queues.set(name, q)
+        }
+        q.push({ signal: options.signal, cb, resolve, reject })
+        options.signal?.addEventListener('abort', () => {
+          const idx = q!.findIndex((item) => item.signal === options.signal)
+          if (idx >= 0) {
+            q!.splice(idx, 1)
+            reject(new DOMException('aborted', 'AbortError'))
+          }
+        })
+        pump(name)
+      })
+    },
+  }
+}
+
+test('six tabs share a single EventSource and seamlessly elect a new leader on close', async () => {
+  const originalES = globalThis.EventSource
+  const originalBC = globalThis.BroadcastChannel
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+
+  FakeEventSource.instances = []
+  FakeBroadcastChannel.channels.clear()
+
+  globalThis.EventSource = FakeEventSource as unknown as typeof EventSource
+  globalThis.BroadcastChannel = FakeBroadcastChannel as unknown as typeof BroadcastChannel
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { locks: createFakeLocks() },
+  })
+
+  try {
+    const updates = [0, 0, 0, 0, 0, 0]
+    const errors = [0, 0, 0, 0, 0, 0]
+    const unsubs = updates.map((_, i) =>
+      subscribeLiveEvents({
+        onUpdate: () => {
+          updates[i]++
+        },
+        onError: () => {
+          errors[i]++
+        },
+      }),
+    )
+
+    await new Promise((r) => setTimeout(r, 10))
+    assert.equal(
+      FakeEventSource.instances.length,
+      1,
+      'only one EventSource should open across 6 tabs',
+    )
+
+    FakeEventSource.instances[0].emit('update')
+    assert.deepEqual(
+      updates,
+      [1, 1, 1, 1, 1, 1],
+      'every tab should receive leader update broadcasts',
+    )
+
+    FakeEventSource.instances[0].emit('error')
+    assert.deepEqual(errors, [1, 1, 1, 1, 1, 1], 'every tab should receive leader error broadcasts')
+
+    // Closing the leader tab must close its EventSource and promote a follower.
+    unsubs[0]()
+    await new Promise((r) => setTimeout(r, 10))
+    assert.equal(FakeEventSource.instances[0].closed, true)
+    assert.equal(
+      FakeEventSource.instances.length,
+      2,
+      'a waiting follower tab should take over leadership',
+    )
+
+    FakeEventSource.instances[1].emit('update')
+    assert.deepEqual(updates, [1, 2, 2, 2, 2, 2])
+
+    for (let i = 1; i < unsubs.length; i++) unsubs[i]()
+    assert.equal(FakeEventSource.instances[1].closed, true)
+  } finally {
+    globalThis.EventSource = originalES
+    globalThis.BroadcastChannel = originalBC
+    if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator)
+  }
+})
+
+test('falls back cleanly to a direct EventSource when Web Locks are unavailable', () => {
+  const originalES = globalThis.EventSource
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+
+  FakeEventSource.instances = []
+  globalThis.EventSource = FakeEventSource as unknown as typeof EventSource
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} })
+
+  try {
+    let seen = 0
+    const unsub = subscribeLiveEvents({
+      onUpdate: () => {
+        seen++
+      },
+      onError: () => {},
+    })
+    assert.equal(FakeEventSource.instances.length, 1)
+    FakeEventSource.instances[0].emit('update')
+    assert.equal(seen, 1)
+    unsub()
+    assert.equal(FakeEventSource.instances[0].closed, true)
+  } finally {
+    globalThis.EventSource = originalES
+    if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator)
+  }
+})

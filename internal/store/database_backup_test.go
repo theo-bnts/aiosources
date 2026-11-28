@@ -183,9 +183,9 @@ func TestDatabaseExportRestoreRollbackAndCrashRecovery(t *testing.T) {
 func TestParseBackupTOCAndBuildPostgresEnv(t *testing.T) {
 	toc := strings.NewReader(`
 ; Archive created at 2026-11-25
-7; 2615 16465 SCHEMA - aiosources ingest
-221; 1259 16466 TABLE aiosources schema_migrations ingest
-3901; 0 16466 TABLE DATA aiosources schema_migrations ingest
+7; 2615 16465 SCHEMA - aiosources aiosources
+221; 1259 16466 TABLE aiosources schema_migrations aiosources
+3901; 0 16466 TABLE DATA aiosources schema_migrations aiosources
 `)
 	hasTable, hasData := parseBackupTOC(toc)
 	if !hasTable || !hasData {

@@ -53,7 +53,7 @@ func (d *CatalogDownload) Torznab(ctx context.Context, q model.TorznabQuery, epi
 		}
 		policy.CacheAfter = time.Now().Add(-time.Duration(config.CacheMinutes) * time.Minute)
 	}
-	result, err = torznabRows(ctx, tx, q, scope, sources, media, policy, episodeMatch)
+	result, err = d.store.torznabRows(ctx, tx, q, scope, sources, media, policy, episodeMatch)
 	if err != nil {
 		return result, err
 	}
@@ -98,14 +98,96 @@ func (s *Store) PublicTorznabCatalog(ctx context.Context, q model.TorznabQuery, 
 	if len(sources) > 0 {
 		scope = "selected"
 	}
-	result, err = torznabRows(ctx, tx, q, scope, sources, media, policy, episodeMatch)
+	result, err = s.torznabRows(ctx, tx, q, scope, sources, media, policy, episodeMatch)
 	if err != nil {
 		return result, err
 	}
 	return result, databaseError("finish public Torznab query", tx.Commit(ctx))
 }
 
-func torznabRows(ctx context.Context, tx pgx.Tx, q model.TorznabQuery, scope string, sources, media []string, policy TorznabVisibility, episodeMatch func(model.AIORecord) bool) (model.List[model.TorznabRecord], error) {
+type torznabCountEntry struct {
+	total      int64
+	computedAt time.Time
+}
+
+const (
+	torznabCountCacheTTL     = 30 * time.Second
+	torznabCountCacheEntries = 64
+)
+
+func unfilteredTorznabCountKey(q model.TorznabQuery, filters model.SearchFilters, scope string, sources, media []string, policy TorznabVisibility) string {
+	if filters.Query != "" || filters.MinSize != "" || filters.MaxSize != "" || filters.PublishedAfter != "" || filters.PublishedBefore != "" ||
+		q.IMDb != "" || q.TMDB != "" || q.TVDB != "" || q.BookTitle != "" || q.Author != "" || q.ISBN != "" ||
+		q.Artist != "" || q.Album != "" || q.Label != "" || q.Track != "" || q.MBID != "" || q.Year != 0 ||
+		q.CachedOnly || policy.Public {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(scope)
+	b.WriteByte('|')
+	b.WriteString(q.Mode)
+	b.WriteByte('|')
+	sCopy := slices.Clone(sources)
+	slices.Sort(sCopy)
+	b.WriteString(strings.Join(sCopy, ","))
+	b.WriteByte('|')
+	mCopy := slices.Clone(media)
+	slices.Sort(mCopy)
+	b.WriteString(strings.Join(mCopy, ","))
+	b.WriteByte('|')
+	pCopy := slices.Clone(filters.Providers)
+	slices.Sort(pCopy)
+	b.WriteString(strings.Join(pCopy, ","))
+	b.WriteByte('|')
+	mtCopy := slices.Clone(q.MediaTypes)
+	slices.Sort(mtCopy)
+	b.WriteString(strings.Join(mtCopy, ","))
+	b.WriteByte('|')
+	if q.Categories != nil {
+		cats := slices.Clone(q.Categories)
+		slices.Sort(cats)
+		for i, c := range cats {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, "%d", c)
+		}
+	}
+	return b.String()
+}
+
+func (s *Store) cachedTorznabCount(key string) (int64, uint64, bool) {
+	if s == nil || key == "" {
+		return 0, 0, false
+	}
+	s.torznabCountMu.Lock()
+	defer s.torznabCountMu.Unlock()
+	gen := s.torznabCountGen
+	entry, ok := s.torznabCounts[key]
+	if !ok || time.Since(entry.computedAt) > torznabCountCacheTTL {
+		return 0, gen, false
+	}
+	return entry.total, gen, true
+}
+
+func (s *Store) storeTorznabCount(key string, gen uint64, total int64, elapsed time.Duration) {
+	if s == nil || key == "" || (total < decisionCountsCacheMinRows && elapsed < decisionCountsCacheThreshold) {
+		return
+	}
+	s.torznabCountMu.Lock()
+	defer s.torznabCountMu.Unlock()
+	if s.torznabCountGen != gen {
+		return
+	}
+	if s.torznabCounts == nil {
+		s.torznabCounts = make(map[string]torznabCountEntry, 8)
+	} else if len(s.torznabCounts) >= torznabCountCacheEntries {
+		clear(s.torznabCounts)
+	}
+	s.torznabCounts[key] = torznabCountEntry{total: total, computedAt: time.Now()}
+}
+
+func (s *Store) torznabRows(ctx context.Context, tx pgx.Tx, q model.TorznabQuery, scope string, sources, media []string, policy TorznabVisibility, episodeMatch func(model.AIORecord) bool) (model.List[model.TorznabRecord], error) {
 	result := model.List[model.TorznabRecord]{Items: []model.TorznabRecord{}, Limit: q.Limit, Offset: q.Offset}
 	filters, err := NormalizeSearchFilters(q.SearchFilters)
 	if err != nil || !q.ResultPreferences.Valid(false) || q.Limit < 0 || q.Limit > 200 || q.Offset < 0 || q.Offset > 2147483647 || ((q.Season != nil || q.Episode != nil) && (episodeMatch == nil || (filters.Query == "" && q.IMDb == "" && q.TMDB == "" && q.TVDB == ""))) {
@@ -261,17 +343,32 @@ func torznabRows(ctx context.Context, tx pgx.Tx, q model.TorznabQuery, scope str
 	if filters.Query == "" && q.IMDb == "" && q.TMDB == "" && q.TVDB == "" && q.BookTitle == "" && q.Author == "" && q.ISBN == "" && q.Artist == "" && q.Album == "" && q.Label == "" && q.Track == "" && q.MBID == "" && q.Year == 0 {
 		countSourceJoin = "t.source_id||''"
 	}
-	countFrom := ` FROM aiosources.torrents t LEFT JOIN aiosources.aio_matches m ON m.provider_id=t.provider_id AND m.source_id=` + countSourceJoin + ` AND m.status='matched' AND COALESCE(m.fingerprint=t.fields_fingerprint,false)
+	needsWorkJoin := len(media) > 0 || q.Mode == "movie" || q.Mode == "tvsearch" || q.Mode == "book" || q.Mode == "music" ||
+		q.Categories != nil || len(q.MediaTypes) > 0 ||
+		q.IMDb != "" || q.TMDB != "" || q.TVDB != "" || q.Year != 0 ||
+		q.BookTitle != "" || q.Author != "" || q.ISBN != "" ||
+		q.Artist != "" || q.Album != "" || q.Label != "" || q.MBID != ""
+	countFrom := ` FROM aiosources.torrents t`
+	if needsWorkJoin {
+		countFrom += ` LEFT JOIN aiosources.aio_matches m ON m.provider_id=t.provider_id AND m.source_id=` + countSourceJoin + ` AND m.status='matched' AND COALESCE(m.fingerprint=t.fields_fingerprint,false)
 LEFT JOIN aiosources.aio_match_queue q ON q.provider_id=t.provider_id AND q.source_id=t.source_id
 LEFT JOIN aiosources.aio_works w ON w.id=m.work_id AND w.revision=m.revision AND NOT w.adult AND q.provider_id IS NULL`
+	}
 	from := ` FROM aiosources.torrents t LEFT JOIN aiosources.aio_matches m ON m.provider_id=t.provider_id AND m.source_id=t.source_id AND m.status='matched' AND COALESCE(m.fingerprint=t.fields_fingerprint,false)
 LEFT JOIN aiosources.aio_works w ON w.id=m.work_id AND w.revision=m.revision AND NOT w.adult AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_queue q WHERE q.provider_id=t.provider_id AND q.source_id=t.source_id)
 LEFT JOIN aiosources.aio_match_reviews review ON review.provider_id=t.provider_id AND review.source_id=t.source_id AND review.active AND review.override_episode AND review.media_type=w.media_type AND review.tmdb_id=w.tmdb_id AND review.evidence_fingerprint=md5(aiosources.aio_review_evidence(t.fields)::text)` + aioPropagatedJoin + `
 WHERE ` + strings.Join(clauses, " AND ")
 	filtered := q.Season != nil || q.Episode != nil
 	if !filtered {
-		if err = tx.QueryRow(ctx, "SELECT count(*)"+countFrom+" WHERE "+strings.Join(clauses, " AND "), args...).Scan(&result.Total); err != nil {
-			return result, databaseError("count Torznab results", err)
+		countKey := unfilteredTorznabCountKey(q, filters, scope, sources, media, policy)
+		if cached, gen, ok := s.cachedTorznabCount(countKey); ok {
+			result.Total = cached
+		} else {
+			countStarted := time.Now()
+			if err = tx.QueryRow(ctx, "SELECT count(*)"+countFrom+" WHERE "+strings.Join(clauses, " AND "), args...).Scan(&result.Total); err != nil {
+				return result, databaseError("count Torznab results", err)
+			}
+			s.storeTorznabCount(countKey, gen, result.Total, time.Since(countStarted))
 		}
 	}
 	// Project only fields understood by the shared record decoder. No arbitrary

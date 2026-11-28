@@ -95,13 +95,25 @@ func (s *Store) SaveTrustedUser(ctx context.Context, value model.TrustedUser, pa
 	}
 	value.Email = email
 	permissions, _ := json.Marshal(value.TrustedPermissions)
+	needsCatalogLock := value.Enabled && value.CatalogEnabled
+	if value.ID != "" {
+		var curEnabled, curCatalog bool
+		err := s.pool.QueryRow(ctx, `SELECT enabled, COALESCE((permissions->>'catalog_enabled')::boolean, false) FROM aiosources.trusted_users WHERE id=$1`, value.ID).Scan(&curEnabled, &curCatalog)
+		if err == nil {
+			needsCatalogLock = (curEnabled && curCatalog) || (value.Enabled && value.CatalogEnabled)
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return model.TrustedUser{}, databaseError("read trusted user catalog policy", err)
+		}
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return model.TrustedUser{}, databaseError("begin trusted user update", err)
 	}
 	defer rollback(tx)
-	if err = lockCatalogPolicy(ctx, tx, "lock trusted catalog policy"); err != nil {
-		return model.TrustedUser{}, err
+	if needsCatalogLock {
+		if err = lockCatalogPolicy(ctx, tx, "lock trusted catalog policy"); err != nil {
+			return model.TrustedUser{}, err
+		}
 	}
 	if value.ID == "" {
 		if value.Revision != 0 || passwordHash == "" {
@@ -112,8 +124,10 @@ func (s *Store) SaveTrustedUser(ctx context.Context, value model.TrustedUser, pa
 			return model.TrustedUser{}, err
 		}
 		value, err = scanTrustedUser(tx.QueryRow(ctx, `INSERT INTO aiosources.trusted_users(id,email,password_hash,enabled,permissions) VALUES($1,$2,$3,$4,$5) RETURNING `+trustedUserColumns, value.ID, value.Email, passwordHash, value.Enabled, permissions))
-	} else {
+	} else if needsCatalogLock {
 		value, err = scanTrustedUser(tx.QueryRow(ctx, `UPDATE aiosources.trusted_users SET email=$2,password_hash=CASE WHEN $3='' THEN password_hash ELSE $3 END,enabled=$4,permissions=$5,revision=revision+1,generation=generation+1,updated_at=now() WHERE id=$1 AND revision=$6 RETURNING `+trustedUserColumns, value.ID, value.Email, passwordHash, value.Enabled, permissions, value.Revision))
+	} else {
+		value, err = scanTrustedUser(tx.QueryRow(ctx, `UPDATE aiosources.trusted_users SET email=$2,password_hash=CASE WHEN $3='' THEN password_hash ELSE $3 END,enabled=$4,permissions=$5,revision=revision+1,generation=generation+1,updated_at=now() WHERE id=$1 AND revision=$6 AND NOT (enabled AND COALESCE((permissions->>'catalog_enabled')::boolean,false)) RETURNING `+trustedUserColumns, value.ID, value.Email, passwordHash, value.Enabled, permissions, value.Revision))
 	}
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "23505" {
@@ -135,15 +149,28 @@ func (s *Store) SaveTrustedUser(ctx context.Context, value model.TrustedUser, pa
 }
 
 func (s *Store) DeleteTrustedUser(ctx context.Context, id string, revision int64) error {
+	var curEnabled, curCatalog bool
+	err := s.pool.QueryRow(ctx, `SELECT enabled, COALESCE((permissions->>'catalog_enabled')::boolean, false) FROM aiosources.trusted_users WHERE id=$1`, id).Scan(&curEnabled, &curCatalog)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return databaseError("read trusted user catalog policy", err)
+	}
+	needsCatalogLock := curEnabled && curCatalog
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return databaseError("begin trusted user deletion", err)
 	}
 	defer rollback(tx)
-	if err = lockCatalogPolicy(ctx, tx, "lock trusted catalog policy"); err != nil {
-		return err
+	if needsCatalogLock {
+		if err = lockCatalogPolicy(ctx, tx, "lock trusted catalog policy"); err != nil {
+			return err
+		}
 	}
-	tag, err := tx.Exec(ctx, `DELETE FROM aiosources.trusted_users WHERE id=$1 AND revision=$2`, id, revision)
+	var tag pgconn.CommandTag
+	if needsCatalogLock {
+		tag, err = tx.Exec(ctx, `DELETE FROM aiosources.trusted_users WHERE id=$1 AND revision=$2`, id, revision)
+	} else {
+		tag, err = tx.Exec(ctx, `DELETE FROM aiosources.trusted_users WHERE id=$1 AND revision=$2 AND NOT (enabled AND COALESCE((permissions->>'catalog_enabled')::boolean,false))`, id, revision)
+	}
 	if err != nil {
 		return databaseError("delete trusted user", err)
 	}

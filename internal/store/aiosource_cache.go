@@ -26,7 +26,7 @@ func (s *Store) SaveAIOResource(ctx context.Context, v model.AIOResource) error 
 			return model.ErrInvalid
 		}
 	}
-	_, err := s.pool.Exec(ctx, `WITH generation AS MATERIALIZED(SELECT 1 FROM aiosources.aio_state WHERE cache_generation=$8 FOR SHARE)
+	_, err := s.pool.Exec(ctx, `WITH generation AS MATERIALIZED(SELECT 1 FROM aiosources.aio_cache_state WHERE singleton AND cache_generation=$8 FOR SHARE)
 INSERT INTO aiosources.aio_resources(service,account,resource,hashes,checked_at,last_attempt,retry) SELECT $1,$2,$3,$4,$5,$6,$7 FROM generation ON CONFLICT(service,account,resource) DO UPDATE SET hashes=EXCLUDED.hashes,checked_at=EXCLUDED.checked_at,last_attempt=EXCLUDED.last_attempt,retry=EXCLUDED.retry`, v.Service, v.Account, v.Key, v.Hashes, v.CheckedAt, v.LastAttempt, v.Retry, v.Generation)
 	return databaseError("save availability resource", err)
 }
@@ -77,7 +77,7 @@ func (s *Store) SaveAIOAvailability(ctx context.Context, service, account string
 	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `WITH generation AS MATERIALIZED(SELECT 1 FROM aiosources.aio_state WHERE cache_generation=$7 FOR SHARE)
+	_, err = s.pool.Exec(ctx, `WITH generation AS MATERIALIZED(SELECT 1 FROM aiosources.aio_cache_state WHERE singleton AND cache_generation=$7 FOR SHARE)
 INSERT INTO aiosources.aio_availability(service,account,hash,cached,checked_at,files) SELECT $1,$2,$3,$4,$5,$6 FROM generation ON CONFLICT(service,account,hash) DO UPDATE SET cached=EXCLUDED.cached,checked_at=EXCLUDED.checked_at,files=EXCLUDED.files WHERE aiosources.aio_availability.checked_at<=EXCLUDED.checked_at`, service, account, v.Hash, v.Cached, v.CheckedAt, b, v.Generation)
 	if err != nil {
 		return databaseError("save availability", err)
@@ -123,7 +123,7 @@ func (s *Store) FinishAIOCleanup(ctx context.Context, v model.AIOCleanup, succes
 	return databaseError("finish temporary magnet cleanup", err)
 }
 func (s *Store) ResetAIOCache(ctx context.Context) error {
-	_, err := s.workerPool().Exec(ctx, `SELECT cache_generation FROM aiosources.aio_state FOR UPDATE;DELETE FROM aiosources.aio_availability;DELETE FROM aiosources.aio_shared_availability;DELETE FROM aiosources.aio_resources;UPDATE aiosources.aio_state SET cache_generation=cache_generation+1`)
+	_, err := s.workerPool().Exec(ctx, `SELECT cache_generation FROM aiosources.aio_cache_state WHERE singleton FOR UPDATE;DELETE FROM aiosources.aio_availability;DELETE FROM aiosources.aio_shared_availability;DELETE FROM aiosources.aio_resources;UPDATE aiosources.aio_cache_state SET cache_generation=cache_generation+1 WHERE singleton`)
 	return databaseError("reset availability cache", err)
 }
 
@@ -184,6 +184,6 @@ func (s *Store) AIOIncident(ctx context.Context, service string, active bool) er
 
 func (s *Store) AIOCacheGeneration(ctx context.Context) (int64, error) {
 	var n int64
-	err := s.pool.QueryRow(ctx, `SELECT cache_generation FROM aiosources.aio_state`).Scan(&n)
+	err := s.pool.QueryRow(ctx, `SELECT cache_generation FROM aiosources.aio_cache_state WHERE singleton`).Scan(&n)
 	return n, databaseError("read cache generation", err)
 }

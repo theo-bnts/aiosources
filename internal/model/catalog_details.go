@@ -260,7 +260,7 @@ func CatalogFieldsFingerprint(fields map[string]any) string {
 }
 
 func (d CatalogTorrentDetails) Valid(permissions CatalogEntities) bool {
-	return permissions.HasTorrentDetails() && d.ID == CatalogItemID(d.Origin) &&
+	return permissions.HasTorrentDetails() && MatchesCatalogItemID(d.ID, d.Origin) &&
 		catalogLabel(d.Origin.InstanceID, 1024) && catalogLabel(d.Origin.ProviderID, 1024) && catalogLabel(d.Origin.SourceID, 1024) &&
 		len(d.BaseFingerprint) == 64 && strings.Trim(d.BaseFingerprint, "0123456789abcdef") == "" && d.Fields != nil &&
 		ValidCatalogDetails(d.Fields, permissions)

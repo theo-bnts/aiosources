@@ -268,40 +268,47 @@ func (s *Service) ProcessReleaseAlerts(ctx context.Context) error {
 		return err
 	}
 	names := s.sourceNames()
+	var trustedByID map[string]model.TrustedUser
+	for _, alert := range alerts {
+		if alert.OwnerType == model.AlertOwnerTrusted {
+			users, err := s.DB.TrustedUsers(ctx)
+			if err != nil {
+				return err
+			}
+			trustedByID = make(map[string]model.TrustedUser, len(users))
+			for _, u := range users {
+				trustedByID[u.ID] = u
+			}
+			break
+		}
+	}
 	for _, alert := range alerts {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err := s.evaluateReleaseAlert(ctx, alert, names); err != nil {
+		if err := s.evaluateReleaseAlert(ctx, alert, names, trustedByID); err != nil {
 			continue
 		}
 	}
 	return nil
 }
 
-func (s *Service) evaluateReleaseAlert(ctx context.Context, alert model.ReleaseAlert, names map[string]string) error {
+func (s *Service) evaluateReleaseAlert(ctx context.Context, alert model.ReleaseAlert, names map[string]string, trustedByID map[string]model.TrustedUser) error {
 	channel, err := s.DB.NotificationChannel(ctx, alert.ChannelID)
-	if err != nil || !channel.Enabled {
+	if err != nil {
 		return err
+	}
+	if !channel.Enabled {
+		return s.DB.DeferReleaseAlert(ctx, alert.ID, alert.Revision, time.Now().Add(10*time.Minute), "", nil)
 	}
 	var allowedSources map[string]bool
 	if alert.OwnerType == model.AlertOwnerTrusted {
 		if !channel.AllowTrusted {
-			return nil
+			return s.DB.DeferReleaseAlert(ctx, alert.ID, alert.Revision, time.Now().Add(10*time.Minute), "", nil)
 		}
-		users, err := s.DB.TrustedUsers(ctx)
-		if err != nil {
-			return err
-		}
-		var owner *model.TrustedUser
-		for i := range users {
-			if users[i].ID == alert.OwnerID {
-				owner = &users[i]
-				break
-			}
-		}
-		if owner == nil || !owner.Enabled || !owner.AlertsEnabled {
-			return nil
+		owner, ok := trustedByID[alert.OwnerID]
+		if !ok || !owner.Enabled || !owner.AlertsEnabled {
+			return s.DB.DeferReleaseAlert(ctx, alert.ID, alert.Revision, time.Now().Add(10*time.Minute), "", nil)
 		}
 		sources, err := s.TrustedSources(ctx, model.TrustedGrant{UserID: owner.ID, Generation: owner.Generation})
 		if err != nil {
@@ -319,6 +326,9 @@ func (s *Service) evaluateReleaseAlert(ctx context.Context, alert model.ReleaseA
 	}
 	work, err := s.DB.CatalogWork(ctx, alert.WorkID, locale)
 	if err != nil {
+		if errors.Is(err, model.ErrNotFound) {
+			return s.DB.DeferReleaseAlert(ctx, alert.ID, alert.Revision, time.Now().Add(10*time.Minute), "", nil)
+		}
 		return err
 	}
 	rows, err := s.DB.CatalogRecords(ctx, alert.WorkID)
@@ -328,7 +338,7 @@ func (s *Service) evaluateReleaseAlert(ctx context.Context, alert model.ReleaseA
 	selection := model.CatalogSelection{Season: alert.Season, Episode: alert.Episode}
 	resource, _, err := catalogResource(work, selection)
 	if err != nil {
-		return err
+		return s.DB.DeferReleaseAlert(ctx, alert.ID, alert.Revision, time.Now().Add(10*time.Minute), "", nil)
 	}
 
 	// Step 1: apply local metadata/release filters (episode, sources, size, language).

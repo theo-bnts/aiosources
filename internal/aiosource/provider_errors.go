@@ -16,6 +16,7 @@ import (
 // RetryAfter is bounded and only meaningful for temporary provider failures.
 type ProviderError struct {
 	Code       string
+	HTTPCode   int
 	RetryAfter int
 	cause      error
 }
@@ -97,24 +98,27 @@ func newProviderError(code, retryAfter string) *ProviderError {
 }
 
 func providerHTTPError(status int, retryAfter string, decoded *ProviderError) *ProviderError {
-	if status == http.StatusTooManyRequests {
+	var err *ProviderError
+	switch {
+	case status == http.StatusTooManyRequests:
 		// AllDebrid also reports full accounts with HTTP 429. Waiting alone
 		// does not free capacity; preserve that documented account failure.
 		if decoded != nil && decoded.Code == "account_limit" {
-			return decoded
+			err = decoded
+		} else {
+			err = newProviderError("rate_limit", retryAfter)
 		}
-		return newProviderError("rate_limit", retryAfter)
+	case status >= 500:
+		err = newProviderError("provider_unavailable", retryAfter)
+	case decoded != nil && decoded.Code != "provider_error":
+		err = newProviderError(decoded.Code, retryAfter)
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		err = newProviderError("authentication", "")
+	default:
+		err = newProviderError("provider_error", "")
 	}
-	if status >= 500 {
-		return newProviderError("provider_unavailable", retryAfter)
-	}
-	if decoded != nil && decoded.Code != "provider_error" {
-		return newProviderError(decoded.Code, retryAfter)
-	}
-	if status == http.StatusUnauthorized || status == http.StatusForbidden {
-		return newProviderError("authentication", "")
-	}
-	return newProviderError("provider_error", "")
+	err.HTTPCode = status
+	return err
 }
 
 func providerFailureCode(err error) string {

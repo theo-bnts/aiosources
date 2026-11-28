@@ -94,6 +94,26 @@ func csrfForToken(token string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
+func singleCookie(r *http.Request, name string) (*http.Cookie, error) {
+	var found *http.Cookie
+	for _, candidate := range r.Cookies() {
+		if candidate.Name == name {
+			if found != nil {
+				return nil, store.ErrAuthentication
+			}
+			found = candidate
+		}
+	}
+	if found == nil {
+		return nil, http.ErrNoCookie
+	}
+	return found, nil
+}
+
+func requestSessionCookie(r *http.Request) (*http.Cookie, error) {
+	return singleCookie(r, sessionCookie)
+}
+
 func (a *authentication) lookup(r *http.Request) (session, error) {
 	cookie, err := requestSessionCookie(r)
 	if err != nil || len(cookie.Value) != 43 {
@@ -164,10 +184,6 @@ func (a *authentication) sessionHandler(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusServiceUnavailable, "Authentication storage is unavailable")
 		return
 	}
-	if cookie, err := requestSessionCookie(r); err == nil && cookie.Name == previousSessionCookie {
-		a.cookie(w, cookie.Value, value.expires, max(1, int(time.Until(value.expires).Seconds())))
-	}
-	a.retirePreviousSessionCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf_token": value.csrf})
 }
 
@@ -337,7 +353,6 @@ func (a *authentication) loginHandler(w http.ResponseWriter, r *http.Request) {
 	if _, err := r.Cookie(trustedSessionCookie); err == nil {
 		a.trustedCookie(w, "", time.Unix(1, 0), -1)
 	}
-	a.retirePreviousSessionCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf_token": csrfForToken(token)})
 }
 
@@ -391,7 +406,6 @@ func (a *authentication) logoutHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.cookie(w, "", time.Unix(1, 0), -1)
-	a.retirePreviousSessionCookie(w, r)
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -5,7 +5,6 @@
 **/*.env
 backups/
 .scraper/
-.ingest/
 .aiosources/
 compose.override.yaml
 bin/

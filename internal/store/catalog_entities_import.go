@@ -118,8 +118,8 @@ OR EXISTS(SELECT 1 FROM aiosources.aio_works WHERE media_type=$1 AND tmdb_id=$2 
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO aiosources.aio_shared_availability AS previous(service,hash,cached,checked_at,files,catalog_import_source)
 SELECT e.data->>'service',e.data->>'hash',TRUE,(e.data->>'checked_at')::timestamptz,e.data->'files',$2
-FROM aiosources.run_catalog_entities e CROSS JOIN aiosources.aio_state s
-WHERE e.run_id=$1 AND e.kind='availability' AND s.cache_generation=$3
+FROM aiosources.run_catalog_entities e CROSS JOIN aiosources.aio_cache_state s
+WHERE e.run_id=$1 AND e.kind='availability' AND s.singleton AND s.cache_generation=$3
 AND (e.data->>'checked_at')::timestamptz>now()-make_interval(mins=>$4)
 AND (e.data->>'checked_at')::timestamptz<=now()
 AND EXISTS(SELECT 1 FROM aiosources.torrents t WHERE t.provider_id=$2 AND t.search_info_hash=e.data->>'hash')

@@ -67,6 +67,7 @@ import {
   AUTO_REFRESH_INTERVAL,
   LIVE_REFRESH_INTERVAL,
 } from '@/lib/api'
+import { subscribeLiveEvents } from '@/lib/live-events'
 import type { Session } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import {
@@ -664,27 +665,44 @@ export function SessionGate({ children }: { children: ReactNode }) {
 function useLiveUpdates(enabled = true) {
   useEffect(() => {
     if (!enabled) return
-    const source = new EventSource('/api/events', { withCredentials: true })
     let timer: number | undefined
     let nextRefresh = 0
+    let pendingWhileHidden = false
+    const runRefresh = () => {
+      timer = undefined
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        pendingWhileHidden = true
+        return
+      }
+      pendingWhileHidden = false
+      nextRefresh = performance.now() + LIVE_REFRESH_INTERVAL()
+      void refreshLiveData()
+    }
     const queueRefresh = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        pendingWhileHidden = true
+        return
+      }
       if (timer === undefined)
-        timer = window.setTimeout(
-          () => {
-            timer = undefined
-            nextRefresh = performance.now() + LIVE_REFRESH_INTERVAL()
-            void refreshLiveData()
-          },
-          Math.max(500, nextRefresh - performance.now()),
-        )
+        timer = window.setTimeout(runRefresh, Math.max(500, nextRefresh - performance.now()))
     }
-    source.onopen = queueRefresh
-    source.addEventListener('update', queueRefresh)
-    source.onerror = () => {
-      void queryClient.invalidateQueries({ queryKey: ['session'] }, { cancelRefetch: false })
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && pendingWhileHidden) queueRefresh()
     }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    const unsubscribe = subscribeLiveEvents({
+      onUpdate: queueRefresh,
+      onError: () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+          pendingWhileHidden = true
+          return
+        }
+        void queryClient.invalidateQueries({ queryKey: ['session'] }, { cancelRefetch: false })
+      },
+    })
     return () => {
-      source.close()
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      unsubscribe()
       clearTimeout(timer)
     }
   }, [enabled])

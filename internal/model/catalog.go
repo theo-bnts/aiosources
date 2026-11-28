@@ -18,13 +18,16 @@ type CatalogOrigin struct {
 	SourceID   string `json:"source_id"`
 }
 
-// CatalogItemID hashes a length-delimited UTF-8 identity tuple. It is stable
-// across repeated imports and does not depend on JSON escaping conventions.
-func CatalogItemID(origin CatalogOrigin) string {
+// Deprecated: legacy v1 catalog identity domain retained solely for 2.5.0
+// database upgrades and peer interoperability. Receivers already accept
+// CatalogItemIDV2 via MatchesCatalogItemID so the next release can switch
+// emission to v2 and remove this constant completely.
+const legacyCatalogIdentityDomainV1 = "ingest.catalog.identity.v1\x00"
+const catalogIdentityDomainV2 = "aiosources.catalog.identity.v2\x00"
+
+func hashCatalogOrigin(domain string, origin CatalogOrigin) string {
 	hash := sha256.New()
-	// This protocol domain is immutable: changing it duplicates records already
-	// synchronized with other instances, including ones running older versions.
-	_, _ = io.WriteString(hash, "ingest.catalog.identity.v1\x00")
+	_, _ = io.WriteString(hash, domain)
 	var size [8]byte
 	for _, value := range []string{origin.InstanceID, origin.ProviderID, origin.SourceID} {
 		binary.BigEndian.PutUint64(size[:], uint64(len(value)))
@@ -32,6 +35,25 @@ func CatalogItemID(origin CatalogOrigin) string {
 		_, _ = io.WriteString(hash, value)
 	}
 	return hex.EncodeToString(hash.Sum(nil))
+}
+
+// CatalogItemID hashes a length-delimited UTF-8 identity tuple. It is stable
+// across repeated imports and does not depend on JSON escaping conventions.
+func CatalogItemID(origin CatalogOrigin) string {
+	return hashCatalogOrigin(legacyCatalogIdentityDomainV1, origin)
+}
+
+// CatalogItemIDV2 computes the AIOSources-namespaced catalog identity prepared
+// for the next-release transition off the legacy v1 identity domain.
+func CatalogItemIDV2(origin CatalogOrigin) string {
+	return hashCatalogOrigin(catalogIdentityDomainV2, origin)
+}
+
+// MatchesCatalogItemID accepts both the legacy v1 identity (for 2.5.0 peers and
+// existing imported rows) and the v2 AIOSources identity so instances can
+// upgrade cleanly before v1 is removed in the next release.
+func MatchesCatalogItemID(id string, origin CatalogOrigin) bool {
+	return id == CatalogItemIDV2(origin) || id == CatalogItemID(origin)
 }
 
 type CatalogItem struct {

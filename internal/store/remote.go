@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -34,7 +35,7 @@ func initializeRemoteCursor(ctx context.Context, tx pgx.Tx, run model.Run) error
 		return nil
 	}
 	state := model.CatalogCursor{Version: 1}
-	if err := tx.QueryRow(ctx, `SELECT cache_generation FROM aiosources.aio_state`).Scan(&state.CacheGeneration); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT cache_generation FROM aiosources.aio_cache_state WHERE singleton`).Scan(&state.CacheGeneration); err != nil {
 		return databaseError("read catalogue cache generation", err)
 	}
 	err := tx.QueryRow(ctx, "SELECT endpoint,checkpoint FROM aiosources.remote_checkpoints WHERE provider_id=$1", run.ProviderID).Scan(&state.BaseEndpoint, &state.BaseCheckpoint)
@@ -98,7 +99,7 @@ func (s *Store) RemoteStates(ctx context.Context, providerIDs []string) (map[str
 	return result, databaseError("list remote catalogue checkpoints", rows.Err())
 }
 
-func publishStaged(ctx context.Context, tx pgx.Tx, run model.Run) error {
+func publishStaged(ctx context.Context, tx pgx.Tx, run model.Run, finishedAt time.Time) error {
 	mode := run.Mode
 	var state model.CatalogCursor
 	remote := remoteCatalog(run.Config)
@@ -149,11 +150,23 @@ ELSE EXCLUDED.fields END`
 	}
 	// Exact upsert keeps observation history while avoiding delete/reinsert
 	// journal noise for identities whose values and provenance are unchanged.
-	if _, err := tx.Exec(ctx, `INSERT INTO aiosources.torrents AS previous(provider_id,source_id,fields,raw_id,first_seen_at,last_seen_at,historical,origin)
-SELECT provider_id,source_id,fields,raw_id,first_seen_at,last_seen_at,FALSE,origin
+	// Ordering by (provider_id, source_id) prevents row-lock deadlocks with
+	// concurrent matchers, and setting collection_verified_at inline avoids a
+	// second full-table UPDATE pass in retainCollectionBaseline on Full runs.
+	verifiedSelect := "NULL::timestamptz"
+	verifiedUpdate := "previous.collection_verified_at"
+	if run.Mode == model.ModeFull && !finishedAt.IsZero() {
+		args = append(args, finishedAt)
+		finArg := fmt.Sprintf("$%d::timestamptz", len(args))
+		verifiedSelect = `CASE WHEN first_seen_at<=` + finArg + ` THEN ` + finArg + ` ELSE NULL END`
+		verifiedUpdate = `CASE WHEN LEAST(previous.first_seen_at,EXCLUDED.first_seen_at)<=` + finArg + ` AND (previous.collection_verified_at IS NULL OR previous.collection_verified_at<LEAST(previous.first_seen_at,EXCLUDED.first_seen_at)) THEN ` + finArg + ` ELSE previous.collection_verified_at END`
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO aiosources.torrents AS previous(provider_id,source_id,fields,raw_id,first_seen_at,last_seen_at,historical,origin,collection_verified_at)
+SELECT provider_id,source_id,fields,raw_id,first_seen_at,last_seen_at,FALSE,origin,`+verifiedSelect+`
 FROM aiosources.staged_torrents WHERE run_id=$1 AND NOT deleted
+ORDER BY provider_id,source_id
 ON CONFLICT(provider_id,source_id) DO UPDATE SET fields=`+fields+`,raw_id=EXCLUDED.raw_id,
-first_seen_at=LEAST(previous.first_seen_at,EXCLUDED.first_seen_at),last_seen_at=EXCLUDED.last_seen_at,historical=FALSE,origin=EXCLUDED.origin`, args...); err != nil {
+first_seen_at=LEAST(previous.first_seen_at,EXCLUDED.first_seen_at),last_seen_at=EXCLUDED.last_seen_at,historical=FALSE,origin=EXCLUDED.origin,collection_verified_at=`+verifiedUpdate, args...); err != nil {
 		return databaseError("publish staged catalogue", err)
 	}
 	if mode == model.ModeFull {

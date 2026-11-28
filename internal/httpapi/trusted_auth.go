@@ -192,7 +192,6 @@ func (s *server) trustedLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	a.trustedCookie(w, token, expires, max(1, int(time.Until(expires).Seconds())))
 	a.cookie(w, "", time.Unix(1, 0), -1)
-	a.retirePreviousSessionCookie(w, r)
 	writeJSON(w, 200, map[string]any{"authenticated": true, "role": "trusted", "csrf_token": csrfForToken(token), "user": user})
 }
 
