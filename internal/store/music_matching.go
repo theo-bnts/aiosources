@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -134,17 +135,55 @@ func catalogMusicCandidates(queryArg, normalizedArg, matching string) string {
  UNION ALL SELECT work_id,2,similarity(` + normalizedArg + `,normalized) FROM catalog_music_labels WHERE ` + matching
 }
 
-// musicCatalogCandidates returns SQL UNION clauses for full-catalog review
-// candidate discovery, using indexed lookups so searches never seq-scan
-// millions of MusicBrainz artist, alias, label or URL rows.
-func musicCatalogCandidates(queryArg, normalizedArg string) string {
+func musicIdentifierCatalogCandidates(queryArg string) string {
 	resolved := `(SELECT aiosources.mb_resolve_rg(` + queryArg + `))`
 	return `
  UNION ALL SELECT id,9,1::real FROM aiosources.aio_works WHERE media_type='music' AND musicbrainz_id<>'' AND musicbrainz_id=` + resolved + `
  UNION ALL SELECT w.id,9,1::real FROM aiosources.mb_releases r JOIN aiosources.mb_release_groups rg ON rg.id=r.release_group_id JOIN aiosources.aio_works w ON w.media_type='music' AND w.musicbrainz_id<>'' AND w.musicbrainz_id=rg.gid WHERE r.gid=` + queryArg + ` OR (r.barcode<>'' AND r.barcode=` + queryArg + `)
  UNION ALL SELECT w.id,9,1::real FROM aiosources.mb_urls u JOIN aiosources.mb_entity_urls eu ON eu.url_id=u.id LEFT JOIN aiosources.mb_releases r ON eu.entity='release' AND r.id=eu.entity_id JOIN aiosources.mb_release_groups rg ON rg.id=CASE WHEN eu.entity='release_group' THEN eu.entity_id ELSE r.release_group_id END JOIN aiosources.aio_works w ON w.media_type='music' AND w.musicbrainz_id<>'' AND w.musicbrainz_id=rg.gid WHERE (u.wikidata_id<>'' AND u.wikidata_id=` + queryArg + `) OR (` + musicDiscogsPredicate(queryArg) + `)
- UNION ALL SELECT w.id,9,1::real FROM aiosources.mb_release_labels rl JOIN aiosources.mb_releases r ON r.id=rl.release_id JOIN aiosources.mb_release_groups rg ON rg.id=r.release_group_id JOIN aiosources.aio_works w ON w.media_type='music' AND w.musicbrainz_id<>'' AND w.musicbrainz_id=rg.gid WHERE rl.catalog_normalized<>'' AND rl.catalog_normalized=` + queryArg + `
+ UNION ALL SELECT w.id,9,1::real FROM aiosources.mb_release_labels rl JOIN aiosources.mb_releases r ON r.id=rl.release_id JOIN aiosources.mb_release_groups rg ON rg.id=r.release_group_id JOIN aiosources.aio_works w ON w.media_type='music' AND w.musicbrainz_id<>'' AND w.musicbrainz_id=rg.gid WHERE rl.catalog_normalized<>'' AND rl.catalog_normalized=` + queryArg
+}
+
+// catalogMatchedMusicScopeCTE collects only locally matched music works via
+// the tiny partial index aio_matches_music_work so artist/alias/label
+// substring matching reads denormalized music_data JSONB directly instead of
+// fanning out across millions of unmatched MusicBrainz rows on broad queries.
+const catalogMatchedMusicScopeCTE = `catalog_matched_music AS MATERIALIZED(
+ SELECT w.id,w.musicbrainz_id,w.music_data
+ FROM (SELECT DISTINCT work_id FROM aiosources.aio_matches WHERE status='matched' AND work_id IS NOT NULL AND music_kind<>'') mm
+ JOIN aiosources.aio_works w ON w.id=mm.work_id
+ WHERE w.media_type='music' AND NOT w.adult)`
+
+// musicIndexedCatalogCandidates discovers matched music candidates by exact
+// identifiers and exact B-tree MusicBrainz names plus denormalized music_data
+// substring matching scoped strictly to locally matched music works.
+func musicIndexedCatalogCandidates(queryArg, normalizedArg, matching string) string {
+	return musicIdentifierCatalogCandidates(queryArg) + `
  UNION ALL SELECT w.id,5,1::real FROM aiosources.mb_artists a JOIN aiosources.mb_artist_credit_names acn ON acn.artist_id=a.id JOIN aiosources.mb_release_groups rg ON rg.artist_credit=acn.artist_credit JOIN aiosources.aio_works w ON w.media_type='music' AND w.musicbrainz_id<>'' AND w.musicbrainz_id=rg.gid WHERE a.normalized<>'' AND a.normalized=` + normalizedArg + `
  UNION ALL SELECT w.id,4,1::real FROM aiosources.mb_aliases al JOIN aiosources.mb_artist_credit_names acn ON acn.artist_id=al.entity_id JOIN aiosources.mb_release_groups rg ON rg.artist_credit=acn.artist_credit JOIN aiosources.aio_works w ON w.media_type='music' AND w.musicbrainz_id<>'' AND w.musicbrainz_id=rg.gid WHERE al.entity='artist' AND al.normalized<>'' AND al.normalized=` + normalizedArg + `
- UNION ALL SELECT w.id,2,1::real FROM aiosources.mb_labels l JOIN aiosources.mb_release_labels rl ON rl.label_id=l.id JOIN aiosources.mb_releases r ON r.id=rl.release_id JOIN aiosources.mb_release_groups rg ON rg.id=r.release_group_id JOIN aiosources.aio_works w ON w.media_type='music' AND w.musicbrainz_id<>'' AND w.musicbrainz_id=rg.gid WHERE l.normalized<>'' AND l.normalized=` + normalizedArg
+ UNION ALL SELECT w.id,2,1::real FROM aiosources.mb_labels l JOIN aiosources.mb_release_labels rl ON rl.label_id=l.id AND rl.label_id>0 JOIN aiosources.mb_releases r ON r.id=rl.release_id JOIN aiosources.mb_release_groups rg ON rg.id=r.release_group_id JOIN aiosources.aio_works w ON w.media_type='music' AND w.musicbrainz_id<>'' AND w.musicbrainz_id=rg.gid WHERE l.normalized<>'' AND l.normalized=` + normalizedArg + `
+ UNION ALL SELECT m.id,CASE WHEN n.normalized=` + normalizedArg + ` THEN 5 ELSE 2 END,similarity(` + normalizedArg + `,n.normalized)
+  FROM catalog_matched_music m
+  CROSS JOIN LATERAL (
+   SELECT aiosources.music_term_norm(val) AS normalized FROM jsonb_array_elements_text(COALESCE(m.music_data->'artists','[]'::jsonb)) val
+   UNION ALL SELECT aiosources.music_term_norm(m.music_data->>'artist_credit') WHERE COALESCE(m.music_data->>'artist_credit','')<>''
+  ) n WHERE n.normalized<>'' AND ` + strings.ReplaceAll(matching, "normalized ", "n.normalized ") + `
+ UNION ALL SELECT m.id,CASE WHEN n.normalized=` + normalizedArg + ` THEN 4 ELSE 2 END,similarity(` + normalizedArg + `,n.normalized)
+  FROM catalog_matched_music m
+  CROSS JOIN LATERAL (SELECT aiosources.music_term_norm(val) AS normalized FROM jsonb_array_elements_text(COALESCE(m.music_data->'artist_aliases','[]'::jsonb)) val) n
+  WHERE n.normalized<>'' AND ` + strings.ReplaceAll(matching, "normalized ", "n.normalized ") + `
+ UNION ALL SELECT m.id,2,similarity(` + normalizedArg + `,n.normalized)
+  FROM catalog_matched_music m
+  CROSS JOIN LATERAL (SELECT aiosources.music_term_norm(val) AS normalized FROM jsonb_array_elements_text(COALESCE(m.music_data->'labels','[]'::jsonb)) val) n
+  WHERE n.normalized<>'' AND ` + strings.ReplaceAll(matching, "normalized ", "n.normalized ")
+}
+
+// musicCatalogCandidates returns SQL UNION clauses for full-catalog review
+// candidate discovery, using indexed lookups so searches never seq-scan
+// millions of MusicBrainz artist, alias, label or URL rows.
+func musicCatalogCandidates(queryArg, normalizedArg string) string {
+	return musicIdentifierCatalogCandidates(queryArg) + `
+ UNION ALL SELECT w.id,5,1::real FROM aiosources.mb_artists a JOIN aiosources.mb_artist_credit_names acn ON acn.artist_id=a.id JOIN aiosources.mb_release_groups rg ON rg.artist_credit=acn.artist_credit JOIN aiosources.aio_works w ON w.media_type='music' AND w.musicbrainz_id<>'' AND w.musicbrainz_id=rg.gid WHERE a.normalized<>'' AND a.normalized=` + normalizedArg + `
+ UNION ALL SELECT w.id,4,1::real FROM aiosources.mb_aliases al JOIN aiosources.mb_artist_credit_names acn ON acn.artist_id=al.entity_id JOIN aiosources.mb_release_groups rg ON rg.artist_credit=acn.artist_credit JOIN aiosources.aio_works w ON w.media_type='music' AND w.musicbrainz_id<>'' AND w.musicbrainz_id=rg.gid WHERE al.entity='artist' AND al.normalized<>'' AND al.normalized=` + normalizedArg + `
+ UNION ALL SELECT w.id,2,1::real FROM aiosources.mb_labels l JOIN aiosources.mb_release_labels rl ON rl.label_id=l.id AND rl.label_id>0 JOIN aiosources.mb_releases r ON r.id=rl.release_id JOIN aiosources.mb_release_groups rg ON rg.id=r.release_group_id JOIN aiosources.aio_works w ON w.media_type='music' AND w.musicbrainz_id<>'' AND w.musicbrainz_id=rg.gid WHERE l.normalized<>'' AND l.normalized=` + normalizedArg
 }

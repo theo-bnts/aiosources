@@ -64,7 +64,7 @@ func TestLocalCoversUseBrowserLanguageEnglishThenExistingImage(t *testing.T) {
 }
 
 func TestPosterUpgradeKeepsMetadataRetryProgressAndOnlyQueuesVisibleLocalVideos(t *testing.T) {
-	ctx, db := released23Database(t, 93, applicationSchema)
+	ctx, db := releasedDatabase(t, 93)
 	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_works(media_type,tmdb_id,display_title,catalog_import_source,years) VALUES('movie','101','Example','',ARRAY[2020]),('tv','202','Example series','',ARRAY[2020]),('movie','303','Shared example','remote',ARRAY[2020]),('movie','404','Unused example','',ARRAY[2020]);
  INSERT INTO aiosources.torrents(provider_id,source_id,fields) SELECT 'example',tmdb_id,'{"title":"Example"}'::jsonb FROM aiosources.aio_works WHERE tmdb_id<>'404';
  INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason) SELECT 'example',tmdb_id,'fingerprint',id,revision,'matched','Fixture' FROM aiosources.aio_works WHERE tmdb_id<>'404';

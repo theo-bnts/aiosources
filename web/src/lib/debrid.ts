@@ -16,6 +16,7 @@ export const debridProviders = [
     name: 'Deepbrid',
     secret: 'deepbrid_secret',
     credentialUrl: 'https://www.deepbrid.com/devices',
+    positiveOnly: true,
     hint: 'Cache status is known after download preparation. Other torrents remain unknown.',
   },
   {
@@ -29,6 +30,7 @@ export const debridProviders = [
     name: 'Real-Debrid',
     secret: 'realdebrid_secret',
     credentialUrl: 'https://real-debrid.com/apitoken',
+    positiveOnly: true,
     hint: 'Checks ready files in your account. Other torrents stay unknown; no global cache check is available.',
   },
   {

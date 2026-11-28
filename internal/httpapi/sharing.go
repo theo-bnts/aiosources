@@ -212,6 +212,7 @@ func (s *server) createShare(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
+	s.options.AIOSource.WakeCatalogSeed()
 	s.shareURL(&result.Share)
 	writeJSON(w, http.StatusCreated, result)
 }
@@ -230,6 +231,7 @@ func (s *server) updateShare(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
+	s.options.AIOSource.WakeCatalogSeed()
 	s.shareURL(&result)
 	writeJSON(w, http.StatusOK, result)
 }
@@ -397,6 +399,9 @@ func catalogFeedError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "Invalid or outdated catalogue continuation; restart the download")
 	case errors.Is(err, store.ErrCatalogExpired):
 		writeJSON(w, http.StatusGone, map[string]string{"code": model.CatalogSnapshotExpiredCode, "error": "Catalog snapshot expired; restart the download"})
+	case errors.Is(err, store.ErrCatalogPreparing):
+		w.Header().Set("Retry-After", "5")
+		writeError(w, http.StatusServiceUnavailable, "Catalogue snapshot is still being prepared; retry shortly")
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		writeError(w, http.StatusServiceUnavailable, "Catalogue delivery timed out or was interrupted")
 	default:

@@ -89,3 +89,30 @@ func TestPublicDebridLinkProbeCleansOnlyConfirmedNewObjects(t *testing.T) {
 		})
 	}
 }
+
+func TestPublicDebridLinkRecordsUncachedOn422WithoutAborting(t *testing.T) {
+	hash := strings.Repeat("e", 40)
+	deletes := 0
+	p := extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/seedbox/list":
+			fmt.Fprint(w, `{"success":true,"value":[]}`)
+		case "/seedbox/add":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			fmt.Fprint(w, `{"success":false,"error":"badMagnet"}`)
+		default:
+			deletes++
+			w.WriteHeader(404)
+		}
+	})
+	items, err := p.dlPublicCheck(t.Context(), "synthetic-key", hash)
+	if err != nil {
+		t.Fatalf("uncached bare-hash 422 must not abort batch with error: %v", err)
+	}
+	if len(items) != 1 || items[0].Hash != hash || items[0].Cached || !items[0].Shareable {
+		t.Fatalf("expected single shareable uncached observation, got %+v", items)
+	}
+	if deletes != 0 {
+		t.Fatalf("unexpected cleanup delete on 422 rejection: %d", deletes)
+	}
+}

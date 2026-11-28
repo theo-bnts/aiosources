@@ -19,15 +19,26 @@ func (s *Store) PublicAccess(ctx context.Context) (model.PublicAccess, error) {
 	return out, databaseError("read public access", err)
 }
 func (s *Store) SetPublicAccess(ctx context.Context, value model.PublicAccess) error {
+	// Peek whether catalog export availability (enabled, catalog_enabled) is
+	// actually changing so edits to unrelated toggles (search, trending,
+	// Stremio, Torznab) never queue behind active torrent publications on lock 3.
+	var curEnabled, curCatalog bool
+	if err := s.pool.QueryRow(ctx, `SELECT enabled,catalog_enabled FROM aiosources.aio_public_access WHERE singleton`).Scan(&curEnabled, &curCatalog); err != nil {
+		return databaseError("read public access before change", err)
+	}
+	catalogPolicyChange := curEnabled != value.Enabled || curCatalog != value.CatalogEnabled
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return databaseError("begin public access change", err)
 	}
 	defer rollback(tx)
-	// Match named catalog policy changes: publication and metadata fences precede
-	// the policy row, including when enabling or revoking public access.
-	if err = lockCatalogPolicy(ctx, tx, "lock public catalog publication policy"); err != nil {
-		return err
+	if catalogPolicyChange {
+		// Match named catalog policy changes: publication and metadata fences precede
+		// the policy row, including when enabling or revoking public catalog access.
+		if err = lockCatalogPolicy(ctx, tx, "lock public catalog publication policy"); err != nil {
+			return err
+		}
 	}
 	var previous, previousTorznab, previousTrending, previousSearch, previousStremio, previousCatalog, previousDebrid, previousAnnounces bool
 	err = tx.QueryRow(ctx, `SELECT enabled,torznab_enabled,trending_enabled,search_enabled,stremio_enabled,catalog_enabled,use_instance_debrid,use_instance_announces FROM aiosources.aio_public_access WHERE singleton AND revision=$1 FOR UPDATE`, value.Revision).Scan(&previous, &previousTorznab, &previousTrending, &previousSearch, &previousStremio, &previousCatalog, &previousDebrid, &previousAnnounces)
@@ -36,6 +47,9 @@ func (s *Store) SetPublicAccess(ctx context.Context, value model.PublicAccess) e
 	}
 	if err != nil {
 		return databaseError("lock public access", err)
+	}
+	if !catalogPolicyChange && (previous != value.Enabled || previousCatalog != value.CatalogEnabled) {
+		return model.ErrConflict
 	}
 	tag, err := tx.Exec(ctx, `UPDATE aiosources.aio_public_access SET revision=revision+1,enabled=$1,
  generation=generation+CASE WHEN enabled<>$1 OR use_instance_debrid<>$7 OR use_instance_announces<>$8 THEN 1 ELSE 0 END,
@@ -49,55 +63,24 @@ func (s *Store) SetPublicAccess(ctx context.Context, value model.PublicAccess) e
 	if tag.RowsAffected() != 1 {
 		return model.ErrConflict
 	}
-	if previous != value.Enabled {
-		kind := "security.public_access_disabled"
-		if value.Enabled {
-			kind = "security.public_access_enabled"
-		}
-		if err = recordAccessActivityTx(ctx, tx, kind, "public"); err != nil {
-			return err
-		}
+	toggles := []struct {
+		before, after   bool
+		enabled, offKey string
+	}{
+		{previous, value.Enabled, "security.public_access_enabled", "security.public_access_disabled"},
+		{previousTorznab, value.TorznabEnabled, "security.public_torznab_enabled", "security.public_torznab_disabled"},
+		{previousTrending, value.TrendingEnabled, "security.public_trending_enabled", "security.public_trending_disabled"},
+		{previousSearch, value.SearchEnabled, "security.public_search_enabled", "security.public_search_disabled"},
+		{previousStremio, value.StremioEnabled, "security.public_stremio_enabled", "security.public_stremio_disabled"},
+		{previousCatalog, value.CatalogEnabled, "security.public_catalog_enabled", "security.public_catalog_disabled"},
 	}
-	if previousTorznab != value.TorznabEnabled {
-		kind := "security.public_torznab_disabled"
-		if value.TorznabEnabled {
-			kind = "security.public_torznab_enabled"
+	for _, toggle := range toggles {
+		if toggle.before == toggle.after {
+			continue
 		}
-		if err = recordAccessActivityTx(ctx, tx, kind, "public"); err != nil {
-			return err
-		}
-	}
-	if previousTrending != value.TrendingEnabled {
-		kind := "security.public_trending_disabled"
-		if value.TrendingEnabled {
-			kind = "security.public_trending_enabled"
-		}
-		if err = recordAccessActivityTx(ctx, tx, kind, "public"); err != nil {
-			return err
-		}
-	}
-	if previousSearch != value.SearchEnabled {
-		kind := "security.public_search_disabled"
-		if value.SearchEnabled {
-			kind = "security.public_search_enabled"
-		}
-		if err = recordAccessActivityTx(ctx, tx, kind, "public"); err != nil {
-			return err
-		}
-	}
-	if previousStremio != value.StremioEnabled {
-		kind := "security.public_stremio_disabled"
-		if value.StremioEnabled {
-			kind = "security.public_stremio_enabled"
-		}
-		if err = recordAccessActivityTx(ctx, tx, kind, "public"); err != nil {
-			return err
-		}
-	}
-	if previousCatalog != value.CatalogEnabled {
-		kind := "security.public_catalog_disabled"
-		if value.CatalogEnabled {
-			kind = "security.public_catalog_enabled"
+		kind := toggle.offKey
+		if toggle.after {
+			kind = toggle.enabled
 		}
 		if err = recordAccessActivityTx(ctx, tx, kind, "public"); err != nil {
 			return err
@@ -125,7 +108,7 @@ func (s *Store) SaveSharedAvailability(ctx context.Context, service string, a mo
 	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `WITH generation AS MATERIALIZED(SELECT 1 FROM aiosources.aio_state WHERE cache_generation=$6 FOR SHARE)
+	_, err = s.pool.Exec(ctx, `WITH generation AS MATERIALIZED(SELECT 1 FROM aiosources.aio_cache_state WHERE singleton AND cache_generation=$6 FOR SHARE)
 INSERT INTO aiosources.aio_shared_availability(service,hash,cached,checked_at,files) SELECT $1,$2,$3,$4,$5 FROM generation ON CONFLICT(service,hash) DO UPDATE SET cached=EXCLUDED.cached,checked_at=EXCLUDED.checked_at,files=EXCLUDED.files,catalog_import_source='' WHERE aiosources.aio_shared_availability.catalog_import_source<>'' OR aiosources.aio_shared_availability.checked_at<=EXCLUDED.checked_at`, service, strings.ToLower(a.Hash), a.Cached, a.CheckedAt, data, a.Generation)
 	return databaseError("save shared availability", err)
 }

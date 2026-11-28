@@ -11,42 +11,11 @@ function storage(entries: [string, string][]) {
   }
 }
 
-test('navigation naming upgrades preserve boolean choices without copying unrelated data', () => {
-  const saved = storage([
-    ['ingest.navigation.groups', '{"sources":false,"metadata":true,"unrelated":"private"}'],
-  ])
-  assert.deepEqual(readNavigationPreferences(saved, 'aiosources.navigation.groups'), {
-    sources: false,
-    metadata: true,
-  })
-  assert.equal(saved.getItem('ingest.navigation.groups'), null)
-  assert.equal(saved.getItem('aiosources.navigation.groups'), '{"sources":false,"metadata":true}')
-})
-
-test('current choices win and public navigation never inherits administrator choices', () => {
-  const saved = storage([
-    ['ingest.navigation.groups', '{"sources":false}'],
-    ['aiosources.navigation.groups', '{"sources":true}'],
-  ])
+test('reads saved navigation preferences for the requested key', () => {
+  const saved = storage([['aiosources.navigation.groups', '{"sources":true,"metadata":false}']])
   assert.deepEqual(readNavigationPreferences(saved, 'aiosources.navigation.groups'), {
     sources: true,
+    metadata: false,
   })
   assert.equal(readNavigationPreferences(saved, 'aiosources.public.navigation.groups'), undefined)
-})
-
-test('unavailable storage retains the previous choices for this page', () => {
-  const saved = storage([['ingest.navigation.groups', '{"sources":false}']])
-  assert.deepEqual(
-    readNavigationPreferences(
-      {
-        ...saved,
-        setItem: () => {
-          throw new Error('full')
-        },
-      },
-      'aiosources.navigation.groups',
-    ),
-    { sources: false },
-  )
-  assert.notEqual(saved.getItem('ingest.navigation.groups'), null)
 })

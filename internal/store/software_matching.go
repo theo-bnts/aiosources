@@ -100,15 +100,19 @@ func catalogSoftwareCandidates(queryArg, normalizedArg, matching string, extraWo
 }
 
 // softwareCatalogCandidates returns SQL UNION clauses allowing AIOReviewCandidates
-// to find software works by software_key, WinGet ID, Homebrew Cask token, NVD CPE,
-// alias or vendor in addition to product titles.
-func softwareCatalogCandidates(queryArg, normalizedArg, matching string) string {
+// and index-first catalog searches to find software works by software_key,
+// WinGet ID, Homebrew Cask token, NVD CPE, alias or vendor in addition to product titles.
+func softwareCatalogCandidates(queryArg, normalizedArg, matching string, extraWordStarts ...string) string {
+	wordStarts := ""
+	if len(extraWordStarts) > 0 {
+		wordStarts = extraWordStarts[0]
+	}
 	aliasMatch := strings.ReplaceAll(matching, "normalized", "a.normalized")
 	vendorMatch := strings.ReplaceAll(matching, "normalized", "c.vendor_norm")
 	resolved := `(SELECT aiosources.sw_resolve_key(` + queryArg + `))`
 	return `
  UNION ALL SELECT id,9,1::real FROM aiosources.aio_works WHERE media_type='software' AND software_key<>'' AND software_key=` + resolved + `
  UNION ALL SELECT w.id,9,1::real FROM aiosources.sw_external_ids e JOIN aiosources.aio_works w ON w.media_type='software' AND w.software_key<>'' AND w.software_key=e.software_key WHERE e.kind IN ('nvd_cpe','winget_id','homebrew_cask') AND e.external_lower=lower(` + queryArg + `)
- UNION ALL SELECT w.id,` + catalogTitlePrecisionSQL("a.normalized", normalizedArg, "") + `,similarity(` + normalizedArg + `,a.normalized) FROM aiosources.sw_aliases a JOIN aiosources.aio_works w ON w.media_type='software' AND w.software_key<>'' AND w.software_key=a.software_key WHERE a.normalized<>'' AND ` + aliasMatch + `
+ UNION ALL SELECT w.id,` + catalogTitlePrecisionSQL("a.normalized", normalizedArg, wordStarts) + `,similarity(` + normalizedArg + `,a.normalized) FROM aiosources.sw_aliases a JOIN aiosources.aio_works w ON w.media_type='software' AND w.software_key<>'' AND w.software_key=a.software_key WHERE a.normalized<>'' AND ` + aliasMatch + `
  UNION ALL SELECT w.id,CASE WHEN c.vendor_norm=` + normalizedArg + ` THEN 5 ELSE 2 END,similarity(` + normalizedArg + `,c.vendor_norm) FROM aiosources.sw_catalog c JOIN aiosources.aio_works w ON w.media_type='software' AND w.software_key<>'' AND w.software_key=c.software_key WHERE c.vendor_norm<>'' AND ` + vendorMatch
 }

@@ -28,6 +28,9 @@ func (s *Service) beginOperation(ctx context.Context, kind, service, trigger, re
 func (h *operationHistory) checkpoint(ctx context.Context, phase string) {
 	h.run.Phase = phase
 	if err := h.service.DB.SaveOperation(ctx, h.run); err != nil && !h.reported {
+		if errors.Is(err, context.Canceled) && (ctx.Err() != nil || h.service.ctx.Err() != nil) {
+			return
+		}
 		h.reported = true
 		slog.Error("Could not save an operation history checkpoint", "service", h.run.Service, "run_id", h.run.ID)
 	}

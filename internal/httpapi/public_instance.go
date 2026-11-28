@@ -76,6 +76,7 @@ func (s *server) registerPublicInstance(mux *http.ServeMux) {
 			respondError(w, err)
 			return
 		}
+		s.options.AIOSource.WakeCatalogSeed()
 		w.WriteHeader(204)
 	}))
 	mux.HandleFunc("GET /api/public/config", func(w http.ResponseWriter, r *http.Request) {

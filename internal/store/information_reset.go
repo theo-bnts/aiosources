@@ -45,6 +45,7 @@ func (s *Store) resetInformation(ctx context.Context, scope string) error {
 	// Retention takes this fence before catalog publication and metadata locks.
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1768843109,4);
 SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE;
+SELECT cache_generation FROM aiosources.aio_cache_state WHERE singleton FOR UPDATE;
 SELECT aiosources.lock_catalog_entity_writes();
 CREATE TEMP TABLE reset_information_records(provider_id TEXT,source_id TEXT,occurrence_id TEXT,hash TEXT,PRIMARY KEY(provider_id,source_id)) ON COMMIT DROP;
 CREATE TEMP TABLE reset_information_candidates(provider_id TEXT,source_id TEXT,PRIMARY KEY(provider_id,source_id)) ON COMMIT DROP;
@@ -198,7 +199,7 @@ UPDATE aiosources.aio_state SET last_match=NULL;`); err != nil {
 			return databaseError("reset identification", err)
 		}
 	}
-	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_trending_snapshots;DELETE FROM aiosources.aio_trending_state;UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1,cache_generation=cache_generation+1;`); err != nil {
+	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_trending_snapshots;DELETE FROM aiosources.aio_trending_state;UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1,cache_generation=cache_generation+1;UPDATE aiosources.aio_cache_state SET cache_generation=cache_generation+1 WHERE singleton;`); err != nil {
 		return databaseError("advance information generation", err)
 	}
 	if err = notify(ctx, tx); err != nil {
