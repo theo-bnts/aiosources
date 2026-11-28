@@ -8,4 +8,4 @@ Bug reports, usability feedback, documentation improvements and reviewed fixes a
 - Keep changes focused, consistent with the existing interface and covered by appropriate checks. Describe the user-visible behavior and how it was verified in your pull request.
 - Preserve copyright, attribution and third-party license notices when reusing code or assets.
 
-Report vulnerabilities through the [private security process](SECURITY.md), not public issues. Community help on [Discord](https://discord.gg/h3sja5XN8b) is in French only.
+Report vulnerabilities through the [private security process](SECURITY.md), not public issues. Community help on [Discord](https://discord.gg/BeWXEDsuQK) is in French only.

@@ -180,7 +180,7 @@ See [installation settings](docs/SETTINGS.md) before changing paths, passwords o
 ## Help and support
 
 - [GitHub issues](https://github.com/theo-bnts/aiosources/issues) for reproducible bugs and suggestions. Remove keys, private links and personal data from reports.
-- [Discord](https://discord.gg/h3sja5XN8b) for community help **in French only**.
+- [Discord](https://discord.gg/BeWXEDsuQK) for community help **in French only**.
 - [GitHub Sponsors](https://github.com/sponsors/theo-bnts) to support the project.
 
 Contributions are welcome: see [Contributing](CONTRIBUTING.md). Report security issues [privately](SECURITY.md).
