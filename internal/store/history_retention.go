@@ -198,6 +198,16 @@ func (s *Store) pruneSharedHistory(ctx context.Context, cutoff time.Time, batchS
 	if _, err = tx.Exec(ctx, `SELECT aiosources.prune_catalog_entity_index()`); err != nil {
 		return 0, databaseError("release inactive shared data index", err)
 	}
+	var initialized bool
+	if err = tx.QueryRow(ctx, `SELECT initialized FROM aiosources.catalog_tracking WHERE singleton`).Scan(&initialized); err != nil {
+		return 0, databaseError("check catalog baseline readiness", err)
+	}
+	if !initialized {
+		if err = tx.Commit(ctx); err != nil {
+			return 0, databaseError("commit deferred shared history cleanup", err)
+		}
+		return 0, nil
+	}
 	result, err := tx.Exec(ctx, `WITH expired AS MATERIALIZED (
  SELECT sequence,provider_id,source_id,origin,fields,deleted,recorded_at FROM aiosources.catalog_journal
  WHERE recorded_at<$1 ORDER BY recorded_at,sequence LIMIT $2

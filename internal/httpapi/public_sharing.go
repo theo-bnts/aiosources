@@ -48,6 +48,7 @@ func (s *server) registerPublicSharing(mux *http.ServeMux) {
 			respondError(w, err)
 			return
 		}
+		s.options.AIOSource.WakeCatalogSeed()
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	mux.HandleFunc("POST /api/public/catalogs/install", func(w http.ResponseWriter, r *http.Request) {

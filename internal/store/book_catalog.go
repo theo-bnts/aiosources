@@ -84,14 +84,18 @@ func bookTitleSearchSQL(query string, bind func(any) string) string {
 // ISBN and author indexes. No search sends titles to a metadata API.
 func bookCatalogCandidates(query, normalized, matching string, anchors ...string) string {
 	combined := ""
+	wordStarts := ""
 	if len(anchors) > 0 && anchors[0] != "" {
 		combined = bookCombinedCandidates(normalized, matching, anchors[0])
 	}
+	if len(anchors) > 1 {
+		wordStarts = anchors[1]
+	}
 	identity := `(SELECT aiosources.ol_resolve(` + query + `))`
-	sql := ` UNION ALL SELECT id,` + catalogTitlePrecisionSQL("book_normalized", normalized, "") + `,public.similarity(` + normalized + `,book_normalized) FROM aiosources.aio_works WHERE media_type='book' AND ` + strings.ReplaceAll(matching, "normalized ", "book_normalized ") + `
+	sql := ` UNION ALL SELECT id,` + catalogTitlePrecisionSQL("book_normalized", normalized, wordStarts) + `,public.similarity(` + normalized + `,book_normalized) FROM aiosources.aio_works WHERE media_type='book' AND ` + strings.ReplaceAll(matching, "normalized ", "book_normalized ") + `
  UNION ALL SELECT id,9 AS precision,1::real AS relevance FROM aiosources.aio_works WHERE openlibrary_id<>'' AND openlibrary_id=` + identity + `
  UNION ALL SELECT w.id,9 AS precision,1::real AS relevance FROM aiosources.ol_editions e ` + bookEditionWorks + ` WHERE e.isbn @> ARRAY[` + query + `::text] OR e.id=` + identity + `
- UNION ALL SELECT w.id,` + catalogTitlePrecisionSQL("e.normalized", normalized, "") + `,public.similarity(` + normalized + `,e.normalized)
+ UNION ALL SELECT w.id,` + catalogTitlePrecisionSQL("e.normalized", normalized, wordStarts) + `,public.similarity(` + normalized + `,e.normalized)
  FROM aiosources.ol_editions e ` + bookEditionWorks + ` WHERE ` + strings.ReplaceAll(matching, "normalized ", "e.normalized ") + `
  UNION ALL SELECT w.id,2 AS precision,0.6::real AS relevance FROM aiosources.aio_works w WHERE w.media_type='book' AND (w.book_data->'author_keys') ?| ARRAY(SELECT unnest(aiosources.ol_aliases(id)) FROM aiosources.ol_authors WHERE ` + matching + `)` + combined
 	return sql

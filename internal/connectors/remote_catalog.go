@@ -244,7 +244,7 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 	for _, raw := range envelope.Items {
 		record := model.Record{Raw: raw, ContentType: "application/json"}
 		var item model.CatalogItem
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || decodeJSON(raw, &item) != nil || !catalogText(item.Origin.InstanceID) || !catalogText(item.Origin.ProviderID) || !catalogText(item.Origin.SourceID) || item.ID != model.CatalogItemID(item.Origin) || !catalogFields(item.Fields) || !model.ValidCatalogDetails(item.Details, envelope.Entities) || (len(item.Details) > 0 && envelope.Version != 3) || (item.Deleted && (envelope.Mode != "incremental" || len(item.Fields) != 0 || len(item.Details) > 0)) {
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || decodeJSON(raw, &item) != nil || !catalogText(item.Origin.InstanceID) || !catalogText(item.Origin.ProviderID) || !catalogText(item.Origin.SourceID) || !model.MatchesCatalogItemID(item.ID, item.Origin) || !catalogFields(item.Fields) || !model.ValidCatalogDetails(item.Details, envelope.Entities) || (len(item.Details) > 0 && envelope.Version != 3) || (item.Deleted && (envelope.Mode != "incremental" || len(item.Fields) != 0 || len(item.Details) > 0)) {
 			record.Error = "invalid remote catalogue identity or fields"
 			invalidItem = true
 		} else {

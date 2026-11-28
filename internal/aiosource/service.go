@@ -84,9 +84,10 @@ type Service struct {
 	cleanupSlots              capacityGate
 	cleanupDispatch           capacityGate
 	// Public probes have their own capacity, preserving room for administrator work.
-	publicProbes   map[string]*capacityGate
-	automationWake chan struct{}
-	alertWake      chan struct{}
+	publicProbes    map[string]*capacityGate
+	automationWake  chan struct{}
+	alertWake       chan struct{}
+	catalogSeedWake chan struct{}
 }
 type flight struct {
 	warm      bool // Immutable admission state, shared by callers joining this check.
@@ -128,6 +129,7 @@ func New(ctx context.Context, db *store.Store, v *vault.Vault, sources *provider
 	defer release()
 	s.automationWake = make(chan struct{}, 1)
 	s.alertWake = make(chan struct{}, 1)
+	s.catalogSeedWake = make(chan struct{}, 1)
 	if err = db.RecoverOperations(ctx); err != nil {
 		cancel()
 		return nil, err
@@ -136,13 +138,14 @@ func New(ctx context.Context, db *store.Store, v *vault.Vault, sources *provider
 		cancel()
 		return nil, err
 	}
-	s.wg.Add(6)
+	s.wg.Add(7)
 	go s.storageIndexes()
 	go s.retainHistory()
 	go s.maintenance()
 	go s.automation()
 	go s.warmTrending()
 	go s.releaseAlerts()
+	go s.catalogSeeder()
 	return s, nil
 }
 func (s *Service) Authorized(ctx context.Context, token string) bool {
@@ -451,9 +454,64 @@ func (s *Service) match(ctx context.Context, trigger string) (matchErr error) {
 	return s.drainCorrespondences(ctx, history)
 }
 
+// WakeCatalogSeed notifies the background catalog baseline/entity seeder that
+// sharing policy changed and asynchronous backfill work may now be pending.
+func (s *Service) WakeCatalogSeed() {
+	if s == nil || s.catalogSeedWake == nil {
+		return
+	}
+	select {
+	case s.catalogSeedWake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Service) catalogSeeder() {
+	defer s.wg.Done()
+	drain := func() {
+		for s.ctx.Err() == nil {
+			release, ok := s.beginBackgroundTick()
+			if !ok {
+				return
+			}
+			more, err := s.DB.SeedCatalogTrackingBatch(s.ctx, 0)
+			release()
+			if err != nil || !more {
+				return
+			}
+		}
+	}
+	drain()
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-s.catalogSeedWake:
+			drain()
+		case <-ticker.C:
+			drain()
+		}
+	}
+}
+
 func (s *Service) warmTrending() {
 	defer s.wg.Done()
-	initial := time.NewTimer(10 * time.Second)
+	// Warm decision counts promptly after startup so Identification and Source
+	// Statistics pages respond immediately without waiting for trending scans.
+	countsTimer := time.NewTimer(1 * time.Second)
+	select {
+	case <-s.ctx.Done():
+		countsTimer.Stop()
+		return
+	case <-countsTimer.C:
+	}
+	if release, ok := s.beginBackgroundTick(); ok {
+		_ = s.DB.WarmDecisionCounts(s.ctx)
+		release()
+	}
+	initial := time.NewTimer(9 * time.Second)
 	defer initial.Stop()
 	select {
 	case <-s.ctx.Done():
@@ -461,7 +519,6 @@ func (s *Service) warmTrending() {
 	case <-initial.C:
 	}
 	if release, ok := s.beginBackgroundTick(); ok {
-		_ = s.DB.WarmDecisionCounts(s.ctx)
 		_ = s.DB.RefreshStaleCatalogTrending(s.ctx)
 		release()
 	}

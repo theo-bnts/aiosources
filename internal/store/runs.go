@@ -724,16 +724,16 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 		return model.Run{}, model.ErrConflict
 	}
 	if status == model.StatusSucceeded && run.Mode != model.ModePreview && remoteCatalog(run.Config) {
-		// Metadata publication always takes its fence before torrent locks.
+		// Match global lock order (3 -> aio_state) before checking ownership
+		// or publishing imported metadata, preventing deadlocks with source
+		// deletion and data resets.
+		if _, err := tx.Exec(ctx, "LOCK TABLE aiosources.torrents IN ROW EXCLUSIVE MODE; SELECT pg_advisory_xact_lock(1768843109,3)"); err != nil {
+			return model.Run{}, databaseError("lock remote publication", err)
+		}
 		if run.Config.CatalogEntities.Metadata {
 			if _, err := tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
 				return model.Run{}, err
 			}
-		}
-		// Match the journal's table/statement lock order before checking ownership.
-		// Native publication cannot arrive between this check and replacement.
-		if _, err := tx.Exec(ctx, "LOCK TABLE aiosources.torrents IN ROW EXCLUSIVE MODE; SELECT pg_advisory_xact_lock(1768843109,3)"); err != nil {
-			return model.Run{}, databaseError("lock remote publication", err)
 		}
 		var native bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM aiosources.torrents WHERE provider_id=$1 AND origin IS NULL)", run.ProviderID).Scan(&native); err != nil {
@@ -751,15 +751,19 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 			}
 		}
 	}
+	var finishedAt time.Time
+	if err := tx.QueryRow(ctx, "SELECT NOW()").Scan(&finishedAt); err != nil {
+		return model.Run{}, databaseError("capture collection finish time", err)
+	}
 	if status == model.StatusSucceeded && run.Mode != model.ModePreview {
 		if _, err := tx.Exec(ctx, "SELECT set_config('aiosources.publication_run_id',$1,true)", run.ID); err != nil {
 			return model.Run{}, databaseError("set final publication context", err)
 		}
-		if err := publishStaged(ctx, tx, run); err != nil {
+		if err := publishStaged(ctx, tx, run, finishedAt); err != nil {
 			return model.Run{}, err
 		}
 	}
-	run, err = scanRun(tx.QueryRow(ctx, "UPDATE aiosources.runs SET status=$2,cancel_requested=FALSE,pause_requested=(pause_requested AND $2 IN ('paused','failed')),pause_reason=$4,finished_at=NOW(),error=$3 WHERE id=$1 RETURNING "+runColumns, id, status, errorMessage, reason))
+	run, err = scanRun(tx.QueryRow(ctx, "UPDATE aiosources.runs SET status=$2,cancel_requested=FALSE,pause_requested=(pause_requested AND $2 IN ('paused','failed')),pause_reason=$4,finished_at=$5,error=$3 WHERE id=$1 RETURNING "+runColumns, id, status, errorMessage, reason, finishedAt))
 	if err != nil {
 		return model.Run{}, databaseError("finish collection", err)
 	}

@@ -6,7 +6,6 @@
 /compose.override.yaml
 /backups/
 /.scraper/
-/.ingest/
 /.aiosources/
 /providers/*
 !/providers/*.example.json

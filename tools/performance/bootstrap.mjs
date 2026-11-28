@@ -12,20 +12,13 @@ const db = new pg.Client({
 db.on("error", () => {});
 try {
   await db.connect();
-  const previousSchema = "ingest";
   const namespaces = await db.query(
-    "SELECT to_regclass('aiosources.runs') IS NOT NULL AS current, to_regclass('ingest.runs') IS NOT NULL AS previous",
+    "SELECT to_regclass('aiosources.runs') IS NOT NULL AS current",
   );
-  if (!namespaces.rows[0].current && !namespaces.rows[0].previous)
+  if (!namespaces.rows[0].current)
     throw new Error("Application snapshot is missing");
   // Sanitize the original dump before starting either application version.
-  const query = (sql, values) =>
-    db.query(
-      namespaces.rows[0].current
-        ? sql
-        : sql.replaceAll("aiosources.", previousSchema + "."),
-      values,
-    );
+  const query = (sql, values) => db.query(sql, values);
   await query("BEGIN");
   const definitions =
     await query(`SELECT DISTINCT ON(provider_id) config FROM aiosources.runs

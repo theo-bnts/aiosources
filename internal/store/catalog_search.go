@@ -146,6 +146,15 @@ func catalogTitlePrecisionSQL(col, normalized, wordStarts string) string {
 		` ELSE 1 END`
 }
 
+func hasTrigramAnchor(normalized string) bool {
+	for _, word := range searchWords(normalized) {
+		if len([]rune(word)) >= 3 {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Store) CatalogTitles(ctx context.Context, opts model.ListOptions, normalized string, filters model.CatalogSearchFilters) (model.List[model.CatalogTitle], error) {
 	opts = pageOptions(opts)
 	result := model.List[model.CatalogTitle]{Items: []model.CatalogTitle{}, Limit: opts.Limit, Offset: opts.Offset}
@@ -194,40 +203,81 @@ func (s *Store) CatalogTitles(ctx context.Context, opts model.ListOptions, norma
 	}
 	args, matching, anchor := catalogWordFilter(normalized, []any{identity, media, normalized})
 	args, wordStarts := catalogWordStartFilter(normalized, args)
-	scopeCTEs := []string{
-		catalogMatchedScope,
-		`catalog_matched_works AS MATERIALIZED(
- SELECT w.id,w.media_type,w.imdb_id,w.tmdb_id,w.igdb_id,w.software_key,m.match_count
- FROM catalog_matched_ids m JOIN aiosources.aio_works w ON w.id=m.id
- WHERE NOT w.adult AND (cardinality($2::text[])=0 OR w.media_type=ANY($2)))`,
-	}
 	includeBooks := len(media) == 0 || slices.Contains(media, "book")
 	includeSoftware := len(media) == 0 || slices.Contains(media, "software")
 	includeMusic := len(media) == 0 || slices.Contains(media, "music")
-	bookExtras := ""
-	if includeBooks {
-		scopeCTEs = append(scopeCTEs, catalogBookScopeCTE)
-		bookExtras = catalogBookCandidates("$1", "$3", matching, anchor, wordStarts)
-	}
-	softwareExtras := ""
-	if includeSoftware {
-		scopeCTEs = append(scopeCTEs, catalogSoftwareScopeCTE)
-		softwareExtras = catalogSoftwareCandidates("$1", "$3", matching, wordStarts)
-	}
-	musicExtras := ""
-	if includeMusic {
-		scopeCTEs = append(scopeCTEs, catalogMusicScopeCTE)
-		musicExtras = catalogMusicCandidates("$1", "$3", matching)
-	}
-	scopePrefix := "WITH " + strings.Join(scopeCTEs, ",\n") + " "
 	titleMatching := strings.ReplaceAll(matching, "normalized ", "t.normalized ")
-	filter := ` FROM (SELECT id,max(precision) AS precision,max(relevance) AS text_sim FROM (
+	var scopePrefix, filter string
+	if hasTrigramAnchor(normalized) {
+		// Index-first candidate discovery avoids materializing every matched work
+		// and MusicBrainz/OpenLibrary graph on every search keystroke. Filter
+		// raw candidates through aio_matches_published_work BEFORE touching
+		// aio_works so broad queries like "star" never look up tens of thousands
+		// of unmatched works.
+		ctes := []string{}
+		bookExtras := ""
+		if includeBooks {
+			bookExtras = bookCatalogCandidates("$1", "$3", matching, anchor, wordStarts)
+		}
+		softwareExtras := ""
+		if includeSoftware {
+			softwareExtras = softwareCatalogCandidates("$1", "$3", matching, wordStarts)
+		}
+		musicExtras := ""
+		if includeMusic {
+			ctes = append(ctes, catalogMatchedMusicScopeCTE)
+			musicExtras = musicIndexedCatalogCandidates("$1", "$3", matching)
+		}
+		ctes = append(ctes, `matched_candidates AS MATERIALIZED(
+ SELECT candidates.id,candidates.precision,candidates.text_sim,cm.match_count FROM (
+  SELECT id,max(precision) AS precision,max(relevance) AS text_sim FROM (
+   SELECT id,9 AS precision,1::real AS relevance FROM aiosources.aio_works WHERE (imdb_id<>'' AND imdb_id=$1) OR tmdb_id=$1 OR (tvdb_id<>'' AND tvdb_id=$1) OR (igdb_id<>'' AND igdb_id=$1)
+   UNION ALL SELECT t.work_id,`+catalogTitlePrecisionSQL("t.normalized", "$3", wordStarts)+`,
+   public.similarity($3,t.normalized) FROM aiosources.aio_titles t WHERE `+titleMatching+bookExtras+softwareExtras+musicExtras+`
+  ) matches GROUP BY id
+ ) candidates
+ CROSS JOIN LATERAL (SELECT count(*)::integer AS match_count FROM aiosources.aio_matches m WHERE m.work_id=candidates.id AND m.status='matched' AND m.work_id IS NOT NULL) cm
+ WHERE cm.match_count>0)`)
+		scopePrefix = "WITH " + strings.Join(ctes, ",\n") + " "
+		filter = ` FROM matched_candidates candidates
+ JOIN matched_candidates cm ON cm.id=candidates.id
+ JOIN aiosources.aio_works w ON w.id=candidates.id
+ WHERE NOT w.adult AND (cardinality($2::text[])=0 OR w.media_type=ANY($2))
+ AND EXISTS(SELECT 1` + catalogReleaseSource + `)`
+	} else {
+		// Very short queries without a 3-character trigram anchor cannot use
+		// pg_trgm GIN indexes; keep them bounded to works present in the catalog.
+		scopeCTEs := []string{
+			catalogMatchedScope,
+			`catalog_matched_works AS MATERIALIZED(
+ SELECT w.id,w.media_type,w.imdb_id,w.tmdb_id,w.igdb_id,w.software_key,m.match_count
+ FROM catalog_matched_ids m JOIN aiosources.aio_works w ON w.id=m.id
+ WHERE NOT w.adult AND (cardinality($2::text[])=0 OR w.media_type=ANY($2)))`,
+		}
+		bookExtras := ""
+		if includeBooks {
+			scopeCTEs = append(scopeCTEs, catalogBookScopeCTE)
+			bookExtras = catalogBookCandidates("$1", "$3", matching, anchor, wordStarts)
+		}
+		softwareExtras := ""
+		if includeSoftware {
+			scopeCTEs = append(scopeCTEs, catalogSoftwareScopeCTE)
+			softwareExtras = catalogSoftwareCandidates("$1", "$3", matching, wordStarts)
+		}
+		musicExtras := ""
+		if includeMusic {
+			scopeCTEs = append(scopeCTEs, catalogMusicScopeCTE)
+			musicExtras = catalogMusicCandidates("$1", "$3", matching)
+		}
+		scopePrefix = "WITH " + strings.Join(scopeCTEs, ",\n") + " "
+		filter = ` FROM (SELECT id,max(precision) AS precision,max(relevance) AS text_sim FROM (
  SELECT id,9 AS precision,1::real AS relevance FROM catalog_matched_works WHERE (imdb_id<>'' AND imdb_id=$1) OR tmdb_id=$1 OR (igdb_id<>'' AND igdb_id=$1)
  UNION ALL SELECT t.work_id,` + catalogTitlePrecisionSQL("t.normalized", "$3", wordStarts) + `,
  public.similarity($3,t.normalized) FROM catalog_matched_works cm JOIN aiosources.aio_titles t ON t.work_id=cm.id WHERE ` + titleMatching + bookExtras + softwareExtras + musicExtras + `) matches GROUP BY id) candidates
  JOIN catalog_matched_ids cm ON cm.id=candidates.id
  JOIN aiosources.aio_works w ON w.id=candidates.id WHERE NOT w.adult AND (cardinality($2::text[])=0 OR w.media_type=ANY($2))
  AND EXISTS(SELECT 1` + catalogReleaseSource + `)`
+	}
 	allBookFormats := slices.Contains(formats, "book") && slices.Contains(formats, "ebook") && slices.Contains(formats, "audiobook")
 	if len(formats) > 0 && !allBookFormats {
 		args = append(args, formats)
@@ -313,14 +363,15 @@ func (s *Store) catalogTitlesWithUnavailable(ctx context.Context, opts model.Lis
 	if includeMusic {
 		musicExtras = musicCatalogCandidates("$1", "$3")
 	}
-	scopePrefix := "WITH " + catalogMatchedScope + " "
+	scopePrefix := ""
 	titleMatching := strings.ReplaceAll(matching, "normalized ", "t.normalized ")
 	filter := ` FROM (SELECT id,max(precision) AS precision,max(relevance) AS text_sim FROM (
  SELECT id,9 AS precision,1::real AS relevance FROM aiosources.aio_works WHERE (imdb_id<>'' AND imdb_id=$1) OR tmdb_id=$1 OR (tvdb_id<>'' AND tvdb_id=$1) OR (igdb_id<>'' AND igdb_id=$1)
  UNION ALL SELECT t.work_id,` + catalogTitlePrecisionSQL("t.normalized", "$3", wordStarts) + `,
  public.similarity($3,t.normalized) FROM aiosources.aio_titles t WHERE ` + titleMatching + bookExtras + softwareExtras + musicExtras + `) matches GROUP BY id) candidates
- LEFT JOIN catalog_matched_ids cm ON cm.id=candidates.id
- JOIN aiosources.aio_works w ON w.id=candidates.id WHERE NOT w.adult AND (cardinality($2::text[])=0 OR w.media_type=ANY($2))`
+ JOIN aiosources.aio_works w ON w.id=candidates.id
+ CROSS JOIN LATERAL (SELECT count(*)::integer AS match_count FROM aiosources.aio_matches m WHERE m.work_id=w.id AND m.status='matched' AND m.work_id IS NOT NULL) cm
+ WHERE NOT w.adult AND (cardinality($2::text[])=0 OR w.media_type=ANY($2))`
 	allBookFormats := slices.Contains(formats, "book") && slices.Contains(formats, "ebook") && slices.Contains(formats, "audiobook")
 	if len(formats) > 0 && !allBookFormats {
 		args = append(args, formats)

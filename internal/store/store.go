@@ -24,7 +24,10 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
-const notificationChannel = "aiosources_run_changes"
+const (
+	notificationChannel = "aiosources_run_changes"
+	providerLeaseDomain = "aiosources.provider.v1\x00"
+)
 
 type Store struct {
 	runtime         runtimeSettingsCache
@@ -47,6 +50,9 @@ type Store struct {
 	decisionCache   *decisionCountsSnapshot
 	decisionFlight  *decisionCountFlight
 	decisionGen     uint64
+	torznabCountMu  sync.Mutex
+	torznabCounts   map[string]torznabCountEntry
+	torznabCountGen uint64
 }
 
 func (s *Store) workerPool() *pgxpool.Pool {

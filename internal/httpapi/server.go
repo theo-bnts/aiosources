@@ -51,6 +51,7 @@ type server struct {
 	options        Options
 	auth           *authentication
 	streams        chan struct{}
+	sseStreams     chan struct{}
 	trustedStreams chan struct{}
 	streamAuth     chan struct{}
 	public         *publicAdmission
@@ -71,7 +72,7 @@ func New(options Options) (http.Handler, error) {
 	if _, err := fs.Stat(options.Frontend, "index.html"); err != nil {
 		return nil, errors.New("compiled frontend index.html is missing; build web before starting the server")
 	}
-	s := &server{options: options, files: make(chan struct{}, 8), fileClient: newCatalogFileClient(), auth: auth, streams: make(chan struct{}, 64), trustedStreams: make(chan struct{}, 64), torznab: make(chan struct{}, 8), torznabCaps: make(chan struct{}, 8), streamAuth: make(chan struct{}, 64)}
+	s := &server{options: options, files: make(chan struct{}, 8), fileClient: newCatalogFileClient(), auth: auth, streams: make(chan struct{}, 64), sseStreams: make(chan struct{}, 64), trustedStreams: make(chan struct{}, 64), torznab: make(chan struct{}, 8), torznabCaps: make(chan struct{}, 8), streamAuth: make(chan struct{}, 64)}
 	if options.AIOSource != nil && options.PublicURL != "" {
 		options.AIOSource.SetPublicURLIfEmpty(options.PublicURL)
 	}
@@ -535,9 +536,13 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
+	pool := s.sseStreams
+	if pool == nil {
+		pool = s.streams
+	}
 	select {
-	case s.streams <- struct{}{}:
-		defer func() { <-s.streams }()
+	case pool <- struct{}{}:
+		defer func() { <-pool }()
 	default:
 		writeError(w, http.StatusServiceUnavailable, "Too many live update streams")
 		return
@@ -559,6 +564,25 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 	}
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
+	// Coalesce bursts of job/activity notifications into a single flush and
+	// session check so rapid concurrent imports never multiply DB session reads.
+	const coalesceWindow = 250 * time.Millisecond
+	var flushTimer *time.Timer
+	var flushC <-chan time.Time
+	var pendingNotice any
+	hasPending := false
+	stopFlush := func() {
+		if flushTimer != nil {
+			if !flushTimer.Stop() {
+				select {
+				case <-flushTimer.C:
+				default:
+				}
+			}
+			flushC = nil
+		}
+	}
+	defer stopFlush()
 	for {
 		var message []byte
 		select {
@@ -573,10 +597,24 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
+			pendingNotice = notice
+			if !hasPending {
+				hasPending = true
+				if flushTimer == nil {
+					flushTimer = time.NewTimer(coalesceWindow)
+				} else {
+					flushTimer.Reset(coalesceWindow)
+				}
+				flushC = flushTimer.C
+			}
+			continue
+		case <-flushC:
+			flushC = nil
+			hasPending = false
 			if _, ok := s.auth.current(r); !ok {
 				return
 			}
-			data, err := json.Marshal(notice)
+			data, err := json.Marshal(pendingNotice)
 			if err != nil {
 				return
 			}

@@ -252,6 +252,13 @@ func catalogExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareI
 	if err := tx.QueryRow(ctx, "SELECT floor FROM aiosources.catalog_retention WHERE singleton FOR SHARE").Scan(&floor); err != nil {
 		return result, databaseError("read retained catalog boundary", err)
 	}
+	var initialized, entitySeedPending bool
+	if err := tx.QueryRow(ctx, "SELECT initialized, entity_seed_pending FROM aiosources.catalog_tracking WHERE singleton").Scan(&initialized, &entitySeedPending); err != nil {
+		return result, databaseError("read catalog readiness", err)
+	}
+	if !initialized || (result.Entities.Metadata && entitySeedPending) {
+		return result, ErrCatalogPreparing
+	}
 	state := catalogToken{Version: 1, InstanceID: result.InstanceID, ShareID: shareID, Revision: share.Revision, Kind: "page", Mode: "full", Limit: request.Limit, Requested: request.Entities, Entities: result.Entities}
 	if state.Limit == 0 {
 		state.Limit = 100
