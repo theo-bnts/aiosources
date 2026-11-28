@@ -114,6 +114,12 @@ test('video and book workspaces keep separate counts and histories under one Met
   ).toBeVisible()
   await page.getByRole('tab', { name: 'Matches', exact: true }).click()
   const subviews = page.getByRole('group', { name: 'Matches view', exact: true })
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 1000 })
+    const primaryBarBox = (await page.locator('[data-slot="tabs-scroll"]').boundingBox())!
+    const subviewsBox = (await subviews.boundingBox())!
+    expect(Math.abs(subviewsBox.width - primaryBarBox.width)).toBeLessThanOrEqual(2)
+  }
   await expect(subviews.getByRole('button', { name: 'Results', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',

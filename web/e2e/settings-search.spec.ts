@@ -371,6 +371,64 @@ test('mobile section links remain visible below the responsive sticky header', a
   }
 })
 
+test('opening header dialogs does not shift top-right action buttons when scrollbars lock', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 800 })
+  await page.goto('/metadata/catalogs/games/settings')
+  await expect(
+    page.getByRole('button', { name: 'Add Twitch client ID', exact: true }),
+  ).toBeVisible()
+
+  const measure = () =>
+    page.evaluate(() => {
+      const header = document.querySelector('[data-app-shell] header')!.getBoundingClientRect()
+      const gear = document
+        .querySelector<HTMLButtonElement>('button[aria-label="Interface preferences"]')!
+        .getBoundingClientRect()
+      const info = document
+        .querySelector<HTMLButtonElement>('button[aria-label="About AIOSources"]')!
+        .getBoundingClientRect()
+      return {
+        gearOffset: header.right - gear.right,
+        infoOffset: header.right - info.right,
+        gearTop: gear.top,
+        infoTop: info.top,
+      }
+    })
+
+  const baseline = await measure()
+  for (const label of ['Search settings', 'Interface preferences', 'About AIOSources']) {
+    await page.getByRole('button', { name: label, exact: true }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    const opened = await measure()
+    expect(Math.abs(opened.gearOffset - baseline.gearOffset), label).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(opened.infoOffset - baseline.infoOffset), label).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(opened.gearTop - baseline.gearTop), label).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(opened.infoTop - baseline.infoTop), label).toBeLessThanOrEqual(0.5)
+    // Verify classic scrollbar compensation (react-remove-scroll-bar sets margin-right + CSS var on body).
+    await page.evaluate(() => {
+      document.body.style.setProperty('margin-right', '15px', 'important')
+      document.body.style.setProperty('--removed-body-scroll-bar-size', '15px')
+    })
+    const locked = await measure()
+    expect(
+      Math.abs(locked.gearOffset - baseline.gearOffset),
+      `${label} locked`,
+    ).toBeLessThanOrEqual(0.5)
+    expect(
+      Math.abs(locked.infoOffset - baseline.infoOffset),
+      `${label} locked`,
+    ).toBeLessThanOrEqual(0.5)
+    await page.evaluate(() => {
+      document.body.style.removeProperty('margin-right')
+      document.body.style.removeProperty('--removed-body-scroll-bar-size')
+    })
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+})
+
 test('public settings search follows enabled features and never fetches administrator data', async ({
   page,
   server,

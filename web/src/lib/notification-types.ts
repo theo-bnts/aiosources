@@ -97,22 +97,12 @@ export const notificationChannelTypeGroups: readonly {
     ],
   },
   {
-    label: 'Platforms',
+    label: 'Messaging',
     options: [
       {
         value: 'discord',
         label: 'Discord',
         description: 'Send rich embeds with covers and direct links to a Discord channel webhook.',
-      },
-      {
-        value: 'gotify',
-        label: 'Gotify',
-        description: 'Send push notifications to a self-hosted Gotify server.',
-      },
-      {
-        value: 'ntfy',
-        label: 'ntfy',
-        description: 'Push notifications to ntfy.sh or your self-hosted ntfy server.',
       },
       {
         value: 'slack',
@@ -123,6 +113,21 @@ export const notificationChannelTypeGroups: readonly {
         value: 'telegram',
         label: 'Telegram',
         description: 'Deliver messages via the Telegram Bot HTTP API without running a bot.',
+      },
+    ],
+  },
+  {
+    label: 'Push services',
+    options: [
+      {
+        value: 'gotify',
+        label: 'Gotify',
+        description: 'Send push notifications to a self-hosted Gotify server.',
+      },
+      {
+        value: 'ntfy',
+        label: 'ntfy',
+        description: 'Push notifications to ntfy.sh or your self-hosted ntfy server.',
       },
     ],
   },
