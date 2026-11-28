@@ -79,7 +79,7 @@ export function AboutDialog() {
             </a>
           </Button>
           <Button variant="outline" className="h-auto justify-start gap-3 px-4 py-3" asChild>
-            <a href="https://discord.gg/h3sja5XN8b" target="_blank" rel="noopener noreferrer">
+            <a href="https://discord.gg/BeWXEDsuQK" target="_blank" rel="noopener noreferrer">
               <DiscordLogoIcon aria-hidden="true" />
               <span className="grid gap-1 text-left">
                 <span>Discord</span>
