@@ -536,7 +536,7 @@ function ChannelEditorDialog({
             </div>
 
             <div className="field">
-              <Label htmlFor="channel-type">Platform</Label>
+              <Label htmlFor="channel-type">Type</Label>
               <select
                 id="channel-type"
                 className="native-select"

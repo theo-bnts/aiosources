@@ -6,7 +6,6 @@ import {
   identificationCorrespondencesPath,
   identificationResultsPath,
 } from '@/lib/metadata-navigation'
-import { cn } from '@/lib/utils'
 import { Loading } from '@/components/common'
 import { tabsListVariants, tabsTriggerClassName } from '@/components/ui/tabs'
 
@@ -26,7 +25,7 @@ export function IdentificationMatchesLayout({
         <div
           data-slot="tabs-list"
           data-variant="default"
-          className={cn(tabsListVariants({ variant: 'default' }), 'sm:w-fit sm:min-w-0')}
+          className={tabsListVariants({ variant: 'default' })}
           role="group"
           aria-label="Matches view"
         >
@@ -35,7 +34,7 @@ export function IdentificationMatchesLayout({
             data-slot="tabs-trigger"
             data-state={view === 'results' ? 'active' : 'inactive'}
             aria-pressed={view === 'results'}
-            className={cn(tabsTriggerClassName, 'px-3')}
+            className={tabsTriggerClassName}
             onMouseEnter={() => prefetchRoute(identificationResultsPath)}
             onFocus={() => prefetchRoute(identificationResultsPath)}
             onPointerDown={() => prefetchRoute(identificationResultsPath)}
@@ -51,7 +50,7 @@ export function IdentificationMatchesLayout({
             data-slot="tabs-trigger"
             data-state={view === 'correspondences' ? 'active' : 'inactive'}
             aria-pressed={view === 'correspondences'}
-            className={cn(tabsTriggerClassName, 'px-3')}
+            className={tabsTriggerClassName}
             onMouseEnter={() => prefetchRoute(identificationCorrespondencesPath)}
             onFocus={() => prefetchRoute(identificationCorrespondencesPath)}
             onPointerDown={() => prefetchRoute(identificationCorrespondencesPath)}

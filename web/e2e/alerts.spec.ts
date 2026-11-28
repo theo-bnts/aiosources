@@ -17,19 +17,22 @@ test('alerts active view omits unconfigured channel banner and settings groups p
   await page.getByRole('button', { name: 'Add channel', exact: true }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Add notification channel', exact: true })
-  const platform = dialog.getByLabel('Platform', { exact: true })
-  await expect(platform).toHaveValue('webhook')
-  await expect(platform.locator('optgroup')).toHaveCount(2)
-  await expect(platform.locator('optgroup').nth(0)).toHaveAttribute('label', 'Generic')
-  await expect(platform.locator('optgroup').nth(0).locator('option')).toHaveText([
+  const typeSelect = dialog.getByLabel('Type', { exact: true })
+  await expect(typeSelect).toHaveValue('webhook')
+  await expect(typeSelect.locator('optgroup')).toHaveCount(3)
+  await expect(typeSelect.locator('optgroup').nth(0)).toHaveAttribute('label', 'Generic')
+  await expect(typeSelect.locator('optgroup').nth(0).locator('option')).toHaveText([
     'Generic webhook',
   ])
-  await expect(platform.locator('optgroup').nth(1)).toHaveAttribute('label', 'Platforms')
-  await expect(platform.locator('optgroup').nth(1).locator('option')).toHaveText([
+  await expect(typeSelect.locator('optgroup').nth(1)).toHaveAttribute('label', 'Messaging')
+  await expect(typeSelect.locator('optgroup').nth(1).locator('option')).toHaveText([
     'Discord',
-    'Gotify',
-    'ntfy',
     'Slack / Mattermost',
     'Telegram',
+  ])
+  await expect(typeSelect.locator('optgroup').nth(2)).toHaveAttribute('label', 'Push services')
+  await expect(typeSelect.locator('optgroup').nth(2).locator('option')).toHaveText([
+    'Gotify',
+    'ntfy',
   ])
 })
