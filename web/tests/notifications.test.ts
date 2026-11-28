@@ -64,12 +64,13 @@ test('alert episode and filter summaries format cleanly for display', () => {
     })),
     [
       { label: 'Generic', values: ['webhook'] },
-      { label: 'Platforms', values: ['discord', 'gotify', 'ntfy', 'slack', 'telegram'] },
+      { label: 'Messaging', values: ['discord', 'slack', 'telegram'] },
+      { label: 'Push services', values: ['gotify', 'ntfy'] },
     ],
   )
   assert.deepEqual(
     notificationChannelTypes.map((option) => option.value),
-    ['webhook', 'discord', 'gotify', 'ntfy', 'slack', 'telegram'],
+    ['webhook', 'discord', 'slack', 'telegram', 'gotify', 'ntfy'],
   )
 })
 
