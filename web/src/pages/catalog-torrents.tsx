@@ -3,12 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { api, params } from '@/lib/api'
-import {
-  catalogAPI,
-  catalogQueryKey,
-  catalogSearchPath,
-  usePublicSearch,
-} from '@/lib/public-search'
+import { catalogAPI, catalogQueryKey, usePublicSearch } from '@/lib/public-search'
 import { useViewSearchParams } from '@/lib/detail-navigation'
 import { useURLPagination } from '@/lib/pagination'
 import { browserLanguage } from '@/lib/language-preferences'
@@ -23,7 +18,6 @@ import {
   Empty,
   ErrorNotice,
   Loading,
-  PageHeader,
   Pager,
   ResultCount,
 } from '@/components/common'
@@ -35,7 +29,6 @@ import { Button } from '@/components/ui/button'
 
 export function CatalogTorrentsPage() {
   const visitor = usePublicSearch()
-  const searchPath = catalogSearchPath(visitor)
   const [search, setSearch] = useViewSearchParams()
   const pagination = useURLPagination()
   const q = search.get('q') || ''
@@ -84,8 +77,7 @@ export function CatalogTorrentsPage() {
     setSearch(next, { flushSync: true, preventScrollReset: true })
   }
   return (
-    <div className={visitor ? 'space-y-6' : 'page'}>
-      <PageHeader title="Search torrents" back={{ to: searchPath, label: 'Search' }} />
+    <div className="min-w-0 space-y-6">
       <form
         ref={formRef}
         className="space-y-4 rounded-md border border-border p-4"

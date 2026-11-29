@@ -71,6 +71,9 @@ test('public shared catalogs follow administrator permissions without saving vis
     await expect(visitor.locator('summary').filter({ hasText: /^Metadata$/ })).toHaveCount(0)
     await expect(visitor.locator('summary').filter({ hasText: /^Debrid$/ })).toHaveCount(0)
     await visitor.getByRole('switch', { name: 'Audio and subtitle languages', exact: true }).check()
+    await expect(visitor.locator('dl[aria-label="Connection summary"]')).toContainText(
+      'Torrents + details',
+    )
     await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
     const endpoint = await visitor.getByLabel('Catalog URL', { exact: true }).inputValue()
     const password = await visitor.getByLabel('Sharing password', { exact: true }).inputValue()
