@@ -84,6 +84,9 @@ test('public connections share the shell and encrypted Torznab filters without v
     await expect(visitor.getByLabel('Media types', { exact: true })).toHaveText('Videos')
     await expect(visitor.getByLabel('Services', { exact: true })).toHaveText('TorBox, AllDebrid')
     await expect(visitor.getByLabel('Cached results only', { exact: true })).toBeChecked()
+    await expect(visitor.locator('dl[aria-label="Connection summary"]')).toContainText(
+      'Movies · Series · TorBox · AllDebrid · Cached only',
+    )
     let credential = await key.inputValue()
     const feed = async (k: string) =>
       context.request.get(`/public/torznab/api?t=search&apikey=${encodeURIComponent(k)}`)

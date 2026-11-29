@@ -20,6 +20,7 @@ import { CopyButton } from '@/components/copy-button'
 import { Disclosure } from '@/components/ui/disclosure'
 import { ErrorNotice } from '@/components/common'
 import { TorznabFilters, type TorznabOptions } from '@/components/torznab-filters'
+import { ConnectionSummaryPreview } from '@/components/connection-summary'
 import { ResultSorting } from '@/components/result-controls'
 import {
   hasVisitorPersonalAnnounces,
@@ -112,9 +113,20 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
   const full =
     endpoint && connection ? `${connection.url}?apikey=${encodeURIComponent(credential)}` : ''
   return (
-    <div className="page max-w-4xl">
+    <div className="page">
       <section className="section-card">
         <h2 className="section-title">Create a Torznab connection</h2>
+        <ConnectionSummaryPreview
+          format="torznab"
+          config={{
+            format: 'torznab',
+            media_types: options.media,
+            torznab_preferences: options,
+          }}
+          sources={info.sources}
+          selectedSourceIDs={options.sources}
+          showSources={Boolean(info.sources)}
+        />
         <form
           className="space-y-5"
           onSubmit={(e) => {
