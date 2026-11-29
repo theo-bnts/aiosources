@@ -4,9 +4,9 @@ export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.spec.ts',
   fullyParallel: false,
-  // Every scenario owns its database, backend and browser context. Run two
+  // Every scenario owns its database, backend and browser context. Run three
   // files together in CI, while keeping individual file scenarios serial.
-  workers: process.env.CI ? 2 : 1,
+  workers: process.env.CI ? 3 : 1,
   retries: 0,
   forbidOnly: Boolean(process.env.CI),
   timeout: 45_000,
