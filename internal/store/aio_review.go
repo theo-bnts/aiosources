@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/theo-bnts/aiosources/internal/books"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/music"
 	"github.com/theo-bnts/aiosources/internal/software"
@@ -72,22 +71,7 @@ var reviewNumeric = regexp.MustCompile(`^[0-9]{1,15}$`)
 
 func (s *Store) AIOReviewCandidates(ctx context.Context, query, normalized, kind string, filters ...model.CatalogSearchFilters) ([]model.AIOWork, error) {
 	out := []model.AIOWork{}
-	query = strings.TrimSpace(query)
-	if key := books.Key(query); books.WorkKey(key) {
-		query = key
-	} else if swKey := software.CanonicalSoftwareKey(query); swKey != "" {
-		query = swKey
-	} else if cpe := software.NVDCPE(query); cpe != "" {
-		query = cpe
-	} else if wg := software.WinGetID(query); wg != "" {
-		query = wg
-	} else if mbid := music.MBID(query); mbid != "" {
-		query = mbid
-	} else if wd := music.WikidataID(query); wd != "" {
-		query = wd
-	} else if did := music.DiscogsID(query); did != "" {
-		query = did
-	}
+	query = normalizeCatalogIdentity(query, false)
 	if len(query) > 200 || !model.ValidSelection(kind, func(value string) bool {
 		return value == "movie" || value == "tv" || value == "book" || value == "game" || value == "software" || value == "music"
 	}) {
@@ -102,9 +86,6 @@ func (s *Store) AIOReviewCandidates(ctx context.Context, query, normalized, kind
 	}
 	if filter.Year != 0 && (filter.Year < 1000 || filter.Year > 9999) {
 		return out, model.ErrInvalid
-	}
-	if isbn := books.ISBN(query); isbn != "" {
-		query = isbn
 	}
 	args, matching, anchor := catalogWordFilter(normalized, []any{query, normalized, kind, filter.Year, filter.Language})
 	if matching == "" {
@@ -218,7 +199,9 @@ func (s *Store) SaveAIOReview(ctx context.Context, occurrence string, input mode
 		return model.ErrConflict
 	}
 	var prevWorkID *int64
-	_ = tx.QueryRow(ctx, `SELECT work_id FROM aiosources.aio_matches WHERE provider_id=$1 AND source_id=$2`, record.Provider, record.SourceID).Scan(&prevWorkID)
+	if err = tx.QueryRow(ctx, `SELECT work_id FROM aiosources.aio_matches WHERE provider_id=$1 AND source_id=$2`, record.Provider, record.SourceID).Scan(&prevWorkID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return databaseError("read previous identification match", err)
+	}
 	affectedWorks := []int64{}
 	if prevWorkID != nil && *prevWorkID > 0 {
 		affectedWorks = append(affectedWorks, *prevWorkID)

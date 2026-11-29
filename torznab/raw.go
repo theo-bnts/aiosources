@@ -152,10 +152,6 @@ func parseRawPageBytes(original, data []byte, offset int, publishedAtUnit string
 	return result, nil
 }
 
-func rawItemFragments(data []byte) ([][]byte, error) {
-	return rawItemFragmentsBytes(data, data)
-}
-
 func rawItemFragmentsBytes(original, data []byte) ([][]byte, error) {
 	decoder := xml.NewDecoder(bytes.NewReader(data))
 	var path []string

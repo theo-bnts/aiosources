@@ -94,6 +94,80 @@ import './index.css'
 
 prefetchRoute(window.location.pathname)
 
+const staticRedirects: readonly (readonly [string, string])[] = [
+  ['sources', routes.sources.indexers.torrents.statistics],
+  ['sources/indexers', routes.sources.indexers.torrents.statistics],
+  ['sources/indexers/torrents', routes.sources.indexers.torrents.statistics],
+  ['sources/remote-catalogs', routes.sources.remoteCatalogs.statistics],
+  ['sources/files', routes.sources.files.statistics],
+  ['sources/files/results', routes.sources.files.explorer],
+  ['metadata/catalogs', routes.metadata.catalogs.videos.statistics],
+  ['metadata/identification/matches', identificationResultsPath],
+  ['debrid', routes.debrid.statistics],
+  ['browse', routes.browse.trending],
+  ['connections', routes.connections.torznab],
+  ['connections/stremio', routes.connections.stremio.statistics],
+  ['connections/shared-catalogs', routes.connections.sharedCatalogs.statistics],
+  ['connections/alerts', routes.connections.alerts.active],
+  ['alerts', routes.connections.alerts.active],
+  ['administration', routes.administration.security.secrets],
+  ['administration/security/sessions', routes.administration.security.activeSessions],
+  ['administration/network', routes.administration.network.incoming],
+  ['administration/network/outgoing', routes.administration.network.outgoing.proxies],
+  ['administration/users', routes.administration.users.trusted],
+  ['administration/storage', routes.administration.storage.statistics],
+  // Legacy bookmark redirects
+  ['indexers', routes.sources.indexers.torrents.statistics],
+  ['providers', routes.sources.indexers.torrents.statistics],
+  ['providers/settings', routes.sources.indexers.torrents.settings],
+  ['providers/new', routes.sources.indexers.torrents.newSource],
+  ['runs', routes.sources.indexers.torrents.history],
+  ['remotes', routes.sources.remoteCatalogs.statistics],
+  ['remotes/settings', routes.sources.remoteCatalogs.settings],
+  ['remotes/history', routes.sources.remoteCatalogs.history],
+  ['sharing/remotes', routes.sources.remoteCatalogs.settings],
+  ['files', routes.sources.files.statistics],
+  ['files/results', routes.sources.files.explorer],
+  ['torrents', routes.sources.files.explorer],
+  ['trending', routes.browse.trending],
+  ['search', routes.browse.search],
+  ['search/torrents', routes.browse.searchTorrents],
+  ['torznab', routes.connections.torznab],
+  ['addon', routes.connections.stremio.statistics],
+  ['addon/settings', routes.connections.stremio.settings],
+  ['addon/history', routes.connections.stremio.history],
+  ['sharing', routes.connections.sharedCatalogs.statistics],
+  ['sharing/settings', routes.connections.sharedCatalogs.settings],
+  ['health', routes.administration.storage.statistics],
+  ['health/settings', routes.administration.storage.settings],
+  ['security/secrets', routes.administration.security.secrets],
+  ['security/verification', routes.administration.security.limits],
+  ['security/sessions', routes.administration.security.activeSessions],
+  ['users', routes.administration.users.trusted],
+  ['trusted-users', routes.administration.users.trusted],
+  ['public-access', routes.administration.users.public],
+  ['network', routes.administration.network.incoming],
+  ['network/incoming', routes.administration.network.incoming],
+  ['network/outgoing', routes.administration.network.outgoing.proxies],
+  ['network/outgoing/routing', routes.administration.network.outgoing.routing],
+  ['network/proxies', routes.administration.network.outgoing.proxies],
+  ['network/routing', routes.administration.network.outgoing.routing],
+  ['logs', routes.administration.logs],
+  ['schedules', routes.sources.indexers.torrents.settings],
+  ['settings', routes.sources.indexers.torrents.settings],
+]
+
+const paramRedirects: readonly (readonly [string, (id: string) => string])[] = [
+  ['providers/id/:id', sourceSettingsPath],
+  ['providers/:id', sourceSettingsPath],
+  ['runs/:id', (id) => runDetailPath(id)],
+  ['raw/:id', rawRecordPath],
+  ['pages/:id', rawPagePath],
+  ['remotes/history/:id', (id) => runDetailPath(id, true)],
+  ['search/:id', (id) => `${routes.browse.search}/${encodeURIComponent(id)}`],
+  ['addon/history/:id', stremioRequestPath],
+]
+
 function PreserveRedirect({ to }: { to: string }) {
   const { search, hash, state } = useLocation()
   return <Navigate to={`${to}${search}${hash}`} state={state} replace />
@@ -686,153 +760,23 @@ const router = createBrowserRouter(
         <Route path={routes.administration.logs} element={<LogsPage />} />
 
         {/* Canonical group/section entry redirects */}
-        <Route
-          path="sources"
-          element={<PreserveRedirect to={routes.sources.indexers.torrents.statistics} />}
-        />
-        <Route
-          path="sources/indexers"
-          element={<PreserveRedirect to={routes.sources.indexers.torrents.statistics} />}
-        />
-        <Route
-          path="sources/indexers/torrents"
-          element={<PreserveRedirect to={routes.sources.indexers.torrents.statistics} />}
-        />
-        <Route
-          path="sources/remote-catalogs"
-          element={<PreserveRedirect to={routes.sources.remoteCatalogs.statistics} />}
-        />
-        <Route
-          path="sources/files"
-          element={<PreserveRedirect to={routes.sources.files.statistics} />}
-        />
-        <Route
-          path="sources/files/results"
-          element={<PreserveRedirect to={routes.sources.files.explorer} />}
-        />
-        <Route
-          path="metadata/catalogs"
-          element={<PreserveRedirect to={routes.metadata.catalogs.videos.statistics} />}
-        />
-        {(['videos', 'games', 'software', 'music', 'books'] as const).map((section) => (
+        {/* Canonical root redirects and legacy bookmark redirects (preserving search, hash, and state) */}
+        {staticRedirects.map(([path, to]) => (
+          <Route key={`redirect-${path}`} path={path} element={<PreserveRedirect to={to} />} />
+        ))}
+        {paramRedirects.map(([path, build]) => (
           <Route
-            key={`catalog-root-${section}`}
-            path={`metadata/catalogs/${section}`}
-            element={<PreserveRedirect to={metadataSections[section].statistics} />}
+            key={`param-redirect-${path}`}
+            path={path}
+            element={<LegacyParamRedirect build={build} />}
           />
         ))}
-        <Route path="metadata/identification" element={<LegacyIdentificationRoot />} />
-        <Route
-          path="metadata/identification/matches"
-          element={<PreserveRedirect to={identificationResultsPath} />}
-        />
-        <Route path="debrid" element={<PreserveRedirect to={routes.debrid.statistics} />} />
-        <Route path="browse" element={<PreserveRedirect to={routes.browse.trending} />} />
-        <Route path="connections" element={<PreserveRedirect to={routes.connections.torznab} />} />
-        <Route
-          path="connections/stremio"
-          element={<PreserveRedirect to={routes.connections.stremio.statistics} />}
-        />
-        <Route
-          path="connections/shared-catalogs"
-          element={<PreserveRedirect to={routes.connections.sharedCatalogs.statistics} />}
-        />
-        <Route
-          path="connections/alerts"
-          element={<PreserveRedirect to={routes.connections.alerts.active} />}
-        />
-        <Route path="alerts" element={<PreserveRedirect to={routes.connections.alerts.active} />} />
-        <Route
-          path="administration"
-          element={<PreserveRedirect to={routes.administration.security.secrets} />}
-        />
-        <Route path="administration/security" element={<LegacySecuritySettings />} />
-        <Route
-          path="administration/security/sessions"
-          element={<PreserveRedirect to={routes.administration.security.activeSessions} />}
-        />
-        <Route
-          path="administration/network"
-          element={<PreserveRedirect to={routes.administration.network.incoming} />}
-        />
-        <Route
-          path="administration/network/outgoing"
-          element={<PreserveRedirect to={routes.administration.network.outgoing.proxies} />}
-        />
-        <Route
-          path="administration/users"
-          element={<PreserveRedirect to={routes.administration.users.trusted} />}
-        />
-        <Route
-          path="administration/storage"
-          element={<PreserveRedirect to={routes.administration.storage.statistics} />}
-        />
-
-        {/* Legacy bookmark redirects (preserving search, hash, and history state) */}
-        <Route
-          path="indexers"
-          element={<PreserveRedirect to={routes.sources.indexers.torrents.statistics} />}
-        />
-        <Route
-          path="providers"
-          element={<PreserveRedirect to={routes.sources.indexers.torrents.statistics} />}
-        />
-        <Route
-          path="providers/settings"
-          element={<PreserveRedirect to={routes.sources.indexers.torrents.settings} />}
-        />
-        <Route
-          path="providers/new"
-          element={<PreserveRedirect to={routes.sources.indexers.torrents.newSource} />}
-        />
-        <Route
-          path="providers/id/:id"
-          element={<LegacyParamRedirect build={sourceSettingsPath} />}
-        />
-        <Route path="providers/:id" element={<LegacyParamRedirect build={sourceSettingsPath} />} />
-        <Route
-          path="runs"
-          element={<PreserveRedirect to={routes.sources.indexers.torrents.history} />}
-        />
-        <Route
-          path="runs/:id"
-          element={<LegacyParamRedirect build={(id) => runDetailPath(id)} />}
-        />
-        <Route path="raw" element={<LegacyRawHistory />} />
-        <Route path="raw/:id" element={<LegacyParamRedirect build={rawRecordPath} />} />
-        <Route path="pages/:id" element={<LegacyParamRedirect build={rawPagePath} />} />
-        <Route
-          path="remotes"
-          element={<PreserveRedirect to={routes.sources.remoteCatalogs.statistics} />}
-        />
-        <Route
-          path="remotes/settings"
-          element={<PreserveRedirect to={routes.sources.remoteCatalogs.settings} />}
-        />
-        <Route
-          path="remotes/history"
-          element={<PreserveRedirect to={routes.sources.remoteCatalogs.history} />}
-        />
-        <Route
-          path="remotes/history/:id"
-          element={<LegacyParamRedirect build={(id) => runDetailPath(id, true)} />}
-        />
-        <Route
-          path="sharing/remotes"
-          element={<PreserveRedirect to={routes.sources.remoteCatalogs.settings} />}
-        />
-        <Route path="files" element={<PreserveRedirect to={routes.sources.files.statistics} />} />
-        <Route
-          path="files/results"
-          element={<PreserveRedirect to={routes.sources.files.explorer} />}
-        />
-        <Route path="torrents" element={<PreserveRedirect to={routes.sources.files.explorer} />} />
-        <Route path="metadata" element={<LegacyMetadata view="statistics" />} />
-        <Route path="metadata/settings" element={<LegacyMetadata view="settings" />} />
-        <Route path="metadata/history" element={<LegacyMetadata view="history" />} />
-        <Route path="metadata/history/:id" element={<OperationDetailPage section="metadata" />} />
         {(['videos', 'games', 'software', 'music', 'books'] as const).map((section) => (
-          <React.Fragment key={`legacy-metadata-${section}`}>
+          <React.Fragment key={`metadata-redirects-${section}`}>
+            <Route
+              path={`metadata/catalogs/${section}`}
+              element={<PreserveRedirect to={metadataSections[section].statistics} />}
+            />
             <Route
               path={`metadata/${section}`}
               element={<PreserveRedirect to={metadataSections[section].statistics} />}
@@ -855,118 +799,21 @@ const router = createBrowserRouter(
             />
           </React.Fragment>
         ))}
-        <Route path="trending" element={<PreserveRedirect to={routes.browse.trending} />} />
-        <Route path="search" element={<PreserveRedirect to={routes.browse.search} />} />
-        <Route
-          path="search/torrents"
-          element={<PreserveRedirect to={routes.browse.searchTorrents} />}
-        />
-        <Route
-          path="search/:id"
-          element={
-            <LegacyParamRedirect
-              build={(id) => `${routes.browse.search}/${encodeURIComponent(id)}`}
-            />
-          }
-        />
-        <Route path="torznab" element={<PreserveRedirect to={routes.connections.torznab} />} />
-        <Route
-          path="addon"
-          element={<PreserveRedirect to={routes.connections.stremio.statistics} />}
-        />
-        <Route
-          path="addon/settings"
-          element={<PreserveRedirect to={routes.connections.stremio.settings} />}
-        />
-        <Route
-          path="addon/history"
-          element={<PreserveRedirect to={routes.connections.stremio.history} />}
-        />
-        <Route
-          path="addon/history/:id"
-          element={<LegacyParamRedirect build={stremioRequestPath} />}
-        />
-        <Route
-          path="sharing"
-          element={<PreserveRedirect to={routes.connections.sharedCatalogs.statistics} />}
-        />
-        <Route
-          path="sharing/settings"
-          element={<PreserveRedirect to={routes.connections.sharedCatalogs.settings} />}
-        />
-        <Route
-          path="health"
-          element={<PreserveRedirect to={routes.administration.storage.statistics} />}
-        />
-        <Route
-          path="health/settings"
-          element={<PreserveRedirect to={routes.administration.storage.settings} />}
-        />
+        <Route path="metadata/identification" element={<LegacyIdentificationRoot />} />
+        <Route path="administration/security" element={<LegacySecuritySettings />} />
+        <Route path="raw" element={<LegacyRawHistory />} />
+        <Route path="metadata" element={<LegacyMetadata view="statistics" />} />
+        <Route path="metadata/settings" element={<LegacyMetadata view="settings" />} />
+        <Route path="metadata/history" element={<LegacyMetadata view="history" />} />
+        <Route path="metadata/history/:id" element={<OperationDetailPage section="metadata" />} />
         <Route path="security" element={<LegacySecuritySettings />} />
         <Route path="secrets" element={<LegacySecuritySettings />} />
-        <Route
-          path="security/secrets"
-          element={<PreserveRedirect to={routes.administration.security.secrets} />}
-        />
         <Route path="security/limits" element={<LegacySecurityLimits />} />
         <Route path="security/settings" element={<LegacySecurityLimits />} />
-        <Route
-          path="security/verification"
-          element={<PreserveRedirect to={routes.administration.security.limits} />}
-        />
-        <Route
-          path="security/sessions"
-          element={<PreserveRedirect to={routes.administration.security.activeSessions} />}
-        />
-        <Route
-          path="users"
-          element={<PreserveRedirect to={routes.administration.users.trusted} />}
-        />
-        <Route
-          path="trusted-users"
-          element={<PreserveRedirect to={routes.administration.users.trusted} />}
-        />
-        <Route
-          path="public-access"
-          element={<PreserveRedirect to={routes.administration.users.public} />}
-        />
         <Route path="public-access/limits" element={<LegacyPublicLimits />} />
-        <Route
-          path="network"
-          element={<PreserveRedirect to={routes.administration.network.incoming} />}
-        />
-        <Route
-          path="network/incoming"
-          element={<PreserveRedirect to={routes.administration.network.incoming} />}
-        />
-        <Route
-          path="network/outgoing"
-          element={<PreserveRedirect to={routes.administration.network.outgoing.proxies} />}
-        />
-        <Route
-          path="network/outgoing/routing"
-          element={<PreserveRedirect to={routes.administration.network.outgoing.routing} />}
-        />
-        <Route
-          path="network/proxies"
-          element={<PreserveRedirect to={routes.administration.network.outgoing.proxies} />}
-        />
-        <Route
-          path="network/routing"
-          element={<PreserveRedirect to={routes.administration.network.outgoing.routing} />}
-        />
         <Route path="network/limits" element={<LegacyPublicLimits />} />
-        <Route path="logs" element={<PreserveRedirect to={routes.administration.logs} />} />
         <Route path="notifications" element={<LegacyActivity />} />
         <Route path="webhooks" element={<LegacyActivity />} />
-        <Route
-          path="schedules"
-          element={<PreserveRedirect to={routes.sources.indexers.torrents.settings} />}
-        />
-        <Route
-          path="settings"
-          element={<PreserveRedirect to={routes.sources.indexers.torrents.settings} />}
-        />
         <Route path="import-settings" element={<LegacyImportSettings />} />
 
         <Route

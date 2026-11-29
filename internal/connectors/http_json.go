@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -283,16 +284,7 @@ func (c *httpJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMessag
 		page.Metadata["http_status"] = response.StatusCode
 	}
 	fail := func(err error, reasons ...string) (model.Page, error) {
-		failure := safeFailure(err, "parse")
-		page.Error = failure.Error()
-		page.Metadata["failure_code"] = FailureCode(failure)
-		if len(reasons) > 0 && FailureReasonMessage(reasons[0]) != "" {
-			page.Metadata["failure_reason"] = reasons[0]
-			page.Error = FailureReasonMessage(reasons[0])
-		}
-		SanitizeFailureDiagnostics(page.Metadata)
-		page.Done = false
-		return page, failure
+		return failPage(page, err, reasons...)
 	}
 	if page.ContentType == "" {
 		page.ContentType = "application/json"
@@ -371,7 +363,7 @@ func (c *httpJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMessag
 		}
 		next.Total = &total
 	}
-	if len(items) > int(^uint(0)>>1)-state.Offset {
+	if len(items) > math.MaxInt-state.Offset {
 		return fail(errors.New("pagination offset overflow"), "pagination_overflow")
 	}
 	next.Offset = state.Offset + len(items)
@@ -426,7 +418,7 @@ func (c *httpJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMessag
 						return fail(errors.New("next position must be a nonnegative integer"), "invalid_continuation")
 					}
 					if p.Pagination.Type == "page" {
-						if state.Page == int(^uint(0)>>1) {
+						if state.Page == math.MaxInt {
 							return fail(fmt.Errorf("%w: pagination page overflow", model.ErrStalled), "pagination_overflow")
 						}
 						if position != state.Page+1 {
@@ -463,7 +455,7 @@ func (c *httpJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMessag
 	if !page.Done && !explicitNext {
 		next.URL = ""
 		if p.Pagination.Type == "page" {
-			if state.Page == int(^uint(0)>>1) {
+			if state.Page == math.MaxInt {
 				return fail(errors.New("pagination page overflow"), "pagination_overflow")
 			}
 			next.Page = state.Page + 1
@@ -472,7 +464,7 @@ func (c *httpJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMessag
 	// A URL continuation still advances the logical page, which is checked
 	// against current_path on the following response.
 	if !page.Done && next.URL != "" && p.Pagination.Type == "page" {
-		if state.Page == int(^uint(0)>>1) {
+		if state.Page == math.MaxInt {
 			return fail(errors.New("pagination page overflow"), "pagination_overflow")
 		}
 		next.Page = state.Page + 1
@@ -599,7 +591,7 @@ func rawRequiredPointer(raw json.RawMessage, pointer string) (any, error) {
 }
 func boundedCount(value any) (int, error) {
 	n, err := integerValue(value)
-	if err != nil || n < 0 || n > int64(int(^uint(0)>>1)) {
+	if err != nil || n < 0 || n > int64(math.MaxInt) {
 		return 0, errors.New("invalid nonnegative count")
 	}
 	return int(n), nil

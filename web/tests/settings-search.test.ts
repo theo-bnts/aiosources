@@ -52,10 +52,13 @@ test('public search only includes enabled public controls and browser preference
     sources: false,
     services: ['alldebrid'],
   })
-  assert.ok(publicSettings.some((setting) => setting.id === 'visitor.stremio.ad'))
+  assert.ok(publicSettings.some((setting) => setting.id === 'visitor.debrid.ad'))
   assert.ok(
     publicSettings.every(
-      (setting) => setting.public === 'interface' || setting.public === 'stremio',
+      (setting) =>
+        setting.public === 'interface' ||
+        setting.public === 'stremio' ||
+        setting.public === 'debrid',
     ),
   )
   assert.ok(
@@ -142,25 +145,15 @@ test('instance credential settings do not offer personal keys while optional own
     announces: true,
   })
   assert.ok(entries.every((setting) => !setting.title.endsWith('API key')))
-  assert.ok(entries.some((setting) => setting.id === 'visitor.trending.announces'))
-  assert.ok(entries.some((setting) => setting.id === 'visitor.search.announces'))
-  assert.ok(entries.some((setting) => setting.id === 'visitor.stremio.announces'))
-  assert.ok(entries.some((setting) => setting.id === 'visitor.torznab.announces'))
+  assert.ok(entries.some((setting) => setting.id === 'visitor.debrid.announces'))
   assert.equal(settingByID('public.trending')?.title, 'Allow Trending')
-  assert.equal(
-    settingByID('visitor.trending.announces')?.group,
-    'Browse / Trending / Private source playback',
-  )
-  assert.equal(
-    settingByID('visitor.search.announces')?.group,
-    'Browse / Search / Private source playback',
-  )
+  assert.equal(settingByID('visitor.debrid.announces')?.group, 'Debrid / Private source playback')
   const trendingOnly = visibleSettings({
     admin: false,
     trending: true,
     search: false,
     services: ['torbox'],
   })
-  assert.ok(trendingOnly.some((setting) => setting.id === 'visitor.trending.tb'))
+  assert.ok(trendingOnly.some((setting) => setting.id === 'visitor.debrid.tb'))
   assert.ok(!trendingOnly.some((setting) => setting.public === 'search'))
 })

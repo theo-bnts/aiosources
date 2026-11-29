@@ -143,10 +143,6 @@ func (s *Service) retainedPersonalAnnounces(ctx context.Context, access model.Pu
 	return s.filterPersonalAnnounces(config, announces), nil
 }
 
-func (s *Service) PublicInstanceSearch(ctx context.Context, audience string) (*PublicInstallation, error) {
-	return s.PublicInstanceCatalog(ctx, audience, "search")
-}
-
 func (s *Service) PublicInstanceCatalog(ctx context.Context, audience, feature string) (*PublicInstallation, error) {
 	access, err := s.DB.PublicAccess(ctx)
 	if err != nil {

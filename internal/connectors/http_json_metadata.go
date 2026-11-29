@@ -100,8 +100,7 @@ func (c *metadataJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMe
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
 			return windowFail(page, httpFailure(response.StatusCode))
 		}
-		var root any
-		if err := decodeJSON(response.Body, &root); err != nil {
+		if err := validateJSONBody(response.Body); err != nil {
 			return windowFail(page, err)
 		}
 		raw, found, err := rawPointer(response.Body, recovery.DetailPath)

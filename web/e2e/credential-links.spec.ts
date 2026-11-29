@@ -35,12 +35,10 @@ test('debrid key pages are available in administrator and personal visitor forms
   const context = await browser.newContext({ baseURL: server.origin })
   const visitor = await context.newPage()
   try {
-    for (const route of ['/public', '/public/search']) {
-      await visitor.setViewportSize({ width: 390, height: 1000 })
-      await visitor.goto(route)
-      await checkLinks(visitor)
-      await expect(visitor.getByLabel('AllDebrid API key', { exact: true })).toHaveValue('')
-    }
+    await visitor.setViewportSize({ width: 390, height: 1000 })
+    await visitor.goto('/public/debrid')
+    await checkLinks(visitor)
+    await expect(visitor.getByLabel('AllDebrid API key', { exact: true })).toHaveValue('')
   } finally {
     await context.close()
   }

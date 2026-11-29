@@ -45,29 +45,47 @@ func (p *ProviderHTTP) dlInfo(ctx context.Context, key, id, hash string) (dlTorr
 	return dlTorrent{}, newProviderError("not_found", "")
 }
 
-func dlFiles(item dlTorrent, readyOnly bool) ([]model.AIOFile, error) {
+func dlParseFiles(item dlTorrent) (all, ready []model.AIOFile, err error) {
 	if item.Zip || item.Files == nil || len(item.Files) > 10000 {
-		return nil, ErrInvalidResponse
+		return nil, nil, ErrInvalidResponse
 	}
-	out := []model.AIOFile{}
+	all = make([]model.AIOFile, 0, len(item.Files))
+	ready = make([]model.AIOFile, 0, len(item.Files))
 	for _, file := range item.Files {
 		if file.Name == "" || file.Size == nil || *file.Size < 0 || file.Percent == nil || *file.Percent < 0 || *file.Percent > 100 {
-			return nil, ErrInvalidResponse
-		}
-		if readyOnly && *file.Percent != 100 {
-			continue
+			return nil, nil, ErrInvalidResponse
 		}
 		if *file.Percent == 100 {
 			if _, err := HTTPSLink(file.URL); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
-		out = append(out, model.AIOFile{Path: file.Name, Size: *file.Size, Link: file.URL})
+		parsed := model.AIOFile{Path: file.Name, Size: *file.Size, Link: file.URL}
+		all = append(all, parsed)
+		if *file.Percent == 100 {
+			ready = append(ready, parsed)
+		}
 	}
-	if !validProviderFiles(out) {
-		return nil, ErrInvalidResponse
+	if !validProviderFiles(all) {
+		return nil, nil, ErrInvalidResponse
 	}
-	return out, nil
+	return all, ready, nil
+}
+
+// dlInspectReady reports whether a Debrid-Link torrent item has a complete,
+// fully downloadable file set suitable for a cached availability observation.
+func dlInspectReady(item dlTorrent) (files []model.AIOFile, cached, ok bool) {
+	if item.Percent == nil {
+		return nil, false, false
+	}
+	if *item.Percent != 100 {
+		return nil, false, true
+	}
+	all, ready, err := dlParseFiles(item)
+	if err != nil || len(ready) != len(all) || len(ready) == 0 {
+		return nil, false, false
+	}
+	return ready, true, true
 }
 
 func (p *ProviderHTTP) dlAdd(ctx context.Context, key, hash, source string) (dlTorrent, error) {
@@ -121,19 +139,11 @@ func (p *ProviderHTTP) DLCheck(ctx context.Context, key string, hashes []string)
 			}
 			continue
 		}
-		if item.Percent == nil {
+		files, cached, ok := dlInspectReady(item)
+		if !ok {
 			continue
 		}
-		if *item.Percent != 100 {
-			out = append(out, model.AIOAvailability{Hash: hash, Cached: false, CheckedAt: time.Now(), Shareable: true})
-			continue
-		}
-		files, err := dlFiles(item, true)
-		all, allErr := dlFiles(item, false)
-		if err != nil || allErr != nil || len(files) != len(all) || len(files) == 0 {
-			continue
-		}
-		out = append(out, model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: time.Now(), Files: files, Shareable: true})
+		out = append(out, model.AIOAvailability{Hash: hash, Cached: cached, CheckedAt: time.Now(), Files: files, Shareable: true})
 	}
 	return out, nil
 }
@@ -180,17 +190,13 @@ func (p *ProviderHTTP) dlPrepare(ctx context.Context, key, hash, magnet string, 
 		return result, ErrPending
 	}
 	stage = "file_selection"
-	all, err := dlFiles(item, false)
+	all, ready, err := dlParseFiles(item)
 	if err != nil {
 		return result, err
 	}
 	selected, ok := SelectFile(all, r)
 	if !ok {
 		return result, fileSelectionError(all, r)
-	}
-	ready, err := dlFiles(item, true)
-	if err != nil {
-		return result, err
 	}
 	if len(ready) != len(all) {
 		return result, ErrPending

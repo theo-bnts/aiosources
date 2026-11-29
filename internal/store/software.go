@@ -220,15 +220,8 @@ ON CONFLICT(source,external_id) DO UPDATE SET
 				e.Source, e.ExternalID, part, e.Name, e.Vendor, e.VendorNorm, e.ProductNorm, e.Description, e.License, e.LatestVersion, e.HomepageKey,
 				platforms, tags, languages, aliases, e.IsPlugin, e.LastModifiedAt, generation, incremental)
 		}
-		results := tx.SendBatch(ctx, batch)
-		for i := 0; i < batch.Len(); i++ {
-			if _, err = results.Exec(); err != nil {
-				_ = results.Close()
-				return databaseError("save software source batch", err)
-			}
-		}
-		if err = results.Close(); err != nil {
-			return databaseError("close software source batch", err)
+		if err = execBatch(ctx, tx, batch, "save software source batch"); err != nil {
+			return err
 		}
 	}
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.sw_sync_state SET position=position+$1,imported=imported+$2,skipped=skipped+$3 WHERE singleton`,
@@ -261,15 +254,8 @@ func (s *Store) SaveSoftwareIcons(ctx context.Context, generation int64, icons [
  ON CONFLICT(reference) DO UPDATE SET name=EXCLUDED.name,normalized=EXCLUDED.normalized,sw_seen=EXCLUDED.sw_seen`,
 				ic.Reference, ic.Name, ic.Normalized, generation)
 		}
-		results := tx.SendBatch(ctx, batch)
-		for i := 0; i < batch.Len(); i++ {
-			if _, err = results.Exec(); err != nil {
-				_ = results.Close()
-				return databaseError("save software icons", err)
-			}
-		}
-		if err = results.Close(); err != nil {
-			return databaseError("close software icons batch", err)
+		if err = execBatch(ctx, tx, batch, "save software icons"); err != nil {
+			return err
 		}
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.sw_icons WHERE sw_seen<$1`, generation); err != nil {
@@ -403,15 +389,8 @@ ON CONFLICT(software_key) DO UPDATE SET
 			nonNilStrings(item.Info.Platforms), nonNilStrings(item.Info.Tags), nonNilStrings(item.Info.Languages),
 			item.Info.NVDCPE, item.Info.WinGetID, item.Info.HomebrewCask, item.Info.IconRef, generation)
 	}
-	catRes := tx.SendBatch(ctx, catBatch)
-	for i := 0; i < catBatch.Len(); i++ {
-		if _, err = catRes.Exec(); err != nil {
-			_ = catRes.Close()
-			return databaseError("upsert sw_catalog", err)
-		}
-	}
-	if err = catRes.Close(); err != nil {
-		return databaseError("close sw_catalog batch", err)
+	if err = execBatch(ctx, tx, catBatch, "upsert sw_catalog"); err != nil {
+		return err
 	}
 
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.sw_aliases WHERE software_key=ANY($1::text[])`, keys); err != nil {
@@ -436,21 +415,12 @@ ON CONFLICT(software_key) DO UPDATE SET
 				ext.Kind, ext.Value, strings.ToLower(ext.Value), item.SoftwareKey)
 		}
 	}
-	if subBatch.Len() > 0 {
-		subRes := tx.SendBatch(ctx, subBatch)
-		for i := 0; i < subBatch.Len(); i++ {
-			if _, err = subRes.Exec(); err != nil {
-				_ = subRes.Close()
-				return databaseError("upsert software aliases/external ids", err)
-			}
-		}
-		if err = subRes.Close(); err != nil {
-			return databaseError("close software sub batch", err)
-		}
+	if err = execBatch(ctx, tx, subBatch, "upsert software aliases/external ids"); err != nil {
+		return err
 	}
 
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-		return err
+		return databaseError("lock software metadata state", err)
 	}
 
 	// Read previous aio_works for signature diffing so unchanged rows keep their revision.
@@ -492,11 +462,7 @@ ON CONFLICT(software_key) DO UPDATE SET
 		old, exists := previous[w.SoftwareKey]
 		if !exists || softwareSignature(old) != softwareSignature(w) {
 			changed = append(changed, w.SoftwareKey)
-			for _, t := range append(append([]string{}, old.Titles...), w.Titles...) {
-				if n := model.NormalizeTitle(t); n != "" {
-					changedAliases = append(changedAliases, n)
-				}
-			}
+			changedAliases = appendNormalizedAliases(changedAliases, old.Titles, w.Titles)
 		}
 	}
 
@@ -557,51 +523,25 @@ ON CONFLICT(software_key) DO UPDATE SET
 			changedSet[k] = struct{}{}
 			changedIDs = append(changedIDs, byKey[k])
 		}
-		if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_titles WHERE work_id=ANY($1::bigint[])`, changedIDs); err != nil {
-			return err
-		}
-		titleRows := []map[string]any{}
+		titleRows := []catalogTitleRow{}
 		for _, w := range works {
 			if _, ok := changedSet[w.SoftwareKey]; !ok {
 				continue
 			}
 			wid := byKey[w.SoftwareKey]
 			for _, t := range w.Titles {
-				titleRows = append(titleRows, map[string]any{"work_id": wid, "title": t, "normalized": model.NormalizeTitle(t)})
+				titleRows = append(titleRows, catalogTitleRow{WorkID: wid, Title: t, Normalized: model.NormalizeTitle(t)})
 			}
 		}
-		if len(titleRows) > 0 {
-			encoded, _ := json.Marshal(titleRows)
-			if _, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_titles SELECT * FROM jsonb_populate_recordset(NULL::aiosources.aio_titles,$1::jsonb) ON CONFLICT DO NOTHING`, encoded); err != nil {
-				return err
-			}
-		}
-		if err = queueSoftwareAliases(ctx, tx, changedIDs, changed, changedAliases); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
+		if err = replaceChangedCatalogTitles(ctx, tx, softwareProjectionTarget, changedIDs, changed, changedAliases, titleRows); err != nil {
 			return err
 		}
 	}
 	return databaseError("commit software projection chunk", tx.Commit(ctx))
 }
 
-func queueSoftwareAliases(ctx context.Context, tx pgx.Tx, workIDs []int64, keys, aliases []string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
- SELECT provider_id,source_id FROM aiosources.aio_matches WHERE work_id=ANY($1::bigint[]) OR normalized=ANY($3::text[])
- UNION SELECT provider_id,source_id FROM aiosources.aio_match_reviews WHERE active AND media_type='software' AND software_key=ANY($2::text[])
- ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, workIDs, keys, aliases)
-	return err
-}
-
 func softwareSignature(w model.AIOWork) string {
-	aliases := make([]string, 0, len(w.Titles))
-	for _, t := range w.Titles {
-		aliases = append(aliases, model.NormalizeTitle(t))
-	}
-	base := aioWorkSignature(w, aliases)
-	data, _ := json.Marshal(w.Software)
-	return base + "|" + w.DisplayTitle + "|" + w.PosterPath + "|" + string(data)
+	return catalogWorkSignature(w, true, w.Software)
 }
 
 // FinishSoftwareSync swaps/prunes stale software works and catalog rows after
@@ -760,12 +700,6 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
 	return nil
 }
 
-func (s *Store) MarkSoftwareNeedsFullImport(ctx context.Context, reason, message string, retryAt time.Time) error {
-	_, err := s.workerPool().Exec(ctx, `UPDATE aiosources.sw_sync_state SET phase='idle',needs_full_import=TRUE,recovery_reason=$1,error=$2,retry_at=$3,checked_at=now() WHERE singleton`,
-		reason, message, retryAt)
-	return databaseError("mark software recovery needed", err)
-}
-
 func (s *Store) FailSoftwareUpdate(ctx context.Context, message string, retryAt time.Time) error {
 	_, err := s.workerPool().Exec(ctx, `UPDATE aiosources.sw_sync_state SET phase='idle',error=$1,retry_at=GREATEST(COALESCE(retry_at,to_timestamp(0)),$2),checked_at=now() WHERE singleton`,
 		message, retryAt)
@@ -792,13 +726,7 @@ func (s *Store) RecordSoftwareInformationActivity(ctx context.Context, updateErr
 			level, kind, message = "warn", "software.records_skipped", "Software information updated. Deprecated or unreadable source records were skipped."
 		}
 	}
-	id, err := newRunID()
-	if err != nil {
-		return err
-	}
-	_, err = s.workerPool().Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,title,service,data) VALUES($1,$2,$3,$4,'Software information update','software',jsonb_build_object('records',$5::bigint))`,
-		"activity-"+id, level, kind, message, processed)
-	return databaseError("record software information activity", err)
+	return s.recordInformationActivity(ctx, level, kind, message, "Software information update", "software", "record software information activity", processed)
 }
 
 func (s *Store) ResetSoftwareInformation(ctx context.Context) error {

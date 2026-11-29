@@ -12,7 +12,7 @@ import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "web/public/THIRD-PARTY-NOTICES.txt"
-SNAPSHOTS = json.loads((ROOT / "licenses/upstream.json").read_text())
+SNAPSHOTS = json.loads((ROOT / "licenses/upstream.json").read_text(encoding="utf-8"))
 
 
 def snapshot_text(identity):
@@ -45,9 +45,14 @@ def modules():
     )
     decoder = json.JSONDecoder()
     found = {}
-    while result.strip():
-        value, length = decoder.raw_decode(result.lstrip())
-        result = result.lstrip()[length:]
+    pos = 0
+    length = len(result)
+    while pos < length:
+        while pos < length and result[pos].isspace():
+            pos += 1
+        if pos >= length:
+            break
+        value, pos = decoder.raw_decode(result, pos)
         module = value.get("Module")
         if not module or module.get("Main"):
             continue
@@ -58,7 +63,7 @@ def modules():
 
 
 def frontend():
-    lock = json.loads((ROOT / "web/package-lock.json").read_text())
+    lock = json.loads((ROOT / "web/package-lock.json").read_text(encoding="utf-8"))
     found = {}
     for path, entry in lock["packages"].items():
         # Vite's preload helpers and Tailwind's reset styles are emitted into
@@ -72,7 +77,7 @@ def frontend():
             if entry.get("optional"):
                 continue
             raise RuntimeError("Install locked dependencies: " + path)
-        package = json.loads(package_file.read_text())
+        package = json.loads(package_file.read_text(encoding="utf-8"))
         key = package["name"] + " " + package["version"]
         found[key] = directory
     return sorted(found.items())

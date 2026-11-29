@@ -605,3 +605,19 @@ func TestRuntimeIgnoresLegacyFilesAndRejectsLegacyDocuments(t *testing.T) {
 		t.Fatal("runtime validation accepted YAML")
 	}
 }
+
+func TestAuthHeaderRejectsCookieTransportHeaders(t *testing.T) {
+	r := openRegistry(t, t.TempDir())
+	for _, header := range []string{"Cookie", "cookie", "Set-Cookie"} {
+		raw := withFields(definition("cookie-auth"), `"auth": {"type": "header", "name": "`+header+`", "secret_ref": "key"}`)
+		result := r.Validate(raw)
+		if result.Valid {
+			t.Fatalf("registry validation accepted %q as auth header", header)
+		}
+		if result.Provider != nil {
+			if err := connectors.Validate(*result.Provider); err == nil {
+				t.Fatalf("connector validation accepted %q as auth header", header)
+			}
+		}
+	}
+}

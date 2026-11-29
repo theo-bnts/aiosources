@@ -221,10 +221,13 @@ export function CatalogPosterRail({
   useEffect(() => {
     const node = railRef.current
     if (!node) return
-    measureScroll()
     const observer = new ResizeObserver(measureScroll)
     observer.observe(node)
     return () => observer.disconnect()
+  }, [measureScroll])
+
+  useEffect(() => {
+    measureScroll()
   }, [items, hasMore, measureScroll])
 
   function scrollByDirection(direction: -1 | 1) {

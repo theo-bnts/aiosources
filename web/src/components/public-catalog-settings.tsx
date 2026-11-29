@@ -1,4 +1,3 @@
-import { ArrowClockwiseIcon, FloppyDiskIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, isRevisionConflict, queryClient, LIVE_REFRESH_INTERVAL } from '@/lib/api'
@@ -7,9 +6,8 @@ import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { CatalogDataControls, CatalogPublishedFields } from '@/components/catalog-data-controls'
 import { SourceFilter } from '@/components/source-filter'
 import { Disclosure } from '@/components/ui/disclosure'
-import { Button } from '@/components/ui/button'
 import { ErrorNotice, Loading } from '@/components/common'
-import { FormStatus } from '@/components/form-status'
+import { RevisionFormFooter } from '@/components/revision-form-footer'
 
 type Policy = {
   revision: number
@@ -56,6 +54,9 @@ export function PublicCatalogSettings() {
       setDraft(undefined)
       await queryClient.invalidateQueries({ queryKey: ['public-catalog-policy'] })
       await queryClient.invalidateQueries({ queryKey: ['public-config'] })
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: ['public-catalog-policy'] })
     },
   })
   const review = useMutation({
@@ -128,7 +129,7 @@ export function PublicCatalogSettings() {
           if (dirty && current && !conflict && !busy) save.mutate(current)
         }}
       >
-        <ErrorNotice error={query.error || save.error || review.error} />
+        <ErrorNotice error={query.error} retry={() => void query.refetch()} />
         {query.isPending ? (
           <Loading />
         ) : (
@@ -168,32 +169,21 @@ export function PublicCatalogSettings() {
                   }
                 />
               </fieldset>
-              {conflict && (
-                <div className="notice notice-warning space-y-3" role="status">
-                  <p>
-                    Shared catalog data was changed elsewhere. Review the latest settings before
-                    saving.
-                  </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => review.mutate()}
-                  >
-                    <ArrowClockwiseIcon aria-hidden="true" />
-                    {review.isPending ? 'Loading latest settings…' : 'Load latest settings'}
-                  </Button>
-                </div>
-              )}
-              <div className="flex flex-wrap items-center gap-3">
-                <Button type="submit" disabled={!dirty || conflict || busy}>
-                  <FloppyDiskIcon aria-hidden="true" />
-                  {save.isPending ? 'Saving…' : 'Save'}
-                </Button>
-                {(dirty || save.isPending || save.isSuccess) && (
-                  <FormStatus dirty={dirty} saving={save.isPending} saved={save.isSuccess} />
-                )}
-              </div>
+              <ErrorNotice error={review.error} />
+              <RevisionFormFooter
+                conflict={conflict}
+                conflictMessage="Shared catalog data was changed elsewhere. Review the latest settings before saving."
+                reloadLabel="Load latest settings"
+                reloadingLabel="Loading latest settings…"
+                reloading={review.isPending}
+                onReload={() => review.mutate()}
+                error={save.error}
+                dirty={dirty}
+                saving={save.isPending}
+                saved={save.isSuccess}
+                busy={busy}
+                showStatusAlways={false}
+              />
             </>
           )
         )}

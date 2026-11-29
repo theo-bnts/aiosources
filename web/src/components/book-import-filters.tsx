@@ -1,10 +1,8 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Switch } from '@/components/ui/switch'
-import { MultiSelect } from '@/components/ui/multi-select'
-import { Label } from '@/components/ui/label'
 import { Disclosure } from '@/components/ui/disclosure'
 import { InfoTip } from '@/components/ui/info-tip'
-import { browserLanguage, languageChoices } from '@/lib/language-preferences'
+import { CatalogLanguageFilter } from '@/components/catalog-language-filter'
 import type { Config } from '@/lib/aiosource-types'
 
 type Selection = Pick<Config, 'openlibrary_relevant_only' | 'openlibrary_languages'>
@@ -21,11 +19,6 @@ export function BookImportFilters({
   footer?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
-  const previous = useRef(
-    value.openlibrary_languages.length ? value.openlibrary_languages : [browserLanguage()],
-  )
-  if (value.openlibrary_languages.length) previous.current = value.openlibrary_languages
-  const languages = value.openlibrary_languages
   return (
     <Disclosure
       title="Catalog filters"
@@ -49,47 +42,16 @@ export function BookImportFilters({
             Availability is not guaranteed.
           </InfoTip>
         </div>
-        <div className="space-y-3">
-          <label className="flex items-center gap-3 text-sm">
-            <Switch
-              aria-label="Filter book languages"
-              checked={languages.length > 0}
-              disabled={busy}
-              onCheckedChange={(checked) =>
-                onChange({ openlibrary_languages: checked ? previous.current : [] })
-              }
-            />
-            Filter by language
-          </label>
-          <div className="field min-w-0">
-            <Label
-              htmlFor="openlibrary_languages"
-              help="A book needs one edition matching the enabled filters. Translations count. Unknown languages are excluded when language filtering is enabled."
-            >
-              Edition languages
-            </Label>
-            <MultiSelect
-              id="openlibrary_languages"
-              label="Edition languages"
-              allLabel="All languages"
-              value={languages}
-              disabled={busy || !languages.length}
-              options={languageChoices(languages)
-                .sort(
-                  (a, b) =>
-                    Number(b.value === browserLanguage()) - Number(a.value === browserLanguage()),
-                )
-                .map((option) => ({
-                  ...option,
-                  label:
-                    option.value === browserLanguage()
-                      ? `Browser language (${option.label})`
-                      : option.label,
-                }))}
-              onChange={(selected) => onChange({ openlibrary_languages: selected })}
-            />
-          </div>
-        </div>
+        <CatalogLanguageFilter
+          id="openlibrary_languages"
+          switchAriaLabel="Filter book languages"
+          switchLabel="Filter by language"
+          fieldLabel="Edition languages"
+          fieldHelp="A book needs one edition matching the enabled filters. Translations count. Unknown languages are excluded when language filtering is enabled."
+          value={value.openlibrary_languages}
+          disabled={busy}
+          onChange={(openlibrary_languages) => onChange({ openlibrary_languages })}
+        />
       </div>
       {busy && (
         <p role="status" className="help">

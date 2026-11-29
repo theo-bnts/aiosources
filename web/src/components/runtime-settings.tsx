@@ -1,13 +1,12 @@
-import { ArrowClockwiseIcon, FloppyDiskIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { runtimeSections, type RuntimeSection } from '@/lib/runtime-settings-definitions'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { api, commitRevisionQueryData, isRevisionConflict, queryClient } from '@/lib/api'
+import { useQuery } from '@tanstack/react-query'
+import { api, isRevisionConflict } from '@/lib/api'
 import { isWholeNumberString } from '@/lib/format'
+import { useRevisionSave } from '@/lib/use-revision-mutation'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { ErrorNotice, Loading } from '@/components/common'
-import { FormStatus } from '@/components/form-status'
-import { Button } from '@/components/ui/button'
+import { RevisionFormFooter } from '@/components/revision-form-footer'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Disclosure } from '@/components/ui/disclosure'
@@ -32,16 +31,11 @@ export function RuntimeSettingsPanel({
     enabled: open,
     queryFn: ({ signal }) => api<Settings>(path, { signal }),
   })
-  const save = useMutation({
-    mutationFn: (value: Settings) =>
-      api<Settings>(path, { method: 'PUT', body: JSON.stringify(value) }),
-    onMutate: () => queryClient.cancelQueries({ queryKey }),
-    onSuccess: async (result) => {
-      await commitRevisionQueryData(queryKey, result)
-      setDraft(null)
-      void queryClient.invalidateQueries({ queryKey })
-    },
-    onError: () => void queryClient.invalidateQueries({ queryKey }),
+  const save = useRevisionSave<Settings>({
+    queryKey,
+    path,
+    revisionOf: (value) => value.revision,
+    onCommitted: () => setDraft(null),
   })
   const values =
     draft?.values ??
@@ -164,41 +158,22 @@ export function RuntimeSettingsPanel({
                   )
                 })}
               </div>
-              {conflict && (
-                <div className="notice notice-warning space-y-3" role="status">
-                  <p>
-                    These settings changed elsewhere. Load the saved values before editing again.
-                  </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setDraft(null)
-                      save.reset()
-                    }}
-                  >
-                    <ArrowClockwiseIcon aria-hidden="true" />
-                    Use saved values
-                  </Button>
-                </div>
-              )}
-              {!conflict && <ErrorNotice error={save.error} />}
-              <div className="toolbar">
-                <Button type="submit" disabled={!dirty || invalid || conflict || save.isPending}>
-                  <FloppyDiskIcon aria-hidden="true" />
-                  {save.isPending ? 'Saving…' : 'Save'}
-                </Button>
-                <FormStatus
-                  dirty={dirty}
-                  saving={save.isPending}
-                  saved={save.isSuccess}
-                  message={
-                    dirty && invalid
-                      ? (relationshipIssue ?? 'Enter values within the indicated ranges.')
-                      : undefined
-                  }
-                />
-              </div>
+              <RevisionFormFooter
+                conflict={conflict}
+                conflictMessage="These settings changed elsewhere. Load the saved values before editing again."
+                reloadLabel="Use saved values"
+                onReload={() => {
+                  setDraft(null)
+                  save.reset()
+                }}
+                error={save.error}
+                hideErrorOnConflict
+                dirty={dirty}
+                invalid={invalid}
+                invalidMessage={relationshipIssue ?? 'Enter values within the indicated ranges.'}
+                saving={save.isPending}
+                saved={save.isSuccess}
+              />
             </form>
           )}
     </Disclosure>

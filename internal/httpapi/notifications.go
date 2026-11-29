@@ -241,100 +241,96 @@ func respondAlertError(w http.ResponseWriter, err error, isTV bool) {
 	}
 }
 
-func (s *server) listAdminAlerts(w http.ResponseWriter, r *http.Request) {
-	items, err := s.options.AIOSource.ReleaseAlerts(r.Context(), "", "", catalogLanguage(r))
+type alertScope struct {
+	ownerType string
+	ownerID   string
+	grant     *model.TrustedGrant
+}
+
+func adminAlertScope(_ *http.Request) alertScope {
+	return alertScope{ownerType: model.AlertOwnerAdmin}
+}
+
+func trustedAlertScope(r *http.Request) alertScope {
+	grant := trustedGrant(r)
+	return alertScope{ownerType: model.AlertOwnerTrusted, ownerID: grant.UserID, grant: &grant}
+}
+
+func (s *server) listScopedAlerts(w http.ResponseWriter, r *http.Request, ownerType, ownerID string) {
+	items, err := s.options.AIOSource.ReleaseAlerts(r.Context(), ownerType, ownerID, catalogLanguage(r))
 	if err != nil {
 		respondError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *server) createScopedAlert(w http.ResponseWriter, r *http.Request, scope alertScope) {
+	input, ok := decodeReleaseAlertInput(w, r)
+	if !ok {
+		return
+	}
+	created, err := s.options.AIOSource.CreateReleaseAlert(r.Context(), scope.ownerType, scope.ownerID, scope.grant, input, catalogLanguage(r))
+	if err != nil {
+		respondAlertError(w, err, input.Season != nil || input.Episode != nil)
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *server) updateScopedAlert(w http.ResponseWriter, r *http.Request, scope alertScope) {
+	input, ok := decodeReleaseAlertInput(w, r)
+	if !ok {
+		return
+	}
+	updated, err := s.options.AIOSource.UpdateReleaseAlert(r.Context(), r.PathValue("id"), scope.ownerType, scope.ownerID, scope.grant, input, catalogLanguage(r))
+	if err != nil {
+		respondAlertError(w, err, false)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *server) deleteScopedAlert(w http.ResponseWriter, r *http.Request, scope alertScope) {
+	revision, ok := decodeRevision(w, r)
+	if !ok {
+		return
+	}
+	if err := s.options.AIOSource.DeleteReleaseAlert(r.Context(), r.PathValue("id"), scope.ownerType, scope.ownerID, revision); err != nil {
+		respondError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) listAdminAlerts(w http.ResponseWriter, r *http.Request) {
+	s.listScopedAlerts(w, r, "", "")
 }
 
 func (s *server) createAdminAlert(w http.ResponseWriter, r *http.Request) {
-	input, ok := decodeReleaseAlertInput(w, r)
-	if !ok {
-		return
-	}
-	created, err := s.options.AIOSource.CreateReleaseAlert(r.Context(), model.AlertOwnerAdmin, "", nil, input, catalogLanguage(r))
-	if err != nil {
-		respondAlertError(w, err, input.Season != nil || input.Episode != nil)
-		return
-	}
-	writeJSON(w, http.StatusCreated, created)
+	s.createScopedAlert(w, r, adminAlertScope(r))
 }
 
 func (s *server) updateAdminAlert(w http.ResponseWriter, r *http.Request) {
-	input, ok := decodeReleaseAlertInput(w, r)
-	if !ok {
-		return
-	}
-	updated, err := s.options.AIOSource.UpdateReleaseAlert(r.Context(), r.PathValue("id"), model.AlertOwnerAdmin, "", nil, input, catalogLanguage(r))
-	if err != nil {
-		respondAlertError(w, err, false)
-		return
-	}
-	writeJSON(w, http.StatusOK, updated)
+	s.updateScopedAlert(w, r, adminAlertScope(r))
 }
 
 func (s *server) deleteAdminAlert(w http.ResponseWriter, r *http.Request) {
-	revision, ok := decodeRevision(w, r)
-	if !ok {
-		return
-	}
-	if err := s.options.AIOSource.DeleteReleaseAlert(r.Context(), r.PathValue("id"), model.AlertOwnerAdmin, "", revision); err != nil {
-		respondError(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	s.deleteScopedAlert(w, r, adminAlertScope(r))
 }
 
 func (s *server) listTrustedAlerts(w http.ResponseWriter, r *http.Request) {
-	user := currentTrustedSession(r).User
-	items, err := s.options.AIOSource.ReleaseAlerts(r.Context(), model.AlertOwnerTrusted, user.ID, catalogLanguage(r))
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	s.listScopedAlerts(w, r, model.AlertOwnerTrusted, currentTrustedSession(r).User.ID)
 }
 
 func (s *server) createTrustedAlert(w http.ResponseWriter, r *http.Request) {
-	input, ok := decodeReleaseAlertInput(w, r)
-	if !ok {
-		return
-	}
-	grant := trustedGrant(r)
-	created, err := s.options.AIOSource.CreateReleaseAlert(r.Context(), model.AlertOwnerTrusted, grant.UserID, &grant, input, catalogLanguage(r))
-	if err != nil {
-		respondAlertError(w, err, input.Season != nil || input.Episode != nil)
-		return
-	}
-	writeJSON(w, http.StatusCreated, created)
+	s.createScopedAlert(w, r, trustedAlertScope(r))
 }
 
 func (s *server) updateTrustedAlert(w http.ResponseWriter, r *http.Request) {
-	input, ok := decodeReleaseAlertInput(w, r)
-	if !ok {
-		return
-	}
-	grant := trustedGrant(r)
-	updated, err := s.options.AIOSource.UpdateReleaseAlert(r.Context(), r.PathValue("id"), model.AlertOwnerTrusted, grant.UserID, &grant, input, catalogLanguage(r))
-	if err != nil {
-		respondAlertError(w, err, false)
-		return
-	}
-	writeJSON(w, http.StatusOK, updated)
+	s.updateScopedAlert(w, r, trustedAlertScope(r))
 }
 
 func (s *server) deleteTrustedAlert(w http.ResponseWriter, r *http.Request) {
-	revision, ok := decodeRevision(w, r)
-	if !ok {
-		return
-	}
-	user := currentTrustedSession(r).User
-	if err := s.options.AIOSource.DeleteReleaseAlert(r.Context(), r.PathValue("id"), model.AlertOwnerTrusted, user.ID, revision); err != nil {
-		respondError(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	s.deleteScopedAlert(w, r, trustedAlertScope(r))
 }

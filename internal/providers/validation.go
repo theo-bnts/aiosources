@@ -527,7 +527,7 @@ func headerName(name string) bool {
 
 func managedHeader(name string) bool {
 	switch strings.ToLower(name) {
-	case "host", "content-length", "transfer-encoding", "connection", "trailer", "upgrade", "proxy-connection":
+	case "host", "content-length", "transfer-encoding", "connection", "trailer", "upgrade", "proxy-connection", "cookie", "set-cookie":
 		return true
 	}
 	return false

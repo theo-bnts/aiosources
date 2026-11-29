@@ -30,19 +30,17 @@ test('public navigation only offers enabled connections and follows policy chang
     await expect(browse).toHaveAttribute('aria-expanded', 'true')
     await expect(nav.getByRole('link', { name: 'Trending', exact: true })).toHaveCount(0)
     await expect(nav.getByRole('link', { name: 'Search', exact: true })).toBeVisible()
-    await expect(nav.getByRole('link')).toHaveText(['Search'])
+    await expect(nav.getByRole('link')).toHaveText(['Debrid', 'Search'])
     await expect(nav.getByRole('link', { name: 'Stremio', exact: true })).toHaveCount(0)
     await expect(nav.getByRole('link', { name: 'Torznab', exact: true })).toHaveCount(0)
     await expect(nav.getByRole('button', { name: 'Connections', exact: true })).toHaveCount(0)
     await expect(
       visitor.getByText('The administrator has not enabled this connection.'),
     ).toHaveCount(0)
-    await expect(
-      visitor.getByRole('button', { name: 'Start searching', exact: true }),
-    ).toBeVisible()
+    await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
     await access.getByLabel('Allow Trending', { exact: true }).check()
     await save()
-    await expect(nav.getByRole('link')).toHaveText(['Trending', 'Search'])
+    await expect(nav.getByRole('link')).toHaveText(['Debrid', 'Trending', 'Search'])
     await browse.click()
     await expect(browse).toHaveAttribute('aria-expanded', 'false')
     await browse.click()
@@ -77,7 +75,7 @@ test('public navigation only offers enabled connections and follows policy chang
     await save()
     await expect(visitor).toHaveURL(/\/public\/browse\/trending$/)
     await expect(connections).toHaveCount(0)
-    await expect(visitor.getByRole('button', { name: 'Start browsing', exact: true })).toBeVisible()
+    await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
     await visitor.setViewportSize({ width: 390, height: 844 })
     expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
@@ -88,7 +86,7 @@ test('public navigation only offers enabled connections and follows policy chang
     await access.getByLabel('Allow Trending', { exact: true }).uncheck()
     await save()
     await expect(visitor.getByRole('tab', { name: 'Trusted user', exact: true })).toBeVisible()
-    await expect(visitor.getByRole('button', { name: 'Start browsing', exact: true })).toHaveCount(
+    await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toHaveCount(
       0,
     )
   } finally {

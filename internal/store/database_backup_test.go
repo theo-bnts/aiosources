@@ -178,6 +178,41 @@ func TestDatabaseExportRestoreRollbackAndCrashRecovery(t *testing.T) {
 	if err != nil || marker != "before-mutation" {
 		t.Fatalf("expected crash recovery to reinstate before-mutation, got %q %v", marker, err)
 	}
+
+	// 7. Simulate a crash after pg_restore already recreated aiosources.schema_migrations
+	// while the uncommitted-restore sentinel table still exists in aiosources_restore_prev.
+	if _, err := db.pool.Exec(ctx, `ALTER SCHEMA aiosources RENAME TO aiosources_restore_prev;
+CREATE TABLE aiosources_restore_prev._restore_in_progress();
+CREATE SCHEMA aiosources;
+CREATE TABLE aiosources.schema_migrations(version INTEGER PRIMARY KEY,checksum TEXT NOT NULL,applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
+		t.Fatal(err)
+	}
+	db.ResetPools()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatalf("partial-restore crash recovery via Migrate failed: %v", err)
+	}
+	marker, err = db.Setting(ctx, "backup.test.marker")
+	if err != nil || marker != "before-mutation" {
+		t.Fatalf("expected partial-restore crash recovery to reinstate before-mutation, got %q %v", marker, err)
+	}
+	var sentinelLeft bool
+	if err := db.pool.QueryRow(ctx, `SELECT to_regclass('aiosources._restore_in_progress') IS NOT NULL`).Scan(&sentinelLeft); err != nil || sentinelLeft {
+		t.Fatalf("expected restore sentinel table to be removed on recovery, left=%v err=%v", sentinelLeft, err)
+	}
+}
+
+func TestTruncateUTF8(t *testing.T) {
+	// 499 ASCII bytes + a 3-byte euro sign ('€') straddling the 500-byte boundary.
+	input := strings.Repeat("a", 499) + "€tail"
+	got := truncateUTF8(input, 500)
+	if len(got) != 499 || got != strings.Repeat("a", 499) {
+		t.Fatalf("truncateUTF8 split multi-byte rune: len=%d", len(got))
+	}
+	// Invalid UTF-8 bytes are stripped cleanly.
+	invalid := "ok\xff\xfeend"
+	if got := truncateUTF8(invalid, 100); got != "okend" {
+		t.Fatalf("truncateUTF8 invalid bytes = %q, want %q", got, "okend")
+	}
 }
 
 func TestParseBackupTOCAndBuildPostgresEnv(t *testing.T) {

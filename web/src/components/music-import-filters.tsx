@@ -1,10 +1,10 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Switch } from '@/components/ui/switch'
 import { MultiSelect } from '@/components/ui/multi-select'
 import { Label } from '@/components/ui/label'
 import { Disclosure } from '@/components/ui/disclosure'
 import { InfoTip } from '@/components/ui/info-tip'
-import { browserLanguage, languageChoices } from '@/lib/language-preferences'
+import { CatalogLanguageFilter } from '@/components/catalog-language-filter'
 import type { Config } from '@/lib/aiosource-types'
 
 type Selection = Pick<
@@ -36,11 +36,6 @@ export function MusicImportFilters({
   footer?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
-  const previousLanguages = useRef(
-    value.musicbrainz_languages.length ? value.musicbrainz_languages : [browserLanguage()],
-  )
-  if (value.musicbrainz_languages.length) previousLanguages.current = value.musicbrainz_languages
-  const languages = value.musicbrainz_languages
   const types = value.musicbrainz_types.length ? value.musicbrainz_types : ['album', 'ep', 'single']
   return (
     <Disclosure
@@ -116,47 +111,16 @@ export function MusicImportFilters({
             }
           />
         </div>
-        <div className="space-y-3">
-          <label className="flex items-center gap-3 text-sm">
-            <Switch
-              aria-label="Filter music languages"
-              checked={languages.length > 0}
-              disabled={busy}
-              onCheckedChange={(checked) =>
-                onChange({ musicbrainz_languages: checked ? previousLanguages.current : [] })
-              }
-            />
-            Filter by release language
-          </label>
-          <div className="field min-w-0">
-            <Label
-              htmlFor="musicbrainz_languages"
-              help="A release group needs at least one release in the selected languages (or marked instrumental/no linguistic content when matching). Leave disabled to keep all music regardless of language."
-            >
-              Release languages
-            </Label>
-            <MultiSelect
-              id="musicbrainz_languages"
-              label="Release languages"
-              allLabel="All languages"
-              value={languages}
-              disabled={busy || !languages.length}
-              options={languageChoices(languages)
-                .sort(
-                  (a, b) =>
-                    Number(b.value === browserLanguage()) - Number(a.value === browserLanguage()),
-                )
-                .map((option) => ({
-                  ...option,
-                  label:
-                    option.value === browserLanguage()
-                      ? `Browser language (${option.label})`
-                      : option.label,
-                }))}
-              onChange={(selected) => onChange({ musicbrainz_languages: selected })}
-            />
-          </div>
-        </div>
+        <CatalogLanguageFilter
+          id="musicbrainz_languages"
+          switchAriaLabel="Filter music languages"
+          switchLabel="Filter by release language"
+          fieldLabel="Release languages"
+          fieldHelp="A release group needs at least one release in the selected languages (or marked instrumental/no linguistic content when matching). Leave disabled to keep all music regardless of language."
+          value={value.musicbrainz_languages}
+          disabled={busy}
+          onChange={(musicbrainz_languages) => onChange({ musicbrainz_languages })}
+        />
       </div>
       {busy && (
         <p role="status" className="help">

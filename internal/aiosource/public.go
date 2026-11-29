@@ -241,16 +241,18 @@ func (s *Service) createPublicInstallation(ctx context.Context, audience string,
 	if err != nil {
 		return "", err
 	}
-	if !access.Enabled || stremio && !access.StremioEnabled || !stremio && !access.Allows("browse") {
+	allowsCredentials := access.Allows("browse") || access.Allows("stremio") || access.Allows("torznab")
+	if !access.Enabled || stremio && !access.StremioEnabled || !stremio && !allowsCredentials {
 		return "", model.ErrNotFound
 	}
-	if (!access.UseInstanceDebrid && !validPublicKeys(keys) || len(keys) > 0 && !validPublicKeys(keys)) || audience == "" {
+	missingKeys := !access.UseInstanceDebrid && !validPublicKeys(keys) && (stremio || len(announces) == 0)
+	if missingKeys || len(keys) > 0 && !validPublicKeys(keys) || audience == "" {
 		return "", model.ErrInvalid
 	}
 	if err = s.validatePublicAnnounces(ctx, access, announces); err != nil {
 		return "", err
 	}
-	if !access.UseInstanceDebrid {
+	if !access.UseInstanceDebrid && len(keys) > 0 {
 		if err = s.validateServiceKeys(ctx, keys); err != nil {
 			return "", err
 		}
@@ -264,7 +266,8 @@ func (s *Service) createPublicInstallation(ctx context.Context, audience string,
 	if !latest.Enabled || latest.Generation != access.Generation {
 		return "", model.ErrNotFound
 	}
-	if stremio && (!latest.StremioEnabled || latest.StremioGeneration != access.StremioGeneration) || !stremio && !latest.Allows("browse") {
+	latestAllowsCredentials := latest.Allows("browse") || latest.Allows("stremio") || latest.Allows("torznab")
+	if stremio && (!latest.StremioEnabled || latest.StremioGeneration != access.StremioGeneration) || !stremio && !latestAllowsCredentials {
 		return "", model.ErrNotFound
 	}
 	if err = s.validatePublicAnnounces(ctx, latest, announces); err != nil {
@@ -495,10 +498,6 @@ func (s *Service) publicServiceAvailability(ctx context.Context, c model.AIOConf
 	return states, nil
 }
 
-func (s *Service) checkPublicTorBox(ctx context.Context, key, resource string, hashes []string) error {
-	_, err := s.checkPublicService(ctx, "torbox", key, resource, hashes)
-	return err
-}
 func (p *ProviderHTTP) ValidateKey(ctx context.Context, service, key string) error {
 	path := "user/me?settings=false"
 	if service == "alldebrid" {

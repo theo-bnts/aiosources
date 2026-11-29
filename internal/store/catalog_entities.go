@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -92,7 +93,7 @@ ORDER BY c.changed_tx,c.kind||':'||c.identity LIMIT $8`, state.AuxLow, state.Aux
 			row := tx.QueryRow(ctx, `SELECT `+aioWorkColumns+`,w.updated_at FROM aiosources.aio_works w WHERE w.media_type=split_part($1,':',1) AND w.tmdb_id=split_part($1,':',2) AND w.catalog_import_source=''`, e.key)
 			w, err := scanAIOWork(row, &updated)
 			if err != nil {
-				if err == pgx.ErrNoRows {
+				if errors.Is(err, pgx.ErrNoRows) {
 					state.AuxAfter, state.AuxIdentity = e.tx, e.kind+":"+e.key
 					continue
 				}

@@ -42,9 +42,22 @@ test('public access preserves the access proxy cookie without an administrator s
       }
     }
     if (url.pathname.startsWith('/api/public/')) publicRequests.push(url.pathname)
-    if (url.pathname === '/api/public/install') {
+    if (url.pathname === '/api/public/credentials') {
       expect(request.postDataJSON()).toEqual({
         services: { torbox: 'synthetic-visitor-key' },
+      })
+      return route.fulfill({
+        json: {
+          credential: 'synthetic-browser-credential-without-personal-data-012345',
+          services: ['torbox'],
+          manifest_url: '',
+        },
+      })
+    }
+    if (url.pathname === '/api/public/install') {
+      expect(request.postDataJSON()).toEqual({
+        services: {},
+        credential: 'synthetic-browser-credential-without-personal-data-012345',
         preferences: { language: 'en', mode: 'all' },
       })
       return route.fulfill({
@@ -59,18 +72,23 @@ test('public access preserves the access proxy cookie without an administrator s
   })
   try {
     await visitor.goto('/')
-    await expect(
-      visitor.getByRole('heading', { name: 'Connect your debrid services' }),
-    ).toBeVisible()
+    await expect(visitor.getByRole('heading', { name: 'Create installation link' })).toBeVisible()
     await expect(visitor.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible()
     await expect(visitor.getByRole('link', { name: 'Login', exact: true })).toBeVisible()
+    await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
     await visitor.getByLabel('TorBox API key', { exact: true }).fill('synthetic-visitor-key')
+    await visitor.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(visitor.getByLabel('TorBox API key', { exact: true })).toHaveValue('')
+    await visitor
+      .getByRole('navigation', { name: 'Main navigation' })
+      .getByRole('link', { name: 'Stremio', exact: true })
+      .click()
     await visitor.getByRole('button', { name: 'Create installation link' }).click()
     await expect(visitor.getByLabel('Manifest URL', { exact: true })).toHaveValue(
       `${server.origin}/public/stremio/synthetic-encrypted-link/manifest.json`,
     )
-    await expect(visitor.getByLabel('TorBox API key', { exact: true })).toHaveValue('')
     expect(publicRequests).toContain('/api/public/config')
+    expect(publicRequests).toContain('/api/public/credentials')
     expect(publicRequests).toContain('/api/public/install')
     expect(rejected).toBe(0)
     expect((await context.cookies()).map((cookie) => cookie.name)).toEqual(['CF_Authorization'])
@@ -105,11 +123,20 @@ test('public access is opt-in and visitors get a private link without administra
   await context.route('**/*', async (route) => {
     const url = new URL(route.request().url())
     if (url.origin !== server.origin) return route.abort('blockedbyclient')
-    if (url.pathname === '/api/public/install') {
+    if (url.pathname === '/api/public/credentials') {
       submissions++
       const body = route.request().postDataJSON()
       expect(Object.keys(body.services)).toEqual(['torbox'])
       expect(body.services.torbox === 'synthetic-visitor-key').toBe(true)
+      return route.fulfill({
+        json: {
+          credential: 'synthetic-browser-credential-without-personal-data-012345',
+          services: ['torbox'],
+          manifest_url: '',
+        },
+      })
+    }
+    if (url.pathname === '/api/public/install') {
       return route.fulfill({
         json: {
           credential: 'synthetic-browser-credential-without-personal-data-012345',
@@ -122,27 +149,31 @@ test('public access is opt-in and visitors get a private link without administra
   })
   try {
     await visitor.goto('/')
-    await expect(
-      visitor.getByRole('heading', { name: 'Connect your debrid services' }),
-    ).toBeVisible()
+    await expect(visitor.getByRole('heading', { name: 'Create installation link' })).toBeVisible()
     await expect(visitor.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible()
     await expect(visitor.getByRole('link', { name: 'Login', exact: true })).toBeVisible()
+    await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
     await expect(visitor.getByLabel('AllDebrid API key', { exact: true })).toHaveAttribute(
       'type',
       'password',
     )
     const key = visitor.getByLabel('TorBox API key', { exact: true })
     await expect(key).toHaveAttribute('type', 'password')
-    await visitor.getByRole('button', { name: 'Create installation link' }).click()
+    await visitor.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(visitor.getByRole('alert')).toContainText('Enter at least one service key.')
     expect(submissions).toBe(0)
     await key.fill('synthetic-visitor-key')
+    await visitor.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(key).toHaveValue('')
+    expect(submissions).toBe(1)
+    await visitor
+      .getByRole('navigation', { name: 'Main navigation' })
+      .getByRole('link', { name: 'Stremio', exact: true })
+      .click()
     await visitor.getByRole('button', { name: 'Create installation link' }).click()
     await expect(visitor.getByLabel('Manifest URL', { exact: true })).toHaveValue(
       `${server.origin}/public/stremio/synthetic-encrypted-link/manifest.json`,
     )
-    await expect(key).toHaveValue('')
-    expect(submissions).toBe(1)
     const stored = await visitor.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
     expect(stored.includes('synthetic-visitor-key')).toBe(false)
     expect(stored.includes('synthetic-encrypted-link')).toBe(false)

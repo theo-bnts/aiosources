@@ -500,7 +500,7 @@ func (s *Service) fetchReplicationPacket(ctx context.Context, h *operationHistor
 		}
 		if res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
 			wait := metadataRetryAfter(res.Header.Get("Retry-After"), time.Duration(max(1, policy["request_retry_seconds"]))*time.Second, time.Now())
-			res.Body.Close()
+			drainAndClose(res.Body)
 			if wait > time.Minute || attempt >= attempts-1 {
 				return music.ReplicationPacket{}, res.StatusCode, wait, nil
 			}
@@ -510,7 +510,7 @@ func (s *Service) fetchReplicationPacket(ctx context.Context, h *operationHistor
 			continue
 		}
 		if res.StatusCode != http.StatusOK {
-			res.Body.Close()
+			drainAndClose(res.Body)
 			return music.ReplicationPacket{}, res.StatusCode, 0, nil
 		}
 		packet, parseErr := music.ParseReplicationPacket(ctx, io.LimitReader(res.Body, 128<<20), includeCovers)

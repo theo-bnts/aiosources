@@ -2,6 +2,7 @@ import { Suspense, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { ActiveAlertsPage } from '@/lib/route-prefetch'
 import { resolveVisitorSection, useVisitorConfig } from './public-connection-fields'
+import { PublicDebridEntry } from './public-debrid-entry'
 import { PublicSharedCatalogEntry } from './public-shared-catalog-entry'
 import { PublicStremioEntry } from './public-entry'
 import { PublicTorznabEntry } from './public-torznab-entry'
@@ -46,6 +47,7 @@ export function TrustedEntry({ layout }: { layout: (children: ReactNode) => Reac
         replace
       />
     )
+  if (section === 'debrid') return layout(<PublicDebridEntry info={access} />)
   if (section === 'search' || section === 'trending')
     return layout(<PublicSearchEntry info={access} />)
   if (section === 'catalog')

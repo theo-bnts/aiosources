@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"regexp"
 	"strconv"
 	"strings"
@@ -17,6 +18,16 @@ import (
 func itoa64(n int64) string       { return strconv.FormatInt(n, 10) }
 func strconvPair(a, b int) string { return strconv.Itoa(a) + ":" + strconv.Itoa(b) }
 func fingerprint(s string) string { v := sha256.Sum256([]byte(s)); return hex.EncodeToString(v[:]) }
+
+// drainAndClose discards up to 4 KiB of unread error response body before
+// closing so HTTP/1.1 persistent connections can be reused cleanly.
+func drainAndClose(body io.ReadCloser) {
+	if body == nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(body, 4096))
+	_ = body.Close()
+}
 
 var hashRE = regexp.MustCompile(`^[a-fA-F0-9]{40}$`)
 

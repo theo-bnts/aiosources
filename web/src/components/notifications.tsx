@@ -60,7 +60,12 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
               }}
               className="relative rounded-md bg-card outline-none"
             >
-              <ErrorNotice error={issue.error} retry={issue.retry} presentation="notification" />
+              <ErrorNotice
+                error={issue.error}
+                retry={issue.retry}
+                retryLabel={issue.retryLabel}
+                presentation="notification"
+              />
               <Toast.Close asChild>
                 <Button
                   variant="ghost"

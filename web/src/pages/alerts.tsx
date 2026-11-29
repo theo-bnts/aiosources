@@ -27,9 +27,9 @@ import {
   type NotificationChannel,
   type NotificationChannelSummary,
   type NotificationChannelType,
-  type ReleaseAlert,
 } from '@/lib/notification-types'
 import { useNotification } from '@/lib/notifications'
+import { useReleaseAlerts } from '@/lib/use-release-alerts'
 import { routes } from '@/lib/routes'
 import { useSourceNames } from '@/lib/source-names'
 import type { Items } from '@/lib/types'
@@ -100,6 +100,20 @@ function channelSummaryLine(channel: NotificationChannel): string {
   }
 }
 
+function channelBody(channel: NotificationChannel, enabled = channel.enabled) {
+  return JSON.stringify({
+    name: channel.name,
+    type: channel.type,
+    enabled,
+    is_default: channel.is_default,
+    allow_trusted: channel.allow_trusted,
+    config: channel.config,
+    secret_ref: channel.secret_ref ?? '',
+    header_secret_ref: channel.header_secret_ref ?? '',
+    revision: channel.revision,
+  })
+}
+
 export function ActiveAlertsPage({
   trusted = false,
   trustedInfo,
@@ -113,16 +127,11 @@ export function ActiveAlertsPage({
   const sourceName = (id: string) =>
     trusted ? trustedInfo?.sources?.find((s) => s.id === id)?.name || id : privateSourceName(id)
 
-  const alertsKey = trusted ? ['trusted-alerts'] : ['alerts']
   const channelsKey = trusted ? ['trusted-notification-channels'] : ['notification-channels']
 
-  const alertsQuery = useQuery({
-    queryKey: [...alertsKey, language],
-    queryFn: ({ signal }) =>
-      api<Items<ReleaseAlert>>(
-        `${trusted ? '/trusted/alerts' : '/alerts'}?language=${encodeURIComponent(language)}`,
-        { signal },
-      ),
+  const alertsQuery = useReleaseAlerts({
+    trusted,
+    language,
     refetchInterval: AUTO_REFRESH_INTERVAL,
   })
 
@@ -178,6 +187,9 @@ export function ActiveAlertsPage({
       )}
 
       <ErrorNotice error={alertsQuery.error} retry={() => void alertsQuery.refetch()} />
+      {trusted && (
+        <ErrorNotice error={channelsQuery.error} retry={() => void channelsQuery.refetch()} />
+      )}
 
       {alertsQuery.isPending ? (
         <Loading label="Loading release alerts" />
@@ -261,17 +273,7 @@ export function NotificationChannelsPage() {
     mutationFn: ({ channel, enabled }: { channel: NotificationChannel; enabled: boolean }) =>
       api<NotificationChannel>(`/notifications/channels/${encodeURIComponent(channel.id)}`, {
         method: 'PUT',
-        body: JSON.stringify({
-          name: channel.name,
-          type: channel.type,
-          enabled,
-          is_default: channel.is_default,
-          allow_trusted: channel.allow_trusted,
-          config: channel.config,
-          secret_ref: channel.secret_ref ?? '',
-          header_secret_ref: channel.header_secret_ref ?? '',
-          revision: channel.revision,
-        }),
+        body: channelBody(channel, enabled),
       }),
     onSuccess: refresh,
   })
@@ -446,17 +448,7 @@ function ChannelEditorDialog({
         `/notifications/channels${original.id ? '/' + encodeURIComponent(original.id) : ''}`,
         {
           method: original.id ? 'PUT' : 'POST',
-          body: JSON.stringify({
-            name: value.name,
-            type: value.type,
-            enabled: value.enabled,
-            is_default: value.is_default,
-            allow_trusted: value.allow_trusted,
-            config: value.config,
-            secret_ref: value.secret_ref ?? '',
-            header_secret_ref: value.header_secret_ref ?? '',
-            revision: value.revision,
-          }),
+          body: channelBody(value),
         },
       ),
     onSuccess: async () => {

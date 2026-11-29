@@ -30,6 +30,7 @@ const (
 	catalogEntityIndexLockID  int32 = 8
 	catalogPolicyLockID       int32 = 9
 	trendingSnapshotLockID    int32 = 10
+	databaseRestoreLockID     int32 = 11
 )
 
 const applicationSchema = "aiosources"
@@ -92,6 +93,14 @@ func (s *Store) Migrate(ctx context.Context) error {
 }
 
 func (s *Store) migrateThrough(ctx context.Context, version int) error {
+	return s.migrateVersion(ctx, version, true)
+}
+
+func (s *Store) migrateRestoredSchema(ctx context.Context) error {
+	return s.migrateVersion(ctx, LatestSchemaVersion(), false)
+}
+
+func (s *Store) migrateVersion(ctx context.Context, version int, recoverRestore bool) error {
 	if version < minimumSchemaVersion || version > LatestSchemaVersion() {
 		return errUpgradeRequired
 	}
@@ -103,8 +112,10 @@ func (s *Store) migrateThrough(ctx context.Context, version int) error {
 	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1,$2)", migrationLockNamespace, migrationLockID); err != nil {
 		return databaseError("lock schema migration", err)
 	}
-	if err = recoverInterruptedDatabaseRestore(ctx, tx); err != nil {
-		return err
+	if recoverRestore {
+		if err = recoverInterruptedDatabaseRestore(ctx, tx); err != nil {
+			return err
+		}
 	}
 	var metadata, occupied, firstGeneration bool
 	if err = tx.QueryRow(ctx, `SELECT to_regclass('aiosources.schema_migrations') IS NOT NULL,

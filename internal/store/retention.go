@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/theo-bnts/aiosources/internal/connectors"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
@@ -20,6 +21,32 @@ const nativeFieldMerge = `(previous.fields || EXCLUDED.fields)
 jsonb_build_object('attributes',
     CASE WHEN jsonb_typeof(previous.fields->'attributes')='object' THEN previous.fields->'attributes' ELSE '{}'::jsonb END
     || (EXCLUDED.fields->'attributes')) ELSE '{}'::jsonb END`
+
+const insertRawRecordSQL = `INSERT INTO aiosources.raw_records(run_id,provider_id,source_id,page_id,page_index,raw,content_type,fields,error,ignored,auxiliary,payload_retained)
+VALUES($1,$2,$3,$4,$5,''::bytea,$6,
+CASE WHEN $11 OR jsonb_typeof($7::jsonb)<>'object' THEN $7::jsonb ELSE '{}'::jsonb END,
+$8,$9,$10,FALSE) RETURNING id`
+
+type stagedPageUpdate struct {
+	sourceID string
+	fields   []byte
+	origin   []byte
+	rawID    *int64
+	deleted  bool
+}
+
+type pageRetentionOutcome struct {
+	errorCount      int
+	rejectedPrimary bool
+	recordIDs       []string
+	latestCoverage  map[string][]string
+	stagedUpdates   []stagedPageUpdate
+	metadataUpdates []metadataUpdate
+}
+
+func validPostgresText(s string) bool {
+	return strings.IndexByte(s, 0) < 0 && utf8.ValidString(s)
+}
 
 // SavePage persists compact observations, derived rows and the checkpoint in one
 // transaction on the connection holding the provider lock. Payloads stay in memory.
@@ -45,8 +72,8 @@ func (s *Store) SavePage(ctx context.Context, expected model.Run, page model.Pag
 	if _, err := tx.Exec(ctx, "SELECT set_config('aiosources.publication_run_id',$1,true)", run.ID); err != nil {
 		return model.Run{}, databaseError("set page publication context", err)
 	}
+
 	primaryCount := 0
-	rejectedPrimary := false
 	page.Items = slices.Clone(page.Items)
 	for index := range page.Items {
 		record := &page.Items[index]
@@ -55,37 +82,10 @@ func (s *Store) SavePage(ctx context.Context, expected model.Run, page model.Pag
 			primaryCount++
 		}
 	}
-	var pageFingerprint any
-	stalled := false
-	if page.Error == "" && primaryCount > 0 && fingerprint != "" {
-		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM aiosources.pages WHERE run_id=$1 AND fingerprint=$2)", run.ID, fingerprint).Scan(&stalled); err != nil {
-			return model.Run{}, databaseError("check page progress", err)
-		}
-	}
-	if page.Error == "" && !stalled && (run.Mode == model.ModeFull || remote) && page.RequireUniqueIDs {
-		seen := make(map[string]bool, primaryCount)
-		ids := make([]string, 0, primaryCount)
-		for _, record := range page.Items {
-			if record.Auxiliary || record.Ignored || record.SourceID == "" {
-				continue
-			}
-			if strings.IndexByte(record.SourceID, 0) >= 0 || !utf8.ValidString(record.SourceID) {
-				continue
-			}
-			if seen[record.SourceID] {
-				stalled = true
-				break
-			}
-			seen[record.SourceID] = true
-			ids = append(ids, record.SourceID)
-		}
-		// A requested reset defines a new traversal generation. Its prior
-		// staging is irrelevant, but duplicate IDs in the new page still fail.
-		if !stalled && !page.ResetStaging && len(ids) > 0 {
-			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM aiosources.staged_torrents WHERE run_id=$1 AND source_id=ANY($2::text[]))", run.ID, ids).Scan(&stalled); err != nil {
-				return model.Run{}, databaseError("check staged identities", err)
-			}
-		}
+
+	stalled, err := checkPageStalled(ctx, tx, run, page, remote, primaryCount, fingerprint)
+	if err != nil {
+		return model.Run{}, err
 	}
 	if stalled {
 		page.Error = model.ErrStalled.Error()
@@ -94,6 +94,7 @@ func (s *Store) SavePage(ctx context.Context, expected model.Run, page model.Pag
 		}
 		page.Metadata["failure_code"] = "stalled"
 	}
+	var pageFingerprint any
 	if page.Error == "" && primaryCount > 0 && fingerprint != "" {
 		pageFingerprint = fingerprint
 	}
@@ -118,6 +119,7 @@ func (s *Store) SavePage(ctx context.Context, expected model.Run, page model.Pag
 			return model.Run{}, err
 		}
 	}
+
 	pageIndex := run.Pages + 1
 	var pageID int64
 	resetStaging := page.Error == "" && (run.Mode == model.ModeFull || remote) && page.ResetStaging
@@ -125,31 +127,128 @@ func (s *Store) SavePage(ctx context.Context, expected model.Run, page model.Pag
 VALUES($1,$2,$3,''::bytea,$4,$5,$6,$7,$8,$9,$10,$11,FALSE) RETURNING id`, run.ID, run.ProviderID, pageIndex, page.ContentType, pageFingerprint, page.Position, metadata, page.Error, page.Error == "" && page.Done, resetStaging, page.RequireUniqueIDs).Scan(&pageID); err != nil {
 		return model.Run{}, databaseError("save response observation", err)
 	}
-	errorCount := 0
-	if page.Error != "" {
-		errorCount++
+
+	outcome, err := retainPageRecords(ctx, tx, run, pageID, pageIndex, page, remote, primaryCount)
+	if err != nil {
+		return model.Run{}, err
 	}
-	latestCoverage := make(map[string][]string)
-	recordIDs := make([]string, 0, primaryCount)
-	// Metadata updates wait until every observation is representable, so a bad
-	// interpretation cannot partially enrich a page whose cursor must be retried.
-	var metadataUpdates []metadataUpdate
-	type stagedUpdate struct {
-		sourceID string
-		fields   []byte
-		origin   []byte
-		rawID    *int64
-		deleted  bool
+
+	pages := 0
+	if page.Error == "" && primaryCount > 0 {
+		pages = 1
 	}
-	var stagedUpdates []stagedUpdate
-	bulkValidated := false
-	storageOptions := run.EffectiveStorageOptions()
-	if !storageOptions.SuccessfulRecords && run.Mode != model.ModePreview && page.Error == "" {
-		bulkValidated, err = validateCompactRecords(ctx, tx, page.Items, page.ContentType)
+	if (remote || run.Mode == model.ModeFull || run.Mode == model.ModeMetadata) && page.Error == "" && outcome.rejectedPrimary {
+		cursor, err = markIncompletePage(ctx, tx, run, pageID, remote, &page)
 		if err != nil {
 			return model.Run{}, err
 		}
+		pages = 0
 	}
+
+	if page.Error == "" {
+		if err := applyPageStagingAndCoverage(ctx, tx, &run, page, remote, resetStaging, outcome); err != nil {
+			return model.Run{}, err
+		}
+		if err := updateNoProgressLedger(ctx, tx, &run, page, outcome.recordIDs, primaryCount, resetStaging); err != nil {
+			return model.Run{}, err
+		}
+		if !remote && run.Mode == model.ModeIncremental && primaryCount > 0 {
+			if _, err := tx.Exec(ctx, "DELETE FROM aiosources.remote_checkpoints WHERE provider_id=$1", run.ProviderID); err != nil {
+				return model.Run{}, databaseError("invalidate replaced catalogue checkpoint", err)
+			}
+		}
+		if page.KnownPageStreak != nil {
+			if *page.KnownPageStreak < 0 {
+				return model.Run{}, model.ErrInvalid
+			}
+			run.KnownPageStreak = *page.KnownPageStreak
+		}
+		// Errored attempts contribute to observation/error counters but cannot
+		// change traversal state or its completion evidence.
+		if page.Metadata["traversal_phase"] == "options_list" && len(outcome.recordIDs) > 0 {
+			if _, err := tx.Exec(ctx, `INSERT INTO aiosources.run_filter_records(page_id,source_id)
+SELECT $1,source_id FROM unnest($2::text[]) AS accepted(source_id) ON CONFLICT DO NOTHING`, pageID, outcome.recordIDs); err != nil {
+				return model.Run{}, databaseError("retain filter coverage evidence", err)
+			}
+		}
+	}
+
+	run, err = scanRun(tx.QueryRow(ctx, `UPDATE aiosources.runs SET pages=pages+$2,records=records+$3,errors=errors+$4,
+cursor=$5,traversal_done=CASE WHEN $6 THEN $7 ELSE traversal_done END,distinct_records=$8,
+requests_without_new_ids=$9,progress_warning_sent=$10,pause_reason=$11,known_page_streak=$12,rejected_primary=rejected_primary OR $13
+WHERE id=$1 RETURNING `+runColumns, run.ID, pages, primaryCount, outcome.errorCount, cursor, page.Error == "", page.Done, run.DistinctRecords, run.RequestsWithoutNewIDs, run.ProgressWarningSent, run.PauseReason, run.KnownPageStreak, page.Error == "" && outcome.rejectedPrimary))
+	if err != nil {
+		return model.Run{}, databaseError("save collection checkpoint", err)
+	}
+	if err := recordPageEvent(ctx, tx, run, page, pageID, pageIndex, pages, primaryCount, outcome.errorCount); err != nil {
+		return model.Run{}, err
+	}
+	if err := notify(ctx, tx); err != nil {
+		return model.Run{}, databaseError("notify retained page", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return model.Run{}, databaseError("commit retained page", err)
+	}
+	if stalled {
+		return run, model.ErrStalled
+	}
+	return run, nil
+}
+
+func checkPageStalled(ctx context.Context, tx pgx.Tx, run model.Run, page model.Page, remote bool, primaryCount int, fingerprint string) (bool, error) {
+	if page.Error != "" {
+		return false, nil
+	}
+	stalled := false
+	if primaryCount > 0 && fingerprint != "" {
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM aiosources.pages WHERE run_id=$1 AND fingerprint=$2)", run.ID, fingerprint).Scan(&stalled); err != nil {
+			return false, databaseError("check page progress", err)
+		}
+	}
+	if stalled || !(run.Mode == model.ModeFull || remote) || !page.RequireUniqueIDs {
+		return stalled, nil
+	}
+	seen := make(map[string]bool, primaryCount)
+	ids := make([]string, 0, primaryCount)
+	for _, record := range page.Items {
+		if record.Auxiliary || record.Ignored || record.SourceID == "" || !validPostgresText(record.SourceID) {
+			continue
+		}
+		if seen[record.SourceID] {
+			return true, nil
+		}
+		seen[record.SourceID] = true
+		ids = append(ids, record.SourceID)
+	}
+	// A requested reset defines a new traversal generation. Its prior
+	// staging is irrelevant, but duplicate IDs in the new page still fail.
+	if !page.ResetStaging && len(ids) > 0 {
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM aiosources.staged_torrents WHERE run_id=$1 AND source_id=ANY($2::text[]))", run.ID, ids).Scan(&stalled); err != nil {
+			return false, databaseError("check staged identities", err)
+		}
+	}
+	return stalled, nil
+}
+
+func retainPageRecords(ctx context.Context, tx pgx.Tx, run model.Run, pageID int64, pageIndex int, page model.Page, remote bool, primaryCount int) (pageRetentionOutcome, error) {
+	outcome := pageRetentionOutcome{
+		latestCoverage: make(map[string][]string),
+		recordIDs:      make([]string, 0, primaryCount),
+	}
+	if page.Error != "" {
+		outcome.errorCount++
+	}
+	bulkValidated := false
+	storageOptions := run.EffectiveStorageOptions()
+	if !storageOptions.SuccessfulRecords && run.Mode != model.ModePreview && page.Error == "" {
+		var err error
+		bulkValidated, err = validateCompactRecords(ctx, tx, page.Items, page.ContentType)
+		if err != nil {
+			return outcome, err
+		}
+	}
+	// Metadata updates wait until every observation is representable, so a bad
+	// interpretation cannot partially enrich a page whose cursor must be retried.
 	for _, record := range page.Items {
 		if !record.Auxiliary && record.SourceID == "" && record.Error == "" {
 			record.Error = "Record has no stable source identity"
@@ -167,54 +266,14 @@ VALUES($1,$2,$3,''::bytea,$4,$5,$6,$7,$8,$9,$10,$11,FALSE) RETURNING id`, run.ID
 		if contentType == "" {
 			contentType = page.ContentType
 		}
-		var rawID *int64
-		const insertRaw = `INSERT INTO aiosources.raw_records(run_id,provider_id,source_id,page_id,page_index,raw,content_type,fields,error,ignored,auxiliary,payload_retained)
-VALUES($1,$2,$3,$4,$5,''::bytea,$6,
-CASE WHEN $11 OR jsonb_typeof($7::jsonb)<>'object' THEN $7::jsonb ELSE '{}'::jsonb END,
-$8,$9,$10,FALSE) RETURNING id`
-		// Evaluate the JSONB interpretation in every mode, even when its fields
-		// are not retained here. PostgreSQL can reject otherwise valid wire JSON
-		// (for example U+0000 or an overflowing exponent).
-		retainObservation := storageOptions.SuccessfulRecords || run.Mode == model.ModePreview || record.Error != "" || page.Error != ""
-		if retainObservation || !bulkValidated {
-			itemTx, err := tx.Begin(ctx)
-			if err != nil {
-				return model.Run{}, databaseError("begin record retention", err)
-			}
-			if retainObservation {
-				err = itemTx.QueryRow(ctx, insertRaw, run.ID, run.ProviderID, record.SourceID, pageID, pageIndex, contentType, fields, record.Error, record.Ignored, record.Auxiliary, run.Mode == model.ModePreview || storageOptions.RecordFields).Scan(&rawID)
-			} else {
-				// Validate the same interpretation without writing millions of empty
-				// success observations. Durable identity/scope/filter ledgers below,
-				// not diagnostic rows, establish coverage and recovery boundaries.
-				var kind string
-				var sourceLength, typeLength int
-				err = itemTx.QueryRow(ctx, `SELECT jsonb_typeof($1::jsonb),length($2::text),length($3::text)`, fields, record.SourceID, contentType).Scan(&kind, &sourceLength, &typeLength)
-			}
-			if err != nil {
-				rollback(itemTx)
-				if !recordRepresentationError(err) {
-					return model.Run{}, databaseError("save record observation", err)
-				}
-				if strings.IndexByte(record.SourceID, 0) >= 0 || !utf8.ValidString(record.SourceID) {
-					record.SourceID = ""
-				}
-				if strings.IndexByte(contentType, 0) >= 0 || !utf8.ValidString(contentType) {
-					contentType = ""
-				}
-				record.Error = "Record interpretation cannot be represented in database fields"
-				fields = []byte("{}")
-				if err := tx.QueryRow(ctx, insertRaw, run.ID, run.ProviderID, record.SourceID, pageID, pageIndex, contentType, fields, record.Error, record.Ignored, record.Auxiliary, run.Mode == model.ModePreview).Scan(&rawID); err != nil {
-					return model.Run{}, databaseError("retain uninterpretable record", err)
-				}
-			} else if err := itemTx.Commit(ctx); err != nil {
-				return model.Run{}, databaseError("finish record retention", err)
-			}
+		rawID, err := persistOrValidateRawRecord(ctx, tx, run, storageOptions, pageID, pageIndex, page.Error, &record, contentType, fields, bulkValidated)
+		if err != nil {
+			return outcome, err
 		}
 		if record.Error != "" && !record.Auxiliary {
 			explicitRejection := run.Config.RejectsInvalidHTMLRecords() && record.Rejected && record.Error == model.HTMLRejectedRecordError && record.SourceID != "" && len(record.Fields) == 0
-			rejectedPrimary = rejectedPrimary || !explicitRejection
-			errorCount++
+			outcome.rejectedPrimary = outcome.rejectedPrimary || !explicitRejection
+			outcome.errorCount++
 		}
 		if page.Error != "" || record.Error != "" || record.Auxiliary || record.SourceID == "" {
 			continue
@@ -224,13 +283,13 @@ $8,$9,$10,FALSE) RETURNING id`
 			// now matches no selected scope. Ordinary ignored observations
 			// (unspecified or nonempty coverage) remain non-authoritative.
 			if record.CoverageScopes != nil && len(record.CoverageScopes) == 0 {
-				latestCoverage[record.SourceID] = record.CoverageScopes
+				outcome.latestCoverage[record.SourceID] = record.CoverageScopes
 			}
 			continue
 		}
-		recordIDs = append(recordIDs, record.SourceID)
+		outcome.recordIDs = append(outcome.recordIDs, record.SourceID)
 		if record.CoverageScopes != nil {
-			latestCoverage[record.SourceID] = record.CoverageScopes
+			outcome.latestCoverage[record.SourceID] = record.CoverageScopes
 		}
 		if run.Mode == model.ModePreview {
 			continue
@@ -239,18 +298,18 @@ $8,$9,$10,FALSE) RETURNING id`
 		if remote {
 			fields, err = jsonObject(record.Fields)
 			if err != nil {
-				return model.Run{}, err
+				return outcome, err
 			}
 			origin, err := json.Marshal(record.Origin)
 			if err != nil || record.Origin == nil || !model.MatchesCatalogItemID(record.SourceID, *record.Origin) {
-				return model.Run{}, errors.New("invalid retained catalogue identity")
+				return outcome, errors.New("invalid retained catalogue identity")
 			}
-			stagedUpdates = append(stagedUpdates, stagedUpdate{sourceID: record.SourceID, fields: fields, origin: origin, rawID: rawID, deleted: record.Deleted})
+			outcome.stagedUpdates = append(outcome.stagedUpdates, stagedPageUpdate{sourceID: record.SourceID, fields: fields, origin: origin, rawID: rawID, deleted: record.Deleted})
 			continue
 		}
 		canonical, err := canonicalFields(record.Fields)
 		if err != nil {
-			return model.Run{}, err
+			return outcome, err
 		}
 		switch run.Mode {
 		case model.ModeIncremental:
@@ -259,187 +318,212 @@ VALUES($1,$2,$3,$4) ON CONFLICT(provider_id,source_id) DO UPDATE SET
 fields=CASE WHEN $5 AND aiosources.torrent_hash(previous.fields->'info_hash') IS DISTINCT FROM aiosources.torrent_hash(EXCLUDED.fields->'info_hash')
 THEN EXCLUDED.fields ELSE `+nativeFieldMerge+` END,raw_id=EXCLUDED.raw_id,last_seen_at=NOW(),historical=FALSE,origin=NULL`, run.ProviderID, record.SourceID, canonical, rawID, run.Config.SupportsMetadata())
 		case model.ModeFull:
-			stagedUpdates = append(stagedUpdates, stagedUpdate{sourceID: record.SourceID, fields: canonical, rawID: rawID})
+			outcome.stagedUpdates = append(outcome.stagedUpdates, stagedPageUpdate{sourceID: record.SourceID, fields: canonical, rawID: rawID})
 		case model.ModeMetadata:
-			metadataUpdates = append(metadataUpdates, metadataUpdate{sourceID: record.SourceID, fields: canonical, rawID: rawID})
+			outcome.metadataUpdates = append(outcome.metadataUpdates, metadataUpdate{sourceID: record.SourceID, fields: canonical, rawID: rawID})
 		default:
-			return model.Run{}, model.ErrInvalid
+			return outcome, model.ErrInvalid
 		}
 		if err != nil {
-			return model.Run{}, databaseError("retain canonical record", err)
+			return outcome, databaseError("retain canonical record", err)
 		}
 	}
-	pages := 0
-	if page.Error == "" && primaryCount > 0 {
-		pages = 1
+	return outcome, nil
+}
+
+func persistOrValidateRawRecord(ctx context.Context, tx pgx.Tx, run model.Run, storageOptions model.StorageOptions, pageID int64, pageIndex int, pageErr string, record *model.Record, contentType string, fields []byte, bulkValidated bool) (*int64, error) {
+	// Evaluate the JSONB interpretation in every mode, even when its fields
+	// are not retained here. PostgreSQL can reject otherwise valid wire JSON
+	// (for example U+0000 or an overflowing exponent).
+	retainObservation := storageOptions.SuccessfulRecords || run.Mode == model.ModePreview || record.Error != "" || pageErr != ""
+	if !retainObservation && bulkValidated {
+		return nil, nil
 	}
-	if (remote || run.Mode == model.ModeFull || run.Mode == model.ModeMetadata) && page.Error == "" && rejectedPrimary {
-		// Keep error observations without certifying an incomplete page.
-		cursor, err = jsonCursor(run.Cursor)
-		if err != nil {
-			return model.Run{}, err
+	itemTx, err := tx.Begin(ctx)
+	if err != nil {
+		return nil, databaseError("begin record retention", err)
+	}
+	var rawID *int64
+	if retainObservation {
+		err = itemTx.QueryRow(ctx, insertRawRecordSQL, run.ID, run.ProviderID, record.SourceID, pageID, pageIndex, contentType, fields, record.Error, record.Ignored, record.Auxiliary, run.Mode == model.ModePreview || storageOptions.RecordFields).Scan(&rawID)
+	} else {
+		// Validate the same interpretation without writing millions of empty
+		// success observations. Durable identity/scope/filter ledgers below,
+		// not diagnostic rows, establish coverage and recovery boundaries.
+		var kind string
+		var sourceLength, typeLength int
+		err = itemTx.QueryRow(ctx, `SELECT jsonb_typeof($1::jsonb),length($2::text),length($3::text)`, fields, record.SourceID, contentType).Scan(&kind, &sourceLength, &typeLength)
+	}
+	if err != nil {
+		rollback(itemTx)
+		if !recordRepresentationError(err) {
+			return nil, databaseError("save record observation", err)
 		}
-		page.Error = "Remote catalogue records cannot be retained faithfully"
-		if run.Mode == model.ModeMetadata {
-			page.Error = "Metadata records cannot be represented in database fields"
-		} else if !remote {
-			page.Error = "Full collection records cannot be retained faithfully"
+		if !validPostgresText(record.SourceID) {
+			record.SourceID = ""
 		}
-		page.Done = false
-		pages = 0
-		if _, err := tx.Exec(ctx, "UPDATE aiosources.pages SET error=$2,done=FALSE,fingerprint=NULL,reset_staging=FALSE,metadata=jsonb_set(metadata,'{coverage_refresh_applied}','false'::jsonb,FALSE) WHERE id=$1", pageID, page.Error); err != nil {
-			return model.Run{}, databaseError("mark incomplete catalogue page", err)
+		if !validPostgresText(contentType) {
+			contentType = ""
+		}
+		record.Error = "Record interpretation cannot be represented in database fields"
+		if err := tx.QueryRow(ctx, insertRawRecordSQL, run.ID, run.ProviderID, record.SourceID, pageID, pageIndex, contentType, []byte("{}"), record.Error, record.Ignored, record.Auxiliary, run.Mode == model.ModePreview).Scan(&rawID); err != nil {
+			return nil, databaseError("retain uninterpretable record", err)
+		}
+		return rawID, nil
+	}
+	if err := itemTx.Commit(ctx); err != nil {
+		return nil, databaseError("finish record retention", err)
+	}
+	return rawID, nil
+}
+
+func markIncompletePage(ctx context.Context, tx pgx.Tx, run model.Run, pageID int64, remote bool, page *model.Page) (any, error) {
+	// Keep error observations without certifying an incomplete page.
+	cursor, err := jsonCursor(run.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	page.Error = "Remote catalogue records cannot be retained faithfully"
+	if run.Mode == model.ModeMetadata {
+		page.Error = "Metadata records cannot be represented in database fields"
+	} else if !remote {
+		page.Error = "Full collection records cannot be retained faithfully"
+	}
+	page.Done = false
+	if _, err := tx.Exec(ctx, "UPDATE aiosources.pages SET error=$2,done=FALSE,fingerprint=NULL,reset_staging=FALSE,metadata=jsonb_set(metadata,'{coverage_refresh_applied}','false'::jsonb,FALSE) WHERE id=$1", pageID, page.Error); err != nil {
+		return nil, databaseError("mark incomplete catalogue page", err)
+	}
+	return cursor, nil
+}
+
+func applyPageStagingAndCoverage(ctx context.Context, tx pgx.Tx, run *model.Run, page model.Page, remote, resetStaging bool, outcome pageRetentionOutcome) error {
+	if err := stageCatalogEntities(ctx, tx, *run, page.CatalogSupplement, resetStaging); err != nil {
+		return err
+	}
+	if resetStaging {
+		if _, err := tx.Exec(ctx, "DELETE FROM aiosources.staged_torrents WHERE run_id=$1", run.ID); err != nil {
+			return databaseError("reset collection staging", err)
 		}
 	}
-	if page.Error == "" {
-		if err := stageCatalogEntities(ctx, tx, run, page.CatalogSupplement, resetStaging); err != nil {
-			return model.Run{}, err
+	if err := refreshCoverage(ctx, tx, run.ID, page.RefreshScopes, resetStaging); err != nil {
+		return err
+	}
+	if len(page.RefreshScopes) > 0 {
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM aiosources.run_record_identities WHERE run_id=$1", run.ID).Scan(&run.DistinctRecords); err != nil {
+			return databaseError("count refreshed identities", err)
 		}
-		if resetStaging {
-			if _, err := tx.Exec(ctx, "DELETE FROM aiosources.staged_torrents WHERE run_id=$1", run.ID); err != nil {
-				return model.Run{}, databaseError("reset collection staging", err)
-			}
-		}
-		if err := refreshCoverage(ctx, tx, run.ID, page.RefreshScopes, resetStaging); err != nil {
-			return model.Run{}, err
-		}
-		if len(page.RefreshScopes) > 0 {
-			if err := tx.QueryRow(ctx, "SELECT count(*) FROM aiosources.run_record_identities WHERE run_id=$1", run.ID).Scan(&run.DistinctRecords); err != nil {
-				return model.Run{}, databaseError("count refreshed identities", err)
-			}
-		}
-		for _, update := range stagedUpdates {
-			if remote {
-				_, err = tx.Exec(ctx, `INSERT INTO aiosources.staged_torrents(run_id,provider_id,source_id,fields,raw_id,origin,deleted)
+	}
+	for _, update := range outcome.stagedUpdates {
+		var err error
+		if remote {
+			_, err = tx.Exec(ctx, `INSERT INTO aiosources.staged_torrents(run_id,provider_id,source_id,fields,raw_id,origin,deleted)
 VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(run_id,source_id) DO UPDATE SET
 fields=EXCLUDED.fields,raw_id=EXCLUDED.raw_id,origin=EXCLUDED.origin,deleted=EXCLUDED.deleted,last_seen_at=NOW()`,
-					run.ID, run.ProviderID, update.sourceID, update.fields, update.rawID, update.origin, update.deleted)
-			} else {
-				_, err = tx.Exec(ctx, `INSERT INTO aiosources.staged_torrents AS previous(run_id,provider_id,source_id,fields,raw_id)
+				run.ID, run.ProviderID, update.sourceID, update.fields, update.rawID, update.origin, update.deleted)
+		} else {
+			_, err = tx.Exec(ctx, `INSERT INTO aiosources.staged_torrents AS previous(run_id,provider_id,source_id,fields,raw_id)
 VALUES($1,$2,$3,$4,$5) ON CONFLICT(run_id,source_id) DO UPDATE SET
 fields=CASE WHEN aiosources.torrent_hash(previous.fields->'info_hash') IS DISTINCT FROM aiosources.torrent_hash(EXCLUDED.fields->'info_hash')
 THEN EXCLUDED.fields ELSE `+nativeFieldMerge+` END,raw_id=EXCLUDED.raw_id,last_seen_at=NOW()`, run.ID, run.ProviderID, update.sourceID, update.fields, update.rawID)
-			}
-			if err != nil {
-				return model.Run{}, databaseError("stage canonical record", err)
-			}
+		}
+		if err != nil {
+			return databaseError("stage canonical record", err)
 		}
 	}
-	if page.Error == "" {
-		for _, update := range metadataUpdates {
-			if err := saveMetadata(ctx, tx, run, update); err != nil {
-				return model.Run{}, err
-			}
+	for _, update := range outcome.metadataUpdates {
+		if err := saveMetadata(ctx, tx, *run, update); err != nil {
+			return err
 		}
 	}
-	if page.Error == "" {
-		if resetStaging {
-			if _, err := tx.Exec(ctx, "DELETE FROM aiosources.run_record_identities WHERE run_id=$1", run.ID); err != nil {
-				return model.Run{}, databaseError("reset collection identities", err)
-			}
-			run.DistinctRecords = 0
+	if resetStaging {
+		if _, err := tx.Exec(ctx, "DELETE FROM aiosources.run_record_identities WHERE run_id=$1", run.ID); err != nil {
+			return databaseError("reset collection identities", err)
 		}
-		if len(recordIDs) > 0 {
-			var added int64
-			if err := tx.QueryRow(ctx, `WITH inserted AS (
+		run.DistinctRecords = 0
+	}
+	if len(outcome.recordIDs) > 0 {
+		var added int64
+		if err := tx.QueryRow(ctx, `WITH inserted AS (
     INSERT INTO aiosources.run_record_identities(run_id,source_id)
     SELECT $1,source_id FROM unnest($2::text[]) AS observed(source_id)
     ON CONFLICT (run_id,source_id) DO NOTHING
     RETURNING 1
 )
-SELECT count(*) FROM inserted`, run.ID, recordIDs).Scan(&added); err != nil {
-				return model.Run{}, databaseError("retain collection identities", err)
-			}
-			run.DistinctRecords += added
+SELECT count(*) FROM inserted`, run.ID, outcome.recordIDs).Scan(&added); err != nil {
+			return databaseError("retain collection identities", err)
 		}
-		if err := saveCoverage(ctx, tx, run.ID, latestCoverage); err != nil {
-			return model.Run{}, err
+		run.DistinctRecords += added
+	}
+	if err := saveCoverage(ctx, tx, run.ID, outcome.latestCoverage); err != nil {
+		return err
+	}
+	var outside []string
+	for id, scopes := range outcome.latestCoverage {
+		if len(scopes) == 0 {
+			outside = append(outside, id)
 		}
-		var outside []string
-		for id, scopes := range latestCoverage {
-			if len(scopes) == 0 {
-				outside = append(outside, id)
-			}
+	}
+	if len(outside) > 0 {
+		if _, err := tx.Exec(ctx, "DELETE FROM aiosources.staged_torrents WHERE run_id=$1 AND source_id=ANY($2::text[])", run.ID, outside); err != nil {
+			return databaseError("retire out-of-scope staging", err)
 		}
-		if len(outside) > 0 {
-			if _, err := tx.Exec(ctx, "DELETE FROM aiosources.staged_torrents WHERE run_id=$1 AND source_id=ANY($2::text[])", run.ID, outside); err != nil {
-				return model.Run{}, databaseError("retire out-of-scope staging", err)
-			}
-			var retired int64
-			if err := tx.QueryRow(ctx, `WITH removed AS (
+		var retired int64
+		if err := tx.QueryRow(ctx, `WITH removed AS (
 DELETE FROM aiosources.run_record_identities WHERE run_id=$1 AND source_id=ANY($2::text[]) RETURNING 1
 )
 SELECT count(*) FROM removed`, run.ID, outside).Scan(&retired); err != nil {
-				return model.Run{}, databaseError("retire out-of-scope identities", err)
-			}
-			run.DistinctRecords -= retired
+			return databaseError("retire out-of-scope identities", err)
 		}
+		run.DistinctRecords -= retired
 	}
+	return nil
+}
+
+func updateNoProgressLedger(ctx context.Context, tx pgx.Tx, run *model.Run, page model.Page, recordIDs []string, primaryCount int, resetStaging bool) error {
 	// This ledger is append-only within a traversal generation. Coverage refresh
 	// may retire derived rows, but must never make an old native ID look new.
 	policy := run.EffectivePolicy()
+	if policy.NoProgressRequests <= 0 {
+		return nil
+	}
 	auxiliaryResponse, _ := page.Metadata["auxiliary_response"].(bool)
 	progressResponse := page.Body != nil && !auxiliaryResponse && !(primaryCount == 0 && len(page.Items) > 0)
-	if policy.NoProgressRequests > 0 && page.Error == "" {
-		if resetStaging {
-			if _, err := tx.Exec(ctx, "DELETE FROM aiosources.run_progress_identities WHERE run_id=$1", run.ID); err != nil {
-				return model.Run{}, databaseError("reset useful-progress generation", err)
-			}
-			run.RequestsWithoutNewIDs, run.ProgressWarningSent = 0, false
+	if resetStaging {
+		if _, err := tx.Exec(ctx, "DELETE FROM aiosources.run_progress_identities WHERE run_id=$1", run.ID); err != nil {
+			return databaseError("reset useful-progress generation", err)
 		}
-		var added int64
-		if len(recordIDs) > 0 {
-			if err := tx.QueryRow(ctx, `WITH inserted AS (
+		run.RequestsWithoutNewIDs, run.ProgressWarningSent = 0, false
+	}
+	var added int64
+	if len(recordIDs) > 0 {
+		if err := tx.QueryRow(ctx, `WITH inserted AS (
 INSERT INTO aiosources.run_progress_identities(run_id,source_id)
 SELECT $1,source_id FROM unnest($2::text[]) AS observed(source_id)
 ON CONFLICT (run_id,source_id) DO NOTHING RETURNING 1)
 SELECT count(*) FROM inserted`, run.ID, recordIDs).Scan(&added); err != nil {
-				return model.Run{}, databaseError("retain useful-progress identities", err)
+			return databaseError("retain useful-progress identities", err)
+		}
+	}
+	if added > 0 {
+		run.RequestsWithoutNewIDs, run.ProgressWarningSent = 0, false
+	} else if progressResponse {
+		run.RequestsWithoutNewIDs++
+	}
+	if progressResponse && run.RequestsWithoutNewIDs >= int64(policy.NoProgressRequests) {
+		if !run.ProgressWarningSent {
+			if err := lifecycleEvent(ctx, tx, run.ID, "no_progress", "Collection has reached its useful-progress threshold without a new source identity"); err != nil {
+				return databaseError("record useful-progress warning", err)
 			}
+			run.ProgressWarningSent = true
 		}
-		if added > 0 {
-			run.RequestsWithoutNewIDs, run.ProgressWarningSent = 0, false
-		} else if progressResponse {
-			run.RequestsWithoutNewIDs++
-		}
-		if progressResponse && run.RequestsWithoutNewIDs >= int64(policy.NoProgressRequests) {
-			if !run.ProgressWarningSent {
-				if err := lifecycleEvent(ctx, tx, run.ID, "no_progress", "Collection has reached its useful-progress threshold without a new source identity"); err != nil {
-					return model.Run{}, databaseError("record useful-progress warning", err)
-				}
-				run.ProgressWarningSent = true
-			}
-			if policy.NoProgressAction == "pause" && !page.Done && !run.PauseRequested && !run.CancelRequested {
-				run.PauseReason = model.PauseNoProgress
-			}
+		if policy.NoProgressAction == "pause" && !page.Done && !run.PauseRequested && !run.CancelRequested {
+			run.PauseReason = model.PauseNoProgress
 		}
 	}
-	if !remote && run.Mode == model.ModeIncremental && primaryCount > 0 && page.Error == "" {
-		if _, err := tx.Exec(ctx, "DELETE FROM aiosources.remote_checkpoints WHERE provider_id=$1", run.ProviderID); err != nil {
-			return model.Run{}, databaseError("invalidate replaced catalogue checkpoint", err)
-		}
-	}
-	if page.Error == "" && page.KnownPageStreak != nil {
-		if *page.KnownPageStreak < 0 {
-			return model.Run{}, model.ErrInvalid
-		}
-		run.KnownPageStreak = *page.KnownPageStreak
-	}
-	// Errored attempts contribute to observation/error counters but cannot
-	// change traversal state or its completion evidence.
-	if page.Error == "" && page.Metadata["traversal_phase"] == "options_list" && len(recordIDs) > 0 {
-		if _, err := tx.Exec(ctx, `INSERT INTO aiosources.run_filter_records(page_id,source_id)
-SELECT $1,source_id FROM unnest($2::text[]) AS accepted(source_id) ON CONFLICT DO NOTHING`, pageID, recordIDs); err != nil {
-			return model.Run{}, databaseError("retain filter coverage evidence", err)
-		}
-	}
-	run, err = scanRun(tx.QueryRow(ctx, `UPDATE aiosources.runs SET pages=pages+$2,records=records+$3,errors=errors+$4,
-cursor=$5,traversal_done=CASE WHEN $6 THEN $7 ELSE traversal_done END,distinct_records=$8,
-requests_without_new_ids=$9,progress_warning_sent=$10,pause_reason=$11,known_page_streak=$12,rejected_primary=rejected_primary OR $13
-WHERE id=$1 RETURNING `+runColumns, run.ID, pages, primaryCount, errorCount, cursor, page.Error == "", page.Done, run.DistinctRecords, run.RequestsWithoutNewIDs, run.ProgressWarningSent, run.PauseReason, run.KnownPageStreak, page.Error == "" && rejectedPrimary))
-	if err != nil {
-		return model.Run{}, databaseError("save collection checkpoint", err)
-	}
+	return nil
+}
+
+func recordPageEvent(ctx context.Context, tx pgx.Tx, run model.Run, page model.Page, pageID int64, pageIndex, pages, primaryCount, errorCount int) error {
 	eventKind, eventMessage := "page_saved", "Response observations and checkpoint saved"
 	if page.Error != "" {
 		eventKind, eventMessage = "page_error", "Response error recorded; checkpoint unchanged"
@@ -481,21 +565,12 @@ WHERE id=$1 RETURNING `+runColumns, run.ID, pages, primaryCount, errorCount, cur
 	}
 	eventData, err := jsonObject(eventValues)
 	if err != nil {
-		return model.Run{}, err
+		return err
 	}
 	if _, err := tx.Exec(ctx, "INSERT INTO aiosources.events(run_id,kind,message,data) VALUES($1,$2,$3,$4)", run.ID, eventKind, eventMessage, eventData); err != nil {
-		return model.Run{}, databaseError("record retained page event", err)
+		return databaseError("record retained page event", err)
 	}
-	if err := notify(ctx, tx); err != nil {
-		return model.Run{}, databaseError("notify retained page", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return model.Run{}, databaseError("commit retained page", err)
-	}
-	if stalled {
-		return run, model.ErrStalled
-	}
-	return run, nil
+	return nil
 }
 
 // Known requires acceptance by a collection completed before this run began,

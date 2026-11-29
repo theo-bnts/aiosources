@@ -21,7 +21,11 @@ export type Setting = {
   entity?: SettingsEntity
   stage?: string
   adapters?: string[]
-  public?: 'trending' | 'search' | 'stremio' | 'torznab' | 'catalog' | 'interface'
+  public?: 'debrid' | 'trending' | 'search' | 'stremio' | 'torznab' | 'catalog' | 'interface'
+  catalogEntity?: keyof CatalogEntities
+  debridService?: string
+  requiresSources?: boolean
+  requiresAnnounces?: boolean
 }
 
 const settings: Setting[] = []
@@ -118,20 +122,25 @@ for (const [key, field] of Object.entries(importNumberFields))
     reveal: ['Import execution', importCategory(key)],
     keywords: field.help,
   })
-add(
+settings.push(
   {
+    id: 'imports.progress',
+    title: 'At the no-progress threshold',
+    label: 'At the no-progress threshold',
     route: routes.sources.indexers.torrents.settings,
-    group: 'Sources / Indexers / Torrents / Import execution',
-    reveal: ['Import execution'],
+    group: 'Sources / Indexers / Torrents / Import execution / Useful progress',
+    reveal: ['Import execution', 'Useful progress'],
+    keywords: 'pause stop no progress',
   },
-  [
-    ['imports.progress', 'At the no-progress threshold', 'pause stop no progress'],
-    [
-      'imports.recovery',
-      'Automatically resume interrupted imports',
-      'recovery restart checkpoint reprise redemarrage',
-    ],
-  ],
+  {
+    id: 'imports.recovery',
+    title: 'Automatically resume interrupted imports',
+    label: 'Automatically resume interrupted imports',
+    route: routes.sources.indexers.torrents.settings,
+    group: 'Sources / Indexers / Torrents / Import execution / Recovery',
+    reveal: ['Import execution', 'Recovery'],
+    keywords: 'recovery restart checkpoint reprise redemarrage',
+  },
 )
 add(
   {
@@ -515,6 +524,7 @@ for (const [id, title, category] of [
     group: `Connections / Shared catalogs / Shared data / ${category}`,
     reveal: ['Shared data', category],
     public: 'catalog',
+    catalogEntity: id === 'fields' ? undefined : id,
   })
 }
 settings.push({
@@ -746,7 +756,7 @@ for (const [entity, route, name] of [
 function source(
   stage: string,
   fields: readonly (readonly [string, string, string?])[],
-  adapters?: string[],
+  options?: { adapters?: string[]; fallback?: string },
 ) {
   add(
     {
@@ -754,7 +764,8 @@ function source(
       group: `Sources / Indexers / Torrents / ${stage === 'collection' ? 'Imports' : stage.charAt(0).toUpperCase() + stage.slice(1)}`,
       entity: 'source',
       stage,
-      adapters,
+      adapters: options?.adapters,
+      fallback: options?.fallback,
     },
     fields.map(([id, title, keywords]) => [`source.${id}`, title, keywords]),
   )
@@ -766,47 +777,73 @@ source('identity', [
   ['enabled', 'Source enabled'],
   ['version', 'Definition version'],
 ])
-source('connection', [
-  ['url', 'Source URL'],
-  ['auth', 'Authentication type'],
-  ['secret', 'Secret reference'],
-  ['username', 'Username reference'],
-  ['password', 'Password reference'],
-  ['placement', 'Credential placement'],
-  ['parameter', 'Credential parameter name'],
-  ['headers', 'HTTP headers'],
-  ['secret-headers', 'Secret header references'],
-  ['query', 'Search query'],
-  ['categories', 'Categories'],
-  ['method', 'HTTP method'],
-  ['base-query', 'Base query · Full and all modes'],
-  ['incremental-query', 'Incremental query overrides'],
-  ['body', 'Request body · JSON'],
-  ['listing-paths', 'Additional listing paths'],
-  ['search-mode', 'Search mode'],
-  ['category-requests', 'Category requests'],
-  ['catalog', 'Normalized catalog'],
-])
-source('pagination', [
-  ['pagination', 'Pagination type'],
-  ['start', 'Starting page or offset'],
-  ['size', 'Page size'],
-  ['page-param', 'Page parameter'],
-  ['offset-param', 'Offset parameter'],
-  ['size-param', 'Page-size parameter'],
-  ['cursor-param', 'Cursor parameter'],
-  ['location', 'Parameter location'],
-  ['next', 'Next page / cursor pointer'],
-  ['total', 'Total pointer'],
-  ['current', 'Current page pointer'],
-])
+source(
+  'connection',
+  [
+    ['url', 'Source URL'],
+    ['auth', 'Authentication type'],
+    ['secret', 'Secret reference'],
+    ['username', 'Username reference'],
+    ['password', 'Password reference'],
+    ['placement', 'Credential placement'],
+    ['parameter', 'Credential parameter name'],
+    ['headers', 'HTTP headers'],
+    ['secret-headers', 'Secret header references'],
+    ['method', 'HTTP method'],
+    ['base-query', 'Base query · Full and all modes'],
+    ['incremental-query', 'Incremental query overrides'],
+    ['listing-paths', 'Additional listing paths'],
+    ['catalog', 'Normalized catalog'],
+  ],
+  { fallback: 'Endpoint' },
+)
+source(
+  'connection',
+  [
+    ['query', 'Search query'],
+    ['categories', 'Categories'],
+    ['body', 'Request body · JSON'],
+  ],
+  { adapters: ['json', 'http_json', 'torznab'], fallback: 'Endpoint' },
+)
+source(
+  'connection',
+  [
+    ['search-mode', 'Search mode'],
+    ['category-requests', 'Category requests'],
+  ],
+  { adapters: ['torznab'], fallback: 'Endpoint' },
+)
+source(
+  'pagination',
+  [
+    ['pagination', 'Pagination type'],
+    ['start', 'Starting page or offset'],
+    ['size', 'Page size'],
+    ['page-param', 'Page parameter'],
+    ['offset-param', 'Offset parameter'],
+    ['size-param', 'Page-size parameter'],
+    ['location', 'Parameter location'],
+  ],
+  { fallback: 'Page strategy' },
+)
+source(
+  'pagination',
+  [
+    ['cursor-param', 'Cursor parameter'],
+    ['next', 'Next page / cursor pointer'],
+    ['total', 'Total pointer'],
+    ['current', 'Current page pointer'],
+  ],
+  { adapters: ['json', 'http_json', 'torznab'], fallback: 'Page strategy' },
+)
 source(
   'pagination',
   [
     ['next-selector', 'Next-page link selector'],
     ['empty', 'Empty-result selector'],
   ],
-  ['html'],
+  { adapters: ['html'], fallback: 'Page strategy' },
 )
 source(
   'mapping',
@@ -814,7 +851,7 @@ source(
     ['native-from', 'Native ID from'],
     ['native-pattern', 'Native ID pattern'],
   ],
-  ['torznab'],
+  { adapters: ['torznab'], fallback: 'Record selection' },
 )
 source(
   'mapping',
@@ -823,7 +860,7 @@ source(
     ['native-id', 'Native source ID pointer'],
     ['fields', 'Field mappings'],
   ],
-  ['json', 'http_json'],
+  { adapters: ['json', 'http_json'], fallback: 'Record selection' },
 )
 source(
   'mapping',
@@ -831,10 +868,13 @@ source(
     ['container', 'Listing container selector'],
     ['record', 'Record selector'],
     ['native-selector', 'Native ID selector'],
-    ['detail-container', 'Detail container selector'],
   ],
-  ['html'],
+  { adapters: ['html'], fallback: 'Record selection' },
 )
+source('mapping', [['detail-container', 'Detail container selector']], {
+  adapters: ['html'],
+  fallback: 'Detail pages',
+})
 source(
   'mapping',
   [
@@ -849,7 +889,7 @@ source(
       'HTML detail link selector attribute format required additional fields',
     ],
   ],
-  ['html'],
+  { adapters: ['html'], fallback: 'Record selection' },
 )
 source(
   'pagination',
@@ -866,18 +906,32 @@ source(
       'HTML invalid-record policy reject missing required field stop page',
     ],
   ],
-  ['html'],
+  { adapters: ['html'], fallback: 'Page strategy' },
 )
-source('mapping', [['output', 'Output fields', 'published fields output data']])
-source('collection', [
-  ['request-interval', 'Request interval', 'pacing frequence cadence'],
-  ['timeout', 'Request timeout', 'delay delai'],
-  ['rate-reset', 'Rate-limit reset interpretation'],
-  ['options', 'Options'],
-  ['minute', 'Requests per minute'],
-  ['hour', 'Requests per hour'],
-  ['day', 'Requests per day'],
-])
+source('mapping', [['output', 'Output fields', 'published fields output data']], {
+  fallback: 'Record selection',
+})
+source(
+  'collection',
+  [
+    ['request-interval', 'Request interval', 'pacing frequence cadence'],
+    ['timeout', 'Request timeout', 'delay delai'],
+  ],
+  { fallback: 'Request pacing' },
+)
+source('collection', [['rate-reset', 'Rate-limit reset interpretation']], {
+  fallback: 'Rate-limit headers',
+})
+source('collection', [['options', 'Options']], { fallback: 'Adapter options' })
+source(
+  'collection',
+  [
+    ['minute', 'Requests per minute'],
+    ['hour', 'Requests per hour'],
+    ['day', 'Requests per day'],
+  ],
+  { fallback: 'Rolling request budgets' },
+)
 source(
   'collection',
   [
@@ -887,7 +941,7 @@ source(
       'Torznab compatibility forbidden control characters XML parsing',
     ],
   ],
-  ['torznab'],
+  { adapters: ['torznab'], fallback: 'Adapter options' },
 )
 source(
   'collection',
@@ -906,12 +960,24 @@ source(
     ['scopes', 'Scopes'],
     ['partitions', 'Partitions'],
     ['variants', 'Query variants'],
+  ],
+  { adapters: ['json', 'http_json'], fallback: 'Bounded traversal' },
+)
+source(
+  'collection',
+  [
     ['options-url', 'Options URL'],
     ['groups', 'Groups pointer'],
     ['values', 'Values pointer'],
     ['value', 'Value pointer'],
     ['query-param', 'Query parameter'],
     ['priority', 'Priority pointer'],
+  ],
+  { adapters: ['json', 'http_json'], fallback: 'Discovered filter options' },
+)
+source(
+  'collection',
+  [
     ['discovery', 'Discovery query'],
     ['first-id', 'First native ID'],
     ['resolve-url', 'Resolve URL'],
@@ -921,171 +987,131 @@ source(
     ['detail-native', 'Detail native ID pointer'],
     ['detail-fields', 'Detail field mappings'],
   ],
-  ['json', 'http_json'],
+  { adapters: ['json', 'http_json'], fallback: 'ID recovery & detail mapping' },
 )
-source('schedules', [
-  ['schedule-enabled', 'Schedule enabled'],
-  ['timing', 'Timing', 'interval daily time cron expression schedule frequence horaire'],
-  ['timezone', 'Timezone', 'schedule timezone fuseau horaire'],
-  ['interval', 'Interval'],
-  ['daily', 'Daily time'],
-  ['cron', 'Cron expression'],
-  ['mode', 'Collection mode'],
+source(
+  'schedules',
   [
-    'detail-filters',
-    'Detail filters',
-    'metadata filters categories identification status unmatched ambiguous',
-  ],
-  ['rebuild', 'Rebuild whole source periodically'],
-  ['budget', 'Page budget per tick'],
-  ['known-pages', 'Known-page boundary'],
-  [
-    'retry-failed',
-    'Retry failed scheduled imports',
-    'automatic retry resume recovery failed import checkpoint reprise echec',
-  ],
-])
-
-for (const setting of settings.filter((entry) => entry.entity === 'source')) {
-  if (setting.stage === 'schedules') setting.fallback = 'Automatic imports'
-  if (setting.stage === 'pagination') setting.fallback = 'Page strategy'
-  if (
+    ['schedule-enabled', 'Schedule enabled'],
+    ['timing', 'Timing', 'interval daily time cron expression schedule frequence horaire'],
+    ['timezone', 'Timezone', 'schedule timezone fuseau horaire'],
+    ['interval', 'Interval'],
+    ['daily', 'Daily time'],
+    ['cron', 'Cron expression'],
+    ['mode', 'Collection mode'],
     [
-      'source.query',
-      'source.categories',
-      'source.next',
-      'source.total',
-      'source.current',
-      'source.cursor-param',
-      'source.body',
-    ].includes(setting.id)
-  )
-    setting.adapters = ['json', 'http_json', 'torznab']
-  if (['source.search-mode', 'source.category-requests'].includes(setting.id))
-    setting.adapters = ['torznab']
-  if (setting.stage === 'mapping') setting.fallback = 'Record selection'
-  if (setting.id === 'source.detail-container') setting.fallback = 'Detail pages'
-  if (setting.stage === 'connection') setting.fallback = 'Endpoint'
-  if (setting.stage === 'collection') setting.fallback = 'Bounded traversal'
-  if (
-    ['options-url', 'groups', 'values', 'value', 'query-param', 'priority'].includes(
-      setting.id.replace('source.', ''),
-    )
-  )
-    setting.fallback = 'Discovered filter options'
-  if (
+      'detail-filters',
+      'Detail filters',
+      'metadata filters categories identification status unmatched ambiguous',
+    ],
+    ['rebuild', 'Rebuild whole source periodically'],
+    ['budget', 'Page budget per tick'],
+    ['known-pages', 'Known-page boundary'],
     [
-      'discovery',
-      'first-id',
-      'resolve-url',
-      'resolve-pattern',
-      'detail-url',
-      'detail-pointer',
-      'detail-native',
-      'detail-fields',
-    ].includes(setting.id.replace('source.', ''))
-  )
-    setting.fallback = 'ID recovery & detail mapping'
-}
+      'retry-failed',
+      'Retry failed scheduled imports',
+      'automatic retry resume recovery failed import checkpoint reprise echec',
+    ],
+  ],
+  { fallback: 'Automatic imports' },
+)
 
 // Public destinations are a separate allowlist. No administrator labels or source
 // names are exposed by the public index, including on an administrator's /public view.
+for (const p of debridProviders) {
+  settings.push({
+    id: `visitor.debrid.${providerSettingSuffix(p.id)}`,
+    title: `${p.name} API key`,
+    label: `${p.name} API key`,
+    route: routes.public.debrid,
+    group: 'Debrid',
+    public: 'debrid',
+    debridService: p.id,
+  })
+}
+settings.push({
+  id: 'visitor.debrid.announces',
+  title: 'Private source announce URLs',
+  group: 'Debrid / Private source playback',
+  route: routes.public.debrid,
+  control: 'public-announce-settings',
+  reveal: ['Private source playback'],
+  public: 'debrid',
+  requiresAnnounces: true,
+  keywords: 'private tracker passkey annonce sources',
+})
+
 for (const [area, route] of [
   ['stremio', routes.public.stremio],
   ['torznab', routes.public.torznab],
-  ['trending', routes.public.trending],
-  ['search', routes.public.search],
 ] as const) {
-  const isBrowse = area === 'search' || area === 'trending'
-  const areaGroup =
-    area === 'trending'
-      ? 'Browse / Trending'
-      : area === 'search'
-        ? 'Browse / Search'
-        : `Connections / ${area === 'stremio' ? 'Stremio' : 'Torznab'}`
-  if (area !== 'torznab')
-    add(
-      {
-        route,
-        group: areaGroup,
-        public: area,
-        reveal: isBrowse ? ['Debrid services'] : [],
-      },
-      [
-        ...debridProviders.map(
-          (p) => [`visitor.${area}.${providerSettingSuffix(p.id)}`, `${p.name} API key`] as const,
-        ),
-      ],
-    )
+  const filtersGroup = `Connections / ${area === 'stremio' ? 'Stremio' : 'Torznab'} / Filters`
+  add(
+    {
+      route,
+      group: filtersGroup,
+      public: area,
+      reveal: ['Filters'],
+    },
+    [[`visitor.${area}.media`, 'Media types']],
+  )
   settings.push({
-    id: `visitor.${area}.announces`,
-    title: 'Private source announce URLs',
-    group: `${areaGroup} / Private source playback`,
+    id: `visitor.${area}.sources`,
+    title: 'Sources',
+    label: 'Sources',
     route,
-    control: 'public-announce-settings',
-    reveal: isBrowse ? ['Debrid services', 'Private source playback'] : ['Private source playback'],
+    group: filtersGroup,
     public: area,
-    keywords: 'private tracker passkey annonce sources',
+    reveal: ['Filters'],
+    requiresSources: true,
   })
-  if (!isBrowse)
-    add(
-      {
-        route,
-        group: `Connections / ${area === 'stremio' ? 'Stremio' : 'Torznab'} / Filters`,
-        public: area,
-        reveal: ['Filters'],
-      },
+  add(
+    {
+      route,
+      group: filtersGroup,
+      public: area,
+      reveal: ['Filters'],
+    },
+    [
+      [`visitor.${area}.cached`, 'Cached results only'],
+      ...(area === 'stremio'
+        ? ([[`visitor.${area}.saved-cache`, 'Use saved cache checks only']] as const)
+        : []),
+      [`visitor.${area}.services`, 'Services'],
+      [`visitor.${area}.max-results`, 'Maximum results'],
+      [`visitor.${area}.max-cached`, 'Maximum cached results'],
       [
-        [`visitor.${area}.media`, 'Media types'],
-        [`visitor.${area}.sources`, 'Sources'],
-        [`visitor.${area}.cached`, 'Cached results only'],
-        ...(area === 'stremio'
-          ? ([[`visitor.${area}.saved-cache`, 'Use saved cache checks only']] as const)
-          : []),
-        [`visitor.${area}.services`, 'Services'],
-        [`visitor.${area}.max-results`, 'Maximum results'],
-        [`visitor.${area}.max-cached`, 'Maximum cached results'],
-        [
-          `visitor.${area}.response`,
-          area === 'stremio' ? 'Stream response timeout (seconds)' : 'Response timeout (seconds)',
-        ],
-        ...(area === 'stremio'
-          ? ([
-              [`visitor.${area}.language-filter`, 'Filter languages'],
-              [`visitor.${area}.language`, 'Preferred language'],
-              [`visitor.${area}.include`, 'Include'],
-            ] as const)
-          : []),
+        `visitor.${area}.response`,
+        area === 'stremio' ? 'Stream response timeout (seconds)' : 'Response timeout (seconds)',
       ],
-    )
-  if (!isBrowse)
-    add(
-      {
-        route,
-        group: `Connections / ${area === 'stremio' ? 'Stremio' : 'Torznab'} / Sorting`,
-        public: area,
-        reveal: ['Sorting'],
-      },
+      ...(area === 'stremio'
+        ? ([
+            [`visitor.${area}.language-filter`, 'Filter languages'],
+            [`visitor.${area}.language`, 'Preferred language'],
+            [`visitor.${area}.include`, 'Include'],
+          ] as const)
+        : []),
+    ],
+  )
+  add(
+    {
+      route,
+      group: `Connections / ${area === 'stremio' ? 'Stremio' : 'Torznab'} / Sorting`,
+      public: area,
+      reveal: ['Sorting'],
+    },
+    [
       [
-        [
-          `visitor.${area}.sorting`,
-          'Sort by',
-          area === 'stremio'
-            ? 'cached language size publication age name ascending descending priority'
-            : 'cached size publication age name ascending descending priority',
-        ],
-        [`visitor.${area}.sorting-secondary`, 'Then by (2)'],
-        [`visitor.${area}.sorting-third`, 'Then by (3)'],
+        `visitor.${area}.sorting`,
+        'Sort by',
+        area === 'stremio'
+          ? 'cached language size publication age name ascending descending priority'
+          : 'cached size publication age name ascending descending priority',
       ],
-    )
-}
-
-for (const setting of settings) {
-  if (setting.id === 'imports.progress' || setting.id === 'imports.recovery') {
-    const category = setting.id === 'imports.recovery' ? 'Recovery' : 'Useful progress'
-    setting.reveal = ['Import execution', category]
-    setting.group += ` / ${category}`
-  }
+      [`visitor.${area}.sorting-secondary`, 'Then by (2)'],
+      [`visitor.${area}.sorting-third`, 'Then by (3)'],
+    ],
+  )
 }
 
 export const settingsCatalog: readonly Setting[] = settings
@@ -1115,6 +1141,7 @@ export function settingURL(setting: Setting, entity?: string, create = false) {
 
 export type SettingsVisibility = {
   admin: boolean
+  debrid?: boolean
   trending?: boolean
   search?: boolean
   stremio?: boolean
@@ -1126,24 +1153,23 @@ export type SettingsVisibility = {
   services?: readonly string[]
 }
 export function visibleSettings(visibility: SettingsVisibility) {
+  const hasDebrid =
+    visibility.debrid ??
+    Boolean(
+      (visibility.services?.length &&
+        (visibility.stremio || visibility.search || visibility.trending)) ||
+      (visibility.announces &&
+        (visibility.stremio || visibility.search || visibility.trending || visibility.torznab)),
+    )
   return settingsCatalog.filter((setting) => {
     if (setting.public === 'interface') return true
     if (visibility.admin) return !setting.public
-    if (!setting.public || !visibility[setting.public]) return false
-    if (
-      setting.public === 'catalog' &&
-      !setting.id.endsWith('.fields') &&
-      !setting.id.endsWith('.sources') &&
-      !visibility.catalogEntities?.[setting.id.split('.').at(-1) as keyof CatalogEntities]
-    )
-      return false
-    if (setting.public !== 'catalog' && setting.title === 'Sources' && !visibility.sources)
-      return false
-    if (setting.id.endsWith('.announces') && !visibility.announces) return false
-    const provider = debridProviders.find(
-      (provider) => setting.title === `${provider.name} API key`,
-    )
-    if (provider && !visibility.services?.includes(provider.id)) return false
+    if (!setting.public) return false
+    if (setting.public === 'debrid' ? !hasDebrid : !visibility[setting.public]) return false
+    if (setting.catalogEntity && !visibility.catalogEntities?.[setting.catalogEntity]) return false
+    if (setting.requiresSources && !visibility.sources) return false
+    if (setting.requiresAnnounces && !visibility.announces) return false
+    if (setting.debridService && !visibility.services?.includes(setting.debridService)) return false
     return true
   })
 }

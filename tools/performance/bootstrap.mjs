@@ -91,6 +91,18 @@ try {
       .rows[0].name
   )
     await query("UPDATE aiosources.remote_catalogs SET enabled=false");
+  for (const [table, sql] of [
+    ["aiosources.trusted_sessions", "DELETE FROM aiosources.trusted_sessions"],
+    ["aiosources.trusted_users", "DELETE FROM aiosources.trusted_users"],
+    ["aiosources.release_alerts", "DELETE FROM aiosources.release_alerts"],
+    [
+      "aiosources.notification_channels",
+      "DELETE FROM aiosources.notification_channels",
+    ],
+  ]) {
+    if ((await query("SELECT to_regclass($1) AS name", [table])).rows[0].name)
+      await query(sql);
+  }
   const key = crypto.randomBytes(32);
   await fs.writeFile(
     path.join(state, "vault.key"),
@@ -135,8 +147,15 @@ try {
     },
   );
   console.log(JSON.stringify({ prepared: true }));
-} catch {
+} catch (error) {
   await db.query("ROLLBACK").catch(() => {});
+  await fs
+    .writeFile(
+      path.join(root, "isolation-error-private.json"),
+      JSON.stringify({ message: String(error), stack: error?.stack }),
+      { mode: 0o600 },
+    )
+    .catch(() => {});
   console.error(
     "The private snapshot could not be isolated. No application was started.",
   );

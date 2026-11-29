@@ -96,15 +96,6 @@ func parseCatalogToken(key []byte, raw string) (catalogToken, error) {
 	return value, nil
 }
 
-func catalogScalar(value any) bool {
-	switch value.(type) {
-	case nil, string, bool, json.Number:
-		return true
-	default:
-		return false
-	}
-}
-
 func projectCatalogFields(raw []byte, allowed []string) (map[string]any, error) {
 	var source map[string]any
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -125,14 +116,14 @@ func projectCatalogFieldsFromMap(source map[string]any, allowed []string) map[st
 		if !found {
 			continue
 		}
-		if catalogScalar(value) {
+		if model.CatalogScalar(value) {
 			result[name] = value
 			continue
 		}
 		if values, ok := value.([]any); ok {
 			safe := true
 			for _, member := range values {
-				if !catalogScalar(member) {
+				if !model.CatalogScalar(member) {
 					safe = false
 					break
 				}

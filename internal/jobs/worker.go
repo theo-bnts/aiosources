@@ -144,254 +144,358 @@ func (m *Manager) runClaim(run model.Run) {
 	m.notifyRun(run.ID)
 }
 
-func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunStatus, message string, reason model.PauseReason) {
-	policy := run.EffectivePolicy()
-	var deadline time.Time
-	if policy.MaxDurationSeconds > 0 {
-		deadline = time.Now().Add(time.Duration(policy.MaxDurationSeconds) * time.Second)
+type collectionAttempt struct {
+	m               *Manager
+	run             model.Run
+	policy          model.CollectionPolicy
+	deadline        time.Time
+	responseErr     error
+	boundaryErr     error
+	pendingResponse connectors.Response
+	responseRetryAt time.Time
+}
+
+func (a *collectionAttempt) applyResponseMetadata(page *model.Page) {
+	if a.pendingResponse.StatusCode == 0 && !a.responseRetryAt.After(time.Now()) {
+		return
 	}
-	if err := m.checkControl(ctx, run.ID, true); err != nil {
+	if page.Metadata == nil {
+		page.Metadata = make(map[string]any)
+	}
+	if a.pendingResponse.StatusCode != 0 {
+		page.Metadata["http_status"] = a.pendingResponse.StatusCode
+	}
+	if !a.responseRetryAt.IsZero() {
+		page.Metadata["retry_at"] = a.responseRetryAt.UTC().Format(time.RFC3339Nano)
+	}
+}
+
+func (a *collectionAttempt) checkQuotaBoundary(ctx context.Context, retryAt time.Time) error {
+	if err := a.m.checkAttempt(ctx, a.run.ID, a.deadline); err != nil {
+		return err
+	}
+	if a.policy.MaxQuotaWaitSeconds > 0 && time.Until(retryAt) > time.Duration(a.policy.MaxQuotaWaitSeconds)*time.Second {
+		return errQuotaPaused
+	}
+	return nil
+}
+
+func (a *collectionAttempt) saveResponseBoundary(ctx context.Context, page model.Page) error {
+	page.Next = a.run.Cursor
+	saveCtx := ctx
+	if ctx.Err() != nil {
+		var cancel context.CancelFunc
+		saveCtx, cancel = context.WithTimeout(context.Background(), cleanupTimeout)
+		defer cancel()
+	}
+	saved, err := a.m.db.SavePage(saveCtx, a.run, page, "")
+	if err != nil {
+		return errPersistence
+	}
+	a.run = saved
+	a.pendingResponse, a.responseRetryAt = connectors.Response{}, time.Time{}
+	a.m.Notify("run", a.run.ID)
+	return nil
+}
+
+func (a *collectionAttempt) reserveRequestQuota(ctx context.Context, limits model.RequestLimits) error {
+	for {
+		if err := a.m.checkAttempt(ctx, a.run.ID, a.deadline); err != nil {
+			return err
+		}
+		until, err := a.m.db.ReserveProviderRequest(ctx, a.run.ProviderID, limits)
+		if err != nil {
+			return errPersistence
+		}
+		if until.IsZero() {
+			return nil
+		}
+		if err := a.m.event(ctx, a.run.ID, "quota_wait", "Configured request quota reached; waiting before the next request", map[string]any{
+			"retry_at": until.UTC().Format(time.RFC3339Nano),
+		}); err != nil {
+			return err
+		}
+		if err := a.m.waitRateLimit(ctx, a.run.ID, until, a.deadline); err != nil {
+			return err
+		}
+	}
+}
+
+func (a *collectionAttempt) onCheckpoint(ctx context.Context, page model.Page) error {
+	a.applyResponseMetadata(&page)
+	retryAt := a.responseRetryAt
+	if err := a.saveResponseBoundary(ctx, page); err != nil {
+		return err
+	}
+	if err := a.checkQuotaBoundary(ctx, retryAt); err != nil {
+		return err
+	}
+	if a.run.PauseReason == model.PauseNoProgress {
+		return errNoProgress
+	}
+	return nil
+}
+
+func (a *collectionAttempt) onRateLimited(ctx context.Context, response connectors.Response, retryAt time.Time, retry bool) error {
+	page := model.Page{
+		Body: response.Body, ContentType: response.Header.Get("Content-Type"), Next: a.run.Cursor,
+		Error: "Source rate limit reached",
+		Metadata: map[string]any{
+			"failure_code": "http", "http_status": response.StatusCode,
+		},
+	}
+	if !retryAt.IsZero() {
+		page.Metadata["retry_at"] = retryAt.UTC().Format(time.RFC3339Nano)
+	}
+	if err := a.saveResponseBoundary(ctx, page); err != nil {
+		return err
+	}
+	if err := a.checkQuotaBoundary(ctx, retryAt); err != nil {
+		return err
+	}
+	if !retry {
+		return errQuotaRetries
+	}
+	return a.m.waitRateLimit(ctx, a.run.ID, retryAt, a.deadline)
+}
+
+func (a *collectionAttempt) onTransientFailure(ctx context.Context, response connectors.Response, retryAt time.Time, attempt int, retry bool) error {
+	message, failureCode := fmt.Sprintf("Source returned HTTP %d on attempt %d", response.StatusCode, attempt), "http"
+	if response.ReadFailure != "" {
+		message, failureCode = fmt.Sprintf("Source request could not be read on attempt %d", attempt), response.ReadFailure
+	}
+	if response.UnexpectedHTML {
+		message, failureCode = "Source returned HTML instead of JSON after a rate limit", "parse"
+	}
+	if response.InvalidDocument {
+		message, failureCode = fmt.Sprintf("Source HTML detail page was unavailable on attempt %d", attempt), "parse"
+	}
+	page := model.Page{
+		Body: response.Body, ContentType: response.Header.Get("Content-Type"),
+		Error: message,
+		Metadata: map[string]any{
+			"failure_code":  failureCode,
+			"retry_attempt": attempt, "retry": retry,
+		},
+	}
+	if response.StatusCode != 0 {
+		page.Metadata["http_status"] = response.StatusCode
+	}
+	if response.InvalidDocument {
+		page.Metadata["failure_reason"] = "html_detail_missing"
+		page.Metadata["html_phase"], page.Metadata["detail_response"] = "detail", true
+	}
+	if !retryAt.IsZero() {
+		page.Metadata["retry_at"] = retryAt.UTC().Format(time.RFC3339Nano)
+	}
+	if err := a.saveResponseBoundary(ctx, page); err != nil {
+		return err
+	}
+	if err := a.m.checkAttempt(ctx, a.run.ID, a.deadline); err != nil {
+		return err
+	}
+	if !retry {
+		return fmt.Errorf("%w; checkpoint unchanged; resume to retry", response.TransientError(attempt))
+	}
+	if err := a.checkQuotaBoundary(ctx, retryAt); err != nil {
+		return err
+	}
+	return a.m.waitRateLimit(ctx, a.run.ID, retryAt, a.deadline)
+}
+
+func (a *collectionAttempt) buildEnvironment(ctx context.Context, resolved model.SecretResolver) (connectors.Environment, error) {
+	environment := connectors.Environment{
+		Network:         a.m.network,
+		Secrets:         resolved,
+		MaxQuotaRetries: &a.policy.MaxQuotaRetries,
+		SourceRetries:   a.policy.SourceRetries,
+	}
+	environment.KnownIDs = func(ctx context.Context, ids []string) (map[string]bool, error) {
+		known, err := a.m.db.Known(ctx, a.run.ProviderID, ids, a.run.CreatedAt)
+		if err != nil {
+			a.boundaryErr = errPersistence
+		}
+		return known, err
+	}
+	environment.ResponseObserved = func(response connectors.Response, retryAt time.Time) {
+		a.pendingResponse, a.responseRetryAt = response, retryAt
+	}
+	environment.BeforeWait = func(ctx context.Context, until time.Time) (err error) {
+		defer func() { a.boundaryErr = err }()
+		return a.m.waitRateLimit(ctx, a.run.ID, until, a.deadline)
+	}
+	if limits := a.run.Config.RequestLimits; limits != nil {
+		limitCopy := *limits
+		environment.BeforeRequest = func(ctx context.Context) (err error) {
+			defer func() { a.boundaryErr = err }()
+			return a.reserveRequestQuota(ctx, limitCopy)
+		}
+	}
+	environment.Checkpoint = func(ctx context.Context, page model.Page) (err error) {
+		defer func() { a.boundaryErr = err }()
+		return a.onCheckpoint(ctx, page)
+	}
+	environment.RateLimited = func(ctx context.Context, response connectors.Response, retryAt time.Time, retry bool) (err error) {
+		defer func() { a.responseErr = err }()
+		return a.onRateLimited(ctx, response, retryAt, retry)
+	}
+	environment.TransientFailure = func(ctx context.Context, response connectors.Response, retryAt time.Time, attempt int, retry bool) (err error) {
+		defer func() { a.responseErr = err }()
+		return a.onTransientFailure(ctx, response, retryAt, attempt, retry)
+	}
+	if a.run.Mode == model.ModeMetadata {
+		environment.MetadataCandidates = func(ctx context.Context, after string, limit int) ([]model.MetadataCandidate, error) {
+			return a.m.db.MetadataCandidates(ctx, a.run, after, limit)
+		}
+	}
+	if a.run.Config.Traversal != nil && a.run.Mode != model.ModeMetadata {
+		var err error
+		environment.CoverageAttempt, err = a.m.db.CoverageAttempt(ctx, a.run.ID)
+		if err != nil {
+			return connectors.Environment{}, errPersistence
+		}
+		environment.ScopeCounts = func(ctx context.Context) (map[string]int64, error) {
+			return a.m.db.ScopeCounts(ctx, a.run.ID)
+		}
+		environment.ObservedIDs = func(ctx context.Context, ids []string) (map[string]bool, error) {
+			return a.m.db.ObservedIDs(ctx, a.run.ID, ids)
+		}
+		environment.FilterComplete = func(ctx context.Context, scope string, fingerprints []string) (bool, error) {
+			return a.m.db.FilterComplete(ctx, a.run.ID, scope, fingerprints)
+		}
+		environment.NextRefreshID = func(ctx context.Context, after, through int64) (int64, error) {
+			return a.m.db.NextRefreshID(ctx, a.run.ID, after, through)
+		}
+	}
+	if a.run.Config.IsRemoteCatalog() {
+		var err error
+		environment.LocalInstanceID, err = a.m.db.CatalogInstanceID(ctx)
+		if err != nil {
+			return connectors.Environment{}, errPersistence
+		}
+	}
+	return environment, nil
+}
+
+func (a *collectionAttempt) updateKnownPageStreak(ctx context.Context, page *model.Page, ids []string, completeIDs bool, knownPages int) (int, error) {
+	managed, _ := page.Metadata["known_pages_managed"].(bool)
+	if a.run.Mode != model.ModeIncremental || a.run.Config.Schedule.KnownPages <= 0 || managed {
+		return 0, nil
+	}
+	allKnown := completeIDs && len(ids) > 0
+	if allKnown {
+		known, err := a.m.db.Known(ctx, a.run.ProviderID, ids, a.run.CreatedAt)
+		if err != nil {
+			if archiveErr := a.m.archiveFailure(ctx, a.run, *page, "Known-record lookup failed", "unknown"); archiveErr != nil {
+				return knownPages, archiveErr
+			}
+			return knownPages, errPersistence
+		}
+		for _, id := range ids {
+			if !known[id] {
+				allKnown = false
+				break
+			}
+		}
+	}
+	if allKnown {
+		knownPages++
+	} else {
+		knownPages = 0
+	}
+	page.KnownPageStreak = &knownPages
+	if knownPages >= a.run.Config.Schedule.KnownPages {
+		page.Done = true
+	}
+	return knownPages, nil
+}
+
+func (a *collectionAttempt) postCommitDecision(ctx context.Context, pageDone bool, attemptPages int) (done bool, status model.RunStatus, message string, reason model.PauseReason) {
+	if a.run.PauseRequested {
+		return true, model.StatusPaused, "Collection manually paused; resume from the last committed checkpoint", model.PauseManual
+	}
+	if pageDone {
+		return true, model.StatusSucceeded, "", ""
+	}
+	if a.run.PauseReason == model.PauseNoProgress {
+		return true, model.StatusPaused, "Useful-progress threshold reached; review run events before resuming", model.PauseNoProgress
+	}
+	if err := a.checkQuotaBoundary(ctx, a.responseRetryAt); err != nil {
+		status, message, reason = stopReason(ctx, err)
+		return true, status, message, reason
+	}
+	if a.run.MaxPages > 0 && attemptPages >= a.run.MaxPages {
+		if a.run.Mode == model.ModePreview {
+			return true, model.StatusSucceeded, "", ""
+		}
+		if a.run.Trigger == model.TriggerScheduled {
+			if a.run.MetadataParentRunID != "" {
+				return true, model.StatusPaused, "Metadata page budget reached; new torrents will be collected before enrichment continues", model.PauseBudget
+			}
+			return true, model.StatusPaused, "Page budget reached; the next scheduled tick will continue this traversal", model.PauseBudget
+		}
+		return true, model.StatusPaused, "Page budget reached; resume to continue the traversal", model.PauseBudget
+	}
+	return false, "", "", ""
+}
+
+func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunStatus, message string, reason model.PauseReason) {
+	attempt := &collectionAttempt{m: m, run: run, policy: run.EffectivePolicy()}
+	if attempt.policy.MaxDurationSeconds > 0 {
+		attempt.deadline = time.Now().Add(time.Duration(attempt.policy.MaxDurationSeconds) * time.Second)
+	}
+	if err := m.checkControl(ctx, attempt.run.ID, true); err != nil {
 		return stopReason(ctx, err)
 	}
-	if run.TraversalDone {
+	if attempt.run.TraversalDone {
 		// The final page and staging committed before a previous attempt
 		// stopped. Publish that checkpoint rather than fetching it again.
 		return model.StatusSucceeded, "", ""
 	}
-	if run.Mode == model.ModeMetadata && len(run.MetadataFields()) == 0 {
+	if attempt.run.Mode == model.ModeMetadata && len(attempt.run.MetadataFields()) == 0 {
 		// The empty detail selection is still a completed durable traversal.
 		// Commit it before FinishRun, without requesting discarded information.
-		if _, err := m.db.SavePage(ctx, run, model.Page{Done: true, Next: run.Cursor}, ""); err != nil {
+		if _, err := m.db.SavePage(ctx, attempt.run, model.Page{Done: true, Next: attempt.run.Cursor}, ""); err != nil {
 			return stopReason(ctx, errPersistence)
 		}
 		return model.StatusSucceeded, "", ""
 	}
-	resolved, err := m.secrets(ctx, run.Config)
+	resolved, err := m.secrets(ctx, attempt.run.Config)
 	if err != nil {
-		if eventErr := m.event(ctx, run.ID, "source_error", "Source credentials are unavailable", map[string]any{"failure_code": "configuration"}); eventErr != nil {
+		if eventErr := m.event(ctx, attempt.run.ID, "source_error", "Source credentials are unavailable", map[string]any{"failure_code": "configuration"}); eventErr != nil {
 			return stopReason(ctx, eventErr)
 		}
 		return stopReason(ctx, err)
 	}
-	environment := connectors.Environment{Network: m.network, Secrets: resolved, MaxQuotaRetries: &policy.MaxQuotaRetries, SourceRetries: policy.SourceRetries}
-	var responseErr, boundaryErr error
-	environment.KnownIDs = func(ctx context.Context, ids []string) (map[string]bool, error) {
-		known, err := m.db.Known(ctx, run.ProviderID, ids, run.CreatedAt)
-		if err != nil {
-			boundaryErr = errPersistence
-		}
-		return known, err
+	environment, err := attempt.buildEnvironment(ctx, resolved)
+	if err != nil {
+		return stopReason(ctx, err)
 	}
-	var pendingResponse connectors.Response
-	var responseRetryAt time.Time
-	environment.ResponseObserved = func(response connectors.Response, retryAt time.Time) {
-		pendingResponse, responseRetryAt = response, retryAt
-	}
-	responseMetadata := func(page *model.Page) {
-		if pendingResponse.StatusCode == 0 && !responseRetryAt.After(time.Now()) {
-			return
-		}
-		if page.Metadata == nil {
-			page.Metadata = make(map[string]any)
-		}
-		if pendingResponse.StatusCode != 0 {
-			page.Metadata["http_status"] = pendingResponse.StatusCode
-		}
-		if !responseRetryAt.IsZero() {
-			page.Metadata["retry_at"] = responseRetryAt.UTC().Format(time.RFC3339Nano)
-		}
-	}
-	checkQuotaBoundary := func(ctx context.Context, retryAt time.Time) error {
-		if err := m.checkAttempt(ctx, run.ID, deadline); err != nil {
-			return err
-		}
-		if policy.MaxQuotaWaitSeconds > 0 && time.Until(retryAt) > time.Duration(policy.MaxQuotaWaitSeconds)*time.Second {
-			return errQuotaPaused
-		}
-		return nil
-	}
-	environment.BeforeWait = func(ctx context.Context, until time.Time) (err error) {
-		defer func() { boundaryErr = err }()
-		return m.waitRateLimit(ctx, run.ID, until, deadline)
-	}
-	if limits := run.Config.RequestLimits; limits != nil {
-		environment.BeforeRequest = func(ctx context.Context) (err error) {
-			defer func() { boundaryErr = err }()
-			for {
-				if err := m.checkAttempt(ctx, run.ID, deadline); err != nil {
-					return err
-				}
-				until, err := m.db.ReserveProviderRequest(ctx, run.ProviderID, *limits)
-				if err != nil {
-					return errPersistence
-				}
-				if until.IsZero() {
-					return nil
-				}
-				if err := m.event(ctx, run.ID, "quota_wait", "Configured request quota reached; waiting before the next request", map[string]any{
-					"retry_at": until.UTC().Format(time.RFC3339Nano),
-				}); err != nil {
-					return err
-				}
-				if err := m.waitRateLimit(ctx, run.ID, until, deadline); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	saveResponseBoundary := func(ctx context.Context, page model.Page) error {
-		page.Next = run.Cursor
-		saveCtx := ctx
-		if ctx.Err() != nil {
-			var cancel context.CancelFunc
-			saveCtx, cancel = context.WithTimeout(context.Background(), cleanupTimeout)
-			defer cancel()
-		}
-		saved, err := m.db.SavePage(saveCtx, run, page, "")
-		if err != nil {
-			return errPersistence
-		}
-		run = saved
-		pendingResponse, responseRetryAt = connectors.Response{}, time.Time{}
-		m.Notify("run", run.ID)
-		return nil
-	}
-	environment.Checkpoint = func(ctx context.Context, page model.Page) (err error) {
-		defer func() { boundaryErr = err }()
-		responseMetadata(&page)
-		retryAt := responseRetryAt
-		if err := saveResponseBoundary(ctx, page); err != nil {
-			return err
-		}
-		if err := checkQuotaBoundary(ctx, retryAt); err != nil {
-			return err
-		}
-		if run.PauseReason == model.PauseNoProgress {
-			return errNoProgress
-		}
-		return nil
-	}
-	environment.RateLimited = func(ctx context.Context, response connectors.Response, retryAt time.Time, retry bool) (callbackErr error) {
-		defer func() { responseErr = callbackErr }()
-		page := model.Page{
-			Body: response.Body, ContentType: response.Header.Get("Content-Type"), Next: run.Cursor,
-			Error: "Source rate limit reached",
-			Metadata: map[string]any{
-				"failure_code": "http", "http_status": response.StatusCode,
-			},
-		}
-		if !retryAt.IsZero() {
-			page.Metadata["retry_at"] = retryAt.UTC().Format(time.RFC3339Nano)
-		}
-		if err := saveResponseBoundary(ctx, page); err != nil {
-			return err
-		}
-		if err := checkQuotaBoundary(ctx, retryAt); err != nil {
-			return err
-		}
-		if !retry {
-			return errQuotaRetries
-		}
-		return m.waitRateLimit(ctx, run.ID, retryAt, deadline)
-	}
-	environment.TransientFailure = func(ctx context.Context, response connectors.Response, retryAt time.Time, attempt int, retry bool) (callbackErr error) {
-		defer func() { responseErr = callbackErr }()
-		message, failureCode := fmt.Sprintf("Source returned HTTP %d on attempt %d", response.StatusCode, attempt), "http"
-		if response.ReadFailure != "" {
-			message, failureCode = fmt.Sprintf("Source request could not be read on attempt %d", attempt), response.ReadFailure
-		}
-		if response.UnexpectedHTML {
-			message, failureCode = "Source returned HTML instead of JSON after a rate limit", "parse"
-		}
-		if response.InvalidDocument {
-			message, failureCode = fmt.Sprintf("Source HTML detail page was unavailable on attempt %d", attempt), "parse"
-		}
-		page := model.Page{
-			Body: response.Body, ContentType: response.Header.Get("Content-Type"),
-			Error: message,
-			Metadata: map[string]any{
-				"failure_code":  failureCode,
-				"retry_attempt": attempt, "retry": retry,
-			},
-		}
-		if response.StatusCode != 0 {
-			page.Metadata["http_status"] = response.StatusCode
-		}
-		if response.InvalidDocument {
-			page.Metadata["failure_reason"] = "html_detail_missing"
-			page.Metadata["html_phase"], page.Metadata["detail_response"] = "detail", true
-		}
-		if !retryAt.IsZero() {
-			page.Metadata["retry_at"] = retryAt.UTC().Format(time.RFC3339Nano)
-		}
-		if err := saveResponseBoundary(ctx, page); err != nil {
-			return err
-		}
-		if err := m.checkAttempt(ctx, run.ID, deadline); err != nil {
-			return err
-		}
-		if !retry {
-			return fmt.Errorf("%w; checkpoint unchanged; resume to retry", response.TransientError(attempt))
-		}
-		if err := checkQuotaBoundary(ctx, retryAt); err != nil {
-			return err
-		}
-		return m.waitRateLimit(ctx, run.ID, retryAt, deadline)
-	}
-	if run.Mode == model.ModeMetadata {
-		environment.MetadataCandidates = func(ctx context.Context, after string, limit int) ([]model.MetadataCandidate, error) {
-			return m.db.MetadataCandidates(ctx, run, after, limit)
-		}
-	}
-	if run.Config.Traversal != nil && run.Mode != model.ModeMetadata {
-		environment.CoverageAttempt, err = m.db.CoverageAttempt(ctx, run.ID)
-		if err != nil {
-			return stopReason(ctx, errPersistence)
-		}
-		environment.ScopeCounts = func(ctx context.Context) (map[string]int64, error) {
-			return m.db.ScopeCounts(ctx, run.ID)
-		}
-		environment.ObservedIDs = func(ctx context.Context, ids []string) (map[string]bool, error) {
-			return m.db.ObservedIDs(ctx, run.ID, ids)
-		}
-		environment.FilterComplete = func(ctx context.Context, scope string, fingerprints []string) (bool, error) {
-			return m.db.FilterComplete(ctx, run.ID, scope, fingerprints)
-		}
-		environment.NextRefreshID = func(ctx context.Context, after, through int64) (int64, error) {
-			return m.db.NextRefreshID(ctx, run.ID, after, through)
-		}
-	}
-	if run.Config.IsRemoteCatalog() {
-		environment.LocalInstanceID, err = m.db.CatalogInstanceID(ctx)
-		if err != nil {
-			return stopReason(ctx, errPersistence)
-		}
-	}
-	retryAt, err := m.db.RunRetryAt(ctx, run.ID)
+	retryAt, err := m.db.RunRetryAt(ctx, attempt.run.ID)
 	if err != nil {
 		return stopReason(ctx, errPersistence)
 	}
 	// Explicit Resume accepts the existing cooldown; the long-wait threshold
 	// applies only to newly received quota responses, not this durable hold.
-	if err := m.waitRateLimit(ctx, run.ID, retryAt, deadline); err != nil {
+	if err := m.waitRateLimit(ctx, attempt.run.ID, retryAt, attempt.deadline); err != nil {
 		return stopReason(ctx, err)
 	}
-	source, err := connectors.New(ctx, run.ConnectorConfig(), run.Mode, environment)
+	source, err := connectors.New(ctx, attempt.run.ConnectorConfig(), attempt.run.Mode, environment)
 	if err != nil {
 		if source != nil {
 			_ = source.Close()
 		}
-		if responseErr != nil {
-			return stopReason(ctx, responseErr)
+		if attempt.responseErr != nil {
+			return stopReason(ctx, attempt.responseErr)
 		}
-		if boundaryErr != nil {
-			return stopReason(ctx, boundaryErr)
+		if attempt.boundaryErr != nil {
+			return stopReason(ctx, attempt.boundaryErr)
 		}
 		code := connectors.FailureCode(err)
 		if code == "unknown" {
 			code = "configuration"
 		}
-		if eventErr := m.event(ctx, run.ID, "source_error", "Source initialization failed", map[string]any{"failure_code": code}); eventErr != nil {
+		if eventErr := m.event(ctx, attempt.run.ID, "source_error", "Source initialization failed", map[string]any{"failure_code": code}); eventErr != nil {
 			return stopReason(ctx, eventErr)
 		}
 		return stopReason(ctx, errors.New("Source initialization failed"))
@@ -401,31 +505,31 @@ func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunS
 			status, message, reason = model.StatusFailed, "Source resources could not be released", ""
 		}
 	}()
-	if err := m.event(ctx, run.ID, "started", "Collection attempt started", map[string]any{
-		"mode": run.Mode, "committed_pages": run.Pages, "max_pages": run.MaxPages,
+	if err := m.event(ctx, attempt.run.ID, "started", "Collection attempt started", map[string]any{
+		"mode": attempt.run.Mode, "committed_pages": attempt.run.Pages, "max_pages": attempt.run.MaxPages,
 	}); err != nil {
 		return stopReason(ctx, err)
 	}
 
-	attemptPages, knownPages := 0, run.KnownPageStreak
+	attemptPages, knownPages := 0, attempt.run.KnownPageStreak
 	for {
-		if err := m.checkAttempt(ctx, run.ID, deadline); err != nil {
+		if err := m.checkAttempt(ctx, attempt.run.ID, attempt.deadline); err != nil {
 			return stopReason(ctx, err)
 		}
-		page, fetchErr := source.Fetch(ctx, run.Cursor)
-		if responseErr != nil {
-			return stopReason(ctx, responseErr)
+		page, fetchErr := source.Fetch(ctx, attempt.run.Cursor)
+		if attempt.responseErr != nil {
+			return stopReason(ctx, attempt.responseErr)
 		}
-		if boundaryErr != nil {
-			if pendingResponse.StatusCode != 0 {
-				responseMetadata(&page)
-				if err := m.archiveFailure(ctx, run, page, "Source request stopped at a response boundary", connectors.FailureCode(fetchErr)); err != nil {
+		if attempt.boundaryErr != nil {
+			if attempt.pendingResponse.StatusCode != 0 {
+				attempt.applyResponseMetadata(&page)
+				if err := m.archiveFailure(ctx, attempt.run, page, "Source request stopped at a response boundary", connectors.FailureCode(fetchErr)); err != nil {
 					return stopReason(ctx, err)
 				}
 			}
-			return stopReason(ctx, boundaryErr)
+			return stopReason(ctx, attempt.boundaryErr)
 		}
-		responseMetadata(&page)
+		attempt.applyResponseMetadata(&page)
 		if fetchErr != nil || page.Error != "" || ctx.Err() != nil {
 			failure := sourceFailureMessage(page)
 			if ctx.Err() != nil {
@@ -435,64 +539,38 @@ func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunS
 			if metadataCode, ok := page.Metadata["failure_code"].(string); code == "unknown" && ok && connectors.ValidFailureCode(metadataCode) {
 				code = metadataCode
 			}
-			if err := m.archiveFailure(ctx, run, page, failure, code); err != nil {
+			if err := m.archiveFailure(ctx, attempt.run, page, failure, code); err != nil {
 				return stopReason(ctx, err)
 			}
 			return stopReason(ctx, errors.New(failure))
 		}
 		if len(page.Next) > 0 && !json.Valid(page.Next) {
-			if err := m.archiveFailure(ctx, run, page, "Source returned an invalid continuation checkpoint", "parse"); err != nil {
+			if err := m.archiveFailure(ctx, attempt.run, page, "Source returned an invalid continuation checkpoint", "parse"); err != nil {
 				return stopReason(ctx, err)
 			}
 			return model.StatusFailed, "Source returned an invalid continuation checkpoint", ""
 		}
-		if !page.Done && !advances(run.Cursor, page.Next) {
-			if err := m.archiveFailure(ctx, run, page, "Pagination did not advance", "stalled"); err != nil {
+		if !page.Done && !advances(attempt.run.Cursor, page.Next) {
+			if err := m.archiveFailure(ctx, attempt.run, page, "Pagination did not advance", "stalled"); err != nil {
 				return stopReason(ctx, err)
 			}
 			return model.StatusFailed, "Pagination did not advance", ""
 		}
 
 		fingerprint, ids, completeIDs := pageFingerprint(page)
-		managed, _ := page.Metadata["known_pages_managed"].(bool)
-		if run.Mode == model.ModeIncremental && run.Config.Schedule.KnownPages > 0 && !managed {
-			allKnown := completeIDs && len(ids) > 0
-			if allKnown {
-				known, err := m.db.Known(ctx, run.ProviderID, ids, run.CreatedAt)
-				if err != nil {
-					if archiveErr := m.archiveFailure(ctx, run, page, "Known-record lookup failed", "unknown"); archiveErr != nil {
-						return stopReason(ctx, archiveErr)
-					}
-					return stopReason(ctx, errPersistence)
-				}
-				for _, id := range ids {
-					if !known[id] {
-						allKnown = false
-						break
-					}
-				}
-			}
-			if allKnown {
-				knownPages++
-			} else {
-				knownPages = 0
-			}
-			page.KnownPageStreak = &knownPages
-		} else {
-			knownPages = 0
+		knownPages, err = attempt.updateKnownPageStreak(ctx, &page, ids, completeIDs, knownPages)
+		if err != nil {
+			return stopReason(ctx, err)
 		}
-		if run.Mode == model.ModeIncremental && run.Config.Schedule.KnownPages > 0 && knownPages >= run.Config.Schedule.KnownPages {
-			page.Done = true
-		}
-		if err := m.checkControl(ctx, run.ID, false); err != nil {
-			if archiveErr := m.archiveFailure(ctx, run, page, "Collection was interrupted before checkpoint commit", "unknown"); archiveErr != nil {
+		if err := m.checkControl(ctx, attempt.run.ID, false); err != nil {
+			if archiveErr := m.archiveFailure(ctx, attempt.run, page, "Collection was interrupted before checkpoint commit", "unknown"); archiveErr != nil {
 				return stopReason(ctx, archiveErr)
 			}
 			return stopReason(ctx, err)
 		}
 		// Persist preview completion with its last budgeted page. A crash
 		// between SavePage and FinishRun must not fetch a fourth page.
-		if run.Mode == model.ModePreview && run.MaxPages > 0 && attemptPages+1 >= run.MaxPages {
+		if attempt.run.Mode == model.ModePreview && attempt.run.MaxPages > 0 && attemptPages+1 >= attempt.run.MaxPages {
 			for _, record := range page.Items {
 				if !record.Auxiliary {
 					page.Done = true
@@ -500,7 +578,7 @@ func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunS
 				}
 			}
 		}
-		committed, err := m.db.SavePage(ctx, run, page, fingerprint)
+		committed, err := m.db.SavePage(ctx, attempt.run, page, fingerprint)
 		if errors.Is(err, model.ErrStalled) {
 			// Store has already retained this rejected response as an errored
 			// attempt without advancing its successful checkpoint.
@@ -509,42 +587,21 @@ func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunS
 		if err != nil {
 			return stopReason(ctx, errPersistence)
 		}
-		if run.Mode == model.ModeMetadata && committed.Errors > run.Errors {
+		if attempt.run.Mode == model.ModeMetadata && committed.Errors > attempt.run.Errors {
 			return model.StatusFailed, "Metadata records could not be represented in database fields; correct the source data before resuming", ""
 		}
-		if run.Config.HTTP.Catalog && committed.Errors > run.Errors {
+		if attempt.run.Config.HTTP.Catalog && committed.Errors > attempt.run.Errors {
 			return model.StatusFailed, "Remote catalogue records could not be retained faithfully", ""
 		}
-		if run.Mode == model.ModeFull && committed.Errors > run.Errors && (!run.Config.RejectsInvalidHTMLRecords() || committed.Pages == run.Pages) {
+		if attempt.run.Mode == model.ModeFull && committed.Errors > attempt.run.Errors && (!attempt.run.Config.RejectsInvalidHTMLRecords() || committed.Pages == attempt.run.Pages) {
 			return model.StatusFailed, "Full catalogue records could not be retained faithfully; correct the source data before resuming", ""
 		}
-		attemptPages += committed.Pages - run.Pages
-		run = committed
-		pendingResponse = connectors.Response{}
-		m.Notify("run", run.ID)
-		if run.PauseRequested {
-			return model.StatusPaused, "Collection manually paused; resume from the last committed checkpoint", model.PauseManual
-		}
-		if page.Done {
-			return model.StatusSucceeded, "", ""
-		}
-		if run.PauseReason == model.PauseNoProgress {
-			return model.StatusPaused, "Useful-progress threshold reached; review run events before resuming", model.PauseNoProgress
-		}
-		if err := checkQuotaBoundary(ctx, responseRetryAt); err != nil {
-			return stopReason(ctx, err)
-		}
-		if run.MaxPages > 0 && attemptPages >= run.MaxPages {
-			if run.Mode == model.ModePreview {
-				return model.StatusSucceeded, "", ""
-			}
-			if run.Trigger == model.TriggerScheduled {
-				if run.MetadataParentRunID != "" {
-					return model.StatusPaused, "Metadata page budget reached; new torrents will be collected before enrichment continues", model.PauseBudget
-				}
-				return model.StatusPaused, "Page budget reached; the next scheduled tick will continue this traversal", model.PauseBudget
-			}
-			return model.StatusPaused, "Page budget reached; resume to continue the traversal", model.PauseBudget
+		attemptPages += committed.Pages - attempt.run.Pages
+		attempt.run = committed
+		attempt.pendingResponse = connectors.Response{}
+		m.Notify("run", attempt.run.ID)
+		if done, s, msg, r := attempt.postCommitDecision(ctx, page.Done, attemptPages); done {
+			return s, msg, r
 		}
 	}
 }

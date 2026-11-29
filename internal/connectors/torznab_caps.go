@@ -128,7 +128,7 @@ func InspectTorznabCapabilities(ctx context.Context, p model.Provider, env Envir
 				Message: "The Torznab server timed out before returning capabilities.",
 			}
 		}
-		if err.Error() == "required provider secret is unavailable" {
+		if errors.Is(err, errMissingSecret) {
 			return model.TorznabCapabilitiesResult{}, &TorznabCapabilityError{
 				Status:  http.StatusUnprocessableEntity,
 				Code:    "missing_secret",

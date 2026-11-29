@@ -82,8 +82,8 @@ test('credits use bundled assets and licenses without changing the current view 
   expect(notices.status()).toBe(200)
   expect(notices.headers()['content-type']).toContain('text/plain')
   const text = await notices.text()
+  expect(text).not.toContain('moodiness')
   for (const required of [
-    'Copyright (c) 2026 moodiness and contributors',
     'Copyright (c) 2026 Théo Bontemps',
     'Go standard library',
     '@fontsource-variable/geist',
@@ -175,9 +175,9 @@ test('one About entry stays in the same place on public, sign-in and administrat
       await visitor.setViewportSize({ width, height: 950 })
       const anchor = await position(page)
       await checkAtSamePosition(page, anchor)
-      await visitor.goto('/')
+      await visitor.goto('/public/debrid')
       await expect(
-        visitor.getByRole('heading', { name: 'Connect your debrid services', exact: true }),
+        visitor.getByRole('heading', { name: 'Debrid settings', exact: true }),
       ).toBeVisible()
       const key = visitor.getByLabel('TorBox API key', { exact: true })
       await key.fill('synthetic-form-draft')
@@ -195,7 +195,7 @@ test('one About entry stays in the same place on public, sign-in and administrat
 
       await page.goto('/public/connections/stremio')
       await expect(
-        page.getByRole('heading', { name: 'Connect your debrid services', exact: true }),
+        page.getByRole('heading', { name: 'Create installation link', exact: true }),
       ).toBeVisible()
       await checkAtSamePosition(page, anchor)
       if (width < 1024)

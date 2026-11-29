@@ -701,15 +701,9 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
             label="Historical errors"
             value={run.errors}
             help={
-              <>
-                Records count distinct source IDs.
-                {run.mode === 'full' &&
-                  ' Full collections publish only after successful completion.'}
-                {run.errors > 0 &&
-                  (run.status === 'succeeded'
-                    ? ' This run succeeded. Retained errors describe earlier attempts or rejected records, not a current run failure; inspect Events and Processed records for unresolved record omissions.'
-                    : ' Errors are cumulative across attempts and rejected records. Current run health is shown by its status, not this history count.')}
-              </>
+              run.errors > 0 && run.status === 'succeeded'
+                ? 'This run succeeded. Retained errors describe earlier attempts or rejected records, not a current run failure; inspect Events and Processed records for unresolved record omissions.'
+                : 'Errors are cumulative across attempts and rejected records. Current run health is shown by its status, not this history count.'
             }
           />
         </dl>

@@ -103,15 +103,19 @@ def main():
             tags = [ghcr + ":" + tag for tag in ("preview", args.revision)]
             result = {"tags": ",".join(tags), "ghcr": ghcr}
         elif args.command == "preview":
+            if args.body is None:
+                raise ValueError("--body is required for preview")
             tag, body = preview(args.repository, args.revision, args.digest)
-            args.body.write_text(body)
+            args.body.write_text(body, encoding="utf-8")
             result = {"release_tag": tag}
         else:
-            result = promotion(json.loads(args.event.read_text()), args.revision)
-        with args.output.open("a") as output:
+            if args.event is None:
+                raise ValueError("--event is required for promotion")
+            result = promotion(json.loads(args.event.read_text(encoding="utf-8")), args.revision)
+        with args.output.open("a", encoding="utf-8") as output:
             for key, value in result.items():
                 output.write(key + "=" + value + "\n")
-    except (ValueError, TypeError, AttributeError, OSError) as error:
+    except (ValueError, OSError) as error:
         # Never print the release payload, registry credentials or an event body.
         reason = str(error) if type(error) is ValueError else "Invalid or unavailable release metadata"
         parser.exit(1, reason + ".\n")

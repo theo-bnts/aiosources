@@ -186,15 +186,8 @@ WHERE provider_id=$1 AND source_id=ANY($2::text[]) ORDER BY source_id FOR UPDATE
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil || batch.Len() == 0 {
-		return err
+	if err != nil {
+		return databaseError("read shared torrent information", err)
 	}
-	results := tx.SendBatch(ctx, batch)
-	for range batch.Len() {
-		if _, err = results.Exec(); err != nil {
-			_ = results.Close()
-			return databaseError("publish shared torrent information", err)
-		}
-	}
-	return databaseError("publish shared torrent information", results.Close())
+	return execBatch(ctx, tx, batch, "publish shared torrent information")
 }

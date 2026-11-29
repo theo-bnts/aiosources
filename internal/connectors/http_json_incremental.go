@@ -113,29 +113,21 @@ func (c *orderedJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMes
 		if overlap == len(ids) || c.env.ObservedIDs == nil {
 			return windowFail(page, fmt.Errorf("%w: incremental listing did not descend beyond its committed frontier", model.ErrStalled))
 		}
-		for start := 0; start < overlap; start += 100 {
-			batch := ids[start:min(start+100, overlap)]
-			observed, err := c.env.ObservedIDs(ctx, batch)
-			if err != nil {
-				return windowFail(page, err)
-			}
-			for _, id := range batch {
-				if !observed[id] {
-					return windowFail(page, fmt.Errorf("%w: incremental overlap contains an unobserved native ID", model.ErrStalled))
-				}
-			}
-		}
-	}
-	allKnown := len(ids) > 0
-	// Keep membership work bounded independently of the configured page size.
-	for start := 0; start < len(ids); start += 100 {
-		batch := ids[start:min(start+100, len(ids))]
-		known, err := c.env.KnownIDs(ctx, batch)
+		allObserved, err := allIDsKnown(ctx, c.env.ObservedIDs, ids[:overlap])
 		if err != nil {
 			return windowFail(page, err)
 		}
-		for _, id := range batch {
-			allKnown = allKnown && known[id]
+		if !allObserved {
+			return windowFail(page, fmt.Errorf("%w: incremental overlap contains an unobserved native ID", model.ErrStalled))
+		}
+	}
+	allKnown := len(ids) > 0
+	if allKnown {
+		// Keep membership work bounded independently of the configured page size.
+		var err error
+		allKnown, err = allIDsKnown(ctx, c.env.KnownIDs, ids)
+		if err != nil {
+			return windowFail(page, err)
 		}
 	}
 	if byPublication {

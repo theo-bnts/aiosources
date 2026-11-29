@@ -13,7 +13,7 @@ import {
 } from 'react'
 import { useBlocker } from 'react-router-dom'
 import { useSessionExpired } from '@/components/public-connection-fields'
-import { changesSettingsEditor, type SettingsEditorIdentity } from './settings-editor'
+import { changesSettingsEditor, isSettingsEditorEntity } from './settings-editor'
 import {
   AlertDialog,
   AlertDialogContent,
@@ -40,9 +40,20 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
   const [, refresh] = useState(0)
   const [closing, setClosing] = useState<{ scope: string | null; proceed: () => void } | null>(null)
   const register = useCallback((id: string, entry: Entry | null) => {
-    if (entry) entries.current.set(id, entry)
-    else entries.current.delete(id)
-    refresh((value) => value + 1)
+    const previous = entries.current.get(id)
+    if (entry) {
+      entries.current.set(id, entry)
+      if (
+        !previous ||
+        previous.label !== entry.label ||
+        previous.scope !== entry.scope ||
+        previous.pending !== entry.pending
+      ) {
+        refresh((value) => value + 1)
+      }
+    } else if (entries.current.delete(id)) {
+      refresh((value) => value + 1)
+    }
     return () => {
       if (entries.current.delete(id)) refresh((value) => value + 1)
     }
@@ -65,9 +76,13 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
       const editor = document.querySelector<HTMLElement>(
         '[data-settings-editor]:not([data-settings-editor="source"])',
       )
-      if (!editor?.dataset.settingsEditor || !editor.dataset.settingsEntity) return false
+      if (
+        !isSettingsEditorEntity(editor?.dataset.settingsEditor) ||
+        !editor?.dataset.settingsEntity
+      )
+        return false
       const blocked = changesSettingsEditor(currentLocation, nextLocation, {
-        entity: editor.dataset.settingsEditor as SettingsEditorIdentity['entity'],
+        entity: editor.dataset.settingsEditor,
         id: editor.dataset.settingsEntity,
       })
       samePageBlocked.current = blocked
@@ -80,6 +95,7 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
       ? closing.scope === 'all' || entry.scope === closing.scope
       : !samePageBlocker || entry.scope !== null,
   )
+  const hasEntries = entries.current.size > 0
   const pending = dirty.some((entry) => entry.pending)
   const open = closing !== null || blocker.state === 'blocked'
   const cancel = useCallback(() => {
@@ -88,7 +104,7 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
   }, [blocker])
   useSessionExpired(cancel)
   useEffect(() => {
-    if (!entries.current.size) return
+    if (!hasEntries) return
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (!entries.current.size) return
       event.preventDefault()
@@ -96,7 +112,7 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
     }
     window.addEventListener('beforeunload', beforeUnload)
     return () => window.removeEventListener('beforeunload', beforeUnload)
-  }, [entries.current.size])
+  }, [hasEntries])
   useEffect(() => {
     if (dirty.length) return
     // A successful save can finish while a requested navigation is waiting.

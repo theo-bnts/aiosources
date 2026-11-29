@@ -155,15 +155,17 @@ func (s *Store) AttemptSchedule(ctx context.Context, source scheduling.Source, n
 		return ScheduleClock{}, nil, databaseError("begin scheduled collection", err)
 	}
 	defer rollback(tx)
+	// Acquire the shared source-data & queue lock before locking schedule_clocks
+	// to match DeleteSourceData's lock order and prevent AB-BA deadlocks.
+	if err := lockProviderQueue(ctx, tx, source.ID); err != nil {
+		return ScheduleClock{}, nil, databaseError("lock scheduled collection queue", err)
+	}
 	clock, err := scanClock(tx.QueryRow(ctx, "SELECT "+clockColumns+" FROM aiosources.schedule_clocks WHERE provider_id=$1 FOR UPDATE", source.ID))
 	if err != nil {
 		return clock, nil, databaseError("lock due schedule", err)
 	}
 	if !source.Active() || !clock.Active || clock.Revision != source.Revision || clock.NextRunAt == nil || clock.NextRunAt.After(now) {
 		return clock, nil, nil
-	}
-	if err := lockProviderQueue(ctx, tx, source.ID); err != nil {
-		return clock, nil, databaseError("lock scheduled collection queue", err)
 	}
 	rows, err := tx.Query(ctx, "SELECT "+runColumns+` FROM aiosources.runs
 WHERE provider_id=$1 AND `+scheduleContinuationFilter+`

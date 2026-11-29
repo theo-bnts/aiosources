@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -43,6 +44,9 @@ type Store struct {
 	closed          bool
 	background      context.Context
 	cancel          context.CancelFunc
+	refreshCtx      context.Context
+	refreshCancel   context.CancelFunc
+	refreshWG       sync.WaitGroup
 	listeners       sync.WaitGroup
 	trendingMu      sync.Mutex
 	trendingFlights map[string]*trendingFlight
@@ -149,6 +153,93 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 // application tables. Background workers use this to pause non-essential ticks.
 func (s *Store) Restoring() bool {
 	return s != nil && s.restoring.Load()
+}
+
+// beginBackgroundRefresh admits a coalesced background read/snapshot goroutine
+// bound to both Store lifetime and database-restore maintenance boundaries.
+func (s *Store) beginBackgroundRefreshLocked() (context.Context, func(), error) {
+	if s.closed {
+		return nil, nil, context.Canceled
+	}
+	if s.restoring.Load() {
+		return nil, nil, model.ErrBusy
+	}
+	if s.refreshCtx == nil {
+		parent := s.background
+		if parent == nil {
+			parent = context.Background()
+		}
+		s.refreshCtx, s.refreshCancel = context.WithCancel(parent)
+	}
+	ctx := s.refreshCtx
+	s.listeners.Add(1)
+	s.refreshWG.Add(1)
+	done := func() {
+		s.refreshWG.Done()
+		s.listeners.Done()
+	}
+	return ctx, done, nil
+}
+
+// drainBackgroundRefreshes cancels and waits for in-flight background snapshot
+// refreshers (decision counts, trending) so a schema swap never contends with them.
+func (s *Store) drainBackgroundRefreshes() {
+	s.mu.Lock()
+	cancel := s.refreshCancel
+	s.refreshCtx, s.refreshCancel = nil, nil
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	s.refreshWG.Wait()
+}
+
+// beginBackgroundReadTx starts a read-only transaction with parallel gather
+// disabled so large background aggregations do not exhaust container /dev/shm.
+func beginBackgroundReadTx(ctx context.Context, pool *pgxpool.Pool, op string) (pgx.Tx, error) {
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, databaseError("begin "+op, err)
+	}
+	if _, err := tx.Exec(ctx, `SET LOCAL max_parallel_workers_per_gather = 0`); err != nil {
+		rollback(tx)
+		return nil, databaseError("configure "+op+" parallelism", err)
+	}
+	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = '180s'`); err != nil {
+		rollback(tx)
+		return nil, databaseError("configure "+op+" timeout", err)
+	}
+	return tx, nil
+}
+
+// truncateUTF8 shortens s to at most maxBytes bytes without splitting a
+// multi-byte UTF-8 rune, replacing invalid byte sequences first.
+func truncateUTF8(s string, maxBytes int) string {
+	s = strings.ToValidUTF8(s, "")
+	for len(s) > maxBytes {
+		_, size := utf8.DecodeLastRuneInString(s)
+		if size <= 0 {
+			break
+		}
+		s = s[:len(s)-size]
+	}
+	return s
+}
+
+// execBatch sends a pgx.Batch on tx, drains every queued Exec result, closes
+// the batch cleanly, and wraps any error through databaseError.
+func execBatch(ctx context.Context, tx pgx.Tx, batch *pgx.Batch, op string) error {
+	if batch.Len() == 0 {
+		return nil
+	}
+	results := tx.SendBatch(ctx, batch)
+	for range batch.Len() {
+		if _, err := results.Exec(); err != nil {
+			_ = results.Close()
+			return databaseError(op, err)
+		}
+	}
+	return databaseError(op, results.Close())
 }
 
 // ResetPools discards pooled connections and in-memory query caches so

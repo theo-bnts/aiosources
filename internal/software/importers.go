@@ -887,9 +887,13 @@ func StreamWinGetArchive(ctx context.Context, r io.Reader, batchSize int, emit f
 				cur.resetVersion(version)
 			}
 		}
-		data, err := io.ReadAll(io.LimitReader(tr, maxWinGetManifestBytes))
+		data, err := io.ReadAll(io.LimitReader(tr, maxWinGetManifestBytes+1))
 		if err != nil {
 			return stats, fmt.Errorf("read winget manifest %s: %w", hdr.Name, err)
+		}
+		if len(data) > maxWinGetManifestBytes {
+			stats.SkippedFiles++
+			continue
 		}
 		var doc wingetYAML
 		if err := yaml.Unmarshal(data, &doc); err != nil {

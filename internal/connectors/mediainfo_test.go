@@ -430,3 +430,11 @@ func TestOpportunisticExtractionThroughFieldsFromJSONAndCompactStorage(t *testin
 		t.Fatalf("UNIT3D compact storage must drop raw media_info: %+v", uCompact)
 	}
 }
+
+func TestParseMediaInfoNFDLanguageTokens(t *testing.T) {
+	nfd := "Audio #1\nFormat : AC-3\nLangue : Franc\u0327ais\nTexte #1\nLangue : Espan\u0303ol\n"
+	got := ParseMediaInfo(nfd, false)
+	if !slices.Equal(got.AudioLanguages, []string{"fr"}) || !slices.Equal(got.SubtitleLanguages, []string{"es"}) {
+		t.Fatalf("NFD MediaInfo languages = audio %v sub %v, want [fr] / [es]", got.AudioLanguages, got.SubtitleLanguages)
+	}
+}

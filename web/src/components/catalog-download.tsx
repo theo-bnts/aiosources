@@ -64,7 +64,10 @@ export function DownloadAction({
   const [operation, setOperation] = useState(operationID ?? '')
   const [checkVersion, setCheckVersion] = useState(0)
   const notify = useNotification()
-  const attempts = useRef(0)
+  const [attempts, setAttempts] = useState(0)
+  const attemptsRef = useRef(0)
+  const waitingRef = useRef(waiting)
+  waitingRef.current = waiting
   const controller = useRequestController()
   const download = useRef<ReturnType<typeof prepareBrowserDownload> | null>(null)
   useEffect(
@@ -133,7 +136,8 @@ export function DownloadAction({
       const pending = result.status === 'pending'
       const choosing = Boolean(result.files?.length)
       if (choosing) setBookFiles(result.files!)
-      setWaiting(pending && !choosing && (allowUncached || waiting))
+      const stillWaiting = pending && !choosing && (allowUncached || waitingRef.current)
+      setWaiting(stillWaiting)
       setNotReady(pending && !choosing)
       if (!pending) {
         setReady(result)
@@ -145,7 +149,7 @@ export function DownloadAction({
             ? 'The download link is ready.'
             : 'The download link is ready. Use Download file to start it.',
         )
-      } else if (!(allowUncached || waiting) || attempts.current >= 20) {
+      } else if (!stillWaiting || attemptsRef.current >= 20) {
         download.current?.cancel()
         download.current = null
       }
@@ -185,13 +189,14 @@ export function DownloadAction({
   })
   const run = mutation.mutate
   useEffect(() => {
-    if (!waiting || mutation.isPending || mutation.isError || attempts.current >= 20) return
+    if (!waiting || mutation.isPending || mutation.isError || attempts >= 20) return
     const timer = window.setTimeout(() => {
-      attempts.current++
+      attemptsRef.current += 1
+      setAttempts(attemptsRef.current)
       run(false)
     }, 15_000)
     return () => window.clearTimeout(timer)
-  }, [waiting, mutation.isPending, mutation.isError, run, checkVersion])
+  }, [waiting, mutation.isPending, mutation.isError, run, checkVersion, attempts])
   useEffect(() => {
     if (!ready) return
     const seconds = ready.url_valid_seconds ?? 600
@@ -265,7 +270,8 @@ export function DownloadAction({
               (!service.can_add && service.state === 'uncached' && !waiting)
             }
             onClick={() => {
-              attempts.current = 0
+              attemptsRef.current = 0
+              setAttempts(0)
               download.current?.cancel()
               download.current = prepareBrowserDownload()
               mutation.mutate(
@@ -310,7 +316,7 @@ export function DownloadAction({
       {waiting && (
         <p className="help max-w-60">
           The debrid service is preparing this file.
-          {attempts.current < 20 && !mutation.isError
+          {attempts < 20 && !mutation.isError
             ? ' Readiness is checked automatically.'
             : ' Check readiness again later.'}
         </p>

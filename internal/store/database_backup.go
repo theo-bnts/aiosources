@@ -459,18 +459,28 @@ func parseBackupTOC(r io.Reader) (hasMigrationsTable, hasMigrationsData bool) {
 }
 
 // recoverInterruptedDatabaseRestore runs inside Migrate() on startup so a hard
-// process crash mid-restore automatically reinstates the previous schema.
+// process crash mid-restore automatically reinstates the previous schema, even
+// if pg_restore already recreated aiosources.schema_migrations before failing.
 func recoverInterruptedDatabaseRestore(ctx context.Context, tx pgx.Tx) error {
-	var backupMigrations, currentMigrations bool
+	var backupMigrations, currentMigrations, restoreInProgress bool
 	if err := tx.QueryRow(ctx, `SELECT to_regclass('aiosources_restore_prev.schema_migrations') IS NOT NULL,
- to_regclass('aiosources.schema_migrations') IS NOT NULL`).Scan(&backupMigrations, &currentMigrations); err != nil {
+ to_regclass('aiosources.schema_migrations') IS NOT NULL,
+ to_regclass('aiosources_restore_prev._restore_in_progress') IS NOT NULL`).Scan(&backupMigrations, &currentMigrations, &restoreInProgress); err != nil {
 		return databaseError("inspect interrupted database restore", err)
 	}
-	if !backupMigrations || currentMigrations {
+	if !backupMigrations || (!restoreInProgress && currentMigrations) {
 		return nil
 	}
+	var owned bool
+	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1,$2)`, migrationLockNamespace, databaseRestoreLockID).Scan(&owned); err != nil {
+		return databaseError("lock interrupted database restore recovery", err)
+	}
+	if !owned {
+		return model.ErrBusy
+	}
 	if _, err := tx.Exec(ctx, `DROP SCHEMA IF EXISTS aiosources CASCADE;
-ALTER SCHEMA aiosources_restore_prev RENAME TO aiosources`); err != nil {
+DROP TABLE IF EXISTS `+restoreBackupSchema+`._restore_in_progress;
+ALTER SCHEMA `+restoreBackupSchema+` RENAME TO aiosources`); err != nil {
 		return databaseError("recover interrupted database restore", err)
 	}
 	slog.Warn("Recovered previous AIOSources database schema after an interrupted restore")
@@ -509,6 +519,10 @@ func (s *Store) RestoreDatabase(ctx context.Context, archivePath, tempDir string
 	}
 	defer s.restoring.Store(false)
 
+	// Cancel and wait for any coalesced background snapshot queries before
+	// swapping schemas so they cannot hold table locks or write across the swap.
+	s.drainBackgroundRefreshes()
+
 	adminConfig := s.pool.Config().ConnConfig.Copy()
 	adminConfig.RuntimeParams["application_name"] = "aiosources-database-restore"
 	adminConn, err := pgx.ConnectConfig(ctx, adminConfig)
@@ -517,10 +531,18 @@ func (s *Store) RestoreDatabase(ctx context.Context, archivePath, tempDir string
 	}
 	defer closeConnection(adminConn)
 
+	var restoreOwned bool
+	if err := adminConn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1,$2)`, migrationLockNamespace, databaseRestoreLockID).Scan(&restoreOwned); err != nil {
+		return databaseError("acquire database restore lock", err)
+	}
+	if !restoreOwned {
+		return model.ErrBusy
+	}
+
 	// Guard against active imports or concurrent optional index changes.
 	var runningRuns, indexing bool
 	if err := adminConn.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.runs WHERE status='running'),
- EXISTS(SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE l.locktype='advisory' AND l.classid=1768843109 AND l.objid=5 AND l.granted AND a.datname=current_database() AND a.application_name='aiosources-storage-indexes')`).Scan(&runningRuns, &indexing); err != nil {
+ EXISTS(SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE l.locktype='advisory' AND l.classid=$1 AND l.objid=$2 AND l.granted AND a.datname=current_database() AND a.application_name='aiosources-storage-indexes')`, migrationLockNamespace, sourceDataLockID).Scan(&runningRuns, &indexing); err != nil {
 		return databaseError("check restore preconditions", err)
 	}
 	if runningRuns || indexing {
@@ -555,7 +577,8 @@ func (s *Store) RestoreDatabase(ctx context.Context, archivePath, tempDir string
 		defer closeConnection(rbConn)
 		_, _ = rbConn.Exec(rbCtx, `SET lock_timeout='15s'`)
 		if _, err := rbConn.Exec(rbCtx, `DROP SCHEMA IF EXISTS aiosources CASCADE;
-ALTER SCHEMA aiosources_restore_prev RENAME TO aiosources`); err != nil {
+DROP TABLE IF EXISTS `+restoreBackupSchema+`._restore_in_progress;
+ALTER SCHEMA `+restoreBackupSchema+` RENAME TO aiosources`); err != nil {
 			slog.Error("Database restore rollback failed; previous schema remains in aiosources_restore_prev")
 			return
 		}
@@ -589,6 +612,7 @@ ALTER SCHEMA aiosources_restore_prev RENAME TO aiosources`); err != nil {
 	}
 	if _, err := tx.Exec(ctx, `DROP SCHEMA IF EXISTS `+restoreBackupSchema+` CASCADE;
 ALTER SCHEMA aiosources RENAME TO `+restoreBackupSchema+`;
+CREATE TABLE `+restoreBackupSchema+`._restore_in_progress();
 CREATE SCHEMA aiosources;
 COMMENT ON SCHEMA aiosources IS 'AIOSources application data'`); err != nil {
 		rollback(tx)
@@ -609,7 +633,7 @@ COMMENT ON SCHEMA aiosources IS 'AIOSources application data'`); err != nil {
 	s.ResetPools()
 
 	reportPhase("migrating")
-	if err := s.Migrate(ctx); err != nil {
+	if err := s.migrateRestoredSchema(ctx); err != nil {
 		return &BackupError{
 			Sentinel: model.ErrInvalid,
 			Message:  "The backup schema is not compatible with this AIOSources version: " + err.Error() + ". The previous database has been restored.",

@@ -18,6 +18,7 @@ const following: BookStatus = {
   catching_up: false,
   needs_export: false,
   skipped: 0,
+  filtered: 0,
   complete: true,
   position: 3,
   imported: 3,

@@ -394,7 +394,7 @@ func (s *Service) igdbAccessToken(ctx context.Context, c model.AIOConfig, h *ope
 		}
 		return "", "", &igdbError{message: "IGDB authentication is unreachable. Check the network settings."}
 	}
-	defer res.Body.Close()
+	defer drainAndClose(res.Body)
 	if res.StatusCode == 429 || res.StatusCode >= 500 {
 		message := "IGDB authentication is temporarily unavailable. Saved progress is preserved."
 		retry := metadataRetryAfter(res.Header.Get("Retry-After"), 5*time.Minute, time.Now())
@@ -425,8 +425,13 @@ func (s *Service) igdbPOST(ctx context.Context, c model.AIOConfig, h *operationH
 	if err != nil {
 		return err
 	}
+	client, err := s.prepareOutgoingClient(ctx, s.GameHTTP, "metadata_seconds", false)
+	if err != nil {
+		return err
+	}
+	attempts := max(1, policy["request_attempts"])
 	renewed := false
-	for attempt := 0; attempt < policy["request_attempts"]; attempt++ {
+	for attempt := 0; attempt < attempts; attempt++ {
 		if err = s.gameRate.wait(ctx); err != nil {
 			return err
 		}
@@ -443,10 +448,6 @@ func (s *Service) igdbPOST(ctx context.Context, c model.AIOConfig, h *operationH
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("Content-Type", "text/plain")
 		req.Header.Set("User-Agent", "AIOSources/"+Version)
-		client, err := s.prepareOutgoingClient(ctx, s.GameHTTP, "metadata_seconds", false)
-		if err != nil {
-			return err
-		}
 		started := time.Now()
 		res, err := client.Do(req)
 		status := 0
@@ -465,7 +466,7 @@ func (s *Service) igdbPOST(ctx context.Context, c model.AIOConfig, h *operationH
 		if res.StatusCode == 401 && !renewed {
 			renewed = true
 			attempt--
-			res.Body.Close()
+			drainAndClose(res.Body)
 			s.gameTokenMu.Lock()
 			s.gameToken = igdbToken{}
 			s.gameTokenMu.Unlock()
@@ -473,8 +474,8 @@ func (s *Service) igdbPOST(ctx context.Context, c model.AIOConfig, h *operationH
 		}
 		if res.StatusCode == 429 || res.StatusCode >= 500 {
 			wait := metadataRetryAfter(res.Header.Get("Retry-After"), time.Duration(max(1, policy["request_retry_seconds"]))*time.Second, time.Now())
-			res.Body.Close()
-			if wait > time.Minute || attempt >= policy["request_attempts"]-1 {
+			drainAndClose(res.Body)
+			if wait > time.Minute || attempt >= attempts-1 {
 				_ = s.DB.GameUpdateFailure(ctx, "IGDB is temporarily unavailable or rate limited. Saved progress is preserved.", time.Now().Add(max(wait, 5*time.Minute)))
 				return &igdbError{message: "IGDB is temporarily unavailable or rate limited. Saved progress is preserved."}
 			}
@@ -484,7 +485,7 @@ func (s *Service) igdbPOST(ctx context.Context, c model.AIOConfig, h *operationH
 			continue
 		}
 		if res.StatusCode != 200 {
-			res.Body.Close()
+			drainAndClose(res.Body)
 			return &igdbError{message: "IGDB rejected the information request. Check the credentials and operation history."}
 		}
 		data, err := io.ReadAll(io.LimitReader(res.Body, (8<<20)+1))

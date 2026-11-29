@@ -1,9 +1,18 @@
 import { settingFromHash } from './settings-catalog.ts'
 
+export const settingsEditorEntities = ['remote', 'stremio', 'torznab', 'share', 'proxy'] as const
+
 export type SettingsEditorIdentity = {
-  entity: 'remote' | 'stremio' | 'torznab' | 'share' | 'proxy'
+  entity: (typeof settingsEditorEntities)[number]
   id: string
 }
+
+export function isSettingsEditorEntity(
+  value: string | undefined,
+): value is SettingsEditorIdentity['entity'] {
+  return value !== undefined && (settingsEditorEntities as readonly string[]).includes(value)
+}
+
 type EditorLocation = { pathname: string; search: string; hash: string; state?: unknown }
 
 export function settingsEditorNavigationKey(location: EditorLocation) {
@@ -23,12 +32,11 @@ export function settingsEditorDestination(
   const id = new URLSearchParams(location.search).get('configure')
   if (
     !id ||
-    !setting?.entity ||
-    !['remote', 'stremio', 'torznab', 'share', 'proxy'].includes(setting.entity) ||
+    !isSettingsEditorEntity(setting?.entity) ||
     setting.route.split('?')[0] !== location.pathname
   )
     return undefined
-  return { entity: setting.entity as SettingsEditorIdentity['entity'], id }
+  return { entity: setting.entity, id }
 }
 
 // Directory filters do not replace an editor. A different connection or a

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 )
@@ -88,5 +89,27 @@ func TestMusicSourceHintsAndCompactStorage(t *testing.T) {
 	cfg := AIOConfig{MusicBrainzSecret: "mb_live_token"}
 	if !slices.Contains(cfg.SecretReferences(), "mb_live_token") {
 		t.Fatal("AIOConfig.SecretReferences omitted MusicBrainzSecret")
+	}
+
+	numHints := MusicSourceHints(map[string]any{
+		"title":      "Synthetic Duo - Neon Horizon (2024) [FLAC]",
+		"categories": []any{3040},
+		"barcode":    json.Number("0724349691728"),
+		"discogs_id": json.Number("26647"),
+	})
+	if numHints.Barcode != "0724349691728" || numHints.DiscogsID != "26647" {
+		t.Fatalf("json.Number hints were dropped: %+v", numHints)
+	}
+}
+
+func TestFoldLanguageTokenHandlesNFD(t *testing.T) {
+	if got := FoldLanguageToken("Franc\u0327ais"); got != "francais" {
+		t.Fatalf("FoldLanguageToken(NFD Français) = %q, want francais", got)
+	}
+	if got := FoldLanguageToken("Espan\u0303ol"); got != "espanol" {
+		t.Fatalf("FoldLanguageToken(NFD Español) = %q, want espanol", got)
+	}
+	if got := FoldLanguageToken("日本語"); got != "日本語" {
+		t.Fatalf("FoldLanguageToken(Japanese) = %q, want 日本語", got)
 	}
 }

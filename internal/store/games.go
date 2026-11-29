@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
@@ -99,11 +98,7 @@ func (s *Store) PublishGames(ctx context.Context, state model.GameStatus, works 
 		}
 		if !exists || gameSignature(old) != gameSignature(w) {
 			changed = append(changed, w.IGDB)
-			for _, title := range append(append([]string{}, old.Titles...), w.Titles...) {
-				if n := model.NormalizeTitle(title); n != "" {
-					aliases = append(aliases, n)
-				}
-			}
+			aliases = appendNormalizedAliases(aliases, old.Titles, w.Titles)
 		}
 	}
 	body, err := json.Marshal(works)
@@ -139,29 +134,17 @@ func (s *Store) PublishGames(ctx context.Context, state model.GameStatus, works 
 		for _, w := range works {
 			worksByIGDB[w.IGDB] = w
 		}
+		titleRows := []catalogTitleRow{}
 		for _, key := range changed {
-			if id, ok := byID[key]; ok {
+			id, ok := byID[key]
+			if ok {
 				changedIDs = append(changedIDs, id)
 			}
-		}
-		if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_titles WHERE work_id=ANY($1::bigint[])`, changedIDs); err != nil {
-			return err
-		}
-		titles := []map[string]any{}
-		for _, key := range changed {
-			w := worksByIGDB[key]
-			for _, title := range w.Titles {
-				titles = append(titles, map[string]any{"work_id": byID[key], "title": title, "normalized": model.NormalizeTitle(title)})
+			for _, title := range worksByIGDB[key].Titles {
+				titleRows = append(titleRows, catalogTitleRow{WorkID: id, Title: title, Normalized: model.NormalizeTitle(title)})
 			}
 		}
-		encoded, _ := json.Marshal(titles)
-		if _, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_titles SELECT * FROM jsonb_populate_recordset(NULL::aiosources.aio_titles,$1::jsonb) ON CONFLICT DO NOTHING`, encoded); err != nil {
-			return err
-		}
-		if err = queueGameAliases(ctx, tx, changedIDs, changed, aliases); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
+		if err = replaceChangedCatalogTitles(ctx, tx, gameProjectionTarget, changedIDs, changed, aliases, titleRows); err != nil {
 			return err
 		}
 	}
@@ -175,24 +158,8 @@ func (s *Store) PublishGames(ctx context.Context, state model.GameStatus, works 
 	return databaseError("commit game information checkpoint", tx.Commit(ctx))
 }
 
-// Game identification accepts exact complete aliases only. Rechecking fuzzy
-// video neighbours for every new game wastes work without creating a match.
-func queueGameAliases(ctx context.Context, tx pgx.Tx, workIDs []int64, ids, aliases []string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
- SELECT provider_id,source_id FROM aiosources.aio_matches WHERE work_id=ANY($1::bigint[]) OR normalized=ANY($3::text[])
- UNION SELECT provider_id,source_id FROM aiosources.aio_match_reviews WHERE active AND media_type='game' AND igdb_id=ANY($2::text[])
- ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, workIDs, ids, aliases)
-	return err
-}
-
 func gameSignature(w model.AIOWork) string {
-	aliases := []string{}
-	for _, t := range w.Titles {
-		aliases = append(aliases, model.NormalizeTitle(t))
-	}
-	base := aioWorkSignature(w, aliases)
-	game, _ := json.Marshal(w.Game)
-	return base + string(game)
+	return catalogWorkSignature(w, false, w.Game)
 }
 
 func (s *Store) CompleteGameUpdate(ctx context.Context, state model.GameStatus) error {

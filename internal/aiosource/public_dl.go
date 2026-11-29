@@ -78,13 +78,9 @@ func (p *ProviderHTTP) dlPublicCheck(ctx context.Context, key, hash string) (obs
 	if item.Percent == nil {
 		return nil, nil
 	}
-	if *item.Percent != 100 {
-		return []model.AIOAvailability{{Hash: hash, Cached: false, CheckedAt: time.Now(), Shareable: true}}, nil
-	}
-	files, err := dlFiles(item, true)
-	all, allErr := dlFiles(item, false)
-	if err != nil || allErr != nil || len(files) != len(all) || len(files) == 0 {
+	files, cached, ok := dlInspectReady(item)
+	if !ok {
 		return nil, ErrInvalidResponse
 	}
-	return []model.AIOAvailability{{Hash: hash, Cached: true, CheckedAt: time.Now(), Files: files, Shareable: true}}, nil
+	return []model.AIOAvailability{{Hash: hash, Cached: cached, CheckedAt: time.Now(), Files: files, Shareable: true}}, nil
 }

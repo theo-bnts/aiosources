@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/theo-bnts/aiosources/internal/model"
 	"golang.org/x/text/language"
 )
 
@@ -107,32 +108,7 @@ type ImportSelection struct {
 }
 
 func ImportLanguages(values []string) ([]string, bool) {
-	if len(values) > 30 {
-		return nil, false
-	}
-	out := []string{}
-	for _, value := range values {
-		if value == "" || len(value) > 3 {
-			return nil, false
-		}
-		tag, err := language.Parse(value)
-		if err != nil {
-			return nil, false
-		}
-		if tag == language.Und {
-			return nil, false
-		}
-		base, _ := tag.Base()
-		code := base.String()
-		if code == "und" || (len(code) != 2 && len(code) != 3) {
-			return nil, false
-		}
-		if !slices.Contains(out, code) {
-			out = append(out, code)
-		}
-	}
-	slices.Sort(out)
-	return out, true
+	return model.ImportLanguages(values)
 }
 
 func (s ImportSelection) Filtered() bool { return s.RelevantOnly || len(s.Languages) > 0 }

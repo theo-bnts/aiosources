@@ -98,6 +98,44 @@ func TestPublicStremioRevocationIsIndependentOfSearchAndBrowserCredentials(t *te
 	}
 }
 
+func TestPublicCredentialsWorkForStremioOnlyAccess(t *testing.T) {
+	f, addon, _ := addonAPI(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"success":true,"data":{"id":1}}`)
+	}))
+	t.Cleanup(upstream.Close)
+	addon.Providers.TBBase = upstream.URL
+	access, err := f.db.PublicAccess(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	access.Enabled, access.StremioEnabled, access.SearchEnabled, access.TrendingEnabled, access.TorznabEnabled = true, true, false, false, false
+	if err := f.db.SetPublicAccess(f.ctx, access); err != nil {
+		t.Fatal(err)
+	}
+	send := func(path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", path, strings.NewReader(body)).WithContext(f.ctx)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", "https://addon.example")
+		w := httptest.NewRecorder()
+		f.handler.ServeHTTP(w, r)
+		return w
+	}
+	res := send("/api/public/credentials", `{"services":{"torbox":"synthetic-visitor-key"}}`)
+	var payload struct {
+		Credential  string   `json:"credential"`
+		Services    []string `json:"services"`
+		ManifestURL string   `json:"manifest_url"`
+	}
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &payload) != nil || payload.Credential == "" || payload.ManifestURL != "" {
+		t.Fatalf("expected 200 credential save for Stremio-only public access, got %d %s", res.Code, res.Body.String())
+	}
+	install := send("/api/public/install", fmt.Sprintf(`{"credential":%q}`, payload.Credential))
+	if install.Code != 200 || json.Unmarshal(install.Body.Bytes(), &payload) != nil || payload.ManifestURL == "" {
+		t.Fatalf("expected saved credential to create Stremio link, got %d %s", install.Code, install.Body.String())
+	}
+}
+
 func TestExistingPublicSettingsFormPreservesStremioUnlessExplicitlyChanged(t *testing.T) {
 	f, _, _ := addonAPI(t)
 	for _, stremio := range []bool{true, false} {

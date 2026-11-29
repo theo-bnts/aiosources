@@ -782,10 +782,14 @@ function ShareForm({
         if (catalogEntitiesKey(catalogEntities) === catalogEntitiesKey(original.catalog_entities))
           setCatalogEntities(current.catalog_entities ?? {})
         if (expiresAt === (original.expires_at ?? '')) setExpiresAt(current.expires_at ?? '')
-        if (requestsPerMinute === limitValue(original.requests_per_minute, requestsDefault))
+        const normalizeLimit = (val: string) => (connection && val.trim() === '0' ? '' : val)
+        if (
+          normalizeLimit(requestsPerMinute) ===
+          limitValue(original.requests_per_minute, requestsDefault)
+        )
           setRequestsPerMinute(limitValue(current.requests_per_minute, requestsDefault))
         if (
-          maxConcurrentDownloads ===
+          normalizeLimit(maxConcurrentDownloads) ===
           limitValue(original.max_concurrent_downloads, concurrentDefault)
         )
           setMaxConcurrentDownloads(limitValue(current.max_concurrent_downloads, concurrentDefault))

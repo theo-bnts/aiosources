@@ -31,12 +31,31 @@ export const torrentFilterKeys = [
   'sort',
 ] as const
 
+const allowedTorrentSorts: ReadonlySet<string> = new Set<TorrentSort>([
+  'recent',
+  'oldest',
+  'size_desc',
+  'size_asc',
+  'name_asc',
+  'name_desc',
+  'relevance',
+  'relevance_asc',
+])
+
+function isTorrentSort(value: string): value is TorrentSort {
+  return allowedTorrentSorts.has(value)
+}
+
 export function readTorrentFilters(search: URLSearchParams): TorrentFilters {
   const filters: TorrentFilters = {}
   for (const key of torrentFilterKeys) {
     const value = search.get(key)
-    if (key === 'sort' && value === 'seeders_desc') continue
-    if (value) Object.assign(filters, { [key]: value })
+    if (!value) continue
+    if (key === 'sort') {
+      if (isTorrentSort(value)) filters.sort = value
+      continue
+    }
+    filters[key] = value
   }
   const providers = search.getAll('provider').filter(Boolean)
   if (providers.length) filters.providers = providers

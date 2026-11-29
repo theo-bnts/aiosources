@@ -183,8 +183,8 @@ func (s *Service) syncBookExportPart(ctx context.Context, h *operationHistory, s
 	client := s.BookHTTP
 	if client == nil {
 		client = &http.Client{Transport: s.Network.Transport("metadata:openlibrary", outbound.HTTPTransport()), CheckRedirect: trustedBookExport}
+		defer client.CloseIdleConnections()
 	}
-	defer client.CloseIdleConnections()
 	if client.CheckRedirect != nil {
 		if err = client.CheckRedirect(req, nil); err != nil {
 			return err

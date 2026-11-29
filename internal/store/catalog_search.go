@@ -155,17 +155,11 @@ func hasTrigramAnchor(normalized string) bool {
 	return false
 }
 
-func (s *Store) CatalogTitles(ctx context.Context, opts model.ListOptions, normalized string, filters model.CatalogSearchFilters) (model.List[model.CatalogTitle], error) {
-	opts = pageOptions(opts)
-	result := model.List[model.CatalogTitle]{Items: []model.CatalogTitle{}, Limit: opts.Limit, Offset: opts.Offset}
-	if !validSearchText(opts.Query, 500) || len([]rune(normalized)) < 2 || !model.ValidSelection(filters.Type, validBookQueryType) || (filters.Year != 0 && (filters.Year < 1000 || filters.Year > 9999)) {
-		return result, model.ErrInvalid
-	}
-	locale := "en"
-	if filters.Language != "" {
-		locale = filters.Language
-	}
-	identity := strings.TrimSpace(opts.Query)
+// normalizeCatalogIdentity canonicalizes a user-supplied external work
+// identifier (Open Library, software key/CPE/WinGet, MusicBrainz, Wikidata,
+// Discogs, ISBN, and optionally barcode) for exact-match catalog lookups.
+func normalizeCatalogIdentity(raw string, includeBarcode bool) string {
+	identity := strings.TrimSpace(raw)
 	if key := books.Key(identity); books.WorkKey(key) {
 		identity = key
 	} else if swKey := software.CanonicalSoftwareKey(identity); swKey != "" {
@@ -183,9 +177,25 @@ func (s *Store) CatalogTitles(ctx context.Context, opts model.ListOptions, norma
 	}
 	if isbn := books.ISBN(identity); isbn != "" {
 		identity = isbn
-	} else if bc := music.Barcode(identity); bc != "" {
-		identity = bc
+	} else if includeBarcode {
+		if bc := music.Barcode(identity); bc != "" {
+			identity = bc
+		}
 	}
+	return identity
+}
+
+func (s *Store) CatalogTitles(ctx context.Context, opts model.ListOptions, normalized string, filters model.CatalogSearchFilters) (model.List[model.CatalogTitle], error) {
+	opts = pageOptions(opts)
+	result := model.List[model.CatalogTitle]{Items: []model.CatalogTitle{}, Limit: opts.Limit, Offset: opts.Offset}
+	if !validSearchText(opts.Query, 500) || len([]rune(normalized)) < 2 || !model.ValidSelection(filters.Type, validBookQueryType) || (filters.Year != 0 && (filters.Year < 1000 || filters.Year > 9999)) {
+		return result, model.ErrInvalid
+	}
+	locale := "en"
+	if filters.Language != "" {
+		locale = filters.Language
+	}
+	identity := normalizeCatalogIdentity(opts.Query, true)
 	kinds := model.SelectionValues(filters.Type)
 	media := []string{}
 	formats := []string{}

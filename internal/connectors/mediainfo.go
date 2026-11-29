@@ -9,13 +9,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/theo-bnts/aiosources/internal/model"
-	"golang.org/x/text/language"
-	"golang.org/x/text/language/display"
-	"golang.org/x/text/unicode/norm"
 )
 
 const (
@@ -1244,21 +1240,12 @@ var (
 	mediaInfoTokenRE       = regexp.MustCompile(`[\p{L}\p{N}]+`)
 )
 
-var mediaInfoCatalogCodes = []string{
-	"fr", "en", "es", "de", "it", "pt", "nl", "ru", "ja", "ko", "zh", "hi", "ar",
-	"pl", "tr", "sv", "no", "da", "fi", "cs", "sk", "hu", "ro", "el", "he", "th",
-	"vi", "id", "uk", "bg", "hr", "sr", "sl", "fa", "ur", "bn", "ta", "te", "ml",
-	"kn", "mr", "gu", "pa", "ms", "tl", "ca", "eu", "gl", "is", "et", "lv", "lt",
-	"ka", "hy", "az", "kk", "sq", "mk", "bs", "ga", "af", "sw", "be", "cy", "mn",
-	"ne", "si", "km", "lo", "my", "uz",
-}
-
 func init() {
 	mediaInfoLangExact = make(map[string]string, 2400)
 	mediaInfoLangTitleWord = make(map[string]string, 2400)
 	mediaInfoLangMultiWord = make(map[string]string, 256)
 
-	for _, code := range mediaInfoCatalogCodes {
+	for _, code := range model.CatalogLanguageCodes {
 		mediaInfoLangExact[code] = code
 	}
 	// ISO 639-2 / regional aliases & unambiguous dub tags used in MediaInfo Language/Title lines.
@@ -1312,58 +1299,8 @@ func init() {
 		}
 	}
 
-	namers := []display.Namer{
-		display.English.Languages(), display.French.Languages(), display.Spanish.Languages(),
-		display.German.Languages(), display.Italian.Languages(), display.Portuguese.Languages(),
-		display.Dutch.Languages(), display.Polish.Languages(), display.Russian.Languages(),
-		display.Turkish.Languages(), display.Swedish.Languages(), display.Norwegian.Languages(),
-		display.Danish.Languages(), display.Finnish.Languages(), display.Czech.Languages(),
-		display.Slovak.Languages(), display.Hungarian.Languages(), display.Romanian.Languages(),
-		display.Greek.Languages(), display.Hebrew.Languages(), display.Arabic.Languages(),
-		display.Japanese.Languages(), display.Korean.Languages(), display.Chinese.Languages(),
-		display.TraditionalChinese.Languages(), display.Hindi.Languages(), display.Ukrainian.Languages(),
-		display.Bulgarian.Languages(), display.Croatian.Languages(), display.Serbian.Languages(),
-		display.Slovenian.Languages(), display.Catalan.Languages(), display.Indonesian.Languages(),
-		display.Vietnamese.Languages(), display.Thai.Languages(), display.Persian.Languages(),
-		display.Self,
-	}
-	cldrSingle := make(map[string]string, 2200)
-	cldrMulti := make(map[string]string, 256)
-	ambigSingle := map[string]bool{}
-	ambigMulti := map[string]bool{}
-	for _, code := range mediaInfoCatalogCodes {
-		tag := language.Make(code)
-		for _, namer := range namers {
-			raw := namer.Name(tag)
-			if raw == "" {
-				continue
-			}
-			folded := foldMediaInfoToken(raw)
-			if folded == "" {
-				continue
-			}
-			if strings.ContainsAny(folded, " -()/,.·'") {
-				if prev, exists := cldrMulti[folded]; exists && prev != code {
-					ambigMulti[folded] = true
-				} else {
-					cldrMulti[folded] = code
-				}
-				continue
-			}
-			if isMediaInfoLatin(folded) && utf8.RuneCountInString(folded) < 4 {
-				continue
-			}
-			if prev, exists := cldrSingle[folded]; exists && prev != code {
-				ambigSingle[folded] = true
-			} else {
-				cldrSingle[folded] = code
-			}
-		}
-	}
+	cldrSingle, cldrMulti := model.CLDRLanguageNames()
 	for k, code := range cldrSingle {
-		if ambigSingle[k] {
-			continue
-		}
 		if _, exists := mediaInfoLangExact[k]; !exists {
 			mediaInfoLangExact[k] = code
 		}
@@ -1372,54 +1309,12 @@ func init() {
 		}
 	}
 	for k, code := range cldrMulti {
-		if !ambigMulti[k] {
-			mediaInfoLangMultiWord[k] = code
-		}
+		mediaInfoLangMultiWord[k] = code
 	}
 }
 
 func foldMediaInfoToken(s string) string {
-	s = strings.ToLower(strings.TrimSpace(s))
-	if s == "" {
-		return ""
-	}
-	ascii := true
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
-			ascii = false
-			break
-		}
-	}
-	if ascii {
-		return s
-	}
-	var b strings.Builder
-	b.Grow(len(s))
-	for _, r := range s {
-		if r < 0x80 {
-			b.WriteRune(r)
-			continue
-		}
-		if unicode.Is(unicode.Latin, r) {
-			for _, d := range norm.NFD.String(string(r)) {
-				if !unicode.Is(unicode.Mn, d) {
-					b.WriteRune(d)
-				}
-			}
-		} else {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
-func isMediaInfoLatin(s string) bool {
-	for _, r := range s {
-		if unicode.IsLetter(r) && !unicode.Is(unicode.Latin, r) {
-			return false
-		}
-	}
-	return true
+	return model.FoldLanguageToken(s)
 }
 
 func parseMediaInfoTrackLanguage(langField, titleField string) string {

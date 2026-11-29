@@ -1,4 +1,4 @@
-import { PlusIcon } from '@phosphor-icons/react'
+import { CheckIcon, CloudCheckIcon, PlusIcon } from '@phosphor-icons/react'
 import { LanguageFilter } from '@/components/language-filter'
 import {
   useLanguagePreferences,
@@ -7,7 +7,10 @@ import {
   preferenceManifestError,
 } from '@/lib/language-preferences'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { Link, Navigate, useLocation } from 'react-router-dom'
+import { api, ApiError } from '@/lib/api'
+import { serviceNames } from '@/lib/debrid'
+import { visitorRoutes } from '@/lib/routes'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -16,18 +19,25 @@ import { CopyButton } from '@/components/copy-button'
 import { Login } from '@/components/login'
 import { buildStremioInstallURL } from '@/lib/connection-options'
 import {
-  PublicAnnounceFields,
+  hasVisitorDebridTab,
   pruneVisitorOptions,
   resolveVisitorSection,
+  useRequestController,
   useSessionExpired,
   useVisitorConfig,
   type PublicInfo,
 } from '@/components/public-connection-fields'
+import { PublicDebridEntry } from '@/components/public-debrid-entry'
 import { PublicSharedCatalogEntry } from '@/components/public-shared-catalog-entry'
 import { PublicTorznabEntry } from '@/components/public-torznab-entry'
-import { PublicCredentialsForm } from '@/components/public-credentials-form'
 import { PublicSearchEntry } from '@/components/public-search-entry'
-import { usePublicCredential } from '@/lib/public-credentials'
+import {
+  forgetPublicCredential,
+  isCurrentPublicCredential,
+  savePublicCredential,
+  usePublicCredential,
+  type PublicInstallation,
+} from '@/lib/public-credentials'
 import { InstallationFilters } from '@/components/installation-filters'
 import type { InstallationOptions } from '@/lib/language-preferences'
 import { ResultSorting } from '@/components/result-controls'
@@ -69,6 +79,7 @@ export function PublicEntry({
       />
     )
   }
+  if (section === 'debrid') return layout(<PublicDebridEntry info={info.data} />)
   if (section === 'search' || section === 'trending')
     return layout(<PublicSearchEntry info={info.data} />)
   if (section === 'catalog')
@@ -83,12 +94,26 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
   const [preferences, setPreferences] = useLanguagePreferences()
   const [installationOptions, setInstallationOptions] = useState<InstallationOptions>({})
   const [manifest, setManifest] = useState('')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const request = useRequestController()
   const manifestCredential = useRef('')
+  const r = visitorRoutes(info.trusted ? '/trusted' : '/public')
+  const needsDebrid = !info.use_instance_debrid && !credential?.services.length
+  const showDebridLink = hasVisitorDebridTab(info)
+  const availableServices = info.use_instance_debrid
+    ? (info.providers ?? [])
+    : (info.providers ?? []).filter((provider) => credential?.services.includes(provider.id))
   const manifestError = preferenceManifestError(manifest, installationOptions, preferences)
   useEffect(() => {
     setManifest('')
   }, [location.pathname])
-  useSessionExpired(() => setManifest(''))
+  useSessionExpired(() => {
+    request.current?.abort()
+    setPending(false)
+    setError(null)
+    setManifest('')
+  })
   useEffect(() => {
     if (credential?.credential !== manifestCredential.current) setManifest('')
   }, [credential])
@@ -103,75 +128,146 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
       setManifest((current) => (current ? preferenceManifest(current, preferences, next) : ''))
     }
   }, [info, installationOptions, preferences])
+  async function create() {
+    if (request.current || needsDebrid) return
+    const controller = new AbortController()
+    request.current = controller
+    setPending(true)
+    setError(null)
+    setManifest('')
+    try {
+      const result = await api<PublicInstallation>(
+        `/${info.trusted ? 'trusted' : 'public'}/install`,
+        {
+          method: 'POST',
+          cache: 'no-store',
+          signal: controller.signal,
+          body: JSON.stringify({
+            services: {},
+            ...(credential ? { credential: credential.credential } : {}),
+            preferences: {
+              ...preferences,
+              language: resolvedLanguage(preferences),
+              ...installationOptions,
+            },
+          }),
+        },
+      )
+      if (
+        !controller.signal.aborted &&
+        isCurrentPublicCredential(credential?.credential, info.credential_scope)
+      ) {
+        manifestCredential.current = result.credential
+        savePublicCredential(result, info.credential_scope)
+        setManifest(result.manifest_url)
+      }
+    } catch (caught) {
+      if (
+        !controller.signal.aborted &&
+        isCurrentPublicCredential(credential?.credential, info.credential_scope)
+      ) {
+        if (caught instanceof ApiError && caught.status === 401)
+          forgetPublicCredential(credential?.credential, info.credential_scope)
+        setError(caught)
+      }
+    } finally {
+      if (request.current === controller) request.current = null
+      if (!controller.signal.aborted) setPending(false)
+    }
+  }
   const installURL = buildStremioInstallURL(manifest)
   return (
     <div className="page max-w-4xl">
       <section className="section-card">
-        <h2 className="section-title">
-          {info.use_instance_debrid ? 'Create installation link' : 'Connect your debrid services'}
-        </h2>
-        <PublicCredentialsForm
-          info={info}
-          submitLabel="Create installation link"
-          preferences={{
-            ...preferences,
-            language: resolvedLanguage(preferences),
-            ...installationOptions,
-          }}
-          disabled={Boolean(manifestError)}
-          onStart={() => setManifest('')}
-          onConfigured={(result) => {
-            manifestCredential.current = result.credential
-            setManifest(result.manifest_url)
+        <h2 className="section-title">Create installation link</h2>
+        {needsDebrid && (
+          <div className="notice space-y-3" role="status">
+            <p>
+              Connect at least one debrid service first to create a Stremio installation link. Your
+              keys are stored only on this browser and reused across tabs.
+            </p>
+            <Button asChild>
+              <Link to={r.debrid}>
+                <CloudCheckIcon aria-hidden="true" />
+                Configure Debrid
+              </Link>
+            </Button>
+          </div>
+        )}
+        <form
+          className="space-y-5"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void create()
           }}
         >
-          <InstallationFilters
-            value={installationOptions}
-            onChange={(next) => {
-              setInstallationOptions(next)
-              setManifest((current) =>
-                current ? preferenceManifest(current, preferences, next) : '',
-              )
-            }}
-            sources={info.sources ?? info.private_sources ?? []}
-            services={info.providers ?? []}
-            showSources={Boolean(info.sources)}
-          >
-            <LanguageFilter
-              layout="stacked"
-              value={preferences}
-              sorting={installationOptions.sorting?.some((rule) => rule.field === 'language')}
+          <fieldset disabled={pending} className="space-y-5">
+            <InstallationFilters
+              value={installationOptions}
               onChange={(next) => {
-                setPreferences(next)
+                setInstallationOptions(next)
                 setManifest((current) =>
-                  current ? preferenceManifest(current, next, installationOptions) : '',
+                  current ? preferenceManifest(current, preferences, next) : '',
+                )
+              }}
+              sources={info.sources ?? info.private_sources ?? []}
+              services={availableServices}
+              showSources={Boolean(info.sources)}
+            >
+              <LanguageFilter
+                layout="stacked"
+                value={preferences}
+                sorting={installationOptions.sorting?.some((rule) => rule.field === 'language')}
+                onChange={(next) => {
+                  setPreferences(next)
+                  setManifest((current) =>
+                    current ? preferenceManifest(current, next, installationOptions) : '',
+                  )
+                }}
+              />
+            </InstallationFilters>
+            <ResultSorting
+              value={installationOptions.sorting}
+              language
+              sources={Boolean(info.sources)}
+              onChange={(sorting) => {
+                const next = { ...installationOptions, sorting }
+                setInstallationOptions(next)
+                setManifest((current) =>
+                  current ? preferenceManifest(current, preferences, next) : '',
                 )
               }}
             />
-          </InstallationFilters>
-          <ResultSorting
-            value={installationOptions.sorting}
-            language
-            sources={Boolean(info.sources)}
-            onChange={(sorting) => {
-              const next = { ...installationOptions, sorting }
-              setInstallationOptions(next)
-              setManifest((current) =>
-                current ? preferenceManifest(current, preferences, next) : '',
-              )
-            }}
-          />
-          <PublicAnnounceFields
-            sources={info.private_sources ?? []}
-            pending={false}
-            scope={info.credential_scope}
-          />
-          {manifestError && (
-            <p className="text-sm text-destructive" role="alert">
-              {manifestError}
-            </p>
-          )}
-        </PublicCredentialsForm>
+            {showDebridLink && !needsDebrid && (
+              <p className="text-sm text-muted-foreground">
+                {!info.use_instance_debrid && credential?.services.length
+                  ? `Using ${credential.services.map((id) => serviceNames[id] ?? id).join(', ')}${
+                      credential.announces?.length
+                        ? ` · ${credential.announces.length} private ${credential.announces.length === 1 ? 'announce' : 'announces'}`
+                        : ''
+                    }. `
+                  : credential?.announces?.length
+                    ? `Using ${credential.announces.length} private ${credential.announces.length === 1 ? 'announce' : 'announces'}. `
+                    : 'Private sources without your own announce URL are limited to known cached results. '}
+                <Link className="data-link" to={r.debrid}>
+                  Manage in Debrid
+                </Link>
+              </p>
+            )}
+            {manifestError && (
+              <p className="text-sm text-destructive" role="alert">
+                {manifestError}
+              </p>
+            )}
+          </fieldset>
+          <ErrorNotice error={error} />
+          <div className="flex flex-wrap gap-3">
+            <Button type="submit" disabled={pending || needsDebrid || Boolean(manifestError)}>
+              <CheckIcon aria-hidden="true" />
+              {pending ? 'Creating link…' : 'Create installation link'}
+            </Button>
+          </div>
+        </form>
       </section>
       {manifest && !manifestError && (
         <section className="section-card">

@@ -141,7 +141,21 @@ func New(options Options) (http.Handler, error) {
 		writeError(w, http.StatusNotFound, "API route not found")
 	}))
 	mux.Handle("/", staticFrontend(options.Frontend, auth.origin, options.Version))
-	return securityHeaders(recoverRequests(s.databaseMaintenanceGate(mux))), nil
+	return &apiHandler{
+		Handler: securityHeaders(recoverRequests(s.databaseMaintenanceGate(mux))),
+		srv:     s,
+	}, nil
+}
+
+type apiHandler struct {
+	http.Handler
+	srv *server
+}
+
+// Shutdown cancels and drains tracked asynchronous HTTP background tasks
+// (such as an in-flight database restore) before the database pools close.
+func (h *apiHandler) Shutdown(ctx context.Context) error {
+	return h.srv.backup.shutdown(ctx)
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

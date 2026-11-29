@@ -187,199 +187,205 @@ func (s *Store) storeTorznabCount(key string, gen uint64, total int64, elapsed t
 	s.torznabCounts[key] = torznabCountEntry{total: total, computedAt: time.Now()}
 }
 
-func (s *Store) torznabRows(ctx context.Context, tx pgx.Tx, q model.TorznabQuery, scope string, sources, media []string, policy TorznabVisibility, episodeMatch func(model.AIORecord) bool) (model.List[model.TorznabRecord], error) {
-	result := model.List[model.TorznabRecord]{Items: []model.TorznabRecord{}, Limit: q.Limit, Offset: q.Offset}
-	filters, err := NormalizeSearchFilters(q.SearchFilters)
-	if err != nil || !q.ResultPreferences.Valid(false) || q.Limit < 0 || q.Limit > 200 || q.Offset < 0 || q.Offset > 2147483647 || ((q.Season != nil || q.Episode != nil) && (episodeMatch == nil || (filters.Query == "" && q.IMDb == "" && q.TMDB == "" && q.TVDB == ""))) {
-		return result, model.ErrInvalid
-	}
-	if (policy.Public || q.CachedOnly || slices.ContainsFunc(q.Sorting, func(rule model.ResultSort) bool { return rule.Field == "cached" })) && policy.CacheAfter.IsZero() {
-		return result, model.ErrInvalid
-	}
-	args := []any{}
-	bind := func(value any) string { args = append(args, value); return fmt.Sprintf("$%d", len(args)) }
-	clauses := []string{`length(t.search_info_hash)=40`, `jsonb_typeof(t.fields->'title')='string' AND t.fields->>'title'<>''`, `(t.search_size IS NULL OR t.search_size BETWEEN 0 AND 9223372036854775807)`}
-	if scope == "selected" {
-		clauses = append(clauses, "t.provider_id=ANY("+bind(sources)+"::text[])")
-	}
-	if len(filters.Providers) > 0 {
-		clauses = append(clauses, "t.provider_id=ANY("+bind(filters.Providers)+"::text[])")
-	}
-	for _, service := range q.Services {
-		if !model.IsDebridService(service) {
-			return result, model.ErrInvalid
-		}
-	}
-	cached := "false"
-	if policy.Public || q.CachedOnly {
-		services := q.Services
-		if services == nil {
-			services = model.DebridServices()
-		}
-		cached = "EXISTS(SELECT 1 FROM aiosources.aio_shared_availability availability WHERE availability.hash=t.search_info_hash AND availability.service=ANY(" + bind(services) + "::text[]) AND availability.cached AND availability.checked_at>" + bind(policy.CacheAfter) + " AND availability.checked_at<=now())"
+var torznabCategorySQL = `CASE w.media_type WHEN 'movie' THEN 2000 WHEN 'tv' THEN 5000 WHEN 'game' THEN CASE WHEN t.fields->>'title' ~* '\m(PS[1-5]|Switch|NSW|Wii|XBOX)\M' OR EXISTS(SELECT 1 FROM unnest(t.search_categories) c WHERE c ~ '^1[0-9]{3}$') THEN 1000 ELSE 4050 END WHEN 'software' THEN CASE m.software_kind WHEN '0day' THEN 4010 WHEN 'iso' THEN 4020 WHEN 'mac' THEN 4030 WHEN 'mobile' THEN 4040 WHEN 'ios' THEN 4060 WHEN 'android' THEN 4070 ELSE 4000 END WHEN 'book' THEN CASE WHEN ` + bookReleaseKindSQL("m") + `='audiobook' THEN 3030 WHEN t.fields->>'title' ~* '\m(cbz|cbr|cb7|cba|cbt)\M' THEN 7030 WHEN ` + bookReleaseKindSQL("m") + `='ebook' THEN 7020 ELSE 7000 END WHEN 'music' THEN CASE WHEN m.music_kind='lossless' THEN 3040 WHEN m.music_kind='mp3' THEN 3010 ELSE 3000 END ELSE 8000 END`
 
-		if policy.Public {
-			clauses = append(clauses, "(t.provider_id=ANY("+bind(policy.UncachedSources)+"::text[]) OR "+cached+")")
-		}
-		if q.CachedOnly {
-			clauses = append(clauses, cached)
-		}
-	}
-	category := `CASE w.media_type WHEN 'movie' THEN 2000 WHEN 'tv' THEN 5000 WHEN 'game' THEN CASE WHEN t.fields->>'title' ~* '\m(PS[1-5]|Switch|NSW|Wii|XBOX)\M' OR EXISTS(SELECT 1 FROM unnest(t.search_categories) c WHERE c ~ '^1[0-9]{3}$') THEN 1000 ELSE 4050 END WHEN 'software' THEN CASE m.software_kind WHEN '0day' THEN 4010 WHEN 'iso' THEN 4020 WHEN 'mac' THEN 4030 WHEN 'mobile' THEN 4040 WHEN 'ios' THEN 4060 WHEN 'android' THEN 4070 ELSE 4000 END WHEN 'book' THEN CASE WHEN ` + bookReleaseKindSQL("m") + `='audiobook' THEN 3030 WHEN t.fields->>'title' ~* '\m(cbz|cbr|cb7|cba|cbt)\M' THEN 7030 WHEN ` + bookReleaseKindSQL("m") + `='ebook' THEN 7020 ELSE 7000 END WHEN 'music' THEN CASE WHEN m.music_kind='lossless' THEN 3040 WHEN m.music_kind='mp3' THEN 3010 ELSE 3000 END ELSE 8000 END`
-	if len(media) > 0 {
-		// Release format and Torznab category are separate: a known comic
-		// category does not turn an unclassified release into an ebook.
-		kind := `CASE WHEN w.media_type='book' THEN ` + bookReleaseKindSQL("m") + ` ELSE COALESCE(w.media_type,'other') END`
-		clauses = append(clauses, kind+"=ANY("+bind(media)+"::text[])")
-	}
-	if q.Mode == "movie" {
-		clauses = append(clauses, "w.media_type='movie'")
-	}
-	if q.Mode == "book" {
-		clauses = append(clauses, "w.media_type='book'")
-	}
-	if q.Mode == "music" {
-		clauses = append(clauses, "w.media_type='music'")
-	}
-	if q.Album != "" {
-		norm := escapeSearchFragment.Replace(model.NormalizeTitle(q.Album))
-		if norm != "" {
-			pat := bind("%" + norm + "%")
-			clauses = append(clauses, `(w.music_normalized LIKE `+pat+` ESCAPE '\' OR EXISTS(SELECT 1 FROM aiosources.aio_titles at WHERE at.work_id=w.id AND at.normalized LIKE `+pat+` ESCAPE '\') OR `+torrentTextSearchSQLFor("t", q.Album, bind)+`)`)
-		}
-	}
-	if q.Artist != "" {
-		norm := escapeSearchFragment.Replace(model.NormalizeTitle(q.Artist))
-		if norm != "" {
-			pat := bind("%" + norm + "%")
-			clauses = append(clauses, `((w.musicbrainz_id<>'' AND EXISTS(SELECT 1 FROM aiosources.mb_release_groups rg JOIN aiosources.mb_artist_credit_names acn ON acn.artist_credit=rg.artist_credit JOIN aiosources.mb_artists a ON a.id=acn.artist_id WHERE rg.gid=w.musicbrainz_id AND (a.normalized LIKE `+pat+` ESCAPE '\' OR EXISTS(SELECT 1 FROM aiosources.mb_aliases al WHERE al.entity='artist' AND al.entity_id=a.id AND al.normalized LIKE `+pat+` ESCAPE '\')))) OR `+torrentTextSearchSQLFor("t", q.Artist, bind)+`)`)
-		}
-	}
-	if q.Label != "" {
-		norm := escapeSearchFragment.Replace(model.NormalizeTitle(q.Label))
-		if norm != "" {
-			pat := bind("%" + norm + "%")
-			clauses = append(clauses, `((w.musicbrainz_id<>'' AND EXISTS(SELECT 1 FROM aiosources.mb_release_groups rg JOIN aiosources.mb_releases r ON r.release_group_id=rg.id JOIN aiosources.mb_release_labels rl ON rl.release_id=r.id JOIN aiosources.mb_labels l ON l.id=rl.label_id WHERE rg.gid=w.musicbrainz_id AND l.normalized LIKE `+pat+` ESCAPE '\')) OR `+torrentTextSearchSQLFor("t", q.Label, bind)+`)`)
-		}
-	}
-	if q.Track != "" {
-		clauses = append(clauses, torrentTextSearchSQLFor("t", q.Track, bind))
-	}
-	if q.MBID != "" {
-		clauses = append(clauses, "w.musicbrainz_id<>'' AND w.musicbrainz_id=aiosources.mb_resolve_rg("+bind(q.MBID)+")")
-	}
-	if q.BookTitle != "" {
-		clauses = append(clauses, bookTitleSearchSQL(q.BookTitle, bind))
-	}
-	if q.Author != "" {
-		clauses = append(clauses, "EXISTS(SELECT 1 FROM aiosources.ol_authors a WHERE a.id=ANY(ARRAY(SELECT aiosources.ol_resolve(jsonb_array_elements_text(COALESCE(w.book_data->'author_keys','[]'))))) AND a.normalized LIKE "+bind("%"+escapeSearchFragment.Replace(model.NormalizeTitle(q.Author))+"%")+` ESCAPE '\')`)
-	}
-	if q.ISBN != "" {
-		clauses = append(clauses, "w.media_type='book' AND w.openlibrary_id<>'' AND EXISTS(SELECT 1 FROM aiosources.ol_editions e WHERE e.work_keys && aiosources.ol_aliases(w.openlibrary_id) AND e.isbn @> ARRAY["+bind(q.ISBN)+"::text])")
-	}
-	if q.Mode == "tvsearch" {
-		clauses = append(clauses, "w.media_type='tv'")
-	}
-	if q.Categories != nil {
-		clauses = append(clauses, category+"=ANY("+bind(expandTorznabCategories(q.Categories))+"::int[])")
-	}
-	if len(q.MediaTypes) > 0 {
-		types := []int{}
-		for _, typ := range q.MediaTypes {
-			switch typ {
-			case "movie":
-				types = append(types, 2000)
-			case "game":
-				types = append(types, 1000, 4050)
-			case "software":
-				types = append(types, 4000, 4010, 4020, 4030, 4040, 4060, 4070)
-			case "tv":
-				types = append(types, 5000)
-			case "book":
-				types = append(types, 7000, 7020, 7030, 3030)
-			case "ebook":
-				types = append(types, 7020, 7030)
-			case "audiobook":
-				types = append(types, 3030)
-			case "music":
-				types = append(types, 3000, 3010, 3040, 3050, 3060)
-			case "other":
-				types = append(types, 8000)
-			default:
-				return result, model.ErrInvalid
-			}
-		}
-		clauses = append(clauses, category+"=ANY("+bind(types)+"::int[])")
-	}
-	for _, f := range []struct {
-		column, value string
-		partial       bool
-	}{{"imdb_id", q.IMDb, true}, {"tmdb_id", q.TMDB, false}, {"tvdb_id", q.TVDB, true}} {
-		if f.value != "" {
-			if f.partial {
-				clauses = append(clauses, "w."+f.column+"<>'' AND w."+f.column+"="+bind(f.value))
-			} else {
-				clauses = append(clauses, "w."+f.column+"="+bind(f.value))
-			}
-		}
-	}
-	if q.Year != 0 {
-		year := bind(q.Year) + "::int"
-		clauses = append(clauses, "("+year+"=ANY(w.years) OR (w.media_type='book' AND EXISTS(SELECT 1 FROM aiosources.ol_editions e WHERE e.work_keys && aiosources.ol_aliases(w.openlibrary_id) AND e.year="+year+")))")
-	}
-	if filters.Query != "" && q.IMDb == "" && q.TMDB == "" && q.TVDB == "" {
-		clauses = append(clauses, torrentTextSearchSQLFor("t", filters.Query, bind))
-	}
-	for _, f := range []struct{ column, op, value string }{{"t.search_size", ">=", filters.MinSize}, {"t.search_size", "<=", filters.MaxSize}, {"t.search_published_at", ">=", filters.PublishedAfter}, {"t.search_published_at", "<=", filters.PublishedBefore}} {
-		if f.value != "" {
-			typ := "::text::numeric"
-			if strings.Contains(f.column, "published") {
-				typ = "::text::timestamptz"
-			}
-			clauses = append(clauses, f.column+f.op+bind(f.value)+typ)
-		}
-	}
-	countSourceJoin := "t.source_id"
-	if filters.Query == "" && q.IMDb == "" && q.TMDB == "" && q.TVDB == "" && q.BookTitle == "" && q.Author == "" && q.ISBN == "" && q.Artist == "" && q.Album == "" && q.Label == "" && q.Track == "" && q.MBID == "" && q.Year == 0 {
-		countSourceJoin = "t.source_id||''"
-	}
-	needsWorkJoin := len(media) > 0 || q.Mode == "movie" || q.Mode == "tvsearch" || q.Mode == "book" || q.Mode == "music" ||
-		q.Categories != nil || len(q.MediaTypes) > 0 ||
-		q.IMDb != "" || q.TMDB != "" || q.TVDB != "" || q.Year != 0 ||
-		q.BookTitle != "" || q.Author != "" || q.ISBN != "" ||
-		q.Artist != "" || q.Album != "" || q.Label != "" || q.MBID != ""
-	countFrom := ` FROM aiosources.torrents t`
-	if needsWorkJoin {
-		countFrom += ` LEFT JOIN aiosources.aio_matches m ON m.provider_id=t.provider_id AND m.source_id=` + countSourceJoin + ` AND m.status='matched' AND COALESCE(m.fingerprint=t.fields_fingerprint,false)
-LEFT JOIN aiosources.aio_match_queue q ON q.provider_id=t.provider_id AND q.source_id=t.source_id
-LEFT JOIN aiosources.aio_works w ON w.id=m.work_id AND w.revision=m.revision AND NOT w.adult AND q.provider_id IS NULL`
-	}
-	from := ` FROM aiosources.torrents t LEFT JOIN aiosources.aio_matches m ON m.provider_id=t.provider_id AND m.source_id=t.source_id AND m.status='matched' AND COALESCE(m.fingerprint=t.fields_fingerprint,false)
-LEFT JOIN aiosources.aio_works w ON w.id=m.work_id AND w.revision=m.revision AND NOT w.adult AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_queue q WHERE q.provider_id=t.provider_id AND q.source_id=t.source_id)
-LEFT JOIN aiosources.aio_match_reviews review ON review.provider_id=t.provider_id AND review.source_id=t.source_id AND review.active AND review.override_episode AND review.media_type=w.media_type AND review.tmdb_id=w.tmdb_id AND review.evidence_fingerprint=md5(aiosources.aio_review_evidence(t.fields)::text)` + aioPropagatedJoin + `
-WHERE ` + strings.Join(clauses, " AND ")
-	filtered := q.Season != nil || q.Episode != nil
-	if !filtered {
-		countKey := unfilteredTorznabCountKey(q, filters, scope, sources, media, policy)
-		if cached, gen, ok := s.cachedTorznabCount(countKey); ok {
-			result.Total = cached
-		} else {
-			countStarted := time.Now()
-			if err = tx.QueryRow(ctx, "SELECT count(*)"+countFrom+" WHERE "+strings.Join(clauses, " AND "), args...).Scan(&result.Total); err != nil {
-				return result, databaseError("count Torznab results", err)
-			}
-			s.storeTorznabCount(countKey, gen, result.Total, time.Since(countStarted))
-		}
-	}
-	// Project only fields understood by the shared record decoder. No arbitrary
-	// JSON, source links, announce URLs, raw identities or secrets cross this boundary.
-	columns := `t.provider_id,''::text,jsonb_build_object('author',CASE WHEN w.media_type='book' THEN (SELECT string_agg(a.name,', ' ORDER BY a.id) FROM aiosources.ol_authors a WHERE a.id=ANY(ARRAY(SELECT aiosources.ol_resolve(jsonb_array_elements_text(COALESCE(w.book_data->'author_keys','[]')))))) END,'book_title',CASE WHEN w.media_type='book' THEN w.display_title END,'isbn',CASE WHEN w.media_type='book' AND m.reason='verified ISBN' THEN COALESCE(t.fields->>'isbn',t.fields->>'isbn_13',t.fields->>'isbn_10',t.fields#>>'{attributes,isbn,0}') END,'software_key',CASE WHEN w.media_type='software' THEN w.software_key END,'vendor',CASE WHEN w.media_type='software' THEN w.software_data->>'vendor' END,'artist',CASE WHEN w.media_type='music' THEN COALESCE(NULLIF(w.music_data->>'artist_credit',''),w.music_data->'artists'->>0) END,'album',CASE WHEN w.media_type='music' THEN w.display_title END,'label',CASE WHEN w.media_type='music' THEN w.music_data->'labels'->>0 END,'musicbrainz_id',CASE WHEN w.media_type='music' THEN w.musicbrainz_id END,'title',left(t.fields->>'title',4096),'info_hash',t.search_info_hash,'size',t.search_size,'published_at',COALESCE(t.search_published_at,t.first_seen_at),
+// Project only fields understood by the shared record decoder. No arbitrary
+// JSON, source links, announce URLs, raw identities or secrets cross this boundary.
+var torznabSelectColumns = `t.provider_id,''::text,jsonb_build_object('author',CASE WHEN w.media_type='book' THEN (SELECT string_agg(a.name,', ' ORDER BY a.id) FROM aiosources.ol_authors a WHERE a.id=ANY(ARRAY(SELECT aiosources.ol_resolve(jsonb_array_elements_text(COALESCE(w.book_data->'author_keys','[]')))))) END,'book_title',CASE WHEN w.media_type='book' THEN w.display_title END,'isbn',CASE WHEN w.media_type='book' AND m.reason='verified ISBN' THEN COALESCE(t.fields->>'isbn',t.fields->>'isbn_13',t.fields->>'isbn_10',t.fields#>>'{attributes,isbn,0}') END,'software_key',CASE WHEN w.media_type='software' THEN w.software_key END,'vendor',CASE WHEN w.media_type='software' THEN w.software_data->>'vendor' END,'artist',CASE WHEN w.media_type='music' THEN COALESCE(NULLIF(w.music_data->>'artist_credit',''),w.music_data->'artists'->>0) END,'album',CASE WHEN w.media_type='music' THEN w.display_title END,'label',CASE WHEN w.media_type='music' THEN w.music_data->'labels'->>0 END,'musicbrainz_id',CASE WHEN w.media_type='music' THEN w.musicbrainz_id END,'title',left(t.fields->>'title',4096),'info_hash',t.search_info_hash,'size',t.search_size,'published_at',COALESCE(t.search_published_at,t.first_seen_at),
 'season',CASE WHEN review.provider_id IS NOT NULL THEN to_jsonb(review.season) ELSE COALESCE(t.fields->'season',t.fields#>'{attributes,season}') END,'episode',CASE WHEN review.provider_id IS NOT NULL THEN to_jsonb(review.episode) ELSE COALESCE(t.fields->'episode',t.fields#>'{attributes,episode}') END,
 'languages',CASE WHEN pg_column_size(t.fields->'languages')<=4096 THEN t.fields->'languages' END,'language',CASE WHEN pg_column_size(t.fields->'language')<=256 THEN t.fields->'language' END,
 'audiolangs',CASE WHEN pg_column_size(t.fields->'audiolangs')<=4096 THEN t.fields->'audiolangs' END,
 'sublangs',CASE WHEN pg_column_size(t.fields->'sublangs')<=4096 THEN t.fields->'sublangs' END,
 'subtitles',CASE WHEN pg_column_size(t.fields->'subtitles')<=4096 THEN t.fields->'subtitles' END,
-'attributes',jsonb_build_object('language',CASE WHEN pg_column_size(t.fields#>'{attributes,language}')<=4096 THEN t.fields#>'{attributes,language}' END,'languages',CASE WHEN pg_column_size(t.fields#>'{attributes,languages}')<=4096 THEN t.fields#>'{attributes,languages}' END,'audiolangs',CASE WHEN pg_column_size(t.fields#>'{attributes,audiolangs}')<=4096 THEN t.fields#>'{attributes,audiolangs}' END,'sublangs',CASE WHEN pg_column_size(t.fields#>'{attributes,sublangs}')<=4096 THEN t.fields#>'{attributes,sublangs}' END)),t.fields_fingerprint,` + aioPropagatedColumns + `,COALESCE(w.original_language,''),(SELECT instance_id FROM aiosources.catalog_identity WHERE singleton)||':'||t.occurrence_id,` + category + `,COALESCE(w.imdb_id,''),COALESCE(w.tmdb_id,''),COALESCE(w.tvdb_id,''),review.provider_id IS NOT NULL`
+'attributes',jsonb_build_object('language',CASE WHEN pg_column_size(t.fields#>'{attributes,language}')<=4096 THEN t.fields#>'{attributes,language}' END,'languages',CASE WHEN pg_column_size(t.fields#>'{attributes,languages}')<=4096 THEN t.fields#>'{attributes,languages}' END,'audiolangs',CASE WHEN pg_column_size(t.fields#>'{attributes,audiolangs}')<=4096 THEN t.fields#>'{attributes,audiolangs}' END,'sublangs',CASE WHEN pg_column_size(t.fields#>'{attributes,sublangs}')<=4096 THEN t.fields#>'{attributes,sublangs}' END)),t.fields_fingerprint,` + aioPropagatedColumns + `,COALESCE(w.original_language,''),(SELECT instance_id FROM aiosources.catalog_identity WHERE singleton)||':'||t.occurrence_id,` + torznabCategorySQL + `,COALESCE(w.imdb_id,''),COALESCE(w.tmdb_id,''),COALESCE(w.tvdb_id,''),review.provider_id IS NOT NULL`
+
+type torznabQueryPlan struct {
+	args          []any
+	clauses       []string
+	cachedExpr    string
+	countFrom     string
+	from          string
+	needsWorkJoin bool
+}
+
+func (p *torznabQueryPlan) bind(value any) string {
+	p.args = append(p.args, value)
+	return fmt.Sprintf("$%d", len(p.args))
+}
+
+func (p *torznabQueryPlan) availabilityExpr(services []string, cacheAfter time.Time) string {
+	if p.cachedExpr != "false" {
+		return p.cachedExpr
+	}
+	if services == nil {
+		services = model.DebridServices()
+	}
+	p.cachedExpr = "EXISTS(SELECT 1 FROM aiosources.aio_shared_availability availability WHERE availability.hash=t.search_info_hash AND availability.service=ANY(" + p.bind(services) + "::text[]) AND availability.cached AND availability.checked_at>" + p.bind(cacheAfter) + " AND availability.checked_at<=now())"
+	return p.cachedExpr
+}
+
+func torznabMediaTypeCategories(mediaTypes []string) ([]int, error) {
+	types := []int{}
+	for _, typ := range mediaTypes {
+		switch typ {
+		case "movie":
+			types = append(types, 2000)
+		case "game":
+			types = append(types, 1000, 4050)
+		case "software":
+			types = append(types, 4000, 4010, 4020, 4030, 4040, 4060, 4070)
+		case "tv":
+			types = append(types, 5000)
+		case "book":
+			types = append(types, 7000, 7020, 7030, 3030)
+		case "ebook":
+			types = append(types, 7020, 7030)
+		case "audiobook":
+			types = append(types, 3030)
+		case "music":
+			types = append(types, 3000, 3010, 3040, 3050, 3060)
+		case "other":
+			types = append(types, 8000)
+		default:
+			return nil, model.ErrInvalid
+		}
+	}
+	return types, nil
+}
+
+func buildTorznabQueryPlan(q model.TorznabQuery, filters model.SearchFilters, scope string, sources, media []string, policy TorznabVisibility) (*torznabQueryPlan, error) {
+	for _, service := range q.Services {
+		if !model.IsDebridService(service) {
+			return nil, model.ErrInvalid
+		}
+	}
+	plan := &torznabQueryPlan{
+		clauses:    []string{`length(t.search_info_hash)=40`, `jsonb_typeof(t.fields->'title')='string' AND t.fields->>'title'<>''`, `(t.search_size IS NULL OR t.search_size BETWEEN 0 AND 9223372036854775807)`},
+		cachedExpr: "false",
+	}
+	if scope == "selected" {
+		plan.clauses = append(plan.clauses, "t.provider_id=ANY("+plan.bind(sources)+"::text[])")
+	}
+	if len(filters.Providers) > 0 {
+		plan.clauses = append(plan.clauses, "t.provider_id=ANY("+plan.bind(filters.Providers)+"::text[])")
+	}
+	if policy.Public || q.CachedOnly {
+		cached := plan.availabilityExpr(q.Services, policy.CacheAfter)
+		if policy.Public {
+			plan.clauses = append(plan.clauses, "(t.provider_id=ANY("+plan.bind(policy.UncachedSources)+"::text[]) OR "+cached+")")
+		}
+		if q.CachedOnly {
+			plan.clauses = append(plan.clauses, cached)
+		}
+	}
+	if len(media) > 0 {
+		// Release format and Torznab category are separate: a known comic
+		// category does not turn an unclassified release into an ebook.
+		kind := `CASE WHEN w.media_type='book' THEN ` + bookReleaseKindSQL("m") + ` ELSE COALESCE(w.media_type,'other') END`
+		plan.clauses = append(plan.clauses, kind+"=ANY("+plan.bind(media)+"::text[])")
+	}
+	switch q.Mode {
+	case "movie", "book", "music":
+		plan.clauses = append(plan.clauses, "w.media_type='"+q.Mode+"'")
+	case "tvsearch":
+		plan.clauses = append(plan.clauses, "w.media_type='tv'")
+	}
+	if q.Album != "" {
+		if norm := escapeSearchFragment.Replace(model.NormalizeTitle(q.Album)); norm != "" {
+			pat := plan.bind("%" + norm + "%")
+			plan.clauses = append(plan.clauses, `(w.music_normalized LIKE `+pat+` ESCAPE '\' OR EXISTS(SELECT 1 FROM aiosources.aio_titles at WHERE at.work_id=w.id AND at.normalized LIKE `+pat+` ESCAPE '\') OR `+torrentTextSearchSQLFor("t", q.Album, plan.bind)+`)`)
+		}
+	}
+	if q.Artist != "" {
+		if norm := escapeSearchFragment.Replace(model.NormalizeTitle(q.Artist)); norm != "" {
+			pat := plan.bind("%" + norm + "%")
+			plan.clauses = append(plan.clauses, `((w.musicbrainz_id<>'' AND EXISTS(SELECT 1 FROM aiosources.mb_release_groups rg JOIN aiosources.mb_artist_credit_names acn ON acn.artist_credit=rg.artist_credit JOIN aiosources.mb_artists a ON a.id=acn.artist_id WHERE rg.gid=w.musicbrainz_id AND (a.normalized LIKE `+pat+` ESCAPE '\' OR EXISTS(SELECT 1 FROM aiosources.mb_aliases al WHERE al.entity='artist' AND al.entity_id=a.id AND al.normalized LIKE `+pat+` ESCAPE '\')))) OR `+torrentTextSearchSQLFor("t", q.Artist, plan.bind)+`)`)
+		}
+	}
+	if q.Label != "" {
+		if norm := escapeSearchFragment.Replace(model.NormalizeTitle(q.Label)); norm != "" {
+			pat := plan.bind("%" + norm + "%")
+			plan.clauses = append(plan.clauses, `((w.musicbrainz_id<>'' AND EXISTS(SELECT 1 FROM aiosources.mb_release_groups rg JOIN aiosources.mb_releases r ON r.release_group_id=rg.id JOIN aiosources.mb_release_labels rl ON rl.release_id=r.id JOIN aiosources.mb_labels l ON l.id=rl.label_id WHERE rg.gid=w.musicbrainz_id AND l.normalized LIKE `+pat+` ESCAPE '\')) OR `+torrentTextSearchSQLFor("t", q.Label, plan.bind)+`)`)
+		}
+	}
+	if q.Track != "" {
+		plan.clauses = append(plan.clauses, torrentTextSearchSQLFor("t", q.Track, plan.bind))
+	}
+	if q.MBID != "" {
+		plan.clauses = append(plan.clauses, "w.musicbrainz_id<>'' AND w.musicbrainz_id=aiosources.mb_resolve_rg("+plan.bind(q.MBID)+")")
+	}
+	if q.BookTitle != "" {
+		plan.clauses = append(plan.clauses, bookTitleSearchSQL(q.BookTitle, plan.bind))
+	}
+	if q.Author != "" {
+		plan.clauses = append(plan.clauses, "EXISTS(SELECT 1 FROM aiosources.ol_authors a WHERE a.id=ANY(ARRAY(SELECT aiosources.ol_resolve(jsonb_array_elements_text(COALESCE(w.book_data->'author_keys','[]'))))) AND a.normalized LIKE "+plan.bind("%"+escapeSearchFragment.Replace(model.NormalizeTitle(q.Author))+"%")+` ESCAPE '\')`)
+	}
+	if q.ISBN != "" {
+		plan.clauses = append(plan.clauses, "w.media_type='book' AND w.openlibrary_id<>'' AND EXISTS(SELECT 1 FROM aiosources.ol_editions e WHERE e.work_keys && aiosources.ol_aliases(w.openlibrary_id) AND e.isbn @> ARRAY["+plan.bind(q.ISBN)+"::text])")
+	}
+	if q.Categories != nil {
+		plan.clauses = append(plan.clauses, torznabCategorySQL+"=ANY("+plan.bind(expandTorznabCategories(q.Categories))+"::int[])")
+	}
+	if len(q.MediaTypes) > 0 {
+		types, err := torznabMediaTypeCategories(q.MediaTypes)
+		if err != nil {
+			return nil, err
+		}
+		plan.clauses = append(plan.clauses, torznabCategorySQL+"=ANY("+plan.bind(types)+"::int[])")
+	}
+	for _, f := range []struct {
+		column, value string
+		partial       bool
+	}{{"imdb_id", q.IMDb, true}, {"tmdb_id", q.TMDB, false}, {"tvdb_id", q.TVDB, true}} {
+		if f.value == "" {
+			continue
+		}
+		if f.partial {
+			plan.clauses = append(plan.clauses, "w."+f.column+"<>'' AND w."+f.column+"="+plan.bind(f.value))
+		} else {
+			plan.clauses = append(plan.clauses, "w."+f.column+"="+plan.bind(f.value))
+		}
+	}
+	if q.Year != 0 {
+		year := plan.bind(q.Year) + "::int"
+		plan.clauses = append(plan.clauses, "("+year+"=ANY(w.years) OR (w.media_type='book' AND EXISTS(SELECT 1 FROM aiosources.ol_editions e WHERE e.work_keys && aiosources.ol_aliases(w.openlibrary_id) AND e.year="+year+")))")
+	}
+	if filters.Query != "" && q.IMDb == "" && q.TMDB == "" && q.TVDB == "" {
+		plan.clauses = append(plan.clauses, torrentTextSearchSQLFor("t", filters.Query, plan.bind))
+	}
+	for _, f := range []struct{ column, op, value string }{{"t.search_size", ">=", filters.MinSize}, {"t.search_size", "<=", filters.MaxSize}, {"t.search_published_at", ">=", filters.PublishedAfter}, {"t.search_published_at", "<=", filters.PublishedBefore}} {
+		if f.value == "" {
+			continue
+		}
+		typ := "::text::numeric"
+		if strings.Contains(f.column, "published") {
+			typ = "::text::timestamptz"
+		}
+		plan.clauses = append(plan.clauses, f.column+f.op+plan.bind(f.value)+typ)
+	}
+	countSourceJoin := "t.source_id"
+	if filters.Query == "" && q.IMDb == "" && q.TMDB == "" && q.TVDB == "" && q.BookTitle == "" && q.Author == "" && q.ISBN == "" && q.Artist == "" && q.Album == "" && q.Label == "" && q.Track == "" && q.MBID == "" && q.Year == 0 {
+		countSourceJoin = "t.source_id||''"
+	}
+	plan.needsWorkJoin = len(media) > 0 || q.Mode == "movie" || q.Mode == "tvsearch" || q.Mode == "book" || q.Mode == "music" ||
+		q.Categories != nil || len(q.MediaTypes) > 0 ||
+		q.IMDb != "" || q.TMDB != "" || q.TVDB != "" || q.Year != 0 ||
+		q.BookTitle != "" || q.Author != "" || q.ISBN != "" ||
+		q.Artist != "" || q.Album != "" || q.Label != "" || q.MBID != ""
+	plan.countFrom = ` FROM aiosources.torrents t`
+	if plan.needsWorkJoin {
+		plan.countFrom += ` LEFT JOIN aiosources.aio_matches m ON m.provider_id=t.provider_id AND m.source_id=` + countSourceJoin + ` AND m.status='matched' AND COALESCE(m.fingerprint=t.fields_fingerprint,false)
+LEFT JOIN aiosources.aio_match_queue q ON q.provider_id=t.provider_id AND q.source_id=t.source_id
+LEFT JOIN aiosources.aio_works w ON w.id=m.work_id AND w.revision=m.revision AND NOT w.adult AND q.provider_id IS NULL`
+	}
+	plan.from = ` FROM aiosources.torrents t LEFT JOIN aiosources.aio_matches m ON m.provider_id=t.provider_id AND m.source_id=t.source_id AND m.status='matched' AND COALESCE(m.fingerprint=t.fields_fingerprint,false)
+LEFT JOIN aiosources.aio_works w ON w.id=m.work_id AND w.revision=m.revision AND NOT w.adult AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_queue q WHERE q.provider_id=t.provider_id AND q.source_id=t.source_id)
+LEFT JOIN aiosources.aio_match_reviews review ON review.provider_id=t.provider_id AND review.source_id=t.source_id AND review.active AND review.override_episode AND review.media_type=w.media_type AND review.tmdb_id=w.tmdb_id AND review.evidence_fingerprint=md5(aiosources.aio_review_evidence(t.fields)::text)` + aioPropagatedJoin + `
+WHERE ` + strings.Join(plan.clauses, " AND ")
+	return plan, nil
+}
+
+func (p *torznabQueryPlan) buildOrderBy(q model.TorznabQuery, policy TorznabVisibility) (string, error) {
 	order := []string{}
 	for _, rule := range q.Sorting {
 		column := ""
@@ -390,11 +396,11 @@ WHERE ` + strings.Join(clauses, " AND ")
 		case "name":
 			column = "lower(t.fields->>'title')"
 		case "source":
-			names, e := json.Marshal(q.SourceNames)
-			if e != nil {
-				return result, model.ErrInvalid
+			names, err := json.Marshal(q.SourceNames)
+			if err != nil {
+				return "", model.ErrInvalid
 			}
-			column = "lower(COALESCE(" + bind(string(names)) + "::jsonb->>t.provider_id,t.provider_id))"
+			column = "lower(COALESCE(" + p.bind(string(names)) + "::jsonb->>t.provider_id,t.provider_id))"
 		case "published", "age":
 			column = "COALESCE(t.search_published_at,t.first_seen_at)"
 			if rule.Field == "age" {
@@ -405,14 +411,7 @@ WHERE ` + strings.Join(clauses, " AND ")
 				}
 			}
 		case "cached":
-			if cached == "false" {
-				services := q.Services
-				if services == nil {
-					services = model.DebridServices()
-				}
-				cached = "EXISTS(SELECT 1 FROM aiosources.aio_shared_availability availability WHERE availability.hash=t.search_info_hash AND availability.service=ANY(" + bind(services) + "::text[]) AND availability.cached AND availability.checked_at>" + bind(policy.CacheAfter) + " AND availability.checked_at<=now())"
-			}
-			column = "(" + cached + ")"
+			column = "(" + p.availabilityExpr(q.Services, policy.CacheAfter) + ")"
 		}
 		order = append(order, column+" "+direction+" NULLS LAST")
 	}
@@ -420,6 +419,39 @@ WHERE ` + strings.Join(clauses, " AND ")
 		order = append(order, "COALESCE(t.search_published_at,t.first_seen_at) DESC")
 	}
 	order = append(order, "t.provider_id", "t.source_id")
+	return strings.Join(order, ","), nil
+}
+
+func (s *Store) torznabRows(ctx context.Context, tx pgx.Tx, q model.TorznabQuery, scope string, sources, media []string, policy TorznabVisibility, episodeMatch func(model.AIORecord) bool) (model.List[model.TorznabRecord], error) {
+	result := model.List[model.TorznabRecord]{Items: []model.TorznabRecord{}, Limit: q.Limit, Offset: q.Offset}
+	filters, err := NormalizeSearchFilters(q.SearchFilters)
+	if err != nil || !q.ResultPreferences.Valid(false) || q.Limit < 0 || q.Limit > 200 || q.Offset < 0 || q.Offset > 2147483647 || ((q.Season != nil || q.Episode != nil) && (episodeMatch == nil || (filters.Query == "" && q.IMDb == "" && q.TMDB == "" && q.TVDB == ""))) {
+		return result, model.ErrInvalid
+	}
+	if (policy.Public || q.CachedOnly || slices.ContainsFunc(q.Sorting, func(rule model.ResultSort) bool { return rule.Field == "cached" })) && policy.CacheAfter.IsZero() {
+		return result, model.ErrInvalid
+	}
+	plan, err := buildTorznabQueryPlan(q, filters, scope, sources, media, policy)
+	if err != nil {
+		return result, err
+	}
+	filtered := q.Season != nil || q.Episode != nil
+	if !filtered {
+		countKey := unfilteredTorznabCountKey(q, filters, scope, sources, media, policy)
+		if cached, gen, ok := s.cachedTorznabCount(countKey); ok {
+			result.Total = cached
+		} else {
+			countStarted := time.Now()
+			if err = tx.QueryRow(ctx, "SELECT count(*)"+plan.countFrom+" WHERE "+strings.Join(plan.clauses, " AND "), plan.args...).Scan(&result.Total); err != nil {
+				return result, databaseError("count Torznab results", err)
+			}
+			s.storeTorznabCount(countKey, gen, result.Total, time.Since(countStarted))
+		}
+	}
+	orderBy, err := plan.buildOrderBy(q, policy)
+	if err != nil {
+		return result, err
+	}
 	if q.MaxResults > 0 {
 		q.Limit = min(q.Limit, max(0, q.MaxResults-q.Offset))
 	}
@@ -430,14 +462,19 @@ WHERE ` + strings.Join(clauses, " AND ")
 		}
 		return result, nil
 	}
-	query := "SELECT " + columns + from + " ORDER BY " + strings.Join(order, ",")
+	query := "SELECT " + torznabSelectColumns + plan.from + " ORDER BY " + orderBy
 	if !filtered {
-		query += " LIMIT " + bind(q.Limit) + " OFFSET " + bind(q.Offset)
+		query += " LIMIT " + plan.bind(q.Limit) + " OFFSET " + plan.bind(q.Offset)
 	}
+	return scanTorznabPage(ctx, tx, query, plan.args, q, filtered, episodeMatch, result)
+}
+
+func scanTorznabPage(ctx context.Context, tx pgx.Tx, query string, args []any, q model.TorznabQuery, filtered bool, episodeMatch func(model.AIORecord) bool, result model.List[model.TorznabRecord]) (model.List[model.TorznabRecord], error) {
 	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
 		return result, databaseError("search Torznab catalog", err)
 	}
+	defer rows.Close()
 	for rows.Next() {
 		var item model.TorznabRecord
 		var propAudio, propSubs []string
@@ -445,7 +482,6 @@ WHERE ` + strings.Join(clauses, " AND ")
 		var reviewed bool
 		rec, e := scanAIORecord(rows, &propAudio, &propSubs, &origLang, &item.OccurrenceID, &item.Category, &imdb, &tmdb, &tvdb, &reviewed)
 		if e != nil {
-			rows.Close()
 			return result, e
 		}
 		rec.PropagatedLanguages, rec.PropagatedSubtitleLanguages = propAudio, propSubs
@@ -464,9 +500,7 @@ WHERE ` + strings.Join(clauses, " AND ")
 		}
 		result.Items = append(result.Items, item)
 	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
+	if err := rows.Err(); err != nil {
 		return result, databaseError("read Torznab results", err)
 	}
 	if q.MaxResults > 0 {

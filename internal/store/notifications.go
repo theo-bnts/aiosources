@@ -392,10 +392,14 @@ func (s *Store) DeleteReleaseAlert(ctx context.Context, id, ownerType, ownerID s
 	}
 	if tag.RowsAffected() != 1 {
 		var exists bool
+		var checkErr error
 		if ownerType == model.AlertOwnerTrusted {
-			_ = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.release_alerts WHERE id=$1 AND owner_type='trusted' AND owner_id=$2)`, id, ownerID).Scan(&exists)
+			checkErr = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.release_alerts WHERE id=$1 AND owner_type='trusted' AND owner_id=$2)`, id, ownerID).Scan(&exists)
 		} else {
-			_ = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.release_alerts WHERE id=$1)`, id).Scan(&exists)
+			checkErr = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.release_alerts WHERE id=$1)`, id).Scan(&exists)
+		}
+		if checkErr != nil {
+			return databaseError("verify release alert existence", checkErr)
 		}
 		if !exists {
 			return model.ErrNotFound
@@ -465,10 +469,7 @@ func (s *Store) CompleteReleaseAlert(ctx context.Context, id string, revision in
 }
 
 func (s *Store) DeferReleaseAlert(ctx context.Context, id string, revision int64, nextAttempt time.Time, failure string, logDetails map[string]any) error {
-	failure = strings.TrimSpace(failure)
-	if len(failure) > 500 {
-		failure = failure[:500]
-	}
+	failure = truncateUTF8(strings.TrimSpace(failure), 500)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return databaseError("begin release alert retry update", err)

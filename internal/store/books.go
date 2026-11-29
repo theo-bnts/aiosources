@@ -37,12 +37,7 @@ func (s *Store) RecordBookInformationActivity(ctx context.Context, updateErr err
 			level, kind, message = "warn", "openlibrary.records_skipped", "Book information updated. Unreadable or oversized export records were skipped; review the update history."
 		}
 	}
-	id, err := newRunID()
-	if err != nil {
-		return err
-	}
-	_, err = s.workerPool().Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,title,service,data) VALUES($1,$2,$3,$4,'Book information update','openlibrary',jsonb_build_object('records',$5::bigint))`, "activity-"+id, level, kind, message, processed)
-	return databaseError("record book information activity", err)
+	return s.recordInformationActivity(ctx, level, kind, message, "Book information update", "openlibrary", "record book information activity", processed)
 }
 
 func (s *Store) OpenLibraryStatus(ctx context.Context) (model.OpenLibraryStatus, error) {

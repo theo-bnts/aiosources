@@ -1,4 +1,4 @@
-import { TrashIcon, CheckIcon, EraserIcon } from '@phosphor-icons/react'
+import { TrashIcon, FloppyDiskIcon, EraserIcon } from '@phosphor-icons/react'
 import { debridProviders } from '@/lib/debrid'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError } from '@/lib/api'
@@ -11,11 +11,13 @@ import {
 } from '@/lib/public-credentials'
 import {
   clearPublicCredentials,
+  hasVisitorPersonalDebrid,
   useRequestController,
   useSessionExpired,
   type PublicInfo,
 } from './public-connection-fields'
 import { ErrorNotice } from './common'
+import { FormStatus } from './form-status'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 import { Label } from './ui/label'
@@ -25,9 +27,9 @@ import type { LanguagePreferences, InstallationOptions } from '@/lib/language-pr
 
 export function PublicCredentialsForm({
   info,
-  connection = 'stremio',
+  connection = 'search',
   preferences,
-  submitLabel,
+  submitLabel = 'Save',
   disabled,
   onConfigured,
   onStart,
@@ -36,7 +38,7 @@ export function PublicCredentialsForm({
   info: PublicInfo
   connection?: 'stremio' | 'search'
   preferences?: LanguagePreferences & InstallationOptions
-  submitLabel: string
+  submitLabel?: string
   disabled?: boolean
   onStart?: () => void
   onConfigured?: (value: PublicInstallation) => void
@@ -45,12 +47,17 @@ export function PublicCredentialsForm({
   const saved = usePublicCredential(info.credential_scope)
   const [removed, setRemoved] = useState<string[]>([])
   const [pending, setPending] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const [savedFeedback, setSavedFeedback] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const request = useRequestController()
   const formRef = useRef<HTMLFormElement>(null)
+  const showDebridKeys = hasVisitorPersonalDebrid(info)
   useSessionExpired(() => {
     request.current?.abort()
     setPending(false)
+    setDirty(false)
+    setSavedFeedback(false)
     setError(null)
     if (formRef.current) clearPublicCredentials(formRef.current)
   })
@@ -62,17 +69,11 @@ export function PublicCredentialsForm({
     const values = new FormData(form),
       services: Record<string, string> = {},
       announces: Record<string, string> = {}
-    for (const provider of info.providers) {
-      const key = String(values.get(provider.id) ?? '').trim()
-      if (key) services[provider.id] = key
-    }
-    if (
-      !info.use_instance_debrid &&
-      !Object.keys(services).length &&
-      !saved?.services.some((id) => !removed.includes(id))
-    ) {
-      setError(new Error('Enter at least one service key.'))
-      return
+    if (showDebridKeys) {
+      for (const provider of info.providers) {
+        const key = String(values.get(provider.id) ?? '').trim()
+        if (key) services[provider.id] = key
+      }
     }
     for (const source of info.private_sources ?? []) {
       const announce = String(values.get(`announce:${source.id}`) ?? '').trim()
@@ -83,9 +84,25 @@ export function PublicCredentialsForm({
       .getAll('remove_announce')
       .map(String)
       .filter((id) => !announces[id])
+    const remainingServices =
+      Object.keys(services).length +
+      (saved?.services.filter((id) => !removedServices.includes(id) && !services[id]).length ?? 0)
+    const remainingAnnounces =
+      Object.keys(announces).length +
+      (saved?.announces?.filter((id) => !removedAnnounces.includes(id) && !announces[id]).length ??
+        0)
+    if (
+      showDebridKeys &&
+      remainingServices === 0 &&
+      (connection === 'stremio' || remainingAnnounces === 0)
+    ) {
+      setError(new Error('Enter at least one service key.'))
+      return
+    }
     const controller = new AbortController()
     request.current = controller
     setPending(true)
+    setSavedFeedback(false)
     setError(null)
     onStart?.()
     try {
@@ -110,6 +127,8 @@ export function PublicCredentialsForm({
         isCurrentPublicCredential(saved?.credential, info.credential_scope)
       ) {
         savePublicCredential(result, info.credential_scope)
+        setDirty(false)
+        setSavedFeedback(true)
         onConfigured?.(result)
       }
     } catch (caught) {
@@ -130,17 +149,22 @@ export function PublicCredentialsForm({
       if (!controller.signal.aborted) setPending(false)
     }
   }
+  const activeServiceCount = saved?.services.filter((id) => !removed.includes(id)).length ?? 0
   return (
     <form
       ref={formRef}
       className="space-y-5"
+      onInput={() => {
+        setDirty(true)
+        if (savedFeedback) setSavedFeedback(false)
+      }}
       onSubmit={(event) => {
         event.preventDefault()
         void submit(event.currentTarget)
       }}
     >
       <fieldset disabled={pending} className="space-y-5">
-        {!info.use_instance_debrid && (
+        {showDebridKeys && (
           <div className="grid items-start gap-5 md:grid-cols-2">
             {info.providers.map((provider) => {
               const details = debridProviders.find((item) => item.id === provider.id)
@@ -148,7 +172,12 @@ export function PublicCredentialsForm({
                 saved?.services.includes(provider.id) && !removed.includes(provider.id)
               return (
                 <div className="field" key={provider.id}>
-                  <Label htmlFor={`public-${provider.id}`}>{provider.name} API key</Label>
+                  <Label
+                    htmlFor={`public-${provider.id}`}
+                    help={details && 'hint' in details ? details.hint : undefined}
+                  >
+                    {`${provider.name} API key`}
+                  </Label>
                   <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
                     <Input
                       key={retained ? 'remembered' : 'new'}
@@ -165,25 +194,24 @@ export function PublicCredentialsForm({
                         retained ? 'Saved on this browser · enter a key to replace it' : undefined
                       }
                     />
-                    {retained &&
-                      (saved?.services.filter((id) => !removed.includes(id)).length ?? 0) > 1 && (
-                        <Button
-                          type="button"
-                          variant="warning"
-                          size="sm"
-                          className="self-start sm:self-auto"
-                          onClick={() =>
-                            setRemoved((ids) =>
-                              ids.includes(provider.id) ? ids : [...ids, provider.id],
-                            )
-                          }
-                        >
-                          <TrashIcon aria-hidden="true" />
-                          Remove key
-                        </Button>
-                      )}
+                    {retained && activeServiceCount > 1 && (
+                      <Button
+                        type="button"
+                        variant="warning"
+                        size="sm"
+                        className="self-start sm:self-auto"
+                        onClick={() => {
+                          setSavedFeedback(false)
+                          setRemoved((ids) =>
+                            ids.includes(provider.id) ? ids : [...ids, provider.id],
+                          )
+                        }}
+                      >
+                        <TrashIcon aria-hidden="true" />
+                        Remove key
+                      </Button>
+                    )}
                   </div>
-                  {details && 'hint' in details && <p className="help">{details.hint}</p>}
                   {details && (
                     <CredentialPageLink href={details.credentialUrl}>
                       Get {provider.name} API key
@@ -194,7 +222,7 @@ export function PublicCredentialsForm({
             })}
           </div>
         )}
-        {!info.use_instance_debrid && (
+        {showDebridKeys && (
           <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
             <p>
               Enter at least one key. Credentials are remembered on this browser, not saved on the
@@ -215,12 +243,12 @@ export function PublicCredentialsForm({
         )}
         {children}
       </fieldset>
-      {removed.length > 0 && <p className="help">Apply your changes to remove these saved keys.</p>}
+      {removed.length > 0 && <p className="help">Save your changes to remove these saved keys.</p>}
       <ErrorNotice error={error} />
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={pending || disabled}>
-          <CheckIcon aria-hidden="true" />
-          {pending ? (info.use_instance_debrid ? 'Saving…' : 'Checking services…') : submitLabel}
+          <FloppyDiskIcon aria-hidden="true" />
+          {pending ? (showDebridKeys ? 'Checking services…' : 'Saving…') : submitLabel}
         </Button>
         {saved && (
           <Button
@@ -230,6 +258,8 @@ export function PublicCredentialsForm({
             onClick={() => {
               if (formRef.current) clearPublicCredentials(formRef.current)
               forgetPublicCredential(undefined, info.credential_scope)
+              setDirty(false)
+              setSavedFeedback(false)
               setError(null)
             }}
           >
@@ -237,6 +267,7 @@ export function PublicCredentialsForm({
             Forget saved credentials
           </Button>
         )}
+        <FormStatus dirty={dirty || removed.length > 0} saving={pending} saved={savedFeedback} />
       </div>
     </form>
   )

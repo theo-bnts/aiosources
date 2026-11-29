@@ -25,7 +25,7 @@ for (const change of ['forget', 'replace'] as const) {
         }),
       )
     })
-    await page.goto('/public')
+    await page.goto('/public/debrid')
     await expect(page.getByLabel('TorBox API key', { exact: true })).toHaveAttribute(
       'placeholder',
       /Saved on this browser/,
@@ -45,7 +45,7 @@ for (const change of ['forget', 'replace'] as const) {
 
     const other = await page.context().newPage()
     try {
-      await other.goto(`${server.origin}/public`)
+      await other.goto(`${server.origin}/public/debrid`)
       await expect(other.getByLabel('TorBox API key', { exact: true })).toHaveAttribute(
         'placeholder',
         /Saved on this browser/,
@@ -73,7 +73,7 @@ for (const change of ['forget', 'replace'] as const) {
         )
         .toBeGreaterThan(0)
       await page.goBack()
-      await expect(page).toHaveURL(`${server.origin}/public/connections/stremio`)
+      await expect(page).toHaveURL(`${server.origin}/public/debrid`)
       await expect(page.getByLabel('TorBox API key', { exact: true })).not.toHaveAttribute(
         'placeholder',
         /Saved on this browser/,

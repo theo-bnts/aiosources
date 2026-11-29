@@ -1,6 +1,7 @@
 package aiosource
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -229,16 +230,10 @@ func decideSoftware(r model.AIORecord, p software.Release, find store.AIOCandida
 			}
 			return 1
 		}
-		if a.score > b.score {
-			return -1
+		if c := cmp.Compare(b.score, a.score); c != 0 {
+			return c
 		}
-		if a.score < b.score {
-			return 1
-		}
-		if a.work.ID < b.work.ID {
-			return -1
-		}
-		return 1
+		return cmp.Compare(a.work.ID, b.work.ID)
 	})
 
 	best := eligible[0]

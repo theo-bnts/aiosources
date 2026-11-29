@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -71,19 +72,8 @@ func (s *Service) cacheFlightTriggered(service, key, resource string, hashes []s
 func RetryDelay(attempt int) time.Duration {
 	return model.RetryBackoff(attempt, 15*time.Minute, 48*time.Hour)
 }
-func sameHashes(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
 func freshResource(v model.AIOResource, hashes []string, now time.Time, ttl time.Duration) bool {
-	return sameHashes(v.Hashes, hashes) && !now.Before(v.CheckedAt) && now.Sub(v.CheckedAt) < ttl
+	return slices.Equal(v.Hashes, hashes) && !now.Before(v.CheckedAt) && now.Sub(v.CheckedAt) < ttl
 }
 func (s *Service) checkResource(ctx context.Context, service, key, resource string, hashes []string, c model.AIOConfig) error {
 	return s.checkResourceTriggered(ctx, service, key, resource, hashes, c, "playback")
@@ -169,26 +159,36 @@ func (s *Service) checkResourceTriggered(ctx context.Context, service, key, reso
 	var checkErr error
 	if service != "alldebrid" {
 		for start := 0; start < len(todo); start += 100 {
-			results, e := s.checkProviderAvailability(ctx, service, key, todo[start:min(len(todo), start+100)], false)
+			batch := todo[start:min(len(todo), start+100)]
+			results, e := s.checkProviderAvailability(ctx, service, key, batch, false)
+			// Persist any verified partial results returned before a mid-batch
+			// provider failure so successful checks are not discarded.
+			saved := 0
+			if ctx.Err() == nil {
+				for _, a := range results {
+					a.Generation = generation
+					if saveErr := s.DB.SaveAIOAvailability(ctx, service, account, a); saveErr != nil {
+						return saveErr
+					}
+					saved++
+					history.run.Processed++
+					if a.Cached {
+						history.run.Results["cached"]++
+					} else {
+						history.run.Results["uncached"]++
+					}
+				}
+			}
 			if e != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
-				history.run.Errors += int64(min(100, len(todo)-start))
+				history.run.Errors += int64(max(0, len(batch)-saved))
+				if saved > 0 {
+					history.checkpoint(ctx, "availability")
+				}
 				checkErr = e
 				break
-			}
-			for _, a := range results {
-				a.Generation = generation
-				if e = s.DB.SaveAIOAvailability(ctx, service, account, a); e != nil {
-					return e
-				}
-				history.run.Processed++
-				if a.Cached {
-					history.run.Results["cached"]++
-				} else {
-					history.run.Results["uncached"]++
-				}
 			}
 			history.checkpoint(ctx, "availability")
 		}
