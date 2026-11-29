@@ -122,7 +122,27 @@ function TabsList({
     dragged: boolean
   } | null>(null)
   const suppressClick = React.useRef(false)
+  const cleanupDragListeners = React.useRef<(() => void) | null>(null)
   const [dragging, setDragging] = React.useState(false)
+  const clearDrag = React.useCallback((pointerId?: number) => {
+    const state = drag.current
+    if (!state) return
+    if (pointerId !== undefined && state.pointerId !== pointerId) return
+    cleanupDragListeners.current?.()
+    cleanupDragListeners.current = null
+    if (state.dragged) {
+      suppressClick.current = true
+      setDragging(false)
+      if (viewport.current?.hasPointerCapture(state.pointerId)) {
+        viewport.current.releasePointerCapture(state.pointerId)
+      }
+      requestAnimationFrame(() => {
+        suppressClick.current = false
+      })
+    }
+    drag.current = null
+  }, [])
+  React.useEffect(() => () => clearDrag(), [clearDrag])
   const setRef = React.useCallback(
     (element: HTMLDivElement | null) => {
       list.current = element
@@ -168,41 +188,49 @@ function TabsList({
     if (event.pointerType !== 'mouse' || event.button !== 0) return
     const scroller = viewport.current
     if (!scroller || scroller.scrollWidth <= scroller.clientWidth + 1) return
+    clearDrag()
+    const pointerId = event.pointerId
     drag.current = {
-      pointerId: event.pointerId,
+      pointerId,
       startX: event.clientX,
       startScrollLeft: scroller.scrollLeft,
       dragged: false,
+    }
+    const onWindowRelease = (windowEvent: PointerEvent) => clearDrag(windowEvent.pointerId)
+    const onWindowBlur = () => clearDrag()
+    window.addEventListener('pointerup', onWindowRelease)
+    window.addEventListener('pointercancel', onWindowRelease)
+    window.addEventListener('blur', onWindowBlur)
+    cleanupDragListeners.current = () => {
+      window.removeEventListener('pointerup', onWindowRelease)
+      window.removeEventListener('pointercancel', onWindowRelease)
+      window.removeEventListener('blur', onWindowBlur)
     }
   }
   const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const state = drag.current
     const scroller = viewport.current
     if (!state || !scroller || state.pointerId !== event.pointerId) return
+    if ((event.buttons & 1) === 0) {
+      clearDrag(event.pointerId)
+      return
+    }
     const delta = event.clientX - state.startX
     if (!state.dragged && Math.abs(delta) >= TAB_BAR_DRAG_THRESHOLD) {
       state.dragged = true
       setDragging(true)
-      scroller.setPointerCapture(event.pointerId)
+      try {
+        scroller.setPointerCapture(event.pointerId)
+      } catch {
+        // Synthetic or already-released pointers cannot be captured.
+      }
     }
     if (state.dragged) {
       scroller.scrollLeft = state.startScrollLeft - delta
     }
   }
   const finishDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    const state = drag.current
-    if (!state || state.pointerId !== event.pointerId) return
-    if (state.dragged) {
-      suppressClick.current = true
-      setDragging(false)
-      if (viewport.current?.hasPointerCapture(event.pointerId)) {
-        viewport.current.releasePointerCapture(event.pointerId)
-      }
-      requestAnimationFrame(() => {
-        suppressClick.current = false
-      })
-    }
-    drag.current = null
+    clearDrag(event.pointerId)
   }
   const handleClickCapture = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!suppressClick.current) return

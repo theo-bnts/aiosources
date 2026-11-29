@@ -101,9 +101,10 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
   const r = visitorRoutes(info.trusted ? '/trusted' : '/public')
   const needsDebrid = !info.use_instance_debrid && !credential?.services.length
   const showDebridLink = hasVisitorDebridTab(info)
-  const availableServices = info.use_instance_debrid
-    ? (info.providers ?? [])
-    : (info.providers ?? []).filter((provider) => credential?.services.includes(provider.id))
+  const availableServices =
+    info.use_instance_debrid || !credential?.services.length
+      ? (info.providers ?? [])
+      : (info.providers ?? []).filter((provider) => credential.services.includes(provider.id))
   const manifestError = preferenceManifestError(manifest, installationOptions, preferences)
   useEffect(() => {
     setManifest('')
