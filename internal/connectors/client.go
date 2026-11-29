@@ -72,6 +72,8 @@ type connectorTransport struct {
 	publicOrigin *url.URL
 }
 
+var errMissingSecret = errors.New("required provider secret is unavailable")
+
 func NewClient(ctx context.Context, p model.Provider, env Environment) (*Client, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -127,11 +129,11 @@ func NewClient(ctx context.Context, p model.Provider, env Environment) (*Client,
 			return value, nil
 		}
 		if ref == "" || env.Secrets == nil {
-			return "", errors.New("required provider secret is unavailable")
+			return "", errMissingSecret
 		}
 		value, err := env.Secrets(ctx, ref)
 		if err != nil || value == "" {
-			return "", errors.New("required provider secret is unavailable")
+			return "", errMissingSecret
 		}
 		if strings.ContainsAny(value, "\r\n\x00") {
 			return "", errors.New("provider secret contains invalid control characters")
@@ -452,6 +454,12 @@ func (c *Client) do(ctx context.Context, input Request, target *url.URL, client 
 // either. It buffers a bounded response once and returns any read error after
 // those bytes, allowing the caller to archive partial response data honestly.
 func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, error) {
+	closeOriginal := true
+	defer func() {
+		if closeOriginal && original.Body != nil {
+			_ = original.Body.Close()
+		}
+	}()
 	c := t.client
 	ctx, cancel := context.WithCancel(original.Context())
 	stop := context.AfterFunc(c.closeContext, cancel)
@@ -477,6 +485,7 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 	if original.Body != nil {
 		var err error
 		body, err = io.ReadAll(io.LimitReader(original.Body, maxRequestBytes+1))
+		closeOriginal = false
 		original.Body.Close()
 		if err != nil {
 			return nil, safeHTTPError(ctx, err)

@@ -27,7 +27,29 @@ export function useRequestController() {
   return request
 }
 
-export type VisitorSection = 'stremio' | 'trending' | 'search' | 'torznab' | 'catalog' | 'alerts'
+export type VisitorSection =
+  'debrid' | 'stremio' | 'trending' | 'search' | 'torznab' | 'catalog' | 'alerts'
+
+export function hasVisitorPersonalDebrid(info: PublicInfo): boolean {
+  return (
+    !info.use_instance_debrid &&
+    Boolean(info.stremio_enabled || info.search_enabled || info.trending_enabled)
+  )
+}
+
+export function hasVisitorPersonalAnnounces(info: PublicInfo): boolean {
+  return (
+    !info.use_instance_announces &&
+    Boolean(info.private_sources?.length) &&
+    Boolean(
+      info.stremio_enabled || info.search_enabled || info.trending_enabled || info.torznab_enabled,
+    )
+  )
+}
+
+export function hasVisitorDebridTab(info: PublicInfo): boolean {
+  return hasVisitorPersonalDebrid(info) || hasVisitorPersonalAnnounces(info)
+}
 
 export function resolveVisitorSection(
   info: PublicInfo,
@@ -43,6 +65,7 @@ export function resolveVisitorSection(
   const r = visitorRoutes(prefix)
   const titleMatch = new RegExp(`^${prefix}/(?:browse/)?search/([0-9]+)$`).exec(pathname)
   const isTitleDetail = Boolean(titleMatch)
+  const isDebrid = pathname === r.debrid || pathname === `${prefix}/debrid/settings`
   const isTrending = pathname === r.trending || pathname === `${prefix}/trending`
   const isSearchTorrents = pathname === r.searchTorrents || pathname === `${prefix}/search/torrents`
   const isSearch = pathname === r.search || pathname === `${prefix}/search` || isSearchTorrents
@@ -52,36 +75,47 @@ export function resolveVisitorSection(
     prefix === '/trusted' && (pathname === r.alerts || pathname === `${prefix}/alerts`)
   const isStremio = pathname === r.stremio || pathname === prefix
   const validPath =
-    isStremio || isTorznab || isCatalog || isTrending || isTitleDetail || isSearch || isAlerts
-  const section: VisitorSection = isTrending
-    ? 'trending'
-    : isTitleDetail
-      ? info.search_enabled
-        ? 'search'
-        : 'trending'
-      : isSearch
-        ? 'search'
-        : isTorznab
-          ? 'torznab'
-          : isCatalog
-            ? 'catalog'
-            : isAlerts
-              ? 'alerts'
-              : 'stremio'
+    isDebrid ||
+    isStremio ||
+    isTorznab ||
+    isCatalog ||
+    isTrending ||
+    isTitleDetail ||
+    isSearch ||
+    isAlerts
+  const section: VisitorSection = isDebrid
+    ? 'debrid'
+    : isTrending
+      ? 'trending'
+      : isTitleDetail
+        ? info.search_enabled
+          ? 'search'
+          : 'trending'
+        : isSearch
+          ? 'search'
+          : isTorznab
+            ? 'torznab'
+            : isCatalog
+              ? 'catalog'
+              : isAlerts
+                ? 'alerts'
+                : 'stremio'
   const available = Boolean(
     isTitleDetail
       ? info.search_enabled || info.trending_enabled
-      : section === 'trending'
-        ? info.trending_enabled
-        : section === 'search'
-          ? info.search_enabled
-          : section === 'stremio'
-            ? info.stremio_enabled
-            : section === 'torznab'
-              ? info.torznab_enabled
-              : section === 'alerts'
-                ? prefix === '/trusted' && info.alerts_enabled
-                : info.catalog_enabled,
+      : section === 'debrid'
+        ? hasVisitorDebridTab(info)
+        : section === 'trending'
+          ? info.trending_enabled
+          : section === 'search'
+            ? info.search_enabled
+            : section === 'stremio'
+              ? info.stremio_enabled
+              : section === 'torznab'
+                ? info.torznab_enabled
+                : section === 'alerts'
+                  ? prefix === '/trusted' && info.alerts_enabled
+                  : info.catalog_enabled,
   )
   const fallbackTarget = info.stremio_enabled
     ? r.stremio
@@ -96,23 +130,25 @@ export function resolveVisitorSection(
             : prefix === '/trusted' && info.alerts_enabled
               ? r.alerts
               : ''
-  const canonicalPath = isTrending
-    ? r.trending
-    : titleMatch
-      ? `${r.search}/${titleMatch[1]}`
-      : isSearchTorrents
-        ? r.searchTorrents
-        : isSearch
-          ? r.search
-          : isTorznab
-            ? r.torznab
-            : isCatalog
-              ? r.sharedCatalogs
-              : isAlerts
-                ? r.alerts
-                : isStremio
-                  ? r.stremio
-                  : undefined
+  const canonicalPath = isDebrid
+    ? r.debrid
+    : isTrending
+      ? r.trending
+      : titleMatch
+        ? `${r.search}/${titleMatch[1]}`
+        : isSearchTorrents
+          ? r.searchTorrents
+          : isSearch
+            ? r.search
+            : isTorznab
+              ? r.torznab
+              : isCatalog
+                ? r.sharedCatalogs
+                : isAlerts
+                  ? r.alerts
+                  : isStremio
+                    ? r.stremio
+                    : undefined
   return { section, available, validPath, fallbackTarget, canonicalPath }
 }
 
@@ -183,22 +219,20 @@ export function PublicAnnounceFields({
   pending,
   torznab = false,
   scope,
+  collapsible = true,
 }: {
   sources: { id: string; name: string }[]
   pending: boolean
   torznab?: boolean
   scope?: string
+  collapsible?: boolean
 }) {
   const saved = usePublicCredential(scope)
   const [removed, setRemoved] = useState<string[]>([])
   useEffect(() => setRemoved([]), [saved])
   if (!sources.length) return null
-  return (
-    <Disclosure
-      id="public-announce-settings"
-      title="Private source playback"
-      help="Announce URLs are remembered in your encrypted browser configuration and included in your connection links. Without one, private sources are limited to known cached results."
-    >
+  const fields = (
+    <>
       <p className="help">
         Your announce URL unlocks uncached private-source downloads.{' '}
         {torznab
@@ -252,8 +286,23 @@ export function PublicAnnounceFields({
         <input key={id} type="hidden" name="remove_announce" value={id} />
       ))}
       {removed.length > 0 && (
-        <p className="help">Apply your changes to remove these saved announces.</p>
+        <p className="help">Save your changes to remove these saved announces.</p>
       )}
+    </>
+  )
+  if (!collapsible)
+    return (
+      <div id="public-announce-settings" className="space-y-4">
+        {fields}
+      </div>
+    )
+  return (
+    <Disclosure
+      id="public-announce-settings"
+      title="Private source playback"
+      help="Announce URLs are remembered in your encrypted browser configuration and included in your connection links. Without one, private sources are limited to known cached results."
+    >
+      {fields}
     </Disclosure>
   )
 }

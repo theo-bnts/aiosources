@@ -1,4 +1,4 @@
-import { test, expect, selectMultiple } from './fixtures'
+import { test, expect } from './fixtures'
 
 test('visitor announce fields are opt-in, use source names and clear personal inputs without retaining plaintext credentials', async ({
   page,
@@ -40,12 +40,26 @@ test('visitor announce fields are opt-in, use source names and clear personal in
   await context.route('**/*', async (route) => {
     const url = new URL(route.request().url())
     if (url.origin !== server.origin) return route.abort('blockedbyclient')
-    if (url.pathname === '/api/public/install') {
+    if (url.pathname === '/api/public/credentials') {
       submissions++
       expect(route.request().postDataJSON()).toEqual({
         services: { torbox: 'synthetic-visitor-key' },
-        preferences: { language: 'en', mode: 'all' },
         announces: { 'private-example': ownAnnounce },
+      })
+      return route.fulfill({
+        json: {
+          credential: 'synthetic-browser-credential-without-personal-data-012345',
+          services: ['torbox'],
+          announces: ['private-example'],
+          manifest_url: '',
+        },
+      })
+    }
+    if (url.pathname === '/api/public/install') {
+      expect(route.request().postDataJSON()).toEqual({
+        services: {},
+        credential: 'synthetic-browser-credential-without-personal-data-012345',
+        preferences: { language: 'en', mode: 'all' },
       })
       return route.fulfill({
         json: {
@@ -60,23 +74,18 @@ test('visitor announce fields are opt-in, use source names and clear personal in
   })
   try {
     await visitor.goto('/')
-    await expect(
-      visitor.getByRole('heading', { name: 'Connect your debrid services' }),
-    ).toBeVisible()
+    await expect(visitor.getByRole('heading', { name: 'Create installation link' })).toBeVisible()
     await expect(access.getByLabel('Expose source names and filters', { exact: true })).toHaveCount(
       0,
     )
-    await expect(visitor.locator('summary', { hasText: 'Private source playback' })).toBeVisible()
-    expect(await visitor.locator('summary').allTextContents()).toEqual([
-      'Filters',
-      'Sorting',
-      'Private source playback',
-    ])
+    expect(await visitor.locator('summary').allTextContents()).toEqual(['Filters', 'Sorting'])
     await expect(visitor.getByLabel('Preferred language', { exact: true })).toBeHidden()
     await visitor.locator('summary', { hasText: 'Filters' }).click()
     await expect(visitor.getByLabel('Preferred language', { exact: true })).toBeVisible()
     await expect(visitor.getByLabel('Media types', { exact: true })).toBeVisible()
     await expect(visitor.getByLabel('Cached results only', { exact: true })).toBeVisible()
+    await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
+    await expect(visitor.locator('summary', { hasText: 'Private source playback' })).toBeVisible()
     const announce = visitor.getByLabel('Example Library announce URL', { exact: true })
     await expect(announce).not.toBeVisible()
     await visitor.locator('summary', { hasText: 'Private source playback' }).click()
@@ -84,13 +93,18 @@ test('visitor announce fields are opt-in, use source names and clear personal in
     await expect(announce).toHaveAttribute('autocomplete', 'off')
     await visitor.getByLabel('TorBox API key', { exact: true }).fill('synthetic-visitor-key')
     await announce.fill(ownAnnounce)
+    await visitor.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(announce).toHaveValue('')
+    await expect(visitor.getByLabel('TorBox API key', { exact: true })).toHaveValue('')
+    expect(submissions).toBe(1)
+    await visitor
+      .getByRole('navigation', { name: 'Main navigation' })
+      .getByRole('link', { name: 'Stremio', exact: true })
+      .click()
     await visitor.getByRole('button', { name: 'Create installation link' }).click()
     await expect(visitor.getByLabel('Manifest URL', { exact: true })).toHaveValue(
       `${server.origin}/public/stremio/encrypted-own-configuration/manifest.json`,
     )
-    await expect(announce).toHaveValue('')
-    await expect(visitor.getByLabel('TorBox API key', { exact: true })).toHaveValue('')
-    expect(submissions).toBe(1)
     const stored = await visitor.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
     expect(stored.includes('visitor-private-passkey')).toBe(false)
     expect(stored.includes('synthetic-visitor-key')).toBe(false)

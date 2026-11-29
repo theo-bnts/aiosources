@@ -95,6 +95,7 @@ export function useCatalogSearch({
           const base = prefix.length
           if (
             prev.length === base + 7 &&
+            prefix.every((part, i) => prev[i] === part) &&
             prev[base] === 'rail' &&
             prev[base + 1] === q &&
             prev[base + 2] === category.type &&

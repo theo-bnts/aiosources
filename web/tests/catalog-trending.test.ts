@@ -86,13 +86,10 @@ test('trending card captions surface subtype before primary year or fallback con
   )
   assert.equal(
     trendingItemSummary({
-      id: 40,
       type: 'music',
       music_type: 'Album',
-      title: 'Midnight Echo',
       years: [2025],
       artists: ['The Synths'],
-      torrents: 3,
     }),
     'Album · 2025',
   )

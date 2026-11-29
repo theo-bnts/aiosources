@@ -159,8 +159,19 @@ test('public setup supports all six keys without overflow and remembers only the
   await context.route('**/*', async (route) => {
     const url = new URL(route.request().url())
     if (url.origin !== server.origin) return route.abort('blockedbyclient')
-    if (url.pathname === '/api/public/install') {
+    if (url.pathname === '/api/public/credentials') {
       expect(route.request().postDataJSON().services).toEqual(keys)
+      return route.fulfill({
+        json: {
+          credential,
+          services: debridProviders.map((p) => p.id),
+          announces: [],
+          manifest_url: '',
+        },
+      })
+    }
+    if (url.pathname === '/api/public/install') {
+      expect(route.request().postDataJSON().credential).toBe(credential)
       return route.fulfill({
         json: {
           credential,
@@ -173,10 +184,16 @@ test('public setup supports all six keys without overflow and remembers only the
     return route.continue()
   })
   try {
-    await visitor.goto('/public')
+    await visitor.goto('/public/debrid')
     for (const provider of debridProviders) {
       const field = visitor.getByLabel(`${provider.name} API key`, { exact: true })
       await expect(field).toHaveAttribute('type', 'password')
+      if ('hint' in provider) {
+        await expect(visitor.getByText(provider.hint, { exact: true })).toHaveCount(0)
+        await expect(
+          visitor.getByRole('button', { name: `About ${provider.name} API key`, exact: true }),
+        ).toBeVisible()
+      }
       await field.fill(keys[provider.id])
     }
     for (const width of [1440, 390, 320]) {
@@ -201,14 +218,17 @@ test('public setup supports all six keys without overflow and remembers only the
           fullPage: true,
         })
     }
-    await visitor.getByRole('button', { name: 'Create installation link', exact: true }).click()
-    await expect(visitor.getByLabel('Manifest URL', { exact: true })).not.toHaveValue('')
+    await visitor.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(visitor.getByText('Changes saved.', { exact: true })).toBeVisible()
     await visitor.reload()
     for (const provider of debridProviders) {
       const field = visitor.getByLabel(`${provider.name} API key`, { exact: true })
       await expect(field).toHaveValue('')
       await expect(field).toHaveAttribute('placeholder', /Saved on this browser/)
     }
+    await visitor.goto('/public/connections/stremio')
+    await visitor.getByRole('button', { name: 'Create installation link', exact: true }).click()
+    await expect(visitor.getByLabel('Manifest URL', { exact: true })).not.toHaveValue('')
     const stored = await visitor.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
     expect(stored).toContain(credential)
     for (const key of Object.values(keys)) expect(stored).not.toContain(key)

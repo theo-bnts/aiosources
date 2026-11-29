@@ -246,6 +246,7 @@ func (s *Service) bookGETOnce(ctx context.Context, h *operationHistory, path, st
 	client := s.BookHTTP
 	if client == nil {
 		client = &http.Client{Transport: s.Network.Transport("metadata:openlibrary", outbound.HTTPTransport())}
+		defer client.CloseIdleConnections()
 	}
 	copyClient, err := s.prepareOutgoingClient(ctx, client, "metadata_seconds", true)
 	if err != nil {
@@ -264,7 +265,7 @@ func (s *Service) bookGETOnce(ctx context.Context, h *operationHistory, path, st
 		}
 		return nil, status, "", errBookRequest
 	}
-	defer response.Body.Close()
+	defer drainAndClose(response.Body)
 	if status == 429 || status == 503 && strings.TrimSpace(response.Header.Get("Retry-After")) != "" {
 		return nil, status, "", s.bookProviderFailure(ctx, response.Header.Get("Retry-After"))
 	}

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -33,14 +34,14 @@ ORDER BY a.service,a.hash LIMIT $6`, state.AuxIdentity, state.CacheBefore, confi
 		var k key
 		if err = rows.Scan(&k.service, &k.hash); err != nil {
 			rows.Close()
-			return false, err
+			return false, databaseError("read shared cache view", err)
 		}
 		keys = append(keys, k)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return false, err
+		return false, databaseError("read shared cache view", err)
 	}
 	more := len(keys) > limit
 	if more {
@@ -52,8 +53,8 @@ ORDER BY a.service,a.hash LIMIT $6`, state.AuxIdentity, state.CacheBefore, confi
 		var files []byte
 		err = tx.QueryRow(ctx, `SELECT service,hash,checked_at,files FROM aiosources.aio_shared_availability
 WHERE service=$1 AND hash=$2 AND catalog_import_source='' AND cached AND checked_at<=$3 AND checked_at>now()-make_interval(mins=>$4)`, k.service, k.hash, state.CacheBefore, config.CacheMinutes).Scan(&a.Service, &a.Hash, &a.CheckedAt, &files)
-		if err != nil && err != pgx.ErrNoRows {
-			return false, err
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return false, databaseError("read shared cache entry", err)
 		}
 		if err == nil && json.Unmarshal(files, &a.Files) == nil && a.Valid(time.Now()) {
 			data, _ := json.Marshal(a)

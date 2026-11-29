@@ -201,17 +201,8 @@ func (s *Store) SaveMusicDumpBatch(ctx context.Context, generation int64, b musi
 			r.ReleaseGroupID, r.ReleaseID, generation)
 	}
 
-	if batch.Len() > 0 {
-		results := tx.SendBatch(ctx, batch)
-		for i := 0; i < batch.Len(); i++ {
-			if _, err = results.Exec(); err != nil {
-				_ = results.Close()
-				return databaseError("save music dump batch", err)
-			}
-		}
-		if err = results.Close(); err != nil {
-			return databaseError("close music dump batch", err)
-		}
+	if err = execBatch(ctx, tx, batch, "save music dump batch"); err != nil {
+		return err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.mb_state SET position=position+$1,imported=imported+$2,skipped=skipped+$3 WHERE singleton`, b.Read, b.Len(), b.Skipped); err != nil {
 		return databaseError("advance music dump progress", err)
@@ -545,11 +536,7 @@ func writeProjectedMusicTx(ctx context.Context, tx pgx.Tx, generation int64, sel
 			}
 			if !exists || musicSignature(old) != musicSignature(w) {
 				changed = append(changed, w.MusicBrainz)
-				for _, t := range append(append([]string{}, old.Titles...), w.Titles...) {
-					if n := model.NormalizeTitle(t); n != "" {
-						aliases = append(aliases, n)
-					}
-				}
+				aliases = appendNormalizedAliases(aliases, old.Titles, w.Titles)
 			}
 		}
 
@@ -606,90 +593,74 @@ func writeProjectedMusicTx(ctx context.Context, tx pgx.Tx, generation int64, sel
 		}
 		if len(changed) > 0 {
 			changedIDs := make([]int64, 0, len(changed))
-			titleRows := []map[string]any{}
+			titleRows := []catalogTitleRow{}
 			for _, gid := range changed {
 				wid := byGID[gid]
 				changedIDs = append(changedIDs, wid)
 				w := worksByGID[gid]
 				for _, t := range w.Titles {
-					titleRows = append(titleRows, map[string]any{"work_id": wid, "title": t, "normalized": model.NormalizeTitle(t)})
+					titleRows = append(titleRows, catalogTitleRow{WorkID: wid, Title: t, Normalized: model.NormalizeTitle(t)})
 				}
 			}
-			if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_titles WHERE work_id=ANY($1::bigint[])`, changedIDs); err != nil {
-				return 0, 0, 0, 0, 0, err
-			}
-			if len(titleRows) > 0 {
-				encoded, _ := json.Marshal(titleRows)
-				if _, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_titles SELECT * FROM jsonb_populate_recordset(NULL::aiosources.aio_titles,$1::jsonb) ON CONFLICT DO NOTHING`, encoded); err != nil {
-					return 0, 0, 0, 0, 0, err
-				}
-			}
-			if err = queueMusicAliases(ctx, tx, changedIDs, changed, aliases); err != nil {
-				return 0, 0, 0, 0, 0, err
-			}
-			if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
+			if err = replaceChangedCatalogTitles(ctx, tx, musicProjectionTarget, changedIDs, changed, aliases, titleRows); err != nil {
 				return 0, 0, 0, 0, 0, err
 			}
 		}
 	}
 
 	if removeExcluded && len(excludedGIDs) > 0 {
-		delRows, err := tx.Query(ctx, `SELECT id,poster_path<>'' FROM aiosources.aio_works WHERE media_type='music' AND musicbrainz_id<>'' AND musicbrainz_id=ANY($1::text[])`, excludedGIDs)
+		delWorks, delCovers, err := deleteMusicWorksByGIDs(ctx, tx, excludedGIDs, false)
 		if err != nil {
 			return 0, 0, 0, 0, 0, err
 		}
-		delIDs := []int64{}
-		var delCovers int64
-		for delRows.Next() {
-			var id int64
-			var hasCover bool
-			if err = delRows.Scan(&id, &hasCover); err != nil {
-				delRows.Close()
-				return 0, 0, 0, 0, 0, err
-			}
-			delIDs = append(delIDs, id)
-			if hasCover {
-				delCovers++
-			}
-		}
-		err = delRows.Err()
-		delRows.Close()
-		if err != nil {
-			return 0, 0, 0, 0, 0, err
-		}
-		if len(delIDs) > 0 {
-			if err = queueAIOManyAliases(ctx, tx, delIDs, nil); err != nil {
-				return 0, 0, 0, 0, 0, err
-			}
-			if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_works WHERE id=ANY($1::bigint[])`, delIDs); err != nil {
-				return 0, 0, 0, 0, 0, err
-			}
-			if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
-				return 0, 0, 0, 0, 0, err
-			}
-			worksDelta -= int64(len(delIDs))
-			coversDelta -= delCovers
-		}
+		worksDelta -= delWorks
+		coversDelta -= delCovers
 	}
 	return worksCount, filteredCount, coversCount, worksDelta, coversDelta, nil
 }
 
-func queueMusicAliases(ctx context.Context, tx pgx.Tx, workIDs []int64, gids, aliases []string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
- SELECT provider_id,source_id FROM aiosources.aio_matches WHERE work_id=ANY($1::bigint[]) OR normalized=ANY($3::text[])
- UNION SELECT provider_id,source_id FROM aiosources.aio_match_reviews WHERE active AND media_type='music' AND musicbrainz_id=ANY($2::text[])
- ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, workIDs, gids, aliases)
-	return err
+func deleteMusicWorksByGIDs(ctx context.Context, tx pgx.Tx, gids []string, lockState bool) (worksDeleted, coversDeleted int64, err error) {
+	rows, err := tx.Query(ctx, `SELECT id,poster_path<>'' FROM aiosources.aio_works WHERE media_type='music' AND musicbrainz_id<>'' AND musicbrainz_id=ANY($1::text[])`, gids)
+	if err != nil {
+		return 0, 0, err
+	}
+	var delIDs []int64
+	for rows.Next() {
+		var id int64
+		var hasCover bool
+		if err = rows.Scan(&id, &hasCover); err != nil {
+			rows.Close()
+			return 0, 0, err
+		}
+		delIDs = append(delIDs, id)
+		if hasCover {
+			coversDeleted++
+		}
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil || len(delIDs) == 0 {
+		return 0, 0, err
+	}
+	if lockState {
+		if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
+			return 0, 0, err
+		}
+	}
+	if err = queueAIOManyAliases(ctx, tx, delIDs, nil); err != nil {
+		return 0, 0, err
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_works WHERE id=ANY($1::bigint[])`, delIDs); err != nil {
+		return 0, 0, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
+		return 0, 0, err
+	}
+	return int64(len(delIDs)), coversDeleted, nil
 }
 
 func musicSignature(w model.AIOWork) string {
-	aliases := make([]string, 0, len(w.Titles))
-	for _, t := range w.Titles {
-		aliases = append(aliases, model.NormalizeTitle(t))
-	}
-	base := aioWorkSignature(w, aliases)
-	data, _ := json.Marshal(w.Music)
-	return base + "|" + w.DisplayTitle + "|" + w.PosterPath + "|" + string(data)
+	return catalogWorkSignature(w, true, w.Music)
 }
 
 func (s *Store) pruneMusicDumpRows(ctx context.Context, generation int64, includeCovers bool) error {
@@ -871,6 +842,31 @@ type musicReplicationDelta struct {
 	covers   int64
 }
 
+type musicReplicationState struct {
+	gen              int64
+	affectedRGs      map[int]bool
+	affectedReleases map[int]bool
+	affectedArtists  map[int]bool
+	affectedCredits  map[int]bool
+	affectedLabels   map[int]bool
+	affectedURLs     map[int]bool
+	deletedRGGIDs    map[string]bool
+	delta            musicReplicationDelta
+}
+
+func newMusicReplicationState(gen int64) *musicReplicationState {
+	return &musicReplicationState{
+		gen:              gen,
+		affectedRGs:      map[int]bool{},
+		affectedReleases: map[int]bool{},
+		affectedArtists:  map[int]bool{},
+		affectedCredits:  map[int]bool{},
+		affectedLabels:   map[int]bool{},
+		affectedURLs:     map[int]bool{},
+		deletedRGGIDs:    map[string]bool{},
+	}
+}
+
 // ApplyMusicReplicationPacket applies a single dbmirror2 hourly packet
 // atomically, re-projects only affected release groups, and advances the
 // durable replication cursor.
@@ -893,113 +889,33 @@ func (s *Store) ApplyMusicReplicationPacket(ctx context.Context, packet music.Re
 		return 0, model.ErrConflict
 	}
 
-	affectedRGs := map[int]bool{}
-	affectedReleases := map[int]bool{}
-	affectedArtists := map[int]bool{}
-	affectedCredits := map[int]bool{}
-	affectedLabels := map[int]bool{}
-	affectedURLs := map[int]bool{}
-	deletedRGGIDs := map[string]bool{}
-	var delta musicReplicationDelta
-
+	repl := newMusicReplicationState(gen)
 	for _, ch := range packet.Changes {
-		if err = applyReplicationChangeTx(ctx, tx, gen, ch, affectedRGs, affectedReleases, affectedArtists, affectedCredits, affectedLabels, affectedURLs, deletedRGGIDs, &delta); err != nil {
+		if err = repl.applyChange(ctx, tx, ch); err != nil {
 			return 0, databaseError("apply music replication change", err)
 		}
 	}
 
-	// Expand indirect dependencies into affected release_group IDs.
-	expandIntSet := func(query string, ids map[int]bool, target map[int]bool) error {
-		if len(ids) == 0 {
-			return nil
-		}
-		list := make([]int, 0, len(ids))
-		for id := range ids {
-			list = append(list, id)
-		}
-		rows, e := tx.Query(ctx, query, list)
-		if e != nil {
-			return e
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var v int
-			if e = rows.Scan(&v); e != nil {
-				return e
-			}
-			target[v] = true
-		}
-		return rows.Err()
-	}
-
-	if err = expandIntSet(`SELECT DISTINCT artist_credit FROM aiosources.mb_artist_credit_names WHERE artist_id=ANY($1::int[])`, affectedArtists, affectedCredits); err != nil {
-		return 0, err
-	}
-	if err = expandIntSet(`SELECT DISTINCT id FROM aiosources.mb_release_groups WHERE artist_credit=ANY($1::int[])`, affectedCredits, affectedRGs); err != nil {
-		return 0, err
-	}
-	if err = expandIntSet(`SELECT DISTINCT release_id FROM aiosources.mb_release_labels WHERE label_id=ANY($1::int[])`, affectedLabels, affectedReleases); err != nil {
-		return 0, err
-	}
-	if err = expandIntSet(`SELECT DISTINCT entity_id FROM aiosources.mb_entity_urls WHERE entity='release_group' AND url_id=ANY($1::int[])`, affectedURLs, affectedRGs); err != nil {
-		return 0, err
-	}
-	if err = expandIntSet(`SELECT DISTINCT entity_id FROM aiosources.mb_entity_urls WHERE entity='release' AND url_id=ANY($1::int[])`, affectedURLs, affectedReleases); err != nil {
-		return 0, err
-	}
-	if err = expandIntSet(`SELECT DISTINCT release_group_id FROM aiosources.mb_releases WHERE id=ANY($1::int[])`, affectedReleases, affectedRGs); err != nil {
+	if err = repl.expandAffected(ctx, tx); err != nil {
 		return 0, err
 	}
 
 	// Remove explicitly deleted release groups from aio_works.
-	if len(deletedRGGIDs) > 0 {
-		gids := make([]string, 0, len(deletedRGGIDs))
-		for g := range deletedRGGIDs {
+	if len(repl.deletedRGGIDs) > 0 {
+		gids := make([]string, 0, len(repl.deletedRGGIDs))
+		for g := range repl.deletedRGGIDs {
 			gids = append(gids, g)
 		}
-		rows, err := tx.Query(ctx, `SELECT id,poster_path<>'' FROM aiosources.aio_works WHERE media_type='music' AND musicbrainz_id<>'' AND musicbrainz_id=ANY($1::text[])`, gids)
+		delWorks, delCovers, err := deleteMusicWorksByGIDs(ctx, tx, gids, true)
 		if err != nil {
 			return 0, err
 		}
-		delIDs := []int64{}
-		var delCovers int64
-		for rows.Next() {
-			var id int64
-			var hasCover bool
-			if err = rows.Scan(&id, &hasCover); err != nil {
-				rows.Close()
-				return 0, err
-			}
-			delIDs = append(delIDs, id)
-			if hasCover {
-				delCovers++
-			}
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return 0, err
-		}
-		if len(delIDs) > 0 {
-			if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-				return 0, err
-			}
-			if err = queueAIOManyAliases(ctx, tx, delIDs, nil); err != nil {
-				return 0, err
-			}
-			if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_works WHERE id=ANY($1::bigint[])`, delIDs); err != nil {
-				return 0, err
-			}
-			if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
-				return 0, err
-			}
-			delta.works -= int64(len(delIDs))
-			delta.covers -= delCovers
-		}
+		repl.delta.works -= delWorks
+		repl.delta.covers -= delCovers
 	}
 
-	rgList := make([]int, 0, len(affectedRGs))
-	for id := range affectedRGs {
+	rgList := make([]int, 0, len(repl.affectedRGs))
+	for id := range repl.affectedRGs {
 		rgList = append(rgList, id)
 	}
 	slices.Sort(rgList)
@@ -1013,8 +929,8 @@ func (s *Store) ApplyMusicReplicationPacket(ctx context.Context, packet music.Re
 		if err != nil {
 			return 0, err
 		}
-		delta.works += wd
-		delta.covers += cd
+		repl.delta.works += wd
+		repl.delta.covers += cd
 	}
 
 	var ts *time.Time
@@ -1040,18 +956,57 @@ func (s *Store) ApplyMusicReplicationPacket(ctx context.Context, packet music.Re
  schema_unsupported=FALSE,
  retry_at=NULL,
  error=''
- WHERE singleton`, packet.ReplicationSequence, packet.SchemaSequence, ts, delta.works, delta.releases, delta.artists, delta.labels, delta.covers)
+ WHERE singleton`, packet.ReplicationSequence, packet.SchemaSequence, ts, repl.delta.works, repl.delta.releases, repl.delta.artists, repl.delta.labels, repl.delta.covers)
 	if err != nil {
 		return 0, databaseError("advance music replication cursor", err)
 	}
 	return len(rgList), databaseError("commit music replication packet", tx.Commit(ctx))
 }
 
-func applyReplicationChangeTx(
-	ctx context.Context, tx pgx.Tx, gen int64, ch music.ReplicationChange,
-	affectedRGs, affectedReleases, affectedArtists, affectedCredits, affectedLabels, affectedURLs map[int]bool,
-	deletedRGGIDs map[string]bool, delta *musicReplicationDelta,
-) error {
+func (r *musicReplicationState) expandAffected(ctx context.Context, tx pgx.Tx) error {
+	expandIntSet := func(query string, ids, target map[int]bool) error {
+		if len(ids) == 0 {
+			return nil
+		}
+		list := make([]int, 0, len(ids))
+		for id := range ids {
+			list = append(list, id)
+		}
+		rows, err := tx.Query(ctx, query, list)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var v int
+			if err = rows.Scan(&v); err != nil {
+				return err
+			}
+			target[v] = true
+		}
+		return rows.Err()
+	}
+	steps := []struct {
+		query  string
+		ids    map[int]bool
+		target map[int]bool
+	}{
+		{`SELECT DISTINCT artist_credit FROM aiosources.mb_artist_credit_names WHERE artist_id=ANY($1::int[])`, r.affectedArtists, r.affectedCredits},
+		{`SELECT DISTINCT id FROM aiosources.mb_release_groups WHERE artist_credit=ANY($1::int[])`, r.affectedCredits, r.affectedRGs},
+		{`SELECT DISTINCT release_id FROM aiosources.mb_release_labels WHERE label_id=ANY($1::int[])`, r.affectedLabels, r.affectedReleases},
+		{`SELECT DISTINCT entity_id FROM aiosources.mb_entity_urls WHERE entity='release_group' AND url_id=ANY($1::int[])`, r.affectedURLs, r.affectedRGs},
+		{`SELECT DISTINCT entity_id FROM aiosources.mb_entity_urls WHERE entity='release' AND url_id=ANY($1::int[])`, r.affectedURLs, r.affectedReleases},
+		{`SELECT DISTINCT release_group_id FROM aiosources.mb_releases WHERE id=ANY($1::int[])`, r.affectedReleases, r.affectedRGs},
+	}
+	for _, step := range steps {
+		if err := expandIntSet(step.query, step.ids, step.target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *musicReplicationState) applyChange(ctx context.Context, tx pgx.Tx, ch music.ReplicationChange) error {
 	row := ch.NewData
 	if ch.Op == "d" {
 		row = ch.OldData
@@ -1061,24 +1016,37 @@ func applyReplicationChangeTx(
 	}
 
 	switch ch.Schema + "." + ch.Table {
-	case "musicbrainz.release_group_primary_type", "musicbrainz.release_group_secondary_type", "musicbrainz.release_status", "musicbrainz.medium_format":
-		id, ok := music.JSONInt(row, "id")
-		if !ok {
-			return nil
-		}
-		if ch.Op == "d" {
-			_, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_lookups WHERE kind=$1 AND id=$2`, ch.Table, id)
-			return err
-		}
-		name := music.JSONString(row, "name")
-		_, err := tx.Exec(ctx, `INSERT INTO aiosources.mb_lookups(kind,id,name) VALUES($1,$2,$3) ON CONFLICT(kind,id) DO UPDATE SET name=EXCLUDED.name`, ch.Table, id, name)
-		return err
+	case "musicbrainz.release_group_primary_type", "musicbrainz.release_group_secondary_type",
+		"musicbrainz.release_status", "musicbrainz.medium_format", "musicbrainz.language":
+		return r.applyLookupChange(ctx, tx, ch, row)
 
-	case "musicbrainz.language":
-		id, ok := music.JSONInt(row, "id")
-		if !ok {
-			return nil
-		}
+	case "musicbrainz.artist", "musicbrainz.artist_alias", "musicbrainz.release_group_alias",
+		"musicbrainz.release_alias", "musicbrainz.label_alias", "musicbrainz.artist_credit",
+		"musicbrainz.artist_credit_name", "musicbrainz.label":
+		return r.applyEntityChange(ctx, tx, ch, row)
+
+	case "musicbrainz.release_group", "musicbrainz.release_group_secondary_type_join",
+		"musicbrainz.release", "musicbrainz.release_country", "musicbrainz.release_unknown_country",
+		"musicbrainz.release_label", "musicbrainz.medium":
+		return r.applyReleaseChange(ctx, tx, ch, row)
+
+	case "musicbrainz.url", "musicbrainz.l_release_group_url", "musicbrainz.l_release_url", "musicbrainz.l_artist_url",
+		"musicbrainz.artist_gid_redirect", "musicbrainz.release_group_gid_redirect",
+		"musicbrainz.release_gid_redirect", "musicbrainz.label_gid_redirect":
+		return r.applyLinkAndRedirectChange(ctx, tx, ch, row)
+
+	case "cover_art_archive.cover_art", "cover_art_archive.cover_art_type", "cover_art_archive.release_group_cover_art":
+		return r.applyCoverArtChange(ctx, tx, ch, row)
+	}
+	return nil
+}
+
+func (r *musicReplicationState) applyLookupChange(ctx context.Context, tx pgx.Tx, ch music.ReplicationChange, row map[string]any) error {
+	id, ok := music.JSONInt(row, "id")
+	if !ok {
+		return nil
+	}
+	if ch.Table == "language" {
 		if ch.Op == "d" {
 			_, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_lookups WHERE kind='language' AND id=$1`, id)
 			return err
@@ -1092,17 +1060,28 @@ func applyReplicationChangeTx(
 			return err
 		}
 		return nil
+	}
+	if ch.Op == "d" {
+		_, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_lookups WHERE kind=$1 AND id=$2`, ch.Table, id)
+		return err
+	}
+	name := music.JSONString(row, "name")
+	_, err := tx.Exec(ctx, `INSERT INTO aiosources.mb_lookups(kind,id,name) VALUES($1,$2,$3) ON CONFLICT(kind,id) DO UPDATE SET name=EXCLUDED.name`, ch.Table, id, name)
+	return err
+}
 
-	case "musicbrainz.artist":
+func (r *musicReplicationState) applyEntityChange(ctx context.Context, tx pgx.Tx, ch music.ReplicationChange, row map[string]any) error {
+	switch ch.Table {
+	case "artist":
 		id, ok := music.JSONInt(row, "id")
 		if !ok {
 			return nil
 		}
-		affectedArtists[id] = true
+		r.affectedArtists[id] = true
 		if ch.Op == "d" {
 			tag, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_artists WHERE id=$1`, id)
 			if err == nil {
-				delta.artists -= tag.RowsAffected()
+				r.delta.artists -= tag.RowsAffected()
 			}
 			return err
 		}
@@ -1115,29 +1094,20 @@ func applyReplicationChangeTx(
 		err := tx.QueryRow(ctx, `INSERT INTO aiosources.mb_artists(id,gid,name,sort_name,normalized,mb_seen) VALUES($1,$2,$3,$4,$5,$6)
  ON CONFLICT(id) DO UPDATE SET gid=EXCLUDED.gid,name=EXCLUDED.name,sort_name=EXCLUDED.sort_name,normalized=EXCLUDED.normalized,mb_seen=EXCLUDED.mb_seen
  RETURNING (xmax = 0)`,
-			id, gid, name, music.JSONString(row, "sort_name"), model.NormalizeTitle(name), gen).Scan(&inserted)
+			id, gid, name, music.JSONString(row, "sort_name"), model.NormalizeTitle(name), r.gen).Scan(&inserted)
 		if err == nil && inserted {
-			delta.artists++
+			r.delta.artists++
 		}
 		return err
 
-	case "musicbrainz.artist_alias", "musicbrainz.release_group_alias", "musicbrainz.release_alias", "musicbrainz.label_alias":
+	case "artist_alias", "release_group_alias", "release_alias", "label_alias":
 		entity := strings.TrimSuffix(ch.Table, "_alias")
 		id, ok := music.JSONInt(row, "id")
 		entityID, ok2 := music.JSONInt(row, entity)
 		if !ok || !ok2 {
 			return nil
 		}
-		switch entity {
-		case "artist":
-			affectedArtists[entityID] = true
-		case "release_group":
-			affectedRGs[entityID] = true
-		case "release":
-			affectedReleases[entityID] = true
-		case "label":
-			affectedLabels[entityID] = true
-		}
+		r.markAffectedEntity(entity, entityID)
 		if ch.Op == "d" {
 			_, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_aliases WHERE entity=$1 AND id=$2`, entity, id)
 			return err
@@ -1148,15 +1118,15 @@ func applyReplicationChangeTx(
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO aiosources.mb_aliases(entity,id,entity_id,name,normalized,locale,mb_seen) VALUES($1,$2,$3,$4,$5,$6,$7)
  ON CONFLICT(entity,id) DO UPDATE SET entity_id=EXCLUDED.entity_id,name=EXCLUDED.name,normalized=EXCLUDED.normalized,locale=EXCLUDED.locale,mb_seen=EXCLUDED.mb_seen`,
-			entity, id, entityID, name, model.NormalizeTitle(name), music.JSONString(row, "locale"), gen)
+			entity, id, entityID, name, model.NormalizeTitle(name), music.JSONString(row, "locale"), r.gen)
 		return err
 
-	case "musicbrainz.artist_credit":
+	case "artist_credit":
 		id, ok := music.JSONInt(row, "id")
 		if !ok {
 			return nil
 		}
-		affectedCredits[id] = true
+		r.affectedCredits[id] = true
 		if ch.Op == "d" {
 			_, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_artist_credits WHERE id=$1`, id)
 			return err
@@ -1166,16 +1136,16 @@ func applyReplicationChangeTx(
 			return nil
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO aiosources.mb_artist_credits(id,name,normalized,mb_seen) VALUES($1,$2,$3,$4)
- ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,normalized=EXCLUDED.normalized,mb_seen=EXCLUDED.mb_seen`, id, name, model.NormalizeTitle(name), gen)
+ ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,normalized=EXCLUDED.normalized,mb_seen=EXCLUDED.mb_seen`, id, name, model.NormalizeTitle(name), r.gen)
 		return err
 
-	case "musicbrainz.artist_credit_name":
+	case "artist_credit_name":
 		ac, ok := music.JSONInt(row, "artist_credit")
 		pos, ok2 := music.JSONInt(row, "position")
 		if !ok || !ok2 {
 			return nil
 		}
-		affectedCredits[ac] = true
+		r.affectedCredits[ac] = true
 		if ch.Op == "d" {
 			_, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_artist_credit_names WHERE artist_credit=$1 AND position=$2`, ac, pos)
 			return err
@@ -1186,22 +1156,54 @@ func applyReplicationChangeTx(
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO aiosources.mb_artist_credit_names(artist_credit,position,artist_id,name,join_phrase,mb_seen) VALUES($1,$2,$3,$4,$5,$6)
  ON CONFLICT(artist_credit,position) DO UPDATE SET artist_id=EXCLUDED.artist_id,name=EXCLUDED.name,join_phrase=EXCLUDED.join_phrase,mb_seen=EXCLUDED.mb_seen`,
-			ac, pos, artistID, music.JSONString(row, "name"), music.JSONString(row, "join_phrase"), gen)
+			ac, pos, artistID, music.JSONString(row, "name"), music.JSONString(row, "join_phrase"), r.gen)
 		return err
 
-	case "musicbrainz.release_group":
+	case "label":
+		id, ok := music.JSONInt(row, "id")
+		if !ok {
+			return nil
+		}
+		r.affectedLabels[id] = true
+		if ch.Op == "d" {
+			tag, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_labels WHERE id=$1`, id)
+			if err == nil {
+				r.delta.labels -= tag.RowsAffected()
+			}
+			return err
+		}
+		gid := music.MBID(music.JSONString(row, "gid"))
+		name := music.JSONString(row, "name")
+		if gid == "" || name == "" {
+			return nil
+		}
+		var inserted bool
+		err := tx.QueryRow(ctx, `INSERT INTO aiosources.mb_labels(id,gid,name,normalized,mb_seen) VALUES($1,$2,$3,$4,$5)
+ ON CONFLICT(id) DO UPDATE SET gid=EXCLUDED.gid,name=EXCLUDED.name,normalized=EXCLUDED.normalized,mb_seen=EXCLUDED.mb_seen
+ RETURNING (xmax = 0)`, id, gid, name, model.NormalizeTitle(name), r.gen).Scan(&inserted)
+		if err == nil && inserted {
+			r.delta.labels++
+		}
+		return err
+	}
+	return nil
+}
+
+func (r *musicReplicationState) applyReleaseChange(ctx context.Context, tx pgx.Tx, ch music.ReplicationChange, row map[string]any) error {
+	switch ch.Table {
+	case "release_group":
 		id, ok := music.JSONInt(row, "id")
 		if !ok {
 			return nil
 		}
 		if ch.Op == "d" {
 			if gid := music.MBID(music.JSONString(row, "gid")); gid != "" {
-				deletedRGGIDs[gid] = true
+				r.deletedRGGIDs[gid] = true
 			}
 			_, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_release_groups WHERE id=$1`, id)
 			return err
 		}
-		affectedRGs[id] = true
+		r.affectedRGs[id] = true
 		gid := music.MBID(music.JSONString(row, "gid"))
 		name := music.JSONString(row, "name")
 		ac, _ := music.JSONInt(row, "artist_credit")
@@ -1211,39 +1213,39 @@ func applyReplicationChangeTx(
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO aiosources.mb_release_groups(id,gid,name,normalized,artist_credit,primary_type,mb_seen) VALUES($1,$2,$3,$4,$5,$6,$7)
  ON CONFLICT(id) DO UPDATE SET gid=EXCLUDED.gid,name=EXCLUDED.name,normalized=EXCLUDED.normalized,artist_credit=EXCLUDED.artist_credit,primary_type=EXCLUDED.primary_type,mb_seen=EXCLUDED.mb_seen`,
-			id, gid, name, model.NormalizeTitle(name), ac, pt, gen)
+			id, gid, name, model.NormalizeTitle(name), ac, pt, r.gen)
 		return err
 
-	case "musicbrainz.release_group_secondary_type_join":
+	case "release_group_secondary_type_join":
 		rgID, ok := music.JSONInt(row, "release_group")
 		secID, ok2 := music.JSONInt(row, "secondary_type")
 		if !ok || !ok2 {
 			return nil
 		}
-		affectedRGs[rgID] = true
+		r.affectedRGs[rgID] = true
 		if ch.Op == "d" {
 			_, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_release_group_secondary_types WHERE release_group_id=$1 AND secondary_type_id=$2`, rgID, secID)
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO aiosources.mb_release_group_secondary_types(release_group_id,secondary_type_id,mb_seen) VALUES($1,$2,$3)
- ON CONFLICT(release_group_id,secondary_type_id) DO UPDATE SET mb_seen=EXCLUDED.mb_seen`, rgID, secID, gen)
+ ON CONFLICT(release_group_id,secondary_type_id) DO UPDATE SET mb_seen=EXCLUDED.mb_seen`, rgID, secID, r.gen)
 		return err
 
-	case "musicbrainz.release":
+	case "release":
 		id, ok := music.JSONInt(row, "id")
 		if !ok {
 			return nil
 		}
 		if oldRG, okOld := music.JSONInt(ch.OldData, "release_group"); okOld {
-			affectedRGs[oldRG] = true
+			r.affectedRGs[oldRG] = true
 		}
 		if newRG, okNew := music.JSONInt(ch.NewData, "release_group"); okNew {
-			affectedRGs[newRG] = true
+			r.affectedRGs[newRG] = true
 		}
 		if ch.Op == "d" {
 			tag, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_releases WHERE id=$1`, id)
 			if err == nil {
-				delta.releases -= tag.RowsAffected()
+				r.delta.releases -= tag.RowsAffected()
 			}
 			return err
 		}
@@ -1260,49 +1262,22 @@ func applyReplicationChangeTx(
 		err := tx.QueryRow(ctx, `INSERT INTO aiosources.mb_releases(id,gid,release_group_id,name,normalized,artist_credit,status,language_id,barcode,mb_seen) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
  ON CONFLICT(id) DO UPDATE SET gid=EXCLUDED.gid,release_group_id=EXCLUDED.release_group_id,name=EXCLUDED.name,normalized=EXCLUDED.normalized,artist_credit=EXCLUDED.artist_credit,status=EXCLUDED.status,language_id=EXCLUDED.language_id,barcode=EXCLUDED.barcode,mb_seen=EXCLUDED.mb_seen
  RETURNING (xmax = 0)`,
-			id, gid, rgID, name, model.NormalizeTitle(name), ac, status, langID, music.Barcode(music.JSONString(row, "barcode")), gen).Scan(&inserted)
+			id, gid, rgID, name, model.NormalizeTitle(name), ac, status, langID, music.Barcode(music.JSONString(row, "barcode")), r.gen).Scan(&inserted)
 		if err == nil && inserted {
-			delta.releases++
+			r.delta.releases++
 		}
 		return err
 
-	case "musicbrainz.release_country", "musicbrainz.release_unknown_country":
-		return applyMusicReleaseDate(ctx, tx, gen, ch, affectedReleases)
+	case "release_country", "release_unknown_country":
+		return applyMusicReleaseDate(ctx, tx, r.gen, ch, r.affectedReleases)
 
-	case "musicbrainz.label":
-		id, ok := music.JSONInt(row, "id")
-		if !ok {
-			return nil
-		}
-		affectedLabels[id] = true
-		if ch.Op == "d" {
-			tag, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_labels WHERE id=$1`, id)
-			if err == nil {
-				delta.labels -= tag.RowsAffected()
-			}
-			return err
-		}
-		gid := music.MBID(music.JSONString(row, "gid"))
-		name := music.JSONString(row, "name")
-		if gid == "" || name == "" {
-			return nil
-		}
-		var inserted bool
-		err := tx.QueryRow(ctx, `INSERT INTO aiosources.mb_labels(id,gid,name,normalized,mb_seen) VALUES($1,$2,$3,$4,$5)
- ON CONFLICT(id) DO UPDATE SET gid=EXCLUDED.gid,name=EXCLUDED.name,normalized=EXCLUDED.normalized,mb_seen=EXCLUDED.mb_seen
- RETURNING (xmax = 0)`, id, gid, name, model.NormalizeTitle(name), gen).Scan(&inserted)
-		if err == nil && inserted {
-			delta.labels++
-		}
-		return err
-
-	case "musicbrainz.release_label":
+	case "release_label":
 		id, ok := music.JSONInt(row, "id")
 		relID, ok2 := music.JSONInt(row, "release")
 		if !ok || !ok2 {
 			return nil
 		}
-		affectedReleases[relID] = true
+		r.affectedReleases[relID] = true
 		if ch.Op == "d" {
 			_, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_release_labels WHERE id=$1`, id)
 			return err
@@ -1311,16 +1286,16 @@ func applyReplicationChangeTx(
 		catNo := music.JSONString(row, "catalog_number")
 		_, err := tx.Exec(ctx, `INSERT INTO aiosources.mb_release_labels(id,release_id,label_id,catalog_number,catalog_normalized,mb_seen) VALUES($1,$2,$3,$4,$5,$6)
  ON CONFLICT(id) DO UPDATE SET release_id=EXCLUDED.release_id,label_id=EXCLUDED.label_id,catalog_number=EXCLUDED.catalog_number,catalog_normalized=EXCLUDED.catalog_normalized,mb_seen=EXCLUDED.mb_seen`,
-			id, relID, labelID, catNo, music.CatalogNumber(catNo), gen)
+			id, relID, labelID, catNo, music.CatalogNumber(catNo), r.gen)
 		return err
 
-	case "musicbrainz.medium":
+	case "medium":
 		id, ok := music.JSONInt(row, "id")
 		relID, ok2 := music.JSONInt(row, "release")
 		if !ok || !ok2 {
 			return nil
 		}
-		affectedReleases[relID] = true
+		r.affectedReleases[relID] = true
 		if ch.Op == "d" {
 			_, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_mediums WHERE id=$1`, id)
 			return err
@@ -1330,15 +1305,20 @@ func applyReplicationChangeTx(
 		tracks, _ := music.JSONInt(row, "track_count")
 		_, err := tx.Exec(ctx, `INSERT INTO aiosources.mb_mediums(id,release_id,position,format_id,track_count,mb_seen) VALUES($1,$2,$3,$4,$5,$6)
  ON CONFLICT(id) DO UPDATE SET release_id=EXCLUDED.release_id,position=EXCLUDED.position,format_id=EXCLUDED.format_id,track_count=EXCLUDED.track_count,mb_seen=EXCLUDED.mb_seen`,
-			id, relID, pos, fmtID, max(0, tracks), gen)
+			id, relID, pos, fmtID, max(0, tracks), r.gen)
 		return err
+	}
+	return nil
+}
 
-	case "musicbrainz.url":
+func (r *musicReplicationState) applyLinkAndRedirectChange(ctx context.Context, tx pgx.Tx, ch music.ReplicationChange, row map[string]any) error {
+	switch ch.Table {
+	case "url":
 		id, ok := music.JSONInt(row, "id")
 		if !ok {
 			return nil
 		}
-		affectedURLs[id] = true
+		r.affectedURLs[id] = true
 		if ch.Op == "d" {
 			_, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_urls WHERE id=$1`, id)
 			return err
@@ -1352,10 +1332,10 @@ func applyReplicationChangeTx(
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO aiosources.mb_urls(id,discogs_kind,discogs_id,wikidata_id,mb_seen) VALUES($1,$2,$3,$4,$5)
  ON CONFLICT(id) DO UPDATE SET discogs_kind=EXCLUDED.discogs_kind,discogs_id=EXCLUDED.discogs_id,wikidata_id=EXCLUDED.wikidata_id,mb_seen=EXCLUDED.mb_seen`,
-			id, dKind, dID, wd, gen)
+			id, dKind, dID, wd, r.gen)
 		return err
 
-	case "musicbrainz.l_release_group_url", "musicbrainz.l_release_url", "musicbrainz.l_artist_url":
+	case "l_release_group_url", "l_release_url", "l_artist_url":
 		entity := strings.TrimSuffix(strings.TrimPrefix(ch.Table, "l_"), "_url")
 		linkID, ok := music.JSONInt(row, "id")
 		entityID, ok2 := music.JSONInt(row, "entity0")
@@ -1363,14 +1343,7 @@ func applyReplicationChangeTx(
 		if !ok || !ok2 || !ok3 {
 			return nil
 		}
-		switch entity {
-		case "release_group":
-			affectedRGs[entityID] = true
-		case "release":
-			affectedReleases[entityID] = true
-		case "artist":
-			affectedArtists[entityID] = true
-		}
+		r.markAffectedEntity(entity, entityID)
 		if ch.Op == "d" {
 			_, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_entity_urls WHERE entity=$1 AND link_id=$2`, entity, linkID)
 			return err
@@ -1384,10 +1357,10 @@ func applyReplicationChangeTx(
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO aiosources.mb_entity_urls(entity,link_id,entity_id,url_id,mb_seen) VALUES($1,$2,$3,$4,$5)
- ON CONFLICT(entity,link_id) DO UPDATE SET entity_id=EXCLUDED.entity_id,url_id=EXCLUDED.url_id,mb_seen=EXCLUDED.mb_seen`, entity, linkID, entityID, urlID, gen)
+ ON CONFLICT(entity,link_id) DO UPDATE SET entity_id=EXCLUDED.entity_id,url_id=EXCLUDED.url_id,mb_seen=EXCLUDED.mb_seen`, entity, linkID, entityID, urlID, r.gen)
 		return err
 
-	case "musicbrainz.artist_gid_redirect", "musicbrainz.release_group_gid_redirect", "musicbrainz.release_gid_redirect", "musicbrainz.label_gid_redirect":
+	case "artist_gid_redirect", "release_group_gid_redirect", "release_gid_redirect", "label_gid_redirect":
 		entity := strings.TrimSuffix(ch.Table, "_gid_redirect")
 		gid := music.MBID(music.JSONString(row, "gid"))
 		target, ok := music.JSONInt(row, "new_id")
@@ -1399,59 +1372,79 @@ func applyReplicationChangeTx(
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO aiosources.mb_redirects(entity,source_gid,target_id,mb_seen) VALUES($1,$2,$3,$4)
- ON CONFLICT(entity,source_gid) DO UPDATE SET target_id=EXCLUDED.target_id,mb_seen=EXCLUDED.mb_seen`, entity, gid, target, gen)
+ ON CONFLICT(entity,source_gid) DO UPDATE SET target_id=EXCLUDED.target_id,mb_seen=EXCLUDED.mb_seen`, entity, gid, target, r.gen)
 		return err
+	}
+	return nil
+}
 
-	case "cover_art_archive.cover_art":
+func (r *musicReplicationState) applyCoverArtChange(ctx context.Context, tx pgx.Tx, ch music.ReplicationChange, row map[string]any) error {
+	switch ch.Table {
+	case "cover_art":
 		id, ok := music.JSONInt64(row, "id")
 		relID, ok2 := music.JSONInt(row, "release")
 		if !ok || !ok2 {
 			return nil
 		}
-		affectedReleases[relID] = true
+		r.affectedReleases[relID] = true
 		if ch.Op == "d" {
 			_, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_cover_art WHERE id=$1`, id)
 			return err
 		}
 		ordering, _ := music.JSONInt(row, "ordering")
 		_, err := tx.Exec(ctx, `INSERT INTO aiosources.mb_cover_art(id,release_id,ordering,mb_seen) VALUES($1,$2,$3,$4)
- ON CONFLICT(id) DO UPDATE SET release_id=EXCLUDED.release_id,ordering=EXCLUDED.ordering,mb_seen=EXCLUDED.mb_seen`, id, relID, ordering, gen)
+ ON CONFLICT(id) DO UPDATE SET release_id=EXCLUDED.release_id,ordering=EXCLUDED.ordering,mb_seen=EXCLUDED.mb_seen`, id, relID, ordering, r.gen)
 		return err
 
-	case "cover_art_archive.cover_art_type":
+	case "cover_art_type":
 		id, ok := music.JSONInt64(row, "id")
 		typeID, ok2 := music.JSONInt(row, "type_id")
 		if !ok || !ok2 || typeID != 1 {
 			return nil
 		}
 		var relID int
-		if err := tx.QueryRow(ctx, `SELECT release_id FROM aiosources.mb_cover_art WHERE id=$1`, id).Scan(&relID); err == nil && relID > 0 {
-			affectedReleases[relID] = true
+		if err := tx.QueryRow(ctx, `SELECT release_id FROM aiosources.mb_cover_art WHERE id=$1`, id).Scan(&relID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		} else if err == nil && relID > 0 {
+			r.affectedReleases[relID] = true
 		}
 		if ch.Op == "d" {
 			_, err := tx.Exec(ctx, `UPDATE aiosources.mb_cover_art SET is_front=FALSE WHERE id=$1`, id)
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO aiosources.mb_cover_art(id,release_id,is_front,mb_seen) VALUES($1,0,TRUE,$2)
- ON CONFLICT(id) DO UPDATE SET is_front=TRUE,mb_seen=EXCLUDED.mb_seen`, id, gen)
+ ON CONFLICT(id) DO UPDATE SET is_front=TRUE,mb_seen=EXCLUDED.mb_seen`, id, r.gen)
 		return err
 
-	case "cover_art_archive.release_group_cover_art":
+	case "release_group_cover_art":
 		rgID, ok := music.JSONInt(row, "release_group")
 		relID, ok2 := music.JSONInt(row, "release")
 		if !ok || !ok2 {
 			return nil
 		}
-		affectedRGs[rgID] = true
+		r.affectedRGs[rgID] = true
 		if ch.Op == "d" {
 			_, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_rg_cover_art WHERE release_group_id=$1`, rgID)
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO aiosources.mb_rg_cover_art(release_group_id,release_id,mb_seen) VALUES($1,$2,$3)
- ON CONFLICT(release_group_id) DO UPDATE SET release_id=EXCLUDED.release_id,mb_seen=EXCLUDED.mb_seen`, rgID, relID, gen)
+ ON CONFLICT(release_group_id) DO UPDATE SET release_id=EXCLUDED.release_id,mb_seen=EXCLUDED.mb_seen`, rgID, relID, r.gen)
 		return err
 	}
 	return nil
+}
+
+func (r *musicReplicationState) markAffectedEntity(entity string, entityID int) {
+	switch entity {
+	case "artist":
+		r.affectedArtists[entityID] = true
+	case "release_group":
+		r.affectedRGs[entityID] = true
+	case "release":
+		r.affectedReleases[entityID] = true
+	case "label":
+		r.affectedLabels[entityID] = true
+	}
 }
 
 func applyMusicReleaseDate(ctx context.Context, tx pgx.Tx, gen int64, ch music.ReplicationChange, affectedReleases map[int]bool) error {
@@ -1513,13 +1506,7 @@ func (s *Store) RecordMusicInformationActivity(ctx context.Context, updateErr er
 			level, kind, message = "warn", "musicbrainz.records_skipped", "Music information updated. Unreadable or oversized export records were skipped; review the update history."
 		}
 	}
-	id, err := newRunID()
-	if err != nil {
-		return err
-	}
-	_, err = s.workerPool().Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,title,service,data) VALUES($1,$2,$3,$4,'Music information update','musicbrainz',jsonb_build_object('records',$5::bigint))`,
-		"activity-"+id, level, kind, message, processed)
-	return databaseError("record music information activity", err)
+	return s.recordInformationActivity(ctx, level, kind, message, "Music information update", "musicbrainz", "record music information activity", processed)
 }
 
 func (s *Store) ResetMusicInformation(ctx context.Context) error {

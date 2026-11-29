@@ -65,7 +65,8 @@ test('public Search opens without secure-context browser APIs', async ({ page, s
   ).toBe(204)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/public/search')
-  await expect(page.getByRole('button', { name: 'Start searching', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
   await expect(page.getByLabel('TorBox API key', { exact: true })).toBeVisible()
   expect(
     await page.evaluate(() => ({

@@ -142,8 +142,9 @@ export function ErrorNotice({
       return register(id, {
         error,
         retry: hasRetry ? () => retryRef.current?.() : undefined,
+        retryLabel,
       })
-  }, [notification, register, id, error, hasRetry])
+  }, [notification, register, id, error, hasRetry, retryLabel])
   if (!error || notification) return null
   return (
     <div

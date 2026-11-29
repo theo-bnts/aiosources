@@ -260,16 +260,16 @@ test('Search is opt-in and remembers encrypted services across Stremio, reloads 
       .getByRole('link', { name: 'Search', exact: true })
     await expect(searchLink).toBeVisible()
     await searchLink.click()
-    await expect(
-      visitor.getByRole('button', { name: 'Start searching', exact: true }),
-    ).toBeVisible()
+    await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
+    await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
     await visitor.getByLabel('TorBox API key', { exact: true }).fill('synthetic-own-browser-key')
     const connection = visitor.waitForResponse(
       (response) => new URL(response.url()).pathname === '/api/public/credentials',
       { timeout: 8000 },
     )
-    await visitor.getByRole('button', { name: 'Start searching', exact: true }).click()
+    await visitor.getByRole('button', { name: 'Save', exact: true }).click()
     expect((await connection).status()).toBe(200)
+    await searchLink.click()
     await expect(visitor.getByLabel('Title, author or identifier', { exact: true })).toBeVisible()
     await visitor.getByLabel('Title, author or identifier', { exact: true }).fill('example film')
     await visitor.getByRole('button', { name: 'Search', exact: true }).click()
@@ -308,13 +308,17 @@ test('Search is opt-in and remembers encrypted services across Stremio, reloads 
       .getByRole('navigation', { name: 'Main navigation' })
       .getByRole('link', { name: 'Stremio', exact: true })
       .click()
-    const key = visitor.getByLabel('TorBox API key', { exact: true })
-    await expect(key).toHaveValue('')
-    await expect(key).toHaveAttribute('placeholder', /Saved on this browser/)
     await visitor.getByRole('button', { name: 'Create installation link', exact: true }).click()
     await expect(visitor.getByLabel('Manifest URL', { exact: true })).toHaveValue(
       /synthetic-manifest-configuration/,
     )
+    await visitor
+      .getByRole('navigation', { name: 'Main navigation' })
+      .getByRole('link', { name: 'Debrid', exact: true })
+      .click()
+    const key = visitor.getByLabel('TorBox API key', { exact: true })
+    await expect(key).toHaveValue('')
+    await expect(key).toHaveAttribute('placeholder', /Saved on this browser/)
     await visitor.reload()
     await expect(key).toHaveAttribute('placeholder', /Saved on this browser/)
     const storage = await visitor.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
@@ -325,7 +329,7 @@ test('Search is opt-in and remembers encrypted services across Stremio, reloads 
     await second.goto('/public/search')
     await expect(second.getByLabel('Title, author or identifier', { exact: true })).toBeVisible()
     await visitor.getByRole('button', { name: 'Forget saved credentials', exact: true }).click()
-    await expect(second.getByRole('button', { name: 'Start searching', exact: true })).toBeVisible()
+    await expect(second.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
     await second.close()
     await visitor.setViewportSize({ width: 390, height: 844 })
     expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -369,7 +373,7 @@ test('expired visitor keys clear only public credentials and preserve an adminis
     }),
   )
   await page.goto('/public/search?q=example')
-  await expect(page.getByRole('button', { name: 'Start searching', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
   expect(
     await page.evaluate(() => localStorage.getItem('aiosources.public.credentials')),
   ).toBeNull()
@@ -417,11 +421,14 @@ test('Stremio keys are reused by public Search on mobile and failed requests pre
     return route.continue()
   })
   try {
-    await visitor.goto('/public')
+    await visitor.goto('/public/debrid')
     await visitor
       .getByLabel('AllDebrid API key', { exact: true })
       .fill('synthetic-mobile-first-key')
     await visitor.getByLabel('TorBox API key', { exact: true }).fill('synthetic-mobile-second-key')
+    await visitor.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(visitor.getByText('Changes saved.', { exact: true })).toBeVisible()
+    await visitor.goto('/public/connections/stremio')
     await visitor.getByRole('button', { name: 'Create installation link', exact: true }).click()
     await expect(visitor.getByLabel('Manifest URL', { exact: true })).toBeVisible()
     expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -436,7 +443,7 @@ test('Stremio keys are reused by public Search on mobile and failed requests pre
         exact: true,
       }),
     ).toBeVisible()
-    await visitor.locator('summary', { hasText: 'Debrid services' }).click()
+    await visitor.goto('/public/debrid')
     await expect(visitor.getByLabel('AllDebrid API key', { exact: true })).toHaveAttribute(
       'placeholder',
       /Saved on this browser/,
@@ -454,6 +461,7 @@ test('Stremio keys are reused by public Search on mobile and failed requests pre
     expect(stored).toContain(credential)
     expect(stored).not.toContain('synthetic-mobile-first-key')
     expect(stored).not.toContain('synthetic-mobile-second-key')
+    await visitor.goto('/public/search?q=example')
     await visitor.getByRole('button', { name: 'Open navigation', exact: true }).click()
     await expect(
       visitor

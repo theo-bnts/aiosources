@@ -2,6 +2,7 @@ package connectors
 
 import (
 	"bytes"
+	"context"
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/hex"
@@ -155,6 +156,34 @@ func integerValue(value any) (int64, error) {
 		}
 	}
 	return 0, errors.New("value must be an integer")
+}
+
+func validateJSONBody(raw []byte) error {
+	if !utf8.Valid(raw) {
+		return errors.New("JSON response must contain valid UTF-8")
+	}
+	if !json.Valid(raw) {
+		return errors.New("invalid JSON response")
+	}
+	return nil
+}
+
+// allIDsKnown checks whether every ID in ids is reported present by lookup,
+// batching queries in slices of 100 to bound single-query parameter size.
+func allIDsKnown(ctx context.Context, lookup func(context.Context, []string) (map[string]bool, error), ids []string) (bool, error) {
+	for start := 0; start < len(ids); start += 100 {
+		batch := ids[start:min(start+100, len(ids))]
+		known, err := lookup(ctx, batch)
+		if err != nil {
+			return false, err
+		}
+		for _, id := range batch {
+			if !known[id] {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
 }
 
 func decodeJSON(raw []byte, destination any) error {
@@ -512,4 +541,18 @@ func normalizePublishedAt(value any, unit string) (string, error) {
 		return "", errors.New("publication date must have a UTC year between 1 and 9999")
 	}
 	return date.Format(time.RFC3339Nano), nil
+}
+
+// failPage records sanitized failure metadata on page and returns the safe error.
+func failPage(page model.Page, err error, reasons ...string) (model.Page, error) {
+	failure := safeFailure(err, "parse")
+	page.Error = failure.Error()
+	page.Metadata["failure_code"] = FailureCode(failure)
+	if len(reasons) > 0 && FailureReasonMessage(reasons[0]) != "" {
+		page.Metadata["failure_reason"] = reasons[0]
+		page.Error = FailureReasonMessage(reasons[0])
+	}
+	SanitizeFailureDiagnostics(page.Metadata)
+	page.Done = false
+	return page, failure
 }

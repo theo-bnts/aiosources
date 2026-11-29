@@ -56,6 +56,7 @@ test('public connections share the shell and encrypted Torznab filters without v
     await visitor.goto('/')
     const navigation = visitor.getByRole('navigation', { name: 'Main navigation' })
     await expect(navigation.getByRole('link')).toHaveText([
+      'Debrid',
       'Trending',
       'Search',
       'Torznab',
@@ -65,7 +66,7 @@ test('public connections share the shell and encrypted Torznab filters without v
     await expect(visitor.getByRole('navigation', { name: 'Breadcrumb' })).toContainText(
       'Connections',
     )
-    await expect(visitor.getByLabel('TorBox API key', { exact: true })).toBeVisible()
+    await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
     await navigation.getByRole('link', { name: 'Torznab', exact: true }).click()
     await expect(
       visitor.getByRole('heading', { name: 'Torznab', exact: true, level: 1 }),
@@ -95,9 +96,9 @@ test('public connections share the shell and encrypted Torznab filters without v
     expect(await visitor.locator('summary').allTextContents()).toEqual([
       'Filters',
       'Sorting',
-      'Private source playback',
       'Full endpoint URL',
     ])
+    await visitor.getByRole('link', { name: 'Manage in Debrid', exact: true }).click()
     await visitor.locator('summary', { hasText: 'Private source playback' }).click()
     const own = 'https://announce.example.invalid/visitor-private-passkey/announce'
     const announceField = visitor.getByLabel('Example Library announce URL', { exact: true })
@@ -107,16 +108,17 @@ test('public connections share the shell and encrypted Torznab filters without v
       .getByRole('button', { name: 'Reveal Example Library announce URL', exact: true })
       .click()
     await expect(announceField).toHaveAttribute('type', 'text')
+    await visitor.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(announceField).toHaveValue('')
+    await navigation.getByRole('link', { name: 'Torznab', exact: true }).click()
     await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
     await expect(key).not.toHaveValue('')
     credential = await key.inputValue()
     result = await feed(credential)
     expect(result.status()).toBe(200)
     expect(await result.text()).toContain('tr=' + encodeURIComponent(own))
-    await expect(visitor.getByLabel('Example Library announce URL', { exact: true })).toHaveValue(
-      '',
-    )
     const encryptedBase = credential.split('~')[0]
+    await visitor.locator('summary', { hasText: 'Filters' }).click()
     await selectMultiple(visitor, 'Services', ['alldebrid'])
     credential = await key.inputValue()
     expect(credential.split('~')[0]).toBe(encryptedBase)
@@ -126,35 +128,30 @@ test('public connections share the shell and encrypted Torznab filters without v
     const stored = await visitor.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
     expect(stored.includes('visitor-private-passkey')).toBe(false)
     expect(stored.includes(credential)).toBe(false)
-    // Announce-only Torznab setup is remembered too, without inventing a debrid
-    // key or requiring the visitor to re-enter the URL on another public page.
+    // Announce-only setup is remembered across reloads without inventing a debrid key.
     await visitor.reload()
-    await visitor.locator('summary', { hasText: 'Private source playback' }).click()
-    await expect(announceField).toHaveAttribute('placeholder', /Saved on this browser/)
     await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
     await expect(key).not.toHaveValue('')
     credential = await key.inputValue()
     expect(await (await feed(credential)).text()).toContain('tr=' + encodeURIComponent(own))
-    await navigation.getByRole('link', { name: 'Stremio', exact: true }).click()
-    await expect(
-      visitor.getByRole('button', { name: 'Create installation link', exact: true }),
-    ).toBeVisible()
+    await navigation.getByRole('link', { name: 'Debrid', exact: true }).click()
     await visitor.locator('summary', { hasText: 'Private source playback' }).click()
     await expect(announceField).toHaveAttribute('placeholder', /Saved on this browser/)
     await expect(visitor.getByLabel('TorBox API key', { exact: true })).toHaveValue('')
+    await visitor.getByRole('button', { name: 'Forget saved credentials', exact: true }).click()
+    await expect(announceField).toHaveAttribute('placeholder', 'Complete announce URL')
     await navigation.getByRole('link', { name: 'Torznab', exact: true }).click()
-    await expect(
-      visitor.getByRole('button', { name: 'Create connection link', exact: true }),
-    ).toBeVisible()
-    await visitor.locator('summary', { hasText: 'Private source playback' }).click()
-    await visitor.getByRole('button', { name: 'Remove announce', exact: true }).click()
     await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
     await expect(key).not.toHaveValue('')
     const withoutAnnounce = await key.inputValue()
     expect(await (await feed(withoutAnnounce)).text()).not.toContain('tr=')
-    await expect(announceField).toHaveAttribute('placeholder', 'Complete announce URL')
     // Replacing the saved value keeps the rest of the ordinary connection flow.
+    await navigation.getByRole('link', { name: 'Debrid', exact: true }).click()
+    await visitor.locator('summary', { hasText: 'Private source playback' }).click()
     await announceField.fill(own)
+    await visitor.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(visitor.getByText('Changes saved.', { exact: true })).toBeVisible()
+    await navigation.getByRole('link', { name: 'Torznab', exact: true }).click()
     await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
     await expect(key).not.toHaveValue('')
     credential = await key.inputValue()
@@ -173,6 +170,7 @@ test('public connections share the shell and encrypted Torznab filters without v
     )
     await visitor.getByRole('button', { name: 'Open navigation', exact: true }).click()
     await expect(visitor.getByRole('dialog').getByRole('link')).toHaveText([
+      'Debrid',
       'Trending',
       'Search',
       'Torznab',

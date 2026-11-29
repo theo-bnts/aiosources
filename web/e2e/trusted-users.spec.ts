@@ -228,13 +228,21 @@ test('trusted personal credentials reuse the public forms and remember announces
     await visitor.getByLabel('Email', { exact: true }).fill('personal.reader@example.invalid')
     await visitor.getByLabel('Password', { exact: true }).fill('synthetic personal password')
     await visitor.getByRole('button', { name: 'Sign in', exact: true }).click()
-    await expect(visitor.getByLabel('TorBox API key', { exact: true })).toBeVisible()
+    await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
     const navigation = visitor.getByRole('navigation', { name: 'Main navigation', exact: true })
-    await navigation.getByRole('link', { name: 'Torznab', exact: true }).click()
+    await navigation.getByRole('link', { name: 'Debrid', exact: true }).click()
+    await expect(visitor.getByLabel('TorBox API key', { exact: true })).toBeVisible()
     await visitor.locator('summary').filter({ hasText: 'Private source playback' }).click()
     const own = 'https://announce.example.invalid/synthetic-personal-passkey/announce'
     const announce = visitor.getByLabel('Example Library announce URL', { exact: true })
     await announce.fill(own)
+    await visitor.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(announce).toHaveValue('')
+    await expect(announce).toHaveAttribute(
+      'placeholder',
+      'Saved on this browser · enter a URL to replace it',
+    )
+    await navigation.getByRole('link', { name: 'Torznab', exact: true }).click()
     await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
     await expect(visitor.getByLabel('API key', { exact: true })).not.toHaveValue('')
     const key = await visitor.getByLabel('API key', { exact: true }).inputValue()
@@ -243,11 +251,6 @@ test('trusted personal credentials reuse the public forms and remember announces
         await context.request.get('/trusted/torznab/api?t=caps&apikey=' + encodeURIComponent(key))
       ).status(),
     ).toBe(200)
-    await expect(announce).toHaveValue('')
-    await expect(announce).toHaveAttribute(
-      'placeholder',
-      'Saved on this browser · enter a URL to replace it',
-    )
     const stored = await visitor.evaluate(() => JSON.stringify(localStorage))
     expect(stored).not.toContain(own)
     expect(stored).not.toContain('synthetic personal password')
@@ -256,14 +259,10 @@ test('trusted personal credentials reuse the public forms and remember announces
       await visitor.evaluate(() => localStorage.getItem('aiosources.public.credentials')),
     ).toBeNull()
     await navigation.getByRole('link', { name: 'Stremio', exact: true }).click()
-    await visitor.locator('summary').filter({ hasText: 'Private source playback' }).click()
+    await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
     await expect(
-      visitor.getByLabel('Example Library announce URL', { exact: true }),
-    ).toHaveAttribute('placeholder', 'Saved on this browser · enter a URL to replace it')
-    await visitor.getByRole('button', { name: 'Create installation link', exact: true }).click()
-    await expect(
-      visitor.getByText('Enter at least one service key.', { exact: true }),
-    ).toBeVisible()
+      visitor.getByRole('button', { name: 'Create installation link', exact: true }),
+    ).toBeDisabled()
     expect((await context.request.get('/api/secrets')).status()).toBe(401)
   } finally {
     await context.close()
@@ -307,6 +306,8 @@ test('Public offers instance credentials only after explicit administrator autho
     await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
     expect((await context.request.get(new URL(manifest).pathname)).status()).toBe(401)
     await visitor.reload()
+    await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
+    await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
     await expect(visitor.getByLabel('TorBox API key', { exact: true })).toBeVisible()
   } finally {
     await context.close()

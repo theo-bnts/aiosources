@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
@@ -208,7 +209,7 @@ ORDER BY t.provider_id,t.source_id FOR UPDATE OF t SKIP LOCKED`, providers, ids)
 		if result.Work != nil {
 			var revision int64
 			var adult bool
-			if err := tx.QueryRow(ctx, `SELECT revision,adult FROM aiosources.aio_works WHERE id=$1`, result.Work.ID).Scan(&revision, &adult); err != nil && err != pgx.ErrNoRows {
+			if err := tx.QueryRow(ctx, `SELECT revision,adult FROM aiosources.aio_works WHERE id=$1`, result.Work.ID).Scan(&revision, &adult); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return nil, databaseError("verify chosen candidate", err)
 			} else if err != nil || revision != result.Work.Revision || adult {
 				return nil, model.ErrConflict
@@ -256,9 +257,13 @@ fingerprint=EXCLUDED.fingerprint,work_id=EXCLUDED.work_id,revision=EXCLUDED.revi
 }
 
 // Leave room for API/recovery work and concurrent metadata syncs on the
-// background pool. Small database pools still retain at least one worker.
+// configured pools. Small database pools still retain at least one worker.
 func (s *Store) AIOMatchWorkers() int {
-	return max(1, min(4, int(s.pool.Config().MaxConns)-3))
+	conns := s.workerPool().Config().MaxConns
+	if s.pool != nil {
+		conns = min(conns, s.pool.Config().MaxConns)
+	}
+	return max(1, min(4, int(conns)-3))
 }
 
 func requestAIOSeasons(ctx context.Context, tx pgx.Tx, requests []model.AIOSeasonRequest) error {

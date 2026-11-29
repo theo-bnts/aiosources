@@ -9,7 +9,6 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
-	"golang.org/x/text/unicode/norm"
 )
 
 type streamLanguage struct {
@@ -241,59 +240,12 @@ func init() {
 
 	// Populate localized language names across major CLDR display locales so
 	// structured source fields in any language work out of the box.
-	namers := []display.Namer{
-		display.English.Languages(), display.French.Languages(), display.Spanish.Languages(),
-		display.German.Languages(), display.Italian.Languages(), display.Portuguese.Languages(),
-		display.Dutch.Languages(), display.Polish.Languages(), display.Russian.Languages(),
-		display.Turkish.Languages(), display.Swedish.Languages(), display.Norwegian.Languages(),
-		display.Danish.Languages(), display.Finnish.Languages(), display.Czech.Languages(),
-		display.Slovak.Languages(), display.Hungarian.Languages(), display.Romanian.Languages(),
-		display.Greek.Languages(), display.Hebrew.Languages(), display.Arabic.Languages(),
-		display.Japanese.Languages(), display.Korean.Languages(), display.Chinese.Languages(),
-		display.TraditionalChinese.Languages(), display.Hindi.Languages(), display.Ukrainian.Languages(),
-		display.Bulgarian.Languages(), display.Croatian.Languages(), display.Serbian.Languages(),
-		display.Slovenian.Languages(), display.Catalan.Languages(), display.Indonesian.Languages(),
-		display.Vietnamese.Languages(), display.Thai.Languages(), display.Persian.Languages(),
-		display.Self,
-	}
-	cldrSingle := make(map[string]string, 2200)
-	cldrMulti := make(map[string]string, 256)
-	ambiguousSingle := map[string]bool{}
-	ambiguousMulti := map[string]bool{}
-	for _, spec := range streamLanguageCatalog {
-		tag := language.Make(spec.code)
-		for _, namer := range namers {
-			raw := namer.Name(tag)
-			if raw == "" {
-				continue
-			}
-			folded := foldLanguageToken(raw)
-			if folded == "" {
-				continue
-			}
-			if strings.ContainsAny(folded, " -()/,.·'") {
-				if prev, exists := cldrMulti[folded]; exists && prev != spec.code {
-					ambiguousMulti[folded] = true
-				} else {
-					cldrMulti[folded] = spec.code
-				}
-				continue
-			}
-			if isLatinText(folded) && utf8.RuneCountInString(folded) < 4 {
-				continue
-			}
-			if prev, exists := cldrSingle[folded]; exists && prev != spec.code {
-				ambiguousSingle[folded] = true
-			} else {
-				cldrSingle[folded] = spec.code
-			}
-		}
-	}
+	cldrSingle, cldrMulti := model.CLDRLanguageNames()
 	for key, code := range cldrSingle {
-		if ambiguousSingle[key] {
+		entry, ok := streamLanguageByCode[code]
+		if !ok {
 			continue
 		}
-		entry := streamLanguageByCode[code]
 		if _, exists := structuredLanguageExact[key]; !exists {
 			structuredLanguageExact[key] = entry
 		}
@@ -302,54 +254,13 @@ func init() {
 		}
 	}
 	for key, code := range cldrMulti {
-		if ambiguousMulti[key] {
-			continue
+		if entry, ok := streamLanguageByCode[code]; ok {
+			structuredLanguageMultiWord[key] = entry
 		}
-		structuredLanguageMultiWord[key] = streamLanguageByCode[code]
 	}
 }
 
-// foldLanguageToken lowercases and strips diacritics from Latin letters only,
-// preserving non-Latin scripts such as Cyrillic й and Korean Hangul syllables.
-func foldLanguageToken(s string) string {
-	s = strings.ToLower(strings.TrimSpace(s))
-	if s == "" {
-		return ""
-	}
-	ascii := true
-	for i := 0; i < len(s); i++ {
-		if s[i] >= utf8.RuneSelf {
-			ascii = false
-			break
-		}
-	}
-	if ascii {
-		return s
-	}
-	var b strings.Builder
-	b.Grow(len(s))
-	for _, r := range norm.NFC.String(s) {
-		if unicode.Is(unicode.Latin, r) {
-			for _, d := range norm.NFD.String(string(r)) {
-				if !unicode.Is(unicode.Mn, d) {
-					b.WriteRune(d)
-				}
-			}
-		} else {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
-func isLatinText(s string) bool {
-	for _, r := range s {
-		if unicode.IsLetter(r) && !unicode.Is(unicode.Latin, r) {
-			return false
-		}
-	}
-	return true
-}
+func foldLanguageToken(s string) string { return model.FoldLanguageToken(s) }
 
 func isAllCapsToken(s string) bool {
 	hasLetter := false

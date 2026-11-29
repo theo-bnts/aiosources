@@ -3,8 +3,6 @@ package store
 import (
 	"context"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -137,10 +135,6 @@ func (s *Store) refreshDecisionCountsAsync() {
 
 func (s *Store) startDecisionCountsRefresh() (*decisionCountFlight, error) {
 	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
-		return nil, context.Canceled
-	}
 	s.decisionMu.Lock()
 	if s.decisionFlight != nil {
 		existing := s.decisionFlight
@@ -148,15 +142,20 @@ func (s *Store) startDecisionCountsRefresh() (*decisionCountFlight, error) {
 		s.mu.Unlock()
 		return existing, nil
 	}
+	parent, release, err := s.beginBackgroundRefreshLocked()
+	if err != nil {
+		s.decisionMu.Unlock()
+		s.mu.Unlock()
+		return nil, err
+	}
 	flight := &decisionCountFlight{done: make(chan struct{})}
 	gen := s.decisionGen
 	s.decisionFlight = flight
-	s.listeners.Add(1)
 	s.decisionMu.Unlock()
 	s.mu.Unlock()
 
 	go func() {
-		defer s.listeners.Done()
+		defer release()
 		defer func() {
 			s.decisionMu.Lock()
 			if s.decisionFlight == flight {
@@ -165,10 +164,6 @@ func (s *Store) startDecisionCountsRefresh() (*decisionCountFlight, error) {
 			s.decisionMu.Unlock()
 			close(flight.done)
 		}()
-		parent := s.background
-		if parent == nil {
-			parent = context.Background()
-		}
 		refreshCtx, cancel := context.WithTimeout(parent, 3*time.Minute)
 		defer cancel()
 		snap, err := s.computeDecisionCounts(refreshCtx)
@@ -187,18 +182,11 @@ func (s *Store) startDecisionCountsRefresh() (*decisionCountFlight, error) {
 
 func (s *Store) computeDecisionCounts(ctx context.Context) (decisionCountsSnapshot, error) {
 	started := time.Now()
-	tx, err := s.workerPool().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	tx, err := beginBackgroundReadTx(ctx, s.workerPool(), "decision counts")
 	if err != nil {
-		return decisionCountsSnapshot{}, databaseError("begin decision counts", err)
+		return decisionCountsSnapshot{}, err
 	}
 	defer rollback(tx)
-	// Avoid parallel gather hash tables exhausting small container /dev/shm.
-	if _, err := tx.Exec(ctx, `SET LOCAL max_parallel_workers_per_gather = 0`); err != nil {
-		return decisionCountsSnapshot{}, databaseError("configure decision counts parallelism", err)
-	}
-	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = '180s'`); err != nil {
-		return decisionCountsSnapshot{}, databaseError("configure decision counts timeout", err)
-	}
 
 	rows, err := tx.Query(ctx, decisionCountsQuery)
 	if err != nil {

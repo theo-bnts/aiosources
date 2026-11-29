@@ -552,8 +552,8 @@ func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sou
 				if err := s.cleanupHash(life, key, rec.Hash, false); err != nil {
 					return err
 				}
-				stage = "inventory"
 			}
+			stage = "inventory"
 			inventory, err := s.Providers.ADInventory(life, key)
 			if err != nil {
 				return err

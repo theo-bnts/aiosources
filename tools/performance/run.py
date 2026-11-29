@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.error
 import urllib.request
 
 from database import Database, digest_file, private_json, unused_port
@@ -81,7 +82,10 @@ def invoke(database, command, name, env, *, timeout=900, check=True):
             try:
                 child.wait(timeout=5)
             except subprocess.TimeoutExpired:
-                os.killpg(child.pid, signal.SIGKILL)
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
                 child.wait(timeout=5)
     log.chmod(0o600)
     if check and code:
@@ -168,6 +172,7 @@ class Resources:
         self.roots = {app_pid, postgres_pid}
         self.app_pid = app_pid
         self.stop_event = threading.Event()
+        self.lock = threading.Lock()
         self.peak = 0
         self.cpu = {}
         self.initial = {}
@@ -185,23 +190,28 @@ class Resources:
                     before = len(selected)
                     selected.update(pid for pid, parent, _, _ in rows if parent in selected)
                     changed = before != len(selected)
-                first = not self.cpu
-                for pid, _, _, cpu in rows:
-                    if pid in selected:
-                        if first and pid != self.app_pid:
-                            self.initial[pid] = cpu
-                        self.cpu[pid] = max(self.cpu.get(pid, 0), cpu)
-                self.peak = max(self.peak, sum(rss for pid, _, rss, _ in rows if pid in selected) * 1024)
+                with self.lock:
+                    first = not self.cpu
+                    for pid, _, _, cpu in rows:
+                        if pid in selected:
+                            if first and pid != self.app_pid:
+                                self.initial[pid] = cpu
+                            self.cpu[pid] = max(self.cpu.get(pid, 0), cpu)
+                    self.peak = max(self.peak, sum(rss for pid, _, rss, _ in rows if pid in selected) * 1024)
             except (OSError, ValueError, subprocess.SubprocessError):
                 pass
             self.stop_event.wait(.5)
 
-    def close(self):
+    def close(self, *, require_sample=True):
         self.stop_event.set()
         self.thread.join(3)
-        if self.peak <= 0:
+        with self.lock:
+            peak = self.peak
+            cpu_items = list(self.cpu.items())
+            initial = dict(self.initial)
+        if require_sample and peak <= 0:
             raise RuntimeError("Owned process memory could not be measured")
-        return {"peak_rss_mib": round(self.peak / 1024**2, 2), "sampled_cpu_seconds": round(sum(max(0, cpu - self.initial.get(pid, 0)) for pid, cpu in self.cpu.items()), 3)}
+        return {"peak_rss_mib": round(peak / 1024**2, 2), "sampled_cpu_seconds": round(sum(max(0, cpu - initial.get(pid, 0)) for pid, cpu in cpu_items), 3)}
 
 
 def measure_application(database, binary, samples):
@@ -217,6 +227,7 @@ def measure_application(database, binary, samples):
     resources = None
     resource_values = {}
     result = []
+    succeeded = False
     try:
         with log.open("wb") as output:
             child = subprocess.Popen([str(binary), "serve", "--bind", "127.0.0.1:" + str(port), "--public-url", origin, "--data-dir", str(state), "--providers", str(database.root / "providers"), "--workers", "1"], env=env, stdout=output, stderr=output)
@@ -229,8 +240,11 @@ def measure_application(database, binary, samples):
                 raise RuntimeError("Owned application exited before readiness; private startup diagnostic retained")
             # Do not connect to any port until this owned process confirms its bind.
             if ("AIOSources ready at " + origin + " (version ") in log.read_text(errors="replace"):
-                with urllib.request.urlopen(origin + "/healthz", timeout=5) as response:
-                    ready = response.status == 200
+                try:
+                    with urllib.request.urlopen(origin + "/healthz", timeout=5) as response:
+                        ready = response.status == 200
+                except (urllib.error.URLError, OSError):
+                    ready = False
                 if ready:
                     break
             time.sleep(.05)
@@ -241,6 +255,7 @@ def measure_application(database, binary, samples):
         (database.root / "measurements-private.json").unlink(missing_ok=True)
         invoke(database, ["node", str(TOOLS / "measure.mjs")], "measure", profile, timeout=1200, check=False)
         result.extend(json.loads((database.root / "measurements-private.json").read_text()))
+        succeeded = True
     finally:
         if child and child.poll() is None:
             child.send_signal(signal.SIGTERM)
@@ -250,7 +265,7 @@ def measure_application(database, binary, samples):
                 child.kill()
                 child.wait(timeout=5)
         if resources:
-            resource_values = resources.close()
+            resource_values = resources.close(require_sample=succeeded)
     return result, resource_values
 
 
@@ -290,6 +305,7 @@ def main():
     if args.command != "prepare" and not args.binary.resolve().is_file():
         raise ValueError("Build an embedded production binary before measuring")
     database = Database(workspace, args.pg_bin)
+    failed = False
     try:
         database.start()
         if args.command == "prepare":
@@ -323,10 +339,15 @@ def main():
             print("Complete passing baseline saved locally. Future make check runs include the local performance gate.")
         return 0
     except Exception:
+        failed = True
         private_json(database.root / "runner-error-private.json", {"traceback": traceback.format_exc()})
         raise
     finally:
-        database.stop()
+        try:
+            database.stop()
+        except Exception:
+            if not failed:
+                raise
 
 
 if __name__ == "__main__":

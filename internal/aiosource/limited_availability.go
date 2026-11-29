@@ -129,6 +129,7 @@ func (s *Service) limitedAvailability(ctx context.Context, c model.AIOConfig, re
 			todo = todo[:min(len(todo), target-count())]
 			key := p.keys[service]
 			var err error
+			var observeErr bool
 			if p.public {
 				var items []model.AIOAvailability
 				items, err = s.checkPublicService(check, service, key, resource, todo)
@@ -140,11 +141,17 @@ func (s *Service) limitedAvailability(ctx context.Context, c model.AIOConfig, re
 					batchResource := resource + ":limited:" + fingerprint(strings.Join(todo, ","))
 					err = s.checkResourceTriggered(check, service, key, batchResource, todo, c, "playback")
 					s.slots.release()
+				} else {
+					observeErr = true
 				}
 			}
 			if err != nil {
 				stopped[service] = true
-				s.observe(service, err)
+				// checkResourceTriggered already observes non-public errors;
+				// visitor/public errors must never poison admin incident tracking.
+				if observeErr {
+					s.observe(service, err)
+				}
 			}
 			// A provider timeout must not turn successful local results into
 			// an HTTP error. Read them with the caller's remaining delivery time.

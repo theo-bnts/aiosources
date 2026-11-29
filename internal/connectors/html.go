@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -18,6 +19,8 @@ import (
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/charset"
 )
+
+var baseHrefSelector = cascadia.MustCompile("base[href]")
 
 type htmlConnector struct {
 	provider                            model.Provider
@@ -235,7 +238,7 @@ func (c *htmlConnector) Fetch(ctx context.Context, checkpoint json.RawMessage) (
 		}
 		next.Total = &total
 	}
-	if len(rows) > int(^uint(0)>>1)-state.Count || len(rows) > int(^uint(0)>>1)-state.Offset || state.Page == int(^uint(0)>>1) {
+	if len(rows) > math.MaxInt-state.Count || len(rows) > math.MaxInt-state.Offset || state.Page == math.MaxInt {
 		return fail("pagination_overflow")
 	}
 	next.Count += len(rows)
@@ -508,7 +511,7 @@ func (c *htmlConnector) check(field htmlField, root *html.Node) (int, error) {
 		return 0, errors.New("HTML pagination check is missing")
 	}
 	count, err := htmlNumber(values[0])
-	if err != nil || count > int64(int(^uint(0)>>1)) {
+	if err != nil || count > int64(math.MaxInt) {
 		return 0, errors.New("HTML pagination check exceeds the supported range")
 	}
 	return int(count), nil
@@ -564,7 +567,7 @@ func (c *htmlConnector) document(ctx context.Context, response Response, request
 		}
 	}
 	base.RawQuery = query.Encode()
-	if element := cascadia.Query(root, cascadia.MustCompile("base[href]")); element != nil {
+	if element := cascadia.Query(root, baseHrefSelector); element != nil {
 		target, err := htmlURL(base, htmlAttribute(element, "href"), false)
 		if err != nil || !sameOrigin(c.client.origin, target) || c.containsURLSecret(target) {
 			return nil, nil, errors.New("HTML base element changes the source origin")

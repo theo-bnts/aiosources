@@ -12,9 +12,14 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
+type optionalStorageIndex struct {
+	name       string
+	definition string
+}
+
 // Only optional query accelerators belong here. Identity, uniqueness, foreign
 // key, recovery and publication indexes cannot be disabled by configuration.
-var optionalStorageIndexes = []struct{ name, definition string }{
+var optionalStorageIndexes = []optionalStorageIndex{
 	{"torrents_fulltext", `ON aiosources.torrents USING GIN(search_document)`},
 	{"torrents_fragments", `ON aiosources.torrents USING GIN(aiosources.torrent_search_text(provider_id,source_id,fields) public.gin_trgm_ops)`},
 	{"torrents_categories", `ON aiosources.torrents USING GIN(search_categories)`},
@@ -111,50 +116,62 @@ func (s *Store) ReconcileStorageIndexes(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for i, index := range settings.Status {
+	specByName := make(map[string]optionalStorageIndex, len(optionalStorageIndexes))
+	for _, spec := range optionalStorageIndexes {
+		specByName[spec.name] = spec
+	}
+	for _, index := range settings.Status {
 		if index.Ready {
 			if index.Error != "" {
 				s.storageIndexResult(ctx, index.Name, nil)
 			}
 			continue
 		}
-		config := s.pool.Config().ConnConfig.Copy()
-		config.RuntimeParams["application_name"] = "aiosources-storage-indexes"
-		conn, err := pgx.ConnectConfig(ctx, config)
-		if err != nil {
-			return false, err
+		spec, ok := specByName[index.Name]
+		if !ok {
+			continue
 		}
-		defer closeConnection(conn)
-		var admitted bool
-		if err = conn.QueryRow(ctx, `SELECT pg_try_advisory_lock_shared(1768843109,5)`).Scan(&admitted); err != nil || !admitted {
-			return false, err
-		}
-		defer func() {
-			unlock, stop := context.WithTimeout(context.Background(), 5*time.Second)
-			defer stop()
-			_, _ = conn.Exec(unlock, `SELECT pg_advisory_unlock_shared(1768843109,5)`)
-		}()
-		if _, err = conn.Exec(ctx, `SET lock_timeout='2s'`); err != nil {
-			return false, err
-		}
-		// An interrupted concurrent build may leave an invalid index. Dropping
-		// it first makes the next build recoverable rather than silently skipped.
-		name := pgx.Identifier{"aiosources", index.Name}.Sanitize()
-		if _, err = conn.Exec(ctx, `DROP INDEX CONCURRENTLY IF EXISTS `+name); err != nil {
-			s.storageIndexResult(ctx, index.Name, err)
-			return false, databaseError("remove optional index", err)
-		}
-		if index.Enabled {
-			_, err = conn.Exec(ctx, `CREATE INDEX CONCURRENTLY `+pgx.Identifier{index.Name}.Sanitize()+` `+optionalStorageIndexes[i].definition)
-			if err != nil {
-				s.storageIndexResult(ctx, index.Name, err)
-				return false, databaseError("build optional index", err)
-			}
-		}
-		s.storageIndexResult(ctx, index.Name, nil)
-		return true, nil
+		return s.reconcileOneStorageIndex(ctx, spec, index.Enabled)
 	}
 	return false, nil
+}
+
+func (s *Store) reconcileOneStorageIndex(ctx context.Context, spec optionalStorageIndex, enabled bool) (bool, error) {
+	config := s.pool.Config().ConnConfig.Copy()
+	config.RuntimeParams["application_name"] = "aiosources-storage-indexes"
+	conn, err := pgx.ConnectConfig(ctx, config)
+	if err != nil {
+		return false, databaseError("connect for optional index", err)
+	}
+	defer closeConnection(conn)
+	var admitted bool
+	if err = conn.QueryRow(ctx, `SELECT pg_try_advisory_lock_shared($1,$2)`, migrationLockNamespace, sourceDataLockID).Scan(&admitted); err != nil || !admitted {
+		return false, databaseError("lock optional index maintenance", err)
+	}
+	defer func() {
+		unlock, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		_, _ = conn.Exec(unlock, `SELECT pg_advisory_unlock_shared($1,$2)`, migrationLockNamespace, sourceDataLockID)
+	}()
+	if _, err = conn.Exec(ctx, `SET lock_timeout='2s'`); err != nil {
+		return false, databaseError("configure optional index lock timeout", err)
+	}
+	// An interrupted concurrent build may leave an invalid index. Dropping
+	// it first makes the next build recoverable rather than silently skipped.
+	name := pgx.Identifier{"aiosources", spec.name}.Sanitize()
+	if _, err = conn.Exec(ctx, `DROP INDEX CONCURRENTLY IF EXISTS `+name); err != nil {
+		s.storageIndexResult(ctx, spec.name, err)
+		return false, databaseError("remove optional index", err)
+	}
+	if enabled {
+		_, err = conn.Exec(ctx, `CREATE INDEX CONCURRENTLY `+pgx.Identifier{spec.name}.Sanitize()+` `+spec.definition)
+		if err != nil {
+			s.storageIndexResult(ctx, spec.name, err)
+			return false, databaseError("build optional index", err)
+		}
+	}
+	s.storageIndexResult(ctx, spec.name, nil)
+	return true, nil
 }
 
 func (s *Store) storageIndexResult(ctx context.Context, name string, cause error) {

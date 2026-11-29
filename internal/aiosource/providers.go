@@ -78,6 +78,7 @@ func (p *ProviderHTTP) requestData(ctx context.Context, service, key, method, pa
 	if err != nil {
 		return nil, err
 	}
+	defer clear(b)
 	var envelope struct {
 		Status  string          `json:"status"`
 		Success *bool           `json:"success"`
@@ -88,7 +89,6 @@ func (p *ProviderHTTP) requestData(ctx context.Context, service, key, method, pa
 	if json.Unmarshal(b, &envelope) != nil {
 		return nil, ErrInvalidResponse
 	}
-	rejected := decodeProviderError(service, b)
 	if service == "alldebrid" && len(envelope.Demo) > 0 {
 		switch string(envelope.Demo) {
 		case `true`, `"true"`:
@@ -101,9 +101,6 @@ func (p *ProviderHTTP) requestData(ctx context.Context, service, key, method, pa
 	success := envelope.Success != nil && *envelope.Success
 	if service == "alldebrid" {
 		success = envelope.Status == "success"
-	}
-	if rejected != nil {
-		return nil, newProviderError(rejected.Code, meta.RetryAfter)
 	}
 	if !success {
 		return nil, newProviderError("provider_error", "")

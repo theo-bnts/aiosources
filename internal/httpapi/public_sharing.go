@@ -52,15 +52,7 @@ func (s *server) registerPublicSharing(mux *http.ServeMux) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	mux.HandleFunc("POST /api/public/catalogs/install", func(w http.ResponseWriter, r *http.Request) {
-		if !s.publicOriginAllowed() {
-			writeError(w, 404, "Public access is disabled")
-			return
-		}
-		if !s.hasPublicOrigin(r) {
-			writeError(w, 403, "Request origin is not allowed")
-			return
-		}
-		release, ok := s.public.enter(w, r, publicSetup)
+		release, ok := s.enterPublicSetup(w, r)
 		if !ok {
 			return
 		}

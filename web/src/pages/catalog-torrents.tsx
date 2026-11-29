@@ -88,7 +88,6 @@ export function CatalogTorrentsPage() {
       <PageHeader title="Search torrents" back={{ to: searchPath, label: 'Search' }} />
       <form
         ref={formRef}
-        key={q}
         className="space-y-4 rounded-md border border-border p-4"
         onSubmit={(event) => {
           event.preventDefault()
@@ -104,6 +103,7 @@ export function CatalogTorrentsPage() {
             Title or info hash
           </Label>
           <Input
+            key={q}
             id="direct-torrent-query"
             name="q"
             type="search"
@@ -155,6 +155,7 @@ export function CatalogTorrentsPage() {
         sources={discloseSources}
       />
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+      {!visitor && <ErrorNotice error={sources.error} retry={() => void sources.refetch()} />}
       {q.trim().length < 2 ? (
         <Empty
           title="Find a torrent"

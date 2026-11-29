@@ -134,6 +134,8 @@ export function SettingsDestination() {
       observer.disconnect()
       frame = requestAnimationFrame(() => {
         if (control?.isConnected) {
+          unsubscribeQueries()
+          window.clearTimeout(timeout)
           const disabled = control.matches(':disabled')
           clearHighlight = highlightSetting(
             disabled

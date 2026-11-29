@@ -1,0 +1,91 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/theo-bnts/aiosources/internal/model"
+)
+
+type catalogProjectionTarget struct {
+	mediaType    string
+	reviewKeyCol string
+}
+
+var (
+	gameProjectionTarget     = catalogProjectionTarget{mediaType: "game", reviewKeyCol: "igdb_id"}
+	musicProjectionTarget    = catalogProjectionTarget{mediaType: "music", reviewKeyCol: "musicbrainz_id"}
+	softwareProjectionTarget = catalogProjectionTarget{mediaType: "software", reviewKeyCol: "software_key"}
+)
+
+type catalogTitleRow struct {
+	WorkID     int64  `json:"work_id"`
+	Title      string `json:"title"`
+	Normalized string `json:"normalized"`
+}
+
+func catalogWorkSignature(w model.AIOWork, includeDisplayAndPoster bool, extra any) string {
+	aliases := make([]string, 0, len(w.Titles))
+	for _, t := range w.Titles {
+		aliases = append(aliases, model.NormalizeTitle(t))
+	}
+	base := aioWorkSignature(w, aliases)
+	data, _ := json.Marshal(extra)
+	if includeDisplayAndPoster {
+		return base + "|" + w.DisplayTitle + "|" + w.PosterPath + "|" + string(data)
+	}
+	return base + string(data)
+}
+
+func appendNormalizedAliases(dst []string, groups ...[]string) []string {
+	for _, group := range groups {
+		for _, title := range group {
+			if n := model.NormalizeTitle(title); n != "" {
+				dst = append(dst, n)
+			}
+		}
+	}
+	return dst
+}
+
+// Game, music and software identification accept exact complete aliases only.
+// Rechecking fuzzy video neighbours for every new work wastes work without
+// creating a match.
+func queueCatalogAliases(ctx context.Context, tx pgx.Tx, target catalogProjectionTarget, workIDs []int64, keys, aliases []string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
+ SELECT provider_id,source_id FROM aiosources.aio_matches WHERE work_id=ANY($1::bigint[]) OR normalized=ANY($3::text[])
+ UNION SELECT provider_id,source_id FROM aiosources.aio_match_reviews WHERE active AND media_type='`+target.mediaType+`' AND `+target.reviewKeyCol+`=ANY($2::text[])
+ ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, workIDs, keys, aliases)
+	return err
+}
+
+func replaceChangedCatalogTitles(ctx context.Context, tx pgx.Tx, target catalogProjectionTarget, changedIDs []int64, changedKeys, aliases []string, titleRows []catalogTitleRow) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.aio_titles WHERE work_id=ANY($1::bigint[])`, changedIDs); err != nil {
+		return err
+	}
+	if len(titleRows) > 0 {
+		encoded, err := json.Marshal(titleRows)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO aiosources.aio_titles SELECT * FROM jsonb_populate_recordset(NULL::aiosources.aio_titles,$1::jsonb) ON CONFLICT DO NOTHING`, encoded); err != nil {
+			return err
+		}
+	}
+	if err := queueCatalogAliases(ctx, tx, target, changedIDs, changedKeys, aliases); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`)
+	return err
+}
+
+func (s *Store) recordInformationActivity(ctx context.Context, level, kind, message, title, service, op string, processed int64) error {
+	id, err := newRunID()
+	if err != nil {
+		return err
+	}
+	_, err = s.workerPool().Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,title,service,data) VALUES($1,$2,$3,$4,$5,$6,jsonb_build_object('records',$7::bigint))`,
+		"activity-"+id, level, kind, message, title, service, processed)
+	return databaseError(op, err)
+}

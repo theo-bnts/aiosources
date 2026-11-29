@@ -1,19 +1,14 @@
-import { ArrowClockwiseIcon, FloppyDiskIcon, TrashIcon } from '@phosphor-icons/react'
+import { TrashIcon } from '@phosphor-icons/react'
 import { RuntimeSettingsPanel } from '@/components/runtime-settings'
 import { SettingsSections } from '@/components/settings-sections'
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import {
-  api,
-  AUTO_REFRESH_INTERVAL,
-  commitRevisionQueryData,
-  isRevisionConflict,
-  queryClient,
-} from '@/lib/api'
+import { useQuery } from '@tanstack/react-query'
+import { api, AUTO_REFRESH_INTERVAL, isRevisionConflict, queryClient } from '@/lib/api'
+import { useRevisionSave } from '@/lib/use-revision-mutation'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { ConfirmAction, ErrorNotice, Loading } from '@/components/common'
-import { FormStatus } from '@/components/form-status'
+import { RevisionFormFooter } from '@/components/revision-form-footer'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -50,23 +45,11 @@ export function StorageSettingsPanel() {
     refetchInterval: AUTO_REFRESH_INTERVAL,
   })
   const [draft, setDraft] = useState<StorageSettings | null>(null)
-  const save = useMutation({
-    mutationFn: (settings: StorageSettings) =>
-      api<StorageOverview>('/settings/storage', {
-        method: 'PUT',
-        body: JSON.stringify(settings),
-      }),
-    onMutate: () => queryClient.cancelQueries({ queryKey: ['storage-settings'] }),
-    onSuccess: async (result) => {
-      await commitRevisionQueryData(
-        ['storage-settings'],
-        result,
-        (value) => value.settings.revision,
-      )
-      setDraft(null)
-      void queryClient.invalidateQueries({ queryKey: ['storage-settings'] })
-    },
-    onError: () => void queryClient.invalidateQueries({ queryKey: ['storage-settings'] }),
+  const save = useRevisionSave<StorageOverview, StorageSettings>({
+    queryKey: ['storage-settings'],
+    path: '/settings/storage',
+    revisionOf: (value) => value.settings.revision,
+    onCommitted: () => setDraft(null),
   })
   const settings = draft ?? query.data?.settings
   const dirty =
@@ -236,31 +219,19 @@ export function StorageSettingsPanel() {
                 />
                 <StorageImpact storage="medium" performance="low" />
               </div>
-              <ErrorNotice error={save.error} />
-              {conflict && (
-                <p className="notice notice-warning" role="status">
-                  Storage settings changed elsewhere. Reload the saved value before saving.
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="ml-3"
-                    onClick={() => {
-                      setDraft(null)
-                      save.reset()
-                    }}
-                  >
-                    <ArrowClockwiseIcon aria-hidden="true" />
-                    Reload saved value
-                  </Button>
-                </p>
-              )}
-              <div className="toolbar">
-                <Button type="submit" disabled={!dirty || conflict || save.isPending}>
-                  <FloppyDiskIcon aria-hidden="true" />
-                  {save.isPending ? 'Saving…' : 'Save'}
-                </Button>
-                <FormStatus dirty={dirty} saving={save.isPending} saved={save.isSuccess} />
-              </div>
+              <RevisionFormFooter
+                conflict={conflict}
+                conflictMessage="Storage settings changed elsewhere. Reload the saved value before saving."
+                reloadLabel="Reload saved value"
+                onReload={() => {
+                  setDraft(null)
+                  save.reset()
+                }}
+                error={save.error}
+                dirty={dirty}
+                saving={save.isPending}
+                saved={save.isSuccess}
+              />
             </form>
           </Disclosure>
         )}

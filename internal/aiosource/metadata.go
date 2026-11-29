@@ -31,16 +31,17 @@ func (s *Service) metadataGET(ctx context.Context, key, path string, out any) (b
 	if err != nil {
 		return false, err
 	}
+	client, err := s.prepareOutgoingClient(ctx, s.MetadataHTTP, "metadata_seconds", true)
+	if err != nil {
+		return false, err
+	}
+	attempts := max(1, policy["request_attempts"])
 	var retryErr error
-	for attempt := 0; attempt < policy["request_attempts"]; attempt++ {
+	for attempt := 0; attempt < attempts; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
 		if err := s.metadataRate.wait(ctx); err != nil {
-			return false, err
-		}
-		client, err := s.prepareOutgoingClient(ctx, s.MetadataHTTP, "metadata_seconds", true)
-		if err != nil {
 			return false, err
 		}
 		res, err := client.Do(req)
@@ -51,22 +52,22 @@ func (s *Service) metadataGET(ctx context.Context, key, path string, out any) (b
 			return false, metadataTransportError(ctx, err)
 		}
 		if res.StatusCode == 404 {
-			res.Body.Close()
+			drainAndClose(res.Body)
 			return false, nil
 		}
 		if res.StatusCode == 401 || res.StatusCode == 403 {
-			res.Body.Close()
+			drainAndClose(res.Body)
 			return false, metadataHTTPError(res.StatusCode)
 		}
 		if res.StatusCode == 429 || res.StatusCode >= 500 {
-			res.Body.Close()
+			drainAndClose(res.Body)
 			delay := time.Duration(policy["request_retry_seconds"]*(1<<attempt)) * time.Second
 			delay = metadataRetryAfter(res.Header.Get("Retry-After"), delay, time.Now())
 			retryErr = s.metadataResponseFailure(ctx, res.StatusCode, res.Header.Get("Retry-After"), delay)
 			if errors.Is(retryErr, errMetadataStorage) || delay > time.Minute {
 				return false, retryErr
 			}
-			if attempt == policy["request_attempts"]-1 {
+			if attempt == attempts-1 {
 				break
 			}
 			if err := sleepContext(ctx, delay); err != nil {
@@ -75,7 +76,7 @@ func (s *Service) metadataGET(ctx context.Context, key, path string, out any) (b
 			continue
 		}
 		if res.StatusCode != 200 {
-			res.Body.Close()
+			drainAndClose(res.Body)
 			return false, metadataHTTPError(res.StatusCode)
 		}
 		b, err := io.ReadAll(io.LimitReader(res.Body, (8<<20)+1))

@@ -315,10 +315,10 @@ function SourceCard({
   )
 }
 
-async function readSourceImport(file: File) {
+async function readSourceImport(file: File, limitKiB: number) {
   if (!file.name.toLowerCase().endsWith('.json'))
     throw new Error('Choose a .json source definition.')
-  if (file.size > 128 * 1024) throw new Error('The source definition exceeds 128 KiB.')
+  if (file.size > limitKiB * 1024) throw new Error(`The source definition exceeds ${limitKiB} KiB.`)
   let source: string
   try {
     source = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
@@ -458,12 +458,26 @@ function ProviderForm({
   })!
   // A source deletion removes its run details too. Return only to surviving
   // list views, keeping their filters, rather than to an erased detail page.
-  const deletionTarget =
-    /^\/(?:sources\/(?:indexers\/torrents\/(?:statistics|settings|history)|remote-catalogs\/(?:statistics|settings|history)|files\/(?:statistics|results))|providers(?:\/settings)?|runs|torrents|remotes)(?:\?|$)/.test(
-      returnView.to,
-    )
-      ? returnView.to
-      : routes.sources.indexers.torrents.settings
+  const survivingReturnPaths = [
+    routes.sources.indexers.torrents.statistics,
+    routes.sources.indexers.torrents.settings,
+    routes.sources.indexers.torrents.history,
+    routes.sources.remoteCatalogs.statistics,
+    routes.sources.remoteCatalogs.settings,
+    routes.sources.remoteCatalogs.history,
+    routes.sources.files.statistics,
+    routes.sources.files.explorer,
+    '/sources/files/results',
+    '/providers',
+    '/providers/settings',
+    '/runs',
+    '/torrents',
+    '/remotes',
+  ]
+  const returnPathname = returnView.to.split(/[?#]/, 1)[0] ?? ''
+  const deletionTarget = survivingReturnPaths.includes(returnPathname)
+    ? returnView.to
+    : routes.sources.indexers.torrents.settings
   const [json, setJSON] = useState(document?.json ?? initialJSON ?? template?.template ?? '')
   const [savedJSON, setSavedJSON] = useState(document?.json ?? '')
   const [revision, setRevision] = useState(document?.revision ?? '')
@@ -769,7 +783,10 @@ function ProviderForm({
             event.target.value = ''
             if (!file) return
             try {
-              setPendingImport({ name: file.name, json: await readSourceImport(file) })
+              setPendingImport({
+                name: file.name,
+                json: await readSourceImport(file, definitionLimit),
+              })
               setImportError(null)
             } catch (error) {
               setImportError(

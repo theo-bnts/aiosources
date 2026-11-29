@@ -318,7 +318,3 @@ export interface Session {
   role?: 'trusted'
   user?: import('./trusted-users').TrustedUser
 }
-export interface Health {
-  database: 'ok'
-  version: string
-}

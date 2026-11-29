@@ -1,5 +1,5 @@
 import { BellIcon, FloppyDiskIcon, GearSixIcon, TrashIcon } from '@phosphor-icons/react'
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 
@@ -66,6 +66,22 @@ function initialLanguagePrefs(filters?: ReleaseAlertFilters): LanguagePreference
   }
 }
 
+function findMatchingAlert(
+  target: ReleaseAlertTarget,
+  existingAlerts: ReleaseAlert[] | undefined,
+  season: number,
+  episode: number,
+): ReleaseAlert | undefined {
+  if (target.mode !== 'create' || !existingAlerts?.length) return undefined
+  return existingAlerts.find((item) => {
+    if (item.work_id !== target.work.id) return false
+    if (target.work.type === 'tv') {
+      return item.season === season && item.episode === episode
+    }
+    return true
+  })
+}
+
 export function ReleaseAlertDialog({
   open,
   onOpenChange,
@@ -73,7 +89,6 @@ export function ReleaseAlertDialog({
   trusted = false,
   trustedSources,
   existingAlerts,
-  onSaved,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -81,7 +96,36 @@ export function ReleaseAlertDialog({
   trusted?: boolean
   trustedSources?: { id: string; name: string }[]
   existingAlerts?: ReleaseAlert[]
-  onSaved?: () => void
+}) {
+  if (!open || !target) return null
+  const sessionKey =
+    target.mode === 'edit'
+      ? `edit:${target.alert.id}`
+      : `create:${target.work.id}:${target.season ?? ''}:${target.episode ?? ''}`
+  return (
+    <ReleaseAlertForm
+      key={sessionKey}
+      target={target}
+      trusted={trusted}
+      trustedSources={trustedSources}
+      existingAlerts={existingAlerts}
+      onClose={() => onOpenChange(false)}
+    />
+  )
+}
+
+function ReleaseAlertForm({
+  target,
+  trusted,
+  trustedSources,
+  existingAlerts,
+  onClose,
+}: {
+  target: ReleaseAlertTarget
+  trusted: boolean
+  trustedSources?: { id: string; name: string }[]
+  existingAlerts?: ReleaseAlert[]
+  onClose: () => void
 }) {
   const idPrefix = useId()
   const navigate = useNavigate()
@@ -91,7 +135,6 @@ export function ReleaseAlertDialog({
 
   const channelsQuery = useQuery({
     queryKey: channelsKey,
-    enabled: open,
     queryFn: ({ signal }) =>
       api<Items<NotificationChannel | NotificationChannelSummary>>(
         trusted ? '/trusted/notifications/channels' : '/notifications/channels',
@@ -101,7 +144,7 @@ export function ReleaseAlertDialog({
 
   const sourcesQuery = useQuery({
     queryKey: ['providers'],
-    enabled: open && !trusted,
+    enabled: !trusted,
     queryFn: ({ signal }) => api<Items<ProviderSummary>>('/providers', { signal }),
   })
 
@@ -123,24 +166,34 @@ export function ReleaseAlertDialog({
     [trusted, trustedSources, sourcesQuery.data],
   )
 
-  const [seasonText, setSeasonText] = useState('1')
-  const [episodeText, setEpisodeText] = useState('1')
-  const [channelID, setChannelID] = useState('')
-  const [selectedSources, setSelectedSources] = useState<string[]>([])
-  const [languagePrefs, setLanguagePrefs] = useState<LanguagePreferences>({
-    language: '',
-    mode: 'all',
-  })
-  const [minSizeText, setMinSizeText] = useState('')
-  const [maxSizeText, setMaxSizeText] = useState('')
-  const [cachedOnly, setCachedOnly] = useState(false)
+  const initialSeason = target.mode === 'edit' ? (target.alert.season ?? 1) : (target.season ?? 1)
+  const initialEpisode =
+    target.mode === 'edit' ? (target.alert.episode ?? 1) : (target.episode ?? 1)
+  const initialAlert =
+    target.mode === 'edit'
+      ? target.alert
+      : findMatchingAlert(target, existingAlerts, initialSeason, initialEpisode)
+
+  const [seasonText, setSeasonText] = useState(String(initialSeason))
+  const [episodeText, setEpisodeText] = useState(String(initialEpisode))
+  const [channelID, setChannelID] = useState(initialAlert?.channel_id ?? '')
+  const [selectedSources, setSelectedSources] = useState<string[]>(
+    initialAlert?.filters?.providers ?? [],
+  )
+  const [languagePrefs, setLanguagePrefs] = useState<LanguagePreferences>(() =>
+    initialLanguagePrefs(initialAlert?.filters),
+  )
+  const [minSizeText, setMinSizeText] = useState(() =>
+    formatAlertSizeInput(initialAlert?.filters?.min_size),
+  )
+  const [maxSizeText, setMaxSizeText] = useState(() =>
+    formatAlertSizeInput(initialAlert?.filters?.max_size),
+  )
+  const [cachedOnly, setCachedOnly] = useState(() => Boolean(initialAlert?.filters?.cached_only))
+  const [filtersEdited, setFiltersEdited] = useState(false)
   const [validationError, setValidationError] = useState<string | null>(null)
 
-  const mediaType = target
-    ? target.mode === 'edit'
-      ? target.alert.media_type
-      : target.work.type
-    : 'movie'
+  const mediaType = target.mode === 'edit' ? target.alert.media_type : target.work.type
   const isTV = mediaType === 'tv'
 
   const parsedSeason = /^\d+$/.test(seasonText.trim()) ? Number(seasonText.trim()) : NaN
@@ -148,67 +201,26 @@ export function ReleaseAlertDialog({
 
   // Detect if the user already has an active alert for this exact work/episode
   // when opened in create mode so they can update or remove it directly.
-  const matchedExisting = useMemo(() => {
-    if (!target || target.mode !== 'create' || !existingAlerts?.length) return undefined
-    return existingAlerts.find((item) => {
-      if (item.work_id !== target.work.id) return false
-      if (target.work.type === 'tv') {
-        return item.season === parsedSeason && item.episode === parsedEpisode
-      }
-      return true
-    })
-  }, [target, existingAlerts, parsedSeason, parsedEpisode])
+  const matchedExisting = useMemo(
+    () => findMatchingAlert(target, existingAlerts, parsedSeason, parsedEpisode),
+    [target, existingAlerts, parsedSeason, parsedEpisode],
+  )
 
-  const editingAlert = target?.mode === 'edit' ? target.alert : matchedExisting
+  const editingAlert = target.mode === 'edit' ? target.alert : matchedExisting
+  const effectiveChannelID = channelID || defaultChannelID
 
-  useEffect(() => {
-    if (!open || !target) return
-    setValidationError(null)
-    if (target.mode === 'edit') {
-      const a = target.alert
-      setSeasonText(a.season !== undefined ? String(a.season) : '1')
-      setEpisodeText(a.episode !== undefined ? String(a.episode) : '1')
-      setChannelID(a.channel_id)
-      setSelectedSources(a.filters?.providers ?? [])
-      setLanguagePrefs(initialLanguagePrefs(a.filters))
-      setMinSizeText(formatAlertSizeInput(a.filters?.min_size))
-      setMaxSizeText(formatAlertSizeInput(a.filters?.max_size))
-      setCachedOnly(Boolean(a.filters?.cached_only))
-    } else {
-      const initialSeason = target.season ?? 1
-      const initialEpisode = target.episode ?? 1
-      setSeasonText(String(initialSeason))
-      setEpisodeText(String(initialEpisode))
-      const existing = existingAlerts?.find((item) =>
-        target.work.type === 'tv'
-          ? item.work_id === target.work.id &&
-            item.season === initialSeason &&
-            item.episode === initialEpisode
-          : item.work_id === target.work.id,
-      )
-      if (existing) {
-        setChannelID(existing.channel_id)
-        setSelectedSources(existing.filters?.providers ?? [])
-        setLanguagePrefs(initialLanguagePrefs(existing.filters))
-        setMinSizeText(formatAlertSizeInput(existing.filters?.min_size))
-        setMaxSizeText(formatAlertSizeInput(existing.filters?.max_size))
-        setCachedOnly(Boolean(existing.filters?.cached_only))
-      } else {
-        setChannelID(defaultChannelID)
-        setSelectedSources([])
-        setLanguagePrefs({ language: '', mode: 'all' })
-        setMinSizeText('')
-        setMaxSizeText('')
-        setCachedOnly(false)
-      }
-    }
-  }, [open, target, defaultChannelID, existingAlerts])
-
-  useEffect(() => {
-    if (open && !channelID && defaultChannelID) {
-      setChannelID(defaultChannelID)
-    }
-  }, [open, channelID, defaultChannelID])
+  function syncEpisodeTarget(nextSeasonText: string, nextEpisodeText: string) {
+    if (filtersEdited || target.mode !== 'create') return
+    const nextSeason = /^\d+$/.test(nextSeasonText.trim()) ? Number(nextSeasonText.trim()) : NaN
+    const nextEpisode = /^\d+$/.test(nextEpisodeText.trim()) ? Number(nextEpisodeText.trim()) : NaN
+    const matched = findMatchingAlert(target, existingAlerts, nextSeason, nextEpisode)
+    setChannelID(matched?.channel_id ?? '')
+    setSelectedSources(matched?.filters?.providers ?? [])
+    setLanguagePrefs(initialLanguagePrefs(matched?.filters))
+    setMinSizeText(formatAlertSizeInput(matched?.filters?.min_size))
+    setMaxSizeText(formatAlertSizeInput(matched?.filters?.max_size))
+    setCachedOnly(Boolean(matched?.filters?.cached_only))
+  }
 
   const minParsed = parseAlertSizeInput(minSizeText)
   const maxParsed = parseAlertSizeInput(maxSizeText)
@@ -231,11 +243,15 @@ export function ReleaseAlertDialog({
     ...(cachedOnly ? { cached_only: true } : {}),
   }
   const hasFilters = hasActiveAlertFilters(draftFilters)
+  const dirty =
+    filtersEdited ||
+    (isTV &&
+      target.mode === 'create' &&
+      (seasonText !== String(initialSeason) || episodeText !== String(initialEpisode)))
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      if (!target) throw new Error('No target selected.')
-      const activeChannel = channelID || defaultChannelID
+      const activeChannel = effectiveChannelID
       if (!activeChannel) throw new Error('Select a notification channel.')
       if (isTV) {
         if (!Number.isInteger(parsedSeason) || parsedSeason < 0 || parsedSeason > 999) {
@@ -279,8 +295,7 @@ export function ReleaseAlertDialog({
       await queryClient.invalidateQueries({ queryKey: alertsKey })
       await queryClient.invalidateQueries({ queryKey: channelsKey })
       notify(editingAlert ? 'Release alert updated.' : 'Release alert created.')
-      onSaved?.()
-      onOpenChange(false)
+      onClose()
     },
   })
 
@@ -296,12 +311,9 @@ export function ReleaseAlertDialog({
       await queryClient.invalidateQueries({ queryKey: alertsKey })
       await queryClient.invalidateQueries({ queryKey: channelsKey })
       notify('Release alert removed.')
-      onSaved?.()
-      onOpenChange(false)
+      onClose()
     },
   })
-
-  if (!target) return null
 
   const title = target.mode === 'edit' ? target.alert.title : target.work.title
   const cover = target.mode === 'edit' ? target.alert.cover : target.work.cover
@@ -317,16 +329,10 @@ export function ReleaseAlertDialog({
 
   return (
     <Dialog
-      open={open}
+      open
+      unsavedChanges={{ dirty, label: 'Release alert', pending: busy }}
       onOpenChange={(next) => {
-        if (!busy) {
-          if (!next) {
-            saveMutation.reset()
-            deleteMutation.reset()
-            setValidationError(null)
-          }
-          onOpenChange(next)
-        }
+        if (!busy && !next) onClose()
       }}
     >
       <DialogContent showCloseButton={!busy}>
@@ -390,14 +396,14 @@ export function ReleaseAlertDialog({
               </p>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              <Button type="button" variant="outline" onClick={onClose}>
                 Close
               </Button>
               {!trusted && (
                 <Button
                   type="button"
                   onClick={() => {
-                    onOpenChange(false)
+                    onClose()
                     navigate(routes.connections.alerts.settings)
                   }}
                 >
@@ -446,7 +452,10 @@ export function ReleaseAlertDialog({
                       step={1}
                       required
                       value={seasonText}
-                      onChange={(event) => setSeasonText(event.target.value)}
+                      onChange={(event) => {
+                        setSeasonText(event.target.value)
+                        syncEpisodeTarget(event.target.value, episodeText)
+                      }}
                     />
                   </div>
                   <div className="field">
@@ -459,7 +468,10 @@ export function ReleaseAlertDialog({
                       step={1}
                       required
                       value={episodeText}
-                      onChange={(event) => setEpisodeText(event.target.value)}
+                      onChange={(event) => {
+                        setEpisodeText(event.target.value)
+                        syncEpisodeTarget(seasonText, event.target.value)
+                      }}
                     />
                   </div>
                 </div>
@@ -470,13 +482,17 @@ export function ReleaseAlertDialog({
                 <select
                   id={`${idPrefix}-channel`}
                   className="native-select"
-                  value={channelID}
+                  value={effectiveChannelID}
                   required
-                  onChange={(event) => setChannelID(event.target.value)}
+                  onChange={(event) => {
+                    setChannelID(event.target.value)
+                    setFiltersEdited(true)
+                  }}
                 >
-                  {!availableChannels.some((ch) => ch.id === channelID) && channelID && (
-                    <option value={channelID}>Unavailable channel</option>
-                  )}
+                  {!availableChannels.some((ch) => ch.id === effectiveChannelID) &&
+                    effectiveChannelID && (
+                      <option value={effectiveChannelID}>Unavailable channel</option>
+                    )}
                   {availableChannels.map((ch) => (
                     <option key={ch.id} value={ch.id}>
                       {ch.name} ({notificationChannelTypeLabel(ch.type)})
@@ -504,7 +520,10 @@ export function ReleaseAlertDialog({
                       id={`${idPrefix}-sources`}
                       value={selectedSources}
                       options={sourceOptions}
-                      onChange={setSelectedSources}
+                      onChange={(next) => {
+                        setSelectedSources(next)
+                        setFiltersEdited(true)
+                      }}
                     />
                   </div>
                 )}
@@ -512,7 +531,10 @@ export function ReleaseAlertDialog({
                 <LanguageFilter
                   layout="stacked"
                   value={languagePrefs}
-                  onChange={setLanguagePrefs}
+                  onChange={(next) => {
+                    setLanguagePrefs(next)
+                    setFiltersEdited(true)
+                  }}
                 />
 
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -530,6 +552,7 @@ export function ReleaseAlertDialog({
                       aria-invalid={Boolean(minParsed.error || sizeOrderError)}
                       onChange={(event) => {
                         setMinSizeText(event.target.value)
+                        setFiltersEdited(true)
                         setValidationError(null)
                       }}
                     />
@@ -553,6 +576,7 @@ export function ReleaseAlertDialog({
                       aria-invalid={Boolean(maxParsed.error || sizeOrderError)}
                       onChange={(event) => {
                         setMaxSizeText(event.target.value)
+                        setFiltersEdited(true)
                         setValidationError(null)
                       }}
                     />
@@ -579,7 +603,10 @@ export function ReleaseAlertDialog({
                   <Switch
                     id={`${idPrefix}-cached`}
                     checked={cachedOnly}
-                    onCheckedChange={setCachedOnly}
+                    onCheckedChange={(checked) => {
+                      setCachedOnly(checked)
+                      setFiltersEdited(true)
+                    }}
                   />
                 </div>
               </Disclosure>

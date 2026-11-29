@@ -34,6 +34,7 @@ import {
   readSelectedCategoryIDs,
   readTorznabCapabilityFieldValue,
   resolveTorznabCapabilityFieldValue,
+  torznabCapabilityMissingMessage,
   torznabConnectionKey,
   type TorznabCapabilitiesResult,
   type TorznabCapabilityField,
@@ -65,14 +66,6 @@ export function useTorznabCapabilities() {
   const value = useContext(TorznabCapabilitiesContext)
   if (!value) throw new Error('Torznab capability controls require a TorznabCapabilitiesProvider.')
   return value
-}
-
-const missingFieldMessages: Record<TorznabCapabilityField, string> = {
-  name: 'This server did not advertise a display name in its capabilities.',
-  id: 'Could not derive a source identifier from capabilities.',
-  url: 'This server did not return an endpoint URL.',
-  page_size: 'This server did not advertise page-size limits in its capabilities.',
-  search_mode: 'This server did not advertise supported search modes in its capabilities.',
 }
 
 export function TorznabCapabilitiesProvider({
@@ -202,7 +195,7 @@ export function TorznabCapabilitiesProvider({
       if (!caps) return
       const resolved = resolveTorznabCapabilityFieldValue(caps, field)
       if (!resolved) {
-        notify({ message: missingFieldMessages[field], warning: true })
+        notify({ message: torznabCapabilityMissingMessage(field), warning: true })
         return
       }
       const current = readTorznabCapabilityFieldValue(document, field)

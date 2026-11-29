@@ -65,6 +65,12 @@ type Transport struct {
 }
 
 func (t *Transport) RoundTrip(request *http.Request) (*http.Response, error) {
+	closeBody := true
+	defer func() {
+		if closeBody && request.Body != nil {
+			_ = request.Body.Close()
+		}
+	}()
 	ctx := request.Context()
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -155,11 +161,13 @@ func (t *Transport) RoundTrip(request *http.Request) (*http.Response, error) {
 		old.CloseIdleConnections()
 	}
 	if relay != nil {
+		closeBody = false
 		return mediaFlowRoundTrip(transport, request, relay, relayPassword)
 	}
 	if selected != nil {
 		request = request.Clone(context.WithValue(ctx, dialKey{}, selected))
 	}
+	closeBody = false
 	return transport.RoundTrip(request)
 }
 

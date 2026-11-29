@@ -67,7 +67,7 @@ func BookSourceHints(fields map[string]any) BookHints {
 	for _, key := range []string{"isbn", "isbn_10", "isbn_13"} {
 		identifiers(fields[key])
 	}
-	if attrs := bookHintObject(fields["attributes"]); attrs != nil {
+	if attrs := storageObject(fields["attributes"]); attrs != nil {
 		for _, key := range []string{"isbn", "isbn10", "isbn13", "isbn_10", "isbn_13"} {
 			identifiers(attrs[key])
 		}
@@ -96,7 +96,7 @@ func BookSourceHints(fields map[string]any) BookHints {
 			h.Format = text(attrs["book_format"])
 		}
 	}
-	if ext := bookHintObject(fields["external_ids"]); ext != nil {
+	if ext := storageObject(fields["external_ids"]); ext != nil {
 		for _, key := range []string{"isbn", "isbn_10", "isbn_13"} {
 			identifiers(ext[key])
 		}
@@ -131,24 +131,4 @@ func BookSourceHints(fields map[string]any) BookHints {
 	categories(fields["categories"])
 	categories(fields["category"])
 	return h
-}
-
-func bookHintObject(value any) map[string]any {
-	switch v := value.(type) {
-	case map[string]any:
-		return v
-	case map[string]string:
-		out := map[string]any{}
-		for k, s := range v {
-			out[k] = s
-		}
-		return out
-	case map[string][]string:
-		out := map[string]any{}
-		for k, s := range v {
-			out[k] = s
-		}
-		return out
-	}
-	return nil
 }

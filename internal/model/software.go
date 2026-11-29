@@ -2,7 +2,6 @@ package model
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -88,52 +87,10 @@ func SoftwareSourceHints(fields map[string]any) SoftwareHints {
 		Categories:    b.Categories,
 		CategoryNames: b.CategoryNames,
 	}
-	text := func(v any) string {
-		switch value := v.(type) {
-		case string:
-			return strings.TrimSpace(value)
-		case int:
-			return strconv.Itoa(value)
-		case int64:
-			return strconv.FormatInt(value, 10)
-		case float64:
-			return strconv.FormatFloat(value, 'f', -1, 64)
-		case []string:
-			if len(value) > 0 {
-				return strings.TrimSpace(value[0])
-			}
-		case []any:
-			if len(value) > 0 {
-				if s, ok := value[0].(string); ok {
-					return strings.TrimSpace(s)
-				}
-			}
-		}
-		return ""
-	}
 	attrs := storageObject(fields["attributes"])
 	ext := storageObject(fields["external_ids"])
 	first := func(keys ...string) string {
-		for _, key := range keys {
-			if s := text(fields[key]); s != "" && len(s) <= 500 {
-				return s
-			}
-		}
-		if ext != nil {
-			for _, key := range keys {
-				if s := text(ext[key]); s != "" && len(s) <= 500 {
-					return s
-				}
-			}
-		}
-		if attrs != nil {
-			for _, key := range keys {
-				if s := text(attrs[key]); s != "" && len(s) <= 500 {
-					return s
-				}
-			}
-		}
-		return ""
+		return firstHintField(fields, ext, attrs, keys...)
 	}
 
 	h.SoftwareKey = first("software_key")
@@ -181,31 +138,11 @@ func SoftwareSourceHints(fields map[string]any) SoftwareHints {
 		}
 	}
 
-	var names func(any)
-	names = func(value any) {
-		if len(h.CategoryNames) >= 64 {
-			return
-		}
-		switch v := value.(type) {
-		case string:
-			if _, err := strconv.Atoi(strings.TrimSpace(v)); err != nil && len(v) <= 200 {
-				h.CategoryNames = append(h.CategoryNames, v)
-			}
-		case []any:
-			for _, item := range v[:min(64, len(v))] {
-				names(item)
-			}
-		case []string:
-			for _, item := range v[:min(64, len(v))] {
-				names(item)
-			}
-		}
-	}
-	names(fields["category"])
-	names(fields["categories"])
+	appendCategoryNames(&h.CategoryNames, fields["category"])
+	appendCategoryNames(&h.CategoryNames, fields["categories"])
 	if attrs != nil {
-		names(attrs["category"])
-		names(attrs["categories"])
+		appendCategoryNames(&h.CategoryNames, attrs["category"])
+		appendCategoryNames(&h.CategoryNames, attrs["categories"])
 		extra := BookSourceHints(map[string]any{"category": attrs["category"], "categories": attrs["categories"]})
 		h.Categories = append(h.Categories, extra.Categories...)
 	}

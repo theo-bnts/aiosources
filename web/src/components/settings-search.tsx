@@ -38,6 +38,9 @@ import {
 import { ErrorNotice, Loading } from '@/components/common'
 
 type Entity = { id: string; name: string; adapter?: string }
+type SearchRow =
+  | { kind: 'entity'; id: string; label: string; group: string }
+  | { kind: 'setting'; id: string; label: string; group: string; setting: Setting }
 const entityNames: Record<SettingsEntity, [string, string]> = {
   source: ['source', 'Add source'],
   remote: ['remote catalog', 'Add remote catalog'],
@@ -94,6 +97,7 @@ export function SettingsSearch({
     () => createSettingsIndex(visibleSettings(visibility)),
     [
       visibility.admin,
+      visibility.debrid,
       visibility.trending,
       visibility.search,
       visibility.stremio,
@@ -121,7 +125,20 @@ export function SettingsSearch({
         normalizeSettingQuery(query),
       ),
   )
-  const rows = selected ? choices : matches
+  const rows: SearchRow[] = selected
+    ? choices.map((entity) => ({
+        kind: 'entity',
+        id: entity.id,
+        label: entity.name || entity.id,
+        group: selected.group,
+      }))
+    : matches.map((setting) => ({
+        kind: 'setting',
+        id: setting.id,
+        label: setting.title,
+        group: setting.group,
+        setting,
+      }))
   const visible = rows.slice(0, shown)
   const canCreate =
     Boolean(selected?.entity && entityNames[selected.entity][1]) &&
@@ -346,41 +363,36 @@ export function SettingsSearch({
               id={`${id}-results`}
               aria-label={selected ? 'Configurations' : 'Settings results'}
             >
-              {visible.map((row, index) => {
-                const setting = selected ?? (row as Setting)
-                return (
-                  <button
-                    type="button"
-                    role="option"
-                    id={`${id}-result-${index}`}
-                    key={row.id}
-                    aria-selected={active === index}
-                    tabIndex={-1}
-                    className={`flex min-h-(--control-height) w-full min-w-0 items-center gap-3 rounded-md px-3 py-3 text-left text-base md:text-sm ${active === index ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60'}`}
-                    onPointerMove={(event) => {
-                      if (event.pointerType === 'mouse') {
-                        keyboardSelection.current = false
-                        setActive(index)
-                      }
-                    }}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => choose(index)}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block break-words font-medium">
-                        {selected ? (row as Entity).name || row.id : setting.title}
-                      </span>
-                      <span className="mt-1 block break-words text-xs text-muted-foreground">
-                        {setting.group}
-                      </span>
+              {visible.map((row, index) => (
+                <button
+                  type="button"
+                  role="option"
+                  id={`${id}-result-${index}`}
+                  key={row.id}
+                  aria-selected={active === index}
+                  tabIndex={-1}
+                  className={`flex min-h-(--control-height) w-full min-w-0 items-center gap-3 rounded-md px-3 py-3 text-left text-base md:text-sm ${active === index ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60'}`}
+                  onPointerMove={(event) => {
+                    if (event.pointerType === 'mouse') {
+                      keyboardSelection.current = false
+                      setActive(index)
+                    }
+                  }}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => choose(index)}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block break-words font-medium">{row.label}</span>
+                    <span className="mt-1 block break-words text-xs text-muted-foreground">
+                      {row.group}
                     </span>
-                    <ArrowRightIcon
-                      aria-hidden="true"
-                      className="size-4 shrink-0 text-muted-foreground"
-                    />
-                  </button>
-                )
-              })}
+                  </span>
+                  <ArrowRightIcon
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-muted-foreground"
+                  />
+                </button>
+              ))}
               {canCreate && (
                 <button
                   type="button"

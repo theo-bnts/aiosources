@@ -509,12 +509,9 @@ ORDER BY id DESC LIMIT 1),FALSE)`, run.ID).Scan(&unsafeFailure); err != nil {
 	return recovered, true, nil
 }
 
-func (s *Store) ResumeRun(ctx context.Context, id string) (model.Run, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return model.Run{}, databaseError("begin collection resume", err)
-	}
-	defer rollback(tx)
+// lockRunInQueue acquires the provider queue lock before locking the run row
+// FOR UPDATE, matching claim, pause, resume, cancellation and finish lock order.
+func lockRunInQueue(ctx context.Context, tx pgx.Tx, id, op string) (model.Run, error) {
 	var providerID string
 	if err := tx.QueryRow(ctx, "SELECT provider_id FROM aiosources.runs WHERE id=$1", id).Scan(&providerID); err != nil {
 		return model.Run{}, databaseError("read collection provider", err)
@@ -524,7 +521,20 @@ func (s *Store) ResumeRun(ctx context.Context, id string) (model.Run, error) {
 	}
 	run, err := scanRun(tx.QueryRow(ctx, "SELECT "+runColumns+" FROM aiosources.runs WHERE id=$1 FOR UPDATE", id))
 	if err != nil {
-		return model.Run{}, databaseError("read collection resume", err)
+		return model.Run{}, databaseError(op, err)
+	}
+	return run, nil
+}
+
+func (s *Store) ResumeRun(ctx context.Context, id string) (model.Run, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return model.Run{}, databaseError("begin collection resume", err)
+	}
+	defer rollback(tx)
+	run, err := lockRunInQueue(ctx, tx, id, "read collection resume")
+	if err != nil {
+		return model.Run{}, err
 	}
 	if run.Status != model.StatusPaused && run.Status != model.StatusFailed && run.Status != model.StatusCancelled {
 		return model.Run{}, model.ErrConflict
@@ -575,16 +585,9 @@ func (s *Store) RequestPause(ctx context.Context, id string) (model.Run, error) 
 		return model.Run{}, databaseError("begin collection pause", err)
 	}
 	defer rollback(tx)
-	var providerID string
-	if err := tx.QueryRow(ctx, "SELECT provider_id FROM aiosources.runs WHERE id=$1", id).Scan(&providerID); err != nil {
-		return model.Run{}, databaseError("read collection provider", err)
-	}
-	if err := lockProviderQueue(ctx, tx, providerID); err != nil {
-		return model.Run{}, databaseError("lock collection queue", err)
-	}
-	run, err := scanRun(tx.QueryRow(ctx, "SELECT "+runColumns+" FROM aiosources.runs WHERE id=$1 FOR UPDATE", id))
+	run, err := lockRunInQueue(ctx, tx, id, "read collection pause")
 	if err != nil {
-		return model.Run{}, databaseError("read collection pause", err)
+		return model.Run{}, err
 	}
 	if run.CancelRequested {
 		return model.Run{}, model.ErrConflict
@@ -623,16 +626,9 @@ func (s *Store) RequestCancel(ctx context.Context, id string) (model.Run, error)
 		return model.Run{}, databaseError("begin collection cancellation", err)
 	}
 	defer rollback(tx)
-	var providerID string
-	if err := tx.QueryRow(ctx, "SELECT provider_id FROM aiosources.runs WHERE id=$1", id).Scan(&providerID); err != nil {
-		return model.Run{}, databaseError("read collection provider", err)
-	}
-	if err := lockProviderQueue(ctx, tx, providerID); err != nil {
-		return model.Run{}, databaseError("lock collection queue", err)
-	}
-	run, err := scanRun(tx.QueryRow(ctx, "SELECT "+runColumns+" FROM aiosources.runs WHERE id=$1 FOR UPDATE", id))
+	run, err := lockRunInQueue(ctx, tx, id, "read collection cancellation")
 	if err != nil {
-		return model.Run{}, databaseError("read collection cancellation", err)
+		return model.Run{}, err
 	}
 	var kind, message, statement string
 	switch run.Status {
@@ -687,16 +683,9 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 	defer rollback(tx)
 	// Finalization may enqueue Metadata. Keep the same queue-before-row order
 	// as claim, pause, resume and scheduling, using the already-owned session.
-	var providerID string
-	if err := tx.QueryRow(ctx, "SELECT provider_id FROM aiosources.runs WHERE id=$1", id).Scan(&providerID); err != nil {
-		return model.Run{}, databaseError("read finishing provider", err)
-	}
-	if err := lockProviderQueue(ctx, tx, providerID); err != nil {
-		return model.Run{}, databaseError("lock collection finish queue", err)
-	}
-	run, err := scanRun(tx.QueryRow(ctx, "SELECT "+runColumns+" FROM aiosources.runs WHERE id=$1 FOR UPDATE", id))
+	run, err := lockRunInQueue(ctx, tx, id, "read collection finish")
 	if err != nil {
-		return model.Run{}, databaseError("read collection finish", err)
+		return model.Run{}, err
 	}
 	if run.Status != model.StatusRunning {
 		return model.Run{}, model.ErrConflict
@@ -727,12 +716,15 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 		// Match global lock order (3 -> aio_state) before checking ownership
 		// or publishing imported metadata, preventing deadlocks with source
 		// deletion and data resets.
-		if _, err := tx.Exec(ctx, "LOCK TABLE aiosources.torrents IN ROW EXCLUSIVE MODE; SELECT pg_advisory_xact_lock(1768843109,3)"); err != nil {
+		if _, err := tx.Exec(ctx, "LOCK TABLE aiosources.torrents IN ROW EXCLUSIVE MODE"); err != nil {
 			return model.Run{}, databaseError("lock remote publication", err)
+		}
+		if err := lockCatalogPublication(ctx, tx, "lock remote publication"); err != nil {
+			return model.Run{}, err
 		}
 		if run.Config.CatalogEntities.Metadata {
 			if _, err := tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-				return model.Run{}, err
+				return model.Run{}, databaseError("lock remote metadata state", err)
 			}
 		}
 		var native bool

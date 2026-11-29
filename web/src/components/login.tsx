@@ -21,7 +21,7 @@ export function Login() {
       <section className="w-full max-w-sm space-y-8">
         <div className="flex items-center gap-3">
           <DatabaseIcon size={28} className="shrink-0 text-primary" aria-hidden="true" />
-          <span className="font-semibold tracking-tight">AIOSources</span>
+          <h1 className="font-semibold tracking-tight">AIOSources</h1>
         </div>
         <Tabs
           value={role}

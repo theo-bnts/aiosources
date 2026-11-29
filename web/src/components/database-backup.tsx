@@ -1,5 +1,5 @@
 import { DownloadSimpleIcon, UploadSimpleIcon, XIcon } from '@phosphor-icons/react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, AUTO_REFRESH_INTERVAL, queryClient, refreshData, uploadBinary } from '@/lib/api'
@@ -9,6 +9,7 @@ import { useNotification } from '@/lib/notifications'
 import { routes } from '@/lib/routes'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { ErrorNotice, Loading } from '@/components/common'
+import { useSessionExpired } from '@/components/public-connection-fields'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -131,6 +132,9 @@ export function DatabaseBackupPanel() {
 
   const uploading = uploadState !== null
   useUnsavedChanges(uploading, 'database backup upload', uploading)
+  const abortUpload = useCallback(() => uploadAbort.current?.abort(), [])
+  useSessionExpired(abortUpload)
+  useEffect(() => abortUpload, [abortUpload])
 
   const exportMutation = useMutation({
     mutationFn: () =>
@@ -384,7 +388,14 @@ export function DatabaseBackupPanel() {
                   Cancel upload
                 </Button>
               </div>
-              <div className="h-1.5 w-full max-w-md overflow-hidden rounded-full bg-muted">
+              <div
+                role="progressbar"
+                aria-label="Database backup upload progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={uploadPercent}
+                className="h-1.5 w-full max-w-md overflow-hidden rounded-full bg-muted"
+              >
                 <div
                   className="h-full bg-primary transition-[width] duration-150"
                   style={{ width: `${uploadPercent}%` }}

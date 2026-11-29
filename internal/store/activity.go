@@ -157,63 +157,57 @@ func recordActivityTx(ctx context.Context, tx pgx.Tx, level, kind, message, prov
 		}
 	}
 	// Keep ordinary activity compatible with the earlier catalog migrations.
-	// Network events are only emitted after the network schema is installed.
-	query := `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,run_id,data) VALUES($1,$2,$3,aiosources.activity_message($3),$4,$5,aiosources.safe_activity_data($6))`
-	if kind == "security.public_credentials_changed" {
-		query = strings.Replace(query, "aiosources.activity_message($3)", "'Public credential policy changed'", 1)
+	// Network and catalog maintenance events are only emitted after the service
+	// column exists.
+	if message, ok := activityCustomMessages[kind]; ok {
+		_, err = tx.Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,run_id,data) VALUES($1,$2,$3,$7,$4,$5,aiosources.safe_activity_data($6))`,
+			"activity-"+id, level, kind, providerID, runID, encoded, message)
+	} else if service := activityServiceForKind(kind); service != "" {
+		_, err = tx.Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,run_id,data,service) VALUES($1,$2,$3,aiosources.activity_message($3),$4,$5,aiosources.safe_activity_data($6),$7)`,
+			"activity-"+id, level, kind, providerID, runID, encoded, service)
+	} else {
+		_, err = tx.Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,run_id,data) VALUES($1,$2,$3,aiosources.activity_message($3),$4,$5,aiosources.safe_activity_data($6))`,
+			"activity-"+id, level, kind, providerID, runID, encoded)
 	}
-	if kind == "security.public_trending_enabled" {
-		query = strings.Replace(query, "aiosources.activity_message($3)", "'Public Trending enabled'", 1)
-	}
-	if kind == "security.public_trending_disabled" {
-		query = strings.Replace(query, "aiosources.activity_message($3)", "'Public Trending disabled'", 1)
-	}
-	if kind == "security.trusted_user_changed" {
-		query = strings.Replace(query, "aiosources.activity_message($3)", "'Trusted user account updated'", 1)
-	}
-	if kind == "security.trusted_user_deleted" {
-		query = strings.Replace(query, "aiosources.activity_message($3)", "'Trusted user account deleted'", 1)
-	}
-	if kind == "catalog.trusted_exported" {
-		query = strings.Replace(query, "aiosources.activity_message($3)", "'Trusted user catalog exported'", 1)
-	}
-	if kind == "catalog.trusted_failed" {
-		query = strings.Replace(query, "aiosources.activity_message($3)", "'Trusted user catalog export failed'", 1)
-	}
-	if kind == "storage.database_exported" {
-		query = strings.Replace(query, "aiosources.activity_message($3)", "'Database backup exported'", 1)
-	}
-	if kind == "storage.database_imported" {
-		query = strings.Replace(query, "aiosources.activity_message($3)", "'Database backup restored'", 1)
-	}
-	if kind == "notifications.channel_saved" {
-		query = strings.Replace(query, "aiosources.activity_message($3)", "'Notification channel saved'", 1)
-	}
-	if kind == "notifications.channel_deleted" {
-		query = strings.Replace(query, "aiosources.activity_message($3)", "'Notification channel deleted'", 1)
-	}
-	if kind == "notifications.alert_sent" {
-		query = strings.Replace(query, "aiosources.activity_message($3)", "'Release alert notification sent'", 1)
-	}
-	if kind == "notifications.alert_failed" {
-		query = strings.Replace(query, "aiosources.activity_message($3)", "'Release alert notification delivery failed'", 1)
-	}
-	if strings.HasPrefix(kind, "network.") {
-		query = `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,run_id,data,service) VALUES($1,$2,$3,aiosources.activity_message($3),$4,$5,aiosources.safe_activity_data($6),'network')`
-	} else if strings.HasPrefix(kind, "maintenance.books_") {
-		query = `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,run_id,data,service) VALUES($1,$2,$3,aiosources.activity_message($3),$4,$5,aiosources.safe_activity_data($6),'openlibrary')`
-	} else if strings.HasPrefix(kind, "maintenance.videos_") {
-		query = `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,run_id,data,service) VALUES($1,$2,$3,aiosources.activity_message($3),$4,$5,aiosources.safe_activity_data($6),'tmdb')`
-	} else if strings.HasPrefix(kind, "maintenance.games_") {
-		query = `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,run_id,data,service) VALUES($1,$2,$3,aiosources.activity_message($3),$4,$5,aiosources.safe_activity_data($6),'igdb')`
-	} else if strings.HasPrefix(kind, "maintenance.software_") {
-		query = `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,run_id,data,service) VALUES($1,$2,$3,aiosources.activity_message($3),$4,$5,aiosources.safe_activity_data($6),'software')`
-	} else if strings.HasPrefix(kind, "maintenance.music_") {
-		query = `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,run_id,data,service) VALUES($1,$2,$3,aiosources.activity_message($3),$4,$5,aiosources.safe_activity_data($6),'musicbrainz')`
-	}
-	_, err = tx.Exec(ctx, query, "activity-"+id, level, kind, providerID, runID, encoded)
 	if err != nil {
 		return databaseError("record service activity", err)
 	}
 	return nil
+}
+
+var activityCustomMessages = map[string]string{
+	"security.public_credentials_changed": "Public credential policy changed",
+	"security.public_trending_enabled":    "Public Trending enabled",
+	"security.public_trending_disabled":   "Public Trending disabled",
+	"security.trusted_user_changed":       "Trusted user account updated",
+	"security.trusted_user_deleted":       "Trusted user account deleted",
+	"catalog.trusted_exported":            "Trusted user catalog exported",
+	"catalog.trusted_failed":              "Trusted user catalog export failed",
+	"storage.database_exported":           "Database backup exported",
+	"storage.database_imported":           "Database backup restored",
+	"notifications.channel_saved":         "Notification channel saved",
+	"notifications.channel_deleted":       "Notification channel deleted",
+	"notifications.alert_sent":            "Release alert notification sent",
+	"notifications.alert_failed":          "Release alert notification delivery failed",
+}
+
+var activityServicePrefixes = []struct {
+	prefix  string
+	service string
+}{
+	{prefix: "network.", service: "network"},
+	{prefix: "maintenance.books_", service: "openlibrary"},
+	{prefix: "maintenance.videos_", service: "tmdb"},
+	{prefix: "maintenance.games_", service: "igdb"},
+	{prefix: "maintenance.software_", service: "software"},
+	{prefix: "maintenance.music_", service: "musicbrainz"},
+}
+
+func activityServiceForKind(kind string) string {
+	for _, entry := range activityServicePrefixes {
+		if strings.HasPrefix(kind, entry.prefix) {
+			return entry.service
+		}
+	}
+	return ""
 }

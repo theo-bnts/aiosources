@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -86,7 +87,7 @@ func sendDiscord(ctx context.Context, client *http.Client, opts Options, channel
 		if msg.ExtraMatches == 1 {
 			desc += "\n\n+1 other matching release"
 		} else if msg.ExtraMatches > 1 {
-			desc += "\n\n+" + itoa(msg.ExtraMatches) + " other matching releases"
+			desc += "\n\n+" + strconv.Itoa(msg.ExtraMatches) + " other matching releases"
 		}
 		embed.Description = truncateRunes(strings.TrimSpace(desc), 2048)
 		if sz := FormatSize(msg.ReleaseSize); sz != "" {
@@ -124,18 +125,4 @@ func truncateRunes(s string, max int) string {
 		return string(r[:max])
 	}
 	return string(r[:max-1]) + "…"
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var digits [20]byte
-	i := len(digits)
-	for n > 0 {
-		i--
-		digits[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(digits[i:])
 }

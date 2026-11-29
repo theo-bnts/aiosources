@@ -1,14 +1,9 @@
-import { ArrowClockwiseIcon, FloppyDiskIcon, ArrowSquareOutIcon } from '@phosphor-icons/react'
+import { ArrowSquareOutIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import {
-  api,
-  commitRevisionQueryData,
-  isRevisionConflict,
-  LIVE_REFRESH_INTERVAL,
-  queryClient,
-} from '@/lib/api'
+import { api, isRevisionConflict, LIVE_REFRESH_INTERVAL, queryClient } from '@/lib/api'
+import { useRevisionSave } from '@/lib/use-revision-mutation'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { routes } from '@/lib/routes'
 import { Button } from '@/components/ui/button'
@@ -18,7 +13,7 @@ import { ErrorNotice, Loading } from '@/components/common'
 import { CredentialPolicyControls } from './credential-policy-controls'
 import { AccessPermissions } from './access-permissions'
 import { Disclosure } from './ui/disclosure'
-import { FormStatus } from '@/components/form-status'
+import { RevisionFormFooter } from '@/components/revision-form-footer'
 type Access = {
   revision: number
   enabled: boolean
@@ -72,20 +67,13 @@ export function PublicAccessSettings() {
     save.reset()
     review.reset()
   }
-  const save = useMutation({
-    mutationFn: (value: Access) =>
-      api('/public-access', { method: 'PUT', body: JSON.stringify(value) }),
-    onMutate: () => queryClient.cancelQueries({ queryKey: ['public-access'] }),
-    onSuccess: async (_result, submitted) => {
-      await commitRevisionQueryData(['public-access'], {
-        ...submitted,
-        revision: submitted.revision + 1,
-      })
-      setDraft(undefined)
-      await queryClient.invalidateQueries({ queryKey: ['public-access'] })
-      await queryClient.invalidateQueries({ queryKey: ['public-config'] })
-      await queryClient.invalidateQueries({ queryKey: ['public-catalog-policy'] })
-    },
+  const save = useRevisionSave<Access>({
+    queryKey: ['public-access'],
+    path: '/public-access',
+    revisionOf: (value) => value.revision,
+    nextData: (_result, submitted) => ({ ...submitted, revision: submitted.revision + 1 }),
+    extraInvalidateKeys: [['public-config'], ['public-catalog-policy']],
+    onCommitted: () => setDraft(undefined),
   })
   const review = useMutation({
     mutationFn: () => api<Access>('/public-access'),
@@ -158,7 +146,7 @@ export function PublicAccessSettings() {
         if (dirty && current && !conflict && !busy) save.mutate(current)
       }}
     >
-      <ErrorNotice error={query.error || save.error || review.error} />
+      <ErrorNotice error={query.error} retry={() => void query.refetch()} />
       {query.isPending ? (
         <Loading />
       ) : (
@@ -195,39 +183,31 @@ export function PublicAccessSettings() {
                 disabled={busy || !current.enabled}
               />
             </Disclosure>
-            {conflict && (
-              <div className="notice notice-warning space-y-3" role="status">
-                <p>
-                  Public access was changed elsewhere. Review the latest settings before saving.
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => review.mutate()}
-                >
-                  <ArrowClockwiseIcon aria-hidden="true" />
-                  {review.isPending ? 'Loading latest settings…' : 'Load latest settings'}
-                </Button>
-              </div>
-            )}
-            <div className="flex flex-wrap items-center gap-3">
-              <Button type="submit" disabled={!dirty || conflict || busy}>
-                <FloppyDiskIcon aria-hidden="true" />
-                {save.isPending ? 'Saving…' : 'Save'}
-              </Button>
-              {query.data?.enabled && (
-                <Button variant="outline" asChild>
-                  <Link to={routes.public.base}>
-                    <ArrowSquareOutIcon aria-hidden="true" />
-                    Open public homepage
-                  </Link>
-                </Button>
-              )}
-              {(dirty || save.isPending || save.isSuccess) && (
-                <FormStatus dirty={dirty} saving={save.isPending} saved={save.isSuccess} />
-              )}
-            </div>
+            <ErrorNotice error={review.error} />
+            <RevisionFormFooter
+              conflict={conflict}
+              conflictMessage="Public access was changed elsewhere. Review the latest settings before saving."
+              reloadLabel="Load latest settings"
+              reloadingLabel="Loading latest settings…"
+              reloading={review.isPending}
+              onReload={() => review.mutate()}
+              error={save.error}
+              dirty={dirty}
+              saving={save.isPending}
+              saved={save.isSuccess}
+              busy={busy}
+              showStatusAlways={false}
+              extraActions={
+                query.data?.enabled ? (
+                  <Button variant="outline" asChild>
+                    <Link to={routes.public.base}>
+                      <ArrowSquareOutIcon aria-hidden="true" />
+                      Open public homepage
+                    </Link>
+                  </Button>
+                ) : undefined
+              }
+            />
           </>
         )
       )}
