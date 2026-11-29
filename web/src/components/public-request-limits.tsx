@@ -1,13 +1,11 @@
 import { useState } from 'react'
-import { FloppyDiskIcon, XIcon } from '@phosphor-icons/react'
 import { isRevisionConflict } from '@/lib/api'
 import { isWholeNumberString } from '@/lib/format'
 import { useNetworkSettings, useSaveNetwork } from '@/lib/network-settings'
 import type { NetworkSettings, PublicLimits } from '@/lib/network-types'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { ErrorNotice, Loading } from '@/components/common'
-import { FormStatus } from '@/components/form-status'
-import { Button } from '@/components/ui/button'
+import { RevisionFormFooter } from '@/components/revision-form-footer'
 import { Disclosure } from '@/components/ui/disclosure'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -131,6 +129,9 @@ export function PublicRequestLimitsPanel() {
                     step={1}
                     required
                     disabled={save.isPending || !values[key].enabled}
+                    aria-invalid={
+                      values[key].enabled && !isWholeNumberString(values[key].value, 1, max)
+                    }
                     value={values[key].enabled ? values[key].value : ''}
                     placeholder={values[key].enabled ? undefined : 'Unlimited'}
                     onChange={(event) =>
@@ -140,41 +141,22 @@ export function PublicRequestLimitsPanel() {
                 </div>
               ))}
             </div>
-            {conflict && (
-              <p className="notice notice-warning" role="status">
-                Settings changed elsewhere. Your draft is preserved; reload the saved settings
-                before saving.
-              </p>
-            )}
-            <ErrorNotice error={save.error} />
-            <div className="toolbar">
-              <Button type="submit" disabled={!dirty || invalid || conflict || save.isPending}>
-                <FloppyDiskIcon aria-hidden="true" />
-                {save.isPending ? 'Saving…' : 'Save'}
-              </Button>
-              <FormStatus
-                dirty={dirty}
-                saving={save.isPending}
-                saved={save.isSuccess}
-                message={
-                  dirty && invalid ? 'Enter whole numbers within the allowed ranges.' : undefined
-                }
-              />
-              {conflict && (
-                <Button
-                  type="button"
-                  variant="warning"
-                  disabled={save.isPending}
-                  onClick={() => {
-                    setDraft(null)
-                    save.reset()
-                  }}
-                >
-                  <XIcon aria-hidden="true" />
-                  Discard changes and reload
-                </Button>
-              )}
-            </div>
+            <RevisionFormFooter
+              conflict={conflict}
+              conflictMessage="Settings changed elsewhere. Your draft is preserved; reload the saved settings before saving."
+              reloadLabel="Discard changes and reload"
+              reloadInToolbar
+              onReload={() => {
+                setDraft(null)
+                save.reset()
+              }}
+              error={save.error}
+              dirty={dirty}
+              invalid={invalid}
+              invalidMessage="Enter whole numbers within the allowed ranges."
+              saving={save.isPending}
+              saved={save.isSuccess}
+            />
           </form>
         )
       )}

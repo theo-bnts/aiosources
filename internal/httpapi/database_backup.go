@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"os"
@@ -51,9 +52,12 @@ type databaseBackupController struct {
 	mu            sync.Mutex
 	exports       int
 	uploading     bool
+	shuttingDown  bool
 	restore       model.DatabaseRestoreState
 	schemaSwapped bool
 	activeSession *restoreAuthSnapshot
+	restoreCancel context.CancelFunc
+	wg            sync.WaitGroup
 }
 
 func (c *databaseBackupController) isSchemaSwapped() bool {
@@ -110,7 +114,7 @@ func (c *databaseBackupController) releaseExport() {
 func (c *databaseBackupController) reserveUpload() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.uploading || c.restore.Status == "running" || c.exports > 0 {
+	if c.shuttingDown || c.uploading || c.restore.Status == "running" || c.exports > 0 {
 		return false
 	}
 	c.uploading = true
@@ -123,11 +127,17 @@ func (c *databaseBackupController) cancelUpload() {
 	c.mu.Unlock()
 }
 
-func (c *databaseBackupController) startRestore(filename string, size int64, snap *restoreAuthSnapshot) model.DatabaseRestoreState {
+func (c *databaseBackupController) startRestore(filename string, size int64, snap *restoreAuthSnapshot, cancel context.CancelFunc) (model.DatabaseRestoreState, bool) {
 	now := time.Now().UTC()
 	c.mu.Lock()
+	if c.shuttingDown {
+		c.uploading = false
+		c.mu.Unlock()
+		return model.DatabaseRestoreState{}, false
+	}
 	c.uploading = false
 	c.activeSession = snap
+	c.restoreCancel = cancel
 	c.restore = model.DatabaseRestoreState{
 		Status:    "running",
 		Phase:     "stopping",
@@ -136,8 +146,9 @@ func (c *databaseBackupController) startRestore(filename string, size int64, sna
 		StartedAt: &now,
 	}
 	state := c.restore
+	c.wg.Add(1)
 	c.mu.Unlock()
-	return state
+	return state, true
 }
 
 func (c *databaseBackupController) setPhase(phase string) {
@@ -154,6 +165,7 @@ func (c *databaseBackupController) finishRestore(err error) {
 	c.uploading = false
 	c.schemaSwapped = false
 	c.activeSession = nil
+	c.restoreCancel = nil
 	c.restore.Phase = ""
 	c.restore.FinishedAt = &now
 	if err == nil {
@@ -164,6 +176,29 @@ func (c *databaseBackupController) finishRestore(err error) {
 		c.restore.Error = userFacingBackupError(err)
 	}
 	c.mu.Unlock()
+}
+
+// shutdown cancels any in-flight database restore and waits until rollback and
+// maintenance cleanup finish before the process closes its database pools.
+func (c *databaseBackupController) shutdown(ctx context.Context) error {
+	c.mu.Lock()
+	c.shuttingDown = true
+	cancel := c.restoreCancel
+	c.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	done := make(chan struct{})
+	go func() {
+		c.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (c *databaseBackupController) snapshot() (exports int, restore model.DatabaseRestoreState) {
@@ -491,9 +526,15 @@ func (s *server) importDatabaseBackup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	filename := sanitizeUploadedFilename(r.Header.Get(databaseFilenameHeader))
-	restoreState := s.backup.startRestore(filename, written, snap)
+	restoreCtx, cancel := context.WithTimeout(context.Background(), 4*time.Hour)
+	restoreState, ok := s.backup.startRestore(filename, written, snap, cancel)
+	if !ok {
+		cancel()
+		writeError(w, http.StatusServiceUnavailable, "The server is shutting down")
+		return
+	}
 	started = true
-	go s.runDatabaseRestore(stagedPath, stagingDir, snap)
+	go s.runDatabaseRestore(restoreCtx, cancel, stagedPath, stagingDir, snap)
 
 	exports, _ := s.backup.snapshot()
 	writeJSON(w, http.StatusAccepted, model.DatabaseBackupStatus{
@@ -504,17 +545,28 @@ func (s *server) importDatabaseBackup(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *server) runDatabaseRestore(stagedPath, stagingDir string, snap *restoreAuthSnapshot) {
-	defer func() { _ = os.Remove(stagedPath) }()
-
-	restoreCtx, cancel := context.WithTimeout(context.Background(), 4*time.Hour)
+func (s *server) runDatabaseRestore(restoreCtx context.Context, cancel context.CancelFunc, stagedPath, stagingDir string, snap *restoreAuthSnapshot) {
+	defer s.backup.wg.Done()
 	defer cancel()
+	defer func() { _ = os.Remove(stagedPath) }()
 
 	var resumeJobs func(context.Context, bool)
 	var resumeAIO func(context.Context, bool)
 	restored := false
+	finished := false
+	finish := func(err error) {
+		if finished {
+			return
+		}
+		finished = true
+		s.backup.finishRestore(err)
+	}
 
 	defer func() {
+		if recovered := recover(); recovered != nil {
+			slog.Error("Database restore panicked", "panic_type", fmt.Sprintf("%T", recovered))
+			finish(errors.New("Database restore failed unexpectedly. The previous database was preserved."))
+		}
 		resumeCtx, resumeCancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer resumeCancel()
 		if resumeAIO != nil {
@@ -536,7 +588,7 @@ func (s *server) runDatabaseRestore(stagedPath, stagingDir string, snap *restore
 		var err error
 		resumeJobs, err = s.options.Jobs.PauseForDatabaseMaintenance()
 		if err != nil {
-			s.backup.finishRestore(err)
+			finish(err)
 			return
 		}
 	}
@@ -546,7 +598,7 @@ func (s *server) runDatabaseRestore(stagedPath, stagingDir string, snap *restore
 		resumeAIO, err = s.options.AIOSource.PauseForDatabaseMaintenance(pauseCtx)
 		pauseCancel()
 		if err != nil {
-			s.backup.finishRestore(err)
+			finish(err)
 			return
 		}
 	}
@@ -566,12 +618,12 @@ func (s *server) runDatabaseRestore(stagedPath, stagingDir string, snap *restore
 		},
 	})
 	if err != nil {
-		s.backup.finishRestore(err)
+		finish(err)
 		return
 	}
 
 	restored = true
-	s.backup.finishRestore(nil)
+	finish(nil)
 }
 
 type streamingBackupWriter struct {

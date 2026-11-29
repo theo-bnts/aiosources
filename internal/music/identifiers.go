@@ -256,29 +256,7 @@ func ImportTypes(values []string) ([]string, bool) {
 // ImportLanguages validates ISO 639-1/639-3 language codes consistently with
 // Open Library language filtering.
 func ImportLanguages(values []string) ([]string, bool) {
-	if len(values) > 30 {
-		return nil, false
-	}
-	out := []string{}
-	for _, value := range values {
-		if value == "" || len(value) > 3 {
-			return nil, false
-		}
-		tag, err := language.Parse(value)
-		if err != nil || tag == language.Und {
-			return nil, false
-		}
-		base, _ := tag.Base()
-		code := base.String()
-		if code == "und" || (len(code) != 2 && len(code) != 3) {
-			return nil, false
-		}
-		if !slices.Contains(out, code) {
-			out = append(out, code)
-		}
-	}
-	slices.Sort(out)
-	return out, true
+	return model.ImportLanguages(values)
 }
 
 // NormalizeLanguage converts a MusicBrainz ISO 639-1 or ISO 639-3 code into

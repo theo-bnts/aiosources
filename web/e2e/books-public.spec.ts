@@ -110,9 +110,11 @@ test('public books use the same title and file controls without administration o
   })
   const visitor = await context.newPage()
   try {
-    await visitor.goto('/public/search')
+    await visitor.goto('/public/debrid')
     await visitor.getByLabel('TorBox API key', { exact: true }).fill('synthetic-book-visitor-key')
-    await visitor.getByRole('button', { name: 'Start searching', exact: true }).click()
+    await visitor.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(visitor.getByText('Changes saved.', { exact: true })).toBeVisible()
+    await visitor.goto('/public/search')
     await visitor.getByLabel('Title, author or identifier', { exact: true }).fill('Morgan Orchard')
     await openDisclosure(visitor, 'Filters')
     await selectMultiple(visitor, 'Type', ['ebook'])

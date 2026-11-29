@@ -49,20 +49,24 @@ class Database:
             self.state = json.loads(self.state_path.read_text())
             if self.state["root"] != str(self.root) or self.state["uid"] != os.getuid():
                 raise ValueError("Performance workspace owner mismatch")
+            self.pg = Path(self.state["pg_bin"])
+            version = subprocess.check_output([str(self.pg / "pg_config"), "--version"], text=True)
+            if not version.startswith("PostgreSQL 18."):
+                raise ValueError("PostgreSQL 18 is required for reproducible performance checks")
         else:
             if any(self.root.iterdir()):
                 raise ValueError("Refusing an unowned performance workspace")
             binary = pg_bin or subprocess.check_output(["pg_config", "--bindir"], text=True).strip()
-            self.state = {"root": str(self.root), "uid": os.getuid(), "token": secrets.token_hex(24), "port": unused_port(), "password": secrets.token_urlsafe(32), "pg_bin": str(Path(binary).resolve())}
+            self.pg = Path(binary).resolve()
+            version = subprocess.check_output([str(self.pg / "pg_config"), "--version"], text=True)
+            if not version.startswith("PostgreSQL 18."):
+                raise ValueError("PostgreSQL 18 is required for reproducible performance checks")
+            self.state = {"root": str(self.root), "uid": os.getuid(), "token": secrets.token_hex(24), "port": unused_port(), "password": secrets.token_urlsafe(32), "pg_bin": str(self.pg)}
             area = Path(tempfile.mkdtemp(prefix="aiosources-performance-pg-"))
             self.state["database_area"] = str(area.resolve())
             private_json(area / "owner.json", {"token": self.state["token"], "uid": os.getuid()})
             private_json(self.state_path, self.state)
         self.root.chmod(0o700)
-        self.pg = Path(self.state["pg_bin"])
-        version = subprocess.check_output([str(self.pg / "pg_config"), "--version"], text=True)
-        if not version.startswith("PostgreSQL 18."):
-            raise ValueError("PostgreSQL 18 is required for reproducible performance checks")
         if not self.state.get("database_area"):
             raise ValueError("Prepare a fresh performance workspace with the current runner")
         area = Path(self.state["database_area"])
@@ -93,10 +97,11 @@ class Database:
         if not self.data.exists():
             if (self.root / "prepared.json").exists():
                 raise ValueError("The retained temporary database is missing; prepare a new snapshot")
-            password_file = self.root / "init-password"
-            password_file.write_text(self.state["password"])
-            password_file.chmod(0o600)
+            descriptor, temporary = tempfile.mkstemp(prefix=".init-password-", dir=self.root)
+            password_file = Path(temporary)
             try:
+                with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+                    output.write(self.state["password"])
                 self.command(["initdb", "-D", self.data, "-U", "performance_owner", "--pwfile", password_file, "--auth=scram-sha-256", "--encoding=UTF8", "--no-locale"])
             finally:
                 password_file.unlink(missing_ok=True)

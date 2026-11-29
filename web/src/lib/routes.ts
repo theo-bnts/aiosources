@@ -135,6 +135,7 @@ export const routes = {
   },
   public: {
     base: '/public',
+    debrid: '/public/debrid',
     trending: '/public/browse/trending',
     search: '/public/browse/search',
     searchTorrents: '/public/browse/search/torrents',
@@ -145,6 +146,7 @@ export const routes = {
   },
   trusted: {
     base: '/trusted',
+    debrid: '/trusted/debrid',
     trending: '/trusted/browse/trending',
     search: '/trusted/browse/search',
     searchTorrents: '/trusted/browse/search/torrents',

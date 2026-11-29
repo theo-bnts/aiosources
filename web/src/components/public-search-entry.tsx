@@ -1,5 +1,6 @@
+import { CloudCheckIcon } from '@phosphor-icons/react'
 import { Suspense, useMemo } from 'react'
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { usePublicCredential } from '@/lib/public-credentials'
 import { randomID } from '@/lib/random-id'
 import { PublicSearchContext } from '@/lib/public-search'
@@ -10,10 +11,9 @@ import {
   CatalogTorrentsPage,
   CatalogTrendingPage,
 } from '@/lib/route-prefetch'
+import { Button } from './ui/button'
 import { Loading } from './common'
-import { Disclosure } from './ui/disclosure'
-import { PublicCredentialsForm } from './public-credentials-form'
-import { PublicAnnounceFields, type PublicInfo } from './public-connection-fields'
+import type { PublicInfo } from './public-connection-fields'
 
 export function PublicSearchEntry({ info }: { info: PublicInfo }) {
   const saved = usePublicCredential(info.credential_scope)
@@ -35,56 +35,41 @@ export function PublicSearchEntry({ info }: { info: PublicInfo }) {
   const r = visitorRoutes(info.trusted ? '/trusted' : '/public')
   const id = new RegExp(`^${r.search}/([0-9]+)$`).exec(location.pathname)?.[1]
   const isTrending = location.pathname === r.trending
-  const form = (
-    <PublicCredentialsForm
-      info={info}
-      connection="search"
-      submitLabel={
-        info.use_instance_debrid
-          ? 'Save'
-          : configuration
-            ? 'Update services'
-            : isTrending
-              ? 'Start browsing'
-              : 'Start searching'
-      }
-    >
-      <PublicAnnounceFields
-        sources={info.private_sources ?? []}
-        pending={false}
-        scope={info.credential_scope}
-      />
-    </PublicCredentialsForm>
+  const credential = saved?.credential ?? ''
+  const contextValue = useMemo(
+    () => ({
+      trusted: info.trusted,
+      configuration,
+      credential,
+      scope,
+      info,
+    }),
+    [info, configuration, credential, scope],
   )
   if (!canSearch)
     return (
       <div className="page max-w-4xl">
         <section className="section-card">
           <h2 className="section-title">Connect your debrid services</h2>
-          {form}
+          <p className="text-sm text-muted-foreground">
+            Add at least one debrid API key in Debrid to{' '}
+            {isTrending ? 'browse trending titles' : 'search the catalog'} and download releases.
+            Your keys stay encrypted on this browser and are shared across tabs.
+          </p>
+          <div>
+            <Button asChild>
+              <Link to={r.debrid}>
+                <CloudCheckIcon aria-hidden="true" />
+                Configure Debrid
+              </Link>
+            </Button>
+          </div>
         </section>
       </div>
     )
   return (
-    <PublicSearchContext
-      value={{
-        trusted: info.trusted,
-        configuration,
-        credential: saved?.credential ?? '',
-        scope,
-        info,
-      }}
-    >
+    <PublicSearchContext value={contextValue}>
       <div className="page">
-        {(!info.use_instance_debrid || Boolean(info.private_sources?.length)) && (
-          <section className="section-card">
-            {info.use_instance_debrid ? (
-              form
-            ) : (
-              <Disclosure title="Debrid services">{form}</Disclosure>
-            )}
-          </section>
-        )}
         <Suspense fallback={<Loading label={isTrending ? 'Loading Trending' : 'Loading Search'} />}>
           {isTrending ? (
             <CatalogTrendingPage />

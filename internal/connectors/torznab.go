@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -339,15 +340,7 @@ func (c *torznabConnector) Fetch(ctx context.Context, checkpoint json.RawMessage
 		page.FallbackFingerprint = hex.EncodeToString(digest[:])
 	}
 	fail := func(err error, reasons ...string) (model.Page, error) {
-		failure := safeFailure(err, "parse")
-		page.Error = failure.Error()
-		page.Metadata["failure_code"] = FailureCode(failure)
-		if len(reasons) > 0 && FailureReasonMessage(reasons[0]) != "" {
-			page.Metadata["failure_reason"] = reasons[0]
-			page.Error = FailureReasonMessage(reasons[0])
-		}
-		SanitizeFailureDiagnostics(page.Metadata)
-		return page, failure
+		return failPage(page, err, reasons...)
 	}
 	if err != nil {
 		// The SDK returns parsed numeric context with its typed pagination
@@ -357,7 +350,7 @@ func (c *torznabConnector) Fetch(ctx context.Context, checkpoint json.RawMessage
 				page.Metadata["expected_position"], page.Metadata["actual_position"] = state.Offset, raw.Page.Offset
 				return fail(err, "position_mismatch")
 			}
-			if len(raw.Items) > int(^uint(0)>>1)-state.Offset {
+			if len(raw.Items) > math.MaxInt-state.Offset {
 				return fail(err, "pagination_overflow")
 			}
 			if !c.advisoryTotals && raw.Page.Total != nil && state.Offset+len(raw.Items) > *raw.Page.Total {
@@ -384,7 +377,7 @@ func (c *torznabConnector) Fetch(ctx context.Context, checkpoint json.RawMessage
 	if next.Total != nil {
 		page.Metadata["total"] = *next.Total
 	}
-	if len(raw.Items) > int(^uint(0)>>1)-state.Offset {
+	if len(raw.Items) > math.MaxInt-state.Offset {
 		return fail(errors.New("Torznab pagination offset overflow"), "pagination_overflow")
 	}
 	next.Offset += len(raw.Items)
@@ -415,17 +408,11 @@ func (c *torznabConnector) Fetch(ctx context.Context, checkpoint json.RawMessage
 			}
 			ids = append(ids, record.SourceID)
 		}
-		for start := 0; allKnown && start < len(ids); start += 100 {
-			batch := ids[start:min(start+100, len(ids))]
-			known, err := c.knownIDs(ctx, batch)
+		if allKnown {
+			var err error
+			allKnown, err = allIDsKnown(ctx, c.knownIDs, ids)
 			if err != nil {
 				return fail(err)
-			}
-			for _, id := range batch {
-				if !known[id] {
-					allKnown = false
-					break
-				}
 			}
 		}
 		if allKnown {

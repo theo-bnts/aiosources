@@ -1,6 +1,7 @@
 import { InfoTip } from '@/components/ui/info-tip'
-import { LinkIcon, EraserIcon } from '@phosphor-icons/react'
+import { LinkIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api, ApiError } from '@/lib/api'
 import {
   usePublicCredential,
@@ -10,6 +11,7 @@ import {
   type PublicCredential,
 } from '@/lib/public-credentials'
 import { parseHttpEndpoint } from '@/lib/connection-options'
+import { visitorRoutes } from '@/lib/routes'
 import { torznabPreferenceKey, torznabPreferenceError } from '@/lib/torznab-preferences'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -20,8 +22,7 @@ import { ErrorNotice } from '@/components/common'
 import { TorznabFilters, type TorznabOptions } from '@/components/torznab-filters'
 import { ResultSorting } from '@/components/result-controls'
 import {
-  PublicAnnounceFields,
-  clearPublicCredentials,
+  hasVisitorPersonalAnnounces,
   pruneVisitorOptions,
   useRequestController,
   useSessionExpired,
@@ -36,12 +37,12 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
   const [error, setError] = useState<unknown>()
   const request = useRequestController()
   const connectionCredential = useRef('')
-  const formRef = useRef<HTMLFormElement>(null)
+  const r = visitorRoutes(info.trusted ? '/trusted' : '/public')
+  const showAnnounceLink = hasVisitorPersonalAnnounces(info)
   useSessionExpired(() => {
     request.current?.abort()
     setPending(false)
     setConnection(undefined)
-    if (formRef.current) clearPublicCredentials(formRef.current)
   })
   useEffect(() => {
     if ((saved?.credential ?? '') !== connectionCredential.current) setConnection(undefined)
@@ -61,18 +62,8 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
     )
     if (next) setOptions(next)
   }, [info.sources, info.private_sources, options])
-  async function create(form: HTMLFormElement) {
+  async function create() {
     if (request.current) return
-    const values = new FormData(form),
-      announces: Record<string, string> = {}
-    for (const source of info.private_sources ?? []) {
-      const value = String(values.get(`announce:${source.id}`) ?? '').trim()
-      if (value) announces[source.id] = value
-    }
-    const removedAnnounces = values
-      .getAll('remove_announce')
-      .map(String)
-      .filter((id) => !announces[id])
     const controller = new AbortController()
     request.current = controller
     setPending(true)
@@ -86,9 +77,8 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
           cache: 'no-store',
           body: JSON.stringify({
             options,
-            announces,
+            announces: {},
             ...(saved ? { credential: saved.credential } : {}),
-            ...(removedAnnounces.length ? { remove_announces: removedAnnounces } : {}),
           }),
           signal: controller.signal,
         },
@@ -112,9 +102,6 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
         setError(e)
       }
     } finally {
-      for (const key of Object.keys(announces)) delete announces[key]
-      for (const key of [...values.keys()]) values.delete(key)
-      clearPublicCredentials(form)
       if (request.current === controller) request.current = null
       if (!controller.signal.aborted) setPending(false)
     }
@@ -129,11 +116,10 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
       <section className="section-card">
         <h2 className="section-title">Create a Torznab connection</h2>
         <form
-          ref={formRef}
           className="space-y-5"
           onSubmit={(e) => {
             e.preventDefault()
-            void create(e.currentTarget)
+            void create()
           }}
         >
           <fieldset disabled={pending} className="space-y-5">
@@ -152,18 +138,22 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
               sources={Boolean(info.sources)}
               defaultOrder="newest first"
             />
-            <PublicAnnounceFields
-              sources={info.private_sources ?? []}
-              pending={pending}
-              torznab
-              scope={info.credential_scope}
-            />
           </fieldset>
           <div className="flex items-start gap-1.5 text-sm text-muted-foreground">
             <p>
               {info.use_instance_announces
                 ? 'Private downloads use the instance’s announce URLs.'
-                : 'Private sources without your own announce URL are limited to known cached results.'}
+                : saved?.announces?.length
+                  ? `Using ${saved.announces.length} saved private source ${saved.announces.length === 1 ? 'announce' : 'announces'}.`
+                  : 'Private sources without your own announce URL are limited to known cached results.'}
+              {showAnnounceLink && (
+                <>
+                  {' '}
+                  <Link className="data-link" to={r.debrid}>
+                    Manage in Debrid
+                  </Link>
+                </>
+              )}
             </p>
             <InfoTip label="Cache services">
               Availability uses the shared cache already known by this instance. Configure debrid
@@ -181,21 +171,6 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
               <LinkIcon aria-hidden="true" />
               {pending ? 'Creating connection…' : 'Create connection link'}
             </Button>
-            {saved && (
-              <Button
-                type="button"
-                variant="warning"
-                disabled={pending}
-                onClick={() => {
-                  if (formRef.current) clearPublicCredentials(formRef.current)
-                  forgetPublicCredential(undefined, info.credential_scope)
-                  setError(undefined)
-                }}
-              >
-                <EraserIcon aria-hidden="true" />
-                Forget saved credentials
-              </Button>
-            )}
           </div>
         </form>
       </section>

@@ -20,6 +20,7 @@ export class ApiError extends Error {
 export class ConnectionError extends ApiError {
   constructor(message: string) {
     super(0, message)
+    this.name = 'ConnectionError'
   }
 }
 
@@ -95,13 +96,56 @@ function checkSessionExpiry() {
   return sessionCheck
 }
 
-async function checkedResponse(path: string, init: RequestInit = {}) {
+function assertApiPath(path: string) {
   if (!path.startsWith('/') || path.startsWith('//')) {
     throw new ApiError(0, 'Invalid API request path.')
   }
+}
+
+function parseErrorPayload(value: unknown): {
+  error?: string
+  details?: string[]
+  code?: string
+} {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const fields = value as Record<string, unknown>
+  return {
+    error: typeof fields.error === 'string' ? fields.error : undefined,
+    code: typeof fields.code === 'string' ? fields.code : undefined,
+    details: Array.isArray(fields.details)
+      ? fields.details.filter((item): item is string => typeof item === 'string')
+      : [],
+  }
+}
+
+function buildApiError(
+  path: string,
+  status: number,
+  payload: { error?: string; details?: string[]; code?: string },
+): ApiError {
+  if (
+    status === 401 &&
+    path !== '/login' &&
+    path !== '/trusted/login' &&
+    !path.startsWith('/public/')
+  ) {
+    void checkSessionExpiry()
+  }
+  if (status === 403 && !path.startsWith('/public/')) {
+    void queryClient.invalidateQueries({ queryKey: ['session'] })
+  }
+  const fallback =
+    status === 403
+      ? 'The security session must be refreshed. Try again after refreshing.'
+      : `The request failed (HTTP ${status}).`
+  return new ApiError(status, payload.error || fallback, payload.details ?? [], payload.code)
+}
+
+async function checkedResponse(path: string, init: RequestInit = {}) {
+  assertApiPath(path)
   const method = (init.method ?? 'GET').toUpperCase()
   const headers = new Headers(init.headers)
-  if (init.body) headers.set('Content-Type', 'application/json')
+  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   if (!['GET', 'HEAD'].includes(method) && csrfToken) headers.set('X-CSRF-Token', csrfToken)
   let response: Response
   try {
@@ -113,41 +157,12 @@ async function checkedResponse(path: string, init: RequestInit = {}) {
   if (!response.ok) {
     let payload: { error?: string; details?: string[]; code?: string } = {}
     try {
-      const value: unknown = await response.json()
-      if (value && typeof value === 'object' && !Array.isArray(value)) {
-        const fields = value as Record<string, unknown>
-        payload = {
-          error: typeof fields.error === 'string' ? fields.error : undefined,
-          code: typeof fields.code === 'string' ? fields.code : undefined,
-          details: Array.isArray(fields.details)
-            ? fields.details.filter((item): item is string => typeof item === 'string')
-            : [],
-        }
-      }
+      payload = parseErrorPayload(await response.json())
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') throw error
       /* A proxy may return a non-JSON error. */
     }
-    if (
-      response.status === 401 &&
-      path !== '/login' &&
-      path !== '/trusted/login' &&
-      !path.startsWith('/public/')
-    ) {
-      void checkSessionExpiry()
-    }
-    if (response.status === 403 && !path.startsWith('/public/'))
-      void queryClient.invalidateQueries({ queryKey: ['session'] })
-    const fallback =
-      response.status === 403
-        ? 'The security session must be refreshed. Try again after refreshing.'
-        : `The request failed (HTTP ${response.status}).`
-    throw new ApiError(
-      response.status,
-      payload.error || fallback,
-      payload.details ?? [],
-      payload.code,
-    )
+    throw buildApiError(path, response.status, payload)
   }
   return response
 }
@@ -198,8 +213,10 @@ export function uploadBinary<T>(
     signal?: AbortSignal
   } = {},
 ): Promise<T> {
-  if (!path.startsWith('/') || path.startsWith('//')) {
-    return Promise.reject(new ApiError(0, 'Invalid API request path.'))
+  try {
+    assertApiPath(path)
+  } catch (error) {
+    return Promise.reject(error)
   }
   return new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest()
@@ -238,27 +255,11 @@ export function uploadBinary<T>(
       if (status < 200 || status >= 300) {
         let payload: { error?: string; details?: string[]; code?: string } = {}
         try {
-          const value: unknown = JSON.parse(text)
-          if (value && typeof value === 'object' && !Array.isArray(value)) {
-            const fields = value as Record<string, unknown>
-            payload = {
-              error: typeof fields.error === 'string' ? fields.error : undefined,
-              code: typeof fields.code === 'string' ? fields.code : undefined,
-              details: Array.isArray(fields.details)
-                ? fields.details.filter((item): item is string => typeof item === 'string')
-                : [],
-            }
-          }
+          payload = parseErrorPayload(JSON.parse(text))
         } catch {
           /* A proxy may return a non-JSON error. */
         }
-        if (status === 401) void checkSessionExpiry()
-        if (status === 403) void queryClient.invalidateQueries({ queryKey: ['session'] })
-        const fallback =
-          status === 403
-            ? 'The security session must be refreshed. Try again after refreshing.'
-            : `The request failed (HTTP ${status}).`
-        reject(new ApiError(status, payload.error || fallback, payload.details ?? [], payload.code))
+        reject(buildApiError(path, status, payload))
         return
       }
       if (status === 204) {
@@ -347,6 +348,11 @@ async function invalidateData(cancelRefetch: boolean) {
       'public-catalog-policy',
       'trusted-users',
       'identification-review',
+      'alerts',
+      'notification-channels',
+      'trusted-alerts',
+      'trusted-notification-channels',
+      'settings-search-entities',
     ].map((key) =>
       queryClient.invalidateQueries(
         {
@@ -401,15 +407,25 @@ export function isRevisionConflict(
   )
 }
 
+export async function commitRevisionQueryData<T extends { revision: number }>(
+  queryKey: readonly unknown[],
+  next: T,
+): Promise<T>
 export async function commitRevisionQueryData<T>(
   queryKey: readonly unknown[],
   next: T,
-  revisionOf: (value: T) => number = (value) => (value as { revision: number }).revision,
+  revisionOf: (value: T) => number,
+): Promise<T>
+export async function commitRevisionQueryData<T>(
+  queryKey: readonly unknown[],
+  next: T,
+  revisionOf?: (value: T) => number,
 ): Promise<T> {
+  const readRevision = revisionOf ?? ((value: T) => (value as { revision: number }).revision)
   await queryClient.cancelQueries({ queryKey })
   let committed = next
   queryClient.setQueryData<T>(queryKey, (current) => {
-    committed = current && revisionOf(current) > revisionOf(next) ? current : next
+    committed = current && readRevision(current) > readRevision(next) ? current : next
     return committed
   })
   return committed

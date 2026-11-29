@@ -194,7 +194,6 @@ function UserEditor({
         },
       )
       if (controller.signal.aborted) return
-      setPassword('')
       await saved()
       close()
     } catch (error) {
@@ -203,6 +202,7 @@ function UserEditor({
       form.delete('password')
       clearPublicCredentials(formElement)
       if (!controller.signal.aborted) {
+        setPassword('')
         setPending(false)
       }
     }

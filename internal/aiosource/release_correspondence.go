@@ -286,9 +286,11 @@ func BuildReleaseCorrespondences(scope, scopeKey string, workID *int64, records 
 	}
 
 	parent := make([]int, n)
+	members := make([][]int, n)
 	memberRule := make([]string, n)
 	for i := range parent {
 		parent[i] = i
+		members[i] = []int{i}
 	}
 	var find func(int) int
 	find = func(x int) int {
@@ -298,26 +300,22 @@ func BuildReleaseCorrespondences(scope, scopeKey string, workID *int64, records 
 		}
 		return x
 	}
-	componentMembers := func(root int) []int {
-		out := []int{}
-		for i := 0; i < n; i++ {
-			if find(i) == root {
-				out = append(out, i)
-			}
-		}
-		return out
-	}
 	// Union all indices in bucket if compatible across already-existing components.
 	unionBucket := func(indices []int, rule string, enforceCompat bool) {
 		if enforceCompat {
 			// Verify pairwise compatibility across the full union of all components touched by this bucket.
 			roots := map[int]bool{}
+			total := 0
 			for _, idx := range indices {
-				roots[find(idx)] = true
+				r := find(idx)
+				if !roots[r] {
+					roots[r] = true
+					total += len(members[r])
+				}
 			}
-			merged := []int{}
+			merged := make([]int, 0, total)
 			for r := range roots {
-				merged = append(merged, componentMembers(r)...)
+				merged = append(merged, members[r]...)
 			}
 			for i := 0; i < len(merged); i++ {
 				for j := i + 1; j < len(merged); j++ {
@@ -331,7 +329,12 @@ func BuildReleaseCorrespondences(scope, scopeKey string, workID *int64, records 
 		for _, idx := range indices {
 			r := find(idx)
 			if r != base {
+				if len(members[base]) < len(members[r]) {
+					base, r = r, base
+				}
 				parent[r] = base
+				members[base] = append(members[base], members[r]...)
+				members[r] = nil
 			}
 			if correspondenceRulePriority(rule) > correspondenceRulePriority(memberRule[idx]) {
 				memberRule[idx] = rule
@@ -415,18 +418,7 @@ func BuildReleaseCorrespondences(scope, scopeKey string, workID *int64, records 
 				continue
 			}
 			// Reject entire bucket on any technical, episode, group or non-multi language conflict.
-			clean := true
-			for i := 0; i < len(eligible) && clean; i++ {
-				for j := i + 1; j < len(eligible); j++ {
-					if !signaturesCompatible(sigs[eligible[i]], sigs[eligible[j]]) {
-						clean = false
-						break
-					}
-				}
-			}
-			if clean {
-				unionBucket(eligible, model.CorrespondenceRuleExactSize, true)
-			}
+			unionBucket(eligible, model.CorrespondenceRuleExactSize, true)
 		}
 
 		// Tier 3: Same work_id + exact canonical release name (>=16 chars with tech marker)
@@ -466,8 +458,7 @@ func BuildReleaseCorrespondences(scope, scopeKey string, workID *int64, records 
 			clean := true
 			for i := 0; i < len(eligible) && clean; i++ {
 				for j := i + 1; j < len(eligible); j++ {
-					a, b := sigs[eligible[i]], sigs[eligible[j]]
-					if !sizesWithinOnePercent(a.Size, b.Size) || !signaturesCompatible(a, b) {
+					if !sizesWithinOnePercent(sigs[eligible[i]].Size, sigs[eligible[j]].Size) {
 						clean = false
 						break
 					}

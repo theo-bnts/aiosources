@@ -348,5 +348,3 @@ func bookFormatKind(format string) string {
 	}
 	return ""
 }
-
-func IsType(s string) bool { return s == "book" || s == "ebook" || s == "audiobook" }

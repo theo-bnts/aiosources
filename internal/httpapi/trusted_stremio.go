@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"context"
-	"errors"
 	"net/http"
 	"time"
 
@@ -29,14 +27,12 @@ func (s *server) registerTrustedStremio(mux *http.ServeMux) {
 			if manifest {
 				budget = min(budget, 5*time.Second)
 			}
-			ctx, cancel := context.WithTimeout(r.Context(), budget)
-			defer cancel()
-			r = r.WithContext(ctx)
-			deadline, _ := ctx.Deadline()
-			if err := http.NewResponseController(w).SetWriteDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
-				respondError(w, err)
+			r, cancel, ok := withWriteTimeout(w, r, budget)
+			if !ok {
 				return
 			}
+			defer cancel()
+			ctx := r.Context()
 			connection, err := s.options.AIOSource.OpenTrustedConnection(ctx, s.connectionOrigin(), "stremio", r.PathValue("configuration"))
 			if err != nil {
 				respondError(w, err)
@@ -55,16 +51,15 @@ func (s *server) registerTrustedStremio(mux *http.ServeMux) {
 			action(w, r, visitor)
 		}
 	}
-	s.registerVisitorStremioRoutes(
-		mux,
-		"/trusted/stremio",
-		"private",
-		"/trusted/connections/stremio",
-		s.connectionOrigin,
-		func(w http.ResponseWriter, _ *http.Request) {
+	s.registerVisitorStremioRoutes(mux, visitorStremioConfig{
+		prefix:          "/trusted/stremio",
+		historyOrigin:   "private",
+		configureTarget: "/trusted/connections/stremio",
+		originFn:        s.connectionOrigin,
+		onInvalidStream: func(w http.ResponseWriter, _ *http.Request) {
 			respondError(w, model.ErrInvalid)
 		},
-		respondError,
-		protect,
-	)
+		onAuthFail: respondError,
+		protect:    protect,
+	})
 }

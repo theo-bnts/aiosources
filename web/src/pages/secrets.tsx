@@ -15,6 +15,7 @@ import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 
 import { newSecretReference } from '@/lib/secret-reference'
+import { fetchLatestSecret } from '@/lib/secret-vault'
 import { api, ApiError, queryClient } from '@/lib/api'
 import { useDate } from '@/lib/format'
 import type { Items, SecretInfo } from '@/lib/types'
@@ -79,16 +80,12 @@ export default function SecretsPage() {
     },
   })
   const review = useMutation({
-    mutationFn: async (secretName: string) => {
-      const latest = await api<Items<SecretInfo>>('/secrets')
-      const selected = latest.items?.find((secret) => secret.name === secretName)
-      if (!selected)
-        throw new ApiError(404, 'This secret no longer exists. Create a new reference instead.')
-      return { latest, selected }
-    },
-    onSuccess: async ({ latest, selected }) => {
-      await queryClient.cancelQueries({ queryKey: ['secrets'] })
-      queryClient.setQueryData(['secrets'], latest)
+    mutationFn: (secretName: string) =>
+      fetchLatestSecret(
+        secretName,
+        'This secret no longer exists. Create a new reference instead.',
+      ),
+    onSuccess: (selected) => {
       setEditing((current) =>
         current?.rotate && current.name === selected.name
           ? { ...current, revision: selected.revision }

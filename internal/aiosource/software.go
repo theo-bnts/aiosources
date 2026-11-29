@@ -666,23 +666,23 @@ func (s *Service) syncSoftwareNVDIncremental(ctx context.Context, h *operationHi
 			return false, &softwareError{message: "NIST NVD CPE API could not be reached. Check network settings."}
 		}
 		if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
-			res.Body.Close()
+			drainAndClose(res.Body)
 			if apiKey != "" {
 				return false, &softwareError{message: "NIST NVD rejected the configured API key. Check the secret.", retryAt: time.Now().Add(15 * time.Minute)}
 			}
 			return false, errSoftwareIncrementalFallback
 		}
 		if res.StatusCode == http.StatusBadRequest || res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone {
-			res.Body.Close()
+			drainAndClose(res.Body)
 			return false, errSoftwareIncrementalFallback
 		}
 		if res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
 			wait := metadataRetryAfter(res.Header.Get("Retry-After"), 5*time.Minute, time.Now())
-			res.Body.Close()
+			drainAndClose(res.Body)
 			return false, &softwareError{message: "NIST NVD CPE API requested a waiting period. Saved progress is preserved.", retryAt: time.Now().Add(wait)}
 		}
 		if res.StatusCode != http.StatusOK {
-			res.Body.Close()
+			drainAndClose(res.Body)
 			return false, errSoftwareIncrementalFallback
 		}
 		limited := &io.LimitedReader{R: res.Body, N: (64 << 20) + 1}
@@ -726,12 +726,23 @@ func (s *Service) syncSoftwareNVDIncremental(ctx context.Context, h *operationHi
 	return true, nil
 }
 
-func (s *Service) syncSoftwareWinGet(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, syncMeta *store.SoftwareSyncMeta, markImporting func() error) (bool, error) {
-	if err := s.DB.SetSoftwarePhase(ctx, "winget"); err != nil {
+type softwareArchiveSync struct {
+	phase        string
+	callKind     string
+	endpoint     string
+	etag         string
+	hasEntries   bool
+	connectLabel string
+	statusLabel  string
+	stream       func(context.Context, io.Reader, int, func([]software.SourceEntry) error) error
+	recordSync   func(etag string, at *time.Time)
+}
+
+func (s *Service) syncSoftwareArchive(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, spec softwareArchiveSync, markImporting func() error) (bool, error) {
+	if err := s.DB.SetSoftwarePhase(ctx, spec.phase); err != nil {
 		return false, err
 	}
-	h.checkpoint(ctx, "software_winget")
-	endpoint := s.softwareWinGetEndpoint()
+	h.checkpoint(ctx, spec.callKind)
 	client, err := s.prepareOutgoingClient(ctx, s.SoftwareHTTP, "inventory_seconds", false)
 	if err != nil {
 		return false, err
@@ -742,13 +753,13 @@ func (s *Service) syncSoftwareWinGet(ctx context.Context, h *operationHistory, s
 	}
 	requestCtx, requestCancel := context.WithCancel(ctx)
 	defer requestCancel()
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, endpoint, nil)
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, spec.endpoint, nil)
 	if err != nil {
 		return false, ErrInvalidResponse
 	}
 	req.Header.Set("User-Agent", softwareAgent)
-	if state.WinGetEntries > 0 && state.WinGetETag != "" && !state.NeedsFullImport {
-		req.Header.Set("If-None-Match", state.WinGetETag)
+	if spec.hasEntries && spec.etag != "" && !state.NeedsFullImport {
+		req.Header.Set("If-None-Match", spec.etag)
 	}
 	streamClient := client
 	streamClient.Timeout = 0
@@ -765,26 +776,30 @@ func (s *Service) syncSoftwareWinGet(ctx context.Context, h *operationHistory, s
 	if res != nil {
 		status = res.StatusCode
 	}
-	recordCatalogProviderCall(ctx, requestCtx, h, "software_winget", status, started, err)
+	recordCatalogProviderCall(ctx, requestCtx, h, spec.callKind, status, started, err)
 	if err != nil {
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
 		if requestCtx.Err() != nil {
-			return false, &softwareError{message: "Microsoft WinGet repository archive timed out while connecting. Saved progress is preserved.", retryAt: time.Now().Add(5 * time.Minute)}
+			return false, &softwareError{message: spec.connectLabel + " timed out while connecting. Saved progress is preserved.", retryAt: time.Now().Add(5 * time.Minute)}
 		}
-		return false, &softwareError{message: "Microsoft WinGet repository archive could not be reached. Check network settings."}
+		return false, &softwareError{message: spec.connectLabel + " could not be reached. Check network settings."}
 	}
-	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		defer drainAndClose(res.Body)
+	} else {
+		defer res.Body.Close()
+	}
 	if res.StatusCode == http.StatusNotModified && req.Header.Get("If-None-Match") != "" {
 		return false, nil
 	}
 	if res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
 		wait := metadataRetryAfter(res.Header.Get("Retry-After"), 5*time.Minute, time.Now())
-		return false, &softwareError{message: "Microsoft WinGet archive is temporarily unavailable. Saved progress is preserved.", retryAt: time.Now().Add(wait)}
+		return false, &softwareError{message: spec.statusLabel + " is temporarily unavailable. Saved progress is preserved.", retryAt: time.Now().Add(wait)}
 	}
 	if res.StatusCode != http.StatusOK {
-		return false, &softwareError{message: fmt.Sprintf("Microsoft WinGet archive returned HTTP %d.", res.StatusCode)}
+		return false, &softwareError{message: fmt.Sprintf("%s returned HTTP %d.", spec.statusLabel, res.StatusCode)}
 	}
 	if err = markImporting(); err != nil {
 		return false, err
@@ -792,14 +807,14 @@ func (s *Service) syncSoftwareWinGet(ctx context.Context, h *operationHistory, s
 	body := &archiveReader{reader: res.Body, timer: idle}
 	lastHistory := time.Now()
 	var batchErr error
-	if _, err = software.StreamWinGetArchive(requestCtx, body, 500, func(batch []software.SourceEntry) error {
+	if err = spec.stream(requestCtx, body, 500, func(batch []software.SourceEntry) error {
 		if err := s.DB.SaveSoftwareSourceBatch(ctx, gen, batch, int64(len(batch)), 0, false); err != nil {
 			batchErr = err
 			return err
 		}
 		h.run.Processed += int64(len(batch))
 		if time.Since(lastHistory) >= 5*time.Second {
-			h.checkpoint(ctx, "software_winget")
+			h.checkpoint(ctx, spec.callKind)
 			lastHistory = time.Now()
 		}
 		return nil
@@ -811,115 +826,56 @@ func (s *Service) syncSoftwareWinGet(ctx context.Context, h *operationHistory, s
 			return false, batchErr
 		}
 		if requestCtx.Err() != nil {
-			return false, &softwareError{message: "Microsoft WinGet archive timed out while streaming. Saved progress is preserved.", retryAt: time.Now().Add(5 * time.Minute)}
+			return false, &softwareError{message: spec.statusLabel + " timed out while streaming. Saved progress is preserved.", retryAt: time.Now().Add(5 * time.Minute)}
 		}
-		return false, &softwareError{message: "Microsoft WinGet archive could not be processed. Saved progress is preserved."}
+		return false, &softwareError{message: spec.statusLabel + " could not be processed. Saved progress is preserved."}
 	}
-	if err = s.DB.PruneSoftwareSourceEntries(ctx, "winget", gen); err != nil {
+	if err = s.DB.PruneSoftwareSourceEntries(ctx, spec.phase, gen); err != nil {
 		return false, err
 	}
 	now := time.Now().UTC()
-	syncMeta.WinGetETag = strings.TrimSpace(res.Header.Get("ETag"))
-	syncMeta.WinGetSyncedAt = &now
+	spec.recordSync(strings.TrimSpace(res.Header.Get("ETag")), &now)
 	return true, nil
 }
 
-func (s *Service) syncSoftwareHomebrew(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, syncMeta *store.SoftwareSyncMeta, markImporting func() error) (bool, error) {
-	if err := s.DB.SetSoftwarePhase(ctx, "homebrew"); err != nil {
-		return false, err
-	}
-	h.checkpoint(ctx, "software_homebrew")
-	endpoint := s.softwareHomebrewEndpoint()
-	client, err := s.prepareOutgoingClient(ctx, s.SoftwareHTTP, "inventory_seconds", false)
-	if err != nil {
-		return false, err
-	}
-	headerTimeout := client.Timeout
-	if headerTimeout <= 0 {
-		headerTimeout = 2 * time.Minute
-	}
-	requestCtx, requestCancel := context.WithCancel(ctx)
-	defer requestCancel()
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return false, ErrInvalidResponse
-	}
-	req.Header.Set("User-Agent", softwareAgent)
-	if state.HomebrewEntries > 0 && state.HomebrewETag != "" && !state.NeedsFullImport {
-		req.Header.Set("If-None-Match", state.HomebrewETag)
-	}
-	streamClient := client
-	streamClient.Timeout = 0
-	if !s.softwareUsingCustomURLs() {
-		streamClient.CheckRedirect = trustedSoftwareExport
-	}
-	idle := time.AfterFunc(headerTimeout, requestCancel)
-	defer idle.Stop()
-
-	started := time.Now()
-	res, err := streamClient.Do(req)
-	idle.Stop()
-	status := 0
-	if res != nil {
-		status = res.StatusCode
-	}
-	recordCatalogProviderCall(ctx, requestCtx, h, "software_homebrew", status, started, err)
-	if err != nil {
-		if ctx.Err() != nil {
-			return false, ctx.Err()
-		}
-		if requestCtx.Err() != nil {
-			return false, &softwareError{message: "Homebrew Cask catalog timed out while connecting. Saved progress is preserved.", retryAt: time.Now().Add(5 * time.Minute)}
-		}
-		return false, &softwareError{message: "Homebrew Cask catalog could not be reached. Check network settings."}
-	}
-	defer res.Body.Close()
-	if res.StatusCode == http.StatusNotModified && req.Header.Get("If-None-Match") != "" {
-		return false, nil
-	}
-	if res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
-		wait := metadataRetryAfter(res.Header.Get("Retry-After"), 5*time.Minute, time.Now())
-		return false, &softwareError{message: "Homebrew Cask catalog is temporarily unavailable. Saved progress is preserved.", retryAt: time.Now().Add(wait)}
-	}
-	if res.StatusCode != http.StatusOK {
-		return false, &softwareError{message: fmt.Sprintf("Homebrew Cask catalog returned HTTP %d.", res.StatusCode)}
-	}
-	if err = markImporting(); err != nil {
-		return false, err
-	}
-	body := &archiveReader{reader: res.Body, timer: idle}
-	lastHistory := time.Now()
-	var batchErr error
-	if _, err = software.StreamHomebrewCasks(requestCtx, body, 500, func(batch []software.SourceEntry) error {
-		if err := s.DB.SaveSoftwareSourceBatch(ctx, gen, batch, int64(len(batch)), 0, false); err != nil {
-			batchErr = err
+func (s *Service) syncSoftwareWinGet(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, syncMeta *store.SoftwareSyncMeta, markImporting func() error) (bool, error) {
+	return s.syncSoftwareArchive(ctx, h, state, gen, softwareArchiveSync{
+		phase:        "winget",
+		callKind:     "software_winget",
+		endpoint:     s.softwareWinGetEndpoint(),
+		etag:         state.WinGetETag,
+		hasEntries:   state.WinGetEntries > 0,
+		connectLabel: "Microsoft WinGet repository archive",
+		statusLabel:  "Microsoft WinGet archive",
+		stream: func(ctx context.Context, r io.Reader, batchSize int, emit func([]software.SourceEntry) error) error {
+			_, err := software.StreamWinGetArchive(ctx, r, batchSize, emit)
 			return err
-		}
-		h.run.Processed += int64(len(batch))
-		if time.Since(lastHistory) >= 5*time.Second {
-			h.checkpoint(ctx, "software_homebrew")
-			lastHistory = time.Now()
-		}
-		return nil
-	}); err != nil {
-		if ctx.Err() != nil {
-			return false, ctx.Err()
-		}
-		if batchErr != nil {
-			return false, batchErr
-		}
-		if requestCtx.Err() != nil {
-			return false, &softwareError{message: "Homebrew Cask catalog timed out while streaming. Saved progress is preserved.", retryAt: time.Now().Add(5 * time.Minute)}
-		}
-		return false, &softwareError{message: "Homebrew Cask catalog could not be processed. Saved progress is preserved."}
-	}
-	if err = s.DB.PruneSoftwareSourceEntries(ctx, "homebrew", gen); err != nil {
-		return false, err
-	}
-	now := time.Now().UTC()
-	syncMeta.HomebrewETag = strings.TrimSpace(res.Header.Get("ETag"))
-	syncMeta.HomebrewSyncedAt = &now
-	return true, nil
+		},
+		recordSync: func(etag string, at *time.Time) {
+			syncMeta.WinGetETag = etag
+			syncMeta.WinGetSyncedAt = at
+		},
+	}, markImporting)
+}
+
+func (s *Service) syncSoftwareHomebrew(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, syncMeta *store.SoftwareSyncMeta, markImporting func() error) (bool, error) {
+	return s.syncSoftwareArchive(ctx, h, state, gen, softwareArchiveSync{
+		phase:        "homebrew",
+		callKind:     "software_homebrew",
+		endpoint:     s.softwareHomebrewEndpoint(),
+		etag:         state.HomebrewETag,
+		hasEntries:   state.HomebrewEntries > 0,
+		connectLabel: "Homebrew Cask catalog",
+		statusLabel:  "Homebrew Cask catalog",
+		stream: func(ctx context.Context, r io.Reader, batchSize int, emit func([]software.SourceEntry) error) error {
+			_, err := software.StreamHomebrewCasks(ctx, r, batchSize, emit)
+			return err
+		},
+		recordSync: func(etag string, at *time.Time) {
+			syncMeta.HomebrewETag = etag
+			syncMeta.HomebrewSyncedAt = at
+		},
+	}, markImporting)
 }
 
 func (s *Service) syncSoftwareIcons(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, syncMeta *store.SoftwareSyncMeta, markImporting func() error) (bool, error) {

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { usePublicSearch } from '@/lib/public-search'
-import { routes } from '@/lib/routes'
+import { routes, visitorRoutes } from '@/lib/routes'
+import { hasVisitorPersonalDebrid } from '@/components/public-connection-fields'
 import { ReleasePresentation } from '@/components/release-presentation'
 import { DownloadAction } from '@/components/catalog-download'
 import type { CatalogRelease, CatalogSelection } from '@/lib/catalog-search-types'
@@ -56,11 +57,25 @@ export function CatalogReleaseList({
                 ) : (
                   <p className="help">
                     {visitor ? (
-                      'No service is available for this version.'
+                      hasVisitorPersonalDebrid(visitor.info) ? (
+                        <>
+                          <Link
+                            className="data-link"
+                            to={visitorRoutes(visitor.trusted ? '/trusted' : '/public').debrid}
+                          >
+                            Configure a debrid service
+                          </Link>{' '}
+                          to download this version.
+                        </>
+                      ) : (
+                        'No service is available for this version.'
+                      )
                     ) : (
                       <>
-                        <Link to={routes.debrid.settings}>Configure a debrid service</Link> to
-                        download this version.
+                        <Link className="data-link" to={routes.debrid.settings}>
+                          Configure a debrid service
+                        </Link>{' '}
+                        to download this version.
                       </>
                     )}
                   </p>

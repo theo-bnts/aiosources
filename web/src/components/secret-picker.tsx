@@ -4,6 +4,7 @@ import { compareListNames } from '@/lib/list-view'
 import { newSecretReference } from '@/lib/secret-reference'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, ApiError, queryClient } from '@/lib/api'
+import { fetchLatestSecret } from '@/lib/secret-vault'
 import { useNotification } from '@/lib/notifications'
 import type { Items, SecretInfo } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -21,15 +22,11 @@ import { ErrorNotice } from '@/components/common'
 
 type SecretEditor = { reference: string; revision: number; replacing: boolean }
 
-async function latestSecret(reference: string) {
-  const latest = await api<Items<SecretInfo>>('/secrets')
-  const selected = latest.items?.find((secret) => secret.name === reference)
-  if (!selected)
-    throw new ApiError(404, 'This secret no longer exists. Select another entry or add a new one.')
-  await queryClient.cancelQueries({ queryKey: ['secrets'] })
-  queryClient.setQueryData(['secrets'], latest)
-  return selected
-}
+const latestSecret = (reference: string) =>
+  fetchLatestSecret(
+    reference,
+    'This secret no longer exists. Select another entry or add a new one.',
+  )
 
 // The value is held only by the open editor, never in query/mutation variables.
 // Replacements retain the selected reference and require its observed revision.

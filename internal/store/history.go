@@ -124,7 +124,7 @@ func (s *Store) TorrentHistory(ctx context.Context, id string, options model.Lis
 	var baseline model.HistoryBaseline
 	var fields, origin []byte
 	err = tx.QueryRow(ctx, "SELECT fields,origin,deleted,recorded_at FROM aiosources.torrent_history_baselines WHERE occurrence_id=$1", id).Scan(&fields, &origin, &baseline.Deleted, &baseline.RecordedAt)
-	if err != nil && err != pgx.ErrNoRows {
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return result, databaseError("read history baseline", err)
 	}
 	if err == nil {

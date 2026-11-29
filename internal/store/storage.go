@@ -26,8 +26,17 @@ func lockSourceDataExclusive(ctx context.Context, tx pgx.Tx, operation string) e
 	}
 	// Retention locks diagnostic tables before publication. Wait for it before
 	// taking that lock or attempting TRUNCATE, using the same transaction order.
+	return lockHistoryCleanup(ctx, tx, "wait for source history cleanup")
+}
+
+func lockHistoryCleanup(ctx context.Context, tx pgx.Tx, operation string) error {
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, historyCleanupLockID)
-	return databaseError("wait for source history cleanup", err)
+	return databaseError(operation, err)
+}
+
+func lockCatalogPublication(ctx context.Context, tx pgx.Tx, operation string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, catalogPublicationLockID)
+	return databaseError(operation, err)
 }
 
 func (s *Store) StorageOverview(ctx context.Context) (model.StorageOverview, error) {
@@ -144,8 +153,10 @@ func (s *Store) ResetSourceData(ctx context.Context, revision int64) error {
 	// Acquire publication before table locks, matching every publishing writer.
 	// Exports lock their recipient before their snapshot boundary. Lock recipients
 	// before clearing that boundary so an in-flight export cannot deadlock reset.
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1768843109,3);
- SELECT revision FROM aiosources.aio_public_access WHERE singleton FOR UPDATE;
+	if err := lockCatalogPublication(ctx, tx, "lock source data reset"); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `SELECT revision FROM aiosources.aio_public_access WHERE singleton FOR UPDATE;
  SELECT revision FROM aiosources.public_catalog_policy WHERE singleton FOR UPDATE;
  SELECT id FROM aiosources.shares ORDER BY id FOR UPDATE;
  SELECT aiosources.clear_catalog_tracking();

@@ -471,10 +471,15 @@ func (r *Registry) readDefinition(name string) ([]byte, error) {
 		return nil, fmt.Errorf("provider file changed while opening it")
 	}
 	// Existing invalid files are returned byte-for-byte for repair, including
-	// oversized ones. The 128 KiB submission limit is enforced by Validate.
-	raw, err := io.ReadAll(file)
+	// oversized ones up to a hard memory-safety ceiling. The 128 KiB submission
+	// limit is enforced by Validate.
+	const maxReadableDocumentBytes = 2 << 20
+	raw, err := io.ReadAll(io.LimitReader(file, maxReadableDocumentBytes+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(raw) > maxReadableDocumentBytes {
+		return nil, fmt.Errorf("provider file exceeds the maximum readable size")
 	}
 	after, err := r.root.Lstat(name)
 	if err != nil || !privateRegular(after) || !os.SameFile(opened, after) || after.Size() != int64(len(raw)) || !after.ModTime().Equal(opened.ModTime()) {

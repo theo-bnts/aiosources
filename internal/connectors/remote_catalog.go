@@ -110,24 +110,15 @@ func catalogFields(fields map[string]any) bool {
 		}
 		if values, ok := value.([]any); ok {
 			for _, item := range values {
-				if !catalogScalar(item) {
+				if !model.CatalogScalar(item) {
 					return false
 				}
 			}
-		} else if !catalogScalar(value) {
+		} else if !model.CatalogScalar(value) {
 			return false
 		}
 	}
 	return true
-}
-
-func catalogScalar(value any) bool {
-	switch value.(type) {
-	case nil, string, bool, json.Number:
-		return true
-	default:
-		return false
-	}
 }
 
 func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.RawMessage) (model.Page, error) {

@@ -103,19 +103,21 @@ func (s *server) registerTrustedUsers(mux *http.ServeMux) {
 		}
 		w.WriteHeader(204)
 	}))
-	mux.HandleFunc("GET /api/trusted/config", s.auth.protectTrusted("", s.trustedConfig))
-	mux.HandleFunc("POST /api/trusted/connections/{feature}", s.auth.protectTrusted("", s.trustedConnection))
-	for path, feature := range map[string]string{"/api/trusted/install": "stremio", "/api/trusted/credentials": "browse", "/api/trusted/torznab/install": "torznab"} {
-		mux.HandleFunc("POST "+path, s.auth.protectTrusted("", func(w http.ResponseWriter, r *http.Request) {
-			r.SetPathValue("feature", feature)
-			s.trustedConnection(w, r)
-		}))
+	if s.options.AIOSource != nil {
+		mux.HandleFunc("GET /api/trusted/config", s.auth.protectTrusted("", s.trustedConfig))
+		mux.HandleFunc("POST /api/trusted/connections/{feature}", s.auth.protectTrusted("", s.trustedConnection))
+		for path, feature := range map[string]string{"/api/trusted/install": "stremio", "/api/trusted/credentials": "credentials", "/api/trusted/torznab/install": "torznab"} {
+			mux.HandleFunc("POST "+path, s.auth.protectTrusted("", func(w http.ResponseWriter, r *http.Request) {
+				r.SetPathValue("feature", feature)
+				s.trustedConnection(w, r)
+			}))
+		}
+		s.registerVisitorCatalog(mux, "/api/trusted", s.trustedCatalogHandler)
+		s.registerTrustedAlerts(mux)
+		s.registerTrustedStremio(mux)
+		mux.HandleFunc("/trusted/torznab/api", s.publicTorznabFeed)
+		mux.HandleFunc("/trusted/catalogs/{configuration}", s.publicCatalogFeed)
 	}
-	s.registerVisitorCatalog(mux, "/api/trusted", s.trustedCatalogHandler)
-	s.registerTrustedAlerts(mux)
-	s.registerTrustedStremio(mux)
-	mux.HandleFunc("/trusted/torznab/api", s.publicTorznabFeed)
-	mux.HandleFunc("/trusted/catalogs/{configuration}", s.publicCatalogFeed)
 }
 
 func boolOrDefault(value *bool, fallback bool) bool {
@@ -200,7 +202,11 @@ func (s *server) trustedConfig(w http.ResponseWriter, r *http.Request) {
 func (s *server) trustedConnection(w http.ResponseWriter, r *http.Request) {
 	feature := r.PathValue("feature")
 	user := currentTrustedSession(r).User
-	if !user.Allows(feature) {
+	allowed := user.Allows(feature)
+	if feature == "credentials" {
+		allowed = user.Allows("browse") || user.Allows("stremio") || user.Allows("torznab")
+	}
+	if !allowed {
 		writeError(w, 403, "This connection is not enabled for your account")
 		return
 	}
@@ -233,8 +239,9 @@ func (s *server) trustedConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { clear(personal.Services); clear(personal.Announces) }()
-	if feature == "search" || feature == "trending" || feature == "browse" || feature == "stremio" {
-		if err = s.options.AIOSource.ValidatePersonalServices(ctx, personal, true); err != nil {
+	if feature == "search" || feature == "trending" || feature == "browse" || feature == "stremio" || feature == "credentials" {
+		required := feature != "credentials" || len(personal.Announces) == 0
+		if err = s.options.AIOSource.ValidatePersonalServices(ctx, personal, required); err != nil {
 			respondError(w, err)
 			return
 		}
@@ -251,7 +258,7 @@ func (s *server) trustedConnection(w http.ResponseWriter, r *http.Request) {
 	}
 	result := map[string]any{"credential": remembered.Credential, "services": remembered.Services, "announces": remembered.Announces, "instance_services": remembered.InstanceServices}
 	switch feature {
-	case "search", "trending", "browse":
+	case "search", "trending", "browse", "credentials":
 	case "stremio":
 		result["manifest_url"] = origin + "/trusted/stremio/" + token + "/manifest.json"
 	case "torznab":

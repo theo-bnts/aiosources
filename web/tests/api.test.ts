@@ -4,6 +4,7 @@ import { QueryObserver } from '@tanstack/react-query'
 import {
   api,
   ApiError,
+  ConnectionError,
   downloadBytes,
   rawPage,
   queryClient,
@@ -11,6 +12,7 @@ import {
   refreshLiveData,
   retryRead,
   setCSRF,
+  uploadBinary,
 } from '../src/lib/api.ts'
 
 const originalFetch = globalThis.fetch
@@ -233,6 +235,11 @@ test('refresh covers mutable source data and diagnostics without invalidating im
     'operation',
     'operation-events',
     'identification-review',
+    'alerts',
+    'notification-channels',
+    'trusted-alerts',
+    'trusted-notification-channels',
+    'settings-search-entities',
   ]
   for (const key of keys) queryClient.setQueryData([key, 'fixture'], { retained: true })
   queryClient.setQueryData(['raw-page', 'fixture'], { text: 'Original archive bytes' })
@@ -286,4 +293,13 @@ test('frequent progress events honor statistics pacing while controls and explic
     observers.forEach((observer) => observer.destroy())
     Date.now = originalNow
   }
+})
+
+test('ConnectionError preserves its name and uploadBinary rejects invalid paths', async () => {
+  assert.equal(new ConnectionError('offline').name, 'ConnectionError')
+  await assert.rejects(uploadBinary('//evil.example/upload', new Blob(['x'])), (error: unknown) => {
+    assert.ok(error instanceof ApiError)
+    assert.equal(error.status, 0)
+    return true
+  })
 })

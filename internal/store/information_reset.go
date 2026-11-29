@@ -43,8 +43,10 @@ func (s *Store) resetInformation(ctx context.Context, scope string) error {
 	}
 	defer rollback(tx)
 	// Retention takes this fence before catalog publication and metadata locks.
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1768843109,4);
-SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE;
+	if err = lockHistoryCleanup(ctx, tx, "lock information reset"); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE;
 SELECT cache_generation FROM aiosources.aio_cache_state WHERE singleton FOR UPDATE;
 SELECT aiosources.lock_catalog_entity_writes();
 CREATE TEMP TABLE reset_information_records(provider_id TEXT,source_id TEXT,occurrence_id TEXT,hash TEXT,PRIMARY KEY(provider_id,source_id)) ON COMMIT DROP;

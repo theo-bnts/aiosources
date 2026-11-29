@@ -7,7 +7,6 @@ AIOSources and the Torznab SDK
 
 MIT License
 
-Copyright (c) 2026 moodiness and contributors
 Copyright (c) 2026 Théo Bontemps
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -259,7 +258,6 @@ github.com/theo-bnts/aiosources/torznab v0.0.0
 
 MIT License
 
-Copyright (c) 2026 moodiness and contributors
 Copyright (c) 2026 Théo Bontemps
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

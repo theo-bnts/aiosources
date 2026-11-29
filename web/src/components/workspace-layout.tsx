@@ -1,4 +1,4 @@
-import { Suspense, useState } from 'react'
+import { Suspense, useMemo, useState } from 'react'
 import type { Icon } from '@phosphor-icons/react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { usePageTabNavigate } from '@/lib/page-tabs'
@@ -25,6 +25,7 @@ export function WorkspaceLayout({ title, tabs }: { title: string; tabs: Workspac
     tabs[0]
   const rootView =
     current.path === location.pathname || Boolean(current.matches?.includes(location.pathname))
+  const headerVisibility = useMemo(() => ({ title: !rootView, description: !rootView }), [rootView])
   return (
     <div className="page">
       <Tabs
@@ -55,7 +56,7 @@ export function WorkspaceLayout({ title, tabs }: { title: string; tabs: Workspac
         {tabs.map((tab) => (
           <TabsContent key={tab.path} value={tab.path} className="min-w-0 [&_.page]:p-0">
             <PageActionsTarget.Provider value={rootView ? actions : null}>
-              <PageHeaderVisibility.Provider value={{ title: !rootView, description: !rootView }}>
+              <PageHeaderVisibility.Provider value={headerVisibility}>
                 {tab === current && (
                   <Suspense fallback={<Loading label="Loading view" />}>
                     <Outlet />

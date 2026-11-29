@@ -118,13 +118,11 @@ func (c *listingsConnector) Fetch(ctx context.Context, checkpoint json.RawMessag
 		ids, complete := listingIDs(page.Items)
 		allKnown := complete && len(ids) > 0
 		if allKnown {
-			known, err := c.knownIDs(ctx, ids)
+			var err error
+			allKnown, err = allIDsKnown(ctx, c.knownIDs, ids)
 			if err != nil {
 				page.Next, page.Done = checkpoint, false
 				return page, err
-			}
-			for _, id := range ids {
-				allKnown = allKnown && known[id]
 			}
 		}
 		if allKnown {

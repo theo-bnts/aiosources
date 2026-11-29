@@ -156,13 +156,18 @@ func (s *Store) Operation(ctx context.Context, id string) (model.OperationRun, e
 func (s *Store) ListOperations(ctx context.Context, opts model.OperationFilter) (model.List[model.OperationRun], error) {
 	opts.ListOptions = pageOptions(opts.ListOptions)
 	result := model.List[model.OperationRun]{Items: []model.OperationRun{}, Limit: opts.Limit, Offset: opts.Offset}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return result, databaseError("begin operation history", err)
+	}
+	defer rollback(tx)
 	where := ` WHERE ($1='' OR kind=ANY(string_to_array($1,','))) AND ($2='' OR service=ANY(string_to_array($2,','))) AND ($3='' OR status=ANY(string_to_array($3,','))) AND ($4<>'metadata' OR kind IN ('metadata','matching')) AND ($4<>'debrid' OR kind IN ('cache','cleanup','download'))`
 	args := []any{opts.Kind, opts.Service, opts.Status, opts.Group}
-	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.operation_runs`+where, args...).Scan(&result.Total); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM aiosources.operation_runs`+where, args...).Scan(&result.Total); err != nil {
 		return result, databaseError("count operation history", err)
 	}
 	args = append(args, opts.Limit, opts.Offset)
-	rows, err := s.pool.Query(ctx, `SELECT `+operationColumns+` FROM aiosources.operation_runs`+where+` ORDER BY created_at DESC,id DESC LIMIT $5 OFFSET $6`, args...)
+	rows, err := tx.Query(ctx, `SELECT `+operationColumns+` FROM aiosources.operation_runs`+where+` ORDER BY created_at DESC,id DESC LIMIT $5 OFFSET $6`, args...)
 	if err != nil {
 		return result, databaseError("list operation history", err)
 	}
@@ -180,13 +185,18 @@ func (s *Store) ListOperations(ctx context.Context, opts model.OperationFilter) 
 func (s *Store) OperationEvents(ctx context.Context, id string, opts model.ListOptions) (model.List[model.OperationEvent], error) {
 	opts = pageOptions(opts)
 	result := model.List[model.OperationEvent]{Items: []model.OperationEvent{}, Limit: opts.Limit, Offset: opts.Offset}
-	if _, err := s.Operation(ctx, id); err != nil {
-		return result, err
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return result, databaseError("begin operation events", err)
 	}
-	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.operation_events WHERE run_id=$1`, id).Scan(&result.Total); err != nil {
+	defer rollback(tx)
+	if _, err := scanOperation(tx.QueryRow(ctx, `SELECT `+operationColumns+` FROM aiosources.operation_runs WHERE id=$1`, id)); err != nil {
+		return result, databaseError("read operation history", err)
+	}
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM aiosources.operation_events WHERE run_id=$1`, id).Scan(&result.Total); err != nil {
 		return result, databaseError("count operation events", err)
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id,run_id,phase,processed,errors,created_at,duration_ms,http_status,error_code FROM aiosources.operation_events WHERE run_id=$1 ORDER BY id DESC LIMIT $2 OFFSET $3`, id, opts.Limit, opts.Offset)
+	rows, err := tx.Query(ctx, `SELECT id,run_id,phase,processed,errors,created_at,duration_ms,http_status,error_code FROM aiosources.operation_events WHERE run_id=$1 ORDER BY id DESC LIMIT $2 OFFSET $3`, id, opts.Limit, opts.Offset)
 	if err != nil {
 		return result, databaseError("list operation events", err)
 	}

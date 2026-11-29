@@ -95,7 +95,12 @@ func newWindowJSON(ctx context.Context, p model.Provider, mode model.RunMode, en
 	unit, _ := publishedAtUnit(p)
 	c := &windowJSONConnector{provider: p, client: client, env: env, unit: unit}
 	if p.Traversal.IDRecovery != nil {
-		c.resolver, _ = regexp.Compile(p.Traversal.IDRecovery.ResolvePattern)
+		resolver, err := regexp.Compile(p.Traversal.IDRecovery.ResolvePattern)
+		if err != nil {
+			_ = client.Close()
+			return nil, errors.New("traversal.id_recovery.resolve_pattern must be a valid regular expression")
+		}
+		c.resolver = resolver
 	}
 	if mode == model.ModeMetadata {
 		return &metadataJSONConnector{windowJSONConnector: c}, nil
@@ -116,7 +121,7 @@ func validateWindowJSON(p model.Provider) error {
 	if !p.IsJSON() || p.HTTP.Catalog || p.HTTP.Method != http.MethodGet || p.HTTP.Body != nil || p.Pagination.Type != "page" || p.Pagination.In != "query" || p.Pagination.NextPath != "" {
 		return errors.New("bounded traversal requires native GET JSON with query page pagination and no next_path")
 	}
-	if t.WindowPages < 1 || p.Pagination.Start < 0 || t.WindowPages > int(^uint(0)>>1)-p.Pagination.Start || p.PageSize < 1 || p.Pagination.PageParam == "" || p.Pagination.SizeParam == "" {
+	if t.WindowPages < 1 || p.Pagination.Start < 0 || t.WindowPages > math.MaxInt-p.Pagination.Start || p.PageSize < 1 || p.Pagination.PageParam == "" || p.Pagination.SizeParam == "" {
 		return errors.New("bounded traversal requires a finite positive page window and page size")
 	}
 	if len(t.TotalPaths) == 0 || len(t.Scopes) == 0 {
@@ -313,7 +318,7 @@ func windowPartitionEnd(partition model.JSONPartition, year int) (int, error) {
 		end = *partition.End
 	} else {
 		offset := *partition.EndYearOffset
-		if offset > int(^uint(0)>>1)-year {
+		if offset > math.MaxInt-year {
 			return 0, errors.New("partition end_year_offset overflows")
 		}
 		end = year + offset
@@ -914,8 +919,7 @@ func (c *windowJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMess
 		err = c.resolve(&state, request, response)
 	case "detail":
 		recovery := c.provider.Traversal.IDRecovery
-		var root any
-		if err := decodeJSON(response.Body, &root); err != nil {
+		if err := validateJSONBody(response.Body); err != nil {
 			return windowFail(page, err)
 		}
 		var raw json.RawMessage

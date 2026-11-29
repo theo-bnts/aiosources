@@ -257,9 +257,8 @@ func (a *authentication) checkPassword(r *http.Request, password string) bool {
 	return valid
 }
 
-func (a *authentication) admitPasswordRequest(w http.ResponseWriter) bool {
-	_, ok := a.admitPasswordRequestFor(w, false)
-	return ok
+func (a *authentication) admitPasswordRequest(w http.ResponseWriter) (func(), bool) {
+	return a.admitPasswordRequestFor(w, false)
 }
 
 func (a *authentication) admitPasswordRequestFor(w http.ResponseWriter, trusted bool) (func(), bool) {
@@ -297,10 +296,11 @@ func (a *authentication) loginHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "Request origin is not allowed")
 		return
 	}
-	if !a.admitPasswordRequest(w) {
+	release, ok := a.admitPasswordRequest(w)
+	if !ok {
 		return
 	}
-	defer func() { <-a.passwordRequests }()
+	defer release()
 	if !a.allowAttempt(r) {
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "Authentication is temporarily unavailable or rate limited. Try again in one minute.")

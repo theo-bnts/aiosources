@@ -452,6 +452,18 @@ func (m *Manager) beginDBWork() (func(), bool) {
 	return m.dbWork.RUnlock, true
 }
 
+func (m *Manager) beginReconnectWork() (func(), bool) {
+	m.dbWork.RLock()
+	m.mu.Lock()
+	allowed := !m.closed && !m.paused
+	m.mu.Unlock()
+	if !allowed {
+		m.dbWork.RUnlock()
+		return nil, false
+	}
+	return m.dbWork.RUnlock, true
+}
+
 func (m *Manager) withDefinition(id string, fn func(model.ProviderDocument) error) error {
 	if !providers.ValidID(id) {
 		return fmt.Errorf("%w: provider definition is unavailable", model.ErrInvalid)
@@ -619,6 +631,11 @@ func (m *Manager) observeChanges(changes <-chan struct{}, unsubscribe func()) {
 						timer.Stop()
 						return
 					}
+					release, ok := m.beginReconnectWork()
+					if !ok {
+						// Do not reconnect or run recovery while paused for database maintenance.
+						continue
+					}
 					nextChanges, nextUnsubscribe, err := m.db.SubscribeChanges(m.ctx)
 					if err == nil {
 						changes, unsubscribe = nextChanges, nextUnsubscribe
@@ -626,11 +643,13 @@ func (m *Manager) observeChanges(changes <-chan struct{}, unsubscribe func()) {
 							m.mu.Lock()
 							m.connected = true
 							m.mu.Unlock()
+							release()
 							backoff = 250 * time.Millisecond
 							break
 						}
 						stopSubscription(changes, unsubscribe)
 					}
+					release()
 					if backoff < 15*time.Second {
 						backoff *= 2
 						if backoff > 15*time.Second {

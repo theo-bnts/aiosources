@@ -20,8 +20,9 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 
-import { api, params } from '@/lib/api'
-import { formatAlertEpisode, type ReleaseAlert } from '@/lib/notification-types'
+import { params } from '@/lib/api'
+import { formatAlertEpisode } from '@/lib/notification-types'
+import { useReleaseAlerts } from '@/lib/use-release-alerts'
 import { isWholeNumberString, number } from '@/lib/format'
 import {
   catalogAPI,
@@ -34,7 +35,7 @@ import { routes } from '@/lib/routes'
 import { useSourceNames } from '@/lib/source-names'
 import { useListViewState, useViewSearchParams } from '@/lib/detail-navigation'
 import { useURLPagination } from '@/lib/pagination'
-import type { Items, Page } from '@/lib/types'
+import type { Page } from '@/lib/types'
 import type { CatalogTitle, CatalogRelease, CatalogSelection } from '@/lib/catalog-search-types'
 import {
   ClearFiltersButton,
@@ -103,14 +104,10 @@ export function CatalogSearchPage() {
   const canAlert = !visitor || (Boolean(visitor.trusted) && Boolean(visitor.info.alerts_enabled))
   const includeUnavailable = canAlert && search.get('unavailable') === 'true'
   const [alertTarget, setAlertTarget] = useState<ReleaseAlertTarget | null>(null)
-  const alertsQuery = useQuery({
-    queryKey: [visitor?.trusted ? 'trusted-alerts' : 'alerts', language],
+  const alertsQuery = useReleaseAlerts({
+    trusted: Boolean(visitor?.trusted),
+    language,
     enabled: canAlert && includeUnavailable,
-    queryFn: ({ signal }) =>
-      api<Items<ReleaseAlert>>(
-        `${visitor?.trusted ? '/trusted/alerts' : '/alerts'}?language=${encodeURIComponent(language)}`,
-        { signal },
-      ),
   })
   const activeAlertsByWork = useMemo(
     () => new Set((alertsQuery.data?.items ?? []).map((item) => item.work_id)),
@@ -139,7 +136,6 @@ export function CatalogSearchPage() {
   return (
     <div className={visitor ? 'min-w-0 space-y-6' : 'page min-w-0'}>
       <form
-        key={`${q}:${kind}:${year}`}
         className="space-y-4 rounded-md border border-border p-4"
         onSubmit={(event) => {
           event.preventDefault()
@@ -157,6 +153,7 @@ export function CatalogSearchPage() {
         <div className="field min-w-48 flex-1">
           <Label htmlFor="catalog-query">Title, author or identifier</Label>
           <Input
+            key={q}
             id="catalog-query"
             name="q"
             type="search"
@@ -173,6 +170,7 @@ export function CatalogSearchPage() {
             <div className="field">
               <Label htmlFor="catalog-type">Type</Label>
               <FilterSelect
+                key={kind}
                 id="catalog-type"
                 name="type"
                 label="Type"
@@ -185,6 +183,7 @@ export function CatalogSearchPage() {
             <div className="field min-w-0">
               <Label htmlFor="catalog-year">Year</Label>
               <Input
+                key={year}
                 id="catalog-year"
                 name="year"
                 type="number"
@@ -416,14 +415,23 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
   })
   const canAlert = !visitor || (Boolean(visitor.trusted) && Boolean(visitor.info.alerts_enabled))
   const [episodeAlertOpen, setEpisodeAlertOpen] = useState(false)
-  const episodeAlerts = useQuery({
-    queryKey: [visitor?.trusted ? 'trusted-alerts' : 'alerts', titleLanguage],
+  const episodeAlertTarget = useMemo<ReleaseAlertTarget | null>(
+    () =>
+      episodeAlertOpen && title.data
+        ? {
+            mode: 'create',
+            work: title.data,
+            season: selection.season,
+            episode: selection.episode,
+            unavailableNotice: true,
+          }
+        : null,
+    [episodeAlertOpen, title.data, selection.season, selection.episode],
+  )
+  const episodeAlerts = useReleaseAlerts({
+    trusted: Boolean(visitor?.trusted),
+    language: titleLanguage,
     enabled: canAlert && title.data?.type === 'tv',
-    queryFn: ({ signal }) =>
-      api<Items<ReleaseAlert>>(
-        `${visitor?.trusted ? '/trusted/alerts' : '/alerts'}?language=${encodeURIComponent(titleLanguage)}`,
-        { signal },
-      ),
   })
   const activeEpisodeAlert =
     title.data?.type === 'tv'
@@ -758,17 +766,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                     <ReleaseAlertDialog
                       open={episodeAlertOpen}
                       onOpenChange={setEpisodeAlertOpen}
-                      target={
-                        episodeAlertOpen
-                          ? {
-                              mode: 'create',
-                              work: title.data,
-                              season: selection.season,
-                              episode: selection.episode,
-                              unavailableNotice: true,
-                            }
-                          : null
-                      }
+                      target={episodeAlertTarget}
                       trusted={Boolean(visitor?.trusted)}
                       trustedSources={visitor?.info.sources}
                       existingAlerts={episodeAlerts.data?.items ?? undefined}

@@ -74,6 +74,31 @@ func rdFiles(item rdTorrent, selectedOnly bool) ([]model.AIOFile, error) {
 	return files, nil
 }
 
+func (p *ProviderHTTP) rdWalkInventory(ctx context.Context, key string, visit func(rdTorrent) (stop bool, err error)) error {
+	for page := 1; page <= 20; page++ {
+		var items []rdTorrent
+		if err := p.providerJSON(ctx, "realdebrid", key, http.MethodGet, "torrents?limit=5000&page="+itoa64(int64(page)), nil, &items); err != nil {
+			return err
+		}
+		if items == nil {
+			return ErrInvalidResponse
+		}
+		for _, item := range items {
+			stop, err := visit(item)
+			if err != nil {
+				return err
+			}
+			if stop {
+				return nil
+			}
+		}
+		if len(items) < 5000 {
+			return nil
+		}
+	}
+	return nil
+}
+
 // The documented API no longer exposes global instant availability. Reading
 // the caller's ready inventory is useful evidence, but a miss stays unknown and
 // these account-specific observations never enter the shared cache.
@@ -89,38 +114,27 @@ func (p *ProviderHTTP) RDCheck(ctx context.Context, key string, hashes []string)
 	if len(wanted) == 0 {
 		return out, nil
 	}
-	for page := 1; page <= 20 && len(wanted) > 0; page++ {
-		var items []rdTorrent
-		if err := p.providerJSON(ctx, "realdebrid", key, http.MethodGet, "torrents?limit=5000&page="+itoa64(int64(page)), nil, &items); err != nil {
-			return out, err
+	err := p.rdWalkInventory(ctx, key, func(item rdTorrent) (bool, error) {
+		hash := strings.ToLower(item.Hash)
+		if !wanted[hash] || item.Status != "downloaded" {
+			return false, nil
 		}
-		if items == nil {
-			return out, ErrInvalidResponse
+		info, err := p.rdInfo(ctx, key, item.ID, hash)
+		if err != nil {
+			return false, err
 		}
-		for _, item := range items {
-			hash := strings.ToLower(item.Hash)
-			if !wanted[hash] || item.Status != "downloaded" {
-				continue
-			}
-			info, err := p.rdInfo(ctx, key, item.ID, hash)
-			if err != nil {
-				return out, err
-			}
-			if info.Status != "downloaded" {
-				continue
-			}
-			files, err := rdFiles(info, true)
-			if err != nil {
-				return out, err
-			}
-			out = append(out, model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: time.Now(), Files: files})
-			delete(wanted, hash)
+		if info.Status != "downloaded" {
+			return false, nil
 		}
-		if len(items) < 5000 {
-			break
+		files, err := rdFiles(info, true)
+		if err != nil {
+			return false, err
 		}
-	}
-	return out, nil
+		out = append(out, model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: time.Now(), Files: files})
+		delete(wanted, hash)
+		return len(wanted) == 0, nil
+	})
+	return out, err
 }
 
 type preparedPlayback struct {
@@ -137,23 +151,14 @@ func (p *ProviderHTTP) rdPrepare(ctx context.Context, key, hash, magnet string, 
 	}()
 	if id == "" && cachedOnly {
 		// Never submit a torrent to test an unavailable global cache endpoint.
-		for page := 1; page <= 20; page++ {
-			var items []rdTorrent
-			if err := p.providerJSON(ctx, "realdebrid", key, http.MethodGet, "torrents?limit=5000&page="+itoa64(int64(page)), nil, &items); err != nil {
-				return result, err
+		if err := p.rdWalkInventory(ctx, key, func(item rdTorrent) (bool, error) {
+			if strings.EqualFold(item.Hash, hash) && item.Status == "downloaded" {
+				id = item.ID
+				return true, nil
 			}
-			if items == nil {
-				return result, ErrInvalidResponse
-			}
-			for _, item := range items {
-				if strings.EqualFold(item.Hash, hash) && item.Status == "downloaded" {
-					id = item.ID
-					break
-				}
-			}
-			if id != "" || len(items) < 5000 {
-				break
-			}
+			return false, nil
+		}); err != nil {
+			return result, err
 		}
 		if id == "" {
 			return result, newProviderError("not_cached", "")

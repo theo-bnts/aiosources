@@ -1,40 +1,22 @@
 import {
-  AppWindowIcon,
   ArrowClockwiseIcon,
-  BellIcon,
-  BookOpenIcon,
-  BroadcastIcon,
   CaretDownIcon,
-  CloudArrowDownIcon,
-  CloudCheckIcon,
-  CompassIcon,
   DatabaseIcon,
-  DevicesIcon,
-  DownloadSimpleIcon,
-  FilmStripIcon,
-  GameControllerIcon,
-  GaugeIcon,
-  GearSixIcon,
-  GlobeIcon,
-  KeyIcon,
-  ListChecksIcon,
   ListIcon,
-  ListMagnifyingGlassIcon,
-  MagnifyingGlassIcon,
-  MusicNotesIcon,
-  PlayCircleIcon,
-  PlugsConnectedIcon,
-  ShareNetworkIcon,
   ShieldCheckIcon,
   SignInIcon,
   SignOutIcon,
-  StackIcon,
-  TerminalWindowIcon,
-  TrendUpIcon,
-  UsersThreeIcon,
   XIcon,
 } from '@phosphor-icons/react'
 import { readNavigationPreferences } from '@/lib/navigation-preferences'
+import {
+  navigationGroups,
+  navigationItems,
+  navigationSections,
+  publicNavigationGroups,
+  type NavigationGroup,
+  type NavigationItem,
+} from '@/components/navigation-config'
 import { SettingsSearch } from '@/components/settings-search'
 import { SettingsDestination } from '@/components/settings-destination'
 import {
@@ -44,6 +26,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type MouseEvent,
@@ -55,7 +38,6 @@ import { UnsavedChangesScope, useDiscardChanges } from '@/lib/unsaved-changes'
 import { isPageTabNavigation } from '@/lib/page-tabs'
 import { prefetchRoute, schedulePrimaryRoutePrefetch } from '@/lib/route-prefetch'
 import { routes, visitorRoutes, type VisitorPrefix } from '@/lib/routes'
-import type { Icon } from '@phosphor-icons/react'
 
 import {
   api,
@@ -79,7 +61,13 @@ import {
 } from '@/components/ui/dialog'
 import { ErrorNotice, Loading, PageHeadingLevel, PageHeaderVisibility } from '@/components/common'
 import { Login } from '@/components/login'
-import { useSessionExpired, useVisitorConfig } from '@/components/public-connection-fields'
+import {
+  hasVisitorDebridTab,
+  hasVisitorPersonalDebrid,
+  resolveVisitorSection,
+  useSessionExpired,
+  useVisitorConfig,
+} from '@/components/public-connection-fields'
 
 const PublicEntry = lazy(() =>
   import('@/components/public-entry').then((module) => ({ default: module.PublicEntry })),
@@ -111,342 +99,7 @@ export class RootBoundary extends Component<{ children: ReactNode }, { error: Er
     return this.props.children
   }
 }
-type NavigationItem = {
-  to: string
-  match?: string
-  label: string
-  description: string
-  icon: Icon
-  children?: NavigationItem[]
-}
-type NavigationGroup = {
-  id: string
-  label: string
-  icon: Icon
-  defaultOpen: boolean
-  standalone?: boolean
-  items: NavigationItem[]
-}
-function navigationItems(items: NavigationItem[]): NavigationItem[] {
-  return items.flatMap((item) => [item, ...navigationItems(item.children ?? [])])
-}
-function navigationSections(groups: NavigationGroup[]) {
-  return groups
-    .flatMap((group) => navigationItems(group.items))
-    .filter((item) => item.children?.length)
-}
-const navigationGroups: NavigationGroup[] = [
-  {
-    id: 'collection',
-    label: 'Sources',
-    icon: DownloadSimpleIcon,
-    defaultOpen: true,
-    items: [
-      {
-        to: routes.sources.indexers.base,
-        label: 'Indexers',
-        description: 'Manage your indexer connections.',
-        icon: PlugsConnectedIcon,
-        children: [
-          {
-            to: routes.sources.indexers.torrents.statistics,
-            match: routes.sources.indexers.torrents.base,
-            label: 'Torrents',
-            description: 'Torrent source connections and automatic imports.',
-            icon: DownloadSimpleIcon,
-          },
-        ],
-      },
-      {
-        to: routes.sources.remoteCatalogs.statistics,
-        match: routes.sources.remoteCatalogs.base,
-        label: 'Remote catalogs',
-        description: 'Import read-only catalogs shared by other instances.',
-        icon: CloudArrowDownIcon,
-      },
-      {
-        to: routes.sources.files.statistics,
-        match: routes.sources.files.base,
-        label: 'Files',
-        description: 'Browse imported files and see how they are distributed across sources.',
-        icon: ListMagnifyingGlassIcon,
-      },
-    ],
-  },
-  {
-    id: 'catalog',
-    label: 'Metadata',
-    icon: StackIcon,
-    defaultOpen: true,
-    items: [
-      {
-        to: routes.metadata.catalogs.base,
-        label: 'Catalogs',
-        description: 'Manage video, game, software, music and book information.',
-        icon: DatabaseIcon,
-        children: [
-          {
-            to: routes.metadata.catalogs.videos.statistics,
-            match: routes.metadata.catalogs.videos.base,
-            label: 'Videos',
-            description: 'Film and series information, updates and history.',
-            icon: FilmStripIcon,
-          },
-          {
-            to: routes.metadata.catalogs.games.statistics,
-            match: routes.metadata.catalogs.games.base,
-            label: 'Games',
-            description: 'Game information, updates and history.',
-            icon: GameControllerIcon,
-          },
-          {
-            to: routes.metadata.catalogs.software.statistics,
-            match: routes.metadata.catalogs.software.base,
-            label: 'Software',
-            description: 'Software application catalog, icons index and history.',
-            icon: AppWindowIcon,
-          },
-          {
-            to: routes.metadata.catalogs.music.statistics,
-            match: routes.metadata.catalogs.music.base,
-            label: 'Music',
-            description: 'Music release information, Cover Art Archive index and history.',
-            icon: MusicNotesIcon,
-          },
-          {
-            to: routes.metadata.catalogs.books.statistics,
-            match: routes.metadata.catalogs.books.base,
-            label: 'Books',
-            description: 'Book and audiobook information, updates and history.',
-            icon: BookOpenIcon,
-          },
-        ],
-      },
-      {
-        to: routes.metadata.identification.statistics,
-        match: routes.metadata.identification.base,
-        label: 'Identification',
-        description: 'Review and correct torrent identification.',
-        icon: ListChecksIcon,
-      },
-    ],
-  },
-  {
-    id: 'playback',
-    label: 'Debrid',
-    standalone: true,
-    icon: CloudCheckIcon,
-    defaultOpen: true,
-    items: [
-      {
-        to: routes.debrid.statistics,
-        match: routes.debrid.base,
-        label: 'Debrid',
-        description: 'Cache availability and playback providers.',
-        icon: CloudCheckIcon,
-      },
-    ],
-  },
-  {
-    id: 'browse',
-    label: 'Browse',
-    icon: CompassIcon,
-    defaultOpen: true,
-    items: [
-      {
-        to: routes.browse.trending,
-        label: 'Trending',
-        description: 'Most active identified titles across each category for a chosen period.',
-        icon: TrendUpIcon,
-      },
-      {
-        to: routes.browse.search,
-        label: 'Search',
-        description: 'Find identified titles and download through your debrid services.',
-        icon: MagnifyingGlassIcon,
-      },
-    ],
-  },
-  {
-    id: 'integrations',
-    label: 'Connections',
-    icon: PlugsConnectedIcon,
-    defaultOpen: true,
-    items: [
-      {
-        to: routes.connections.torznab,
-        label: 'Torznab',
-        description: 'Connect external applications to your published catalog.',
-        icon: BroadcastIcon,
-      },
-      {
-        to: routes.connections.stremio.statistics,
-        match: routes.connections.stremio.base,
-        label: 'Stremio',
-        description: 'Connect your catalog to Stremio or AIOStreams.',
-        icon: PlayCircleIcon,
-      },
-      {
-        to: routes.connections.sharedCatalogs.statistics,
-        match: routes.connections.sharedCatalogs.base,
-        label: 'Shared catalogs',
-        description: 'Share published catalogs with other instances.',
-        icon: ShareNetworkIcon,
-      },
-      {
-        to: routes.connections.alerts.active,
-        match: routes.connections.alerts.base,
-        label: 'Alerts',
-        description: 'Configure notification channels and track release alerts.',
-        icon: BellIcon,
-      },
-    ],
-  },
-  {
-    id: 'administration',
-    label: 'Administration',
-    icon: GearSixIcon,
-    defaultOpen: true,
-    items: [
-      {
-        to: routes.administration.security.base,
-        label: 'Security',
-        description: 'Encrypted secrets, sign-in protection and active sessions.',
-        icon: ShieldCheckIcon,
-        children: [
-          {
-            to: routes.administration.security.secrets,
-            label: 'Secrets',
-            description: 'Manage encrypted credentials.',
-            icon: KeyIcon,
-          },
-          {
-            to: routes.administration.security.limits,
-            label: 'Limits',
-            description: 'Manage administrator, trusted user and public access limits.',
-            icon: GaugeIcon,
-          },
-          {
-            to: routes.administration.security.activeSessions,
-            label: 'Active sessions',
-            description: 'Review and revoke signed-in devices.',
-            icon: DevicesIcon,
-          },
-        ],
-      },
-      {
-        to: routes.administration.network.base,
-        label: 'Network',
-        description: 'Incoming proxy trust and outgoing connections.',
-        icon: GlobeIcon,
-        children: [
-          {
-            to: routes.administration.network.incoming,
-            label: 'Incoming',
-            description: 'Recognize visitor IP addresses behind trusted proxies.',
-            icon: ShieldCheckIcon,
-          },
-          {
-            to: routes.administration.network.outgoing.proxies,
-            match: routes.administration.network.outgoing.base,
-            label: 'Outgoing',
-            description: 'Manage proxies and choose how services connect.',
-            icon: GlobeIcon,
-          },
-        ],
-      },
-      {
-        to: routes.administration.users.base,
-        label: 'Users',
-        description: 'Trusted user accounts and visitor access.',
-        icon: UsersThreeIcon,
-        children: [
-          {
-            to: routes.administration.users.trusted,
-            label: 'Trusted',
-            description: 'Manage user accounts, feature permissions and credentials.',
-            icon: UsersThreeIcon,
-          },
-          {
-            to: routes.administration.users.public,
-            label: 'Public',
-            description: 'Manage visitor permissions and credentials.',
-            icon: GlobeIcon,
-          },
-        ],
-      },
-      {
-        to: routes.administration.storage.statistics,
-        match: routes.administration.storage.base,
-        label: 'Storage',
-        description: 'PostgreSQL storage, local available space and data retention.',
-        icon: DatabaseIcon,
-      },
-      {
-        to: routes.administration.logs,
-        label: 'Logs',
-        description: 'Service activity and alerts.',
-        icon: TerminalWindowIcon,
-      },
-    ],
-  },
-]
-const publicNavigationGroups: NavigationGroup[] = [
-  {
-    id: 'browse',
-    label: 'Browse',
-    icon: CompassIcon,
-    defaultOpen: true,
-    items: [
-      {
-        to: routes.public.trending,
-        label: 'Trending',
-        description:
-          'Most active films, series, games, software, music and books for a chosen period.',
-        icon: TrendUpIcon,
-      },
-      {
-        to: routes.public.search,
-        label: 'Search',
-        description:
-          'Find films, series, games, software, music and books and download through your own debrid accounts.',
-        icon: MagnifyingGlassIcon,
-      },
-    ],
-  },
-  {
-    id: 'integrations',
-    label: 'Connections',
-    icon: PlugsConnectedIcon,
-    defaultOpen: true,
-    items: [
-      {
-        to: routes.public.torznab,
-        label: 'Torznab',
-        description: 'Connect a Torznab client with your own optional announce URLs.',
-        icon: BroadcastIcon,
-      },
-      {
-        to: routes.public.stremio,
-        label: 'Stremio',
-        description: 'Connect Stremio or AIOStreams with your own debrid accounts.',
-        icon: PlayCircleIcon,
-      },
-      {
-        to: routes.public.sharedCatalogs,
-        label: 'Shared catalogs',
-        description: 'Keep a read-only catalog copy on another AIOSources instance.',
-        icon: ShareNetworkIcon,
-      },
-      {
-        to: routes.public.alerts,
-        label: 'Alerts',
-        description: 'Manage your release availability alerts.',
-        icon: BellIcon,
-      },
-    ],
-  },
-]
+
 const navigationStorageKey = 'aiosources.navigation.groups'
 const navigationLinkClassName =
   'flex min-h-(--control-height) items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-[current=page]:bg-primary/10 aria-[current=page]:font-medium aria-[current=page]:text-primary'
@@ -469,9 +122,10 @@ function AppNavigation({
   const id = useId()
   const navRef = useRef<HTMLElement>(null)
   const activeGroupOpen = activeGroupId ? openGroups[activeGroupId] : true
+  const activeItemPath = activeItem?.to
   useEffect(() => {
     navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' })
-  }, [activeItem, activeGroupOpen])
+  }, [activeItemPath, activeGroupOpen])
   const handleNavigate = (event: MouseEvent<HTMLAnchorElement>) => {
     if (
       !event.defaultPrevented &&
@@ -720,40 +374,55 @@ export function AppShell({
   children?: ReactNode
 }) {
   const publicInfo = useVisitorConfig(trustedMode, publicMode)
-  const baseGroups = publicMode
-    ? publicNavigationGroups
-        .map((group) => ({
+  const groups = useMemo(() => {
+    const info = publicInfo.data
+    const showDebrid = Boolean(info && hasVisitorDebridTab(info))
+    const showPersonalDebrid = Boolean(info && hasVisitorPersonalDebrid(info))
+    const baseGroups = publicMode
+      ? publicNavigationGroups
+          .map((group) => ({
+            ...group,
+            items: group.items
+              .filter((item) =>
+                item.to === routes.public.debrid
+                  ? showDebrid
+                  : item.to === routes.public.trending
+                    ? info?.trending_enabled
+                    : item.to === routes.public.search
+                      ? info?.search_enabled
+                      : item.to === routes.public.stremio
+                        ? info?.stremio_enabled
+                        : item.to === routes.public.torznab
+                          ? info?.torznab_enabled
+                          : item.to === routes.public.alerts
+                            ? trustedMode && info?.alerts_enabled
+                            : info?.catalog_enabled,
+              )
+              .map((item) =>
+                item.to === routes.public.debrid && !showPersonalDebrid
+                  ? { ...item, description: 'Manage personal private source announce URLs.' }
+                  : item,
+              ),
+          }))
+          .filter((group) => group.items.length > 0)
+      : navigationGroups
+    return trustedMode
+      ? baseGroups.map((group) => ({
           ...group,
-          items: group.items.filter((item) =>
-            item.to === routes.public.trending
-              ? publicInfo.data?.trending_enabled
-              : item.to === routes.public.search
-                ? publicInfo.data?.search_enabled
-                : item.to === routes.public.stremio
-                  ? publicInfo.data?.stremio_enabled
-                  : item.to === routes.public.torznab
-                    ? publicInfo.data?.torznab_enabled
-                    : item.to === routes.public.alerts
-                      ? trustedMode && publicInfo.data?.alerts_enabled
-                      : publicInfo.data?.catalog_enabled,
-          ),
+          items: group.items.map((item) => ({
+            ...item,
+            to: item.to.replace(/^\/public(?=\/|$)/, '/trusted'),
+            ...(item.match ? { match: item.match.replace(/^\/public(?=\/|$)/, '/trusted') } : {}),
+            description: info?.use_instance_debrid
+              ? item.description
+                  .replace('your own debrid accounts', 'the instance’s debrid accounts')
+                  .replace('your own optional announce URLs', 'the instance’s permitted sources')
+              : item.description,
+          })),
         }))
-        .filter((group) => group.items.length > 0)
-    : navigationGroups
-  const groups = trustedMode
-    ? baseGroups.map((group) => ({
-        ...group,
-        items: group.items.map((item) => ({
-          ...item,
-          to: item.to.replace(/^\/public(?=\/|$)/, '/trusted'),
-          ...(item.match ? { match: item.match.replace(/^\/public(?=\/|$)/, '/trusted') } : {}),
-          description: item.description
-            .replace('your own debrid accounts', 'the instance’s debrid accounts')
-            .replace('your own optional announce URLs', 'the instance’s permitted sources'),
-        })),
-      }))
-    : baseGroups
-  const items = groups.flatMap((group) => navigationItems(group.items))
+      : baseGroups
+  }, [publicMode, trustedMode, publicInfo.data])
+  const items = useMemo(() => groups.flatMap((group) => navigationItems(group.items)), [groups])
   const storageKey = publicMode ? 'aiosources.public.navigation.groups' : navigationStorageKey
   const discard = useDiscardChanges('all')
   useLiveUpdates(!publicMode)
@@ -764,32 +433,30 @@ export function AppShell({
   const location = useLocation()
   const visitorBrowseSection = (prefix: VisitorPrefix) => {
     const r = visitorRoutes(prefix)
-    if (location.pathname === r.trending || location.pathname === `${prefix}/trending`) {
-      return r.trending
+    const info = publicInfo.data ?? {
+      enabled: true,
+      trending_enabled: false,
+      search_enabled: false,
+      alerts_enabled: false,
+      stremio_enabled: false,
+      torznab_enabled: false,
+      catalog_enabled: false,
+      providers: [],
     }
-    if (
-      location.pathname === r.search ||
-      location.pathname.startsWith(`${r.search}/`) ||
-      location.pathname === `${prefix}/search` ||
-      location.pathname.startsWith(`${prefix}/search/`)
-    ) {
-      return !publicInfo.data?.search_enabled && publicInfo.data?.trending_enabled
+    const { section } = resolveVisitorSection(info, location.pathname, prefix)
+    return section === 'debrid'
+      ? r.debrid
+      : section === 'trending'
         ? r.trending
-        : r.search
-    }
-    if (location.pathname === r.torznab || location.pathname === `${prefix}/torznab`) {
-      return r.torznab
-    }
-    if (location.pathname === r.sharedCatalogs || location.pathname === `${prefix}/sharing`) {
-      return r.sharedCatalogs
-    }
-    if (
-      prefix === '/trusted' &&
-      (location.pathname === r.alerts || location.pathname === `${prefix}/alerts`)
-    ) {
-      return r.alerts
-    }
-    return r.stremio
+        : section === 'search'
+          ? r.search
+          : section === 'torznab'
+            ? r.torznab
+            : section === 'catalog'
+              ? r.sharedCatalogs
+              : section === 'alerts'
+                ? r.alerts
+                : r.stremio
   }
   let navigationPath = publicMode
     ? visitorBrowseSection('/public')
@@ -819,23 +486,25 @@ export function AppShell({
     } catch {
       // Browser preferences must not prevent access to the console.
     }
+    // Seed from the static group catalog so cold public/trusted loads never overwrite
+    // persisted group preferences with `{}` before visitor config finishes fetching.
+    const defaultGroups = publicMode ? publicNavigationGroups : navigationGroups
+    const persisted =
+      stored !== null && typeof stored === 'object' ? (stored as Record<string, unknown>) : {}
     return Object.fromEntries([
-      ...groups.map((group) => {
-        const preference =
-          stored !== null && typeof stored === 'object'
-            ? (stored as Record<string, unknown>)[group.id]
-            : undefined
+      ...Object.entries(persisted).filter(
+        (entry): entry is [string, boolean] => typeof entry[1] === 'boolean',
+      ),
+      ...defaultGroups.map((group) => {
+        const preference = persisted[group.id]
         return [
           group.id,
           group.id === activeGroup?.id ||
             (typeof preference === 'boolean' ? preference : group.defaultOpen),
         ]
       }),
-      ...navigationSections(groups).map((item) => {
-        const preference =
-          stored !== null && typeof stored === 'object'
-            ? (stored as Record<string, unknown>)[item.to]
-            : undefined
+      ...navigationSections(defaultGroups).map((item) => {
+        const preference = persisted[item.to]
         return [item.to, activeSections.includes(item) || preference === true]
       }),
     ])
@@ -964,6 +633,11 @@ export function AppShell({
         </Button>
       </div>
     )
+  const isPageRoot = location.pathname !== activeItem?.to
+  const headerVisibility = useMemo(
+    () => ({ title: isPageRoot, description: isPageRoot }),
+    [isPageRoot],
+  )
   return (
     <Dialog
       open={mobileOpen}
@@ -1045,6 +719,7 @@ export function AppShell({
                 trusted={trustedMode}
                 visibility={{
                   admin: !publicMode,
+                  debrid: Boolean(publicInfo.data && hasVisitorDebridTab(publicInfo.data)),
                   trending: publicInfo.data?.trending_enabled,
                   search: publicInfo.data?.search_enabled,
                   stremio: publicInfo.data?.stremio_enabled,
@@ -1053,21 +728,17 @@ export function AppShell({
                   catalogEntities: publicInfo.data?.catalog_entities,
                   sources: Boolean(publicInfo.data?.sources),
                   announces: Boolean(publicInfo.data?.private_sources?.length),
-                  services: publicInfo.data?.use_instance_debrid
-                    ? []
-                    : publicInfo.data?.providers.map((service) => service.id),
+                  services:
+                    publicInfo.data && hasVisitorPersonalDebrid(publicInfo.data)
+                      ? publicInfo.data.providers.map((service) => service.id)
+                      : [],
                 }}
               />
             </div>
           </header>
           <main id="main-content" ref={mainRef} tabIndex={-1} className="outline-none">
             <PageHeadingLevel.Provider value={2}>
-              <PageHeaderVisibility.Provider
-                value={{
-                  title: location.pathname !== activeItem?.to,
-                  description: location.pathname !== activeItem?.to,
-                }}
-              >
+              <PageHeaderVisibility.Provider value={headerVisibility}>
                 <Suspense
                   fallback={
                     <div className="page">

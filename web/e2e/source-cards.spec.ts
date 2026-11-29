@@ -19,12 +19,12 @@ test.describe('source cards', () => {
       url: server.sourceURL,
       schedule: { enabled: true, every: '1h' },
     }
-    const document = await page.request.put('/api/providers/example', {
+    const response = await page.request.put('/api/providers/example', {
       headers: { 'X-CSRF-Token': session.csrf_token },
       data: { json: JSON.stringify(source), revision: '' },
     })
-    expect(document.status()).toBe(200)
-    const revision = (await document.json()).revision
+    expect(response.status()).toBe(200)
+    const revision = (await response.json()).revision
     const db = new pg.Client({ connectionString: server.databaseURL })
     await db.connect()
     try {

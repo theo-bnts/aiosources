@@ -105,91 +105,88 @@ export function isTorznabTemplatePlaceholderURL(url: unknown): boolean {
   return typeof url !== 'string' || url.trim() === '' || url.trim() === TORZNAB_TEMPLATE_URL
 }
 
+interface TorznabCapabilityFieldSpec {
+  label: string
+  missingMessage: string
+  resolve: (caps: TorznabCapabilitiesResult) => string | number | null
+  read: (document: ProviderJSON) => string | number | undefined
+  apply: (document: ProviderJSON, value: string | number) => void
+}
+
+const torznabCapabilityFieldSpecs: Record<TorznabCapabilityField, TorznabCapabilityFieldSpec> = {
+  name: {
+    label: 'Display name',
+    missingMessage: 'This server did not advertise a display name in its capabilities.',
+    resolve: (caps) => caps.title?.trim() || null,
+    read: (document) => {
+      const value = document.get('name')
+      return typeof value === 'string' ? value : undefined
+    },
+    apply: (document, value) => document.setIn(['name'], String(value)),
+  },
+  id: {
+    label: 'Source identifier',
+    missingMessage: 'Could not derive a source identifier from capabilities.',
+    resolve: (caps) => caps.suggested_id?.trim() || null,
+    read: (document) => {
+      const value = document.get('id')
+      return typeof value === 'string' ? value : undefined
+    },
+    apply: (document, value) => document.setIn(['id'], String(value)),
+  },
+  url: {
+    label: 'Source URL',
+    missingMessage: 'This server did not return an endpoint URL.',
+    resolve: (caps) => caps.endpoint?.trim() || null,
+    read: (document) => {
+      const value = document.get('url')
+      return typeof value === 'string' ? value : undefined
+    },
+    apply: (document, value) => document.setIn(['url'], String(value)),
+  },
+  page_size: {
+    label: 'Page size',
+    missingMessage: 'This server did not advertise page-size limits in its capabilities.',
+    resolve: (caps) => {
+      const raw = caps.recommended_page_size || caps.limits.max || caps.limits.default || 0
+      return raw > 0 ? Math.min(raw, 10000) : null
+    },
+    read: (document) => {
+      const value = document.get('page_size')
+      return typeof value === 'number' && Number.isInteger(value) ? value : undefined
+    },
+    apply: (document, value) => document.setIn(['page_size'], Number(value)),
+  },
+  search_mode: {
+    label: 'Search mode',
+    missingMessage: 'This server did not advertise supported search modes in its capabilities.',
+    resolve: (caps) => caps.recommended_search_mode?.trim() || null,
+    read: (document) => {
+      const value = document.getIn(['options', 'search_mode'])
+      return typeof value === 'string' ? value : undefined
+    },
+    apply: (document, value) => document.setIn(['options', 'search_mode'], String(value)),
+  },
+}
+
+export function torznabCapabilityMissingMessage(field: TorznabCapabilityField): string {
+  return torznabCapabilityFieldSpecs[field].missingMessage
+}
+
 export function resolveTorznabCapabilityFieldValue(
   caps: TorznabCapabilitiesResult,
   field: TorznabCapabilityField,
-): { value: string | number; label: string; missingMessage: string } | null {
-  switch (field) {
-    case 'name': {
-      const title = caps.title?.trim() ?? ''
-      return title
-        ? {
-            value: title,
-            label: 'Display name',
-            missingMessage: 'This server did not advertise a display name.',
-          }
-        : null
-    }
-    case 'id': {
-      const id = caps.suggested_id?.trim() ?? ''
-      return id
-        ? {
-            value: id,
-            label: 'Source identifier',
-            missingMessage: 'Could not derive a source identifier from capabilities.',
-          }
-        : null
-    }
-    case 'url': {
-      const endpoint = caps.endpoint?.trim() ?? ''
-      return endpoint
-        ? {
-            value: endpoint,
-            label: 'Source URL',
-            missingMessage: 'This server did not return an endpoint URL.',
-          }
-        : null
-    }
-    case 'page_size': {
-      const raw = caps.recommended_page_size || caps.limits.max || caps.limits.default || 0
-      const clamped = raw > 0 ? Math.min(raw, 10000) : 0
-      return clamped > 0
-        ? {
-            value: clamped,
-            label: 'Page size',
-            missingMessage: 'This server did not advertise page-size limits.',
-          }
-        : null
-    }
-    case 'search_mode': {
-      const mode = caps.recommended_search_mode?.trim() ?? ''
-      return mode
-        ? {
-            value: mode,
-            label: 'Search mode',
-            missingMessage: 'This server did not advertise supported search modes.',
-          }
-        : null
-    }
-  }
+): { value: string | number; label: string } | null {
+  const spec = torznabCapabilityFieldSpecs[field]
+  const value = spec.resolve(caps)
+  return value === null ? null : { value, label: spec.label }
 }
 
 export function readTorznabCapabilityFieldValue(
   document: ProviderJSON,
   field: TorznabCapabilityField,
 ): string | number | undefined {
-  switch (field) {
-    case 'name': {
-      const value = document.get('name')
-      return typeof value === 'string' ? value : undefined
-    }
-    case 'id': {
-      const value = document.get('id')
-      return typeof value === 'string' ? value : undefined
-    }
-    case 'url': {
-      const value = document.get('url')
-      return typeof value === 'string' ? value : undefined
-    }
-    case 'page_size': {
-      const value = document.get('page_size')
-      return typeof value === 'number' && Number.isInteger(value) ? value : undefined
-    }
-    case 'search_mode': {
-      const value = document.getIn(['options', 'search_mode'])
-      return typeof value === 'string' ? value : undefined
-    }
-  }
+  return torznabCapabilityFieldSpecs[field].read(document)
 }
 
 export function applyTorznabCapabilityField(
@@ -197,23 +194,7 @@ export function applyTorznabCapabilityField(
   field: TorznabCapabilityField,
   value: string | number,
 ): void {
-  switch (field) {
-    case 'name':
-      next.setIn(['name'], String(value))
-      break
-    case 'id':
-      next.setIn(['id'], String(value))
-      break
-    case 'url':
-      next.setIn(['url'], String(value))
-      break
-    case 'page_size':
-      next.setIn(['page_size'], Number(value))
-      break
-    case 'search_mode':
-      next.setIn(['options', 'search_mode'], String(value))
-      break
-  }
+  torznabCapabilityFieldSpecs[field].apply(next, value)
 }
 
 export function readSelectedCategoryIDs(document: ProviderJSON): number[] {

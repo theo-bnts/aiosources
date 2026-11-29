@@ -87,10 +87,6 @@ func (s *Store) refreshCatalogTrendingAsync(period string) {
 
 func (s *Store) startTrendingRefresh(period string) (*trendingFlight, error) {
 	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
-		return nil, context.Canceled
-	}
 	s.trendingMu.Lock()
 	if s.trendingFlights == nil {
 		s.trendingFlights = map[string]*trendingFlight{}
@@ -100,24 +96,25 @@ func (s *Store) startTrendingRefresh(period string) (*trendingFlight, error) {
 		s.mu.Unlock()
 		return existing, nil
 	}
+	parent, release, err := s.beginBackgroundRefreshLocked()
+	if err != nil {
+		s.trendingMu.Unlock()
+		s.mu.Unlock()
+		return nil, err
+	}
 	flight := &trendingFlight{done: make(chan struct{})}
 	s.trendingFlights[period] = flight
-	s.listeners.Add(1)
 	s.trendingMu.Unlock()
 	s.mu.Unlock()
 
 	go func() {
-		defer s.listeners.Done()
+		defer release()
 		defer func() {
 			s.trendingMu.Lock()
 			delete(s.trendingFlights, period)
 			s.trendingMu.Unlock()
 			close(flight.done)
 		}()
-		parent := s.background
-		if parent == nil {
-			parent = context.Background()
-		}
 		refreshCtx, cancel := context.WithTimeout(parent, 3*time.Minute)
 		defer cancel()
 		flight.err = s.computeAndStoreTrending(refreshCtx, period)
@@ -176,20 +173,11 @@ func (s *Store) computeAndStoreTrending(ctx context.Context, period string) erro
 	started := time.Now()
 	pool := s.workerPool()
 
-	readTx, err := pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	readTx, err := beginBackgroundReadTx(ctx, pool, "trending snapshot computation")
 	if err != nil {
-		return databaseError("begin trending snapshot computation", err)
+		return err
 	}
 	defer rollback(readTx)
-	// Disable parallel gather workers for the large window aggregation so
-	// PostgreSQL uses process-private work_mem/temp storage instead of dynamic
-	// shared memory in container /dev/shm (commonly capped at 64 MiB in Docker).
-	if _, err := readTx.Exec(ctx, `SET LOCAL max_parallel_workers_per_gather = 0`); err != nil {
-		return databaseError("configure trending snapshot parallelism", err)
-	}
-	if _, err := readTx.Exec(ctx, `SET LOCAL statement_timeout = '180s'`); err != nil {
-		return databaseError("configure trending snapshot timeout", err)
-	}
 
 	query := `WITH matched_rows AS (
  SELECT m.work_id,m.revision,

@@ -141,110 +141,34 @@ Database commands require DATABASE_URL. Run <command> --help for flags.
 	if name == "serve" && (c.workers < 1 || c.workers > model.MaxCollectionWorkers) {
 		return errors.New("--workers must be between 1 and 32")
 	}
-	if name == "init" {
-		if err := privateDirectory(c.dataDir); err != nil {
-			return err
-		}
-		if _, err := masterKey(c.dataDir); err != nil {
-			return err
-		}
-		if _, err := administratorPassword(c.dataDir); err != nil {
-			return err
-		}
-		registry, err := providers.New(c.providersDir, connectors.Validate)
-		if err != nil {
-			return err
-		}
-		defer registry.Close()
-		fmt.Printf("Private state ready in %s; providers in %s\n", c.dataDir, c.providersDir)
-		if os.Getenv("ADMIN_PASSWORD") == "" {
-			fmt.Printf("Initial password: %s\n", filepath.Join(c.dataDir, "admin-password"))
-		}
-		return nil
-	}
-	if name == "password" {
-		value := os.Getenv("ADMIN_PASSWORD")
-		if value == "" {
-			data, err := readPrivateFile(filepath.Join(c.dataDir, "admin-password"))
-			if err != nil {
-				return err
-			}
-			value = strings.TrimSuffix(string(data), "\n")
-			clear(data)
-		}
-		fmt.Println(value)
-		return nil
-	}
-	if name == "validate" {
+	switch name {
+	case "init":
+		return runInit(c)
+	case "password":
+		return runPassword(c.dataDir)
+	case "validate":
 		return validateDefinitions(c.providersDir)
 	}
-	if os.Getenv("DATABASE_URL") == "" {
-		return errors.New("DATABASE_URL is required")
-	}
-	startup, stopStartup := context.WithTimeout(ctx, 30*time.Second)
-	finishStage := startupStage(name == "serve", "database connection")
-	db, err := store.Open(startup, os.Getenv("DATABASE_URL"))
-	stopStartup()
+	db, err := openMigratedStore(ctx, name == "serve")
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	finishStage()
-	finishStage = startupStage(name == "serve", "schema migrations")
-	// Index builds on an existing catalogue can outlast the connection budget.
-	// The command's context still cancels and rolls back an interrupted upgrade.
-	if err := db.Migrate(ctx); err != nil {
-		return err
-	}
-	finishStage()
 	// Pause and Cancel need no editable source or vault: a broken definition
 	// must never prevent stopping durable work in another service process.
 	if name == "pause" || name == "cancel" {
-		manager := jobs.New(db, nil, nil, 1)
-		var run model.Run
-		if name == "pause" {
-			run, err = manager.Pause(ctx, runID)
-		} else {
-			run, err = manager.Cancel(ctx, runID)
-		}
-		if err != nil {
-			return err
-		}
-		return printJSON(run)
+		return runControlCommand(ctx, db, name, runID)
 	}
 	if name == "import-legacy" {
-		count, err := db.ImportLegacy(ctx)
-		if err != nil {
-			return err
-		}
-		return printJSON(map[string]any{"imported": count, "source": "public.torrents", "destination": "aiosources.torrents", "source_unchanged": true})
+		return runImportLegacy(ctx, db)
 	}
-	finishStage = startupStage(name == "serve", "local state and sources")
-	if err := privateDirectory(c.dataDir); err != nil {
-		return err
-	}
-	key, err := masterKey(c.dataDir)
-	if err != nil {
-		return err
-	}
-	defer clear(key)
-	secretVault, err := vault.New(ctx, db, key)
-	clear(key)
+	finishStage := startupStage(name == "serve", "local state and sources")
+	secretVault, err := openVault(ctx, db, c.dataDir)
 	if err != nil {
 		return err
 	}
 	if name == "secret" {
-		data, err := io.ReadAll(io.LimitReader(os.Stdin, (64<<10)+2))
-		if err != nil {
-			return errors.New("could not read the secret from stdin")
-		}
-		value := strings.TrimSuffix(string(data), "\n")
-		clear(data)
-		if err := secretVault.Put(ctx, flags.Arg(0), value); err != nil {
-			return err
-		}
-		fmt.Printf("Secret %s stored; value is not displayed.\n", flags.Arg(0))
-		return nil
+		return runSecretSet(ctx, secretVault, flags.Arg(0))
 	}
 	registry, err := providers.New(c.providersDir, connectors.Validate)
 	if err != nil {
@@ -260,53 +184,170 @@ Database commands require DATABASE_URL. Run <command> --help for flags.
 	}
 	manager := jobs.New(db, registry, secretVault.Resolve, c.workers)
 	finishStage()
-	if name == "resume" {
+	switch name {
+	case "resume":
 		run, err := manager.Resume(ctx, runID)
 		if err != nil {
 			return err
 		}
 		return printJSON(run)
+	case "enqueue":
+		return runEnqueue(ctx, flags, registry, manager, providerID, runMode, pageLimit, knownPageLimit)
+	default:
+		return serve(ctx, c, db, registry, secretVault, manager)
 	}
-	if name == "enqueue" {
-		var maxPages, knownPages *int
-		flags.Visit(func(f *flag.Flag) {
-			if f.Name == "max-pages" {
-				maxPages = &pageLimit
-			}
-			if f.Name == "known-pages" {
-				knownPages = &knownPageLimit
-			}
-		})
-		ids := []string{providerID}
-		if providerID == "all" {
-			items, err := registry.List()
-			if err != nil {
-				return err
-			}
-			ids = nil
-			for _, item := range items {
-				if item.Valid && item.Enabled {
-					ids = append(ids, item.ID)
-				}
-			}
-			if len(ids) == 0 {
-				return errors.New("no valid enabled providers")
+}
+
+func runInit(c config) error {
+	if err := privateDirectory(c.dataDir); err != nil {
+		return err
+	}
+	if _, err := masterKey(c.dataDir); err != nil {
+		return err
+	}
+	if _, err := administratorPassword(c.dataDir); err != nil {
+		return err
+	}
+	registry, err := providers.New(c.providersDir, connectors.Validate)
+	if err != nil {
+		return err
+	}
+	defer registry.Close()
+	fmt.Printf("Private state ready in %s; providers in %s\n", c.dataDir, c.providersDir)
+	if os.Getenv("ADMIN_PASSWORD") == "" {
+		fmt.Printf("Initial password: %s\n", filepath.Join(c.dataDir, "admin-password"))
+	}
+	return nil
+}
+
+func runPassword(dataDir string) error {
+	value := os.Getenv("ADMIN_PASSWORD")
+	if value == "" {
+		data, err := readPrivateFile(filepath.Join(dataDir, "admin-password"))
+		if err != nil {
+			return err
+		}
+		value = strings.TrimSuffix(string(data), "\n")
+		clear(data)
+	}
+	fmt.Println(value)
+	return nil
+}
+
+func openMigratedStore(ctx context.Context, verbose bool) (*store.Store, error) {
+	if os.Getenv("DATABASE_URL") == "" {
+		return nil, errors.New("DATABASE_URL is required")
+	}
+	startup, stopStartup := context.WithTimeout(ctx, 30*time.Second)
+	finishStage := startupStage(verbose, "database connection")
+	db, err := store.Open(startup, os.Getenv("DATABASE_URL"))
+	stopStartup()
+	if err != nil {
+		return nil, err
+	}
+	finishStage()
+	finishStage = startupStage(verbose, "schema migrations")
+	// Index builds on an existing catalogue can outlast the connection budget.
+	// The command's context still cancels and rolls back an interrupted upgrade.
+	if err := db.Migrate(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	finishStage()
+	return db, nil
+}
+
+func openVault(ctx context.Context, db *store.Store, dataDir string) (*vault.Vault, error) {
+	if err := privateDirectory(dataDir); err != nil {
+		return nil, err
+	}
+	key, err := masterKey(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(key)
+	secretVault, err := vault.New(ctx, db, key)
+	clear(key)
+	return secretVault, err
+}
+
+func runControlCommand(ctx context.Context, db *store.Store, name, runID string) error {
+	manager := jobs.New(db, nil, nil, 1)
+	var (
+		run model.Run
+		err error
+	)
+	if name == "pause" {
+		run, err = manager.Pause(ctx, runID)
+	} else {
+		run, err = manager.Cancel(ctx, runID)
+	}
+	if err != nil {
+		return err
+	}
+	return printJSON(run)
+}
+
+func runImportLegacy(ctx context.Context, db *store.Store) error {
+	count, err := db.ImportLegacy(ctx)
+	if err != nil {
+		return err
+	}
+	return printJSON(map[string]any{"imported": count, "source": "public.torrents", "destination": "aiosources.torrents", "source_unchanged": true})
+}
+
+func runSecretSet(ctx context.Context, secretVault *vault.Vault, name string) error {
+	data, err := io.ReadAll(io.LimitReader(os.Stdin, (64<<10)+2))
+	if err != nil {
+		return errors.New("could not read the secret from stdin")
+	}
+	value := strings.TrimSuffix(string(data), "\n")
+	clear(data)
+	if err := secretVault.Put(ctx, name, value); err != nil {
+		return err
+	}
+	fmt.Printf("Secret %s stored; value is not displayed.\n", name)
+	return nil
+}
+
+func runEnqueue(ctx context.Context, flags *flag.FlagSet, registry *providers.Registry, manager *jobs.Manager, providerID, runMode string, pageLimit, knownPageLimit int) error {
+	var maxPages, knownPages *int
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "max-pages" {
+			maxPages = &pageLimit
+		}
+		if f.Name == "known-pages" {
+			knownPages = &knownPageLimit
+		}
+	})
+	ids := []string{providerID}
+	if providerID == "all" {
+		items, err := registry.List()
+		if err != nil {
+			return err
+		}
+		ids = nil
+		for _, item := range items {
+			if item.Valid && item.Enabled {
+				ids = append(ids, item.ID)
 			}
 		}
-		var failures []error
-		for _, id := range ids {
-			run, err := manager.Enqueue(ctx, model.StartRun{ProviderID: id, Mode: model.RunMode(runMode), MaxPages: maxPages, KnownPages: knownPages})
-			if err != nil {
-				failures = append(failures, fmt.Errorf("%s: %w", id, err))
-				continue
-			}
-			if err := printJSON(run); err != nil {
-				return err
-			}
+		if len(ids) == 0 {
+			return errors.New("no valid enabled providers")
 		}
-		return errors.Join(failures...)
 	}
-	return serve(ctx, c, db, registry, secretVault, manager)
+	var failures []error
+	for _, id := range ids {
+		run, err := manager.Enqueue(ctx, model.StartRun{ProviderID: id, Mode: model.RunMode(runMode), MaxPages: maxPages, KnownPages: knownPages})
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", id, err))
+			continue
+		}
+		if err := printJSON(run); err != nil {
+			return err
+		}
+	}
+	return errors.Join(failures...)
 }
 
 func serve(ctx context.Context, c config, db *store.Store, registry *providers.Registry, secretVault *vault.Vault, manager *jobs.Manager) (serveError error) {
@@ -420,12 +461,16 @@ func serve(ctx context.Context, c config, db *store.Store, registry *providers.R
 	if httpError != nil {
 		_ = httpServer.Close()
 	}
+	var apiError error
+	if shutdownHandler, ok := handler.(interface{ Shutdown(context.Context) error }); ok {
+		apiError = shutdownHandler.Shutdown(shutdown)
+	}
 	level, kind := "info", "service.stopped"
-	if servingError != nil || managerError != nil || operationsError != nil || backgroundFailure != nil || httpError != nil {
+	if servingError != nil || managerError != nil || operationsError != nil || backgroundFailure != nil || httpError != nil || apiError != nil {
 		level, kind = "error", "service.failed"
 	}
 	activityError := db.RecordActivity(shutdown, level, kind, "", "", "", nil)
-	return errors.Join(servingError, managerError, operationsError, backgroundFailure, activityError, httpError)
+	return errors.Join(servingError, managerError, operationsError, backgroundFailure, activityError, httpError, apiError)
 }
 
 func validateDefinitions(directory string) error {

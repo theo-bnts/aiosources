@@ -1,16 +1,15 @@
-import { ArrowClockwiseIcon, FloppyDiskIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { api, commitRevisionQueryData, isRevisionConflict, queryClient } from '@/lib/api'
+import { useQuery } from '@tanstack/react-query'
+import { api, isRevisionConflict } from '@/lib/api'
 import { isWholeNumberString } from '@/lib/format'
+import { useRevisionSave } from '@/lib/use-revision-mutation'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { ErrorNotice, Loading } from '@/components/common'
+import { RevisionFormFooter } from '@/components/revision-form-footer'
 import { StorageImpact } from '@/components/storage-indexes'
-import { FormStatus } from '@/components/form-status'
 import { Disclosure } from '@/components/ui/disclosure'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 
 const groups = [
@@ -102,16 +101,11 @@ export function StorageRetentionPanel() {
     }
     save.reset()
   }
-  const save = useMutation({
-    mutationFn: (value: Settings) =>
-      api<Settings>('/settings/storage/retention', { method: 'PUT', body: JSON.stringify(value) }),
-    onMutate: () => queryClient.cancelQueries({ queryKey }),
-    onSuccess: async (value) => {
-      await commitRevisionQueryData(queryKey, value)
-      setDraft(null)
-      void queryClient.invalidateQueries({ queryKey })
-    },
-    onError: () => void queryClient.invalidateQueries({ queryKey }),
+  const save = useRevisionSave<Settings>({
+    queryKey,
+    path: '/settings/storage/retention',
+    revisionOf: (value) => value.revision,
+    onCommitted: () => setDraft(null),
   })
   const dirty =
     draft !== null &&
@@ -228,38 +222,21 @@ export function StorageRetentionPanel() {
                   onCheckedChange={(checked) => edit('request_results', String(checked))}
                 />
               </div>
-              <ErrorNotice error={save.error} />
-              {conflict && (
-                <p className="notice notice-warning" role="status">
-                  Retention overrides changed elsewhere.{' '}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="ml-3"
-                    onClick={() => {
-                      setDraft(null)
-                      save.reset()
-                    }}
-                  >
-                    <ArrowClockwiseIcon aria-hidden="true" />
-                    Reload saved value
-                  </Button>
-                </p>
-              )}
-              <div className="toolbar">
-                <Button type="submit" disabled={!dirty || invalid || conflict || save.isPending}>
-                  <FloppyDiskIcon aria-hidden="true" />
-                  {save.isPending ? 'Saving…' : 'Save'}
-                </Button>
-                <FormStatus
-                  dirty={dirty}
-                  saving={save.isPending}
-                  saved={save.isSuccess}
-                  message={
-                    dirty && invalid ? 'Enter whole numbers within the allowed ranges.' : undefined
-                  }
-                />
-              </div>
+              <RevisionFormFooter
+                conflict={conflict}
+                conflictMessage="Retention overrides changed elsewhere."
+                reloadLabel="Reload saved value"
+                onReload={() => {
+                  setDraft(null)
+                  save.reset()
+                }}
+                error={save.error}
+                dirty={dirty}
+                invalid={invalid}
+                invalidMessage="Enter whole numbers within the allowed ranges."
+                saving={save.isPending}
+                saved={save.isSuccess}
+              />
             </form>
           )}
     </Disclosure>

@@ -69,8 +69,6 @@ export function resolveRouteChunkKey(rawPath: string): RouteChunkKey | null {
   if (
     path === routes.sources.indexers.torrents.settings ||
     path.startsWith(`${routes.sources.indexers.torrents.settings}/`) ||
-    path === '/providers/settings' ||
-    path === '/providers/new' ||
     path.startsWith('/providers/') ||
     path === '/settings' ||
     path === '/schedules' ||
@@ -245,7 +243,8 @@ export function resolveRouteChunkKey(rawPath: string): RouteChunkKey | null {
     path === routes.connections.alerts.settings ||
     path === routes.trusted.alerts ||
     path === routes.public.alerts ||
-    path === '/alerts'
+    path === '/alerts' ||
+    path === '/trusted/alerts'
   ) {
     return 'alerts'
   }

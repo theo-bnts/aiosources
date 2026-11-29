@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react'
+import { useId, useState } from 'react'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import {
@@ -6,6 +6,8 @@ import {
   languageChoices,
   type LanguagePreferences,
 } from '@/lib/language-preferences'
+
+const languageNames = new Intl.DisplayNames(['en'], { type: 'language' })
 
 export function LanguageFilter({
   value,
@@ -19,11 +21,10 @@ export function LanguageFilter({
   sorting?: boolean
 }) {
   const id = useId()
-  const last = useRef<Exclude<LanguagePreferences['mode'], 'all'>>(
+  const [lastMode, setLastMode] = useState<Exclude<LanguagePreferences['mode'], 'all'>>(
     value.mode === 'all' ? 'unknown' : value.mode,
   )
-  if (value.mode !== 'all') last.current = value.mode
-  const names = new Intl.DisplayNames(['en'], { type: 'language' })
+  const activeMode = value.mode === 'all' ? lastMode : value.mode
   const languages = languageChoices([value.language]).map((option) => option.value)
   return (
     <div
@@ -41,9 +42,10 @@ export function LanguageFilter({
         <Switch
           aria-label="Filter languages"
           checked={value.mode !== 'all'}
-          onCheckedChange={(checked) =>
-            onChange({ ...value, mode: checked ? last.current : 'all' })
-          }
+          onCheckedChange={(checked) => {
+            if (!checked && value.mode !== 'all') setLastMode(value.mode)
+            onChange({ ...value, mode: checked ? activeMode : 'all' })
+          }}
         />
         Filter languages
       </label>
@@ -56,10 +58,10 @@ export function LanguageFilter({
           disabled={value.mode === 'all' && !sorting}
           onChange={(e) => onChange({ ...value, language: e.target.value })}
         >
-          <option value="">Browser language ({names.of(browserLanguage())})</option>
+          <option value="">Browser language ({languageNames.of(browserLanguage())})</option>
           {languages.map((code) => (
             <option key={code} value={code}>
-              {names.of(code) || code}
+              {languageNames.of(code) || code}
             </option>
           ))}
         </select>
@@ -70,10 +72,12 @@ export function LanguageFilter({
           id={`${id}-include`}
           className={layout === 'stacked' ? 'native-select w-full' : 'native-select max-w-full'}
           disabled={value.mode === 'all'}
-          value={value.mode === 'all' ? last.current : value.mode}
-          onChange={(e) =>
-            onChange({ ...value, mode: e.target.value as LanguagePreferences['mode'] })
-          }
+          value={activeMode}
+          onChange={(e) => {
+            const nextMode = e.target.value as Exclude<LanguagePreferences['mode'], 'all'>
+            setLastMode(nextMode)
+            onChange({ ...value, mode: nextMode })
+          }}
         >
           <option value="preferred">Preferred only</option>
           <option value="multi">Preferred + MULTI</option>

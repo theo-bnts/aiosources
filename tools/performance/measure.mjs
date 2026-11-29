@@ -401,7 +401,9 @@ try {
     () => get(`/stremio/${stremioToken}/manifest.json`),
     (body) => ({ id: body.id, resources: body.resources }),
   )
-  for (const work of entities.works.filter((work) => work.media_type !== 'book')) {
+  for (const work of entities.works.filter(
+    (work) => work.media_type === 'movie' || work.media_type === 'tv',
+  )) {
     let id = work.imdb_id || 'tmdb:' + work.tmdb_id
     const type = work.media_type === 'tv' ? 'series' : 'movie'
     if (type === 'series') {
@@ -588,14 +590,14 @@ try {
       await ready()
     }
     async function sections(scope, id) {
-      const visited = new Set()
+      let count = 0
       for (;;) {
-        const all = await scope.locator('details').all()
+        const all = await scope.locator('details:not([data-perf-visited])').all()
         let found = false
-        for (let index = 0; index < all.length; index++) {
-          const detail = all[index]
-          if (visited.has(index) || !(await detail.isVisible())) continue
-          visited.add(index)
+        for (const detail of all) {
+          if (!(await detail.isVisible())) continue
+          await detail.evaluate((node) => node.setAttribute('data-perf-visited', '1'))
+          const index = count++
           found = true
           await measure(
             `${id}.section.${index}`,
@@ -612,7 +614,7 @@ try {
           )
         }
         if (!found) break
-        if (visited.size > 100) throw new Error('rendering_error')
+        if (count > 100) throw new Error('rendering_error')
       }
     }
     const pages = [
@@ -738,11 +740,26 @@ try {
           : route.abort('blockedbyclient'),
       )
       const publicPage = await visitor.newPage()
+      let publicPageFailure = false
+      let publicRequestFailure = false
+      let publicBadResponse = false
+      publicPage.on('pageerror', () => {
+        publicPageFailure = true
+      })
+      publicPage.on('requestfailed', () => {
+        publicRequestFailure = true
+      })
+      publicPage.on('response', (response) => {
+        if (response.status() >= 400) publicBadResponse = true
+      })
       await measure(
         `browser.${width}.public.${id}`,
         4000,
         async () => {
+          publicPageFailure = publicRequestFailure = publicBadResponse = false
           await publicPage.goto(route, { waitUntil: 'networkidle' })
+          if (publicPageFailure || publicRequestFailure || publicBadResponse)
+            throw new Error('rendering_error')
           if ((await publicPage.getByRole('heading', { level: 1 }).count()) !== 1)
             throw new Error('rendering_error')
           if (
