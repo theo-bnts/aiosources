@@ -10,6 +10,7 @@ import {
   type PublicInfo,
 } from '@/components/public-connection-fields'
 import { CatalogDataControls, CatalogPublishedFields } from '@/components/catalog-data-controls'
+import { ConnectionSummaryPreview } from '@/components/connection-summary'
 import { SourceFilter } from '@/components/source-filter'
 import { Disclosure } from '@/components/ui/disclosure'
 import { Input } from '@/components/ui/input'
@@ -75,7 +76,7 @@ export function PublicSharedCatalogEntry({
   const fields = info.catalog_fields ?? []
   const selectedFields = options.fields ?? fields
   return (
-    <div className="page max-w-4xl">
+    <div className="page">
       <section className="section-card">
         <div className="flex min-w-0 items-center gap-1.5">
           <h2 className="section-title">Connect another AIOSources instance</h2>
@@ -85,6 +86,14 @@ export function PublicSharedCatalogEntry({
             or announce URL is shared.
           </InfoTip>
         </div>
+        <ConnectionSummaryPreview
+          format="catalog"
+          sources={info.catalog_sources}
+          selectedSourceIDs={options.sources}
+          showSources={Boolean(info.catalog_sources?.length)}
+          fields={selectedFields}
+          catalogEntities={options.catalog_entities}
+        />
         <form
           className="space-y-5"
           onSubmit={(event) => {

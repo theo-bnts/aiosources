@@ -39,6 +39,7 @@ import {
   type PublicInstallation,
 } from '@/lib/public-credentials'
 import { InstallationFilters } from '@/components/installation-filters'
+import { ConnectionSummaryPreview } from '@/components/connection-summary'
 import type { InstallationOptions } from '@/lib/language-preferences'
 import { ResultSorting } from '@/components/result-controls'
 
@@ -178,7 +179,7 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
   }
   const installURL = buildStremioInstallURL(manifest)
   return (
-    <div className="page max-w-4xl">
+    <div className="page">
       <section className="section-card">
         <h2 className="section-title">Create installation link</h2>
         {needsDebrid && (
@@ -195,6 +196,20 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
             </Button>
           </div>
         )}
+        <ConnectionSummaryPreview
+          format="stremio"
+          config={{
+            format: 'stremio',
+            stream_preferences: {
+              ...preferences,
+              language: resolvedLanguage(preferences),
+              ...installationOptions,
+            },
+          }}
+          sources={info.sources}
+          selectedSourceIDs={installationOptions.sources}
+          showSources={Boolean(info.sources)}
+        />
         <form
           className="space-y-5"
           onSubmit={(event) => {

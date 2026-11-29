@@ -13,6 +13,7 @@ import {
 } from '@/lib/route-prefetch'
 import { Button } from './ui/button'
 import { Loading } from './common'
+import { SearchWorkspace } from './search-workspace'
 import type { PublicInfo } from './public-connection-fields'
 
 export function PublicSearchEntry({ info }: { info: PublicInfo }) {
@@ -48,7 +49,7 @@ export function PublicSearchEntry({ info }: { info: PublicInfo }) {
   )
   if (!canSearch)
     return (
-      <div className="page max-w-4xl">
+      <div className="page">
         <section className="section-card">
           <h2 className="section-title">Connect your debrid services</h2>
           <p className="text-sm text-muted-foreground">
@@ -69,19 +70,19 @@ export function PublicSearchEntry({ info }: { info: PublicInfo }) {
     )
   return (
     <PublicSearchContext value={contextValue}>
-      <div className="page">
-        <Suspense fallback={<Loading label={isTrending ? 'Loading Trending' : 'Loading Search'} />}>
-          {isTrending ? (
-            <CatalogTrendingPage />
-          ) : location.pathname === r.searchTorrents ? (
-            <CatalogTorrentsPage />
-          ) : id ? (
-            <CatalogTitlePage publicID={id} />
-          ) : (
-            <CatalogSearchPage />
-          )}
-        </Suspense>
-      </div>
+      {isTrending || id ? (
+        <div className="page">
+          <Suspense
+            fallback={<Loading label={isTrending ? 'Loading Trending' : 'Loading Search'} />}
+          >
+            {isTrending ? <CatalogTrendingPage /> : <CatalogTitlePage publicID={id} />}
+          </Suspense>
+        </div>
+      ) : (
+        <SearchWorkspace>
+          {location.pathname === r.searchTorrents ? <CatalogTorrentsPage /> : <CatalogSearchPage />}
+        </SearchWorkspace>
+      )}
     </PublicSearchContext>
   )
 }

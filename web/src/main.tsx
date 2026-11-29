@@ -32,6 +32,7 @@ import { queryClient } from '@/lib/api'
 import { AppShell, RootBoundary, SessionGate } from '@/app'
 import { Empty } from '@/components/common'
 import { IdentificationMatchesLayout } from '@/components/identification-matches'
+import { SearchWorkspace } from '@/components/search-workspace'
 import { WorkspaceLayout } from '@/components/workspace-layout'
 import { Button } from '@/components/ui/button'
 import { InterfacePreferences } from '@/components/interface-preferences'
@@ -603,8 +604,10 @@ const router = createBrowserRouter(
 
         {/* Browse */}
         <Route path={routes.browse.trending} element={<CatalogTrendingPage />} />
-        <Route path={routes.browse.search} element={<CatalogSearchPage />} />
-        <Route path={routes.browse.searchTorrents} element={<CatalogTorrentsPage />} />
+        <Route element={<SearchWorkspace />}>
+          <Route path={routes.browse.search} element={<CatalogSearchPage />} />
+          <Route path={routes.browse.searchTorrents} element={<CatalogTorrentsPage />} />
+        </Route>
         <Route path={`${routes.browse.search}/:id`} element={<CatalogTitlePage />} />
 
         {/* Connections */}

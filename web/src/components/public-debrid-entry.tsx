@@ -16,7 +16,7 @@ export function PublicDebridEntry({ info }: { info: PublicInfo }) {
   const connectedServices = saved?.services ?? []
   const savedAnnounces = saved?.announces ?? []
   return (
-    <div className="page max-w-4xl">
+    <div className="page">
       <section className="section-card">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-1.5">

@@ -27,10 +27,15 @@ export function catalogShareState(share: Pick<CatalogShare, 'enabled' | 'expires
   return share.enabled ? 'enabled' : 'disabled'
 }
 
+export type ConnectionSummaryInput = Pick<
+  CatalogShare,
+  'format' | 'media_types' | 'stream_preferences' | 'torznab_preferences'
+>
+
 // Describe only applied settings: disabled limits are retained in the editor,
 // but must not be presented as restrictions on the live connection.
 export function connectionSummary(
-  share: CatalogShare,
+  share: ConnectionSummaryInput,
   format: ConnectionFormat | undefined = share.format,
 ) {
   if (format !== 'stremio' && format !== 'torznab') return undefined

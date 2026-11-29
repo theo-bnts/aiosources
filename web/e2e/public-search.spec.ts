@@ -553,7 +553,10 @@ test('public direct torrent Search keeps visitor credentials and uses the same r
   const visitor = await context.newPage()
   try {
     await visitor.goto('/public/search?q=Example')
-    await visitor.getByRole('link', { name: 'Search torrents directly', exact: true }).click()
+    const searchTabs = visitor.getByRole('tablist', { name: 'Search views', exact: true })
+    await expect(searchTabs.getByRole('tab')).toHaveText(['Titles', 'Torrents'])
+    await searchTabs.getByRole('tab', { name: 'Torrents', exact: true }).click()
+    await expect(visitor).toHaveURL(/\/public\/browse\/search\/torrents\?q=Example$/)
     await expect(visitor.locator('[data-result-count]')).toHaveText('1 torrent')
     await expect(visitor.locator('[data-slot="release-presentation"]')).toHaveCount(1)
     const downloading = visitor.waitForEvent('download')

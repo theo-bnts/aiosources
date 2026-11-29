@@ -134,7 +134,7 @@ export function CatalogSearchPage() {
     setSearch(next, { flushSync: true })
   }
   return (
-    <div className={visitor ? 'min-w-0 space-y-6' : 'page min-w-0'}>
+    <div className="min-w-0 space-y-6">
       <form
         className="space-y-4 rounded-md border border-border p-4"
         onSubmit={(event) => {
@@ -215,15 +215,6 @@ export function CatalogSearchPage() {
           <Button id="catalog-submit" type="submit">
             <MagnifyingGlassIcon aria-hidden="true" />
             Search
-          </Button>
-          <Button asChild variant="outline">
-            <Link
-              to={`${searchPath}/torrents${draftQuery.trim() ? `?${params({ q: draftQuery.trim() })}` : ''}`}
-              state={listState}
-            >
-              <MagnifyingGlassIcon aria-hidden="true" />
-              Search torrents directly
-            </Link>
           </Button>
           <ClearFiltersButton
             onClear={() => {
@@ -662,7 +653,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                   }}
                 />
                 <div className="flex flex-wrap items-end gap-3">
-                  {discloseSources && (
+                  {discloseSources && sourceOptions.length > 0 && (
                     <div className="field">
                       <Label htmlFor="release-source">Source</Label>
                       <FilterSelect
