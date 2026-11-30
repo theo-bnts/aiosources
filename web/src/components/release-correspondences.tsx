@@ -3,10 +3,13 @@ import {
   EyeIcon,
   LinkIcon,
   MagnifyingGlassIcon,
+  PlugsConnectedIcon,
   XIcon,
 } from '@phosphor-icons/react'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
+import { routes } from '@/lib/routes'
 import { cn } from '@/lib/utils'
 import { Disclosure } from '@/components/ui/disclosure'
 import { FilterSelect } from '@/components/filter-select'
@@ -418,6 +421,16 @@ export function ReleaseCorrespondences() {
                 filtered={filtered}
                 offset={offset}
                 onFirstPage={() => pagination.setOffset(0)}
+                action={
+                  !filtered ? (
+                    <Button asChild variant="outline">
+                      <Link to={routes.sources.indexers.torrents.settings}>
+                        <PlugsConnectedIcon aria-hidden="true" />
+                        Open source settings
+                      </Link>
+                    </Button>
+                  ) : undefined
+                }
               />
             )}
             <Pager

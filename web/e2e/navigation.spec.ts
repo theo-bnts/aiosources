@@ -63,8 +63,8 @@ test('navigation and page tabs remain coherent on every current and legacy route
     ['Administration', 'Incoming', '/administration/network/incoming'],
     ['Administration', 'Outgoing', '/administration/network/outgoing/proxies'],
     ['Administration', 'Outgoing', '/administration/network/outgoing/routing'],
-    ['Administration', 'Trusted', '/administration/users/trusted'],
-    ['Administration', 'Public', '/administration/users/public'],
+    ['Administration', 'Users', '/administration/users/trusted'],
+    ['Administration', 'Users', '/administration/users/public'],
     ['Administration', 'Storage', '/administration/storage/statistics'],
     ['Administration', 'Storage', '/administration/storage/settings'],
     ['Administration', 'Logs', '/administration/logs'],
@@ -115,8 +115,8 @@ test('navigation and page tabs remain coherent on every current and legacy route
     ['Connections', 'Stremio', '/addon/history'],
     ['Connections', 'Shared catalogs', '/sharing'],
     ['Connections', 'Torznab', '/torznab'],
-    ['Administration', 'Public', '/public-access'],
-    ['Administration', 'Trusted', '/trusted-users'],
+    ['Administration', 'Users', '/public-access'],
+    ['Administration', 'Users', '/trusted-users'],
     ['Sources', 'Remote catalogs', '/sharing/remotes'],
     ['Sources', 'Remote catalogs', '/remotes'],
     ['Sources', 'Remote catalogs', '/remotes/settings'],
@@ -150,11 +150,9 @@ test('navigation and page tabs remain coherent on every current and legacy route
             ? [`${group}/`, 'Network/', label]
             : ['Secrets', 'Limits', 'Active sessions'].includes(label)
               ? [`${group}/`, 'Security/', label]
-              : ['Public', 'Trusted'].includes(label)
-                ? [`${group}/`, 'Users/', label]
-                : ['Videos', 'Games', 'Software', 'Music', 'Books'].includes(label)
-                  ? [`${group}/`, 'Catalogs/', label]
-                  : [`${group}/`, label]
+              : ['Videos', 'Games', 'Software', 'Music', 'Books'].includes(label)
+                ? [`${group}/`, 'Catalogs/', label]
+                : [`${group}/`, label]
         : [label],
     )
     const navigation = page.getByRole('navigation', { name: 'Main navigation', exact: true })
@@ -191,8 +189,6 @@ test('navigation and page tabs remain coherent on every current and legacy route
   if ((await security.getAttribute('aria-expanded')) === 'true') await security.click()
   const network = navigation.getByRole('button', { name: 'Network', exact: true })
   if ((await network.getAttribute('aria-expanded')) === 'true') await network.click()
-  const users = navigation.getByRole('button', { name: 'Users', exact: true })
-  if ((await users.getAttribute('aria-expanded')) !== 'true') await users.click()
   await expect(navigation.getByRole('button')).toHaveText([
     'Sources',
     'Indexers',
@@ -203,7 +199,6 @@ test('navigation and page tabs remain coherent on every current and legacy route
     'Administration',
     'Security',
     'Network',
-    'Users',
   ])
   await expect(navigation.getByRole('link')).toHaveText([
     'Torrents',
@@ -222,8 +217,7 @@ test('navigation and page tabs remain coherent on every current and legacy route
     'Stremio',
     'Shared catalogs',
     'Alerts',
-    'Trusted',
-    'Public',
+    'Users',
     'Storage',
     'Logs',
   ])
@@ -253,6 +247,21 @@ test('navigation and page tabs remain coherent on every current and legacy route
   await page.goto('/raw?provider=example&limit=25')
   await expect(page).toHaveURL(/\/sources\/indexers\/torrents\/history\?provider=example$/)
   await expect(page.getByLabel('Processing result', { exact: true })).toHaveCount(0)
+  await navigation.getByRole('link', { name: 'Users', exact: true }).click()
+  await expect(page).toHaveURL(/\/administration\/users\/trusted$/)
+  const userTabs = page.getByRole('tablist', { name: 'Users views', exact: true })
+  await expect(userTabs).toHaveAttribute('aria-orientation', 'horizontal')
+  await expect(userTabs.getByRole('tab')).toHaveText(['Trusted', 'Public'])
+  await expect(userTabs.getByRole('tab', { name: 'Trusted', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await userTabs.getByRole('tab', { name: 'Public', exact: true }).click()
+  await expect(page).toHaveURL(/\/administration\/users\/public$/)
+  await expect(userTabs.getByRole('tab', { name: 'Public', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
 })
 
 test('mobile navigation and horizontal page tabs retain their current section', async ({

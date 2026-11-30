@@ -9,6 +9,7 @@ import {
   ListChecksIcon,
   ListMagnifyingGlassIcon,
   PathIcon,
+  UsersThreeIcon,
 } from '@phosphor-icons/react'
 import { OccurrenceNavigationProvider } from '@/lib/occurrence-navigation'
 import { OccurrenceDialogHost } from '@/components/occurrence-dialog-host'
@@ -732,8 +733,28 @@ const router = createBrowserRouter(
         </Route>
 
         {/* Administration -> Users */}
-        <Route path={routes.administration.users.trusted} element={<TrustedUsersPage />} />
-        <Route path={routes.administration.users.public} element={<PublicAccessPage />} />
+        <Route
+          element={
+            <WorkspaceLayout
+              title="Users"
+              tabs={[
+                {
+                  path: routes.administration.users.trusted,
+                  label: 'Trusted',
+                  icon: UsersThreeIcon,
+                },
+                {
+                  path: routes.administration.users.public,
+                  label: 'Public',
+                  icon: GlobeIcon,
+                },
+              ]}
+            />
+          }
+        >
+          <Route path={routes.administration.users.trusted} element={<TrustedUsersPage />} />
+          <Route path={routes.administration.users.public} element={<PublicAccessPage />} />
+        </Route>
 
         {/* Administration -> Storage */}
         <Route

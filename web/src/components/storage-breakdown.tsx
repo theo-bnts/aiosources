@@ -97,9 +97,9 @@ function AllocationDetails({ category }: { category: StorageCategory }) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Purpose</TableHead>
-                  <TableHead className="text-right">Data</TableHead>
-                  <TableHead className="text-right">Indexes</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
+                  <TableHead>Data</TableHead>
+                  <TableHead>Indexes</TableHead>
+                  <TableHead>Total</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -115,9 +115,9 @@ function AllocationDetails({ category }: { category: StorageCategory }) {
                         )}
                       </div>
                     </TableCell>
-                    <TableCell className="text-right mono">{bytes(part.table_bytes)}</TableCell>
-                    <TableCell className="text-right mono">{bytes(part.index_bytes)}</TableCell>
-                    <TableCell className="text-right mono">{bytes(part.bytes)}</TableCell>
+                    <TableCell className="mono">{bytes(part.table_bytes)}</TableCell>
+                    <TableCell className="mono">{bytes(part.index_bytes)}</TableCell>
+                    <TableCell className="mono">{bytes(part.bytes)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -178,9 +178,9 @@ function MetadataStorageDetails({ report }: { report: SystemHealth }) {
           <TableHeader>
             <TableRow>
               <TableHead>Catalog</TableHead>
-              <TableHead className="text-right">Data</TableHead>
-              <TableHead className="text-right">Indexes</TableHead>
-              <TableHead className="text-right">Total</TableHead>
+              <TableHead>Data</TableHead>
+              <TableHead>Indexes</TableHead>
+              <TableHead>Total</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -198,9 +198,9 @@ function MetadataStorageDetails({ report }: { report: SystemHealth }) {
                       label
                     )}
                   </TableCell>
-                  <TableCell className="text-right mono">{bytes(item.table_bytes)}</TableCell>
-                  <TableCell className="text-right mono">{bytes(item.index_bytes)}</TableCell>
-                  <TableCell className="text-right mono">{bytes(item.bytes)}</TableCell>
+                  <TableCell className="mono">{bytes(item.table_bytes)}</TableCell>
+                  <TableCell className="mono">{bytes(item.index_bytes)}</TableCell>
+                  <TableCell className="mono">{bytes(item.bytes)}</TableCell>
                 </TableRow>
               )
             })}
@@ -243,9 +243,7 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-1/2">Source</TableHead>
-                  <TableHead className="w-1/2 text-right whitespace-normal">
-                    Estimated allocation
-                  </TableHead>
+                  <TableHead className="w-1/2 whitespace-normal">Estimated allocation</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -254,7 +252,7 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
                     <TableCell className="break-words whitespace-normal">
                       {sourceName(source.provider_id)}
                     </TableCell>
-                    <TableCell className="text-right mono">{bytes(source.bytes)}</TableCell>
+                    <TableCell className="mono">{bytes(source.bytes)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -316,7 +314,7 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Source / status</TableHead>
-                    <TableHead className="text-right whitespace-normal">Estimated size</TableHead>
+                    <TableHead className="whitespace-normal">Estimated size</TableHead>
                     <TableHead className="w-12">
                       <span className="sr-only">Open</span>
                     </TableHead>
@@ -344,7 +342,7 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
                           />
                         </div>
                       </TableCell>
-                      <TableCell className="text-right mono">
+                      <TableCell className="mono">
                         {run.bytes === undefined ? 'Not yet estimated' : bytes(run.bytes)}
                       </TableCell>
                       <TableCell>
@@ -427,10 +425,8 @@ export function StorageBreakdown({ report }: { report: SystemHealth }) {
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-1/2 whitespace-normal">Stored data</TableHead>
-                  <TableHead className="w-1/4 text-right whitespace-normal">
-                    Space allocated
-                  </TableHead>
-                  <TableHead className="w-1/4 text-right" title="Share of database">
+                  <TableHead className="w-1/4 whitespace-normal">Space allocated</TableHead>
+                  <TableHead className="w-1/4" title="Share of database">
                     Share
                   </TableHead>
                 </TableRow>
@@ -466,8 +462,8 @@ export function StorageBreakdown({ report }: { report: SystemHealth }) {
                           </Button>
                         )}
                       </TableCell>
-                      <TableCell className="text-right mono">{bytes(category.bytes)}</TableCell>
-                      <TableCell className="text-right text-xs tabular-nums">
+                      <TableCell className="mono">{bytes(category.bytes)}</TableCell>
+                      <TableCell className="text-xs tabular-nums">
                         {category.bytes >= 0
                           ? percentage(category.bytes, report.database.total_bytes)
                           : 'Not available'}

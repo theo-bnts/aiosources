@@ -16,7 +16,7 @@ import { Badge } from '@/components/ui/badge'
 import { Disclosure } from '@/components/ui/disclosure'
 import { Statistic } from '@/components/statistic'
 import { Button } from '@/components/ui/button'
-import { ArrowRightIcon } from '@phosphor-icons/react'
+import { ArrowRightIcon, GearSixIcon } from '@phosphor-icons/react'
 import { DebridStatistics } from '@/components/debrid-statistics'
 import { number, useDate } from '@/lib/format'
 import {
@@ -146,6 +146,16 @@ export function SourceStatisticsPage() {
               filtered
                 ? 'Clear the filters to see your other sources.'
                 : 'Add a source to start importing.'
+            }
+            action={
+              !filtered ? (
+                <Button asChild variant="outline">
+                  <Link to={routes.sources.indexers.torrents.settings}>
+                    <GearSixIcon aria-hidden="true" />
+                    Open Settings
+                  </Link>
+                </Button>
+              ) : undefined
             }
           />
         )

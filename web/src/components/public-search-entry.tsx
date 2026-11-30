@@ -12,7 +12,7 @@ import {
   CatalogTrendingPage,
 } from '@/lib/route-prefetch'
 import { Button } from './ui/button'
-import { Loading } from './common'
+import { Empty, Loading } from './common'
 import { SearchWorkspace } from './search-workspace'
 import type { PublicInfo } from './public-connection-fields'
 
@@ -50,22 +50,21 @@ export function PublicSearchEntry({ info }: { info: PublicInfo }) {
   if (!canSearch)
     return (
       <div className="page">
-        <section className="section-card">
-          <h2 className="section-title">Connect your debrid services</h2>
-          <p className="text-sm text-muted-foreground">
-            Add at least one debrid API key in Debrid to{' '}
-            {isTrending ? 'browse trending titles' : 'search the catalog'} and download releases.
-            Your keys stay encrypted on this browser and are shared across tabs.
-          </p>
-          <div>
-            <Button asChild>
+        <Empty
+          icon={CloudCheckIcon}
+          title="Connect your debrid services"
+          description={`Add at least one debrid API key in Debrid to ${
+            isTrending ? 'browse trending titles' : 'search the catalog'
+          } and download releases. Your keys stay encrypted on this browser and are shared across tabs.`}
+          action={
+            <Button asChild variant="outline">
               <Link to={r.debrid}>
                 <CloudCheckIcon aria-hidden="true" />
                 Configure Debrid
               </Link>
             </Button>
-          </div>
-        </section>
+          }
+        />
       </div>
     )
   return (

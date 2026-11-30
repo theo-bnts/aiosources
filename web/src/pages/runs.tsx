@@ -2,6 +2,7 @@ import { InfoTip } from '@/components/ui/info-tip'
 import {
   ArrowRightIcon,
   FileTextIcon,
+  GearSixIcon,
   GitDiffIcon,
   PauseIcon,
   PlayIcon,
@@ -74,8 +75,8 @@ export function RunsTable({ runs, remote = false }: { runs: Run[]; remote?: bool
             <TableHead>{remote ? 'Catalog / run' : 'Source / run'}</TableHead>
             <TableHead>Mode / trigger</TableHead>
             <TableHead>Status</TableHead>
-            <TableHead className="text-right">Pages</TableHead>
-            <TableHead className="text-right">Records</TableHead>
+            <TableHead>Pages</TableHead>
+            <TableHead>Records</TableHead>
             <TableHead>Created</TableHead>
             <TableHead>
               <span className="sr-only">Open</span>
@@ -102,8 +103,8 @@ export function RunsTable({ runs, remote = false }: { runs: Run[]; remote?: bool
               <TableCell>
                 <RunStatusBadge run={run} />
               </TableCell>
-              <TableCell className="text-right font-mono text-xs">{number(run.pages)}</TableCell>
-              <TableCell className="text-right font-mono text-xs">
+              <TableCell className="font-mono text-xs">{number(run.pages)}</TableCell>
+              <TableCell className="font-mono text-xs">
                 {number(run.distinct_records)}
                 {run.errors > 0 && (
                   <p className="mt-1 text-muted-foreground">
@@ -222,6 +223,22 @@ export function RunsPage({ remote = false }: { remote?: boolean }) {
                 filtered={Boolean(provider || status)}
                 offset={offset}
                 onFirstPage={() => setSearch(resetListView(search))}
+                action={
+                  !provider && !status ? (
+                    <Button asChild variant="outline">
+                      <Link
+                        to={
+                          remote
+                            ? routes.sources.remoteCatalogs.settings
+                            : routes.sources.indexers.torrents.settings
+                        }
+                      >
+                        <GearSixIcon aria-hidden="true" />
+                        Open Settings
+                      </Link>
+                    </Button>
+                  ) : undefined
+                }
               />
             )}
             <Pager

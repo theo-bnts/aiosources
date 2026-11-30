@@ -1,5 +1,6 @@
-import { TrendUpIcon } from '@phosphor-icons/react'
+import { MagnifyingGlassIcon, TrendUpIcon } from '@phosphor-icons/react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 
 import { params } from '@/lib/api'
 import {
@@ -27,6 +28,7 @@ import {
 import { cn } from '@/lib/utils'
 import { CatalogPosterRail, type CatalogPosterCardItem } from '@/components/catalog-poster-rail'
 import { Empty, ErrorNotice } from '@/components/common'
+import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 
 export function CatalogTrendingPage() {
@@ -133,6 +135,16 @@ export function CatalogTrendingPage() {
             icon={TrendUpIcon}
             title="No trending titles"
             description={`No trending titles in the ${periodLabel.toLowerCase()}.`}
+            action={
+              !visitor || visitor.info.search_enabled ? (
+                <Button asChild variant="outline">
+                  <Link to={searchPath}>
+                    <MagnifyingGlassIcon aria-hidden="true" />
+                    Search titles
+                  </Link>
+                </Button>
+              ) : undefined
+            }
           />
         ))}
     </div>

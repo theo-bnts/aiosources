@@ -280,24 +280,11 @@ export const navigationGroups: NavigationGroup[] = [
         ],
       },
       {
-        to: routes.administration.users.base,
+        to: routes.administration.users.trusted,
+        match: routes.administration.users.base,
         label: 'Users',
         description: 'Trusted user accounts and visitor access.',
         icon: UsersThreeIcon,
-        children: [
-          {
-            to: routes.administration.users.trusted,
-            label: 'Trusted',
-            description: 'Manage user accounts, feature permissions and credentials.',
-            icon: UsersThreeIcon,
-          },
-          {
-            to: routes.administration.users.public,
-            label: 'Public',
-            description: 'Manage visitor permissions and credentials.',
-            icon: GlobeIcon,
-          },
-        ],
       },
       {
         to: routes.administration.storage.statistics,

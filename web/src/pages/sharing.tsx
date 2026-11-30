@@ -3,6 +3,7 @@ import {
   ArrowClockwiseIcon,
   CheckIcon,
   FloppyDiskIcon,
+  GearSixIcon,
   PencilSimpleIcon,
   PlusIcon,
   ShareNetworkIcon,
@@ -46,6 +47,8 @@ import { useNotification } from '@/lib/notifications'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import { routes } from '@/lib/routes'
 
 import { api, ApiError, refreshData, AUTO_REFRESH_INTERVAL } from '@/lib/api'
 import type {
@@ -224,11 +227,22 @@ export function SharedCatalogStatisticsPage() {
               </div>
             ) : (
               <Empty
+                icon={ShareNetworkIcon}
                 title={filtered ? 'No shares match these filters' : 'No shared catalogs'}
                 description={
                   filtered
                     ? 'Clear the filters to see your other shares.'
                     : 'Create a share in Settings to grant access to your published torrents.'
+                }
+                action={
+                  !filtered ? (
+                    <Button asChild variant="outline">
+                      <Link to={routes.connections.sharedCatalogs.settings}>
+                        <GearSixIcon aria-hidden="true" />
+                        Open Settings
+                      </Link>
+                    </Button>
+                  ) : undefined
                 }
               />
             )}

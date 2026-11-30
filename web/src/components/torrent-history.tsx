@@ -59,7 +59,7 @@ export function TorrentTable({
           <TableRow>
             <TableHead>Title / source ID</TableHead>
             <TableHead>Source</TableHead>
-            <TableHead className="text-right">Size</TableHead>
+            <TableHead>Size</TableHead>
             <TableHead>Last seen</TableHead>
             <TableHead>
               <span className="sr-only">Open processed record</span>
@@ -97,7 +97,7 @@ export function TorrentTable({
                 {torrent.origin && <p className="mt-1 text-muted-foreground">Remote · read-only</p>}
               </TableCell>
               <TableCell
-                className="text-right font-mono text-xs"
+                className="font-mono text-xs"
                 title={`${exactField(torrent.fields?.size)} bytes`}
               >
                 {bytes(torrent.fields?.size)}
