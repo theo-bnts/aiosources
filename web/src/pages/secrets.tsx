@@ -137,9 +137,22 @@ export default function SecretsPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Reference</TableHead>
+                <TableHead>
+                  <span className="inline-flex items-center gap-1.5">
+                    Reference
+                    <InfoTip label="Using references">
+                      <p>
+                        Reference stored names in <code className="mono">auth.secret_ref</code>,{' '}
+                        <code className="mono">auth.username_ref</code>,{' '}
+                        <code className="mono">auth.password_ref</code> or{' '}
+                        <code className="mono">http.secret_headers</code>. Keep secret values out of
+                        JSON definitions.
+                      </p>
+                    </InfoTip>
+                  </span>
+                </TableHead>
                 <TableHead>Last updated</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -150,7 +163,7 @@ export default function SecretsPage() {
                     {date(secret.updated_at)}
                   </TableCell>
                   <TableCell>
-                    <div className="flex justify-end gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <Button variant="warning" size="sm" onClick={() => openSecret(secret.name)}>
                         <ArrowClockwiseIcon aria-hidden="true" />
                         Replace
@@ -330,26 +343,5 @@ export default function SecretsPage() {
         </DialogContent>
       </Dialog>
     </div>
-  )
-}
-
-export function SecretReferencesHelp() {
-  return (
-    <section
-      id="secret-reference-help"
-      tabIndex={-1}
-      className="flex min-w-0 items-center gap-1.5 text-sm font-medium"
-    >
-      <span>Using references in JSON</span>
-      <InfoTip label="Using references in JSON">
-        <p>
-          Reference stored names in <code className="mono">auth.secret_ref</code>,{' '}
-          <code className="mono">auth.username_ref</code>,{' '}
-          <code className="mono">auth.password_ref</code> or{' '}
-          <code className="mono">http.secret_headers</code>. Keep secret values out of JSON
-          definitions.
-        </p>
-      </InfoTip>
-    </section>
   )
 }

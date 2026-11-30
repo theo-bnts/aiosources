@@ -1,4 +1,6 @@
-import { MagnifyingGlassIcon, ListChecksIcon } from '@phosphor-icons/react'
+import { MagnifyingGlassIcon, ListChecksIcon, PlugsConnectedIcon } from '@phosphor-icons/react'
+import { Link } from 'react-router-dom'
+import { routes } from '@/lib/routes'
 import { Disclosure } from '@/components/ui/disclosure'
 import { FilterSelect } from '@/components/filter-select'
 import { compareListNames } from '@/lib/list-view'
@@ -306,6 +308,16 @@ export function MatchingDiagnostics() {
                 filtered={status !== 'all' || Boolean(provider || q)}
                 offset={offset}
                 onFirstPage={() => pagination.setOffset(0)}
+                action={
+                  status === 'all' && !provider && !q ? (
+                    <Button asChild variant="outline">
+                      <Link to={routes.sources.indexers.torrents.settings}>
+                        <PlugsConnectedIcon aria-hidden="true" />
+                        Open source settings
+                      </Link>
+                    </Button>
+                  ) : undefined
+                }
               />
             )}
             <Pager

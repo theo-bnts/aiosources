@@ -14,7 +14,7 @@ import { visitorRoutes } from '@/lib/routes'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { ErrorNotice, Loading } from '@/components/common'
+import { Empty, ErrorNotice, Loading } from '@/components/common'
 import { CopyButton } from '@/components/copy-button'
 import { Login } from '@/components/login'
 import { buildStremioInstallURL } from '@/lib/connection-options'
@@ -180,22 +180,23 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
   const installURL = buildStremioInstallURL(manifest)
   return (
     <div className="page">
-      <section className="section-card">
-        <h2 className="section-title">Create installation link</h2>
-        {needsDebrid && (
-          <div className="notice space-y-3" role="status">
-            <p>
-              Connect at least one debrid service first to create a Stremio installation link. Your
-              keys are stored only on this browser and reused across tabs.
-            </p>
-            <Button asChild>
+      {needsDebrid && (
+        <Empty
+          icon={CloudCheckIcon}
+          title="Connect your debrid services"
+          description="Connect at least one debrid service first to create a Stremio installation link. Your keys are stored only on this browser and reused across tabs."
+          action={
+            <Button asChild variant="outline">
               <Link to={r.debrid}>
                 <CloudCheckIcon aria-hidden="true" />
                 Configure Debrid
               </Link>
             </Button>
-          </div>
-        )}
+          }
+        />
+      )}
+      <section className="section-card">
+        <h2 className="section-title">Create installation link</h2>
         <ConnectionSummaryPreview
           format="stremio"
           config={{

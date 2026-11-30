@@ -1,4 +1,12 @@
-import { BellIcon, MagnifyingGlassIcon, TelevisionIcon } from '@phosphor-icons/react'
+import {
+  BellIcon,
+  CaretDoubleLeftIcon,
+  DownloadSimpleIcon,
+  ListChecksIcon,
+  MagnifyingGlassIcon,
+  TelevisionIcon,
+  TrendUpIcon,
+} from '@phosphor-icons/react'
 import { CatalogCover } from '@/components/catalog-cover'
 import { CatalogPosterRail } from '@/components/catalog-poster-rail'
 import { ReleaseAlertDialog, type ReleaseAlertTarget } from '@/components/release-alert-dialog'
@@ -28,6 +36,7 @@ import {
   catalogAPI,
   catalogQueryKey,
   catalogSearchPath,
+  catalogTorrentsPath,
   catalogTrendingPath,
   usePublicSearch,
 } from '@/lib/public-search'
@@ -91,6 +100,8 @@ function TitleDetails({ title, compact = true }: { title: CatalogTitle; compact?
 export function CatalogSearchPage() {
   const visitor = usePublicSearch()
   const searchPath = catalogSearchPath(visitor)
+  const torrentsPath = catalogTorrentsPath(visitor)
+  const trendingPath = catalogTrendingPath(visitor)
   const language = browserLanguage()
   const [search, setSearch] = useViewSearchParams()
   const listState = useListViewState()
@@ -230,6 +241,16 @@ export function CatalogSearchPage() {
           title="Find a title"
           description="Search your identified catalog, then choose a version to download through your debrid services."
           icon={MagnifyingGlassIcon}
+          action={
+            !visitor || visitor.info.trending_enabled ? (
+              <Button asChild variant="outline">
+                <Link to={trendingPath}>
+                  <TrendUpIcon aria-hidden="true" />
+                  Browse trending
+                </Link>
+              </Button>
+            ) : undefined
+          }
         />
       ) : (
         <>
@@ -310,6 +331,24 @@ export function CatalogSearchPage() {
                       ? 'No identified titles with available releases match this search. Enable “Include titles without releases” in Filters to set an alert.'
                       : 'No identified titles match this search.'
                     : 'Only titles with currently identified source releases appear here. Check Sources and Metadata if an imported title is missing, or enable “Include titles without releases” in Filters to set an alert.'
+              }
+              action={
+                <div className="flex flex-wrap gap-2">
+                  <Button asChild variant="outline">
+                    <Link to={`${torrentsPath}?${params({ q })}`}>
+                      <DownloadSimpleIcon aria-hidden="true" />
+                      Search torrents
+                    </Link>
+                  </Button>
+                  {!visitor && (
+                    <Button asChild variant="outline">
+                      <Link to={routes.metadata.identification.results}>
+                        <ListChecksIcon aria-hidden="true" />
+                        Check identification
+                      </Link>
+                    </Button>
+                  )}
+                </div>
               }
             />
           ) : null}
@@ -731,7 +770,16 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                                 : 'No releases match the selected source and language filters. Adjust them to see other versions.'
                       }
                       action={
-                        canAlertEpisode ? (
+                        releases.data.total > 0 ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => pagination.setOffset(0)}
+                          >
+                            <CaretDoubleLeftIcon aria-hidden="true" />
+                            Return to first page
+                          </Button>
+                        ) : canAlertEpisode ? (
                           <Button
                             type="button"
                             variant="outline"

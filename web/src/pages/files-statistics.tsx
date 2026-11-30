@@ -1,8 +1,10 @@
+import { CloudArrowDownIcon, PlugsConnectedIcon } from '@phosphor-icons/react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Empty, ErrorNotice, Loading } from '@/components/common'
 import { useSourceTorrentStats } from '@/components/source-torrent-stats'
 import { Statistic } from '@/components/statistic'
+import { Button } from '@/components/ui/button'
 import {
   Table,
   TableBody,
@@ -14,6 +16,7 @@ import {
 import { api, params } from '@/lib/api'
 import { number, percentage } from '@/lib/format'
 import { compareListNames } from '@/lib/list-view'
+import { routes } from '@/lib/routes'
 import { filesExplorerPath } from '@/lib/source-navigation'
 import type { Items, ProviderSummary } from '@/lib/types'
 
@@ -67,10 +70,10 @@ export default function FilesStatisticsPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead scope="col">Source</TableHead>
-                      <TableHead scope="col" className="w-24 text-right">
+                      <TableHead scope="col" className="w-24">
                         Files
                       </TableHead>
-                      <TableHead scope="col" className="w-20 text-right">
+                      <TableHead scope="col" className="w-20">
                         Share
                       </TableHead>
                     </TableRow>
@@ -86,10 +89,8 @@ export default function FilesStatisticsPage() {
                             {row.name}
                           </Link>
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {number(row.imported)}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className="tabular-nums">{number(row.imported)}</TableCell>
+                        <TableCell className="tabular-nums">
                           {percentage(row.imported, total)}
                         </TableCell>
                       </TableRow>
@@ -103,6 +104,22 @@ export default function FilesStatisticsPage() {
             <Empty
               title="No imported files"
               description="Files appear here when a source import or remote catalog sync publishes them."
+              action={
+                <div className="flex flex-wrap gap-2">
+                  <Button asChild variant="outline">
+                    <Link to={routes.sources.indexers.torrents.settings}>
+                      <PlugsConnectedIcon aria-hidden="true" />
+                      Open source settings
+                    </Link>
+                  </Button>
+                  <Button asChild variant="outline">
+                    <Link to={routes.sources.remoteCatalogs.settings}>
+                      <CloudArrowDownIcon aria-hidden="true" />
+                      Open remote catalogs
+                    </Link>
+                  </Button>
+                </div>
+              }
             />
           )}
         </>

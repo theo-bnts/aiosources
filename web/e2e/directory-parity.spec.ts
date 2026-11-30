@@ -361,8 +361,9 @@ test('history filters keep visible labels and align their clear action with the 
   }
 })
 
-test('secret JSON help opens from an info button and settings search finds it without changing credentials', async ({
+test('secret reference help sits beside Reference in the left-aligned table and settings search finds Secrets without changing credentials', async ({
   page,
+  server,
 }) => {
   const writes: string[] = []
   page.on('request', (request) => {
@@ -370,24 +371,39 @@ test('secret JSON help opens from an info button and settings search finds it wi
       writes.push(new URL(request.url()).pathname)
   })
   await page.goto('/security/secrets')
-  const help = page.locator('#secret-reference-help')
-  await expect(help.locator('xpath=ancestor::details')).toHaveCount(0)
-  const helpButton = help.getByRole('button', {
-    name: 'About Using references in JSON',
+  await expect(page.getByText('Using references in JSON', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Search settings', exact: true }).click()
+  const search = page.getByRole('dialog', { name: 'Search settings', exact: true })
+  await search.getByRole('combobox').fill('auth.secret_ref')
+  await expect(search.getByRole('option', { name: /Using references in JSON/ })).toHaveCount(0)
+  await search.getByRole('option', { name: /Secrets/ }).click()
+  await expect(page.locator('#secrets')).toBeVisible()
+  expect(writes).toEqual([])
+  const session = await (await page.request.get('/api/session')).json()
+  expect(
+    (
+      await page.request.put('/api/secrets/example_reference', {
+        headers: { Origin: server.origin, 'X-CSRF-Token': session.csrf_token },
+        data: { value: 'synthetic-reference-secret', revision: 0 },
+      })
+    ).status(),
+  ).toBe(204)
+  await page.reload()
+  const referenceHead = page.getByRole('columnheader', { name: /^Reference/ })
+  const helpButton = referenceHead.getByRole('button', {
+    name: 'About Using references',
     exact: true,
   })
   await expect(helpButton).toBeVisible()
   await expect(helpButton).toHaveAttribute('aria-expanded', 'false')
-  await page.getByRole('button', { name: 'Search settings', exact: true }).click()
-  const search = page.getByRole('dialog', { name: 'Search settings', exact: true })
-  await search.getByRole('combobox').fill('auth.secret_ref')
-  await search.getByRole('option', { name: /Using references in JSON/ }).click()
-  await expect(help).toBeFocused()
+  const actionsHead = page.getByRole('columnheader', { name: 'Actions', exact: true })
+  expect(await actionsHead.evaluate((el) => getComputedStyle(el).textAlign)).toMatch(
+    /^(left|start)$/,
+  )
   await helpButton.click()
   await expect(
-    page.getByRole('dialog', { name: 'About Using references in JSON', exact: true }),
+    page.getByRole('dialog', { name: 'About Using references', exact: true }),
   ).toContainText('auth.secret_ref')
-  expect(writes).toEqual([])
 })
 
 test('private Torznab accepts the configured HTTP origin while catalog sharing still requires HTTPS', async ({

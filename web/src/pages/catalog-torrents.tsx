@@ -1,9 +1,21 @@
 import { useRef } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { MagnifyingGlassIcon } from '@phosphor-icons/react'
+import { Link } from 'react-router-dom'
+import {
+  CaretDoubleLeftIcon,
+  GearSixIcon,
+  MagnifyingGlassIcon,
+  TrendUpIcon,
+} from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { api, params } from '@/lib/api'
-import { catalogAPI, catalogQueryKey, usePublicSearch } from '@/lib/public-search'
+import {
+  catalogAPI,
+  catalogQueryKey,
+  catalogTrendingPath,
+  usePublicSearch,
+} from '@/lib/public-search'
+import { routes } from '@/lib/routes'
 import { useViewSearchParams } from '@/lib/detail-navigation'
 import { useURLPagination } from '@/lib/pagination'
 import { browserLanguage } from '@/lib/language-preferences'
@@ -29,6 +41,7 @@ import { Button } from '@/components/ui/button'
 
 export function CatalogTorrentsPage() {
   const visitor = usePublicSearch()
+  const trendingPath = catalogTrendingPath(visitor)
   const [search, setSearch] = useViewSearchParams()
   const pagination = useURLPagination()
   const q = search.get('q') || ''
@@ -153,6 +166,16 @@ export function CatalogTorrentsPage() {
           title="Find a torrent"
           description="Enter a title or info hash to search published source releases directly."
           icon={MagnifyingGlassIcon}
+          action={
+            !visitor || visitor.info.trending_enabled ? (
+              <Button asChild variant="outline">
+                <Link to={trendingPath}>
+                  <TrendUpIcon aria-hidden="true" />
+                  Browse trending
+                </Link>
+              </Button>
+            ) : undefined
+          }
         />
       ) : query.isPending ? (
         <Loading label="Searching torrents" />
@@ -181,6 +204,21 @@ export function CatalogTorrentsPage() {
                     : visitor
                       ? 'No available source releases match this search and your permitted filters.'
                       : 'No published source releases match this search. Adjust the query or filters.'
+                }
+                action={
+                  query.data.total > 0 ? (
+                    <Button type="button" variant="outline" onClick={() => pagination.setOffset(0)}>
+                      <CaretDoubleLeftIcon aria-hidden="true" />
+                      Return to first page
+                    </Button>
+                  ) : !visitor ? (
+                    <Button asChild variant="outline">
+                      <Link to={routes.sources.indexers.torrents.settings}>
+                        <GearSixIcon aria-hidden="true" />
+                        Open source settings
+                      </Link>
+                    </Button>
+                  ) : undefined
                 }
               />
             )}

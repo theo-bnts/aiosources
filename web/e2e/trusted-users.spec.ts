@@ -6,7 +6,12 @@ test('trusted users have the visitor workspace with instance services and no adm
   browser,
 }) => {
   await page.goto('/trusted-users')
-  await expect(page.getByRole('heading', { name: 'Trusted', exact: true, level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Users', exact: true, level: 1 })).toBeVisible()
+  await expect(
+    page
+      .getByRole('tablist', { name: 'Users views', exact: true })
+      .getByRole('tab', { name: 'Trusted', exact: true }),
+  ).toHaveAttribute('aria-selected', 'true')
   const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb', exact: true })
   await expect(breadcrumb).toContainText('Users')
   await page.getByRole('button', { name: 'Add user', exact: true }).click()

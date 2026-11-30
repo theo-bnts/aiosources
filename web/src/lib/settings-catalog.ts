@@ -581,15 +581,6 @@ for (const setting of settings.filter((entry) => entry.entity === 'proxy')) {
   if (setting.id === 'proxy.username') setting.reveal = ['Authentication']
   if (setting.id === 'proxy.password') setting.control = 'proxy-password'
 }
-settings.push({
-  id: 'security.secret-references',
-  title: 'Using references in JSON',
-  group: 'Administration / Security / Secrets',
-  route: routes.administration.security.secrets,
-  control: 'secret-reference-help',
-  reveal: ['Using references in JSON'],
-  keywords: 'secrets auth.secret_ref auth.username_ref auth.password_ref http.secret_headers',
-})
 settings.push(
   {
     id: 'security.secrets',
@@ -597,7 +588,8 @@ settings.push(
     route: routes.administration.security.secrets,
     group: 'Administration / Security / Secrets',
     control: 'secrets',
-    keywords: 'password credential key token mot de passe cle',
+    keywords:
+      'password credential key token mot de passe cle reference auth.secret_ref auth.username_ref auth.password_ref http.secret_headers',
   },
 
   {

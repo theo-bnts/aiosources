@@ -365,7 +365,12 @@ test('incoming proxy trust and public quotas use coherent forms and apply to bot
   await page.goto('/public-access')
   await expect(
     page.getByRole('navigation', { name: 'Breadcrumb', exact: true }).getByRole('listitem'),
-  ).toHaveText(['Administration/', 'Users/', 'Public'])
+  ).toHaveText(['Administration/', 'Users'])
+  await expect(
+    page
+      .getByRole('tablist', { name: 'Users views', exact: true })
+      .getByRole('tab', { name: 'Public', exact: true }),
+  ).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByLabel('Public requests per minute', { exact: true })).toHaveCount(0)
 })
 

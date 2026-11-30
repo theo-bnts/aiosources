@@ -1,5 +1,5 @@
 import { InfoTip } from '@/components/ui/info-tip'
-import { ArrowRightIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
+import { ArrowRightIcon, GearSixIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { serviceNames } from '@/lib/debrid'
 import { FilterSelect } from '@/components/filter-select'
 import {
@@ -137,6 +137,14 @@ export function StremioStatisticsPage() {
               <Empty
                 title="No Stremio requests yet"
                 description="Requests appear when Stremio or AIOStreams asks this instance for streams."
+                action={
+                  <Button asChild variant="outline">
+                    <Link to={routes.connections.stremio.settings}>
+                      <GearSixIcon aria-hidden="true" />
+                      Open Settings
+                    </Link>
+                  </Button>
+                }
               />
             )}
           </>
@@ -261,8 +269,8 @@ export function StremioHistoryPage() {
                     <TableRow>
                       <TableHead>Request</TableHead>
                       <TableHead>Result</TableHead>
-                      <TableHead className="text-right">Returned</TableHead>
-                      <TableHead className="text-right">Response time</TableHead>
+                      <TableHead>Returned</TableHead>
+                      <TableHead>Response time</TableHead>
                       <TableHead>Created</TableHead>
                       <TableHead>
                         <span className="sr-only">Open</span>
@@ -288,12 +296,10 @@ export function StremioHistoryPage() {
                         <TableCell>
                           <Outcome item={item} />
                         </TableCell>
-                        <TableCell className="mono text-right">
+                        <TableCell className="mono">
                           {item.kind === 'stream' ? number(item.returned) : '—'}
                         </TableCell>
-                        <TableCell className="mono text-right">
-                          {number(item.duration_ms)} ms
-                        </TableCell>
+                        <TableCell className="mono">{number(item.duration_ms)} ms</TableCell>
                         <TableCell className="text-xs text-muted-foreground">
                           {date(item.created_at)}
                         </TableCell>
@@ -320,6 +326,16 @@ export function StremioHistoryPage() {
                 filtered={Boolean(q || status || origin || kind)}
                 offset={offset}
                 onFirstPage={() => setSearch(resetListView(search))}
+                action={
+                  !(q || status || origin || kind) ? (
+                    <Button asChild variant="outline">
+                      <Link to={routes.connections.stremio.settings}>
+                        <GearSixIcon aria-hidden="true" />
+                        Open Settings
+                      </Link>
+                    </Button>
+                  ) : undefined
+                }
               />
             )}
             <Pager
@@ -454,7 +470,7 @@ export function StremioRequestPage() {
                             <TableHead>Result / source</TableHead>
                             <TableHead>Service / cache</TableHead>
                             <TableHead>File</TableHead>
-                            <TableHead className="text-right">Size</TableHead>
+                            <TableHead>Size</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -498,9 +514,7 @@ export function StremioRequestPage() {
                               <TableCell className="max-w-md whitespace-normal break-words text-xs">
                                 {result.filename}
                               </TableCell>
-                              <TableCell className="text-right text-xs">
-                                {bytes(result.size)}
-                              </TableCell>
+                              <TableCell className="text-xs">{bytes(result.size)}</TableCell>
                             </TableRow>
                           ))}
                         </TableBody>
@@ -540,7 +554,7 @@ export function StremioRequestPage() {
                       <TableRow>
                         <TableHead>Step</TableHead>
                         <TableHead>Result</TableHead>
-                        <TableHead className="text-right">Response time</TableHead>
+                        <TableHead>Response time</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -559,9 +573,7 @@ export function StremioRequestPage() {
                               <p className="help mt-1">HTTP {call.http_status}</p>
                             )}
                           </TableCell>
-                          <TableCell className="mono text-right">
-                            {number(call.duration_ms)} ms
-                          </TableCell>
+                          <TableCell className="mono">{number(call.duration_ms)} ms</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
