@@ -12,7 +12,7 @@ import {
 } from '@/components/common'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
-import { ArrowRightIcon } from '@phosphor-icons/react'
+import { ArrowRightIcon, GearSixIcon } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { api, params, LIVE_REFRESH_INTERVAL } from '@/lib/api'
 import { messageText, number, statusLabels, useDate } from '@/lib/format'
@@ -279,8 +279,8 @@ export function OperationHistoryPage({
                       <TableHead>Operation / run</TableHead>
                       <TableHead>Service / trigger</TableHead>
                       <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Records</TableHead>
-                      <TableHead className="text-right">Errors</TableHead>
+                      <TableHead>Records</TableHead>
+                      <TableHead>Errors</TableHead>
                       <TableHead>Created</TableHead>
                       <TableHead>
                         <span className="sr-only">Open</span>
@@ -317,12 +317,8 @@ export function OperationHistoryPage({
                             </p>
                           )}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-xs">
-                          {number(run.processed)}
-                        </TableCell>
-                        <TableCell className="text-right font-mono text-xs">
-                          {number(run.errors)}
-                        </TableCell>
+                        <TableCell className="font-mono text-xs">{number(run.processed)}</TableCell>
+                        <TableCell className="font-mono text-xs">{number(run.errors)}</TableCell>
                         <TableCell className="text-xs text-muted-foreground">
                           {date(run.created_at)}
                         </TableCell>
@@ -349,6 +345,22 @@ export function OperationHistoryPage({
                 filtered={filtered}
                 offset={offset}
                 onFirstPage={() => setSearch(resetListView(search))}
+                action={
+                  !filtered ? (
+                    <Button asChild variant="outline">
+                      <Link
+                        to={
+                          metadataSection
+                            ? metadataSections[metadataSection].settings
+                            : routes.debrid.settings
+                        }
+                      >
+                        <GearSixIcon aria-hidden="true" />
+                        Open Settings
+                      </Link>
+                    </Button>
+                  ) : undefined
+                }
               />
             )}
             <Pager
@@ -536,8 +548,8 @@ export function OperationDetailPage({
                             <TableRow>
                               <TableHead>Time</TableHead>
                               <TableHead>Step</TableHead>
-                              <TableHead className="text-right">Records</TableHead>
-                              <TableHead className="text-right">Errors</TableHead>
+                              <TableHead>Records</TableHead>
+                              <TableHead>Errors</TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody>
@@ -566,12 +578,12 @@ export function OperationDetailPage({
                                       </p>
                                     )}
                                   </TableCell>
-                                  <TableCell className="text-right font-mono text-xs">
+                                  <TableCell className="font-mono text-xs">
                                     {providerCall && event.processed === 0
                                       ? '—'
                                       : number(event.processed)}
                                   </TableCell>
-                                  <TableCell className="text-right font-mono text-xs">
+                                  <TableCell className="font-mono text-xs">
                                     {number(event.errors)}
                                   </TableCell>
                                 </TableRow>

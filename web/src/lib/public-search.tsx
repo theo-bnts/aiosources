@@ -22,6 +22,14 @@ export function catalogSearchPath(visitor: PublicSearchAccess | null): string {
       : routes.browse.search
 }
 
+export function catalogTorrentsPath(visitor: PublicSearchAccess | null): string {
+  return visitor?.trusted
+    ? routes.trusted.searchTorrents
+    : visitor
+      ? routes.public.searchTorrents
+      : routes.browse.searchTorrents
+}
+
 export function catalogTrendingPath(visitor: PublicSearchAccess | null): string {
   return visitor?.trusted
     ? routes.trusted.trending

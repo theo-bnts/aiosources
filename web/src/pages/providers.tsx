@@ -403,7 +403,7 @@ export function ProviderEditor() {
               <TableRow>
                 <TableHead>Source template</TableHead>
                 <TableHead>Usage</TableHead>
-                <TableHead className="text-right">Template</TableHead>
+                <TableHead>Template</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -416,7 +416,7 @@ export function ProviderEditor() {
                   <TableCell className="max-w-xl whitespace-normal text-muted-foreground">
                     {adapter.description}
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell>
                     <Button variant="outline" size="sm" onClick={() => setTemplate(adapter)}>
                       <FilePlusIcon aria-hidden="true" />
                       Use this template

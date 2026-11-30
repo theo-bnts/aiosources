@@ -6,7 +6,7 @@ import { useDate } from '@/lib/format'
 import type { Items } from '@/lib/types'
 import type { AdminSession } from '@/lib/security-types'
 import { PublicRequestLimitsPanel } from '@/components/public-request-limits'
-import SecretsPage, { SecretReferencesHelp } from '@/pages/secrets'
+import SecretsPage from '@/pages/secrets'
 import { PageActions } from '@/components/page-actions'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -36,9 +36,6 @@ export function SecuritySecretsPage() {
         <section id="secrets" aria-label="Secrets" className="min-w-0 scroll-mt-20">
           <SecretsPage />
         </section>
-        <SettingsSections>
-          <SecretReferencesHelp />
-        </SettingsSections>
       </PageHeaderVisibility.Provider>
     </div>
   )
@@ -104,7 +101,7 @@ export function SecuritySessionsPage() {
                     <TableHead>Created</TableHead>
                     <TableHead>Last seen</TableHead>
                     <TableHead>Expires</TableHead>
-                    <TableHead className="text-right">Access</TableHead>
+                    <TableHead>Access</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -128,7 +125,7 @@ export function SecuritySessionsPage() {
                       <TableCell className="text-xs text-muted-foreground">
                         {date(item.expires_at)}
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell>
                         <ConfirmAction
                           title={item.current ? 'Sign out this session?' : 'Revoke this session?'}
                           description={

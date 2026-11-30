@@ -282,11 +282,7 @@ test('sharing forms use common draft feedback and do not write reverted edits', 
   await expect(dialog).toBeHidden()
   expect(writes).toBe(0)
   await page.goto('/secrets')
-  await expect(
-    page
-      .locator('#secret-reference-help')
-      .getByRole('button', { name: 'About Using references in JSON', exact: true }),
-  ).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByText('Using references in JSON', { exact: true })).toHaveCount(0)
   await page
     .locator('.page-heading')
     .getByRole('button', { name: 'Create secret', exact: true })

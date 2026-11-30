@@ -2,6 +2,7 @@ import {
   ArrowClockwiseIcon,
   CloudArrowDownIcon,
   FloppyDiskIcon,
+  GearSixIcon,
   MagnifyingGlassIcon,
   PencilSimpleIcon,
   PlayIcon,
@@ -163,11 +164,22 @@ export function RemoteStatisticsPage() {
             ) : (
               !remotes.isError && (
                 <Empty
+                  icon={filtered ? MagnifyingGlassIcon : CloudArrowDownIcon}
                   title={filtered ? 'No remote catalogs match these filters' : 'No remote catalogs'}
                   description={
                     filtered
                       ? 'Clear the filters to see your other remote catalogs.'
                       : 'Add a catalog in Settings to import a shared library.'
+                  }
+                  action={
+                    !filtered ? (
+                      <Button asChild variant="outline">
+                        <Link to={routes.sources.remoteCatalogs.settings}>
+                          <GearSixIcon aria-hidden="true" />
+                          Open Settings
+                        </Link>
+                      </Button>
+                    ) : undefined
                   }
                 />
               )
