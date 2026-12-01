@@ -468,6 +468,17 @@ test('public settings search follows enabled features and never fetches administ
     await expect(visitor.getByLabel('Cached results only', { exact: true })).toBeFocused()
     await visitor.getByRole('button', { name: 'Search settings', exact: true }).click()
     await search.getByRole('combobox').fill('stremio preferred language')
+    await expect(search.getByRole('option')).toHaveCount(0)
+    await visitor.keyboard.press('Escape')
+
+    await access.locator('summary').filter({ hasText: 'Credentials' }).click()
+    await access.getByRole('switch', { name: 'Use instance debrid accounts', exact: true }).check()
+    await access.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+
+    await visitor.reload()
+    await visitor.getByRole('button', { name: 'Search settings', exact: true }).click()
+    await search.getByRole('combobox').fill('stremio preferred language')
     await search.getByRole('option').first().click()
     await expect(visitor).toHaveURL(
       /\/public\/connections\/stremio#setting=visitor.stremio.language$/,

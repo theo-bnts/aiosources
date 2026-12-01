@@ -234,7 +234,13 @@ export function CatalogSearchPage() {
       {q.trim().length < 2 ? (
         <Empty
           title="Find a title"
-          description="Search your identified catalog, then choose a version to download through your debrid services."
+          description={
+            visitor
+              ? visitor.info.use_instance_debrid
+                ? 'Search the identified catalog, then choose a version to download through the instance’s debrid accounts.'
+                : 'Search the identified catalog, then choose a version to download through your debrid services.'
+              : 'Search your identified catalog, then choose a version to download through your debrid services.'
+          }
           icon={MagnifyingGlassIcon}
           action={
             !visitor || visitor.info.trending_enabled ? (

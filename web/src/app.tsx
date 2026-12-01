@@ -37,6 +37,7 @@ import { Link, Outlet, useLocation, Navigate } from 'react-router-dom'
 import { UnsavedChangesScope, useDiscardChanges } from '@/lib/unsaved-changes'
 import { isPageTabNavigation } from '@/lib/page-tabs'
 import { prefetchRoute, schedulePrimaryRoutePrefetch } from '@/lib/route-prefetch'
+import { usePublicCredential } from '@/lib/public-credentials'
 import { routes, visitorRoutes, type VisitorPrefix } from '@/lib/routes'
 
 import {
@@ -63,6 +64,7 @@ import { ErrorNotice, Loading, PageHeadingLevel, PageHeaderVisibility } from '@/
 import { Login } from '@/components/login'
 import {
   hasVisitorDebridTab,
+  hasVisitorPersonalAnnounces,
   hasVisitorPersonalDebrid,
   resolveVisitorSection,
   useSessionExpired,
@@ -374,6 +376,9 @@ export function AppShell({
   children?: ReactNode
 }) {
   const publicInfo = useVisitorConfig(trustedMode, publicMode)
+  const visitorCredential = usePublicCredential(
+    publicMode ? publicInfo.data?.credential_scope : undefined,
+  )
   const groups = useMemo(() => {
     const info = publicInfo.data
     const showDebrid = Boolean(info && hasVisitorDebridTab(info))
@@ -398,11 +403,25 @@ export function AppShell({
                             ? trustedMode && info?.alerts_enabled
                             : info?.catalog_enabled,
               )
-              .map((item) =>
-                item.to === routes.public.debrid && !showPersonalDebrid
-                  ? { ...item, description: 'Manage personal private source announce URLs.' }
-                  : item,
-              ),
+              .map((item) => {
+                let description =
+                  item.to === routes.public.debrid && !showPersonalDebrid
+                    ? 'Manage personal private source announce URLs.'
+                    : item.description
+                if (info?.use_instance_debrid) {
+                  description = description.replace(
+                    'your own debrid accounts',
+                    'the instance’s debrid accounts',
+                  )
+                }
+                if (info?.use_instance_announces) {
+                  description = description.replace(
+                    'your own optional announce URLs',
+                    'the instance’s announce URLs',
+                  )
+                }
+                return description === item.description ? item : { ...item, description }
+              }),
           }))
           .filter((group) => group.items.length > 0)
       : navigationGroups
@@ -413,11 +432,6 @@ export function AppShell({
             ...item,
             to: item.to.replace(/^\/public(?=\/|$)/, '/trusted'),
             ...(item.match ? { match: item.match.replace(/^\/public(?=\/|$)/, '/trusted') } : {}),
-            description: info?.use_instance_debrid
-              ? item.description
-                  .replace('your own debrid accounts', 'the instance’s debrid accounts')
-                  .replace('your own optional announce URLs', 'the instance’s permitted sources')
-              : item.description,
           })),
         }))
       : baseGroups
@@ -722,12 +736,17 @@ export function AppShell({
                   debrid: Boolean(publicInfo.data && hasVisitorDebridTab(publicInfo.data)),
                   trending: publicInfo.data?.trending_enabled,
                   search: publicInfo.data?.search_enabled,
-                  stremio: publicInfo.data?.stremio_enabled,
+                  stremio: Boolean(
+                    publicInfo.data?.stremio_enabled &&
+                    (publicInfo.data.use_instance_debrid || visitorCredential?.services.length),
+                  ),
                   torznab: publicInfo.data?.torznab_enabled,
                   catalog: publicInfo.data?.catalog_enabled,
                   catalogEntities: publicInfo.data?.catalog_entities,
                   sources: Boolean(publicInfo.data?.sources),
-                  announces: Boolean(publicInfo.data?.private_sources?.length),
+                  announces: Boolean(
+                    publicInfo.data && hasVisitorPersonalAnnounces(publicInfo.data),
+                  ),
                   services:
                     publicInfo.data && hasVisitorPersonalDebrid(publicInfo.data)
                       ? publicInfo.data.providers.map((service) => service.id)
