@@ -98,7 +98,13 @@ test('public Stremio and Torznab use the same optional controls without creating
     (
       await page.request.put('/api/public-access', {
         headers: { 'X-CSRF-Token': session.csrf_token, Origin: server.origin },
-        data: { ...access, enabled: true, stremio_enabled: true, torznab_enabled: true },
+        data: {
+          ...access,
+          enabled: true,
+          stremio_enabled: true,
+          torznab_enabled: true,
+          use_instance_debrid: true,
+        },
       })
     ).status(),
   ).toBe(204)
