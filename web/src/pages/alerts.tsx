@@ -155,11 +155,12 @@ export function ActiveAlertsPage({
   const enabledChannels = (channelsQuery.data?.items ?? []).filter((ch) =>
     'enabled' in ch ? ch.enabled : true,
   )
+  const noTrustedChannels = trusted && channelsQuery.isSuccess && enabledChannels.length === 0
   const searchPath = trusted ? routes.trusted.search : routes.browse.search
 
   return (
     <div className="page min-w-0">
-      {trusted && channelsQuery.isSuccess && enabledChannels.length === 0 && (
+      {noTrustedChannels && items.length > 0 && (
         <div className="notice space-y-1">
           <p className="text-sm font-medium">No notification channels available</p>
           <p className="help">
@@ -192,8 +193,14 @@ export function ActiveAlertsPage({
         <ErrorNotice error={channelsQuery.error} retry={() => void channelsQuery.refetch()} />
       )}
 
-      {alertsQuery.isPending ? (
+      {alertsQuery.isPending || (trusted && channelsQuery.isPending) ? (
         <Loading label="Loading release alerts" />
+      ) : noTrustedChannels && items.length === 0 ? (
+        <Empty
+          icon={BellIcon}
+          title="No notification channels available"
+          description="The administrator has not enabled any notification channels for trusted users yet."
+        />
       ) : (
         <>
           <ResultCount total={items.length} label="active alerts" />

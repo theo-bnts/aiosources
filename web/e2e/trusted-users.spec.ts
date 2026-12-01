@@ -266,8 +266,11 @@ test('trusted personal credentials reuse the public forms and remember announces
     await navigation.getByRole('link', { name: 'Stremio', exact: true }).click()
     await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
     await expect(
+      visitor.getByRole('heading', { name: 'Create installation link', exact: true }),
+    ).toHaveCount(0)
+    await expect(
       visitor.getByRole('button', { name: 'Create installation link', exact: true }),
-    ).toBeDisabled()
+    ).toHaveCount(0)
     expect((await context.request.get('/api/secrets')).status()).toBe(401)
   } finally {
     await context.close()
