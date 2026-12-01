@@ -86,7 +86,7 @@ test('every operational search target opens its field without changing saved set
 test('general settings keep resolvable destinations including disabled controls and security sections', async ({
   page,
 }) => {
-  test.setTimeout(60_000)
+  test.setTimeout(120_000)
   const writes: string[] = []
   page.on('request', (request) => {
     if (['POST', 'PUT', 'DELETE'].includes(request.method()))

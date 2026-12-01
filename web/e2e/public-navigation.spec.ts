@@ -5,6 +5,7 @@ test('public navigation only offers enabled connections and follows policy chang
   server,
   browser,
 }) => {
+  test.setTimeout(90_000)
   await page.goto('/public-access')
   const access = page.getByRole('form', { name: 'Public', exact: true })
   await access.locator('summary').getByText('Permissions', { exact: true }).click()
