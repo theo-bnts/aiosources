@@ -17,7 +17,7 @@ export function Login() {
   const [search, setSearch] = useSearchParams()
   const role = search.get('role') === 'administrator' ? 'administrator' : 'trusted'
   return (
-    <main className="grid min-h-dvh place-items-center px-6 py-16">
+    <main className="grid min-h-dvh place-items-center pt-[calc(4rem+var(--safe-top))] pb-[calc(4rem+var(--safe-bottom))] pl-[calc(1.5rem+var(--safe-left))] pr-[calc(1.5rem+var(--safe-right))]">
       <section className="w-full max-w-sm space-y-8">
         <div className="flex items-center gap-3">
           <DatabaseIcon size={28} className="shrink-0 text-primary" aria-hidden="true" />

@@ -25,6 +25,22 @@ export function catalogCategoryByGroup(
   return matched ?? { id: 'catalog', label: group || 'Catalog', frame: 'portrait' }
 }
 
+const musicTypeLabels: Record<string, string> = {
+  album: 'Album',
+  ep: 'EP',
+  single: 'Single',
+  broadcast: 'Broadcast',
+  other: 'Other',
+}
+
+export function catalogMusicTypeLabel(raw?: string): string {
+  const trimmed = raw?.trim()
+  if (!trimmed) return 'Music'
+  return (
+    musicTypeLabels[trimmed.toLowerCase()] ?? trimmed.charAt(0).toUpperCase() + trimmed.slice(1)
+  )
+}
+
 export function catalogSubtypeLabel(item: { type: CatalogCardKind; music_type?: string }): string {
   switch (item.type) {
     case 'movie':
@@ -36,7 +52,7 @@ export function catalogSubtypeLabel(item: { type: CatalogCardKind; music_type?: 
     case 'software':
       return 'Software'
     case 'music':
-      return item.music_type || 'Music'
+      return catalogMusicTypeLabel(item.music_type)
     case 'book':
       return 'Book'
   }
@@ -48,7 +64,22 @@ export function catalogPrimaryYear(years?: number[]): number | undefined {
   return valid.length ? Math.min(...valid) : undefined
 }
 
+export function catalogCardSubtitle(item: {
+  type: CatalogCardKind
+  artists?: string[]
+  authors?: string[]
+}): string | undefined {
+  const names =
+    item.type === 'music' ? item.artists : item.type === 'book' ? item.authors : undefined
+  const formatted = names
+    ?.map((name) => name.trim())
+    .filter(Boolean)
+    .join(', ')
+  return formatted || undefined
+}
+
 export function catalogCardContext(item: {
+  type?: CatalogCardKind
   years?: number[]
   vendor?: string
   artists?: string[]
@@ -57,8 +88,8 @@ export function catalogCardContext(item: {
   const year = catalogPrimaryYear(item.years)
   if (year) return String(year)
   if (item.vendor) return item.vendor
-  if (item.artists?.length) return item.artists[0]
-  if (item.authors?.length) return item.authors[0]
+  if (item.type !== 'music' && item.artists?.length) return item.artists[0]
+  if (item.type !== 'book' && item.authors?.length) return item.authors[0]
   return undefined
 }
 

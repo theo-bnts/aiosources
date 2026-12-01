@@ -4,7 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 
 import { api, queryClient } from '@/lib/api'
-import { catalogCardSummary } from '@/lib/catalog-cards'
+import { catalogCardSubtitle, catalogCardSummary } from '@/lib/catalog-cards'
 import type { CatalogTitle } from '@/lib/catalog-search-types'
 import {
   browserLanguage,
@@ -316,10 +316,25 @@ function ReleaseAlertForm({
   })
 
   const title = target.mode === 'edit' ? target.alert.title : target.work.title
+  const subtitle =
+    target.mode === 'edit'
+      ? catalogCardSubtitle({
+          type: target.alert.media_type,
+          artists: target.alert.artists,
+          authors: target.alert.authors,
+        })
+      : catalogCardSubtitle(target.work)
   const cover = target.mode === 'edit' ? target.alert.cover : target.work.cover
   const summary =
     target.mode === 'edit'
-      ? catalogCardSummary({ type: target.alert.media_type, years: target.alert.years })
+      ? catalogCardSummary({
+          type: target.alert.media_type,
+          music_type: target.alert.music_type,
+          years: target.alert.years,
+          vendor: target.alert.vendor,
+          artists: target.alert.artists,
+          authors: target.alert.authors,
+        })
       : catalogCardSummary(target.work)
   const unavailableNotice = target.mode === 'create' && Boolean(target.unavailableNotice)
   const episodeBadge =
@@ -363,6 +378,11 @@ function ReleaseAlertForm({
           />
           <div className="min-w-0">
             <p className="truncate text-sm font-medium">{title}</p>
+            {subtitle && (
+              <p title={subtitle} className="truncate text-xs text-foreground/80">
+                {subtitle}
+              </p>
+            )}
             <p className="help truncate">
               {summary}
               {episodeBadge ? ` · ${episodeBadge}` : ''}

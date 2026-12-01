@@ -1,4 +1,5 @@
 import {
+  catalogCardSubtitle,
   catalogCardSummary,
   catalogCategories,
   type CatalogCategoryID,
@@ -60,6 +61,10 @@ export type ReleaseAlert = {
   title: string
   cover?: string
   years?: number[]
+  artists?: string[]
+  authors?: string[]
+  vendor?: string
+  music_type?: string
   season?: number
   episode?: number
   channel_id: string
@@ -308,12 +313,27 @@ export function groupAlertsByCategory(alerts: readonly ReleaseAlert[]): AlertCat
   })
 }
 
+export function alertCardSubtitle(alert: ReleaseAlert): string | undefined {
+  return catalogCardSubtitle({
+    type: alert.media_type,
+    artists: alert.artists,
+    authors: alert.authors,
+  })
+}
+
 export function alertCardSummary(alert: ReleaseAlert): string {
   if (alert.media_type === 'tv') {
     const episode = formatAlertEpisode(alert.season, alert.episode)
     if (episode) return `Series · ${episode}`
   }
-  return catalogCardSummary({ type: alert.media_type, years: alert.years })
+  return catalogCardSummary({
+    type: alert.media_type,
+    music_type: alert.music_type,
+    years: alert.years,
+    vendor: alert.vendor,
+    artists: alert.artists,
+    authors: alert.authors,
+  })
 }
 
 export function alertCardMetric(

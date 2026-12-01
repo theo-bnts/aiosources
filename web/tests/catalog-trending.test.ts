@@ -5,6 +5,7 @@ import {
   formatTrendingMeta,
   parseTrendingPeriod,
   trendingCategories,
+  trendingItemSubtitle,
   trendingItemSummary,
   trendingMetricLabel,
   trendingMetricTitle,
@@ -74,6 +75,21 @@ test('trending card captions surface subtype before primary year or fallback con
     'Software · VideoLAN · 5 torrents',
   )
   assert.equal(
+    trendingItemSubtitle({
+      type: 'music',
+      artists: ['The Synths'],
+    }),
+    'The Synths',
+  )
+  assert.equal(
+    trendingItemSummary({
+      type: 'music',
+      years: [],
+      artists: ['The Synths'],
+    }),
+    'Music',
+  )
+  assert.equal(
     formatTrendingMeta({
       id: 4,
       type: 'music',
@@ -82,16 +98,35 @@ test('trending card captions surface subtype before primary year or fallback con
       artists: ['The Synths'],
       torrents: 3,
     }),
-    'Music · The Synths · 3 torrents',
+    'The Synths · Music · 3 torrents',
   )
   assert.equal(
     trendingItemSummary({
       type: 'music',
-      music_type: 'Album',
+      music_type: 'album',
       years: [2025],
       artists: ['The Synths'],
     }),
     'Album · 2025',
+  )
+  assert.equal(
+    formatTrendingMeta({
+      id: 41,
+      type: 'music',
+      title: 'Neon Echoes',
+      music_type: 'ep',
+      years: [2025],
+      artists: ['The Synths', 'Nova'],
+      torrents: 3,
+    }),
+    'The Synths, Nova · EP · 2025 · 3 torrents',
+  )
+  assert.equal(
+    trendingItemSubtitle({
+      type: 'book',
+      authors: ['Morgan Vale'],
+    }),
+    'Morgan Vale',
   )
   assert.equal(
     formatTrendingMeta({
@@ -102,7 +137,7 @@ test('trending card captions surface subtype before primary year or fallback con
       authors: ['Morgan Vale'],
       torrents: 2,
     }),
-    'Book · Morgan Vale · 2 torrents',
+    'Morgan Vale · Book · 2 torrents',
   )
   assert.equal(
     formatTrendingMeta({

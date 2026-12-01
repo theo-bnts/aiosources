@@ -18,6 +18,7 @@ import { browserLanguage } from '@/lib/language-preferences'
 import { compareListNames } from '@/lib/list-view'
 import {
   alertCardMetric,
+  alertCardSubtitle,
   alertCardSummary,
   groupAlertsByCategory,
   notificationChannelTypeGroups,
@@ -224,6 +225,7 @@ export function ActiveAlertsPage({
                       id: alert.work_id,
                       key: alert.id,
                       title: alert.title,
+                      subtitle: alertCardSubtitle(alert),
                       cover: alert.cover,
                       summary: alertCardSummary(alert),
                       metric: metric.label,
