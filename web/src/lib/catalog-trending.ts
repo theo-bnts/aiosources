@@ -1,4 +1,5 @@
 import {
+  catalogCardSubtitle,
   catalogCardSummary,
   catalogCategories,
   catalogPrimaryYear,
@@ -62,6 +63,7 @@ export function trendingPeriodLabel(period: TrendingPeriod): string {
 }
 
 export const trendingPrimaryYear = catalogPrimaryYear
+export const trendingItemSubtitle = catalogCardSubtitle
 export const trendingItemSummary = catalogCardSummary
 const trendingTorrentCount = catalogTorrentCount
 
@@ -105,5 +107,7 @@ export function trendingMetricTitle(item: CatalogTrendingItem): string | undefin
 }
 
 export function formatTrendingMeta(item: CatalogTrendingItem): string {
-  return `${trendingItemSummary(item)} · ${trendingMetricLabel(item)}`
+  return [trendingItemSubtitle(item), trendingItemSummary(item), trendingMetricLabel(item)]
+    .filter(Boolean)
+    .join(' · ')
 }

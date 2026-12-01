@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
   alertCardMetric,
+  alertCardSubtitle,
   alertCardSummary,
   formatAlertByteSize,
   formatAlertEpisode,
@@ -114,6 +115,9 @@ test('groupAlertsByCategory mirrors Search category order and hides empty catego
     work_id: 12,
     media_type: 'music',
     title: 'Next Album',
+    artists: ['Daft Punk'],
+    music_type: 'album',
+    years: [2026],
     status: 'retrying',
     last_error: 'HTTP 500',
   })
@@ -131,6 +135,8 @@ test('groupAlertsByCategory mirrors Search category order and hides empty catego
   )
   assert.equal(alertCardSummary(movie), 'Movie · 2027')
   assert.equal(alertCardSummary(episode), 'Series · S02E04')
+  assert.equal(alertCardSubtitle(album), 'Daft Punk')
+  assert.equal(alertCardSummary(album), 'Album · 2026')
   assert.equal(alertCardMetric(episode).label, 'Discord Movies · Min 1 GB')
   assert.equal(alertCardMetric(album).label, 'Retrying delivery')
   assert.match(alertCardMetric(album).title, /HTTP 500/)

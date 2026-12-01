@@ -345,7 +345,7 @@ const router = createBrowserRouter(
     <Route
       element={
         <>
-          <div className="fixed top-6 right-[calc(1.5rem+var(--removed-body-scroll-bar-size,0px))] z-(--layer-header-actions) flex items-center gap-2 md:right-[calc(1.75rem+var(--removed-body-scroll-bar-size,0px))]">
+          <div className="fixed top-[calc(1.5rem+var(--safe-top))] right-[calc(1.5rem+var(--safe-right)+var(--removed-body-scroll-bar-size,0px))] z-(--layer-header-actions) flex items-center gap-2 md:right-[calc(1.75rem+var(--safe-right)+var(--removed-body-scroll-bar-size,0px))]">
             <InterfacePreferences />
             <AboutDialog />
           </div>

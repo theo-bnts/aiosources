@@ -10,7 +10,12 @@ import {
   mergeCatalogPages,
   nextSearchRailLimit,
 } from '../src/lib/catalog-search-results.ts'
-import { catalogCardSummary, catalogSubtypeLabel } from '../src/lib/catalog-cards.ts'
+import {
+  catalogCardSubtitle,
+  catalogCardSummary,
+  catalogMusicTypeLabel,
+  catalogSubtypeLabel,
+} from '../src/lib/catalog-cards.ts'
 import type { CatalogTitle } from '../src/lib/catalog-search-types.ts'
 
 function title(id: number, type: CatalogTitle['type'], year: number): CatalogTitle {
@@ -144,7 +149,20 @@ test('catalogSearchCategories matches Trending category order and frames while p
   assert.equal(nextSearchRailLimit(150), MAX_SEARCH_RAIL_LIMIT)
   assert.equal(catalogSubtypeLabel({ type: 'movie' }), 'Movie')
   assert.equal(catalogSubtypeLabel({ type: 'tv' }), 'Series')
+  assert.equal(catalogSubtypeLabel({ type: 'music', music_type: 'album' }), 'Album')
+  assert.equal(catalogSubtypeLabel({ type: 'music', music_type: 'ep' }), 'EP')
   assert.equal(catalogSubtypeLabel({ type: 'music', music_type: 'EP' }), 'EP')
+  assert.equal(catalogSubtypeLabel({ type: 'music', music_type: 'single' }), 'Single')
+  assert.equal(catalogSubtypeLabel({ type: 'music', music_type: 'broadcast' }), 'Broadcast')
+  assert.equal(catalogSubtypeLabel({ type: 'music', music_type: 'other' }), 'Other')
+  assert.equal(catalogMusicTypeLabel('soundtrack'), 'Soundtrack')
+  assert.equal(catalogMusicTypeLabel(''), 'Music')
+  assert.equal(
+    catalogCardSubtitle({ type: 'music', artists: ['Daft Punk', 'Pharrell Williams'] }),
+    'Daft Punk, Pharrell Williams',
+  )
+  assert.equal(catalogCardSubtitle({ type: 'book', authors: ['Morgan Vale'] }), 'Morgan Vale')
+  assert.equal(catalogCardSubtitle({ type: 'movie', artists: ['Ignored'] }), undefined)
   assert.equal(catalogCardSummary({ type: 'tv', years: [2024, 2026] }), 'Series · 2024')
   assert.equal(catalogCardSummary({ type: 'movie', years: [2026] }), 'Movie · 2026')
 })

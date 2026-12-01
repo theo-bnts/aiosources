@@ -180,6 +180,8 @@ func releaseAlertColumns(locale string) string {
 	return `a.id,a.owner_type,a.owner_id,COALESCE(u.email,''),a.work_id,a.media_type,` + catalogTitleLabel(locale, "NULL") + `,` + bookWorkYears + `,
  COALESCE(NULLIF(w.localized_posters->>split_part(` + locale + `,'-',1),''),NULLIF(w.localized_posters->>'en',''),w.poster_path),
  COALESCE(` + bookEditionLocalizedCover(locale) + `,NULLIF((w.book_data->>'cover')::bigint,0),0),
+ CASE WHEN w.media_type='book' THEN ARRAY(SELECT au.name FROM aiosources.ol_authors au WHERE au.id=ANY(ARRAY(SELECT aiosources.ol_resolve(jsonb_array_elements_text(CASE WHEN jsonb_typeof(w.book_data->'author_keys')='array' THEN w.book_data->'author_keys' ELSE '[]'::jsonb END)))) ORDER BY au.id) ELSE '{}'::text[] END,
+ w.music_data,w.software_data,
  a.season,a.episode,a.channel_id,c.name,c.type,a.filters,a.status,a.attempts,a.next_attempt,a.last_error,a.revision,a.created_at,a.updated_at`
 }
 
@@ -187,16 +189,35 @@ func scanReleaseAlert(row scanner) (model.ReleaseAlert, error) {
 	var a model.ReleaseAlert
 	var poster string
 	var cover int64
-	var filters []byte
+	var filters, musicData, softwareData []byte
 	err := row.Scan(
 		&a.ID, &a.OwnerType, &a.OwnerID, &a.OwnerEmail, &a.WorkID, &a.MediaType,
-		&a.Title, &a.Years, &poster, &cover,
+		&a.Title, &a.Years, &poster, &cover, &a.Authors, &musicData, &softwareData,
 		&a.Season, &a.Episode, &a.ChannelID, &a.ChannelName, &a.ChannelType,
 		&filters, &a.Status, &a.Attempts, &a.NextAttempt, &a.LastError,
 		&a.Revision, &a.CreatedAt, &a.UpdatedAt,
 	)
 	if err == nil && len(filters) > 0 && string(filters) != "null" {
 		err = json.Unmarshal(filters, &a.Filters)
+	}
+	if len(a.Authors) == 0 {
+		a.Authors = nil
+	}
+	if err == nil && a.MediaType == "music" && len(musicData) > 0 && string(musicData) != "null" {
+		var info model.MusicInformation
+		if err = json.Unmarshal(musicData, &info); err == nil {
+			a.Artists = info.Artists
+			if len(a.Artists) == 0 && info.ArtistCredit != "" {
+				a.Artists = []string{info.ArtistCredit}
+			}
+			a.MusicType = info.PrimaryType
+		}
+	}
+	if err == nil && a.MediaType == "software" && len(softwareData) > 0 && string(softwareData) != "null" {
+		var info model.SoftwareInformation
+		if err = json.Unmarshal(softwareData, &info); err == nil {
+			a.Vendor = info.Vendor
+		}
 	}
 	a.Cover = model.CoverURL(a.MediaType, poster, cover)
 	return a, err

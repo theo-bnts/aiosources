@@ -307,6 +307,10 @@ type ReleaseAlert struct {
 	Title       string              `json:"title"`
 	Cover       string              `json:"cover,omitempty"`
 	Years       []int               `json:"years,omitempty"`
+	Artists     []string            `json:"artists,omitempty"`
+	Authors     []string            `json:"authors,omitempty"`
+	Vendor      string              `json:"vendor,omitempty"`
+	MusicType   string              `json:"music_type,omitempty"`
 	Season      *int                `json:"season,omitempty"`
 	Episode     *int                `json:"episode,omitempty"`
 	ChannelID   string              `json:"channel_id"`

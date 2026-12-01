@@ -12,6 +12,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, ApiError, params, queryClient, refreshData } from '@/lib/api'
 import { browserLanguage } from '@/lib/language-preferences'
 import { useSourceNames } from '@/lib/source-names'
+import { catalogMusicTypeLabel } from '@/lib/catalog-cards'
 import type { MatchDiagnostic, ReviewDetail, ReviewWork } from '@/lib/aiosource-types'
 import type { Items } from '@/lib/types'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
@@ -71,7 +72,7 @@ function WorkSummary({ work }: { work: ReviewWork }) {
                   ? 'Operating System'
                   : 'Software'
                 : work.type === 'music'
-                  ? work.music?.primary_type || 'Music'
+                  ? catalogMusicTypeLabel(work.music?.primary_type)
                   : 'Series'}{' '}
         ·{' '}
         {work.type === 'software'

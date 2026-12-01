@@ -25,6 +25,7 @@ export type CatalogPosterCardItem = {
   id: number
   key?: string
   title: string
+  subtitle?: string
   cover?: string
   summary: string
   metric: string
@@ -126,6 +127,15 @@ export function CatalogPosterCard({
           {item.title}
         </p>
         <div id={metaId} className="space-y-0.5 text-xs text-muted-foreground">
+          {item.subtitle && (
+            <p
+              data-slot="catalog-card-subtitle"
+              title={item.subtitle}
+              className="truncate text-foreground/80"
+            >
+              {item.subtitle}
+            </p>
+          )}
           <p className="truncate">{item.summary}</p>
           <p title={item.metricTitle} className="truncate text-muted-foreground/80">
             {item.metric}
