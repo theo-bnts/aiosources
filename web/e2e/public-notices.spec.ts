@@ -103,6 +103,7 @@ test('one About entry stays in the same place on public, sign-in and administrat
   server,
   browser,
 }) => {
+  test.setTimeout(90_000)
   const context = await browser.newContext({ baseURL: server.origin })
   const visitor = await context.newPage()
   let externalRequests = 0

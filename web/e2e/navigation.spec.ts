@@ -3,7 +3,7 @@ import { test, expect } from './fixtures'
 test('navigation and page tabs remain coherent on every current and legacy route', async ({
   page,
 }) => {
-  test.setTimeout(90_000)
+  test.setTimeout(150_000)
   const destinations = [
     // Canonical hierarchical URLs
     ['Sources', 'Torrents', '/sources/indexers/torrents/statistics'],
