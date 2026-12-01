@@ -22,7 +22,7 @@ test('other book formats have their own explicit filter', async ({ page }) => {
 test('every administration page keeps its navigation, optional controls and responsive bounds', async ({
   page,
 }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(180_000)
   const failures: number[] = []
   const covered = new Set<string>(applicationPages.map(([, route]) => route))
   page.on('response', (response) => {

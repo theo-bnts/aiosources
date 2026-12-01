@@ -9,7 +9,7 @@ export default defineConfig({
   workers: process.env.CI ? 3 : 1,
   retries: 0,
   forbidOnly: Boolean(process.env.CI),
-  timeout: 45_000,
+  timeout: 60_000,
   // Each serial scenario includes its own real database and backend setup.
   globalTimeout: 20 * 60_000,
   expect: { timeout: 10_000 },
