@@ -7,6 +7,7 @@ import {
   defaultTrendingPeriod,
   parseTrendingPeriod,
   trendingCategories,
+  trendingItemSubtitle,
   trendingItemSummary,
   trendingMetricLabel,
   trendingMetricTitle,
@@ -58,6 +59,7 @@ export function CatalogTrendingPage() {
       (category.items ?? []).map((item: CatalogTrendingItem) => ({
         id: item.id,
         title: item.title,
+        subtitle: trendingItemSubtitle(item),
         cover: item.cover,
         summary: trendingItemSummary(item),
         metric: trendingMetricLabel(item),

@@ -10,7 +10,12 @@ import {
 import { CatalogCover } from '@/components/catalog-cover'
 import { CatalogPosterRail } from '@/components/catalog-poster-rail'
 import { ReleaseAlertDialog, type ReleaseAlertTarget } from '@/components/release-alert-dialog'
-import { catalogCardSummary, catalogTorrentCount } from '@/lib/catalog-cards'
+import {
+  catalogCardSubtitle,
+  catalogCardSummary,
+  catalogSubtypeLabel,
+  catalogTorrentCount,
+} from '@/lib/catalog-cards'
 import { useCatalogSearch } from '@/lib/use-catalog-search'
 import { useLayoutEffect, useMemo, useState } from 'react'
 import { CatalogReleaseList } from '@/components/catalog-release-list'
@@ -71,17 +76,7 @@ const softwarePlatformLabels: Record<string, string> = {
 function TitleDetails({ title, compact = true }: { title: CatalogTitle; compact?: boolean }) {
   return (
     <p className={`help break-words ${compact ? 'line-clamp-3' : ''}`}>
-      {title.type === 'movie'
-        ? 'Movie'
-        : title.type === 'book'
-          ? 'Book'
-          : title.type === 'game'
-            ? 'Game'
-            : title.type === 'software'
-              ? 'Software'
-              : title.type === 'music'
-                ? title.music_type || 'Music'
-                : 'Series'}
+      {catalogSubtypeLabel(title)}
       {title.vendor && ` · ${title.vendor}`}
       {!!title.software_platforms?.length &&
         ` · ${title.software_platforms.map((p) => softwarePlatformLabels[p] ?? p).join(', ')}`}
@@ -282,6 +277,7 @@ export function CatalogSearchPage() {
                     return {
                       id: title.id,
                       title: title.title,
+                      subtitle: catalogCardSubtitle(title),
                       cover: title.cover,
                       summary: catalogCardSummary(title),
                       metric: unavailable

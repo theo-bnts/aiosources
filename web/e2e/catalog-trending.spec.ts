@@ -110,7 +110,7 @@ test('trending ranks categories across all periods, scrolls horizontally and ret
       '11111111-1111-4111-8111-111111111111',
       'Neon Echoes',
       [2025],
-      `UPDATE aiosources.aio_works SET music_data='{"artists":["Synthwave"],"primary_type":"Album"}'::jsonb WHERE id=$1`,
+      `UPDATE aiosources.aio_works SET music_data='{"artists":["Synthwave"],"primary_type":"album"}'::jsonb WHERE id=$1`,
     )
     const book = await insertWork('book', 'OL81001W', 'Orbital Manual', [2024])
 
@@ -181,6 +181,7 @@ test('trending ranks categories across all periods, scrolls horizontally and ret
   await expect(page.locator('main section').nth(2)).toContainText('Software · VideoLAN')
   await expect(page.locator('main section').nth(2)).toContainText('2 torrents')
   await expect(page.locator('main section').nth(3)).toContainText('Neon Echoes')
+  await expect(page.locator('main section').nth(3)).toContainText('Synthwave')
   await expect(page.locator('main section').nth(3)).toContainText('Album · 2025')
   await expect(page.locator('main section').nth(4)).toContainText('Orbital Manual')
   await expect(page.locator('main section').nth(4)).toContainText('Book · 2024')

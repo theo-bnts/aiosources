@@ -118,7 +118,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           {createPortal(
             <Toast.Viewport
               aria-live="polite"
-              className="fixed right-[calc(1rem+var(--removed-body-scroll-bar-size,0px))] bottom-4 z-70 flex w-[calc(100%-2rem)] max-w-md list-none flex-col gap-3 outline-none"
+              className="fixed right-[calc(1rem+var(--safe-right)+var(--removed-body-scroll-bar-size,0px))] bottom-[calc(1rem+var(--safe-bottom))] z-70 flex w-[calc(100%-2rem-var(--safe-left)-var(--safe-right))] max-w-md list-none flex-col gap-3 outline-none"
             />,
             document.body,
           )}
