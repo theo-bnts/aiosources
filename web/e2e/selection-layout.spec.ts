@@ -174,6 +174,15 @@ test('public Stremio and Torznab keep long source selections bounded on mobile a
     ).status(),
   ).toBe(204)
   const context = await browser.newContext({ baseURL: server.origin })
+  await context.addInitScript(() => {
+    localStorage.setItem(
+      'aiosources.public.credentials',
+      JSON.stringify({
+        credential: 'synthetic-browser-credential-for-selection-layout-012345',
+        services: ['alldebrid', 'debridlink', 'deepbrid', 'premiumize', 'realdebrid', 'torbox'],
+      }),
+    )
+  })
   await context.route('**/*', (route) =>
     new URL(route.request().url()).origin === server.origin
       ? route.continue()
