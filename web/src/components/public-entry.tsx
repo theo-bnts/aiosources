@@ -1,4 +1,4 @@
-import { CheckIcon, CloudCheckIcon, PlusIcon } from '@phosphor-icons/react'
+import { CloudCheckIcon, LinkIcon, PlusIcon } from '@phosphor-icons/react'
 import { LanguageFilter } from '@/components/language-filter'
 import {
   useLanguagePreferences,
@@ -178,9 +178,9 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
     }
   }
   const installURL = buildStremioInstallURL(manifest)
-  return (
-    <div className="page">
-      {needsDebrid && (
+  if (needsDebrid)
+    return (
+      <div className="page">
         <Empty
           icon={CloudCheckIcon}
           title="Connect your debrid services"
@@ -194,7 +194,10 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
             </Button>
           }
         />
-      )}
+      </div>
+    )
+  return (
+    <div className="page">
       <section className="section-card">
         <h2 className="section-title">Create installation link</h2>
         <ConnectionSummaryPreview
@@ -255,7 +258,7 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
                 )
               }}
             />
-            {showDebridLink && !needsDebrid && (
+            {showDebridLink && (
               <p className="text-sm text-muted-foreground">
                 {!info.use_instance_debrid && credential?.services.length
                   ? `Using ${credential.services.map((id) => serviceNames[id] ?? id).join(', ')}${
@@ -279,8 +282,8 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
           </fieldset>
           <ErrorNotice error={error} />
           <div className="flex flex-wrap gap-3">
-            <Button type="submit" disabled={pending || needsDebrid || Boolean(manifestError)}>
-              <CheckIcon aria-hidden="true" />
+            <Button type="submit" disabled={pending || Boolean(manifestError)}>
+              <LinkIcon aria-hidden="true" />
               {pending ? 'Creating link…' : 'Create installation link'}
             </Button>
           </div>

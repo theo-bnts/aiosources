@@ -12,6 +12,7 @@ import { api, params } from '@/lib/api'
 import {
   catalogAPI,
   catalogQueryKey,
+  catalogSearchPath,
   catalogTrendingPath,
   usePublicSearch,
 } from '@/lib/public-search'
@@ -41,6 +42,7 @@ import { Button } from '@/components/ui/button'
 
 export function CatalogTorrentsPage() {
   const visitor = usePublicSearch()
+  const searchPath = catalogSearchPath(visitor)
   const trendingPath = catalogTrendingPath(visitor)
   const [search, setSearch] = useViewSearchParams()
   const pagination = useURLPagination()
@@ -211,14 +213,24 @@ export function CatalogTorrentsPage() {
                       <CaretDoubleLeftIcon aria-hidden="true" />
                       Return to first page
                     </Button>
-                  ) : !visitor ? (
-                    <Button asChild variant="outline">
-                      <Link to={routes.sources.indexers.torrents.settings}>
-                        <GearSixIcon aria-hidden="true" />
-                        Open source settings
-                      </Link>
-                    </Button>
-                  ) : undefined
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      <Button asChild variant="outline">
+                        <Link to={q ? `${searchPath}?${params({ q })}` : searchPath}>
+                          <MagnifyingGlassIcon aria-hidden="true" />
+                          Search titles
+                        </Link>
+                      </Button>
+                      {!visitor && (
+                        <Button asChild variant="outline">
+                          <Link to={routes.sources.indexers.torrents.settings}>
+                            <GearSixIcon aria-hidden="true" />
+                            Open source settings
+                          </Link>
+                        </Button>
+                      )}
+                    </div>
+                  )
                 }
               />
             )}

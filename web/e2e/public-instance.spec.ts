@@ -72,7 +72,10 @@ test('public access preserves the access proxy cookie without an administrator s
   })
   try {
     await visitor.goto('/')
-    await expect(visitor.getByRole('heading', { name: 'Create installation link' })).toBeVisible()
+    await expect(
+      visitor.getByRole('heading', { name: 'Connect your debrid services' }),
+    ).toBeVisible()
+    await expect(visitor.getByRole('heading', { name: 'Create installation link' })).toHaveCount(0)
     await expect(visitor.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible()
     await expect(visitor.getByRole('link', { name: 'Login', exact: true })).toBeVisible()
     await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
@@ -83,6 +86,7 @@ test('public access preserves the access proxy cookie without an administrator s
       .getByRole('navigation', { name: 'Main navigation' })
       .getByRole('link', { name: 'Stremio', exact: true })
       .click()
+    await expect(visitor.getByRole('heading', { name: 'Create installation link' })).toBeVisible()
     await visitor.getByRole('button', { name: 'Create installation link' }).click()
     await expect(visitor.getByLabel('Manifest URL', { exact: true })).toHaveValue(
       `${server.origin}/public/stremio/synthetic-encrypted-link/manifest.json`,
@@ -149,7 +153,10 @@ test('public access is opt-in and visitors get a private link without administra
   })
   try {
     await visitor.goto('/')
-    await expect(visitor.getByRole('heading', { name: 'Create installation link' })).toBeVisible()
+    await expect(
+      visitor.getByRole('heading', { name: 'Connect your debrid services' }),
+    ).toBeVisible()
+    await expect(visitor.getByRole('heading', { name: 'Create installation link' })).toHaveCount(0)
     await expect(visitor.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible()
     await expect(visitor.getByRole('link', { name: 'Login', exact: true })).toBeVisible()
     await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()

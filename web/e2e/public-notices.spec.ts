@@ -196,8 +196,11 @@ test('one About entry stays in the same place on public, sign-in and administrat
 
       await page.goto('/public/connections/stremio')
       await expect(
-        page.getByRole('heading', { name: 'Create installation link', exact: true }),
+        page.getByRole('heading', { name: 'Connect your debrid services', exact: true }),
       ).toBeVisible()
+      await expect(
+        page.getByRole('heading', { name: 'Create installation link', exact: true }),
+      ).toHaveCount(0)
       await checkAtSamePosition(page, anchor)
       if (width < 1024)
         await page.getByRole('button', { name: 'Open navigation', exact: true }).click()

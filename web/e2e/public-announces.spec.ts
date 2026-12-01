@@ -74,16 +74,13 @@ test('visitor announce fields are opt-in, use source names and clear personal in
   })
   try {
     await visitor.goto('/')
-    await expect(visitor.getByRole('heading', { name: 'Create installation link' })).toBeVisible()
+    await expect(
+      visitor.getByRole('heading', { name: 'Connect your debrid services' }),
+    ).toBeVisible()
+    await expect(visitor.getByRole('heading', { name: 'Create installation link' })).toHaveCount(0)
     await expect(access.getByLabel('Expose source names and filters', { exact: true })).toHaveCount(
       0,
     )
-    expect(await visitor.locator('summary').allTextContents()).toEqual(['Filters', 'Sorting'])
-    await expect(visitor.getByLabel('Preferred language', { exact: true })).toBeHidden()
-    await visitor.locator('summary', { hasText: 'Filters' }).click()
-    await expect(visitor.getByLabel('Preferred language', { exact: true })).toBeVisible()
-    await expect(visitor.getByLabel('Media types', { exact: true })).toBeVisible()
-    await expect(visitor.getByLabel('Cached results only', { exact: true })).toBeVisible()
     await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
     await expect(visitor.locator('summary', { hasText: 'Private source playback' })).toBeVisible()
     const announce = visitor.getByLabel('Example Library announce URL', { exact: true })
@@ -101,6 +98,13 @@ test('visitor announce fields are opt-in, use source names and clear personal in
       .getByRole('navigation', { name: 'Main navigation' })
       .getByRole('link', { name: 'Stremio', exact: true })
       .click()
+    await expect(visitor.getByRole('heading', { name: 'Create installation link' })).toBeVisible()
+    expect(await visitor.locator('summary').allTextContents()).toEqual(['Filters', 'Sorting'])
+    await expect(visitor.getByLabel('Preferred language', { exact: true })).toBeHidden()
+    await visitor.locator('summary', { hasText: 'Filters' }).click()
+    await expect(visitor.getByLabel('Preferred language', { exact: true })).toBeVisible()
+    await expect(visitor.getByLabel('Media types', { exact: true })).toBeVisible()
+    await expect(visitor.getByLabel('Cached results only', { exact: true })).toBeVisible()
     await visitor.getByRole('button', { name: 'Create installation link' }).click()
     await expect(visitor.getByLabel('Manifest URL', { exact: true })).toHaveValue(
       `${server.origin}/public/stremio/encrypted-own-configuration/manifest.json`,

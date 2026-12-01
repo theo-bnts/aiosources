@@ -150,8 +150,10 @@ export function PublicSharedCatalogEntry({
             <h2 className="section-title">Connect your instance</h2>
             <InfoTip label="Connect your instance">
               Save the sharing password in Secrets when adding the remote catalog. Changing data
-              choices creates a separate connection. Turning off public sharing revokes existing
-              links.
+              choices creates a separate connection.{' '}
+              {trusted
+                ? 'Disabling your account or revoking shared catalog access revokes existing links.'
+                : 'Turning off public sharing revokes existing links.'}
             </InfoTip>
           </div>
           <p className="help">

@@ -1,3 +1,4 @@
+import { ShieldCheckIcon } from '@phosphor-icons/react'
 import { Suspense, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { ActiveAlertsPage } from '@/lib/route-prefetch'
@@ -13,15 +14,15 @@ export function TrustedEntry({ layout }: { layout: (children: ReactNode) => Reac
   const info = useVisitorConfig(true)
   if (info.isPending)
     return (
-      <div className="page">
+      <main className="mx-auto max-w-sm px-6 py-24">
         <Loading label="Loading your access" />
-      </div>
+      </main>
     )
   if (!info.data)
     return (
-      <div className="page">
+      <main className="mx-auto max-w-md px-6 py-24">
         <ErrorNotice error={info.error} retry={() => void info.refetch()} />
-      </div>
+      </main>
     )
   const access = info.data
   const { section, available, validPath, fallbackTarget, canonicalPath } = resolveVisitorSection(
@@ -33,6 +34,7 @@ export function TrustedEntry({ layout }: { layout: (children: ReactNode) => Reac
     return layout(
       <div className="page">
         <Empty
+          icon={ShieldCheckIcon}
           title="No features enabled"
           description="Ask the administrator to enable the features you need for this account."
         />

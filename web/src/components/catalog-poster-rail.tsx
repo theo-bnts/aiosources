@@ -68,7 +68,7 @@ export function CatalogPosterCard({
         data-slot="catalog-card-frame"
         data-frame={frame}
         className={cn(
-          'relative overflow-hidden rounded-lg border border-border bg-card shadow-xs transition-[border-color,box-shadow] duration-200 group-hover:border-primary/60 group-hover:shadow-md',
+          'relative overflow-hidden rounded-lg bg-card shadow-xs transition-[transform,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform group-hover:scale-[1.05] group-hover:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] group-focus-visible:scale-[1.05] group-focus-visible:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] motion-reduce:transition-none motion-reduce:group-hover:scale-none motion-reduce:group-focus-visible:scale-none',
           frame === 'portrait' ? 'aspect-[2/3]' : 'aspect-square',
         )}
       >
@@ -80,10 +80,8 @@ export function CatalogPosterCard({
             decoding="async"
             referrerPolicy="no-referrer"
             className={cn(
-              'h-full w-full transition-transform duration-300 motion-reduce:transition-none',
-              frame === 'icon'
-                ? 'bg-muted/40 object-contain p-7 group-hover:scale-105 motion-reduce:group-hover:scale-none'
-                : 'bg-muted object-cover group-hover:scale-[1.03] motion-reduce:group-hover:scale-none',
+              'h-full w-full',
+              frame === 'icon' ? 'bg-muted/40 object-contain p-7' : 'bg-muted object-cover',
             )}
             onError={() => setFailedSrc(item.cover ?? '')}
           />
@@ -118,7 +116,7 @@ export function CatalogPosterCard({
           </span>
         )}
       </div>
-      <div className="mt-2 space-y-0.5 px-0.5">
+      <div className="mt-2.5 space-y-0.5 px-0.5">
         <p
           id={titleId}
           data-slot="catalog-card-title"
@@ -152,7 +150,7 @@ export function CatalogPosterCard({
         aria-labelledby={titleId}
         aria-describedby={metaId}
         data-slot="catalog-card"
-        className="group block w-36 shrink-0 cursor-pointer snap-start rounded-lg text-left outline-none sm:w-40"
+        className="group relative block w-36 shrink-0 cursor-pointer snap-start rounded-lg text-left outline-none hover:z-10 focus-visible:z-10 sm:w-40"
       >
         {cardBody}
       </button>
@@ -165,7 +163,7 @@ export function CatalogPosterCard({
       aria-labelledby={titleId}
       aria-describedby={metaId}
       data-slot="catalog-card"
-      className="group block w-36 shrink-0 snap-start rounded-lg outline-none sm:w-40"
+      className="group relative block w-36 shrink-0 snap-start rounded-lg outline-none hover:z-10 focus-visible:z-10 sm:w-40"
     >
       {cardBody}
     </Link>
@@ -317,7 +315,7 @@ export function CatalogPosterRail({
           ref={railRef}
           onScroll={measureScroll}
           className={cn(
-            'flex min-w-0 snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-2 transition-opacity duration-150 [scrollbar-width:thin]',
+            '-mx-2 -mt-2 flex min-w-0 snap-x snap-mandatory scroll-px-2 gap-4 overflow-x-auto overscroll-x-contain px-2 pt-2 pb-2 transition-opacity duration-150 [scrollbar-width:thin]',
             dimmed && 'opacity-70',
           )}
         >
