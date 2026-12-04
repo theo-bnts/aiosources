@@ -278,11 +278,7 @@ func (s *server) deliverCatalogFile(w http.ResponseWriter, r *http.Request, tick
 		disposition = `attachment; filename="download"`
 	}
 	w.Header().Set("Content-Disposition", disposition)
-	// Safari rejects an attachment framed under DENY. Only this authenticated
-	// download can be framed by this application; scripts and foreign frames
-	// remain forbidden. The application's own pages retain their DENY policy.
-	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+	allowSameOriginAttachmentFrame(w)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	if response.StatusCode == http.StatusPartialContent {
 		if kind, params, e := mime.ParseMediaType(response.Header.Get("Content-Type")); e == nil && kind == "multipart/byteranges" && params["boundary"] != "" {
