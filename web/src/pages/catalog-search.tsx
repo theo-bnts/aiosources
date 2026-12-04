@@ -17,6 +17,7 @@ import {
   catalogTorrentCount,
 } from '@/lib/catalog-cards'
 import { useCatalogSearch } from '@/lib/use-catalog-search'
+import { useCatalogAvailabilityStream } from '@/lib/use-catalog-availability'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CatalogReleaseList } from '@/components/catalog-release-list'
 import { FilterSelect } from '@/components/filter-select'
@@ -426,6 +427,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
   ).filter((rule) => discloseSources || rule.field !== 'source')
   const responseSeconds = readResponseSeconds(search.get('response_seconds'))
   const cachedOnly = search.get('cached_only') === 'true'
+  const deferCache = !cachedOnly && !sorting.some((rule) => rule.field === 'cached')
   const provider = discloseSources ? search.get('provider') || '' : ''
   const query = params({
     ...selection,
@@ -436,14 +438,27 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
     response_seconds: responseSeconds,
     provider,
     cached_only: String(cachedOnly),
+    defer_cache: deferCache ? 'true' : '',
     limit: pagination.limit,
     offset: pagination.offset,
   })
+  const releasesQueryKey = useMemo(
+    () => catalogQueryKey(visitor, 'releases', id, query),
+    [visitor, id, query],
+  )
   const releases = useQuery({
-    queryKey: catalogQueryKey(visitor, 'releases', id, query),
+    queryKey: releasesQueryKey,
     queryFn: ({ signal }) =>
       catalogAPI<Page<CatalogRelease>>(`/catalog/${id}/releases?${query}`, visitor, { signal }),
     enabled: Boolean(title.data),
+  })
+  const resolvedItems = useCatalogAvailabilityStream({
+    workID: id,
+    queryKey: releasesQueryKey,
+    items: releases.data?.items,
+    selection,
+    responseSeconds,
+    visitor,
   })
   const canAlert = !visitor || (Boolean(visitor.trusted) && Boolean(visitor.info.alerts_enabled))
   const [episodeAlertOpen, setEpisodeAlertOpen] = useState(false)
@@ -731,7 +746,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                 <>
                   <ResultCount total={releases.data.total} label="source releases" />
                   {!visitor &&
-                    releases.data.items?.some((release) =>
+                    resolvedItems.some((release) =>
                       release.services.some(
                         (service) =>
                           !service.can_add && ['unknown', 'uncached'].includes(service.state),
@@ -744,9 +759,9 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                         downloads.
                       </p>
                     )}
-                  {releases.data.items?.length ? (
+                  {resolvedItems.length ? (
                     <CatalogReleaseList
-                      items={releases.data.items}
+                      items={resolvedItems}
                       id={id}
                       selection={selection}
                       discloseSources={discloseSources}

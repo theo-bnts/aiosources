@@ -8,6 +8,35 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
+type availabilityObserverKey struct{}
+
+type publicAvailabilityStreamKey struct{}
+
+func withAvailabilityObserver(ctx context.Context, observer func(model.AIOAvailability)) context.Context {
+	if observer == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, availabilityObserverKey{}, observer)
+}
+
+func emitObservedAvailability(ctx context.Context, item model.AIOAvailability) {
+	if observer, ok := ctx.Value(availabilityObserverKey{}).(func(model.AIOAvailability)); ok && observer != nil {
+		observer(item)
+	}
+}
+
+func withPublicAvailabilityStream(ctx context.Context, emit func(model.AIOAvailability)) context.Context {
+	if emit == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, publicAvailabilityStreamKey{}, emit)
+}
+
+func publicAvailabilityStream(ctx context.Context) func(model.AIOAvailability) {
+	emit, _ := ctx.Value(publicAvailabilityStreamKey{}).(func(model.AIOAvailability))
+	return emit
+}
+
 func validProviderFiles(files []model.AIOFile) bool {
 	if len(files) > 10000 {
 		return false
@@ -54,7 +83,9 @@ func (s *Service) checkProviderAvailability(ctx context.Context, service, key st
 				}
 				continue
 			}
-			items = append(items, model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: time.Now(), Files: files})
+			item := model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: time.Now(), Files: files}
+			emitObservedAvailability(ctx, item)
+			items = append(items, item)
 		}
 		return items, nil
 	}
@@ -68,6 +99,9 @@ func (s *Service) checkProviderAvailability(ctx context.Context, service, key st
 					observed, err = s.Providers.dlPublicCheck(ctx, key, hash)
 				} else {
 					observed, err = s.Providers.DLCheck(ctx, key, []string{hash})
+				}
+				for _, item := range observed {
+					emitObservedAvailability(ctx, item)
 				}
 				items = append(items, observed...)
 				return err
@@ -168,11 +202,69 @@ func (s *Service) checkPublicService(ctx context.Context, service, key, resource
 	if err != nil {
 		return nil, err
 	}
+	streamEmit := publicAvailabilityStream(ctx)
 	for start := 0; start < len(todo); start += 100 {
-		items, e := s.checkProviderAvailability(ctx, service, key, todo[start:min(len(todo), start+100)], true)
+		handled := map[string]bool{}
+		var streamErr error
+		reset := false
+		batchCtx := ctx
+		if streamEmit != nil {
+			batchCtx = withAvailabilityObserver(ctx, func(item model.AIOAvailability) {
+				if reset || streamErr != nil || handled[item.Hash] {
+					return
+				}
+				save, cancel := context.WithCancel(ctx)
+				if ctx.Err() != nil {
+					cancel()
+					save, cancel = context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+				}
+				defer cancel()
+				current, err := s.DB.AIOCacheGeneration(save)
+				if err != nil {
+					streamErr = err
+					return
+				}
+				if current != generation {
+					reset = true
+					return
+				}
+				item.Generation = generation
+				if item.Shareable {
+					if err := s.DB.SaveSharedAvailability(save, service, item); err != nil {
+						streamErr = err
+						return
+					}
+				}
+				handled[item.Hash] = true
+				observed = append(observed, item)
+				h.run.Processed++
+				if item.Cached {
+					h.run.Results["cached"]++
+				} else {
+					h.run.Results["uncached"]++
+				}
+				streamEmit(item)
+			})
+		}
+		items, e := s.checkProviderAvailability(batchCtx, service, key, todo[start:min(len(todo), start+100)], true)
+		if reset {
+			return nil, e
+		}
+		if streamErr != nil {
+			return observed, streamErr
+		}
 		// A provider can return verified items before a later file-list request
 		// times out. Preserve that evidence without extending provider calls or
 		// retaining any visitor account data. Cache resets still fence it out.
+		remaining := items
+		if len(handled) > 0 {
+			remaining = make([]model.AIOAvailability, 0, len(items))
+			for _, item := range items {
+				if !handled[item.Hash] {
+					remaining = append(remaining, item)
+				}
+			}
+		}
 		save, cancel := context.WithCancel(ctx)
 		if ctx.Err() != nil {
 			cancel()
@@ -187,7 +279,7 @@ func (s *Service) checkPublicService(ctx context.Context, service, key, resource
 			cancel()
 			return nil, e
 		}
-		for _, item := range items {
+		for _, item := range remaining {
 			item.Generation = generation
 			// Inventory observations are scoped to this request/account. No
 			// visitor fingerprint, object ID or credential is written to cache.
@@ -203,6 +295,9 @@ func (s *Service) checkPublicService(ctx context.Context, service, key, resource
 				h.run.Results["cached"]++
 			} else {
 				h.run.Results["uncached"]++
+			}
+			if streamEmit != nil {
+				streamEmit(item)
 			}
 		}
 		cancel()

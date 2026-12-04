@@ -2,11 +2,14 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -191,6 +194,14 @@ func catalogReleaseInput(w http.ResponseWriter, r *http.Request) (model.ListOpti
 		}
 		filters.CachedOnly = cached
 	}
+	if raw := r.URL.Query().Get("defer_cache"); raw != "" {
+		deferred, err := strconv.ParseBool(raw)
+		if err != nil {
+			respondError(w, model.ErrInvalid)
+			return opts, selection, filters, false
+		}
+		filters.DeferCache = deferred
+	}
 	return opts, selection, filters, true
 }
 
@@ -209,6 +220,55 @@ func (s *server) catalogReleases(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, items)
+}
+
+func (s *server) catalogAvailability(w http.ResponseWriter, r *http.Request) {
+	id, ok := catalogID(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 65*time.Second)
+	defer cancel()
+	s.streamCatalogAvailability(w, r.WithContext(ctx), id, nil)
+}
+
+func (s *server) streamCatalogAvailability(w http.ResponseWriter, r *http.Request, id int64, visitor *aiosource.PublicInstallation) {
+	var input model.CatalogAvailabilityInput
+	if !decodeJSONWithLimit(w, r, &input, 256*1024) {
+		return
+	}
+	stream, err := s.options.AIOSource.PrepareCatalogAvailability(r.Context(), id, input, visitor)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	defer stream.Close()
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Accel-Buffering", "no")
+	controller := http.NewResponseController(w)
+	if err := controller.SetWriteDeadline(time.Now().Add(15 * time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	_ = controller.Flush()
+	_ = stream.Run(r.Context(), func(update model.CatalogAvailabilityUpdate) error {
+		payload, err := json.Marshal(update)
+		if err != nil {
+			return err
+		}
+		payload = append(payload, '\n')
+		if err := controller.SetWriteDeadline(time.Now().Add(15 * time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return err
+		}
+		if _, err := w.Write(payload); err != nil {
+			return err
+		}
+		if err := controller.Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return err
+		}
+		return nil
+	})
 }
 func (s *server) catalogDownload(w http.ResponseWriter, r *http.Request) {
 	id, ok := catalogID(w, r)

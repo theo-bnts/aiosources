@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useMemo, useRef } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
@@ -21,6 +21,7 @@ import { useViewSearchParams } from '@/lib/detail-navigation'
 import { useURLPagination } from '@/lib/pagination'
 import { browserLanguage } from '@/lib/language-preferences'
 import { readResponseSeconds, readResultSorting } from '@/lib/result-preferences'
+import { useCatalogAvailabilityStream } from '@/lib/use-catalog-availability'
 import type { CatalogRelease } from '@/lib/catalog-search-types'
 import type { Items, Page, ProviderSummary } from '@/lib/types'
 import { CatalogReleaseList } from '@/components/catalog-release-list'
@@ -66,18 +67,31 @@ export function CatalogTorrentsPage() {
     q,
     provider: providers.join(','),
     cached_only: String(cachedOnly),
+    defer_cache: !cachedOnly ? 'true' : '',
     sorting: sorting.length ? JSON.stringify(sorting) : '',
     response_seconds: responseSeconds,
     language: browserLanguage(),
     limit: pagination.limit,
     offset: pagination.offset,
   })
+  const torrentsQueryKey = useMemo(
+    () => catalogQueryKey(visitor, 'torrents', queryParams),
+    [visitor, queryParams],
+  )
   const query = useQuery({
-    queryKey: catalogQueryKey(visitor, 'torrents', queryParams),
+    queryKey: torrentsQueryKey,
     enabled: q.trim().length >= 2,
     queryFn: ({ signal }) =>
       catalogAPI<Page<CatalogRelease>>(`/catalog/torrents?${queryParams}`, visitor, { signal }),
     placeholderData: keepPreviousData,
+  })
+  const resolvedItems = useCatalogAvailabilityStream({
+    workID: 'torrents',
+    queryKey: torrentsQueryKey,
+    items: query.data?.items,
+    responseSeconds,
+    visitor,
+    isPlaceholderData: query.isPlaceholderData,
   })
   const formRef = useRef<HTMLFormElement>(null)
   function filter(key: string, value: string) {
@@ -191,9 +205,9 @@ export function CatalogTorrentsPage() {
             )}
           >
             <ResultCount total={query.data.total} label="torrents" />
-            {query.data.items?.length ? (
+            {resolvedItems.length ? (
               <CatalogReleaseList
-                items={query.data.items ?? []}
+                items={resolvedItems}
                 id="torrents"
                 discloseSources={discloseSources}
               />
