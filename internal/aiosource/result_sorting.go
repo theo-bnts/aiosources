@@ -16,6 +16,7 @@ type resultRank struct {
 	name, source, identity string
 	published              *time.Time
 	cached, language       int
+	seeders                *int
 }
 
 func recordRank(rec model.AIORecord, source, language string) resultRank {
@@ -63,6 +64,17 @@ func compareResults(a, b resultRank, rules []model.ResultSort) int {
 			order = cmp.Compare(a.cached, b.cached)
 		case "language":
 			order = cmp.Compare(a.language, b.language)
+		case "seeders":
+			// An unknown seeder count stays last in either direction, matching SQL NULLS LAST.
+			if a.seeders == nil && b.seeders != nil {
+				return 1
+			}
+			if a.seeders != nil && b.seeders == nil {
+				return -1
+			}
+			if a.seeders != nil && b.seeders != nil {
+				order = cmp.Compare(*a.seeders, *b.seeders)
+			}
 		case "published", "age":
 			// An absent date has no age and stays last in either direction.
 			if a.published == nil && b.published != nil {

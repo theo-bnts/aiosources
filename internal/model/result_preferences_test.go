@@ -24,6 +24,22 @@ func TestResultPreferenceBoundsAndDistinctPriorities(t *testing.T) {
 	if (ResultPreferences{Sorting: []ResultSort{{"language", "desc"}}}).Valid(false) {
 		t.Fatal("Torznab accepted unsupported language ordering")
 	}
+	seederSort := ResultPreferences{Sorting: []ResultSort{{"seeders", "desc"}, {"size", "desc"}}}
+	if !seederSort.ValidForCatalog(true) || !seederSort.ValidForCatalog(false) {
+		t.Fatal("catalog preferences rejected valid seeders ordering")
+	}
+	if seederSort.Valid(true) || seederSort.Valid(false) {
+		t.Fatal("non-catalog preferences accepted unsupported seeders ordering")
+	}
+	if !ValidCatalogPreferences(StreamPreferences{ResultPreferences: seederSort}) {
+		t.Fatal("ValidCatalogPreferences rejected seeders ordering")
+	}
+	if ValidStreamPreferences(StreamPreferences{ResultPreferences: seederSort}) {
+		t.Fatal("Stremio stream preferences accepted unsupported seeders ordering")
+	}
+	if (TorznabPreferences{ResultPreferences: seederSort}).Valid() {
+		t.Fatal("Torznab preferences accepted unsupported seeders ordering")
+	}
 	if ValidStreamPreferences(StreamPreferences{ResultPreferences: ResultPreferences{ResponseSeconds: 61}}) {
 		t.Fatal("stream availability wait escaped its bound")
 	}

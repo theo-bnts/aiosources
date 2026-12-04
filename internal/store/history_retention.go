@@ -71,6 +71,10 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
  SELECT service,account,hash FROM aiosources.aio_preparations WHERE expires_at<now() ORDER BY expires_at LIMIT $1)`, batchSize); err != nil {
 		return 0, err
 	}
+	if err = exec(`DELETE FROM aiosources.aio_tracker_seeders WHERE (scope,hash) IN (
+ SELECT scope,hash FROM aiosources.aio_tracker_seeders WHERE checked_at<now()-interval '24 hours' ORDER BY checked_at LIMIT $1)`, batchSize); err != nil {
+		return 0, err
+	}
 	// A reference never keeps an old original archive alive indefinitely. New
 	// observations retain their processing identity, with no archived payload.
 	for _, table := range []string{"raw_records", "pages"} {

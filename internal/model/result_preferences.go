@@ -19,12 +19,23 @@ type ResultPreferences struct {
 }
 
 func (p ResultPreferences) Valid(language bool) bool {
+	return p.valid(language, false)
+}
+
+func (p ResultPreferences) ValidForCatalog(language bool) bool {
+	return p.valid(language, true)
+}
+
+func (p ResultPreferences) valid(language, seeders bool) bool {
 	if len(p.Sorting) > 3 || p.MaxResults < 0 || p.MaxResults > 10000 || p.MaxCached < 0 || p.MaxCached > 10000 || p.ResponseSeconds < 0 || p.ResponseSeconds > 600 {
 		return false
 	}
 	fields := []string{"cached", "size", "published", "age", "name", "source"}
 	if language {
 		fields = append(fields, "language")
+	}
+	if seeders {
+		fields = append(fields, "seeders")
 	}
 	for i, rule := range p.Sorting {
 		if !slices.Contains(fields, rule.Field) || (rule.Direction != "asc" && rule.Direction != "desc") {

@@ -1182,3 +1182,171 @@ test('catalog releases and direct torrents show ready downloads immediately whil
     await page.unroute('**/api/catalog/torrents**')
   }
 })
+
+test('catalog search streams live tracker seeders, distinguishes zero from unknown and sorts by seeders', async ({
+  page,
+  server,
+}) => {
+  const ids = await seedCatalog(page, server, true)
+  let releaseSeeders!: () => void
+  const seederStreamReady = new Promise<void>((resolve) => {
+    releaseSeeders = resolve
+  })
+  const seederStreamRequests: Array<Record<string, unknown>> = []
+  const requestedSortings: string[] = []
+
+  await page.route(`**/api/catalog/${ids.movie}/releases**`, async (route) => {
+    const url = new URL(route.request().url())
+    const sorting = url.searchParams.get('sorting') || ''
+    requestedSortings.push(sorting)
+    if (sorting.includes('"seeders"')) {
+      await route.fulfill({
+        json: {
+          total: 3,
+          limit: 50,
+          offset: 0,
+          items: [
+            {
+              occurrence_id: 'occ-high',
+              fingerprint: 'fp-high',
+              provider: 'zulu',
+              provider_name: 'Zulu source',
+              title: 'Example-Film.New.Day.2026.2160p',
+              size: 200,
+              languages: ['EN'],
+              presentation: { highlights: ['2160p'], details: ['📦 200 B'] },
+              services: [{ service: 'torbox', state: 'cached', can_add: true }],
+              seeders: { state: 'known', seeders: 37, leechers: 4 },
+            },
+            {
+              occurrence_id: 'occ-zero',
+              fingerprint: 'fp-zero',
+              provider: 'zulu',
+              provider_name: 'Zulu source',
+              title: 'Example-Film.New.Day.2026.1080p',
+              size: 100,
+              languages: ['EN'],
+              presentation: { highlights: ['1080p'], details: ['📦 100 B'] },
+              services: [{ service: 'torbox', state: 'cached', can_add: true }],
+              seeders: { state: 'known', seeders: 0, leechers: 0 },
+            },
+            {
+              occurrence_id: 'occ-unknown',
+              fingerprint: 'fp-unknown',
+              provider: 'alpha',
+              provider_name: 'Alpha source',
+              title: 'Example-Film.New.Day.2026.720p',
+              size: 50,
+              languages: ['EN'],
+              presentation: { highlights: ['720p'], details: ['📦 50 B'] },
+              services: [{ service: 'torbox', state: 'cached', can_add: true }],
+              seeders: { state: 'unknown' },
+            },
+          ],
+        },
+      })
+      return
+    }
+    await route.fulfill({
+      json: {
+        total: 3,
+        limit: 50,
+        offset: 0,
+        items: [
+          {
+            occurrence_id: 'occ-high',
+            fingerprint: 'fp-high',
+            provider: 'zulu',
+            provider_name: 'Zulu source',
+            title: 'Example-Film.New.Day.2026.2160p',
+            size: 200,
+            languages: ['EN'],
+            presentation: { highlights: ['2160p'], details: ['📦 200 B'] },
+            services: [{ service: 'torbox', state: 'cached', can_add: true }],
+            seeders: { state: 'checking' },
+          },
+          {
+            occurrence_id: 'occ-zero',
+            fingerprint: 'fp-zero',
+            provider: 'zulu',
+            provider_name: 'Zulu source',
+            title: 'Example-Film.New.Day.2026.1080p',
+            size: 100,
+            languages: ['EN'],
+            presentation: { highlights: ['1080p'], details: ['📦 100 B'] },
+            services: [{ service: 'torbox', state: 'cached', can_add: true }],
+            seeders: { state: 'checking' },
+          },
+          {
+            occurrence_id: 'occ-unknown',
+            fingerprint: 'fp-unknown',
+            provider: 'alpha',
+            provider_name: 'Alpha source',
+            title: 'Example-Film.New.Day.2026.720p',
+            size: 50,
+            languages: ['EN'],
+            presentation: { highlights: ['720p'], details: ['📦 50 B'] },
+            services: [{ service: 'torbox', state: 'cached', can_add: true }],
+            seeders: { state: 'unknown' },
+          },
+        ],
+      },
+    })
+  })
+
+  await page.route(`**/api/catalog/${ids.movie}/availability`, async (route) => {
+    seederStreamRequests.push(route.request().postDataJSON())
+    await seederStreamReady
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/x-ndjson',
+      body: [
+        JSON.stringify({
+          seeder_updates: [
+            { occurrence_id: 'occ-high', seeders: { state: 'known', seeders: 37, leechers: 4 } },
+            { occurrence_id: 'occ-zero', seeders: { state: 'known', seeders: 0, leechers: 0 } },
+          ],
+        }),
+        JSON.stringify({ done: true }),
+      ].join('\n'),
+    })
+  })
+
+  try {
+    await page.goto(`/browse/search/${ids.movie}`)
+    await expect(page.getByText('Checking seeders', { exact: true })).toHaveCount(2)
+    await expect(page.getByText('Seeders unknown', { exact: true })).toHaveCount(1)
+    await expect.poll(() => seederStreamRequests.length).toBe(1)
+    expect(seederStreamRequests[0]).toEqual({
+      items: [
+        { occurrence_id: 'occ-high', skip_availability: true },
+        { occurrence_id: 'occ-zero', skip_availability: true },
+      ],
+    })
+
+    releaseSeeders()
+    await expect(page.getByText('Checking seeders', { exact: true })).toHaveCount(0)
+    await expect(page.getByText('37 seeders', { exact: true })).toBeVisible()
+    await expect(page.getByText('0 seeders', { exact: true })).toBeVisible()
+    await expect(page.getByText('Seeders unknown', { exact: true })).toBeVisible()
+
+    // Select Seeders in Sorting and verify it queries with seeders sorting cleanly at every width.
+    await page.locator('summary', { hasText: /^Sorting$/ }).click()
+    await page.getByLabel('Sort by', { exact: true }).selectOption('seeders')
+    await expect
+      .poll(() =>
+        requestedSortings.some((value) => value === '[{"field":"seeders","direction":"desc"}]'),
+      )
+      .toBe(true)
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 1000 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+    }
+  } finally {
+    releaseSeeders()
+    await page.unroute(`**/api/catalog/${ids.movie}/releases**`)
+    await page.unroute(`**/api/catalog/${ids.movie}/availability`)
+  }
+})

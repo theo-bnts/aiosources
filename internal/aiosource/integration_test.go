@@ -63,6 +63,7 @@ func testService(t testing.TB) (context.Context, *Service, *pgx.Conn) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.PublicTrackers = nil
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()

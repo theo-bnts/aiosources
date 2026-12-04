@@ -13,6 +13,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store"
 	"github.com/theo-bnts/aiosources/internal/vault"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"strings"
 	"sync"
@@ -61,6 +62,9 @@ type Service struct {
 	Network                   *outbound.Router
 	publicURL                 string
 	NotificationHTTP          *http.Client
+	TrackerHTTP               *http.Client
+	PublicTrackers            []string
+	trackerAllowIP            func(netip.Addr) bool
 	notificationOpts          notifications.Options
 	alertsMu                  sync.Mutex
 	metadataRate              metadataRequestLimiter
@@ -80,6 +84,11 @@ type Service struct {
 	probes                    map[string]*adProbe
 	hashLocks                 map[string]chan struct{}
 	visitorPreparations       map[string]visitorPreparation
+	visitorSeedersMu          sync.Mutex
+	visitorSeeders            map[string]visitorSeederEntry
+	seederFlightsMu           sync.Mutex
+	seederFlights             map[string]*seederWaiter
+	seederSem                 chan struct{}
 	slots                     capacityGate
 	downloadSlots             capacityGate
 	cleanupSlots              capacityGate
@@ -164,8 +173,9 @@ func New(ctx context.Context, db *store.Store, v *vault.Vault, sources *provider
 		return nil, errors.New("AIOSources dependencies required")
 	}
 	life, cancel := context.WithCancel(ctx)
-	s := &Service{DB: db, Vault: v, sources: sources, Providers: NewProviderHTTP(), TMDBBase: "https://api.themoviedb.org/3", ExportBase: "https://files.tmdb.org/p/exports", MetadataHTTP: &http.Client{CheckRedirect: noRedirect}, ctx: life, cancel: cancel, flights: map[string]*flight{}, probes: map[string]*adProbe{}, hashLocks: map[string]chan struct{}{}}
+	s := &Service{DB: db, Vault: v, sources: sources, Providers: NewProviderHTTP(), PublicTrackers: DefaultPublicTrackers(), TMDBBase: "https://api.themoviedb.org/3", ExportBase: "https://files.tmdb.org/p/exports", MetadataHTTP: &http.Client{CheckRedirect: noRedirect}, ctx: life, cancel: cancel, flights: map[string]*flight{}, probes: map[string]*adProbe{}, hashLocks: map[string]chan struct{}{}, seederSem: make(chan struct{}, trackerConcurrencyLimit)}
 	s.Network = &outbound.Router{Settings: db.NetworkSettingsCached, Secrets: v.Resolve}
+	s.TrackerHTTP = newTrackerHTTPClient(s.Network, s.trackerIPAllowed)
 	s.IGDBBase, s.IGDBTokenURL = "https://api.igdb.com/v4", "https://id.twitch.tv/oauth2/token"
 	s.GameHTTP = &http.Client{Transport: s.Network.Transport("metadata:igdb", outbound.HTTPTransport()), CheckRedirect: noRedirect}
 	s.gameRate.setRate(3)
@@ -239,6 +249,9 @@ func (s *Service) Close(ctx context.Context) error {
 	}
 	if s.NotificationHTTP != nil {
 		defer s.NotificationHTTP.CloseIdleConnections()
+	}
+	if s.TrackerHTTP != nil {
+		defer s.TrackerHTTP.CloseIdleConnections()
 	}
 	if s.Providers != nil && s.Providers.Client != nil {
 		defer s.Providers.Client.CloseIdleConnections()

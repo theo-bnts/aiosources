@@ -73,3 +73,80 @@ func TestDirectCatalogSearchDoesNotRequireMatchesAndFiltersBeforePagination(t *t
 		t.Fatal("unusable private cached file leaked a count", page.Total, err)
 	}
 }
+
+func TestDirectCatalogSeederSQLSortingAndScopeIsolation(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	hashPubLow := strings.Repeat("1", 40)
+	hashPubHigh := strings.Repeat("2", 40)
+	hashPrivTop := strings.Repeat("3", 40)
+	for _, row := range []struct {
+		provider, id, hash string
+	}{
+		{"pub", "low", hashPubLow},
+		{"pub", "high", hashPubHigh},
+		{"priv", "top", hashPrivTop},
+	} {
+		publishSharingRow(t, ctx, db, row.provider, row.id, `{"title":"Seeder.Direct.Sample","info_hash":"`+row.hash+`","size":100}`, nil)
+	}
+	gen, err := db.AIOCacheGeneration(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zero := 0
+	twenty := 20
+	ninety := 90
+	privScope := "private:priv:" + strings.Repeat("a", 64)
+	if err := db.SaveTrackerSeedersBatch(ctx, []model.TrackerSeeder{
+		{Generation: gen, Scope: "public", Hash: hashPubLow, Seeders: &zero, CheckedAt: time.Now()},
+		{Generation: gen, Scope: "public", Hash: hashPubHigh, Seeders: &twenty, CheckedAt: time.Now()},
+		{Generation: gen, Scope: privScope, Hash: hashPrivTop, Seeders: &ninety, CheckedAt: time.Now()},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Reject raw URL scopes at the store boundary.
+	if err := db.SaveTrackerSeedersBatch(ctx, []model.TrackerSeeder{
+		{Generation: gen, Scope: "https://tracker.invalid/passkey/announce", Hash: hashPrivTop, Seeders: &ninety, CheckedAt: time.Now()},
+	}); err == nil {
+		t.Fatal("store accepted raw URL as tracker seeder scope")
+	}
+
+	// Authorized admin scope sees priv(90) > pub(20) > pub(0).
+	adminPolicy := CatalogTorrentPolicy{
+		CacheAfter:   time.Now().Add(-time.Hour),
+		SeederAfter:  time.Now().Add(-10 * time.Minute),
+		SeederScopes: map[string]string{"pub": "public", "priv": privScope},
+	}
+	adminPage, err := db.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Seeder Direct"}, []model.ResultSort{{Field: "seeders", Direction: "desc"}}, adminPolicy)
+	if err != nil || len(adminPage.Items) != 3 {
+		t.Fatalf("admin seeder sort failed: %+v %v", adminPage, err)
+	}
+	if adminPage.Items[0].SourceID != "top" || adminPage.Items[1].SourceID != "high" || adminPage.Items[2].SourceID != "low" {
+		t.Fatalf("unexpected admin SQL seeder order: %+v", adminPage.Items)
+	}
+
+	// Unauthorized scope (only pub included) must treat priv as NULL (NULLS LAST) in both directions.
+	limitedPolicy := CatalogTorrentPolicy{
+		CacheAfter:   time.Now().Add(-time.Hour),
+		SeederAfter:  time.Now().Add(-10 * time.Minute),
+		SeederScopes: map[string]string{"pub": "public"},
+	}
+	for _, dir := range []string{"desc", "asc"} {
+		page, err := db.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Seeder Direct"}, []model.ResultSort{{Field: "seeders", Direction: dir}}, limitedPolicy)
+		if err != nil || len(page.Items) != 3 {
+			t.Fatalf("limited %s failed: %+v %v", dir, page, err)
+		}
+		if page.Items[2].SourceID != "top" {
+			t.Fatalf("unauthorized private seeder row leaked into %s order: %+v", dir, page.Items)
+		}
+	}
+
+	// Candidate loader returns all rows within cap and bails out cleanly above cap.
+	candidates, total, complete, err := db.CatalogTorrentSeederCandidates(ctx, model.ListOptions{Query: "Seeder Direct"}, adminPolicy, 10)
+	if err != nil || !complete || total != 3 || len(candidates) != 3 {
+		t.Fatalf("candidates within cap: len=%d total=%d complete=%v err=%v", len(candidates), total, complete, err)
+	}
+	candidates, total, complete, err = db.CatalogTorrentSeederCandidates(ctx, model.ListOptions{Query: "Seeder Direct"}, adminPolicy, 2)
+	if err != nil || complete || total != 3 || len(candidates) != 0 {
+		t.Fatalf("candidates above cap: len=%d total=%d complete=%v err=%v", len(candidates), total, complete, err)
+	}
+}

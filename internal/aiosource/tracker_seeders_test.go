@@ -1,0 +1,539 @@
+package aiosource
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/theo-bnts/aiosources/internal/model"
+)
+
+func configureLoopbackTrackerClient(s *Service) {
+	allowAll := func(netip.Addr) bool { return true }
+	s.trackerAllowIP = allowAll
+	s.TrackerHTTP = newTrackerHTTPClient(s.Network, allowAll)
+}
+
+func TestCatalogSeedersDeferStreamCacheAndDistinguishZeroFromUnknown(t *testing.T) {
+	ctx, s, conn := testService(t)
+	configureLoopbackTrackerClient(s)
+
+	w := model.AIOWork{Type: "movie", TMDB: "201", IMDb: "tt2010001", Titles: []string{"Seeder Movie"}, Years: []int{2026}}
+	if err := s.DB.SaveAIOWork(ctx, w, []string{"seeder movie"}); err != nil {
+		t.Fatal(err)
+	}
+	hashMany := strings.Repeat("1", 40)
+	hashZero := strings.Repeat("2", 40)
+	hashOmitted := strings.Repeat("3", 40)
+	hashPrivateNoAnnounce := strings.Repeat("4", 40)
+
+	for _, row := range []struct {
+		provider, id, title, hash string
+		size                      int64
+	}{
+		{"pub", "many", "Seeder.Movie.2026.2160p", hashMany, 400},
+		{"pub", "zero", "Seeder.Movie.2026.1080p", hashZero, 300},
+		{"pub", "omitted", "Seeder.Movie.2026.720p", hashOmitted, 200},
+		{"priv", "locked", "Seeder.Movie.2026.480p", hashPrivateNoAnnounce, 100},
+	} {
+		if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES($1,$2,jsonb_build_object('title',$3::text,'info_hash',$4::text,'size',$5::bigint,'imdb_id','tt2010001'))`,
+			row.provider, row.id, row.title, row.hash, row.size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Match(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.DB.AIOConfig(ctx)
+	c.Trackers["pub"] = model.AIOTracker{Private: false}
+	c.Trackers["priv"] = model.AIOTracker{Private: true}
+	if err := s.SaveConfig(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+
+	var scrapeCalls atomic.Int32
+	trackerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scrapeCalls.Add(1)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(bencodeScrapeResponse(map[string]struct{ complete, incomplete, downloaded int }{
+			hashMany: {complete: 37, incomplete: 4, downloaded: 120},
+			hashZero: {complete: 0, incomplete: 1, downloaded: 5},
+			// hashOmitted intentionally omitted -> must resolve to unknown, not 0.
+		}))
+	}))
+	defer trackerSrv.Close()
+	s.PublicTrackers = []string{trackerSrv.URL + "/announce"}
+
+	titles, err := s.CatalogSearch(ctx, model.ListOptions{Query: "Seeder Movie"}, model.CatalogSearchFilters{})
+	if err != nil || titles.Total != 1 {
+		t.Fatalf("search failed: %+v %v", titles, err)
+	}
+	workID := titles.Items[0].ID
+
+	// 1. Deferred load returns immediately without scraping trackers:
+	//    public uncached rows are "checking", private without announce is "unknown".
+	deferred, err := s.CatalogReleases(ctx, workID, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{DeferCache: true})
+	if err != nil || len(deferred.Items) != 4 {
+		t.Fatalf("deferred load: %+v %v", deferred, err)
+	}
+	if scrapeCalls.Load() != 0 {
+		t.Fatalf("deferred load scraped trackers %d times", scrapeCalls.Load())
+	}
+	byTitle := map[string]model.CatalogRelease{}
+	for _, item := range deferred.Items {
+		byTitle[item.Title] = item
+	}
+	for _, title := range []string{"Seeder.Movie.2026.2160p", "Seeder.Movie.2026.1080p", "Seeder.Movie.2026.720p"} {
+		if byTitle[title].Seeders == nil || byTitle[title].Seeders.State != "checking" {
+			t.Fatalf("expected checking seeders for %s, got %+v", title, byTitle[title].Seeders)
+		}
+	}
+	if byTitle["Seeder.Movie.2026.480p"].Seeders == nil || byTitle["Seeder.Movie.2026.480p"].Seeders.State != "unknown" {
+		t.Fatalf("expected unknown seeders for private source without announce, got %+v", byTitle["Seeder.Movie.2026.480p"].Seeders)
+	}
+
+	// 2. Stream seeder checks via PrepareCatalogAvailability (with SkipAvailability=true).
+	stream, err := s.PrepareCatalogAvailability(ctx, workID, model.CatalogAvailabilityInput{
+		Items: []model.CatalogAvailabilityItem{
+			{OccurrenceID: byTitle["Seeder.Movie.2026.2160p"].OccurrenceID, SkipAvailability: true},
+			{OccurrenceID: byTitle["Seeder.Movie.2026.1080p"].OccurrenceID, SkipAvailability: true},
+			{OccurrenceID: byTitle["Seeder.Movie.2026.720p"].OccurrenceID, SkipAvailability: true},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+
+	var mu sync.Mutex
+	streamed := map[string]model.CatalogSeeders{}
+	var sawDone bool
+	if err := stream.Run(ctx, func(u model.CatalogAvailabilityUpdate) error {
+		mu.Lock()
+		for _, item := range u.SeederUpdates {
+			streamed[item.OccurrenceID] = item.Seeders
+		}
+		if u.Done {
+			sawDone = true
+		}
+		mu.Unlock()
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !sawDone {
+		t.Fatal("stream did not finish with done marker")
+	}
+	if got := streamed[byTitle["Seeder.Movie.2026.2160p"].OccurrenceID]; got.State != "known" || got.Seeders == nil || *got.Seeders != 37 || got.Leechers == nil || *got.Leechers != 4 {
+		t.Fatalf("unexpected many seeders: %+v", got)
+	}
+	if got := streamed[byTitle["Seeder.Movie.2026.1080p"].OccurrenceID]; got.State != "known" || got.Seeders == nil || *got.Seeders != 0 {
+		t.Fatalf("expected known 0 seeders, got %+v", got)
+	}
+	if got := streamed[byTitle["Seeder.Movie.2026.720p"].OccurrenceID]; got.State != "unknown" || got.Seeders != nil {
+		t.Fatalf("expected omitted hash to settle as unknown, got %+v", got)
+	}
+
+	// 3. Reopening with DeferCache=true reads everything from DB cache with zero extra tracker calls.
+	callsBefore := scrapeCalls.Load()
+	reopened, err := s.CatalogReleases(ctx, workID, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{DeferCache: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scrapeCalls.Load() != callsBefore {
+		t.Fatalf("reopened page triggered extra tracker calls: %d -> %d", callsBefore, scrapeCalls.Load())
+	}
+	for _, item := range reopened.Items {
+		if item.Seeders == nil || item.Seeders.State == "checking" {
+			t.Fatalf("cached release still marked checking: %+v", item)
+		}
+	}
+
+	// 4. ResetAIOCache clears aio_tracker_seeders.
+	if err := s.DB.ResetAIOCache(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var remaining int
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_tracker_seeders`).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatalf("ResetAIOCache did not clear aio_tracker_seeders: count=%d err=%v", remaining, err)
+	}
+}
+
+func TestCatalogReleasesAndDirectTorrentsSortGloballyBySeedersBeyondPageLimit(t *testing.T) {
+	ctx, s, conn := testService(t)
+	configureLoopbackTrackerClient(s)
+
+	w := model.AIOWork{Type: "movie", TMDB: "202", IMDb: "tt2020002", Titles: []string{"Sorted Seeder Film"}, Years: []int{2026}}
+	if err := s.DB.SaveAIOWork(ctx, w, []string{"sorted seeder film"}); err != nil {
+		t.Fatal(err)
+	}
+	// Sizes are deliberately inverse of seeders so page 1 by size would miss the top-seeded items!
+	rows := []struct {
+		id, title, hash string
+		size            int64
+		seeders         int // -1 means omitted (unknown)
+	}{
+		{"a", "Sorted.Seeder.Film.2026.A", strings.Repeat("a", 40), 500, -1},
+		{"b", "Sorted.Seeder.Film.2026.B", strings.Repeat("b", 40), 400, 0},
+		{"c", "Sorted.Seeder.Film.2026.C", strings.Repeat("c", 40), 300, 12},
+		{"d", "Sorted.Seeder.Film.2026.D", strings.Repeat("d", 40), 200, 85},
+		{"e", "Sorted.Seeder.Film.2026.E", strings.Repeat("e", 40), 100, 150},
+	}
+	scrapeMap := map[string]struct{ complete, incomplete, downloaded int }{}
+	for _, r := range rows {
+		if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('pub',$1,jsonb_build_object('title',$2::text,'info_hash',$3::text,'size',$4::bigint,'imdb_id','tt2020002'))`,
+			r.id, r.title, r.hash, r.size); err != nil {
+			t.Fatal(err)
+		}
+		if r.seeders >= 0 {
+			scrapeMap[r.hash] = struct{ complete, incomplete, downloaded int }{complete: r.seeders, incomplete: 1, downloaded: 10}
+		}
+	}
+	if err := s.Match(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.DB.AIOConfig(ctx)
+	c.Trackers["pub"] = model.AIOTracker{Private: false}
+	if err := s.SaveConfig(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	trackerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(bencodeScrapeResponse(scrapeMap))
+	}))
+	defer trackerSrv.Close()
+	s.PublicTrackers = []string{trackerSrv.URL + "/announce"}
+
+	titles, err := s.CatalogSearch(ctx, model.ListOptions{Query: "Sorted Seeder Film"}, model.CatalogSearchFilters{})
+	if err != nil || titles.Total != 1 {
+		t.Fatalf("search failed: %+v %v", titles, err)
+	}
+	workID := titles.Items[0].ID
+
+	// Title search: Limit=2, sorted by seeders DESC with DeferCache=true must scrape ALL 5 first!
+	descPage, err := s.CatalogReleases(ctx, workID, model.CatalogSelection{}, model.ListOptions{Limit: 2, Offset: 0}, model.CatalogReleaseFilters{
+		DeferCache: true,
+		StreamPreferences: model.StreamPreferences{
+			ResultPreferences: model.ResultPreferences{
+				Sorting: []model.ResultSort{{Field: "seeders", Direction: "desc"}},
+			},
+		},
+	})
+	if err != nil || descPage.Total != 5 || len(descPage.Items) != 2 {
+		t.Fatalf("desc page failed: %+v %v", descPage, err)
+	}
+	if descPage.Items[0].Title != "Sorted.Seeder.Film.2026.E" || descPage.Items[1].Title != "Sorted.Seeder.Film.2026.D" {
+		t.Fatalf("expected top 2 seeded releases E(150), D(85); got %s, %s", descPage.Items[0].Title, descPage.Items[1].Title)
+	}
+
+	// Title search: seeders ASC must put 0 first and unknown LAST!
+	ascAll, err := s.CatalogReleases(ctx, workID, model.CatalogSelection{}, model.ListOptions{Limit: 10, Offset: 0}, model.CatalogReleaseFilters{
+		DeferCache: true,
+		StreamPreferences: model.StreamPreferences{
+			ResultPreferences: model.ResultPreferences{
+				Sorting: []model.ResultSort{{Field: "seeders", Direction: "asc"}},
+			},
+		},
+	})
+	if err != nil || len(ascAll.Items) != 5 {
+		t.Fatalf("asc page failed: %+v %v", ascAll, err)
+	}
+	wantAsc := []string{
+		"Sorted.Seeder.Film.2026.B", // 0
+		"Sorted.Seeder.Film.2026.C", // 12
+		"Sorted.Seeder.Film.2026.D", // 85
+		"Sorted.Seeder.Film.2026.E", // 150
+		"Sorted.Seeder.Film.2026.A", // unknown -> always last
+	}
+	for i, want := range wantAsc {
+		if ascAll.Items[i].Title != want {
+			t.Fatalf("asc[%d] = %s, want %s", i, ascAll.Items[i].Title, want)
+		}
+	}
+
+	// Direct torrent search (CatalogTorrents): clear cache first, then sort by seeders DESC with Limit=2.
+	if err := s.DB.ResetAIOCache(ctx); err != nil {
+		t.Fatal(err)
+	}
+	directDesc, err := s.CatalogTorrents(ctx, model.ListOptions{Query: "Sorted Seeder Film", Limit: 2, Offset: 0}, model.CatalogReleaseFilters{
+		DeferCache: true,
+		StreamPreferences: model.StreamPreferences{
+			ResultPreferences: model.ResultPreferences{
+				Sorting: []model.ResultSort{{Field: "seeders", Direction: "desc"}},
+			},
+		},
+	}, nil)
+	if err != nil || directDesc.Total != 5 || len(directDesc.Items) != 2 {
+		t.Fatalf("direct torrents desc failed: %+v %v", directDesc, err)
+	}
+	if directDesc.Items[0].Title != "Sorted.Seeder.Film.2026.E" || directDesc.Items[1].Title != "Sorted.Seeder.Film.2026.D" {
+		t.Fatalf("direct torrents did not sort globally by live seeders: got %s, %s", directDesc.Items[0].Title, directDesc.Items[1].Title)
+	}
+}
+
+func TestPrivateTrackerSeederPasskeyIsolation(t *testing.T) {
+	ctx, s, conn := testService(t)
+	configureLoopbackTrackerClient(s)
+	visitorSourceRegistry(t, s)
+
+	hashPrivate := strings.Repeat("a", 40)
+	hashPublic := strings.Repeat("b", 40)
+	w := model.AIOWork{Type: "movie", TMDB: "203", IMDb: "tt2030003", Titles: []string{"Isolation Movie"}, Years: []int{2026}}
+	if err := s.DB.SaveAIOWork(ctx, w, []string{"isolation movie"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
+		('private-one','p1',jsonb_build_object('title','Isolation.Movie.2026.Private','info_hash',$1::text,'size',200,'imdb_id','tt2030003')),
+		('public-one','u1',jsonb_build_object('title','Isolation.Movie.2026.Public','info_hash',$2::text,'size',100,'imdb_id','tt2030003'))`,
+		hashPrivate, hashPublic); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Match(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	var adminScrapes, visitorScrapes atomic.Int32
+	privateTracker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/admin-passkey-secret/scrape":
+			adminScrapes.Add(1)
+			_, _ = w.Write(bencodeScrapeResponse(map[string]struct{ complete, incomplete, downloaded int }{
+				hashPrivate: {complete: 99, incomplete: 2, downloaded: 500},
+			}))
+		case "/visitor-own-passkey/scrape":
+			visitorScrapes.Add(1)
+			_, _ = w.Write(bencodeScrapeResponse(map[string]struct{ complete, incomplete, downloaded int }{
+				hashPrivate: {complete: 44, incomplete: 1, downloaded: 200},
+			}))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer privateTracker.Close()
+
+	publicTracker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(bencodeScrapeResponse(map[string]struct{ complete, incomplete, downloaded int }{
+			hashPublic: {complete: 15, incomplete: 3, downloaded: 80},
+		}))
+	}))
+	defer publicTracker.Close()
+	s.PublicTrackers = []string{publicTracker.URL + "/announce"}
+
+	adminAnnounce := privateTracker.URL + "/admin-passkey-secret/announce"
+	visitorAnnounce := privateTracker.URL + "/visitor-own-passkey/announce"
+	if err := s.Vault.Put(ctx, "admin_announce", adminAnnounce); err != nil {
+		t.Fatal(err)
+	}
+
+	// Mark both hashes cached in shared availability so public visitors can see both rows.
+	generation, _ := s.DB.AIOCacheGeneration(ctx)
+	for _, hash := range []string{hashPrivate, hashPublic} {
+		if err := s.DB.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{
+			Generation: generation,
+			Hash:       hash,
+			Cached:     true,
+			CheckedAt:  time.Now(),
+			Files:      []model.AIOFile{{Path: "Isolation.Movie.2026.mkv", Size: 200}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	access, _ := s.DB.PublicAccess(ctx)
+	access.Enabled = true
+	access.SearchEnabled = true
+	access.UseInstanceAnnounces = false
+	if err := s.DB.SetPublicAccess(ctx, access); err != nil {
+		t.Fatal(err)
+	}
+	access, _ = s.DB.PublicAccess(ctx)
+
+	titles, err := s.CatalogSearch(ctx, model.ListOptions{Query: "Isolation Movie"}, model.CatalogSearchFilters{})
+	if err != nil || titles.Total != 1 {
+		t.Fatalf("search failed: %+v %v", titles, err)
+	}
+	workID := titles.Items[0].ID
+
+	// 1. Admin scrapes both private-one (99) and public-one (15), persisting them in aio_tracker_seeders.
+	adminRes, err := s.CatalogReleases(ctx, workID, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{})
+	if err != nil || len(adminRes.Items) != 2 {
+		t.Fatalf("admin releases: %+v %v", adminRes, err)
+	}
+	if adminScrapes.Load() != 1 {
+		t.Fatalf("expected 1 admin private scrape, got %d", adminScrapes.Load())
+	}
+	findItem := func(items []model.CatalogRelease, provider string) model.CatalogRelease {
+		for _, item := range items {
+			if item.Provider == provider {
+				return item
+			}
+		}
+		t.Fatalf("missing provider %s in %+v", provider, items)
+		return model.CatalogRelease{}
+	}
+	if got := findItem(adminRes.Items, "private-one").Seeders; got == nil || got.State != "known" || *got.Seeders != 99 {
+		t.Fatalf("admin private seeders mismatch: %+v", got)
+	}
+	if got := findItem(adminRes.Items, "public-one").Seeders; got == nil || got.State != "known" || *got.Seeders != 15 {
+		t.Fatalf("admin public seeders mismatch: %+v", got)
+	}
+
+	// 2. Public visitor with UseInstanceAnnounces=false and NO personal announce:
+	//    MUST NOT see admin's cached 99 seeders on private-one (must be "unknown"),
+	//    MUST NOT trigger admin scrape, and STILL sees public-one (15)!
+	visitorNoAnnounce := &PublicInstallation{
+		Generation: access.Generation,
+		Services:   map[string]string{"torbox": "visitor-torbox-key"},
+	}
+	pubRes, err := s.PublicCatalogReleases(ctx, visitorNoAnnounce, workID, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{})
+	if err != nil || len(pubRes.Items) != 2 {
+		t.Fatalf("public visitor releases: %+v %v", pubRes, err)
+	}
+	if got := findItem(pubRes.Items, "private-one").Seeders; got == nil || got.State != "unknown" || got.Seeders != nil {
+		t.Fatalf("public visitor leaked admin private seeders without UseInstanceAnnounces: %+v", got)
+	}
+	if got := findItem(pubRes.Items, "public-one").Seeders; got == nil || got.State != "known" || *got.Seeders != 15 {
+		t.Fatalf("public visitor should still see public seeders: %+v", got)
+	}
+	if adminScrapes.Load() != 1 {
+		t.Fatalf("public visitor unexpectedly invoked admin announce: %d", adminScrapes.Load())
+	}
+
+	// 3. Public visitor with UseInstanceAnnounces=false and THEIR OWN personal announce:
+	//    scrapes with THEIR passkey (44), NEVER sees admin's 99, caches in memory,
+	//    and NEVER stores personal announce or its fingerprint in aio_tracker_seeders!
+	visitorOwnAnnounce := &PublicInstallation{
+		Generation: access.Generation,
+		Services:   map[string]string{"torbox": "visitor-torbox-key"},
+		Announces:  map[string]string{"private-one": visitorAnnounce},
+	}
+	ownRes, err := s.PublicCatalogReleases(ctx, visitorOwnAnnounce, workID, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{})
+	if err != nil || len(ownRes.Items) != 2 {
+		t.Fatalf("visitor own announce releases: %+v %v", ownRes, err)
+	}
+	if got := findItem(ownRes.Items, "private-one").Seeders; got == nil || got.State != "known" || *got.Seeders != 44 {
+		t.Fatalf("visitor own announce should see 44 seeders, got %+v", got)
+	}
+	if visitorScrapes.Load() != 1 || adminScrapes.Load() != 1 {
+		t.Fatalf("unexpected scrape counts visitor=%d admin=%d", visitorScrapes.Load(), adminScrapes.Load())
+	}
+	// Second call hits in-memory visitor cache with zero extra tracker requests.
+	if _, err := s.PublicCatalogReleases(ctx, visitorOwnAnnounce, workID, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{}); err != nil {
+		t.Fatal(err)
+	}
+	if visitorScrapes.Load() != 1 {
+		t.Fatalf("visitor personal seeder cache missed: %d scrapes", visitorScrapes.Load())
+	}
+	// Verify ZERO rows in aio_tracker_seeders mention visitor's announce or fingerprint.
+	visitorScope := privateSeederScope("private-one", visitorAnnounce)
+	var leaked int
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_tracker_seeders WHERE scope=$1 OR scope LIKE '%visitor%'`, visitorScope).Scan(&leaked); err != nil || leaked != 0 {
+		t.Fatalf("visitor personal seeder scope persisted in DB: count=%d err=%v", leaked, err)
+	}
+	assertNoVisitorData(t, ctx, conn, "visitor-own-passkey", visitorAnnounce, "visitor-torbox-key")
+
+	// 4. Enable UseInstanceAnnounces=true: public visitor is now authorized to share admin's cached 99 seeders!
+	access.UseInstanceAnnounces = true
+	if err := s.DB.SetPublicAccess(ctx, access); err != nil {
+		t.Fatal(err)
+	}
+	access, _ = s.DB.PublicAccess(ctx)
+	visitorShared := &PublicInstallation{
+		Generation: access.Generation,
+		Services:   map[string]string{"torbox": "visitor-torbox-key"},
+	}
+	sharedRes, err := s.PublicCatalogReleases(ctx, visitorShared, workID, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findItem(sharedRes.Items, "private-one").Seeders; got == nil || got.State != "known" || *got.Seeders != 99 {
+		t.Fatalf("authorized visitor with UseInstanceAnnounces=true did not receive instance seeders: %+v", got)
+	}
+	if adminScrapes.Load() != 1 {
+		t.Fatalf("authorized visitor did not reuse cached DB seeders: scrapes=%d", adminScrapes.Load())
+	}
+	// Direct SQL seeder sort must NEVER expose admin's private scope when UseInstanceAnnounces=false.
+	access.UseInstanceAnnounces = false
+	if err := s.DB.SetPublicAccess(ctx, access); err != nil {
+		t.Fatal(err)
+	}
+	access, _ = s.DB.PublicAccess(ctx)
+	revokedVisitor := &PublicInstallation{
+		Generation: access.Generation,
+		Services:   map[string]string{"torbox": "visitor-torbox-key"},
+	}
+	revokedDirect, err := s.CatalogTorrents(ctx, model.ListOptions{Query: "Isolation Movie"}, model.CatalogReleaseFilters{
+		StreamPreferences: model.StreamPreferences{
+			ResultPreferences: model.ResultPreferences{
+				Sorting: []model.ResultSort{{Field: "seeders", Direction: "desc"}},
+			},
+		},
+	}, revokedVisitor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findItem(revokedDirect.Items, "private-one").Seeders; got == nil || got.State != "unknown" || got.Seeders != nil {
+		t.Fatalf("revoked UseInstanceAnnounces still exposed admin private seeders in direct search: %+v", got)
+	}
+	if revokedDirect.Items[0].Provider != "public-one" {
+		t.Fatalf("expected known public-one(15) before unknown private-one, got %s first", revokedDirect.Items[0].Provider)
+	}
+}
+
+func TestUDPSeedersIntegrationWithCatalogReleases(t *testing.T) {
+	ctx, s, conn := testService(t)
+	configureLoopbackTrackerClient(s)
+
+	hashA := strings.Repeat("5", 40)
+	hashB := strings.Repeat("6", 40)
+	w := model.AIOWork{Type: "movie", TMDB: "204", IMDb: "tt2040004", Titles: []string{"UDP Movie"}, Years: []int{2026}}
+	if err := s.DB.SaveAIOWork(ctx, w, []string{"udp movie"}); err != nil {
+		t.Fatal(err)
+	}
+	for i, h := range []string{hashA, hashB} {
+		if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('pub',$1,jsonb_build_object('title',$2::text,'info_hash',$3::text,'size',100,'imdb_id','tt2040004'))`,
+			fmt.Sprintf("u%d", i), fmt.Sprintf("UDP.Movie.2026.%d", i), h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Match(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.DB.AIOConfig(ctx)
+	c.Trackers["pub"] = model.AIOTracker{Private: false}
+	if err := s.SaveConfig(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	udpAnnounce := startMockUDPTracker(t, map[string]struct{ seeders, completed, leechers int32 }{
+		hashA: {seeders: 5, completed: 50, leechers: 1},
+		hashB: {seeders: 120, completed: 900, leechers: 18},
+	})
+	s.PublicTrackers = []string{udpAnnounce}
+
+	titles, err := s.CatalogSearch(ctx, model.ListOptions{Query: "UDP Movie"}, model.CatalogSearchFilters{})
+	if err != nil || titles.Total != 1 {
+		t.Fatalf("search failed: %+v %v", titles, err)
+	}
+	res, err := s.CatalogReleases(ctx, titles.Items[0].ID, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{
+		StreamPreferences: model.StreamPreferences{
+			ResultPreferences: model.ResultPreferences{
+				Sorting: []model.ResultSort{{Field: "seeders", Direction: "desc"}},
+			},
+		},
+	})
+	if err != nil || len(res.Items) != 2 {
+		t.Fatalf("UDP catalog releases failed: %+v %v", res, err)
+	}
+	if res.Items[0].Title != "UDP.Movie.2026.1" || res.Items[0].Seeders == nil || *res.Items[0].Seeders.Seeders != 120 {
+		t.Fatalf("expected UDP.Movie.2026.1 (120 seeders) first, got %+v", res.Items[0])
+	}
+	if res.Items[1].Title != "UDP.Movie.2026.0" || res.Items[1].Seeders == nil || *res.Items[1].Seeders.Seeders != 5 {
+		t.Fatalf("expected UDP.Movie.2026.0 (5 seeders) second, got %+v", res.Items[1])
+	}
+}

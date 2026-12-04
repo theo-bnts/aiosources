@@ -256,14 +256,16 @@ func (s *Service) savedCatalogAvailability(
 }
 
 type CatalogAvailabilityStream struct {
-	service         *Service
-	resource        Resource
-	rows            []store.CatalogRecord
-	config          model.AIOConfig
-	responseSeconds int
-	visitor         *PublicInstallation
-	services        map[string]string
-	announces       map[string]string
+	service          *Service
+	resource         Resource
+	rows             []store.CatalogRecord
+	skipAvailability map[string]bool
+	config           model.AIOConfig
+	responseSeconds  int
+	visitor          *PublicInstallation
+	services         map[string]string
+	announces        map[string]string
+	seederAccess     *seederAccess
 }
 
 func (st *CatalogAvailabilityStream) Close() {
@@ -272,6 +274,7 @@ func (st *CatalogAvailabilityStream) Close() {
 	}
 	clear(st.services)
 	clear(st.announces)
+	st.seederAccess.close()
 }
 
 func (s *Service) PrepareCatalogAvailability(
@@ -299,6 +302,7 @@ func (s *Service) PrepareCatalogAvailability(
 
 	var r Resource
 	rows := make([]store.CatalogRecord, 0, len(input.Items))
+	skipAvailability := map[string]bool{}
 	seen := make(map[string]bool, len(input.Items))
 	if workID == 0 {
 		if input.Season != nil || input.Episode != nil {
@@ -316,6 +320,9 @@ func (s *Service) PrepareCatalogAvailability(
 				continue
 			}
 			seen[item.OccurrenceID] = true
+			if item.SkipAvailability {
+				skipAvailability[item.OccurrenceID] = true
+			}
 			if visitor == nil {
 				if item.DownloadToken != "" {
 					return nil, model.ErrInvalid
@@ -385,6 +392,9 @@ func (s *Service) PrepareCatalogAvailability(
 				continue
 			}
 			seen[item.OccurrenceID] = true
+			if item.SkipAvailability {
+				skipAvailability[item.OccurrenceID] = true
+			}
 			if visitor == nil {
 				if item.DownloadToken != "" {
 					return nil, model.ErrInvalid
@@ -425,15 +435,27 @@ func (s *Service) PrepareCatalogAvailability(
 			return nil, err
 		}
 	}
+	rowProviders := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		rowProviders[row.Provider] = true
+	}
+	seederAcc, err := s.resolveSeederAccess(ctx, config, visitor, rowProviders)
+	if err != nil {
+		clear(services)
+		clear(announces)
+		return nil, err
+	}
 	return &CatalogAvailabilityStream{
-		service:         s,
-		resource:        r,
-		rows:            rows,
-		config:          config,
-		responseSeconds: input.ResponseSeconds,
-		visitor:         visitor,
-		services:        services,
-		announces:       announces,
+		service:          s,
+		resource:         r,
+		rows:             rows,
+		skipAvailability: skipAvailability,
+		config:           config,
+		responseSeconds:  input.ResponseSeconds,
+		visitor:          visitor,
+		services:         services,
+		announces:        announces,
+		seederAccess:     seederAcc,
 	}, nil
 }
 
@@ -448,6 +470,9 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 	hashes := make([]string, 0, len(st.rows))
 	records := make([]model.AIORecord, 0, len(st.rows))
 	for _, row := range st.rows {
+		if st.skipAvailability[row.OccurrenceID] {
+			continue
+		}
 		records = append(records, row.AIORecord)
 		if hashRE.MatchString(row.Hash) {
 			byHash[row.Hash] = append(byHash[row.Hash], row)
@@ -456,9 +481,6 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 	}
 	sort.Strings(hashes)
 	hashes = uniqueStrings(hashes)
-	if len(hashes) == 0 {
-		return send(model.CatalogAvailabilityUpdate{Done: true})
-	}
 
 	budget := time.Duration(c.ResponseSeconds) * time.Second
 	if st.responseSeconds > 0 {
@@ -485,6 +507,20 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 			return
 		}
 		if err := send(model.CatalogAvailabilityUpdate{Updates: updates}); err != nil {
+			sendErr = err
+			cancelWork()
+		}
+	}
+	emitSeeders := func(updates []model.CatalogReleaseSeeders) {
+		if len(updates) == 0 {
+			return
+		}
+		sendMu.Lock()
+		defer sendMu.Unlock()
+		if sendErr != nil {
+			return
+		}
+		if err := send(model.CatalogAvailabilityUpdate{SeederUpdates: updates}); err != nil {
 			sendErr = err
 			cancelWork()
 		}
@@ -522,7 +558,13 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 	after := now.Add(-ttl)
 
 	var wg sync.WaitGroup
-	if st.visitor == nil {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_, _ = s.resolveCatalogSeeders(workCtx, c, st.rows, st.seederAccess, 0, emitSeeders)
+	}()
+
+	if len(hashes) > 0 && st.visitor == nil {
 		policy, err := s.DB.RuntimeValues(ctx, "debrid_retries")
 		if err != nil {
 			return err
@@ -656,7 +698,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 				emit(finalUpdates)
 			}(service, key)
 		}
-	} else {
+	} else if len(hashes) > 0 {
 		for _, provider := range PublicProviders {
 			key, enabled := st.services[provider.ID]
 			if !enabled {

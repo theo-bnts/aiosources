@@ -1,6 +1,7 @@
 import { isWholeNumberString } from './format.ts'
 
-export type SortField = 'cached' | 'language' | 'size' | 'published' | 'age' | 'name' | 'source'
+export type SortField =
+  'cached' | 'seeders' | 'language' | 'size' | 'published' | 'age' | 'name' | 'source'
 export type SortRule = { field: SortField; direction: 'asc' | 'desc' }
 export type ResultPreferences = {
   sorting?: SortRule[]
@@ -11,6 +12,7 @@ export type ResultPreferences = {
 
 export const sortFields: { value: SortField; label: string; direction: SortRule['direction'] }[] = [
   { value: 'cached', label: 'Cached status', direction: 'desc' },
+  { value: 'seeders', label: 'Seeders', direction: 'desc' },
   { value: 'language', label: 'Preferred language', direction: 'desc' },
   { value: 'size', label: 'Size', direction: 'desc' },
   { value: 'published', label: 'Publication date', direction: 'desc' },

@@ -3,10 +3,13 @@ import type {
   CatalogAvailabilityItem,
   CatalogRelease,
   CatalogReleaseAvailability,
+  CatalogReleaseSeeders,
+  CatalogSeeders,
 } from './catalog-search-types.ts'
 import type { Page } from './types.ts'
 
 export type AvailabilityOverrides = Map<string, Map<string, CatalogAvailability>>
+export type SeederOverrides = Map<string, CatalogSeeders>
 
 export function findCheckingAvailabilityItems(
   items: CatalogRelease[] | null | undefined,
@@ -14,10 +17,13 @@ export function findCheckingAvailabilityItems(
   if (!items?.length) return []
   const result: CatalogAvailabilityItem[] = []
   for (const release of items) {
-    if (!release.services.some((service) => service.state === 'checking')) continue
+    const hasCheckingService = release.services.some((service) => service.state === 'checking')
+    const hasCheckingSeeders = release.seeders?.state === 'checking'
+    if (!hasCheckingService && !hasCheckingSeeders) continue
     result.push({
       occurrence_id: release.occurrence_id,
       ...(release.download_token ? { download_token: release.download_token } : {}),
+      ...(!hasCheckingService && hasCheckingSeeders ? { skip_availability: true } : {}),
     })
   }
   return result
@@ -34,6 +40,18 @@ export function mergeAvailabilityOverrides(
     const services = existing ? new Map(existing) : new Map<string, CatalogAvailability>()
     services.set(update.service.service, update.service)
     next.set(update.occurrence_id, services)
+  }
+  return next
+}
+
+export function mergeSeederOverrides(
+  current: SeederOverrides,
+  updates: CatalogReleaseSeeders[],
+): SeederOverrides {
+  if (!updates.length) return current
+  const next: SeederOverrides = new Map(current)
+  for (const update of updates) {
+    next.set(update.occurrence_id, update.seeders)
   }
   return next
 }
@@ -60,27 +78,56 @@ export function finalizeCheckingOverrides(
   return next ?? current
 }
 
+export function finalizeCheckingSeederOverrides(
+  items: CatalogRelease[] | null | undefined,
+  requested: ReadonlySet<string>,
+  current: SeederOverrides,
+): SeederOverrides {
+  if (!items?.length || !requested.size) return current
+  let next: SeederOverrides | null = null
+  for (const release of items) {
+    if (!requested.has(release.occurrence_id)) continue
+    if (release.seeders?.state !== 'checking') continue
+    if (current.has(release.occurrence_id)) continue
+    if (!next) next = new Map(current)
+    next.set(release.occurrence_id, { state: 'unknown' })
+  }
+  return next ?? current
+}
+
 export function applyAvailabilityOverrides(
   items: CatalogRelease[] | null | undefined,
   overrides: AvailabilityOverrides,
+  seederOverrides?: SeederOverrides,
 ): CatalogRelease[] {
   if (!items?.length) return []
-  if (!overrides.size) return items
+  if (!overrides.size && !seederOverrides?.size) return items
   let changed = false
   const mapped = items.map((release) => {
+    let nextRelease = release
     const perService = overrides.get(release.occurrence_id)
-    if (!perService?.size) return release
-    let rowChanged = false
-    const services = release.services.map((service) => {
-      if (service.state !== 'checking') return service
-      const replacement = perService.get(service.service)
-      if (!replacement) return service
-      rowChanged = true
-      return replacement
-    })
-    if (!rowChanged) return release
-    changed = true
-    return { ...release, services }
+    if (perService?.size) {
+      let rowChanged = false
+      const services = release.services.map((service) => {
+        if (service.state !== 'checking') return service
+        const replacement = perService.get(service.service)
+        if (!replacement) return service
+        rowChanged = true
+        return replacement
+      })
+      if (rowChanged) {
+        nextRelease = { ...nextRelease, services }
+        changed = true
+      }
+    }
+    if (release.seeders?.state === 'checking') {
+      const replacement = seederOverrides?.get(release.occurrence_id)
+      if (replacement) {
+        nextRelease = { ...nextRelease, seeders: replacement }
+        changed = true
+      }
+    }
+    return nextRelease
   })
   return changed ? mapped : items
 }
@@ -117,6 +164,25 @@ export function patchReleasePageAvailability(
   return changed ? { ...page, items } : page
 }
 
+export function patchReleasePageSeeders(
+  page: Page<CatalogRelease> | undefined,
+  updates: CatalogReleaseSeeders[],
+): Page<CatalogRelease> | undefined {
+  if (!page?.items?.length || !updates.length) return page
+  const byOccurrence = new Map<string, CatalogSeeders>()
+  for (const update of updates) {
+    byOccurrence.set(update.occurrence_id, update.seeders)
+  }
+  let changed = false
+  const items = page.items.map((release) => {
+    const replacement = byOccurrence.get(release.occurrence_id)
+    if (!replacement) return release
+    changed = true
+    return { ...release, seeders: replacement }
+  })
+  return changed ? { ...page, items } : page
+}
+
 export function finalizeReleasePageChecking(
   page: Page<CatalogRelease> | undefined,
   requested: ReadonlySet<string>,
@@ -131,9 +197,14 @@ export function finalizeReleasePageChecking(
       rowChanged = true
       return { ...service, state: 'unknown' as const }
     })
-    if (!rowChanged) return release
+    const seedersChecking = release.seeders?.state === 'checking'
+    if (!rowChanged && !seedersChecking) return release
     changed = true
-    return { ...release, services }
+    return {
+      ...release,
+      ...(rowChanged ? { services } : {}),
+      ...(seedersChecking ? { seeders: { state: 'unknown' as const } } : {}),
+    }
   })
   return changed ? { ...page, items } : page
 }

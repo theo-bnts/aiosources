@@ -19,60 +19,139 @@ type CatalogTorrentPolicy struct {
 	CacheAfter      time.Time
 	CachedOnly      bool
 	SourceNames     map[string]string
+	SeederScopes    map[string]string
+	SeederAfter     time.Time
+}
+
+type catalogTorrentQueryBuilder struct {
+	opts         model.ListOptions
+	filter       string
+	args         []any
+	availability string
+}
+
+func (b *catalogTorrentQueryBuilder) bind(v any) string {
+	b.args = append(b.args, v)
+	return fmt.Sprintf("$%d", len(b.args))
+}
+
+func (b *catalogTorrentQueryBuilder) add(clause string) {
+	if strings.Contains(b.filter, " WHERE ") {
+		b.filter += " AND " + clause
+	} else {
+		b.filter += " WHERE " + clause
+	}
+}
+
+func (b *catalogTorrentQueryBuilder) known(policy CatalogTorrentPolicy, condition string) string {
+	if b.availability == "" {
+		b.availability = `a.hash=t.search_info_hash AND a.service=ANY(` + b.bind(policy.Services) + `::text[]) AND a.checked_at>` + b.bind(policy.CacheAfter) + ` AND a.checked_at<=now()`
+	}
+	return `EXISTS(SELECT 1 FROM aiosources.aio_shared_availability a WHERE ` + b.availability + condition + `)`
+}
+
+func buildCatalogTorrentQuery(opts model.ListOptions, policy CatalogTorrentPolicy) (*catalogTorrentQueryBuilder, error) {
+	base := opts
+	base.Sort = "recent"
+	parsed, err := torrentSearchOptions(base)
+	if err != nil || len(strings.TrimSpace(parsed.Query)) < 2 || policy.CacheAfter.IsZero() {
+		return nil, model.ErrInvalid
+	}
+	for _, service := range policy.Services {
+		if !model.IsDebridService(service) {
+			return nil, model.ErrInvalid
+		}
+	}
+	for provider, scope := range policy.SeederScopes {
+		if provider == "" || !validTrackerSeederScope(scope) {
+			return nil, model.ErrInvalid
+		}
+	}
+	filter, _, filterArgs, _ := torrentSearchSQL(parsed)
+	filter = strings.Replace(filter, " FROM aiosources.torrents", " FROM aiosources.torrents AS t", 1)
+	b := &catalogTorrentQueryBuilder{opts: parsed, filter: filter, args: slices.Clone(filterArgs)}
+	b.add(`jsonb_typeof(t.fields->'title')='string' AND t.fields->>'title'<>''`)
+	if policy.Public {
+		b.add(`length(t.search_info_hash)=40`)
+		// Private direct results require a verified file list. No provider or
+		// admin tracker credential is used to discover missing private entries.
+		publicCached := b.known(policy, ` AND a.cached AND aiosources.catalog_has_download_file(a.files)`)
+		b.add(`(t.provider_id=ANY(` + b.bind(policy.UncachedSources) + `::text[]) OR ` + publicCached + `)`)
+	}
+	if policy.CachedOnly {
+		b.add(b.known(policy, ` AND a.cached AND (jsonb_array_length(a.files)=0 OR aiosources.catalog_has_download_file(a.files))`))
+	}
+	return b, nil
+}
+
+// CatalogTorrentSeederCandidates loads all matching direct-search rows when the
+// result set fits within maxCandidates so live tracker sorting can rank every
+// candidate before pagination. Oversized queries return complete=false so the
+// caller falls back to SQL ordering by saved seeder counts.
+func (s *Store) CatalogTorrentSeederCandidates(ctx context.Context, opts model.ListOptions, policy CatalogTorrentPolicy, maxCandidates int) ([]CatalogRecord, int64, bool, error) {
+	if maxCandidates < 1 || maxCandidates > 5000 {
+		return nil, 0, false, model.ErrInvalid
+	}
+	b, err := buildCatalogTorrentQuery(opts, policy)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, 0, false, databaseError("begin direct torrent candidate search", err)
+	}
+	defer rollback(tx)
+	var total int64
+	if err = tx.QueryRow(ctx, "SELECT count(*)"+b.filter, b.args...).Scan(&total); err != nil {
+		return nil, 0, false, databaseError("count direct torrent candidates", err)
+	}
+	if total == 0 {
+		return []CatalogRecord{}, 0, true, databaseError("finish direct torrent candidate search", tx.Commit(ctx))
+	}
+	if total > int64(maxCandidates) {
+		return nil, total, false, databaseError("finish direct torrent candidate search", tx.Commit(ctx))
+	}
+	columns := `t.provider_id,t.source_id,(SELECT COALESCE(jsonb_object_agg(key,value),'{}'::jsonb) FROM jsonb_each(t.fields) WHERE key=ANY(` + b.bind(model.CompactTorrentFields()) + `::text[]) AND pg_column_size(value)<=16384),t.fields_fingerprint,` + aioPropagatedColumns + `,` + aioOriginalLanguageExpr + `,t.occurrence_id`
+	candSQL := `SELECT ` + columns + ` FROM (SELECT t.provider_id,t.source_id` + b.filter + ` ORDER BY t.provider_id,t.source_id) page JOIN aiosources.torrents AS t USING(provider_id,source_id)` + aioPropagatedJoin + ` ORDER BY t.provider_id,t.source_id`
+	rows, err := tx.Query(ctx, candSQL, b.args...)
+	if err != nil {
+		return nil, 0, false, databaseError("read direct torrent candidates", err)
+	}
+	items := make([]CatalogRecord, 0, total)
+	for rows.Next() {
+		var propAudio, propSubs []string
+		var origLang, occurrence string
+		record, e := scanAIORecord(rows, &propAudio, &propSubs, &origLang, &occurrence)
+		if e != nil {
+			rows.Close()
+			return nil, 0, false, databaseError("read direct torrent candidate", e)
+		}
+		record.PropagatedLanguages, record.PropagatedSubtitleLanguages = propAudio, propSubs
+		record.OriginalLanguage = origLang
+		items = append(items, CatalogRecord{AIORecord: record, OccurrenceID: occurrence})
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, 0, false, databaseError("read direct torrent candidates", err)
+	}
+	return items, total, true, databaseError("finish direct torrent candidate search", tx.Commit(ctx))
 }
 
 // Direct Search reads published torrents without requiring a metadata match.
 // Visibility and cache filtering happen before counting/pagination, so private
 // catalog counts cannot leak through a page of otherwise hidden occurrences.
 func (s *Store) CatalogTorrentRecords(ctx context.Context, opts model.ListOptions, sorting []model.ResultSort, policy CatalogTorrentPolicy) (model.List[CatalogRecord], error) {
-	var err error
-	base := opts
-	base.Sort = "recent"
-	opts, err = torrentSearchOptions(base)
+	b, err := buildCatalogTorrentQuery(opts, policy)
+	if err != nil {
+		return model.List[CatalogRecord]{Items: []CatalogRecord{}, Limit: opts.Limit, Offset: opts.Offset}, err
+	}
+	opts = b.opts
 	result := model.List[CatalogRecord]{Items: []CatalogRecord{}, Limit: opts.Limit, Offset: opts.Offset}
-	if err != nil || len(strings.TrimSpace(opts.Query)) < 2 || policy.CacheAfter.IsZero() {
+	if !((model.ResultPreferences{Sorting: sorting}).ValidForCatalog(false)) {
 		return result, model.ErrInvalid
 	}
-	for _, service := range policy.Services {
-		if !model.IsDebridService(service) {
-			return result, model.ErrInvalid
-		}
-	}
-	if !((model.ResultPreferences{Sorting: sorting}).Valid(true)) {
-		return result, model.ErrInvalid
-	}
-	filter, _, filterArgs, _ := torrentSearchSQL(opts)
-	filter = strings.Replace(filter, " FROM aiosources.torrents", " FROM aiosources.torrents AS t", 1)
-	args := slices.Clone(filterArgs)
-	bind := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
-	add := func(clause string) {
-		if strings.Contains(filter, " WHERE ") {
-			filter += " AND " + clause
-		} else {
-			filter += " WHERE " + clause
-		}
-	}
-	add(`jsonb_typeof(t.fields->'title')='string' AND t.fields->>'title'<>''`)
-	if policy.Public {
-		add(`length(t.search_info_hash)=40`)
-	}
-	availability := ""
-	known := func(condition string) string {
-		if availability == "" {
-			availability = `a.hash=t.search_info_hash AND a.service=ANY(` + bind(policy.Services) + `::text[]) AND a.checked_at>` + bind(policy.CacheAfter) + ` AND a.checked_at<=now()`
-		}
-		return `EXISTS(SELECT 1 FROM aiosources.aio_shared_availability a WHERE ` + availability + condition + `)`
-	}
-	if policy.Public {
-		// Private direct results require a verified file list. No provider or
-		// admin tracker credential is used to discover missing private entries.
-		publicCached := known(` AND a.cached AND aiosources.catalog_has_download_file(a.files)`)
-		add(`(t.provider_id=ANY(` + bind(policy.UncachedSources) + `::text[]) OR ` + publicCached + `)`)
-	}
-	if policy.CachedOnly {
-		add(known(` AND a.cached AND (jsonb_array_length(a.files)=0 OR aiosources.catalog_has_download_file(a.files))`))
-	}
-	countArgs := slices.Clone(args)
+	countArgs := slices.Clone(b.args)
 	order := []string{}
 	for _, rule := range sorting {
 		column := ""
@@ -87,7 +166,7 @@ func (s *Store) CatalogTorrentRecords(ctx context.Context, opts model.ListOption
 			if e != nil {
 				return result, model.ErrInvalid
 			}
-			column = "lower(COALESCE(" + bind(string(names)) + `::jsonb->>t.provider_id,t.provider_id)) COLLATE "C"`
+			column = "lower(COALESCE(" + b.bind(string(names)) + `::jsonb->>t.provider_id,t.provider_id)) COLLATE "C"`
 		case "published", "age":
 			column = "t.search_published_at"
 			if rule.Field == "age" {
@@ -98,7 +177,17 @@ func (s *Store) CatalogTorrentRecords(ctx context.Context, opts model.ListOption
 				}
 			}
 		case "cached":
-			column = "(CASE WHEN " + known(" AND a.cached") + " THEN 2 WHEN " + known("") + " THEN 0 ELSE 1 END)"
+			column = "(CASE WHEN " + b.known(policy, " AND a.cached") + " THEN 2 WHEN " + b.known(policy, "") + " THEN 0 ELSE 1 END)"
+		case "seeders":
+			if len(policy.SeederScopes) > 0 && !policy.SeederAfter.IsZero() {
+				scopes, e := json.Marshal(policy.SeederScopes)
+				if e != nil {
+					return result, model.ErrInvalid
+				}
+				column = "(SELECT ts.seeders FROM aiosources.aio_tracker_seeders ts WHERE ts.hash=t.search_info_hash AND ts.scope=(" + b.bind(string(scopes)) + "::jsonb->>t.provider_id) AND ts.checked_at>" + b.bind(policy.SeederAfter) + " AND ts.checked_at<=now() LIMIT 1)"
+			} else {
+				column = "NULL::integer"
+			}
 		default:
 			return result, model.ErrInvalid
 		}
@@ -115,11 +204,11 @@ func (s *Store) CatalogTorrentRecords(ctx context.Context, opts model.ListOption
 	defer rollback(tx)
 	// Bound display evidence independently of source-specific retained extras.
 	// The original fingerprint still guards the complete current source record.
-	columns := `t.provider_id,t.source_id,(SELECT COALESCE(jsonb_object_agg(key,value),'{}'::jsonb) FROM jsonb_each(t.fields) WHERE key=ANY(` + bind(model.CompactTorrentFields()) + `::text[]) AND pg_column_size(value)<=16384),t.fields_fingerprint,` + aioPropagatedColumns + `,` + aioOriginalLanguageExpr + `,t.occurrence_id`
-	limit, offset := bind(opts.Limit), bind(opts.Offset)
+	columns := `t.provider_id,t.source_id,(SELECT COALESCE(jsonb_object_agg(key,value),'{}'::jsonb) FROM jsonb_each(t.fields) WHERE key=ANY(` + b.bind(model.CompactTorrentFields()) + `::text[]) AND pg_column_size(value)<=16384),t.fields_fingerprint,` + aioPropagatedColumns + `,` + aioOriginalLanguageExpr + `,t.occurrence_id`
+	limit, offset := b.bind(opts.Limit), b.bind(opts.Offset)
 	orderClause := strings.Join(order, ",")
-	pageSQL := `SELECT ` + columns + `,page.total FROM (SELECT row_number() OVER (ORDER BY ` + orderClause + `) AS rn,count(*) OVER() AS total,t.provider_id,t.source_id` + filter + ` ORDER BY ` + orderClause + ` LIMIT ` + limit + ` OFFSET ` + offset + `) page JOIN aiosources.torrents AS t USING(provider_id,source_id)` + aioPropagatedJoin + ` ORDER BY page.rn`
-	rows, err := tx.Query(ctx, pageSQL, args...)
+	pageSQL := `SELECT ` + columns + `,page.total FROM (SELECT row_number() OVER (ORDER BY ` + orderClause + `) AS rn,count(*) OVER() AS total,t.provider_id,t.source_id` + b.filter + ` ORDER BY ` + orderClause + ` LIMIT ` + limit + ` OFFSET ` + offset + `) page JOIN aiosources.torrents AS t USING(provider_id,source_id)` + aioPropagatedJoin + ` ORDER BY page.rn`
+	rows, err := tx.Query(ctx, pageSQL, b.args...)
 	if err != nil {
 		return result, databaseError("search direct torrents", err)
 	}
@@ -141,7 +230,7 @@ func (s *Store) CatalogTorrentRecords(ctx context.Context, opts model.ListOption
 		return result, databaseError("read direct torrents", err)
 	}
 	if len(result.Items) == 0 && opts.Offset > 0 {
-		if err = tx.QueryRow(ctx, "SELECT count(*)"+filter, countArgs...).Scan(&result.Total); err != nil {
+		if err = tx.QueryRow(ctx, "SELECT count(*)"+b.filter, countArgs...).Scan(&result.Total); err != nil {
 			return result, databaseError("count direct torrents", err)
 		}
 	}

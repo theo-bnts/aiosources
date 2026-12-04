@@ -4,11 +4,15 @@ import { catalogStreamNDJSON, type PublicSearchAccess } from '@/lib/public-searc
 import {
   applyAvailabilityOverrides,
   finalizeCheckingOverrides,
+  finalizeCheckingSeederOverrides,
   finalizeReleasePageChecking,
   findCheckingAvailabilityItems,
   mergeAvailabilityOverrides,
+  mergeSeederOverrides,
   patchReleasePageAvailability,
+  patchReleasePageSeeders,
   type AvailabilityOverrides,
+  type SeederOverrides,
 } from '@/lib/catalog-availability'
 import type {
   CatalogAvailabilityUpdate,
@@ -18,6 +22,7 @@ import type {
 import type { Page } from '@/lib/types'
 
 const emptyOverrides: AvailabilityOverrides = new Map()
+const emptySeederOverrides: SeederOverrides = new Map()
 
 export function useCatalogAvailabilityStream({
   workID,
@@ -43,11 +48,14 @@ export function useCatalogAvailabilityStream({
   const [overrideState, setOverrideState] = useState<{
     key: string
     map: AvailabilityOverrides
-  }>(() => ({ key: viewKey, map: new Map() }))
+    seeders: SeederOverrides
+  }>(() => ({ key: viewKey, map: new Map(), seeders: new Map() }))
   const effectiveOverrides = overrideState.key === viewKey ? overrideState.map : emptyOverrides
+  const effectiveSeeders =
+    overrideState.key === viewKey ? overrideState.seeders : emptySeederOverrides
   const resolvedItems = useMemo(
-    () => applyAvailabilityOverrides(items, effectiveOverrides),
-    [items, effectiveOverrides],
+    () => applyAvailabilityOverrides(items, effectiveOverrides, effectiveSeeders),
+    [items, effectiveOverrides, effectiveSeeders],
   )
 
   const activeRef = useRef<{
@@ -110,15 +118,29 @@ export function useCatalogAvailabilityStream({
         body: JSON.stringify(payload),
       },
       (message) => {
-        if (controller.signal.aborted || !message.updates?.length) return
+        if (controller.signal.aborted) return
         const updates = message.updates
+        const seederUpdates = message.seeder_updates
+        if (!updates?.length && !seederUpdates?.length) return
         setOverrideState((prev) => ({
           key: viewKey,
-          map: mergeAvailabilityOverrides(prev.key === viewKey ? prev.map : new Map(), updates),
+          map: updates?.length
+            ? mergeAvailabilityOverrides(prev.key === viewKey ? prev.map : new Map(), updates)
+            : prev.key === viewKey
+              ? prev.map
+              : new Map(),
+          seeders: seederUpdates?.length
+            ? mergeSeederOverrides(prev.key === viewKey ? prev.seeders : new Map(), seederUpdates)
+            : prev.key === viewKey
+              ? prev.seeders
+              : new Map(),
         }))
-        queryClient.setQueryData<Page<CatalogRelease>>(queryKeyRef.current, (current) =>
-          patchReleasePageAvailability(current, updates),
-        )
+        queryClient.setQueryData<Page<CatalogRelease>>(queryKeyRef.current, (current) => {
+          let next = current
+          if (updates?.length) next = patchReleasePageAvailability(next, updates)
+          if (seederUpdates?.length) next = patchReleasePageSeeders(next, seederUpdates)
+          return next
+        })
       },
     )
       .catch(() => {
@@ -135,6 +157,11 @@ export function useCatalogAvailabilityStream({
             itemsRef.current,
             requested,
             prev.key === viewKey ? prev.map : new Map(),
+          ),
+          seeders: finalizeCheckingSeederOverrides(
+            itemsRef.current,
+            requested,
+            prev.key === viewKey ? prev.seeders : new Map(),
           ),
         }))
         queryClient.setQueryData<Page<CatalogRelease>>(queryKeyRef.current, (current) =>

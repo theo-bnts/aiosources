@@ -11,22 +11,27 @@ export function ResultSorting({
   onChange,
   language = false,
   sources = true,
+  seeders = false,
   defaultOrder = 'largest first',
 }: {
   value?: SortRule[]
   onChange: (value: SortRule[]) => void
   language?: boolean
   sources?: boolean
+  seeders?: boolean
   defaultOrder?: string
 }) {
   const id = useId()
   const options = sortFields.filter(
-    (field) => (language || field.value !== 'language') && (sources || field.value !== 'source'),
+    (field) =>
+      (language || field.value !== 'language') &&
+      (sources || field.value !== 'source') &&
+      (seeders || field.value !== 'seeders'),
   )
   return (
     <Disclosure
       title="Sorting"
-      help={`Rules apply from top to bottom. Descending puts cached results, preferred languages and larger sizes first. Without custom rules: ${defaultOrder}.`}
+      help={`Rules apply from top to bottom. Descending puts cached results, preferred languages${seeders ? ', more seeders' : ''} and larger sizes first. Without custom rules: ${defaultOrder}.`}
     >
       <div className="space-y-4">
         {[0, 1, 2].map((index) => {

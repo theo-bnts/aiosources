@@ -239,6 +239,18 @@ type AIOAvailability struct {
 	Files      []AIOFile `json:"files,omitempty"`
 }
 
+// TrackerSeeder caches a tracker scrape observation scoped by either "public"
+// or an irreversible fingerprint of an authorized instance private announce.
+// Raw announce URLs and passkeys are never stored.
+type TrackerSeeder struct {
+	Generation int64     `json:"-"`
+	Scope      string    `json:"-"`
+	Hash       string    `json:"hash"`
+	Seeders    *int      `json:"seeders,omitempty"`
+	Leechers   *int      `json:"leechers,omitempty"`
+	CheckedAt  time.Time `json:"checked_at"`
+}
+
 type AvailabilityCheckStats struct {
 	Cached      int64      `json:"cached"`
 	Uncached    int64      `json:"uncached"`

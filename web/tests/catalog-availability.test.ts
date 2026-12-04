@@ -3,11 +3,14 @@ import assert from 'node:assert/strict'
 import {
   applyAvailabilityOverrides,
   finalizeCheckingOverrides,
+  finalizeCheckingSeederOverrides,
   finalizeReleasePageChecking,
   findCheckingAvailabilityItems,
   mergeAvailabilityOverrides,
+  mergeSeederOverrides,
   parseNDJSONChunk,
   patchReleasePageAvailability,
+  patchReleasePageSeeders,
 } from '../src/lib/catalog-availability.ts'
 import type { CatalogRelease } from '../src/lib/catalog-search-types.ts'
 
@@ -112,4 +115,64 @@ test('patchReleasePageAvailability and finalizeReleasePageChecking update cached
   assert.equal(finalized.items[1].services[1].state, 'uncached')
   assert.equal(finalized.items[2].services[0].state, 'unknown')
   assert.equal(finalized.items[2].services[1].state, 'unknown')
+})
+
+test('seeder-only checking items set skip_availability and stream/finalize independently', () => {
+  const withSeeders: CatalogRelease[] = [
+    {
+      ...sampleReleases[0],
+      occurrence_id: 'occ-seed-only',
+      download_token: 'tok-seed',
+      seeders: { state: 'checking' },
+    },
+    {
+      ...sampleReleases[1],
+      occurrence_id: 'occ-both',
+      seeders: { state: 'checking' },
+    },
+    {
+      ...sampleReleases[0],
+      occurrence_id: 'occ-done',
+      seeders: { state: 'known', seeders: 0 },
+    },
+  ]
+  assert.deepEqual(findCheckingAvailabilityItems(withSeeders), [
+    { occurrence_id: 'occ-seed-only', download_token: 'tok-seed', skip_availability: true },
+    { occurrence_id: 'occ-both', download_token: 'sealed-token-2' },
+  ])
+
+  let seederOverrides = mergeSeederOverrides(new Map(), [
+    { occurrence_id: 'occ-seed-only', seeders: { state: 'known', seeders: 24, leechers: 3 } },
+    { occurrence_id: 'occ-done', seeders: { state: 'known', seeders: 999 } },
+  ])
+  const afterStream = applyAvailabilityOverrides(withSeeders, new Map(), seederOverrides)
+  assert.deepEqual(afterStream[0].seeders, { state: 'known', seeders: 24, leechers: 3 })
+  assert.deepEqual(afterStream[1].seeders, { state: 'checking' })
+  // Definitive server states must not be overwritten.
+  assert.deepEqual(afterStream[2].seeders, { state: 'known', seeders: 0 })
+
+  seederOverrides = finalizeCheckingSeederOverrides(
+    withSeeders,
+    new Set(['occ-seed-only', 'occ-both']),
+    seederOverrides,
+  )
+  const finalized = applyAvailabilityOverrides(withSeeders, new Map(), seederOverrides)
+  assert.deepEqual(finalized[0].seeders, { state: 'known', seeders: 24, leechers: 3 })
+  assert.deepEqual(finalized[1].seeders, { state: 'unknown' })
+
+  const page = { items: withSeeders, total: 3, limit: 50, offset: 0 }
+  const patchedPage = patchReleasePageSeeders(page, [
+    { occurrence_id: 'occ-seed-only', seeders: { state: 'known', seeders: 12 } },
+  ])
+  assert.ok(patchedPage?.items)
+  assert.deepEqual(patchedPage.items[0].seeders, { state: 'known', seeders: 12 })
+  assert.deepEqual(patchedPage.items[1].seeders, { state: 'checking' })
+
+  const finalizedPage = finalizeReleasePageChecking(
+    patchedPage,
+    new Set(['occ-seed-only', 'occ-both']),
+  )
+  assert.ok(finalizedPage?.items)
+  assert.deepEqual(finalizedPage.items[0].seeders, { state: 'known', seeders: 12 })
+  assert.deepEqual(finalizedPage.items[1].seeders, { state: 'unknown' })
 })

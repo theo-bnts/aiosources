@@ -400,3 +400,31 @@ func TestCatalogAvailabilityHTTPStreamsNDJSONAndEnforcesAuth(t *testing.T) {
 		t.Fatalf("incomplete stream: cached=%v done=%v calls=%d body=%s", gotCached, gotDone, calls.Load(), streamRes.Body.String())
 	}
 }
+
+func TestCatalogSearchAcceptsSeedersSortingAndRejectsNonCatalogSeedersSorting(t *testing.T) {
+	f, addon, conn := addonAPI(t)
+	w := model.AIOWork{Type: "movie", TMDB: "404", IMDb: "tt4040404", Titles: []string{"API Seeder Movie"}, Years: []int{2026}}
+	if err := f.db.SaveAIOWork(f.ctx, w, []string{"api seeder movie"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('pub','one','{"title":"API.Seeder.Movie.2026.1080p","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":100,"imdb_id":"tt4040404"}')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := addon.Match(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	titlesRes := f.request("GET", "/api/catalog/search?q=API+Seeder", "", true, "")
+	var titles model.List[model.CatalogTitle]
+	if titlesRes.Code != 200 || json.Unmarshal(titlesRes.Body.Bytes(), &titles) != nil || titles.Total != 1 {
+		t.Fatalf("search failed: %d %s", titlesRes.Code, titlesRes.Body)
+	}
+	workID := fmt.Sprint(titles.Items[0].ID)
+
+	sortQuery := `[{"field":"seeders","direction":"desc"}]`
+	if res := f.request("GET", "/api/catalog/"+workID+"/releases?sorting="+sortQuery, "", true, ""); res.Code != 200 {
+		t.Fatalf("catalog releases rejected seeders sort: %d %s", res.Code, res.Body)
+	}
+	if res := f.request("GET", "/api/catalog/torrents?q=API+Seeder&sorting="+sortQuery, "", true, ""); res.Code != 200 {
+		t.Fatalf("direct torrents rejected seeders sort: %d %s", res.Code, res.Body)
+	}
+}

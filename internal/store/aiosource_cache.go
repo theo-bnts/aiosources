@@ -165,7 +165,7 @@ func (s *Store) FinishAIOCleanup(ctx context.Context, v model.AIOCleanup, succes
 	return databaseError("finish temporary magnet cleanup", err)
 }
 func (s *Store) ResetAIOCache(ctx context.Context) error {
-	_, err := s.workerPool().Exec(ctx, `SELECT cache_generation FROM aiosources.aio_cache_state WHERE singleton FOR UPDATE;DELETE FROM aiosources.aio_availability;DELETE FROM aiosources.aio_shared_availability;DELETE FROM aiosources.aio_resources;UPDATE aiosources.aio_cache_state SET cache_generation=cache_generation+1 WHERE singleton`)
+	_, err := s.workerPool().Exec(ctx, `SELECT cache_generation FROM aiosources.aio_cache_state WHERE singleton FOR UPDATE;DELETE FROM aiosources.aio_availability;DELETE FROM aiosources.aio_shared_availability;DELETE FROM aiosources.aio_tracker_seeders;DELETE FROM aiosources.aio_resources;UPDATE aiosources.aio_cache_state SET cache_generation=cache_generation+1 WHERE singleton`)
 	return databaseError("reset availability cache", err)
 }
 

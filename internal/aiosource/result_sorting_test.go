@@ -41,6 +41,25 @@ func TestResultSortingDirectionsMissingDatesAndLanguage(t *testing.T) {
 			}
 		}
 	}
+	zero := 0
+	ten := 10
+	lowSeed := resultRank{identity: "a", seeders: &zero}
+	highSeed := resultRank{identity: "b", seeders: &ten}
+	unknownSeed := resultRank{identity: "c", seeders: nil}
+	if compareResults(lowSeed, highSeed, []model.ResultSort{{Field: "seeders", Direction: "asc"}}) != -1 {
+		t.Fatal("seeders asc failed")
+	}
+	if compareResults(lowSeed, highSeed, []model.ResultSort{{Field: "seeders", Direction: "desc"}}) != 1 {
+		t.Fatal("seeders desc failed")
+	}
+	for _, direction := range []string{"asc", "desc"} {
+		if compareResults(unknownSeed, lowSeed, []model.ResultSort{{Field: "seeders", Direction: direction}}) != 1 {
+			t.Fatalf("unknown seeders sorted before 0 in %s", direction)
+		}
+		if compareResults(lowSeed, unknownSeed, []model.ResultSort{{Field: "seeders", Direction: direction}}) != -1 {
+			t.Fatalf("0 seeders sorted after unknown in %s", direction)
+		}
+	}
 	for _, tc := range []struct {
 		codes []string
 		rank  int
