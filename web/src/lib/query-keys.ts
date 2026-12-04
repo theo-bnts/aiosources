@@ -175,12 +175,18 @@ const SECRET_LIVE_KEYS: readonly DataQueryKey[] = [
   'aiosource',
 ]
 
+const SHARE_LIVE_KEYS: readonly DataQueryKey[] = ['shares', 'settings-search-entities']
+
+const PUBLIC_ACCESS_LIVE_KEYS: readonly DataQueryKey[] = ['public-access']
+
 const LIVE_KEYS_BY_KIND: Record<string, readonly DataQueryKey[]> = {
   run: RUN_LIVE_KEYS,
   provider: PROVIDER_LIVE_KEYS,
   providers: PROVIDER_LIVE_KEYS,
   secret: SECRET_LIVE_KEYS,
   secrets: SECRET_LIVE_KEYS,
+  shares: SHARE_LIVE_KEYS,
+  'public-access': PUBLIC_ACCESS_LIVE_KEYS,
 }
 
 /**
