@@ -94,6 +94,9 @@ func TestDatabaseBackupExportImportAuthAndRollback(t *testing.T) {
 	if crossResp.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 on cross-site download, got %d", crossResp.Code)
 	}
+	if crossResp.Header().Get("X-Frame-Options") != "DENY" || !strings.Contains(crossResp.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+		t.Fatalf("expected rejected download to retain DENY framing headers: XFO=%q CSP=%q", crossResp.Header().Get("X-Frame-Options"), crossResp.Header().Get("Content-Security-Policy"))
+	}
 
 	// Another admin session cannot redeem someone else's export ticket.
 	otherCookie := fixture.login(t, "")
@@ -116,6 +119,9 @@ func TestDatabaseBackupExportImportAuthAndRollback(t *testing.T) {
 	}
 	if !strings.Contains(dlResp.Header().Get("Content-Disposition"), ticketPayload.Filename) {
 		t.Fatalf("unexpected Content-Disposition: %q", dlResp.Header().Get("Content-Disposition"))
+	}
+	if dlResp.Header().Get("X-Frame-Options") != "SAMEORIGIN" || dlResp.Header().Get("Content-Security-Policy") != "default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'" {
+		t.Fatalf("unexpected framing headers on database export: XFO=%q CSP=%q", dlResp.Header().Get("X-Frame-Options"), dlResp.Header().Get("Content-Security-Policy"))
 	}
 	archiveBytes := dlResp.Body.Bytes()
 	if len(archiveBytes) < 32 || string(archiveBytes[:5]) != "PGDMP" {

@@ -229,3 +229,28 @@ func TestSessionRequiresCSRFAndSameOriginAndLogoutRevokesIt(t *testing.T) {
 		t.Fatal("revoked session could mutate state")
 	}
 }
+
+func TestAllowSameOriginAttachmentFrameOverridesSecurityHeaders(t *testing.T) {
+	handler := securityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		allowSameOriginAttachmentFrame(w)
+		w.WriteHeader(http.StatusOK)
+	}))
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "https://admin.example.test/api/settings/storage/database/export/ticket", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("unexpected status: %d", w.Code)
+	}
+	if got := w.Header().Get("X-Frame-Options"); got != "SAMEORIGIN" {
+		t.Fatalf("expected SAMEORIGIN, got %q", got)
+	}
+	const wantCSP = "default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+	if got := w.Header().Get("Content-Security-Policy"); got != wantCSP {
+		t.Fatalf("expected CSP %q, got %q", wantCSP, got)
+	}
+	if got := w.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("expected no-store cache control, got %q", got)
+	}
+	if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("expected nosniff, got %q", got)
+	}
+}

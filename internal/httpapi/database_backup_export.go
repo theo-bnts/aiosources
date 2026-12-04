@@ -87,6 +87,7 @@ func (s *server) downloadDatabaseExport(w http.ResponseWriter, r *http.Request) 
 	onHeader := func() error {
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", ticket.Filename))
+		allowSameOriginAttachmentFrame(w)
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Accel-Buffering", "no")
 		w.WriteHeader(http.StatusOK)
