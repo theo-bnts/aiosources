@@ -1,6 +1,7 @@
 package aiosource
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
@@ -34,6 +35,17 @@ const (
 	udpScrapeEntrySize    = 12
 )
 
+type scrapeStatus int
+
+const (
+	scrapeStatusTransient scrapeStatus = iota
+	scrapeStatusOK
+	scrapeStatusUnsupported
+	scrapeStatusBatchRejected
+)
+
+var errScrapeDisabled = errors.New("tracker scrape disabled")
+
 type trackerScrapeEntry struct {
 	Seeders     int
 	Leechers    int
@@ -48,13 +60,41 @@ type trackerScrapeEntry struct {
 func DefaultPublicTrackers() []string {
 	return []string{
 		"http://tracker.opentrackr.org:1337/announce",
-		"https://tracker.gbitt.info:443/announce",
+		"http://nyaa.tracker.wf:7777/announce",
 		"udp://tracker.opentrackr.org:1337/announce",
 		"udp://open.stealth.si:80/announce",
 		"udp://tracker.torrent.eu.org:451/announce",
 		"udp://exodus.desync.com:6969/announce",
 		"udp://open.demonii.com:1337/announce",
 	}
+}
+
+// trackerRedirectPolicy permits at most two redirects on the exact same
+// hostname without scheme downgrade (for example http -> https upgrades),
+// preventing passkeys from ever being forwarded to another host.
+func trackerRedirectPolicy(req *http.Request, via []*http.Request) error {
+	if len(via) == 0 || len(via) > 2 {
+		return http.ErrUseLastResponse
+	}
+	prev := via[len(via)-1].URL
+	next := req.URL
+	if next.User != nil || next.Fragment != "" || next.Opaque != "" {
+		return http.ErrUseLastResponse
+	}
+	if !strings.EqualFold(prev.Hostname(), next.Hostname()) {
+		return http.ErrUseLastResponse
+	}
+	if next.Scheme != "https" && !(prev.Scheme == "http" && next.Scheme == "http") {
+		return http.ErrUseLastResponse
+	}
+	samePort := prev.Port() == next.Port()
+	standardHTTPSUpgrade := prev.Scheme == "http" && next.Scheme == "https" &&
+		(prev.Port() == "" || prev.Port() == "80") &&
+		(next.Port() == "" || next.Port() == "443")
+	if !samePort && !standardHTTPSUpgrade {
+		return http.ErrUseLastResponse
+	}
+	return nil
 }
 
 func newTrackerHTTPClient(router *outbound.Router, allowIP func(netip.Addr) bool) *http.Client {
@@ -103,7 +143,34 @@ func newTrackerHTTPClient(router *outbound.Router, allowIP func(netip.Addr) bool
 	}
 	return &http.Client{
 		Transport:     transport,
-		CheckRedirect: noRedirect,
+		CheckRedirect: trackerRedirectPolicy,
+	}
+}
+
+// trackerAnnounceSupportsScrape reports whether an announce URL can even carry
+// a protocol-defined scrape request in the current network configuration.
+// Trackers whose protocol supports scrape (even if commonly disabled by site
+// policy) return true; non-scrapeable URLs or proxy-blocked UDP return false.
+func trackerAnnounceSupportsScrape(ctx context.Context, router *outbound.Router, target, announceURL string) bool {
+	u, err := url.Parse(announceURL)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.Opaque != "" {
+		return false
+	}
+	switch u.Scheme {
+	case "http", "https":
+		_, ok := deriveHTTPScrapeURL(announceURL)
+		return ok
+	case "udp":
+		if u.Port() == "" {
+			return false
+		}
+		portNum, err := strconv.Atoi(u.Port())
+		if err != nil || portNum < 1 || portNum > 65535 {
+			return false
+		}
+		return udpDirectAllowed(ctx, router, target)
+	default:
+		return false
 	}
 }
 
@@ -187,16 +254,21 @@ func appendScrapeHashes(baseScrapeURL string, hashes []string) (string, bool) {
 }
 
 func scrapeHTTPTracker(ctx context.Context, client *http.Client, target, announceURL string, hashes []string) (map[string]trackerScrapeEntry, bool) {
+	entries, status := scrapeHTTPTrackerDetailed(ctx, client, target, announceURL, hashes)
+	return entries, status == scrapeStatusOK
+}
+
+func scrapeHTTPTrackerDetailed(ctx context.Context, client *http.Client, target, announceURL string, hashes []string) (map[string]trackerScrapeEntry, scrapeStatus) {
 	if client == nil || len(hashes) == 0 {
-		return nil, false
+		return nil, scrapeStatusTransient
 	}
 	baseScrape, ok := deriveHTTPScrapeURL(announceURL)
 	if !ok {
-		return nil, false
+		return nil, scrapeStatusUnsupported
 	}
 	reqURL, ok := appendScrapeHashes(baseScrape, hashes)
 	if !ok {
-		return nil, false
+		return nil, scrapeStatusTransient
 	}
 	reqCtx := ctx
 	if target != "" {
@@ -204,27 +276,41 @@ func scrapeHTTPTracker(ctx context.Context, client *http.Client, target, announc
 	}
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, reqURL, nil)
 	if err != nil {
-		return nil, false
+		return nil, scrapeStatusTransient
 	}
 	req.Header.Set("User-Agent", "AIOSources")
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, false
+		return nil, scrapeStatusTransient
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusBadRequest, http.StatusRequestURITooLong:
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return nil, false
+		return nil, scrapeStatusBatchRejected
+	case http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusGone:
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return nil, scrapeStatusUnsupported
+	default:
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return nil, scrapeStatusTransient
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxScrapeBodyBytes+1))
 	if err != nil || len(body) == 0 || len(body) > maxScrapeBodyBytes {
-		return nil, false
+		return nil, scrapeStatusTransient
 	}
 	entries, err := parseBencodeScrape(body)
 	if err != nil {
-		return nil, false
+		if errors.Is(err, errScrapeDisabled) {
+			return nil, scrapeStatusUnsupported
+		}
+		if ct := strings.ToLower(resp.Header.Get("Content-Type")); strings.Contains(ct, "text/html") {
+			return nil, scrapeStatusUnsupported
+		}
+		return nil, scrapeStatusTransient
 	}
-	return entries, true
+	return entries, scrapeStatusOK
 }
 
 func udpDirectAllowed(ctx context.Context, router *outbound.Router, target string) bool {
@@ -403,9 +489,37 @@ func scrapeUDPTracker(ctx context.Context, router *outbound.Router, allowIP func
 	return results, true
 }
 
+func isScrapeDisabledMessage(msg []byte) bool {
+	lower := strings.ToLower(string(msg))
+	return strings.Contains(lower, "scrape") &&
+		(strings.Contains(lower, "disabled") ||
+			strings.Contains(lower, "not allowed") ||
+			strings.Contains(lower, "not supported") ||
+			strings.Contains(lower, "unsupported") ||
+			strings.Contains(lower, "forbidden") ||
+			strings.Contains(lower, "denied"))
+}
+
+func scrapeDictInt(meta map[string]any, keys ...string) (int, bool) {
+	for _, key := range keys {
+		raw, ok := meta[key]
+		if !ok {
+			continue
+		}
+		v, ok := raw.(int64)
+		if ok && v >= 0 && v <= int64(^uint(0)>>1) {
+			return int(v), true
+		}
+	}
+	return 0, false
+}
+
 // parseBencodeScrape decodes a BEP 48 bencoded scrape response. Keys inside
-// "files" are raw 20-byte SHA-1 hashes and are never assumed to be valid UTF-8.
+// "files" are normally raw 20-byte SHA-1 hashes (never assumed to be UTF-8),
+// with fallback support for 40-char hex keys used by some custom trackers.
 func parseBencodeScrape(data []byte) (map[string]trackerScrapeEntry, error) {
+	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
+	data = bytes.TrimSpace(data)
 	p := bencodeParser{data: data}
 	root, err := p.parseDict(0)
 	if err != nil {
@@ -413,6 +527,9 @@ func parseBencodeScrape(data []byte) (map[string]trackerScrapeEntry, error) {
 	}
 	if failure, ok := root["failure reason"]; ok {
 		if msg, isBytes := failure.([]byte); isBytes && len(msg) > 0 {
+			if isScrapeDisabledMessage(msg) {
+				return nil, errScrapeDisabled
+			}
 			return nil, errors.New("tracker scrape refused")
 		}
 	}
@@ -426,26 +543,35 @@ func parseBencodeScrape(data []byte) (map[string]trackerScrapeEntry, error) {
 	}
 	out := make(map[string]trackerScrapeEntry, len(files))
 	for rawKey, rawVal := range files {
-		if len(rawKey) != 20 {
+		var hash string
+		switch len(rawKey) {
+		case 20:
+			hash = hex.EncodeToString([]byte(rawKey))
+		case 40:
+			if _, err := hex.DecodeString(rawKey); err != nil {
+				continue
+			}
+			hash = strings.ToLower(rawKey)
+		default:
 			continue
 		}
 		meta, ok := rawVal.(map[string]any)
 		if !ok {
 			continue
 		}
-		complete, ok := meta["complete"].(int64)
-		if !ok || complete < 0 || complete > int64(^uint(0)>>1) {
+		complete, ok := scrapeDictInt(meta, "complete", "seeders")
+		if !ok {
 			continue
 		}
-		entry := trackerScrapeEntry{Seeders: int(complete)}
-		if incomplete, ok := meta["incomplete"].(int64); ok && incomplete >= 0 && incomplete <= int64(^uint(0)>>1) {
-			entry.Leechers = int(incomplete)
+		entry := trackerScrapeEntry{Seeders: complete}
+		if incomplete, ok := scrapeDictInt(meta, "incomplete", "leechers"); ok {
+			entry.Leechers = incomplete
 			entry.HasLeechers = true
 		}
-		if downloaded, ok := meta["downloaded"].(int64); ok && downloaded >= 0 && downloaded <= int64(^uint(0)>>1) {
-			entry.Downloaded = int(downloaded)
+		if downloaded, ok := scrapeDictInt(meta, "downloaded"); ok {
+			entry.Downloaded = downloaded
 		}
-		out[hex.EncodeToString([]byte(rawKey))] = entry
+		out[hash] = entry
 	}
 	return out, nil
 }
