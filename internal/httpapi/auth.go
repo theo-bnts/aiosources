@@ -472,3 +472,12 @@ func securityHeaders(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// allowSameOriginAttachmentFrame relaxes the default DENY framing policy for
+// authenticated binary attachment endpoints triggered via a hidden same-origin
+// sandboxed iframe. Safari rejects attachments framed under DENY; scripts and
+// foreign frames remain forbidden while application pages retain DENY.
+func allowSameOriginAttachmentFrame(w http.ResponseWriter) {
+	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+}
