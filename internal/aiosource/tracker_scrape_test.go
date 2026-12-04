@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -82,6 +83,15 @@ func TestParseBencodeScrape(t *testing.T) {
 	if _, err := parseBencodeScrape([]byte("d14:failure reason12:not allowed!e")); err == nil {
 		t.Fatal("expected failure reason to return error")
 	}
+	if _, err := parseBencodeScrape([]byte("d14:failure reason34:Scrape disabled on private trackere")); !errors.Is(err, errScrapeDisabled) {
+		t.Fatalf("expected errScrapeDisabled, got %v", err)
+	}
+	// Accept 40-char hex keys, seeders/leechers aliases and harmless leading whitespace/BOM.
+	hexBody := "\xef\xbb\xbf \nd5:filesd40:" + strings.ToUpper(hashA) + "d7:seedersi9e8:leechersi2eeee\n"
+	hexEntries, err := parseBencodeScrape([]byte(hexBody))
+	if err != nil || hexEntries[hashA].Seeders != 9 || hexEntries[hashA].Leechers != 2 {
+		t.Fatalf("hex/alias bencode scrape failed: %+v %v", hexEntries, err)
+	}
 	if _, err := parseBencodeScrape([]byte("not bencode")); err == nil {
 		t.Fatal("expected invalid bencode to fail")
 	}
@@ -136,13 +146,57 @@ func TestHTTPTrackerScrapeAndSSRFGuard(t *testing.T) {
 		t.Fatalf("omitted hashB should not exist in scrape result: %+v", entries[hashB])
 	}
 
-	// Redirects must be refused to prevent cross-host passkey leaks.
+	// Redirects across hosts/ports must be refused to prevent passkey leaks.
 	redirectSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, srv.URL+"/scrape.php", http.StatusFound)
 	}))
 	defer redirectSrv.Close()
 	if _, ok := scrapeHTTPTracker(context.Background(), testClient, "", redirectSrv.URL+"/announce.php?passkey=secret", []string{hashA}); ok {
-		t.Fatal("expected redirect scrape to be rejected")
+		t.Fatal("expected cross-port redirect scrape to be rejected")
+	}
+
+	// Same-host/same-port path redirect is permitted and preserves scrape results.
+	sameHostRedirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/old/scrape" {
+			http.Redirect(w, r, "/new/scrape?"+r.URL.RawQuery, http.StatusMovedPermanently)
+			return
+		}
+		if r.URL.Path == "/new/scrape" {
+			_, _ = w.Write(bencodeScrapeResponse(map[string]struct{ complete, incomplete, downloaded int }{
+				hashA: {complete: 21, incomplete: 2, downloaded: 50},
+			}))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer sameHostRedirect.Close()
+	redirected, ok := scrapeHTTPTracker(context.Background(), testClient, "", sameHostRedirect.URL+"/old/announce?passkey=secret", []string{hashA})
+	if !ok || redirected[hashA].Seeders != 21 {
+		t.Fatalf("same-host redirect failed: ok=%v entries=%+v", ok, redirected)
+	}
+
+	// Verify HTTPS downgrade is rejected while HTTP->HTTPS upgrade on standard ports is accepted.
+	httpsReq, _ := http.NewRequest(http.MethodGet, "https://tracker.example/scrape", nil)
+	httpDowngrade, _ := http.NewRequest(http.MethodGet, "http://tracker.example/scrape", nil)
+	if trackerRedirectPolicy(httpDowngrade, []*http.Request{httpsReq}) == nil {
+		t.Fatal("redirect policy allowed https -> http downgrade")
+	}
+	httpOrig, _ := http.NewRequest(http.MethodGet, "http://tracker.example/scrape", nil)
+	httpsUpgrade, _ := http.NewRequest(http.MethodGet, "https://tracker.example/scrape", nil)
+	if err := trackerRedirectPolicy(httpsUpgrade, []*http.Request{httpOrig}); err != nil {
+		t.Fatalf("redirect policy rejected standard http -> https upgrade: %v", err)
+	}
+	crossHost, _ := http.NewRequest(http.MethodGet, "https://evil.example/scrape", nil)
+	if trackerRedirectPolicy(crossHost, []*http.Request{httpsReq}) == nil {
+		t.Fatal("redirect policy allowed cross-host redirect")
+	}
+
+	// trackerAnnounceSupportsScrape skips URLs without a BEP 48 announce path.
+	if trackerAnnounceSupportsScrape(context.Background(), nil, "", "https://tracker.example/peer-only?k=1") {
+		t.Fatal("non-BEP48 HTTP URL should not report scrape support")
+	}
+	if !trackerAnnounceSupportsScrape(context.Background(), nil, "", "https://tracker.example/announce/passkey") {
+		t.Fatal("BEP48 HTTP URL should report scrape support")
 	}
 }
 

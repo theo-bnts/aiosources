@@ -2,12 +2,14 @@ package aiosource
 
 import (
 	"context"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -18,13 +20,21 @@ import (
 const (
 	trackerSeederCacheTTL         = 10 * time.Minute
 	trackerSeederUnknownTTL       = 5 * time.Minute
+	trackerUnsupportedTTL         = 6 * time.Hour
 	maxLiveSeederScrapeHashes     = 1000
 	maxDirectSeederSortCandidates = 500
+	maxSingleHashScrapeHashes     = 25
 	maxVisitorSeederEntries       = 4096
+	maxTrackerCapEntries          = 1024
 	publicTrackerTimeout          = 2500 * time.Millisecond
 	privateTrackerTimeout         = 4 * time.Second
 	trackerConcurrencyLimit       = 8
 )
+
+type trackerCapability struct {
+	unsupportedUntil time.Time
+	singleHashUntil  time.Time
+}
 
 type visitorSeederEntry struct {
 	generation int64
@@ -191,7 +201,53 @@ func dbSeederScopes(c model.AIOConfig, access *seederAccess) map[string]string {
 	return scopes
 }
 
-func (s *Service) seederTargetForRow(c model.AIOConfig, row store.CatalogRecord, access *seederAccess) (scope string, public bool, announce string, scrapeable bool) {
+func (s *Service) isTrackerScopeUnsupported(scope string, now time.Time) bool {
+	s.trackerCapsMu.Lock()
+	defer s.trackerCapsMu.Unlock()
+	if s.trackerCaps == nil {
+		return false
+	}
+	capEntry, ok := s.trackerCaps[scope]
+	return ok && now.Before(capEntry.unsupportedUntil)
+}
+
+func (s *Service) isTrackerScopeSingleHash(scope string, now time.Time) bool {
+	s.trackerCapsMu.Lock()
+	defer s.trackerCapsMu.Unlock()
+	if s.trackerCaps == nil {
+		return false
+	}
+	capEntry, ok := s.trackerCaps[scope]
+	return ok && now.Before(capEntry.singleHashUntil)
+}
+
+func (s *Service) setTrackerCapability(scope string, unsupported, singleHash bool, now time.Time) {
+	s.trackerCapsMu.Lock()
+	defer s.trackerCapsMu.Unlock()
+	if s.trackerCaps == nil {
+		s.trackerCaps = map[string]trackerCapability{}
+	}
+	if len(s.trackerCaps) >= maxTrackerCapEntries {
+		for k, v := range s.trackerCaps {
+			if !now.Before(v.unsupportedUntil) && !now.Before(v.singleHashUntil) {
+				delete(s.trackerCaps, k)
+			}
+		}
+		if len(s.trackerCaps) >= maxTrackerCapEntries {
+			clear(s.trackerCaps)
+		}
+	}
+	entry := s.trackerCaps[scope]
+	if unsupported {
+		entry.unsupportedUntil = now.Add(trackerUnsupportedTTL)
+	}
+	if singleHash {
+		entry.singleHashUntil = now.Add(trackerUnsupportedTTL)
+	}
+	s.trackerCaps[scope] = entry
+}
+
+func (s *Service) seederTargetForRow(ctx context.Context, c model.AIOConfig, row store.CatalogRecord, access *seederAccess, now time.Time) (scope string, public bool, announce string, scrapeable bool) {
 	if !hashRE.MatchString(row.Hash) {
 		return "", false, "", false
 	}
@@ -209,7 +265,14 @@ func (s *Service) seederTargetForRow(c model.AIOConfig, row store.CatalogRecord,
 	if announce == "" {
 		return "", false, "", false
 	}
-	return privateSeederScope(row.Provider, announce), false, announce, true
+	scope = privateSeederScope(row.Provider, announce)
+	if !trackerAnnounceSupportsScrape(ctx, s.Network, "source:"+row.Provider, announce) {
+		return scope, false, announce, false
+	}
+	if s.isTrackerScopeUnsupported(scope, now) {
+		return scope, false, announce, false
+	}
+	return scope, false, announce, true
 }
 
 func (s *Service) getVisitorSeeder(scope, hash string, generation int64, now time.Time, knownTTL, unknownTTL time.Duration) (model.CatalogSeeders, bool) {
@@ -286,6 +349,9 @@ func (s *Service) clearVisitorSeeders() {
 	s.visitorSeedersMu.Lock()
 	clear(s.visitorSeeders)
 	s.visitorSeedersMu.Unlock()
+	s.trackerCapsMu.Lock()
+	clear(s.trackerCaps)
+	s.trackerCapsMu.Unlock()
 }
 
 type seederRowPlan struct {
@@ -322,7 +388,7 @@ func (s *Service) savedCatalogSeeders(
 
 	for _, row := range rows {
 		hash := strings.ToLower(row.Hash)
-		scope, public, announce, scrapeable := s.seederTargetForRow(c, row, access)
+		scope, public, announce, scrapeable := s.seederTargetForRow(ctx, c, row, access, now)
 		if scope == "" {
 			states[row.OccurrenceID] = model.CatalogSeeders{State: "unknown"}
 			continue
@@ -681,7 +747,7 @@ func (s *Service) scrapeSeederGroup(
 		if g.public {
 			s.scrapePublicHashes(ctx, toScrape, persistAndEmit)
 		} else {
-			s.scrapePrivateHashes(ctx, g.provider, g.announce, toScrape, persistAndEmit)
+			s.scrapePrivateHashes(ctx, g.scope, g.provider, g.announce, toScrape, persistAndEmit)
 		}
 	}
 
@@ -794,19 +860,108 @@ chunkLoop:
 	chunkWg.Wait()
 }
 
+func catalogSeedersFromEntry(entry trackerScrapeEntry) model.CatalogSeeders {
+	var leechers *int
+	if entry.HasLeechers {
+		leechers = intPtr(entry.Leechers)
+	}
+	return model.CatalogSeeders{
+		State:    "known",
+		Seeders:  intPtr(entry.Seeders),
+		Leechers: leechers,
+	}
+}
+
+func unknownSeedersMap(hashes []string) map[string]model.CatalogSeeders {
+	out := make(map[string]model.CatalogSeeders, len(hashes))
+	for _, h := range hashes {
+		out[h] = model.CatalogSeeders{State: "unknown"}
+	}
+	return out
+}
+
+func chunkSeedersFromEntries(hashes []string, entries map[string]trackerScrapeEntry) map[string]model.CatalogSeeders {
+	results := make(map[string]model.CatalogSeeders, len(hashes))
+	for _, h := range hashes {
+		if entry, found := entries[h]; found {
+			results[h] = catalogSeedersFromEntry(entry)
+		} else {
+			results[h] = model.CatalogSeeders{State: "unknown"}
+		}
+	}
+	return results
+}
+
+func onlyLastHashReturned(entries map[string]trackerScrapeEntry, chunk []string) bool {
+	if len(chunk) < 2 || len(entries) != 1 {
+		return false
+	}
+	_, hasLast := entries[chunk[len(chunk)-1]]
+	return hasLast
+}
+
+func (s *Service) scrapePrivateSingleHashes(
+	ctx context.Context,
+	client *http.Client,
+	scope, target, announceURL string,
+	hashes []string,
+	onChunk func(map[string]model.CatalogSeeders, bool),
+) {
+	limit := min(len(hashes), maxSingleHashScrapeHashes)
+	if limit < len(hashes) {
+		onChunk(unknownSeedersMap(hashes[limit:]), false)
+	}
+	var unsupported atomic.Bool
+	var wg sync.WaitGroup
+	gate := make(chan struct{}, 2)
+
+singleLoop:
+	for _, h := range hashes[:limit] {
+		if ctx.Err() != nil || unsupported.Load() {
+			break
+		}
+		select {
+		case gate <- struct{}{}:
+		case <-ctx.Done():
+			break singleLoop
+		}
+		wg.Add(1)
+		go func(hash string) {
+			defer wg.Done()
+			defer func() { <-gate }()
+			if unsupported.Load() || !s.acquireSeederSlot(ctx) {
+				return
+			}
+			defer s.releaseSeederSlot()
+
+			reqCtx, cancelReq := context.WithTimeout(ctx, privateTrackerTimeout)
+			defer cancelReq()
+			entries, status := scrapeHTTPTrackerDetailed(reqCtx, client, target, announceURL, []string{hash})
+			if status == scrapeStatusUnsupported {
+				unsupported.Store(true)
+				s.setTrackerCapability(scope, true, false, time.Now())
+				onChunk(map[string]model.CatalogSeeders{hash: {State: "unknown"}}, false)
+				return
+			}
+			if status == scrapeStatusOK {
+				onChunk(chunkSeedersFromEntries([]string{hash}, entries), ctx.Err() == nil)
+				return
+			}
+			onChunk(map[string]model.CatalogSeeders{hash: {State: "unknown"}}, ctx.Err() == nil)
+		}(h)
+	}
+	wg.Wait()
+}
+
 func (s *Service) scrapePrivateHashes(
 	ctx context.Context,
-	provider, announceURL string,
+	scope, provider, announceURL string,
 	hashes []string,
 	onChunk func(map[string]model.CatalogSeeders, bool),
 ) {
 	u, err := url.Parse(announceURL)
 	if err != nil {
-		unknown := make(map[string]model.CatalogSeeders, len(hashes))
-		for _, h := range hashes {
-			unknown[h] = model.CatalogSeeders{State: "unknown"}
-		}
-		onChunk(unknown, true)
+		onChunk(unknownSeedersMap(hashes), false)
 		return
 	}
 	target := "source:" + provider
@@ -819,25 +974,11 @@ func (s *Service) scrapePrivateHashes(
 		udpCtx, cancelUDP := context.WithTimeout(ctx, max(privateTrackerTimeout, time.Duration(len(hashes)/udpScrapeBatchSize+1)*2*time.Second))
 		defer cancelUDP()
 		entries, ok := scrapeUDPTracker(udpCtx, s.Network, s.trackerIPAllowed, target, announceURL, hashes)
-		results := make(map[string]model.CatalogSeeders, len(hashes))
-		for _, h := range hashes {
-			if ok {
-				if entry, found := entries[h]; found {
-					var leechers *int
-					if entry.HasLeechers {
-						leechers = intPtr(entry.Leechers)
-					}
-					results[h] = model.CatalogSeeders{
-						State:    "known",
-						Seeders:  intPtr(entry.Seeders),
-						Leechers: leechers,
-					}
-					continue
-				}
-			}
-			results[h] = model.CatalogSeeders{State: "unknown"}
+		if !ok {
+			onChunk(unknownSeedersMap(hashes), ctx.Err() == nil)
+			return
 		}
-		onChunk(results, ctx.Err() == nil)
+		onChunk(chunkSeedersFromEntries(hashes, entries), ctx.Err() == nil)
 		return
 	}
 
@@ -846,11 +987,88 @@ func (s *Service) scrapePrivateHashes(
 		client = newTrackerHTTPClient(s.Network, s.trackerIPAllowed)
 	}
 	if _, supported := deriveHTTPScrapeURL(announceURL); !supported {
-		unknown := make(map[string]model.CatalogSeeders, len(hashes))
-		for _, h := range hashes {
-			unknown[h] = model.CatalogSeeders{State: "unknown"}
+		onChunk(unknownSeedersMap(hashes), false)
+		return
+	}
+
+	if s.isTrackerScopeSingleHash(scope, time.Now()) {
+		s.scrapePrivateSingleHashes(ctx, client, scope, target, announceURL, hashes, onChunk)
+		return
+	}
+
+	// Probe the first batch before fanning out remaining batches so unsupported
+	// trackers (403/404) or single-hash-only trackers are detected in one step.
+	firstEnd := min(httpScrapeBatchSize, len(hashes))
+	firstChunk := hashes[:firstEnd]
+	if !s.acquireSeederSlot(ctx) {
+		return
+	}
+	reqCtx, cancelReq := context.WithTimeout(ctx, privateTrackerTimeout)
+	entries, status := scrapeHTTPTrackerDetailed(reqCtx, client, target, announceURL, firstChunk)
+	cancelReq()
+	s.releaseSeederSlot()
+
+	if status == scrapeStatusUnsupported {
+		s.setTrackerCapability(scope, true, false, time.Now())
+		onChunk(unknownSeedersMap(hashes), false)
+		return
+	}
+
+	// If a multi-hash batch was rejected (400/414) or returned empty / only the
+	// last hash (typical of trackers reading $_GET['info_hash']), probe chunk[0]
+	// alone once to determine whether single-hash scraping works.
+	shouldProbeSingle := len(firstChunk) > 1 && (status == scrapeStatusBatchRejected ||
+		(status == scrapeStatusOK && (len(entries) == 0 || (len(firstChunk) > 2 && onlyLastHashReturned(entries, firstChunk)))))
+	if shouldProbeSingle && ctx.Err() == nil {
+		if s.acquireSeederSlot(ctx) {
+			probeCtx, cancelProbe := context.WithTimeout(ctx, privateTrackerTimeout)
+			probeEntries, probeStatus := scrapeHTTPTrackerDetailed(probeCtx, client, target, announceURL, firstChunk[:1])
+			cancelProbe()
+			s.releaseSeederSlot()
+			if probeStatus == scrapeStatusUnsupported {
+				s.setTrackerCapability(scope, true, false, time.Now())
+				onChunk(unknownSeedersMap(hashes), false)
+				return
+			}
+			if probeStatus == scrapeStatusOK {
+				if _, found := probeEntries[firstChunk[0]]; found {
+					s.setTrackerCapability(scope, false, true, time.Now())
+					resolved := map[string]model.CatalogSeeders{
+						firstChunk[0]: catalogSeedersFromEntry(probeEntries[firstChunk[0]]),
+					}
+					remaining := make([]string, 0, len(hashes)-1)
+					for _, h := range hashes[1:] {
+						if status == scrapeStatusOK {
+							if entry, ok := entries[h]; ok {
+								resolved[h] = catalogSeedersFromEntry(entry)
+								continue
+							}
+						}
+						remaining = append(remaining, h)
+					}
+					onChunk(resolved, ctx.Err() == nil)
+					if len(remaining) > 0 {
+						s.scrapePrivateSingleHashes(ctx, client, scope, target, announceURL, remaining, onChunk)
+					}
+					return
+				}
+			}
 		}
-		onChunk(unknown, true)
+	}
+
+	if status == scrapeStatusOK {
+		onChunk(chunkSeedersFromEntries(firstChunk, entries), ctx.Err() == nil)
+	} else {
+		onChunk(unknownSeedersMap(firstChunk), ctx.Err() == nil)
+		if status == scrapeStatusBatchRejected {
+			if firstEnd < len(hashes) {
+				onChunk(unknownSeedersMap(hashes[firstEnd:]), false)
+			}
+			return
+		}
+	}
+
+	if firstEnd >= len(hashes) {
 		return
 	}
 
@@ -858,8 +1076,8 @@ func (s *Service) scrapePrivateHashes(
 	chunkGate := make(chan struct{}, 2)
 
 privateChunkLoop:
-	for start := 0; start < len(hashes); start += httpScrapeBatchSize {
-		if ctx.Err() != nil {
+	for start := firstEnd; start < len(hashes); start += httpScrapeBatchSize {
+		if ctx.Err() != nil || s.isTrackerScopeUnsupported(scope, time.Now()) {
 			break
 		}
 		end := min(start+httpScrapeBatchSize, len(hashes))
@@ -873,33 +1091,24 @@ privateChunkLoop:
 		go func(chunk []string) {
 			defer chunkWg.Done()
 			defer func() { <-chunkGate }()
-			if !s.acquireSeederSlot(ctx) {
+			if s.isTrackerScopeUnsupported(scope, time.Now()) || !s.acquireSeederSlot(ctx) {
 				return
 			}
 			defer s.releaseSeederSlot()
 
 			reqCtx, cancelReq := context.WithTimeout(ctx, privateTrackerTimeout)
 			defer cancelReq()
-			entries, ok := scrapeHTTPTracker(reqCtx, client, target, announceURL, chunk)
-			results := make(map[string]model.CatalogSeeders, len(chunk))
-			for _, h := range chunk {
-				if ok {
-					if entry, found := entries[h]; found {
-						var leechers *int
-						if entry.HasLeechers {
-							leechers = intPtr(entry.Leechers)
-						}
-						results[h] = model.CatalogSeeders{
-							State:    "known",
-							Seeders:  intPtr(entry.Seeders),
-							Leechers: leechers,
-						}
-						continue
-					}
-				}
-				results[h] = model.CatalogSeeders{State: "unknown"}
+			chunkEntries, chunkStatus := scrapeHTTPTrackerDetailed(reqCtx, client, target, announceURL, chunk)
+			if chunkStatus == scrapeStatusUnsupported {
+				s.setTrackerCapability(scope, true, false, time.Now())
+				onChunk(unknownSeedersMap(chunk), false)
+				return
 			}
-			onChunk(results, ctx.Err() == nil)
+			if chunkStatus == scrapeStatusOK {
+				onChunk(chunkSeedersFromEntries(chunk, chunkEntries), ctx.Err() == nil)
+				return
+			}
+			onChunk(unknownSeedersMap(chunk), ctx.Err() == nil)
 		}(chunk)
 	}
 	chunkWg.Wait()

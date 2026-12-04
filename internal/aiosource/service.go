@@ -86,6 +86,8 @@ type Service struct {
 	visitorPreparations       map[string]visitorPreparation
 	visitorSeedersMu          sync.Mutex
 	visitorSeeders            map[string]visitorSeederEntry
+	trackerCapsMu             sync.Mutex
+	trackerCaps               map[string]trackerCapability
 	seederFlightsMu           sync.Mutex
 	seederFlights             map[string]*seederWaiter
 	seederSem                 chan struct{}

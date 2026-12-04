@@ -46,7 +46,9 @@ function ReleaseSeeders({ seeders }: { seeders?: CatalogSeeders }) {
   }
   return (
     <div data-slot="release-seeders" className="mt-2 flex flex-wrap items-center gap-2">
-      <Badge variant="secondary">Seeders unknown</Badge>
+      <Badge variant="outline" className="text-muted-foreground">
+        Seeders unknown
+      </Badge>
     </div>
   )
 }
