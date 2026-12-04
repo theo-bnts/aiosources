@@ -213,3 +213,65 @@ func TestRejectedAtomicPagesPreserveStagingAndCoverage(t *testing.T) {
 		})
 	}
 }
+
+func TestIncrementalSkipsNoOpUpdateOnUnchangedTorrent(t *testing.T) {
+	ctx, _, db := activityDatabase(t)
+	provider := model.Provider{ID: "noop-inc", Adapter: "http_json"}
+	rec := model.Record{
+		SourceID: "42",
+		Fields: map[string]any{
+			"title":     "Example.Release.2026.1080p",
+			"info_hash": "0123456789abcdef0123456789abcdef01234567",
+			"size":      1024,
+		},
+	}
+
+	first := mirrorClaim(t, ctx, db, provider, model.ModeIncremental)
+	first, err := db.SavePage(ctx, first, model.Page{Items: []model.Record{rec}, Done: true}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirrorFinish(t, ctx, db, first, model.StatusSucceeded)
+
+	var ctidBefore, lastSeenBefore string
+	if err := db.pool.QueryRow(ctx, `SELECT ctid::text,last_seen_at::text FROM aiosources.torrents WHERE provider_id=$1 AND source_id='42'`, provider.ID).Scan(&ctidBefore, &lastSeenBefore); err != nil {
+		t.Fatal(err)
+	}
+
+	// Re-observing identical fields in compact mode must skip rewriting the row.
+	second := mirrorClaim(t, ctx, db, provider, model.ModeIncremental)
+	second, err = db.SavePage(ctx, second, model.Page{Items: []model.Record{rec}, Done: true}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirrorFinish(t, ctx, db, second, model.StatusSucceeded)
+
+	var ctidSame, lastSeenSame string
+	if err := db.pool.QueryRow(ctx, `SELECT ctid::text,last_seen_at::text FROM aiosources.torrents WHERE provider_id=$1 AND source_id='42'`, provider.ID).Scan(&ctidSame, &lastSeenSame); err != nil {
+		t.Fatal(err)
+	}
+	if ctidSame != ctidBefore || lastSeenSame != lastSeenBefore {
+		t.Fatalf("unchanged incremental rewrote torrent tuple: ctid %s->%s last_seen %s->%s", ctidBefore, ctidSame, lastSeenBefore, lastSeenSame)
+	}
+
+	// Changing any field must still apply the update.
+	updated := model.Record{
+		SourceID: "42",
+		Fields: map[string]any{
+			"title":     "Example.Release.2026.2160p",
+			"info_hash": "0123456789abcdef0123456789abcdef01234567",
+			"size":      2048,
+		},
+	}
+	third := mirrorClaim(t, ctx, db, provider, model.ModeIncremental)
+	third, err = db.SavePage(ctx, third, model.Page{Items: []model.Record{updated}, Done: true}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirrorFinish(t, ctx, db, third, model.StatusSucceeded)
+
+	rows := mirrorRows(t, ctx, db, provider.ID)
+	if rows["42"].Fields["title"] != "Example.Release.2026.2160p" {
+		t.Fatalf("changed field did not update torrent: %+v", rows["42"].Fields)
+	}
+}

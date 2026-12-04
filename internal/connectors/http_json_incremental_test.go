@@ -316,6 +316,11 @@ func TestOrderedIncrementalUsesPublicationOrderAcrossResumes(t *testing.T) {
 		if err != nil || page.Done != (i == len(listings)-1) {
 			t.Fatalf("chronological publication boundary lost at page %d: done=%v error=%v", i+1, page.Done, err)
 		}
+		for _, item := range page.Items {
+			if item.CoverageScopes != nil {
+				t.Fatalf("publication-ordered incremental emitted unnecessary scope tags: %+v", item.CoverageScopes)
+			}
+		}
 		ledger.commit(page)
 		cursor = page.Next
 	}

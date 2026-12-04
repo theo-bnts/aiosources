@@ -165,7 +165,14 @@ func captureSourceRetryPolicy(ctx context.Context, tx pgx.Tx, run *model.Run) er
 
 func (s *Store) GetRun(ctx context.Context, id string) (model.Run, error) {
 	run, err := scanRun(s.pool.QueryRow(ctx, "SELECT "+runColumns+" FROM aiosources.runs WHERE id=$1", id))
-	return run, databaseError("read collection", err)
+	if err != nil {
+		return run, databaseError("read collection", err)
+	}
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.staged_torrents WHERE run_id=$1)
+OR EXISTS(SELECT 1 FROM aiosources.run_catalog_entities WHERE run_id=$1)`, id).Scan(&run.HasPreparedData); err != nil {
+		return run, databaseError("check collection prepared data", err)
+	}
+	return run, nil
 }
 
 func (s *Store) HasActiveRun(ctx context.Context, providerID string) (bool, error) {
@@ -772,11 +779,103 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 			return model.Run{}, err
 		}
 	}
+	if run.Status == model.StatusSucceeded && run.Mode != model.ModePreview {
+		if err := cleanupSucceededRunWorkState(ctx, tx, run); err != nil {
+			return model.Run{}, err
+		}
+	}
 	if err := notify(ctx, tx); err != nil {
 		return model.Run{}, databaseError("notify completion", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return model.Run{}, databaseError("commit collection finish", err)
+	}
+	return run, nil
+}
+
+// cleanupSucceededRunWorkState releases ephemeral per-run tracking tables once
+// a run has succeeded and can no longer be resumed. If a discovery run queued
+// an unfinished metadata follow-up child, its run_record_identities rows remain
+// until that child succeeds.
+func cleanupSucceededRunWorkState(ctx context.Context, tx pgx.Tx, run model.Run) error {
+	for _, table := range []string{"run_progress_identities", "run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates"} {
+		if _, err := tx.Exec(ctx, "DELETE FROM aiosources."+table+" WHERE run_id=$1", run.ID); err != nil {
+			return databaseError("release completed run work state", err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_filter_records
+WHERE page_id IN (SELECT id FROM aiosources.pages WHERE run_id=$1)`, run.ID); err != nil {
+		return databaseError("release completed run filter state", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_record_identities
+WHERE run_id=$1 AND NOT EXISTS(
+	SELECT 1 FROM aiosources.runs child
+	WHERE child.metadata_parent_run_id=$1 AND child.status<>'succeeded'
+)`, run.ID); err != nil {
+		return databaseError("release completed run identities", err)
+	}
+	if run.Mode == model.ModeMetadata && run.MetadataParentRunID != "" {
+		if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_record_identities WHERE run_id=$1`, run.MetadataParentRunID); err != nil {
+			return databaseError("release metadata parent identities", err)
+		}
+	}
+	return nil
+}
+
+// DiscardRunPreparation releases staged catalog rows and resume state held by a
+// paused, failed or cancelled run so its disk space becomes reusable and it no
+// longer appears as awaiting import completion.
+func (s *Store) DiscardRunPreparation(ctx context.Context, id string) (model.Run, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return model.Run{}, databaseError("begin discard prepared data", err)
+	}
+	defer rollback(tx)
+	if err := lockSourceData(ctx, tx); err != nil {
+		return model.Run{}, err
+	}
+	run, err := lockRunInQueue(ctx, tx, id, "read collection discard")
+	if err != nil {
+		return model.Run{}, err
+	}
+	if run.Status != model.StatusPaused && run.Status != model.StatusFailed && run.Status != model.StatusCancelled {
+		return model.Run{}, model.ErrConflict
+	}
+	for _, table := range []string{"staged_torrents", "run_catalog_entities", "run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates", "run_progress_identities"} {
+		if _, err := tx.Exec(ctx, "DELETE FROM aiosources."+table+" WHERE run_id=$1", id); err != nil {
+			return model.Run{}, databaseError("discard prepared run state", err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_filter_records
+WHERE page_id IN (SELECT id FROM aiosources.pages WHERE run_id=$1)`, id); err != nil {
+		return model.Run{}, databaseError("discard prepared filter state", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_record_identities
+WHERE run_id=$1 AND NOT EXISTS(
+	SELECT 1 FROM aiosources.runs child
+	WHERE child.metadata_parent_run_id=$1 AND child.status<>'succeeded'
+)`, id); err != nil {
+		return model.Run{}, databaseError("discard prepared run identities", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE aiosources.pages SET fingerprint=NULL WHERE run_id=$1 AND fingerprint IS NOT NULL`, id); err != nil {
+		return model.Run{}, databaseError("clear discarded page fingerprints", err)
+	}
+	run, err = scanRun(tx.QueryRow(ctx, `UPDATE aiosources.runs
+SET status='cancelled',cancel_requested=FALSE,pause_requested=FALSE,pause_reason='',
+cursor=NULL,traversal_done=FALSE,finished_at=COALESCE(finished_at,NOW()),error=''
+WHERE id=$1 RETURNING `+runColumns, id))
+	if err != nil {
+		return model.Run{}, databaseError("update discarded collection", err)
+	}
+	run.HasPreparedData = false
+	if err := lifecycleEvent(ctx, tx, id, "preparation_discarded", "Prepared import data discarded"); err != nil {
+		return model.Run{}, databaseError("record discard event", err)
+	}
+	if err := notify(ctx, tx); err != nil {
+		return model.Run{}, databaseError("notify discard", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return model.Run{}, databaseError("commit discard prepared data", err)
 	}
 	return run, nil
 }

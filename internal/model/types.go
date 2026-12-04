@@ -279,6 +279,7 @@ type Run struct {
 	Pages                 int               `json:"pages"`
 	Records               int               `json:"records"`
 	DistinctRecords       int64             `json:"distinct_records"`
+	HasPreparedData       bool              `json:"has_prepared_data,omitempty"`
 	Errors                int               `json:"errors"`
 	Revision              string            `json:"revision"`
 	Cursor                json.RawMessage   `json:"-"` // Adapter state may contain signed URLs or continuation credentials.

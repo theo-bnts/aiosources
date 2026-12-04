@@ -166,7 +166,10 @@ SELECT provider_id,source_id,fields,raw_id,first_seen_at,last_seen_at,FALSE,orig
 FROM aiosources.staged_torrents WHERE run_id=$1 AND NOT deleted
 ORDER BY provider_id,source_id
 ON CONFLICT(provider_id,source_id) DO UPDATE SET fields=`+fields+`,raw_id=EXCLUDED.raw_id,
-first_seen_at=LEAST(previous.first_seen_at,EXCLUDED.first_seen_at),last_seen_at=EXCLUDED.last_seen_at,historical=FALSE,origin=EXCLUDED.origin,collection_verified_at=`+verifiedUpdate, args...); err != nil {
+first_seen_at=LEAST(previous.first_seen_at,EXCLUDED.first_seen_at),last_seen_at=EXCLUDED.last_seen_at,historical=FALSE,origin=EXCLUDED.origin,collection_verified_at=`+verifiedUpdate+`
+WHERE previous.historical OR previous.origin IS DISTINCT FROM EXCLUDED.origin OR previous.raw_id IS DISTINCT FROM EXCLUDED.raw_id
+OR previous.first_seen_at>EXCLUDED.first_seen_at OR previous.fields IS DISTINCT FROM (`+fields+`)
+OR previous.collection_verified_at IS DISTINCT FROM (`+verifiedUpdate+`)`, args...); err != nil {
 		return databaseError("publish staged catalogue", err)
 	}
 	if mode == model.ModeFull {

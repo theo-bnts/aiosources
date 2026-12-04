@@ -252,6 +252,7 @@ export interface Run {
   pages: number
   records: number
   distinct_records: number
+  has_prepared_data?: boolean
   errors: number
   revision: string
   created_at: string
