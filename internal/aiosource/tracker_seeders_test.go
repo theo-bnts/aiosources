@@ -537,3 +537,166 @@ func TestUDPSeedersIntegrationWithCatalogReleases(t *testing.T) {
 		t.Fatalf("expected UDP.Movie.2026.0 (5 seeders) second, got %+v", res.Items[1])
 	}
 }
+
+func TestPrivateTrackerUnsupportedCooldownAndSingleHashFallback(t *testing.T) {
+	ctx, s, conn := testService(t)
+	configureLoopbackTrackerClient(s)
+
+	h1 := strings.Repeat("1", 40)
+	h2 := strings.Repeat("2", 40)
+	h3 := strings.Repeat("3", 40)
+	h4 := strings.Repeat("4", 40)
+	h5 := strings.Repeat("5", 40)
+	h6 := strings.Repeat("6", 40)
+
+	w := model.AIOWork{Type: "movie", TMDB: "205", IMDb: "tt2050005", Titles: []string{"Compat Movie"}, Years: []int{2026}}
+	if err := s.DB.SaveAIOWork(ctx, w, []string{"compat movie"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		provider, id, title, hash string
+	}{
+		{"disabled_tr", "d1", "Compat.Movie.2026.Disabled1", h1},
+		{"disabled_tr", "d2", "Compat.Movie.2026.Disabled2", h2},
+		{"single_tr", "s1", "Compat.Movie.2026.Single1", h3},
+		{"single_tr", "s2", "Compat.Movie.2026.Single2", h4},
+		{"single_tr", "s3", "Compat.Movie.2026.Single3", h5},
+		{"nonbep_tr", "n1", "Compat.Movie.2026.NonBEP", h6},
+	} {
+		if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES($1,$2,jsonb_build_object('title',$3::text,'info_hash',$4::text,'size',100,'imdb_id','tt2050005'))`,
+			row.provider, row.id, row.title, row.hash); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Match(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	var disabledCalls, singleBatchCalls, singleOneCalls, nonBEPCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/disabled/scrape":
+			disabledCalls.Add(1)
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte("d14:failure reason34:Scrape disabled on private trackere"))
+		case "/single/scrape":
+			hashes := r.URL.Query()["info_hash"]
+			if len(hashes) > 1 {
+				singleBatchCalls.Add(1)
+				// Simulate a PHP tracker that overwrites $_GET['info_hash'] with only the last hash.
+				last := fmt.Sprintf("%x", []byte(hashes[len(hashes)-1]))
+				_, _ = w.Write(bencodeScrapeResponse(map[string]struct{ complete, incomplete, downloaded int }{
+					last: {complete: 30, incomplete: 1, downloaded: 100},
+				}))
+				return
+			}
+			singleOneCalls.Add(1)
+			got := fmt.Sprintf("%x", []byte(hashes[0]))
+			counts := map[string]int{h3: 11, h4: 22, h5: 30}
+			_, _ = w.Write(bencodeScrapeResponse(map[string]struct{ complete, incomplete, downloaded int }{
+				got: {complete: counts[got], incomplete: 1, downloaded: 10},
+			}))
+		default:
+			nonBEPCalls.Add(1)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	for name, val := range map[string]string{
+		"disabled_ann": srv.URL + "/disabled/announce",
+		"single_ann":   srv.URL + "/single/announce",
+		"nonbep_ann":   srv.URL + "/peer-only-endpoint",
+	} {
+		if err := s.Vault.Put(ctx, name, val); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, _ := s.DB.AIOConfig(ctx)
+	c.Trackers["disabled_tr"] = model.AIOTracker{Private: true, AnnounceSecret: "disabled_ann"}
+	c.Trackers["single_tr"] = model.AIOTracker{Private: true, AnnounceSecret: "single_ann"}
+	c.Trackers["nonbep_tr"] = model.AIOTracker{Private: true, AnnounceSecret: "nonbep_ann"}
+	if err := s.SaveConfig(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+
+	titles, err := s.CatalogSearch(ctx, model.ListOptions{Query: "Compat Movie"}, model.CatalogSearchFilters{})
+	if err != nil || titles.Total != 1 {
+		t.Fatalf("search failed: %+v %v", titles, err)
+	}
+	workID := titles.Items[0].ID
+
+	// 1. Deferred load: non-BEP48 tracker is immediately "unknown" (never "checking"),
+	//    while protocol-supported trackers start as "checking".
+	deferred, err := s.CatalogReleases(ctx, workID, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{DeferCache: true})
+	if err != nil || len(deferred.Items) != 6 {
+		t.Fatalf("deferred load failed: %+v %v", deferred, err)
+	}
+	for _, item := range deferred.Items {
+		if item.Provider == "nonbep_tr" && (item.Seeders == nil || item.Seeders.State != "unknown") {
+			t.Fatalf("non-BEP48 tracker should never be checking: %+v", item.Seeders)
+		}
+	}
+
+	// 2. Sync resolution:
+	//    - disabled_tr fails once with 403 -> marked unsupported (1 call total)
+	//    - single_tr auto-detects last-hash-only truncation and recovers all 3 counts (11, 22, 30)
+	//    - nonbep_tr makes 0 network calls!
+	res, err := s.CatalogReleases(ctx, workID, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{})
+	if err != nil || len(res.Items) != 6 {
+		t.Fatalf("sync load failed: %+v %v", res, err)
+	}
+	if nonBEPCalls.Load() != 0 {
+		t.Fatalf("non-BEP48 tracker was contacted %d times", nonBEPCalls.Load())
+	}
+	if disabledCalls.Load() != 1 {
+		t.Fatalf("expected exactly 1 call to disabled tracker, got %d", disabledCalls.Load())
+	}
+	if singleBatchCalls.Load() != 1 || singleOneCalls.Load() != 2 {
+		t.Fatalf("expected 1 batch + 2 single fallback calls (h3 probe + h4 remaining, h5 reused), got batch=%d single=%d", singleBatchCalls.Load(), singleOneCalls.Load())
+	}
+	byTitle := map[string]model.CatalogRelease{}
+	for _, item := range res.Items {
+		byTitle[item.Title] = item
+	}
+	for title, want := range map[string]int{
+		"Compat.Movie.2026.Single1": 11,
+		"Compat.Movie.2026.Single2": 22,
+		"Compat.Movie.2026.Single3": 30,
+	} {
+		got := byTitle[title].Seeders
+		if got == nil || got.State != "known" || got.Seeders == nil || *got.Seeders != want {
+			t.Fatalf("%s expected %d seeders, got %+v", title, want, got)
+		}
+	}
+	if got := byTitle["Compat.Movie.2026.Disabled1"].Seeders; got == nil || got.State != "unknown" {
+		t.Fatalf("disabled tracker should be unknown, got %+v", got)
+	}
+
+	// 3. Subsequent deferred load for disabled_tr must immediately return "unknown" (NOT "checking")
+	//    without contacting the disabled tracker again!
+	deferred2, err := s.CatalogReleases(ctx, workID, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{DeferCache: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range deferred2.Items {
+		if item.Provider == "disabled_tr" && (item.Seeders == nil || item.Seeders.State != "unknown") {
+			t.Fatalf("unsupported tracker in cooldown should immediately be unknown, got %+v", item.Seeders)
+		}
+	}
+	if disabledCalls.Load() != 1 {
+		t.Fatalf("disabled tracker was re-contacted during cooldown: %d", disabledCalls.Load())
+	}
+
+	// 4. Resetting cache clears unsupported cooldown so a newly re-enabled tracker can be probed again.
+	s.clearVisitorSeeders()
+	deferred3, err := s.CatalogReleases(ctx, workID, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{DeferCache: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range deferred3.Items {
+		if item.Provider == "disabled_tr" && (item.Seeders == nil || item.Seeders.State != "checking") {
+			t.Fatalf("expected checking after clearing capability cache, got %+v", item.Seeders)
+		}
+	}
+}
