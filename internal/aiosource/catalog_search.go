@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -190,13 +191,17 @@ func (s *Service) catalogReleasePage(ctx context.Context, workID int64, r Resour
 }
 
 func (s *Service) catalogReleasePageWithNames(ctx context.Context, workID int64, r Resource, rows []store.CatalogRecord, opts model.ListOptions, visitor *PublicInstallation, names map[string]string, options ...model.CatalogReleaseFilters) (model.List[model.CatalogRelease], error) {
+	return s.catalogReleasePageInternal(ctx, workID, r, rows, opts, visitor, names, !directCatalogResource(r), options...)
+}
+
+func (s *Service) catalogReleasePageInternal(ctx context.Context, workID int64, r Resource, rows []store.CatalogRecord, opts model.ListOptions, visitor *PublicInstallation, names map[string]string, sortInMemory bool, options ...model.CatalogReleaseFilters) (model.List[model.CatalogRelease], error) {
 	result, limit, offset := newCatalogReleaseList(opts)
 	filters := model.CatalogReleaseFilters{}
 	if len(options) > 0 {
 		filters = options[0]
 	}
 	prefs := filters.StreamPreferences
-	if !ValidStreamPreferences(prefs) {
+	if !ValidCatalogPreferences(prefs) {
 		return result, model.ErrInvalid
 	}
 	rows = slices.DeleteFunc(rows, func(rec store.CatalogRecord) bool { return !AllowsLanguage(rec.AIORecord, prefs) })
@@ -220,7 +225,7 @@ func (s *Service) catalogReleasePageWithNames(ctx context.Context, workID int64,
 	for _, row := range rows {
 		ranks[row.OccurrenceID] = recordRank(row.AIORecord, names[row.Provider], sortingLanguage(prefs))
 	}
-	if !directCatalogResource(r) {
+	if sortInMemory {
 		slices.SortStableFunc(rows, func(a, b store.CatalogRecord) int {
 			return compareResults(ranks[a.OccurrenceID], ranks[b.OccurrenceID], rules)
 		})
@@ -249,31 +254,31 @@ func (s *Service) catalogReleasePageWithNames(ctx context.Context, workID int64,
 			return result, err
 		}
 	}
-	sortingByCached := !directCatalogResource(r) && slices.ContainsFunc(rules, func(rule model.ResultSort) bool { return rule.Field == "cached" })
-	canDefer := filters.DeferCache && !filters.CachedOnly && !sortingByCached
-	if canDefer && visitor != nil {
-		canDefer = !visitor.Preferences.CachedOnly && allCatalogRowsAllowUncached(rows, c, announces)
+	rowProviders := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		rowProviders[row.Provider] = true
 	}
-	allResults := !canDefer && (filters.CachedOnly || visitor != nil || sortingByCached)
-	result.Total = int64(len(rows))
-	start := min(offset, len(rows))
-	page := rows[start : start+min(limit, len(rows)-start)]
-	if allResults {
-		// Evaluate availability before pagination: an uncached first page must
-		// not hide cached releases further down the result set or inflate totals.
-		page = rows
+	seederAcc, err := s.resolveSeederAccess(ctx, c, visitor, rowProviders)
+	if err != nil {
+		return result, err
 	}
-	if len(page) == 0 {
-		return result, nil
+	defer seederAcc.close()
+
+	sortingByCached := sortInMemory && slices.ContainsFunc(rules, func(rule model.ResultSort) bool { return rule.Field == "cached" })
+	sortingBySeeders := sortInMemory && slices.ContainsFunc(rules, func(rule model.ResultSort) bool { return rule.Field == "seeders" })
+	canDeferCache := filters.DeferCache && !filters.CachedOnly && !sortingByCached
+	if canDeferCache && visitor != nil {
+		canDeferCache = !visitor.Preferences.CachedOnly && allCatalogRowsAllowUncached(rows, c, announces)
 	}
-	var availability map[string]map[string]model.AIOAvailability
-	var checking map[string]map[string]bool
-	if canDefer {
-		availability, checking, err = s.savedCatalogAvailability(ctx, c, r, page, visitor)
-	} else {
-		hashes := []string{}
-		records := []model.AIORecord{}
-		for _, row := range page {
+	canDeferSeeders := filters.DeferCache && !sortingBySeeders
+	allCache := !canDeferCache && (filters.CachedOnly || visitor != nil || sortingByCached)
+	allSeeders := sortingBySeeders
+	seederBudget := time.Duration(c.ResponseSeconds) * time.Second
+
+	syncAvailability := func(target []store.CatalogRecord) (map[string]map[string]model.AIOAvailability, error) {
+		hashes := make([]string, 0, len(target))
+		records := make([]model.AIORecord, 0, len(target))
+		for _, row := range target {
 			if hashRE.MatchString(row.Hash) {
 				hashes = append(hashes, row.Hash)
 			}
@@ -282,15 +287,134 @@ func (s *Service) catalogReleasePageWithNames(ctx context.Context, workID int64,
 		slices.Sort(hashes)
 		resource := "catalog:" + streamResourceKey(r, records) + ":" + fingerprint(strings.Join(hashes, ","))
 		if visitor == nil {
-			availability, err = s.availability(ctx, c, resource, hashes, "manual")
+			return s.availability(ctx, c, resource, hashes, "manual")
+		}
+		return s.publicAvailability(ctx, c, resource, hashes, filteredVisitor)
+	}
+	resolveSeeders := func(target []store.CatalogRecord, deferLookup bool) (map[string]model.CatalogSeeders, error) {
+		if deferLookup {
+			saved, _, e := s.savedCatalogSeeders(ctx, c, target, seederAcc)
+			return saved, e
+		}
+		return s.resolveCatalogSeeders(ctx, c, target, seederAcc, seederBudget, nil)
+	}
+
+	var page []store.CatalogRecord
+	var availability map[string]map[string]model.AIOAvailability
+	var checking map[string]map[string]bool
+	var seedersMap map[string]model.CatalogSeeders
+
+	switch {
+	case allSeeders && !allCache:
+		// Resolve seeders for all candidates before sorting and paginating,
+		// then evaluate (or defer) debrid availability only for the visible page.
+		seedersMap, err = resolveSeeders(rows, false)
+		if err != nil {
+			return result, err
+		}
+		for _, row := range rows {
+			if st, ok := seedersMap[row.OccurrenceID]; ok && st.State == "known" && st.Seeders != nil {
+				rank := ranks[row.OccurrenceID]
+				rank.seeders = cloneIntPtr(st.Seeders)
+				ranks[row.OccurrenceID] = rank
+			}
+		}
+		slices.SortStableFunc(rows, func(a, b store.CatalogRecord) int {
+			return compareResults(ranks[a.OccurrenceID], ranks[b.OccurrenceID], rules)
+		})
+		result.Total = int64(len(rows))
+		start := min(offset, len(rows))
+		page = rows[start : start+min(limit, len(rows)-start)]
+		if len(page) == 0 {
+			return result, nil
+		}
+		if canDeferCache {
+			availability, checking, err = s.savedCatalogAvailability(ctx, c, r, page, visitor)
 		} else {
-			availability, err = s.publicAvailability(ctx, c, resource, hashes, filteredVisitor)
+			availability, err = syncAvailability(page)
+		}
+		if err != nil {
+			return result, err
+		}
+
+	case allCache && allSeeders:
+		// Both debrid cache and tracker seeders are needed across every candidate;
+		// run both evaluations concurrently before filtering, sorting and paginating.
+		page = rows
+		var availErr, seederErr error
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			availability, availErr = syncAvailability(page)
+		}()
+		go func() {
+			defer wg.Done()
+			seedersMap, seederErr = resolveSeeders(page, false)
+		}()
+		wg.Wait()
+		if availErr != nil {
+			return result, availErr
+		}
+		if seederErr != nil {
+			return result, seederErr
+		}
+
+	case allCache:
+		// Debrid cache is needed across all rows, while seeders are only needed
+		// for the surviving paginated page below.
+		page = rows
+		availability, err = syncAvailability(page)
+		if err != nil {
+			return result, err
+		}
+
+	default:
+		// Neither debrid cache nor seeders affect global order; paginate first.
+		result.Total = int64(len(rows))
+		start := min(offset, len(rows))
+		page = rows[start : start+min(limit, len(rows)-start)]
+		if len(page) == 0 {
+			return result, nil
+		}
+		if canDeferCache && canDeferSeeders {
+			availability, checking, err = s.savedCatalogAvailability(ctx, c, r, page, visitor)
+			if err != nil {
+				return result, err
+			}
+			seedersMap, err = resolveSeeders(page, true)
+			if err != nil {
+				return result, err
+			}
+		} else {
+			var availErr, seederErr error
+			var wg sync.WaitGroup
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				if canDeferCache {
+					availability, checking, availErr = s.savedCatalogAvailability(ctx, c, r, page, visitor)
+				} else {
+					availability, availErr = syncAvailability(page)
+				}
+			}()
+			go func() {
+				defer wg.Done()
+				seedersMap, seederErr = resolveSeeders(page, canDeferSeeders)
+			}()
+			wg.Wait()
+			if availErr != nil {
+				return result, availErr
+			}
+			if seederErr != nil {
+				return result, seederErr
+			}
 		}
 	}
-	if err != nil {
-		return result, err
-	}
+
+	rowByOccurrence := make(map[string]store.CatalogRecord, len(page))
 	for _, row := range page {
+		rowByOccurrence[row.OccurrenceID] = row
 		languages := []string{}
 		for _, language := range streamLanguages(row.AIORecord) {
 			languages = append(languages, strings.ToUpper(language.code))
@@ -346,22 +470,49 @@ func (s *Service) catalogReleasePageWithNames(ctx context.Context, workID int64,
 		if len(item.Services) == 0 {
 			rank.cached = 1
 		}
+		if seedersMap != nil {
+			if st, ok := seedersMap[row.OccurrenceID]; ok {
+				copyState := st
+				item.Seeders = &copyState
+				if st.State == "known" && st.Seeders != nil {
+					rank.seeders = cloneIntPtr(st.Seeders)
+				}
+			}
+		}
 		ranks[row.OccurrenceID] = rank
 		if !filters.CachedOnly || slices.ContainsFunc(item.Services, func(service model.CatalogAvailability) bool { return service.State == "cached" }) {
 			result.Items = append(result.Items, item)
 		}
 	}
-	// Direct search is globally ordered in SQL before pagination. Re-sorting
-	// just this page with newly observed availability would break that order.
-	if !directCatalogResource(r) {
+	// Direct search is globally ordered in SQL before pagination unless all
+	// candidates were loaded in memory for live seeder sorting.
+	if sortInMemory {
 		slices.SortStableFunc(result.Items, func(a, b model.CatalogRelease) int {
 			return compareResults(ranks[a.OccurrenceID], ranks[b.OccurrenceID], rules)
 		})
 	}
-	if allResults {
+	if allCache {
 		result.Total = int64(len(result.Items))
-		start = min(offset, len(result.Items))
+		start := min(offset, len(result.Items))
 		result.Items = result.Items[start : start+min(limit, len(result.Items)-start)]
+		if !allSeeders && len(result.Items) > 0 {
+			pageRows := make([]store.CatalogRecord, 0, len(result.Items))
+			for _, item := range result.Items {
+				if row, ok := rowByOccurrence[item.OccurrenceID]; ok {
+					pageRows = append(pageRows, row)
+				}
+			}
+			seedersMap, err = resolveSeeders(pageRows, canDeferSeeders)
+			if err != nil {
+				return result, err
+			}
+			for i := range result.Items {
+				if st, ok := seedersMap[result.Items[i].OccurrenceID]; ok {
+					copyState := st
+					result.Items[i].Seeders = &copyState
+				}
+			}
+		}
 	}
 	return result, nil
 }

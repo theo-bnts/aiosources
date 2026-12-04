@@ -67,7 +67,7 @@ export function CatalogTorrentsPage() {
     q,
     provider: providers.join(','),
     cached_only: String(cachedOnly),
-    defer_cache: !cachedOnly ? 'true' : '',
+    defer_cache: 'true',
     sorting: sorting.length ? JSON.stringify(sorting) : '',
     response_seconds: responseSeconds,
     language: browserLanguage(),
@@ -174,6 +174,7 @@ export function CatalogTorrentsPage() {
         value={sorting}
         onChange={(value) => filter('sorting', value.length ? JSON.stringify(value) : '')}
         sources={discloseSources}
+        seeders
       />
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
       {!visitor && <ErrorNotice error={sources.error} retry={() => void sources.refetch()} />}

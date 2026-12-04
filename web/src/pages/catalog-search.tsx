@@ -427,7 +427,6 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
   ).filter((rule) => discloseSources || rule.field !== 'source')
   const responseSeconds = readResponseSeconds(search.get('response_seconds'))
   const cachedOnly = search.get('cached_only') === 'true'
-  const deferCache = !cachedOnly && !sorting.some((rule) => rule.field === 'cached')
   const provider = discloseSources ? search.get('provider') || '' : ''
   const query = params({
     ...selection,
@@ -438,7 +437,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
     response_seconds: responseSeconds,
     provider,
     cached_only: String(cachedOnly),
-    defer_cache: deferCache ? 'true' : '',
+    defer_cache: 'true',
     limit: pagination.limit,
     offset: pagination.offset,
   })
@@ -737,6 +736,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
               onChange={(next) => filter('sorting', next.length ? JSON.stringify(next) : '')}
               language
               sources={discloseSources}
+              seeders
             />
             <ErrorNotice error={releases.error} retry={() => void releases.refetch()} />
             {releases.isPending ? (

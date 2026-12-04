@@ -270,6 +270,7 @@ func (s *Service) runReset(ctx context.Context, scope string, waiting []<-chan s
 			f.cancel()
 		}
 		s.mu.Unlock()
+		s.clearVisitorSeeders()
 		return s.DB.ResetAIOCache(ctx)
 	}
 	return model.ErrInvalid

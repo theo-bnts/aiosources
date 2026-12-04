@@ -18,6 +18,10 @@ func ValidStreamPreferences(value model.StreamPreferences) bool {
 	return model.ValidStreamPreferences(value)
 }
 
+func ValidCatalogPreferences(value model.StreamPreferences) bool {
+	return model.ValidCatalogPreferences(value)
+}
+
 // Preferences travel with the installed URL: an intermediary's browser or
 // server locale cannot change the user's selected playback languages.
 func InstallationPreferences(token string) (string, model.StreamPreferences, error) {

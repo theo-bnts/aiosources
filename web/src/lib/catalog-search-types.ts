@@ -41,16 +41,27 @@ export type CatalogAvailability = {
   filename?: string
   size?: number
 }
+export type CatalogSeeders = {
+  state: 'known' | 'checking' | 'unknown'
+  seeders?: number
+  leechers?: number
+}
 export type CatalogAvailabilityItem = {
   occurrence_id: string
   download_token?: string
+  skip_availability?: boolean
 }
 export type CatalogReleaseAvailability = {
   occurrence_id: string
   service: CatalogAvailability
 }
+export type CatalogReleaseSeeders = {
+  occurrence_id: string
+  seeders: CatalogSeeders
+}
 export type CatalogAvailabilityUpdate = {
   updates?: CatalogReleaseAvailability[]
+  seeder_updates?: CatalogReleaseSeeders[]
   done?: boolean
 }
 export type CatalogRelease = {
@@ -65,6 +76,7 @@ export type CatalogRelease = {
   languages: string[]
   presentation?: { highlights?: string[]; language?: string; details: string[] }
   services: CatalogAvailability[]
+  seeders?: CatalogSeeders
 }
 export type CatalogDownload = {
   files?: { path: string; size: number }[]

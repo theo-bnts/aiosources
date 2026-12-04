@@ -69,6 +69,7 @@ var migrations = []struct {
 	{111, releaseAlertsSchema},
 	{112, stabilitySchema},
 	{113, performanceSchema},
+	{114, trackerSeedersSchema},
 }
 
 // Older workers could advance the visible MusicBrainz snapshot before the
