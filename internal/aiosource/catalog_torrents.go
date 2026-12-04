@@ -19,7 +19,7 @@ func (s *Service) CatalogTorrents(ctx context.Context, opts model.ListOptions, f
 			return empty, err
 		}
 	}
-	if !ValidStreamPreferences(filters.StreamPreferences) || filters.StreamPreferences.Mode != "" || slices.ContainsFunc(filters.StreamPreferences.Sorting, func(r model.ResultSort) bool { return r.Field == "language" }) {
+	if !ValidCatalogPreferences(filters.StreamPreferences) || filters.StreamPreferences.Mode != "" || slices.ContainsFunc(filters.StreamPreferences.Sorting, func(r model.ResultSort) bool { return r.Field == "language" }) {
 		return empty, model.ErrInvalid
 	}
 	config, err := s.DB.AIOConfigCached(ctx)
@@ -63,6 +63,28 @@ func (s *Service) CatalogTorrents(ctx context.Context, opts model.ListOptions, f
 				opts.Providers = slices.Clone(visitor.Preferences.Sources)
 			}
 		}
+	}
+	sortingBySeeders := slices.ContainsFunc(filters.StreamPreferences.Sorting, func(r model.ResultSort) bool { return r.Field == "seeders" })
+	if sortingBySeeders {
+		candidates, total, complete, candErr := s.DB.CatalogTorrentSeederCandidates(ctx, opts, policy, maxDirectSeederSortCandidates)
+		if candErr != nil {
+			return empty, candErr
+		}
+		if complete {
+			if total == 0 {
+				empty, _, _ = newCatalogReleaseList(opts)
+				return empty, nil
+			}
+			return s.catalogReleasePageInternal(ctx, 0, Resource{Type: "torrent", Kind: "torrent", ID: Normalize(opts.Query)}, candidates, opts, visitor, sourceNames, true, filters)
+		}
+		seederAcc, accErr := s.resolveSeederAccess(ctx, config, visitor, nil)
+		if accErr != nil {
+			return empty, accErr
+		}
+		defer seederAcc.close()
+		knownTTL, _ := seederTTLs(config)
+		policy.SeederScopes = dbSeederScopes(config, seederAcc)
+		policy.SeederAfter = time.Now().Add(-knownTTL)
 	}
 	page, err := s.DB.CatalogTorrentRecords(ctx, opts, filters.StreamPreferences.Sorting, policy)
 	if err != nil {

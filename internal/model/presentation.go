@@ -41,7 +41,17 @@ func NormalizeLanguage(value string) string {
 }
 
 func ValidStreamPreferences(p StreamPreferences) bool {
-	if len(p.Sources) > 100 || !ValidPlaybackPreferences(p) {
+	return validBoundedStreamPreferences(p, false)
+}
+
+// ValidCatalogPreferences validates Search release preferences, including
+// live tracker seeder sorting unavailable to Stremio and Torznab connections.
+func ValidCatalogPreferences(p StreamPreferences) bool {
+	return validBoundedStreamPreferences(p, true)
+}
+
+func validBoundedStreamPreferences(p StreamPreferences, seeders bool) bool {
+	if len(p.Sources) > 100 || !validPlaybackPreferences(p, seeders) {
 		return false
 	}
 	encoded, err := json.Marshal(p)
@@ -51,7 +61,15 @@ func ValidStreamPreferences(p StreamPreferences) bool {
 // Saved access can select more sources than fit into a public installation URL.
 // The playback policy has the same source bound as other saved access grants.
 func ValidPlaybackPreferences(p StreamPreferences) bool {
-	if !p.ResultPreferences.Valid(true) || p.ResponseSeconds > 60 || len(p.Sources) > 1000 || len(p.Services) > len(DebridServices())+1 || len(p.Types) > 3 {
+	return validPlaybackPreferences(p, false)
+}
+
+func validPlaybackPreferences(p StreamPreferences, seeders bool) bool {
+	validSort := p.ResultPreferences.Valid(true)
+	if seeders {
+		validSort = p.ResultPreferences.ValidForCatalog(true)
+	}
+	if !validSort || p.ResponseSeconds > 60 || len(p.Sources) > 1000 || len(p.Services) > len(DebridServices())+1 || len(p.Types) > 3 {
 		return false
 	}
 	if p.Language == "" && slices.ContainsFunc(p.Sorting, func(rule ResultSort) bool { return rule.Field == "language" }) {

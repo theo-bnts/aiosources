@@ -181,7 +181,7 @@ func catalogReleaseInput(w http.ResponseWriter, r *http.Request) (model.ListOpti
 		}
 		preferences.ResponseSeconds = n
 	}
-	if !aiosource.ValidStreamPreferences(preferences) {
+	if !aiosource.ValidCatalogPreferences(preferences) {
 		respondError(w, model.ErrInvalid)
 		return opts, selection, filters, false
 	}

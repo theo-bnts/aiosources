@@ -1,10 +1,13 @@
 import { Link } from 'react-router-dom'
+import { CircleNotchIcon } from '@phosphor-icons/react'
 import { usePublicSearch } from '@/lib/public-search'
 import { routes, visitorRoutes } from '@/lib/routes'
+import { number } from '@/lib/format'
 import { hasVisitorPersonalDebrid } from '@/components/public-connection-fields'
 import { ReleasePresentation } from '@/components/release-presentation'
 import { DownloadAction } from '@/components/catalog-download'
-import type { CatalogRelease, CatalogSelection } from '@/lib/catalog-search-types'
+import { Badge } from '@/components/ui/badge'
+import type { CatalogRelease, CatalogSeeders, CatalogSelection } from '@/lib/catalog-search-types'
 import {
   Table,
   TableHeader,
@@ -13,6 +16,40 @@ import {
   TableBody,
   TableCell,
 } from '@/components/ui/table'
+
+function ReleaseSeeders({ seeders }: { seeders?: CatalogSeeders }) {
+  if (!seeders) return null
+  if (seeders.state === 'checking') {
+    return (
+      <div data-slot="release-seeders" className="mt-2 flex flex-wrap items-center gap-2">
+        <Badge variant="info" aria-busy="true">
+          <CircleNotchIcon className="animate-spin" aria-hidden="true" />
+          Checking seeders
+        </Badge>
+      </div>
+    )
+  }
+  if (seeders.state === 'known' && seeders.seeders !== undefined) {
+    const count = seeders.seeders
+    const label = `${number(count)} ${count === 1 ? 'seeder' : 'seeders'}`
+    const title =
+      seeders.leechers !== undefined
+        ? `${label} · ${number(seeders.leechers)} ${seeders.leechers === 1 ? 'leecher' : 'leechers'}`
+        : undefined
+    return (
+      <div data-slot="release-seeders" className="mt-2 flex flex-wrap items-center gap-2">
+        <Badge variant={count > 0 ? 'success' : 'secondary'} title={title}>
+          {label}
+        </Badge>
+      </div>
+    )
+  }
+  return (
+    <div data-slot="release-seeders" className="mt-2 flex flex-wrap items-center gap-2">
+      <Badge variant="secondary">Seeders unknown</Badge>
+    </div>
+  )
+}
 
 export function CatalogReleaseList({
   items,
@@ -40,6 +77,7 @@ export function CatalogReleaseList({
             <TableRow key={release.occurrence_id}>
               <TableCell className="max-w-xl align-top whitespace-normal">
                 <ReleasePresentation release={release} />
+                <ReleaseSeeders seeders={release.seeders} />
               </TableCell>
               <TableCell className="align-top whitespace-normal">
                 {release.services.length ? (

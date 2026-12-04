@@ -49,6 +49,7 @@ func addonAPI(t testing.TB) (sharingAPIFixture, *aiosource.Service, *pgx.Conn) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	addon.PublicTrackers = nil
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

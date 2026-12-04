@@ -73,6 +73,16 @@ type CatalogRelease struct {
 	Languages     []string              `json:"languages"`
 	Presentation  ReleasePresentation   `json:"presentation"`
 	Services      []CatalogAvailability `json:"services"`
+	Seeders       *CatalogSeeders       `json:"seeders,omitempty"`
+}
+
+// CatalogSeeders reports live or cached tracker seeder state for a release.
+// State is "known" (Seeders >= 0), "checking" (pending stream update) or
+// "unknown" (tracker unavailable, unsupported or unauthorized).
+type CatalogSeeders struct {
+	State    string `json:"state"`
+	Seeders  *int   `json:"seeders,omitempty"`
+	Leechers *int   `json:"leechers,omitempty"`
 }
 
 // ReleasePresentation contains only formatted public release information.
@@ -93,8 +103,9 @@ type CatalogAvailability struct {
 }
 
 type CatalogAvailabilityItem struct {
-	OccurrenceID  string `json:"occurrence_id"`
-	DownloadToken string `json:"download_token,omitempty"`
+	OccurrenceID     string `json:"occurrence_id"`
+	DownloadToken    string `json:"download_token,omitempty"`
+	SkipAvailability bool   `json:"skip_availability,omitempty"`
 }
 
 type CatalogAvailabilityInput struct {
@@ -108,9 +119,15 @@ type CatalogReleaseAvailability struct {
 	Service      CatalogAvailability `json:"service"`
 }
 
+type CatalogReleaseSeeders struct {
+	OccurrenceID string         `json:"occurrence_id"`
+	Seeders      CatalogSeeders `json:"seeders"`
+}
+
 type CatalogAvailabilityUpdate struct {
-	Updates []CatalogReleaseAvailability `json:"updates,omitempty"`
-	Done    bool                         `json:"done,omitempty"`
+	Updates       []CatalogReleaseAvailability `json:"updates,omitempty"`
+	SeederUpdates []CatalogReleaseSeeders      `json:"seeder_updates,omitempty"`
+	Done          bool                         `json:"done,omitempty"`
 }
 
 type CatalogSelection struct {
