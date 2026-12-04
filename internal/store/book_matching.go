@@ -152,30 +152,43 @@ func searchBookCandidates(ctx context.Context, tx pgx.Tx, f model.AIOCandidateFi
 	}
 	titles, parts, _ := bookCandidateTitles(f)
 	titles = append(titles, parts...)
-	for i := range out {
-		w := &out[i]
-		w.Book.YearVerified = f.Year != nil && slices.Contains(w.Years, *f.Year)
-		// Select this work's editions before ordering, and establish year
-		// evidence before limiting display aliases for very popular works.
-		aliases, err := tx.Query(ctx, `WITH editions AS MATERIALIZED(
- SELECT e.id,e.title,e.normalized,e.year,e.author_keys FROM aiosources.ol_editions e
- WHERE e.work_keys && ARRAY(SELECT unnest(aiosources.ol_aliases($1)))
- AND (e.normalized=ANY($2::text[]) OR e.normalized OPERATOR(public.%) $3 OR ($4::int IS NOT NULL AND e.year=$4)))
-SELECT e.title,e.year,ARRAY(SELECT name FROM aiosources.ol_authors WHERE id=ANY(ARRAY(SELECT aiosources.ol_resolve(key) FROM unnest(e.author_keys) key))),
- COALESCE(bool_or(e.year=$4) OVER(),FALSE)
-FROM editions e ORDER BY (e.normalized=ANY($2::text[])) DESC,e.id LIMIT 101`, w.OpenLibrary, titles, f.Title, f.Year)
+	if len(out) > 0 {
+		olIDs := make([]string, len(out))
+		for i := range out {
+			out[i].Book.YearVerified = f.Year != nil && slices.Contains(out[i].Years, *f.Year)
+			olIDs[i] = out[i].OpenLibrary
+		}
+		// Fetch edition evidence for all candidate works in a single batched
+		// LATERAL query instead of up to 101 sequential round-trips per torrent.
+		aliases, err := tx.Query(ctx, `WITH target_works AS (
+ SELECT ord::int AS idx, ol_id FROM unnest($1::text[]) WITH ORDINALITY AS t(ol_id, ord)
+)
+SELECT tw.idx, ed.title, ed.year, ed.authors, ed.verified
+FROM target_works tw
+CROSS JOIN LATERAL (
+ WITH editions AS MATERIALIZED(
+  SELECT e.id,e.title,e.normalized,e.year,e.author_keys FROM aiosources.ol_editions e
+  WHERE e.work_keys && ARRAY(SELECT unnest(aiosources.ol_aliases(tw.ol_id)))
+  AND (e.normalized=ANY($2::text[]) OR e.normalized OPERATOR(public.%) $3 OR ($4::int IS NOT NULL AND e.year=$4)))
+ SELECT e.title,e.year,
+  ARRAY(SELECT name FROM aiosources.ol_authors WHERE id=ANY(ARRAY(SELECT aiosources.ol_resolve(key) FROM unnest(e.author_keys) key))) AS authors,
+  COALESCE(bool_or(e.year=$4) OVER(),FALSE) AS verified
+ FROM editions e ORDER BY (e.normalized=ANY($2::text[])) DESC,e.id LIMIT 101
+) ed`, olIDs, titles, f.Title, f.Year)
 		if err != nil {
 			return nil, false, databaseError("find book edition evidence", err)
 		}
 		for aliases.Next() {
+			var idx int
 			var title string
 			var year int
 			var authors []string
 			var verified bool
-			if err = aliases.Scan(&title, &year, &authors, &verified); err != nil {
+			if err = aliases.Scan(&idx, &title, &year, &authors, &verified); err != nil {
 				aliases.Close()
 				return nil, false, err
 			}
+			w := &out[idx-1]
 			if !slices.Contains(w.Titles, title) {
 				w.Titles = append(w.Titles, title)
 			}

@@ -42,11 +42,11 @@ func publicCatalogCredentialMessage(feature string) string {
 func (s *server) publicCatalogHandler(feature string, budget time.Duration, action publicCatalogAction) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.publicOriginAllowed() {
-			writeError(w, 404, publicCatalogDisabledMessage(feature))
+			writeError(w, http.StatusNotFound, publicCatalogDisabledMessage(feature))
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && !s.hasPublicOrigin(r) {
-			writeError(w, 403, "Request origin is not allowed")
+			writeError(w, http.StatusForbidden, "Request origin is not allowed")
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), budget)
@@ -63,7 +63,7 @@ func (s *server) publicCatalogHandler(feature string, budget time.Duration, acti
 			return
 		}
 		if !access.Enabled || !access.Allows(feature) {
-			writeError(w, 404, publicCatalogDisabledMessage(feature))
+			writeError(w, http.StatusNotFound, publicCatalogDisabledMessage(feature))
 			return
 		}
 		token, present, valid := optionalBearerCredential(r)
@@ -72,14 +72,14 @@ func (s *server) publicCatalogHandler(feature string, budget time.Duration, acti
 			visitor, err = s.options.AIOSource.PublicInstanceCatalog(ctx, s.auth.origin, feature)
 		} else {
 			if !present || !valid {
-				writeError(w, 401, publicCatalogCredentialMessage(feature))
+				writeError(w, http.StatusUnauthorized, publicCatalogCredentialMessage(feature))
 				return
 			}
 			visitor, err = s.options.AIOSource.OpenPublicInstallation(ctx, s.auth.origin, token)
 		}
 		if err != nil {
 			if errors.Is(err, aiosource.ErrAuth) {
-				writeError(w, 401, "Your saved service configuration is no longer available. Enter your keys again.")
+				writeError(w, http.StatusUnauthorized, "Your saved service configuration is no longer available. Enter your keys again.")
 			} else {
 				respondError(w, err)
 			}
@@ -99,11 +99,11 @@ func (s *server) publicCatalogHandler(feature string, budget time.Duration, acti
 			return
 		}
 		if !latest.Enabled || !latest.Allows(feature) {
-			writeError(w, 404, publicCatalogDisabledMessage(feature))
+			writeError(w, http.StatusNotFound, publicCatalogDisabledMessage(feature))
 			return
 		}
 		if latest.Generation != visitor.Generation {
-			writeError(w, 401, "Your saved service configuration is no longer available. Enter your keys again.")
+			writeError(w, http.StatusUnauthorized, "Your saved service configuration is no longer available. Enter your keys again.")
 			return
 		}
 		writeVisitorCatalogResult(w, result, actionErr)
@@ -184,7 +184,7 @@ func (s *server) registerVisitorCatalog(mux *http.ServeMux, prefix string, handl
 			ticketFeature = "search"
 			if visitor.Trusted != nil {
 				if !currentTrustedSession(r).User.Allows("search") {
-					writeError(w, 403, "This feature is not enabled for your account")
+					writeError(w, http.StatusForbidden, "This feature is not enabled for your account")
 					return nil, nil
 				}
 			} else {
@@ -193,14 +193,13 @@ func (s *server) registerVisitorCatalog(mux *http.ServeMux, prefix string, handl
 					return nil, err
 				}
 				if !access.Enabled || !access.SearchEnabled {
-					writeError(w, 404, publicCatalogDisabledMessage("search"))
+					writeError(w, http.StatusNotFound, publicCatalogDisabledMessage("search"))
 					return nil, nil
 				}
 			}
 		}
 		var input model.CatalogDownloadInput
-		r.Body = http.MaxBytesReader(w, r.Body, 16384)
-		if !decodeJSON(w, r, &input) {
+		if !decodeJSONWithLimit(w, r, &input, 16384) {
 			return nil, nil
 		}
 		result, err := s.options.AIOSource.PublicCatalogDownload(r.Context(), visitor, id, input)

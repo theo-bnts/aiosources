@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -86,21 +85,38 @@ ORDER BY c.changed_tx,c.kind||':'||c.identity LIMIT $8`, state.AuxLow, state.Aux
 	if more {
 		entries = entries[:limit]
 	}
-	bytes := 0
+	metaKeys := make([]string, 0, len(entries))
 	for _, e := range entries {
 		if e.kind == "metadata" {
+			metaKeys = append(metaKeys, e.key)
+		}
+	}
+	worksByKey := make(map[string]model.CatalogMetadata, len(metaKeys))
+	if len(metaKeys) > 0 {
+		workRows, err := tx.Query(ctx, `SELECT `+aioWorkColumns+`,w.updated_at FROM aiosources.aio_works w WHERE (w.media_type||':'||w.tmdb_id)=ANY($1::text[]) AND w.catalog_import_source=''`, metaKeys)
+		if err != nil {
+			return false, databaseError("read shared metadata works", err)
+		}
+		for workRows.Next() {
 			var updated time.Time
-			row := tx.QueryRow(ctx, `SELECT `+aioWorkColumns+`,w.updated_at FROM aiosources.aio_works w WHERE w.media_type=split_part($1,':',1) AND w.tmdb_id=split_part($1,':',2) AND w.catalog_import_source=''`, e.key)
-			w, err := scanAIOWork(row, &updated)
-			if err != nil {
-				if errors.Is(err, pgx.ErrNoRows) {
-					state.AuxAfter, state.AuxIdentity = e.tx, e.kind+":"+e.key
-					continue
-				}
-				return false, databaseError("read shared metadata work", err)
+			w, scanErr := scanAIOWork(workRows, &updated)
+			if scanErr != nil {
+				workRows.Close()
+				return false, databaseError("read shared metadata work", scanErr)
 			}
-			m := model.CatalogWork(w, updated)
-			if m.Valid(time.Now()) {
+			worksByKey[w.Type+":"+w.TMDB] = model.CatalogWork(w, updated)
+		}
+		if err = workRows.Err(); err != nil {
+			workRows.Close()
+			return false, databaseError("read shared metadata works", err)
+		}
+		workRows.Close()
+	}
+	bytes := 0
+	now := time.Now()
+	for _, e := range entries {
+		if e.kind == "metadata" {
+			if m, found := worksByKey[e.key]; found && m.Valid(now) {
 				data, _ := json.Marshal(m)
 				if bytes+len(data) > 6<<20 {
 					return true, nil

@@ -15,13 +15,22 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
+const defaultMaxJSONBodyBytes = 1 << 20
+
 func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) bool {
+	return decodeJSONWithLimit(w, r, destination, defaultMaxJSONBodyBytes)
+}
+
+func decodeJSONWithLimit(w http.ResponseWriter, r *http.Request, destination any, maxBytes int64) bool {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
 		writeError(w, http.StatusUnsupportedMediaType, "A JSON request is required")
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if maxBytes <= 0 {
+		maxBytes = defaultMaxJSONBodyBytes
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 	data, err := io.ReadAll(r.Body)
 	if err != nil || !utf8.Valid(data) {
 		writeError(w, http.StatusBadRequest, "Invalid or oversized JSON body")

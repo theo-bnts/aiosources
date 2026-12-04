@@ -40,11 +40,15 @@ func releaseBehavior(rec model.AIORecord, sourceName string) Behavior {
 // structured hints read by AIOStreams preserve metadata without wrapping a
 // debrid URL into another torrent playback request.
 func playbackStream(stream Stream, rec model.AIORecord, service string, cached *bool, file *model.AIOFile, playbackURL string) Stream {
+	return playbackStreamWithPack(stream, rec, ParseRelease(rec.Title).Pack, service, cached, file, playbackURL)
+}
+
+func playbackStreamWithPack(stream Stream, rec model.AIORecord, isPack bool, service string, cached *bool, file *model.AIOFile, playbackURL string) Stream {
 	stream.URL = playbackURL
 	stream.Hints.Service = service
 	stream.Hints.Cached = cached
 	stream.Hints.BingeGroup += "|" + service
-	if ParseRelease(rec.Title).Pack {
+	if isPack {
 		stream.Hints.Duration = 0
 	}
 	if file != nil {

@@ -1,6 +1,4 @@
 import {
-  ArrowClockwiseIcon,
-  CaretDownIcon,
   DatabaseIcon,
   ListIcon,
   ShieldCheckIcon,
@@ -14,29 +12,23 @@ import {
   navigationItems,
   navigationSections,
   publicNavigationGroups,
-  type NavigationGroup,
-  type NavigationItem,
 } from '@/components/navigation-config'
 import { SettingsSearch } from '@/components/settings-search'
 import { SettingsDestination } from '@/components/settings-destination'
 import {
-  Component,
   Suspense,
-  lazy,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type MouseEvent,
   type ReactNode,
 } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link, Outlet, useLocation, Navigate } from 'react-router-dom'
 import { UnsavedChangesScope, useDiscardChanges } from '@/lib/unsaved-changes'
 import { isPageTabNavigation } from '@/lib/page-tabs'
-import { prefetchRoute, schedulePrimaryRoutePrefetch } from '@/lib/route-prefetch'
+import { schedulePrimaryRoutePrefetch } from '@/lib/route-prefetch'
 import { usePublicCredential } from '@/lib/public-credentials'
 import { routes, visitorRoutes, type VisitorPrefix } from '@/lib/routes'
 
@@ -67,180 +59,25 @@ import {
   hasVisitorPersonalAnnounces,
   hasVisitorPersonalDebrid,
   resolveVisitorSection,
-  useSessionExpired,
-  useVisitorConfig,
-} from '@/components/public-connection-fields'
+} from '@/lib/public-types'
+import { useSessionExpired } from '@/lib/session-events'
+import { useVisitorConfig } from '@/components/public-connection-fields'
+import { PublicEntry, TrustedEntry } from '@/lib/route-prefetch'
 
-const PublicEntry = lazy(() =>
-  import('@/components/public-entry').then((module) => ({ default: module.PublicEntry })),
-)
-const TrustedEntry = lazy(() =>
-  import('@/components/trusted-entry').then((module) => ({ default: module.TrustedEntry })),
-)
-
-export class RootBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
-  state = { error: null as Error | null }
-  static getDerivedStateFromError(error: Error) {
-    return { error }
-  }
-  render() {
-    if (this.state.error)
-      return (
-        <main className="mx-auto max-w-xl space-y-5 px-6 py-24">
-          <h1 className="page-title">The console could not be displayed</h1>
-          <p className="page-description">
-            Reload the application. Data already saved on the server is not affected.
-          </p>
-          <ErrorNotice error={this.state.error} />
-          <Button onClick={() => window.location.reload()}>
-            <ArrowClockwiseIcon aria-hidden="true" />
-            Reload application
-          </Button>
-        </main>
-      )
-    return this.props.children
-  }
+export async function fetchSession({ signal }: { signal?: AbortSignal } = {}) {
+  const value = await api<Session>('/session', { signal })
+  setCSRF(value.csrf_token)
+  return value
 }
 
-const navigationStorageKey = 'aiosources.navigation.groups'
-const navigationLinkClassName =
-  'flex min-h-(--control-height) items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-[current=page]:bg-primary/10 aria-[current=page]:font-medium aria-[current=page]:text-primary'
-
-function AppNavigation({
-  groups = navigationGroups,
-  activeItem,
-  activeGroupId,
-  openGroups,
-  onToggle,
-  onNavigate,
-}: {
-  groups?: NavigationGroup[]
-  activeItem: NavigationItem | undefined
-  activeGroupId: string | undefined
-  openGroups: Record<string, boolean>
-  onToggle: (groupId: string) => void
-  onNavigate?: () => void
-}) {
-  const id = useId()
-  const navRef = useRef<HTMLElement>(null)
-  const activeGroupOpen = activeGroupId ? openGroups[activeGroupId] : true
-  const activeItemPath = activeItem?.to
-  useEffect(() => {
-    navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' })
-  }, [activeItemPath, activeGroupOpen])
-  const handleNavigate = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (
-      !event.defaultPrevented &&
-      event.button === 0 &&
-      !event.metaKey &&
-      !event.ctrlKey &&
-      !event.shiftKey &&
-      !event.altKey
-    ) {
-      onNavigate?.()
-    }
-  }
-  function navigationLink(item: NavigationItem) {
-    return (
-      <Link
-        key={item.to}
-        to={item.to}
-        aria-current={activeItem === item ? 'page' : undefined}
-        className={navigationLinkClassName}
-        onClick={handleNavigate}
-        onMouseEnter={() => prefetchRoute(item.to)}
-        onFocus={() => prefetchRoute(item.to)}
-        onPointerDown={() => prefetchRoute(item.to)}
-      >
-        <item.icon size={19} aria-hidden="true" className="shrink-0" />
-        {item.label}
-      </Link>
-    )
-  }
-  function navigationItem(item: NavigationItem): ReactNode {
-    if (!item.children?.length) return <li key={item.to}>{navigationLink(item)}</li>
-    const expanded = openGroups[item.to] ?? false
-    return (
-      <li key={item.to} className="space-y-1">
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-controls={`${id}-${item.to}`}
-          onClick={() => onToggle(item.to)}
-          className={`${navigationLinkClassName} w-full text-left`}
-        >
-          <item.icon size={19} aria-hidden="true" className="shrink-0" />
-          <span className="min-w-0 flex-1">{item.label}</span>
-          <CaretDownIcon
-            aria-hidden="true"
-            className={`size-3.5 shrink-0 transition-transform motion-reduce:transition-none ${expanded ? '' : '-rotate-90'}`}
-          />
-        </button>
-        <ul
-          id={`${id}-${item.to}`}
-          hidden={!expanded}
-          className="ml-5 space-y-0.5 border-l border-border pl-2"
-        >
-          {item.children.map(navigationItem)}
-        </ul>
-      </li>
-    )
-  }
-  return (
-    <nav
-      ref={navRef}
-      aria-label="Main navigation"
-      className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-3 py-3.5 [scrollbar-width:thin]"
-    >
-      {groups
-        .filter((group) => group.items.length > 0)
-        .map((group) =>
-          group.standalone ? (
-            navigationLink(group.items[0])
-          ) : (
-            <section
-              key={group.id}
-              className={`space-y-1 ${(openGroups[group.id] ?? group.defaultOpen) ? 'pb-2' : ''}`}
-            >
-              <h2>
-                <button
-                  type="button"
-                  aria-expanded={openGroups[group.id] ?? group.defaultOpen}
-                  aria-controls={`${id}-${group.id}`}
-                  onClick={() => onToggle(group.id)}
-                  className="flex min-h-(--control-height) w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-expanded:text-foreground"
-                >
-                  <group.icon size={19} aria-hidden="true" className="shrink-0" />
-                  <span className="min-w-0 flex-1">{group.label}</span>
-                  <CaretDownIcon
-                    aria-hidden="true"
-                    className={`size-3.5 shrink-0 transition-transform motion-reduce:transition-none ${(openGroups[group.id] ?? group.defaultOpen) ? '' : '-rotate-90'}`}
-                  />
-                </button>
-              </h2>
-              <ul
-                id={`${id}-${group.id}`}
-                hidden={!(openGroups[group.id] ?? group.defaultOpen)}
-                className="ml-5 space-y-0.5 border-l border-border pl-2"
-              >
-                {group.items.map(navigationItem)}
-              </ul>
-            </section>
-          ),
-        )}
-    </nav>
-  )
-}
+export { RootBoundary } from '@/components/shell/root-boundary'
+import { AppNavigation, navigationStorageKey } from '@/components/shell/app-navigation'
 
 export function SessionGate({ children }: { children: ReactNode }) {
   const location = useLocation()
   const session = useQuery({
     queryKey: ['session'],
-    queryFn: async ({ signal }) => {
-      const value = await api<Session>('/session', { signal })
-      setCSRF(value.csrf_token)
-      return value
-    },
+    queryFn: fetchSession,
     staleTime: 60_000,
     refetchInterval: AUTO_REFRESH_INTERVAL,
     retry: false,
@@ -324,6 +161,16 @@ function useLiveUpdates(enabled = true) {
     let timer: number | undefined
     let nextRefresh = 0
     let pendingWhileHidden = false
+    let pendingFullRefresh = false
+    const pendingKinds = new Set<string>()
+    const recordKind = (kind?: string) => {
+      if (!kind) {
+        pendingFullRefresh = true
+        pendingKinds.clear()
+      } else if (!pendingFullRefresh) {
+        pendingKinds.add(kind)
+      }
+    }
     const runRefresh = () => {
       timer = undefined
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
@@ -331,10 +178,14 @@ function useLiveUpdates(enabled = true) {
         return
       }
       pendingWhileHidden = false
+      const kinds = pendingFullRefresh ? undefined : [...pendingKinds]
+      pendingFullRefresh = false
+      pendingKinds.clear()
       nextRefresh = performance.now() + LIVE_REFRESH_INTERVAL()
-      void refreshLiveData()
+      void refreshLiveData(kinds)
     }
-    const queueRefresh = () => {
+    const queueRefresh = (kind?: string) => {
+      recordKind(kind)
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
         pendingWhileHidden = true
         return
@@ -343,7 +194,10 @@ function useLiveUpdates(enabled = true) {
         timer = window.setTimeout(runRefresh, Math.max(500, nextRefresh - performance.now()))
     }
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible' && pendingWhileHidden) queueRefresh()
+      if (document.visibilityState === 'visible' && pendingWhileHidden) {
+        if (timer === undefined)
+          timer = window.setTimeout(runRefresh, Math.max(500, nextRefresh - performance.now()))
+      }
     }
     document.addEventListener('visibilitychange', onVisibilityChange)
     const unsubscribe = subscribeLiveEvents({
@@ -351,6 +205,7 @@ function useLiveUpdates(enabled = true) {
       onError: () => {
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
           pendingWhileHidden = true
+          pendingFullRefresh = true
           return
         }
         void queryClient.invalidateQueries({ queryKey: ['session'] }, { cancelRefetch: false })

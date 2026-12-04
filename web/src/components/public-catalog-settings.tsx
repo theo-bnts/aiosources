@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { api, isRevisionConflict, queryClient, LIVE_REFRESH_INTERVAL } from '@/lib/api'
+import { api, isRevisionConflict, LIVE_REFRESH_INTERVAL, queryClient } from '@/lib/api'
 import { catalogEntitiesKey, catalogEntityKeys, type CatalogEntities } from '@/lib/catalog-types'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { CatalogDataControls, CatalogPublishedFields } from '@/components/catalog-data-controls'

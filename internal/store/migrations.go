@@ -68,6 +68,7 @@ var migrations = []struct {
 	{110, trendingAccessSchema},
 	{111, releaseAlertsSchema},
 	{112, stabilitySchema},
+	{113, performanceSchema},
 }
 
 // Older workers could advance the visible MusicBrainz snapshot before the
@@ -187,7 +188,11 @@ CREATE TABLE IF NOT EXISTS aiosources.schema_migrations(version INTEGER PRIMARY 
 			return databaseError("initialize trending access permission", err)
 		}
 	}
-	return databaseError("commit schema migration", tx.Commit(ctx))
+	if err := tx.Commit(ctx); err != nil {
+		return databaseError("commit schema migration", err)
+	}
+	s.invalidateConfigCaches()
+	return nil
 }
 
 // Verify the released 2.3 history once before replacing its obsolete entries by

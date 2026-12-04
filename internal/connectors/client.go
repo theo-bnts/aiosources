@@ -283,16 +283,9 @@ func (c *Client) DoPublic(ctx context.Context, request Request, allowedHosts []s
 	return c.do(ctx, request, target, client)
 }
 
-func (c *Client) containsSecret(text string) bool {
+func textContainsSecret(text string, values []string) bool {
 	if text == "" {
 		return false
-	}
-	values := []string{c.authValue, c.username, c.password}
-	for _, entries := range c.secretHeaders {
-		values = append(values, entries...)
-	}
-	for _, cookie := range c.jar.Cookies(c.origin) {
-		values = append(values, cookie.Value)
 	}
 	for _, value := range values {
 		if len(value) >= 7 && strings.EqualFold(value[:7], "Bearer ") {
@@ -306,6 +299,20 @@ func (c *Client) containsSecret(text string) bool {
 		}
 	}
 	return false
+}
+
+func (c *Client) containsSecret(text string) bool {
+	if text == "" {
+		return false
+	}
+	values := []string{c.authValue, c.username, c.password}
+	for _, entries := range c.secretHeaders {
+		values = append(values, entries...)
+	}
+	for _, cookie := range c.jar.Cookies(c.origin) {
+		values = append(values, cookie.Value)
+	}
+	return textContainsSecret(text, values)
 }
 
 func urlContains(target *url.URL, match func(string) bool) bool {
@@ -746,10 +753,6 @@ func transientHTTPStatus(status int) bool {
 		return true
 	}
 	return false
-}
-
-func transientRetryDelay(header http.Header, now time.Time, attempt int) time.Duration {
-	return sourceRetryDelay(model.DefaultSourceRetryPolicy(), header, now, attempt)
 }
 
 func (c *Client) transientRetryDelay(header http.Header, now time.Time, attempt int) time.Duration {

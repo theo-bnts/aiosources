@@ -22,7 +22,7 @@ func (s *server) registerTrustedUsers(mux *http.ServeMux) {
 			respondError(w, err)
 			return
 		}
-		writeJSON(w, 200, map[string]any{"items": items})
+		writeJSON(w, http.StatusOK, map[string]any{"items": items})
 	}))
 	save := s.auth.protect(func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
@@ -37,8 +37,7 @@ func (s *server) registerTrustedUsers(mux *http.ServeMux) {
 			UseInstanceDebrid    *bool  `json:"use_instance_debrid"`
 			UseInstanceAnnounces *bool  `json:"use_instance_announces"`
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 8192)
-		if !decodeJSON(w, r, &input) {
+		if !decodeJSONWithLimit(w, r, &input, 8192) {
 			return
 		}
 		input.ID = r.PathValue("id")
@@ -52,7 +51,7 @@ func (s *server) registerTrustedUsers(mux *http.ServeMux) {
 		input.TrustedUser.UseInstanceDebrid = boolOrDefault(input.UseInstanceDebrid, defaultEnabled)
 		input.TrustedUser.UseInstanceAnnounces = boolOrDefault(input.UseInstanceAnnounces, defaultEnabled)
 		if _, err := store.NormalizeTrustedEmail(input.Email); err != nil {
-			writeError(w, 422, "Enter a valid email address")
+			writeError(w, http.StatusUnprocessableEntity, "Enter a valid email address")
 			return
 		}
 		hash := ""
@@ -70,13 +69,13 @@ func (s *server) registerTrustedUsers(mux *http.ServeMux) {
 			}
 			input.Password = ""
 			if err != nil {
-				writeError(w, 422, "Use a password with at least 12 characters and at most 1024 bytes")
+				writeError(w, http.StatusUnprocessableEntity, "Use a password with at least 12 characters and at most 1024 bytes")
 				return
 			}
 		}
 		value, err := s.options.Store.SaveTrustedUser(r.Context(), input.TrustedUser, hash)
 		if errors.Is(err, store.ErrTrustedEmailConflict) {
-			writeError(w, 409, "An account already uses this email address")
+			writeError(w, http.StatusConflict, "An account already uses this email address")
 			return
 		}
 		if err != nil {
@@ -101,7 +100,7 @@ func (s *server) registerTrustedUsers(mux *http.ServeMux) {
 			respondError(w, err)
 			return
 		}
-		w.WriteHeader(204)
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	if s.options.AIOSource != nil {
 		mux.HandleFunc("GET /api/trusted/config", s.auth.protectTrusted("", s.trustedConfig))
@@ -161,7 +160,7 @@ func (s *server) enterConnection(w http.ResponseWriter, r *http.Request, trusted
 	release, _, _ := s.reserveTrusted()
 	if release == nil {
 		w.Header().Set("Retry-After", "1")
-		writeError(w, 429, "Too many active requests. Try again shortly.")
+		writeError(w, http.StatusTooManyRequests, "Too many active requests. Try again shortly.")
 		return nil, false
 	}
 	return release, true
@@ -196,7 +195,7 @@ func (s *server) trustedConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, 200, info)
+	writeJSON(w, http.StatusOK, info)
 }
 
 func (s *server) trustedConnection(w http.ResponseWriter, r *http.Request) {
@@ -207,12 +206,12 @@ func (s *server) trustedConnection(w http.ResponseWriter, r *http.Request) {
 		allowed = user.Allows("browse") || user.Allows("stremio") || user.Allows("torznab")
 	}
 	if !allowed {
-		writeError(w, 403, "This connection is not enabled for your account")
+		writeError(w, http.StatusForbidden, "This connection is not enabled for your account")
 		return
 	}
 	origin := s.connectionOrigin()
 	if origin == "" {
-		writeError(w, 422, "The administrator must configure the instance connection address")
+		writeError(w, http.StatusUnprocessableEntity, "The administrator must configure the instance connection address")
 		return
 	}
 	var input struct {
@@ -221,8 +220,7 @@ func (s *server) trustedConnection(w http.ResponseWriter, r *http.Request) {
 		Options     model.PublicTorznabOptions `json:"options"`
 		Catalog     model.PublicCatalogOptions `json:"catalog"`
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 16384)
-	if !decodeJSON(w, r, &input) {
+	if !decodeJSONWithLimit(w, r, &input, 16384) {
 		return
 	}
 	defer func() { clear(input.Services); clear(input.Announces) }()
@@ -271,10 +269,10 @@ func (s *server) trustedConnection(w http.ResponseWriter, r *http.Request) {
 		}
 		result["url"], result["password"] = origin+"/trusted/catalogs/"+configuration, token
 	default:
-		writeError(w, 422, "Invalid connection type")
+		writeError(w, http.StatusUnprocessableEntity, "Invalid connection type")
 		return
 	}
-	writeJSON(w, 200, result)
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (s *server) trustedCatalogHandler(feature string, budget time.Duration, action publicCatalogAction) http.HandlerFunc {
@@ -318,14 +316,14 @@ func (s *server) trustedCatalogHandler(feature string, budget time.Duration, act
 		user, e := s.options.Store.TrustedUser(ctx, grant)
 		if e != nil {
 			if errors.Is(e, store.ErrAuthentication) {
-				writeError(w, 401, "Your account changed. Sign in again.")
+				writeError(w, http.StatusUnauthorized, "Your account changed. Sign in again.")
 			} else {
 				respondError(w, e)
 			}
 			return
 		}
 		if !user.Allows(feature) {
-			writeError(w, 403, "This feature is not enabled for your account")
+			writeError(w, http.StatusForbidden, "This feature is not enabled for your account")
 			return
 		}
 		writeVisitorCatalogResult(w, result, err)

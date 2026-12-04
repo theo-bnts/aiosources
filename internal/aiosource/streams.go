@@ -60,7 +60,7 @@ func quality(title string) string {
 	}
 	return strings.Join(out, " ")
 }
-func baseStream(rec model.AIORecord, r Resource, sourceName string) Stream {
+func rawBaseStream(rec model.AIORecord, r Resource, sourceName string) Stream {
 	if strings.TrimSpace(sourceName) == "" {
 		sourceName = rec.Provider
 	}
@@ -69,7 +69,10 @@ func baseStream(rec model.AIORecord, r Resource, sourceName string) Stream {
 	hints := releaseBehavior(rec, sourceName)
 	hints.BingeGroup = streamBingeGroup(rec, r, q, languages)
 	hints.NotWebReady = true
-	return formatStream(Stream{InfoHash: rec.Hash, Hints: hints}, rec)
+	return Stream{InfoHash: rec.Hash, Hints: hints}
+}
+func baseStream(rec model.AIORecord, r Resource, sourceName string) Stream {
+	return formatStream(rawBaseStream(rec, r, sourceName), rec)
 }
 func (s *Service) Streams(ctx context.Context, base, token, mediaType, id string) (streams []Stream, streamErr error) {
 	return s.streams(ctx, base, token, mediaType, id, nil)
@@ -109,9 +112,9 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 		}
 		s.saveStremioHistory(history)
 	}()
-	recordResult := func(rec model.AIORecord, item Stream, service, cache string) {
+	recordResult := func(rec model.AIORecord, baseRank resultRank, item Stream, service, cache string) {
 		history.Results = append(history.Results, model.StremioResult{Name: item.Name, Provider: rec.Provider, ProviderName: names[rec.Provider], SourceID: rec.SourceID, Title: item.Title, Service: service, Cache: cache, Filename: item.Hints.Filename, Size: max(0, item.Hints.Size)})
-		rank := recordRank(rec, names[rec.Provider], sortingLanguage(preferences))
+		rank := baseRank
 		rank.size = item.Hints.Size
 		rank.identity += ":" + service
 		if item.Hints.Cached != nil {
@@ -119,6 +122,8 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 			if *item.Hints.Cached {
 				rank.cached = 2
 			}
+		} else {
+			rank.cached = 1
 		}
 		ranks = append(ranks, rank)
 	}
@@ -142,7 +147,7 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 		return []Stream{}, nil
 	}
 	history.Matched = len(rows)
-	c, err := s.DB.AIOConfig(ctx)
+	c, err := s.DB.AIOConfigCached(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -153,6 +158,7 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 	defer clear(announces)
 	eligible := []model.AIORecord{}
 	hashes := []string{}
+	packs := make(map[string]bool, len(rows))
 	for _, rec := range rows {
 		if !AllowsInstallation(preferences, rec.Provider, "", mediaType) {
 			continue
@@ -161,7 +167,8 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 			history.InvalidHash++
 			continue
 		}
-		if !MatchesEpisode(rec, ParseRelease(rec.Title), r) {
+		parsed := ParseRelease(rec.Title)
+		if !MatchesEpisode(rec, parsed, r) {
 			history.WrongEpisode++
 			continue
 		}
@@ -171,6 +178,9 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 		}
 		eligible = append(eligible, rec)
 		hashes = append(hashes, rec.Hash)
+		if parsed.Pack {
+			packs[rec.Provider+":"+rec.SourceID] = true
+		}
 	}
 	history.Eligible = len(eligible)
 	if len(eligible) == 0 {
@@ -250,9 +260,10 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 	}
 	out := []Stream{}
 	for _, rec := range eligible {
-		displayRecord := rec
+		recKey := rec.Provider + ":" + rec.SourceID
+		baseRank := keys[recKey]
 		sourceName := names[rec.Provider]
-		stream := baseStream(displayRecord, r, sourceName)
+		stream := rawBaseStream(rec, r, sourceName)
 		if visitor == nil && len(availability) == 0 {
 			if !AllowsInstallation(preferences, "", "direct", mediaType) || preferences.CachedOnly {
 				continue
@@ -269,10 +280,12 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 				stream.URL = magnet
 				stream.Sources = sources
 			}
+			stream = formatStream(stream, rec)
 			out = append(out, stream)
-			recordResult(rec, stream, "direct", "direct")
+			recordResult(rec, baseRank, stream, "direct", "direct")
 			continue
 		}
+		isPack := packs[recKey]
 		for _, service := range model.DebridServices() {
 			states, enabled := availability[service]
 			if !enabled {
@@ -343,7 +356,7 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 			if hasFile {
 				file = &selected
 			}
-			item := playbackStream(stream, rec, service, cached, file, strings.TrimRight(base, "/")+"/"+strings.Join(segments, "/"))
+			item := playbackStreamWithPack(stream, rec, isPack, service, cached, file, strings.TrimRight(base, "/")+"/"+strings.Join(segments, "/"))
 			out = append(out, item)
 			cache := "unknown"
 			if known {
@@ -352,7 +365,7 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 					cache = "cached"
 				}
 			}
-			recordResult(rec, item, service, cache)
+			recordResult(rec, baseRank, item, service, cache)
 		}
 	}
 	return out, nil
@@ -434,21 +447,16 @@ func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sou
 		}
 		allowed = row.Provider == provider && row.SourceID == sourceID && row.Fingerprint == rec.Fingerprint
 	} else {
-		rows, e := s.DB.AIOStreams(life, r.Kind, r.ID, mediaType)
+		var e error
+		allowed, e = s.DB.AIOTorrentMatchesResource(life, provider, sourceID, r.Kind, r.ID, mediaType)
 		if e != nil {
 			return "", e
-		}
-		for _, row := range rows {
-			if row.Provider == provider && row.SourceID == sourceID {
-				allowed = true
-				break
-			}
 		}
 	}
 	if !allowed {
 		return "", model.ErrNotFound
 	}
-	c, err := s.DB.AIOConfig(life)
+	c, err := s.DB.AIOConfigCached(life)
 	if err != nil {
 		return "", err
 	}

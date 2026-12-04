@@ -32,6 +32,10 @@ const (
 
 type Store struct {
 	runtime         runtimeSettingsCache
+	aioConfigCache  ttlCache[model.AIOConfig]
+	publicCache     ttlCache[model.PublicAccess]
+	networkCache    ttlCache[model.NetworkSettings]
+	retentionCache  ttlCache[model.StorageRetentionSettings]
 	pool            *pgxpool.Pool
 	backgroundPool  *pgxpool.Pool
 	collectionPool  *pgxpool.Pool
@@ -100,6 +104,15 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 	}
 	if config.ConnConfig.ConnectTimeout == 0 {
 		config.ConnConfig.ConnectTimeout = 10 * time.Second
+	}
+	if config.MaxConnLifetime == 0 {
+		config.MaxConnLifetime = 30 * time.Minute
+	}
+	if config.MaxConnIdleTime == 0 {
+		config.MaxConnIdleTime = 5 * time.Minute
+	}
+	if config.HealthCheckPeriod == 0 {
+		config.HealthCheckPeriod = time.Minute
 	}
 	// Extensions may live beside the application tables, especially when the
 	// original database role and schema shared a name. Keep them resolvable after
@@ -201,13 +214,9 @@ func beginBackgroundReadTx(ctx context.Context, pool *pgxpool.Pool, op string) (
 	if err != nil {
 		return nil, databaseError("begin "+op, err)
 	}
-	if _, err := tx.Exec(ctx, `SET LOCAL max_parallel_workers_per_gather = 0`); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT set_config('max_parallel_workers_per_gather','0',true), set_config('statement_timeout','180s',true)`); err != nil {
 		rollback(tx)
-		return nil, databaseError("configure "+op+" parallelism", err)
-	}
-	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = '180s'`); err != nil {
-		rollback(tx)
-		return nil, databaseError("configure "+op+" timeout", err)
+		return nil, databaseError("configure "+op, err)
 	}
 	return tx, nil
 }
@@ -257,8 +266,16 @@ func (s *Store) ResetPools() {
 	if s.collectionPool != nil {
 		s.collectionPool.Reset()
 	}
-	s.invalidateRuntimeSettings()
+	s.invalidateConfigCaches()
 	s.invalidateDecisionCounts()
+}
+
+func (s *Store) invalidateConfigCaches() {
+	s.invalidateRuntimeSettings()
+	s.aioConfigCache.invalidate()
+	s.publicCache.invalidate()
+	s.networkCache.invalidate()
+	s.retentionCache.invalidate()
 }
 
 func (s *Store) Close() {

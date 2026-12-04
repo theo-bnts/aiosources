@@ -28,8 +28,7 @@ func (s *server) registerPublicTorznab(mux *http.ServeMux) {
 			RemoveAnnounces []string                   `json:"remove_announces"`
 		}
 		defer func() { clear(input.Announces) }()
-		r.Body = http.MaxBytesReader(w, r.Body, 2*aiosource.MaxPublicInstallationSize)
-		if !decodeJSON(w, r, &input) {
+		if !decodeJSONWithLimit(w, r, &input, 2*aiosource.MaxPublicInstallationSize) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -43,10 +42,10 @@ func (s *server) registerPublicTorznab(mux *http.ServeMux) {
 		key, err := s.options.AIOSource.CreatePublicTorznab(ctx, s.auth.origin, input.Options, saved.Announces)
 		if err != nil {
 			if errors.Is(err, model.ErrNotFound) {
-				writeError(w, 404, "Public Torznab is disabled")
+				writeError(w, http.StatusNotFound, "Public Torznab is disabled")
 				return
 			}
-			writeError(w, 400, "Check public Torznab access, filters and your complete announce URLs. Shorten optional URLs if the configuration is too large.")
+			writeError(w, http.StatusBadRequest, "Check public Torznab access, filters and your complete announce URLs. Shorten optional URLs if the configuration is too large.")
 			return
 		}
 		credential, err := s.options.AIOSource.PublicBrowserCredential(ctx, s.auth.origin, saved)
@@ -54,7 +53,7 @@ func (s *server) registerPublicTorznab(mux *http.ServeMux) {
 			publicCredentialError(w, err)
 			return
 		}
-		writeJSON(w, 200, struct {
+		writeJSON(w, http.StatusOK, struct {
 			aiosource.PublicBrowserCredential
 			URL    string `json:"url"`
 			APIKey string `json:"api_key"`

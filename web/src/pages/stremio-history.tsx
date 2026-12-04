@@ -17,7 +17,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 
-import { api, params, AUTO_REFRESH_INTERVAL, LIVE_REFRESH_INTERVAL } from '@/lib/api'
+import { api, params, AUTO_REFRESH_INTERVAL } from '@/lib/api'
 import { useSourceNames } from '@/lib/source-names'
 import { number, bytes, percentage, useDate } from '@/lib/format'
 import { useURLPagination } from '@/lib/pagination'
@@ -88,7 +88,7 @@ export function StremioStatisticsPage() {
   const query = useQuery({
     queryKey: ['stremio-statistics'],
     queryFn: ({ signal }) => api<StremioStatistics>('/stremio/statistics', { signal }),
-    refetchInterval: LIVE_REFRESH_INTERVAL,
+    refetchInterval: AUTO_REFRESH_INTERVAL,
   })
   return (
     <div className="page">
@@ -155,15 +155,15 @@ export function StremioStatisticsPage() {
 }
 
 export function StremioHistoryPage() {
-  const date = useDate(),
-    listState = useListViewState()
+  const date = useDate()
+  const listState = useListViewState()
   const [search, setSearch] = useViewSearchParams()
-  const q = search.get('q') ?? '',
-    status = search.get('status') ?? '',
-    origin = search.get('origin') ?? '',
-    kind = search.get('kind') ?? ''
-  const pagination = useURLPagination(),
-    { limit, offset } = pagination
+  const q = search.get('q') ?? ''
+  const status = search.get('status') ?? ''
+  const origin = search.get('origin') ?? ''
+  const kind = search.get('kind') ?? ''
+  const pagination = useURLPagination()
+  const { limit, offset } = pagination
   const query = useQuery({
     queryKey: ['stremio-requests', { q, status, origin, kind, limit, offset }],
     queryFn: ({ signal }) =>
@@ -173,7 +173,7 @@ export function StremioHistoryPage() {
           signal,
         },
       ),
-    refetchInterval: LIVE_REFRESH_INTERVAL,
+    refetchInterval: AUTO_REFRESH_INTERVAL,
     placeholderData: keepPreviousData,
   })
   const formRef = useRef<HTMLFormElement>(null)
@@ -443,7 +443,7 @@ export function StremioRequestPage() {
                   </dl>
 
                   {item.outcome === 'empty' && (
-                    <p className="notice notice-warning">
+                    <p role="status" className="notice notice-warning">
                       {item.matched === 0
                         ? 'No current identification was published for this resource.'
                         : (item.language_excluded ?? 0) > 0
@@ -454,7 +454,7 @@ export function StremioRequestPage() {
                     </p>
                   )}
                   {item.outcome === 'failed' && (
-                    <p className="notice notice-error">
+                    <p role="alert" className="notice notice-error">
                       The request could not complete. Check the related service entries in Logs.
                     </p>
                   )}
@@ -533,7 +533,10 @@ export function StremioRequestPage() {
                     />
                   )}
                   {item.truncated && (
-                    <div className="notice notice-warning flex flex-wrap items-center gap-1.5">
+                    <div
+                      role="status"
+                      className="notice notice-warning flex flex-wrap items-center gap-1.5"
+                    >
                       <p>Result details limited. The total count is complete.</p>
                       <InfoTip label="Result details">
                         Result details were limited by the retention settings or the per-request

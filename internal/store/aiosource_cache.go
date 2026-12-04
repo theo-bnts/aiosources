@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/jackc/pgx/v5"
-	"github.com/theo-bnts/aiosources/internal/model"
+	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 func (s *Store) AIOResource(ctx context.Context, service, account, key string) (model.AIOResource, bool, error) {
@@ -86,6 +89,45 @@ INSERT INTO aiosources.aio_availability(service,account,hash,cached,checked_at,f
 		return s.SaveSharedAvailability(ctx, service, v)
 	}
 	return nil
+}
+
+// SaveAIOAvailabilityBatch persists a batch of availability observations in one
+// transaction using pgx.Batch instead of N sequential round-trips.
+func (s *Store) SaveAIOAvailabilityBatch(ctx context.Context, service, account string, items []model.AIOAvailability) error {
+	if len(items) == 0 {
+		return nil
+	}
+	if len(items) == 1 {
+		return s.SaveAIOAvailability(ctx, service, account, items[0])
+	}
+	if service == "" || account == "" {
+		return model.ErrInvalid
+	}
+	const accountSQL = `WITH generation AS MATERIALIZED(SELECT 1 FROM aiosources.aio_cache_state WHERE singleton AND cache_generation=$7 FOR SHARE)
+INSERT INTO aiosources.aio_availability(service,account,hash,cached,checked_at,files) SELECT $1,$2,$3,$4,$5,$6 FROM generation ON CONFLICT(service,account,hash) DO UPDATE SET cached=EXCLUDED.cached,checked_at=EXCLUDED.checked_at,files=EXCLUDED.files WHERE aiosources.aio_availability.checked_at<=EXCLUDED.checked_at`
+	const sharedSQL = `WITH generation AS MATERIALIZED(SELECT 1 FROM aiosources.aio_cache_state WHERE singleton AND cache_generation=$6 FOR SHARE)
+INSERT INTO aiosources.aio_shared_availability(service,hash,cached,checked_at,files) SELECT $1,$2,$3,$4,$5 FROM generation ON CONFLICT(service,hash) DO UPDATE SET cached=EXCLUDED.cached,checked_at=EXCLUDED.checked_at,files=EXCLUDED.files,catalog_import_source='' WHERE aiosources.aio_shared_availability.catalog_import_source<>'' OR aiosources.aio_shared_availability.checked_at<=EXCLUDED.checked_at`
+
+	var batch pgx.Batch
+	for _, v := range items {
+		if v.Hash == "" || len(v.Hash) > 128 {
+			return model.ErrInvalid
+		}
+		if v.Shareable && (!model.IsDebridService(service) || !sharedHashRE.MatchString(v.Hash) || v.CheckedAt.IsZero()) {
+			return model.ErrInvalid
+		}
+		b, err := marshalAvailabilityFiles(v.Files)
+		if err != nil {
+			return err
+		}
+		batch.Queue(accountSQL, service, account, v.Hash, v.Cached, v.CheckedAt, b, v.Generation)
+		if v.Shareable {
+			batch.Queue(sharedSQL, service, strings.ToLower(v.Hash), v.Cached, v.CheckedAt, b, v.Generation)
+		}
+	}
+	return withTx(ctx, s.pool, "save availability batch", func(tx pgx.Tx) error {
+		return execBatch(ctx, tx, &batch, "save availability batch")
+	})
 }
 
 func (s *Store) ForgetAIOAvailability(ctx context.Context, service, account, hash string, observed time.Time) error {

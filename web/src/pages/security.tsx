@@ -6,7 +6,7 @@ import { useDate } from '@/lib/format'
 import type { Items } from '@/lib/types'
 import type { AdminSession } from '@/lib/security-types'
 import { PublicRequestLimitsPanel } from '@/components/public-request-limits'
-import SecretsPage from '@/pages/secrets'
+import { SecretsManager } from '@/components/secrets/secrets-manager'
 import { PageActions } from '@/components/page-actions'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -31,10 +31,10 @@ import {
 
 export function SecuritySecretsPage() {
   return (
-    <div className="page [&_.page]:p-0">
+    <div className="page">
       <PageHeaderVisibility.Provider value={{ title: false, description: false }}>
         <section id="secrets" aria-label="Secrets" className="min-w-0 scroll-mt-20">
-          <SecretsPage />
+          <SecretsManager embedded />
         </section>
       </PageHeaderVisibility.Provider>
     </div>

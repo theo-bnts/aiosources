@@ -398,7 +398,7 @@ func TestTransientRetryBackoffAndRetryAfter(t *testing.T) {
 	} {
 		t.Run(fmt.Sprintf("%s/attempt%d", test.header, test.attempt), func(t *testing.T) {
 			header := http.Header{"Retry-After": {test.header}}
-			if delay := transientRetryDelay(header, now, test.attempt); delay != test.delay {
+			if delay := sourceRetryDelay(model.DefaultSourceRetryPolicy(), header, now, test.attempt); delay != test.delay {
 				t.Fatalf("retry deadline violated backoff/server policy: delay=%v want=%v", delay, test.delay)
 			}
 		})

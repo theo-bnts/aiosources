@@ -10,10 +10,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 )
@@ -22,10 +24,52 @@ import (
 // cannot redirect subsequent operations. All cooperating processes serialize
 // reads and mutations with an advisory lock in that same directory.
 type Registry struct {
-	mu       sync.Mutex
-	root     *os.Root
-	lock     *os.File
-	validate func(model.Provider) error
+	mu        sync.Mutex
+	root      *os.Root
+	lock      *os.File
+	validate  func(model.Provider) error
+	fileCache map[string]cachedDefinition
+}
+
+type fileSignature struct {
+	dev     uint64
+	ino     uint64
+	nlink   uint64
+	size    int64
+	modNano int64
+	mode    os.FileMode
+}
+
+type cachedDefinition struct {
+	sig          fileSignature
+	trustedFresh bool
+	item         definition
+}
+
+func statSignature(info os.FileInfo) (fileSignature, bool) {
+	if !privateRegular(info) {
+		return fileSignature{}, false
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fileSignature{}, false
+	}
+	return fileSignature{
+		dev:     uint64(stat.Dev),
+		ino:     uint64(stat.Ino),
+		nlink:   uint64(stat.Nlink),
+		size:    info.Size(),
+		modNano: info.ModTime().UnixNano(),
+		mode:    info.Mode(),
+	}, true
+}
+
+func cloneDefinition(item definition) definition {
+	item.document.Issues = slices.Clone(item.document.Issues)
+	if item.document.Issues == nil {
+		item.document.Issues = []string{}
+	}
+	return item
 }
 
 type definition struct {
@@ -60,7 +104,7 @@ func New(dir string, validate func(model.Provider) error) (*Registry, error) {
 		root.Close()
 		return nil, err
 	}
-	return &Registry{root: root, lock: lock, validate: validate}, nil
+	return &Registry{root: root, lock: lock, validate: validate, fileCache: make(map[string]cachedDefinition)}, nil
 }
 
 func openLock(root *os.Root) (*os.File, error) {
@@ -105,13 +149,21 @@ func (r *Registry) Close() error {
 }
 
 func (r *Registry) acquire() error {
+	return r.acquireLock(syscall.LOCK_EX)
+}
+
+func (r *Registry) acquireShared() error {
+	return r.acquireLock(syscall.LOCK_SH)
+}
+
+func (r *Registry) acquireLock(mode int) error {
 	r.mu.Lock()
 	if r.root == nil {
 		r.mu.Unlock()
 		return fmt.Errorf("provider registry is closed")
 	}
 	for {
-		err := syscall.Flock(int(r.lock.Fd()), syscall.LOCK_EX)
+		err := syscall.Flock(int(r.lock.Fd()), mode)
 		if errors.Is(err, syscall.EINTR) {
 			continue
 		}
@@ -142,7 +194,7 @@ func (r *Registry) release() {
 }
 
 func (r *Registry) List() ([]model.ProviderSummary, error) {
-	if err := r.acquire(); err != nil {
+	if err := r.acquireShared(); err != nil {
 		return nil, err
 	}
 	defer r.release()
@@ -188,7 +240,7 @@ func (r *Registry) Get(id string) (model.ProviderDocument, error) {
 	if !ValidID(id) {
 		return model.ProviderDocument{}, fmt.Errorf("%w: unsafe provider id", model.ErrInvalid)
 	}
-	if err := r.acquire(); err != nil {
+	if err := r.acquireShared(); err != nil {
 		return model.ProviderDocument{}, err
 	}
 	defer r.release()
@@ -271,9 +323,31 @@ func (r *Registry) Save(id, raw, expectedRevision string) (model.ProviderDocumen
 	if err := r.atomicWrite(name, data, expectedRevision); err != nil {
 		return model.ProviderDocument{}, err
 	}
-	return model.ProviderDocument{
+	doc := model.ProviderDocument{
 		Provider: *validation.Provider, JSON: raw, Revision: revision(data), Issues: []string{},
-	}, nil
+	}
+	if info, statErr := r.root.Lstat(name); statErr == nil {
+		if sig, ok := statSignature(info); ok {
+			if r.fileCache == nil {
+				r.fileCache = make(map[string]cachedDefinition)
+			}
+			r.fileCache[name] = cachedDefinition{
+				sig:          sig,
+				trustedFresh: true,
+				item: definition{
+					name:     name,
+					key:      validation.ID,
+					document: cloneDefinition(definition{document: doc}).document,
+					readable: true,
+				},
+			}
+		} else {
+			delete(r.fileCache, name)
+		}
+	} else {
+		delete(r.fileCache, name)
+	}
+	return doc, nil
 }
 
 // Delete keeps the mutation lock through the optional admission guard and removal.
@@ -327,6 +401,7 @@ func (r *Registry) DeleteWithCleanup(id, expectedRevision string, cleanup func(f
 			if err := r.root.Remove(entry.name); err != nil {
 				return fmt.Errorf("cannot remove provider definition")
 			}
+			delete(r.fileCache, entry.name)
 			removed = true
 			return r.syncDirectory()
 		}
@@ -362,14 +437,31 @@ func (r *Registry) scan() ([]definition, error) {
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	definitions := make([]definition, 0, len(entries))
 	claims := make(map[string]int)
+	seen := make(map[string]struct{}, len(entries))
+	if r.fileCache == nil {
+		r.fileCache = make(map[string]cachedDefinition)
+	}
+	freshCutoff := time.Now().Add(-2 * time.Second).UnixNano()
 	for _, entry := range entries {
 		name := entry.Name()
 		if !definitionFilename(name) {
 			continue
 		}
+		seen[name] = struct{}{}
+		if info, statErr := r.root.Lstat(name); statErr == nil {
+			if sig, ok := statSignature(info); ok {
+				if cached, found := r.fileCache[name]; found && cached.sig == sig && (cached.trustedFresh || sig.modNano < freshCutoff) {
+					item := cloneDefinition(cached.item)
+					claims[item.key]++
+					definitions = append(definitions, item)
+					continue
+				}
+			}
+		}
 		item := definition{name: name, document: model.ProviderDocument{Issues: []string{}}}
-		raw, err := r.readDefinition(name)
+		raw, sig, err := r.readDefinitionWithSig(name)
 		if err != nil {
+			delete(r.fileCache, name)
 			item.document.Issues = append(item.document.Issues, "definition must be a readable regular file without symlinks or hard links")
 		} else {
 			item.readable = true
@@ -394,8 +486,16 @@ func (r *Registry) scan() ([]definition, error) {
 				item.key = repairID(name, 0)
 			}
 		}
+		if item.readable {
+			r.fileCache[name] = cachedDefinition{sig: sig, item: cloneDefinition(item)}
+		}
 		claims[item.key]++
 		definitions = append(definitions, item)
+	}
+	for cachedName := range r.fileCache {
+		if _, ok := seen[cachedName]; !ok {
+			delete(r.fileCache, cachedName)
+		}
 	}
 	used := make(map[string]bool, len(definitions))
 	for i := range definitions {
@@ -457,18 +557,23 @@ func privateRegular(info os.FileInfo) bool {
 }
 
 func (r *Registry) readDefinition(name string) ([]byte, error) {
+	raw, _, err := r.readDefinitionWithSig(name)
+	return raw, err
+}
+
+func (r *Registry) readDefinitionWithSig(name string) ([]byte, fileSignature, error) {
 	info, err := r.root.Lstat(name)
 	if err != nil || !privateRegular(info) {
-		return nil, fmt.Errorf("unsafe provider file")
+		return nil, fileSignature{}, fmt.Errorf("unsafe provider file")
 	}
 	file, err := r.root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return nil, err
+		return nil, fileSignature{}, err
 	}
 	defer file.Close()
 	opened, err := file.Stat()
 	if err != nil || !privateRegular(opened) || !os.SameFile(info, opened) {
-		return nil, fmt.Errorf("provider file changed while opening it")
+		return nil, fileSignature{}, fmt.Errorf("provider file changed while opening it")
 	}
 	// Existing invalid files are returned byte-for-byte for repair, including
 	// oversized ones up to a hard memory-safety ceiling. The 128 KiB submission
@@ -476,16 +581,20 @@ func (r *Registry) readDefinition(name string) ([]byte, error) {
 	const maxReadableDocumentBytes = 2 << 20
 	raw, err := io.ReadAll(io.LimitReader(file, maxReadableDocumentBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, fileSignature{}, err
 	}
 	if len(raw) > maxReadableDocumentBytes {
-		return nil, fmt.Errorf("provider file exceeds the maximum readable size")
+		return nil, fileSignature{}, fmt.Errorf("provider file exceeds the maximum readable size")
 	}
 	after, err := r.root.Lstat(name)
 	if err != nil || !privateRegular(after) || !os.SameFile(opened, after) || after.Size() != int64(len(raw)) || !after.ModTime().Equal(opened.ModTime()) {
-		return nil, fmt.Errorf("provider file changed while reading it")
+		return nil, fileSignature{}, fmt.Errorf("provider file changed while reading it")
 	}
-	return raw, nil
+	sig, ok := statSignature(after)
+	if !ok {
+		return nil, fileSignature{}, fmt.Errorf("unsafe provider file")
+	}
+	return raw, sig, nil
 }
 
 func (r *Registry) atomicWrite(name string, raw []byte, expectedRevision string) error {

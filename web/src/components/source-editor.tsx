@@ -11,7 +11,7 @@ import {
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 
-import { CodeEditor } from '@/components/code-editor'
+import { CodeEditor } from '@/components/lazy-code-editor'
 import { SourceEditorContext } from '@/components/source-editor-fields'
 import { CollectionSettings } from '@/components/source-editor/collection-stage'
 import {

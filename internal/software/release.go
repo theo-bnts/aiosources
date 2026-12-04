@@ -234,7 +234,7 @@ func ParseRecord(r model.AIORecord) Release {
 	out.Version = strings.TrimSpace(h.Version)
 	var ccYear string
 	if m := swCCYearRE.FindStringSubmatch(rawTitle); len(m) > 1 {
-		ccYear = strings.Join(strings.Fields(strings.NewReplacer(".", " ", "_", " ", "-", " ").Replace(m[1])), " ")
+		ccYear = strings.Join(strings.Fields(swSepToSpace.Replace(m[1])), " ")
 	}
 	if out.Version == "" {
 		if m := swVersionRE.FindStringSubmatch(rawTitle); len(m) > 4 {
@@ -280,14 +280,25 @@ func ParseRecord(r model.AIORecord) Release {
 	return out
 }
 
-func isExcludedCategoryName(low string) bool {
-	excluded := []string{
+var (
+	swSepToSpace   = strings.NewReplacer(".", " ", "_", " ", "-", " ")
+	swCompactStrip = strings.NewReplacer("_", "", "-", "", " ", "")
+	swExcludedCats = []string{
 		"pc-games", "pc games", "pc/games", "games", "game", "jeux", "console", "playstation", "xbox", "nintendo",
 		"movies", "movie", "films", "film", "tv", "series", "anime",
 		"music", "musique", "audio/mp3", "audio/lossless", "flac", "mp3",
 		"audiobook", "livre audio", "ebook", "e-book", "books", "book", "comics", "manga",
 	}
-	for _, token := range excluded {
+	swExactCats = map[string]struct{}{
+		"software": {}, "softwares": {}, "logiciel": {}, "logiciels": {}, "app": {}, "apps": {}, "application": {}, "applications": {},
+		"0day": {}, "pc 0day": {}, "pc iso": {}, "pc mac": {}, "pc": {}, "mac": {}, "macos": {}, "mobile": {}, "mobile ios": {}, "mobile android": {},
+		"mobile other": {}, "android": {}, "ios": {}, "apk": {}, "ipa": {}, "utilitaire": {}, "utilitaires": {}, "os": {}, "operating system": {},
+		"operating systems": {}, "systeme": {}, "systemes": {}, "plugins": {}, "vst": {},
+	}
+)
+
+func isExcludedCategoryName(low string) bool {
+	for _, token := range swExcludedCats {
 		if low == token || strings.Contains(low, token) {
 			return true
 		}
@@ -300,13 +311,7 @@ func isSoftwareCategoryName(name string) bool {
 	if n == "" {
 		return false
 	}
-	exact := []string{
-		"software", "softwares", "logiciel", "logiciels", "app", "apps", "application", "applications",
-		"0day", "pc 0day", "pc iso", "pc mac", "pc", "mac", "macos", "mobile", "mobile ios", "mobile android",
-		"mobile other", "android", "ios", "apk", "ipa", "utilitaire", "utilitaires", "os", "operating system",
-		"operating systems", "systeme", "systemes", "plugins", "vst",
-	}
-	if slices.Contains(exact, n) {
+	if _, ok := swExactCats[n]; ok {
 		return true
 	}
 	return strings.Contains(n, "software") || strings.Contains(n, "logiciel") || strings.Contains(n, "application")
@@ -318,7 +323,7 @@ func hasWindowsHint(raw string) bool {
 }
 
 func normalizeArch(raw string) string {
-	low := strings.ToLower(strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.TrimSpace(raw)))
+	low := strings.ToLower(swCompactStrip.Replace(strings.TrimSpace(raw)))
 	switch low {
 	case "x8664", "amd64", "x64", "win64", "64bit":
 		return "x64"
@@ -334,7 +339,7 @@ func normalizeArch(raw string) string {
 }
 
 func canonicalReleaseTag(raw string) string {
-	low := strings.ToLower(strings.NewReplacer("-", "", "_", "", " ", "").Replace(strings.TrimSpace(raw)))
+	low := strings.ToLower(swCompactStrip.Replace(strings.TrimSpace(raw)))
 	switch low {
 	case "portable":
 		return "Portable"

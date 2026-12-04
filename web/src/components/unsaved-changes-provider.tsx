@@ -1,19 +1,9 @@
 import { PencilSimpleIcon, XIcon } from '@phosphor-icons/react'
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useEffect,
-  type ReactNode,
-} from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useBlocker } from 'react-router-dom'
-import { useSessionExpired } from '@/components/public-connection-fields'
-import { changesSettingsEditor, isSettingsEditorEntity } from './settings-editor'
+import { useSessionExpired } from '@/lib/session-events'
+import { changesSettingsEditor, isSettingsEditorEntity } from '@/lib/settings-editor'
+import { GuardContext, type UnsavedEntry } from '@/lib/unsaved-changes'
 import {
   AlertDialog,
   AlertDialogContent,
@@ -24,22 +14,14 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 
-type Entry = { label: string; scope: string | null; pending: boolean }
-type Guard = {
-  register: (id: string, entry: Entry | null) => () => void
-  discard: (scope: string | null, proceed: () => void) => void
-}
-const GuardContext = createContext<Guard | null>(null)
-export const UnsavedChangesScope = createContext<string | null>(null)
-
 // Keep only form state flags in memory. Credential values and drafts are never
 // copied into browser storage or into the navigation confirmation.
 export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
-  const entries = useRef(new Map<string, Entry>())
+  const entries = useRef(new Map<string, UnsavedEntry>())
   const keepEditing = useRef<HTMLButtonElement>(null)
   const [, refresh] = useState(0)
   const [closing, setClosing] = useState<{ scope: string | null; proceed: () => void } | null>(null)
-  const register = useCallback((id: string, entry: Entry | null) => {
+  const register = useCallback((id: string, entry: UnsavedEntry | null) => {
     const previous = entries.current.get(id)
     if (entry) {
       entries.current.set(id, entry)
@@ -167,39 +149,5 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
         </AlertDialogContent>
       </AlertDialog>
     </GuardContext.Provider>
-  )
-}
-
-export function useUnsavedChanges(
-  dirty: boolean,
-  label: string,
-  pending = false,
-  explicitScope?: string,
-) {
-  const guard = useContext(GuardContext)
-  const inheritedScope = useContext(UnsavedChangesScope)
-  const scope = explicitScope ?? inheritedScope
-  const id = useId()
-  useLayoutEffect(
-    () => guard?.register(id, dirty || pending ? { label, scope, pending } : null),
-    [guard, id, dirty, label, pending, scope],
-  )
-  // Successful saves may navigate before React commits the clean form state.
-  // Release this form immediately only after its write has completed.
-  return useCallback(() => {
-    guard?.register(id, null)
-  }, [guard, id])
-}
-
-export function useDiscardChanges(scope?: string | null) {
-  const guard = useContext(GuardContext)
-  const inherited = useContext(UnsavedChangesScope)
-  const selected = scope === undefined ? inherited : scope
-  return useCallback(
-    (proceed: () => void) => {
-      if (guard) guard.discard(selected, proceed)
-      else proceed()
-    },
-    [guard, selected],
   )
 }

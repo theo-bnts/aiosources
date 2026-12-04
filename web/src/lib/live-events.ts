@@ -1,10 +1,10 @@
 const CHANNEL_NAME = 'aiosources.live-events.v1'
 const LOCK_NAME = 'aiosources.live-events.leader'
 
-type LiveEventMessage = { type: 'update' } | { type: 'error' }
+type LiveEventMessage = { type: 'update'; kind?: string } | { type: 'error' }
 
 export interface LiveEventHandlers {
-  onUpdate: () => void
+  onUpdate: (kind?: string) => void
   onError: () => void
 }
 
@@ -22,10 +22,34 @@ function getLockManager(): LockManagerLike | undefined {
   return locks && typeof locks.request === 'function' ? locks : undefined
 }
 
+function parseNoticeKind(event: Event): string | undefined {
+  const data = (event as MessageEvent<unknown>).data
+  if (typeof data !== 'string' || !data) return undefined
+  try {
+    const parsed: unknown = JSON.parse(data)
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      'kind' in parsed &&
+      typeof (parsed as { kind?: unknown }).kind === 'string' &&
+      (parsed as { kind: string }).kind !== ''
+    ) {
+      return (parsed as { kind: string }).kind
+    }
+  } catch {
+    // Malformed payloads fall back to a full live refresh.
+  }
+  return undefined
+}
+
 /**
  * Shares a single EventSource('/api/events') across all open browser tabs on
  * the same origin using Web Locks + BroadcastChannel so opening 6+ tabs never
  * exhausts the browser's HTTP/1.1 per-origin connection limit.
+ *
+ * Initial SSE connection establishment does not trigger a spurious refetch of
+ * queries that just mounted on page load; only server-pushed `update` events
+ * and post-error reconnections notify subscribers.
  *
  * When the leader tab closes or reloads, the browser releases the lock
  * immediately and a waiting tab takes over seamlessly. Falls back to a direct
@@ -40,18 +64,26 @@ export function subscribeLiveEvents(handlers: LiveEventHandlers): () => void {
     if (closed || typeof EventSource === 'undefined') return
     const next = new EventSource('/api/events', { withCredentials: true })
     source = next
-    const emitUpdate = () => {
+    let disconnected = false
+    const emitUpdate = (kind?: string) => {
       if (closed) return
-      handlers.onUpdate()
-      broadcast?.({ type: 'update' })
+      handlers.onUpdate(kind)
+      broadcast?.(kind ? { type: 'update', kind } : { type: 'update' })
     }
     const emitError = () => {
       if (closed) return
+      disconnected = true
       handlers.onError()
       broadcast?.({ type: 'error' })
     }
-    next.onopen = emitUpdate
-    next.addEventListener('update', emitUpdate)
+    next.onopen = () => {
+      if (closed || !disconnected) return
+      disconnected = false
+      emitUpdate()
+    }
+    next.addEventListener('update', (event) => {
+      emitUpdate(parseNoticeKind(event))
+    })
     next.onerror = emitError
   }
 
@@ -77,7 +109,7 @@ export function subscribeLiveEvents(handlers: LiveEventHandlers): () => void {
   }
   channel.onmessage = (event: MessageEvent<LiveEventMessage>) => {
     if (closed) return
-    if (event.data?.type === 'update') handlers.onUpdate()
+    if (event.data?.type === 'update') handlers.onUpdate(event.data.kind)
     else if (event.data?.type === 'error') handlers.onError()
   }
 

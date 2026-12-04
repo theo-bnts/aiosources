@@ -14,7 +14,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
 import { ArrowRightIcon, GearSixIcon } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
-import { api, params, LIVE_REFRESH_INTERVAL } from '@/lib/api'
+import { api, AUTO_REFRESH_INTERVAL, params, LIVE_REFRESH_INTERVAL } from '@/lib/api'
 import { messageText, number, statusLabels, useDate } from '@/lib/format'
 import { useURLPagination } from '@/lib/pagination'
 import { resetListView } from '@/lib/list-view'
@@ -193,7 +193,10 @@ export function OperationHistoryPage({
         `/operations?${params({ group: section, kind, service, status, offset, limit })}`,
         { signal },
       ),
-    refetchInterval: LIVE_REFRESH_INTERVAL,
+    refetchInterval: (current) =>
+      current.state.data?.items?.some((item) => item.status === 'running')
+        ? LIVE_REFRESH_INTERVAL()
+        : AUTO_REFRESH_INTERVAL(),
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[1] === section &&
       (!metadataSection ||
@@ -401,9 +404,11 @@ export function OperationDetailPage({
   const date = useDate()
   const run = useQuery({
     queryKey: ['operation', id],
+    enabled: Boolean(id),
     queryFn: ({ signal }) =>
       api<OperationRun>(`/operations/${encodeURIComponent(id!)}`, { signal }),
-    refetchInterval: LIVE_REFRESH_INTERVAL,
+    refetchInterval: (current) =>
+      current.state.data?.status === 'running' ? LIVE_REFRESH_INTERVAL() : false,
   })
   const targetHistory = run.data
     ? run.data.kind === 'metadata' || run.data.kind === 'matching'
@@ -417,8 +422,8 @@ export function OperationDetailPage({
         `/operations/${encodeURIComponent(id!)}/events?${params({ offset, limit })}`,
         { signal },
       ),
-    refetchInterval: LIVE_REFRESH_INTERVAL,
-    enabled: Boolean(run.data && targetHistory === currentHistoryPath),
+    refetchInterval: () => (run.data?.status === 'running' ? LIVE_REFRESH_INTERVAL() : false),
+    enabled: Boolean(id && run.data && targetHistory === currentHistoryPath),
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[1] === id ? previousData : undefined,
   })

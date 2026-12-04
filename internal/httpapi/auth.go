@@ -44,6 +44,8 @@ type authentication struct {
 	db                      *store.Store
 	attempts                map[string]loginWindow
 	trustedAttempts         map[string]loginWindow
+	lastAttemptSweep        time.Time
+	lastTrustedAttemptSweep time.Time
 	passwordChecks          chan struct{}
 	passwordRequests        chan struct{}
 	trustedPasswordChecks   chan struct{}
@@ -192,7 +194,7 @@ func (a *authentication) allowAttempt(r *http.Request) bool {
 }
 
 func (a *authentication) allowRoleAttempt(r *http.Request, trusted bool) bool {
-	section, domain := "security", "scraper/login-client/v1\x00"
+	section, domain := "security", "aiosources/login-client/v1\x00"
 	if trusted {
 		section, domain = "trusted_security", "aiosources/trusted-login-client/v1\x00"
 	}
@@ -209,18 +211,28 @@ func (a *authentication) allowRoleAttempt(r *http.Request, trusted bool) bool {
 	now := time.Now()
 	a.mu.Lock()
 	attempts := a.attempts
+	lastSweep := &a.lastAttemptSweep
 	if trusted {
 		if a.trustedAttempts == nil {
 			a.trustedAttempts = make(map[string]loginWindow)
 		}
 		attempts = a.trustedAttempts
+		lastSweep = &a.lastTrustedAttemptSweep
 	}
-	for key, window := range attempts {
-		if !now.Before(window.until) {
-			delete(attempts, key)
+	if now.Sub(*lastSweep) >= time.Second || len(attempts) >= 4096 {
+		for key, window := range attempts {
+			if !now.Before(window.until) {
+				delete(attempts, key)
+			}
 		}
+		*lastSweep = now
 	}
 	window, exists := attempts[client]
+	if exists && !now.Before(window.until) {
+		delete(attempts, client)
+		exists = false
+		window = loginWindow{}
+	}
 	if !exists {
 		if len(attempts) >= 4096 {
 			a.mu.Unlock()
@@ -309,8 +321,7 @@ func (a *authentication) loginHandler(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Password string `json:"password"`
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxPasswordProofBytes)
-	if !decodeJSON(w, r, &input) {
+	if !decodeJSONWithLimit(w, r, &input, maxPasswordProofBytes) {
 		return
 	}
 	if !a.checkPassword(r, input.Password) {

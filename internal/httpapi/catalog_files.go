@@ -14,6 +14,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -122,19 +123,17 @@ func validCatalogFileURL(raw string) bool {
 	return err == nil && len(raw) <= 8192 && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.Fragment == "" && (u.Port() == "" || u.Port() == "443") && !strings.ContainsAny(u.Host, "\\%")
 }
 
+var fileCopyBufPool = sync.Pool{
+	New: func() any {
+		buf := make([]byte, 32<<10)
+		return &buf
+	},
+}
+
 // Pin public addresses at connection time, including redirects. Never send
 // administrator cookies, API keys or proxy credentials to a file host.
 func catalogFileAddressAllowed(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if !ip.IsValid() || !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
-		return false
-	}
-	for _, prefix := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4", "::/96", "100::/64", "2001:db8::/32", "2001::/32", "2002::/16", "64:ff9b::/96", "64:ff9b:1::/48"} {
-		if netip.MustParsePrefix(prefix).Contains(ip) {
-			return false
-		}
-	}
-	return true
+	return outbound.AllowPublicIP(ip)
 }
 func newCatalogFileClient() *http.Client {
 	dial := func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -302,6 +301,8 @@ func (s *server) deliverCatalogFile(w http.ResponseWriter, r *http.Request, tick
 	}
 	w.WriteHeader(response.StatusCode)
 	if r.Method != http.MethodHead {
-		_, _ = io.CopyBuffer(w, response.Body, make([]byte, 32<<10))
+		bufPtr := fileCopyBufPool.Get().(*[]byte)
+		_, _ = io.CopyBuffer(w, response.Body, *bufPtr)
+		fileCopyBufPool.Put(bufPtr)
 	}
 }

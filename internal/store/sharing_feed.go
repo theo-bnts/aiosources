@@ -28,6 +28,12 @@ type CatalogPageRequest struct {
 	Head       bool
 }
 
+// catalogTokenVersion identifies the continuation token format and catalog
+// item identity domain. Bumping to 2 after switching CatalogItemID to the
+// AIOSources v2 domain ensures peers holding pre-cutover v1 checkpoints get a
+// clean authoritative full sync rather than duplicate rows or missed deletes.
+const catalogTokenVersion = 2
+
 type catalogToken struct {
 	Requested   model.CatalogEntities `json:"requested,omitzero"`
 	Entities    model.CatalogEntities `json:"entities,omitzero"`
@@ -87,7 +93,7 @@ func parseCatalogToken(key []byte, raw string) (catalogToken, error) {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&value); err != nil || value.Version != 1 || value.Revision < 1 || value.High < 0 || value.Low < 0 || value.Low > value.High || value.AuxLow < 0 || value.AuxHigh < value.AuxLow || value.DetailsLow < 0 || value.DetailsLow > value.AuxHigh || value.AuxAfter < 0 || value.AuxAfter > value.AuxUpper || (value.Phase != "" && value.Phase != "entities" && value.Phase != "availability" && value.Phase != "details") {
+	if err := decoder.Decode(&value); err != nil || (value.Version != 1 && value.Version != catalogTokenVersion) || value.Revision < 1 || value.High < 0 || value.Low < 0 || value.Low > value.High || value.AuxLow < 0 || value.AuxHigh < value.AuxLow || value.DetailsLow < 0 || value.DetailsLow > value.AuxHigh || value.AuxAfter < 0 || value.AuxAfter > value.AuxUpper || (value.Phase != "" && value.Phase != "entities" && value.Phase != "availability" && value.Phase != "details") {
 		return catalogToken{}, ErrCatalogCursor
 	}
 	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
@@ -141,12 +147,17 @@ func projectCatalogFieldsFromMap(source map[string]any, allowed []string) map[st
 // still present through another permitted provider. The delta includes each
 // touched original identity exactly once, including an old identity on change.
 const catalogPageSQL = `
-WITH states AS (
+WITH touched AS MATERIALIZED (
+    SELECT DISTINCT origin FROM aiosources.catalog_journal
+    WHERE $4='incremental' AND sequence>$5 AND sequence<=$1 AND ($2 OR provider_id=ANY($3::text[]))
+), states AS (
     SELECT provider_id,source_id,origin,fields,deleted,sequence FROM aiosources.catalog_journal
     WHERE sequence<=$1 AND ($2 OR provider_id=ANY($3::text[]))
+      AND ($4<>'incremental' OR origin IN (SELECT origin FROM touched))
     UNION ALL
     SELECT provider_id,source_id,origin,fields,deleted,sequence FROM aiosources.catalog_baselines
     WHERE sequence<=$1 AND ($2 OR provider_id=ANY($3::text[]))
+      AND ($4<>'incremental' OR origin IN (SELECT origin FROM touched))
 ), copies AS (
     SELECT DISTINCT ON (provider_id,source_id,origin) provider_id,source_id,origin,fields,deleted,sequence
     FROM states
@@ -156,9 +167,7 @@ WITH states AS (
     FROM copies ORDER BY origin,deleted ASC,sequence DESC
 )
 SELECT origin,fields,deleted,sequence,provider_id,source_id FROM chosen
-WHERE (($4='full' AND NOT deleted) OR ($4='incremental' AND origin IN (
-    SELECT origin FROM aiosources.catalog_journal WHERE sequence>$5 AND sequence<=$1 AND ($2 OR provider_id=ANY($3::text[]))
-)))
+WHERE (($4='full' AND NOT deleted) OR $4='incremental')
 AND sequence > $6
 ORDER BY sequence
 LIMIT $7`
@@ -236,21 +245,19 @@ func catalogExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareI
 		result.Entities.Availability = result.Entities.Availability && slices.Contains(share.Fields, "info_hash")
 	}
 	var signingKey []byte
-	if err := tx.QueryRow(ctx, `SELECT instance_id,signing_key FROM aiosources.catalog_identity WHERE singleton`).Scan(&result.InstanceID, &signingKey); err != nil {
-		return result, databaseError("read catalogue identity", err)
-	}
 	var floor int64
-	if err := tx.QueryRow(ctx, "SELECT floor FROM aiosources.catalog_retention WHERE singleton FOR SHARE").Scan(&floor); err != nil {
-		return result, databaseError("read retained catalog boundary", err)
-	}
 	var initialized, entitySeedPending bool
-	if err := tx.QueryRow(ctx, "SELECT initialized, entity_seed_pending FROM aiosources.catalog_tracking WHERE singleton").Scan(&initialized, &entitySeedPending); err != nil {
-		return result, databaseError("read catalog readiness", err)
+	if err := tx.QueryRow(ctx, `SELECT i.instance_id,i.signing_key,r.floor,t.initialized,t.entity_seed_pending
+ FROM aiosources.catalog_identity i
+ JOIN aiosources.catalog_retention r ON r.singleton
+ JOIN aiosources.catalog_tracking t ON t.singleton
+ WHERE i.singleton FOR SHARE OF r`).Scan(&result.InstanceID, &signingKey, &floor, &initialized, &entitySeedPending); err != nil {
+		return result, databaseError("read catalogue export state", err)
 	}
 	if !initialized || (result.Entities.Metadata && entitySeedPending) {
 		return result, ErrCatalogPreparing
 	}
-	state := catalogToken{Version: 1, InstanceID: result.InstanceID, ShareID: shareID, Revision: share.Revision, Kind: "page", Mode: "full", Limit: request.Limit, Requested: request.Entities, Entities: result.Entities}
+	state := catalogToken{Version: catalogTokenVersion, InstanceID: result.InstanceID, ShareID: shareID, Revision: share.Revision, Kind: "page", Mode: "full", Limit: request.Limit, Requested: request.Entities, Entities: result.Entities}
 	if state.Limit == 0 {
 		state.Limit = 100
 	}
@@ -259,15 +266,19 @@ func catalogExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareI
 		if err != nil || state.Kind != "page" || state.InstanceID != result.InstanceID || state.ShareID != shareID || state.Revision != share.Revision || (state.Mode != "full" && state.Mode != "incremental") || state.Limit < 1 || state.Limit > 1000 || (request.Limit != 0 && request.Limit != state.Limit) || (state.Mode == "full" && state.Low != 0) || (state.Phase == "" && state.After < 1) || state.After > state.High || state.Requested != request.Entities || state.Entities != result.Entities || state.AuxHigh > state.AuxUpper {
 			return result, ErrCatalogCursor
 		}
+		if state.Version != catalogTokenVersion {
+			return result, ErrCatalogExpired
+		}
 	} else {
 		if request.Checkpoint != "" {
 			checkpoint, parseErr := parseCatalogToken(signingKey, request.Checkpoint)
 			if parseErr != nil || checkpoint.Kind != "checkpoint" || checkpoint.InstanceID != result.InstanceID || checkpoint.ShareID != shareID || checkpoint.Revision > share.Revision || checkpoint.Low != 0 || checkpoint.DetailsLow != 0 || checkpoint.Mode != "" || checkpoint.Limit != 0 || checkpoint.After != 0 || checkpoint.Phase != "" || checkpoint.AuxAfter != 0 || checkpoint.AuxIdentity != "" || checkpoint.AuxUpper != 0 {
 				return result, ErrCatalogCursor
 			}
-			// An authentic older scope is authoritative-full, never an incremental
-			// continuation that might retain or reveal previously allowed sources.
-			if checkpoint.Revision == share.Revision {
+			// An authentic older scope or identity-domain version is authoritative-full,
+			// never an incremental continuation that might retain stale identities or
+			// previously allowed sources.
+			if checkpoint.Revision == share.Revision && checkpoint.Version == catalogTokenVersion {
 				state.Mode = "incremental"
 				state.Low = checkpoint.High
 				if checkpoint.Requested == state.Requested && checkpoint.Entities == state.Entities {
@@ -393,7 +404,7 @@ func catalogExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareI
 	if more {
 		result.NextCursor, err = signCatalogToken(signingKey, state)
 	} else {
-		result.Checkpoint, err = signCatalogToken(signingKey, catalogToken{Version: 1, InstanceID: result.InstanceID, ShareID: shareID, Revision: share.Revision, Kind: "checkpoint", High: state.High, Requested: state.Requested, Entities: state.Entities, AuxHigh: state.AuxHigh})
+		result.Checkpoint, err = signCatalogToken(signingKey, catalogToken{Version: catalogTokenVersion, InstanceID: result.InstanceID, ShareID: shareID, Revision: share.Revision, Kind: "checkpoint", High: state.High, Requested: state.Requested, Entities: state.Entities, AuxHigh: state.AuxHigh})
 	}
 	if err != nil {
 		return result, err

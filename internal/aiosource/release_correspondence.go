@@ -73,9 +73,14 @@ func IsRoundedReleaseSize(size int64) bool {
 	return false
 }
 
+var corrTokenStripper = strings.NewReplacer(".", "", " ", "", "-", "")
+
 func ExtractReleaseSignature(rec model.AIORecord) ReleaseSignature {
 	title := strings.TrimSpace(rec.Title)
-	cleaned := inlineTagsRE.ReplaceAllString(title, " ")
+	cleaned := title
+	if strings.ContainsRune(cleaned, '{') {
+		cleaned = inlineTagsRE.ReplaceAllString(cleaned, " ")
+	}
 	if strings.Contains(cleaned, " | ") {
 		cleaned = trailingAltTitleRE.ReplaceAllString(cleaned, "")
 	}
@@ -99,7 +104,7 @@ func ExtractReleaseSignature(rec model.AIORecord) ReleaseSignature {
 		sig.Resolution = v
 	}
 	if m := corrCodecRE.FindStringSubmatch(cleaned); len(m) == 2 {
-		v := strings.NewReplacer(".", "", " ", "", "-", "").Replace(strings.ToLower(m[1]))
+		v := corrTokenStripper.Replace(strings.ToLower(m[1]))
 		switch v {
 		case "hevc", "h265", "x265":
 			v = "h265"
@@ -111,7 +116,7 @@ func ExtractReleaseSignature(rec model.AIORecord) ReleaseSignature {
 		sig.Codec = v
 	}
 	if m := corrSrcRE.FindStringSubmatch(cleaned); len(m) == 2 {
-		v := strings.NewReplacer(".", "", " ", "", "-", "").Replace(strings.ToLower(m[1]))
+		v := corrTokenStripper.Replace(strings.ToLower(m[1]))
 		switch v {
 		case "remux", "bluray", "bdrip", "brrip", "bdmv":
 			v = "bluray"

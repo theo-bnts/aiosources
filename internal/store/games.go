@@ -3,9 +3,11 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
@@ -166,7 +168,21 @@ func (s *Store) CompleteGameUpdate(ctx context.Context, state model.GameStatus) 
 	if state.StartedAt == nil {
 		return model.ErrInvalid
 	}
-	tx, err := s.workerPool().Begin(ctx)
+	pool := s.workerPool()
+	if state.Phase != "changes" {
+		var current int
+		err := pool.QueryRow(ctx, `SELECT 1 FROM aiosources.igdb_state WHERE singleton AND generation=$1 AND after_id=$2 AND started_at=$3`, state.Generation, state.After, state.StartedAt).Scan(&current)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.ErrConflict
+		}
+		if err != nil {
+			return databaseError("verify game update state", err)
+		}
+		if err := pruneStaleCatalogWorks(ctx, pool, state.Generation, staleGameWorksSpec); err != nil {
+			return err
+		}
+	}
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -183,37 +199,6 @@ func (s *Store) CompleteGameUpdate(ctx context.Context, state model.GameStatus) 
 	if state.Phase == "initial" || backfill.RowsAffected() == 1 {
 		if _, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT t.provider_id,t.source_id FROM aiosources.torrents t WHERE lower(COALESCE(t.fields->>'media_type',t.fields->>'type','')) IN ('game','games','videogame','video game','video_game') OR t.fields ?| ARRAY['igdb','igdb_id'] OR t.fields->'external_ids' ?| ARRAY['igdb','igdb_id'] OR t.fields->'attributes' ?| ARRAY['igdb','igdbid','igdb_id'] OR COALESCE(t.fields->'categories',t.fields->'category','null')::text ~ '\m(1[0-9]{3}|4050)\M' OR concat_ws(' ',t.fields->>'category_name',t.fields->>'subcategory_name',t.fields->>'category',t.fields->>'categories',t.fields#>>'{attributes,category}',t.fields#>>'{attributes,categories}') ~* '(games?|jeux|consoles?)' OR t.fields->>'title' ~* '\m(PS[1-5]|PSP|PS[ ._-]?Vita|Nintendo[ ._-]?(Switch|3DS|DS)|N3DS|NDS|3DS|NSW|Win32|Win64|XBOX[ ._-]?(360|ONE))\M' OR t.fields->>'title' ~* '-(CODEX|RUNE|TENOKE|FLT|SKIDROW|RELOADED|GOG|DARKSIDERS|TINYISO|DINOBYTES|PLAZA|EMPRESS|ELAMIGOS|FITGIRL|DODI)\M' ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`); err != nil {
 			return err
-		}
-	}
-	if state.Phase != "changes" {
-		rows, err := tx.Query(ctx, `SELECT id FROM aiosources.aio_works WHERE media_type='game' AND igdb_id<>'' AND igdb_generation<>$1`, state.Generation)
-		if err != nil {
-			return err
-		}
-		ids := []int64{}
-		for rows.Next() {
-			var id int64
-			if err = rows.Scan(&id); err != nil {
-				rows.Close()
-				return err
-			}
-			ids = append(ids, id)
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return err
-		}
-		if len(ids) > 0 {
-			if err = queueAIOManyAliases(ctx, tx, ids, nil); err != nil {
-				return err
-			}
-			if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_works WHERE id=ANY($1::bigint[]);`, ids); err != nil {
-				return err
-			}
-			if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
-				return err
-			}
 		}
 	}
 	tag, err := tx.Exec(ctx, `UPDATE aiosources.igdb_state SET complete=TRUE,works=(SELECT count(*) FROM aiosources.aio_works WHERE media_type='game' AND igdb_id<>''),last_sync=now(),changes_through=started_at,

@@ -72,7 +72,7 @@ func (s *Service) OpenPublicTorznab(ctx context.Context, audience, value string)
 	if strings.TrimSpace(audience) == "" || len(value) < 32 || len(value) > MaxPublicTorznabSize {
 		return nil, ErrAuth
 	}
-	access, err := s.DB.PublicAccess(ctx)
+	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +97,7 @@ func (s *Service) PublicTorznabPolicy(ctx context.Context, v *PublicTorznabInsta
 	if v == nil {
 		return store.TorznabVisibility{}, nil, ErrAuth
 	}
-	c, err := s.DB.AIOConfig(ctx)
+	c, err := s.DB.AIOConfigCached(ctx)
 	if err != nil {
 		return store.TorznabVisibility{}, nil, err
 	}
@@ -118,7 +118,7 @@ func (s *Service) ValidatePublicTorznab(ctx context.Context, v *PublicTorznabIns
 		_, err := s.visitorAccess(ctx, &PublicInstallation{Trusted: v.Trusted}, "torznab")
 		return err
 	}
-	access, err := s.DB.PublicAccess(ctx)
+	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return err
 	}

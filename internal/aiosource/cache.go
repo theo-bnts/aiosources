@@ -164,14 +164,16 @@ func (s *Service) checkResourceTriggered(ctx context.Context, service, key, reso
 			// Persist any verified partial results returned before a mid-batch
 			// provider failure so successful checks are not discarded.
 			saved := 0
-			if ctx.Err() == nil {
+			if ctx.Err() == nil && len(results) > 0 {
+				for i := range results {
+					results[i].Generation = generation
+				}
+				if saveErr := s.DB.SaveAIOAvailabilityBatch(ctx, service, account, results); saveErr != nil {
+					return saveErr
+				}
+				saved = len(results)
+				history.run.Processed += int64(saved)
 				for _, a := range results {
-					a.Generation = generation
-					if saveErr := s.DB.SaveAIOAvailability(ctx, service, account, a); saveErr != nil {
-						return saveErr
-					}
-					saved++
-					history.run.Processed++
 					if a.Cached {
 						history.run.Results["cached"]++
 					} else {
@@ -199,8 +201,36 @@ func (s *Service) checkResourceTriggered(ctx context.Context, service, key, reso
 	return checkErr
 }
 func (s *Service) withHash(ctx context.Context, account, hash string, work func() error) error {
+	lockKey := "magnet:" + account + ":" + hash
+	// Serialize same-process callers in memory first so concurrent requests for
+	// the same hash never hammer PostgreSQL with 100ms advisory-lock polls.
 	for {
-		release, locked, err := s.DB.AIOLock(ctx, "magnet:"+account+":"+hash)
+		s.mu.Lock()
+		if s.hashLocks == nil {
+			s.hashLocks = map[string]chan struct{}{}
+		}
+		if wait, busy := s.hashLocks[lockKey]; busy {
+			s.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-wait:
+			}
+			continue
+		}
+		done := make(chan struct{})
+		s.hashLocks[lockKey] = done
+		s.mu.Unlock()
+		defer func() {
+			s.mu.Lock()
+			delete(s.hashLocks, lockKey)
+			close(done)
+			s.mu.Unlock()
+		}()
+		break
+	}
+	for {
+		release, locked, err := s.DB.AIOLock(ctx, lockKey)
 		if err != nil {
 			return err
 		}

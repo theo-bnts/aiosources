@@ -52,6 +52,10 @@ func ParseRecord(r model.AIORecord) Release {
 		Title:    strings.TrimSpace(r.Title),
 		Variants: []string{},
 	}
+	if (r.VideoType != "" || r.IMDb != "" || r.TMDB != "" || r.TVDB != "" || r.MAL != "" || r.IGDB != "" || r.BookHints.Kind != "" || r.SoftwareKey != "") &&
+		h.MBID == "" && r.MusicBrainz == "" && h.ReleaseMBID == "" && h.DiscogsID == "" && h.Barcode == "" && h.CatalogNumber == "" && h.Artist == "" && h.Album == "" {
+		return Release{}
+	}
 	if musicBookRE.MatchString(r.Title) {
 		return Release{}
 	}

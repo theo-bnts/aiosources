@@ -1,20 +1,12 @@
-import type { Run, CatalogSync, ScheduleSummary } from './types'
+import type { Run, CatalogSync, ScheduleSummary, CatalogEntities } from './types'
 import type { InstallationOptions, LanguagePreferences } from './language-preferences'
 import type { TorznabOptions } from './torznab-preferences'
 
+export type { CatalogEntities }
 export type TorznabPreferences = Omit<TorznabOptions, 'sources' | 'media'>
 
 export type ConnectionFormat = 'catalog' | 'torznab' | 'stremio'
 export type StremioPreferences = InstallationOptions & LanguagePreferences
-
-export interface CatalogEntities {
-  metadata?: boolean
-  availability?: boolean
-  identifiers?: boolean
-  languages?: boolean
-  technical?: boolean
-  files?: boolean
-}
 
 export const catalogEntityKeys = [
   'identifiers',

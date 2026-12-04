@@ -184,7 +184,7 @@ func (s *Service) visitorAccess(ctx context.Context, visitor *PublicInstallation
 		}
 		return model.PublicAccess{CredentialPolicy: user.CredentialPolicy, Enabled: true, TrendingEnabled: user.TrendingEnabled, SearchEnabled: user.SearchEnabled, StremioEnabled: user.StremioEnabled, TorznabEnabled: user.TorznabEnabled, CatalogEnabled: user.CatalogEnabled, Generation: user.Generation}, nil
 	}
-	return s.DB.PublicAccess(ctx)
+	return s.DB.PublicAccessCached(ctx)
 }
 
 func (s *Service) TrustedSources(ctx context.Context, grant model.TrustedGrant) ([]PublicPrivateSource, error) {
@@ -208,7 +208,7 @@ func (s *Service) TrustedPrivateSources(ctx context.Context, grant model.Trusted
 	if user.UseInstanceAnnounces {
 		return []PublicPrivateSource{}, nil
 	}
-	config, err := s.DB.AIOConfig(ctx)
+	config, err := s.DB.AIOConfigCached(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -88,9 +88,10 @@ func (s *Store) beginShareRequest(ctx context.Context, shareID, password, format
 	var revision int64
 	var requests, concurrent int
 	var preferencesJSON []byte
+	var now time.Time
 	// Recheck under the lock: rotation, revocation and expiry may have changed
 	// since the first read. Admissions and quota changes remain atomic.
-	err = tx.QueryRow(ctx, `SELECT password_hash,enabled,expires_at IS NULL OR expires_at>clock_timestamp(),revision,requests_per_minute,max_concurrent_downloads,torznab_preferences FROM aiosources.shares WHERE id=$1 AND format=$2 FOR UPDATE`, shareID, format).Scan(&hash, &enabled, &unexpired, &revision, &requests, &concurrent, &preferencesJSON)
+	err = tx.QueryRow(ctx, `SELECT password_hash,enabled,expires_at IS NULL OR expires_at>clock_timestamp(),revision,requests_per_minute,max_concurrent_downloads,torznab_preferences,clock_timestamp() FROM aiosources.shares WHERE id=$1 AND format=$2 FOR UPDATE`, shareID, format).Scan(&hash, &enabled, &unexpired, &revision, &requests, &concurrent, &preferencesJSON, &now)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrCatalogAuthentication
 	}
@@ -110,41 +111,44 @@ func (s *Store) beginShareRequest(ctx context.Context, shareID, password, format
 			deadline = time.Now().Add(timeout)
 		}
 	}
-	var now time.Time
-	if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
-		return nil, databaseError("read catalogue quota clock", err)
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.share_requests WHERE share_id=$1 AND requested_at<=$2 AND (lease_until IS NULL OR lease_until<=$3)`, shareID, now.Add(-time.Minute), now); err != nil {
-		return nil, databaseError("expire catalogue admission", err)
-	}
-	var recent, active int
-	var firstRequest, firstLease *time.Time
-	err = tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE requested_at>$2),count(*) FILTER (WHERE lease_until>$3),min(requested_at) FILTER (WHERE requested_at>$2),min(lease_until) FILTER (WHERE lease_until>$3) FROM aiosources.share_requests WHERE share_id=$1`, shareID, now.Add(-time.Minute), now).Scan(&recent, &active, &firstRequest, &firstLease)
-	if err != nil {
-		return nil, databaseError("read catalogue admission", err)
-	}
-	requestLimited := requests > 0 && recent >= requests
-	concurrencyLimited := concurrent > 0 && active >= concurrent
-	if requestLimited || concurrencyLimited {
-		retry := 1
-		if requestLimited && firstRequest != nil {
-			retry = max(retry, int(math.Ceil(firstRequest.Add(time.Minute).Sub(now).Seconds())))
+	if requests > 0 || concurrent > 0 {
+		var recent, active int
+		var firstRequest, firstLease *time.Time
+		err = tx.QueryRow(ctx, `WITH expired AS (
+ DELETE FROM aiosources.share_requests WHERE share_id=$1 AND requested_at<=$2 AND (lease_until IS NULL OR lease_until<=$3) RETURNING id
+)
+SELECT count(*) FILTER (WHERE requested_at>$2),count(*) FILTER (WHERE lease_until>$3),min(requested_at) FILTER (WHERE requested_at>$2),min(lease_until) FILTER (WHERE lease_until>$3)
+FROM aiosources.share_requests WHERE share_id=$1 AND id NOT IN (SELECT id FROM expired)`, shareID, now.Add(-time.Minute), now).Scan(&recent, &active, &firstRequest, &firstLease)
+		if err != nil {
+			return nil, databaseError("read catalogue admission", err)
 		}
-		if concurrencyLimited && firstLease != nil {
-			retry = max(retry, int(math.Ceil(firstLease.Sub(now).Seconds())))
+		requestLimited := requests > 0 && recent >= requests
+		concurrencyLimited := concurrent > 0 && active >= concurrent
+		if requestLimited || concurrencyLimited {
+			retry := 1
+			if requestLimited && firstRequest != nil {
+				retry = max(retry, int(math.Ceil(firstRequest.Add(time.Minute).Sub(now).Seconds())))
+			}
+			if concurrencyLimited && firstLease != nil {
+				retry = max(retry, int(math.Ceil(firstLease.Sub(now).Seconds())))
+			}
+			return nil, &CatalogQuotaError{RetryAfter: retry, Concurrent: concurrencyLimited}
 		}
-		return nil, &CatalogQuotaError{RetryAfter: retry, Concurrent: concurrencyLimited}
 	}
 	id, err := newRunID()
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO aiosources.share_requests(id,share_id,requested_at,lease_until) VALUES($1,$2,$3,$4)`, id, shareID, now, now.Add(timeout+5*time.Second)); err != nil {
-		return nil, databaseError("reserve catalogue download", err)
-	}
 	if format == "stremio" {
-		if _, err = tx.Exec(ctx, `UPDATE aiosources.shares SET last_access_at=clock_timestamp() WHERE id=$1`, shareID); err != nil {
-			return nil, databaseError("record Stremio access", err)
+		if _, err := tx.Exec(ctx, `WITH ins AS (
+ INSERT INTO aiosources.share_requests(id,share_id,requested_at,lease_until) VALUES($1,$2,$3,$4) RETURNING share_id
+)
+UPDATE aiosources.shares SET last_access_at=clock_timestamp() WHERE id=(SELECT share_id FROM ins)`, id, shareID, now, now.Add(timeout+5*time.Second)); err != nil {
+			return nil, databaseError("reserve Stremio download", err)
+		}
+	} else {
+		if _, err := tx.Exec(ctx, `INSERT INTO aiosources.share_requests(id,share_id,requested_at,lease_until) VALUES($1,$2,$3,$4)`, id, shareID, now, now.Add(timeout+5*time.Second)); err != nil {
+			return nil, databaseError("reserve catalogue download", err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {

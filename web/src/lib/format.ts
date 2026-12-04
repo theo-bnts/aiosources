@@ -50,26 +50,38 @@ export function isWholeNumberString(
   const parsed = Number(value)
   return Number.isSafeInteger(parsed) && parsed >= min && parsed <= max
 }
+const dateFormatterCache = new Map<
+  string,
+  (value?: string, format?: 'date' | 'date-time') => string
+>()
+
+function getDateFormatter(dateFormat: string, timeZone: string) {
+  const key = `${dateFormat}:${timeZone}`
+  const cached = dateFormatterCache.get(key)
+  if (cached) return cached
+  const locale = dateFormat === 'browser' ? undefined : 'en-GB'
+  const dates = new Intl.DateTimeFormat(locale, {
+    timeZone: timeZone === 'utc' ? 'UTC' : undefined,
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+  // Calendar and export dates keep their day in every display timezone.
+  const calendarDates = new Intl.DateTimeFormat(locale, { timeZone: 'UTC', dateStyle: 'medium' })
+  const formatter = (value?: string, format: 'date' | 'date-time' = 'date-time') => {
+    if (!value) return 'Not provided'
+    const parsed = new Date(value)
+    if (Number.isNaN(parsed.getTime())) return value
+    return (format === 'date' || /^\d{4}-\d{2}-\d{2}$/.test(value) ? calendarDates : dates).format(
+      parsed,
+    )
+  }
+  dateFormatterCache.set(key, formatter)
+  return formatter
+}
+
 export function useDate() {
   const { dateFormat, timeZone } = useBrowserPreferences()
-  return useMemo(() => {
-    const locale = dateFormat === 'browser' ? undefined : 'en-GB'
-    const dates = new Intl.DateTimeFormat(locale, {
-      timeZone: timeZone === 'utc' ? 'UTC' : undefined,
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    })
-    // Calendar and export dates keep their day in every display timezone.
-    const calendarDates = new Intl.DateTimeFormat(locale, { timeZone: 'UTC', dateStyle: 'medium' })
-    return (value?: string, format: 'date' | 'date-time' = 'date-time') => {
-      if (!value) return 'Not provided'
-      const parsed = new Date(value)
-      if (Number.isNaN(parsed.getTime())) return value
-      return (
-        format === 'date' || /^\d{4}-\d{2}-\d{2}$/.test(value) ? calendarDates : dates
-      ).format(parsed)
-    }
-  }, [dateFormat, timeZone])
+  return useMemo(() => getDateFormatter(dateFormat, timeZone), [dateFormat, timeZone])
 }
 export function bytes(value: unknown) {
   if (value === null || value === undefined || value === '') return 'Not provided'

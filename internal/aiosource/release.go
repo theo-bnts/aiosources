@@ -234,22 +234,51 @@ func ParseRelease(raw string) Release {
 	s = ordinalSeasonRE.ReplaceAllString(s, "Season $1")
 	// Without an explicit pack marker, "Season 3 - 09" denotes an episode.
 	// Explicit season ranges retain their original pack semantics.
-	s = separatedSeasonEpisodeRE.ReplaceAllStringFunc(s, func(text string) string {
-		m := separatedSeasonEpisodeRE.FindStringSubmatch(text)
-		n, _ := strconv.Atoi(m[2])
-		if n >= 1800 && n <= 2199 {
-			return "S" + m[1] + " " + m[2]
+	if matches := separatedSeasonEpisodeRE.FindAllStringSubmatchIndex(s, -1); len(matches) > 0 {
+		hasPackMarker := packMarkerRE.MatchString(s)
+		var out strings.Builder
+		out.Grow(len(s))
+		last := 0
+		for _, loc := range matches {
+			out.WriteString(s[last:loc[0]])
+			m1 := s[loc[2]:loc[3]]
+			m2 := s[loc[4]:loc[5]]
+			m3 := ""
+			if loc[6] >= 0 {
+				m3 = s[loc[6]:loc[7]]
+			}
+			n, _ := strconv.Atoi(m2)
+			if n >= 1800 && n <= 2199 {
+				out.WriteByte('S')
+				out.WriteString(m1)
+				out.WriteByte(' ')
+				out.WriteString(m2)
+			} else if m3 == "" && hasPackMarker {
+				out.WriteByte('S')
+				out.WriteString(m1)
+				out.WriteString("-S")
+				out.WriteString(m2)
+			} else {
+				out.WriteByte('S')
+				out.WriteString(m1)
+				out.WriteByte('E')
+				out.WriteString(m2)
+				if m3 != "" {
+					out.WriteString("-E")
+					out.WriteString(m3)
+				}
+			}
+			last = loc[1]
 		}
-		if m[3] == "" && packMarkerRE.MatchString(s) {
-			return "S" + m[1] + "-S" + m[2]
-		}
-		value := "S" + m[1] + "E" + m[2]
-		if m[3] != "" {
-			value += "-E" + m[3]
-		}
-		return value
-	})
-	seasons := seasonRE.FindAllStringSubmatch(s, -1)
+		out.WriteString(s[last:])
+		s = out.String()
+	}
+	cut := len(s)
+	seasonLocs := seasonRE.FindAllStringSubmatchIndex(s, -1)
+	seasons := submatchesFromIndex(s, seasonLocs)
+	if len(seasonLocs) > 0 && seasonLocs[0][0] < cut {
+		cut = seasonLocs[0][0]
+	}
 	episodeText := s
 	if local := localEpisodeRE.FindAllString(s, -1); len(local) > 0 {
 		// A second absolute annotation (S02E03 EP1158) must not turn a
@@ -259,19 +288,32 @@ func ParseRelease(raw string) Release {
 	episodes, invalidEpisodes := parsedEpisodes(episodeText)
 	p := Release{Seasons: ints(seasons), Episodes: episodes, InvalidNumbering: invalidRanges(seasons) || invalidEpisodes}
 	if len(p.Seasons) == 0 {
-		wordSeasons := seasonWordRE.FindAllStringSubmatch(s, -1)
+		wordLocs := seasonWordRE.FindAllStringSubmatchIndex(s, -1)
+		wordSeasons := submatchesFromIndex(s, wordLocs)
 		p.Seasons = ints(wordSeasons)
 		p.InvalidNumbering = p.InvalidNumbering || invalidRanges(wordSeasons)
+		if len(wordLocs) > 0 && wordLocs[0][0] < cut {
+			cut = wordLocs[0][0]
+		}
+	} else if at := seasonWordRE.FindStringIndex(s); at != nil && at[0] < cut {
+		cut = at[0]
 	}
-	if c := crossRE.FindStringSubmatch(s); len(c) > 0 {
-		a, _ := strconv.Atoi(c[1])
-		b, _ := strconv.Atoi(c[2])
+	if loc := crossRE.FindStringSubmatchIndex(s); len(loc) >= 6 {
+		a, _ := strconv.Atoi(s[loc[2]:loc[3]])
+		b, _ := strconv.Atoi(s[loc[4]:loc[5]])
 		p.Seasons = []int{a}
 		p.Episodes = []int{b}
+		if loc[0] < cut {
+			cut = loc[0]
+		}
 	}
 	if len(p.Episodes) == 0 && len(p.Seasons) == 0 {
-		absolute := [][]string{}
-		for _, m := range absoluteRE.FindAllStringSubmatch(s, -1) {
+		absLocs := absoluteRE.FindAllStringSubmatchIndex(s, -1)
+		if len(absLocs) > 0 && absLocs[0][0] < cut {
+			cut = absLocs[0][0]
+		}
+		absolute := make([][]string, 0, len(absLocs))
+		for _, m := range submatchesFromIndex(s, absLocs) {
 			n, _ := strconv.Atoi(m[1])
 			if n >= 1800 && n <= 2199 && strings.HasPrefix(strings.TrimSpace(m[0]), "-") {
 				continue
@@ -280,12 +322,13 @@ func ParseRelease(raw string) Release {
 		}
 		p.Episodes = ints(absolute)
 		p.InvalidNumbering = p.InvalidNumbering || invalidRanges(absolute)
+	} else if at := absoluteRE.FindStringIndex(s); at != nil && at[0] < cut {
+		cut = at[0]
 	}
 	if len(p.Seasons) > 0 || len(p.Episodes) > 0 {
 		p.Type = "tv"
 	}
 	p.Pack = len(p.Seasons) > 0 && len(p.Episodes) == 0
-	cut := len(s)
 	// A numeric movie title (1917) must not consume the actual release year.
 	years := yearRE.FindAllStringIndex(s, -1)
 	for _, at := range years {
@@ -301,26 +344,45 @@ func ParseRelease(raw string) Release {
 			break
 		}
 	}
-	for _, re := range []*regexp.Regexp{seasonRE, seasonWordRE, crossRE, technicalRE, absoluteRE} {
-		if at := re.FindStringIndex(s); at != nil && at[0] < cut {
-			cut = at[0]
-		}
+	if at := technicalRE.FindStringIndex(s); at != nil && at[0] < cut {
+		cut = at[0]
 	}
 	// A standalone E05 is already recognised as numbering above. Remove it
 	// from the title too, applying the same boundary guard as parsedEpisodes.
 	for _, at := range episodeRE.FindAllStringIndex(s, -1) {
+		if at[0] >= cut {
+			break
+		}
 		if at[0] > 0 {
 			before, _ := utf8.DecodeLastRuneInString(s[:at[0]])
 			if (unicode.IsLetter(before) || unicode.IsNumber(before) || before == '_') && !episodePrefixRE.MatchString(s[:at[0]]) {
 				continue
 			}
 		}
-		cut = min(cut, at[0])
+		cut = at[0]
+		break
 	}
 	title := strings.Trim(s[:cut], " []()-")
 	p.Title = nfcString(title)
 	p.Normalized = Normalize(title)
 	return p
+}
+
+func submatchesFromIndex(s string, locs [][]int) [][]string {
+	if len(locs) == 0 {
+		return nil
+	}
+	out := make([][]string, len(locs))
+	for i, loc := range locs {
+		row := make([]string, len(loc)/2)
+		for g := 0; g < len(loc); g += 2 {
+			if loc[g] >= 0 {
+				row[g/2] = s[loc[g]:loc[g+1]]
+			}
+		}
+		out[i] = row
+	}
+	return out
 }
 func MatchesEpisode(rec model.AIORecord, p Release, r Resource) bool {
 	if rec.ReviewedEpisode {

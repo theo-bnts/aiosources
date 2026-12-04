@@ -466,10 +466,7 @@ func windowPage(checkpoint json.RawMessage, state windowCursor) model.Page {
 }
 
 func windowFail(page model.Page, err error) (model.Page, error) {
-	failure := safeFailure(err, "parse")
-	page.Error = failure.Error()
-	page.Metadata["failure_code"] = FailureCode(failure)
-	return page, failure
+	return failPage(page, err, "parse")
 }
 
 func windowNext(page model.Page, state windowCursor) (model.Page, error) {

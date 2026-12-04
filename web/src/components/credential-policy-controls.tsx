@@ -1,5 +1,5 @@
-import { Switch } from './ui/switch'
-import { Label } from './ui/label'
+import { Switch } from '@/components/ui/switch'
+import { Label } from '@/components/ui/label'
 
 export type CredentialPolicy = { use_instance_debrid: boolean; use_instance_announces: boolean }
 export function CredentialPolicyControls({

@@ -428,7 +428,7 @@ func catalogPageInput(w http.ResponseWriter, r *http.Request) (store.CatalogPage
 	requestedEntities, validEntities := model.ParseCatalogEntities(r.Header.Get(model.CatalogEntitiesHeader))
 	requestedDetails, validDetails := model.ParseCatalogDetails(r.Header.Get(model.CatalogDetailsHeader))
 	if !validEntities || !validDetails || len(r.Header.Values(model.CatalogEntitiesHeader)) > 1 || len(r.Header.Values(model.CatalogDetailsHeader)) > 1 {
-		writeError(w, 400, "Invalid catalog data selection")
+		writeError(w, http.StatusBadRequest, "Invalid catalog data selection")
 		return store.CatalogPageRequest{}, false
 	}
 	requestedEntities.Identifiers, requestedEntities.Languages = requestedDetails.Identifiers, requestedDetails.Languages

@@ -1,0 +1,106 @@
+package httpapi
+
+import (
+	"bytes"
+	"fmt"
+	"net/http"
+	"time"
+	"unicode/utf8"
+
+	"github.com/theo-bnts/aiosources/internal/model"
+)
+
+func (s *server) listRaw(w http.ResponseWriter, r *http.Request) {
+	options, ok := listOptions(w, r)
+	if !ok {
+		return
+	}
+	if options.RunID == "" {
+		writeError(w, http.StatusBadRequest, "Select an import run to view its processed records")
+		return
+	}
+	if !model.ValidSelection(options.Status, func(value string) bool {
+		return value == "accepted" || value == "error" || value == "ignored" || value == "enrichment"
+	}) {
+		writeError(w, http.StatusBadRequest, "Unknown processing result")
+		return
+	}
+	result, err := s.options.Store.ListRaw(r.Context(), options)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	result.List = normalizedList(result.List)
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *server) rawDetail(w http.ResponseWriter, r *http.Request) {
+	id, ok := positiveID(w, r)
+	if !ok {
+		return
+	}
+	record, err := s.options.Store.Raw(r.Context(), id)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	if !record.PayloadRetained {
+		writeJSON(w, http.StatusOK, map[string]any{"record": record, "raw": nil, "byte_length": nil, "valid_utf8": nil})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"record": record, "raw": string(record.Raw), "byte_length": len(record.Raw), "valid_utf8": utf8.Valid(record.Raw)})
+}
+
+func download(w http.ResponseWriter, r *http.Request, data []byte, filename string) {
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, filename, time.Time{}, bytes.NewReader(data))
+}
+
+func (s *server) rawDownload(w http.ResponseWriter, r *http.Request) {
+	id, ok := positiveID(w, r)
+	if !ok {
+		return
+	}
+	record, err := s.options.Store.Raw(r.Context(), id)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	if !record.PayloadRetained {
+		writeError(w, http.StatusNotFound, "Original record payload was not stored")
+		return
+	}
+	download(w, r, record.Raw, fmt.Sprintf("record-%d.bin", id))
+}
+
+func (s *server) pageDownload(w http.ResponseWriter, r *http.Request) {
+	id, ok := positiveID(w, r)
+	if !ok {
+		return
+	}
+	data, _, err := s.options.Store.RawPage(r.Context(), id)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	download(w, r, data, fmt.Sprintf("response-%d.bin", id))
+}
+
+func (s *server) torrents(w http.ResponseWriter, r *http.Request) {
+	options, ok := torrentListOptions(w, r)
+	if !ok {
+		return
+	}
+	result, err := s.options.Store.ListTorrents(r.Context(), options)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	if err := s.projectTorrentFields(result.Items); err != nil {
+		respondError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, normalizedList(result))
+}

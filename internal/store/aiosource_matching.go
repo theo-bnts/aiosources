@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
@@ -206,16 +205,53 @@ ORDER BY t.provider_id,t.source_id FOR UPDATE OF t SKIP LOCKED`, providers, ids)
 		if result.Record.Provider != record.Provider || result.Record.SourceID != record.SourceID || result.Record.Fingerprint != record.Fingerprint || result.Record.QueueVersion != record.QueueVersion || result.Record.CandidateGeneration != generation || (result.Status == "matched") != (result.Work != nil) {
 			return nil, model.ErrInvalid
 		}
+		results, seasons = append(results, result), append(seasons, result.Seasons...)
+	}
+	// Verify every chosen work revision and adult flag in a single batched query
+	// instead of N sequential lookups per matching batch.
+	workIDs := make([]int64, 0, len(results))
+	seenWorks := make(map[int64]struct{}, len(results))
+	for _, result := range results {
 		if result.Work != nil {
-			var revision int64
+			if _, ok := seenWorks[result.Work.ID]; !ok {
+				seenWorks[result.Work.ID] = struct{}{}
+				workIDs = append(workIDs, result.Work.ID)
+			}
+		}
+	}
+	if len(workIDs) > 0 {
+		type workCheck struct {
+			revision int64
+			adult    bool
+		}
+		verified := make(map[int64]workCheck, len(workIDs))
+		checkRows, err := tx.Query(ctx, `SELECT id,revision,adult FROM aiosources.aio_works WHERE id=ANY($1::bigint[])`, workIDs)
+		if err != nil {
+			return nil, databaseError("verify chosen candidates", err)
+		}
+		for checkRows.Next() {
+			var id, rev int64
 			var adult bool
-			if err := tx.QueryRow(ctx, `SELECT revision,adult FROM aiosources.aio_works WHERE id=$1`, result.Work.ID).Scan(&revision, &adult); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return nil, databaseError("verify chosen candidate", err)
-			} else if err != nil || revision != result.Work.Revision || adult {
+			if err := checkRows.Scan(&id, &rev, &adult); err != nil {
+				checkRows.Close()
+				return nil, databaseError("verify chosen candidates", err)
+			}
+			verified[id] = workCheck{revision: rev, adult: adult}
+		}
+		if err := checkRows.Err(); err != nil {
+			checkRows.Close()
+			return nil, databaseError("verify chosen candidates", err)
+		}
+		checkRows.Close()
+		for _, result := range results {
+			if result.Work == nil {
+				continue
+			}
+			actual, ok := verified[result.Work.ID]
+			if !ok || actual.revision != result.Work.Revision || actual.adult {
 				return nil, model.ErrConflict
 			}
 		}
-		results, seasons = append(results, result), append(seasons, result.Seasons...)
 	}
 	batch := &pgx.Batch{}
 	affectedWorks := append([]int64(nil), previousWorks...)

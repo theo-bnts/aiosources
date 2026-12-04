@@ -1,9 +1,9 @@
-import SharingPage from '@/pages/sharing'
+import SharingManager from '@/components/sharing/sharing-manager'
 
 export default function TorznabPage() {
   return (
     <div className="page">
-      <SharingPage format="torznab" />
+      <SharingManager format="torznab" />
     </div>
   )
 }

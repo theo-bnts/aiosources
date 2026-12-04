@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
   AppWindowIcon,
   BellIcon,
@@ -45,7 +45,7 @@ const categoryIcons: Record<CatalogCategoryID | 'catalog', Icon> = {
   catalog: MagnifyingGlassIcon,
 }
 
-export function CatalogPosterCard({
+export const CatalogPosterCard = memo(function CatalogPosterCard({
   item,
   frame,
   icon: FallbackIcon,
@@ -68,7 +68,7 @@ export function CatalogPosterCard({
         data-slot="catalog-card-frame"
         data-frame={frame}
         className={cn(
-          'relative overflow-hidden rounded-lg bg-card shadow-xs transition-[transform,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform group-hover:scale-[1.05] group-hover:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] group-focus-visible:scale-[1.05] group-focus-visible:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] motion-reduce:transition-none motion-reduce:group-hover:scale-none motion-reduce:group-focus-visible:scale-none',
+          'relative overflow-hidden rounded-lg bg-card shadow-xs transition-[transform,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:will-change-transform group-hover:scale-[1.05] group-hover:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] group-focus-visible:scale-[1.05] group-focus-visible:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] motion-reduce:transition-none motion-reduce:group-hover:scale-none motion-reduce:group-focus-visible:scale-none',
           frame === 'portrait' ? 'aspect-[2/3]' : 'aspect-square',
         )}
       >
@@ -168,9 +168,9 @@ export function CatalogPosterCard({
       {cardBody}
     </Link>
   )
-}
+})
 
-export function CatalogPosterRail({
+export const CatalogPosterRail = memo(function CatalogPosterRail({
   category,
   items,
   loading,
@@ -354,4 +354,4 @@ export function CatalogPosterRail({
       ) : null}
     </section>
   )
-}
+})

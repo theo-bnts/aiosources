@@ -6,12 +6,12 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, queryClient, setCSRF } from '@/lib/api'
 import { routes } from '@/lib/routes'
 import type { Session } from '@/lib/types'
-import { clearPublicCredentials, useRequestController } from './public-connection-fields'
-import { Button } from './ui/button'
-import { Input } from './ui/input'
-import { Label } from './ui/label'
-import { Tabs, TabsList, TabsTrigger, TabsContent } from './ui/tabs'
-import { ErrorNotice } from './common'
+import { clearPublicCredentials, useRequestController } from '@/components/public-connection-fields'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
+import { ErrorNotice } from '@/components/common'
 
 export function Login() {
   const [search, setSearch] = useSearchParams()

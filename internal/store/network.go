@@ -4,9 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 )
+
+func (s *Store) NetworkSettingsCached(ctx context.Context) (model.NetworkSettings, error) {
+	value, err := s.networkCache.get(ctx, time.Second, s.NetworkSettings)
+	if err != nil {
+		return model.NetworkSettings{}, err
+	}
+	return cloneNetworkSettings(value), nil
+}
 
 func (s *Store) NetworkSettings(ctx context.Context) (model.NetworkSettings, error) {
 	var result model.NetworkSettings
@@ -88,5 +97,9 @@ func (s *Store) UpdateNetworkSettings(ctx context.Context, input model.NetworkSe
 	if err := notify(ctx, tx); err != nil {
 		return databaseError("notify network settings update", err)
 	}
-	return databaseError("commit network settings update", tx.Commit(ctx))
+	if err := tx.Commit(ctx); err != nil {
+		return databaseError("commit network settings update", err)
+	}
+	s.networkCache.invalidate()
+	return nil
 }

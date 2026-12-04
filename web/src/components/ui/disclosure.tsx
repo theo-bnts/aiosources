@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import { CaretRightIcon } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { InfoTip } from '@/components/ui/info-tip'
@@ -10,6 +10,8 @@ type DisclosureProps = Omit<ComponentProps<'details'>, 'title' | 'children'> & {
   onOpenChange?: (open: boolean) => void
   help?: ReactNode
   helpLabel?: string
+  /** Defer mounting disclosure content until opened. Only use for read-only panels, never filter forms. */
+  lazy?: boolean
 }
 
 export function Disclosure({
@@ -18,14 +20,25 @@ export function Disclosure({
   variant = 'card',
   className,
   onOpenChange,
+  onToggle,
   help,
   helpLabel,
+  lazy = false,
   ...props
 }: DisclosureProps) {
   const inline = variant === 'inline'
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(Boolean(props.open))
+  const isOpen = props.open !== undefined ? Boolean(props.open) : uncontrolledOpen
+  const shouldRenderContent = !lazy || isOpen
   return (
     <details
       {...props}
+      onToggle={(event) => {
+        if (props.open === undefined) {
+          setUncontrolledOpen(event.currentTarget.open)
+        }
+        onToggle?.(event)
+      }}
       data-slot="disclosure"
       data-variant={variant}
       className={cn(
@@ -60,15 +73,17 @@ export function Disclosure({
           )}
         </span>
       </summary>
-      <div
-        data-slot="disclosure-content"
-        className={cn(
-          'min-w-0',
-          inline ? 'space-y-3 pt-3' : 'space-y-4 border-t border-white/10 p-4',
-        )}
-      >
-        {children}
-      </div>
+      {shouldRenderContent && (
+        <div
+          data-slot="disclosure-content"
+          className={cn(
+            'min-w-0',
+            inline ? 'space-y-3 pt-3' : 'space-y-4 border-t border-white/10 p-4',
+          )}
+        >
+          {children}
+        </div>
+      )}
     </details>
   )
 }

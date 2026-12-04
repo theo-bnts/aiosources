@@ -103,7 +103,7 @@ func applyCredentialChanges(saved *PublicInstallation, changes PublicCredentialC
 // Stremio additionally require personal keys or an explicit instance-account grant.
 func (s *Service) PublicBrowserCredential(ctx context.Context, audience string, installation *PublicInstallation) (PublicBrowserCredential, error) {
 	result := PublicBrowserCredential{Services: []string{}, Announces: []string{}}
-	access, err := s.DB.PublicAccess(ctx)
+	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return result, err
 	}
@@ -112,12 +112,6 @@ func (s *Service) PublicBrowserCredential(ctx context.Context, audience string, 
 		return result, ErrAuth
 	}
 	if err := s.personalCredentials(ctx, access, installation); err != nil {
-		return result, err
-	}
-	if len(installation.Services) > 0 && !validPublicKeys(installation.Services) {
-		return result, model.ErrInvalid
-	}
-	if err := s.validatePublicAnnounces(ctx, access, installation.Announces); err != nil {
 		return result, err
 	}
 	result = browserCredentialSummary(installation, access.UseInstanceDebrid)

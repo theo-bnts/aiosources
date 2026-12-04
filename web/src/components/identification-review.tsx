@@ -283,7 +283,7 @@ function ReviewForm({
             {detail.review?.active ? 'Reviewed' : 'Automatic'}
           </Badge>
           {detail.review?.active && detail.review.source_changed && (
-            <p className="notice notice-warning">
+            <p role="status" className="notice notice-warning">
               The source changed after this review. Choose and confirm a current identification.
             </p>
           )}

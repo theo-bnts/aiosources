@@ -38,7 +38,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog'
-import { ErrorNotice, Loading } from './common'
+import { ErrorNotice, Loading } from '@/components/common'
 
 export function CollectDialog({
   providerId,

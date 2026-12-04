@@ -74,7 +74,7 @@ func (s *server) inspectTorznabCapabilities(w http.ResponseWriter, r *http.Reque
 	defer cancel()
 
 	network := &outbound.Router{
-		Settings: s.options.Store.NetworkSettings,
+		Settings: s.options.Store.NetworkSettingsCached,
 		Secrets:  s.options.Vault.Resolve,
 	}
 	result, err := connectors.InspectTorznabCapabilities(ctx, provider, connectors.Environment{

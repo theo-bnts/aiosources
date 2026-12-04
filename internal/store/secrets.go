@@ -174,5 +174,8 @@ func (s *Store) SetSetting(ctx context.Context, key, value string) error {
 	}
 	_, err := s.pool.Exec(ctx, `INSERT INTO aiosources.settings(key,value) VALUES($1,$2)
 ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`, key, value)
+	if err == nil && key == "aiosource.config.v2" {
+		s.aioConfigCache.invalidate()
+	}
 	return databaseError("save application setting", err)
 }
