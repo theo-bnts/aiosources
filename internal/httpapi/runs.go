@@ -74,6 +74,15 @@ func (s *server) resumeRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, run)
 }
 
+func (s *server) discardRunPreparation(w http.ResponseWriter, r *http.Request) {
+	run, err := s.options.Jobs.DiscardPreparation(r.Context(), r.PathValue("id"))
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
+}
+
 func (s *server) runEvents(w http.ResponseWriter, r *http.Request) {
 	options, ok := listOptions(w, r)
 	if !ok {

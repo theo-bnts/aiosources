@@ -35,7 +35,9 @@ func (s *Store) SourceTorrentStats(ctx context.Context, providers []string) (mod
 
 	pendingByProvider := map[string]*model.SourcePendingImport{}
 	rows, err := s.pool.Query(ctx, `WITH latest_import AS (
- SELECT DISTINCT ON (provider_id) provider_id,id,status FROM aiosources.runs
+ SELECT DISTINCT ON (provider_id) provider_id,id,status,finished_at,COALESCE(config->>'url','') AS endpoint,
+  COALESCE(config->>'adapter' IN ('json','http_json') AND config->'http'->>'catalog'='true',FALSE) AS is_remote
+ FROM aiosources.runs
  WHERE mode<>'preview'
  AND (mode='full' OR (config->>'adapter' IN ('json','http_json') AND config->'http'->>'catalog'='true'))
  ORDER BY provider_id,(status IN ('queued','running')) DESC,created_at DESC,id DESC
@@ -43,8 +45,16 @@ func (s *Store) SourceTorrentStats(ctx context.Context, providers []string) (mod
  SELECT r.provider_id,r.id,count(*)::bigint AS torrents,
  count(*) FILTER(WHERE EXISTS(SELECT 1 FROM aiosources.torrents published
   WHERE published.provider_id=r.provider_id AND published.source_id=t.source_id))::bigint AS updates FROM latest_import r
+ LEFT JOIN aiosources.collection_state cs ON NOT r.is_remote AND cs.provider_id=r.provider_id
+ LEFT JOIN aiosources.remote_checkpoints rc ON r.is_remote AND rc.provider_id=r.provider_id AND rc.endpoint=r.endpoint
  JOIN aiosources.staged_torrents t ON t.run_id=r.id
  WHERE r.status IN ('queued','running','paused','failed') AND NOT t.deleted
+ AND (
+  r.status IN ('queued','running')
+  OR r.finished_at IS NULL
+  OR (NOT r.is_remote AND (COALESCE(cs.last_full_succeeded_at,cs.initialized_at) IS NULL OR r.finished_at>=COALESCE(cs.last_full_succeeded_at,cs.initialized_at)))
+  OR (r.is_remote AND (rc.last_synced_at IS NULL OR r.finished_at>=rc.last_synced_at))
+ )
  GROUP BY r.provider_id,r.id
 )
 SELECT provider_id,id,torrents,torrents-updates,updates FROM progress`)

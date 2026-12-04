@@ -8,6 +8,7 @@ import {
   PlayIcon,
   PulseIcon,
   StopIcon,
+  TrashIcon,
 } from '@phosphor-icons/react'
 import { compareListNames, resetListView } from '@/lib/list-view'
 import { rawPagePath, routes, runDetailPath } from '@/lib/routes'
@@ -255,7 +256,7 @@ export function RunsPage({ remote = false }: { remote?: boolean }) {
   )
 }
 
-type RunAction = 'pause' | 'cancel' | 'resume'
+type RunAction = 'pause' | 'cancel' | 'resume' | 'discard-preparation'
 
 function requiresManualResume(run: Run) {
   return run.pause_requested || ['manual', 'quota', 'no_progress'].includes(run.pause_reason ?? '')
@@ -340,6 +341,21 @@ function RunControls({
             </Button>
           }
           action={() => onAction('resume')}
+        />
+      )}
+      {resumable && run.has_prepared_data && (
+        <ConfirmAction
+          title="Discard prepared data?"
+          description="Prepared catalog records and resume data for this import will be removed, and it will no longer appear as awaiting import completion. Published torrents are not affected."
+          label="Discard prepared data"
+          variant="destructive"
+          trigger={
+            <Button variant="outline" disabled={Boolean(pending)}>
+              <TrashIcon aria-hidden="true" />
+              {pending === 'discard-preparation' ? 'Discarding…' : 'Discard prepared data'}
+            </Button>
+          }
+          action={() => onAction('discard-preparation')}
         />
       )}
     </>

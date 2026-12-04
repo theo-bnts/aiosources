@@ -344,6 +344,19 @@ func (m *Manager) Resume(ctx context.Context, id string) (model.Run, error) {
 	return run, nil
 }
 
+func (m *Manager) DiscardPreparation(ctx context.Context, id string) (model.Run, error) {
+	if err := m.accepting(); err != nil {
+		return model.Run{}, err
+	}
+	run, err := m.db.DiscardRunPreparation(ctx, id)
+	if err != nil {
+		return model.Run{}, publicStoreError(err)
+	}
+	m.signalControl()
+	m.notifyRun(id)
+	return run, nil
+}
+
 func (m *Manager) Subscribe() (<-chan Notice, func()) {
 	ch := make(chan Notice, 32)
 	m.mu.Lock()

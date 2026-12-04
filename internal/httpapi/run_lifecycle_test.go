@@ -281,3 +281,46 @@ func TestStartMetadataRunWithFiltersAPI(t *testing.T) {
 		t.Fatalf("GET /api/runs/{id} lost metadata filters: status=%d body=%s", fetched.Code, fetched.Body.String())
 	}
 }
+
+func TestDiscardRunPreparationEndpointRequiresAuthAndReleasesStaging(t *testing.T) {
+	fixture := sharingAPI(t, "https://owner.example.test")
+	provider := model.Provider{ID: "discard-api", Name: "Discard API", Adapter: "http_json"}
+	run, err := fixture.db.EnqueueRun(fixture.ctx, model.Run{ProviderID: provider.ID, ProviderName: provider.Name, Mode: model.ModeFull, Config: provider})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := fixture.db.ClaimNext(fixture.ctx)
+	if err != nil || claimed == nil || claimed.ID != run.ID {
+		t.Fatalf("claim run: %+v %v", claimed, err)
+	}
+	saved, err := fixture.db.SavePage(fixture.ctx, *claimed, model.Page{
+		Items: []model.Record{{SourceID: "1", Fields: map[string]any{"title": "Staged.Film.2026"}}},
+		Next:  json.RawMessage(`{"page":2}`),
+	}, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Active running import cannot be discarded.
+	if resp := fixture.request(http.MethodPost, "/api/runs/"+saved.ID+"/discard-preparation", "{}", true, ""); resp.Code != http.StatusConflict {
+		t.Fatalf("expected 409 for active run discard, got %d %s", resp.Code, resp.Body.String())
+	}
+	if _, err := fixture.db.FinishRun(fixture.ctx, saved.ID, model.StatusPaused, "Budget reached", model.PauseBudget); err != nil {
+		t.Fatal(err)
+	}
+	// Unauthenticated request must be rejected.
+	if resp := fixture.request(http.MethodPost, "/api/runs/"+saved.ID+"/discard-preparation", "{}", false, ""); resp.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without admin session, got %d %s", resp.Code, resp.Body.String())
+	}
+	// GET exposes has_prepared_data=true before discard.
+	before := fixture.request(http.MethodGet, "/api/runs/"+saved.ID, "", true, "")
+	var beforeRun model.Run
+	if before.Code != http.StatusOK || json.Unmarshal(before.Body.Bytes(), &beforeRun) != nil || !beforeRun.HasPreparedData {
+		t.Fatalf("expected has_prepared_data=true: status=%d body=%s", before.Code, before.Body.String())
+	}
+	// Authenticated discard clears staging and cancels the run.
+	discardedResp := fixture.request(http.MethodPost, "/api/runs/"+saved.ID+"/discard-preparation", "{}", true, "")
+	var discardedRun model.Run
+	if discardedResp.Code != http.StatusOK || json.Unmarshal(discardedResp.Body.Bytes(), &discardedRun) != nil || discardedRun.Status != model.StatusCancelled || discardedRun.HasPreparedData {
+		t.Fatalf("discard failed: status=%d body=%s", discardedResp.Code, discardedResp.Body.String())
+	}
+}

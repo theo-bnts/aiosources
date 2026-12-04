@@ -117,6 +117,7 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/runs/{id}/pause", auth.protect(s.pauseRun))
 	mux.HandleFunc("POST /api/runs/{id}/cancel", auth.protect(s.cancelRun))
 	mux.HandleFunc("POST /api/runs/{id}/resume", auth.protect(s.resumeRun))
+	mux.HandleFunc("POST /api/runs/{id}/discard-preparation", auth.protect(s.discardRunPreparation))
 	mux.HandleFunc("GET /api/runs/{id}/events", auth.protect(s.runEvents))
 	mux.HandleFunc("GET /api/events", auth.protect(s.events))
 	mux.HandleFunc("GET /api/raw", auth.protect(s.listRaw))

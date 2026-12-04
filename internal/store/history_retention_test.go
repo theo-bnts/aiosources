@@ -490,3 +490,190 @@ func TestHistoryRetentionRollsBackWhenDiagnosticRowIsBusy(t *testing.T) {
 		t.Fatalf("cleanup did not retry safely: %d %v", count, err)
 	}
 }
+
+func TestSucceededRunReleasesEphemeralWorkStateAndMetadataParentIdentities(t *testing.T) {
+	ctx, _, db := activityDatabase(t)
+
+	// 1. A succeeded run without metadata follow-up releases all run_* work tables immediately.
+	plainProvider := model.Provider{ID: "plain-cleanup", Adapter: "http_json"}
+	plain := mirrorClaim(t, ctx, db, plainProvider, model.ModeFull)
+	page := model.Page{
+		Position: "options:root:1",
+		Items:    []model.Record{coverageRecord("one", "root"), coverageRecord("two", "root")},
+		Metadata: map[string]any{"traversal_phase": "options_list", "total": 2, "fingerprint_scope": "root-filter"},
+		Done:     true,
+	}
+	plain, err := db.SavePage(ctx, plain, page, "plain-page")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirrorFinish(t, ctx, db, plain, model.StatusSucceeded)
+	for _, table := range []string{"run_progress_identities", "run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates", "run_record_identities"} {
+		var left int
+		if err = db.pool.QueryRow(ctx, "SELECT count(*) FROM aiosources."+table+" WHERE run_id=$1", plain.ID).Scan(&left); err != nil || left != 0 {
+			t.Fatalf("succeeded run retained %s rows: %d %v", table, left, err)
+		}
+	}
+	var filterLeft int
+	if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.run_filter_records WHERE page_id IN (SELECT id FROM aiosources.pages WHERE run_id=$1)`, plain.ID).Scan(&filterLeft); err != nil || filterLeft != 0 {
+		t.Fatalf("succeeded run retained run_filter_records rows: %d %v", filterLeft, err)
+	}
+
+	// 2. A succeeded run with an unfinished metadata follow-up keeps ONLY its run_record_identities
+	//    until the metadata child succeeds, then clears both parent and child identities.
+	metaProvider := metadataSource("meta-cleanup")
+	metaProvider.Traversal.MetadataAfterIncremental = true
+	parent := mirrorClaim(t, ctx, db, metaProvider, model.ModeIncremental)
+	parent, err = db.SavePage(ctx, parent, model.Page{Items: []model.Record{coverageRecord("fresh", "root")}, Done: true}, "meta-listing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirrorFinish(t, ctx, db, parent, model.StatusSucceeded)
+	var parentScopeLeft, parentProgressLeft, parentIdentitiesLeft int
+	if err = db.pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM aiosources.run_scope_memberships WHERE run_id=$1),
+		(SELECT count(*) FROM aiosources.run_progress_identities WHERE run_id=$1),
+		(SELECT count(*) FROM aiosources.run_record_identities WHERE run_id=$1)`, parent.ID).Scan(&parentScopeLeft, &parentProgressLeft, &parentIdentitiesLeft); err != nil {
+		t.Fatal(err)
+	}
+	if parentScopeLeft != 0 || parentProgressLeft != 0 || parentIdentitiesLeft != 1 {
+		t.Fatalf("unexpected parent work-state counts while metadata child is pending: scope=%d progress=%d identities=%d", parentScopeLeft, parentProgressLeft, parentIdentitiesLeft)
+	}
+
+	// Simulate pre-upgrade leftover rows on plain (succeeded, no child) and verify PruneHistory drains them
+	// while still preserving parent's identities for its pending metadata child.
+	for _, stmt := range []string{
+		`INSERT INTO aiosources.run_progress_identities(run_id,source_id) VALUES($1,'legacy')`,
+		`INSERT INTO aiosources.run_scope_memberships(run_id,scope_id,source_id) VALUES($1,'root','legacy')`,
+		`INSERT INTO aiosources.run_record_identities(run_id,source_id) VALUES($1,'legacy')`,
+	} {
+		if _, err = db.pool.Exec(ctx, stmt, plain.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drainHistory(t, ctx, db)
+	var legacyLeft int
+	if err = db.pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM aiosources.run_progress_identities WHERE run_id=$1)+
+		(SELECT count(*) FROM aiosources.run_scope_memberships WHERE run_id=$1)+
+		(SELECT count(*) FROM aiosources.run_record_identities WHERE run_id=$1)`, plain.ID).Scan(&legacyLeft); err != nil || legacyLeft != 0 {
+		t.Fatalf("PruneHistory did not drain legacy succeeded run_* rows: %d %v", legacyLeft, err)
+	}
+	if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.run_record_identities WHERE run_id=$1`, parent.ID).Scan(&parentIdentitiesLeft); err != nil || parentIdentitiesLeft != 1 {
+		t.Fatalf("PruneHistory dropped parent identities needed by queued metadata child: %d %v", parentIdentitiesLeft, err)
+	}
+
+	child, err := db.ClaimNext(ctx)
+	if err != nil || child == nil || child.MetadataParentRunID != parent.ID {
+		t.Fatalf("claim metadata child: %+v %v", child, err)
+	}
+	savedChild, err := db.SavePage(ctx, *child, model.Page{Done: true}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirrorFinish(t, ctx, db, savedChild, model.StatusSucceeded)
+	if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.run_record_identities WHERE run_id IN ($1,$2)`, parent.ID, savedChild.ID).Scan(&parentIdentitiesLeft); err != nil || parentIdentitiesLeft != 0 {
+		t.Fatalf("completing metadata child did not release parent/child identities: %d %v", parentIdentitiesLeft, err)
+	}
+}
+
+func TestHistoryRetentionExpiresSupersededFailedFullStagingAndDiscardPreparation(t *testing.T) {
+	ctx, _, db := activityDatabase(t)
+	provider := model.Provider{ID: "superseded-full", Adapter: "http_json"}
+
+	// 1. First Full fails with staged data.
+	failedOld := mirrorClaim(t, ctx, db, provider, model.ModeFull)
+	failedOld, err := db.SavePage(ctx, failedOld, model.Page{Items: []model.Record{coverageRecord("a", "root"), coverageRecord("b", "root")}, Next: json.RawMessage(`{"page":2}`)}, "old-full")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirrorFinish(t, ctx, db, failedOld, model.StatusFailed)
+	loadedFailed, err := db.GetRun(ctx, failedOld.ID)
+	if err != nil || !loadedFailed.HasPreparedData {
+		t.Fatalf("expected failed full run to report HasPreparedData=true: %+v %v", loadedFailed, err)
+	}
+
+	// 2. A newer Full succeeds afterwards (like C411 on Oct 18 after Oct 17 failure).
+	succeededNew := mirrorClaim(t, ctx, db, provider, model.ModeFull)
+	succeededNew, err = db.SavePage(ctx, succeededNew, model.Page{Items: []model.Record{coverageRecord("a", "root"), coverageRecord("b", "root")}, Done: true}, "new-full")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirrorFinish(t, ctx, db, succeededNew, model.StatusSucceeded)
+
+	// Even if the succeeded run is aged out of runs, the superseded failed run must not
+	// reappear as a ghost awaiting import completion, and PruneHistory must drain it.
+	ageCollectionHistory(t, ctx, db, succeededNew.ID)
+	ageCollectionHistory(t, ctx, db, failedOld.ID)
+	// Keep failedOld slightly older than succeededNew so collection_state.last_full_succeeded_at > failedOld.finished_at.
+	if _, err = db.pool.Exec(ctx, `UPDATE aiosources.runs SET created_at=created_at-interval '1 day',finished_at=finished_at-interval '1 day' WHERE id=$1`, failedOld.ID); err != nil {
+		t.Fatal(err)
+	}
+	if stats := sourceStats(t, ctx, db, provider.ID); stats.PendingImport != nil {
+		t.Fatalf("superseded failed Full leaked into awaiting import completion: %+v", stats.PendingImport)
+	}
+	drainHistory(t, ctx, db)
+	var stagedLeft int
+	if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.staged_torrents WHERE run_id=$1`, failedOld.ID).Scan(&stagedLeft); err != nil || stagedLeft != 0 {
+		t.Fatalf("superseded expired failed Full kept staged_torrents: %d %v", stagedLeft, err)
+	}
+	if _, err = db.GetRun(ctx, failedOld.ID); !errors.Is(err, model.ErrNotFound) {
+		t.Fatalf("superseded expired failed Full run was not retired: %v", err)
+	}
+
+	// 3. A newer PAUSED Full started after the successful Full stays visible and retained
+	//    until explicitly discarded via DiscardRunPreparation.
+	pausedNew := mirrorClaim(t, ctx, db, provider, model.ModeFull)
+	pausedNew, err = db.SavePage(ctx, pausedNew, model.Page{Items: []model.Record{coverageRecord("c", "root")}, Next: json.RawMessage(`{"page":2}`)}, "paused-full")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.FinishRun(ctx, pausedNew.ID, model.StatusPaused, "Page budget reached", model.PauseBudget); err != nil {
+		t.Fatal(err)
+	}
+	if stats := sourceStats(t, ctx, db, provider.ID); stats.PendingImport == nil || stats.PendingImport.RunID != pausedNew.ID || stats.PendingImport.Torrents != 1 {
+		t.Fatalf("newer paused Full was hidden: %+v", stats.PendingImport)
+	}
+	discarded, err := db.DiscardRunPreparation(ctx, pausedNew.ID)
+	if err != nil || discarded.Status != model.StatusCancelled || discarded.HasPreparedData {
+		t.Fatalf("DiscardRunPreparation failed: %+v %v", discarded, err)
+	}
+	if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.staged_torrents WHERE run_id=$1`, pausedNew.ID).Scan(&stagedLeft); err != nil || stagedLeft != 0 {
+		t.Fatalf("DiscardRunPreparation left staged_torrents behind: %d %v", stagedLeft, err)
+	}
+	if stats := sourceStats(t, ctx, db, provider.ID); stats.PendingImport != nil {
+		t.Fatalf("discarded Full still shown as awaiting import completion: %+v", stats.PendingImport)
+	}
+	if live := mirrorRows(t, ctx, db, provider.ID); len(live) != 2 {
+		t.Fatalf("DiscardRunPreparation altered published catalog: %+v", live)
+	}
+
+	// 4. Stacked failed Full runs without any succeeded Full: older expired one drains,
+	//    newest one remains recoverable.
+	stackProvider := model.Provider{ID: "stacked-failed", Adapter: "http_json"}
+	firstFail := mirrorClaim(t, ctx, db, stackProvider, model.ModeFull)
+	firstFail, err = db.SavePage(ctx, firstFail, model.Page{Items: []model.Record{coverageRecord("x")}, Next: json.RawMessage(`{"page":2}`)}, "f1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirrorFinish(t, ctx, db, firstFail, model.StatusFailed)
+	secondFail := mirrorClaim(t, ctx, db, stackProvider, model.ModeFull)
+	secondFail, err = db.SavePage(ctx, secondFail, model.Page{Items: []model.Record{coverageRecord("y")}, Next: json.RawMessage(`{"page":2}`)}, "f2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirrorFinish(t, ctx, db, secondFail, model.StatusFailed)
+	ageCollectionHistory(t, ctx, db, firstFail.ID)
+	ageCollectionHistory(t, ctx, db, secondFail.ID)
+	if _, err = db.pool.Exec(ctx, `UPDATE aiosources.runs SET created_at=created_at-interval '1 day',finished_at=finished_at-interval '1 day' WHERE id=$1`, firstFail.ID); err != nil {
+		t.Fatal(err)
+	}
+	drainHistory(t, ctx, db)
+	var firstStaged, secondStaged int
+	if err = db.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM aiosources.staged_torrents WHERE run_id=$1),(SELECT count(*) FROM aiosources.staged_torrents WHERE run_id=$2)`, firstFail.ID, secondFail.ID).Scan(&firstStaged, &secondStaged); err != nil {
+		t.Fatal(err)
+	}
+	if firstStaged != 0 || secondStaged != 1 {
+		t.Fatalf("stacked failed Full cleanup unexpected: first=%d second=%d", firstStaged, secondStaged)
+	}
+}

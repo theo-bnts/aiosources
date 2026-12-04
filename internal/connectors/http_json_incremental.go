@@ -101,6 +101,10 @@ func (c *orderedJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMes
 				return windowFail(page, fmt.Errorf("%w: incremental listing repeats a native ID", model.ErrStalled))
 			}
 			datedIDs[record.SourceID] = struct{}{}
+			// Publication-ordered incrementals never query per-scope coverage
+			// ledgers (ObservedIDs/ScopeCounts/FilterComplete); omit scope tags
+			// so SavePage does not persist unused run_scope_memberships rows.
+			page.Items[i].CoverageScopes = nil
 		} else if last != 0 && id >= last {
 			return windowFail(page, fmt.Errorf("%w: incremental source IDs are not strictly descending", model.ErrStalled))
 		}

@@ -44,9 +44,17 @@ func initialFullEvent(ctx context.Context, tx pgx.Tx, run model.Run) error {
 // earliest trustworthy acceptance of each live identity remains a safe boundary.
 func retainCollectionBaseline(ctx context.Context, tx pgx.Tx, run model.Run) error {
 	if !remoteCatalog(run.Config) {
-		if _, err := tx.Exec(ctx, `INSERT INTO aiosources.collection_state(provider_id,initialized_at)
+		if run.Mode == model.ModeFull {
+			if _, err := tx.Exec(ctx, `INSERT INTO aiosources.collection_state(provider_id,initialized_at,last_full_succeeded_at)
+VALUES($1,$2,$2) ON CONFLICT (provider_id) DO UPDATE SET
+last_full_succeeded_at=GREATEST(COALESCE(aiosources.collection_state.last_full_succeeded_at,EXCLUDED.last_full_succeeded_at),EXCLUDED.last_full_succeeded_at)`, run.ProviderID, run.FinishedAt); err != nil {
+				return databaseError("retain collection initialization", err)
+			}
+		} else {
+			if _, err := tx.Exec(ctx, `INSERT INTO aiosources.collection_state(provider_id,initialized_at)
 VALUES($1,$2) ON CONFLICT DO NOTHING`, run.ProviderID, run.FinishedAt); err != nil {
-			return databaseError("retain collection initialization", err)
+				return databaseError("retain collection initialization", err)
+			}
 		}
 	}
 	_, err := tx.Exec(ctx, `UPDATE aiosources.torrents t SET collection_verified_at=r.finished_at
