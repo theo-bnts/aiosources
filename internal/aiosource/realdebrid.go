@@ -130,7 +130,9 @@ func (p *ProviderHTTP) RDCheck(ctx context.Context, key string, hashes []string)
 		if err != nil {
 			return false, err
 		}
-		out = append(out, model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: time.Now(), Files: files})
+		observed := model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: time.Now(), Files: files}
+		emitObservedAvailability(ctx, observed)
+		out = append(out, observed)
 		delete(wanted, hash)
 		return len(wanted) == 0, nil
 	})

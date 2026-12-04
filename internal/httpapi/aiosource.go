@@ -24,6 +24,7 @@ func (s *server) registerAIOSource(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/catalog/torrents", s.auth.protect(s.catalogTorrents))
 	mux.HandleFunc("GET /api/catalog/{id}", s.auth.protect(s.catalogTitle))
 	mux.HandleFunc("GET /api/catalog/{id}/releases", s.auth.protect(s.catalogReleases))
+	mux.HandleFunc("POST /api/catalog/{id}/availability", s.auth.protect(s.catalogAvailability))
 	mux.HandleFunc("POST /api/catalog/{id}/download", s.auth.protect(s.catalogDownload))
 	mux.HandleFunc("GET /api/aiosource", s.auth.protect(s.aioStatus))
 	mux.HandleFunc("GET /api/aiosource/controls", s.auth.protect(s.aioStatus))

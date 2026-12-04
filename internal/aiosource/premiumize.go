@@ -85,6 +85,7 @@ func (p *ProviderHTTP) PMCheck(ctx context.Context, key string, hashes []string)
 				return out, err
 			}
 		}
+		emitObservedAvailability(ctx, item)
 		out = append(out, item)
 	}
 	return out, nil

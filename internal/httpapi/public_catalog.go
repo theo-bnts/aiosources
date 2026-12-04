@@ -174,6 +174,31 @@ func (s *server) registerVisitorCatalog(mux *http.ServeMux, prefix string, handl
 		}
 		return s.options.AIOSource.PublicCatalogReleases(r.Context(), visitor, id, selection, opts, filters)
 	}))
+	mux.HandleFunc("POST "+prefix+"/catalog/{id}/availability", handler("browse", 35*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) (any, error) {
+		id, ok := catalogID(w, r)
+		if !ok {
+			return nil, nil
+		}
+		if id == 0 {
+			if visitor.Trusted != nil {
+				if !currentTrustedSession(r).User.Allows("search") {
+					writeError(w, http.StatusForbidden, "This feature is not enabled for your account")
+					return nil, nil
+				}
+			} else {
+				access, err := s.options.Store.PublicAccess(r.Context())
+				if err != nil {
+					return nil, err
+				}
+				if !access.Enabled || !access.SearchEnabled {
+					writeError(w, http.StatusNotFound, publicCatalogDisabledMessage("search"))
+					return nil, nil
+				}
+			}
+		}
+		s.streamCatalogAvailability(w, r, id, visitor)
+		return nil, nil
+	}))
 	mux.HandleFunc("POST "+prefix+"/catalog/{id}/download", handler("browse", 65*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) (any, error) {
 		id, ok := catalogID(w, r)
 		if !ok {

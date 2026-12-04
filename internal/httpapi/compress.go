@@ -67,6 +67,7 @@ func shouldCompressAPIPath(p string) bool {
 			strings.HasPrefix(p, "/api/trusted-users"),
 			strings.HasPrefix(p, "/api/settings/storage/database/export"),
 			strings.HasSuffix(p, "/events"),
+			strings.HasSuffix(p, "/availability"),
 			strings.HasSuffix(p, "/download"),
 			strings.Contains(p, "/catalog-downloads/"):
 			return false

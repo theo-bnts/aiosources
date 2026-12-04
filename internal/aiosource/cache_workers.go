@@ -66,6 +66,7 @@ func (s *Service) checkADResource(ctx context.Context, key string, hashes []stri
 			if err := s.DB.SaveAIOAvailability(ctx, "alldebrid", fingerprint(key), result.availability); err != nil {
 				return err
 			}
+			notifyFlight(ctx, result.availability)
 			history.run.Processed++
 			if result.availability.Cached {
 				history.run.Results["cached"]++

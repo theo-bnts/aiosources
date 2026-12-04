@@ -2,7 +2,12 @@ import { serviceNames } from '@/lib/debrid'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { DownloadSimpleIcon, PlusIcon, ArrowRightIcon } from '@phosphor-icons/react'
+import {
+  ArrowRightIcon,
+  CircleNotchIcon,
+  DownloadSimpleIcon,
+  PlusIcon,
+} from '@phosphor-icons/react'
 import { api, ApiError, queryClient } from '@/lib/api'
 import { usePublicSearch, visitorAPI } from '@/lib/public-search'
 import { routes } from '@/lib/routes'
@@ -25,6 +30,7 @@ import { Badge } from '@/components/ui/badge'
 const cacheLabels = {
   cached: 'Cached',
   uncached: 'Not cached',
+  checking: 'Checking',
   unknown: 'Cache unverified',
   unavailable: 'No matching file',
   invalid: 'No valid info hash',
@@ -210,7 +216,9 @@ export function DownloadAction({
   const chooseFile = bookFiles.length > 1
   const fileID = `book-file-${workID}-${release.occurrence_id}-${service.service}`
   const blocked = service.state === 'invalid' || service.state === 'unavailable'
+  const checking = service.state === 'checking'
   const cached = service.state === 'cached' && !notReady
+  const serviceName = serviceNames[service.service] ?? service.service
   return (
     <div className="w-full min-w-0 space-y-2 sm:min-w-48">
       {chooseFile && (
@@ -237,8 +245,11 @@ export function DownloadAction({
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium">{serviceNames[service.service]}</span>
-        <Badge variant={ready || cached ? 'success' : waiting ? 'info' : 'secondary'}>
+        <span className="text-sm font-medium">{serviceName}</span>
+        <Badge
+          variant={ready || cached ? 'success' : waiting || checking ? 'info' : 'secondary'}
+          aria-busy={checking || undefined}
+        >
           {ready
             ? 'Ready'
             : waiting
@@ -261,9 +272,11 @@ export function DownloadAction({
         ) : (
           <Button
             size="sm"
-            title={details || undefined}
+            title={checking ? `Checking cache on ${serviceName}…` : details || undefined}
+            aria-busy={checking || mutation.isPending || undefined}
             variant={cached ? 'default' : 'outline'}
             disabled={
+              checking ||
               mutation.isPending ||
               (chooseFile && !selectedFile) ||
               blocked ||
@@ -283,22 +296,26 @@ export function DownloadAction({
               )
             }}
           >
-            {cached || waiting || (chooseFile && selectedFile) ? (
+            {checking ? (
+              <CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />
+            ) : cached || waiting || (chooseFile && selectedFile) ? (
               <DownloadSimpleIcon aria-hidden="true" />
             ) : (
               <PlusIcon aria-hidden="true" />
             )}
-            {mutation.isPending
-              ? 'Preparing…'
-              : waiting
-                ? 'Check readiness'
-                : cached || (chooseFile && selectedFile)
-                  ? service.file_count && service.file_count > 1 && !selectedFile
-                    ? 'Choose file'
-                    : 'Download'
-                  : service.can_add
-                    ? 'Add to debrid'
-                    : 'Check cached file'}
+            {checking
+              ? `Checking ${serviceName}…`
+              : mutation.isPending
+                ? 'Preparing…'
+                : waiting
+                  ? 'Check readiness'
+                  : cached || (chooseFile && selectedFile)
+                    ? service.file_count && service.file_count > 1 && !selectedFile
+                      ? 'Choose file'
+                      : 'Download'
+                    : service.can_add
+                      ? 'Add to debrid'
+                      : 'Check cached file'}
           </Button>
         )}
         {!visitor && operation && !operationID && (

@@ -22,6 +22,7 @@ func (s *Service) checkPublicAD(ctx context.Context, key string, hashes []string
 			return err
 		})
 		if !item.CheckedAt.IsZero() {
+			emitObservedAvailability(ctx, item)
 			items = append(items, item)
 		}
 		if err != nil {

@@ -35,11 +35,23 @@ export type CatalogTitle = {
 export type CatalogSelection = { season?: number; episode?: number; file?: string }
 export type CatalogAvailability = {
   service: DebridService
-  state: 'cached' | 'uncached' | 'unknown' | 'unavailable' | 'invalid'
+  state: 'cached' | 'uncached' | 'checking' | 'unknown' | 'unavailable' | 'invalid'
   can_add: boolean
   file_count?: number
   filename?: string
   size?: number
+}
+export type CatalogAvailabilityItem = {
+  occurrence_id: string
+  download_token?: string
+}
+export type CatalogReleaseAvailability = {
+  occurrence_id: string
+  service: CatalogAvailability
+}
+export type CatalogAvailabilityUpdate = {
+  updates?: CatalogReleaseAvailability[]
+  done?: boolean
 }
 export type CatalogRelease = {
   download_token?: string

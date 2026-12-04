@@ -14,6 +14,7 @@ type CatalogSearchFilters struct {
 type CatalogReleaseFilters struct {
 	StreamPreferences StreamPreferences
 	CachedOnly        bool
+	DeferCache        bool
 }
 
 // CatalogTitle is a local, identified title. It never contains source payloads
@@ -89,6 +90,27 @@ type CatalogAvailability struct {
 	CanAdd    bool   `json:"can_add"`
 	Filename  string `json:"filename,omitempty"`
 	Size      int64  `json:"size,omitempty"`
+}
+
+type CatalogAvailabilityItem struct {
+	OccurrenceID  string `json:"occurrence_id"`
+	DownloadToken string `json:"download_token,omitempty"`
+}
+
+type CatalogAvailabilityInput struct {
+	CatalogSelection
+	ResponseSeconds int                       `json:"response_seconds,omitempty"`
+	Items           []CatalogAvailabilityItem `json:"items"`
+}
+
+type CatalogReleaseAvailability struct {
+	OccurrenceID string              `json:"occurrence_id"`
+	Service      CatalogAvailability `json:"service"`
+}
+
+type CatalogAvailabilityUpdate struct {
+	Updates []CatalogReleaseAvailability `json:"updates,omitempty"`
+	Done    bool                         `json:"done,omitempty"`
 }
 
 type CatalogSelection struct {

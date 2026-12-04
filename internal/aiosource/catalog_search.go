@@ -225,7 +225,36 @@ func (s *Service) catalogReleasePageWithNames(ctx context.Context, workID int64,
 			return compareResults(ranks[a.OccurrenceID], ranks[b.OccurrenceID], rules)
 		})
 	}
-	allResults := filters.CachedOnly || visitor != nil || slices.ContainsFunc(rules, func(rule model.ResultSort) bool { return rule.Field == "cached" })
+	if len(rows) == 0 {
+		return result, nil
+	}
+	c, err := s.DB.AIOConfigCached(ctx)
+	if err != nil {
+		return result, err
+	}
+	if prefs.ResponseSeconds > 0 {
+		c.ResponseSeconds = prefs.ResponseSeconds
+	}
+	var announces map[string]string
+	defer func() { clear(announces) }()
+	var filteredVisitor *PublicInstallation
+	if visitor != nil {
+		filteredVisitor = visitor.withAllowedServices(visitor.Preferences, r.Type)
+		defer clear(filteredVisitor.Services)
+		if len(filteredVisitor.Services) == 0 {
+			return result, nil
+		}
+		announces, err = s.visitorAnnounces(ctx, c, visitor)
+		if err != nil {
+			return result, err
+		}
+	}
+	sortingByCached := !directCatalogResource(r) && slices.ContainsFunc(rules, func(rule model.ResultSort) bool { return rule.Field == "cached" })
+	canDefer := filters.DeferCache && !filters.CachedOnly && !sortingByCached
+	if canDefer && visitor != nil {
+		canDefer = !visitor.Preferences.CachedOnly && allCatalogRowsAllowUncached(rows, c, announces)
+	}
+	allResults := !canDefer && (filters.CachedOnly || visitor != nil || sortingByCached)
 	result.Total = int64(len(rows))
 	start := min(offset, len(rows))
 	page := rows[start : start+min(limit, len(rows)-start)]
@@ -237,34 +266,25 @@ func (s *Service) catalogReleasePageWithNames(ctx context.Context, workID int64,
 	if len(page) == 0 {
 		return result, nil
 	}
-	c, err := s.DB.AIOConfigCached(ctx)
-	if err != nil {
-		return result, err
-	}
-	if prefs.ResponseSeconds > 0 {
-		c.ResponseSeconds = prefs.ResponseSeconds
-	}
-	hashes := []string{}
-	records := []model.AIORecord{}
-	for _, row := range page {
-		if hashRE.MatchString(row.Hash) {
-			hashes = append(hashes, row.Hash)
-		}
-		records = append(records, row.AIORecord)
-	}
-	slices.Sort(hashes)
-	resource := "catalog:" + streamResourceKey(r, records) + ":" + fingerprint(strings.Join(hashes, ","))
 	var availability map[string]map[string]model.AIOAvailability
-	var announces map[string]string
-	defer func() { clear(announces) }()
-	if visitor == nil {
-		availability, err = s.availability(ctx, c, resource, hashes, "manual")
+	var checking map[string]map[string]bool
+	if canDefer {
+		availability, checking, err = s.savedCatalogAvailability(ctx, c, r, page, visitor)
 	} else {
-		filtered := visitor.withAllowedServices(visitor.Preferences, r.Type)
-		availability, err = s.publicAvailability(ctx, c, resource, hashes, filtered)
-		clear(filtered.Services)
-		if err == nil {
-			announces, err = s.visitorAnnounces(ctx, c, visitor)
+		hashes := []string{}
+		records := []model.AIORecord{}
+		for _, row := range page {
+			if hashRE.MatchString(row.Hash) {
+				hashes = append(hashes, row.Hash)
+			}
+			records = append(records, row.AIORecord)
+		}
+		slices.Sort(hashes)
+		resource := "catalog:" + streamResourceKey(r, records) + ":" + fingerprint(strings.Join(hashes, ","))
+		if visitor == nil {
+			availability, err = s.availability(ctx, c, resource, hashes, "manual")
+		} else {
+			availability, err = s.publicAvailability(ctx, c, resource, hashes, filteredVisitor)
 		}
 	}
 	if err != nil {
@@ -276,46 +296,21 @@ func (s *Service) catalogReleasePageWithNames(ctx context.Context, workID int64,
 			languages = append(languages, strings.ToUpper(language.code))
 		}
 		item := model.CatalogRelease{Fingerprint: row.Fingerprint, OccurrenceID: row.OccurrenceID, Provider: row.Provider, Title: row.Title, Size: max(0, row.Size), PublishedAt: row.PublishedAt, Languages: languages, Services: []model.CatalogAvailability{}}
-		tracker, configured := c.Trackers[row.Provider]
-		canAdd := configured && (!tracker.Private || tracker.AnnounceSecret != "")
-		if visitor != nil {
-			canAdd = !visitor.Preferences.CachedOnly && ((configured && !tracker.Private) || announces[row.Provider] != "")
-		}
 		for _, service := range model.DebridServices() {
 			states, enabled := availability[service]
 			if !enabled {
 				continue
 			}
-			state := model.CatalogAvailability{Service: service, State: "unknown", CanAdd: canAdd}
-			if !hashRE.MatchString(row.Hash) {
-				state.State = "invalid"
-				state.CanAdd = false
-			} else if observed, known := states[row.Hash]; known {
-				state.State = "uncached"
-				if observed.Cached {
-					file, found := SelectFile(observed.Files, r)
-					state.State = "cached"
-					if r.Type == "book" || r.Type == "torrent" || r.Type == "game" || r.Type == "software" || r.Type == "music" {
-						state.FileCount = len(resourceDownloadFiles(observed.Files, r))
-					}
-					if found {
-						state.Filename = file.Path
-						state.Size = file.Size
-					} else if (r.Type == "book" || r.Type == "torrent" || r.Type == "game" || r.Type == "software" || r.Type == "music") && state.FileCount > 1 {
-						// The recipient chooses a format or audio track before downloading.
-					} else if len(observed.Files) > 0 {
-						if r.Type == "torrent" && canAdd {
-							state.State = "unknown"
-						} else {
-							state.State = "unavailable"
-							state.CanAdd = false
-						}
-					} else if r.Episode != nil || (visitor != nil && (!configured || tracker.Private)) {
-						state.State = "unknown"
-					}
-				}
+			observed, known := states[row.Hash]
+			isChecking := !known && checking[service][row.Hash]
+			if known && checking[service][row.Hash] {
+				// An expired negative entry eligible for live recheck shows checking
+				// so the download action updates once the fresh probe finishes.
+				known = false
+				isChecking = true
 			}
-			if visitor != nil && (state.State == "invalid" || state.State == "unavailable" || (state.State != "cached" && (!canAdd || visitor.Preferences.CachedOnly))) {
+			state, keep := evaluateCatalogAvailability(r, row, service, observed, known, isChecking, c, visitor, announces)
+			if !keep {
 				continue
 			}
 			item.Services = append(item.Services, state)

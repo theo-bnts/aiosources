@@ -297,3 +297,106 @@ func TestCatalogLocaleAndPreferenceTokensDoNotChangeAuthorization(t *testing.T) 
 		}
 	}
 }
+
+func TestCatalogAvailabilityHTTPStreamsNDJSONAndEnforcesAuth(t *testing.T) {
+	f, addon, conn := addonAPI(t)
+	hash := strings.Repeat("a", 40)
+	if err := f.db.SaveAIOWork(f.ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Streamed Film"}, Years: []int{2026}}, []string{"streamed film"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','one',jsonb_build_object('title','Streamed.Film.2026.1080p','info_hash',$1::text,'imdb_id','tt1234567'))`, hash); err != nil {
+		t.Fatal(err)
+	}
+	if err := addon.Match(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := addon.Vault.Put(f.ctx, "tb", "synthetic-stream-key"); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := f.db.AIOConfig(f.ctx)
+	c.TorBoxSecret = "tb"
+	c.Trackers["source"] = model.AIOTracker{Private: false}
+	if err := addon.SaveConfig(f.ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/torrents/checkcached" {
+			calls.Add(1)
+			fmt.Fprintf(w, `{"success":true,"data":{%q:{"hash":%q,"name":"Streamed","size":100,"files":[{"id":1,"name":"Streamed.Film.2026.mkv","size":100}]}}}`, hash, hash)
+			return
+		}
+		w.WriteHeader(500)
+	}))
+	defer upstream.Close()
+	addon.Providers.TBBase = upstream.URL
+	addon.Providers.Client = upstream.Client()
+
+	titlesRes := f.request("GET", "/api/catalog/search?q=Streamed", "", true, "")
+	var titles model.List[model.CatalogTitle]
+	if titlesRes.Code != 200 || json.Unmarshal(titlesRes.Body.Bytes(), &titles) != nil || titles.Total != 1 {
+		t.Fatalf("search failed: %d %s", titlesRes.Code, titlesRes.Body)
+	}
+	workID := fmt.Sprint(titles.Items[0].ID)
+
+	// Anonymous access and missing CSRF must be rejected.
+	if res := f.request("POST", "/api/catalog/"+workID+"/availability", `{"items":[]}`, false, ""); res.Code != 401 {
+		t.Fatalf("anonymous availability access: %d", res.Code)
+	}
+	noCSRF := httptest.NewRequest("POST", "/api/catalog/"+workID+"/availability", strings.NewReader(`{"items":[]}`))
+	noCSRF.AddCookie(f.cookie)
+	rejected := httptest.NewRecorder()
+	f.handler.ServeHTTP(rejected, noCSRF)
+	if rejected.Code != 403 {
+		t.Fatalf("availability bypassed CSRF: %d", rejected.Code)
+	}
+
+	// Deferred GET returns immediately with state=checking and zero provider calls.
+	deferredRes := f.request("GET", "/api/catalog/"+workID+"/releases?defer_cache=true", "", true, "")
+	var deferred model.List[model.CatalogRelease]
+	if deferredRes.Code != 200 || json.Unmarshal(deferredRes.Body.Bytes(), &deferred) != nil || len(deferred.Items) != 1 {
+		t.Fatalf("deferred releases failed: %d %s", deferredRes.Code, deferredRes.Body)
+	}
+	if calls.Load() != 0 || len(deferred.Items[0].Services) != 1 || deferred.Items[0].Services[0].State != "checking" {
+		t.Fatalf("expected checking without provider call: calls=%d services=%+v", calls.Load(), deferred.Items[0].Services)
+	}
+
+	// Invalid payloads fail with JSON error before streaming starts.
+	if res := f.request("POST", "/api/catalog/"+workID+"/availability", `{"items":[]}`, true, ""); res.Code != 422 {
+		t.Fatalf("empty items accepted: %d", res.Code)
+	}
+	if res := f.request("POST", "/api/catalog/"+workID+"/availability", fmt.Sprintf(`{"items":[{"occurrence_id":%q,"download_token":"unexpected"}]}`, deferred.Items[0].OccurrenceID), true, ""); res.Code != 422 {
+		t.Fatalf("admin download_token accepted: %d", res.Code)
+	}
+
+	// Valid POST streams NDJSON updates and marks the release cached.
+	body := fmt.Sprintf(`{"items":[{"occurrence_id":%q}]}`, deferred.Items[0].OccurrenceID)
+	streamRes := f.request("POST", "/api/catalog/"+workID+"/availability", body, true, "")
+	if streamRes.Code != 200 {
+		t.Fatalf("availability stream failed: %d %s", streamRes.Code, streamRes.Body)
+	}
+	if ct := streamRes.Header().Get("Content-Type"); !strings.Contains(ct, "application/x-ndjson") {
+		t.Fatalf("unexpected content-type: %q", ct)
+	}
+	if cache := streamRes.Header().Get("Cache-Control"); !strings.Contains(cache, "no-store") {
+		t.Fatalf("stream response cacheable: %q", cache)
+	}
+	var gotCached, gotDone bool
+	for _, line := range strings.Split(strings.TrimSpace(streamRes.Body.String()), "\n") {
+		var chunk model.CatalogAvailabilityUpdate
+		if err := json.Unmarshal([]byte(line), &chunk); err != nil {
+			t.Fatalf("invalid NDJSON line %q: %v", line, err)
+		}
+		for _, u := range chunk.Updates {
+			if u.OccurrenceID == deferred.Items[0].OccurrenceID && u.Service.Service == "torbox" && u.Service.State == "cached" && u.Service.Filename == "Streamed.Film.2026.mkv" {
+				gotCached = true
+			}
+		}
+		if chunk.Done {
+			gotDone = true
+		}
+	}
+	if !gotCached || !gotDone || calls.Load() != 1 {
+		t.Fatalf("incomplete stream: cached=%v done=%v calls=%d body=%s", gotCached, gotDone, calls.Load(), streamRes.Body.String())
+	}
+}

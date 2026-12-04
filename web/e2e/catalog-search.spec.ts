@@ -1011,3 +1011,174 @@ test('direct torrent Search is always reachable and reuses release formatting wi
   expect(body.items.map((row: { size: number }) => row.size)).toEqual([200, 100])
   expect(ids.movie).toBeTruthy()
 })
+
+test('catalog releases and direct torrents show ready downloads immediately while checking pending cache on the fly', async ({
+  page,
+  server,
+}) => {
+  const ids = await seedCatalog(page, server, true)
+  let releaseStream!: () => void
+  const streamReady = new Promise<void>((resolve) => {
+    releaseStream = resolve
+  })
+  const availabilityRequests: Array<{ path: string; body: Record<string, unknown> }> = []
+  let sawDeferParam = false
+
+  await page.route(`**/api/catalog/${ids.movie}/releases**`, async (route) => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get('defer_cache') === 'true') sawDeferParam = true
+    await route.fulfill({
+      json: {
+        total: 2,
+        limit: 50,
+        offset: 0,
+        items: [
+          {
+            occurrence_id: 'occ-ready',
+            fingerprint: 'fp-ready',
+            provider: 'alpha',
+            provider_name: 'Alpha source',
+            title: 'Example-Film.New.Day.2026.2160p',
+            size: 200,
+            languages: ['EN'],
+            presentation: { highlights: ['2160p'], details: ['📦 200 B'] },
+            services: [{ service: 'torbox', state: 'cached', can_add: true }],
+          },
+          {
+            occurrence_id: 'occ-checking',
+            fingerprint: 'fp-checking',
+            provider: 'zulu',
+            provider_name: 'Zulu source',
+            title: 'Example-Film.New.Day.2026.1080p',
+            size: 100,
+            languages: ['EN'],
+            presentation: { highlights: ['1080p'], details: ['📦 100 B'] },
+            services: [
+              { service: 'torbox', state: 'checking', can_add: true },
+              { service: 'alldebrid', state: 'checking', can_add: true },
+            ],
+          },
+        ],
+      },
+    })
+  })
+
+  await page.route(`**/api/catalog/${ids.movie}/availability`, async (route) => {
+    availabilityRequests.push({
+      path: new URL(route.request().url()).pathname,
+      body: route.request().postDataJSON(),
+    })
+    await streamReady
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/x-ndjson',
+      body: [
+        JSON.stringify({
+          updates: [
+            {
+              occurrence_id: 'occ-checking',
+              service: {
+                service: 'torbox',
+                state: 'cached',
+                can_add: true,
+                filename: 'Example.Film.1080p.mkv',
+                size: 100,
+              },
+            },
+          ],
+        }),
+        JSON.stringify({
+          updates: [
+            {
+              occurrence_id: 'occ-checking',
+              service: { service: 'alldebrid', state: 'uncached', can_add: true },
+            },
+          ],
+        }),
+        JSON.stringify({ done: true }),
+      ].join('\n'),
+    })
+  })
+
+  try {
+    await page.goto(`/browse/search/${ids.movie}`)
+    await expect(page.locator('[data-result-count]')).toHaveText('2 source releases')
+    expect(sawDeferParam).toBe(true)
+    // Already-cached torrent is immediately downloadable while unchecked ones show loading buttons.
+    await expect(page.getByRole('button', { name: 'Download', exact: true })).toHaveCount(1)
+    await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled()
+    const tbChecking = page.getByRole('button', { name: 'Checking TorBox…', exact: true })
+    const adChecking = page.getByRole('button', { name: 'Checking AllDebrid…', exact: true })
+    await expect(tbChecking).toBeVisible()
+    await expect(tbChecking).toBeDisabled()
+    await expect(tbChecking).toHaveAttribute('aria-busy', 'true')
+    await expect(adChecking).toBeVisible()
+    await expect(adChecking).toBeDisabled()
+    await expect(page.getByText('Checking', { exact: true })).toHaveCount(2)
+    await expect.poll(() => availabilityRequests.length).toBe(1)
+    expect(availabilityRequests[0].body).toEqual({
+      items: [{ occurrence_id: 'occ-checking' }],
+    })
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 1000 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+    }
+
+    // Once the availability stream delivers results, buttons update in place.
+    releaseStream()
+    await expect(page.getByRole('button', { name: 'Checking TorBox…', exact: true })).toHaveCount(0)
+    await expect(
+      page.getByRole('button', { name: 'Checking AllDebrid…', exact: true }),
+    ).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Download', exact: true })).toHaveCount(2)
+    await expect(page.getByRole('button', { name: 'Add to debrid', exact: true })).toHaveCount(1)
+  } finally {
+    releaseStream()
+    await page.unroute(`**/api/catalog/${ids.movie}/releases**`)
+    await page.unroute(`**/api/catalog/${ids.movie}/availability`)
+  }
+
+  // A failing availability stream must settle checking buttons to Cache unverified.
+  await page.route('**/api/catalog/torrents**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname === '/api/catalog/torrents/availability') {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Temporary provider outage' }),
+      })
+      return
+    }
+    expect(url.searchParams.get('defer_cache')).toBe('true')
+    await route.fulfill({
+      json: {
+        total: 1,
+        limit: 50,
+        offset: 0,
+        items: [
+          {
+            occurrence_id: 'occ-direct-fail',
+            fingerprint: 'fp-direct',
+            provider: 'zulu',
+            provider_name: 'Zulu source',
+            title: 'Direct.Example.2026.1080p',
+            size: 150,
+            languages: [],
+            presentation: { highlights: ['1080p'], details: ['📦 150 B'] },
+            services: [{ service: 'torbox', state: 'checking', can_add: true }],
+          },
+        ],
+      },
+    })
+  })
+  try {
+    await page.goto('/browse/search/torrents?q=Direct%20Example')
+    await expect(page.getByText('Cache unverified', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Checking TorBox…', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Add to debrid', exact: true })).toBeVisible()
+  } finally {
+    await page.unroute('**/api/catalog/torrents**')
+  }
+})

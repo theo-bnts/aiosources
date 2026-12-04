@@ -10,12 +10,43 @@ import (
 	"time"
 )
 
+type flightContextKey struct{}
+
+func withFlight(ctx context.Context, f *flight) context.Context {
+	if f == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, flightContextKey{}, f)
+}
+
+func currentFlight(ctx context.Context) *flight {
+	f, _ := ctx.Value(flightContextKey{}).(*flight)
+	return f
+}
+
+func notifyFlight(ctx context.Context, item model.AIOAvailability) {
+	if f := currentFlight(ctx); f != nil {
+		f.notify(item)
+	}
+}
+
+func flightIdentity(service, account, resource string, hashes []string) string {
+	return service + ":" + account + ":" + resource + ":" + fingerprint(strings.Join(hashes, ","))
+}
+
+func (s *Service) hasActiveFlight(service, account, resource string, hashes []string) bool {
+	identity := flightIdentity(service, account, resource, hashes)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.flights[identity] != nil
+}
+
 func (s *Service) cacheFlight(service, key, resource string, hashes []string, c model.AIOConfig) (*flight, error) {
 	return s.cacheFlightTriggered(service, key, resource, hashes, c, "playback", false)
 }
 func (s *Service) cacheFlightTriggered(service, key, resource string, hashes []string, c model.AIOConfig, trigger string, warm bool) (*flight, error) {
 	account := fingerprint(key)
-	identity := service + ":" + account + ":" + resource + ":" + fingerprint(strings.Join(hashes, ","))
+	identity := flightIdentity(service, account, resource, hashes)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -39,6 +70,7 @@ func (s *Service) cacheFlightTriggered(service, key, resource string, hashes []s
 		defer s.wg.Done()
 		defer cancel()
 		defer func() {
+			f.finish()
 			s.mu.Lock()
 			if s.flights[identity] == f {
 				delete(s.flights, identity)
@@ -65,7 +97,7 @@ func (s *Service) cacheFlightTriggered(service, key, resource string, hashes []s
 			return
 		}
 		defer s.slots.release()
-		f.err = s.checkResourceTriggered(ctx, service, key, resource, hashes, c, trigger)
+		f.err = s.checkResourceTriggered(withFlight(ctx, f), service, key, resource, hashes, c, trigger)
 	}()
 	return f, nil
 }
@@ -157,27 +189,66 @@ func (s *Service) checkResourceTriggered(ctx context.Context, service, key, reso
 		return err
 	}
 	var checkErr error
+	activeFlight := currentFlight(ctx)
 	if service != "alldebrid" {
 		for start := 0; start < len(todo); start += 100 {
 			batch := todo[start:min(len(todo), start+100)]
-			results, e := s.checkProviderAvailability(ctx, service, key, batch, false)
+			savedHashes := map[string]bool{}
+			var streamSaveErr error
+			batchCtx := ctx
+			if activeFlight != nil {
+				batchCtx = withAvailabilityObserver(ctx, func(item model.AIOAvailability) {
+					if ctx.Err() != nil || streamSaveErr != nil || savedHashes[item.Hash] || !activeFlight.hasWatchers() {
+						return
+					}
+					item.Generation = generation
+					if saveErr := s.DB.SaveAIOAvailability(ctx, service, account, item); saveErr != nil {
+						streamSaveErr = saveErr
+						return
+					}
+					savedHashes[item.Hash] = true
+					history.run.Processed++
+					if item.Cached {
+						history.run.Results["cached"]++
+					} else {
+						history.run.Results["uncached"]++
+					}
+					activeFlight.notify(item)
+				})
+			}
+			results, e := s.checkProviderAvailability(batchCtx, service, key, batch, false)
+			if streamSaveErr != nil {
+				return streamSaveErr
+			}
 			// Persist any verified partial results returned before a mid-batch
 			// provider failure so successful checks are not discarded.
-			saved := 0
-			if ctx.Err() == nil && len(results) > 0 {
-				for i := range results {
-					results[i].Generation = generation
+			saved := len(savedHashes)
+			remaining := results
+			if len(savedHashes) > 0 {
+				remaining = make([]model.AIOAvailability, 0, len(results))
+				for _, item := range results {
+					if !savedHashes[item.Hash] {
+						remaining = append(remaining, item)
+					}
 				}
-				if saveErr := s.DB.SaveAIOAvailabilityBatch(ctx, service, account, results); saveErr != nil {
+			}
+			if ctx.Err() == nil && len(remaining) > 0 {
+				for i := range remaining {
+					remaining[i].Generation = generation
+				}
+				if saveErr := s.DB.SaveAIOAvailabilityBatch(ctx, service, account, remaining); saveErr != nil {
 					return saveErr
 				}
-				saved = len(results)
-				history.run.Processed += int64(saved)
-				for _, a := range results {
+				saved += len(remaining)
+				history.run.Processed += int64(len(remaining))
+				for _, a := range remaining {
 					if a.Cached {
 						history.run.Results["cached"]++
 					} else {
 						history.run.Results["uncached"]++
+					}
+					if activeFlight != nil {
+						activeFlight.notify(a)
 					}
 				}
 			}

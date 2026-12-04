@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { PublicInfo } from '@/lib/public-types'
-import { api, ApiError } from './api'
+import { api, ApiError, apiStreamNDJSON } from './api'
 import { forgetPublicCredential } from './public-credentials'
 import { routes } from './routes'
 
@@ -81,4 +81,33 @@ export function catalogAPI<T>(
   init: RequestInit = {},
 ) {
   return visitor ? visitorAPI<T>(path, visitor, init) : api<T>(path, init)
+}
+
+export async function catalogStreamNDJSON<T>(
+  path: string,
+  visitor: PublicSearchAccess | null,
+  init: RequestInit,
+  onMessage: (value: T) => void,
+) {
+  if (!visitor) {
+    return apiStreamNDJSON<T>(path, init, onMessage)
+  }
+  const headers = new Headers(init.headers)
+  if (visitor.configuration) headers.set('Authorization', `Bearer ${visitor.configuration}`)
+  try {
+    return await apiStreamNDJSON<T>(
+      `/${visitor.trusted ? 'trusted' : 'public'}${path}`,
+      {
+        ...init,
+        headers,
+        cache: 'no-store',
+      },
+      onMessage,
+    )
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401 && visitor.credential) {
+      forgetPublicCredential(visitor.credential, visitor.info.credential_scope)
+    }
+    throw error
+  }
 }
