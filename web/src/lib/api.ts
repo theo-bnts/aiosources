@@ -1,5 +1,6 @@
 import { downloadBlob } from './browser-download.ts'
 import { refreshInterval } from './browser-preferences.ts'
+import { parseNDJSONChunk } from './catalog-availability.ts'
 import { ALL_DATA_QUERY_KEYS, liveInvalidationKeys } from './query-keys.ts'
 import { QueryClient } from '@tanstack/react-query'
 
@@ -182,6 +183,51 @@ export async function api<T>(
     return JSON.parse(text) as T
   } catch {
     throw new ApiError(0, 'The server returned an invalid response. Try refreshing the page.')
+  }
+}
+
+export async function apiStreamNDJSON<T>(
+  path: string,
+  init: RequestInit,
+  onMessage: (value: T) => void,
+): Promise<void> {
+  const response = await checkedResponse(path, init)
+  const emitLines = (lines: string[]) => {
+    for (const line of lines) {
+      let parsed: T
+      try {
+        parsed = JSON.parse(line) as T
+      } catch {
+        continue
+      }
+      onMessage(parsed)
+    }
+  }
+  if (!response.body) {
+    const text = await readBody(() => response.text())
+    const { lines, remainder } = parseNDJSONChunk('', text)
+    emitLines(lines)
+    if (remainder.trim()) emitLines([remainder.trim()])
+    return
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  try {
+    for (;;) {
+      const { value, done } = await readBody(() => reader.read())
+      if (done) break
+      const chunk = decoder.decode(value, { stream: true })
+      const parsed = parseNDJSONChunk(buffer, chunk)
+      buffer = parsed.remainder
+      emitLines(parsed.lines)
+    }
+    const tail = decoder.decode()
+    const parsed = parseNDJSONChunk(buffer, tail)
+    emitLines(parsed.lines)
+    if (parsed.remainder.trim()) emitLines([parsed.remainder.trim()])
+  } finally {
+    reader.releaseLock()
   }
 }
 
