@@ -293,7 +293,10 @@ export function NotificationChannelsPage() {
       </PageActions>
 
       <ErrorNotice error={toggle.error} scope="action" />
-      <ErrorNotice error={testMutation.error} scope="action" />
+      <ErrorNotice
+        error={testMutation.error instanceof ConnectionError ? testMutation.error : null}
+        scope="action"
+      />
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
 
       {query.isPending ? (

@@ -98,7 +98,10 @@ export function NetworkPage() {
         </Button>
       </PageActions>
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
-      <ErrorNotice error={probe.error} scope="action" />
+      <ErrorNotice
+        error={probe.error instanceof ConnectionError ? probe.error : null}
+        scope="action"
+      />
       <ErrorNotice error={save.error} retry={() => void query.refetch().then(() => save.reset())} />
       {settings &&
         (items.length || filtered ? (
