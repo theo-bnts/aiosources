@@ -146,6 +146,7 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 	if err = tx.Commit(ctx); err != nil {
 		return databaseError("commit source deletion", err)
 	}
+	s.invalidateConfigCaches()
 	s.invalidateDecisionCounts()
 	return nil
 }

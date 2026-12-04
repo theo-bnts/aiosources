@@ -17,7 +17,7 @@ import { RuntimeSettingsPanel } from '@/components/runtime-settings'
 import { messageText, number as formatNumber } from '@/lib/format'
 import { routes } from '@/lib/routes'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
-import { useEffect, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router-dom'
 import {
@@ -41,7 +41,7 @@ import { SecretPicker } from '@/components/secret-picker'
 import { CredentialPageLink } from '@/components/credential-page-link'
 import { FormStatus } from '@/components/form-status'
 import type { Config, Controls, Tracker } from '@/lib/aiosource-types'
-import SharingPage from '@/pages/sharing'
+import { SharingPage } from '@/lib/route-prefetch'
 import { metadataSections, type MetadataSection } from '@/lib/metadata-navigation'
 import { musicRecoveryMessage, softwareRecoveryMessage } from '@/lib/information-sync'
 
@@ -482,7 +482,7 @@ export default function AIOSourcePage({
   if (!config || !query.data)
     return (
       <div className="page">
-        <ErrorNotice error={query.error} />
+        <ErrorNotice error={query.error} retry={() => void query.refetch()} />
       </div>
     )
   const status = query.data
@@ -1008,6 +1008,11 @@ export default function AIOSourcePage({
           (usesSecrets ? secrets.error : null) ??
           (usesProviders ? providers.error : null)
         }
+        retry={() => {
+          if (query.error) void query.refetch()
+          if (usesSecrets && secrets.error) void secrets.refetch()
+          if (usesProviders && providers.error) void providers.refetch()
+        }}
       />
       <ErrorNotice error={action.error} scope="action" />
       {metadata && (
@@ -1319,13 +1324,15 @@ export default function AIOSourcePage({
         </>
       )}
       {section === 'stremio' && (
-        <SharingPage
-          format="stremio"
-          services={[
-            ...debridProviders.filter((provider) => config[provider.secret]),
-            { id: 'direct', name: 'Direct torrents' },
-          ]}
-        />
+        <Suspense fallback={<Loading label="Loading Stremio connections" />}>
+          <SharingPage
+            format="stremio"
+            services={[
+              ...debridProviders.filter((provider) => config[provider.secret]),
+              { id: 'direct', name: 'Direct torrents' },
+            ]}
+          />
+        </Suspense>
       )}
       {section === 'debrid' && (
         <>

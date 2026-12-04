@@ -13,98 +13,6 @@ import (
 	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
-// Historical upgrade fixtures must be written in their original schema, rather
-// than by a current writer which depends on columns added in later migrations.
-func legacyShareFixture(t *testing.T, ctx context.Context, db *Store, input model.ShareInput) model.ShareCredential {
-	t.Helper()
-	id, err := newRunID()
-	if err != nil {
-		t.Fatal(err)
-	}
-	password, hash, err := sharingPassword(id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if input.SourceIDs == nil {
-		input.SourceIDs = []string{}
-	}
-	if _, err = db.pool.Exec(ctx, `INSERT INTO aiosources.shares(id,name,enabled,scope,source_ids,fields,password_hash) VALUES($1,$2,$3,$4,$5,$6,$7)`, id, input.Name, input.Enabled, input.Scope, input.SourceIDs, input.Fields, hash); err != nil {
-		t.Fatal(err)
-	}
-	return model.ShareCredential{Share: model.Share{ID: id, Revision: 1}, Password: password}
-}
-
-func legacyReadShare(t *testing.T, ctx context.Context, db *Store, id string) (model.Share, error) {
-	t.Helper()
-	item := model.Share{ID: id}
-	err := db.pool.QueryRow(ctx, `SELECT name,enabled,fields,revision,scope,source_ids FROM aiosources.shares WHERE id=$1`, id).Scan(&item.Name, &item.Enabled, &item.Fields, &item.Revision, &item.Scope, &item.SourceIDs)
-	return item, err
-}
-
-// Mint an authentic v1 snapshot in the historical schema. Current production
-// readers intentionally require the current schema; upgrade fixtures do not.
-func legacyCatalogPageFixture(t *testing.T, ctx context.Context, db *Store, grant model.ShareCredential, q CatalogPageRequest) model.CatalogEnvelope {
-	t.Helper()
-	share, err := legacyReadShare(t, ctx, db, grant.Share.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result := model.CatalogEnvelope{Version: 1, Mode: "full", Items: []model.CatalogItem{}}
-	var key []byte
-	if err = db.pool.QueryRow(ctx, `SELECT instance_id,signing_key FROM aiosources.catalog_identity`).Scan(&result.InstanceID, &key); err != nil {
-		t.Fatal(err)
-	}
-	state := catalogToken{Version: 1, ShareID: grant.Share.ID, Revision: share.Revision, InstanceID: result.InstanceID, Kind: "page", Mode: "full", Limit: q.Limit}
-	if state.Limit == 0 {
-		state.Limit = 100
-	}
-	if err = db.pool.QueryRow(ctx, `SELECT COALESCE(max(sequence),0) FROM aiosources.catalog_journal`).Scan(&state.High); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := db.pool.Query(ctx, catalogPageSQL, state.High, share.Scope == "all", share.SourceIDs, "full", int64(0), int64(0), state.Limit+1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	more := false
-	for rows.Next() {
-		if len(result.Items) == state.Limit {
-			more = true
-			break
-		}
-		var item model.CatalogItem
-		var origin, fields []byte
-		if err = rows.Scan(&origin, &fields, &item.Deleted, &state.After, new(string), new(string)); err != nil {
-			rows.Close()
-			t.Fatal(err)
-		}
-		if err = json.Unmarshal(origin, &item.Origin); err != nil {
-			rows.Close()
-			t.Fatal(err)
-		}
-		item.ID = model.CatalogItemID(item.Origin)
-		item.Fields, err = projectCatalogFields(fields, share.Fields)
-		if err != nil {
-			rows.Close()
-			t.Fatal(err)
-		}
-		result.Items = append(result.Items, item)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if more {
-		result.NextCursor, err = signCatalogToken(key, state)
-	} else {
-		result.Checkpoint, err = signCatalogToken(key, catalogToken{Version: 1, ShareID: grant.Share.ID, Revision: share.Revision, InstanceID: result.InstanceID, Kind: "checkpoint", High: state.High})
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return result
-}
-
 func sharingDatabase(t testing.TB) (context.Context, *Store) {
 	t.Helper()
 	ctx, endpoint := testutil.NewDatabase(t)
@@ -411,5 +319,54 @@ func TestCatalogNativeSourceIdentifiersDoNotDiscloseCredentials(t *testing.T) {
 	deleted := sharingPage(t, ctx, db, grant, CatalogPageRequest{Checkpoint: updated.Checkpoint})
 	if len(deleted.Items) != 1 || deleted.Items[0].ID != original.ID || deleted.Items[0].Origin != original.Origin || !deleted.Items[0].Deleted {
 		t.Fatalf("opaque deletion identity changed: %+v", deleted)
+	}
+}
+
+func TestCatalogV1TokensUpgradeCleanlyToV2(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	publishSharingRow(t, ctx, db, "allowed", "one", `{"title":"v2 record"}`, nil)
+	grant := sharingGrant(t, ctx, db, "allowed")
+
+	var instanceID string
+	var signingKey []byte
+	if err := db.pool.QueryRow(ctx, `SELECT instance_id,signing_key FROM aiosources.catalog_identity WHERE singleton`).Scan(&instanceID, &signingKey); err != nil {
+		t.Fatal(err)
+	}
+	v1Checkpoint, err := signCatalogToken(signingKey, catalogToken{
+		Version:    1,
+		InstanceID: instanceID,
+		ShareID:    grant.Share.ID,
+		Revision:   grant.Share.Revision,
+		Kind:       "checkpoint",
+		High:       1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	upgraded := sharingPage(t, ctx, db, grant, CatalogPageRequest{Checkpoint: v1Checkpoint})
+	if upgraded.Mode != "full" || len(upgraded.Items) != 1 || upgraded.Checkpoint == "" {
+		t.Fatalf("expected v1 checkpoint to trigger authoritative full v2 sync, got %+v", upgraded)
+	}
+	parsed, err := parseCatalogToken(signingKey, upgraded.Checkpoint)
+	if err != nil || parsed.Version != catalogTokenVersion {
+		t.Fatalf("expected v%d checkpoint, got %+v err=%v", catalogTokenVersion, parsed, err)
+	}
+
+	v1Cursor, err := signCatalogToken(signingKey, catalogToken{
+		Version:    1,
+		InstanceID: instanceID,
+		ShareID:    grant.Share.ID,
+		Revision:   grant.Share.Revision,
+		Kind:       "page",
+		Mode:       "full",
+		High:       1,
+		Limit:      10,
+		After:      1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CatalogPage(ctx, grant.Share.ID, grant.Password, CatalogPageRequest{Cursor: v1Cursor}); !errors.Is(err, ErrCatalogExpired) {
+		t.Fatalf("expected v1 mid-run cursor to expire cleanly, got %v", err)
 	}
 }

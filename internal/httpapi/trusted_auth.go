@@ -90,19 +90,19 @@ func (a *authentication) protectTrusted(feature string, next http.HandlerFunc) h
 	return func(w http.ResponseWriter, r *http.Request) {
 		value, err := a.lookupTrusted(r)
 		if errors.Is(err, store.ErrAuthentication) {
-			writeError(w, 401, "Sign in with your trusted user account")
+			writeError(w, http.StatusUnauthorized, "Sign in with your trusted user account")
 			return
 		}
 		if err != nil {
-			writeError(w, 503, "Authentication storage is unavailable")
+			writeError(w, http.StatusServiceUnavailable, "Authentication storage is unavailable")
 			return
 		}
 		if feature != "" && !value.User.Allows(feature) {
-			writeError(w, 403, "This feature is not enabled for your account")
+			writeError(w, http.StatusForbidden, "This feature is not enabled for your account")
 			return
 		}
 		if !a.validCSRF(r, value.CSRF) {
-			writeError(w, 403, "Invalid form session. Reload the page.")
+			writeError(w, http.StatusForbidden, "Invalid form session. Reload the page.")
 			return
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), trustedSessionKey{}, value)))
@@ -112,7 +112,7 @@ func (a *authentication) protectTrusted(feature string, next http.HandlerFunc) h
 func (s *server) trustedLogin(w http.ResponseWriter, r *http.Request) {
 	a := s.auth
 	if !a.allowedOrigin(r) {
-		writeError(w, 403, "Request origin is not allowed")
+		writeError(w, http.StatusForbidden, "Request origin is not allowed")
 		return
 	}
 	release, ok := a.admitPasswordRequestFor(w, true)
@@ -122,15 +122,14 @@ func (s *server) trustedLogin(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	if !a.allowRoleAttempt(r, true) {
 		w.Header().Set("Retry-After", "60")
-		writeError(w, 429, "Authentication is temporarily unavailable or rate limited. Try again in one minute.")
+		writeError(w, http.StatusTooManyRequests, "Authentication is temporarily unavailable or rate limited. Try again in one minute.")
 		return
 	}
 	var input struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxPasswordProofBytes)
-	if !decodeJSON(w, r, &input) {
+	if !decodeJSONWithLimit(w, r, &input, maxPasswordProofBytes) {
 		return
 	}
 	email, emailErr := store.NormalizeTrustedEmail(input.Email)
@@ -142,12 +141,12 @@ func (s *server) trustedLogin(w http.ResponseWriter, r *http.Request) {
 	allowed, admissionErr := a.db.AllowTrustedAccountAttempt(r.Context(), hex.EncodeToString(accountHash[:]))
 	if admissionErr != nil || !allowed {
 		w.Header().Set("Retry-After", "60")
-		writeError(w, 429, "Authentication is temporarily unavailable or rate limited. Try again in one minute.")
+		writeError(w, http.StatusTooManyRequests, "Authentication is temporarily unavailable or rate limited. Try again in one minute.")
 		return
 	}
 	user, hash, err := a.db.TrustedLogin(r.Context(), email)
 	if err != nil && !errors.Is(err, store.ErrAuthentication) {
-		writeError(w, 503, "Authentication storage is unavailable")
+		writeError(w, http.StatusServiceUnavailable, "Authentication storage is unavailable")
 		return
 	}
 	// Unknown and disabled accounts perform the same password work. The dummy
@@ -163,7 +162,7 @@ func (s *server) trustedLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	input.Password = ""
 	if !valid || err != nil {
-		writeError(w, 401, "Incorrect email or password")
+		writeError(w, http.StatusUnauthorized, "Incorrect email or password")
 		return
 	}
 	token, err := randomToken()
@@ -179,20 +178,20 @@ func (s *server) trustedLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	_, expires, err := a.db.CreateTrustedSession(r.Context(), model.TrustedGrant{UserID: user.ID, Generation: user.Generation}, tokenHash[:], time.Duration(hours)*time.Hour, requestSessionReplacements(r))
 	if errors.Is(err, store.ErrAuthentication) {
-		writeError(w, 401, "Incorrect email or password")
+		writeError(w, http.StatusUnauthorized, "Incorrect email or password")
 		return
 	}
 	if errors.Is(err, store.ErrSecurityLimit) {
-		writeError(w, 409, "Your session limit has been reached. Sign out another session or contact the administrator.")
+		writeError(w, http.StatusConflict, "Your session limit has been reached. Sign out another session or contact the administrator.")
 		return
 	}
 	if err != nil {
-		writeError(w, 503, "Sign-in could not be completed. Check service availability and retry.")
+		writeError(w, http.StatusServiceUnavailable, "Sign-in could not be completed. Check service availability and retry.")
 		return
 	}
 	a.trustedCookie(w, token, expires, max(1, int(time.Until(expires).Seconds())))
 	a.cookie(w, "", time.Unix(1, 0), -1)
-	writeJSON(w, 200, map[string]any{"authenticated": true, "role": "trusted", "csrf_token": csrfForToken(token), "user": user})
+	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "role": "trusted", "csrf_token": csrfForToken(token), "user": user})
 }
 
 func (s *server) trustedLogout(w http.ResponseWriter, r *http.Request) {
@@ -202,5 +201,5 @@ func (s *server) trustedLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auth.trustedCookie(w, "", time.Unix(1, 0), -1)
-	w.WriteHeader(204)
+	w.WriteHeader(http.StatusNoContent)
 }

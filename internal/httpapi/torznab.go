@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/xml"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -42,9 +43,10 @@ func writeTorznabXMLResponse(w http.ResponseWriter, r *http.Request, controller 
 		return
 	}
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
-	w.WriteHeader(200)
+	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
-		_, _ = w.Write(append([]byte(xml.Header), body...))
+		_, _ = io.WriteString(w, xml.Header)
+		_, _ = w.Write(body)
 	}
 	_ = controller.Flush()
 }
@@ -121,7 +123,11 @@ func (s *server) torznabFeed(w http.ResponseWriter, r *http.Request) {
 		match := func(rec model.AIORecord) bool {
 			return aiosource.MatchesTorznabEpisode(rec, q.Season, q.Episode)
 		}
-		providers, _ := s.options.Providers.List()
+		providers, err := s.options.Providers.List()
+		if err != nil {
+			torznabError(w, 503, 910, "Search unavailable; try again later")
+			return
+		}
 		names := map[string]string{}
 		for _, p := range providers {
 			names[p.ID] = p.Name

@@ -1,4 +1,3 @@
-import { FloppyDiskIcon, XIcon } from '@phosphor-icons/react'
 import { RuntimeSettingsPanel } from '@/components/runtime-settings'
 import { SettingsSections } from '@/components/settings-sections'
 import { useState } from 'react'
@@ -7,8 +6,7 @@ import { api, AUTO_REFRESH_INTERVAL, isRevisionConflict } from '@/lib/api'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import type { IncomingNetwork, NetworkSettings } from '@/lib/network-types'
 import { ErrorNotice, Loading } from '@/components/common'
-import { FormStatus } from '@/components/form-status'
-import { Button } from '@/components/ui/button'
+import { RevisionFormFooter } from '@/components/revision-form-footer'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -199,34 +197,20 @@ export default function IncomingNetworkPage() {
                 </div>
               </div>
             </section>
-            {conflict && (
-              <p className="notice notice-warning" role="status">
-                Network settings changed. Your draft is preserved; discard it to load the saved
-                settings.
-              </p>
-            )}
-            <ErrorNotice error={save.error} />
-            <div className="toolbar">
-              <Button type="submit" disabled={!dirty || conflict || save.isPending}>
-                <FloppyDiskIcon aria-hidden="true" />
-                {save.isPending ? 'Saving…' : 'Save'}
-              </Button>
-              <FormStatus dirty={dirty} saving={save.isPending} saved={save.isSuccess} />
-              {conflict && (
-                <Button
-                  type="button"
-                  variant="warning"
-                  disabled={save.isPending}
-                  onClick={() => {
-                    setDraft(null)
-                    save.reset()
-                  }}
-                >
-                  <XIcon aria-hidden="true" />
-                  Discard changes and reload
-                </Button>
-              )}
-            </div>
+            <RevisionFormFooter
+              conflict={conflict}
+              conflictMessage="Network settings changed. Your draft is preserved; discard it to load the saved settings."
+              reloadLabel="Discard changes and reload"
+              reloadInToolbar
+              onReload={() => {
+                setDraft(null)
+                save.reset()
+              }}
+              error={save.error}
+              dirty={dirty}
+              saving={save.isPending}
+              saved={save.isSuccess}
+            />
           </form>
         )
       )}

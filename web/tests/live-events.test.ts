@@ -8,13 +8,13 @@ class FakeEventSource {
   closed = false
   onopen: (() => void) | null = null
   onerror: (() => void) | null = null
-  listeners = new Map<string, Set<() => void>>()
+  listeners = new Map<string, Set<(event: Event) => void>>()
 
   constructor(url: string) {
     this.url = url
     FakeEventSource.instances.push(this)
   }
-  addEventListener(type: string, fn: () => void) {
+  addEventListener(type: string, fn: (event: Event) => void) {
     let set = this.listeners.get(type)
     if (!set) {
       set = new Set()
@@ -22,11 +22,11 @@ class FakeEventSource {
     }
     set.add(fn)
   }
-  emit(type: 'open' | 'update' | 'error') {
+  emit(type: 'open' | 'update' | 'error', data?: string) {
     if (this.closed) return
     if (type === 'open') this.onopen?.()
     else if (type === 'error') this.onerror?.()
-    else this.listeners.get(type)?.forEach((fn) => fn())
+    else this.listeners.get(type)?.forEach((fn) => fn({ data } as unknown as Event))
   }
   close() {
     this.closed = true
@@ -207,16 +207,28 @@ test('falls back cleanly to a direct EventSource when Web Locks are unavailable'
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} })
 
   try {
-    let seen = 0
+    const seen: Array<string | undefined> = []
+    let errors = 0
     const unsub = subscribeLiveEvents({
-      onUpdate: () => {
-        seen++
+      onUpdate: (kind) => {
+        seen.push(kind)
       },
-      onError: () => {},
+      onError: () => {
+        errors++
+      },
     })
     assert.equal(FakeEventSource.instances.length, 1)
-    FakeEventSource.instances[0].emit('update')
-    assert.equal(seen, 1)
+    // Initial connection open must not trigger a redundant refetch storm.
+    FakeEventSource.instances[0].emit('open')
+    assert.deepEqual(seen, [])
+    // Typed update forwards its kind for scoped invalidation.
+    FakeEventSource.instances[0].emit('update', '{"kind":"run","id":"r-1"}')
+    assert.deepEqual(seen, ['run'])
+    // Reconnect after an error triggers a full catch-up update (undefined kind).
+    FakeEventSource.instances[0].emit('error')
+    assert.equal(errors, 1)
+    FakeEventSource.instances[0].emit('open')
+    assert.deepEqual(seen, ['run', undefined])
     unsub()
     assert.equal(FakeEventSource.instances[0].closed, true)
   } finally {

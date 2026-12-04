@@ -33,6 +33,20 @@ func validStremioOutcome(value string) bool {
 	}
 }
 
+func truncateRunes(s string, maxRunes int) string {
+	if len(s) <= maxRunes {
+		return s
+	}
+	count := 0
+	for i := range s {
+		if count == maxRunes {
+			return s[:i]
+		}
+		count++
+	}
+	return s
+}
+
 func (s *Store) RecordStremioRequest(ctx context.Context, item model.StremioRequest) error {
 	if item.Origin == "" {
 		item.Origin = "private"
@@ -82,20 +96,26 @@ func (s *Store) RecordStremioRequest(ctx context.Context, item model.StremioRequ
 		if (result.Service != "direct" && !model.IsDebridService(result.Service)) || (result.Cache != "direct" && result.Cache != "cached" && result.Cache != "download" && result.Cache != "unknown") || result.Size < 0 {
 			return model.ErrInvalid
 		}
-		result.Title = string([]rune(result.Title)[:min(1024, len([]rune(result.Title)))])
-		result.Filename = string([]rune(result.Filename)[:min(1024, len([]rune(result.Filename)))])
+		result.Title = truncateRunes(result.Title, 1024)
+		result.Filename = truncateRunes(result.Filename, 1024)
 	}
 	if item.CreatedAt.IsZero() {
 		item.CreatedAt = time.Now()
 	}
-	var requestLimit int
-	var requestResults bool
-	var cutoff time.Time
-	// Hot request paths need only three scalar values, not the entire history
-	// configuration decoded into maps on every request.
-	if err := s.pool.QueryRow(ctx, `SELECT request_limit,request_results,now()-make_interval(days=>`+stremioRetentionDays+`) FROM aiosources.storage_retention_settings WHERE singleton`).Scan(&requestLimit, &requestResults, &cutoff); err != nil {
-		return databaseError("read Stremio retention", err)
+	retention, err := s.StorageRetentionCached(ctx)
+	if err != nil {
+		return err
 	}
+	days := retention.Days["requests"]
+	if days < 0 {
+		days, err = s.RuntimeValue(ctx, "history", "days")
+		if err != nil {
+			return err
+		}
+	}
+	requestLimit := retention.RequestLimit
+	requestResults := retention.RequestResults
+	cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
 	if !requestResults && len(item.Results) > 0 {
 		item.Results = []model.StremioResult{}
 		item.Truncated = true
@@ -121,14 +141,11 @@ func (s *Store) RecordStremioRequest(ctx context.Context, item model.StremioRequ
 	}
 	// Prune bounded history only when uncontended so concurrent Stremio
 	// playback/stream requests never serialize behind a retention DELETE.
-	var pruneLock bool
-	if err = tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1)`, providerLockKey("stremio-history")).Scan(&pruneLock); err != nil {
-		return databaseError("lock Stremio history", err)
-	}
-	if pruneLock {
-		if _, err = tx.Exec(ctx, `DELETE FROM aiosources.stremio_requests WHERE id IN(SELECT id FROM aiosources.stremio_requests WHERE created_at<$1 OR ($2>0 AND id<=COALESCE((SELECT id FROM aiosources.stremio_requests ORDER BY id DESC OFFSET $2 LIMIT 1),0)) ORDER BY id LIMIT 5000)`, cutoff, requestLimit); err != nil {
-			return databaseError("bound Stremio history", err)
-		}
+	if _, err = tx.Exec(ctx, `WITH guard AS MATERIALIZED (SELECT pg_try_advisory_xact_lock($1) AS locked)
+DELETE FROM aiosources.stremio_requests
+WHERE (SELECT locked FROM guard)
+  AND id IN (SELECT id FROM aiosources.stremio_requests WHERE created_at<$2 OR ($3>0 AND id<=COALESCE((SELECT id FROM aiosources.stremio_requests ORDER BY id DESC OFFSET $3 LIMIT 1),0)) ORDER BY id LIMIT 5000)`, providerLockKey("stremio-history"), cutoff, requestLimit); err != nil {
+		return databaseError("bound Stremio history", err)
 	}
 	return databaseError("commit Stremio history", tx.Commit(ctx))
 }

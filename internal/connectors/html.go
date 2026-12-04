@@ -22,6 +22,11 @@ import (
 
 var baseHrefSelector = cascadia.MustCompile("base[href]")
 
+type namedHTMLField struct {
+	name  string
+	field htmlField
+}
+
 type htmlConnector struct {
 	provider                            model.Provider
 	client                              *Client
@@ -29,7 +34,7 @@ type htmlConnector struct {
 	incremental                         bool
 	page, rows, empty, next, detailPage cascadia.Matcher
 	id, detailURL                       htmlField
-	fields, detailFields                map[string]htmlField
+	fields, detailFields                []namedHTMLField
 	total, current                      *htmlField
 	unit                                string
 	localCategories                     map[int64]struct{}
@@ -71,12 +76,18 @@ func newHTML(ctx context.Context, p model.Provider, mode model.RunMode, env Envi
 		c.next, _ = htmlSelector(p.HTML.NextSelector)
 	}
 	c.id, _ = compileHTMLField(p.HTML.ID)
-	compile := func(config map[string]model.HTMLField) map[string]htmlField {
-		fields := make(map[string]htmlField, len(config))
-		for name, config := range config {
+	compile := func(config map[string]model.HTMLField) []namedHTMLField {
+		names := make([]string, 0, len(config))
+		for name := range config {
 			if name != "seeders" && name != "peers" && name != "leechers" {
-				fields[name], _ = compileHTMLField(config)
+				names = append(names, name)
 			}
+		}
+		sort.Strings(names)
+		fields := make([]namedHTMLField, len(names))
+		for i, name := range names {
+			compiled, _ := compileHTMLField(config[name])
+			fields[i] = namedHTMLField{name: name, field: compiled}
 		}
 		return fields
 	}
@@ -327,8 +338,11 @@ func (c *htmlConnector) Fetch(ctx context.Context, checkpoint json.RawMessage) (
 			return failHTMLFields(page, err)
 		}
 		missingDetails := false
-		for name := range c.detailFields {
-			missingDetails = missingDetails || fields[name] == nil
+		for _, entry := range c.detailFields {
+			if fields[entry.name] == nil {
+				missingDetails = true
+				break
+			}
 		}
 		if missingDetails {
 			values, err := c.detailURL.read(row)
@@ -422,7 +436,7 @@ func failHTMLFields(page model.Page, err error) (model.Page, error) {
 	return page, err
 }
 
-func (operation *htmlFetch) fields(ctx context.Context, root *html.Node, base *url.URL, plan map[string]htmlField, fields map[string]any, index int) (resultErr error) {
+func (operation *htmlFetch) fields(ctx context.Context, root *html.Node, base *url.URL, plan []namedHTMLField, fields map[string]any, index int) (resultErr error) {
 	c := operation.connector
 	var currentField string
 	defer func() {
@@ -430,17 +444,12 @@ func (operation *htmlFetch) fields(ctx context.Context, root *html.Node, base *u
 			operation.metadata["field_name"] = currentField
 		}
 	}()
-	names := make([]string, 0, len(plan))
-	for name := range plan {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, entry := range plan {
+		name, field := entry.name, entry.field
 		currentField = name
 		if fields[name] != nil {
 			continue
 		}
-		field := plan[name]
 		values, err := field.read(root)
 		if err != nil {
 			if errors.Is(err, errHTMLFieldLimit) {

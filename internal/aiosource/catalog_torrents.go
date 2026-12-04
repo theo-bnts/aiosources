@@ -22,11 +22,12 @@ func (s *Service) CatalogTorrents(ctx context.Context, opts model.ListOptions, f
 	if !ValidStreamPreferences(filters.StreamPreferences) || filters.StreamPreferences.Mode != "" || slices.ContainsFunc(filters.StreamPreferences.Sorting, func(r model.ResultSort) bool { return r.Field == "language" }) {
 		return empty, model.ErrInvalid
 	}
-	config, err := s.DB.AIOConfig(ctx)
+	config, err := s.DB.AIOConfigCached(ctx)
 	if err != nil {
 		return empty, err
 	}
-	policy := store.CatalogTorrentPolicy{Public: visitor != nil, CachedOnly: filters.CachedOnly, CacheAfter: time.Now().Add(-time.Duration(config.CacheMinutes) * time.Minute), SourceNames: s.sourceNames(), Services: []string{}, UncachedSources: []string{}}
+	sourceNames := s.sourceNames()
+	policy := store.CatalogTorrentPolicy{Public: visitor != nil, CachedOnly: filters.CachedOnly, CacheAfter: time.Now().Add(-time.Duration(config.CacheMinutes) * time.Minute), SourceNames: sourceNames, Services: []string{}, UncachedSources: []string{}}
 	if visitor == nil {
 		for _, service := range model.DebridServices() {
 			if config.DebridSecret(service) != "" {
@@ -70,7 +71,7 @@ func (s *Service) CatalogTorrents(ctx context.Context, opts model.ListOptions, f
 	pageOpts := opts
 	pageOpts.Limit = page.Limit
 	pageOpts.Offset = 0
-	result, err := s.catalogReleasePage(ctx, 0, Resource{Type: "torrent", Kind: "torrent", ID: Normalize(opts.Query)}, page.Items, pageOpts, visitor, filters)
+	result, err := s.catalogReleasePageWithNames(ctx, 0, Resource{Type: "torrent", Kind: "torrent", ID: Normalize(opts.Query)}, page.Items, pageOpts, visitor, sourceNames, filters)
 	result.Limit, result.Offset, result.Total = page.Limit, page.Offset, page.Total
 	return result, err
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -74,7 +75,8 @@ func (s *Service) Start(ctx context.Context) error {
 func (s *Service) run(ctx context.Context) {
 	defer close(s.done)
 	defer func() {
-		if recover() != nil {
+		if value := recover(); value != nil {
+			slog.Error("Health monitor panic", "panic_type", fmt.Sprintf("%T", value))
 			s.mu.Lock()
 			s.err = errors.New("health monitor stopped unexpectedly")
 			s.mu.Unlock()

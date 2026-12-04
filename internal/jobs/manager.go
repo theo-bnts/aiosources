@@ -61,6 +61,7 @@ type Manager struct {
 	workers     sync.WaitGroup
 	done        chan struct{}
 	work        chan struct{}
+	control     chan struct{}
 	schedule    chan struct{}
 	recovery    chan struct{}
 	active      map[string]*activeAttempt
@@ -73,12 +74,12 @@ func New(db *store.Store, registry *providers.Registry, resolver model.SecretRes
 	}
 	var network *outbound.Router
 	if db != nil {
-		network = &outbound.Router{Settings: db.NetworkSettings, Secrets: resolver}
+		network = &outbound.Router{Settings: db.NetworkSettingsCached, Secrets: resolver}
 	}
 	return &Manager{
 		network: network,
 		db:      db, registry: registry, resolver: resolver, initialWorkers: initialWorkers,
-		done: make(chan struct{}), work: make(chan struct{}), schedule: make(chan struct{}, 1),
+		done: make(chan struct{}), work: make(chan struct{}), control: make(chan struct{}), schedule: make(chan struct{}, 1),
 		recovery: make(chan struct{}, 1),
 		active:   make(map[string]*activeAttempt), subscribers: make(map[chan Notice]struct{}),
 	}
@@ -280,6 +281,7 @@ func (m *Manager) Pause(ctx context.Context, id string) (model.Run, error) {
 	}
 	// Do not cancel the attempt: its current observation and checkpoint must
 	// commit before the durable hold is acknowledged as paused.
+	m.signalControl()
 	m.notifyRun(id)
 	return run, nil
 }
@@ -305,6 +307,7 @@ func (m *Manager) Cancel(ctx context.Context, id string) (model.Run, error) {
 			attempt.cancel(errCancelled)
 		}
 	}
+	m.signalControl()
 	m.notifyRun(id)
 	return run, nil
 }
@@ -574,6 +577,25 @@ func (m *Manager) signalWork() {
 	m.mu.Unlock()
 }
 
+func (m *Manager) signalControl() {
+	m.mu.Lock()
+	if m.control != nil {
+		close(m.control)
+	}
+	m.control = make(chan struct{})
+	m.mu.Unlock()
+}
+
+func (m *Manager) controlSignal() <-chan struct{} {
+	m.mu.Lock()
+	if m.control == nil {
+		m.control = make(chan struct{})
+	}
+	ch := m.control
+	m.mu.Unlock()
+	return ch
+}
+
 func (m *Manager) signalSchedule() {
 	select {
 	case m.schedule <- struct{}{}:
@@ -660,6 +682,7 @@ func (m *Manager) observeChanges(changes <-chan struct{}, unsubscribe func()) {
 			}
 		}
 		m.reconcileCancellations()
+		m.signalControl()
 		m.signalWork()
 		m.signalSchedule()
 		// Other processes may have changed any run. Empty ID invalidates lists.

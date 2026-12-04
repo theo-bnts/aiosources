@@ -24,7 +24,8 @@ import {
   ResultCount,
 } from '@/components/common'
 import { OccurrenceLink } from '@/lib/occurrence-navigation'
-import { api, LIVE_REFRESH_INTERVAL, params, queryClient, refreshData } from '@/lib/api'
+import { api, AUTO_REFRESH_INTERVAL, params, queryClient, refreshData } from '@/lib/api'
+import { useMediaQuery } from '@/lib/use-media-query'
 import { useSourceNames } from '@/lib/source-names'
 import { browserLanguage, languageDisplayName } from '@/lib/language-preferences'
 import type {
@@ -138,6 +139,7 @@ export function ReleaseCorrespondences() {
   const pagination = useURLPagination({ limitKey: 'corr_limit', offsetKey: 'corr_offset' })
   const { limit, offset } = pagination
 
+  const isDesktop = useMediaQuery('(min-width: 768px)')
   const providers = useQuery({
     queryKey: ['providers'],
     queryFn: ({ signal }) => api<Items<ProviderSummary>>('/providers', { signal }),
@@ -160,7 +162,7 @@ export function ReleaseCorrespondences() {
         })}`,
         { signal },
       ),
-    refetchInterval: LIVE_REFRESH_INTERVAL,
+    refetchInterval: AUTO_REFRESH_INTERVAL,
     placeholderData: keepPreviousData,
   })
 
@@ -274,12 +276,8 @@ export function ReleaseCorrespondences() {
               help="Cross-source release groups link identical releases across sources so verified audio and subtitle languages propagate without modifying source records."
             />
             {groups.data.items?.length ? (
-              <>
-                <div
-                  role="list"
-                  aria-label="Cross-source correspondences"
-                  className="space-y-3 md:hidden"
-                >
+              !isDesktop ? (
+                <div role="list" aria-label="Cross-source correspondences" className="space-y-3">
                   {groups.data.items.map((item) => {
                     const meta = ruleMeta[item.match_rule]
                     return (
@@ -333,7 +331,8 @@ export function ReleaseCorrespondences() {
                     )
                   })}
                 </div>
-                <div className="table-frame hidden md:block">
+              ) : (
+                <div className="table-frame">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -413,7 +412,7 @@ export function ReleaseCorrespondences() {
                     </TableBody>
                   </Table>
                 </div>
-              </>
+              )
             ) : (
               <ListEmpty
                 title="No correspondences in this view"

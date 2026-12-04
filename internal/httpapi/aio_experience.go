@@ -35,7 +35,7 @@ func (s *server) aioReviewDetail(w http.ResponseWriter, r *http.Request) {
 		}
 		detail.MusicEvidence = detail.Record.MusicHints
 	}
-	writeJSON(w, 200, detail)
+	writeJSON(w, http.StatusOK, detail)
 }
 func (s *server) aioReviewCandidates(w http.ResponseWriter, r *http.Request) {
 	filters := model.CatalogSearchFilters{Language: catalogLanguage(r)}
@@ -52,7 +52,7 @@ func (s *server) aioReviewCandidates(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": items})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 func (s *server) aioReviewSave(w http.ResponseWriter, r *http.Request) {
 	var input model.AIOReviewInput
@@ -71,7 +71,7 @@ func (s *server) stremioStatistics(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	writeJSON(w, 200, item)
+	writeJSON(w, http.StatusOK, item)
 }
 func (s *server) stremioRequests(w http.ResponseWriter, r *http.Request) {
 	opts, ok := listOptions(w, r)
@@ -88,7 +88,7 @@ func (s *server) stremioRequests(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	writeJSON(w, 200, items)
+	writeJSON(w, http.StatusOK, items)
 }
 func (s *server) stremioRequest(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -101,5 +101,5 @@ func (s *server) stremioRequest(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	writeJSON(w, 200, item)
+	writeJSON(w, http.StatusOK, item)
 }

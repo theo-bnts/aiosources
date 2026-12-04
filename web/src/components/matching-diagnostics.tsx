@@ -16,7 +16,8 @@ import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { OccurrenceLink } from '@/lib/occurrence-navigation'
-import { api, params, LIVE_REFRESH_INTERVAL } from '@/lib/api'
+import { api, AUTO_REFRESH_INTERVAL, params } from '@/lib/api'
+import { useMediaQuery } from '@/lib/use-media-query'
 import { useSourceNames } from '@/lib/source-names'
 import type { MatchDiagnostic } from '@/lib/aiosource-types'
 import type { Items, Page, ProviderSummary } from '@/lib/types'
@@ -83,6 +84,7 @@ const reasons: Record<string, string> = {
 
 export function MatchingDiagnostics() {
   const sourceName = useSourceNames()
+  const isDesktop = useMediaQuery('(min-width: 768px)')
   const [reviewing, setReviewing] = useState<MatchDiagnostic | null>(null)
   const [search, setSearch] = useViewSearchParams()
   const status = search.get('match_status') || 'all'
@@ -102,7 +104,7 @@ export function MatchingDiagnostics() {
         `/aiosource/matches?${params({ status: status === 'all' ? '' : status, provider, q, limit, offset })}`,
         { signal },
       ),
-    refetchInterval: LIVE_REFRESH_INTERVAL,
+    refetchInterval: AUTO_REFRESH_INTERVAL,
     placeholderData: keepPreviousData,
   })
   function filter(patch: Record<string, string>) {
@@ -197,12 +199,8 @@ export function MatchingDiagnostics() {
           >
             <ResultCount total={records.data.total} label="torrents" />
             {records.data.items?.length ? (
-              <>
-                <div
-                  role="list"
-                  aria-label="Identification results"
-                  className="space-y-3 md:hidden"
-                >
+              !isDesktop ? (
+                <div role="list" aria-label="Identification results" className="space-y-3">
                   {records.data.items?.map((item) => (
                     <article
                       role="listitem"
@@ -244,7 +242,8 @@ export function MatchingDiagnostics() {
                     </article>
                   ))}
                 </div>
-                <div className="table-frame hidden md:block">
+              ) : (
+                <div className="table-frame">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -300,7 +299,7 @@ export function MatchingDiagnostics() {
                     </TableBody>
                   </Table>
                 </div>
-              </>
+              )
             ) : (
               <ListEmpty
                 title="No torrents in this view"

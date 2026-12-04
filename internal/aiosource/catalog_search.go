@@ -186,6 +186,10 @@ func (s *Service) catalogReleases(ctx context.Context, workID int64, selection m
 // Metadata-backed and direct torrent searches share formatting, availability,
 // private-source safeguards and download actions.
 func (s *Service) catalogReleasePage(ctx context.Context, workID int64, r Resource, rows []store.CatalogRecord, opts model.ListOptions, visitor *PublicInstallation, options ...model.CatalogReleaseFilters) (model.List[model.CatalogRelease], error) {
+	return s.catalogReleasePageWithNames(ctx, workID, r, rows, opts, visitor, nil, options...)
+}
+
+func (s *Service) catalogReleasePageWithNames(ctx context.Context, workID int64, r Resource, rows []store.CatalogRecord, opts model.ListOptions, visitor *PublicInstallation, names map[string]string, options ...model.CatalogReleaseFilters) (model.List[model.CatalogRelease], error) {
 	result, limit, offset := newCatalogReleaseList(opts)
 	filters := model.CatalogReleaseFilters{}
 	if len(options) > 0 {
@@ -209,7 +213,9 @@ func (s *Service) catalogReleasePage(ctx context.Context, workID int64, r Resour
 			rules = []model.ResultSort{{Field: "source", Direction: "asc"}}
 		}
 	}
-	names := s.sourceNames()
+	if names == nil {
+		names = s.sourceNames()
+	}
 	ranks := make(map[string]resultRank, len(rows))
 	for _, row := range rows {
 		ranks[row.OccurrenceID] = recordRank(row.AIORecord, names[row.Provider], sortingLanguage(prefs))
@@ -231,7 +237,7 @@ func (s *Service) catalogReleasePage(ctx context.Context, workID int64, r Resour
 	if len(page) == 0 {
 		return result, nil
 	}
-	c, err := s.DB.AIOConfig(ctx)
+	c, err := s.DB.AIOConfigCached(ctx)
 	if err != nil {
 		return result, err
 	}
@@ -451,7 +457,7 @@ func (s *Service) catalogDownload(ctx context.Context, workID int64, input model
 			h.finish(ctx, downloadErr)
 		}
 	}()
-	config, err := s.DB.AIOConfig(ctx)
+	config, err := s.DB.AIOConfigCached(ctx)
 	if err != nil {
 		return result, err
 	}
@@ -540,7 +546,7 @@ func (s *Service) CheckOperationDownload(ctx context.Context, id string, selecte
 	if err != nil {
 		return model.CatalogDownload{}, err
 	}
-	config, err := s.DB.AIOConfig(ctx)
+	config, err := s.DB.AIOConfigCached(ctx)
 	if err != nil {
 		return model.CatalogDownload{}, err
 	}

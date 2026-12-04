@@ -180,7 +180,7 @@ func (s *Service) validateAlertFilters(ctx context.Context, filters *model.Relea
 	if filters.LanguageMode != "" {
 		prefs := model.StreamPreferences{Language: filters.Language, Mode: filters.LanguageMode}
 		if !ValidStreamPreferences(prefs) {
-			return errors.New("Select a valid language filter")
+			return model.NewValidationError("Select a valid language filter")
 		}
 	}
 	if grant != nil && len(filters.Providers) > 0 {
@@ -194,7 +194,7 @@ func (s *Service) validateAlertFilters(ctx context.Context, filters *model.Relea
 		}
 		for _, provider := range filters.Providers {
 			if !allowed[provider] {
-				return errors.New("Selected source is not permitted for your account")
+				return model.NewValidationError("Selected source is not permitted for your account")
 			}
 		}
 	}
@@ -211,11 +211,11 @@ func (s *Service) CreateReleaseAlert(ctx context.Context, ownerType, ownerID str
 	}
 	if work.Type == "tv" {
 		if input.Season == nil || input.Episode == nil || *input.Season < 0 || *input.Season > 999 || *input.Episode < 1 || *input.Episode > 9999 {
-			return model.ReleaseAlert{}, errors.New("Select a valid season and episode for a series alert")
+			return model.ReleaseAlert{}, model.NewValidationError("Select a valid season and episode for a series alert")
 		}
 	} else {
 		if input.Season != nil || input.Episode != nil {
-			return model.ReleaseAlert{}, errors.New("Season and episode apply to TV series only")
+			return model.ReleaseAlert{}, model.NewValidationError("Season and episode apply to TV series only")
 		}
 	}
 	rows, err := s.DB.CatalogRecords(ctx, work.ID)

@@ -11,10 +11,10 @@ import {
   CatalogTorrentsPage,
   CatalogTrendingPage,
 } from '@/lib/route-prefetch'
-import { Button } from './ui/button'
-import { Empty, Loading } from './common'
-import { SearchWorkspace } from './search-workspace'
-import type { PublicInfo } from './public-connection-fields'
+import { Button } from '@/components/ui/button'
+import { Empty, Loading } from '@/components/common'
+import { SearchWorkspace } from '@/components/search-workspace'
+import type { PublicInfo } from '@/components/public-connection-fields'
 
 export function PublicSearchEntry({ info }: { info: PublicInfo }) {
   const saved = usePublicCredential(info.credential_scope)

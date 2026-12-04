@@ -15,14 +15,14 @@ import {
   useRequestController,
   useSessionExpired,
   type PublicInfo,
-} from './public-connection-fields'
-import { ErrorNotice } from './common'
-import { FormStatus } from './form-status'
-import { Button } from './ui/button'
-import { Input } from './ui/input'
-import { Label } from './ui/label'
-import { InfoTip } from './ui/info-tip'
-import { CredentialPageLink } from './credential-page-link'
+} from '@/components/public-connection-fields'
+import { ErrorNotice } from '@/components/common'
+import { FormStatus } from '@/components/form-status'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { InfoTip } from '@/components/ui/info-tip'
+import { CredentialPageLink } from '@/components/credential-page-link'
 import type { LanguagePreferences, InstallationOptions } from '@/lib/language-preferences'
 
 export function PublicCredentialsForm({

@@ -18,12 +18,7 @@ type CatalogOrigin struct {
 	SourceID   string `json:"source_id"`
 }
 
-// Deprecated: legacy v1 catalog identity domain retained solely for 2.5.0
-// database upgrades and peer interoperability. Receivers already accept
-// CatalogItemIDV2 via MatchesCatalogItemID so the next release can switch
-// emission to v2 and remove this constant completely.
-const legacyCatalogIdentityDomainV1 = "ingest.catalog.identity.v1\x00"
-const catalogIdentityDomainV2 = "aiosources.catalog.identity.v2\x00"
+const catalogIdentityDomain = "aiosources.catalog.identity.v2\x00"
 
 func hashCatalogOrigin(domain string, origin CatalogOrigin) string {
 	hash := sha256.New()
@@ -37,23 +32,17 @@ func hashCatalogOrigin(domain string, origin CatalogOrigin) string {
 	return hex.EncodeToString(hash.Sum(nil))
 }
 
-// CatalogItemID hashes a length-delimited UTF-8 identity tuple. It is stable
-// across repeated imports and does not depend on JSON escaping conventions.
+// CatalogItemID hashes a length-delimited UTF-8 identity tuple under the
+// AIOSources identity domain. It is stable across repeated imports and does
+// not depend on JSON escaping conventions.
 func CatalogItemID(origin CatalogOrigin) string {
-	return hashCatalogOrigin(legacyCatalogIdentityDomainV1, origin)
+	return hashCatalogOrigin(catalogIdentityDomain, origin)
 }
 
-// CatalogItemIDV2 computes the AIOSources-namespaced catalog identity prepared
-// for the next-release transition off the legacy v1 identity domain.
-func CatalogItemIDV2(origin CatalogOrigin) string {
-	return hashCatalogOrigin(catalogIdentityDomainV2, origin)
-}
-
-// MatchesCatalogItemID accepts both the legacy v1 identity (for 2.5.0 peers and
-// existing imported rows) and the v2 AIOSources identity so instances can
-// upgrade cleanly before v1 is removed in the next release.
+// MatchesCatalogItemID verifies that id matches the canonical AIOSources
+// catalog identity for origin.
 func MatchesCatalogItemID(id string, origin CatalogOrigin) bool {
-	return id == CatalogItemIDV2(origin) || id == CatalogItemID(origin)
+	return id == CatalogItemID(origin)
 }
 
 type CatalogItem struct {

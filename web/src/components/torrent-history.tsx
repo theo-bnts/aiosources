@@ -39,7 +39,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { CodeEditor } from '@/components/code-editor'
+import { CodeEditor } from '@/components/lazy-code-editor'
 import { ListEmpty, ErrorNotice, Loading, Pager } from '@/components/common'
 
 export function TorrentTable({
@@ -218,7 +218,7 @@ function ChangeFieldDiff({ change }: { change: TorrentChange }) {
           or provenance.
         </p>
       )}
-      <Disclosure title="Complete before / after snapshots" variant="inline">
+      <Disclosure title="Complete before / after snapshots" variant="inline" lazy>
         <div className="grid gap-3 md:grid-cols-2">
           {(['before', 'after'] as const).map((key) => (
             <div className="min-w-0" key={key}>

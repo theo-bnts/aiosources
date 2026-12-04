@@ -100,7 +100,7 @@ func (s *Service) OpenPublicCatalog(ctx context.Context, audience, configuration
 	if err != nil {
 		return grant, ErrAuth
 	}
-	access, err := s.DB.PublicAccess(ctx)
+	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return grant, err
 	}

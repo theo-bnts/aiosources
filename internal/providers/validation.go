@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -168,6 +169,24 @@ func readJSONValue(decoder *json.Decoder, depth int) (any, error) {
 	return nil, fmt.Errorf("invalid JSON near byte %d", decoder.InputOffset())
 }
 
+var structFieldsCache sync.Map
+
+func structJSONFields(t reflect.Type) map[string]reflect.Type {
+	if cached, ok := structFieldsCache.Load(t); ok {
+		return cached.(map[string]reflect.Type)
+	}
+	fields := make(map[string]reflect.Type, t.NumField())
+	for index := range t.NumField() {
+		field := t.Field(index)
+		fieldName, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if fieldName != "" && fieldName != "-" {
+			fields[fieldName] = field.Type
+		}
+	}
+	actual, _ := structFieldsCache.LoadOrStore(t, fields)
+	return actual.(map[string]reflect.Type)
+}
+
 // Keep absent/default and null semantics identical to the previous contract:
 // maps, slices and open JSON values may be null; scalar, struct and pointer
 // fields may not. Match field names exactly, unlike encoding/json's folding.
@@ -185,20 +204,14 @@ func checkSchemaValue(value any, expected reflect.Type, issues *[]string) {
 			mismatch()
 			return
 		}
+		fields := structJSONFields(expected)
 		for _, name := range sortedKeys(object) {
-			found := false
-			for index := range expected.NumField() {
-				field := expected.Field(index)
-				fieldName, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-				if name == fieldName {
-					checkSchemaValue(object[name], field.Type, issues)
-					found = true
-					break
-				}
-			}
+			fieldType, found := fields[name]
 			if !found {
 				*issues = append(*issues, "unknown provider field")
+				continue
 			}
+			checkSchemaValue(object[name], fieldType, issues)
 		}
 	case reflect.Map:
 		if value == nil {
@@ -257,7 +270,7 @@ func validateProvider(p model.Provider) []string {
 		issues = append(issues, "url: "+err.Error())
 	}
 	interval, err := time.ParseDuration(p.RequestInterval)
-	add(err != nil || interval <= 0, "request_interval must be a positive Go duration")
+	add(err != nil || interval <= 0 || interval > 24*time.Hour, "request_interval must be a positive Go duration no longer than 24h")
 	if p.RequestTimeout != "" {
 		timeout, err := time.ParseDuration(p.RequestTimeout)
 		add(err != nil || timeout <= 0 || timeout > 15*time.Minute, "request_timeout must be a positive Go duration no longer than 15m")

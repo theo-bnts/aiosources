@@ -79,7 +79,7 @@ func (s *Service) publicPrivateSources(c model.AIOConfig) ([]PublicPrivateSource
 
 // PublicSources returns source names for enabled public features, never definitions.
 func (s *Service) PublicSources(ctx context.Context) ([]PublicPrivateSource, error) {
-	access, err := s.DB.PublicAccess(ctx)
+	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -100,14 +100,14 @@ func (s *Service) PublicSources(ctx context.Context) ([]PublicPrivateSource, err
 }
 
 func (s *Service) PublicPrivateSources(ctx context.Context) ([]PublicPrivateSource, error) {
-	access, err := s.DB.PublicAccess(ctx)
+	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if !access.Enabled {
 		return nil, nil
 	}
-	c, err := s.DB.AIOConfig(ctx)
+	c, err := s.DB.AIOConfigCached(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +137,7 @@ func (s *Service) validatePublicAnnounces(ctx context.Context, access model.Publ
 	if !validPublicAnnounces(announces) {
 		return model.ErrInvalid
 	}
-	c, err := s.DB.AIOConfig(ctx)
+	c, err := s.DB.AIOConfigCached(ctx)
 	if err != nil {
 		return err
 	}
@@ -166,7 +166,7 @@ func (s *Service) visitorAnnounces(ctx context.Context, c model.AIOConfig, visit
 	var access model.PublicAccess
 	var err error
 	if visitor.Trusted == nil {
-		access, err = s.DB.PublicAccess(ctx)
+		access, err = s.DB.PublicAccessCached(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -293,7 +293,7 @@ func (s *Service) CheckPublicStremio(ctx context.Context, visitor *PublicInstall
 		_, err := s.visitorAccess(ctx, visitor, "stremio")
 		return err
 	}
-	access, err := s.DB.PublicAccess(ctx)
+	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return err
 	}
@@ -350,7 +350,7 @@ func (s *Service) openPublicCredential(ctx context.Context, audience, value stri
 	if strings.TrimSpace(audience) == "" || len(value) < 32 || len(value) > MaxPublicInstallationSize {
 		return nil, ErrAuth
 	}
-	access, err := s.DB.PublicAccess(ctx)
+	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -81,7 +81,7 @@ func (s *Service) visitorCredentialAccess(ctx context.Context, visitor *PublicIn
 		}
 		return model.PublicAccess{CredentialPolicy: user.CredentialPolicy, Enabled: true, Generation: user.Generation}, nil
 	}
-	access, err := s.DB.PublicAccess(ctx)
+	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return access, err
 	}
@@ -99,7 +99,7 @@ func (s *Service) resolveVisitorServices(ctx context.Context, visitor *PublicIns
 	}
 	clear(visitor.Services)
 	visitor.Services = map[string]string{}
-	config, err := s.DB.AIOConfig(ctx)
+	config, err := s.DB.AIOConfigCached(ctx)
 	if err != nil {
 		return err
 	}
@@ -136,7 +136,7 @@ func (s *Service) retainedPersonalAnnounces(ctx context.Context, access model.Pu
 	if access.UseInstanceAnnounces || len(announces) == 0 {
 		return map[string]string{}, nil
 	}
-	config, err := s.DB.AIOConfig(ctx)
+	config, err := s.DB.AIOConfigCached(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +144,7 @@ func (s *Service) retainedPersonalAnnounces(ctx context.Context, access model.Pu
 }
 
 func (s *Service) PublicInstanceCatalog(ctx context.Context, audience, feature string) (*PublicInstallation, error) {
-	access, err := s.DB.PublicAccess(ctx)
+	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -5,6 +5,7 @@ import { Dialog as DialogPrimitive } from 'radix-ui'
 
 import { UnsavedChangesScope, useDiscardChanges, useUnsavedChanges } from '@/lib/unsaved-changes'
 import { Button } from '@/components/ui/button'
+import { useDialogFocusRestore } from '@/components/ui/dialog-focus'
 
 function Dialog({
   open,
@@ -69,25 +70,7 @@ function DialogOverlay({
   )
 }
 
-export function useDialogFocusRestore(onCloseAutoFocus?: (event: Event) => void) {
-  const previousFocus = React.useRef<HTMLElement | null>(null)
-  React.useLayoutEffect(() => {
-    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
-      previousFocus.current = document.activeElement
-    }
-  }, [])
-  return (event: Event) => {
-    onCloseAutoFocus?.(event)
-    queueMicrotask(() => {
-      if (
-        (document.activeElement === document.body || document.activeElement === null) &&
-        previousFocus.current?.isConnected
-      ) {
-        previousFocus.current.focus({ preventScroll: true })
-      }
-    })
-  }
-}
+export { useDialogFocusRestore } from '@/components/ui/dialog-focus'
 
 function DialogContent({
   className,
@@ -105,7 +88,7 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          'fixed top-[50%] left-[50%] z-(--layer-dialog) grid grid-cols-[minmax(0,1fr)] w-full max-w-[calc(100%-2rem)] max-h-[90dvh] overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 rounded-xl border border-white/12 bg-chrome/90 p-6 shadow-chrome backdrop-blur-md duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:max-w-lg',
+          'fixed top-[50%] left-[50%] z-(--layer-dialog) grid grid-cols-[minmax(0,1fr)] w-full max-w-[calc(100%-2rem)] max-h-[90dvh] overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 rounded-xl border border-white/12 bg-chrome/96 p-6 shadow-chrome duration-150 outline-none data-[state=closed]:animate-out data-[state=closed]:duration-100 data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:max-w-lg',
           className,
         )}
         onCloseAutoFocus={restoreFocus}

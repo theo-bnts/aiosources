@@ -413,21 +413,23 @@ func applyPageStagingAndCoverage(ctx context.Context, tx pgx.Tx, run *model.Run,
 			return databaseError("count refreshed identities", err)
 		}
 	}
-	for _, update := range outcome.stagedUpdates {
-		var err error
-		if remote {
-			_, err = tx.Exec(ctx, `INSERT INTO aiosources.staged_torrents(run_id,provider_id,source_id,fields,raw_id,origin,deleted)
+	if len(outcome.stagedUpdates) > 0 {
+		var stagedBatch pgx.Batch
+		for _, update := range outcome.stagedUpdates {
+			if remote {
+				stagedBatch.Queue(`INSERT INTO aiosources.staged_torrents(run_id,provider_id,source_id,fields,raw_id,origin,deleted)
 VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(run_id,source_id) DO UPDATE SET
 fields=EXCLUDED.fields,raw_id=EXCLUDED.raw_id,origin=EXCLUDED.origin,deleted=EXCLUDED.deleted,last_seen_at=NOW()`,
-				run.ID, run.ProviderID, update.sourceID, update.fields, update.rawID, update.origin, update.deleted)
-		} else {
-			_, err = tx.Exec(ctx, `INSERT INTO aiosources.staged_torrents AS previous(run_id,provider_id,source_id,fields,raw_id)
+					run.ID, run.ProviderID, update.sourceID, update.fields, update.rawID, update.origin, update.deleted)
+			} else {
+				stagedBatch.Queue(`INSERT INTO aiosources.staged_torrents AS previous(run_id,provider_id,source_id,fields,raw_id)
 VALUES($1,$2,$3,$4,$5) ON CONFLICT(run_id,source_id) DO UPDATE SET
 fields=CASE WHEN aiosources.torrent_hash(previous.fields->'info_hash') IS DISTINCT FROM aiosources.torrent_hash(EXCLUDED.fields->'info_hash')
 THEN EXCLUDED.fields ELSE `+nativeFieldMerge+` END,raw_id=EXCLUDED.raw_id,last_seen_at=NOW()`, run.ID, run.ProviderID, update.sourceID, update.fields, update.rawID)
+			}
 		}
-		if err != nil {
-			return databaseError("stage canonical record", err)
+		if err := execBatch(ctx, tx, &stagedBatch, "stage canonical record"); err != nil {
+			return err
 		}
 	}
 	for _, update := range outcome.metadataUpdates {

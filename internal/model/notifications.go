@@ -248,13 +248,13 @@ type ReleaseAlertFilters struct {
 
 func (f *ReleaseAlertFilters) NormalizeAndValidate() error {
 	if len(f.Providers) > 100 {
-		return errors.New("Select at most 100 sources")
+		return NewValidationError("Select at most 100 sources")
 	}
 	cleanProviders := make([]string, 0, len(f.Providers))
 	for _, provider := range f.Providers {
 		p := strings.TrimSpace(provider)
 		if p == "" || !alertProviderIDRE.MatchString(p) {
-			return errors.New("Invalid source filter")
+			return NewValidationError("Invalid source filter")
 		}
 		if !slices.Contains(cleanProviders, p) {
 			cleanProviders = append(cleanProviders, p)
@@ -270,16 +270,16 @@ func (f *ReleaseAlertFilters) NormalizeAndValidate() error {
 		f.Language = ""
 	case "preferred", "multi", "unknown":
 		if f.Language == "" || len(f.Language) > 16 {
-			return errors.New("Select a preferred language when language filtering is enabled")
+			return NewValidationError("Select a preferred language when language filtering is enabled")
 		}
 	default:
-		return errors.New("Select a valid language filter mode")
+		return NewValidationError("Select a valid language filter mode")
 	}
 	if f.MinSize != nil && *f.MinSize < 0 {
-		return errors.New("Minimum size must not be negative")
+		return NewValidationError("Minimum size must not be negative")
 	}
 	if f.MaxSize != nil && *f.MaxSize < 0 {
-		return errors.New("Maximum size must not be negative")
+		return NewValidationError("Maximum size must not be negative")
 	}
 	if f.MinSize != nil && *f.MinSize == 0 {
 		f.MinSize = nil
@@ -288,7 +288,7 @@ func (f *ReleaseAlertFilters) NormalizeAndValidate() error {
 		f.MaxSize = nil
 	}
 	if f.MinSize != nil && f.MaxSize != nil && *f.MinSize > *f.MaxSize {
-		return errors.New("Minimum size must not exceed maximum size")
+		return NewValidationError("Minimum size must not exceed maximum size")
 	}
 	return nil
 }

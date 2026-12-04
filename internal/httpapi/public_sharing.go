@@ -24,7 +24,7 @@ func (s *server) registerPublicSharing(mux *http.ServeMux) {
 			respondError(w, err)
 			return
 		}
-		writeJSON(w, 200, map[string]any{"policy": policy, "fields": store.CatalogFields(), "sources": sources})
+		writeJSON(w, http.StatusOK, map[string]any{"policy": policy, "fields": store.CatalogFields(), "sources": sources})
 	}))
 	mux.HandleFunc("PUT /api/public-catalog", s.auth.protect(func(w http.ResponseWriter, r *http.Request) {
 		var policy model.PublicCatalogPolicy
@@ -39,7 +39,7 @@ func (s *server) registerPublicSharing(mux *http.ServeMux) {
 			}
 			for _, id := range policy.Sources {
 				if !valid[id] {
-					writeError(w, 422, "Every selected source must be an existing valid provider")
+					writeError(w, http.StatusUnprocessableEntity, "Every selected source must be an existing valid provider")
 					return
 				}
 			}
@@ -57,9 +57,8 @@ func (s *server) registerPublicSharing(mux *http.ServeMux) {
 			return
 		}
 		defer release()
-		r.Body = http.MaxBytesReader(w, r.Body, 8192)
 		var options model.PublicCatalogOptions
-		if !decodeJSON(w, r, &options) {
+		if !decodeJSONWithLimit(w, r, &options, 8192) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -67,7 +66,7 @@ func (s *server) registerPublicSharing(mux *http.ServeMux) {
 		configuration, password, err := s.options.AIOSource.CreatePublicCatalog(ctx, s.auth.origin, options)
 		if err != nil {
 			if errors.Is(err, store.ErrCatalogAuthentication) {
-				writeError(w, 422, "Selected catalog data is no longer available")
+				writeError(w, http.StatusUnprocessableEntity, "Selected catalog data is no longer available")
 			} else {
 				respondError(w, err)
 			}
@@ -77,7 +76,7 @@ func (s *server) registerPublicSharing(mux *http.ServeMux) {
 			respondError(w, err)
 			return
 		}
-		writeJSON(w, 200, map[string]string{"url": s.auth.origin + "/public/catalogs/" + configuration, "password": password})
+		writeJSON(w, http.StatusOK, map[string]string{"url": s.auth.origin + "/public/catalogs/" + configuration, "password": password})
 	})
 	mux.HandleFunc("/public/catalogs/{configuration}", s.publicCatalogFeed)
 }
@@ -88,7 +87,7 @@ func (s *server) publicCatalogFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	trusted := strings.HasPrefix(r.URL.Path, "/trusted/")
 	if (!trusted && !s.publicOriginAllowed()) || (trusted && s.connectionOrigin() == "") {
-		writeError(w, 404, "Public access is disabled")
+		writeError(w, http.StatusNotFound, "Public access is disabled")
 		return
 	}
 	release, ok := s.enterConnection(w, r, trusted)

@@ -9,6 +9,14 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
+func (s *Store) StorageRetentionCached(ctx context.Context) (model.StorageRetentionSettings, error) {
+	value, err := s.retentionCache.get(ctx, time.Second, s.StorageRetention)
+	if err != nil {
+		return model.StorageRetentionSettings{}, err
+	}
+	return cloneStorageRetention(value), nil
+}
+
 func (s *Store) StorageRetention(ctx context.Context) (model.StorageRetentionSettings, error) {
 	var result model.StorageRetentionSettings
 	var encoded []byte
@@ -36,6 +44,7 @@ func (s *Store) UpdateStorageRetention(ctx context.Context, value model.StorageR
 	if result.RowsAffected() == 0 {
 		return model.ErrConflict
 	}
+	s.retentionCache.invalidate()
 	return nil
 }
 func storageRetentionCutoffs(ctx context.Context, tx pgx.Tx) (map[string]time.Time, error) {
