@@ -86,7 +86,7 @@ export function RemoteStatisticsPage() {
   const items = [...(remotes.data?.items ?? [])].sort(compareListNames)
   const visible = items.filter((remote) => matchesRemoteFilters(remote, filters))
   const filtered = Boolean(filters.query || filters.selection || filters.state)
-  const counts = useSourceTorrentStats(items.length > 0)
+  const counts = useSourceTorrentStats(true)
   const totals = items.reduce(
     (total, remote) => {
       const count = counts.bySource.get(remote.id)

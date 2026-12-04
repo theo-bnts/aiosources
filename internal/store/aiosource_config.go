@@ -1,0 +1,270 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/theo-bnts/aiosources/internal/model"
+)
+
+func DefaultAIOConfig() model.AIOConfig {
+	return model.AIOConfig{
+		Revision:                 1,
+		IGDBMinutes:              15,
+		IGDBRequestsPerSecond:    3,
+		IGDBReconcileDays:        7,
+		SoftwareMinutes:          360,
+		SoftwareIncludeNVD:       true,
+		SoftwareExcludePlugins:   true,
+		SoftwareIncludeOS:        false,
+		SoftwareIncludeIcons:     true,
+		SoftwarePlatforms:        []string{"windows", "macos", "linux", "android", "ios"},
+		OpenLibraryMinutes:       15,
+		OpenLibraryRelevantOnly:  true,
+		OpenLibraryLanguages:     []string{},
+		MusicBrainzMinutes:       60,
+		MusicBrainzOfficialOnly:  true,
+		MusicBrainzExcludeSpoken: true,
+		MusicBrainzIncludeCovers: true,
+		MusicBrainzTypes:         []string{"album", "ep", "single"},
+		MusicBrainzLanguages:     []string{},
+		AutoSync:                 true,
+		AutoMatch:                true,
+		AutoCache:                true,
+		SyncMinutes:              15,
+		MatchSeconds:             30,
+		TMDBRequestsPerSecond:    35,
+		CacheMinutes:             4320,
+		ResponseSeconds:          5,
+		Trackers:                 map[string]model.AIOTracker{},
+	}
+}
+func (s *Store) AIOConfigCached(ctx context.Context) (model.AIOConfig, error) {
+	value, err := s.aioConfigCache.get(ctx, time.Second, s.AIOConfig)
+	if err != nil {
+		return model.AIOConfig{}, err
+	}
+	return cloneAIOConfig(value), nil
+}
+
+func (s *Store) AIOConfig(ctx context.Context) (model.AIOConfig, error) {
+	return readAIOConfig(ctx, s.pool)
+}
+
+type aioConfigReader interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+// A query already holding a transaction must read configuration through that
+// transaction instead of waiting for another connection from the same pool.
+func readAIOConfig(ctx context.Context, reader aioConfigReader) (model.AIOConfig, error) {
+	c := DefaultAIOConfig()
+	var v string
+	err := reader.QueryRow(ctx, "SELECT value FROM aiosources.settings WHERE key=$1", "aiosource.config.v2").Scan(&v)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return c, nil
+	}
+	if err != nil {
+		return c, databaseError("read application setting", err)
+	}
+	if err = json.Unmarshal([]byte(v), &c); err != nil {
+		return c, errors.New("invalid AIOSources configuration")
+	}
+	if c.Trackers == nil {
+		c.Trackers = map[string]model.AIOTracker{}
+	}
+	if c.OpenLibraryLanguages == nil {
+		c.OpenLibraryLanguages = []string{}
+	}
+	if len(c.MusicBrainzTypes) == 0 {
+		c.MusicBrainzTypes = []string{"album", "ep", "single"}
+	}
+	if c.MusicBrainzLanguages == nil {
+		c.MusicBrainzLanguages = []string{}
+	}
+	if len(c.SoftwarePlatforms) == 0 {
+		c.SoftwarePlatforms = []string{"windows", "macos", "linux", "android", "ios"}
+	}
+	return c, nil
+}
+func (s *Store) SetAIOConfig(ctx context.Context, c model.AIOConfig) error {
+	return s.SetAIOConfigAndSecrets(ctx, c, nil)
+}
+
+// SetAIOConfigAndSecrets publishes migrated encrypted credentials and their
+// references atomically. A stale revision never leaves unreferenced secrets.
+func (s *Store) SetAIOConfigAndSecrets(ctx context.Context, c model.AIOConfig, encrypted map[string][]byte) error {
+	expected := c.Revision
+	c.Revision++
+	if expected < 1 || len(c.Trackers) > 1000 || len(c.OpenLibraryLanguages) > 100 || len(c.MusicBrainzLanguages) > 100 || len(c.MusicBrainzTypes) > 10 || len(c.SoftwarePlatforms) > 10 {
+		return model.ErrInvalid
+	}
+	b, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return databaseError("begin AIOSources configuration", err)
+	}
+	defer rollback(tx)
+	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", providerLockKey("aiosource.config.v2")); err != nil {
+		return databaseError("lock AIOSources configuration", err)
+	}
+	old, err := readAIOConfig(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if old.Revision != expected {
+		return model.ErrConflict
+	}
+	refs := c.SecretReferences()
+	for _, t := range c.Trackers {
+		refs = append(refs, t.AnnounceSecret, t.PasskeySecret)
+	}
+	for name, ciphertext := range encrypted {
+		if len(ciphertext) == 0 {
+			return model.ErrInvalid
+		}
+		referenced := false
+		for _, ref := range refs {
+			referenced = referenced || ref == name
+		}
+		if !referenced {
+			return model.ErrInvalid
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO aiosources.secrets(name,ciphertext) VALUES($1,$2) ON CONFLICT DO NOTHING`, name, ciphertext)
+		if err != nil {
+			return databaseError("create migrated announce secret", err)
+		}
+		if tag.RowsAffected() != 1 {
+			return model.ErrConflict
+		}
+	}
+	if err = lockSecretReferences(ctx, tx, refs, nil, "lock configured secret"); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO aiosources.settings(key,value) SELECT 'aiosource.config.v2',$1 WHERE $2::bigint=1 OR EXISTS(SELECT 1 FROM aiosources.settings WHERE key='aiosource.config.v2') ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value WHERE (aiosources.settings.value::jsonb->>'revision')::bigint=$2`, string(b), expected)
+	if err != nil {
+		return databaseError("save AIOSources configuration", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return model.ErrConflict
+	}
+	if BookSelectionKey(old) != BookSelectionKey(c) {
+		if err = prepareBookImport(ctx, tx, c); err != nil {
+			return err
+		}
+	}
+	if MusicSelectionKey(old) != MusicSelectionKey(c) {
+		if err = prepareMusicImport(ctx, tx, c); err != nil {
+			return err
+		}
+	}
+	if SoftwareSelectionKey(old) != SoftwareSelectionKey(c) {
+		if err = prepareSoftwareImport(ctx, tx, c, !old.SoftwareIncludeNVD && c.SoftwareIncludeNVD); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return databaseError("commit AIOSources configuration", err)
+	}
+	s.aioConfigCache.invalidate()
+	return nil
+}
+
+const aioUpdateStatusColumns = `(SELECT count(*) FROM aiosources.aio_metadata_jobs),EXISTS(SELECT 1 FROM aiosources.aio_metadata_jobs WHERE next_attempt<=now()),(SELECT count(*) FROM aiosources.aio_cleanup WHERE NOT failed),(SELECT count(*) FROM aiosources.aio_cleanup WHERE failed),last_sync,changes_through,inventory_date,sync_retry_at,sync_failures,sync_error,last_match,recovery_started_at,applied_through,provider_retry_at`
+
+const aioVideoCount = `SELECT count(*) AS total FROM aiosources.aio_works WHERE media_type IN ('movie','tv')`
+
+// Metadata, correspondence and checkpoint totals read quickly without
+// rescanning torrents; identification decision counts come from the shared
+// singleflight/cached decisionCounts helper.
+const aioStatusMetaQuery = `WITH video_counts AS MATERIALIZED (
+` + aioVideoCount + `
+), correspondence_counts AS MATERIALIZED (
+SELECT count(*)::bigint AS groups,
+COALESCE(sum(member_count),0)::bigint AS members,
+COALESCE(sum(enriched_count),0)::bigint AS enriched,
+(SELECT count(*)::bigint FROM aiosources.aio_release_correspondence_queue) AS pending
+FROM aiosources.aio_release_groups
+) SELECT
+video_counts.total+(SELECT works FROM aiosources.ol_import_state WHERE singleton)+(SELECT works FROM aiosources.igdb_state WHERE singleton)+(SELECT works FROM aiosources.sw_sync_state WHERE singleton)+(SELECT works FROM aiosources.mb_state WHERE singleton),video_counts.total,
+correspondence_counts.pending,correspondence_counts.groups,correspondence_counts.members,correspondence_counts.enriched,
+` + aioUpdateStatusColumns + ` FROM aiosources.aio_state CROSS JOIN video_counts CROSS JOIN correspondence_counts`
+
+func aioUpdateStatusTargets(v *model.AIOStatus) []any {
+	return []any{&v.Pending, &v.MetadataDue, &v.CleanupPending, &v.CleanupFailed, &v.LastSync, &v.ChangesThrough, &v.InventoryDate, &v.SyncRetryAt, &v.SyncFailures, &v.SyncError, &v.LastMatch, &v.RecoveryStartedAt, &v.AppliedThrough, &v.ProviderRetryAt}
+}
+
+func (s *Store) AIOStatus(ctx context.Context) (model.AIOStatus, error) {
+	var v model.AIOStatus
+	counts, err := s.decisionCounts(ctx)
+	if err != nil {
+		return v, err
+	}
+	v.Matched = counts.totals.matched
+	v.Ambiguous = counts.totals.ambiguous
+	v.Unmatched = counts.totals.unmatched
+	v.MatchingPending = counts.totals.pending
+	targets := append([]any{&v.Works, &v.VideoWorks, &v.CorrespondencesPending, &v.CorrespondenceGroups, &v.CorrespondenceMembers, &v.CorrespondenceEnriched}, aioUpdateStatusTargets(&v)...)
+	err = s.pool.QueryRow(ctx, aioStatusMetaQuery).Scan(targets...)
+	return v, databaseError("read AIOSources status", err)
+}
+
+// Information pages need exact metadata counts and checkpoints, without deriving
+// identification decisions for every imported torrent. Keep those scans scoped
+// to Identification, which actually displays their results.
+func (s *Store) AIOInformationStatus(ctx context.Context) (model.AIOStatus, error) {
+	var v model.AIOStatus
+	targets := append([]any{&v.Works, &v.VideoWorks}, aioUpdateStatusTargets(&v)...)
+	err := s.pool.QueryRow(ctx, `WITH video_counts AS (`+aioVideoCount+`)
+SELECT video_counts.total+(SELECT works FROM aiosources.ol_import_state WHERE singleton)+(SELECT works FROM aiosources.igdb_state WHERE singleton)+(SELECT works FROM aiosources.sw_sync_state WHERE singleton)+(SELECT works FROM aiosources.mb_state WHERE singleton),video_counts.total,`+aioUpdateStatusColumns+`
+FROM aiosources.aio_state CROSS JOIN video_counts`).Scan(targets...)
+	return v, databaseError("read information statistics", err)
+}
+func (s *Store) ResetAIOMapping(ctx context.Context) error {
+	_, err := s.workerPool().Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE;DELETE FROM aiosources.aio_release_groups;DELETE FROM aiosources.aio_release_correspondence_queue;DELETE FROM aiosources.aio_matches;DELETE FROM aiosources.aio_match_queue;INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.torrents;UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1,last_match=NULL`)
+	return databaseError("reset correspondence", err)
+}
+func (s *Store) ResetAIOMetadata(ctx context.Context) error {
+	return s.resetInformation(ctx, "metadata")
+}
+
+// A dedicated connection holds the session lock for the whole worker pass.
+func (s *Store) AIOLock(ctx context.Context, name string) (func(), bool, error) {
+	conn, err := pgx.ConnectConfig(ctx, s.pool.Config().ConnConfig.Copy())
+	if err != nil {
+		return nil, false, err
+	}
+	key := providerLockKey("aiosource:" + name)
+	var locked bool
+	if err = conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", key).Scan(&locked); err != nil || !locked {
+		closeConnection(conn)
+		return nil, false, err
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			// Confirm release before returning: closing the client socket alone
+			// can leave a successor seeing the old server session's lock.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, _ = conn.Exec(ctx, "SELECT pg_advisory_unlock($1)", key)
+			closeConnection(conn)
+		})
+	}, true, nil
+}
+func (s *Store) Ping(ctx context.Context) error {
+	return databaseError("check database", s.pool.Ping(ctx))
+}
+
+func (s *Store) AIOCandidateGeneration(ctx context.Context) (int64, error) {
+	var n int64
+	err := s.workerPool().QueryRow(ctx, `SELECT metadata_generation FROM aiosources.aio_state`).Scan(&n)
+	return n, databaseError("read candidate generation", err)
+}

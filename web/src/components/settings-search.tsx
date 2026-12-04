@@ -92,10 +92,12 @@ export function SettingsSearch({
   const location = useLocation()
   const discard = useDiscardChanges('all')
   const id = useId()
-  // Only static labels enter the index. Typing never sends a network request.
+  // Only static labels enter the index, and indexing is deferred until the
+  // search dialog is opened so normal page mounts avoid indexing work.
   const index = useMemo(
-    () => createSettingsIndex(visibleSettings(visibility)),
+    () => (open ? createSettingsIndex(visibleSettings(visibility)) : []),
     [
+      open,
       visibility.admin,
       visibility.debrid,
       visibility.trending,
@@ -110,7 +112,7 @@ export function SettingsSearch({
       trusted,
     ],
   )
-  const matches = useMemo(() => searchSettings(index, query), [index, query])
+  const matches = useMemo(() => (open ? searchSettings(index, query) : []), [open, index, query])
   const entities = useQuery({
     queryKey: ['settings-search-entities', selected?.entity],
     enabled: open && visibility.admin && Boolean(selected?.entity),

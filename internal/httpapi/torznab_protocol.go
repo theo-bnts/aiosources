@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/xml"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -249,7 +250,8 @@ func torznabError(w http.ResponseWriter, status, code int, message string) {
 	body, _ := xml.Marshal(value)
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	w.WriteHeader(status)
-	_, _ = w.Write(append([]byte(xml.Header), body...))
+	_, _ = io.WriteString(w, xml.Header)
+	_, _ = w.Write(body)
 }
 
 type torznabCapability struct {

@@ -1,7 +1,12 @@
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useLocation } from 'react-router-dom'
-import { api, LIVE_REFRESH_INTERVAL, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
+import {
+  api,
+  AUTO_REFRESH_INTERVAL,
+  LIVE_REFRESH_INTERVAL,
+  COLLECTION_REFRESH_INTERVAL,
+} from '@/lib/api'
 import { useListViewState } from '@/lib/detail-navigation'
 import { routes } from '@/lib/routes'
 import { filesExplorerPath, sourceSettingsPath } from '@/lib/source-navigation'
@@ -21,6 +26,7 @@ import { DebridStatistics } from '@/components/debrid-statistics'
 import { number, useDate } from '@/lib/format'
 import {
   bookSyncLabel,
+  gameSyncLabel,
   metadataSyncLabel,
   musicSyncLabel,
   softwareSyncLabel,
@@ -42,7 +48,7 @@ export function SourceStatisticsPage() {
   const items = (providers.data?.items ?? [])
     .filter((source) => !source.remote_catalog)
     .sort(compareListNames)
-  const counts = useSourceTorrentStats(Boolean(providers.data))
+  const counts = useSourceTorrentStats(true)
   const visible = items.filter(
     (source) =>
       filters.matchesItem(source.id, source.name, source.id, source.adapter) &&
@@ -459,7 +465,12 @@ function DebridStatisticsPage() {
   const query = useQuery({
     queryKey: ['aiosource', 'controls'],
     queryFn: ({ signal }) => api<Controls>('/aiosource/controls', { signal }),
-    refetchInterval: LIVE_REFRESH_INTERVAL,
+    refetchInterval: (current) =>
+      current.state.data?.syncing ||
+      current.state.data?.matching ||
+      current.state.data?.maintenance?.status === 'running'
+        ? LIVE_REFRESH_INTERVAL()
+        : AUTO_REFRESH_INTERVAL(),
   })
   const status = query.data
   return (
@@ -485,7 +496,7 @@ function DebridStatisticsPage() {
           {status.status.cleanup_failed > 0 && (
             <p role="alert" className="notice notice-warning">
               Retry temporary magnet cleanup in{' '}
-              <Link className="underline" to={`${routes.debrid.settings}#maintenance`}>
+              <Link className="data-link" to={`${routes.debrid.settings}#maintenance`}>
                 Settings
               </Link>
               .
@@ -505,17 +516,7 @@ function GameStatisticsPage() {
   const resetting =
     status?.maintenance?.status === 'running' &&
     (status.maintenance.scope === 'games' || status.maintenance.scope === 'metadata')
-  const sync = resetting
-    ? 'Resetting information'
-    : games?.running
-      ? 'Updating'
-      : games?.error
-        ? 'Needs attention'
-        : games?.pending
-          ? 'Update incomplete'
-          : !games?.complete
-            ? 'Initial import needed'
-            : 'Up to date'
+  const sync = gameSyncLabel(games, resetting)
   return (
     <CatalogStatisticsShell
       error={query.error}

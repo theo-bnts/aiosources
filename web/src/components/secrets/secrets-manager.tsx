@@ -12,13 +12,14 @@ import { ListFilters, useListFilters } from '@/components/list-filters'
 import { compareListNames, matchesListQuery } from '@/lib/list-view'
 import { useNotification } from '@/lib/notifications'
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 
 import { newSecretReference } from '@/lib/secret-reference'
 import { fetchLatestSecret } from '@/lib/secret-vault'
 import { api, ApiError, queryClient } from '@/lib/api'
 import { useDate } from '@/lib/format'
-import type { Items, SecretInfo } from '@/lib/types'
+import { QUERY_KEYS } from '@/lib/query-keys'
+import { useSecrets } from '@/lib/use-shared-queries'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -40,13 +41,10 @@ import {
   TableCell,
 } from '@/components/ui/table'
 
-export default function SecretsPage() {
+export function SecretsManager({ embedded = false }: { embedded?: boolean }) {
   const filters = useListFilters()
   const date = useDate()
-  const secrets = useQuery({
-    queryKey: ['secrets'],
-    queryFn: ({ signal }) => api<Items<SecretInfo>>('/secrets', { signal }),
-  })
+  const secrets = useSecrets()
   const items = [...(secrets.data?.items ?? [])].sort(compareListNames)
   const visible = items.filter((secret) => matchesListQuery(filters.query, secret.name))
   const filtered = Boolean(filters.query)
@@ -72,11 +70,11 @@ export default function SecretsPage() {
       )
       setValue('')
       setEditing(null)
-      await queryClient.invalidateQueries({ queryKey: ['secrets'] })
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.secrets })
     },
     onError: (error) => {
       if (error instanceof ApiError && error.status === 409)
-        void queryClient.invalidateQueries({ queryKey: ['secrets'] })
+        void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.secrets })
     },
   })
   const review = useMutation({
@@ -108,7 +106,7 @@ export default function SecretsPage() {
     })
   }
   return (
-    <div className="page">
+    <div className={embedded ? 'space-y-5' : 'page'}>
       <PageHeader
         title="Secrets"
         actions={
@@ -189,7 +187,7 @@ export default function SecretsPage() {
                             body: JSON.stringify({ revision: secret.revision }),
                           })
                           notify(`Secret “${secret.name}” was deleted.`)
-                          await queryClient.invalidateQueries({ queryKey: ['secrets'] })
+                          await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.secrets })
                         }}
                       />
                     </div>

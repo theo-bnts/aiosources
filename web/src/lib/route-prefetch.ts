@@ -88,6 +88,8 @@ const catalogTrendingModule = createModuleLoader(() => import('@/pages/catalog-t
 const catalogTorrentsModule = createModuleLoader(() => import('@/pages/catalog-torrents'))
 const operationHistoryModule = createModuleLoader(() => import('@/pages/operation-history'))
 const alertsModule = createModuleLoader(() => import('@/pages/alerts'))
+const publicEntryModule = createModuleLoader(() => import('@/components/public-entry'))
+const trustedEntryModule = createModuleLoader(() => import('@/components/trusted-entry'))
 
 const routeLoaders: Record<RouteChunkKey, () => void> = {
   statistics: statisticsModule.preload,
@@ -188,12 +190,16 @@ export const OperationDetailPage = preloadableComponent(
   operationHistoryModule,
   'OperationDetailPage',
 )
+export const PublicEntry = preloadableComponent(publicEntryModule, 'PublicEntry')
+export const TrustedEntry = preloadableComponent(trustedEntryModule, 'TrustedEntry')
 
 function prefetchChunk(key: RouteChunkKey) {
   routeLoaders[key]()
 }
 
 export function prefetchRoute(path: string) {
+  if (path === '/public' || path.startsWith('/public/')) publicEntryModule.preload()
+  else if (path === '/trusted' || path.startsWith('/trusted/')) trustedEntryModule.preload()
   const key = resolveRouteChunkKey(path)
   if (key) prefetchChunk(key)
 }
@@ -216,38 +222,43 @@ export function schedulePrimaryRoutePrefetch(): () => void {
   }
   let cancelled = false
   let index = 0
-  let handle: number | undefined
+  let timeoutHandle: number | undefined
+  let idleHandle: number | undefined
   const useIdle = typeof window.requestIdleCallback === 'function'
 
   const runBatch = () => {
-    handle = undefined
+    idleHandle = undefined
     if (cancelled) return
-    const end = Math.min(index + 4, PRIMARY_ADMIN_ROUTE_CHUNKS.length)
+    const end = Math.min(index + 2, PRIMARY_ADMIN_ROUTE_CHUNKS.length)
     for (; index < end; index++) {
       prefetchChunk(PRIMARY_ADMIN_ROUTE_CHUNKS[index])
     }
     if (index < PRIMARY_ADMIN_ROUTE_CHUNKS.length) {
-      scheduleNext(200)
+      scheduleNext(600)
     }
   }
 
   const scheduleNext = (delayMs: number) => {
-    if (useIdle) {
-      handle = window.requestIdleCallback(runBatch, { timeout: delayMs + 800 })
-    } else {
-      handle = window.setTimeout(runBatch, delayMs)
-    }
+    timeoutHandle = window.setTimeout(() => {
+      timeoutHandle = undefined
+      if (cancelled) return
+      if (useIdle) {
+        idleHandle = window.requestIdleCallback(runBatch, { timeout: 1500 })
+      } else {
+        runBatch()
+      }
+    }, delayMs)
   }
 
-  scheduleNext(150)
+  // Wait for the initial route's critical chunks and API calls to finish before
+  // warming secondary navigation chunks so HTTP/1.1 sockets stay clear.
+  scheduleNext(2000)
 
   return () => {
     cancelled = true
-    if (handle === undefined) return
-    if (useIdle && typeof window.cancelIdleCallback === 'function') {
-      window.cancelIdleCallback(handle)
-    } else {
-      window.clearTimeout(handle)
+    if (timeoutHandle !== undefined) window.clearTimeout(timeoutHandle)
+    if (idleHandle !== undefined && typeof window.cancelIdleCallback === 'function') {
+      window.cancelIdleCallback(idleHandle)
     }
   }
 }

@@ -1,0 +1,726 @@
+import { debridProviders } from '../debrid.ts'
+import { routes } from '../routes.ts'
+import { runtimeSections, type RuntimeSection } from '../runtime-settings-definitions.ts'
+import { importNumberFields } from '../import-settings-definitions.ts'
+import { addSettings, type Setting } from './types.ts'
+
+export function buildAppSettings(): Setting[] {
+  const settings: Setting[] = []
+  const add = (
+    base: Omit<Setting, 'id' | 'title'>,
+    fields: readonly (readonly [string, string, string?])[],
+  ) => addSettings(settings, base, fields)
+  settings.push(
+    {
+      id: 'trusted.accounts',
+      title: 'Trusted',
+      label: 'Add user',
+      route: routes.administration.users.trusted,
+      group: 'Administration / Users / Trusted',
+      keywords:
+        'trusted user account email password permissions enable disable alerts utilisateur confiance mot de passe',
+    },
+    {
+      id: 'alerts.channels',
+      title: 'Notification channels',
+      label: 'Add channel',
+      route: routes.connections.alerts.settings,
+      group: 'Connections / Alerts / Settings',
+      keywords:
+        'alerts release notifications watchlist discord webhook telegram ntfy gotify slack mattermost channel alerte',
+    },
+    {
+      id: 'network.notifications',
+      title: 'Notification channels routing',
+      route: routes.administration.network.outgoing.routing,
+      group: 'Administration / Network / Outgoing / Routing',
+      control: 'network-notifications',
+      keywords: 'notifications alerts webhook proxy routing reseau',
+    },
+  )
+  const importCategory = (key: string) =>
+    key === 'workers'
+      ? 'Concurrency'
+      : key.startsWith('max_quota')
+        ? 'Quota handling'
+        : 'Useful progress'
+  const providerSettingSuffix = (id: string) =>
+    id === 'alldebrid' ? 'ad' : id === 'torbox' ? 'tb' : id
+  const runtimeLocations: Record<RuntimeSection, [string, string]> = {
+    debrid: [routes.debrid.settings, 'Debrid'],
+    debrid_retries: [routes.debrid.settings, 'Debrid'],
+    outgoing: [
+      routes.administration.network.outgoing.proxies,
+      'Administration / Network / Outgoing',
+    ],
+    connections: [routes.administration.network.incoming, 'Administration / Network / Incoming'],
+    downloads: [routes.administration.network.incoming, 'Administration / Network / Incoming'],
+    payloads: [routes.administration.security.limits, 'Administration / Security / Limits'],
+    history: [routes.administration.storage.settings, 'Administration / Storage'],
+    security: [routes.administration.security.limits, 'Administration / Security / Limits'],
+    trusted_security: [routes.administration.security.limits, 'Administration / Security / Limits'],
+    source_retries: [routes.sources.indexers.torrents.settings, 'Sources / Indexers / Torrents'],
+    identification: [routes.metadata.identification.settings, 'Metadata / Identification'],
+    matching: [routes.metadata.identification.settings, 'Metadata / Identification'],
+    metadata: [routes.metadata.catalogs.videos.settings, 'Metadata / Catalogs / Videos'],
+    metadata_retries: [
+      routes.metadata.catalogs.videos.settings,
+      'Metadata / Catalogs / Videos, Games, Software, Music & Books',
+    ],
+  }
+  for (const section of Object.keys(runtimeSections) as RuntimeSection[]) {
+    const definition = runtimeSections[section]
+    const [route, group] = runtimeLocations[section]
+    for (const [key, title] of definition.fields)
+      settings.push({
+        id: `runtime.${section}.${key}`,
+        title,
+        route,
+        group: `${group} / ${definition.title}`,
+        control: `runtime-${section}-${key}`,
+        reveal: [definition.title],
+        keywords: `${section.replaceAll('_', ' ')} ${key.replaceAll('_', ' ')} ${definition.help}`,
+      })
+  }
+  for (const [key, field] of Object.entries(importNumberFields))
+    settings.push({
+      id: `imports.${key}`,
+      title: field.label,
+      route: routes.sources.indexers.torrents.settings,
+      group: `Sources / Indexers / Torrents / Import execution / ${importCategory(key)}`,
+      control: `collection-${key}`,
+      reveal: ['Import execution', importCategory(key)],
+      keywords: field.help,
+    })
+  settings.push(
+    {
+      id: 'imports.progress',
+      title: 'At the no-progress threshold',
+      label: 'At the no-progress threshold',
+      route: routes.sources.indexers.torrents.settings,
+      group: 'Sources / Indexers / Torrents / Import execution / Useful progress',
+      reveal: ['Import execution', 'Useful progress'],
+      keywords: 'pause stop no progress',
+    },
+    {
+      id: 'imports.recovery',
+      title: 'Automatically resume interrupted imports',
+      label: 'Automatically resume interrupted imports',
+      route: routes.sources.indexers.torrents.settings,
+      group: 'Sources / Indexers / Torrents / Import execution / Recovery',
+      reveal: ['Import execution', 'Recovery'],
+      keywords: 'recovery restart checkpoint reprise redemarrage',
+    },
+  )
+  add(
+    {
+      route: routes.metadata.catalogs.videos.settings,
+      group: 'Metadata / Catalogs / Videos / Settings',
+      keywords: 'TMDB films movies series video metadonnees',
+    },
+    [
+      ['metadata.key', 'TMDB read access token', 'API key token cle'],
+      ['metadata.rate', 'TMDB requests per second', 'rate limit requests requetes'],
+      ['metadata.sync', 'Automatically update film & series information'],
+      [
+        'metadata.interval',
+        'Information update interval (minutes)',
+        'schedule frequency cadence intervalle',
+      ],
+    ],
+  )
+  add(
+    {
+      route: routes.metadata.catalogs.games.settings,
+      group: 'Metadata / Catalogs / Games / Settings',
+      keywords: 'IGDB Twitch games jeux video metadata',
+    },
+    [
+      ['metadata.games-client', 'Twitch client ID', 'IGDB client ID secret'],
+      ['metadata.games-key', 'Twitch client secret', 'IGDB API key'],
+      ['metadata.games-auto', 'Automatically update game information'],
+      ['metadata.games-interval', 'Game information update interval (minutes)'],
+      ['metadata.games-rate', 'IGDB requests per second'],
+      ['metadata.games-reconcile', 'Full catalog reconciliation (days)'],
+    ],
+  )
+  add(
+    {
+      route: routes.metadata.catalogs.software.settings,
+      group: 'Metadata / Catalogs / Software / Settings',
+      keywords:
+        'NVD CPE NIST WinGet Microsoft Homebrew Cask selfh.st icons software applications logiciels metadata',
+    },
+    [
+      [
+        'metadata.software-key',
+        'NVD API key (optional)',
+        'NIST NVD CPE api key rate limit incremental secret',
+      ],
+      [
+        'metadata.software',
+        'Automatically update software information',
+        'NVD WinGet Homebrew software applications logiciels',
+      ],
+      [
+        'metadata.software-interval',
+        'Software information update interval (minutes)',
+        'schedule frequency cadence intervalle',
+      ],
+      [
+        'metadata.software-nvd',
+        'Include commercial & vendor catalog (NVD CPE)',
+        'NIST NVD CPE commercial vendor software catalog filters',
+      ],
+      [
+        'metadata.software-plugins',
+        'Exclude web plugins, CMS extensions and developer libraries',
+        'WordPress Drupal Joomla Jenkins npm PyPI RubyGems Maven firmware catalog filters',
+      ],
+      [
+        'metadata.software-os',
+        'Include operating systems',
+        'Windows Linux macOS ISO operating systems catalog filters',
+      ],
+      [
+        'metadata.software-icons',
+        'Include software icons index',
+        'selfh.st icons PNG remote artwork catalog filters',
+      ],
+      [
+        'metadata.software-platforms',
+        'Platforms',
+        'Windows macOS Linux Android iOS operating systems catalog filters',
+      ],
+    ],
+  )
+  add(
+    {
+      route: routes.metadata.catalogs.music.settings,
+      group: 'Metadata / Catalogs / Music / Settings',
+      keywords:
+        'MusicBrainz Cover Art Archive Discogs Wikidata music musique albums flac mp3 metadata',
+    },
+    [
+      [
+        'metadata.music-key',
+        'MetaBrainz Live Data Feed token (optional)',
+        'replication hourly updates metabrainz token',
+      ],
+      [
+        'metadata.music',
+        'Automatically update music information',
+        'MusicBrainz Cover Art Archive albums singles',
+      ],
+      [
+        'metadata.music-interval',
+        'Music information update interval (minutes)',
+        'MusicBrainz schedule frequency cadence',
+      ],
+      [
+        'metadata.music-official',
+        'Official releases only',
+        'bootleg promotional pseudo release catalog filters',
+      ],
+      [
+        'metadata.music-spoken',
+        'Exclude audiobooks and spoken word',
+        'audiobook drama spokenword catalog filters',
+      ],
+      [
+        'metadata.music-covers',
+        'Import Cover Art Archive index',
+        'cover art front artwork archive catalog filters',
+      ],
+      [
+        'metadata.music-types',
+        'Release types',
+        'album ep single broadcast primary type catalog filters',
+      ],
+      ['metadata.music-languages', 'Filter music languages', 'language release catalog filters'],
+    ],
+  )
+  add(
+    {
+      route: routes.metadata.catalogs.books.settings,
+      group: 'Metadata / Catalogs / Books / Settings',
+      keywords: 'Open Library books ebooks audiobooks livres metadonnees',
+    },
+    [
+      [
+        'metadata.books',
+        'Automatically update book information',
+        'Open Library ebooks audiobooks livres',
+      ],
+      [
+        'metadata.book-interval',
+        'Book information update interval (minutes)',
+        'Open Library schedule frequency cadence',
+      ],
+      [
+        'metadata.book-selection',
+        'Relevant editions only',
+        'digital audio ebook scanned selection catalog filters',
+      ],
+      [
+        'metadata.book-languages',
+        'Filter book languages',
+        'language edition translation catalog filters',
+      ],
+    ],
+  )
+  add(
+    {
+      route: routes.metadata.identification.settings,
+      group: 'Metadata / Identification / Settings',
+      keywords: 'matching films series books automatic identification',
+    },
+    [
+      ['metadata.match', 'Automatically identify torrents'],
+      [
+        'metadata.match-interval',
+        'Identification interval (seconds)',
+        'matching schedule frequency cadence intervalle',
+      ],
+    ],
+  )
+  add({ route: routes.debrid.settings, group: 'Debrid / Settings' }, [
+    ...debridProviders.map(
+      (p) =>
+        [
+          `debrid.${providerSettingSuffix(p.id)}`,
+          `${p.name} API key`,
+          'credential token cle',
+        ] as const,
+    ),
+    ['debrid.cache', 'Cache validity (minutes)', 'availability expiration cache'],
+    [
+      'debrid.rechecks',
+      'Automatically recheck availability',
+      'automatic retry background cache reverification',
+    ],
+  ])
+  add(
+    {
+      route: routes.debrid.settings,
+      group: 'Debrid / Private source playback',
+      entity: 'tracker',
+      reveal: ['Private source playback'],
+    },
+    [
+      ['tracker.private', 'Private source', 'private tracker privee'],
+      ['tracker.announce', 'Announce URL secret', 'passkey tracker announce annonce'],
+    ],
+  )
+  add(
+    {
+      route: routes.administration.storage.settings,
+      group: 'Administration / Storage / Settings',
+      keywords: 'storage stockage disk espace retention',
+      reveal: ['Torrent data'],
+    },
+    [
+      ['storage.fields', 'All mapped source fields', 'compact complete descriptions space'],
+      ['storage.additional', 'Additional source fields', 'mapping fields extras'],
+      ['storage.records', 'Successful processed records', 'diagnostics import records'],
+      ['storage.record-fields', 'Processed record field copies', 'diagnostics fields'],
+      ['storage.publication', 'Published change history', 'changes differences history'],
+    ],
+  )
+  add(
+    {
+      route: routes.administration.storage.settings,
+      group: 'Administration / Storage / Search indexes',
+      reveal: ['Search indexes'],
+    },
+    [
+      ['storage.index.words', 'Whole-word torrent search', 'fulltext index performance storage'],
+      ['storage.index.fragments', 'Partial torrent search', 'fragments index performance storage'],
+      ['storage.index.categories', 'Torrent category filters', 'categories index'],
+      ['storage.index.size', 'Torrent size filters and sorting', 'size index'],
+      ['storage.index.dates', 'Torrent date filters and sorting', 'date index'],
+      ['storage.index.records', 'Processed record search', 'diagnostic index'],
+    ],
+  )
+  add(
+    {
+      route: routes.administration.storage.settings,
+      group: 'Administration / Storage / Retention overrides',
+      reveal: ['Retention overrides'],
+    },
+    [
+      ['storage.retention.sources', 'Source diagnostics (days)', 'retention source records'],
+      ['storage.retention.changes', 'Published changes (days)', 'retention history'],
+      ['storage.retention.logs', 'Activity logs (days)', 'retention logs'],
+      ['storage.retention.operations', 'Operation history (days)', 'retention downloads'],
+      ['storage.retention.requests', 'Stremio request history (days)', 'retention requests'],
+      ['storage.retention.sharing', 'Catalog sharing changes (days)', 'retention sharing journal'],
+      [
+        'storage.retention.request-limit',
+        'Maximum retained Stremio requests',
+        'retention request limit count',
+      ],
+      [
+        'storage.retention.request-results',
+        'Stremio result details',
+        'retention request results fields',
+      ],
+    ],
+  )
+  settings.push(
+    {
+      id: 'storage.database.export',
+      title: 'Export database',
+      route: routes.administration.storage.settings,
+      group: 'Administration / Storage / Database backup',
+      label: 'Export database',
+      control: 'database-backup-export',
+      reveal: ['Database backup'],
+      keywords: 'backup export dump pg_dump sauvegarde exporter base donnees',
+    },
+    {
+      id: 'storage.database.import',
+      title: 'Import database',
+      route: routes.administration.storage.settings,
+      group: 'Administration / Storage / Database backup',
+      label: 'Import database',
+      control: 'database-backup-import',
+      reveal: ['Database backup'],
+      keywords: 'backup import restore dump pg_restore restaurer importer base donnees',
+    },
+    {
+      id: 'storage.reset',
+      title: 'Reset all source data',
+      route: routes.administration.storage.settings,
+      group: 'Administration / Storage / Maintenance',
+      label: 'Reset all source data',
+      reveal: ['Maintenance'],
+      keywords: 'reset delete reinitialiser supprimer maintenance',
+    },
+  )
+  add(
+    {
+      route: routes.administration.network.incoming,
+      group: 'Administration / Network / Incoming / Trusted proxy',
+      keywords: 'cloudflare tunnel ip header entete reseau proxy confiance',
+    },
+    [
+      ['incoming.enabled', 'Trust an incoming proxy header'],
+      ['incoming.header', 'IP address header'],
+      ['incoming.format', 'Header format'],
+      ['incoming.proxies', 'Trusted proxy addresses', 'CIDR networks'],
+    ],
+  )
+  add(
+    {
+      route: routes.administration.security.limits,
+      group: 'Administration / Security / Limits / Public request limits',
+      reveal: ['Public request limits'],
+      keywords: 'public rate limit quota limite requetes',
+    },
+    [
+      ['limits.setup', 'Link creations per minute'],
+      ['limits.requests', 'Public requests per minute'],
+      ['limits.concurrent', 'Simultaneous public requests'],
+    ],
+  )
+  add(
+    {
+      route: routes.administration.users.public,
+      group: 'Administration / Users / Public / Settings',
+      keywords: 'public access acces',
+    },
+    [['public.enabled', 'Enable public access']],
+  )
+  add(
+    {
+      route: routes.administration.users.public,
+      group: 'Administration / Users / Public / Settings',
+      reveal: ['Permissions'],
+      keywords: 'public access acces',
+    },
+    [
+      ['public.trending', 'Allow Trending'],
+      ['public.search', 'Allow Search'],
+      ['public.stremio', 'Allow Stremio connections'],
+      ['public.torznab', 'Allow Torznab connections'],
+      ['public.catalog', 'Allow shared catalogs'],
+    ],
+  )
+  add(
+    {
+      route: routes.administration.users.public,
+      group: 'Administration / Users / Public / Credentials',
+      reveal: ['Credentials'],
+      keywords: 'admin instance credentials keys announces debrid identifiants cles',
+    },
+    [
+      ['public.credentials.debrid', 'Use instance debrid accounts'],
+      ['public.credentials.announces', 'Use instance announce URLs'],
+    ],
+  )
+  add(
+    {
+      route: routes.administration.users.public,
+      group: 'Administration / Users / Public / Shared catalog data',
+      reveal: ['Shared catalog data', 'Filters'],
+      keywords: 'public sharing catalog permissions',
+    },
+    [['public.catalog-sources', 'Sources']],
+  )
+  for (const [id, title, category] of [
+    ['fields', 'Published fields', 'Torrents'],
+    ['identifiers', 'Identifiers and episodes', 'Torrents'],
+    ['languages', 'Audio and subtitle languages', 'Torrents'],
+    ['technical', 'Audio and video information', 'Torrents'],
+    ['files', 'File information', 'Torrents'],
+    ['metadata', 'Film and series information', 'Metadata'],
+    ['availability', 'Debrid cache observations', 'Debrid'],
+  ] as const) {
+    settings.push({
+      id: `public.catalog-${id}`,
+      title,
+      label: title,
+      route: routes.administration.users.public,
+      group: `Administration / Users / Public / Shared catalog data / ${category}`,
+      reveal: ['Shared catalog data', 'Shared data', category],
+      keywords: 'public sharing permissions',
+    })
+    settings.push({
+      id: `visitor.catalog.${id}`,
+      title,
+      label: title,
+      route: routes.public.sharedCatalogs,
+      group: `Connections / Shared catalogs / Shared data / ${category}`,
+      reveal: ['Shared data', category],
+      public: 'catalog',
+      catalogEntity: id === 'fields' ? undefined : id,
+    })
+  }
+  settings.push({
+    id: 'visitor.catalog.sources',
+    title: 'Sources',
+    label: 'Sources',
+    route: routes.public.sharedCatalogs,
+    group: 'Connections / Shared catalogs / Filters',
+    reveal: ['Filters'],
+    public: 'catalog',
+  })
+
+  add(
+    {
+      route: routes.administration.network.outgoing.routing,
+      group: 'Administration / Network / Outgoing / Routing',
+      keywords: 'proxy VPN WARP route reseau connexion',
+    },
+    [
+      ['routing.default', 'Outgoing connections', 'default connection'],
+      ['routing.tmdb', 'TMDB'],
+      ['routing.igdb', 'IGDB'],
+      ['routing.software', 'Software'],
+      ['routing.musicbrainz', 'MusicBrainz'],
+      ['routing.openlibrary', 'Open Library'],
+      ...debridProviders.map((p) => [`routing.${providerSettingSuffix(p.id)}`, p.name] as const),
+      ['routing.downloads', 'Browser downloads'],
+    ],
+  )
+  settings.push({
+    id: 'routing.source',
+    title: 'Source connection',
+    route: routes.administration.network.outgoing.routing,
+    group: 'Administration / Network / Outgoing / Routing',
+    entity: 'source-route',
+    keywords: 'source proxy VPN WARP routing',
+  })
+  add(
+    {
+      route: routes.administration.network.outgoing.proxies,
+      group: 'Administration / Network / Outgoing / Proxies',
+      entity: 'proxy',
+      keywords: 'proxy VPN WARP SOCKS HTTP MediaFlow reseau',
+    },
+    [
+      ['proxy.name', 'Name'],
+      ['proxy.type', 'Proxy type'],
+      ['proxy.url', 'Proxy URL'],
+      ['proxy.username', 'Username'],
+      ['proxy.password', 'Password', 'MediaFlow API password'],
+    ],
+  )
+  for (const setting of settings.filter((entry) => entry.entity === 'proxy')) {
+    if (setting.id === 'proxy.username') setting.reveal = ['Authentication']
+    if (setting.id === 'proxy.password') setting.control = 'proxy-password'
+  }
+  settings.push(
+    {
+      id: 'security.secrets',
+      title: 'Secrets',
+      route: routes.administration.security.secrets,
+      group: 'Administration / Security / Secrets',
+      control: 'secrets',
+      keywords:
+        'password credential key token mot de passe cle reference auth.secret_ref auth.username_ref auth.password_ref http.secret_headers',
+    },
+
+    {
+      id: 'security.sessions',
+      title: 'Active sessions',
+      route: routes.administration.security.activeSessions,
+      group: 'Administration / Security / Active sessions',
+      control: 'sessions',
+      keywords: 'devices sign out appareils deconnexion',
+    },
+  )
+  for (const [id, title] of [
+    ['page-size', 'Rows per page'],
+    ['refresh', 'Automatic refresh'],
+    ['date-format', 'Date format'],
+    ['time-zone', 'Time zone'],
+  ] as const)
+    settings.push({
+      id: `interface.${id}`,
+      title,
+      route: '',
+      group: 'Interface preferences',
+      control: `interface-${id}`,
+      public: 'interface',
+      keywords:
+        'browser preferences display pagination dates time refresh navigateur affichage fuseau rafraichissement',
+    })
+
+  add(
+    {
+      route: routes.sources.remoteCatalogs.settings,
+      group: 'Sources / Remote catalogs / Settings',
+      entity: 'remote',
+      keywords: 'remote catalog catalogue distant sync import',
+    },
+    [
+      ['remote.id', 'Local source identifier'],
+      ['remote.name', 'Display name'],
+      ['remote.url', 'HTTPS catalog URL'],
+      ['remote.password', 'Sharing password'],
+      ['remote.enabled', 'Connection enabled'],
+      ['remote.auto', 'Automatic synchronization'],
+      ['remote.interval', 'Synchronization interval (minutes)'],
+    ],
+  )
+  for (const [entity, route, group] of [
+    ['share', routes.connections.sharedCatalogs.settings, 'Connections / Shared catalogs'],
+    ['remote', routes.sources.remoteCatalogs.settings, 'Sources / Remote catalogs'],
+  ] as const) {
+    add(
+      {
+        route,
+        group: `${group} / Shared data / Torrents`,
+        entity,
+        reveal: ['Shared data', 'Torrents'],
+      },
+      [
+        ...(entity === 'share' ? [[`${entity}.fields`, 'Published fields'] as const] : []),
+        [
+          `${entity}.identifiers`,
+          'Identifiers and episodes',
+          'media IDs categories years seasons numbering',
+        ],
+        [`${entity}.languages`, 'Audio and subtitle languages'],
+        [
+          `${entity}.technical`,
+          'Audio and video information',
+          'quality codecs HDR duration bitrate',
+        ],
+        [`${entity}.files`, 'File information', 'filenames folders sizes'],
+      ],
+    )
+    add(
+      {
+        route,
+        group: `${group} / Shared data / Metadata`,
+        entity,
+        reveal: ['Shared data', 'Metadata'],
+      },
+      [[`${entity}.metadata`, 'Film and series information', 'TMDB titles translations']],
+    )
+    add(
+      {
+        route,
+        group: `${group} / Shared data / Debrid`,
+        entity,
+        reveal: ['Shared data', 'Debrid'],
+      },
+      [[`${entity}.availability`, 'Debrid cache observations', 'shared availability']],
+    )
+  }
+  for (const [entity, route, name] of [
+    ['stremio', routes.connections.stremio.settings, 'Stremio'],
+    ['torznab', routes.connections.torznab, 'Torznab'],
+    ['share', routes.connections.sharedCatalogs.settings, 'Shared catalogs'],
+  ] as const) {
+    const group = `Connections / ${name}`
+    add({ route, group: `${group} / Settings`, entity }, [
+      [`${entity}.name`, entity === 'share' ? 'Recipient / share name' : 'Access name'],
+    ])
+    add(
+      { route, group: `${group} / Filters`, entity, reveal: ['Filters'] },
+      entity === 'share'
+        ? [[`${entity}.sources`, 'Sources']]
+        : [
+            [`${entity}.media`, 'Media types'],
+            [`${entity}.sources`, 'Sources'],
+            [`${entity}.cached`, 'Cached results only'],
+            ...(entity === 'stremio'
+              ? ([[`${entity}.saved-cache`, 'Use saved cache checks only']] as const)
+              : []),
+            [`${entity}.services`, 'Services'],
+          ],
+    )
+    if (entity !== 'share') {
+      add({ route, group: `${group} / Filters`, entity, reveal: ['Filters'] }, [
+        [`${entity}.max-results`, 'Maximum results'],
+        [`${entity}.max-cached`, 'Maximum cached results'],
+        [
+          `${entity}.response`,
+          entity === 'stremio' ? 'Stream response timeout (seconds)' : 'Response timeout (seconds)',
+        ],
+      ])
+      add({ route, group: `${group} / Sorting`, entity, reveal: ['Sorting'] }, [
+        [
+          `${entity}.sorting`,
+          'Sort by',
+          entity === 'stremio'
+            ? 'cached language size publication age name source ascending descending priority'
+            : 'cached size publication age name source ascending descending priority',
+        ],
+        [`${entity}.sorting-secondary`, 'Then by (2)'],
+        [`${entity}.sorting-third`, 'Then by (3)'],
+      ])
+    }
+    if (entity === 'stremio')
+      add({ route, group: `${group} / Filters`, entity, reveal: ['Filters'] }, [
+        ['stremio.language-filter', 'Filter languages'],
+        ['stremio.language', 'Preferred language'],
+        ['stremio.include', 'Include'],
+      ])
+    for (const [key, title, control] of [
+      ['expires', 'Expires at', 'share-expires'],
+      ['rate', 'Requests per minute', 'share-request-limit'],
+      [
+        'concurrent',
+        entity === 'share' ? 'Concurrent downloads' : 'Concurrent requests',
+        'share-concurrent-limit',
+      ],
+    ])
+      settings.push({
+        id: `${entity}.${key}`,
+        title,
+        route,
+        group: `${group} / ${key === 'expires' ? 'Expiration' : 'Request limits'}`,
+        entity,
+        control,
+        reveal: [key === 'expires' ? 'Expiration' : 'Request limits'],
+        keywords: 'expiration expiry rate limits expiration limites',
+      })
+  }
+
+  return settings
+}

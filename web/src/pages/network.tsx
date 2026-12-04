@@ -1,19 +1,13 @@
 import { InfoTip } from '@/components/ui/info-tip'
-import {
-  CheckCircleIcon,
-  FloppyDiskIcon,
-  PencilSimpleIcon,
-  PlusIcon,
-  TrashIcon,
-  XIcon,
-} from '@phosphor-icons/react'
+import { CheckCircleIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react'
 import { debridProviders } from '@/lib/debrid'
 import { randomID } from '@/lib/random-id'
 import { useSettingsEditor } from '@/lib/settings-navigation'
+import { useProviders } from '@/lib/use-shared-queries'
 import { RuntimeSettingsPanel } from '@/components/runtime-settings'
 import { SettingsSections } from '@/components/settings-sections'
-import { useEffect, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
 
 import { api, ApiError, ConnectionError } from '@/lib/api'
 import { useNotification } from '@/lib/notifications'
@@ -24,23 +18,13 @@ import { ListFilters, useListFilters } from '@/components/list-filters'
 import { compareListNames } from '@/lib/list-view'
 import type { NetworkProxy, NetworkSettings } from '@/lib/network-types'
 import { useNetworkSettings, useSaveNetwork } from '@/lib/network-settings'
-import type { Items, ProviderSummary } from '@/lib/types'
+import { ProxyEditor } from '@/components/network/proxy-editor-dialog'
 import { ConfirmAction, Empty, ErrorNotice, Loading, ResultCount } from '@/components/common'
-import { FormStatus } from '@/components/form-status'
-import { SecretPicker } from '@/components/secret-picker'
+import { RevisionFormFooter } from '@/components/revision-form-footer'
 import { Button } from '@/components/ui/button'
 import { PageActions } from '@/components/page-actions'
-import { Disclosure } from '@/components/ui/disclosure'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 
 function proxyInUse(settings: NetworkSettings, id: string) {
   return settings.default === id || Object.values(settings.overrides).includes(id)
@@ -114,6 +98,7 @@ export function NetworkPage() {
         </Button>
       </PageActions>
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+      <ErrorNotice error={probe.error} scope="action" />
       <ErrorNotice error={save.error} retry={() => void query.refetch().then(() => save.reset())} />
       {settings &&
         (items.length || filtered ? (
@@ -260,218 +245,6 @@ export function NetworkPage() {
   )
 }
 
-function ProxyEditor({
-  initial,
-  snapshot,
-  onClose,
-}: {
-  initial: NetworkProxy
-  snapshot: NetworkSettings
-  onClose: () => void
-}) {
-  const query = useNetworkSettings()
-  const [base, setBase] = useState(snapshot)
-  const [draft, setDraft] = useState(initial)
-  const mediaFlow = draft.type === 'mediaflow'
-  const save = useSaveNetwork(onClose)
-  const savedProxy = base.proxies.find((proxy) => proxy.id === draft.id)
-  const existing = Boolean(savedProxy)
-  const dirty = JSON.stringify(draft) !== JSON.stringify(savedProxy ?? initial)
-  useEffect(() => {
-    if (
-      query.data &&
-      query.data.revision !== base.revision &&
-      !dirty &&
-      !(save.error instanceof ApiError && save.error.status === 409)
-    ) {
-      const current = query.data.proxies.find((proxy) => proxy.id === draft.id)
-      if (!existing || current) {
-        setBase(query.data)
-        if (existing && current) setDraft(current)
-      }
-    }
-  }, [query.data, base.revision, dirty, save.error, existing, draft.id])
-  const conflict =
-    Boolean(query.data && query.data.revision !== base.revision) ||
-    (save.error instanceof ApiError && save.error.status === 409)
-  function update(change: Partial<NetworkProxy>) {
-    save.reset()
-    setDraft((current) => {
-      const next = { ...current, ...change }
-      if (!next.type) delete next.type
-      if (!next.username_ref) delete next.username_ref
-      if (!next.password_ref) delete next.password_ref
-      if (!next.api_password_ref) delete next.api_password_ref
-      return next
-    })
-  }
-  return (
-    <Dialog
-      open
-      unsavedChanges={{ dirty, label: 'proxy settings', pending: save.isPending }}
-      onOpenChange={(open) => {
-        if (!open && !save.isPending) onClose()
-      }}
-    >
-      <DialogContent
-        aria-describedby={undefined}
-        data-settings-editor="proxy"
-        data-settings-entity={existing ? initial.id : 'new'}
-        showCloseButton={!save.isPending}
-      >
-        <DialogHeader>
-          <DialogTitle>{existing ? 'Edit proxy' : 'Add proxy'}</DialogTitle>
-        </DialogHeader>
-        <form
-          className="space-y-5"
-          onSubmit={(event) => {
-            event.preventDefault()
-            if ((!existing || dirty) && !conflict && !save.isPending)
-              save.mutate({
-                ...base,
-                proxies: existing
-                  ? base.proxies.map((item) => (item.id === draft.id ? draft : item))
-                  : [...base.proxies, draft],
-              })
-          }}
-        >
-          <div className="field">
-            <Label htmlFor="proxy-name">Name</Label>
-            <Input
-              id="proxy-name"
-              required
-              maxLength={160}
-              placeholder="Cloudflare WARP"
-              value={draft.name}
-              disabled={save.isPending}
-              onChange={(event) => update({ name: event.target.value })}
-            />
-          </div>
-          <div className="field">
-            <Label htmlFor="proxy-type">Proxy type</Label>
-            <select
-              id="proxy-type"
-              className="native-select w-full"
-              value={draft.type ?? ''}
-              disabled={save.isPending}
-              onChange={(event) =>
-                update({
-                  type: event.target.value === 'mediaflow' ? 'mediaflow' : undefined,
-                  username_ref: undefined,
-                  password_ref: undefined,
-                  api_password_ref: undefined,
-                })
-              }
-            >
-              <option value="">HTTP / SOCKS5</option>
-              <option value="mediaflow">MediaFlow Proxy</option>
-            </select>
-          </div>
-          <div className="field">
-            <Label
-              htmlFor="proxy-url"
-              help={
-                mediaFlow
-                  ? 'Use MediaFlow Proxy Light. On the relay, turn off redirects (APP__PROXY__FOLLOW_REDIRECTS=false) and access logs (RUST_LOG=info,actix_web::middleware::logger=off). Use HTTPS across untrusted networks.'
-                  : 'Connect to an existing HTTP(S) CONNECT or SOCKS5 proxy, including WARP local proxy mode. Use an address reachable from AIOSources. Keep credentials in Secrets.'
-              }
-            >
-              Proxy URL
-            </Label>
-            <Input
-              id="proxy-url"
-              required
-              maxLength={2048}
-              placeholder={mediaFlow ? 'http://mediaflow-proxy:8888' : 'socks5://warp:40000'}
-              value={draft.url}
-              autoComplete="off"
-              spellCheck={false}
-              disabled={save.isPending}
-              onChange={(event) => update({ url: event.target.value })}
-            />
-          </div>
-          {mediaFlow ? (
-            <SecretPicker
-              label="API password"
-              inputId="proxy-password"
-              value={draft.api_password_ref ?? ''}
-              savedValue={savedProxy?.api_password_ref ?? ''}
-              onChange={(api_password_ref) => update({ api_password_ref })}
-              prefix={`${draft.name || draft.id}_api_password`}
-              addLabel="Add API password"
-              valueLabel="MediaFlow Proxy API password"
-              help="Use the password configured on the MediaFlow relay. It is stored in Secrets."
-              disabled={save.isPending}
-              required
-            />
-          ) : (
-            <Disclosure
-              title="Authentication"
-              help="Leave both empty if this proxy does not require authentication."
-            >
-              <SecretPicker
-                label="Username"
-                value={draft.username_ref ?? ''}
-                savedValue={savedProxy?.username_ref ?? ''}
-                onChange={(username_ref) => update({ username_ref })}
-                prefix={`${draft.name || draft.id}_username`}
-                addLabel="Add username"
-                valueLabel="Proxy username"
-                disabled={save.isPending}
-              />
-              <SecretPicker
-                label="Password"
-                inputId="proxy-password"
-                value={draft.password_ref ?? ''}
-                savedValue={savedProxy?.password_ref ?? ''}
-                onChange={(password_ref) => update({ password_ref })}
-                prefix={`${draft.name || draft.id}_password`}
-                addLabel="Add password"
-                valueLabel="Proxy password"
-                disabled={save.isPending}
-              />
-            </Disclosure>
-          )}
-          {conflict && (
-            <div className="notice notice-warning space-y-3">
-              <p>
-                Network settings changed. Your draft is preserved; reload the saved settings before
-                saving.
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={save.isPending || !query.data}
-                onClick={() => {
-                  if (!query.data) return
-                  const current = query.data.proxies.find((proxy) => proxy.id === draft.id)
-                  if (existing && !current) {
-                    onClose()
-                    return
-                  }
-                  setBase(query.data)
-                  setDraft(current ?? initial)
-                  save.reset()
-                }}
-              >
-                <XIcon aria-hidden="true" />
-                Discard changes and reload
-              </Button>
-            </div>
-          )}
-          <ErrorNotice error={save.error} />
-          <DialogFooter>
-            <Button type="submit" disabled={save.isPending || conflict || (existing && !dirty)}>
-              <FloppyDiskIcon aria-hidden="true" />
-              {save.isPending ? 'Saving…' : 'Save'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 function ConnectionSelect({
   id,
   label,
@@ -521,12 +294,17 @@ function ConnectionSelect({
   )
 }
 
+const metadataRoutingTargets = [
+  ['metadata:tmdb', 'TMDB'],
+  ['metadata:igdb', 'IGDB'],
+  ['metadata:software', 'Software'],
+  ['metadata:musicbrainz', 'MusicBrainz'],
+  ['metadata:openlibrary', 'Open Library'],
+] as const
+
 export function NetworkRoutingPage() {
   const query = useNetworkSettings()
-  const providers = useQuery({
-    queryKey: ['providers'],
-    queryFn: ({ signal }) => api<Items<ProviderSummary>>('/providers', { signal }),
-  })
+  const providers = useProviders()
   const [draft, setDraft] = useState<NetworkSettings | null>(null)
   const save = useSaveNetwork(() => setDraft(null))
   const sources = [...(providers.data?.items ?? [])].sort(compareListNames)
@@ -618,51 +396,18 @@ export function NetworkRoutingPage() {
             <section className="section-card">
               <h2 className="section-title">Metadata</h2>
               <div className="grid gap-5 md:grid-cols-2">
-                <ConnectionSelect
-                  id="network-metadata:tmdb"
-                  label="TMDB"
-                  value={settings.overrides['metadata:tmdb'] ?? ''}
-                  settings={settings}
-                  inherit="Use default connection"
-                  disabled={save.isPending}
-                  onChange={(value) => route('metadata:tmdb', value)}
-                />
-                <ConnectionSelect
-                  id="network-metadata:igdb"
-                  label="IGDB"
-                  value={settings.overrides['metadata:igdb'] ?? ''}
-                  settings={settings}
-                  inherit="Use default connection"
-                  disabled={save.isPending}
-                  onChange={(value) => route('metadata:igdb', value)}
-                />
-                <ConnectionSelect
-                  id="network-metadata:software"
-                  label="Software"
-                  value={settings.overrides['metadata:software'] ?? ''}
-                  settings={settings}
-                  inherit="Use default connection"
-                  disabled={save.isPending}
-                  onChange={(value) => route('metadata:software', value)}
-                />
-                <ConnectionSelect
-                  id="network-metadata:musicbrainz"
-                  label="MusicBrainz"
-                  value={settings.overrides['metadata:musicbrainz'] ?? ''}
-                  settings={settings}
-                  inherit="Use default connection"
-                  disabled={save.isPending}
-                  onChange={(value) => route('metadata:musicbrainz', value)}
-                />
-                <ConnectionSelect
-                  id="network-metadata:openlibrary"
-                  label="Open Library"
-                  value={settings.overrides['metadata:openlibrary'] ?? ''}
-                  settings={settings}
-                  inherit="Use default connection"
-                  disabled={save.isPending}
-                  onChange={(value) => route('metadata:openlibrary', value)}
-                />
+                {metadataRoutingTargets.map(([target, label]) => (
+                  <ConnectionSelect
+                    key={target}
+                    id={`network-${target}`}
+                    label={label}
+                    value={settings.overrides[target] ?? ''}
+                    settings={settings}
+                    inherit="Use default connection"
+                    disabled={save.isPending}
+                    onChange={(value) => route(target, value)}
+                  />
+                ))}
               </div>
             </section>
             <section className="section-card">
@@ -717,34 +462,20 @@ export function NetworkRoutingPage() {
                 connection.
               </p>
             )}
-            {conflict && (
-              <p role="status" className="notice notice-warning">
-                Network settings changed. Your draft is preserved; discard it to load the saved
-                settings.
-              </p>
-            )}
-            <ErrorNotice error={save.error} />
-            <div className="toolbar">
-              <Button type="submit" disabled={save.isPending || !dirty || conflict}>
-                <FloppyDiskIcon aria-hidden="true" />
-                {save.isPending ? 'Saving…' : 'Save'}
-              </Button>
-              <FormStatus dirty={dirty} saving={save.isPending} saved={save.isSuccess} />
-              {conflict && (
-                <Button
-                  type="button"
-                  variant="warning"
-                  disabled={save.isPending}
-                  onClick={() => {
-                    setDraft(null)
-                    save.reset()
-                  }}
-                >
-                  <XIcon aria-hidden="true" />
-                  Discard changes and reload
-                </Button>
-              )}
-            </div>
+            <RevisionFormFooter
+              conflict={conflict}
+              conflictMessage="Network settings changed. Your draft is preserved; discard it to load the saved settings."
+              reloadLabel="Discard changes and reload"
+              reloadInToolbar
+              onReload={() => {
+                setDraft(null)
+                save.reset()
+              }}
+              error={save.error}
+              dirty={dirty}
+              saving={save.isPending}
+              saved={save.isSuccess}
+            />
           </form>
         )
       )}

@@ -250,7 +250,6 @@ func (s *Store) CatalogTitles(ctx context.Context, opts model.ListOptions, norma
  WHERE cm.match_count>0)`)
 		scopePrefix = "WITH " + strings.Join(ctes, ",\n") + " "
 		filter = ` FROM matched_candidates candidates
- JOIN matched_candidates cm ON cm.id=candidates.id
  JOIN aiosources.aio_works w ON w.id=candidates.id
  WHERE NOT w.adult AND (cardinality($2::text[])=0 OR w.media_type=ANY($2))
  AND EXISTS(SELECT 1` + catalogReleaseSource + `)`
@@ -260,7 +259,7 @@ func (s *Store) CatalogTitles(ctx context.Context, opts model.ListOptions, norma
 		scopeCTEs := []string{
 			catalogMatchedScope,
 			`catalog_matched_works AS MATERIALIZED(
- SELECT w.id,w.media_type,w.imdb_id,w.tmdb_id,w.igdb_id,w.software_key,m.match_count
+ SELECT w.id,w.media_type,w.imdb_id,w.tmdb_id,w.tvdb_id,w.igdb_id,w.software_key,m.match_count
  FROM catalog_matched_ids m JOIN aiosources.aio_works w ON w.id=m.id
  WHERE NOT w.adult AND (cardinality($2::text[])=0 OR w.media_type=ANY($2)))`,
 		}
@@ -280,11 +279,10 @@ func (s *Store) CatalogTitles(ctx context.Context, opts model.ListOptions, norma
 			musicExtras = catalogMusicCandidates("$1", "$3", matching)
 		}
 		scopePrefix = "WITH " + strings.Join(scopeCTEs, ",\n") + " "
-		filter = ` FROM (SELECT id,max(precision) AS precision,max(relevance) AS text_sim FROM (
- SELECT id,9 AS precision,1::real AS relevance FROM catalog_matched_works WHERE (imdb_id<>'' AND imdb_id=$1) OR tmdb_id=$1 OR (igdb_id<>'' AND igdb_id=$1)
+		filter = ` FROM (SELECT ranked.id,ranked.precision,ranked.text_sim,cm.match_count FROM (SELECT id,max(precision) AS precision,max(relevance) AS text_sim FROM (
+ SELECT id,9 AS precision,1::real AS relevance FROM catalog_matched_works WHERE (imdb_id<>'' AND imdb_id=$1) OR tmdb_id=$1 OR (tvdb_id<>'' AND tvdb_id=$1) OR (igdb_id<>'' AND igdb_id=$1)
  UNION ALL SELECT t.work_id,` + catalogTitlePrecisionSQL("t.normalized", "$3", wordStarts) + `,
- public.similarity($3,t.normalized) FROM catalog_matched_works cm JOIN aiosources.aio_titles t ON t.work_id=cm.id WHERE ` + titleMatching + bookExtras + softwareExtras + musicExtras + `) matches GROUP BY id) candidates
- JOIN catalog_matched_ids cm ON cm.id=candidates.id
+ public.similarity($3,t.normalized) FROM catalog_matched_works cm JOIN aiosources.aio_titles t ON t.work_id=cm.id WHERE ` + titleMatching + bookExtras + softwareExtras + musicExtras + `) matches GROUP BY id) ranked JOIN catalog_matched_ids cm ON cm.id=ranked.id) candidates
  JOIN aiosources.aio_works w ON w.id=candidates.id WHERE NOT w.adult AND (cardinality($2::text[])=0 OR w.media_type=ANY($2))
  AND EXISTS(SELECT 1` + catalogReleaseSource + `)`
 	}
@@ -311,7 +309,7 @@ func (s *Store) CatalogTitles(ctx context.Context, opts model.ListOptions, norma
 	// Blend textual closeness with bounded log-popularity from catalog_matched_ids
 	// within each precision tier so well-seeded titles surface ahead of obscure
 	// homonyms without adding extra table scans.
-	relevanceExpr := `(candidates.text_sim*0.55+least(ln(greatest(cm.match_count,1)::double precision)/6.0,1.0)*0.45)::real`
+	relevanceExpr := `(candidates.text_sim*0.55+least(ln(greatest(candidates.match_count,1)::double precision)/6.0,1.0)*0.45)::real`
 	// The total and visible page share the same candidate search. In particular,
 	// book editions/aliases must not be materialized twice for every search.
 	pageSQL := scopePrefix + `SELECT page.total,page.precision,page.relevance,page.sort_year,` + columns + ` FROM (SELECT count(*) OVER() AS total,candidates.precision,` + relevanceExpr + ` AS relevance,COALESCE((SELECT min(y) FROM unnest(w.years) y),0) AS sort_year,w.id` + filter + fmt.Sprintf(` ORDER BY candidates.precision DESC,relevance DESC,sort_year DESC,w.id LIMIT $%d OFFSET $%d) page JOIN aiosources.aio_works w ON w.id=page.id ORDER BY page.precision DESC,page.relevance DESC,page.sort_year DESC,w.id`, len(args)-1, len(args))

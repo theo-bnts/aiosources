@@ -55,7 +55,7 @@ func (s *server) registerAIOSource(mux *http.ServeMux) {
 			return
 		}
 		s.options.AIOSource.RecordAddonRequest("private", "manifest", "", "", time.Now(), nil)
-		writeJSON(w, 200, manifest)
+		writeJSON(w, http.StatusOK, manifest)
 	}))
 	mux.HandleFunc("GET /stremio/{token}/configure", s.aioProtect(func(w http.ResponseWriter, r *http.Request) {
 		if validatePrivateConnection(w, r) {
@@ -72,11 +72,11 @@ func stremioOptions(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-	w.WriteHeader(204)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func stremioNotFound(w http.ResponseWriter, _ *http.Request) {
-	writeError(w, 404, "Addon route not found")
+	writeError(w, http.StatusNotFound, "Addon route not found")
 }
 
 func (s *server) aioMatches(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +114,7 @@ func (s *server) aioProtect(next http.HandlerFunc) http.HandlerFunc {
 			if r.Pattern == "GET /stremio/{token}/stream/{type}/{id}" {
 				s.options.AIOSource.RecordRejectedStream(r.PathValue("type"), strings.TrimSuffix(r.PathValue("id"), ".json"), true)
 			}
-			writeError(w, 429, "Too many active requests")
+			writeError(w, http.StatusTooManyRequests, "Too many active requests")
 			return
 		}
 		s.privateConnectionRequest(w, r, next)
@@ -236,7 +236,7 @@ func (s *server) aioStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		musicStatus.NextUpdate = &next
 	}
-	writeJSON(w, 200, map[string]any{"software": softwareStatus, "music": musicStatus, "games": games, "books": books, "config": c, "status": projection, "automation": automationProjection, "syncing": syncing, "matching": matching, "maintenance": s.options.AIOSource.ResetState(), "error": message, "matching_error": matchingError, "recovery_required": recovery})
+	writeJSON(w, http.StatusOK, map[string]any{"software": softwareStatus, "music": musicStatus, "games": games, "books": books, "config": c, "status": projection, "automation": automationProjection, "syncing": syncing, "matching": matching, "maintenance": s.options.AIOSource.ResetState(), "error": message, "matching_error": matchingError, "recovery_required": recovery})
 }
 func (s *server) aioConfig(w http.ResponseWriter, r *http.Request) {
 	defaults := store.DefaultAIOConfig()
@@ -270,7 +270,7 @@ func (s *server) aioConfig(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	w.WriteHeader(204)
+	w.WriteHeader(http.StatusNoContent)
 }
 func (s *server) aioAction(w http.ResponseWriter, r *http.Request) {
 	var err error
@@ -336,14 +336,14 @@ func (s *server) aioAction(w http.ResponseWriter, r *http.Request) {
 		}
 		err = s.options.AIOSource.RecoverCleanup(r.Context(), key, true)
 	default:
-		writeError(w, 404, "AIOSources action not found")
+		writeError(w, http.StatusNotFound, "AIOSources action not found")
 		return
 	}
 	if err != nil {
 		respondError(w, err)
 		return
 	}
-	w.WriteHeader(204)
+	w.WriteHeader(http.StatusNoContent)
 }
 func (s *server) aioOrigin(r *http.Request) string {
 	if s.options.PublicURL != "" {
@@ -368,7 +368,7 @@ func (s *server) aioStreams(w http.ResponseWriter, r *http.Request) {
 	resourceID, ok := parseStremioStreamResourceID(r)
 	if !ok {
 		s.options.AIOSource.RecordRejectedStream(r.PathValue("type"), "", false)
-		writeError(w, 400, "Invalid stream resource")
+		writeError(w, http.StatusBadRequest, "Invalid stream resource")
 		return
 	}
 	streams, err := s.options.AIOSource.Streams(r.Context(), s.aioOrigin(r), r.PathValue("token"), r.PathValue("type"), resourceID)
@@ -379,7 +379,7 @@ func (s *server) aioStreams(w http.ResponseWriter, r *http.Request) {
 	if !validatePrivateConnection(w, r) {
 		return
 	}
-	writeJSON(w, 200, map[string]any{"streams": streams})
+	writeJSON(w, http.StatusOK, map[string]any{"streams": streams})
 }
 func (s *server) aioPlayback(w http.ResponseWriter, r *http.Request) {
 	preferences, err := s.options.AIOSource.PrivatePreferences(r.Context(), r.PathValue("token"))
@@ -392,7 +392,7 @@ func (s *server) aioPlayback(w http.ResponseWriter, r *http.Request) {
 	})
 	if errors.Is(err, aiosource.ErrPending) {
 		w.Header().Set("Retry-After", "10")
-		writeError(w, 425, "Torrent is not ready yet. Try again shortly.")
+		writeError(w, http.StatusTooEarly, "Torrent is not ready yet. Try again shortly.")
 		return
 	}
 	if err != nil {

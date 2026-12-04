@@ -1,3 +1,19 @@
+/**
+ * Triggers a client-side file download from an in-memory Blob using a
+ * sanitized filename and revokes the temporary object URL after click dispatch.
+ */
+export function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.rel = 'noopener noreferrer'
+  link.download = filename.replace(/[\u0000-\u001f\u007f/\\]+/g, '_').trim() || 'download'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 // A same-origin attachment frame starts the browser download without replacing
 // the application or opening a tab. Provider responses cannot execute scripts.
 export function prepareBrowserDownload() {

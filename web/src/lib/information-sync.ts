@@ -1,4 +1,4 @@
-import type { BookStatus, MusicStatus, SoftwareStatus, Status } from './aiosource-types'
+import type { BookStatus, GameStatus, MusicStatus, SoftwareStatus, Status } from './aiosource-types'
 
 export function metadataSyncLabel(
   status: Pick<
@@ -80,6 +80,15 @@ export function musicRecoveryMessage(status?: MusicStatus): string | undefined {
   if (status.recovery_reason)
     return 'A complete MusicBrainz export is needed to continue updates. Existing music information remains available.'
   return 'The next update will retry the unfinished MusicBrainz export.'
+}
+
+export function gameSyncLabel(status?: GameStatus, resetting = false): string {
+  if (resetting) return 'Resetting information'
+  if (status?.running) return 'Updating'
+  if (status?.error) return 'Needs attention'
+  if (status?.pending) return 'Update incomplete'
+  if (!status?.complete) return 'Initial import needed'
+  return 'Up to date'
 }
 
 export function softwareRecoveryMessage(status?: SoftwareStatus): string | undefined {

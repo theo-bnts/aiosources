@@ -5,7 +5,6 @@
 *.env
 /compose.override.yaml
 /backups/
-/.scraper/
 /.aiosources/
 /providers/*
 !/providers/*.example.json

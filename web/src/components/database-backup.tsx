@@ -255,7 +255,7 @@ export function DatabaseBackupPanel() {
           </p>
           <p>
             Keep backups private. Database backups contain encrypted secrets; keep the matching
-            encryption key (<code>master-key</code> / <code>MASTER_KEY</code>) and source definition
+            encryption key (<code>vault.key</code> / <code>MASTER_KEY</code>) and source definition
             files alongside your backups.
           </p>
         </>

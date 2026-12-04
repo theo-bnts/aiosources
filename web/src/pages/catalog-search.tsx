@@ -17,7 +17,7 @@ import {
   catalogTorrentCount,
 } from '@/lib/catalog-cards'
 import { useCatalogSearch } from '@/lib/use-catalog-search'
-import { useLayoutEffect, useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CatalogReleaseList } from '@/components/catalog-release-list'
 import { FilterSelect } from '@/components/filter-select'
 import { catalogMediaTypes } from '@/lib/connection-options'
@@ -101,10 +101,12 @@ export function CatalogSearchPage() {
   const [search, setSearch] = useViewSearchParams()
   const listState = useListViewState()
   const q = search.get('q') || ''
-  const [draftQuery, setDraftQuery] = useState(q)
+  const draftQueryRef = useRef(q)
   // Synchronize the shortcut before the next input event. The form keeps its
-  // own draft so submitting cannot overwrite text entered immediately after it.
-  useLayoutEffect(() => setDraftQuery(q), [q])
+  // own draft in a ref so typing never re-renders the poster rails below.
+  useLayoutEffect(() => {
+    draftQueryRef.current = q
+  }, [q])
   const kind = search.get('type') || ''
   const year = search.get('year') || ''
   const canAlert = !visitor || (Boolean(visitor.trusted) && Boolean(visitor.info.alerts_enabled))
@@ -133,7 +135,7 @@ export function CatalogSearchPage() {
   const resetScrollKey = `${q}\0${kind}\0${year}\0${includeUnavailable}`
   function toggleUnavailable(enabled: boolean) {
     const next = new URLSearchParams(search)
-    const trimmed = draftQuery.trim()
+    const trimmed = draftQueryRef.current.trim()
     if (trimmed.length >= 2) next.set('q', trimmed)
     if (enabled) next.set('unavailable', 'true')
     else next.delete('unavailable')
@@ -148,7 +150,7 @@ export function CatalogSearchPage() {
           const data = new FormData(event.currentTarget)
           const next = new URLSearchParams()
           const trimmed = String(data.get('q') || '').trim()
-          setDraftQuery(trimmed)
+          draftQueryRef.current = trimmed
           next.set('q', trimmed)
           if (data.get('type')) next.set('type', String(data.get('type')))
           if (data.get('year')) next.set('year', String(data.get('year')))
@@ -164,7 +166,9 @@ export function CatalogSearchPage() {
             name="q"
             type="search"
             defaultValue={q}
-            onInput={(event) => setDraftQuery(event.currentTarget.value)}
+            onInput={(event) => {
+              draftQueryRef.current = event.currentTarget.value
+            }}
             minLength={2}
             maxLength={500}
             required
@@ -224,7 +228,7 @@ export function CatalogSearchPage() {
           </Button>
           <ClearFiltersButton
             onClear={() => {
-              setDraftQuery('')
+              draftQueryRef.current = ''
               setSearch(new URLSearchParams(), { flushSync: true })
             }}
           />
@@ -382,11 +386,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
   const id = publicID ?? routeID
   const [search, setSearch] = useViewSearchParams()
   const pagination = useURLPagination()
-  const privateSourceName = useSourceNames(!visitor)
-  const sourceName = (id?: string, savedName?: string) =>
-    visitor
-      ? visitor.info.sources?.find((source) => source.id === id)?.name || savedName || id || ''
-      : privateSourceName(id, savedName)
+  const sourceName = useSourceNames(!visitor, visitor ? (visitor.info.sources ?? []) : undefined)
   const title = useQuery({
     queryKey: catalogQueryKey(visitor, 'title', id, titleLanguage, search.get('q')),
     queryFn: ({ signal }) =>

@@ -550,86 +550,8 @@ func softwareSignature(w model.AIOWork) string {
 // across full scans or counts.
 func (s *Store) FinishSoftwareSync(ctx context.Context, generation int64, meta SoftwareSyncMeta, sel software.ImportSelection) error {
 	pool := s.workerPool()
-	const staleBatch = 1000
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		staleRows, err := pool.Query(ctx, `SELECT id FROM aiosources.aio_works w
- WHERE w.media_type='software' AND w.software_key<>'' AND w.sw_generation<>$1
-  AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_reviews rev WHERE rev.active AND rev.media_type='software' AND rev.software_key=w.software_key)
- ORDER BY w.id LIMIT $2`, generation, staleBatch)
-		if err != nil {
-			return databaseError("scan stale software works", err)
-		}
-		staleIDs := []int64{}
-		for staleRows.Next() {
-			var id int64
-			if err = staleRows.Scan(&id); err != nil {
-				staleRows.Close()
-				return err
-			}
-			staleIDs = append(staleIDs, id)
-		}
-		err = staleRows.Err()
-		staleRows.Close()
-		if err != nil {
-			return err
-		}
-		if len(staleIDs) == 0 {
-			break
-		}
-		tx, err := pool.Begin(ctx)
-		if err != nil {
-			return databaseError("begin software cleanup", err)
-		}
-		if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-			rollback(tx)
-			return err
-		}
-		confirmRows, err := tx.Query(ctx, `SELECT id FROM aiosources.aio_works w
- WHERE w.id=ANY($1::bigint[]) AND w.media_type='software' AND w.software_key<>'' AND w.sw_generation<>$2
-  AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_reviews rev WHERE rev.active AND rev.media_type='software' AND rev.software_key=w.software_key)`, staleIDs, generation)
-		if err != nil {
-			rollback(tx)
-			return err
-		}
-		confirmed := []int64{}
-		for confirmRows.Next() {
-			var id int64
-			if err = confirmRows.Scan(&id); err != nil {
-				confirmRows.Close()
-				rollback(tx)
-				return err
-			}
-			confirmed = append(confirmed, id)
-		}
-		err = confirmRows.Err()
-		confirmRows.Close()
-		if err != nil {
-			rollback(tx)
-			return err
-		}
-		if len(confirmed) > 0 {
-			if err = queueAIOManyAliases(ctx, tx, confirmed, nil); err != nil {
-				rollback(tx)
-				return err
-			}
-			if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_works WHERE id=ANY($1::bigint[])`, confirmed); err != nil {
-				rollback(tx)
-				return err
-			}
-			if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
-				rollback(tx)
-				return err
-			}
-		}
-		if err = tx.Commit(ctx); err != nil {
-			return databaseError("commit software cleanup", err)
-		}
-		if len(confirmed) == 0 || len(staleIDs) < staleBatch {
-			break
-		}
+	if err := pruneStaleCatalogWorks(ctx, pool, generation, staleSoftwareWorksSpec); err != nil {
+		return err
 	}
 
 	if _, err := pool.Exec(ctx, `DELETE FROM aiosources.sw_catalog c

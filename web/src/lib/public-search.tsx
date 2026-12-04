@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { PublicInfo } from '@/components/public-connection-fields'
+import type { PublicInfo } from '@/lib/public-types'
 import { api, ApiError } from './api'
 import { forgetPublicCredential } from './public-credentials'
 import { routes } from './routes'

@@ -1,18 +1,12 @@
-import { ArrowClockwiseIcon, FloppyDiskIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import {
-  api,
-  AUTO_REFRESH_INTERVAL,
-  commitRevisionQueryData,
-  isRevisionConflict,
-  queryClient,
-} from '@/lib/api'
+import { useQuery } from '@tanstack/react-query'
+import { api, AUTO_REFRESH_INTERVAL, isRevisionConflict } from '@/lib/api'
 import { bytes } from '@/lib/format'
+import { QUERY_KEYS } from '@/lib/query-keys'
+import { useRevisionSave } from '@/lib/use-revision-mutation'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { ErrorNotice, Loading } from '@/components/common'
-import { FormStatus } from '@/components/form-status'
-import { Button } from '@/components/ui/button'
+import { RevisionFormFooter } from '@/components/revision-form-footer'
 import { Disclosure } from '@/components/ui/disclosure'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -89,26 +83,18 @@ type Settings = {
 export function StorageIndexesPanel() {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<Settings | null>(null)
-  const queryKey = ['storage-indexes']
+  const queryKey = QUERY_KEYS.storageIndexes
   const query = useQuery({
     queryKey,
     enabled: open,
     queryFn: ({ signal }) => api<Settings>('/settings/storage/indexes', { signal }),
     refetchInterval: open ? AUTO_REFRESH_INTERVAL : false,
   })
-  const save = useMutation({
-    mutationFn: (value: Settings) =>
-      api<Settings>('/settings/storage/indexes', {
-        method: 'PUT',
-        body: JSON.stringify({ revision: value.revision, values: value.values }),
-      }),
-    onMutate: () => queryClient.cancelQueries({ queryKey }),
-    onSuccess: async (value) => {
-      await commitRevisionQueryData(queryKey, value)
-      setDraft(null)
-      void queryClient.invalidateQueries({ queryKey })
-    },
-    onError: () => void queryClient.invalidateQueries({ queryKey }),
+  const save = useRevisionSave<Settings, Pick<Settings, 'revision' | 'values'>>({
+    queryKey,
+    path: '/settings/storage/indexes',
+    revisionOf: (current) => current.revision,
+    onCommitted: () => setDraft(null),
   })
   const value = draft ?? query.data
   const dirty =
@@ -150,7 +136,8 @@ export function StorageIndexesPanel() {
               className="space-y-5"
               onSubmit={(event) => {
                 event.preventDefault()
-                if (dirty && !conflict) save.mutate(value)
+                if (dirty && !conflict)
+                  save.mutate({ revision: value.revision, values: value.values })
               }}
             >
               <div className="space-y-5">
@@ -196,31 +183,18 @@ export function StorageIndexesPanel() {
                   )
                 })}
               </div>
-              <ErrorNotice error={save.error} />
-              {conflict && (
-                <p className="notice notice-warning" role="status">
-                  Search indexes changed elsewhere.{' '}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="ml-3"
-                    onClick={() => {
-                      setDraft(null)
-                      save.reset()
-                    }}
-                  >
-                    <ArrowClockwiseIcon aria-hidden="true" />
-                    Reload saved value
-                  </Button>
-                </p>
-              )}
-              <div className="toolbar">
-                <Button type="submit" disabled={!dirty || conflict || save.isPending}>
-                  <FloppyDiskIcon aria-hidden="true" />
-                  {save.isPending ? 'Saving…' : 'Save'}
-                </Button>
-                <FormStatus dirty={dirty} saving={save.isPending} saved={save.isSuccess} />
-              </div>
+              <RevisionFormFooter
+                conflict={conflict}
+                conflictMessage="Search indexes changed elsewhere."
+                onReload={() => {
+                  setDraft(null)
+                  save.reset()
+                }}
+                error={save.error}
+                dirty={dirty}
+                saving={save.isPending}
+                saved={save.isSuccess}
+              />
             </form>
           )}
     </Disclosure>

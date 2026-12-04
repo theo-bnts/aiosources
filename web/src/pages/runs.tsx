@@ -56,7 +56,7 @@ import {
   TableBody,
   TableCell,
 } from '@/components/ui/table'
-import { RawTableView } from '@/pages/library'
+import { RawTableView } from '@/components/runs/raw-table-view'
 import type { RunChanges } from '@/lib/history-types'
 import { decodeSearchJSON } from '@/lib/search-json'
 import { RunChangesList, RunPublicationCounts } from '@/components/torrent-history'

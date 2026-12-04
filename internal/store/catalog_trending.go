@@ -140,7 +140,7 @@ func (s *Store) RefreshStaleCatalogTrending(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if hasItems && time.Since(computedAt) <= trendingSnapshotTTL(period) {
+		if !computedAt.IsZero() && time.Since(computedAt) <= trendingEffectiveTTL(period, hasItems) {
 			continue
 		}
 		if err := s.RefreshCatalogTrending(ctx, period); err != nil {
@@ -148,6 +148,16 @@ func (s *Store) RefreshStaleCatalogTrending(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+const emptyTrendingSnapshotTTL = time.Minute
+
+func trendingEffectiveTTL(period string, hasItems bool) time.Duration {
+	ttl := trendingSnapshotTTL(period)
+	if !hasItems && ttl > emptyTrendingSnapshotTTL {
+		return emptyTrendingSnapshotTTL
+	}
+	return ttl
 }
 
 func (s *Store) trendingSnapshotStatus(ctx context.Context, period string) (time.Time, bool, error) {
@@ -414,11 +424,11 @@ func (s *Store) CatalogTrending(ctx context.Context, opts model.CatalogTrendingO
 	if err != nil {
 		return result, err
 	}
-	if !hasItems {
+	if computedAt.IsZero() {
 		if err := s.RefreshCatalogTrending(ctx, period); err != nil {
 			return result, err
 		}
-	} else if time.Since(computedAt) > trendingSnapshotTTL(period) {
+	} else if time.Since(computedAt) > trendingEffectiveTTL(period, hasItems) {
 		s.refreshCatalogTrendingAsync(period)
 	}
 

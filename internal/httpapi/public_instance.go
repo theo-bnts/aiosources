@@ -26,11 +26,11 @@ func (s *server) publicOriginAllowed() bool {
 }
 func (s *server) enterPublicSetup(w http.ResponseWriter, r *http.Request) (func(), bool) {
 	if !s.publicOriginAllowed() {
-		writeError(w, 404, "Public access is disabled")
+		writeError(w, http.StatusNotFound, "Public access is disabled")
 		return nil, false
 	}
 	if !s.hasPublicOrigin(r) {
-		writeError(w, 403, "Request origin is not allowed")
+		writeError(w, http.StatusForbidden, "Request origin is not allowed")
 		return nil, false
 	}
 	return s.public.enter(w, r, publicSetup)
@@ -73,10 +73,10 @@ func (s *server) registerPublicInstance(mux *http.ServeMux) {
 		originFn:        func() string { return s.auth.origin },
 		onInvalidStream: func(w http.ResponseWriter, r *http.Request) {
 			s.options.AIOSource.RecordAddonRequest("public", "stream", r.PathValue("type"), "", time.Now(), model.ErrInvalid)
-			writeError(w, 400, "Invalid stream resource")
+			writeError(w, http.StatusBadRequest, "Invalid stream resource")
 		},
 		onAuthFail: func(w http.ResponseWriter, _ error) {
-			writeError(w, 401, "Invalid public installation")
+			writeError(w, http.StatusUnauthorized, "Invalid public installation")
 		},
 		protect: s.protectPublicStremio,
 	})
@@ -88,7 +88,7 @@ func (s *server) getPublicAccess(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	writeJSON(w, 200, value)
+	writeJSON(w, http.StatusOK, value)
 }
 
 func (s *server) updatePublicAccess(w http.ResponseWriter, r *http.Request) {
@@ -124,7 +124,7 @@ func (s *server) updatePublicAccess(w http.ResponseWriter, r *http.Request) {
 	value.StremioEnabled = *input.StremioEnabled
 	value.CatalogEnabled = *input.CatalogEnabled
 	if value.Enabled && !s.publicOriginAllowed() {
-		writeError(w, 400, "Set PUBLIC_URL to the external HTTPS origin before enabling public access.")
+		writeError(w, http.StatusBadRequest, "Set PUBLIC_URL to the external HTTPS origin before enabling public access.")
 		return
 	}
 	if err := s.options.Store.SetPublicAccess(r.Context(), value); err != nil {
@@ -132,7 +132,7 @@ func (s *server) updatePublicAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.options.AIOSource.WakeCatalogSeed()
-	w.WriteHeader(204)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *server) publicConfig(w http.ResponseWriter, r *http.Request) {
@@ -185,7 +185,7 @@ func (s *server) publicConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, 200, info)
+	writeJSON(w, http.StatusOK, info)
 }
 
 func (s *server) publicInstallHandler(stremio bool) http.HandlerFunc {
@@ -202,8 +202,7 @@ func (s *server) publicInstallHandler(stremio bool) http.HandlerFunc {
 		defer func() { clear(input.Services); clear(input.Announces) }()
 		// A remembered encrypted configuration and replacement values can be
 		// larger than either final URL. The sealed result keeps its own hard cap.
-		r.Body = http.MaxBytesReader(w, r.Body, 2*aiosource.MaxPublicInstallationSize)
-		if !decodeJSON(w, r, &input) {
+		if !decodeJSONWithLimit(w, r, &input, 2*aiosource.MaxPublicInstallationSize) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
@@ -232,11 +231,11 @@ func (s *server) publicInstallHandler(stremio bool) http.HandlerFunc {
 		}
 		if err != nil {
 			if errors.Is(err, model.ErrNotFound) {
-				writeError(w, 404, "Public access is disabled")
+				writeError(w, http.StatusNotFound, "Public access is disabled")
 			} else if hasAnnounces && errors.Is(err, model.ErrInvalid) {
-				writeError(w, 400, "Check the service keys and complete announce URLs. Visitor announce URLs must be enabled for the selected private sources.")
+				writeError(w, http.StatusBadRequest, "Check the service keys and complete announce URLs. Visitor announce URLs must be enabled for the selected private sources.")
 			} else {
-				writeError(w, 400, "Could not validate the service keys. Check the keys, subscription and provider connection.")
+				writeError(w, http.StatusBadRequest, "Could not validate the service keys. Check the keys, subscription and provider connection.")
 			}
 			return
 		}
@@ -249,7 +248,7 @@ func (s *server) publicInstallHandler(stremio bool) http.HandlerFunc {
 		if stremio {
 			manifest = s.auth.origin + "/public/stremio/" + configuration + "/manifest.json"
 		}
-		writeJSON(w, 200, struct {
+		writeJSON(w, http.StatusOK, struct {
 			aiosource.PublicBrowserCredential
 			ManifestURL string `json:"manifest_url"`
 		}{credential, manifest})
@@ -262,7 +261,7 @@ func (s *server) protectPublicStremio(manifest bool, next func(http.ResponseWrit
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		if !s.publicOriginAllowed() {
-			writeError(w, 401, "Invalid public installation")
+			writeError(w, http.StatusUnauthorized, "Invalid public installation")
 			return
 		}
 		release, ok := s.public.enter(w, r, publicAddon)
@@ -285,12 +284,12 @@ func (s *server) protectPublicStremio(manifest bool, next func(http.ResponseWrit
 		defer cancel()
 		visitor, err := s.options.AIOSource.OpenPublicInstallation(r.Context(), s.auth.origin, r.PathValue("configuration"))
 		if err != nil {
-			writeError(w, 401, "Invalid public installation")
+			writeError(w, http.StatusUnauthorized, "Invalid public installation")
 			return
 		}
 		defer func() { clear(visitor.Services); clear(visitor.Announces) }()
 		if err := s.options.AIOSource.CheckPublicStremio(r.Context(), visitor); err != nil {
-			writeError(w, 401, "Invalid public installation")
+			writeError(w, http.StatusUnauthorized, "Invalid public installation")
 			return
 		}
 		next(w, r, visitor)
@@ -300,7 +299,7 @@ func (s *server) protectPublicStremio(manifest bool, next func(http.ResponseWrit
 func (s *server) registerVisitorStremioRoutes(mux *http.ServeMux, cfg visitorStremioConfig) {
 	mux.HandleFunc("GET "+cfg.prefix+"/{configuration}/manifest.json", cfg.protect(true, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) {
 		s.options.AIOSource.RecordAddonRequest(cfg.historyOrigin, "manifest", "", "", time.Now(), nil)
-		writeJSON(w, 200, aiosource.InstallationManifest(visitor.Preferences))
+		writeJSON(w, http.StatusOK, aiosource.InstallationManifest(visitor.Preferences))
 	}))
 	mux.HandleFunc("GET "+cfg.prefix+"/{configuration}/configure", cfg.protect(true, func(w http.ResponseWriter, r *http.Request, _ *aiosource.PublicInstallation) {
 		http.Redirect(w, r, cfg.configureTarget, http.StatusSeeOther)
@@ -320,7 +319,7 @@ func (s *server) registerVisitorStremioRoutes(mux *http.ServeMux, cfg visitorStr
 			cfg.onAuthFail(w, err)
 			return
 		}
-		writeJSON(w, 200, map[string]any{"streams": streams})
+		writeJSON(w, http.StatusOK, map[string]any{"streams": streams})
 	}))
 	mux.HandleFunc("GET "+cfg.prefix+"/{configuration}/play/{service}/{source}/{type}/{id}", cfg.protect(false, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) {
 		link, err := s.options.AIOSource.TracePlayback(r.Context(), cfg.historyOrigin, r.PathValue("service"), r.PathValue("type"), r.PathValue("id"), func(ctx context.Context) (string, error) {
@@ -328,7 +327,7 @@ func (s *server) registerVisitorStremioRoutes(mux *http.ServeMux, cfg visitorStr
 		})
 		if errors.Is(err, aiosource.ErrPending) {
 			w.Header().Set("Retry-After", "10")
-			writeError(w, 425, "Playback is being prepared. Try again shortly.")
+			writeError(w, http.StatusTooEarly, "Playback is being prepared. Try again shortly.")
 			return
 		}
 		if err != nil {
@@ -380,9 +379,9 @@ func (s *server) populateCatalogPolicyConfig(ctx context.Context, info map[strin
 
 func publicCredentialError(w http.ResponseWriter, err error) {
 	if errors.Is(err, aiosource.ErrAuth) {
-		writeError(w, 401, "Your saved credentials are no longer available. Enter them again.")
+		writeError(w, http.StatusUnauthorized, "Your saved credentials are no longer available. Enter them again.")
 	} else if errors.Is(err, model.ErrInvalid) {
-		writeError(w, 400, "Check the service keys and complete announce URLs for the permitted private sources.")
+		writeError(w, http.StatusBadRequest, "Check the service keys and complete announce URLs for the permitted private sources.")
 	} else {
 		respondError(w, err)
 	}

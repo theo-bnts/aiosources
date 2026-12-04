@@ -70,8 +70,7 @@ func (s *server) saveNotificationChannel(w http.ResponseWriter, r *http.Request)
 		HeaderSecretRef string                          `json:"header_secret_ref"`
 		Revision        int64                           `json:"revision"`
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 16384)
-	if !decodeJSON(w, r, &input) {
+	if !decodeJSONWithLimit(w, r, &input, 16384) {
 		return
 	}
 	id := r.PathValue("id")
@@ -183,8 +182,7 @@ func parseOptionalByteSize(raw json.RawMessage) (*int64, error) {
 
 func decodeReleaseAlertInput(w http.ResponseWriter, r *http.Request) (model.ReleaseAlertInput, bool) {
 	var raw alertRequestJSON
-	r.Body = http.MaxBytesReader(w, r.Body, 16384)
-	if !decodeJSON(w, r, &raw) {
+	if !decodeJSONWithLimit(w, r, &raw, 16384) {
 		return model.ReleaseAlertInput{}, false
 	}
 	minSize, err := parseOptionalByteSize(raw.Filters.MinSize)
@@ -220,6 +218,7 @@ func decodeReleaseAlertInput(w http.ResponseWriter, r *http.Request) (model.Rele
 }
 
 func respondAlertError(w http.ResponseWriter, err error, isTV bool) {
+	var validationErr *model.ValidationError
 	switch {
 	case errors.Is(err, aiosource.ErrAlertAlreadyAvailable):
 		if isTV {
@@ -229,15 +228,10 @@ func respondAlertError(w http.ResponseWriter, err error, isTV bool) {
 		}
 	case errors.Is(err, store.ErrDuplicateReleaseAlert):
 		writeError(w, http.StatusConflict, "An alert is already active for this target.")
-	case errors.Is(err, model.ErrNotFound), errors.Is(err, model.ErrConflict), errors.Is(err, model.ErrBusy), errors.Is(err, model.ErrConfigurationLimit), errors.Is(err, model.ErrInvalid), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		respondError(w, err)
+	case errors.As(err, &validationErr):
+		writeError(w, http.StatusUnprocessableEntity, validationErr.Error())
 	default:
-		var dbErr *store.DatabaseError
-		if errors.As(err, &dbErr) {
-			respondError(w, err)
-			return
-		}
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		respondError(w, err)
 	}
 }
 

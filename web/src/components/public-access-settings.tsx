@@ -10,9 +10,9 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import { ErrorNotice, Loading } from '@/components/common'
-import { CredentialPolicyControls } from './credential-policy-controls'
-import { AccessPermissions } from './access-permissions'
-import { Disclosure } from './ui/disclosure'
+import { CredentialPolicyControls } from '@/components/credential-policy-controls'
+import { AccessPermissions } from '@/components/access-permissions'
+import { Disclosure } from '@/components/ui/disclosure'
 import { RevisionFormFooter } from '@/components/revision-form-footer'
 type Access = {
   revision: number

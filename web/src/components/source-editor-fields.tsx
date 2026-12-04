@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { InfoTip } from '@/components/ui/info-tip'
-import { CodeEditor } from '@/components/code-editor'
+import { CodeEditor } from '@/components/lazy-code-editor'
 
 export interface SourceEditorContextValue {
   document: ProviderJSON

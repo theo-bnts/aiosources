@@ -1,7 +1,7 @@
 import type { TrustedPermissions } from '@/lib/trusted-users'
 import { trustedPermissionControls } from '@/lib/trusted-users'
-import { Switch } from './ui/switch'
-import { Label } from './ui/label'
+import { Switch } from '@/components/ui/switch'
+import { Label } from '@/components/ui/label'
 
 export function AccessPermissions({
   id,

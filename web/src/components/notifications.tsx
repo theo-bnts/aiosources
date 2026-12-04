@@ -7,7 +7,7 @@ import { Toast } from 'radix-ui'
 import { RequestNotices, type RequestIssue } from '@/lib/request-notices'
 import { Notifications, type Notification, type Notify } from '@/lib/notifications'
 import { ErrorNotice } from '@/components/common'
-import { useSessionExpired } from '@/components/public-connection-fields'
+import { useSessionExpired } from '@/lib/session-events'
 import { Button } from '@/components/ui/button'
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
@@ -56,7 +56,16 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
               aria-live="off"
               open={!dismissed.has(issue.error)}
               onOpenChange={(open) => {
-                if (!open) setDismissed((current) => new Set(current).add(issue.error))
+                if (!open) {
+                  setDismissed((current) => {
+                    const active = new Set<unknown>()
+                    for (const item of issues.values()) {
+                      if (current.has(item.error)) active.add(item.error)
+                    }
+                    active.add(issue.error)
+                    return active
+                  })
+                }
               }}
               className="relative rounded-md bg-card outline-none"
             >

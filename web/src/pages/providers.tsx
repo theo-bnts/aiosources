@@ -32,6 +32,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { routes } from '@/lib/routes'
 import { filesExplorerPath, sourceSettingsPath } from '@/lib/source-navigation'
+import { downloadBlob } from '@/lib/browser-download'
 import { parseProviderJSON, rebaseProviderJSON } from '@/lib/provider-json'
 
 import { api, ApiError, queryClient, refreshData, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
@@ -57,7 +58,7 @@ import {
   TableBody,
   TableCell,
 } from '@/components/ui/table'
-import { CodeEditor } from '@/components/code-editor'
+import { CodeEditor } from '@/components/lazy-code-editor'
 import { SourceEditor } from '@/components/source-editor'
 import { CollectDialog } from '@/components/collect-dialog'
 import { ListFilters, useListFilters } from '@/components/list-filters'
@@ -872,13 +873,11 @@ function ProviderForm({
               disabled={locallyInvalid || fieldDraft}
               onClick={() => {
                 const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
-                const url = URL.createObjectURL(blob)
-                const link = window.document.createElement('a')
                 const id = parsed.get('id')
-                link.href = url
-                link.download = `${typeof id === 'string' && /^[a-zA-Z0-9_-]+$/.test(id) ? id : 'source-definition'}.json`
-                link.click()
-                window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+                downloadBlob(
+                  blob,
+                  `${typeof id === 'string' && /^[a-zA-Z0-9_-]+$/.test(id) ? id : 'source-definition'}.json`,
+                )
               }}
             >
               <DownloadSimpleIcon aria-hidden="true" />

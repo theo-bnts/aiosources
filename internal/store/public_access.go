@@ -13,6 +13,10 @@ import (
 
 var sharedHashRE = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
 
+func (s *Store) PublicAccessCached(ctx context.Context) (model.PublicAccess, error) {
+	return s.publicCache.get(ctx, time.Second, s.PublicAccess)
+}
+
 func (s *Store) PublicAccess(ctx context.Context) (model.PublicAccess, error) {
 	var out model.PublicAccess
 	err := s.pool.QueryRow(ctx, `SELECT revision,enabled,generation,torznab_enabled,torznab_generation,trending_enabled,search_enabled,stremio_enabled,stremio_generation,catalog_enabled,catalog_generation,use_instance_debrid,use_instance_announces FROM aiosources.aio_public_access WHERE singleton`).Scan(&out.Revision, &out.Enabled, &out.Generation, &out.TorznabEnabled, &out.TorznabGeneration, &out.TrendingEnabled, &out.SearchEnabled, &out.StremioEnabled, &out.StremioGeneration, &out.CatalogEnabled, &out.CatalogGeneration, &out.UseInstanceDebrid, &out.UseInstanceAnnounces)
@@ -91,7 +95,11 @@ func (s *Store) SetPublicAccess(ctx context.Context, value model.PublicAccess) e
 			return err
 		}
 	}
-	return databaseError("commit public access change", tx.Commit(ctx))
+	if err := tx.Commit(ctx); err != nil {
+		return databaseError("commit public access change", err)
+	}
+	s.publicCache.invalidate()
+	return nil
 }
 func (s *Store) SharedAvailability(ctx context.Context, service string, hashes []string, after time.Time) ([]model.AIOAvailability, error) {
 	rows, err := s.pool.Query(ctx, `SELECT hash,cached,checked_at,files FROM aiosources.aio_shared_availability WHERE service=$1 AND hash=ANY($2) AND checked_at>$3 AND checked_at<=now() AND (cached OR checked_at>now()-interval '15 minutes')`, service, hashes, after)

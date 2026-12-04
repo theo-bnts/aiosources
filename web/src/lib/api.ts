@@ -1,4 +1,6 @@
+import { downloadBlob } from './browser-download.ts'
 import { refreshInterval } from './browser-preferences.ts'
+import { ALL_DATA_QUERY_KEYS, liveInvalidationKeys } from './query-keys.ts'
 import { QueryClient } from '@tanstack/react-query'
 
 export class ApiError extends Error {
@@ -279,15 +281,7 @@ export function uploadBinary<T>(
 export async function downloadBytes(path: string, filename: string) {
   const response = await checkedResponse(path)
   const bytes = await readBody(() => response.arrayBuffer())
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.rel = 'noopener noreferrer'
-  link.download = filename.replace(/[\u0000-\u001f\u007f/\\]+/g, '_').trim() || 'download'
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  downloadBlob(new Blob([bytes], { type: 'application/octet-stream' }), filename)
 }
 
 export function params(values: Record<string, string | number | undefined>) {
@@ -297,63 +291,10 @@ export function params(values: Record<string, string | number | undefined>) {
   return query.toString()
 }
 
-async function invalidateData(cancelRefetch: boolean) {
+async function invalidateData(cancelRefetch: boolean, kinds?: Iterable<string>) {
+  const keys = cancelRefetch ? ALL_DATA_QUERY_KEYS : liveInvalidationKeys(kinds)
   await Promise.all(
-    [
-      'providers',
-      'source-torrent-stats',
-      'debrid-statistics',
-      'provider',
-      'remote-document',
-      'schedules',
-      'runs',
-      'run',
-      'operation-history',
-      'operation',
-      'operation-events',
-      'events',
-      'raw',
-      'raw-record',
-      'torrents',
-      'secrets',
-      'logs',
-      'shares',
-      'remotes',
-      'torrent-history',
-      'torrent-related',
-      'run-changes',
-      'system-health',
-      'aiosource',
-      'matching-diagnostics',
-      'release-correspondences',
-      'release-correspondence-detail',
-      'catalog-search',
-      'catalog-trending',
-      'catalog-title',
-      'catalog-releases',
-      'catalog-torrents',
-      'stremio-statistics',
-      'stremio-requests',
-      'stremio-request',
-      'security',
-      'collection-settings',
-      'network-settings',
-      'network-incoming-status',
-      'storage-settings',
-      'storage-indexes',
-      'storage-retention',
-      'database-backup',
-      'runtime-settings',
-      'public-access',
-      'public-catalog-policy',
-      'trusted-users',
-      'identification-review',
-      'alerts',
-      'notification-channels',
-      'trusted-alerts',
-      'trusted-notification-channels',
-      'settings-search-entities',
-    ].map((key) =>
+    keys.map((key) =>
       queryClient.invalidateQueries(
         {
           queryKey: [key],
@@ -390,8 +331,8 @@ export function refreshData() {
 }
 
 // Repeated live events must let an in-flight read finish, including slow statistics.
-export function refreshLiveData() {
-  return invalidateData(false)
+export function refreshLiveData(kinds?: Iterable<string>) {
+  return invalidateData(false, kinds)
 }
 
 export function isRevisionConflict(

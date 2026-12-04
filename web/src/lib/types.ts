@@ -35,6 +35,14 @@ export interface ScheduleSummary {
   last_run?: Run
   last_error?: string
 }
+export interface CatalogEntities {
+  metadata?: boolean
+  availability?: boolean
+  identifiers?: boolean
+  languages?: boolean
+  technical?: boolean
+  files?: boolean
+}
 export interface Provider {
   version: number
   id: string
@@ -42,7 +50,7 @@ export interface Provider {
   adapter: string
   url: string
   enabled: boolean
-  catalog_entities?: import('./catalog-types').CatalogEntities
+  catalog_entities?: CatalogEntities
   catalog_sync?: CatalogSync
   auth: {
     type: string

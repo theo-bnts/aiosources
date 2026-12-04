@@ -78,9 +78,11 @@ func (field htmlField) read(root *html.Node) ([]string, error) {
 	var values []string
 	var textBytes int
 	for _, node := range nodes {
-		value := htmlText(node)
+		var value string
 		if field.config.Attribute != "" {
 			value = htmlAttribute(node, field.config.Attribute)
+		} else {
+			value = htmlText(node)
 		}
 		if len(value) > maxHTMLValueBytes || !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
 			return nil, errors.New("HTML field exceeds its text limit or contains invalid text")
@@ -219,6 +221,9 @@ func htmlURL(base *url.URL, value string, credentials bool) (*url.URL, error) {
 }
 
 func (c *htmlConnector) containsSecret(text string) bool {
+	if text == "" {
+		return false
+	}
 	values := []string{c.client.password}
 	if c.client.authType != "cookie" {
 		values = append(values, c.client.authValue)
@@ -235,15 +240,7 @@ func (c *htmlConnector) containsSecret(text string) bool {
 			values = append(values, cookie.Value)
 		}
 	}
-	for _, value := range values {
-		if strings.HasPrefix(strings.ToLower(value), "bearer ") {
-			value = strings.TrimSpace(value[7:])
-		}
-		if value != "" && (strings.Contains(text, value) || strings.Contains(text, url.QueryEscape(value))) {
-			return true
-		}
-	}
-	return false
+	return textContainsSecret(text, values)
 }
 
 func (c *htmlConnector) continuationURL(base *url.URL, value string) (*url.URL, error) {
