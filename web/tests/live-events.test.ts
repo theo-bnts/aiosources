@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { subscribeLiveEvents } from '../src/lib/live-events.ts'
+import { ALL_DATA_QUERY_KEYS, liveInvalidationKeys } from '../src/lib/query-keys.ts'
 
 class FakeEventSource {
   static instances: FakeEventSource[] = []
@@ -235,4 +236,11 @@ test('falls back cleanly to a direct EventSource when Web Locks are unavailable'
     globalThis.EventSource = originalES
     if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator)
   }
+})
+
+test('liveInvalidationKeys maps share and public-access updates and falls back on reset', () => {
+  assert.deepEqual(liveInvalidationKeys(['shares']), ['shares', 'settings-search-entities'])
+  assert.deepEqual(liveInvalidationKeys(['public-access']), ['public-access'])
+  assert.equal(liveInvalidationKeys(['reset']), ALL_DATA_QUERY_KEYS)
+  assert.equal(liveInvalidationKeys(), ALL_DATA_QUERY_KEYS)
 })

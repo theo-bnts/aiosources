@@ -8,6 +8,12 @@ import (
 	"time"
 )
 
+func (s *server) notify(kind, id string) {
+	if s.options.Jobs != nil {
+		s.options.Jobs.Notify(kind, id)
+	}
+}
+
 func (s *server) events(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodHead {
 		w.Header().Set("Content-Type", "text/event-stream")
