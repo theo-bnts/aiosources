@@ -1,9 +1,10 @@
 import { InfoTip } from '@/components/ui/info-tip'
 import { useBrowserPreferences } from '@/lib/browser-preferences'
-import { ResultCount } from '@/components/common'
+import { ConfirmAction, ResultCount } from '@/components/common'
 import { Fragment, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { ArrowRightIcon, CaretRightIcon } from '@phosphor-icons/react'
+import { ArrowRightIcon, CaretRightIcon, TrashIcon } from '@phosphor-icons/react'
+import { api, refreshData } from '@/lib/api'
 import { bytes, number, percentage, useDate } from '@/lib/format'
 import { useListViewState } from '@/lib/detail-navigation'
 import { routes, runDetailPath } from '@/lib/routes'
@@ -315,8 +316,8 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
                   <TableRow>
                     <TableHead>Source / status</TableHead>
                     <TableHead className="whitespace-normal">Estimated size</TableHead>
-                    <TableHead className="w-12">
-                      <span className="sr-only">Open</span>
+                    <TableHead className="w-24">
+                      <span className="sr-only">Actions</span>
                     </TableHead>
                   </TableRow>
                 </TableHeader>
@@ -346,15 +347,43 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
                         {run.bytes === undefined ? 'Not yet estimated' : bytes(run.bytes)}
                       </TableCell>
                       <TableCell>
-                        <Button asChild variant="ghost" size="icon-sm">
-                          <Link
-                            to={runDetailPath(run.run_id)}
-                            state={listState}
-                            aria-label={`Open import from ${sourceName(run.provider_id, run.provider_name)} on ${date(run.created_at)}`}
-                          >
-                            <ArrowRightIcon aria-hidden="true" />
-                          </Link>
-                        </Button>
+                        <div className="flex items-center justify-end gap-1">
+                          {['paused', 'failed', 'cancelled'].includes(run.status) && (
+                            <ConfirmAction
+                              title="Discard prepared data?"
+                              description="Prepared catalog records and resume data for this import will be removed, and it will no longer appear as awaiting import completion. Published torrents are not affected."
+                              label="Discard prepared data"
+                              variant="destructive"
+                              trigger={
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  aria-label={`Discard prepared data for ${sourceName(run.provider_id, run.provider_name)} on ${date(run.created_at)}`}
+                                  title="Discard prepared data"
+                                >
+                                  <TrashIcon aria-hidden="true" />
+                                </Button>
+                              }
+                              action={async () => {
+                                await api(
+                                  `/runs/${encodeURIComponent(run.run_id)}/discard-preparation`,
+                                  { method: 'POST' },
+                                )
+                                await refreshData()
+                              }}
+                            />
+                          )}
+                          <Button asChild variant="ghost" size="icon-sm">
+                            <Link
+                              to={runDetailPath(run.run_id)}
+                              state={listState}
+                              aria-label={`Open import from ${sourceName(run.provider_id, run.provider_name)} on ${date(run.created_at)}`}
+                            >
+                              <ArrowRightIcon aria-hidden="true" />
+                            </Link>
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}

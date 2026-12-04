@@ -313,10 +313,13 @@ func retainPageRecords(ctx context.Context, tx pgx.Tx, run model.Run, pageID int
 		}
 		switch run.Mode {
 		case model.ModeIncremental:
+			mergedFields := `CASE WHEN $5 AND aiosources.torrent_hash(previous.fields->'info_hash') IS DISTINCT FROM aiosources.torrent_hash(EXCLUDED.fields->'info_hash')
+THEN EXCLUDED.fields ELSE ` + nativeFieldMerge + ` END`
 			_, err = tx.Exec(ctx, `INSERT INTO aiosources.torrents AS previous(provider_id,source_id,fields,raw_id)
 VALUES($1,$2,$3,$4) ON CONFLICT(provider_id,source_id) DO UPDATE SET
-fields=CASE WHEN $5 AND aiosources.torrent_hash(previous.fields->'info_hash') IS DISTINCT FROM aiosources.torrent_hash(EXCLUDED.fields->'info_hash')
-THEN EXCLUDED.fields ELSE `+nativeFieldMerge+` END,raw_id=EXCLUDED.raw_id,last_seen_at=NOW(),historical=FALSE,origin=NULL`, run.ProviderID, record.SourceID, canonical, rawID, run.Config.SupportsMetadata())
+fields=`+mergedFields+`,raw_id=EXCLUDED.raw_id,last_seen_at=NOW(),historical=FALSE,origin=NULL
+WHERE previous.historical OR previous.origin IS NOT NULL OR previous.raw_id IS DISTINCT FROM EXCLUDED.raw_id
+OR previous.fields IS DISTINCT FROM (`+mergedFields+`)`, run.ProviderID, record.SourceID, canonical, rawID, run.Config.SupportsMetadata())
 		case model.ModeFull:
 			outcome.stagedUpdates = append(outcome.stagedUpdates, stagedPageUpdate{sourceID: record.SourceID, fields: canonical, rawID: rawID})
 		case model.ModeMetadata:

@@ -95,6 +95,7 @@ func baselineTableState(t *testing.T, ctx context.Context, db *Store) map[string
  THEN to_jsonb(t) || '{"revision":2,"values":{"stremio_seconds":5,"torznab_seconds":5,"catalog_seconds":5}}'::jsonb
  ELSE to_jsonb(t) END-'localized_posters'-'original_language'-'storage_options'-'metadata_filters'`+map[string]string{
 			"storage_settings":  "-'options'",
+			"collection_state":  "-'last_full_succeeded_at'",
 			"aio_public_access": "-'use_instance_debrid'-'use_instance_announces'-'expose_sources'-'trending_enabled'",
 			"admin_security":    "-'active_secret'-'pending_secret'-'pending_expires_at'-'pending_session_id'-'last_step'-'recovery_hashes'",
 			"catalog_tracking":  "-'initialized'-'seed_generation'-'seed_next_seq'-'seed_floor'-'seed_provider'-'seed_source'-'entity_seed_pending'-'entity_seed_work_id'",
