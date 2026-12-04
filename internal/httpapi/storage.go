@@ -140,8 +140,6 @@ func (s *server) resetSourceData(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	if s.options.Jobs != nil {
-		s.options.Jobs.Notify("providers", "")
-	}
+	s.notify("reset", "")
 	s.storageSettings(w, r)
 }

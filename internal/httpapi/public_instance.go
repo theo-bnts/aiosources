@@ -132,6 +132,7 @@ func (s *server) updatePublicAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.options.AIOSource.WakeCatalogSeed()
+	s.notify("public-access", "")
 	w.WriteHeader(http.StatusNoContent)
 }
 

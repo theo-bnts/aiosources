@@ -213,6 +213,7 @@ func (s *server) createShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.options.AIOSource.WakeCatalogSeed()
+	s.notify("shares", result.Share.ID)
 	s.shareURL(&result.Share)
 	writeJSON(w, http.StatusCreated, result)
 }
@@ -232,6 +233,7 @@ func (s *server) updateShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.options.AIOSource.WakeCatalogSeed()
+	s.notify("shares", result.ID)
 	s.shareURL(&result)
 	writeJSON(w, http.StatusOK, result)
 }
@@ -249,6 +251,7 @@ func (s *server) rotateShare(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
+	s.notify("shares", result.Share.ID)
 	s.shareURL(&result.Share)
 	writeJSON(w, http.StatusOK, result)
 }
@@ -265,6 +268,7 @@ func (s *server) deleteShare(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
+	s.notify("shares", r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
 }
 
