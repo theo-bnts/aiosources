@@ -42,7 +42,7 @@ export function ConnectionSummaryPreview({
   return (
     <dl
       aria-label="Connection summary"
-      className="grid gap-4 rounded-md border border-border/70 bg-muted/20 p-4 text-sm md:grid-cols-2"
+      className="glass-surface grid gap-4 rounded-2xl p-4 text-sm md:grid-cols-2"
     >
       {showSources && (
         <div className="min-w-0">

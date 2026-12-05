@@ -239,11 +239,19 @@ test('search and settings inputs match on mobile and combined filters stay usabl
         weight: style.fontWeight,
       }
     }
-    expect(
-      await page.getByLabel('Title, author or identifier', { exact: true }).evaluate(appearance),
-    ).toEqual(
-      await page.getByRole('button', { name: 'Search settings', exact: true }).evaluate(appearance),
-    )
+    const inputAppearance = await page
+      .getByLabel('Title, author or identifier', { exact: true })
+      .evaluate(appearance)
+    if (width < 1024)
+      await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
+    const searchAppearance = await page
+      .getByRole('button', { name: 'Search settings', exact: true })
+      .evaluate(appearance)
+    if (width < 1024) {
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+    }
+    expect(inputAppearance).toEqual(searchAppearance)
     await openDisclosure(page, 'Filters')
     await selectMultiple(page, 'Type', ['movie', 'tv'])
     await page.getByRole('button', { name: 'Search', exact: true }).click()

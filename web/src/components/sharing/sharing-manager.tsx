@@ -20,7 +20,7 @@ import { ResultSorting } from '@/components/result-controls'
 import { useSettingsEditor } from '@/lib/settings-navigation'
 import { DateTimeInput, useDateTimeZoneLabel } from '@/components/date-time-input'
 import { SourceFilter } from '@/components/source-filter'
-import { Statistic } from '@/components/statistic'
+import { StatisticGroup, StatisticItem } from '@/components/statistic'
 import {
   Table,
   TableHeader,
@@ -147,18 +147,23 @@ export function SharedCatalogStatisticsPage() {
       ) : (
         query.data && (
           <>
-            <dl className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-              <Statistic label="Shares" value={items.length} />
-              <Statistic
-                label="Active shares"
-                value={items.filter((share) => share.enabled && !shareExpired(share)).length}
-              />
-              <Statistic
-                label="Shares downloaded"
-                value={items.filter((share) => share.last_sync_at).length}
-              />
-              <Statistic label="Expired shares" value={items.filter(shareExpired).length} />
-            </dl>
+            <div className="grid gap-4 lg:grid-cols-3">
+              <StatisticGroup title="Share status" columns={3} className="lg:col-span-2">
+                <StatisticItem label="Total shares" value={items.length} />
+                <StatisticItem
+                  label="Active"
+                  value={items.filter((share) => share.enabled && !shareExpired(share)).length}
+                />
+                <StatisticItem label="Expired" value={items.filter(shareExpired).length} />
+              </StatisticGroup>
+              <StatisticGroup title="Activity" columns={1}>
+                <StatisticItem
+                  label="Shares downloaded"
+                  value={items.filter((share) => share.last_sync_at).length}
+                  size="hero"
+                />
+              </StatisticGroup>
+            </div>
             {items.length || filtered ? (
               <ListFilters
                 kind="share"
@@ -863,13 +868,7 @@ function ShareForm({
   }
   const expiration = (
     <div className="field">
-      <Label
-        htmlFor="share-expires"
-        helpLabel="Expires at"
-        help={<> Uses {dateZone}. Leave empty for no expiration. Expired access cannot be used. </>}
-      >
-        Expires at ({dateZone})
-      </Label>
+      <Label htmlFor="share-expires">Expires at ({dateZone})</Label>
       <DateTimeInput
         id="share-expires"
         precision="seconds"
@@ -886,7 +885,7 @@ function ShareForm({
   )
   const requestLimits = (
     <fieldset className="min-w-0 space-y-4">
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="form-grid">
         <div className="field">
           <Label htmlFor="share-request-limit">Requests per minute</Label>
           <Input
@@ -922,26 +921,15 @@ function ShareForm({
   )
   return (
     <form
-      className="space-y-5"
+      className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault()
         if (!busy && !conflict && (!original || dirty)) save.mutate()
       }}
     >
-      <fieldset className="min-w-0 space-y-5" disabled={busy}>
+      <fieldset className="min-w-0 space-y-4" disabled={busy}>
         <div className="field">
-          <Label
-            htmlFor="share-name"
-            help={
-              <>
-                {stremio
-                  ? 'Create independent installations. Saved settings apply to the same link, and each access can be disabled, replaced or revoked separately.'
-                  : torznab
-                    ? 'Published titles, verified identifiers and tracker-free magnets. No administrator announce URLs or debrid access.'
-                    : 'Choose the sources and fields shared with this recipient.'}
-              </>
-            }
-          >
+          <Label htmlFor="share-name">
             {connection ? 'Access name' : 'Recipient / share name'}
           </Label>
           <Input
@@ -1157,24 +1145,18 @@ function PasswordDialog({
             </Button>
           )}
         </div>
-        <div className="notice flex flex-wrap items-center gap-1.5">
-          <p>
-            {shareExpired(credential.share)
-              ? 'This access has expired; update its expiration before using it.'
-              : credential.share.enabled
-                ? 'This access is enabled.'
-                : 'This access is disabled; enable it separately.'}{' '}
-            {stremio
-              ? 'Install this manifest in Stremio or AIOStreams. Keep the link private.'
-              : torznab
-                ? 'Enter the URL and API key in your Torznab client. Keep the key private.'
-                : 'Send the catalog URL and password securely. Never append the password to the URL.'}
-          </p>
-          <InfoTip label="Connection instructions">
-            Saved settings apply to new requests. Stremio installations do not need reinstalling.
-            Credentials grant access to the permitted catalog; save them securely before closing.
-          </InfoTip>
-        </div>
+        <p className="notice">
+          {shareExpired(credential.share)
+            ? 'This access has expired; update its expiration before using it.'
+            : credential.share.enabled
+              ? 'This access is enabled.'
+              : 'This access is disabled; enable it separately.'}{' '}
+          {stremio
+            ? 'Install this manifest in Stremio or AIOStreams. Keep the link private.'
+            : torznab
+              ? 'Enter the URL and API key in your Torznab client. Keep the key private.'
+              : 'Send the catalog URL and password securely. Never append the password to the URL.'}
+        </p>
         {!stremio && credential.share.url && (
           <div className="field">
             <Label htmlFor="created-share-url">{torznab ? 'Torznab URL' : 'Catalog URL'}</Label>

@@ -140,21 +140,6 @@ test('navigation and page tabs remain coherent on every current and legacy route
   ]
   for (const [group, label, url] of destinations) {
     await page.goto(url)
-    await expect(
-      page.getByRole('navigation', { name: 'Breadcrumb', exact: true }).getByRole('listitem'),
-    ).toHaveText(
-      ['Sources', 'Metadata', 'Browse', 'Connections', 'Administration'].includes(group)
-        ? label === 'Torrents'
-          ? ['Sources/', 'Indexers/', label]
-          : ['Incoming', 'Outgoing'].includes(label)
-            ? [`${group}/`, 'Network/', label]
-            : ['Secrets', 'Limits', 'Active sessions'].includes(label)
-              ? [`${group}/`, 'Security/', label]
-              : ['Videos', 'Games', 'Software', 'Music', 'Books'].includes(label)
-                ? [`${group}/`, 'Catalogs/', label]
-                : [`${group}/`, label]
-        : [label],
-    )
     const navigation = page.getByRole('navigation', { name: 'Main navigation', exact: true })
     await expect(navigation.locator('a[aria-current="page"]')).toHaveText(label)
     if (['Sources', 'Metadata', 'Browse', 'Connections', 'Administration'].includes(group))
@@ -164,12 +149,8 @@ test('navigation and page tabs remain coherent on every current and legacy route
       )
     await expect(page.getByRole('heading', { name: label, exact: true, level: 1 })).toBeVisible()
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
-    await expect(
-      page
-        .getByRole('navigation', { name: 'Breadcrumb' })
-        .getByRole('button', { name: `About ${label}`, exact: true }),
-    ).toHaveCount(0)
-    await expect(page.locator('#page-description')).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toHaveCount(0)
+    await expect(page.locator('#page-description')).toHaveCount(0)
     const layout = await page.evaluate(() => ({
       overflow: document.documentElement.scrollWidth - innerWidth,
       tabOverflow: [...document.querySelectorAll<HTMLElement>('[role="tablist"]')]
@@ -269,7 +250,6 @@ test('mobile navigation and horizontal page tabs retain their current section', 
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/addon')
-  const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb', exact: true })
   await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
   let navigation = page.getByRole('navigation', { name: 'Main navigation', exact: true })
   await navigation.getByRole('button', { name: 'Sources', exact: true }).click()
@@ -286,7 +266,7 @@ test('mobile navigation and horizontal page tabs retain their current section', 
     'aria-selected',
     'true',
   )
-  await expect(breadcrumb.getByRole('listitem')).toHaveText(['Metadata/', 'Catalogs/', 'Videos'])
+  await expect(page.getByRole('heading', { name: 'Videos', exact: true, level: 1 })).toBeVisible()
   await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
   navigation = page.getByRole('navigation', { name: 'Main navigation', exact: true })
   await expect(navigation.getByRole('button', { name: 'Sources', exact: true })).toHaveAttribute(
@@ -300,11 +280,11 @@ test('mobile navigation and horizontal page tabs retain their current section', 
     'aria-selected',
     'true',
   )
-  await expect(breadcrumb.getByRole('listitem')).toHaveText(['Administration/', 'Storage'])
+  await expect(page.getByRole('heading', { name: 'Storage', exact: true, level: 1 })).toBeVisible()
   await storageTabs.getByRole('tab', { name: 'Settings', exact: true }).click()
   await expect(page.getByText('Torrent data', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Stored data', exact: true })).toHaveCount(0)
-  await expect(breadcrumb.getByRole('listitem')).toHaveText(['Administration/', 'Storage'])
+  await expect(page.getByRole('heading', { name: 'Storage', exact: true, level: 1 })).toBeVisible()
   await expect(
     page.getByRole('button', { name: 'Reset all source data', exact: true }),
   ).toBeHidden()

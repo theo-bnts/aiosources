@@ -279,11 +279,16 @@ for (const width of [1440, 390]) {
     await expect(
       storage.getByText('Prepared imports and resume state', { exact: true }),
     ).toBeVisible()
-    await storage.getByText('By source (estimated)', { exact: true }).click()
+    await expect(
+      storage.getByRole('heading', { name: 'By source (estimated)', exact: true }),
+    ).toBeVisible()
     await expect(
       storage.getByRole('cell', { name: 'Readable source name', exact: true }),
     ).toBeVisible()
-    await storage.locator('summary').filter({ hasText: 'Imports with prepared data' }).click()
+    await expect(
+      storage.getByRole('heading', { name: 'Imports with prepared data', exact: true }),
+    ).toBeVisible()
+    await expect(storage.locator('#storage-sources details')).toHaveCount(0)
     await expect(
       storage.getByText('1 cancelled import retains prepared data.', { exact: true }),
     ).toBeVisible()

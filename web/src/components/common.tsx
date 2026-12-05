@@ -149,7 +149,7 @@ export function ErrorNotice({
   return (
     <div
       role={presentation === 'notification' ? 'presentation' : 'alert'}
-      className={`rounded-md border border-destructive/40 bg-card p-4 text-card-foreground shadow-sm ${presentation === 'notification' ? 'pr-12' : ''}`}
+      className={`rounded-2xl bg-destructive/12 p-4 text-card-foreground shadow-glass ${presentation === 'notification' ? 'pr-12' : ''}`}
     >
       <div className="flex items-start gap-3">
         <WarningCircleIcon
@@ -208,7 +208,7 @@ export function Empty({
   icon?: Icon
 }) {
   return (
-    <div className="flex flex-col items-start gap-3 rounded-md border border-dashed border-border px-6 py-12">
+    <div className="glass-surface flex flex-col items-start gap-3 rounded-2xl px-6 py-12">
       <EmptyIcon aria-hidden="true" className="size-6 text-muted-foreground" />
       <div>
         <h2 className="section-title">{title}</h2>

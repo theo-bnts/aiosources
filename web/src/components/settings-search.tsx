@@ -1,4 +1,3 @@
-import { InfoTip } from '@/components/ui/info-tip'
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -7,9 +6,10 @@ import {
   PlusIcon,
 } from '@phosphor-icons/react'
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
+import { useMediaQuery } from '@/lib/use-media-query'
 
 import { api } from '@/lib/api'
 import { catalogEntitiesKey } from '@/lib/catalog-types'
@@ -70,14 +70,71 @@ async function loadEntities(entity: SettingsEntity, signal: AbortSignal): Promis
   return result.items ?? []
 }
 
+function isApplePlatform(): boolean {
+  if (typeof navigator === 'undefined') return false
+  const platform =
+    (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ||
+    navigator.platform ||
+    navigator.userAgent
+  return /mac|iphone|ipad|ipod/i.test(platform)
+}
+
+export function SettingsSearchTrigger({
+  onClick,
+  ref,
+}: {
+  onClick: () => void
+  ref?: RefObject<HTMLButtonElement | null>
+}) {
+  const hasKeyboard = useMediaQuery('(hover: hover) and (pointer: fine)', false)
+  const shortcut = isApplePlatform() ? '⌘ K' : 'Ctrl K'
+  return (
+    <Button
+      ref={ref}
+      data-input-like
+      variant="outline"
+      className="w-full min-w-0 justify-start gap-2 rounded-2xl bg-black/28 px-3 text-base font-normal text-muted-foreground hover:bg-black/42 md:text-sm"
+      onClick={onClick}
+      aria-label="Search settings"
+      aria-haspopup="dialog"
+    >
+      <MagnifyingGlassIcon className="shrink-0" aria-hidden="true" />
+      <span className="truncate">Search…</span>
+      {hasKeyboard && (
+        <kbd
+          className="ml-auto shrink-0 rounded-xs bg-white/[0.07] px-1.5 py-0.5 text-xs"
+          aria-hidden="true"
+        >
+          {shortcut}
+        </kbd>
+      )}
+    </Button>
+  )
+}
+
 export function SettingsSearch({
   visibility,
   trusted = false,
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
+  returnFocusRef,
 }: {
   visibility: SettingsVisibility
   trusted?: boolean
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  hideTrigger?: boolean
+  returnFocusRef?: RefObject<HTMLButtonElement | null>
 }) {
-  const [open, setOpen] = useState(false)
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+  const open = controlledOpen ?? uncontrolledOpen
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setUncontrolledOpen(next)
+    onOpenChange?.(next)
+  }
+  const setOpenRef = useRef(setOpen)
+  setOpenRef.current = setOpen
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<Setting | null>(null)
   const previousQuery = useRef('')
@@ -148,14 +205,18 @@ export function SettingsSearch({
     !entities.isError &&
     !selected?.adapters
   const count = visible.length + (canCreate ? 1 : 0)
-  function show() {
+  useEffect(() => {
+    if (!open) return
     navigating.current = false
     setQuery('')
     setSelected(null)
     setActive(0)
     setShown(50)
+    const frame = requestAnimationFrame(() => input.current?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [open])
+  function show() {
     setOpen(true)
-    requestAnimationFrame(() => input.current?.focus())
   }
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
@@ -167,7 +228,7 @@ export function SettingsSearch({
       ) {
         event.preventDefault()
         event.stopPropagation()
-        show()
+        setOpenRef.current(true)
       }
     }
     window.addEventListener('keydown', keyboard, true)
@@ -244,24 +305,7 @@ export function SettingsSearch({
   const activeID = count ? `${id}-result-${Math.min(active, count - 1)}` : undefined
   return (
     <>
-      <Button
-        ref={trigger}
-        data-input-like
-        variant="outline"
-        className="w-full min-w-0 justify-start gap-2 rounded-lg border-white/11 bg-black/30 text-base font-normal text-muted-foreground hover:bg-black/45 md:text-sm lg:w-64 xl:w-72 dark:border-white/11 dark:bg-black/30 dark:hover:bg-black/45"
-        onClick={show}
-        aria-label="Search settings"
-        aria-haspopup="dialog"
-      >
-        <MagnifyingGlassIcon className="shrink-0" aria-hidden="true" />
-        <span className="truncate">Search settings…</span>
-        <kbd
-          className="ml-auto hidden rounded border border-border px-1.5 text-xs lg:inline"
-          aria-hidden="true"
-        >
-          Ctrl / ⌘ K
-        </kbd>
-      </Button>
+      {!hideTrigger && <SettingsSearchTrigger ref={trigger} onClick={show} />}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           data-settings-search
@@ -273,7 +317,8 @@ export function SettingsSearch({
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
-            if (!navigating.current) trigger.current?.focus({ preventScroll: true })
+            if (!navigating.current)
+              (returnFocusRef?.current ?? trigger.current)?.focus({ preventScroll: true })
           }}
         >
           <DialogHeader className="px-5 pt-5 pr-12 pb-4">
@@ -284,7 +329,7 @@ export function SettingsSearch({
               <DialogDescription id={`${id}-description`}>{selected.title}</DialogDescription>
             )}
           </DialogHeader>
-          <div className="flex items-center gap-2 border-t border-border px-4 py-3">
+          <div className="flex items-center gap-2 border-t border-white/[0.06] px-4 py-3">
             {selected ? (
               <Button
                 size="icon"
@@ -339,9 +384,6 @@ export function SettingsSearch({
                 }
               }}
             />
-            <InfoTip label="Search settings">
-              Search by setting name or topic. Use ↑ ↓ and Enter to choose a result.
-            </InfoTip>
             <span id={`${id}-keyboard-help`} className="sr-only">
               Use the up and down arrow keys and Enter to choose a result.
             </span>
@@ -350,7 +392,7 @@ export function SettingsSearch({
             ref={results}
             className={
               showResults
-                ? 'max-h-[55dvh] min-h-0 overflow-y-auto overscroll-contain border-t border-border p-2'
+                ? 'max-h-[55dvh] min-h-0 overflow-y-auto overscroll-contain border-t border-white/[0.06] p-2'
                 : 'min-h-0 overflow-hidden p-0'
             }
           >
@@ -373,7 +415,7 @@ export function SettingsSearch({
                   key={row.id}
                   aria-selected={active === index}
                   tabIndex={-1}
-                  className={`flex min-h-(--control-height) w-full min-w-0 items-center gap-3 rounded-md px-3 py-3 text-left text-base md:text-sm ${active === index ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60'}`}
+                  className={`flex min-h-(--control-height) w-full min-w-0 items-center gap-3 rounded-[10px] px-3 py-3 text-left text-base md:text-sm ${active === index ? 'bg-white/[0.09] text-accent-foreground' : 'hover:bg-white/[0.05]'}`}
                   onPointerMove={(event) => {
                     if (event.pointerType === 'mouse') {
                       keyboardSelection.current = false
@@ -402,7 +444,7 @@ export function SettingsSearch({
                   id={`${id}-result-${visible.length}`}
                   aria-selected={active === visible.length}
                   tabIndex={-1}
-                  className={`flex min-h-(--control-height) w-full items-center gap-2 rounded-md px-3 py-2 text-left text-base font-medium md:text-sm ${active === visible.length ? 'bg-accent' : 'hover:bg-accent/60'}`}
+                  className={`flex min-h-(--control-height) w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left text-base font-medium md:text-sm ${active === visible.length ? 'bg-white/[0.09]' : 'hover:bg-white/[0.05]'}`}
                   onMouseDown={(event) => event.preventDefault()}
                   onPointerMove={(event) => {
                     if (event.pointerType === 'mouse') {
@@ -441,7 +483,7 @@ export function SettingsSearch({
           <p
             role="status"
             aria-live="polite"
-            className="border-t border-border px-5 py-3 text-xs text-muted-foreground"
+            className="border-t border-white/[0.06] px-5 py-3 text-xs text-muted-foreground"
           >
             {selected
               ? `${choices.length} configurations`

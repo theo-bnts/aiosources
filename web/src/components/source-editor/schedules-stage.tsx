@@ -60,7 +60,7 @@ export function SourceScheduleSettings() {
         title="Automatic imports"
         description="These settings are saved with this source. Both the source and its schedule must be enabled. The server runs imports even when this page is closed. Existing runs keep their original settings and committed checkpoint. Editing a paused source can require resuming or cancelling its old run in History. Missed ticks do not create catch-up bursts."
       >
-        <div className="flex items-center justify-between gap-4 rounded-md border p-3">
+        <div className="flex items-center justify-between gap-4 rounded-2xl bg-white/[0.035] p-3.5">
           <div>
             <Label
               htmlFor={id}

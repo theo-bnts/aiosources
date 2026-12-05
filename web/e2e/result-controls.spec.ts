@@ -155,15 +155,10 @@ test('source execution saves each group independently, while torrent sorting kee
   await page.goto('/providers/settings')
   await page.locator('summary', { hasText: /^Import execution$/ }).click()
   const form = page.getByRole('form', { name: 'Concurrency', exact: true })
-  await expect(page.locator('#import-execution-settings details > summary')).toHaveText([
-    'Concurrency',
-    'Quota handling',
-    'Useful progress',
-    'Recovery',
-  ])
-  await openDisclosure(page, 'Concurrency')
+  await expect(page.locator('#import-execution-settings details')).toHaveCount(0)
+  for (const name of ['Concurrency', 'Quota handling', 'Useful progress', 'Recovery'])
+    await expect(page.getByRole('form', { name, exact: true })).toBeVisible()
   await form.getByLabel('Simultaneous imports', { exact: true }).fill('7')
-  await openDisclosure(page, 'Quota handling')
   await page.getByLabel('Automatic retries after HTTP 429', { exact: true }).fill('4')
   await expect(form.getByRole('button', { name: 'Save', exact: true })).toHaveCount(1)
   await form.getByRole('button', { name: 'Save', exact: true }).click()

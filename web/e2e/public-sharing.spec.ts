@@ -24,9 +24,6 @@ test('public shared catalogs follow administrator permissions without saving vis
 
   await openDisclosure(page, 'Shared catalog data')
   const policy = page.getByRole('form', { name: 'Shared catalog data', exact: true })
-  await openDisclosure(page, 'Torrents')
-  await openDisclosure(page, 'Metadata')
-  await openDisclosure(page, 'Debrid')
   for (const name of [
     'Film and series information',
     'Debrid cache observations',
@@ -64,12 +61,12 @@ test('public shared catalogs follow administrator permissions without saving vis
           .filter({ hasText: new RegExp(`^${title}$`) })
           .locator('..'),
       ).not.toHaveAttribute('open')
-    await openDisclosure(visitor, 'Torrents')
+    await openDisclosure(visitor, 'Shared data')
     await expect(
       visitor.getByRole('switch', { name: 'Audio and subtitle languages', exact: true }),
     ).not.toBeChecked()
-    await expect(visitor.locator('summary').filter({ hasText: /^Metadata$/ })).toHaveCount(0)
-    await expect(visitor.locator('summary').filter({ hasText: /^Debrid$/ })).toHaveCount(0)
+    await expect(visitor.getByRole('heading', { name: 'Metadata', exact: true })).toHaveCount(0)
+    await expect(visitor.getByRole('heading', { name: 'Debrid', exact: true })).toHaveCount(0)
     await visitor.getByRole('switch', { name: 'Audio and subtitle languages', exact: true }).check()
     await expect(visitor.locator('dl[aria-label="Connection summary"]')).toContainText(
       'Torrents + details',
@@ -128,7 +125,6 @@ test('public catalog permissions preserve drafts while reviewing a concurrent ad
 }) => {
   await page.goto('/public-access')
   await openDisclosure(page, 'Shared catalog data')
-  await openDisclosure(page, 'Torrents')
   const policy = page.getByRole('form', { name: 'Shared catalog data', exact: true })
   await policy.getByRole('switch', { name: 'Audio and subtitle languages', exact: true }).uncheck()
   const latest = await (await page.request.get('/api/public-catalog')).json()
@@ -183,13 +179,12 @@ test('public sharing data choices clear stale output and follow live ceilings', 
     await visitor.goto('/public/sharing')
     await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
     await expect(visitor.getByLabel('Catalog URL', { exact: true })).toBeVisible()
-    await openDisclosure(visitor, 'Torrents')
+    await openDisclosure(visitor, 'Shared data')
     await visitor.getByRole('switch', { name: 'Audio and subtitle languages', exact: true }).check()
     await expect(visitor.getByLabel('Catalog URL', { exact: true })).toHaveCount(0)
     await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
     await expect(visitor.getByLabel('Catalog URL', { exact: true })).toBeVisible()
     await openDisclosure(page, 'Shared catalog data')
-    await openDisclosure(page, 'Torrents')
     const policy = page.getByRole('form', { name: 'Shared catalog data', exact: true })
     await policy
       .getByRole('switch', { name: 'Audio and subtitle languages', exact: true })
@@ -197,7 +192,7 @@ test('public sharing data choices clear stale output and follow live ceilings', 
     await policy.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(policy.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
     await expect(visitor.getByLabel('Catalog URL', { exact: true })).toHaveCount(0)
-    await openDisclosure(visitor, 'Torrents')
+    await openDisclosure(visitor, 'Shared data')
     await expect(
       visitor.getByRole('switch', { name: 'Audio and subtitle languages', exact: true }),
     ).toHaveCount(0)

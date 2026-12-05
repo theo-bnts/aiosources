@@ -214,7 +214,7 @@ export function SecretPicker({
           </DialogHeader>
           {editor && (
             <form
-              className="space-y-5"
+              className="space-y-4"
               onSubmit={(event) => {
                 event.preventDefault()
                 event.stopPropagation()
@@ -222,12 +222,7 @@ export function SecretPicker({
               }}
             >
               <div className="field">
-                <Label
-                  htmlFor={`${id}-value`}
-                  help="Values are encrypted in Secrets and remain hidden after saving. Adding a new reference preserves existing credentials."
-                >
-                  {valueLabel}
-                </Label>
+                <Label htmlFor={`${id}-value`}>{valueLabel}</Label>
                 <Input
                   id={`${id}-value`}
                   type="password"

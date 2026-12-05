@@ -76,7 +76,6 @@ test('public access preserves the access proxy cookie without an administrator s
       visitor.getByRole('heading', { name: 'Connect your debrid services' }),
     ).toBeVisible()
     await expect(visitor.getByRole('heading', { name: 'Create installation link' })).toHaveCount(0)
-    await expect(visitor.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible()
     await expect(visitor.getByRole('link', { name: 'Login', exact: true })).toBeVisible()
     await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
     await visitor.getByLabel('TorBox API key', { exact: true }).fill('synthetic-visitor-key')
@@ -157,7 +156,6 @@ test('public access is opt-in and visitors get a private link without administra
       visitor.getByRole('heading', { name: 'Connect your debrid services' }),
     ).toBeVisible()
     await expect(visitor.getByRole('heading', { name: 'Create installation link' })).toHaveCount(0)
-    await expect(visitor.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible()
     await expect(visitor.getByRole('link', { name: 'Login', exact: true })).toBeVisible()
     await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
     await expect(visitor.getByLabel('AllDebrid API key', { exact: true })).toHaveAttribute(

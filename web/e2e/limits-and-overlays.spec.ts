@@ -74,8 +74,10 @@ test('metadata catalogs and credential creation links have consistent navigation
   ]) {
     await page.goto(`/metadata/${section}/settings`)
     await expect(
-      page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('listitem'),
-    ).toHaveText(['Metadata/', 'Catalogs/', label])
+      page
+        .getByRole('navigation', { name: 'Main navigation', exact: true })
+        .locator('a[aria-current="page"]'),
+    ).toHaveText(label)
     await expect(page.getByRole('button', { name: 'Catalogs', exact: true })).toHaveAttribute(
       'aria-expanded',
       'true',
@@ -107,8 +109,10 @@ test('metadata catalogs and credential creation links have consistent navigation
   }
   await page.goto('/metadata/identification/results')
   await expect(
-    page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('listitem'),
-  ).toHaveText(['Metadata/', 'Identification'])
+    page
+      .getByRole('navigation', { name: 'Main navigation', exact: true })
+      .locator('a[aria-current="page"]'),
+  ).toHaveText('Identification')
 })
 
 test('the failed Stremio statistic selects every failed or interrupted outcome', async ({
@@ -170,10 +174,13 @@ test('occurrence windows retain identification filters, navigation, browser hist
     expect(new URL(page.url()).pathname).toBe('/metadata/identification/results')
     expect(new URL(page.url()).searchParams.get('match_q')).toBe('Overlay')
     await expect(
-      page
-        .getByRole('navigation', { name: 'Breadcrumb', includeHidden: true })
-        .getByRole('listitem', { includeHidden: true }),
-    ).toHaveText(['Metadata/', 'Identification'])
+      page.getByRole('heading', {
+        name: 'Identification',
+        exact: true,
+        level: 1,
+        includeHidden: true,
+      }),
+    ).toHaveCount(1)
     await dialog.getByRole('tab', { name: 'Related occurrences', exact: true }).click()
     await expect(dialog.getByText('No related occurrences', { exact: true })).toBeVisible()
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()

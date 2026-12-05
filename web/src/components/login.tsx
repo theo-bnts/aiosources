@@ -12,12 +12,18 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { ErrorNotice } from '@/components/common'
+import { InterfacePreferences } from '@/components/interface-preferences'
+import { AboutDialog } from '@/components/about-dialog'
 
 export function Login() {
   const [search, setSearch] = useSearchParams()
   const role = search.get('role') === 'administrator' ? 'administrator' : 'trusted'
   return (
     <main className="grid min-h-dvh place-items-center pt-[calc(4rem+var(--safe-top))] pb-[calc(4rem+var(--safe-bottom))] pl-[calc(1.5rem+var(--safe-left))] pr-[calc(1.5rem+var(--safe-right))]">
+      <div className="fixed top-[calc(1rem+var(--safe-top))] right-[calc(1rem+var(--safe-right))] z-(--layer-header-actions) flex items-center gap-2">
+        <AboutDialog />
+        <InterfacePreferences />
+      </div>
       <section className="w-full max-w-sm space-y-8">
         <div className="flex items-center gap-3">
           <DatabaseIcon size={28} className="shrink-0 text-primary" aria-hidden="true" />

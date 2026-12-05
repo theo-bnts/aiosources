@@ -145,7 +145,7 @@ export function CatalogSearchPage() {
   return (
     <div className="min-w-0 space-y-6">
       <form
-        className="space-y-4 rounded-md border border-border p-4"
+        className="filter-panel space-y-4"
         onSubmit={(event) => {
           event.preventDefault()
           const data = new FormData(event.currentTarget)
@@ -177,7 +177,7 @@ export function CatalogSearchPage() {
           />
         </div>
         <Disclosure title="Filters">
-          <div className="grid items-start gap-4 sm:grid-cols-2">
+          <div className="form-grid">
             <div className="field">
               <Label htmlFor="catalog-type">Type</Label>
               <FilterSelect
@@ -207,7 +207,7 @@ export function CatalogSearchPage() {
             </div>
           </div>
           {canAlert && (
-            <div className="flex max-w-sm items-center justify-between gap-3">
+            <div className="switch-row">
               <Label
                 htmlFor="catalog-unavailable"
                 help="Include titles from your local metadata catalogs that have no source releases yet so you can set a release alert."
@@ -691,7 +691,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
               )}
 
               <Disclosure title="Filters">
-                <div className="flex max-w-sm items-center justify-between gap-3">
+                <div className="switch-row">
                   <Label htmlFor="catalog-cached">Cached results only</Label>
                   <Switch
                     id="catalog-cached"
@@ -700,6 +700,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                   />
                 </div>
                 <LanguageFilter
+                  layout="stacked"
                   value={preferences}
                   sorting={sorting.some((rule) => rule.field === 'language')}
                   onChange={(next) => {
@@ -707,7 +708,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                     if (search.has('offset')) filter('offset', '')
                   }}
                 />
-                <div className="flex flex-wrap items-end gap-3">
+                <div className="form-grid">
                   {discloseSources && sourceOptions.length > 0 && (
                     <div className="field">
                       <Label htmlFor="release-source">Source</Label>
@@ -724,11 +725,11 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                       />
                     </div>
                   )}
+                  <ResponseTimeout
+                    value={responseSeconds}
+                    onChange={(value) => filter('response_seconds', value ? String(value) : '')}
+                  />
                 </div>
-                <ResponseTimeout
-                  value={responseSeconds}
-                  onChange={(value) => filter('response_seconds', value ? String(value) : '')}
-                />
               </Disclosure>
             </section>
             <ResultSorting

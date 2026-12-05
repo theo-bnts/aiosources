@@ -136,17 +136,16 @@ export function PublicCatalogSettings() {
           current &&
           query.data && (
             <>
-              <fieldset disabled={busy} className="min-w-0 space-y-4">
-                <Disclosure title="Filters">
-                  <SourceFilter
-                    id="public-catalog-allowed-sources"
-                    sources={query.data.sources}
-                    value={current.sources ?? []}
-                    onChange={(sources) => change({ sources })}
-                  />
-                </Disclosure>
+              <fieldset disabled={busy} className="min-w-0 space-y-5">
+                <SourceFilter
+                  id="public-catalog-allowed-sources"
+                  sources={query.data.sources}
+                  value={current.sources ?? []}
+                  onChange={(sources) => change({ sources })}
+                />
                 <CatalogDataControls
                   id="public-catalog-allowed-data"
+                  collapsible={false}
                   value={current.catalog_entities}
                   onChange={(catalog_entities) => change({ catalog_entities })}
                   allowAvailability={current.fields.includes('info_hash')}

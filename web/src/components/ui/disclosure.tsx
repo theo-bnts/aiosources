@@ -43,7 +43,7 @@ export function Disclosure({
       data-variant={variant}
       className={cn(
         '[&[open]>summary>svg]:rotate-90',
-        inline ? '' : 'glass-surface rounded-xl border',
+        inline ? '' : 'glass-surface rounded-2xl border border-transparent',
         className,
       )}
     >
@@ -78,7 +78,7 @@ export function Disclosure({
           data-slot="disclosure-content"
           className={cn(
             'min-w-0',
-            inline ? 'space-y-3 pt-3' : 'space-y-4 border-t border-white/10 p-4',
+            inline ? 'space-y-3 pt-3' : 'space-y-4 border-t border-white/[0.05] p-4',
           )}
         >
           {children}

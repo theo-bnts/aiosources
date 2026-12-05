@@ -54,7 +54,7 @@ function ProcessedRecordFilters({
   return (
     <form
       ref={formRef}
-      className="space-y-4 rounded-md border border-border p-4"
+      className="filter-panel space-y-4"
       aria-label="Processed record filters"
       onSubmit={(event) => {
         event.preventDefault()
@@ -92,7 +92,7 @@ function ProcessedRecordFilters({
           </>
         }
       >
-        <div className="field max-w-sm">
+        <div className="field">
           <Label htmlFor="run-raw-processing">Processing result</Label>
           <FilterSelect
             id="run-raw-processing"

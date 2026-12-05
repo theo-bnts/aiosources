@@ -368,7 +368,7 @@ function ReleaseAlertForm({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex items-center gap-3 rounded-md border border-border bg-muted/30 p-3">
+        <div className="flex items-center gap-3 rounded-2xl bg-white/[0.04] p-3">
           <CatalogCover
             src={cover}
             book={mediaType === 'book'}
@@ -456,7 +456,7 @@ function ReleaseAlertForm({
           >
             <fieldset className="min-w-0 space-y-4" disabled={busy}>
               {isTV && target.mode === 'create' && (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="form-grid">
                   <div className="field">
                     <Label
                       htmlFor={`${idPrefix}-season`}
@@ -531,7 +531,6 @@ function ReleaseAlertForm({
                     )}
                   </span>
                 }
-                help="Optional criteria. Leave unset to be notified on the first available source release."
               >
                 {sourceOptions.length > 0 && (
                   <div className="field">
@@ -557,14 +556,9 @@ function ReleaseAlertForm({
                   }}
                 />
 
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="form-grid">
                   <div className="field">
-                    <Label
-                      htmlFor={`${idPrefix}-min-size`}
-                      help="Optional minimum size, e.g. 1 GB, 700 MB, or bytes."
-                    >
-                      Minimum size
-                    </Label>
+                    <Label htmlFor={`${idPrefix}-min-size`}>Minimum size</Label>
                     <Input
                       id={`${idPrefix}-min-size`}
                       value={minSizeText}
@@ -583,12 +577,7 @@ function ReleaseAlertForm({
                     )}
                   </div>
                   <div className="field">
-                    <Label
-                      htmlFor={`${idPrefix}-max-size`}
-                      help="Optional maximum size, e.g. 20 GB."
-                    >
-                      Maximum size
-                    </Label>
+                    <Label htmlFor={`${idPrefix}-max-size`}>Maximum size</Label>
                     <Input
                       id={`${idPrefix}-max-size`}
                       value={maxSizeText}
@@ -613,7 +602,7 @@ function ReleaseAlertForm({
                   </p>
                 )}
 
-                <div className="flex items-center justify-between gap-3">
+                <div className="switch-row">
                   <Label
                     htmlFor={`${idPrefix}-cached`}
                     help="Wait until a matching release is cached on a configured debrid service before sending the notification."

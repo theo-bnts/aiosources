@@ -150,7 +150,7 @@ export function BooleanField({
   const value = document.getIn(path)
   return (
     <div className="field">
-      <div className="flex min-h-(--control-height) items-center justify-between gap-3">
+      <div className="switch-row">
         <Label htmlFor={id} help={help}>
           {label}
         </Label>
@@ -280,7 +280,7 @@ export function JSONField({
 }
 
 export function FieldGrid({ children }: { children: ReactNode }) {
-  return <div className="grid gap-5 sm:grid-cols-2">{children}</div>
+  return <div className="form-grid">{children}</div>
 }
 
 export function FieldSection({
@@ -358,7 +358,7 @@ function MapRow({
   const [error, setError] = useState('')
   useEffect(() => () => reportDraft(id, false), [id, reportDraft])
   return (
-    <div className="grid min-w-0 items-start gap-3 rounded-md bg-background/50 p-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_auto]">
+    <div className="grid min-w-0 items-start gap-3 rounded-2xl bg-black/25 p-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_auto]">
       <div className="field min-w-0">
         <Label htmlFor={id}>Key</Label>
         <Input

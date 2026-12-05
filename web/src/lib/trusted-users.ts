@@ -17,16 +17,8 @@ export type TrustedUser = TrustedPermissions & {
   updated_at: string
 }
 export const trustedPermissionControls = [
-  [
-    'trending_enabled',
-    'Allow Trending',
-    'Browse trending titles across categories and download using the permitted debrid credentials.',
-  ],
-  [
-    'search_enabled',
-    'Allow Search',
-    'Search the catalog and download using the permitted debrid credentials.',
-  ],
+  ['trending_enabled', 'Allow Trending', undefined],
+  ['search_enabled', 'Allow Search', undefined],
   [
     'alerts_enabled',
     'Allow release alerts',
@@ -47,4 +39,4 @@ export const trustedPermissionControls = [
     'Allow shared catalogs',
     'Export read-only catalog data within the shared catalog data permissions. Source definitions and credentials remain private.',
   ],
-] as const satisfies readonly (readonly [keyof TrustedPermissions, string, string])[]
+] as const satisfies readonly (readonly [keyof TrustedPermissions, string, string | undefined])[]

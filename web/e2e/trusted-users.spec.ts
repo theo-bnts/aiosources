@@ -12,8 +12,11 @@ test('trusted users have the visitor workspace with instance services and no adm
       .getByRole('tablist', { name: 'Users views', exact: true })
       .getByRole('tab', { name: 'Trusted', exact: true }),
   ).toHaveAttribute('aria-selected', 'true')
-  const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb', exact: true })
-  await expect(breadcrumb).toContainText('Users')
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Main navigation', exact: true })
+      .locator('a[aria-current="page"]'),
+  ).toHaveText('Users')
   await page.getByRole('button', { name: 'Add user', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Add trusted user', exact: true })
   await expect(

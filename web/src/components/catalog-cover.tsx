@@ -57,7 +57,7 @@ export function CatalogCover({
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
-          className="block h-auto max-h-full w-auto max-w-full rounded-md border border-border bg-muted object-contain"
+          className="block h-auto max-h-full w-auto max-w-full rounded-2xl bg-muted object-contain"
           onError={() => setFailed(src)}
         />
       ) : (

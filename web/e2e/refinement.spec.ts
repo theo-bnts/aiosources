@@ -113,8 +113,9 @@ test('debrid statistics summarize shared observations without counting them as u
     }),
   )
   await page.goto('/debrid')
-  const stats = page.locator('main dl').first()
-  await expect(stats).toContainText('Shared cached observations50')
-  await expect(stats).toContainText('Shared not cached observations50')
-  await expect(stats).toContainText('Account observations10')
+  const shared = page.getByRole('region', { name: 'Shared cache', exact: true })
+  await expect(shared).toContainText('Cached50 (50%)')
+  await expect(shared).toContainText('Not cached50 (50%)')
+  const accounts = page.getByRole('region', { name: 'Instance accounts', exact: true })
+  await expect(accounts).toContainText('Account observations10')
 })

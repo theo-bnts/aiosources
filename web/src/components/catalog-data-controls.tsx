@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import type { CatalogEntities } from '@/lib/catalog-types'
 import { catalogFieldLabel } from '@/lib/catalog-display'
 import { Disclosure } from '@/components/ui/disclosure'
+import { InfoTip } from '@/components/ui/info-tip'
 import { Label } from '@/components/ui/label'
 import { MultiSelect } from '@/components/ui/multi-select'
 import { Switch } from '@/components/ui/switch'
@@ -37,6 +38,7 @@ export function CatalogDataControls({
   allowAvailability = true,
   publishedFields,
   allowed,
+  collapsible = true,
 }: {
   id: string
   value: CatalogEntities
@@ -45,6 +47,7 @@ export function CatalogDataControls({
   allowAvailability?: boolean
   publishedFields?: ReactNode
   allowed?: CatalogEntities
+  collapsible?: boolean
 }) {
   const control = (
     key: keyof CatalogEntities,
@@ -52,20 +55,18 @@ export function CatalogDataControls({
     description: string,
     disabled = false,
   ) => (
-    <div key={key} className="flex items-start justify-between gap-4">
-      <div className="min-w-0">
-        <Label
-          htmlFor={`${id}-${key}`}
-          help={
-            <>
-              <p>{description}</p>
-              {disabled && <p>Include Info hash in Published fields first.</p>}
-            </>
-          }
-        >
-          {label}
-        </Label>
-      </div>
+    <div key={key} className="switch-row">
+      <Label
+        htmlFor={`${id}-${key}`}
+        help={
+          <>
+            <p>{description}</p>
+            {disabled && <p>Include Info hash in Published fields first.</p>}
+          </>
+        }
+      >
+        {label}
+      </Label>
       <Switch
         id={`${id}-${key}`}
         checked={value[key] ?? false}
@@ -74,6 +75,51 @@ export function CatalogDataControls({
       />
     </div>
   )
+  const sections = (
+    <div className="divide-y divide-white/[0.06]">
+      <section className="space-y-3 py-4 first:pt-0 last:pb-0">
+        <div className="flex items-center gap-1.5">
+          <h3 className="text-sm font-medium">Torrents</h3>
+          <InfoTip label="Torrents">
+            {receiving && <p>The owner chooses which basic torrent fields are available.</p>}
+            <p>
+              {receiving
+                ? 'Changing these choices refreshes the local torrent copy at the next sync. It does not contact the original sources.'
+                : 'Only selected source facts are included. Keys, announce URLs, source definitions and raw payloads are excluded.'}
+            </p>
+          </InfoTip>
+        </div>
+        {publishedFields}
+        <div className="space-y-2">
+          {torrentOptions
+            .filter(([key]) => !allowed || allowed[key])
+            .map(([key, label, description]) => control(key, label, description))}
+        </div>
+      </section>
+      {(!allowed || allowed.metadata) && (
+        <section className="space-y-3 py-4 first:pt-0 last:pb-0">
+          <h3 className="text-sm font-medium">Metadata</h3>
+          {control(
+            'metadata',
+            'Film and series information',
+            'Titles, translations, identifiers and season information. Duplicates use the same TMDB identity; identification and reviews stay local.',
+          )}
+        </section>
+      )}
+      {(!allowed || allowed.availability) && (
+        <section className="space-y-3 py-4 first:pt-0 last:pb-0">
+          <h3 className="text-sm font-medium">Debrid</h3>
+          {control(
+            'availability',
+            'Debrid cache observations',
+            'Recent, shareable cache checks and file information. Personal libraries are excluded. Observations expire normally and playback still uses your own account.',
+            !allowAvailability,
+          )}
+        </section>
+      )}
+    </div>
+  )
+  if (!collapsible) return sections
   return (
     <Disclosure
       title="Shared data"
@@ -83,43 +129,7 @@ export function CatalogDataControls({
           : undefined
       }
     >
-      <Disclosure
-        title="Torrents"
-        help={
-          <>
-            {receiving && <p>The owner chooses which basic torrent fields are available.</p>}
-            <p>
-              {receiving
-                ? 'Changing these choices refreshes the local torrent copy at the next sync. It does not contact the original sources.'
-                : 'Only selected source facts are included. Keys, announce URLs, source definitions and raw payloads are excluded.'}
-            </p>
-          </>
-        }
-      >
-        {publishedFields}
-        {torrentOptions
-          .filter(([key]) => !allowed || allowed[key])
-          .map(([key, label, description]) => control(key, label, description))}
-      </Disclosure>
-      {(!allowed || allowed.metadata) && (
-        <Disclosure title="Metadata">
-          {control(
-            'metadata',
-            'Film and series information',
-            'Titles, translations, identifiers and season information. Duplicates use the same TMDB identity; identification and reviews stay local.',
-          )}
-        </Disclosure>
-      )}
-      {(!allowed || allowed.availability) && (
-        <Disclosure title="Debrid">
-          {control(
-            'availability',
-            'Debrid cache observations',
-            'Recent, shareable cache checks and file information. Personal libraries are excluded. Observations expire normally and playback still uses your own account.',
-            !allowAvailability,
-          )}
-        </Disclosure>
-      )}
+      {sections}
     </Disclosure>
   )
 }

@@ -44,27 +44,9 @@ const indexes = [
     'high',
     'Speeds up title fragments and partial info hashes. Disabling it preserves search results but can require a full catalog scan.',
   ],
-  [
-    'torrents_categories',
-    'Torrent category filters',
-    'low',
-    'high',
-    'Speeds up category filtering in Files and Torznab.',
-  ],
-  [
-    'torrents_size',
-    'Torrent size filters and sorting',
-    'medium',
-    'high',
-    'Speeds up size ranges and size ordering.',
-  ],
-  [
-    'torrents_published_at',
-    'Torrent date filters and sorting',
-    'medium',
-    'high',
-    'Speeds up publication-date filtering and ordering.',
-  ],
+  ['torrents_categories', 'Torrent category filters', 'low', 'high', undefined],
+  ['torrents_size', 'Torrent size filters and sorting', 'medium', 'high', undefined],
+  ['torrents_published_at', 'Torrent date filters and sorting', 'medium', 'high', undefined],
   [
     'raw_records_fragments',
     'Processed record search',
@@ -144,7 +126,7 @@ export function StorageIndexesPanel() {
                 {indexes.map(([key, label, storage, performance, help]) => {
                   const status = query.data?.status.find((item) => item.name === key)
                   return (
-                    <div key={key} className="flex items-start justify-between gap-4">
+                    <div key={key} className="switch-row items-start">
                       <div className="min-w-0 space-y-1">
                         <Label htmlFor={`storage-index-${key}`} help={help}>
                           {label}

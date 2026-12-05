@@ -31,17 +31,17 @@ export function HealthPage() {
       ) : (
         report && (
           <>
-            <div className="grid items-stretch gap-5 lg:grid-cols-2">
-              <section className="section-card">
+            <div className="grid items-stretch gap-4 lg:grid-cols-2">
+              <section className="statistic-card flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="section-title">PostgreSQL database</h2>
-                  <Badge variant={database?.variant}>{database?.label}</Badge>
+                  <h2 className="stat-group-title">PostgreSQL database</h2>
+                  {database?.label !== 'Available' && (
+                    <Badge variant={database?.variant}>{database?.label}</Badge>
+                  )}
                 </div>
                 {report.database.measured_at ? (
                   <>
-                    <p className="text-2xl font-semibold tabular-nums">
-                      {bytes(report.database.total_bytes)}
-                    </p>
+                    <p className="stat-value-hero">{bytes(report.database.total_bytes)}</p>
                     <p className="help">Measured {date(report.database.measured_at)}.</p>
                   </>
                 ) : (
@@ -54,11 +54,11 @@ export function HealthPage() {
                   </p>
                 )}
               </section>
-              <section className="section-card">
+              <section className="statistic-card flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <h2 className="section-title">Local available space</h2>
-                    <InfoTip label="Local available space">
+                    <h2 className="stat-group-title">Local available space</h2>
+                    <InfoTip label="Local available space" size="sm">
                       Space available to AIOSources on this server. PostgreSQL may use another
                       volume or server.
                     </InfoTip>
@@ -69,10 +69,10 @@ export function HealthPage() {
                 </div>
                 {report.disk.available ? (
                   <>
-                    <p className="text-2xl font-semibold tabular-nums">
-                      {bytes(report.disk.available_bytes)}{' '}
-                      <span className="text-sm font-normal text-muted-foreground">
-                        available of {bytes(report.disk.total_bytes)}
+                    <p className="stat-value-hero flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                      <span>{bytes(report.disk.available_bytes)}</span>
+                      <span className="text-sm font-normal tracking-normal text-muted-foreground">
+                        of {bytes(report.disk.total_bytes)}
                       </span>
                     </p>
                     <p className="help">Measured {date(report.disk.measured_at)}.</p>
