@@ -60,9 +60,7 @@ test('Public permissions share one optional section, while Network expands into 
     'aria-current',
     'page',
   )
-  await expect(
-    page.getByRole('navigation', { name: 'Breadcrumb', exact: true }).getByRole('listitem'),
-  ).toHaveText(['Administration/', 'Network/', 'Outgoing'])
+  await expect(page.getByRole('heading', { name: 'Outgoing', exact: true, level: 1 })).toBeVisible()
   if (process.env.QA_DIRECTORY)
     await page.screenshot({ path: `${process.env.QA_DIRECTORY}/network-outgoing-desktop.png` })
   await page.reload()
@@ -364,8 +362,10 @@ test('incoming proxy trust and public quotas use coherent forms and apply to bot
   await expect(form.getByLabel('Public requests per minute', { exact: true })).toHaveValue('2')
   await page.goto('/public-access')
   await expect(
-    page.getByRole('navigation', { name: 'Breadcrumb', exact: true }).getByRole('listitem'),
-  ).toHaveText(['Administration/', 'Users'])
+    page
+      .getByRole('navigation', { name: 'Main navigation', exact: true })
+      .locator('a[aria-current="page"]'),
+  ).toHaveText('Users')
   await expect(
     page
       .getByRole('tablist', { name: 'Users views', exact: true })

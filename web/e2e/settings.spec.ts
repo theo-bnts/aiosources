@@ -14,7 +14,6 @@ test('the full import concurrency range persists without local-capacity warnings
 }) => {
   await page.goto('/import-settings')
   await openDisclosure(page, 'Import execution')
-  await openDisclosure(page, 'Concurrency')
   const form = page.getByRole('form', { name: 'Concurrency', exact: true })
   const workers = form.getByLabel('Simultaneous imports', { exact: true })
   const save = form.getByRole('button', { name: 'Save', exact: true })
@@ -40,7 +39,6 @@ test('the full import concurrency range persists without local-capacity warnings
   }
   await page.reload()
   await openDisclosure(page, 'Import execution')
-  await openDisclosure(page, 'Concurrency')
   await expect(workers).toHaveValue('1')
   for (const value of ['0', '33', '1.5']) {
     await workers.fill(value)
@@ -68,7 +66,6 @@ test('advanced import controls load on demand and folding preserves drafts and n
   expect(requests).toEqual([])
   await toggle.click()
   await openDisclosure(page, 'Import execution')
-  await openDisclosure(page, 'Concurrency')
   const workers = form.getByLabel('Simultaneous imports', { exact: true })
   await expect(workers).toHaveValue(String(original.workers))
   const changed = original.workers === 7 ? '6' : '7'
@@ -91,11 +88,9 @@ test('advanced import controls load on demand and folding preserves drafts and n
   await expect(section).toHaveAttribute('open', '')
   expect(new URL(page.url()).searchParams.has('settings')).toBe(false)
   await openDisclosure(page, 'Import execution')
-  await openDisclosure(page, 'Concurrency')
   await expect(workers).toHaveValue(changed)
   await page.goto('/import-settings?q=Original')
   await openDisclosure(page, 'Import execution')
-  await openDisclosure(page, 'Concurrency')
   await expect(workers).toHaveValue(changed)
   await expect(page).toHaveURL(
     (url) =>
@@ -122,15 +117,12 @@ test('moved import settings preserve validation, persisted policies and concurre
   const original = await savedSettings(page)
   await page.goto('/import-settings')
   await openDisclosure(page, 'Import execution')
-  await openDisclosure(page, 'Concurrency')
   const form = page.getByRole('form', { name: 'Concurrency', exact: true })
   const workers = form.getByLabel('Simultaneous imports', { exact: true })
-  await openDisclosure(page, 'Useful progress')
-  await openDisclosure(page, 'Quota handling')
   const progressForm = page.getByRole('form', { name: 'Useful progress', exact: true })
   const progress = progressForm.getByLabel('Responses without new source IDs', { exact: true })
   let save = form.getByRole('button', { name: 'Save', exact: true })
-  await expect(page.locator('#import-execution-settings details')).toHaveCount(4)
+  await expect(page.locator('#import-execution-settings details')).toHaveCount(0)
   await expect(
     form.getByLabel('Automatically resume technically interrupted runs', { exact: true }),
   ).toHaveCount(0)
@@ -177,13 +169,10 @@ test('moved import settings preserve validation, persisted policies and concurre
   expect(updated.revision).toBeGreaterThan(original.revision)
   await page.reload()
   await openDisclosure(page, 'Import execution')
-  await openDisclosure(page, 'Concurrency')
   await expect(workers).toHaveValue('3')
-  await openDisclosure(page, 'Useful progress')
   await expect(progress).toHaveValue('7')
   await expect(page.getByLabel('Display timezone', { exact: true })).toHaveCount(0)
 
-  await openDisclosure(page, 'Useful progress')
   await progress.fill('11')
   const session = await (await page.request.get('/api/session')).json()
   let releaseSave!: () => void

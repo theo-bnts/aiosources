@@ -1,3 +1,4 @@
+import type { RefObject } from 'react'
 import {
   ArrowUpRightIcon,
   DatabaseIcon,
@@ -16,25 +17,71 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 
-export function AboutDialog() {
+export function AboutDialogTrigger({
+  onClick,
+  className,
+  ref,
+}: {
+  onClick?: () => void
+  className?: string
+  ref?: RefObject<HTMLButtonElement | null>
+}) {
+  return (
+    <Button
+      ref={ref}
+      variant="outline"
+      size="icon"
+      onClick={onClick}
+      className={`rounded-2xl bg-black/25 hover:bg-white/10 ${className ?? ''}`}
+      aria-label="About AIOSources"
+      title="About AIOSources"
+    >
+      <InfoIcon aria-hidden="true" />
+    </Button>
+  )
+}
+
+export function AboutDialog({
+  open,
+  onOpenChange,
+  hideTrigger = false,
+  returnFocusRef,
+}: {
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  hideTrigger?: boolean
+  returnFocusRef?: RefObject<HTMLButtonElement | null>
+} = {}) {
   const embeddedVersion = document.querySelector<HTMLMetaElement>(
     'meta[name="application-version"]',
   )?.content
   const version = buildVersion(embeddedVersion)
   return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button
-          variant="outline"
-          size="icon"
-          className="rounded-lg border-white/11 bg-black/30 hover:bg-white/10 dark:border-white/11 dark:bg-black/30 dark:hover:bg-white/10"
-          aria-label="About AIOSources"
-          title="About AIOSources"
-        >
-          <InfoIcon aria-hidden="true" />
-        </Button>
-      </DialogTrigger>
-      <DialogContent aria-describedby={undefined}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {!hideTrigger && (
+        <DialogTrigger asChild>
+          <Button
+            variant="outline"
+            size="icon"
+            className="rounded-2xl bg-black/25 hover:bg-white/10"
+            aria-label="About AIOSources"
+            title="About AIOSources"
+          >
+            <InfoIcon aria-hidden="true" />
+          </Button>
+        </DialogTrigger>
+      )}
+      <DialogContent
+        aria-describedby={undefined}
+        onCloseAutoFocus={
+          hideTrigger && returnFocusRef
+            ? (event) => {
+                event.preventDefault()
+                returnFocusRef.current?.focus({ preventScroll: true })
+              }
+            : undefined
+        }
+      >
         <DialogHeader>
           <DialogTitle className="flex min-w-0 items-center gap-2">
             <DatabaseIcon size={24} className="shrink-0 text-primary" aria-hidden="true" />
@@ -111,7 +158,7 @@ export function AboutDialog() {
           Use sources you are authorized to access and content you are entitled to use and share.
           Source definitions and service accounts are configured by you.
         </p>
-        <section aria-label="Credits" className="space-y-3 border-t pt-4">
+        <section aria-label="Credits" className="space-y-3 border-t border-white/[0.06] pt-4">
           <div className="space-y-1.5">
             <p className="text-sm leading-6 text-muted-foreground">
               Film and series information and posters:{' '}

@@ -355,26 +355,24 @@ export function NetworkRoutingPage() {
                   overridden below. System connection preserves existing system proxy settings.
                 </InfoTip>
               </div>
-              <div className="max-w-xl">
-                <ConnectionSelect
-                  id="network-default"
-                  label="Outgoing connections"
-                  value={settings.default}
-                  settings={settings}
-                  disabled={save.isPending}
-                  onChange={(value) => {
-                    save.reset()
-                    setDraft({ ...settings, default: value })
-                  }}
-                />
-              </div>
+              <ConnectionSelect
+                id="network-default"
+                label="Outgoing connections"
+                value={settings.default}
+                settings={settings}
+                disabled={save.isPending}
+                onChange={(value) => {
+                  save.reset()
+                  setDraft({ ...settings, default: value })
+                }}
+              />
             </section>
             <section className="section-card">
               <h2 className="section-title">Sources</h2>
               {providers.isPending ? (
                 <Loading label="Loading sources" />
               ) : sources.length ? (
-                <div className="grid gap-5 md:grid-cols-2">
+                <div className="form-grid">
                   {sources.map((source) => (
                     <ConnectionSelect
                       key={source.id}
@@ -398,7 +396,7 @@ export function NetworkRoutingPage() {
             </section>
             <section className="section-card">
               <h2 className="section-title">Metadata</h2>
-              <div className="grid gap-5 md:grid-cols-2">
+              <div className="form-grid">
                 {metadataRoutingTargets.map(([target, label]) => (
                   <ConnectionSelect
                     key={target}
@@ -422,7 +420,7 @@ export function NetworkRoutingPage() {
                   when using MediaFlow. Stremio playback links are opened by your player.
                 </InfoTip>
               </div>
-              <div className="grid gap-5 md:grid-cols-2">
+              <div className="form-grid">
                 {[
                   ...debridProviders.map((provider) => [`debrid:${provider.id}`, provider.name]),
                   ['downloads', 'Browser downloads'],
@@ -447,17 +445,15 @@ export function NetworkRoutingPage() {
             </section>
             <section className="section-card">
               <h2 className="section-title">Alerts & notifications</h2>
-              <div className="grid gap-5 md:grid-cols-2">
-                <ConnectionSelect
-                  id="network-notifications"
-                  label="Notification channels"
-                  value={settings.overrides.notifications ?? ''}
-                  settings={settings}
-                  inherit="Use default connection"
-                  disabled={save.isPending}
-                  onChange={(value) => route('notifications', value)}
-                />
-              </div>
+              <ConnectionSelect
+                id="network-notifications"
+                label="Notification channels"
+                value={settings.overrides.notifications ?? ''}
+                settings={settings}
+                inherit="Use default connection"
+                disabled={save.isPending}
+                onChange={(value) => route('notifications', value)}
+              />
             </section>
             {settings.proxies.some((proxy) => !proxy.enabled && proxyInUse(settings, proxy.id)) && (
               <p role="status" className="notice notice-warning">

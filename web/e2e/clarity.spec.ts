@@ -7,7 +7,6 @@ test('navigation waits for an explicit save to finish without offering to discar
 }) => {
   await page.goto('/import-settings')
   await openDisclosure(page, 'Import execution')
-  await openDisclosure(page, 'Concurrency')
   const workers = page.getByLabel('Simultaneous imports', { exact: true })
   await workers.fill('2')
   let release!: () => void
@@ -109,7 +108,6 @@ test('unsaved forms survive navigation, browser Back and reload until explicitly
   await page.getByRole('tab', { name: 'Settings', exact: true }).click()
   await expect.poll(() => page.evaluate(() => history.state.idx)).toBe(beforeSettings + 1)
   await openDisclosure(page, 'Import execution')
-  await openDisclosure(page, 'Concurrency')
   const workers = page.getByLabel('Simultaneous imports', { exact: true })
   await workers.fill('7')
   await page.evaluate(() => history.back())
@@ -143,11 +141,9 @@ test('unsaved forms survive navigation, browser Back and reload until explicitly
     .click()
   await page.getByRole('tab', { name: 'Settings', exact: true }).click()
   await openDisclosure(page, 'Import execution')
-  await openDisclosure(page, 'Concurrency')
   await expect(workers).toHaveValue(String(persisted.settings.workers))
-  // Each optional group owns its save and keeps its draft when folded.
-  await expect(page.locator('#import-execution-settings details')).toHaveCount(4)
-  await openDisclosure(page, 'Quota handling')
+  // Each group inside Import execution owns its save without nested disclosures.
+  await expect(page.locator('#import-execution-settings details')).toHaveCount(0)
   const retries = page.getByLabel('Automatic retries after HTTP 429', { exact: true })
   await retries.fill('11')
   await expect(retries).toBeVisible()
@@ -341,11 +337,6 @@ SELECT run_id,provider_id,'synthetic-error',id,0,''::bytea,content_type,'{"title
     await expect(page).toHaveURL(/\/sources\/indexers\/torrents\/history\/raw\/\d+$/)
     await expect(page.getByRole('heading', { name: /^Processed record #\d+$/ })).toBeVisible()
     await expect(page.getByText('Original content not retained.', { exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'About Original content', exact: true }).click()
-    await expect(
-      page.getByRole('dialog', { name: 'About Original content', exact: true }),
-    ).toContainText('Imported fields, processing results and collection checkpoints are preserved.')
-    await page.keyboard.press('Escape')
     await expect(page.getByRole('button', { name: 'Download original', exact: true })).toHaveCount(
       0,
     )

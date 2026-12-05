@@ -44,7 +44,7 @@ export function TorrentSearchForm({
   return (
     <form
       ref={form}
-      className="space-y-4 rounded-md border border-border p-4"
+      className="filter-panel space-y-4"
       aria-label="Files"
       onSubmit={(event) => {
         event.preventDefault()
@@ -133,8 +133,8 @@ export function TorrentSearchForm({
       </div>
 
       <Disclosure title="Filters">
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="field sm:col-span-2">
+        <div className="form-grid">
+          <div className="field">
             <Label htmlFor="torrent-sources">Sources</Label>
             <SourceMultiSelect
               id="torrent-sources"
@@ -143,7 +143,7 @@ export function TorrentSearchForm({
               onChange={setSelectedSources}
             />
           </div>
-          <div className="field sm:col-span-2">
+          <div className="field">
             <Label htmlFor="torrent-category">Category</Label>
             <Input
               id="torrent-category"
@@ -153,7 +153,7 @@ export function TorrentSearchForm({
             />
           </div>
           {rangeFields.map(([key, label, placeholder]) => (
-            <div className="field xl:col-span-2" key={key}>
+            <div className="field" key={key}>
               <Label htmlFor={`torrent-${key}`}>{label}</Label>
               <Input
                 id={`torrent-${key}`}
@@ -174,7 +174,7 @@ export function TorrentSearchForm({
             const timestamp = value ? new Date(value) : undefined
             const valid = timestamp && !Number.isNaN(timestamp.getTime())
             return (
-              <div className="field sm:col-span-2" key={key}>
+              <div className="field" key={key}>
                 <Label htmlFor={`torrent-${key}`}>
                   {key === 'published_after' ? 'Published after' : 'Published before'} ({dateZone})
                 </Label>

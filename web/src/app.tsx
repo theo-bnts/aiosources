@@ -13,8 +13,13 @@ import {
   navigationSections,
   publicNavigationGroups,
 } from '@/components/navigation-config'
-import { SettingsSearch } from '@/components/settings-search'
+import { SettingsSearch, SettingsSearchTrigger } from '@/components/settings-search'
 import { SettingsDestination } from '@/components/settings-destination'
+import {
+  InterfacePreferences,
+  InterfacePreferencesTrigger,
+} from '@/components/interface-preferences'
+import { AboutDialog, AboutDialogTrigger } from '@/components/about-dialog'
 import {
   Suspense,
   useEffect,
@@ -23,6 +28,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link, Outlet, useLocation, Navigate } from 'react-router-dom'
@@ -379,6 +385,14 @@ export function AppShell({
     ])
   })
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [prefsOpen, setPrefsOpen] = useState(false)
+  const [aboutOpen, setAboutOpen] = useState(false)
+  const searchTriggerRef = useRef<HTMLButtonElement>(null)
+  const aboutTriggerRef = useRef<HTMLButtonElement>(null)
+  const prefsTriggerRef = useRef<HTMLButtonElement>(null)
+  const mobileNavTriggerRef = useRef<HTMLButtonElement>(null)
+  const dialogReturnFocusRef = useRef<HTMLButtonElement | null>(null)
   const mainRef = useRef<HTMLElement>(null)
   const shellRef = useRef<HTMLDivElement>(null)
   const headerRef = useRef<HTMLElement>(null)
@@ -387,17 +401,87 @@ export function AppShell({
     const shell = shellRef.current
     if (!header || !shell) return
     const measure = () => {
-      const top = parseFloat(getComputedStyle(header).top) || 0
-      shell.style.setProperty(
-        '--app-header-height',
-        `${header.getBoundingClientRect().height + top}px`,
-      )
+      const visible = header.offsetHeight > 0
+      const top = visible ? parseFloat(getComputedStyle(header).top) || 0 : 0
+      const value = visible ? `${header.offsetHeight + top}px` : '0px'
+      shell.style.setProperty('--app-header-height', value)
+      document.documentElement.style.setProperty('--app-header-height', value)
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(header)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      document.documentElement.style.removeProperty('--app-header-height')
+    }
   }, [])
+  useEffect(() => {
+    const root = document.documentElement
+    let lastY = Math.max(0, window.scrollY)
+    let deltaAccum = 0
+    let collapsed = false
+
+    const setCollapsed = (next: boolean) => {
+      if (collapsed === next) return
+      collapsed = next
+      if (next) root.dataset.headerCollapsed = 'true'
+      else delete root.dataset.headerCollapsed
+    }
+
+    const headerLockedOpen = () => {
+      if (mobileOpen) return true
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return true
+      const active = document.activeElement
+      return Boolean(
+        active instanceof Element && active.closest('[data-app-header], [data-header-actions]'),
+      )
+    }
+
+    const onScroll = () => {
+      const y = Math.max(0, window.scrollY)
+      const delta = y - lastY
+      lastY = y
+
+      if (y <= 16 || headerLockedOpen()) {
+        deltaAccum = 0
+        setCollapsed(false)
+        return
+      }
+
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight
+      if (delta > 0 && y < maxScroll - 2) {
+        deltaAccum = deltaAccum < 0 ? delta : deltaAccum + delta
+        const headerHeight = headerRef.current?.offsetHeight ?? 64
+        if (y > Math.max(56, headerHeight) && deltaAccum > 24) {
+          setCollapsed(true)
+        }
+      } else if (delta < 0) {
+        deltaAccum = deltaAccum > 0 ? delta : deltaAccum + delta
+        if (deltaAccum < -10) {
+          setCollapsed(false)
+        }
+      }
+    }
+
+    const onFocusIn = (event: FocusEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('[data-app-header], [data-header-actions]')
+      ) {
+        deltaAccum = 0
+        setCollapsed(false)
+      }
+    }
+
+    if (mobileOpen) setCollapsed(false)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    document.addEventListener('focusin', onFocusIn)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      document.removeEventListener('focusin', onFocusIn)
+      delete root.dataset.headerCollapsed
+    }
+  }, [mobileOpen, location.pathname])
   const previousPath = useRef(location.pathname)
   const focusMainOnClose = useRef(false)
   useLayoutEffect(() => {
@@ -469,39 +553,74 @@ export function AppShell({
       <DatabaseIcon
         size={24}
         aria-hidden="true"
-        className="shrink-0 text-primary drop-shadow-[0_0_12px_rgba(135,202,188,0.25)]"
+        className="shrink-0 text-primary drop-shadow-[0_0_12px_rgb(var(--accent-glow)/0.3)]"
       />
       <span className="text-2xl leading-none font-semibold tracking-tight">AIOSources</span>
     </>
   )
-  const footer =
-    publicMode && !trustedMode ? (
-      <div className="shrink-0 space-y-2 p-3">
-        <Button variant="outline" className="w-full" asChild>
-          <Link to={authenticated ? routes.sources.indexers.torrents.statistics : routes.login}>
-            {authenticated ? (
-              <ShieldCheckIcon aria-hidden="true" />
-            ) : (
-              <SignInIcon aria-hidden="true" />
-            )}
-            {authenticated ? 'Administration' : 'Login'}
-          </Link>
-        </Button>
+  const openFromNavigation = (
+    openDialog: () => void,
+    desktopTrigger: RefObject<HTMLButtonElement | null>,
+    fromDrawer: boolean,
+  ) => {
+    dialogReturnFocusRef.current = fromDrawer ? mobileNavTriggerRef.current : desktopTrigger.current
+    if (fromDrawer) {
+      focusMainOnClose.current = false
+      setMobileOpen(false)
+    }
+    openDialog()
+  }
+  const renderFooter = (fromDrawer: boolean) => (
+    <div className="shrink-0 space-y-2 p-3">
+      {!(publicMode && !trustedMode) && <ErrorNotice error={logout.error} scope="action" />}
+      <SettingsSearchTrigger
+        ref={fromDrawer ? undefined : searchTriggerRef}
+        onClick={() => openFromNavigation(() => setSearchOpen(true), searchTriggerRef, fromDrawer)}
+      />
+      <div className="grid grid-cols-3 gap-2">
+        <AboutDialogTrigger
+          ref={fromDrawer ? undefined : aboutTriggerRef}
+          className="w-full"
+          onClick={() => openFromNavigation(() => setAboutOpen(true), aboutTriggerRef, fromDrawer)}
+        />
+        <InterfacePreferencesTrigger
+          ref={fromDrawer ? undefined : prefsTriggerRef}
+          className="w-full"
+          onClick={() => openFromNavigation(() => setPrefsOpen(true), prefsTriggerRef, fromDrawer)}
+        />
+        {publicMode && !trustedMode ? (
+          <Button
+            variant="outline"
+            size="icon"
+            className="w-full rounded-2xl bg-black/25 hover:bg-white/10"
+            aria-label={authenticated ? 'Administration' : 'Login'}
+            title={authenticated ? 'Administration' : 'Login'}
+            asChild
+          >
+            <Link to={authenticated ? routes.sources.indexers.torrents.statistics : routes.login}>
+              {authenticated ? (
+                <ShieldCheckIcon aria-hidden="true" />
+              ) : (
+                <SignInIcon aria-hidden="true" />
+              )}
+            </Link>
+          </Button>
+        ) : (
+          <Button
+            variant="warning"
+            size="icon"
+            className="w-full"
+            disabled={logout.isPending}
+            aria-label={logout.isPending ? 'Signing out…' : 'Sign out'}
+            title={logout.isPending ? 'Signing out…' : 'Sign out'}
+            onClick={() => discard(() => logout.mutate())}
+          >
+            <SignOutIcon aria-hidden="true" />
+          </Button>
+        )}
       </div>
-    ) : (
-      <div className="shrink-0 space-y-3 p-3">
-        <ErrorNotice error={logout.error} scope="action" />
-        <Button
-          variant="warning"
-          className="w-full justify-center"
-          disabled={logout.isPending}
-          onClick={() => discard(() => logout.mutate())}
-        >
-          <SignOutIcon aria-hidden="true" />
-          {logout.isPending ? 'Signing out…' : 'Sign out'}
-        </Button>
-      </div>
-    )
+    </div>
+  )
   const isPageRoot = location.pathname !== activeItem?.to
   const headerVisibility = useMemo(
     () => ({ title: isPageRoot, description: isPageRoot }),
@@ -518,99 +637,46 @@ export function AppShell({
       <div ref={shellRef} data-app-shell className="min-h-dvh">
         <a
           href="#main-content"
-          className="fixed left-[calc(1rem+var(--safe-left))] top-[calc(0.75rem+var(--safe-top))] z-100 -translate-y-40 rounded-md bg-primary px-4 py-2 text-primary-foreground focus:translate-y-0"
+          className="fixed left-[calc(1rem+var(--safe-left))] top-[calc(0.75rem+var(--safe-top))] z-100 -translate-y-40 rounded-2xl bg-primary px-4 py-2 text-primary-foreground focus:translate-y-0"
         >
           Skip to content
         </a>
-        <aside className="glass-chrome fixed top-[calc(0.75rem+var(--safe-top))] bottom-[calc(0.75rem+var(--safe-bottom))] left-[calc(0.75rem+var(--safe-left))] z-30 hidden w-60 flex-col overflow-hidden rounded-2xl border lg:flex">
-          <div className="flex h-16 shrink-0 items-center gap-3 border-b border-white/10 px-5">
-            {branding}
-          </div>
+        <aside className="glass-chrome fixed top-[calc(0.75rem+var(--safe-top))] bottom-[calc(0.75rem+var(--safe-bottom))] left-[calc(0.75rem+var(--safe-left))] z-30 hidden w-60 flex-col overflow-hidden rounded-2xl backdrop-blur-md lg:flex">
+          <div className="flex h-16 shrink-0 items-center gap-3 px-5">{branding}</div>
           <AppNavigation {...navigationProps} />
-          {footer}
+          {renderFooter(false)}
         </aside>
-        <div className="pt-[calc(0.75rem+var(--safe-top))] pb-(--safe-bottom) pl-(--safe-left) pr-(--safe-right) lg:pl-[calc(15rem+var(--shell-gap)+var(--safe-left))]">
+        <div className="pt-[calc(0.75rem+var(--safe-top))] pb-(--safe-bottom) pl-(--safe-left) pr-(--safe-right) lg:pt-(--safe-top) lg:pl-[calc(15rem+var(--shell-gap)+var(--safe-left))]">
           <header
             ref={headerRef}
-            className="glass-chrome sticky top-[calc(0.75rem+var(--safe-top))] z-(--layer-header) mx-3 flex min-h-16 flex-wrap items-center justify-between gap-3 rounded-2xl border px-3 py-3 backdrop-blur-md md:pl-5 md:pr-4 lg:pr-[calc(1rem+var(--header-actions-width)+0.75rem)]"
+            data-app-header
+            className="glass-chrome sticky top-[calc(0.75rem+var(--safe-top))] z-(--layer-header) mx-4 inline-flex items-center gap-2.5 rounded-2xl pr-4 backdrop-blur-md lg:hidden"
           >
-            <div className="flex min-w-0 flex-1 items-start gap-2.5 pr-[calc(var(--header-actions-width)+0.75rem)] sm:gap-3 lg:items-center lg:pr-0">
-              <DialogTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="rounded-lg lg:hidden"
-                  aria-label="Open navigation"
-                  aria-controls="mobile-navigation"
-                >
-                  <ListIcon aria-hidden="true" />
-                </Button>
-              </DialogTrigger>
-              <nav
-                aria-label="Breadcrumb"
-                className="min-w-0 space-y-1 text-xs text-muted-foreground"
+            <DialogTrigger asChild>
+              <Button
+                ref={mobileNavTriggerRef}
+                variant="ghost"
+                size="icon"
+                className="rounded-2xl"
+                aria-label="Open navigation"
+                aria-controls="mobile-navigation"
               >
-                <ol className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  {activeGroup && !activeGroup.standalone && (
-                    <li className="flex items-center gap-3">
-                      {activeGroup.label}
-                      <span aria-hidden="true" className="text-border">
-                        /
-                      </span>
-                    </li>
-                  )}
-                  {activeSections.map((section) => (
-                    <li key={section.to} className="flex items-center gap-3">
-                      {section.label}
-                      <span aria-hidden="true" className="text-border">
-                        /
-                      </span>
-                    </li>
-                  ))}
-                  <li aria-current="page" className="text-foreground">
-                    <h1
-                      className="text-sm font-medium"
-                      aria-describedby={activeItem ? 'page-description' : undefined}
-                    >
-                      {activeItem?.label ?? 'AIOSources'}
-                    </h1>
-                  </li>
-                </ol>
-                {activeItem && (
-                  <p id="page-description" className="text-xs leading-4">
-                    {activeItem.description}
-                  </p>
-                )}
-              </nav>
-            </div>
-            <div className="order-last w-full basis-full lg:order-none lg:w-auto lg:basis-auto">
-              <SettingsSearch
-                trusted={trustedMode}
-                visibility={{
-                  admin: !publicMode,
-                  debrid: Boolean(publicInfo.data && hasVisitorDebridTab(publicInfo.data)),
-                  trending: publicInfo.data?.trending_enabled,
-                  search: publicInfo.data?.search_enabled,
-                  stremio: Boolean(
-                    publicInfo.data?.stremio_enabled &&
-                    (publicInfo.data.use_instance_debrid || visitorCredential?.services.length),
-                  ),
-                  torznab: publicInfo.data?.torznab_enabled,
-                  catalog: publicInfo.data?.catalog_enabled,
-                  catalogEntities: publicInfo.data?.catalog_entities,
-                  sources: Boolean(publicInfo.data?.sources),
-                  announces: Boolean(
-                    publicInfo.data && hasVisitorPersonalAnnounces(publicInfo.data),
-                  ),
-                  services:
-                    publicInfo.data && hasVisitorPersonalDebrid(publicInfo.data)
-                      ? publicInfo.data.providers.map((service) => service.id)
-                      : [],
-                }}
+                <ListIcon aria-hidden="true" />
+              </Button>
+            </DialogTrigger>
+            <div className="flex items-center gap-2">
+              <DatabaseIcon
+                size={19}
+                aria-hidden="true"
+                className="shrink-0 text-primary drop-shadow-[0_0_10px_rgb(var(--accent-glow)/0.3)]"
               />
+              <span className="text-base leading-none font-semibold tracking-tight">
+                AIOSources
+              </span>
             </div>
           </header>
           <main id="main-content" ref={mainRef} tabIndex={-1} className="outline-none">
+            <h1 className="sr-only">{activeItem?.label ?? 'AIOSources'}</h1>
             <PageHeadingLevel.Provider value={2}>
               <PageHeaderVisibility.Provider value={headerVisibility}>
                 <Suspense
@@ -628,12 +694,58 @@ export function AppShell({
             </PageHeadingLevel.Provider>
           </main>
           <SettingsDestination />
+          <SettingsSearch
+            open={searchOpen}
+            onOpenChange={(open) => {
+              if (open) {
+                dialogReturnFocusRef.current =
+                  searchTriggerRef.current && searchTriggerRef.current.offsetParent !== null
+                    ? searchTriggerRef.current
+                    : mobileNavTriggerRef.current
+              }
+              setSearchOpen(open)
+            }}
+            hideTrigger
+            returnFocusRef={dialogReturnFocusRef}
+            trusted={trustedMode}
+            visibility={{
+              admin: !publicMode,
+              debrid: Boolean(publicInfo.data && hasVisitorDebridTab(publicInfo.data)),
+              trending: publicInfo.data?.trending_enabled,
+              search: publicInfo.data?.search_enabled,
+              stremio: Boolean(
+                publicInfo.data?.stremio_enabled &&
+                (publicInfo.data.use_instance_debrid || visitorCredential?.services.length),
+              ),
+              torznab: publicInfo.data?.torznab_enabled,
+              catalog: publicInfo.data?.catalog_enabled,
+              catalogEntities: publicInfo.data?.catalog_entities,
+              sources: Boolean(publicInfo.data?.sources),
+              announces: Boolean(publicInfo.data && hasVisitorPersonalAnnounces(publicInfo.data)),
+              services:
+                publicInfo.data && hasVisitorPersonalDebrid(publicInfo.data)
+                  ? publicInfo.data.providers.map((service) => service.id)
+                  : [],
+            }}
+          />
+          <InterfacePreferences
+            open={prefsOpen}
+            onOpenChange={setPrefsOpen}
+            hideTrigger
+            returnFocusRef={dialogReturnFocusRef}
+          />
+          <AboutDialog
+            open={aboutOpen}
+            onOpenChange={setAboutOpen}
+            hideTrigger
+            returnFocusRef={dialogReturnFocusRef}
+          />
         </div>
         <DialogContent
           id="mobile-navigation"
           aria-describedby={undefined}
           showCloseButton={false}
-          className="top-[calc(0.75rem+var(--safe-top))] bottom-[calc(0.75rem+var(--safe-bottom))] left-[calc(0.75rem+var(--safe-left))] flex h-[calc(100dvh-1.5rem-var(--safe-top)-var(--safe-bottom))] max-h-[calc(100dvh-1.5rem-var(--safe-top)-var(--safe-bottom))] w-80 max-w-[calc(100%-1.5rem-var(--safe-left)-var(--safe-right))] translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl border border-white/12 bg-chrome/78 p-0 shadow-[0_22px_50px_-16px_rgb(0_0_0/0.78),inset_0_1px_0_rgb(255_255_255/0.12)] backdrop-blur-md data-[state=closed]:animate-none data-[state=open]:animate-none sm:max-w-80"
+          className="glass-chrome top-[calc(0.75rem+var(--safe-top))] bottom-[calc(0.75rem+var(--safe-bottom))] left-[calc(0.75rem+var(--safe-left))] flex h-[calc(100dvh-1.5rem-var(--safe-top)-var(--safe-bottom))] max-h-[calc(100dvh-1.5rem-var(--safe-top)-var(--safe-bottom))] w-80 max-w-[calc(100%-1.5rem-var(--safe-left)-var(--safe-right))] translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl p-0 backdrop-blur-xl data-[state=closed]:animate-none data-[state=open]:animate-none sm:max-w-80"
           onCloseAutoFocus={(event) => {
             if (focusMainOnClose.current) {
               event.preventDefault()
@@ -643,13 +755,13 @@ export function AppShell({
           }}
         >
           <DialogTitle className="sr-only">Main navigation</DialogTitle>
-          <div className="flex h-16 shrink-0 items-center gap-3 border-b border-white/10 px-5">
+          <div className="flex h-16 shrink-0 items-center gap-3 px-5">
             {branding}
             <DialogClose asChild>
               <Button
                 variant="ghost"
                 size="icon"
-                className="ml-auto shrink-0 rounded-lg"
+                className="ml-auto shrink-0 rounded-2xl"
                 aria-label="Close navigation"
               >
                 <XIcon aria-hidden="true" />
@@ -663,7 +775,7 @@ export function AppShell({
               setMobileOpen(false)
             }}
           />
-          {footer}
+          {renderFooter(true)}
         </DialogContent>
       </div>
     </Dialog>

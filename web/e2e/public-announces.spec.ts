@@ -118,7 +118,9 @@ test('visitor announce fields are opt-in, use source names and clear personal in
     expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     )
-    await expect(visitor.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible()
+    await expect(
+      visitor.getByRole('button', { name: 'Open navigation', exact: true }),
+    ).toBeVisible()
     await visitor.screenshot({ path: testInfo.outputPath('public-mobile.png'), fullPage: true })
   } finally {
     await context.close()

@@ -67,7 +67,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
                   })
                 }
               }}
-              className="relative rounded-md bg-card outline-none"
+              className="relative rounded-2xl bg-popover shadow-chrome outline-none"
             >
               <ErrorNotice
                 error={issue.error}
@@ -102,7 +102,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
                   if (!open)
                     setMessages((current) => current.filter((item) => item.id !== notice.id))
                 }}
-                className="relative flex items-start gap-3 rounded-md border bg-card p-4 pr-12 text-card-foreground shadow-sm outline-none"
+                className="relative flex items-start gap-3 rounded-2xl bg-popover p-4 pr-12 text-card-foreground shadow-chrome outline-none"
               >
                 <Icon
                   aria-hidden="true"

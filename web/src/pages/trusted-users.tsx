@@ -231,13 +231,13 @@ function UserEditor({
           </div>
         </DialogHeader>
         <form
-          className="space-y-5"
+          className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault()
             void save(event.currentTarget)
           }}
         >
-          <fieldset className="min-w-0 space-y-5" disabled={pending}>
+          <fieldset className="min-w-0 space-y-4" disabled={pending}>
             <div className="field">
               <Label htmlFor="trusted-email">Email</Label>
               <Input

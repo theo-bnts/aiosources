@@ -291,9 +291,6 @@ test('public and trusted trending use the dedicated Trending permission under Br
     await expect(
       visitor.getByRole('heading', { name: 'Trending', exact: true, level: 1 }),
     ).toBeVisible()
-    await expect(
-      visitor.getByRole('navigation', { name: 'Breadcrumb', exact: true }).getByRole('listitem'),
-    ).toHaveText(['Browse/', 'Trending'])
     await expect(nav.getByRole('link')).toHaveText(['Trending'])
     await expect(nav.locator('a[aria-current="page"]')).toHaveText('Trending')
 

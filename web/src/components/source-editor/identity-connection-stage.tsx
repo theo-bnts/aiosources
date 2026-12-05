@@ -61,21 +61,16 @@ export function IdentitySettings({ sourceID }: { sourceID?: string }) {
           choices={['torznab', 'html', jsonAdapter]}
           labels={{ json: 'JSON', http_json: 'JSON', torznab: 'Torznab', html: 'HTML website' }}
         />
-        <BooleanField
-          path={['enabled']}
-          label="Source enabled"
-          required
-          help="Allows manual and scheduled runs. Saving does not start collection."
-        />
       </FieldGrid>
+      <BooleanField
+        path={['enabled']}
+        label="Source enabled"
+        required
+        help="Allows manual and scheduled runs. Saving does not start collection."
+      />
       <SourceHTMLCompatibility />
       <OptionalSection title="Definition format">
-        <JSONField
-          path={['version']}
-          label="Definition version"
-          integer
-          help="Current definition version: 1."
-        />
+        <JSONField path={['version']} label="Definition version" integer />
       </OptionalSection>
     </FieldSection>
   )
@@ -298,11 +293,7 @@ export function ConnectionSettings() {
               help="Use separate requests when the source limits each category independently."
             />
           </FieldGrid>
-          <TextField
-            path={['search', 'query']}
-            label="Search query"
-            help="Optional title filter sent to this source."
-          />
+          <TextField path={['search', 'query']} label="Search query" />
           <TorznabCategoryPicker
             fallback={
               <ArrayField

@@ -67,25 +67,21 @@ export function ConnectionFilterFields({
 }) {
   return (
     <div className="space-y-4">
-      <MediaTypeFilter
-        id={`${id}-media`}
-        value={media}
-        options={mediaOptions}
-        onChange={onMediaChange}
-      />
-      {(showSources || sources.length > 0) && (
-        <SourceFilter
-          id={`${id}-sources`}
-          value={sourceIDs}
-          sources={sources}
-          onChange={onSourcesChange}
+      <div className="form-grid">
+        <MediaTypeFilter
+          id={`${id}-media`}
+          value={media}
+          options={mediaOptions}
+          onChange={onMediaChange}
         />
-      )}
-      <div className="grid gap-4 sm:grid-cols-2 sm:items-end">
-        <div className="flex min-h-(--control-height) items-center justify-between gap-3">
-          <Label htmlFor={`${id}-cached`}>Cached results only</Label>
-          <Switch id={`${id}-cached`} checked={cachedOnly} onCheckedChange={onCachedChange} />
-        </div>
+        {(showSources || sources.length > 0) && (
+          <SourceFilter
+            id={`${id}-sources`}
+            value={sourceIDs}
+            sources={sources}
+            onChange={onSourcesChange}
+          />
+        )}
         {services.length > 0 && (
           <div className="field">
             <Label htmlFor={`${id}-services`} help={serviceHelp}>
@@ -101,6 +97,10 @@ export function ConnectionFilterFields({
             />
           </div>
         )}
+      </div>
+      <div className="switch-row">
+        <Label htmlFor={`${id}-cached`}>Cached results only</Label>
+        <Switch id={`${id}-cached`} checked={cachedOnly} onCheckedChange={onCachedChange} />
       </div>
     </div>
   )

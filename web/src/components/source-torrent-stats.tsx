@@ -47,18 +47,18 @@ export function SourceTorrentStats({
     )
   return (
     <div className="min-w-52 space-y-3">
-      <dl className="grid grid-cols-2 gap-x-5 gap-y-2 text-sm">
+      <dl className="grid grid-cols-2 gap-x-5 gap-y-3 text-sm">
         <div className="col-span-2">
           <dt className="text-muted-foreground">Imported torrents</dt>
-          <dd className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <dd className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <Link
-              className="data-link font-medium tabular-nums"
+              className="data-link text-xl font-semibold tabular-nums"
               to={`${filesExplorerPath}?${params({ provider: counts.provider_id })}`}
               aria-label={`View ${number(counts.imported)} imported torrents from ${source}`}
             >
               {number(counts.imported)}
               {totals && (
-                <span className="font-normal">
+                <span className="text-sm font-normal">
                   {' '}
                   ({percentage(counts.imported, totals.imported)})
                 </span>
@@ -72,9 +72,6 @@ export function SourceTorrentStats({
               >
                 · {bytes(counts.storage.bytes)} estimated
               </Link>
-            )}
-            {!counts.storage && (
-              <span className="text-xs text-muted-foreground">· Size not yet estimated</span>
             )}
           </dd>
         </div>

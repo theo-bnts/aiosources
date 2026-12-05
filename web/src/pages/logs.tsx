@@ -74,7 +74,7 @@ export function LogsPage() {
     <div className="page">
       <form
         key={`${filterKey}:${clearVersion}`}
-        className="space-y-4 rounded-md border border-border p-4"
+        className="filter-panel space-y-4"
         onSubmit={(event) => {
           event.preventDefault()
           const form = new FormData(event.currentTarget)
@@ -212,7 +212,6 @@ export function LogsPage() {
             />
           </div>
         </div>
-        <p className="help">Date filters use {dateZone}.</p>
         <ErrorNotice error={filterError} />
       </form>
       <ErrorNotice error={providers.error} retry={() => void providers.refetch()} />
@@ -329,7 +328,7 @@ export function LogsPage() {
               {inspecting?.kind} · {date(inspecting?.created_at)}.
             </DialogDescription>
           </DialogHeader>
-          <pre className="max-h-96 overflow-auto rounded-md border border-border bg-muted p-4 font-mono text-xs whitespace-pre-wrap break-words">
+          <pre className="max-h-96 overflow-auto rounded-2xl bg-black/32 p-4 font-mono text-xs whitespace-pre-wrap break-words">
             {JSON.stringify(inspecting?.data, null, 2)}
           </pre>
         </DialogContent>

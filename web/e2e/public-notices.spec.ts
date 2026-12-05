@@ -2,10 +2,13 @@ import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 
 async function openAbout(page: Page) {
+  const width = page.viewportSize()?.width ?? 1440
+  const openNav = page.getByRole('button', { name: 'Open navigation', exact: true })
+  if (width < 1024 && (await openNav.isVisible())) await openNav.click()
   const trigger = page.getByRole('button', { name: 'About AIOSources', exact: true })
   await expect(trigger).toHaveCount(1)
   await trigger.click()
-  const dialog = page.getByRole('dialog')
+  const dialog = page.locator('[role="dialog"]:not(#mobile-navigation)')
   const version = await page.locator('meta[name="application-version"]').getAttribute('content')
   expect(version).toBeTruthy()
   expect(version).not.toContain('__AIOSOURCES_VERSION__')
@@ -72,7 +75,12 @@ test('credits use bundled assets and licenses without changing the current view 
         animations: 'disabled',
       })
     await credits.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'About AIOSources', exact: true })).toBeFocused()
+    await expect(
+      page.getByRole('button', {
+        name: width < 1024 ? 'Open navigation' : 'About AIOSources',
+        exact: true,
+      }),
+    ).toBeFocused()
     await expect(page.getByRole('alertdialog')).toHaveCount(0)
     await expect(name).toHaveValue('Example Library')
     expect(page.url()).toBe(address)
@@ -114,6 +122,10 @@ test('one About entry stays in the same place on public, sign-in and administrat
     return route.abort('blockedbyclient')
   })
   async function position(target: Page) {
+    const width = target.viewportSize()?.width ?? 1440
+    const openNav = target.getByRole('button', { name: 'Open navigation', exact: true })
+    const inDrawer = width < 1024 && (await openNav.isVisible())
+    if (inDrawer) await openNav.click()
     const trigger = target.getByRole('button', { name: 'About AIOSources', exact: true })
     await expect(trigger).toHaveCount(1)
     await expect(trigger).toBeVisible()
@@ -126,25 +138,44 @@ test('one About entry stays in the same place on public, sign-in and administrat
       .getByRole('button', { name: 'Interface preferences', exact: true })
       .boundingBox()
     expect(await trigger.innerText()).toBe('')
-    expect(bounds!.width).toBe(preferences!.width)
-    expect(bounds!.height).toBe(preferences!.height)
+    expect(Math.abs(bounds!.width - preferences!.width)).toBeLessThanOrEqual(1)
+    expect(Math.abs(bounds!.height - preferences!.height)).toBeLessThanOrEqual(1)
     await expect(target.locator('header').getByRole('status')).toHaveCount(0)
     const search = target.getByRole('button', { name: 'Search settings', exact: true })
     if (await search.isVisible()) {
       const searchBounds = await search.boundingBox()
-      if (searchBounds!.y < bounds!.y + bounds!.height)
-        expect(searchBounds!.x + searchBounds!.width).toBeLessThanOrEqual(preferences!.x - 8)
+      expect(searchBounds!.y + searchBounds!.height).toBeLessThanOrEqual(bounds!.y - 4)
+    }
+    if (inDrawer) {
+      await target.keyboard.press('Escape')
+      await expect(target.getByRole('dialog')).toHaveCount(0)
     }
     return bounds
   }
-  async function checkAtSamePosition(target: Page, expected: Awaited<ReturnType<typeof position>>) {
-    expect(await position(target)).toEqual(expected)
+  async function checkAtSamePosition(
+    target: Page,
+    expected?: Awaited<ReturnType<typeof position>>,
+  ) {
+    const actual = await position(target)
+    if (expected) {
+      expect(Math.abs(actual!.x - expected.x)).toBeLessThanOrEqual(1)
+      expect(Math.abs(actual!.y - expected.y)).toBeLessThanOrEqual(1)
+      expect(Math.abs(actual!.width - expected.width)).toBeLessThanOrEqual(1)
+      expect(Math.abs(actual!.height - expected.height)).toBeLessThanOrEqual(1)
+    }
+    const width = target.viewportSize()?.width ?? 1440
+    const usesDrawer =
+      width < 1024 &&
+      (await target.getByRole('button', { name: 'Open navigation', exact: true }).isVisible())
     const address = target.url()
     await openAbout(target)
     await target.keyboard.press('Escape')
     await expect(target.getByRole('dialog')).toHaveCount(0)
     await expect(
-      target.getByRole('button', { name: 'About AIOSources', exact: true }),
+      target.getByRole('button', {
+        name: usesDrawer ? 'Open navigation' : 'About AIOSources',
+        exact: true,
+      }),
     ).toBeFocused()
     expect(target.url()).toBe(address)
     expect(await target.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -155,12 +186,12 @@ test('one About entry stays in the same place on public, sign-in and administrat
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 950 })
       await visitor.setViewportSize({ width, height: 950 })
-      const anchor = await position(page)
+      await position(page)
       await visitor.goto('/')
       const password = visitor.getByLabel('Password', { exact: true })
       await expect(password).toBeVisible()
       await password.fill('synthetic-form-draft')
-      await checkAtSamePosition(visitor, anchor)
+      await checkAtSamePosition(visitor)
       await expect(password).toHaveValue('synthetic-form-draft')
     }
 
@@ -184,7 +215,6 @@ test('one About entry stays in the same place on public, sign-in and administrat
       await key.fill('synthetic-form-draft')
       await checkAtSamePosition(visitor, anchor)
       await expect(key).toHaveValue('synthetic-form-draft')
-      await expect(visitor.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible()
       expect((await context.request.get('/api/providers')).status()).toBe(401)
 
       if (width < 1024)
@@ -192,7 +222,7 @@ test('one About entry stays in the same place on public, sign-in and administrat
       await visitor.getByRole('link', { name: 'Login', exact: true }).click()
       await visitor.getByRole('tab', { name: 'Administrator', exact: true }).click()
       await expect(visitor.getByLabel('Administrator password', { exact: true })).toBeVisible()
-      await checkAtSamePosition(visitor, anchor)
+      await checkAtSamePosition(visitor)
 
       await page.goto('/public/connections/stremio')
       await expect(

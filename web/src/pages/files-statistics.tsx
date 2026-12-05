@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Empty, ErrorNotice, Loading } from '@/components/common'
 import { useSourceTorrentStats } from '@/components/source-torrent-stats'
-import { Statistic } from '@/components/statistic'
+import { StatisticGroup, StatisticItem } from '@/components/statistic'
 import { Button } from '@/components/ui/button'
 import {
   Table,
@@ -49,31 +49,46 @@ export default function FilesStatisticsPage() {
       {(counts.isPending || providers.isPending) && <Loading label="Loading file statistics" />}
       {total !== undefined && providers.data && (
         <>
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <Statistic
-              className="col-span-2 sm:col-span-1"
-              label="Imported files"
-              value={total}
-              to={filesExplorerPath}
+          <div className="grid gap-4 md:grid-cols-2">
+            <StatisticGroup
+              title="Catalog"
               help="Each published record counts once per source. The same torrent can appear in multiple sources."
-            />
-            <Statistic label="From local sources" value={local} />
-            <Statistic label="From remote catalogs" value={remote} />
-          </dl>
+              columns={1}
+            >
+              <StatisticItem
+                label="Imported files"
+                value={total}
+                size="hero"
+                to={filesExplorerPath}
+              />
+            </StatisticGroup>
+            <StatisticGroup title="Origin" columns={2}>
+              <StatisticItem
+                label="Local sources"
+                value={local}
+                detail={total > 0 ? `(${percentage(local, total)})` : undefined}
+              />
+              <StatisticItem
+                label="Remote catalogs"
+                value={remote}
+                detail={total > 0 ? `(${percentage(remote, total)})` : undefined}
+              />
+            </StatisticGroup>
+          </div>
           {rows.length > 0 && (
             <section className="section-card" aria-labelledby="files-by-source">
               <h2 className="section-title" id="files-by-source">
                 Files by source
               </h2>
-              <div className="rounded-md border">
+              <div className="table-frame">
                 <Table aria-labelledby="files-by-source" className="table-fixed">
                   <TableHeader>
                     <TableRow>
                       <TableHead scope="col">Source</TableHead>
-                      <TableHead scope="col" className="w-24">
+                      <TableHead scope="col" className="w-28">
                         Files
                       </TableHead>
-                      <TableHead scope="col" className="w-20">
+                      <TableHead scope="col" className="w-24">
                         Share
                       </TableHead>
                     </TableRow>

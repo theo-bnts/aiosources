@@ -10,7 +10,7 @@ import {
 
 export const navigationStorageKey = 'aiosources.navigation.groups'
 const navigationLinkClassName =
-  'flex min-h-(--control-height) items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-[current=page]:bg-primary/10 aria-[current=page]:font-medium aria-[current=page]:text-primary'
+  'flex min-h-(--control-height) items-center gap-3 rounded-2xl px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground aria-[current=page]:bg-primary/13 aria-[current=page]:font-medium aria-[current=page]:text-primary'
 
 export function AppNavigation({
   groups = navigationGroups,
@@ -85,7 +85,7 @@ export function AppNavigation({
         <ul
           id={`${id}-${item.to}`}
           hidden={!expanded}
-          className="ml-5 space-y-0.5 border-l border-border pl-2"
+          className="ml-5 space-y-0.5 border-l border-white/[0.055] pl-2"
         >
           {item.children.map(navigationItem)}
         </ul>
@@ -114,7 +114,7 @@ export function AppNavigation({
                   aria-expanded={openGroups[group.id] ?? group.defaultOpen}
                   aria-controls={`${id}-${group.id}`}
                   onClick={() => onToggle(group.id)}
-                  className="flex min-h-(--control-height) w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-expanded:text-foreground"
+                  className="flex min-h-(--control-height) w-full items-center gap-3 rounded-2xl px-3 py-2 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground aria-expanded:text-foreground"
                 >
                   <group.icon size={19} aria-hidden="true" className="shrink-0" />
                   <span className="min-w-0 flex-1">{group.label}</span>
@@ -127,7 +127,7 @@ export function AppNavigation({
               <ul
                 id={`${id}-${group.id}`}
                 hidden={!(openGroups[group.id] ?? group.defaultOpen)}
-                className="ml-5 space-y-0.5 border-l border-border pl-2"
+                className="ml-5 space-y-0.5 border-l border-white/[0.055] pl-2"
               >
                 {group.items.map(navigationItem)}
               </ul>

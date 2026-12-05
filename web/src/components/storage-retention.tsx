@@ -27,13 +27,7 @@ const groups = [
     'medium',
     'Additions, edits, deletions and their retained field differences. Imported torrents and matching decisions are unaffected.',
   ],
-  [
-    'logs',
-    'Activity logs (days)',
-    'medium',
-    'low',
-    'Application activity and diagnostic messages.',
-  ],
+  ['logs', 'Activity logs (days)', 'medium', 'low', undefined],
   [
     'operations',
     'Operation history (days)',
@@ -165,7 +159,7 @@ export function StorageRetentionPanel() {
                   })
               }}
             >
-              <div className="grid items-start gap-5 md:grid-cols-2">
+              <div className="form-grid">
                 {groups.map(([key, label, storage, performance, help]) => (
                   <div key={key} className="field">
                     <Label htmlFor={`storage-retention-${key}`} help={help}>
@@ -186,7 +180,7 @@ export function StorageRetentionPanel() {
                   </div>
                 ))}
               </div>
-              <div className="field max-w-xl">
+              <div className="field">
                 <Label
                   htmlFor="storage-request-limit"
                   help="Maximum retained Stremio requests, in addition to their age limit. Use 0 for no count limit. Reductions are applied progressively; cumulative request statistics are retained."
@@ -205,7 +199,7 @@ export function StorageRetentionPanel() {
                 />
                 <StorageImpact storage="high" performance="medium" />
               </div>
-              <div className="flex max-w-xl items-start justify-between gap-4">
+              <div className="switch-row items-start">
                 <div className="min-w-0 space-y-1">
                   <Label
                     htmlFor="storage-request-results"

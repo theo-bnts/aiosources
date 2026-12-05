@@ -107,7 +107,7 @@ test('a failed statistic becomes unavailable instead of loading indefinitely', a
     release()
     await expect(imported).toHaveText('Not available')
     await expect(imported).toHaveAttribute('aria-busy', 'false')
-    await expect(page.locator('main dl').first().locator('dd').nth(2)).toHaveText('0')
+    await expect(page.locator('main dl').nth(1).locator('dd').first()).toHaveText('0')
   } finally {
     release()
     await page.unroute('**/api/source-torrent-stats')

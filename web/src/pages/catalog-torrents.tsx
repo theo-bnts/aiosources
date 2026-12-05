@@ -109,7 +109,7 @@ export function CatalogTorrentsPage() {
     <div className="min-w-0 space-y-6">
       <form
         ref={formRef}
-        className="space-y-4 rounded-md border border-border p-4"
+        className="filter-panel space-y-4"
         onSubmit={(event) => {
           event.preventDefault()
           const data = new FormData(event.currentTarget)
@@ -117,12 +117,7 @@ export function CatalogTorrentsPage() {
         }}
       >
         <div className="field">
-          <Label
-            htmlFor="direct-torrent-query"
-            help="Search published torrents directly, including releases without a matching film, series or book record."
-          >
-            Title or info hash
-          </Label>
+          <Label htmlFor="direct-torrent-query">Title or info hash</Label>
           <Input
             key={q}
             id="direct-torrent-query"
@@ -136,7 +131,24 @@ export function CatalogTorrentsPage() {
           />
         </div>
         <Disclosure title="Filters">
-          <div className="flex max-w-sm items-center justify-between gap-3">
+          <div className="form-grid">
+            {discloseSources && (
+              <div className="field">
+                <Label htmlFor="direct-torrent-sources">Sources</Label>
+                <SourceMultiSelect
+                  id="direct-torrent-sources"
+                  value={providers}
+                  options={sourceOptions}
+                  onChange={(value) => filter('provider', value.join(','))}
+                />
+              </div>
+            )}
+            <ResponseTimeout
+              value={responseSeconds}
+              onChange={(value) => filter('response_seconds', value ? String(value) : '')}
+            />
+          </div>
+          <div className="switch-row">
             <Label htmlFor="direct-torrent-cached">Cached results only</Label>
             <Switch
               id="direct-torrent-cached"
@@ -144,21 +156,6 @@ export function CatalogTorrentsPage() {
               onCheckedChange={(checked) => filter('cached_only', checked ? 'true' : '')}
             />
           </div>
-          {discloseSources && (
-            <div className="field max-w-sm">
-              <Label htmlFor="direct-torrent-sources">Sources</Label>
-              <SourceMultiSelect
-                id="direct-torrent-sources"
-                value={providers}
-                options={sourceOptions}
-                onChange={(value) => filter('provider', value.join(','))}
-              />
-            </div>
-          )}
-          <ResponseTimeout
-            value={responseSeconds}
-            onChange={(value) => filter('response_seconds', value ? String(value) : '')}
-          />
         </Disclosure>
         <div className="flex flex-wrap gap-2">
           <Button id="direct-torrent-submit" type="submit">

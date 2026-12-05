@@ -170,10 +170,13 @@ test('connection forms, source templates and header dialogs use the same respons
       await expectConsistentControls(page)
     }
     for (const name of ['Search settings', 'Interface preferences', 'About AIOSources']) {
+      if (width < 1024)
+        await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
       await page.getByRole('button', { name, exact: true }).click()
-      await expect(page.getByRole('dialog')).toBeVisible()
+      const dialog = page.locator('[role="dialog"]:not(#mobile-navigation)')
+      await expect(dialog).toBeVisible()
       await expectConsistentControls(page)
-      await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click()
     }
   }
 })

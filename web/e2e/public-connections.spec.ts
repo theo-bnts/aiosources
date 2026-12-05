@@ -63,9 +63,7 @@ test('public connections share the shell and encrypted Torznab filters without v
       'Stremio',
       'Shared catalogs',
     ])
-    await expect(visitor.getByRole('navigation', { name: 'Breadcrumb' })).toContainText(
-      'Connections',
-    )
+    await expect(navigation.locator('a[aria-current="page"]')).toHaveText('Stremio')
     await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
     await navigation.getByRole('link', { name: 'Torznab', exact: true }).click()
     await expect(
@@ -172,15 +170,15 @@ test('public connections share the shell and encrypted Torznab filters without v
       true,
     )
     await visitor.getByRole('button', { name: 'Open navigation', exact: true }).click()
-    await expect(visitor.getByRole('dialog').getByRole('link')).toHaveText([
-      'Debrid',
-      'Trending',
-      'Search',
-      'Torznab',
-      'Stremio',
-      'Shared catalogs',
-      'Login',
-    ])
+    await expect(
+      visitor
+        .getByRole('dialog')
+        .getByRole('navigation', { name: 'Main navigation', exact: true })
+        .getByRole('link'),
+    ).toHaveText(['Debrid', 'Trending', 'Search', 'Torznab', 'Stremio', 'Shared catalogs'])
+    await expect(
+      visitor.getByRole('dialog').getByRole('link', { name: 'Login', exact: true }),
+    ).toBeVisible()
     await visitor.getByRole('button', { name: 'Close navigation', exact: true }).click()
     await visitor.screenshot({
       path: testInfo.outputPath('public-torznab-mobile.png'),

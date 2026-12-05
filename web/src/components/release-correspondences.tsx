@@ -180,7 +180,7 @@ export function ReleaseCorrespondences() {
     <div className="page" id="release-correspondences">
       <form
         key={`${rule}:${provider}:${q}`}
-        className="space-y-4 rounded-md border border-border p-4"
+        className="filter-panel space-y-4"
         aria-label="Correspondence filters"
         onSubmit={(event) => {
           event.preventDefault()
@@ -204,7 +204,7 @@ export function ReleaseCorrespondences() {
           />
         </div>
         <Disclosure title="Filters">
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="form-grid">
             <div className="field min-w-0">
               <Label htmlFor="correspondence-rule">Match rule</Label>
               <FilterSelect
@@ -232,7 +232,7 @@ export function ReleaseCorrespondences() {
               />
             </div>
           </div>
-          <div className="flex max-w-sm items-center justify-between gap-3">
+          <div className="switch-row">
             <Label htmlFor="correspondence-enriched">Enriched groups only</Label>
             <Switch
               id="correspondence-enriched"
@@ -284,7 +284,7 @@ export function ReleaseCorrespondences() {
                       <article
                         role="listitem"
                         key={item.id}
-                        className="space-y-3 rounded-md border p-4"
+                        className="glass-surface space-y-3 rounded-2xl p-4"
                       >
                         <div className="min-w-0 space-y-1">
                           <p className="break-words font-medium">
@@ -559,7 +559,7 @@ function CorrespondenceDetailDialog({
           group &&
           meta && (
             <div className="space-y-5">
-              <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3.5">
+              <div className="space-y-2 rounded-2xl bg-white/[0.04] p-3.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant={meta.variant}>
                     <LinkIcon aria-hidden="true" />
@@ -602,7 +602,7 @@ function CorrespondenceDetailDialog({
                     return (
                       <article
                         key={member.occurrence_id}
-                        className="space-y-2.5 rounded-md border border-border p-3.5"
+                        className="space-y-2.5 rounded-2xl bg-white/[0.04] p-3.5"
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="min-w-0 flex-1 space-y-1">
@@ -699,7 +699,7 @@ function CorrespondenceDetailDialog({
                     {detail.data.exclusions.map((item) => (
                       <div
                         key={item.occurrence_id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed border-border p-3"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-black/25 p-3"
                       >
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <OccurrenceLink

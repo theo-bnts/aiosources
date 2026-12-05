@@ -91,21 +91,21 @@ export default function IncomingNetworkPage() {
           >
             <section className="section-card" aria-label="Trusted proxy">
               <h2 className="section-title">Trusted proxy</h2>
-              <div className="flex items-center gap-3">
-                <Switch
-                  id="incoming-enabled"
-                  checked={current.enabled}
-                  disabled={save.isPending}
-                  onCheckedChange={(enabled) => change({ enabled })}
-                />
+              <div className="switch-row">
                 <Label
                   htmlFor="incoming-enabled"
                   help="Use the visitor’s IP for public request limits and sign-in protection. Only headers received from the trusted proxies below are accepted."
                 >
                   Trust an incoming proxy header
                 </Label>
+                <Switch
+                  id="incoming-enabled"
+                  checked={current.enabled}
+                  disabled={save.isPending}
+                  onCheckedChange={(enabled) => change({ enabled })}
+                />
               </div>
-              <div className="grid gap-5 md:grid-cols-2">
+              <div className="form-grid">
                 <div className="field min-w-0">
                   <Label htmlFor="incoming-header">IP address header</Label>
                   <Input

@@ -24,7 +24,7 @@ test('Storage separates measurements from settings and has no backup API or dupl
   await expect(
     page.getByRole('button', { name: 'Reset all source data', exact: true }),
   ).toHaveCount(0)
-  await expect(page.getByText('Available', { exact: true })).toHaveCount(1)
+  await expect(page.getByText('Available', { exact: true })).toHaveCount(0)
   const data = await (await page.request.get('/api/system-health')).json()
   expect(data.database.available).toBe(true)
   expect(data.database.total_bytes).toBeGreaterThan(0)

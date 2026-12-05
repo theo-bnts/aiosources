@@ -78,7 +78,7 @@ export function ListFilters({
               ? 'Secret'
               : 'Proxy'
   return (
-    <section className="space-y-3 rounded-md border border-border p-4" aria-label={label}>
+    <section className="filter-panel space-y-3" aria-label={label}>
       <div className="flex flex-wrap items-end gap-3">
         <div
           className={entries ? 'field filter-field' : 'field min-w-0 w-full sm:max-w-md sm:flex-1'}

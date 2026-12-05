@@ -3,20 +3,15 @@ import { test, expect } from './fixtures'
 for (const width of [390, 1440]) {
   test(`page and field explanations stay in accessible help at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 })
-    for (const [path, title, explanation] of [
-      ['/providers/settings', 'Torrents', 'Torrent source connections and automatic imports.'],
-      ['/metadata/books/settings', 'Books', 'Book and audiobook information, updates and history.'],
-      ['/network/outgoing', 'Outgoing', 'Manage proxies and choose how services connect.'],
+    for (const [path, title] of [
+      ['/providers/settings', 'Torrents'],
+      ['/metadata/books/settings', 'Books'],
+      ['/network/outgoing', 'Outgoing'],
     ]) {
       await page.goto(path)
-      await expect(page.locator('#page-description')).toHaveText(explanation)
-      await expect(page.locator('#page-description')).toBeVisible()
-      await expect(
-        page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('button', {
-          name: `About ${title}`,
-          exact: true,
-        }),
-      ).toHaveCount(0)
+      await expect(page.locator('#page-description')).toHaveCount(0)
+      await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toHaveCount(0)
+      await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible()
     }
     await page.goto('/health/settings')
     const explanation =

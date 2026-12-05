@@ -49,7 +49,7 @@ test('statistics are the first view, settings contain configuration and statuses
     ['/sources/indexers/torrents', 'Torrents', 'Imported torrents'],
     ['/metadata/catalogs/videos', 'Videos', 'Catalog entries'],
     ['/metadata/catalogs/games', 'Games', 'Catalog entries'],
-    ['/metadata/catalogs/software', 'Software', 'Software applications'],
+    ['/metadata/catalogs/software', 'Software', 'Applications'],
     ['/metadata/catalogs/music', 'Music', 'Release groups'],
     ['/metadata/catalogs/books', 'Books', 'Catalog entries'],
     ['/debrid', 'Debrid', 'Configured services'],
@@ -80,10 +80,10 @@ test('statistics are the first view, settings contain configuration and statuses
   await expect(source.getByText('Enabled', { exact: true })).toHaveCount(0)
   await expect(source.getByText('Disabled', { exact: true })).toHaveCount(0)
   await page.goto('/health')
-  await expect(page.getByText('Available', { exact: true }).first()).toHaveAttribute(
-    'data-variant',
-    'success',
-  )
+  await expect(
+    page.getByRole('heading', { name: 'PostgreSQL database', exact: true }),
+  ).toBeVisible()
+  await expect(page.getByText('Available', { exact: true })).toHaveCount(0)
   await page.goto('/security/limits')
   await expect(
     page.getByRole('switch', { name: 'Two-step verification', exact: true }),

@@ -13,7 +13,7 @@ export function SourceFilter({
   onChange: (value: string[]) => void
 }) {
   return (
-    <div className="field sm:col-span-2">
+    <div className="field">
       <Label htmlFor={id}>Sources</Label>
       <SourceMultiSelect
         id={id}

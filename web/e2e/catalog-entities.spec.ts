@@ -8,9 +8,7 @@ test('catalog share additional data is opt-in, persisted and safe on mobile', as
   await page.getByRole('button', { name: 'Create share', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Recipient / share name', { exact: true }).fill('Example recipient')
-  await openDisclosure(page, 'Torrents')
-  await openDisclosure(page, 'Metadata')
-  await openDisclosure(page, 'Debrid')
+  await openDisclosure(dialog, 'Shared data')
   for (const name of ['Film and series information', 'Debrid cache observations'])
     await expect(dialog.getByRole('switch', { name, exact: true })).not.toBeChecked()
   await dialog.getByRole('switch', { name: 'Film and series information', exact: true }).check()
@@ -68,9 +66,7 @@ test('catalog share additional data is opt-in, persisted and safe on mobile', as
     page.getByText('Torrents + details · Metadata · Debrid cache', { exact: true }),
   ).toBeVisible()
   await page.getByRole('button', { name: 'Edit', exact: true }).click()
-  await openDisclosure(page, 'Torrents')
-  await openDisclosure(page, 'Metadata')
-  await openDisclosure(page, 'Debrid')
+  await openDisclosure(dialog, 'Shared data')
   await expect(
     dialog.getByRole('switch', { name: 'Film and series information', exact: true }),
   ).toBeChecked()
@@ -97,9 +93,7 @@ test('remote catalogs request additional data only after an explicit choice', as
     .getByLabel('HTTPS catalog URL', { exact: true })
     .fill('https://catalog.example/api/catalogs/example')
   await addRemotePassword(page, 'synthetic-sharing-password')
-  await openDisclosure(page, 'Torrents')
-  await openDisclosure(page, 'Metadata')
-  await openDisclosure(page, 'Debrid')
+  await openDisclosure(dialog, 'Shared data')
   for (const name of [
     'Identifiers and episodes',
     'Audio and subtitle languages',
@@ -137,7 +131,7 @@ test('remote catalogs request additional data only after an explicit choice', as
   await expect(card.getByText('Not synchronized yet', { exact: true })).toBeVisible()
   await card.getByRole('button', { name: 'Edit', exact: true }).click()
   const edit = page.getByRole('dialog', { name: 'Edit remote catalog', exact: true })
-  await openDisclosure(page, 'Metadata')
+  await openDisclosure(edit, 'Shared data')
   await expect(
     edit.getByRole('switch', { name: 'Film and series information', exact: true }),
   ).toBeChecked()

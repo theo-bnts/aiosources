@@ -211,76 +211,74 @@ export function ResultLimits<T extends ResultPreferences & { cached_only?: boole
 }) {
   const id = useId()
   return (
-    <div className="space-y-4">
-      <div className="grid items-start gap-4 sm:grid-cols-2">
-        <div className="field min-w-0">
-          <Label
-            htmlFor={`${id}-results`}
-            help={
-              value.cached_only
-                ? 'Only the cached limit applies. The general limit is kept for later.'
-                : cache
-                  ? 'Limits returned results and candidates for new cache checks.'
-                  : 'Limits apply across all pages.'
-            }
-          >
-            Maximum results
-          </Label>
-          <Input
-            id={`${id}-results`}
-            type="number"
-            min={0}
-            max={10000}
-            step={1}
-            placeholder="No limit"
-            disabled={value.cached_only}
-            value={value.max_results || ''}
-            onChange={(event) =>
-              onChange({ ...value, max_results: Number(event.target.value) || undefined })
-            }
-          />
-        </div>
-        <div className="field min-w-0">
-          <Label
-            htmlFor={`${id}-cached`}
-            help={
-              localOnly
-                ? 'Only saved checks are used. The cached limit applies with Cached results only.'
-                : cache
-                  ? 'The cached limit stops new checks; local observations are reused and unchecked results stay Unknown.'
-                  : 'The cached limit applies only with Cached results only.'
-            }
-          >
-            Maximum cached results
-          </Label>
-          <Input
-            id={`${id}-cached`}
-            type="number"
-            min={0}
-            max={10000}
-            step={1}
-            placeholder="No limit"
-            disabled={(!cache || localOnly) && !value.cached_only}
-            value={value.max_cached || ''}
-            onChange={(event) =>
-              onChange({ ...value, max_cached: Number(event.target.value) || undefined })
-            }
-          />
-        </div>
-        <ResponseTimeout
-          value={value.response_seconds}
-          onChange={(response_seconds) => onChange({ ...value, response_seconds })}
-          stream={cache}
-          disabled={localOnly}
+    <div className="form-grid">
+      <div className="field min-w-0">
+        <Label
+          htmlFor={`${id}-results`}
           help={
-            localOnly
-              ? 'The availability timeout is kept for later. The instance request deadline still applies.'
+            value.cached_only
+              ? 'Only the cached limit applies. The general limit is kept for later.'
               : cache
-                ? 'Limits availability checks, within the instance request deadline.'
-                : 'Can shorten the instance request deadline for this connection.'
+                ? 'Limits returned results and candidates for new cache checks.'
+                : 'Limits apply across all pages.'
+          }
+        >
+          Maximum results
+        </Label>
+        <Input
+          id={`${id}-results`}
+          type="number"
+          min={0}
+          max={10000}
+          step={1}
+          placeholder="No limit"
+          disabled={value.cached_only}
+          value={value.max_results || ''}
+          onChange={(event) =>
+            onChange({ ...value, max_results: Number(event.target.value) || undefined })
           }
         />
       </div>
+      <div className="field min-w-0">
+        <Label
+          htmlFor={`${id}-cached`}
+          help={
+            localOnly
+              ? 'Only saved checks are used. The cached limit applies with Cached results only.'
+              : cache
+                ? 'The cached limit stops new checks; local observations are reused and unchecked results stay Unknown.'
+                : 'The cached limit applies only with Cached results only.'
+          }
+        >
+          Maximum cached results
+        </Label>
+        <Input
+          id={`${id}-cached`}
+          type="number"
+          min={0}
+          max={10000}
+          step={1}
+          placeholder="No limit"
+          disabled={(!cache || localOnly) && !value.cached_only}
+          value={value.max_cached || ''}
+          onChange={(event) =>
+            onChange({ ...value, max_cached: Number(event.target.value) || undefined })
+          }
+        />
+      </div>
+      <ResponseTimeout
+        value={value.response_seconds}
+        onChange={(response_seconds) => onChange({ ...value, response_seconds })}
+        stream={cache}
+        disabled={localOnly}
+        help={
+          localOnly
+            ? 'The availability timeout is kept for later. The instance request deadline still applies.'
+            : cache
+              ? 'Limits availability checks, within the instance request deadline.'
+              : 'Can shorten the instance request deadline for this connection.'
+        }
+      />
     </div>
   )
 }

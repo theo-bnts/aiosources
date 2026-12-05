@@ -193,15 +193,7 @@ export function RawDetailPage() {
       />
       <ErrorNotice error={detail.error} retry={() => void detail.refetch()} />
       {record.error && <ErrorNotice error={new Error(record.error)} />}
-      {!payloadRetained && (
-        <div className="notice flex flex-wrap items-center gap-1.5">
-          <p>Original content not retained.</p>
-          <InfoTip label="Original content">
-            Original content was not retained. Imported fields, processing results and collection
-            checkpoints are preserved.
-          </InfoTip>
-        </div>
-      )}
+      {!payloadRetained && <p className="notice">Original content not retained.</p>}
       {record.auxiliary && (
         <div className="notice flex flex-wrap items-center gap-1.5">
           <p>Metadata update.</p>
@@ -211,14 +203,7 @@ export function RawDetailPage() {
           </InfoTip>
         </div>
       )}
-      {record.ignored && (
-        <div className="notice flex flex-wrap items-center gap-1.5">
-          <p>Ignored for publication.</p>
-          <InfoTip label="Processing result">
-            Record ignored for publication; its processing result is preserved.
-          </InfoTip>
-        </div>
-      )}
+      {record.ignored && <p className="notice">Ignored for publication.</p>}
       <dl className="grid gap-5 border-y border-border py-5 text-sm sm:grid-cols-2 xl:grid-cols-4">
         <div>
           <dt className="text-xs text-muted-foreground">Received format</dt>
@@ -371,13 +356,7 @@ export function RawPageView() {
         }
       />
       {page.error instanceof ApiError && page.error.status === 404 ? (
-        <div className="notice flex flex-wrap items-center gap-1.5">
-          <p>Response unavailable.</p>
-          <InfoTip label="Response archive">
-            Response unavailable. New response bodies are not stored; historical archived responses
-            remain available when their page exists.
-          </InfoTip>
-        </div>
+        <p className="notice">Response unavailable.</p>
       ) : (
         <ErrorNotice error={page.error} retry={() => void page.refetch()} />
       )}

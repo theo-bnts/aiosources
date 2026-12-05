@@ -26,19 +26,63 @@ export function LanguageFilter({
   )
   const activeMode = value.mode === 'all' ? lastMode : value.mode
   const languages = languageChoices([value.language]).map((option) => option.value)
+  if (layout === 'stacked') {
+    return (
+      <div className="space-y-4">
+        <div className="switch-row">
+          <Label htmlFor={`${id}-enabled`}>Filter languages</Label>
+          <Switch
+            id={`${id}-enabled`}
+            checked={value.mode !== 'all'}
+            onCheckedChange={(checked) => {
+              if (!checked && value.mode !== 'all') setLastMode(value.mode)
+              onChange({ ...value, mode: checked ? activeMode : 'all' })
+            }}
+          />
+        </div>
+        <div className="form-grid">
+          <div className="field">
+            <Label htmlFor={`${id}-language`}>Preferred language</Label>
+            <select
+              id={`${id}-language`}
+              className="native-select w-full"
+              value={value.language}
+              disabled={value.mode === 'all' && !sorting}
+              onChange={(e) => onChange({ ...value, language: e.target.value })}
+            >
+              <option value="">Browser language ({languageNames.of(browserLanguage())})</option>
+              {languages.map((code) => (
+                <option key={code} value={code}>
+                  {languageNames.of(code) || code}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <Label htmlFor={`${id}-include`}>Include</Label>
+            <select
+              id={`${id}-include`}
+              className="native-select w-full"
+              disabled={value.mode === 'all'}
+              value={activeMode}
+              onChange={(e) => {
+                const nextMode = e.target.value as Exclude<LanguagePreferences['mode'], 'all'>
+                setLastMode(nextMode)
+                onChange({ ...value, mode: nextMode })
+              }}
+            >
+              <option value="preferred">Preferred only</option>
+              <option value="multi">Preferred + MULTI</option>
+              <option value="unknown">Preferred + MULTI + unknown</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    )
+  }
   return (
-    <div
-      className={
-        layout === 'stacked' ? 'grid gap-4 sm:grid-cols-2' : 'flex flex-wrap items-end gap-3'
-      }
-    >
-      <label
-        className={
-          layout === 'stacked'
-            ? 'flex flex-row-reverse items-center justify-between gap-3 text-sm sm:col-span-2'
-            : 'flex items-center gap-3 self-center text-sm'
-        }
-      >
+    <div className="flex flex-wrap items-end gap-3">
+      <label className="flex items-center gap-3 self-center text-sm">
         <Switch
           aria-label="Filter languages"
           checked={value.mode !== 'all'}
@@ -53,7 +97,7 @@ export function LanguageFilter({
         <Label htmlFor={`${id}-language`}>Preferred language</Label>
         <select
           id={`${id}-language`}
-          className={layout === 'stacked' ? 'native-select w-full' : 'native-select max-w-full'}
+          className="native-select max-w-full"
           value={value.language}
           disabled={value.mode === 'all' && !sorting}
           onChange={(e) => onChange({ ...value, language: e.target.value })}
@@ -70,7 +114,7 @@ export function LanguageFilter({
         <Label htmlFor={`${id}-include`}>Include</Label>
         <select
           id={`${id}-include`}
-          className={layout === 'stacked' ? 'native-select w-full' : 'native-select max-w-full'}
+          className="native-select max-w-full"
           disabled={value.mode === 'all'}
           value={activeMode}
           onChange={(e) => {

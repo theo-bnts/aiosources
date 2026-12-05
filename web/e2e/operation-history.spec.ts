@@ -32,8 +32,8 @@ test('metadata and debrid histories have consistent filters, pagination and reta
     5,
   )
   await page.goto('/metadata/videos/history')
-  const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb', exact: true })
-  await expect(breadcrumb.getByRole('listitem')).toHaveText(['Metadata/', 'Catalogs/', 'Videos'])
+  const navigation = page.getByRole('navigation', { name: 'Main navigation', exact: true })
+  await expect(navigation.locator('a[aria-current="page"]')).toHaveText('Videos')
   await expect(page.getByRole('link', { name: 'Cache verification', exact: true })).toHaveCount(0)
   await expect(page.getByLabel('Operation', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Information update', exact: true })).toHaveCount(1)
@@ -68,7 +68,7 @@ test('metadata and debrid histories have consistent filters, pagination and reta
   await expect(page).toHaveURL(metadataView)
   await page.goto('/debrid')
   await page.getByRole('tab', { name: 'History', exact: true }).click()
-  await expect(breadcrumb.getByRole('listitem')).toHaveText(['Debrid'])
+  await expect(navigation.locator('a[aria-current="page"]')).toHaveText('Debrid')
   await expect(page.getByRole('link', { name: 'Cache verification', exact: true })).toHaveCount(2)
   await expect(
     page.getByRole('link', { name: 'Temporary magnet cleanup', exact: true }),

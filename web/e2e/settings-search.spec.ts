@@ -13,10 +13,18 @@ async function expectHeaderControlsSeparated(page: Page, name: string) {
         page.evaluate((name) => {
           const buttons = [...document.querySelectorAll<HTMLButtonElement>('button[aria-label]')]
           const search = buttons
-            .find((button) => button.getAttribute('aria-label') === 'Search settings')
+            .find(
+              (button) =>
+                button.getAttribute('aria-label') === 'Search settings' &&
+                button.getBoundingClientRect().width > 0,
+            )
             ?.getBoundingClientRect()
           const tool = buttons
-            .find((button) => button.getAttribute('aria-label') === name)
+            .find(
+              (button) =>
+                button.getAttribute('aria-label') === name &&
+                button.getBoundingClientRect().width > 0,
+            )
             ?.getBoundingClientRect()
           if (!search?.width || !search.height || !tool?.width || !tool.height) return false
           // Read both controls in the same layout, after responsive transitions.
@@ -39,12 +47,6 @@ test('settings search is local, keyboard accessible and reveals lazy advanced co
   const input = dialog.getByRole('combobox')
   await expect(input).toBeFocused()
   await expect(dialog.getByRole('status')).toContainText(/^Type to search \d+ settings$/)
-  // Info tip sits to the right of the search input, and empty search avoids an empty gap.
-  const inputBox = (await input.boundingBox())!
-  const infoBox = (await dialog
-    .getByRole('button', { name: 'About Search settings', exact: true })
-    .boundingBox())!
-  expect(infoBox.x).toBeGreaterThanOrEqual(inputBox.x + inputBox.width - 1)
   const before = calls.length
   await input.fill('Queued torrents')
   await expect(dialog.getByRole('option').first()).toContainText('Queued torrents per pass')
@@ -174,6 +176,10 @@ test('settings search remains reachable on narrow screens and does not overflow'
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/health/settings')
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+    if (width < 1024) {
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
+    }
     const trigger = page.getByRole('button', { name: 'Search settings', exact: true })
     await expect(trigger).toBeInViewport()
     for (const name of ['Interface preferences', 'About AIOSources']) {
@@ -359,15 +365,24 @@ test('mobile section links remain visible below the responsive sticky header', a
     await page.goto('/security/sessions#sessions')
     const section = page.locator('#sessions')
     await expect(section).toBeInViewport()
-    await expect
-      .poll(() =>
-        section.evaluate((element) => {
-          const header = document.querySelector('[data-app-shell] header')?.getBoundingClientRect()
-          return Boolean(header && element.getBoundingClientRect().top >= header.bottom - 1)
-        }),
-      )
-      .toBe(true)
+    if (width < 1024) {
+      await expect
+        .poll(() =>
+          section.evaluate((element) => {
+            const header = document
+              .querySelector('[data-app-shell] header')
+              ?.getBoundingClientRect()
+            return Boolean(header && element.getBoundingClientRect().top >= header.bottom - 1)
+          }),
+        )
+        .toBe(true)
+      await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
+    }
     await expectHeaderControlsSeparated(page, 'Interface preferences')
+    if (width < 1024) {
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+    }
   }
 })
 

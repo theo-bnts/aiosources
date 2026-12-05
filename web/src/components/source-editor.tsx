@@ -334,7 +334,7 @@ export function SourceEditor({
                   value={current.id}
                   id={`${id}-panel`}
                   aria-labelledby={`${id}-${current.id}`}
-                  className="min-w-0 rounded-md border border-border bg-card p-4 sm:p-6"
+                  className="section-card min-w-0 p-4 sm:p-6"
                 >
                   <div className="mb-5 flex items-center gap-2 text-xs text-muted-foreground">
                     <span className="mono">

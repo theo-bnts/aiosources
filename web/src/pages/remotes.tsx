@@ -14,7 +14,7 @@ import { CatalogDataControls, catalogEntitiesSummary } from '@/components/catalo
 import { useSettingsEditor } from '@/lib/settings-navigation'
 import { toggleProvider } from '@/lib/provider-state'
 import { SecretPicker } from '@/components/secret-picker'
-import { Statistic } from '@/components/statistic'
+import { StatisticGroup, StatisticItem } from '@/components/statistic'
 import { useNotification } from '@/lib/notifications'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { useState } from 'react'
@@ -105,27 +105,35 @@ export function RemoteStatisticsPage() {
       ) : (
         remotes.data && (
           <>
-            <dl className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-              <Statistic
-                label="Imported torrents"
-                value={counts.data || !items.length ? totals.imported : 'Not available'}
-                loadingLabel={items.length > 0 && counts.isPending ? 'Loading counts…' : undefined}
-              />
-              <Statistic
-                label="Awaiting import completion"
-                value={counts.data || !items.length ? totals.awaiting_import : 'Not available'}
-                loadingLabel={items.length > 0 && counts.isPending ? 'Loading counts…' : undefined}
-                to={routes.sources.remoteCatalogs.history}
-              />
-              <Statistic
-                label="Enabled catalogs"
-                value={items.filter((item) => item.enabled).length}
-              />
-              <Statistic
-                label="Synced catalogs"
-                value={items.filter((item) => item.has_checkpoint).length}
-              />
-            </dl>
+            <div className="grid gap-4 lg:grid-cols-2">
+              <StatisticGroup title="Imported data" columns={2}>
+                <StatisticItem
+                  label="Imported torrents"
+                  value={counts.data || !items.length ? totals.imported : 'Not available'}
+                  loadingLabel={
+                    items.length > 0 && counts.isPending ? 'Loading counts…' : undefined
+                  }
+                />
+                <StatisticItem
+                  label="Awaiting completion"
+                  value={counts.data || !items.length ? totals.awaiting_import : 'Not available'}
+                  loadingLabel={
+                    items.length > 0 && counts.isPending ? 'Loading counts…' : undefined
+                  }
+                  to={routes.sources.remoteCatalogs.history}
+                />
+              </StatisticGroup>
+              <StatisticGroup title="Catalogs" columns={2}>
+                <StatisticItem
+                  label="Enabled"
+                  value={items.filter((item) => item.enabled).length}
+                />
+                <StatisticItem
+                  label="Synced"
+                  value={items.filter((item) => item.has_checkpoint).length}
+                />
+              </StatisticGroup>
+            </div>
             {items.length > 0 || filtered ? (
               <ListFilters
                 kind="remote"
@@ -529,7 +537,7 @@ function RemoteForm({
   useUnsavedChanges(dirty, 'remote catalog', busy)
   return (
     <form
-      className="space-y-5"
+      className="space-y-4"
       autoComplete="off"
       onSubmit={(event) => {
         event.preventDefault()
@@ -544,8 +552,8 @@ function RemoteForm({
         }
       }}
     >
-      <fieldset className="min-w-0 space-y-5" disabled={busy}>
-        <div className="grid items-start gap-4 sm:grid-cols-2">
+      <fieldset className="min-w-0 space-y-4" disabled={busy}>
+        <div className="form-grid">
           <div className="field">
             <Label
               htmlFor="remote-id"
@@ -611,17 +619,15 @@ function RemoteForm({
           required
           disabled={busy}
         />
-        <div className="flex items-start justify-between gap-4 rounded-md border border-border p-3">
-          <div>
-            <Label
-              htmlFor="remote-enabled"
-              help={
-                <>Allows manual and automatic imports. Disabling does not cancel an existing run.</>
-              }
-            >
-              Connection enabled
-            </Label>
-          </div>
+        <div className="switch-row rounded-2xl bg-white/[0.035] px-3.5 py-2">
+          <Label
+            htmlFor="remote-enabled"
+            help={
+              <>Allows manual and automatic imports. Disabling does not cancel an existing run.</>
+            }
+          >
+            Connection enabled
+          </Label>
           <Switch
             id="remote-enabled"
             checked={draft.enabled}
@@ -647,35 +653,30 @@ function RemoteForm({
             }))
           }}
         />
-        <section
-          className="space-y-4 rounded-md border border-border p-4"
-          aria-label="Automatic synchronization"
-        >
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <Label
-                htmlFor="remote-auto-sync"
-                help={
-                  <>
-                    <p>
-                      Connect to a shared catalog and choose which additional data to receive.
-                      Identification and reviews stay local.
-                    </p>
-                    <p>
-                      The first sync imports a snapshot. Later syncs request changes from the saved
-                      checkpoint. Incomplete imports keep the current published copy intact.
-                    </p>
-                    <p>
-                      Saving waits for the next automatic sync. Use Run manual import for an
-                      immediate import. Failed or incomplete runs leave the published copy and
-                      checkpoint unchanged.
-                    </p>
-                  </>
-                }
-              >
-                Automatic synchronization
-              </Label>
-            </div>
+        <section className="filter-panel space-y-4" aria-label="Automatic synchronization">
+          <div className="switch-row">
+            <Label
+              htmlFor="remote-auto-sync"
+              help={
+                <>
+                  <p>
+                    Connect to a shared catalog and choose which additional data to receive.
+                    Identification and reviews stay local.
+                  </p>
+                  <p>
+                    The first sync imports a snapshot. Later syncs request changes from the saved
+                    checkpoint. Incomplete imports keep the current published copy intact.
+                  </p>
+                  <p>
+                    Saving waits for the next automatic sync. Use Run manual import for an immediate
+                    import. Failed or incomplete runs leave the published copy and checkpoint
+                    unchanged.
+                  </p>
+                </>
+              }
+            >
+              Automatic synchronization
+            </Label>
             <Switch
               id="remote-auto-sync"
               checked={draft.autoSync}

@@ -266,7 +266,7 @@ function ReviewForm({
         {sourceName(detail.record.provider)} · {detail.record.source_id}
       </p>
       <div className="grid gap-4 sm:grid-cols-2">
-        <section className="space-y-3 rounded-md border p-4">
+        <section className="glass-surface space-y-3 rounded-2xl p-4">
           <div className="flex min-w-0 items-center gap-1.5">
             <h3 className="font-medium">Current identification</h3>
             <InfoTip label="Current identification">
@@ -288,7 +288,7 @@ function ReviewForm({
             </p>
           )}
         </section>
-        <section className="space-y-3 rounded-md border p-4">
+        <section className="glass-surface space-y-3 rounded-2xl p-4">
           <div className="flex min-w-0 items-center gap-1.5">
             <h3 className="font-medium">Source identifiers</h3>
             <InfoTip label="Source identifiers">
@@ -396,7 +396,7 @@ function ReviewForm({
           return (
             <label
               key={work.id}
-              className={`flex cursor-pointer items-start gap-3 rounded-md border p-4 ${selected?.id === work.id ? 'border-primary bg-primary/5' : 'hover:bg-muted/40'}`}
+              className={`flex cursor-pointer items-start gap-3 rounded-2xl p-4 transition-colors ${selected?.id === work.id ? 'bg-primary/14 ring-[1.5px] ring-inset ring-primary' : 'bg-white/[0.035] hover:bg-white/[0.065]'}`}
             >
               <input
                 type="radio"
@@ -432,7 +432,7 @@ function ReviewForm({
           />
         )}
       {selected && !candidates.data?.items?.some((work) => work.id === selected.id) && (
-        <section className="space-y-3 rounded-md border border-primary/40 p-4">
+        <section className="space-y-3 rounded-2xl bg-primary/10 p-4">
           <h3 className="font-medium">Selected identification</h3>
           <WorkSummary work={selected} />
         </section>
@@ -448,7 +448,7 @@ function ReviewForm({
             </>
           }
         >
-          <div className="flex items-center justify-between gap-3">
+          <div className="switch-row">
             <Label htmlFor="review-episode-override">Override source numbering</Label>
             <Switch
               id="review-episode-override"
@@ -459,7 +459,7 @@ function ReviewForm({
           </div>
           {override && (
             <>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="form-grid">
                 <div className="field">
                   <Label htmlFor="review-season">Season</Label>
                   <Input

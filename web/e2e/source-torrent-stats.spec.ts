@@ -188,11 +188,11 @@ SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records W
   )
   await expect(page.getByRole('link', { name: 'View imported files', exact: true })).toHaveText('7')
   await expect(
-    page.getByText('From local sources', { exact: true }).locator('..').locator('dd'),
-  ).toHaveText('6')
+    page.getByText('Local sources', { exact: true }).locator('..').locator('dd'),
+  ).toHaveText('6 (85.7%)')
   await expect(
-    page.getByText('From remote catalogs', { exact: true }).locator('..').locator('dd'),
-  ).toHaveText('1')
+    page.getByText('Remote catalogs', { exact: true }).locator('..').locator('dd'),
+  ).toHaveText('1 (14.3%)')
   const files = page.getByRole('table', { name: 'Files by source', exact: true })
   await expect(files.getByRole('row')).toHaveCount(4)
   await expect(files.getByRole('row').filter({ hasText: 'Alpha source' })).toContainText('71.4%')

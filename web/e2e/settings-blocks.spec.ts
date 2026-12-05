@@ -74,9 +74,6 @@ test('import settings retain folded drafts and scope validation and saves to eac
   page,
 }) => {
   await openDisclosure(page, 'Import execution')
-  await openDisclosure(page, 'Concurrency')
-  await openDisclosure(page, 'Quota handling')
-  await openDisclosure(page, 'Recovery')
   const concurrency = page.getByRole('form', { name: 'Concurrency', exact: true })
   const quota = page.getByRole('form', { name: 'Quota handling', exact: true })
   const recovery = page.getByRole('form', { name: 'Recovery', exact: true })
@@ -87,7 +84,9 @@ test('import settings retain folded drafts and scope validation and saves to eac
   await quota.getByLabel('Automatic retries after HTTP 429', { exact: true }).fill('11')
   await recovery.getByRole('switch').uncheck()
   await expect(quota.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-  await page.locator('summary', { hasText: /^Quota handling$/ }).click()
+  await page.locator('summary', { hasText: /^Import execution$/ }).click()
+  await expect(quota).toBeHidden()
+  await openDisclosure(page, 'Import execution')
   await concurrency.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(concurrency.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   expect(await read()).toMatchObject({
@@ -102,7 +101,6 @@ test('import settings retain folded drafts and scope validation and saves to eac
     max_quota_retries: original.max_quota_retries,
     auto_resume_interrupted: false,
   })
-  await openDisclosure(page, 'Quota handling')
   await expect(quota.getByLabel('Automatic retries after HTTP 429', { exact: true })).toHaveValue(
     '11',
   )
@@ -196,8 +194,8 @@ test('hover help inside a modal never intercepts its save action', async ({ page
   const editor = page.getByRole('dialog', { name: 'Add proxy', exact: true })
   await editor.getByLabel('Name', { exact: true }).fill('Example gateway')
   await editor.getByLabel('Proxy URL', { exact: true }).fill('socks5://example.invalid:40000')
-  await editor.getByRole('button', { name: 'About Authentication', exact: true }).hover()
-  const help = page.getByRole('dialog', { name: 'About Authentication', exact: true })
+  await editor.getByRole('button', { name: 'About Proxy URL', exact: true }).hover()
+  const help = page.getByRole('dialog', { name: 'About Proxy URL', exact: true })
   await expect(help).toBeVisible()
   await expect(help).toHaveCSS('pointer-events', 'none')
   await editor.getByRole('button', { name: 'Save', exact: true }).click()

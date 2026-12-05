@@ -235,7 +235,7 @@ export function SecretsManager({ embedded = false }: { embedded?: boolean }) {
             </DialogDescription>
           </DialogHeader>
           <form
-            className="space-y-5"
+            className="space-y-4"
             autoComplete="off"
             onSubmit={(event) => {
               event.preventDefault()
@@ -271,12 +271,7 @@ export function SecretsManager({ embedded = false }: { embedded?: boolean }) {
               />
             </div>
             <div className="field">
-              <Label
-                htmlFor="secret-value"
-                help="The value is sent to the server once, then encrypted. It is not recorded in the browser or JSON definitions."
-              >
-                {editing?.rotate ? 'New value' : 'Secret value'}
-              </Label>
+              <Label htmlFor="secret-value">{editing?.rotate ? 'New value' : 'Secret value'}</Label>
               <Input
                 id="secret-value"
                 type="password"

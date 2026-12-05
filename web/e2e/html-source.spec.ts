@@ -60,8 +60,6 @@ test('HTML uses the source stages, validates selectors without requests and keep
   await page.getByLabel('Title selector', { exact: true }).fill('.title')
   await openDisclosure(page, 'Detail pages')
   await page.getByRole('button', { name: 'Configure detail pages', exact: true }).click()
-  await openDisclosure(page, 'Page selection')
-  await openDisclosure(page, 'Detail field mappings')
   await expect(page.getByLabel('Detail container selector', { exact: true })).toHaveValue(
     '#item-details',
   )
@@ -132,8 +130,6 @@ test.describe('HTML collection', () => {
     await newHTMLSource(page, server.sourceURL + '/html', true)
     await openDisclosure(page, 'Detail pages')
     await page.getByRole('button', { name: 'Configure detail pages', exact: true }).click()
-    await openDisclosure(page, 'Page selection')
-    await openDisclosure(page, 'Detail field mappings')
     await page.getByLabel('Detail Info hash selector', { exact: true }).fill('.hash')
     await expect(page.getByLabel('Detail Info hash attribute', { exact: true })).toHaveValue('href')
     await page.getByLabel('Detail Info hash attribute', { exact: true }).fill('')

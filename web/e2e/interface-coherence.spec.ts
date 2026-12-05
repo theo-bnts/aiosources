@@ -29,8 +29,10 @@ test('shared dialog close actions remain easy to target on narrow and wide scree
   for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     for (const name of ['Interface preferences', 'About AIOSources']) {
+      if (width < 1024)
+        await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
       await page.getByRole('button', { name, exact: true }).click()
-      const dialog = page.getByRole('dialog')
+      const dialog = page.locator('[role="dialog"]:not(#mobile-navigation)')
       const close = dialog
         .getByRole('button', { name: 'Close', exact: true })
         .filter({ has: page.locator('svg') })
@@ -43,7 +45,12 @@ test('shared dialog close actions remain easy to target on narrow and wide scree
         .toBeGreaterThanOrEqual(target)
       await close.click()
       await expect(dialog).toBeHidden()
-      await expect(page.getByRole('button', { name, exact: true })).toBeFocused()
+      await expect(
+        page.getByRole('button', {
+          name: width < 1024 ? 'Open navigation' : name,
+          exact: true,
+        }),
+      ).toBeFocused()
     }
   }
 })

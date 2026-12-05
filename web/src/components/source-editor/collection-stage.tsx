@@ -28,8 +28,8 @@ function TraversalSettings() {
       description="JSON collection across overlapping search windows. Configure only when a source has a bounded listing and advertised coverage totals."
     >
       {configured ? (
-        <>
-          <OptionalSection title="Coverage & ordering">
+        <div className="space-y-6">
+          <FieldSection title="Coverage & ordering">
             <FieldGrid>
               <JSONField path={['traversal', 'window_pages']} label="Window pages" integer />
               <JSONField
@@ -82,8 +82,8 @@ function TraversalSettings() {
               <TrashIcon aria-hidden="true" />
               Remove traversal configuration
             </Button>
-          </OptionalSection>
-          <OptionalSection title="Query partitions">
+          </FieldSection>
+          <FieldSection title="Query partitions">
             <ArrayField
               path={['traversal', 'partitions']}
               label="Partitions"
@@ -112,8 +112,8 @@ function TraversalSettings() {
             <ArrayField path={['traversal', 'query_variants']} label="Query variants" initial={{}}>
               {(path) => <MapField path={path} label="Variant parameters" />}
             </ArrayField>
-          </OptionalSection>
-          <OptionalSection title="Field enrichment">
+          </FieldSection>
+          <FieldSection title="Field enrichment">
             <StringArrayField
               path={['traversal', 'enrich_fields']}
               label="Source detail fields"
@@ -129,10 +129,10 @@ function TraversalSettings() {
                   : 'Unavailable: requires a JSON source, ID recovery and configured metadata enrichment fields. Remote catalogs are not supported. Disable this option or configure these prerequisites; it will not enrich this source as configured.'
               }
             />
-          </OptionalSection>
+          </FieldSection>
           <TraversalOptions />
           <RecoverySettings />
-        </>
+        </div>
       ) : (
         <Button
           variant="outline"
@@ -155,7 +155,7 @@ function TraversalOptions() {
   const { document, change } = useSourceEditor()
   const configured = isConfiguredPath(document, ['traversal', 'options'])
   return (
-    <OptionalSection
+    <FieldSection
       title="Discovered filter options"
       description="Read available filters from an endpoint and use them to refine bounded queries. URL placeholders may reference scope query names."
     >
@@ -198,7 +198,7 @@ function TraversalOptions() {
           Configure discovered options
         </Button>
       )}
-    </OptionalSection>
+    </FieldSection>
   )
 }
 
@@ -207,7 +207,7 @@ function RecoverySettings() {
   const base = ['traversal', 'id_recovery']
   const configured = isConfiguredPath(document, base)
   return (
-    <OptionalSection
+    <FieldSection
       title="ID recovery & detail mapping"
       description="Recover finite native-ID ranges and resolve same-origin detail URLs. These settings configure the existing recovery engine; no custom code is executed."
     >
@@ -258,7 +258,7 @@ function RecoverySettings() {
           Configure ID recovery
         </Button>
       )}
-    </OptionalSection>
+    </FieldSection>
   )
 }
 
@@ -271,24 +271,9 @@ function RequestLimitsSettings() {
       description="Optional limits shared by all runs of this source, including retries. Each rolling window counts recent requests, not calendar resets. Request spacing still applies. Use whole numbers up to 1,000,000. Keep at least one positive limit, or remove all budgets."
     >
       <FieldGrid>
-        <JSONField
-          path={['request_limits', 'per_minute']}
-          label="Requests per minute"
-          integer
-          help="Previous 60 seconds. 0 or empty disables this window."
-        />
-        <JSONField
-          path={['request_limits', 'per_hour']}
-          label="Requests per hour"
-          integer
-          help="Previous 3,600 seconds. 0 or empty disables this window."
-        />
-        <JSONField
-          path={['request_limits', 'per_day']}
-          label="Requests per day"
-          integer
-          help="Previous 86,400 seconds. 0 or empty disables this window."
-        />
+        <JSONField path={['request_limits', 'per_minute']} label="Requests per minute" integer />
+        <JSONField path={['request_limits', 'per_hour']} label="Requests per hour" integer />
+        <JSONField path={['request_limits', 'per_day']} label="Requests per day" integer />
       </FieldGrid>
 
       {document.kindIn(['request_limits']) !== undefined && (

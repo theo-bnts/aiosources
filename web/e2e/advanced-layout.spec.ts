@@ -28,7 +28,6 @@ test('source setting sections save independently and folding preserves both draf
 }) => {
   const initial = await (await page.request.get('/api/settings/collections')).json()
   await openDisclosure(page, 'Import execution')
-  await openDisclosure(page, 'Concurrency')
   const imports = page.getByRole('form', { name: 'Concurrency', exact: true })
   await imports.getByLabel('Simultaneous imports', { exact: true }).fill('7')
   await openDisclosure(page, 'Temporary source errors')
@@ -43,7 +42,6 @@ test('source setting sections save independently and folding preserves both draf
     initial.settings,
   )
   await openDisclosure(page, 'Import execution')
-  await openDisclosure(page, 'Concurrency')
   await expect(imports.getByLabel('Simultaneous imports', { exact: true })).toHaveValue('7')
   await imports.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(imports.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
@@ -211,15 +209,14 @@ test('nested source options stay organized and retain their exact configuration 
   await page.getByRole('tab', { name: 'Imports', exact: true }).click()
   await expect(page.getByLabel('Request interval', { exact: true })).toBeVisible()
   await openDisclosure(page, 'Bounded traversal')
-  await expect(page.getByLabel('Window pages', { exact: true })).toBeHidden()
-  await openDisclosure(page, 'Coverage & ordering')
+  await expect(page.getByLabel('Window pages', { exact: true })).toBeVisible()
   await page.getByLabel('Window pages', { exact: true }).fill('12')
   await page
     .locator('summary')
     .filter({ hasText: /^Bounded traversal\s*Configured$/ })
     .click()
   await expect(page.getByLabel('Window pages', { exact: true })).toBeHidden()
-  await openDisclosure(page, 'Coverage & ordering')
+  await openDisclosure(page, 'Bounded traversal')
   await expect(page.getByLabel('Window pages', { exact: true })).toHaveValue('12')
   for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 1000 })

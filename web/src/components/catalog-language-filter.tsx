@@ -32,9 +32,11 @@ export function CatalogLanguageFilter({
       label: option.value === browser ? `Browser language (${option.label})` : option.label,
     }))
   return (
-    <div className="space-y-3">
-      <label className="flex items-center gap-3 text-sm">
+    <div className="space-y-4">
+      <div className="switch-row">
+        <Label htmlFor={`${id}-enabled`}>{switchLabel}</Label>
         <Switch
+          id={`${id}-enabled`}
           aria-label={switchAriaLabel}
           checked={value.length > 0}
           disabled={disabled}
@@ -43,9 +45,8 @@ export function CatalogLanguageFilter({
             onChange(checked ? (remembered.length ? remembered : [browser]) : [])
           }}
         />
-        {switchLabel}
-      </label>
-      <div className="field min-w-0">
+      </div>
+      <div className="field">
         <Label htmlFor={id} help={fieldHelp}>
           {fieldLabel}
         </Label>

@@ -68,7 +68,7 @@ export const CatalogPosterCard = memo(function CatalogPosterCard({
         data-slot="catalog-card-frame"
         data-frame={frame}
         className={cn(
-          'relative overflow-hidden rounded-lg bg-card shadow-xs transition-[transform,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:will-change-transform group-hover:scale-[1.05] group-hover:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] group-focus-visible:scale-[1.05] group-focus-visible:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] motion-reduce:transition-none motion-reduce:group-hover:scale-none motion-reduce:group-focus-visible:scale-none',
+          'relative overflow-hidden rounded-2xl bg-card shadow-xs transition-[transform,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:will-change-transform group-hover:scale-[1.05] group-hover:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] group-focus-visible:scale-[1.05] group-focus-visible:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] motion-reduce:transition-none motion-reduce:group-hover:scale-none motion-reduce:group-focus-visible:scale-none',
           frame === 'portrait' ? 'aspect-[2/3]' : 'aspect-square',
         )}
       >
@@ -104,7 +104,7 @@ export const CatalogPosterCard = memo(function CatalogPosterCard({
               item.alertStatus === 'retrying' ? 'Alert delivery retrying' : 'Release alert active'
             }
             className={cn(
-              'absolute top-2 right-2 flex size-7 items-center justify-center rounded-full border border-border/70 bg-background/90 shadow-xs backdrop-blur-xs',
+              'absolute top-2 right-2 flex size-7 items-center justify-center rounded-full bg-background/85 shadow-xs backdrop-blur-sm',
               item.alertStatus === 'retrying' ? 'text-destructive' : 'text-primary',
             )}
           >
@@ -150,7 +150,7 @@ export const CatalogPosterCard = memo(function CatalogPosterCard({
         aria-labelledby={titleId}
         aria-describedby={metaId}
         data-slot="catalog-card"
-        className="group relative block w-36 shrink-0 cursor-pointer snap-start rounded-lg text-left outline-none hover:z-10 focus-visible:z-10 sm:w-40"
+        className="group relative block w-36 shrink-0 cursor-pointer snap-start rounded-2xl text-left outline-none hover:z-10 focus-visible:z-10 sm:w-40"
       >
         {cardBody}
       </button>
@@ -163,7 +163,7 @@ export const CatalogPosterCard = memo(function CatalogPosterCard({
       aria-labelledby={titleId}
       aria-describedby={metaId}
       data-slot="catalog-card"
-      className="group relative block w-36 shrink-0 snap-start rounded-lg outline-none hover:z-10 focus-visible:z-10 sm:w-40"
+      className="group relative block w-36 shrink-0 snap-start rounded-2xl outline-none hover:z-10 focus-visible:z-10 sm:w-40"
     >
       {cardBody}
     </Link>
@@ -300,7 +300,7 @@ export const CatalogPosterRail = memo(function CatalogPosterRail({
             <div key={index} className="w-36 shrink-0 space-y-2 sm:w-40">
               <Skeleton
                 className={cn(
-                  'w-full rounded-lg',
+                  'w-full rounded-2xl',
                   category.frame === 'portrait' ? 'aspect-[2/3]' : 'aspect-square',
                 )}
               />
@@ -337,7 +337,7 @@ export const CatalogPosterRail = memo(function CatalogPosterRail({
                 aria-label={`Show more ${category.label}`}
                 onClick={onLoadMore}
                 className={cn(
-                  'flex w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card/40 px-3 text-center text-sm font-medium text-muted-foreground transition-colors hover:border-primary/60 hover:bg-card hover:text-foreground disabled:pointer-events-none disabled:opacity-50',
+                  'glass-surface flex w-full flex-col items-center justify-center gap-2 rounded-2xl px-3 text-center text-sm font-medium text-muted-foreground transition-colors hover:bg-white/[0.08] hover:text-foreground disabled:pointer-events-none disabled:opacity-50',
                   category.frame === 'portrait' ? 'aspect-[2/3]' : 'aspect-square',
                 )}
               >
@@ -348,7 +348,7 @@ export const CatalogPosterRail = memo(function CatalogPosterRail({
           )}
         </div>
       ) : emptyMessage ? (
-        <p className="rounded-md border border-dashed border-border/80 bg-card/30 px-4 py-4 text-sm text-muted-foreground">
+        <p className="glass-surface rounded-2xl px-4 py-4 text-sm text-muted-foreground">
           {emptyMessage}
         </p>
       ) : null}

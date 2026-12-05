@@ -34,8 +34,6 @@ import { IdentificationMatchesLayout } from '@/components/identification-matches
 import { SearchWorkspace } from '@/components/search-workspace'
 import { WorkspaceLayout } from '@/components/workspace-layout'
 import { Button } from '@/components/ui/button'
-import { InterfacePreferences } from '@/components/interface-preferences'
-import { AboutDialog } from '@/components/about-dialog'
 import { NotificationProvider } from '@/components/notifications'
 import { routes } from '@/lib/routes'
 import { filesExplorerPath, filesPath } from '@/lib/source-navigation'
@@ -116,17 +114,11 @@ const router = createBrowserRouter(
   createRoutesFromElements(
     <Route
       element={
-        <>
-          <div className="fixed top-[calc(1.5rem+var(--safe-top))] right-[calc(1.5rem+var(--safe-right)+var(--removed-body-scroll-bar-size,0px))] z-(--layer-header-actions) flex items-center gap-2 md:right-[calc(1.75rem+var(--safe-right)+var(--removed-body-scroll-bar-size,0px))]">
-            <InterfacePreferences />
-            <AboutDialog />
-          </div>
-          <UnsavedChangesProvider>
-            <SessionGate>
-              <Outlet />
-            </SessionGate>
-          </UnsavedChangesProvider>
-        </>
+        <UnsavedChangesProvider>
+          <SessionGate>
+            <Outlet />
+          </SessionGate>
+        </UnsavedChangesProvider>
       }
       errorElement={
         <div className="page">
