@@ -176,7 +176,7 @@ function ChangeFieldDiff({ change }: { change: TorrentChange }) {
   return (
     <div className="space-y-4">
       {differences.length ? (
-        <div className="divide-y divide-border rounded-md border border-border">
+        <div className="glass-surface divide-y divide-white/[0.05] rounded-2xl">
           {differences.map((difference) => (
             <div className="space-y-3 p-3" key={difference.key}>
               <div className="flex flex-wrap items-center gap-2">
@@ -191,7 +191,7 @@ function ChangeFieldDiff({ change }: { change: TorrentChange }) {
                       {exactJSON(difference.before)}
                     </pre>
                   ) : (
-                    <p className="rounded border border-dashed border-border p-3 text-xs text-muted-foreground">
+                    <p className="rounded-2xl bg-black/25 p-3 text-xs text-muted-foreground">
                       Field absent
                     </p>
                   )}
@@ -203,7 +203,7 @@ function ChangeFieldDiff({ change }: { change: TorrentChange }) {
                       {exactJSON(difference.after)}
                     </pre>
                   ) : (
-                    <p className="rounded border border-dashed border-border p-3 text-xs text-muted-foreground">
+                    <p className="rounded-2xl bg-black/25 p-3 text-xs text-muted-foreground">
                       Field absent
                     </p>
                   )}
@@ -499,12 +499,7 @@ export function OccurrenceDialog({
                       </div>
                       <Provenance origin={history.data.origin} />
                       {history.data.history_since && (
-                        <div className="help flex flex-wrap items-center gap-1.5">
-                          <p>History since {date(history.data.history_since)}.</p>
-                          <InfoTip label="History coverage">
-                            Detailed history tracking began {date(history.data.history_since)}.
-                          </InfoTip>
-                        </div>
+                        <p className="help">History since {date(history.data.history_since)}.</p>
                       )}
                       {history.data.baseline && (
                         <Disclosure

@@ -1,4 +1,3 @@
-import { InfoTip } from '@/components/ui/info-tip'
 import { ArrowRightIcon, GearSixIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { serviceNames } from '@/lib/debrid'
 import { FilterSelect } from '@/components/filter-select'
@@ -29,11 +28,10 @@ import type { Page } from '@/lib/types'
 import type { StremioRequest, StremioStatistics } from '@/lib/stremio-types'
 import { providerSteps, providerErrors } from '@/lib/provider-call'
 import { Button } from '@/components/ui/button'
-import { Statistic } from '@/components/statistic'
+import { Statistic, StatisticGroup, StatisticItem } from '@/components/statistic'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Disclosure } from '@/components/ui/disclosure'
 import {
   Table,
   TableBody,
@@ -84,7 +82,6 @@ function Outcome({ item }: { item: StremioRequest }) {
 }
 
 export function StremioStatisticsPage() {
-  const date = useDate()
   const query = useQuery({
     queryKey: ['stremio-statistics'],
     queryFn: ({ signal }) => api<StremioStatistics>('/stremio/statistics', { signal }),
@@ -98,41 +95,38 @@ export function StremioStatisticsPage() {
       ) : (
         query.data && (
           <>
-            <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Statistic
-                label="Results returned"
-                value={query.data.results}
-                to={`${routes.connections.stremio.history}?status=results`}
-              />
-              <Statistic
-                label="Requests without results"
-                value={query.data.empty}
-                detail={`(${percentage(query.data.empty, query.data.requests)})`}
-                to={`${routes.connections.stremio.history}?status=empty`}
-              />
-              <Statistic
-                label="Failed or interrupted requests"
-                value={query.data.failed}
-                detail={`(${percentage(query.data.failed, query.data.requests)})`}
-                to={`${routes.connections.stremio.history}?status=failed,cancelled,invalid,busy`}
-              />
-              <Statistic label="Average response time (ms)" value={query.data.average_ms} />
-            </dl>
-            <Disclosure
-              title="History details"
-              help="Statistics cover the retained history: up to 10,000 requests within the configured retention period. Request IDs continue increasing after older entries are removed."
-            >
-              <dl className="grid gap-3 sm:grid-cols-2">
-                <Statistic
-                  label="Retained requests"
-                  value={query.data.requests}
-                  to={routes.connections.stremio.history}
+            <div className="grid gap-4 lg:grid-cols-3">
+              <StatisticGroup title="Request outcomes" columns={3} className="lg:col-span-2">
+                <StatisticItem
+                  label="Results returned"
+                  value={query.data.results}
+                  to={`${routes.connections.stremio.history}?status=results`}
+                  linkLabel="View requests with results"
                 />
-                {query.data.since && (
-                  <Statistic label="Oldest request" value={date(query.data.since)} size="sm" />
-                )}
-              </dl>
-            </Disclosure>
+                <StatisticItem
+                  label="Without results"
+                  value={query.data.empty}
+                  detail={`(${percentage(query.data.empty, query.data.requests)})`}
+                  to={`${routes.connections.stremio.history}?status=empty`}
+                  linkLabel="View requests without results"
+                />
+                <StatisticItem
+                  label="Failed or interrupted"
+                  value={query.data.failed}
+                  detail={`(${percentage(query.data.failed, query.data.requests)})`}
+                  to={`${routes.connections.stremio.history}?status=failed,cancelled,invalid,busy`}
+                  linkLabel="View failed or interrupted requests"
+                />
+              </StatisticGroup>
+              <StatisticGroup title="Performance" columns={1}>
+                <StatisticItem
+                  label="Average response time"
+                  value={query.data.average_ms}
+                  detail="ms"
+                  size="hero"
+                />
+              </StatisticGroup>
+            </div>
             {query.data.requests === 0 && (
               <Empty
                 title="No Stremio requests yet"
@@ -192,7 +186,7 @@ export function StremioHistoryPage() {
     <div className="page">
       <form
         ref={formRef}
-        className="toolbar items-end rounded-md border border-border p-4"
+        className="filter-panel toolbar items-end"
         onSubmit={(event) => {
           event.preventDefault()
           filter({ q: String(new FormData(event.currentTarget).get('q') ?? '').trim() })
@@ -533,16 +527,10 @@ export function StremioRequestPage() {
                     />
                   )}
                   {item.truncated && (
-                    <div
-                      role="status"
-                      className="notice notice-warning flex flex-wrap items-center gap-1.5"
-                    >
-                      <p>Result details limited. The total count is complete.</p>
-                      <InfoTip label="Result details">
-                        Result details were limited by the retention settings or the per-request
-                        safety limit. The total count above is complete.
-                      </InfoTip>
-                    </div>
+                    <p role="status" className="notice notice-warning">
+                      Result details limited by retention or safety limits. The total count above is
+                      complete.
+                    </p>
                   )}
                 </section>
               </>

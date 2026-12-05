@@ -166,7 +166,7 @@ export function StorageSettingsPanel() {
                     ],
                   ] as const
                 ).map(([key, label, storage, performance, help]) => (
-                  <div key={key} className="flex items-start justify-between gap-4">
+                  <div key={key} className="switch-row items-start">
                     <div className="min-w-0 space-y-1">
                       <Label htmlFor={`storage-${key}`} help={help}>
                         {label}
@@ -189,7 +189,7 @@ export function StorageSettingsPanel() {
                   </div>
                 ))}
               </div>
-              <div className="field max-w-xl">
+              <div className="field">
                 <Label
                   htmlFor="storage-fields"
                   help="Optional mapped fields to keep individually instead of enabling all fields. An empty selection retains only required fields. Newly added source fields are not selected automatically. The impact varies with the size and number of selected fields."

@@ -1,4 +1,3 @@
-import { InfoTip } from '@/components/ui/info-tip'
 import { PlayIcon } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -155,7 +154,7 @@ export function CollectDialog({
           <DialogTitle>Run manual import</DialogTitle>
         </DialogHeader>
         <form
-          className="space-y-5"
+          className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault()
             if (
@@ -275,23 +274,17 @@ export function CollectDialog({
               <p className="help">Fetching source details is unavailable for this source.</p>
             ) : null}
           </div>
-          <div className="notice flex flex-wrap items-center gap-1.5" aria-live="polite">
-            <p>
-              Applied limits:{' '}
-              {Number(maxPages || defaultPages) === 0
-                ? 'unlimited pages'
-                : `${(maxPages || defaultPages) ?? '…'} pages`}{' '}
-              · {Number(maxDuration || 0) === 0 ? 'unlimited duration' : `${maxDuration} seconds`}
-              {!remote && mode === 'metadata' && activeMetadataSummary.length > 0
-                ? ` · ${activeMetadataSummary.join(' · ')}`
-                : ''}
-              .
-            </p>
-            <InfoTip label="Applied limits">
-              Imports pause when a limit is reached and can resume from the saved point. Limits
-              apply only to this run.
-            </InfoTip>
-          </div>
+          <p className="notice" aria-live="polite">
+            Applied limits:{' '}
+            {Number(maxPages || defaultPages) === 0
+              ? 'unlimited pages'
+              : `${(maxPages || defaultPages) ?? '…'} pages`}{' '}
+            · {Number(maxDuration || 0) === 0 ? 'unlimited duration' : `${maxDuration} seconds`}
+            {!remote && mode === 'metadata' && activeMetadataSummary.length > 0
+              ? ` · ${activeMetadataSummary.join(' · ')}`
+              : ''}
+            .
+          </p>
           {!remote && mode === 'metadata' && (
             <Disclosure
               title={
@@ -378,116 +371,119 @@ export function CollectDialog({
             </Disclosure>
           )}
           <Disclosure title="Import limits">
-            {!remote && mode === 'incremental' && (
+            <div className="form-grid">
+              {!remote && mode === 'incremental' && (
+                <div className="field">
+                  <Label
+                    htmlFor="collect-known-pages"
+                    help={
+                      <>
+                        Empty = source schedule default
+                        {definition.data
+                          ? ` (${defaultKnownPages === 0 ? 'off' : defaultKnownPages})`
+                          : ''}
+                        . Stop each scope after this many consecutive entirely known pages. 0
+                        disables early stopping. Applies only to this run; the source configuration
+                        is unchanged.
+                      </>
+                    }
+                  >
+                    Known pages (X)
+                  </Label>
+                  <Input
+                    id="collect-known-pages"
+                    type="number"
+                    min={0}
+                    max={10000}
+                    step={1}
+                    value={knownPages}
+                    placeholder={
+                      definition.data ? String(defaultKnownPages) : 'Loading source default…'
+                    }
+                    aria-invalid={invalidKnownPages}
+                    aria-describedby={invalidKnownPages ? 'collect-known-error' : undefined}
+                    disabled={mutation.isPending}
+                    onChange={(event) => setKnownPages(event.target.value)}
+                  />
+
+                  {invalidKnownPages && (
+                    <p id="collect-known-error" role="alert" className="text-sm text-destructive">
+                      Enter a whole number from 0 to 10000, or leave empty to use the source
+                      default.
+                    </p>
+                  )}
+                </div>
+              )}
               <div className="field">
                 <Label
-                  htmlFor="collect-known-pages"
+                  htmlFor="collect-budget"
                   help={
                     <>
-                      Empty = source schedule default
-                      {definition.data
-                        ? ` (${defaultKnownPages === 0 ? 'off' : defaultKnownPages})`
-                        : ''}
-                      . Stop each scope after this many consecutive entirely known pages. 0 disables
-                      early stopping. Applies only to this run; the source configuration is
-                      unchanged.
+                      Empty = {remote ? 'remote catalog' : 'source'} limit
+                      {defaultPages === undefined
+                        ? ''
+                        : ` (${defaultPages === 0 ? 'unlimited' : `${defaultPages} pages`})`}
+                      . 0 explicitly selects unlimited. Imports pause when their budget is reached,
+                      never as a false success.
                     </>
                   }
                 >
-                  Known pages (X)
+                  Page budget per attempt
                 </Label>
                 <Input
-                  id="collect-known-pages"
+                  id="collect-budget"
                   type="number"
                   min={0}
                   max={10000}
                   step={1}
-                  value={knownPages}
+                  value={maxPages}
                   placeholder={
-                    definition.data ? String(defaultKnownPages) : 'Loading source default…'
+                    defaultPages === undefined ? 'Loading source limit…' : String(defaultPages)
                   }
-                  aria-invalid={invalidKnownPages}
-                  aria-describedby={invalidKnownPages ? 'collect-known-error' : undefined}
+                  aria-invalid={invalidPages}
+                  aria-describedby={invalidPages ? 'collect-budget-error' : undefined}
                   disabled={mutation.isPending}
-                  onChange={(event) => setKnownPages(event.target.value)}
+                  onChange={(event) => setMaxPages(event.target.value)}
                 />
 
-                {invalidKnownPages && (
-                  <p id="collect-known-error" role="alert" className="text-sm text-destructive">
-                    Enter a whole number from 0 to 10000, or leave empty to use the source default.
+                {invalidPages && (
+                  <p id="collect-budget-error" role="alert" className="text-sm text-destructive">
+                    Enter a whole number from 0 to 10000, or leave empty to use the source limit.
                   </p>
                 )}
               </div>
-            )}
-            <div className="field">
-              <Label
-                htmlFor="collect-budget"
-                help={
-                  <>
-                    Empty = {remote ? 'remote catalog' : 'source'} limit
-                    {defaultPages === undefined
-                      ? ''
-                      : ` (${defaultPages === 0 ? 'unlimited' : `${defaultPages} pages`})`}
-                    . 0 explicitly selects unlimited. Imports pause when their budget is reached,
-                    never as a false success.
-                  </>
-                }
-              >
-                Page budget per attempt
-              </Label>
-              <Input
-                id="collect-budget"
-                type="number"
-                min={0}
-                max={10000}
-                step={1}
-                value={maxPages}
-                placeholder={
-                  defaultPages === undefined ? 'Loading source limit…' : String(defaultPages)
-                }
-                aria-invalid={invalidPages}
-                aria-describedby={invalidPages ? 'collect-budget-error' : undefined}
-                disabled={mutation.isPending}
-                onChange={(event) => setMaxPages(event.target.value)}
-              />
+              <div className="field">
+                <Label
+                  htmlFor="collect-duration"
+                  help={
+                    <>
+                      Empty or 0 = unlimited duration. Pauses at a safe response boundary or during
+                      a cooldown wait, without interrupting atomic Full publication.
+                    </>
+                  }
+                >
+                  Duration budget per attempt (seconds)
+                </Label>
+                <Input
+                  id="collect-duration"
+                  type="number"
+                  min={0}
+                  max={604800}
+                  step={1}
+                  value={maxDuration}
+                  placeholder="0"
+                  disabled={mutation.isPending}
+                  aria-invalid={invalidDuration}
+                  aria-describedby={invalidDuration ? 'collect-duration-error' : undefined}
+                  onChange={(event) => setMaxDuration(event.target.value)}
+                />
 
-              {invalidPages && (
-                <p id="collect-budget-error" role="alert" className="text-sm text-destructive">
-                  Enter a whole number from 0 to 10000, or leave empty to use the source limit.
-                </p>
-              )}
-            </div>
-            <div className="field">
-              <Label
-                htmlFor="collect-duration"
-                help={
-                  <>
-                    Empty or 0 = unlimited duration. Pauses at a safe response boundary or during a
-                    cooldown wait, without interrupting atomic Full publication.
-                  </>
-                }
-              >
-                Duration budget per attempt (seconds)
-              </Label>
-              <Input
-                id="collect-duration"
-                type="number"
-                min={0}
-                max={604800}
-                step={1}
-                value={maxDuration}
-                placeholder="0"
-                disabled={mutation.isPending}
-                aria-invalid={invalidDuration}
-                aria-describedby={invalidDuration ? 'collect-duration-error' : undefined}
-                onChange={(event) => setMaxDuration(event.target.value)}
-              />
-
-              {invalidDuration && (
-                <p id="collect-duration-error" role="alert" className="text-sm text-destructive">
-                  Enter a whole number from 0 to 604800, or leave empty for unlimited duration.
-                </p>
-              )}
+                {invalidDuration && (
+                  <p id="collect-duration-error" role="alert" className="text-sm text-destructive">
+                    Enter a whole number from 0 to 604800, or leave empty for unlimited duration.
+                  </p>
+                )}
+              </div>
             </div>
           </Disclosure>
           <ErrorNotice error={mutation.error} />

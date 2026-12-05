@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Switch } from '@/components/ui/switch'
+import { Label } from '@/components/ui/label'
 import { Disclosure } from '@/components/ui/disclosure'
-import { InfoTip } from '@/components/ui/info-tip'
 import { CatalogLanguageFilter } from '@/components/catalog-language-filter'
 import type { Config } from '@/lib/aiosource-types'
 
@@ -26,21 +26,20 @@ export function BookImportFilters({
       onOpenChange={setOpen}
       help="Only selected information is saved. Changing filters starts a new resumable import; entries outside the selection are removed after it finishes. Source records and video information are retained."
     >
-      <div className="min-w-0 space-y-5">
-        <div className="flex items-center gap-1.5">
-          <label className="flex items-center gap-3 text-sm">
-            <Switch
-              aria-label="Relevant editions only"
-              checked={value.openlibrary_relevant_only}
-              disabled={busy}
-              onCheckedChange={(checked) => onChange({ openlibrary_relevant_only: checked })}
-            />
+      <div className="min-w-0 space-y-4">
+        <div className="switch-row">
+          <Label
+            htmlFor="openlibrary_relevant_only"
+            help="Keep digital, audio and scanned editions, plus editions matching imported books. Availability is not guaranteed."
+          >
             Relevant editions only
-          </label>
-          <InfoTip label="Relevant editions only">
-            Keep digital, audio and scanned editions, plus editions matching imported books.
-            Availability is not guaranteed.
-          </InfoTip>
+          </Label>
+          <Switch
+            id="openlibrary_relevant_only"
+            checked={value.openlibrary_relevant_only}
+            disabled={busy}
+            onCheckedChange={(checked) => onChange({ openlibrary_relevant_only: checked })}
+          />
         </div>
         <CatalogLanguageFilter
           id="openlibrary_languages"

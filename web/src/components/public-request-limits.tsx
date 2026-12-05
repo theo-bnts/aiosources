@@ -102,16 +102,11 @@ export function PublicRequestLimitsPanel() {
                 })
             }}
           >
-            <div className="grid gap-5 md:grid-cols-3">
+            <div className="form-grid">
               {fields.map(([key, label, max]) => (
-                <div className="field min-w-0" key={key}>
-                  <div className="flex items-center justify-between gap-3">
-                    <Label
-                      htmlFor={`public-limit-${key}`}
-                      help={`Range: 1–${max}. Switch off for no limit.`}
-                    >
-                      {label}
-                    </Label>
+                <div className="field" key={key}>
+                  <div className="switch-row">
+                    <Label htmlFor={`public-limit-${key}`}>{label}</Label>
                     <Switch
                       aria-label={`${label} limit`}
                       checked={values[key].enabled}

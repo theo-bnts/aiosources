@@ -27,18 +27,18 @@ export function AccessPermissions({
     ? trustedPermissionControls
     : trustedPermissionControls.filter(([key]) => key !== 'alerts_enabled')
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       {controls.map(([key, label, help]) => (
-        <div className="flex items-center gap-3" key={key}>
+        <div className="switch-row" key={key}>
+          <Label htmlFor={`${id}-${key.replaceAll('_', '-')}`} help={help}>
+            {label}
+          </Label>
           <Switch
             id={`${id}-${key.replaceAll('_', '-')}`}
             checked={Boolean(value[key])}
             disabled={disabled}
             onCheckedChange={(checked) => onChange({ [key]: checked })}
           />
-          <Label htmlFor={`${id}-${key.replaceAll('_', '-')}`} help={help}>
-            {label}
-          </Label>
         </div>
       ))}
     </div>

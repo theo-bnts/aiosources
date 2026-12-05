@@ -460,17 +460,16 @@ export default function AIOSourcePage({
     form: FormScope = scope,
     help?: ReactNode,
   ) => (
-    <div className="flex items-center gap-1.5">
-      <label className="flex items-center gap-3 text-sm">
-        <Switch
-          aria-label={label}
-          checked={formConfig(form)?.[key] ?? false}
-          disabled={save.isPending}
-          onCheckedChange={(checked) => update(form, { [key]: checked })}
-        />
+    <div className="switch-row">
+      <Label htmlFor={`aiosource-toggle-${key}`} help={help}>
         {label}
-      </label>
-      {help && <InfoTip label={label}>{help}</InfoTip>}
+      </Label>
+      <Switch
+        id={`aiosource-toggle-${key}`}
+        checked={formConfig(form)?.[key] ?? false}
+        disabled={save.isPending}
+        onCheckedChange={(checked) => update(form, { [key]: checked })}
+      />
     </div>
   )
   if (query.isPending)
@@ -589,18 +588,16 @@ export default function AIOSourcePage({
             }
           >
             {section === 'videos' && (
-              <div className="grid gap-5 md:grid-cols-2">
-                <div className="min-w-0 space-y-1">
-                  {secret('TMDB read access token', 'tmdb_secret')}
-                  <CredentialPageLink href="https://www.themoviedb.org/settings/api/request">
-                    Get TMDB read access token
-                  </CredentialPageLink>
-                </div>
+              <div className="min-w-0 space-y-1">
+                {secret('TMDB read access token', 'tmdb_secret')}
+                <CredentialPageLink href="https://www.themoviedb.org/settings/api/request">
+                  Get TMDB read access token
+                </CredentialPageLink>
               </div>
             )}
             {section === 'games' && (
               <div className="space-y-2">
-                <div className="grid gap-5 md:grid-cols-2">
+                <div className="form-grid-wide">
                   {secret('Twitch client ID', 'igdb_client_id_secret')}
                   {secret('Twitch client secret', 'igdb_secret')}
                 </div>
@@ -610,35 +607,31 @@ export default function AIOSourcePage({
               </div>
             )}
             {section === 'software' && (
-              <div className="grid gap-5 md:grid-cols-2">
-                <div className="min-w-0 space-y-1">
-                  {secret(
-                    'NVD API key (optional)',
-                    'software_nvd_secret',
-                    'Optional. Leave blank to sync NVD CPE at the public rate (5 requests per 30 seconds). With a free NVD API key, incremental updates run at up to 50 requests per 30 seconds. Long pauses (> 110 days) automatically recover from a fresh full snapshot.',
-                  )}
-                  <CredentialPageLink href="https://nvd.nist.gov/developers/request-an-api-key">
-                    Get NVD API key
-                  </CredentialPageLink>
-                </div>
+              <div className="min-w-0 space-y-1">
+                {secret(
+                  'NVD API key (optional)',
+                  'software_nvd_secret',
+                  'Optional. Leave blank to sync NVD CPE at the public rate (5 requests per 30 seconds). With a free NVD API key, incremental updates run at up to 50 requests per 30 seconds. Long pauses (> 110 days) automatically recover from a fresh full snapshot.',
+                )}
+                <CredentialPageLink href="https://nvd.nist.gov/developers/request-an-api-key">
+                  Get NVD API key
+                </CredentialPageLink>
               </div>
             )}
             {section === 'music' && (
-              <div className="grid gap-5 md:grid-cols-2">
-                <div className="min-w-0 space-y-1">
-                  {secret(
-                    'MetaBrainz Live Data Feed token (optional)',
-                    'musicbrainz_secret',
-                    'Optional. Leave blank to stay on twice-weekly public CC0 full exports. With a free non-commercial MetaBrainz Live Data Feed token, AIOSources applies hourly global replication packets (CC BY-NC-SA 3.0) and automatically recovers via a full export after long pauses.',
-                  )}
-                  <CredentialPageLink href="https://metabrainz.org/profile">
-                    Get MetaBrainz Live Data Feed token
-                  </CredentialPageLink>
-                </div>
+              <div className="min-w-0 space-y-1">
+                {secret(
+                  'MetaBrainz Live Data Feed token (optional)',
+                  'musicbrainz_secret',
+                  'Optional. Leave blank to stay on twice-weekly public CC0 full exports. With a free non-commercial MetaBrainz Live Data Feed token, AIOSources applies hourly global replication packets (CC BY-NC-SA 3.0) and automatically recovers via a full export after long pauses.',
+                )}
+                <CredentialPageLink href="https://metabrainz.org/profile">
+                  Get MetaBrainz Live Data Feed token
+                </CredentialPageLink>
               </div>
             )}
             {section === 'debrid' && (
-              <div className="grid gap-5 md:grid-cols-2">
+              <div className="form-grid-wide">
                 {debridProviders.map((provider) => (
                   <div key={provider.id} className="min-w-0 space-y-1">
                     {secret(
@@ -763,23 +756,25 @@ export default function AIOSourcePage({
                   1440,
                   automaticScope,
                 )}
-              {section === 'games' &&
-                number(
-                  'Game information update interval (minutes)',
-                  'igdb_minutes',
-                  5,
-                  1440,
-                  automaticScope,
-                )}
-              {section === 'games' &&
-                number(
-                  'Full catalog reconciliation (days)',
-                  'igdb_reconcile_days',
-                  1,
-                  30,
-                  automaticScope,
-                  'Refresh all game details periodically to catch deleted records and changes to related information. Progress resumes after an interruption.',
-                )}
+              {section === 'games' && (
+                <div className="form-grid">
+                  {number(
+                    'Game information update interval (minutes)',
+                    'igdb_minutes',
+                    5,
+                    1440,
+                    automaticScope,
+                  )}
+                  {number(
+                    'Full catalog reconciliation (days)',
+                    'igdb_reconcile_days',
+                    1,
+                    30,
+                    automaticScope,
+                    'Refresh all game details periodically to catch deleted records and changes to related information. Progress resumes after an interruption.',
+                  )}
+                </div>
+              )}
               {section === 'software' &&
                 number(
                   'Software information update interval (minutes)',
@@ -873,7 +868,7 @@ export default function AIOSourcePage({
       onOpenChange={setMaintenanceOpen}
       help={
         metadata
-          ? 'Rebuild information or identification results when needed. Each action explains what it removes before confirmation.'
+          ? undefined
           : 'Available, absent and unknown results stay distinct. Cache observations and retries survive restart and are isolated by provider account.'
       }
     >
@@ -1041,25 +1036,13 @@ export default function AIOSourcePage({
               help="Run a task now without changing its automatic settings. Stopping the current task preserves committed progress; disable its automatic option to stop future runs."
             >
               {section === 'videos' && status.recovery_required && (
-                <div
-                  role="status"
-                  className="notice notice-warning flex flex-wrap items-center gap-1.5"
-                >
-                  <p>
-                    Video information needs recovery.{' '}
-                    {status.config.auto_sync
-                      ? 'Automatic recovery continues.'
-                      : 'Enable automatic video updates or run Update film & series information.'}
-                  </p>
-                  <InfoTip label="Video recovery">
-                    The TMDB change history could not cover the interruption. Film & series
-                    information will be refreshed progressively. Existing data, books and manual
-                    choices are retained.{' '}
-                    {status.config.auto_sync
-                      ? 'Automatic recovery continues from saved progress.'
-                      : 'Enable automatic video updates, or run Update film & series information to continue.'}
-                  </InfoTip>
-                </div>
+                <p role="status" className="notice notice-warning">
+                  Video information needs recovery. Existing data, books and manual choices are
+                  retained.{' '}
+                  {status.config.auto_sync
+                    ? 'Automatic recovery continues.'
+                    : 'Enable automatic video updates or run Update film & series information.'}
+                </p>
               )}
               {section === 'books' && Boolean(status.books?.skipped) && (
                 <p role="status" className="notice notice-warning">
@@ -1077,25 +1060,13 @@ export default function AIOSourcePage({
                 </p>
               )}
               {section === 'books' && status.books?.needs_export && (
-                <div
-                  role="status"
-                  className="notice notice-warning flex flex-wrap items-center gap-1.5"
-                >
-                  <p>
-                    A newer Open Library export is needed to recover a missing update period.
-                    Existing data is retained.{' '}
-                    {status.config.openlibrary_enabled
-                      ? 'Recent updates continue while recovery waits.'
-                      : 'Enable automatic book updates or run Update book information.'}
-                  </p>
-                  <InfoTip label="Book recovery">
-                    Change continuity was lost. A newer Open Library export is needed to cover the
-                    missing period. Existing data is retained.{' '}
-                    {status.config.openlibrary_enabled
-                      ? 'Recent updates continue while automatic recovery waits for that export.'
-                      : 'Enable automatic book updates, or run Update book information to retry manually.'}
-                  </InfoTip>
-                </div>
+                <p role="status" className="notice notice-warning">
+                  A newer Open Library export is needed to recover a missing update period. Existing
+                  data is retained.{' '}
+                  {status.config.openlibrary_enabled
+                    ? 'Recent updates continue while recovery waits.'
+                    : 'Enable automatic book updates or run Update book information.'}
+                </p>
               )}
               {catalogRecovery && (
                 <p role="status" className="notice notice-warning">
@@ -1373,16 +1344,20 @@ export default function AIOSourcePage({
                     const change = (patch: Partial<Tracker>) =>
                       update('trackers', { trackers: { [p.id]: patch } })
                     return (
-                      <div key={p.id} id={`tracker-${p.id}`} className="space-y-3 border-t pt-4">
+                      <div
+                        key={p.id}
+                        id={`tracker-${p.id}`}
+                        className="space-y-3 border-t border-white/[0.06] pt-4 first:border-t-0 first:pt-0"
+                      >
                         <h3 className="font-medium">{p.name}</h3>
-                        <label className="flex items-center gap-3 text-sm">
+                        <div className="switch-row">
+                          <Label htmlFor={`tracker-private-${p.id}`}>Private source</Label>
                           <Switch
-                            aria-label="Private source"
+                            id={`tracker-private-${p.id}`}
                             checked={tracker.private}
                             onCheckedChange={(checked) => change({ private: checked })}
                           />
-                          Private source
-                        </label>
+                        </div>
                         <SecretPicker
                           inputId={`announce-${p.id}`}
                           label="Announce URL secret"

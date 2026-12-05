@@ -118,7 +118,7 @@ export function MatchingDiagnostics() {
     <div className="page" id="matching-results">
       <form
         key={`${status}:${provider}:${q}`}
-        className="space-y-4 rounded-md border border-border p-4"
+        className="filter-panel space-y-4"
         aria-label="Identification filters"
         onSubmit={(event) => {
           event.preventDefault()
@@ -140,7 +140,7 @@ export function MatchingDiagnostics() {
           />
         </div>
         <Disclosure title="Filters">
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="form-grid">
             <div className="field min-w-0">
               <Label htmlFor="matching-status">Identification result</Label>
               <FilterSelect
@@ -205,7 +205,7 @@ export function MatchingDiagnostics() {
                     <article
                       role="listitem"
                       key={item.occurrence_id}
-                      className="space-y-3 rounded-md border p-4"
+                      className="glass-surface space-y-3 rounded-2xl p-4"
                     >
                       <div className="min-w-0">
                         <OccurrenceLink

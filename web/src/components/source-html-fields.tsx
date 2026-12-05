@@ -254,7 +254,7 @@ function HTMLFieldMap({ path, detail = false }: { path: ProviderPath; detail?: b
       {keys.map((key) => {
         const label = `${detail ? 'Detail ' : ''}${fieldNames[key] || key}`
         return (
-          <div key={key} className="min-w-0 space-y-4 rounded-md border border-border p-4">
+          <div key={key} className="glass-surface min-w-0 space-y-4 rounded-2xl p-4">
             <div className="flex items-center justify-between gap-3">
               <h4 className="min-w-0 break-words font-medium">{label}</h4>
               <Button
@@ -351,8 +351,8 @@ export function HTMLDetailSettings() {
       description="Fetch missing fields from each record’s detail page. Existing listing values are kept. These extra requests use the same authentication, proxy and request limits."
     >
       {details ? (
-        <>
-          <OptionalSection title="Page selection">
+        <div className="space-y-6">
+          <FieldSection title="Page selection">
             <HTMLFieldSettings
               path={['html', 'details', 'url']}
               label="Detail link"
@@ -378,11 +378,11 @@ export function HTMLDetailSettings() {
               action={async () => change((next) => next.deleteIn(['html', 'details']))}
               variant="warning"
             />
-          </OptionalSection>
-          <OptionalSection title="Detail field mappings">
+          </FieldSection>
+          <FieldSection title="Detail field mappings">
             <HTMLFieldMap path={['html', 'details', 'fields']} detail />
-          </OptionalSection>
-        </>
+          </FieldSection>
+        </div>
       ) : (
         <Button
           variant="outline"

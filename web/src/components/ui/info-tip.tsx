@@ -91,7 +91,7 @@ export function InfoTip({
             align="start"
             sideOffset={6}
             collisionPadding={{ top: layer.top, bottom: 8, left: 8, right: 8 }}
-            className={`${layer.dialog ? 'z-(--layer-dialog-menu)' : 'z-(--layer-menu)'} max-h-[min(24rem,var(--radix-popover-content-available-height))] w-80 max-w-[calc(100vw-2rem)] space-y-3 overflow-y-auto rounded-md border bg-popover p-4 text-sm leading-6 text-popover-foreground shadow-lg outline-none`}
+            className={`${layer.dialog ? 'z-(--layer-dialog-menu)' : 'z-(--layer-menu)'} max-h-[min(24rem,var(--radix-popover-content-available-height))] w-80 max-w-[calc(100vw-2rem)] space-y-3 overflow-y-auto rounded-2xl bg-chrome/94 p-4 text-sm leading-6 text-popover-foreground shadow-chrome backdrop-blur-xl outline-none`}
             style={{ pointerEvents: pinned ? 'auto' : 'none' }}
             onOpenAutoFocus={(event) => {
               if (!keyboard.current) event.preventDefault()

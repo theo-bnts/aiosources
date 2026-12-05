@@ -167,7 +167,7 @@ export function RunsPage({ remote = false }: { remote?: boolean }) {
   return (
     <div className="page">
       <PageHeader title="History" />
-      <div className="toolbar items-end rounded-md border border-border p-4">
+      <div className="filter-panel toolbar items-end">
         <div className="field filter-field">
           <Label htmlFor="run-provider">{remote ? 'Remote catalog' : 'Source'}</Label>
           <FilterSelect
@@ -467,7 +467,7 @@ function EventsView({ runId }: { runId: string }) {
                     <RunFailureDiagnostic data={event.data} />
                     {event.data && Object.keys(event.data).length > 0 && (
                       <Disclosure title="Event data" variant="inline" className="mt-1">
-                        <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded bg-background p-3 font-mono text-xs">
+                        <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-2xl bg-black/32 p-3 font-mono text-xs">
                           {JSON.stringify(event.data, null, 2)}
                         </pre>
                       </Disclosure>

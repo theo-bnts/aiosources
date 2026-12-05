@@ -18,7 +18,7 @@ function Switch({
       data-slot="switch"
       data-size={size}
       className={cn(
-        'peer group/switch relative inline-flex size-(--control-height) shrink-0 items-center justify-center rounded-md outline-none transition-[color,box-shadow] focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50',
+        'peer group/switch relative inline-flex size-(--control-height) shrink-0 items-center justify-center rounded-2xl outline-none transition-[color,box-shadow] focus-visible:ring-[2px] focus-visible:ring-ring/60 disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
       {...props}
@@ -26,7 +26,7 @@ function Switch({
       <span
         data-slot="switch-track"
         aria-hidden="true"
-        className="pointer-events-none flex shrink-0 items-center rounded-full border border-transparent shadow-xs transition-colors group-data-[size=default]/switch:h-[1.15rem] group-data-[size=default]/switch:w-8 group-data-[size=sm]/switch:h-3.5 group-data-[size=sm]/switch:w-6 group-aria-[checked=true]/switch:bg-primary group-aria-[checked=false]/switch:bg-input dark:group-aria-[checked=false]/switch:bg-input/80"
+        className="pointer-events-none flex shrink-0 items-center rounded-full border border-transparent transition-colors group-data-[size=default]/switch:h-[1.15rem] group-data-[size=default]/switch:w-8 group-data-[size=sm]/switch:h-3.5 group-data-[size=sm]/switch:w-6 group-aria-[checked=true]/switch:bg-primary group-aria-[checked=false]/switch:bg-white/16"
       >
         <SwitchPrimitive.Thumb
           data-slot="switch-thumb"

@@ -173,7 +173,7 @@ export function ChannelEditorDialog({
                   required
                   onChange={(secret_ref) => setValue({ ...value, secret_ref })}
                 />
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="form-grid">
                   <div className="field">
                     <Label htmlFor="channel-discord-username">Display name (optional)</Label>
                     <Input
@@ -190,12 +190,7 @@ export function ChannelEditorDialog({
                     />
                   </div>
                   <div className="field">
-                    <Label
-                      htmlFor="channel-discord-thread"
-                      help="Optional forum or thread ID to post into a specific thread."
-                    >
-                      Thread ID (optional)
-                    </Label>
+                    <Label htmlFor="channel-discord-thread">Thread ID (optional)</Label>
                     <Input
                       id="channel-discord-thread"
                       inputMode="numeric"
@@ -215,22 +210,22 @@ export function ChannelEditorDialog({
 
             {value.type === 'ntfy' && (
               <>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="field">
-                    <Label htmlFor="channel-ntfy-url">Server URL</Label>
-                    <Input
-                      id="channel-ntfy-url"
-                      type="url"
-                      placeholder="https://ntfy.sh"
-                      value={value.config.server_url ?? ''}
-                      onChange={(event) =>
-                        setValue({
-                          ...value,
-                          config: { ...value.config, server_url: event.target.value },
-                        })
-                      }
-                    />
-                  </div>
+                <div className="field">
+                  <Label htmlFor="channel-ntfy-url">Server URL</Label>
+                  <Input
+                    id="channel-ntfy-url"
+                    type="url"
+                    placeholder="https://ntfy.sh"
+                    value={value.config.server_url ?? ''}
+                    onChange={(event) =>
+                      setValue({
+                        ...value,
+                        config: { ...value.config, server_url: event.target.value },
+                      })
+                    }
+                  />
+                </div>
+                <div className="form-grid">
                   <div className="field">
                     <Label htmlFor="channel-ntfy-topic">Topic</Label>
                     <Input
@@ -247,26 +242,26 @@ export function ChannelEditorDialog({
                       }
                     />
                   </div>
-                </div>
-                <div className="field">
-                  <Label htmlFor="channel-ntfy-priority">Priority</Label>
-                  <select
-                    id="channel-ntfy-priority"
-                    className="native-select"
-                    value={value.config.priority ?? ''}
-                    onChange={(event) =>
-                      setValue({
-                        ...value,
-                        config: { ...value.config, priority: event.target.value },
-                      })
-                    }
-                  >
-                    {ntfyPriorities.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="field">
+                    <Label htmlFor="channel-ntfy-priority">Priority</Label>
+                    <select
+                      id="channel-ntfy-priority"
+                      className="native-select w-full"
+                      value={value.config.priority ?? ''}
+                      onChange={(event) =>
+                        setValue({
+                          ...value,
+                          config: { ...value.config, priority: event.target.value },
+                        })
+                      }
+                    >
+                      {ntfyPriorities.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
                 <SecretPicker
                   label="Access token or credentials (optional)"
@@ -283,41 +278,39 @@ export function ChannelEditorDialog({
 
             {value.type === 'gotify' && (
               <>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <div className="field sm:col-span-2">
-                    <Label htmlFor="channel-gotify-url">Server URL</Label>
-                    <Input
-                      id="channel-gotify-url"
-                      type="url"
-                      required
-                      placeholder="https://gotify.example.com"
-                      value={value.config.server_url ?? ''}
-                      onChange={(event) =>
-                        setValue({
-                          ...value,
-                          config: { ...value.config, server_url: event.target.value },
-                        })
-                      }
-                    />
-                  </div>
-                  <div className="field">
-                    <Label htmlFor="channel-gotify-priority">Priority (0–10)</Label>
-                    <Input
-                      id="channel-gotify-priority"
-                      type="number"
-                      min={0}
-                      max={10}
-                      step={1}
-                      placeholder="5"
-                      value={value.config.priority ?? ''}
-                      onChange={(event) =>
-                        setValue({
-                          ...value,
-                          config: { ...value.config, priority: event.target.value },
-                        })
-                      }
-                    />
-                  </div>
+                <div className="field">
+                  <Label htmlFor="channel-gotify-url">Server URL</Label>
+                  <Input
+                    id="channel-gotify-url"
+                    type="url"
+                    required
+                    placeholder="https://gotify.example.com"
+                    value={value.config.server_url ?? ''}
+                    onChange={(event) =>
+                      setValue({
+                        ...value,
+                        config: { ...value.config, server_url: event.target.value },
+                      })
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <Label htmlFor="channel-gotify-priority">Priority (0–10)</Label>
+                  <Input
+                    id="channel-gotify-priority"
+                    type="number"
+                    min={0}
+                    max={10}
+                    step={1}
+                    placeholder="5"
+                    value={value.config.priority ?? ''}
+                    onChange={(event) =>
+                      setValue({
+                        ...value,
+                        config: { ...value.config, priority: event.target.value },
+                      })
+                    }
+                  />
                 </div>
                 <SecretPicker
                   label="Application token"
@@ -346,7 +339,7 @@ export function ChannelEditorDialog({
                   required
                   onChange={(secret_ref) => setValue({ ...value, secret_ref })}
                 />
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="form-grid">
                   <div className="field">
                     <Label
                       htmlFor="channel-telegram-chat"
@@ -368,12 +361,7 @@ export function ChannelEditorDialog({
                     />
                   </div>
                   <div className="field">
-                    <Label
-                      htmlFor="channel-telegram-thread"
-                      help="Optional forum topic ID inside a supergroup."
-                    >
-                      Topic ID (optional)
-                    </Label>
+                    <Label htmlFor="channel-telegram-thread">Topic ID (optional)</Label>
                     <Input
                       id="channel-telegram-thread"
                       inputMode="numeric"
@@ -459,20 +447,15 @@ export function ChannelEditorDialog({
             )}
 
             <div className="space-y-3 pt-1">
-              <div className="flex items-center justify-between gap-3">
-                <Label
-                  htmlFor="channel-default"
-                  help="Pre-selected when creating a new release alert."
-                >
-                  Default channel
-                </Label>
+              <div className="switch-row">
+                <Label htmlFor="channel-default">Default channel</Label>
                 <Switch
                   id="channel-default"
                   checked={value.is_default}
                   onCheckedChange={(is_default) => setValue({ ...value, is_default })}
                 />
               </div>
-              <div className="flex items-center justify-between gap-3">
+              <div className="switch-row">
                 <Label
                   htmlFor="channel-allow-trusted"
                   help="Allow trusted users with the release alerts permission to send alerts to this channel without seeing its URL or credentials."

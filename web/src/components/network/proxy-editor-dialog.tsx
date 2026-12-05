@@ -80,7 +80,7 @@ export function ProxyEditor({
           <DialogTitle>{existing ? 'Edit proxy' : 'Add proxy'}</DialogTitle>
         </DialogHeader>
         <form
-          className="space-y-5"
+          className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault()
             if ((!existing || dirty) && !conflict && !save.isPending)
@@ -92,37 +92,39 @@ export function ProxyEditor({
               })
           }}
         >
-          <div className="field">
-            <Label htmlFor="proxy-name">Name</Label>
-            <Input
-              id="proxy-name"
-              required
-              maxLength={160}
-              placeholder="Cloudflare WARP"
-              value={draft.name}
-              disabled={save.isPending}
-              onChange={(event) => update({ name: event.target.value })}
-            />
-          </div>
-          <div className="field">
-            <Label htmlFor="proxy-type">Proxy type</Label>
-            <select
-              id="proxy-type"
-              className="native-select w-full"
-              value={draft.type ?? ''}
-              disabled={save.isPending}
-              onChange={(event) =>
-                update({
-                  type: event.target.value === 'mediaflow' ? 'mediaflow' : undefined,
-                  username_ref: undefined,
-                  password_ref: undefined,
-                  api_password_ref: undefined,
-                })
-              }
-            >
-              <option value="">HTTP / SOCKS5</option>
-              <option value="mediaflow">MediaFlow Proxy</option>
-            </select>
+          <div className="form-grid">
+            <div className="field">
+              <Label htmlFor="proxy-name">Name</Label>
+              <Input
+                id="proxy-name"
+                required
+                maxLength={160}
+                placeholder="Cloudflare WARP"
+                value={draft.name}
+                disabled={save.isPending}
+                onChange={(event) => update({ name: event.target.value })}
+              />
+            </div>
+            <div className="field">
+              <Label htmlFor="proxy-type">Proxy type</Label>
+              <select
+                id="proxy-type"
+                className="native-select w-full"
+                value={draft.type ?? ''}
+                disabled={save.isPending}
+                onChange={(event) =>
+                  update({
+                    type: event.target.value === 'mediaflow' ? 'mediaflow' : undefined,
+                    username_ref: undefined,
+                    password_ref: undefined,
+                    api_password_ref: undefined,
+                  })
+                }
+              >
+                <option value="">HTTP / SOCKS5</option>
+                <option value="mediaflow">MediaFlow Proxy</option>
+              </select>
+            </div>
           </div>
           <div className="field">
             <Label
@@ -157,15 +159,11 @@ export function ProxyEditor({
               prefix={`${draft.name || draft.id}_api_password`}
               addLabel="Add API password"
               valueLabel="MediaFlow Proxy API password"
-              help="Use the password configured on the MediaFlow relay. It is stored in Secrets."
               disabled={save.isPending}
               required
             />
           ) : (
-            <Disclosure
-              title="Authentication"
-              help="Leave both empty if this proxy does not require authentication."
-            >
+            <Disclosure title="Authentication">
               <SecretPicker
                 label="Username"
                 value={draft.username_ref ?? ''}

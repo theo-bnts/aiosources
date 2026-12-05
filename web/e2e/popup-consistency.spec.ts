@@ -54,6 +54,8 @@ test('directory editors and shared preferences use consistent, accessible mobile
       await expect(dialog).toHaveCount(0)
       expect(new URL(page.url()).pathname).toBe(origin)
     }
+    if (width < 1024)
+      await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
     await page.getByRole('button', { name: 'Interface preferences', exact: true }).click()
     const preferences = page.getByRole('dialog', { name: 'Interface preferences', exact: true })
     await expect(preferences).not.toContainText('Applies throughout the interface')

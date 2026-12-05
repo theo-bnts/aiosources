@@ -69,7 +69,7 @@ export function MultiSelect({
             type="button"
             disabled={disabled}
             variant="outline"
-            className="min-w-0 w-full max-w-full justify-between py-1 font-normal"
+            className="min-w-0 w-full max-w-full justify-between bg-black/32 px-3.5 py-1 font-normal hover:bg-black/44"
           >
             <span className="min-w-0 flex-1 truncate text-left" title={selected}>
               {selected}
@@ -81,17 +81,17 @@ export function MultiSelect({
           <DropdownMenu.Content
             aria-label={label}
             align="start"
-            sideOffset={5}
+            sideOffset={6}
             collisionPadding={{ top: topBoundary, bottom: 8, left: 8, right: 8 }}
-            className={`${insideDialog ? 'z-(--layer-dialog-menu)' : 'z-(--layer-menu)'} max-h-[min(18rem,var(--radix-dropdown-menu-content-available-height))] min-w-[var(--radix-dropdown-menu-trigger-width)] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-lg`}
+            className={`${insideDialog ? 'z-(--layer-dialog-menu)' : 'z-(--layer-menu)'} max-h-[min(18rem,var(--radix-dropdown-menu-content-available-height))] min-w-[var(--radix-dropdown-menu-trigger-width)] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl bg-chrome/94 p-1.5 text-popover-foreground shadow-chrome backdrop-blur-xl`}
           >
             <DropdownMenu.Item
               onSelect={() => onChange([])}
-              className="flex min-h-(--control-height) cursor-pointer items-center rounded-sm px-3 py-2 text-sm outline-none data-[highlighted]:bg-accent"
+              className="flex min-h-(--control-height) cursor-pointer items-center rounded-[10px] px-3 py-2 text-sm outline-none data-[highlighted]:bg-white/[0.09]"
             >
               {allLabel}
             </DropdownMenu.Item>
-            {groups.length > 0 && <DropdownMenu.Separator className="my-1 h-px bg-border" />}
+            {groups.length > 0 && <DropdownMenu.Separator className="my-1 h-px bg-white/[0.06]" />}
             {groups.map((group) => {
               const members = options.filter((option) => (option.group ?? '') === group)
               const parent =
@@ -107,7 +107,7 @@ export function MultiSelect({
                         onChange(toggleSelectionGroup(value, members, next === true))
                       }
                       onSelect={(event) => event.preventDefault()}
-                      className="relative flex min-h-(--control-height) cursor-pointer items-center rounded-sm py-2 pr-3 pl-8 text-sm font-medium outline-none data-[highlighted]:bg-accent"
+                      className="relative flex min-h-(--control-height) cursor-pointer items-center rounded-[10px] py-2 pr-3 pl-8 text-sm font-medium outline-none data-[highlighted]:bg-white/[0.09]"
                     >
                       <DropdownMenu.ItemIndicator className="absolute inset-y-0 left-2 flex items-center">
                         {checked === 'indeterminate' ? (
@@ -136,7 +136,7 @@ export function MultiSelect({
                         )
                       }
                       onSelect={(event) => event.preventDefault()}
-                      className={`relative flex min-h-(--control-height) cursor-pointer items-center rounded-sm py-2 pr-3 ${parent && selectGroups ? 'pl-12' : 'pl-8'} text-sm outline-none data-[highlighted]:bg-accent`}
+                      className={`relative flex min-h-(--control-height) cursor-pointer items-center rounded-[10px] py-2 pr-3 ${parent && selectGroups ? 'pl-12' : 'pl-8'} text-sm outline-none data-[highlighted]:bg-white/[0.09]`}
                     >
                       <DropdownMenu.ItemIndicator
                         className={`absolute inset-y-0 ${parent && selectGroups ? 'left-6' : 'left-2'} flex items-center`}

@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  accentPresets,
+  defaultAccentColor,
+  pickRandomAccentPreset,
+} from '../src/lib/accent-colors.ts'
+import {
+  activeAccentPreset,
   browserPreferences,
   defaultBrowserPreferences,
   normalizeBrowserPreferences,
   refreshInterval,
+  rerollRandomAccentColor,
   saveBrowserPreferences,
 } from '../src/lib/browser-preferences.ts'
 import { dateTimeToISO, localDateTime } from '../src/lib/format.ts'
@@ -17,10 +24,42 @@ test('invalid browser preferences fall back independently without blocking the i
       timeZone: 'invalid',
       refresh: false,
       dateFormat: 'broken',
+      accentColor: 'white',
     }),
     defaultBrowserPreferences,
   )
   assert.equal(normalizeBrowserPreferences({ pageSize: 25, timeZone: 'utc' }).pageSize, 25)
+  assert.equal(normalizeBrowserPreferences({ accentColor: 'lavender' }).accentColor, 'lavender')
+  assert.equal(normalizeBrowserPreferences({ accentColor: 'random' }).accentColor, 'random')
+})
+
+test('accent color defaults to mist and random picks strictly from curated presets', () => {
+  assert.equal(defaultAccentColor, 'sky')
+  assert.equal(defaultBrowserPreferences.accentColor, 'sky')
+  const validIDs = new Set(accentPresets.map((preset) => preset.id))
+  assert.ok(validIDs.has('sky'))
+  assert.ok(!validIDs.has('sand' as never))
+  assert.ok(!validIDs.has('pearl' as never))
+  assert.ok(!validIDs.has('white' as never))
+  assert.equal(normalizeBrowserPreferences({ accentColor: 'sand' }).accentColor, 'sky')
+  for (const preset of accentPresets) {
+    const picked = pickRandomAccentPreset(preset.id, () => 0.42)
+    assert.ok(validIDs.has(picked.id))
+    assert.notEqual(picked.id, preset.id)
+  }
+  try {
+    saveBrowserPreferences({ ...defaultBrowserPreferences, accentColor: 'peach' })
+    assert.equal(activeAccentPreset().id, 'peach')
+    saveBrowserPreferences({ ...defaultBrowserPreferences, accentColor: 'random' })
+    const first = activeAccentPreset().id
+    assert.ok(validIDs.has(first))
+    assert.notEqual(first, 'peach')
+    rerollRandomAccentColor()
+    assert.ok(validIDs.has(activeAccentPreset().id))
+    assert.notEqual(activeAccentPreset().id, first)
+  } finally {
+    saveBrowserPreferences(defaultBrowserPreferences)
+  }
 })
 
 test('reduced activity changes every refresh class without disabling refresh', () => {
@@ -55,7 +94,13 @@ test('retired numeric date display falls back to browser language without changi
       timeZone: 'utc',
       dateFormat: 'iso',
     }),
-    { pageSize: 25, refresh: 'reduced', timeZone: 'utc', dateFormat: 'browser' },
+    {
+      pageSize: 25,
+      refresh: 'reduced',
+      timeZone: 'utc',
+      dateFormat: 'browser',
+      accentColor: defaultAccentColor,
+    },
   )
   assert.equal(normalizeBrowserPreferences({ dateFormat: 'english' }).dateFormat, 'english')
 })

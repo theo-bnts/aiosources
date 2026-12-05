@@ -114,23 +114,19 @@ test('public shared catalog settings expose only enabled data choices', () => {
     settingURL(settingByID('visitor.catalog.languages')!),
     '/public/connections/shared-catalogs#setting=visitor.catalog.languages',
   )
-  assert.deepEqual(settingByID('visitor.catalog.languages')?.reveal, ['Shared data', 'Torrents'])
-  assert.deepEqual(settingByID('public.catalog-languages')?.reveal, [
-    'Shared catalog data',
-    'Shared data',
-    'Torrents',
-  ])
+  assert.deepEqual(settingByID('visitor.catalog.languages')?.reveal, ['Shared data'])
+  assert.deepEqual(settingByID('public.catalog-languages')?.reveal, ['Shared catalog data'])
   assert.ok(!visible.some((setting) => setting.entity || setting.id === 'public.catalog'))
 })
 
 test('catalog sharing and reception expose the same data menu and exact searchable leaf controls', () => {
   for (const entity of ['share', 'remote']) {
     for (const key of ['identifiers', 'languages', 'technical', 'files'])
-      assert.deepEqual(settingByID(`${entity}.${key}`)?.reveal, ['Shared data', 'Torrents'])
-    assert.deepEqual(settingByID(`${entity}.metadata`)?.reveal, ['Shared data', 'Metadata'])
-    assert.deepEqual(settingByID(`${entity}.availability`)?.reveal, ['Shared data', 'Debrid'])
+      assert.deepEqual(settingByID(`${entity}.${key}`)?.reveal, ['Shared data'])
+    assert.deepEqual(settingByID(`${entity}.metadata`)?.reveal, ['Shared data'])
+    assert.deepEqual(settingByID(`${entity}.availability`)?.reveal, ['Shared data'])
   }
-  assert.deepEqual(settingByID('share.fields')?.reveal, ['Shared data', 'Torrents'])
+  assert.deepEqual(settingByID('share.fields')?.reveal, ['Shared data'])
 })
 
 test('instance credential settings do not offer personal keys while optional own announces remain searchable', () => {

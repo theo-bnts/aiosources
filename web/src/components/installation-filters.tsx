@@ -55,20 +55,18 @@ export function InstallationFilters({
         onCachedChange={(cached_only) => onChange({ ...value, cached_only })}
         showSources={showSources}
       />
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <Label
-            htmlFor={`${id}-saved-cache`}
-            help={
-              <>
-                Listing results does not contact debrid services. Missing or expired checks stay
-                Unknown. Playback still contacts your selected service.
-              </>
-            }
-          >
-            Use saved cache checks only
-          </Label>
-        </div>
+      <div className="switch-row">
+        <Label
+          htmlFor={`${id}-saved-cache`}
+          help={
+            <>
+              Listing results does not contact debrid services. Missing or expired checks stay
+              Unknown. Playback still contacts your selected service.
+            </>
+          }
+        >
+          Use saved cache checks only
+        </Label>
         <Switch
           id={`${id}-saved-cache`}
           checked={value.skip_cache_check ?? false}

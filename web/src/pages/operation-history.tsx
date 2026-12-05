@@ -212,7 +212,7 @@ export function OperationHistoryPage({
   }
   return (
     <div className="page">
-      <div className="toolbar items-end rounded-md border border-border p-4">
+      <div className="filter-panel toolbar items-end">
         {!metadataSection && (
           <div className="field filter-field">
             <Label htmlFor="operation-type">Service</Label>
@@ -511,7 +511,7 @@ export function OperationDetailPage({
                   value={value}
                   size={typeof value === 'number' ? 'default' : 'sm'}
                   help={
-                    label === 'Records processed' || label === 'Errors' ? (
+                    label === 'Errors' ? (
                       <>
                         {' '}
                         Counts show the last recorded progress for this attempt. Unidentified

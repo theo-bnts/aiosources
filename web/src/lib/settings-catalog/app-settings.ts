@@ -89,7 +89,7 @@ export function buildAppSettings(): Setting[] {
       route: routes.sources.indexers.torrents.settings,
       group: `Sources / Indexers / Torrents / Import execution / ${importCategory(key)}`,
       control: `collection-${key}`,
-      reveal: ['Import execution', importCategory(key)],
+      reveal: ['Import execution'],
       keywords: field.help,
     })
   settings.push(
@@ -99,7 +99,7 @@ export function buildAppSettings(): Setting[] {
       label: 'At the no-progress threshold',
       route: routes.sources.indexers.torrents.settings,
       group: 'Sources / Indexers / Torrents / Import execution / Useful progress',
-      reveal: ['Import execution', 'Useful progress'],
+      reveal: ['Import execution'],
       keywords: 'pause stop no progress',
     },
     {
@@ -108,7 +108,7 @@ export function buildAppSettings(): Setting[] {
       label: 'Automatically resume interrupted imports',
       route: routes.sources.indexers.torrents.settings,
       group: 'Sources / Indexers / Torrents / Import execution / Recovery',
-      reveal: ['Import execution', 'Recovery'],
+      reveal: ['Import execution'],
       keywords: 'recovery restart checkpoint reprise redemarrage',
     },
   )
@@ -463,7 +463,7 @@ export function buildAppSettings(): Setting[] {
     {
       route: routes.administration.users.public,
       group: 'Administration / Users / Public / Shared catalog data',
-      reveal: ['Shared catalog data', 'Filters'],
+      reveal: ['Shared catalog data'],
       keywords: 'public sharing catalog permissions',
     },
     [['public.catalog-sources', 'Sources']],
@@ -483,7 +483,7 @@ export function buildAppSettings(): Setting[] {
       label: title,
       route: routes.administration.users.public,
       group: `Administration / Users / Public / Shared catalog data / ${category}`,
-      reveal: ['Shared catalog data', 'Shared data', category],
+      reveal: ['Shared catalog data'],
       keywords: 'public sharing permissions',
     })
     settings.push({
@@ -492,7 +492,7 @@ export function buildAppSettings(): Setting[] {
       label: title,
       route: routes.public.sharedCatalogs,
       group: `Connections / Shared catalogs / Shared data / ${category}`,
-      reveal: ['Shared data', category],
+      reveal: ['Shared data'],
       public: 'catalog',
       catalogEntity: id === 'fields' ? undefined : id,
     })
@@ -576,6 +576,7 @@ export function buildAppSettings(): Setting[] {
     ['refresh', 'Automatic refresh'],
     ['date-format', 'Date format'],
     ['time-zone', 'Time zone'],
+    ['accent-color', 'Accent color'],
   ] as const)
     settings.push({
       id: `interface.${id}`,
@@ -585,7 +586,7 @@ export function buildAppSettings(): Setting[] {
       control: `interface-${id}`,
       public: 'interface',
       keywords:
-        'browser preferences display pagination dates time refresh navigateur affichage fuseau rafraichissement',
+        'browser preferences display pagination dates time refresh accent color theme background palette random navigateur affichage fuseau rafraichissement couleur fond accentuation aleatoire',
     })
 
   add(
@@ -614,7 +615,7 @@ export function buildAppSettings(): Setting[] {
         route,
         group: `${group} / Shared data / Torrents`,
         entity,
-        reveal: ['Shared data', 'Torrents'],
+        reveal: ['Shared data'],
       },
       [
         ...(entity === 'share' ? [[`${entity}.fields`, 'Published fields'] as const] : []),
@@ -637,7 +638,7 @@ export function buildAppSettings(): Setting[] {
         route,
         group: `${group} / Shared data / Metadata`,
         entity,
-        reveal: ['Shared data', 'Metadata'],
+        reveal: ['Shared data'],
       },
       [[`${entity}.metadata`, 'Film and series information', 'TMDB titles translations']],
     )
@@ -646,7 +647,7 @@ export function buildAppSettings(): Setting[] {
         route,
         group: `${group} / Shared data / Debrid`,
         entity,
-        reveal: ['Shared data', 'Debrid'],
+        reveal: ['Shared data'],
       },
       [[`${entity}.availability`, 'Debrid cache observations', 'shared availability']],
     )

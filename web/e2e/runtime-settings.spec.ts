@@ -146,8 +146,6 @@ test('operational policies persist independently and reject stale updates', asyn
   )
   await page.goto('/import-settings')
   await openDisclosure(page, 'Import execution')
-  await openDisclosure(page, 'Concurrency')
-  await openDisclosure(page, 'Recovery')
   const recovery = page.getByRole('switch', { name: 'Automatically resume interrupted imports' })
   await expect(recovery).toBeChecked()
   await recovery.click()
@@ -217,7 +215,8 @@ test('settings and shared controls fit desktop and mobile', async ({ page }) => 
     await page.setViewportSize({ width, height: 1100 })
     for (const route of routes) {
       await page.goto(route)
-      await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible()
+      await expect(page.locator('main')).toBeVisible()
+      await expect(page.locator('main [data-slot], main input').first()).toBeVisible()
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1),
         `${route} at ${width}px`,
@@ -247,6 +246,8 @@ test('settings and shared controls fit desktop and mobile', async ({ page }) => 
         })
       }
     }
+    if (width < 1024)
+      await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
     await page.getByRole('button', { name: 'Interface preferences', exact: true }).click()
     await expect(
       page

@@ -1,10 +1,20 @@
 import { useSyncExternalStore } from 'react'
+import {
+  accentPresetByID,
+  applyAccentPresetToDocument,
+  defaultAccentColor,
+  isAccentColorPreference,
+  pickRandomAccentPreset,
+  type AccentColorPreference,
+  type AccentPreset,
+} from './accent-colors.ts'
 
 export type BrowserPreferences = {
   pageSize: 25 | 50 | 100
   dateFormat: 'browser' | 'english'
   timeZone: 'browser' | 'utc'
   refresh: 'normal' | 'reduced'
+  accentColor: AccentColorPreference
 }
 
 export const defaultBrowserPreferences: BrowserPreferences = {
@@ -12,6 +22,7 @@ export const defaultBrowserPreferences: BrowserPreferences = {
   dateFormat: 'browser',
   timeZone: 'browser',
   refresh: 'normal',
+  accentColor: defaultAccentColor,
 }
 const storageKey = 'aiosources.interface.preferences'
 const listeners = new Set<() => void>()
@@ -23,6 +34,9 @@ export function normalizeBrowserPreferences(value: unknown): BrowserPreferences 
     dateFormat: input.dateFormat === 'english' ? 'english' : 'browser',
     timeZone: input.timeZone === 'utc' ? 'utc' : 'browser',
     refresh: input.refresh === 'reduced' ? 'reduced' : 'normal',
+    accentColor: isAccentColorPreference(input.accentColor)
+      ? input.accentColor
+      : defaultAccentColor,
   }
 }
 function read(): BrowserPreferences {
@@ -33,12 +47,38 @@ function read(): BrowserPreferences {
     return { ...defaultBrowserPreferences }
   }
 }
+
 let current = read()
+let activeAccent: AccentPreset =
+  current.accentColor === 'random'
+    ? pickRandomAccentPreset()
+    : accentPresetByID(current.accentColor)
+
+applyAccentPresetToDocument(activeAccent)
+
+function syncAccent(next: AccentColorPreference, reroll = false) {
+  activeAccent =
+    next === 'random'
+      ? reroll || current.accentColor !== 'random'
+        ? pickRandomAccentPreset(activeAccent.id)
+        : activeAccent
+      : accentPresetByID(next)
+  applyAccentPresetToDocument(activeAccent)
+}
+
 export function browserPreferences() {
   return current
 }
+export function activeAccentPreset() {
+  return activeAccent
+}
 export function saveBrowserPreferences(value: BrowserPreferences) {
-  current = normalizeBrowserPreferences(value)
+  const next = normalizeBrowserPreferences(value)
+  const previousAccent = current.accentColor
+  current = next
+  if (next.accentColor !== previousAccent || next.accentColor === 'random') {
+    syncAccent(next.accentColor, next.accentColor === 'random' && previousAccent !== 'random')
+  }
   try {
     if (typeof window !== 'undefined') localStorage.setItem(storageKey, JSON.stringify(current))
   } catch {
@@ -46,10 +86,21 @@ export function saveBrowserPreferences(value: BrowserPreferences) {
   }
   listeners.forEach((listener) => listener())
 }
+export function rerollRandomAccentColor() {
+  if (current.accentColor !== 'random') {
+    saveBrowserPreferences({ ...current, accentColor: 'random' })
+    return
+  }
+  syncAccent('random', true)
+  listeners.forEach((listener) => listener())
+}
 if (typeof window !== 'undefined')
   window.addEventListener('storage', (event) => {
     if (event.key === storageKey || event.key === null) {
-      current = read()
+      const next = read()
+      const changedAccent = next.accentColor !== current.accentColor
+      current = next
+      if (changedAccent) syncAccent(next.accentColor, next.accentColor === 'random')
       listeners.forEach((listener) => listener())
     }
   })
@@ -61,6 +112,9 @@ function subscribe(listener: () => void) {
 }
 export function useBrowserPreferences() {
   return useSyncExternalStore(subscribe, browserPreferences, () => defaultBrowserPreferences)
+}
+export function useActiveAccentPreset() {
+  return useSyncExternalStore(subscribe, activeAccentPreset, () => accentPresetByID('sky'))
 }
 export function refreshInterval(kind: 'ordinary' | 'live' | 'statistics') {
   const base = { ordinary: 30_000, live: 5_000, statistics: 15_000 }[kind]

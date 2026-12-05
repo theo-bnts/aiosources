@@ -85,7 +85,7 @@ test('long selections stay inside Stremio, Torznab, sharing and torrent-search f
       .getByLabel(connection ? 'Access name' : 'Recipient / share name', { exact: true })
       .fill('Layout example')
     await editor.locator('summary', { hasText: /^Filters$/ }).click()
-    if (!connection) await openDisclosure(page, 'Torrents')
+    if (!connection) await openDisclosure(editor, 'Shared data')
     const sources = editor.getByRole('button', { name: 'Sources', exact: true })
     await selectEveryOption(page, sources)
     for (const label of ['Media types', 'Services']) {

@@ -19,9 +19,9 @@ import { compareListNames } from '@/lib/list-view'
 import { SourceTorrentStats, useSourceTorrentStats } from '@/components/source-torrent-stats'
 import { Badge } from '@/components/ui/badge'
 import { Disclosure } from '@/components/ui/disclosure'
-import { Statistic } from '@/components/statistic'
+import { StatisticGroup, StatisticItem } from '@/components/statistic'
 import { Button } from '@/components/ui/button'
-import { ArrowRightIcon, GearSixIcon } from '@phosphor-icons/react'
+import { GearSixIcon } from '@phosphor-icons/react'
 import { DebridStatistics } from '@/components/debrid-statistics'
 import { number, useDate } from '@/lib/format'
 import {
@@ -74,30 +74,34 @@ export function SourceStatisticsPage() {
       <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />
       <ErrorNotice error={counts.error} retry={() => void counts.refetch()} />
       {overview.data && (
-        <dl className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-          <Statistic
-            label="Imported torrents"
-            value={counts.totals ? counts.totals.imported : 'Not available'}
-            loadingLabel={counts.isPending && !providers.isError ? 'Loading counts…' : undefined}
-            to={filesExplorerPath}
-          />
-          <Statistic
-            label="Awaiting import completion"
-            value={counts.totals ? counts.totals.awaiting_import : 'Not available'}
-            loadingLabel={counts.isPending && !providers.isError ? 'Loading counts…' : undefined}
-            to={routes.sources.indexers.torrents.history}
-          />
-          <Statistic
-            label="Running imports"
-            value={overview.data.source_running}
-            to={`${routes.sources.indexers.torrents.history}?status=running`}
-          />
-          <Statistic
-            label="Queued imports"
-            value={overview.data.source_queued}
-            to={`${routes.sources.indexers.torrents.history}?status=queued`}
-          />
-        </dl>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <StatisticGroup title="Catalog" columns={2}>
+            <StatisticItem
+              label="Imported torrents"
+              value={counts.totals ? counts.totals.imported : 'Not available'}
+              loadingLabel={counts.isPending && !providers.isError ? 'Loading counts…' : undefined}
+              to={filesExplorerPath}
+            />
+            <StatisticItem
+              label="Awaiting completion"
+              value={counts.totals ? counts.totals.awaiting_import : 'Not available'}
+              loadingLabel={counts.isPending && !providers.isError ? 'Loading counts…' : undefined}
+              to={routes.sources.indexers.torrents.history}
+            />
+          </StatisticGroup>
+          <StatisticGroup title="Import activity" columns={2}>
+            <StatisticItem
+              label="Running"
+              value={overview.data.source_running}
+              to={`${routes.sources.indexers.torrents.history}?status=running`}
+            />
+            <StatisticItem
+              label="Queued"
+              value={overview.data.source_queued}
+              to={`${routes.sources.indexers.torrents.history}?status=queued`}
+            />
+          </StatisticGroup>
+        </div>
       )}
       {providers.data && (items.length > 0 || filtered) && (
         <ListFilters
@@ -130,17 +134,6 @@ export function SourceStatisticsPage() {
                 unavailable={counts.isError}
                 totals={counts.totals}
               />
-              <div className="card-actions mt-auto">
-                <Button asChild variant="outline" size="sm">
-                  <Link
-                    to={`${routes.sources.indexers.torrents.history}?provider=${encodeURIComponent(source.id)}`}
-                    state={listState}
-                  >
-                    <ArrowRightIcon aria-hidden="true" />
-                    View history
-                  </Link>
-                </Button>
-              </div>
             </section>
           ))}
         </div>
@@ -220,19 +213,17 @@ function CatalogActivityBadge({
   needsAttention: boolean
 }) {
   return (
-    <div className="flex flex-wrap gap-2" aria-label="Current activity">
-      <Link to={historyTo} aria-label="View update history">
-        <Badge variant={running || resetting ? 'info' : needsAttention ? 'warning' : 'secondary'}>
-          {resetting
-            ? 'Reset in progress'
-            : running
-              ? 'Update running'
-              : needsAttention
-                ? 'Update needs attention'
-                : 'Update idle'}
-        </Badge>
-      </Link>
-    </div>
+    <Link to={historyTo} aria-label="View update history">
+      <Badge variant={running || resetting ? 'info' : needsAttention ? 'warning' : 'secondary'}>
+        {resetting
+          ? 'Reset in progress'
+          : running
+            ? 'Update running'
+            : needsAttention
+              ? 'Update needs attention'
+              : 'Update idle'}
+      </Badge>
+    </Link>
   )
 }
 
@@ -288,16 +279,28 @@ function VideoStatisticsPage() {
     >
       {status && (
         <>
-          <dl className="grid grid-cols-2 gap-3">
-            <Statistic label="Catalog entries" value={status.status.video_works} />
-            <Statistic
+          <StatisticGroup title="Catalog overview" columns={2}>
+            <StatisticItem label="Catalog entries" value={status.status.video_works} size="hero" />
+            <StatisticItem
               label="Information pending"
               value={status.status.pending}
+              size="hero"
               to={`${path}/history`}
             />
-          </dl>
-          <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            <Statistic
+          </StatisticGroup>
+          <StatisticGroup
+            title="Synchronization & schedule"
+            columns="meta"
+            action={
+              <CatalogActivityBadge
+                historyTo={`${path}/history`}
+                resetting={resetting}
+                running={running}
+                needsAttention={needsAttention}
+              />
+            }
+          >
+            <StatisticItem
               label="Synchronization"
               value={
                 resetting
@@ -307,7 +310,7 @@ function VideoStatisticsPage() {
               size="sm"
               to={`${path}/settings`}
             />
-            <Statistic
+            <StatisticItem
               label="Last successful update"
               value={
                 status.status.last_sync ? date(status.status.last_sync) : 'No completed update'
@@ -315,7 +318,7 @@ function VideoStatisticsPage() {
               size="sm"
               to={`${path}/history`}
             />
-            <Statistic
+            <StatisticItem
               label="Changes applied through"
               value={
                 status.status.applied_through
@@ -325,7 +328,7 @@ function VideoStatisticsPage() {
               size="sm"
               to={`${path}/history`}
             />
-            <Statistic
+            <StatisticItem
               label="Export date"
               value={
                 status.status.inventory_date
@@ -334,7 +337,7 @@ function VideoStatisticsPage() {
               }
               size="sm"
             />
-            <Statistic
+            <StatisticItem
               label="Next automatic update"
               value={nextUpdateText(date, {
                 resetting,
@@ -345,13 +348,7 @@ function VideoStatisticsPage() {
               size="sm"
               to={`${path}/settings`}
             />
-          </dl>
-          <CatalogActivityBadge
-            historyTo={`${path}/history`}
-            resetting={resetting}
-            running={running}
-            needsAttention={needsAttention}
-          />
+          </StatisticGroup>
         </>
       )}
     </CatalogStatisticsShell>
@@ -379,18 +376,29 @@ function BookStatisticsPage() {
     >
       {status && (
         <>
-          <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Statistic label="Catalog entries" value={books?.works ?? 0} />
-            <Statistic label="Editions" value={books?.editions ?? 0} />
-            <Statistic label="Authors" value={books?.authors ?? 0} />
-            <Statistic
+          <StatisticGroup title="Catalog overview" columns={4}>
+            <StatisticItem label="Catalog entries" value={books?.works ?? 0} />
+            <StatisticItem label="Editions" value={books?.editions ?? 0} />
+            <StatisticItem label="Authors" value={books?.authors ?? 0} />
+            <StatisticItem
               label="Information pending"
               value={books?.pending ?? 0}
               to={`${path}/history`}
             />
-          </dl>
-          <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            <Statistic
+          </StatisticGroup>
+          <StatisticGroup
+            title="Synchronization & schedule"
+            columns="meta"
+            action={
+              <CatalogActivityBadge
+                historyTo={`${path}/history`}
+                resetting={resetting}
+                running={running}
+                needsAttention={needsAttention}
+              />
+            }
+          >
+            <StatisticItem
               label="Synchronization"
               value={
                 resetting
@@ -402,24 +410,24 @@ function BookStatisticsPage() {
               size="sm"
               to={`${path}/settings`}
             />
-            <Statistic
+            <StatisticItem
               label="Last successful update"
               value={books?.last_sync ? date(books.last_sync) : 'No completed update'}
               size="sm"
               to={`${path}/history`}
             />
-            <Statistic
+            <StatisticItem
               label="Changes applied through"
               value={books?.changes_through ? date(books.changes_through) : 'Not established'}
               size="sm"
               to={`${path}/history`}
             />
-            <Statistic
+            <StatisticItem
               label="Export date"
               value={books?.snapshot_at ? date(books.snapshot_at, 'date') : 'Not established'}
               size="sm"
             />
-            <Statistic
+            <StatisticItem
               label="Next automatic update"
               value={nextUpdateText(date, {
                 resetting,
@@ -430,13 +438,7 @@ function BookStatisticsPage() {
               size="sm"
               to={`${path}/settings`}
             />
-          </dl>
-          <CatalogActivityBadge
-            historyTo={`${path}/history`}
-            resetting={resetting}
-            running={running}
-            needsAttention={needsAttention}
-          />
+          </StatisticGroup>
           {books && books.position > 0 && (
             <Disclosure title="Import details">
               <dl className="grid gap-4 sm:grid-cols-3">
@@ -483,16 +485,14 @@ function DebridStatisticsPage() {
       {status && (
         <>
           <DebridStatistics config={status.config} />
-          <dl className="grid gap-3 sm:grid-cols-2">
-            <Statistic
-              label="Temporary AllDebrid magnets pending cleanup"
-              value={status.status.cleanup_pending}
-            />
-            <Statistic
-              label="Temporary AllDebrid magnets needing attention"
-              value={status.status.cleanup_failed}
-            />
-          </dl>
+          {(Boolean(status.config.alldebrid_secret) ||
+            status.status.cleanup_pending > 0 ||
+            status.status.cleanup_failed > 0) && (
+            <StatisticGroup title="AllDebrid temporary cleanup" columns={2}>
+              <StatisticItem label="Pending cleanup" value={status.status.cleanup_pending} />
+              <StatisticItem label="Needing attention" value={status.status.cleanup_failed} />
+            </StatisticGroup>
+          )}
           {status.status.cleanup_failed > 0 && (
             <p role="alert" className="notice notice-warning">
               Retry temporary magnet cleanup in{' '}
@@ -526,29 +526,43 @@ function GameStatisticsPage() {
     >
       {games && (
         <>
-          <dl className="grid grid-cols-2 gap-3">
-            <Statistic label="Catalog entries" value={games.works} />
-            <Statistic
+          <StatisticGroup title="Catalog overview" columns={games.processed > 0 ? 2 : 1}>
+            <StatisticItem label="Catalog entries" value={games.works} size="hero" />
+            {games.processed > 0 && (
+              <StatisticItem
+                label="Processed in current update"
+                value={games.processed}
+                size="hero"
+              />
+            )}
+          </StatisticGroup>
+          <StatisticGroup title="Synchronization & schedule" columns="meta">
+            <StatisticItem
               label="Synchronization"
               value={sync}
               size="sm"
               to={routes.metadata.catalogs.games.settings}
             />
-          </dl>
-          <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            <Statistic
+            <StatisticItem
               label="Last successful update"
               value={games.last_sync ? date(games.last_sync) : 'No completed update'}
               size="sm"
               to={routes.metadata.catalogs.games.history}
             />
-            <Statistic
+            <StatisticItem
               label="Changes applied through"
               value={games.changes_through ? date(games.changes_through) : 'Not established'}
               size="sm"
               to={routes.metadata.catalogs.games.history}
             />
-            <Statistic
+            <StatisticItem
+              label="Last full reconciliation"
+              value={
+                games.last_reconciliation ? date(games.last_reconciliation) : 'Not established'
+              }
+              size="sm"
+            />
+            <StatisticItem
               label="Next automatic update"
               value={nextUpdateText(date, {
                 resetting,
@@ -559,19 +573,7 @@ function GameStatisticsPage() {
               size="sm"
               to={routes.metadata.catalogs.games.settings}
             />
-          </dl>
-          <Disclosure title="Synchronization details">
-            <dl className="grid gap-3 sm:grid-cols-2">
-              <Statistic label="Records processed in current update" value={games.processed} />
-              <Statistic
-                label="Last full reconciliation"
-                value={
-                  games.last_reconciliation ? date(games.last_reconciliation) : 'Not established'
-                }
-                size="sm"
-              />
-            </dl>
-          </Disclosure>
+          </StatisticGroup>
         </>
       )}
     </CatalogStatisticsShell>
@@ -597,23 +599,34 @@ function SoftwareStatisticsPage() {
     >
       {software && (
         <>
-          <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Statistic label="Software applications" value={software.works} />
-            <Statistic label="NVD CPE entries" value={software.nvd_entries} />
-            <Statistic
+          <StatisticGroup title="Catalog overview" columns={4}>
+            <StatisticItem label="Applications" value={software.works} />
+            <StatisticItem label="NVD CPE entries" value={software.nvd_entries} />
+            <StatisticItem
               label="WinGet & Homebrew"
               value={software.winget_entries + software.homebrew_entries}
             />
-            <Statistic label="Software icons" value={software.icons} />
-          </dl>
-          <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            <Statistic
+            <StatisticItem label="Software icons" value={software.icons} />
+          </StatisticGroup>
+          <StatisticGroup
+            title="Synchronization & schedule"
+            columns="meta"
+            action={
+              <CatalogActivityBadge
+                historyTo={routes.metadata.catalogs.software.history}
+                resetting={resetting}
+                running={software.running}
+                needsAttention={needsAttention}
+              />
+            }
+          >
+            <StatisticItem
               label="Synchronization"
               value={resetting ? 'Resetting information' : softwareSyncLabel(software, automatic)}
               size="sm"
               to={routes.metadata.catalogs.software.settings}
             />
-            <Statistic
+            <StatisticItem
               label="NVD update mode"
               value={
                 software.nvd_key_configured
@@ -623,13 +636,13 @@ function SoftwareStatisticsPage() {
               size="sm"
               to={routes.metadata.catalogs.software.settings}
             />
-            <Statistic
+            <StatisticItem
               label="Last successful update"
               value={software.last_sync ? date(software.last_sync) : 'No completed update'}
               size="sm"
               to={routes.metadata.catalogs.software.history}
             />
-            <Statistic
+            <StatisticItem
               label="NVD changes applied through"
               value={
                 software.nvd_changes_through
@@ -639,7 +652,7 @@ function SoftwareStatisticsPage() {
               size="sm"
               to={routes.metadata.catalogs.software.history}
             />
-            <Statistic
+            <StatisticItem
               label="NVD snapshot date"
               value={
                 software.nvd_snapshot_at
@@ -648,7 +661,7 @@ function SoftwareStatisticsPage() {
               }
               size="sm"
             />
-            <Statistic
+            <StatisticItem
               label="Next automatic update"
               value={nextUpdateText(date, {
                 resetting,
@@ -659,13 +672,7 @@ function SoftwareStatisticsPage() {
               size="sm"
               to={routes.metadata.catalogs.software.settings}
             />
-          </dl>
-          <CatalogActivityBadge
-            historyTo={routes.metadata.catalogs.software.history}
-            resetting={resetting}
-            running={software.running}
-            needsAttention={needsAttention}
-          />
+          </StatisticGroup>
           <Disclosure title="Import details">
             <dl className="grid gap-4 sm:grid-cols-3">
               <div>
@@ -721,20 +728,31 @@ function MusicStatisticsPage() {
     >
       {music && (
         <>
-          <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Statistic label="Release groups" value={music.works} />
-            <Statistic label="Releases" value={music.releases} />
-            <Statistic label="Artists" value={music.artists} />
-            <Statistic label="Cover Art Archive covers" value={music.covers} />
-          </dl>
-          <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            <Statistic
+          <StatisticGroup title="Catalog overview" columns={4}>
+            <StatisticItem label="Release groups" value={music.works} />
+            <StatisticItem label="Releases" value={music.releases} />
+            <StatisticItem label="Artists" value={music.artists} />
+            <StatisticItem label="Cover Art Archive covers" value={music.covers} />
+          </StatisticGroup>
+          <StatisticGroup
+            title="Synchronization & schedule"
+            columns="meta"
+            action={
+              <CatalogActivityBadge
+                historyTo={routes.metadata.catalogs.music.history}
+                resetting={resetting}
+                running={music.running}
+                needsAttention={needsAttention}
+              />
+            }
+          >
+            <StatisticItem
               label="Synchronization"
               value={resetting ? 'Resetting information' : musicSyncLabel(music, automatic)}
               size="sm"
               to={routes.metadata.catalogs.music.settings}
             />
-            <Statistic
+            <StatisticItem
               label="Update feed"
               value={
                 music.live_enabled
@@ -746,24 +764,24 @@ function MusicStatisticsPage() {
               size="sm"
               to={routes.metadata.catalogs.music.settings}
             />
-            <Statistic
+            <StatisticItem
               label="Last successful update"
               value={music.last_sync ? date(music.last_sync) : 'No completed update'}
               size="sm"
               to={routes.metadata.catalogs.music.history}
             />
-            <Statistic
+            <StatisticItem
               label="Changes applied through"
               value={music.changes_through ? date(music.changes_through) : 'Not established'}
               size="sm"
               to={routes.metadata.catalogs.music.history}
             />
-            <Statistic
+            <StatisticItem
               label="Export date"
               value={music.snapshot_at ? date(music.snapshot_at, 'date') : 'Not established'}
               size="sm"
             />
-            <Statistic
+            <StatisticItem
               label="Next automatic update"
               value={nextUpdateText(date, {
                 resetting,
@@ -774,13 +792,7 @@ function MusicStatisticsPage() {
               size="sm"
               to={routes.metadata.catalogs.music.settings}
             />
-          </dl>
-          <CatalogActivityBadge
-            historyTo={routes.metadata.catalogs.music.history}
-            resetting={resetting}
-            running={music.running}
-            needsAttention={needsAttention}
-          />
+          </StatisticGroup>
           <Disclosure title="Import details">
             <dl className="grid gap-4 sm:grid-cols-3">
               <div>

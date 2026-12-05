@@ -165,7 +165,7 @@ export function PublicCredentialsForm({
     >
       <fieldset disabled={pending} className="space-y-5">
         {showDebridKeys && (
-          <div className="grid items-start gap-5 md:grid-cols-2">
+          <div className="form-grid-wide">
             {info.providers.map((provider) => {
               const details = debridProviders.find((item) => item.id === provider.id)
               const retained =

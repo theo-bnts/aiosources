@@ -111,15 +111,13 @@ export function RuntimeSettingsPanel({
                   })
               }}
             >
-              <div className="grid items-start gap-5 md:grid-cols-2">
+              <div className="form-grid">
                 {definition.fields.map(([key, label, min, max]) => {
                   const id = `runtime-${section}-${key}`
                   const fieldInvalid = !isWholeNumberString(values[key], min, max)
                   return (
-                    <div className="min-w-0 space-y-2" key={key}>
-                      <Label htmlFor={id} help={`Range: ${min}–${max}.`}>
-                        {label}
-                      </Label>
+                    <div className="field" key={key}>
+                      <Label htmlFor={id}>{label}</Label>
                       <Input
                         id={id}
                         name={key}

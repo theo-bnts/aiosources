@@ -3,7 +3,6 @@ import { Switch } from '@/components/ui/switch'
 import { MultiSelect } from '@/components/ui/multi-select'
 import { Label } from '@/components/ui/label'
 import { Disclosure } from '@/components/ui/disclosure'
-import { InfoTip } from '@/components/ui/info-tip'
 import { CatalogLanguageFilter } from '@/components/catalog-language-filter'
 import type { Config } from '@/lib/aiosource-types'
 
@@ -44,59 +43,51 @@ export function MusicImportFilters({
       onOpenChange={setOpen}
       help="Only selected release groups are kept in the local catalog. Changing filters triggers a fresh projection or export import; entries outside the selection are removed after it finishes. Source records and other metadata catalogs are retained."
     >
-      <div className="min-w-0 space-y-5">
-        <div className="flex items-center gap-1.5">
-          <label className="flex items-center gap-3 text-sm">
-            <Switch
-              aria-label="Official releases only"
-              checked={value.musicbrainz_official_only}
-              disabled={busy}
-              onCheckedChange={(checked) => onChange({ musicbrainz_official_only: checked })}
-            />
-            Official releases only
-          </label>
-          <InfoTip label="Official releases only">
-            Keep release groups that have at least one official release. Excludes bootleg-only,
-            promotional-only and pseudo-release entries.
-          </InfoTip>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <label className="flex items-center gap-3 text-sm">
-            <Switch
-              aria-label="Exclude audiobooks and spoken word"
-              checked={value.musicbrainz_exclude_spoken}
-              disabled={busy}
-              onCheckedChange={(checked) => onChange({ musicbrainz_exclude_spoken: checked })}
-            />
-            Exclude audiobooks and spoken word
-          </label>
-          <InfoTip label="Exclude audiobooks and spoken word">
-            Skip MusicBrainz Audiobook, Audio drama and Spokenword entries so audiobooks remain
-            handled by the Books catalog (Open Library).
-          </InfoTip>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <label className="flex items-center gap-3 text-sm">
-            <Switch
-              aria-label="Import Cover Art Archive index"
-              checked={value.musicbrainz_include_covers}
-              disabled={busy}
-              onCheckedChange={(checked) => onChange({ musicbrainz_include_covers: checked })}
-            />
-            Import Cover Art Archive index
-          </label>
-          <InfoTip label="Import Cover Art Archive index">
-            Imports the lightweight Cover Art Archive metadata dump (only front-cover presence flags
-            are stored; cover images themselves are never downloaded to disk and stay remote).
-          </InfoTip>
-        </div>
-        <div className="field min-w-0">
+      <div className="min-w-0 space-y-4">
+        <div className="switch-row">
           <Label
-            htmlFor="musicbrainz_types"
-            help="Select which MusicBrainz primary release group types to include. Defaults to Albums, EPs and Singles."
+            htmlFor="musicbrainz_official_only"
+            help="Keep release groups that have at least one official release. Excludes bootleg-only, promotional-only and pseudo-release entries."
           >
-            Release types
+            Official releases only
           </Label>
+          <Switch
+            id="musicbrainz_official_only"
+            checked={value.musicbrainz_official_only}
+            disabled={busy}
+            onCheckedChange={(checked) => onChange({ musicbrainz_official_only: checked })}
+          />
+        </div>
+        <div className="switch-row">
+          <Label
+            htmlFor="musicbrainz_exclude_spoken"
+            help="Skip MusicBrainz Audiobook, Audio drama and Spokenword entries so audiobooks remain handled by the Books catalog (Open Library)."
+          >
+            Exclude audiobooks and spoken word
+          </Label>
+          <Switch
+            id="musicbrainz_exclude_spoken"
+            checked={value.musicbrainz_exclude_spoken}
+            disabled={busy}
+            onCheckedChange={(checked) => onChange({ musicbrainz_exclude_spoken: checked })}
+          />
+        </div>
+        <div className="switch-row">
+          <Label
+            htmlFor="musicbrainz_include_covers"
+            help="Imports the lightweight Cover Art Archive metadata dump (only front-cover presence flags are stored; cover images themselves are never downloaded to disk and stay remote)."
+          >
+            Import Cover Art Archive index
+          </Label>
+          <Switch
+            id="musicbrainz_include_covers"
+            checked={value.musicbrainz_include_covers}
+            disabled={busy}
+            onCheckedChange={(checked) => onChange({ musicbrainz_include_covers: checked })}
+          />
+        </div>
+        <div className="field">
+          <Label htmlFor="musicbrainz_types">Release types</Label>
           <MultiSelect
             id="musicbrainz_types"
             label="Release types"

@@ -888,7 +888,7 @@ function ProviderForm({
       />
       {Boolean(issues?.length) && (
         <ul
-          className="list-disc space-y-2 rounded-md border border-destructive/25 bg-destructive/5 p-5 pl-9 text-sm"
+          className="list-disc space-y-2 rounded-2xl bg-destructive/10 p-5 pl-9 text-sm"
           aria-label="Source validation issues"
         >
           {issues?.map((issue, index) => (

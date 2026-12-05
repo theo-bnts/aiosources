@@ -95,9 +95,6 @@ test('Identification is a separate sidebar page and shared cache statistics matc
     page.getByRole('heading', { name: 'Identification', exact: true, level: 1 }),
   ).toBeVisible()
   await expect(nav.locator('a[aria-current="page"]')).toHaveText('Identification')
-  await expect(
-    page.getByRole('navigation', { name: 'Breadcrumb', exact: true }).getByRole('listitem'),
-  ).toHaveText(['Metadata/', 'Identification'])
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })

@@ -273,7 +273,7 @@ export function TorznabCapabilitiesErrorNotice({ currentStage }: { currentStage:
   return (
     <div
       role="alert"
-      className="rounded-md border border-destructive/40 bg-card p-4 text-card-foreground shadow-sm"
+      className="rounded-2xl bg-destructive/12 p-4 text-card-foreground shadow-glass"
     >
       <div className="flex items-start gap-3">
         <WarningCircleIcon
@@ -469,7 +469,7 @@ export function TorznabCategoryPicker({ fallback }: { fallback: ReactNode }) {
       )}
 
       {unknownIDs.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-warning/11 px-3 py-2 text-xs">
           <span className="text-warning-foreground">Unlisted category IDs kept in this draft:</span>
           {unknownIDs.map((id) => (
             <Badge key={id} variant="outline" className="mono gap-1.5">
@@ -507,7 +507,7 @@ export function TorznabCategoryPicker({ fallback }: { fallback: ReactNode }) {
       <div
         role="group"
         aria-label="Torznab advertised categories"
-        className="max-h-72 overflow-y-auto rounded-md border border-border bg-background/50 divide-y divide-border"
+        className="max-h-72 overflow-y-auto rounded-2xl bg-black/28 p-1.5 divide-y divide-white/[0.05]"
       >
         {filtered.length === 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm text-muted-foreground">
@@ -519,7 +519,7 @@ export function TorznabCategoryPicker({ fallback }: { fallback: ReactNode }) {
         ) : (
           filtered.map((group) => (
             <div key={group.id} className="p-2">
-              <label className="flex min-h-9 cursor-pointer items-center justify-between gap-3 rounded-sm px-2 py-1.5 hover:bg-muted/50">
+              <label className="flex min-h-9 cursor-pointer items-center justify-between gap-3 rounded-[10px] px-2.5 py-1.5 hover:bg-white/[0.06]">
                 <span className="flex min-w-0 items-center gap-2.5">
                   <input
                     type="checkbox"
@@ -537,7 +537,7 @@ export function TorznabCategoryPicker({ fallback }: { fallback: ReactNode }) {
                   {flattenDescendantCategories(group.subcategories).map((sub) => (
                     <label
                       key={sub.id}
-                      className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-sm px-2 py-1 hover:bg-muted/50"
+                      className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-[10px] px-2.5 py-1 hover:bg-white/[0.06]"
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
                         <input

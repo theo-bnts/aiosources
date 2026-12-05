@@ -8,9 +8,7 @@ import { routes } from '@/lib/routes'
 import type { Config } from '@/lib/aiosource-types'
 import { ErrorNotice, Loading } from '@/components/common'
 import { Badge } from '@/components/ui/badge'
-import { Statistic } from '@/components/statistic'
-import { Button } from '@/components/ui/button'
-import { ArrowRightIcon } from '@phosphor-icons/react'
+import { StatisticGroup, StatisticItem } from '@/components/statistic'
 
 type CacheStats = {
   service: string
@@ -42,24 +40,33 @@ export function DebridStatistics({ config }: { config: Config }) {
         <Loading label="Loading cache statistics" />
       ) : (
         query.data && (
-          <section className="space-y-4" aria-label="Availability checks">
-            <dl className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-              <Statistic
-                label="Configured services"
-                value={debridProviders.filter((provider) => config[provider.secret]).length}
-              />
-              <Statistic
-                label="Shared cached observations"
-                value={totals.cached}
-                detail={`(${percentage(totals.cached, totals.cached + totals.uncached)})`}
-              />
-              <Statistic
-                label="Shared not cached observations"
-                value={totals.uncached}
-                detail={`(${percentage(totals.uncached, totals.cached + totals.uncached)})`}
-              />
-              <Statistic label="Account observations" value={totals.account} />
-            </dl>
+          <section className="space-y-5" aria-label="Availability checks">
+            <div className="grid gap-4 lg:grid-cols-2">
+              <StatisticGroup
+                title="Shared cache"
+                help="Last known result per torrent and service within the cache period; not the percentage of your catalog available at the provider. Shared cache counts include only reusable observations."
+                columns={2}
+              >
+                <StatisticItem
+                  label="Cached"
+                  value={totals.cached}
+                  detail={`(${percentage(totals.cached, totals.cached + totals.uncached)})`}
+                />
+                <StatisticItem
+                  label="Not cached"
+                  value={totals.uncached}
+                  detail={`(${percentage(totals.uncached, totals.cached + totals.uncached)})`}
+                />
+              </StatisticGroup>
+              <StatisticGroup title="Instance accounts" columns={2}>
+                <StatisticItem
+                  label="Configured services"
+                  value={debridProviders.filter((provider) => config[provider.secret]).length}
+                  detail={`/ ${debridProviders.length}`}
+                />
+                <StatisticItem label="Account observations" value={totals.account} />
+              </StatisticGroup>
+            </div>
             <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
               {debridProviders.map((provider) => {
                 const { id: service, name } = provider
@@ -72,7 +79,7 @@ export function DebridStatistics({ config }: { config: Config }) {
                 const positiveOnly =
                   'positiveOnly' in provider && provider.positiveOnly && uncached === 0
                 return (
-                  <section className="statistic-card flex h-full flex-col gap-4" key={service}>
+                  <section className="statistic-card flex h-full flex-col gap-5" key={service}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-1.5">
                         <h3 className="section-title mb-0">
@@ -90,53 +97,50 @@ export function DebridStatistics({ config }: { config: Config }) {
                       </Badge>
                     </div>
 
-                    <dl className="grid grid-cols-2 gap-4 text-sm">
+                    <dl className="grid grid-cols-2 gap-4">
                       <div>
-                        <dt className="flex items-center gap-1.5 text-muted-foreground">
-                          Cached
-                          <InfoTip label="Cached availability">
-                            Last known result per torrent and service within the cache period; not
-                            the percentage of your catalog available at the provider. Negative
-                            checks may need rechecking sooner. Shared cache counts include only
-                            reusable observations.
-                          </InfoTip>
-                        </dt>
-                        <dd className="mt-1 tabular-nums text-primary">
-                          {positiveOnly
-                            ? number(cached)
-                            : `${number(cached)} (${percentage(cached, total)})`}
+                        <dt className="text-sm text-muted-foreground">Cached</dt>
+                        <dd className="mt-1.5 flex flex-wrap items-baseline gap-x-1.5 text-xl font-semibold tabular-nums text-primary">
+                          <span>{number(cached)}</span>
+                          {!positiveOnly && (
+                            <>
+                              {' '}
+                              <span className="text-xs font-normal text-muted-foreground">
+                                ({percentage(cached, total)})
+                              </span>
+                            </>
+                          )}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-muted-foreground">Not cached</dt>
-                        <dd className="mt-1 tabular-nums">
+                        <dt className="text-sm text-muted-foreground">Not cached</dt>
+                        <dd className="mt-1.5 flex flex-wrap items-baseline gap-x-1.5 text-xl font-semibold tabular-nums">
                           {positiveOnly ? (
-                            <span className="text-muted-foreground">Not reported</span>
+                            <span className="text-sm font-normal text-muted-foreground">
+                              Not reported
+                            </span>
                           ) : (
-                            `${number(uncached)} (${percentage(uncached, total)})`
+                            <>
+                              <span>{number(uncached)}</span>{' '}
+                              <span className="text-xs font-normal text-muted-foreground">
+                                ({percentage(uncached, total)})
+                              </span>
+                            </>
                           )}
                         </dd>
                       </div>
                     </dl>
-                    <p className="help">
-                      {total
-                        ? `${number(total)} ${item?.checks ? 'account checks' : 'shared observations'} · Last check: ${date(counts?.last_checked ?? undefined)}`
-                        : 'No verified observations in the current cache period.'}
-                    </p>
+                    {total > 0 && (
+                      <p className="help">
+                        {`${number(total)} ${item?.checks ? 'account checks' : 'shared observations'} · Last check: ${date(counts?.last_checked ?? undefined)}`}
+                      </p>
+                    )}
                     {item?.checks && (
                       <p className="help">
                         Shared cache: {number(item.cached)} cached · {number(item.uncached)} not
                         cached
                       </p>
                     )}
-                    <div className="card-actions mt-auto">
-                      <Button asChild variant="outline" size="sm">
-                        <Link to={`${routes.debrid.history}?service=${service}`}>
-                          <ArrowRightIcon aria-hidden="true" />
-                          View history
-                        </Link>
-                      </Button>
-                    </div>
                   </section>
                 )
               })}
