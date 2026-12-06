@@ -128,13 +128,14 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
           showSources={Boolean(info.sources)}
         />
         <form
+          aria-label="Create a Torznab connection"
           className="space-y-5"
           onSubmit={(e) => {
             e.preventDefault()
             void create()
           }}
         >
-          <fieldset disabled={pending} className="space-y-5">
+          <fieldset disabled={pending} className="min-w-0 space-y-5">
             <Disclosure title="Filters">
               <TorznabFilters
                 value={options}
@@ -151,27 +152,29 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
               defaultOrder="newest first"
             />
           </fieldset>
-          <div className="flex items-start gap-1.5 text-sm text-muted-foreground">
-            <p>
-              {info.use_instance_announces
-                ? 'Private downloads use the instance’s announce URLs.'
-                : saved?.announces?.length
-                  ? `Using ${saved.announces.length} saved private source ${saved.announces.length === 1 ? 'announce' : 'announces'}.`
-                  : 'Private sources without your own announce URL are limited to known cached results.'}
-              {showAnnounceLink && (
-                <>
-                  {' '}
-                  <Link className="data-link" to={r.debrid}>
-                    Manage in Debrid
-                  </Link>
-                </>
-              )}
-            </p>
-            <InfoTip label="Cache services">
-              Availability uses the shared cache already known by this instance. Configure debrid
-              accounts in your download client.
-            </InfoTip>
-          </div>
+          {(info.use_instance_announces || saved?.announces?.length || showAnnounceLink) && (
+            <div className="flex items-start gap-1.5 text-sm text-muted-foreground">
+              <p>
+                {info.use_instance_announces
+                  ? 'Private downloads use the instance’s announce URLs.'
+                  : saved?.announces?.length
+                    ? `Using ${saved.announces.length} private ${saved.announces.length === 1 ? 'announce' : 'announces'}.`
+                    : 'Private sources without your own announce URL are limited to known cached results.'}
+                {showAnnounceLink && (
+                  <>
+                    {' '}
+                    <Link className="data-link" to={r.debrid}>
+                      Manage in Debrid
+                    </Link>
+                  </>
+                )}
+              </p>
+              <InfoTip label="Cache services">
+                Availability uses the shared cache already known by this instance. Configure debrid
+                accounts in your download client.
+              </InfoTip>
+            </div>
+          )}
           <ErrorNotice error={error} />
           {preferenceError && (
             <p className="notice notice-error" role="alert">
@@ -205,12 +208,22 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
           <div className="form-grid">
             <div className="field">
               <Label htmlFor="public-torznab-url">URL</Label>
-              <Input id="public-torznab-url" readOnly value={endpoint?.origin ?? ''} />
+              <Input
+                id="public-torznab-url"
+                readOnly
+                value={endpoint?.origin ?? ''}
+                className="font-mono text-xs"
+              />
               <CopyButton value={endpoint?.origin ?? ''} label="Copy URL" />
             </div>
             <div className="field">
               <Label htmlFor="public-torznab-path">API path</Label>
-              <Input id="public-torznab-path" readOnly value={endpoint?.pathname ?? ''} />
+              <Input
+                id="public-torznab-path"
+                readOnly
+                value={endpoint?.pathname ?? ''}
+                className="font-mono text-xs"
+              />
               <CopyButton value={endpoint?.pathname ?? ''} label="Copy API path" />
             </div>
           </div>
@@ -223,6 +236,7 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
               autoComplete="off"
               readOnly
               value={credential}
+              className="font-mono text-xs"
             />
             <CopyButton
               value={credential}
@@ -242,6 +256,7 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
                 spellCheck={false}
                 readOnly
                 value={full}
+                className="font-mono text-xs"
               />
               <CopyButton
                 value={full}

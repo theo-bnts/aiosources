@@ -64,13 +64,28 @@ test('public debrid removal discards a pending replacement without clearing othe
     if (url.pathname === '/api/public/credentials') {
       const body = route.request().postDataJSON()
       writes++
-      expect(body.credential).toBe(original)
+      if (writes === 1) {
+        expect(body.credential).toBe(original)
+        expect(body.services).toEqual({ torbox: 'synthetic-retained-torbox-replacement' })
+        expect(body.remove_services).toEqual(['alldebrid'])
+        expect(body.announces).toBeUndefined()
+        expect(body.remove_announces).toBeUndefined()
+        return route.fulfill({
+          json: {
+            credential: original + '-services',
+            services: ['torbox'],
+            announces: ['private-one', 'private-two'],
+            manifest_url: '',
+          },
+        })
+      }
+      expect(body.credential).toBe(original + '-services')
+      expect(body.services).toEqual({})
+      expect(body.remove_services).toBeUndefined()
       expect(body.announces).toEqual({
         'private-two': 'https://announce.example/second-replacement/announce',
       })
       expect(body.remove_announces).toEqual(['private-one'])
-      expect(body.services).toEqual({ torbox: 'synthetic-retained-torbox-replacement' })
-      expect(body.remove_services).toEqual(['alldebrid'])
       return route.fulfill({
         json: {
           credential: original + '-updated',
@@ -156,8 +171,19 @@ test('public debrid removal discards a pending replacement without clearing othe
     await expect(retainedAnnounce).toHaveValue(
       'https://announce.example/second-replacement/announce',
     )
-    await visitor.getByRole('button', { name: 'Save', exact: true }).click()
+    const debridForm = visitor.getByRole('form', { name: 'Debrid configuration', exact: true })
+    const playbackForm = visitor.getByRole('form', { name: 'Private source playback', exact: true })
+    await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
     await expect.poll(() => writes).toBe(1)
+    // Saving debrid keys preserves both the staged announce removal and pending replacement.
+    await expect(retainedAnnounce).toHaveValue(
+      'https://announce.example/second-replacement/announce',
+    )
+    await expect(
+      playbackForm.getByText('Save your changes to remove these saved announces.', { exact: true }),
+    ).toBeVisible()
+    await playbackForm.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect.poll(() => writes).toBe(2)
 
     const nav = visitor.getByRole('navigation', { name: 'Main navigation' })
     await nav.getByRole('link', { name: 'Stremio', exact: true }).click()

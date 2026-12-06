@@ -70,13 +70,15 @@ export function PublicSearchEntry({ info }: { info: PublicInfo }) {
   return (
     <PublicSearchContext value={contextValue}>
       {isTrending || id ? (
-        <div className="page">
-          <Suspense
-            fallback={<Loading label={isTrending ? 'Loading Trending' : 'Loading Search'} />}
-          >
-            {isTrending ? <CatalogTrendingPage /> : <CatalogTitlePage publicID={id} />}
-          </Suspense>
-        </div>
+        <Suspense
+          fallback={
+            <div className="page">
+              <Loading label={isTrending ? 'Loading Trending' : 'Loading Search'} />
+            </div>
+          }
+        >
+          {isTrending ? <CatalogTrendingPage /> : <CatalogTitlePage publicID={id} />}
+        </Suspense>
       ) : (
         <SearchWorkspace>
           {location.pathname === r.searchTorrents ? <CatalogTorrentsPage /> : <CatalogSearchPage />}

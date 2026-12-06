@@ -239,11 +239,20 @@ test('trusted personal credentials reuse the public forms and remember announces
     await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
     const navigation = visitor.getByRole('navigation', { name: 'Main navigation', exact: true })
     await navigation.getByRole('link', { name: 'Debrid', exact: true }).click()
-    await expect(visitor.getByLabel('TorBox API key', { exact: true })).toBeVisible()
+    const debridForm = visitor.getByRole('form', { name: 'Debrid configuration', exact: true })
+    const playbackForm = visitor.getByRole('form', { name: 'Private source playback', exact: true })
+    await expect(visitor.locator('section.section-card')).toHaveCount(2)
+    await expect(
+      debridForm.getByRole('heading', { name: 'Debrid settings', exact: true, level: 2 }),
+    ).toBeVisible()
+    await expect(
+      playbackForm.getByRole('heading', { name: 'Private source playback', exact: true, level: 2 }),
+    ).toBeVisible()
+    await expect(debridForm.getByLabel('TorBox API key', { exact: true })).toBeVisible()
     const own = 'https://announce.example.invalid/synthetic-personal-passkey/announce'
-    const announce = visitor.getByLabel('Example Library announce URL', { exact: true })
+    const announce = playbackForm.getByLabel('Example Library announce URL', { exact: true })
     await announce.fill(own)
-    await visitor.getByRole('button', { name: 'Save', exact: true }).click()
+    await playbackForm.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(announce).toHaveValue('')
     await expect(announce).toHaveAttribute(
       'placeholder',

@@ -95,6 +95,7 @@ export function PublicSharedCatalogEntry({
           catalogEntities={options.catalog_entities}
         />
         <form
+          aria-label="Connect another AIOSources instance"
           className="space-y-5"
           onSubmit={(event) => {
             event.preventDefault()
@@ -171,6 +172,7 @@ export function PublicSharedCatalogEntry({
                 readOnly
                 autoComplete="off"
                 spellCheck={false}
+                className="font-mono text-xs"
               />
               <CopyButton value={connection.url} label="Copy catalog URL" />
             </div>
@@ -189,6 +191,7 @@ export function PublicSharedCatalogEntry({
                 revealLabel="sharing password"
                 autoComplete="off"
                 spellCheck={false}
+                className="font-mono text-xs"
               />
               <CopyButton
                 value={connection.password}

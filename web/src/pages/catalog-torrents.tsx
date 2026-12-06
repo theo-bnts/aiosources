@@ -197,8 +197,7 @@ export function CatalogTorrentsPage() {
         query.data && (
           <div
             className={cn(
-              'transition-opacity duration-150',
-              visitor ? 'space-y-6' : 'space-y-7',
+              'space-y-7 transition-opacity duration-150',
               query.isPlaceholderData && query.isFetching && 'opacity-70',
             )}
           >

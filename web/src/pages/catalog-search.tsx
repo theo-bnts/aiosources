@@ -46,7 +46,8 @@ import {
   catalogTrendingPath,
   usePublicSearch,
 } from '@/lib/public-search'
-import { routes } from '@/lib/routes'
+import { hasVisitorPersonalAnnounces } from '@/lib/public-types'
+import { routes, visitorRoutes } from '@/lib/routes'
 import { useSourceNames } from '@/lib/source-names'
 import { useListViewState, useViewSearchParams } from '@/lib/detail-navigation'
 import { useURLPagination } from '@/lib/pagination'
@@ -514,7 +515,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
       ? { to: catalogTrendingPath(visitor), label: 'Trending' }
       : { to: searchPath, label: 'Search' }
   return (
-    <div className={visitor ? 'space-y-6' : 'page'}>
+    <div className="page min-w-0">
       <PageHeader title={title.data?.title || 'Source releases'} back={backFallback} />
       <ErrorNotice error={title.error} retry={() => void title.refetch()} />
       {title.isPending ? (
@@ -750,18 +751,27 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
               releases.data && (
                 <>
                   <ResultCount total={releases.data.total} label="source releases" />
-                  {!visitor &&
+                  {(!visitor || hasVisitorPersonalAnnounces(visitor.info)) &&
                     resolvedItems.some((release) =>
                       release.services.some(
                         (service) =>
                           !service.can_add && ['unknown', 'uncached'].includes(service.state),
                       ),
                     ) && (
-                      <p className="help">
+                      <p className="notice notice-compact">
                         Private sources without an announce URL allow cached downloads only. Add
                         your announce URL in{' '}
-                        <Link to={routes.debrid.settings}>Debrid settings</Link> to enable uncached
-                        downloads.
+                        <Link
+                          className="data-link"
+                          to={
+                            visitor
+                              ? visitorRoutes(visitor.trusted ? '/trusted' : '/public').debrid
+                              : routes.debrid.settings
+                          }
+                        >
+                          Debrid settings
+                        </Link>{' '}
+                        to enable uncached downloads.
                       </p>
                     )}
                   {resolvedItems.length ? (
@@ -785,7 +795,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                           ? 'Use the pagination controls to return to the available releases.'
                           : cachedOnly
                             ? 'No cached versions match these filters. Turn off Cached results only to see other permitted versions.'
-                            : visitor
+                            : visitor && hasVisitorPersonalAnnounces(visitor.info)
                               ? 'No available versions match these filters. Private sources require verified cached files or your own permitted announce URL.'
                               : title.data.type === 'tv'
                                 ? 'No releases match this episode and the selected filters. Try another episode or disable the language filter.'

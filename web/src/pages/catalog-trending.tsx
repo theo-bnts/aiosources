@@ -85,7 +85,7 @@ export function CatalogTrendingPage() {
   }
 
   return (
-    <div className={visitor ? 'min-w-0 space-y-6' : 'page min-w-0'}>
+    <div className="page min-w-0">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="field w-full sm:w-52">
           <Label htmlFor="trending-period">Period</Label>

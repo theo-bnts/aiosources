@@ -101,14 +101,15 @@ test('public connections share the shell and encrypted Torznab filters without v
     ])
     await visitor.getByRole('link', { name: 'Manage in Debrid', exact: true }).click()
     const own = 'https://announce.example.invalid/visitor-private-passkey/announce'
-    const announceField = visitor.getByLabel('Example Library announce URL', { exact: true })
+    const playbackForm = visitor.getByRole('form', { name: 'Private source playback', exact: true })
+    const announceField = playbackForm.getByLabel('Example Library announce URL', { exact: true })
     await announceField.fill(own)
     await announceField
       .locator('..')
       .getByRole('button', { name: 'Reveal Example Library announce URL', exact: true })
       .click()
     await expect(announceField).toHaveAttribute('type', 'text')
-    await visitor.getByRole('button', { name: 'Save', exact: true }).click()
+    await playbackForm.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(announceField).toHaveValue('')
     await navigation.getByRole('link', { name: 'Torznab', exact: true }).click()
     await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
@@ -150,8 +151,8 @@ test('public connections share the shell and encrypted Torznab filters without v
     // Replacing the saved value keeps the rest of the ordinary connection flow.
     await navigation.getByRole('link', { name: 'Debrid', exact: true }).click()
     await announceField.fill(own)
-    await visitor.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(visitor.getByText('Changes saved.', { exact: true })).toBeVisible()
+    await playbackForm.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(playbackForm.getByText('Changes saved.', { exact: true })).toBeVisible()
     await navigation.getByRole('link', { name: 'Torznab', exact: true }).click()
     await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
     await expect(key).not.toHaveValue('')
