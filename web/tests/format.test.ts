@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bytes, dateTimeToISO, localDateTime, messageText, percentage } from '../src/lib/format.ts'
+import {
+  bytes,
+  dateTimeToISO,
+  localDateTime,
+  messageText,
+  modeLabels,
+  percentage,
+  runModeLabel,
+} from '../src/lib/format.ts'
 
 test('historical diagnostics use sentence case without changing the rest of the message', () => {
   assert.equal(
@@ -61,4 +69,17 @@ test('storage values keep their existing units and distinguish unknown sizes fro
   assert.equal(bytes(1024), '1 KiB')
   assert.equal(bytes(1536), '1.5 KiB')
   assert.equal(bytes(1024 ** 4), '1 TiB')
+})
+
+test('run mode labels use (Re)build for local full runs and keep remote and metadata labels', () => {
+  assert.deepEqual(modeLabels, {
+    preview: 'Preview',
+    incremental: 'Update',
+    full: '(Re)build',
+    metadata: 'Fetch source details',
+  })
+  assert.equal(runModeLabel({ mode: 'full', remote_catalog: false }), '(Re)build')
+  assert.equal(runModeLabel({ mode: 'metadata', remote_catalog: false }), 'Fetch source details')
+  assert.equal(runModeLabel({ mode: 'full', remote_catalog: true }), 'Full sync')
+  assert.equal(runModeLabel({ mode: 'incremental', remote_catalog: true }), 'Sync changes')
 })

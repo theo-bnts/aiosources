@@ -604,14 +604,20 @@ test.describe('real local imports', () => {
       const dialog = page.getByRole('dialog')
       await expect(dialog.getByRole('combobox', { name: 'Source', exact: true })).toHaveCount(0)
       await expect(dialog.locator('#collect-provider')).toHaveText('Synthetic usability source')
-      await dialog.getByLabel('Action', { exact: true }).selectOption(action)
+      await expect(dialog.getByLabel('Action', { exact: true }).getByRole('option')).toHaveText([
+        'Preview',
+        'Update',
+        '(Re)build',
+      ])
       await expect(
         dialog.getByRole('option', { name: 'Fetch source details', exact: true }),
-      ).toBeDisabled()
+      ).toHaveCount(0)
+      await expect(dialog.getByText(/Applied limits:/)).toHaveCount(0)
+      await dialog.getByLabel('Action', { exact: true }).selectOption(action)
       if (index === 1) {
         await expect(
           dialog.getByText('Import new torrents; the first import is Full.', { exact: true }),
-        ).toBeVisible()
+        ).toHaveCount(0)
         await dialog.getByText('Import limits', { exact: true }).click()
         await dialog.getByLabel('Page budget per attempt', { exact: true }).fill('1')
         await dialog.getByLabel('Duration budget per attempt (seconds)', { exact: true }).fill('30')

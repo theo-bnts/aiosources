@@ -99,9 +99,13 @@ test('remote manual imports share the source action dialog and open remote histo
   await expect(dialog.getByLabel('Action', { exact: true }).getByRole('option')).toHaveText([
     'Preview',
     'Update',
-    'Rebuild source catalog',
-    'Fetch source details',
+    '(Re)build',
   ])
+  await expect(dialog.getByText(/Applied limits:/)).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'About Action', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'About Action', exact: true })).toContainText(
+    '(Re)build builds or replaces this source’s published catalog only after successful completion.',
+  )
 })
 
 // Exercise saved records through the real administration API and isolated database.
