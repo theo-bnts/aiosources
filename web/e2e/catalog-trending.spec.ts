@@ -216,6 +216,173 @@ test('trending ranks categories across all periods, scrolls horizontally and ret
   await expect(page).toHaveURL(/\/browse\/trending\?period=year$/)
   await expect(period).toHaveValue('year')
 
+  // Default fallback frames keep logical shapes (2:3 portrait, 1:1 square/icon) when no cover exists.
+  for (const [category, expectedRatio, expectedHeight] of [
+    ['videos', 2 / 3, 240],
+    ['games', 2 / 3, 240],
+    ['software', 1, 160],
+    ['music', 1, 160],
+    ['books', 2 / 3, 240],
+  ] as const) {
+    const frameBox = (await page
+      .locator(
+        `[data-slot="catalog-rail"][data-category="${category}"] [data-slot="catalog-card-frame"]`,
+      )
+      .first()
+      .boundingBox())!
+    expect(Math.abs(frameBox.height - expectedHeight)).toBeLessThan(1)
+    expect(Math.abs(frameBox.width / frameBox.height - expectedRatio)).toBeLessThan(0.03)
+  }
+
+  // Adaptive artwork widths keep uniform per-rail height without cropping and gray out 0-torrent posters.
+  await page.route(
+    /https:\/\/(image\.tmdb\.org|coverartarchive\.org|cdn\.jsdelivr\.net)\//,
+    async (route) => {
+      const url = route.request().url()
+      const [width, height] = url.includes('narrow')
+        ? [72, 144]
+        : url.includes('wide')
+          ? [144, 96]
+          : url.includes('cassette') || url.includes('11111111-')
+            ? [100, 150]
+            : url.includes('22222222-')
+              ? [200, 100]
+              : [200, 100]
+      await route.fulfill({
+        contentType: 'image/svg+xml',
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#80c6b6"/></svg>`,
+      })
+    },
+  )
+  await page.route('**/api/catalog/trending**', async (route) => {
+    await route.fulfill({
+      json: {
+        period: 'week',
+        categories: [
+          {
+            id: 'videos',
+            items: [
+              {
+                id: 1,
+                type: 'movie',
+                title: 'ExtraordinarilyLongSingleWordTitleThatMustStayInsideTheNarrowPosterCard',
+                years: [2026],
+                cover: 'https://image.tmdb.org/t/p/w342/narrow.jpg',
+                torrents: 4,
+              },
+              {
+                id: 2,
+                type: 'movie',
+                title: 'Wide Film',
+                years: [2026],
+                cover: 'https://image.tmdb.org/t/p/w342/wide.jpg',
+                torrents: 2,
+              },
+              {
+                id: 3,
+                type: 'movie',
+                title: 'Missing Torrents Film',
+                years: [2026],
+                cover: 'https://image.tmdb.org/t/p/w342/wide.jpg',
+                torrents: 0,
+              },
+              {
+                id: 4,
+                type: 'movie',
+                title: 'No Cover Film',
+                years: [2026],
+                torrents: 1,
+              },
+            ],
+          },
+          {
+            id: 'music',
+            items: [
+              {
+                id: 5,
+                type: 'music',
+                title: 'Cassette Edition',
+                years: [2025],
+                cover:
+                  'https://coverartarchive.org/release-group/11111111-1111-4111-8111-111111111111/front-500',
+                torrents: 2,
+              },
+              {
+                id: 6,
+                type: 'music',
+                title: 'Gatefold LP',
+                years: [2025],
+                cover:
+                  'https://coverartarchive.org/release-group/22222222-2222-4222-8222-222222222222/front-500',
+                torrents: 2,
+              },
+            ],
+          },
+          {
+            id: 'software',
+            items: [
+              {
+                id: 7,
+                type: 'software',
+                title: 'Wide Logo App',
+                years: [],
+                cover: 'https://cdn.jsdelivr.net/gh/selfhst/icons@main/png/wide-app.png',
+                torrents: 2,
+              },
+            ],
+          },
+        ],
+      },
+    })
+  })
+  await page.goto('/browse/trending')
+  const expectedFrames = [
+    { category: 'videos', index: 0, ratio: 0.5, height: 240, unavailable: false },
+    { category: 'videos', index: 1, ratio: 1.5, height: 240, unavailable: false },
+    { category: 'videos', index: 2, ratio: 1.5, height: 240, unavailable: true },
+    { category: 'videos', index: 3, ratio: 2 / 3, height: 240, unavailable: false },
+    { category: 'music', index: 0, ratio: 2 / 3, height: 160, unavailable: false },
+    { category: 'music', index: 1, ratio: 2, height: 160, unavailable: false },
+    { category: 'software', index: 0, ratio: 1, height: 160, unavailable: false },
+  ]
+  await expect
+    .poll(async () => {
+      for (const spec of expectedFrames) {
+        const card = page
+          .locator(
+            `[data-slot="catalog-rail"][data-category="${spec.category}"] [data-slot="catalog-card"]`,
+          )
+          .nth(spec.index)
+        const ok = await card.evaluate((el, s) => {
+          const frame = el.querySelector('[data-slot="catalog-card-frame"]')
+          if (!frame) return false
+          const cardRect = el.getBoundingClientRect()
+          const rect = frame.getBoundingClientRect()
+          const img = frame.querySelector('img')
+          if (Math.abs(rect.height - s.height) >= 1) return false
+          if (Math.abs(rect.width / rect.height - s.ratio) >= 0.03) return false
+          if (Math.abs(cardRect.width - rect.width) >= 1) return false
+          const isUnavailable = frame.getAttribute('data-unavailable') === 'true'
+          if (isUnavailable !== s.unavailable) return false
+          if (img) {
+            const style = getComputedStyle(img)
+            if (style.objectFit !== 'contain') return false
+            if (s.unavailable) {
+              if (!style.filter.includes('grayscale(1)') || Number(style.opacity) >= 0.7) {
+                return false
+              }
+            } else if (style.filter !== 'none' || Number(style.opacity) !== 1) {
+              return false
+            }
+          }
+          return true
+        }, spec)
+        if (!ok) return false
+      }
+      return true
+    })
+    .toBe(true)
+
   // Mobile layout keeps zero horizontal document overflow.
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
