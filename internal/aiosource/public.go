@@ -455,6 +455,7 @@ func (s *Service) publicServiceAvailability(ctx context.Context, c model.AIOConf
 		}
 	}
 	if len(missing) == 0 {
+		s.scheduleServiceAgingRefresh(service, key, resource, hashes, states, c, true, 0, "playback")
 		return states, nil
 	}
 	if service == "deepbrid" {
@@ -495,6 +496,7 @@ func (s *Service) publicServiceAvailability(ctx context.Context, c model.AIOConf
 	for _, a := range items {
 		states[a.Hash] = a
 	}
+	s.scheduleServiceAgingRefresh(service, key, resource, hashes, states, c, true, 0, "playback")
 	return states, nil
 }
 

@@ -164,7 +164,6 @@ test('full announce URLs added inline keep playback and debrid drafts independen
   await createSource(page, server.sourceURL, 'inline-private')
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/debrid/settings')
-  await openDisclosure(page, 'Private source playback')
   const original = await configuration(page)
   await openDisclosure(page, 'Cache availability')
   await page.getByLabel('Cache validity (minutes)', { exact: true }).fill('1500')
@@ -435,12 +434,16 @@ test('remote catalogs belong to Sources and use simple intervals with safe concu
   for (const label of ['Timing', 'Timezone', 'Cron expression', 'Page budget per tick']) {
     await expect(dialog.getByLabel(label, { exact: true })).toHaveCount(0)
   }
+  await openDisclosure(dialog, 'Automatic synchronization')
   await expect(
     dialog.getByRole('switch', { name: 'Automatic synchronization', exact: true }),
   ).toBeChecked()
   await expect(
     dialog.getByLabel('Synchronization interval (minutes)', { exact: true }),
   ).toHaveValue('60')
+  await expect(
+    dialog.getByLabel('Synchronization interval (minutes)', { exact: true }),
+  ).toHaveAttribute('placeholder', '60')
   await dialog.getByLabel('Display name', { exact: true }).fill('Unsaved remote')
   await page.keyboard.press('Escape')
   await page
@@ -456,6 +459,7 @@ test('remote catalogs belong to Sources and use simple intervals with safe concu
     .fill('https://catalog.example/api/catalogs/synthetic')
   await addRemotePassword(page, 'synthetic-sharing-password')
   await dialog.getByRole('switch', { name: 'Connection enabled', exact: true }).uncheck()
+  await openDisclosure(dialog, 'Automatic synchronization')
   await dialog.getByLabel('Synchronization interval (minutes)', { exact: true }).fill('45')
   await dialog.getByRole('button', { name: 'Create remote catalog', exact: true }).click()
   await expect(dialog).toBeHidden()
@@ -495,6 +499,7 @@ test('remote catalogs belong to Sources and use simple intervals with safe concu
   await expect(dialog.getByLabel('Display name', { exact: true })).toHaveValue(
     'Synthetic renamed remote',
   )
+  await openDisclosure(dialog, 'Automatic synchronization')
   await expect(
     dialog.getByLabel('Synchronization interval (minutes)', { exact: true }),
   ).toHaveValue('90')
@@ -559,6 +564,7 @@ test('legacy remote schedules convert to intervals without changing credentials 
   expect(update.status()).toBe(200)
   await page.reload()
   await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await openDisclosure(dialog, 'Automatic synchronization')
   await expect(
     dialog.getByRole('switch', { name: 'Automatic synchronization', exact: true }),
   ).not.toBeChecked()

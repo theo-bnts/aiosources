@@ -285,18 +285,19 @@
 [data-app-header],
 [data-header-actions] {
   transition:
+    height 260ms cubic-bezier(0.22, 1, 0.36, 1),
     transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 220ms ease;
   will-change: transform, opacity;
 }
-html[data-header-collapsed='true'] [data-app-header],
+html[data-header-collapsed='true'] [data-app-header]:not([data-open='true']),
 html[data-header-collapsed='true'] [data-header-actions] {
   transform: translateY(calc(-1 * var(--app-header-height, 5.5rem) - 1rem));
   opacity: 0;
   pointer-events: none;
 }
-html[data-header-collapsed='true'] [data-app-header]:focus-within,
-html[data-header-collapsed='true'] [data-header-actions]:focus-within {
+html[data-header-collapsed='true'] [data-app-header]:has(:focus-visible),
+html[data-header-collapsed='true'] [data-header-actions]:has(:focus-visible) {
   transform: none;
   opacity: 1;
   pointer-events: auto;
@@ -334,7 +335,6 @@ html[data-header-collapsed='true'] [data-header-actions]:focus-within {
     #verification,
     #sessions,
     #maintenance,
-    #import-execution-settings,
     #public-request-limits,
     #matching-results,
     #source-storage,

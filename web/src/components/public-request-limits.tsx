@@ -103,7 +103,7 @@ export function PublicRequestLimitsPanel() {
             }}
           >
             <div className="form-grid">
-              {fields.map(([key, label, max]) => (
+              {fields.map(([key, label, max, fallback]) => (
                 <div className="field" key={key}>
                   <div className="switch-row">
                     <Label htmlFor={`public-limit-${key}`}>{label}</Label>
@@ -128,7 +128,7 @@ export function PublicRequestLimitsPanel() {
                       values[key].enabled && !isWholeNumberString(values[key].value, 1, max)
                     }
                     value={values[key].enabled ? values[key].value : ''}
-                    placeholder={values[key].enabled ? undefined : 'Unlimited'}
+                    placeholder={values[key].enabled ? String(fallback) : 'Unlimited'}
                     onChange={(event) =>
                       change({ ...values, [key]: { ...values[key], value: event.target.value } })
                     }

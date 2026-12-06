@@ -412,6 +412,20 @@ func (s *Service) catalogReleasePageInternal(ctx context.Context, workID int64, 
 		}
 	}
 
+	if canDeferCache && (visitor == nil || !visitor.Preferences.SkipCacheCheck) && len(page) > 0 && len(availability) > 0 {
+		pageHashes := make([]string, 0, len(page))
+		pageRecords := make([]model.AIORecord, 0, len(page))
+		for _, row := range page {
+			if hashRE.MatchString(row.Hash) {
+				pageHashes = append(pageHashes, row.Hash)
+			}
+			pageRecords = append(pageRecords, row.AIORecord)
+		}
+		if len(pageHashes) > 0 {
+			s.scheduleAgingCacheRefresh(ctx, c, "catalog:"+streamResourceKey(r, pageRecords), pageHashes, availability, filteredVisitor, 0, "manual")
+		}
+	}
+
 	rowByOccurrence := make(map[string]store.CatalogRecord, len(page))
 	for _, row := range page {
 		rowByOccurrence[row.OccurrenceID] = row

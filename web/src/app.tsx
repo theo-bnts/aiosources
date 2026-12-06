@@ -50,14 +50,8 @@ import {
 } from '@/lib/api'
 import { subscribeLiveEvents } from '@/lib/live-events'
 import type { Session } from '@/lib/types'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
 import { ErrorNotice, Loading, PageHeadingLevel, PageHeaderVisibility } from '@/components/common'
 import { Login } from '@/components/login'
 import {
@@ -113,8 +107,13 @@ export function SessionGate({ children }: { children: ReactNode }) {
       <Loading label="Loading page" />
     </div>
   )
+  const loginView = (
+    <AppShell loginMode>
+      <Login />
+    </AppShell>
+  )
   if (location.pathname === '/user-login') return <Navigate to={routes.login} replace />
-  if (session.data.role === 'trusted' && location.pathname === routes.login) return <Login />
+  if (session.data.role === 'trusted' && location.pathname === routes.login) return loginView
   if (session.data.role === 'trusted' && location.pathname !== routes.login)
     return (
       <Suspense fallback={visitorFallback}>
@@ -128,7 +127,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       </Suspense>
     )
   if (location.pathname === '/trusted' || location.pathname.startsWith('/trusted/')) {
-    if (!session.data.authenticated) return <Login />
+    if (!session.data.authenticated) return loginView
     return <Navigate to={routes.administration.users.trusted} replace />
   }
   if (location.pathname === '/public' || location.pathname.startsWith('/public/'))
@@ -140,15 +139,19 @@ export function SessionGate({ children }: { children: ReactNode }) {
               {content}
             </AppShell>
           )}
+          loginFallback={loginView}
         />
       </Suspense>
     )
   if (!session.data.authenticated)
     return location.pathname === routes.login ? (
-      <Login />
+      loginView
     ) : (
       <Suspense fallback={visitorFallback}>
-        <PublicEntry layout={(content) => <AppShell publicMode>{content}</AppShell>} />
+        <PublicEntry
+          layout={(content) => <AppShell publicMode>{content}</AppShell>}
+          loginFallback={loginView}
+        />
       </Suspense>
     )
   if (location.pathname === routes.login)
@@ -228,19 +231,22 @@ function useLiveUpdates(enabled = true) {
 export function AppShell({
   publicMode = false,
   trustedMode = false,
+  loginMode = false,
   authenticated = false,
   children,
 }: {
   publicMode?: boolean
   trustedMode?: boolean
+  loginMode?: boolean
   authenticated?: boolean
   children?: ReactNode
 }) {
-  const publicInfo = useVisitorConfig(trustedMode, publicMode)
+  const publicInfo = useVisitorConfig(trustedMode, publicMode && !loginMode)
   const visitorCredential = usePublicCredential(
-    publicMode ? publicInfo.data?.credential_scope : undefined,
+    publicMode && !loginMode ? publicInfo.data?.credential_scope : undefined,
   )
   const groups = useMemo(() => {
+    if (loginMode) return []
     const info = publicInfo.data
     const showDebrid = Boolean(info && hasVisitorDebridTab(info))
     const showPersonalDebrid = Boolean(info && hasVisitorPersonalDebrid(info))
@@ -296,15 +302,15 @@ export function AppShell({
           })),
         }))
       : baseGroups
-  }, [publicMode, trustedMode, publicInfo.data])
+  }, [loginMode, publicMode, trustedMode, publicInfo.data])
   const items = useMemo(() => groups.flatMap((group) => navigationItems(group.items)), [groups])
   const storageKey = publicMode ? 'aiosources.public.navigation.groups' : navigationStorageKey
   const discard = useDiscardChanges('all')
-  useLiveUpdates(!publicMode)
+  useLiveUpdates(!publicMode && !loginMode)
   useEffect(() => {
-    if (publicMode || trustedMode) return
+    if (publicMode || trustedMode || loginMode) return
     return schedulePrimaryRoutePrefetch()
-  }, [publicMode, trustedMode])
+  }, [publicMode, trustedMode, loginMode])
   const location = useLocation()
   const visitorBrowseSection = (prefix: VisitorPrefix) => {
     const r = visitorRoutes(prefix)
@@ -339,15 +345,17 @@ export function AppShell({
       ? routes.metadata.catalogs.videos.statistics
       : location.pathname
   if (trustedMode) navigationPath = visitorBrowseSection('/trusted')
-  const activeItem = [...items]
-    .sort((a, b) => (b.match ?? b.to).length - (a.match ?? a.to).length)
-    .find((item) => {
-      if (item.children?.length) return false
-      const prefix = item.match ?? item.to
-      return (
-        navigationPath === prefix || (prefix !== '/' && navigationPath.startsWith(`${prefix}/`))
-      )
-    })
+  const activeItem = loginMode
+    ? undefined
+    : [...items]
+        .sort((a, b) => (b.match ?? b.to).length - (a.match ?? a.to).length)
+        .find((item) => {
+          if (item.children?.length) return false
+          const prefix = item.match ?? item.to
+          return (
+            navigationPath === prefix || (prefix !== '/' && navigationPath.startsWith(`${prefix}/`))
+          )
+        })
   const activeGroup = groups.find((group) => navigationItems(group.items).includes(activeItem!))
   const activeSections = navigationSections(groups).filter((item) =>
     navigationItems(item.children ?? []).includes(activeItem!),
@@ -385,6 +393,7 @@ export function AppShell({
     ])
   })
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [mobileRendered, setMobileRendered] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [prefsOpen, setPrefsOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
@@ -393,28 +402,76 @@ export function AppShell({
   const prefsTriggerRef = useRef<HTMLButtonElement>(null)
   const mobileNavTriggerRef = useRef<HTMLButtonElement>(null)
   const dialogReturnFocusRef = useRef<HTMLButtonElement | null>(null)
+  const skipCloseFocusRef = useRef(false)
+  const focusTriggerOnCloseRef = useRef(false)
+  const wasMobileOpenRef = useRef(false)
   const mainRef = useRef<HTMLElement>(null)
   const shellRef = useRef<HTMLDivElement>(null)
   const headerRef = useRef<HTMLElement>(null)
+  const openMobileNav = () => {
+    focusMainOnClose.current = false
+    skipCloseFocusRef.current = false
+    focusTriggerOnCloseRef.current = false
+    setMobileRendered(true)
+    setMobileOpen(true)
+  }
   useEffect(() => {
     const header = headerRef.current
+    const trigger = mobileNavTriggerRef.current
     const shell = shellRef.current
-    if (!header || !shell) return
+    if (!header || !trigger || !shell) return
     const measure = () => {
-      const visible = header.offsetHeight > 0
-      const top = visible ? parseFloat(getComputedStyle(header).top) || 0 : 0
-      const value = visible ? `${header.offsetHeight + top}px` : '0px'
+      const visible = trigger.offsetHeight > 0
+      const stickySlot = header.parentElement
+      const top = visible && stickySlot ? parseFloat(getComputedStyle(stickySlot).top) || 0 : 0
+      const value = visible ? `${trigger.offsetHeight + top}px` : '0px'
       shell.style.setProperty('--app-header-height', value)
       document.documentElement.style.setProperty('--app-header-height', value)
     }
     measure()
     const observer = new ResizeObserver(measure)
-    observer.observe(header)
+    observer.observe(trigger)
     return () => {
       observer.disconnect()
       document.documentElement.style.removeProperty('--app-header-height')
     }
   }, [])
+  useEffect(() => {
+    if (mobileOpen) {
+      setMobileRendered(true)
+      wasMobileOpenRef.current = true
+      const previousOverflow = document.body.style.overflow
+      document.body.style.overflow = 'hidden'
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== 'Escape') return
+        if (searchOpen || prefsOpen || aboutOpen) return
+        if (document.querySelector('[role="alertdialog"]')) return
+        event.preventDefault()
+        focusTriggerOnCloseRef.current = true
+        setMobileOpen(false)
+      }
+      document.addEventListener('keydown', onKeyDown)
+      return () => {
+        document.body.style.overflow = previousOverflow
+        document.removeEventListener('keydown', onKeyDown)
+      }
+    }
+    if (wasMobileOpenRef.current) {
+      wasMobileOpenRef.current = false
+      if (skipCloseFocusRef.current) {
+        skipCloseFocusRef.current = false
+      } else if (focusMainOnClose.current) {
+        focusMainOnClose.current = false
+        mainRef.current?.focus({ preventScroll: true })
+      } else if (focusTriggerOnCloseRef.current) {
+        focusTriggerOnCloseRef.current = false
+        mobileNavTriggerRef.current?.focus({ preventScroll: true })
+      }
+    }
+    if (!mobileRendered) return
+    const timer = window.setTimeout(() => setMobileRendered(false), 300)
+    return () => clearTimeout(timer)
+  }, [mobileOpen, mobileRendered, searchOpen, prefsOpen, aboutOpen])
   useEffect(() => {
     const root = document.documentElement
     let lastY = Math.max(0, window.scrollY)
@@ -433,7 +490,9 @@ export function AppShell({
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return true
       const active = document.activeElement
       return Boolean(
-        active instanceof Element && active.closest('[data-app-header], [data-header-actions]'),
+        active instanceof Element &&
+        active.matches(':focus-visible') &&
+        active.closest('[data-app-header], [data-header-actions]'),
       )
     }
 
@@ -451,7 +510,7 @@ export function AppShell({
       const maxScroll = document.documentElement.scrollHeight - window.innerHeight
       if (delta > 0 && y < maxScroll - 2) {
         deltaAccum = deltaAccum < 0 ? delta : deltaAccum + delta
-        const headerHeight = headerRef.current?.offsetHeight ?? 64
+        const headerHeight = mobileNavTriggerRef.current?.offsetHeight ?? 64
         if (y > Math.max(56, headerHeight) && deltaAccum > 24) {
           setCollapsed(true)
         }
@@ -466,6 +525,7 @@ export function AppShell({
     const onFocusIn = (event: FocusEvent) => {
       if (
         event.target instanceof Element &&
+        event.target.matches(':focus-visible') &&
         event.target.closest('[data-app-header], [data-header-actions]')
       ) {
         deltaAccum = 0
@@ -507,12 +567,13 @@ export function AppShell({
     )
   }, [location.pathname, activeGroupId, activeSectionKey])
   useEffect(() => {
+    if (loginMode) return
     try {
       localStorage.setItem(storageKey, JSON.stringify(openGroups))
     } catch {
       // Keep the current session usable when browser storage is unavailable.
     }
-  }, [openGroups, storageKey])
+  }, [loginMode, openGroups, storageKey])
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 64rem)')
     const closeOnDesktop = (event: MediaQueryListEvent) => {
@@ -566,29 +627,54 @@ export function AppShell({
     dialogReturnFocusRef.current = fromDrawer ? mobileNavTriggerRef.current : desktopTrigger.current
     if (fromDrawer) {
       focusMainOnClose.current = false
+      skipCloseFocusRef.current = true
       setMobileOpen(false)
     }
     openDialog()
   }
   const renderFooter = (fromDrawer: boolean) => (
     <div className="shrink-0 space-y-2 p-3">
-      {!(publicMode && !trustedMode) && <ErrorNotice error={logout.error} scope="action" />}
-      <SettingsSearchTrigger
-        ref={fromDrawer ? undefined : searchTriggerRef}
-        onClick={() => openFromNavigation(() => setSearchOpen(true), searchTriggerRef, fromDrawer)}
-      />
+      {!loginMode && !(publicMode && !trustedMode) && (
+        <ErrorNotice error={logout.error} scope="action" />
+      )}
+      {!loginMode && (
+        <SettingsSearchTrigger
+          ref={fromDrawer ? undefined : searchTriggerRef}
+          onClick={() =>
+            openFromNavigation(() => setSearchOpen(true), searchTriggerRef, fromDrawer)
+          }
+        />
+      )}
       <div className="grid grid-cols-3 gap-2">
         <AboutDialogTrigger
           ref={fromDrawer ? undefined : aboutTriggerRef}
+          active={aboutOpen}
           className="w-full"
           onClick={() => openFromNavigation(() => setAboutOpen(true), aboutTriggerRef, fromDrawer)}
         />
         <InterfacePreferencesTrigger
           ref={fromDrawer ? undefined : prefsTriggerRef}
+          active={prefsOpen}
           className="w-full"
           onClick={() => openFromNavigation(() => setPrefsOpen(true), prefsTriggerRef, fromDrawer)}
         />
-        {publicMode && !trustedMode ? (
+        {loginMode ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-current="page"
+            data-active="true"
+            className="w-full rounded-2xl bg-primary/13 text-primary hover:bg-primary/20 hover:text-primary"
+            aria-label="Login"
+            title="Login"
+            onClick={() => {
+              if (fromDrawer) setMobileOpen(false)
+            }}
+          >
+            <SignInIcon aria-hidden="true" />
+          </Button>
+        ) : publicMode && !trustedMode ? (
           <Button
             variant="outline"
             size="icon"
@@ -627,157 +713,194 @@ export function AppShell({
     [isPageRoot],
   )
   return (
-    <Dialog
-      open={mobileOpen}
-      onOpenChange={(open) => {
-        if (open) focusMainOnClose.current = false
-        setMobileOpen(open)
-      }}
-    >
-      <div ref={shellRef} data-app-shell className="min-h-dvh">
-        <a
-          href="#main-content"
-          className="fixed left-[calc(1rem+var(--safe-left))] top-[calc(0.75rem+var(--safe-top))] z-100 -translate-y-40 rounded-2xl bg-primary px-4 py-2 text-primary-foreground focus:translate-y-0"
+    <div ref={shellRef} data-app-shell className="min-h-dvh">
+      <a
+        href="#main-content"
+        inert={mobileOpen}
+        className="fixed left-[calc(1rem+var(--safe-left))] top-[calc(0.75rem+var(--safe-top))] z-100 -translate-y-40 rounded-2xl bg-primary px-4 py-2 text-primary-foreground focus:translate-y-0"
+      >
+        Skip to content
+      </a>
+      <aside className="glass-chrome fixed top-[calc(0.75rem+var(--safe-top))] bottom-[calc(0.75rem+var(--safe-bottom))] left-[calc(0.75rem+var(--safe-left))] z-30 hidden w-60 flex-col overflow-clip rounded-2xl backdrop-blur-md lg:flex">
+        <div className="flex h-16 shrink-0 items-center gap-3 px-5">{branding}</div>
+        <AppNavigation {...navigationProps} />
+        {renderFooter(false)}
+      </aside>
+      <div
+        aria-hidden="true"
+        data-mobile-nav-backdrop
+        data-state={mobileOpen ? 'open' : 'closed'}
+        onClick={() => setMobileOpen(false)}
+        className={cn(
+          'fixed inset-0 z-(--layer-overlay) bg-black/55 backdrop-blur-[2px] transition-opacity duration-200 lg:hidden',
+          mobileOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0',
+        )}
+      />
+      <div className="pt-[calc(0.75rem+var(--safe-top))] pb-(--safe-bottom) pl-(--safe-left) pr-(--safe-right) lg:pt-(--safe-top) lg:pl-[calc(15rem+var(--shell-gap)+var(--safe-left))]">
+        <div
+          className={cn(
+            'pointer-events-none sticky top-[calc(0.75rem+var(--safe-top))] ml-4 h-16 w-72 max-w-[calc(100%-2rem)] sm:ml-6 md:ml-8 lg:hidden',
+            mobileRendered ? 'z-(--layer-dialog)' : 'z-(--layer-header)',
+          )}
         >
-          Skip to content
-        </a>
-        <aside className="glass-chrome fixed top-[calc(0.75rem+var(--safe-top))] bottom-[calc(0.75rem+var(--safe-bottom))] left-[calc(0.75rem+var(--safe-left))] z-30 hidden w-60 flex-col overflow-hidden rounded-2xl backdrop-blur-md lg:flex">
-          <div className="flex h-16 shrink-0 items-center gap-3 px-5">{branding}</div>
-          <AppNavigation {...navigationProps} />
-          {renderFooter(false)}
-        </aside>
-        <div className="pt-[calc(0.75rem+var(--safe-top))] pb-(--safe-bottom) pl-(--safe-left) pr-(--safe-right) lg:pt-(--safe-top) lg:pl-[calc(15rem+var(--shell-gap)+var(--safe-left))]">
           <header
             ref={headerRef}
             data-app-header
-            className="glass-chrome sticky top-[calc(0.75rem+var(--safe-top))] z-(--layer-header) mx-4 inline-flex items-center gap-2.5 rounded-2xl pr-4 backdrop-blur-md lg:hidden"
+            data-open={mobileOpen ? 'true' : undefined}
+            id={mobileOpen ? 'mobile-navigation' : undefined}
+            role={mobileOpen ? 'dialog' : undefined}
+            aria-modal={mobileOpen ? true : undefined}
+            aria-label={mobileOpen ? 'Main navigation' : undefined}
+            onTransitionEnd={(event) => {
+              if (
+                event.target === headerRef.current &&
+                event.propertyName === 'height' &&
+                !mobileOpen
+              )
+                setMobileRendered(false)
+            }}
+            className={cn(
+              'glass-chrome pointer-events-auto absolute top-0 left-0 flex w-full flex-col overflow-clip rounded-2xl backdrop-blur-xl',
+              mobileOpen ? 'h-[calc(100dvh-1.5rem-var(--safe-top)-var(--safe-bottom))]' : 'h-16',
+            )}
           >
-            <DialogTrigger asChild>
-              <Button
-                ref={mobileNavTriggerRef}
-                variant="ghost"
-                size="icon"
-                className="rounded-2xl"
-                aria-label="Open navigation"
-                aria-controls="mobile-navigation"
-              >
-                <ListIcon aria-hidden="true" />
-              </Button>
-            </DialogTrigger>
-            <div className="flex items-center gap-2">
-              <DatabaseIcon
-                size={19}
+            <button
+              ref={mobileNavTriggerRef}
+              type="button"
+              aria-label={mobileOpen ? 'Close navigation' : 'Open navigation'}
+              aria-expanded={mobileOpen}
+              aria-controls="mobile-navigation-panel"
+              onClick={() => {
+                if (mobileOpen) setMobileOpen(false)
+                else openMobileNav()
+              }}
+              className={cn(
+                'flex h-16 w-full shrink-0 items-center justify-between gap-3 pr-5 pl-3 text-left transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-[2px] focus-visible:ring-inset focus-visible:ring-ring/60',
+                mobileOpen ? 'rounded-t-2xl' : 'rounded-2xl',
+              )}
+            >
+              <span
                 aria-hidden="true"
-                className="shrink-0 text-primary drop-shadow-[0_0_10px_rgb(var(--accent-glow)/0.3)]"
-              />
-              <span className="text-base leading-none font-semibold tracking-tight">
-                AIOSources
+                className="relative flex size-11 shrink-0 items-center justify-center rounded-2xl text-foreground"
+              >
+                <ListIcon
+                  size={20}
+                  className={cn(
+                    'absolute transition-[transform,opacity] duration-200 ease-out',
+                    mobileOpen ? 'scale-75 rotate-90 opacity-0' : 'scale-100 rotate-0 opacity-100',
+                  )}
+                />
+                <XIcon
+                  size={20}
+                  className={cn(
+                    'absolute transition-[transform,opacity] duration-200 ease-out',
+                    mobileOpen ? 'scale-100 rotate-0 opacity-100' : 'scale-75 -rotate-90 opacity-0',
+                  )}
+                />
               </span>
+              <span className="flex min-w-0 items-center gap-3">{branding}</span>
+            </button>
+            <div
+              id="mobile-navigation-panel"
+              aria-hidden={!mobileOpen}
+              inert={!mobileOpen}
+              className={cn(
+                'flex h-[calc(100dvh-5.5rem-var(--safe-top)-var(--safe-bottom))] shrink-0 flex-col transition-opacity duration-200',
+                mobileOpen ? 'opacity-100' : 'opacity-0',
+              )}
+            >
+              {mobileRendered && (
+                <>
+                  <div className="mx-3 h-px shrink-0 bg-white/[0.06]" aria-hidden="true" />
+                  <AppNavigation
+                    {...navigationProps}
+                    onNavigate={() => {
+                      focusMainOnClose.current = true
+                      setMobileOpen(false)
+                    }}
+                  />
+                  {renderFooter(true)}
+                </>
+              )}
             </div>
           </header>
-          <main id="main-content" ref={mainRef} tabIndex={-1} className="outline-none">
-            <h1 className="sr-only">{activeItem?.label ?? 'AIOSources'}</h1>
-            <PageHeadingLevel.Provider value={2}>
-              <PageHeaderVisibility.Provider value={headerVisibility}>
-                <Suspense
-                  fallback={
-                    <div className="page">
-                      <Loading label="Loading page" />
-                    </div>
-                  }
-                >
-                  <UnsavedChangesScope.Provider value={null}>
-                    {children ?? <Outlet />}
-                  </UnsavedChangesScope.Provider>
-                </Suspense>
-              </PageHeaderVisibility.Provider>
-            </PageHeadingLevel.Provider>
-          </main>
-          <SettingsDestination />
-          <SettingsSearch
-            open={searchOpen}
-            onOpenChange={(open) => {
-              if (open) {
-                dialogReturnFocusRef.current =
-                  searchTriggerRef.current && searchTriggerRef.current.offsetParent !== null
-                    ? searchTriggerRef.current
-                    : mobileNavTriggerRef.current
-              }
-              setSearchOpen(open)
-            }}
-            hideTrigger
-            returnFocusRef={dialogReturnFocusRef}
-            trusted={trustedMode}
-            visibility={{
-              admin: !publicMode,
-              debrid: Boolean(publicInfo.data && hasVisitorDebridTab(publicInfo.data)),
-              trending: publicInfo.data?.trending_enabled,
-              search: publicInfo.data?.search_enabled,
-              stremio: Boolean(
-                publicInfo.data?.stremio_enabled &&
-                (publicInfo.data.use_instance_debrid || visitorCredential?.services.length),
-              ),
-              torznab: publicInfo.data?.torznab_enabled,
-              catalog: publicInfo.data?.catalog_enabled,
-              catalogEntities: publicInfo.data?.catalog_entities,
-              sources: Boolean(publicInfo.data?.sources),
-              announces: Boolean(publicInfo.data && hasVisitorPersonalAnnounces(publicInfo.data)),
-              services:
-                publicInfo.data && hasVisitorPersonalDebrid(publicInfo.data)
-                  ? publicInfo.data.providers.map((service) => service.id)
-                  : [],
-            }}
-          />
-          <InterfacePreferences
-            open={prefsOpen}
-            onOpenChange={setPrefsOpen}
-            hideTrigger
-            returnFocusRef={dialogReturnFocusRef}
-          />
-          <AboutDialog
-            open={aboutOpen}
-            onOpenChange={setAboutOpen}
-            hideTrigger
-            returnFocusRef={dialogReturnFocusRef}
-          />
         </div>
-        <DialogContent
-          id="mobile-navigation"
-          aria-describedby={undefined}
-          showCloseButton={false}
-          className="glass-chrome top-[calc(0.75rem+var(--safe-top))] bottom-[calc(0.75rem+var(--safe-bottom))] left-[calc(0.75rem+var(--safe-left))] flex h-[calc(100dvh-1.5rem-var(--safe-top)-var(--safe-bottom))] max-h-[calc(100dvh-1.5rem-var(--safe-top)-var(--safe-bottom))] w-80 max-w-[calc(100%-1.5rem-var(--safe-left)-var(--safe-right))] translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl p-0 backdrop-blur-xl data-[state=closed]:animate-none data-[state=open]:animate-none sm:max-w-80"
-          onCloseAutoFocus={(event) => {
-            if (focusMainOnClose.current) {
-              event.preventDefault()
-              focusMainOnClose.current = false
-              mainRef.current?.focus({ preventScroll: true })
-            }
-          }}
+        <main
+          id="main-content"
+          ref={mainRef}
+          tabIndex={-1}
+          inert={mobileOpen}
+          className="outline-none"
         >
-          <DialogTitle className="sr-only">Main navigation</DialogTitle>
-          <div className="flex h-16 shrink-0 items-center gap-3 px-5">
-            {branding}
-            <DialogClose asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="ml-auto shrink-0 rounded-2xl"
-                aria-label="Close navigation"
+          <h1 className="sr-only">{activeItem?.label ?? (loginMode ? 'Login' : 'AIOSources')}</h1>
+          <PageHeadingLevel.Provider value={2}>
+            <PageHeaderVisibility.Provider value={headerVisibility}>
+              <Suspense
+                fallback={
+                  <div className="page">
+                    <Loading label="Loading page" />
+                  </div>
+                }
               >
-                <XIcon aria-hidden="true" />
-              </Button>
-            </DialogClose>
-          </div>
-          <AppNavigation
-            {...navigationProps}
-            onNavigate={() => {
-              focusMainOnClose.current = true
-              setMobileOpen(false)
-            }}
-          />
-          {renderFooter(true)}
-        </DialogContent>
+                <UnsavedChangesScope.Provider value={null}>
+                  {children ?? <Outlet />}
+                </UnsavedChangesScope.Provider>
+              </Suspense>
+            </PageHeaderVisibility.Provider>
+          </PageHeadingLevel.Provider>
+        </main>
+        {!loginMode && (
+          <>
+            <SettingsDestination />
+            <SettingsSearch
+              open={searchOpen}
+              onOpenChange={(open) => {
+                if (open) {
+                  dialogReturnFocusRef.current =
+                    searchTriggerRef.current && searchTriggerRef.current.offsetParent !== null
+                      ? searchTriggerRef.current
+                      : mobileNavTriggerRef.current
+                }
+                setSearchOpen(open)
+              }}
+              hideTrigger
+              returnFocusRef={dialogReturnFocusRef}
+              trusted={trustedMode}
+              visibility={{
+                admin: !publicMode,
+                debrid: Boolean(publicInfo.data && hasVisitorDebridTab(publicInfo.data)),
+                trending: publicInfo.data?.trending_enabled,
+                search: publicInfo.data?.search_enabled,
+                stremio: Boolean(
+                  publicInfo.data?.stremio_enabled &&
+                  (publicInfo.data.use_instance_debrid || visitorCredential?.services.length),
+                ),
+                torznab: publicInfo.data?.torznab_enabled,
+                catalog: publicInfo.data?.catalog_enabled,
+                catalogEntities: publicInfo.data?.catalog_entities,
+                sources: Boolean(publicInfo.data?.sources),
+                announces: Boolean(publicInfo.data && hasVisitorPersonalAnnounces(publicInfo.data)),
+                services:
+                  publicInfo.data && hasVisitorPersonalDebrid(publicInfo.data)
+                    ? publicInfo.data.providers.map((service) => service.id)
+                    : [],
+              }}
+            />
+          </>
+        )}
+        <InterfacePreferences
+          open={prefsOpen}
+          onOpenChange={setPrefsOpen}
+          hideTrigger
+          returnFocusRef={dialogReturnFocusRef}
+        />
+        <AboutDialog
+          open={aboutOpen}
+          onOpenChange={setAboutOpen}
+          hideTrigger
+          returnFocusRef={dialogReturnFocusRef}
+        />
       </div>
-    </Dialog>
+    </div>
   )
 }

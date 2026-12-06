@@ -163,6 +163,7 @@ export function SourceScheduleSettings() {
           <StringArrayField
             path={['schedule', 'metadata_filters', 'categories']}
             label="Categories"
+            placeholder="2000"
             help="Exact source categories, ignoring case. Leave empty to include all categories."
           />
         </OptionalSection>
@@ -171,6 +172,7 @@ export function SourceScheduleSettings() {
         <DurationSelect
           label="Rebuild whole source periodically"
           value={fullEvery}
+          placeholder="168h"
           emptyLabel="Disabled"
           onChange={(value) =>
             change((next) =>
@@ -185,12 +187,14 @@ export function SourceScheduleSettings() {
             path={['schedule', 'max_pages']}
             label="Page budget per tick"
             integer
+            placeholder="0"
             help="0 = unlimited. A budget-limited scheduled run continues on the next tick."
           />
           <JSONField
             path={['schedule', 'known_pages']}
             label="Known-page boundary"
             integer
+            placeholder="0"
             help="Update only: stop after this many consecutive entirely known pages per scope. 0 = off."
           />
         </FieldGrid>

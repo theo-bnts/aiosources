@@ -170,41 +170,56 @@ export function ChannelEditorDialog({
                   prefix="discord-webhook"
                   addLabel="Add webhook URL"
                   valueLabel="Discord webhook URL"
+                  valuePlaceholder="https://discord.com/api/webhooks/…"
                   required
                   onChange={(secret_ref) => setValue({ ...value, secret_ref })}
                 />
-                <div className="form-grid">
-                  <div className="field">
-                    <Label htmlFor="channel-discord-username">Display name (optional)</Label>
-                    <Input
-                      id="channel-discord-username"
-                      maxLength={80}
-                      placeholder="AIOSources"
-                      value={value.config.username ?? ''}
-                      onChange={(event) =>
-                        setValue({
-                          ...value,
-                          config: { ...value.config, username: event.target.value },
-                        })
-                      }
-                    />
+                <Disclosure
+                  data-settings-section="Options"
+                  title={
+                    <span className="flex flex-wrap items-center justify-between gap-2">
+                      <span>Options</span>
+                      {Boolean(value.config.username || value.config.thread_id) && (
+                        <span className="text-xs font-normal text-muted-foreground">
+                          Configured
+                        </span>
+                      )}
+                    </span>
+                  }
+                >
+                  <div className="form-grid">
+                    <div className="field">
+                      <Label htmlFor="channel-discord-username">Display name</Label>
+                      <Input
+                        id="channel-discord-username"
+                        maxLength={80}
+                        placeholder="AIOSources"
+                        value={value.config.username ?? ''}
+                        onChange={(event) =>
+                          setValue({
+                            ...value,
+                            config: { ...value.config, username: event.target.value },
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="field">
+                      <Label htmlFor="channel-discord-thread">Thread ID</Label>
+                      <Input
+                        id="channel-discord-thread"
+                        inputMode="numeric"
+                        placeholder="e.g. 1234567890123456789"
+                        value={value.config.thread_id ?? ''}
+                        onChange={(event) =>
+                          setValue({
+                            ...value,
+                            config: { ...value.config, thread_id: event.target.value },
+                          })
+                        }
+                      />
+                    </div>
                   </div>
-                  <div className="field">
-                    <Label htmlFor="channel-discord-thread">Thread ID (optional)</Label>
-                    <Input
-                      id="channel-discord-thread"
-                      inputMode="numeric"
-                      placeholder="Leave empty for channel"
-                      value={value.config.thread_id ?? ''}
-                      onChange={(event) =>
-                        setValue({
-                          ...value,
-                          config: { ...value.config, thread_id: event.target.value },
-                        })
-                      }
-                    />
-                  </div>
-                </div>
+                </Disclosure>
               </>
             )}
 
@@ -263,16 +278,31 @@ export function ChannelEditorDialog({
                     </select>
                   </div>
                 </div>
-                <SecretPicker
-                  label="Access token or credentials (optional)"
-                  help="Leave empty for a public topic, or store an ntfy access token (tk_…) or username:password."
-                  value={value.secret_ref ?? ''}
-                  savedValue={original.secret_ref}
-                  prefix="ntfy-auth"
-                  addLabel="Add token"
-                  valueLabel="Token or username:password"
-                  onChange={(secret_ref) => setValue({ ...value, secret_ref })}
-                />
+                <Disclosure
+                  data-settings-section="Authentication"
+                  title={
+                    <span className="flex flex-wrap items-center justify-between gap-2">
+                      <span>Authentication</span>
+                      {Boolean(value.secret_ref) && (
+                        <span className="text-xs font-normal text-muted-foreground">
+                          Configured
+                        </span>
+                      )}
+                    </span>
+                  }
+                >
+                  <SecretPicker
+                    label="Access token or credentials"
+                    help="Leave empty for a public topic, or store an ntfy access token (tk_…) or username:password."
+                    value={value.secret_ref ?? ''}
+                    savedValue={original.secret_ref}
+                    prefix="ntfy-auth"
+                    addLabel="Add token"
+                    valueLabel="Token or username:password"
+                    valuePlaceholder="tk_… or username:password"
+                    onChange={(secret_ref) => setValue({ ...value, secret_ref })}
+                  />
+                </Disclosure>
               </>
             )}
 
@@ -336,36 +366,49 @@ export function ChannelEditorDialog({
                   prefix="telegram-token"
                   addLabel="Add bot token"
                   valueLabel="Telegram Bot API token"
+                  valuePlaceholder="123456789:ABC…"
                   required
                   onChange={(secret_ref) => setValue({ ...value, secret_ref })}
                 />
-                <div className="form-grid">
+                <div className="field">
+                  <Label
+                    htmlFor="channel-telegram-chat"
+                    help="Numeric chat/group ID (e.g. -1001234567890) or public @channel username."
+                  >
+                    Chat ID
+                  </Label>
+                  <Input
+                    id="channel-telegram-chat"
+                    required
+                    placeholder="-1001234567890 or @channel"
+                    value={value.config.chat_id ?? ''}
+                    onChange={(event) =>
+                      setValue({
+                        ...value,
+                        config: { ...value.config, chat_id: event.target.value },
+                      })
+                    }
+                  />
+                </div>
+                <Disclosure
+                  data-settings-section="Options"
+                  title={
+                    <span className="flex flex-wrap items-center justify-between gap-2">
+                      <span>Options</span>
+                      {Boolean(value.config.thread_id) && (
+                        <span className="text-xs font-normal text-muted-foreground">
+                          Configured
+                        </span>
+                      )}
+                    </span>
+                  }
+                >
                   <div className="field">
-                    <Label
-                      htmlFor="channel-telegram-chat"
-                      help="Numeric chat/group ID (e.g. -1001234567890) or public @channel username."
-                    >
-                      Chat ID
-                    </Label>
-                    <Input
-                      id="channel-telegram-chat"
-                      required
-                      placeholder="-1001234567890 or @channel"
-                      value={value.config.chat_id ?? ''}
-                      onChange={(event) =>
-                        setValue({
-                          ...value,
-                          config: { ...value.config, chat_id: event.target.value },
-                        })
-                      }
-                    />
-                  </div>
-                  <div className="field">
-                    <Label htmlFor="channel-telegram-thread">Topic ID (optional)</Label>
+                    <Label htmlFor="channel-telegram-thread">Topic ID</Label>
                     <Input
                       id="channel-telegram-thread"
                       inputMode="numeric"
-                      placeholder="Leave empty for main chat"
+                      placeholder="e.g. 42"
                       value={value.config.thread_id ?? ''}
                       onChange={(event) =>
                         setValue({
@@ -375,7 +418,7 @@ export function ChannelEditorDialog({
                       }
                     />
                   </div>
-                </div>
+                </Disclosure>
               </>
             )}
 
@@ -388,6 +431,7 @@ export function ChannelEditorDialog({
                 prefix="slack-webhook"
                 addLabel="Add webhook URL"
                 valueLabel="Incoming webhook URL"
+                valuePlaceholder="https://hooks.slack.com/services/…"
                 required
                 onChange={(secret_ref) => setValue({ ...value, secret_ref })}
               />
@@ -403,13 +447,15 @@ export function ChannelEditorDialog({
                   prefix="webhook-url"
                   addLabel="Add webhook URL"
                   valueLabel="Webhook URL"
+                  valuePlaceholder="https://hooks.example.com/alerts"
                   required
                   onChange={(secret_ref) => setValue({ ...value, secret_ref })}
                 />
                 <Disclosure
+                  data-settings-section="Authentication header"
                   title={
                     <span className="flex flex-wrap items-center justify-between gap-2">
-                      <span>Authentication header (optional)</span>
+                      <span>Authentication header</span>
                       {Boolean(value.config.header_name || value.header_secret_ref) && (
                         <span className="text-xs font-normal text-muted-foreground">
                           Configured
@@ -440,6 +486,7 @@ export function ChannelEditorDialog({
                     prefix="webhook-header"
                     addLabel="Add header value"
                     valueLabel="Header value"
+                    valuePlaceholder="Bearer …"
                     onChange={(header_secret_ref) => setValue({ ...value, header_secret_ref })}
                   />
                 </Disclosure>

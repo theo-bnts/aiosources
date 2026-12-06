@@ -10,6 +10,7 @@ export function DurationSelect({
   emptyLabel = 'Not set',
   required = false,
   choices = intervalChoices,
+  placeholder = '1h30m',
 }: {
   label: string
   value: string
@@ -17,6 +18,7 @@ export function DurationSelect({
   emptyLabel?: string
   required?: boolean
   choices?: ReadonlyArray<readonly [string, string]>
+  placeholder?: string
 }) {
   const id = useId()
   const [custom, setCustom] = useState(false)
@@ -65,7 +67,7 @@ export function DurationSelect({
             value={value}
             onChange={(event) => onChange(event.target.value)}
             required={required}
-            placeholder="1h30m"
+            placeholder={placeholder}
           />
         </>
       )}

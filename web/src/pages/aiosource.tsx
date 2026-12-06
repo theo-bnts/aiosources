@@ -421,6 +421,19 @@ export default function AIOSourcePage({
     form: FormScope = scope,
     help?: ReactNode,
   ) => {
+    const defaultPlaceholders: Record<typeof key, string> = {
+      sync_minutes: '15',
+      match_seconds: '30',
+      tmdb_requests_per_second: '35',
+      cache_minutes: '4320',
+      response_seconds: '5',
+      igdb_minutes: '15',
+      igdb_requests_per_second: '3',
+      igdb_reconcile_days: '7',
+      software_minutes: '360',
+      openlibrary_minutes: '15',
+      musicbrainz_minutes: '60',
+    }
     const currentValue = formConfig(form)?.[key]
     return (
       <div className="field">
@@ -435,6 +448,7 @@ export default function AIOSourcePage({
           required
           min={min}
           max={max}
+          placeholder={defaultPlaceholders[key]}
           aria-invalid={
             currentValue === undefined ||
             !Number.isInteger(currentValue) ||
@@ -661,203 +675,184 @@ export default function AIOSourcePage({
           </Panel>
         </fieldset>
       </form>
-      <SettingsSections>
-        {section === 'debrid' && (
-          <Disclosure title="Cache availability">
+      {metadata && (
+        <SettingsSections>
+          {section === 'software' && (
             <form
-              aria-label="Cache availability"
-              className="space-y-5"
+              aria-label="Software catalog filters"
               onSubmit={(event) => {
                 event.preventDefault()
-                submit('cache-availability')
+                submit('software-catalog')
               }}
             >
-              {number('Cache validity (minutes)', 'cache_minutes', 5, 43200, 'cache-availability')}
-              {toggle(
-                'Automatically recheck availability',
-                'auto_cache',
-                'cache-availability',
-                'Retry incomplete checks made with your configured accounts while their cache window remains valid. Public visitors are never rechecked in the background. Temporary-item cleanup remains active.',
-              )}
-              {footer('cache-availability')}
+              <SoftwareImportFilters
+                value={formConfig('software-catalog')!}
+                onChange={(patch) => update('software-catalog', patch)}
+                busy={Boolean(status.software?.running) || resetting || save.isPending}
+                footer={footer('software-catalog')}
+              />
             </form>
-          </Disclosure>
-        )}
-        {section === 'software' && (
-          <form
-            aria-label="Software catalog filters"
-            onSubmit={(event) => {
-              event.preventDefault()
-              submit('software-catalog')
-            }}
-          >
-            <SoftwareImportFilters
-              value={formConfig('software-catalog')!}
-              onChange={(patch) => update('software-catalog', patch)}
-              busy={Boolean(status.software?.running) || resetting || save.isPending}
-              footer={footer('software-catalog')}
-            />
-          </form>
-        )}
-        {section === 'books' && (
-          <form
-            aria-label="Books catalog filters"
-            onSubmit={(event) => {
-              event.preventDefault()
-              submit('book-catalog')
-            }}
-          >
-            <BookImportFilters
-              value={formConfig('book-catalog')!}
-              onChange={(patch) => update('book-catalog', patch)}
-              busy={Boolean(status.books?.running) || resetting || save.isPending}
-              footer={footer('book-catalog')}
-            />
-          </form>
-        )}
-        {section === 'music' && (
-          <form
-            aria-label="Music catalog filters"
-            onSubmit={(event) => {
-              event.preventDefault()
-              submit('music-catalog')
-            }}
-          >
-            <MusicImportFilters
-              value={formConfig('music-catalog')!}
-              onChange={(patch) => update('music-catalog', patch)}
-              busy={Boolean(status.music?.running) || resetting || save.isPending}
-              footer={footer('music-catalog')}
-            />
-          </form>
-        )}
-        {metadata && (
-          <Disclosure
-            title="Automatic updates"
-            help={
-              section === 'identification'
-                ? 'Pending work and timing survive restarts. This interval applies to videos, games, software, music and books; manual actions run immediately.'
-                : undefined
-            }
-          >
+          )}
+          {section === 'books' && (
             <form
-              aria-label={`${metadataSections[section].label} automatic updates`}
-              className="space-y-5"
+              aria-label="Books catalog filters"
               onSubmit={(event) => {
                 event.preventDefault()
-                submit(automaticScope)
+                submit('book-catalog')
               }}
             >
-              {section === 'videos' &&
-                number(
-                  'Information update interval (minutes)',
-                  'sync_minutes',
-                  5,
-                  1440,
-                  automaticScope,
-                )}
-              {section === 'games' && (
-                <div className="form-grid">
-                  {number(
-                    'Game information update interval (minutes)',
-                    'igdb_minutes',
+              <BookImportFilters
+                value={formConfig('book-catalog')!}
+                onChange={(patch) => update('book-catalog', patch)}
+                busy={Boolean(status.books?.running) || resetting || save.isPending}
+                footer={footer('book-catalog')}
+              />
+            </form>
+          )}
+          {section === 'music' && (
+            <form
+              aria-label="Music catalog filters"
+              onSubmit={(event) => {
+                event.preventDefault()
+                submit('music-catalog')
+              }}
+            >
+              <MusicImportFilters
+                value={formConfig('music-catalog')!}
+                onChange={(patch) => update('music-catalog', patch)}
+                busy={Boolean(status.music?.running) || resetting || save.isPending}
+                footer={footer('music-catalog')}
+              />
+            </form>
+          )}
+          {metadata && (
+            <Disclosure
+              title="Automatic updates"
+              help={
+                section === 'identification'
+                  ? 'Pending work and timing survive restarts. This interval applies to videos, games, software, music and books; manual actions run immediately.'
+                  : undefined
+              }
+            >
+              <form
+                aria-label={`${metadataSections[section].label} automatic updates`}
+                className="space-y-5"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  submit(automaticScope)
+                }}
+              >
+                {section === 'videos' &&
+                  number(
+                    'Information update interval (minutes)',
+                    'sync_minutes',
                     5,
                     1440,
                     automaticScope,
                   )}
-                  {number(
-                    'Full catalog reconciliation (days)',
-                    'igdb_reconcile_days',
-                    1,
-                    30,
+                {section === 'games' && (
+                  <div className="form-grid">
+                    {number(
+                      'Game information update interval (minutes)',
+                      'igdb_minutes',
+                      5,
+                      1440,
+                      automaticScope,
+                    )}
+                    {number(
+                      'Full catalog reconciliation (days)',
+                      'igdb_reconcile_days',
+                      1,
+                      30,
+                      automaticScope,
+                      'Refresh all game details periodically to catch deleted records and changes to related information. Progress resumes after an interruption.',
+                    )}
+                  </div>
+                )}
+                {section === 'software' &&
+                  number(
+                    'Software information update interval (minutes)',
+                    'software_minutes',
+                    15,
+                    1440,
                     automaticScope,
-                    'Refresh all game details periodically to catch deleted records and changes to related information. Progress resumes after an interruption.',
+                    'Checks NVD CPE incremental changes, WinGet, Homebrew Cask and selfh.st/icons on this interval (default 360 minutes). Conditional requests skip unchanged bulk feeds.',
                   )}
-                </div>
-              )}
-              {section === 'software' &&
-                number(
-                  'Software information update interval (minutes)',
-                  'software_minutes',
-                  15,
-                  1440,
-                  automaticScope,
-                  'Checks NVD CPE incremental changes, WinGet, Homebrew Cask and selfh.st/icons on this interval (default 360 minutes). Conditional requests skip unchanged bulk feeds.',
+                {section === 'books' &&
+                  number(
+                    'Book information update interval (minutes)',
+                    'openlibrary_minutes',
+                    5,
+                    1440,
+                    automaticScope,
+                  )}
+                {section === 'music' &&
+                  number(
+                    'Music information update interval (minutes)',
+                    'musicbrainz_minutes',
+                    15,
+                    1440,
+                    automaticScope,
+                    'With a MetaBrainz Live Data Feed token, hourly packets are checked on this interval (default 60 minutes). Without a token, AIOSources checks twice-weekly full exports at most every 6 hours.',
+                  )}
+                {section === 'identification' &&
+                  number(
+                    'Identification interval (seconds)',
+                    'match_seconds',
+                    5,
+                    86400,
+                    automaticScope,
+                  )}
+                {footer(automaticScope)}
+              </form>
+            </Disclosure>
+          )}
+          {section === 'games' && (
+            <Disclosure title="Request limits">
+              <form
+                aria-label="Games request limits"
+                className="space-y-5"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  submit('games-requests')
+                }}
+              >
+                {number(
+                  'IGDB requests per second',
+                  'igdb_requests_per_second',
+                  1,
+                  4,
+                  'games-requests',
+                  'IGDB allows up to four requests per second per application. Use a lower limit if this Twitch application is shared with other services.',
                 )}
-              {section === 'books' &&
-                number(
-                  'Book information update interval (minutes)',
-                  'openlibrary_minutes',
-                  5,
-                  1440,
-                  automaticScope,
+                {footer('games-requests')}
+              </form>
+            </Disclosure>
+          )}
+          {section === 'videos' && (
+            <Disclosure title="Request limits">
+              <form
+                aria-label="Videos request limits"
+                className="space-y-5"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  submit('videos-requests')
+                }}
+              >
+                {number(
+                  'TMDB requests per second',
+                  'tmdb_requests_per_second',
+                  1,
+                  40,
+                  'videos-requests',
+                  'Lower this rate if several applications use the same TMDB token or if TMDB regularly limits requests.',
                 )}
-              {section === 'music' &&
-                number(
-                  'Music information update interval (minutes)',
-                  'musicbrainz_minutes',
-                  15,
-                  1440,
-                  automaticScope,
-                  'With a MetaBrainz Live Data Feed token, hourly packets are checked on this interval (default 60 minutes). Without a token, AIOSources checks twice-weekly full exports at most every 6 hours.',
-                )}
-              {section === 'identification' &&
-                number(
-                  'Identification interval (seconds)',
-                  'match_seconds',
-                  5,
-                  86400,
-                  automaticScope,
-                )}
-              {footer(automaticScope)}
-            </form>
-          </Disclosure>
-        )}
-        {section === 'games' && (
-          <Disclosure title="Request limits">
-            <form
-              aria-label="Games request limits"
-              className="space-y-5"
-              onSubmit={(e) => {
-                e.preventDefault()
-                submit('games-requests')
-              }}
-            >
-              {number(
-                'IGDB requests per second',
-                'igdb_requests_per_second',
-                1,
-                4,
-                'games-requests',
-                'IGDB allows up to four requests per second per application. Use a lower limit if this Twitch application is shared with other services.',
-              )}
-              {footer('games-requests')}
-            </form>
-          </Disclosure>
-        )}
-        {section === 'videos' && (
-          <Disclosure title="Request limits">
-            <form
-              aria-label="Videos request limits"
-              className="space-y-5"
-              onSubmit={(event) => {
-                event.preventDefault()
-                submit('videos-requests')
-              }}
-            >
-              {number(
-                'TMDB requests per second',
-                'tmdb_requests_per_second',
-                1,
-                40,
-                'videos-requests',
-                'Lower this rate if several applications use the same TMDB token or if TMDB regularly limits requests.',
-              )}
-              {footer('videos-requests')}
-            </form>
-          </Disclosure>
-        )}
-      </SettingsSections>
+                {footer('videos-requests')}
+              </form>
+            </Disclosure>
+          )}
+        </SettingsSections>
+      )}
     </>
   )
   const maintenance = (
@@ -1295,42 +1290,47 @@ export default function AIOSourcePage({
         </>
       )}
       {section === 'stremio' && (
-        <Suspense fallback={<Loading label="Loading Stremio connections" />}>
-          <SharingPage
-            format="stremio"
-            services={[
-              ...debridProviders.filter((provider) => config[provider.secret]),
-              { id: 'direct', name: 'Direct torrents' },
-            ]}
-          />
-        </Suspense>
+        <>
+          <Suspense fallback={<Loading label="Loading Stremio connections" />}>
+            <SharingPage
+              format="stremio"
+              services={[
+                ...debridProviders.filter((provider) => config[provider.secret]),
+                { id: 'direct', name: 'Direct torrents' },
+              ]}
+            />
+          </Suspense>
+          <SettingsSections>
+            <RuntimeSettingsPanel section="stremio" />
+          </SettingsSections>
+        </>
       )}
       {section === 'debrid' && (
         <>
           {settingsForm}
-          <SettingsSections>
-            <Disclosure
-              title="Private source playback"
-              help={
-                <>
-                  For uncached private torrents, add the complete announce URL, including its
-                  passkey, in{' '}
-                  <Link className="data-link" to={routes.administration.security.secrets}>
-                    Secrets
-                  </Link>
-                  , or directly below, then save the playback settings. The URL is used exactly as
-                  supplied by the tracker, whatever the position of the passkey.
-                </>
-              }
-            >
-              <form
-                aria-label="Private source playback"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  submit('trackers')
-                }}
+          <form
+            aria-label="Private source playback"
+            onSubmit={(e) => {
+              e.preventDefault()
+              submit('trackers')
+            }}
+          >
+            <fieldset disabled={save.isPending} className="min-w-0 space-y-5">
+              <Panel
+                title="Private source playback"
+                help={
+                  <>
+                    For uncached private torrents, add the complete announce URL, including its
+                    passkey, in{' '}
+                    <Link className="data-link" to={routes.administration.security.secrets}>
+                      Secrets
+                    </Link>
+                    , or directly below, then save the playback settings. The URL is used exactly as
+                    supplied by the tracker, whatever the position of the passkey.
+                  </>
+                }
               >
-                <fieldset disabled={save.isPending} className="space-y-4">
+                <div className="space-y-4">
                   {providers.data?.items?.length === 0 && (
                     <p className="text-sm text-muted-foreground">
                       Add your own sources first. No tracker is bundled.
@@ -1367,13 +1367,41 @@ export default function AIOSourcePage({
                           prefix={`${p.id}_announce_url`}
                           addLabel="Add announce URL"
                           valueLabel="Complete announce URL"
+                          valuePlaceholder="https://tracker.example/announce?passkey=…"
                           disabled={save.isPending || !tracker.private}
                         />
                       </div>
                     )
                   })}
                   {footer('trackers')}
-                </fieldset>
+                </div>
+              </Panel>
+            </fieldset>
+          </form>
+          <SettingsSections>
+            <Disclosure title="Cache availability">
+              <form
+                aria-label="Cache availability"
+                className="space-y-5"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  submit('cache-availability')
+                }}
+              >
+                {number(
+                  'Cache validity (minutes)',
+                  'cache_minutes',
+                  5,
+                  43200,
+                  'cache-availability',
+                )}
+                {toggle(
+                  'Automatically recheck availability',
+                  'auto_cache',
+                  'cache-availability',
+                  'Retry incomplete checks made with your configured accounts while their cache window remains valid. Public visitors are never rechecked in the background. Temporary-item cleanup remains active.',
+                )}
+                {footer('cache-availability')}
               </form>
             </Disclosure>
             <RuntimeSettingsPanel section="debrid" />

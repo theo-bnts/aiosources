@@ -36,6 +36,7 @@ import { FormStatus } from '@/components/form-status'
 import { CollectDialog } from '@/components/collect-dialog'
 import { SourceTorrentStats, useSourceTorrentStats } from '@/components/source-torrent-stats'
 import { Button } from '@/components/ui/button'
+import { Disclosure } from '@/components/ui/disclosure'
 import { PageActions } from '@/components/page-actions'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -566,6 +567,7 @@ function RemoteForm({
               required
               pattern="[A-Za-z0-9][A-Za-z0-9_-]*"
               maxLength={128}
+              placeholder="catalog-main"
               readOnly={Boolean(original)}
               value={draft.id}
               onChange={(event) => change('id', event.target.value)}
@@ -577,6 +579,7 @@ function RemoteForm({
               id="remote-name"
               required
               maxLength={200}
+              placeholder="e.g. Friend catalog"
               value={draft.name}
               onChange={(event) => change('name', event.target.value)}
             />
@@ -653,30 +656,28 @@ function RemoteForm({
             }))
           }}
         />
-        <section className="filter-panel space-y-4" aria-label="Automatic synchronization">
+        <Disclosure
+          data-settings-section="Automatic synchronization"
+          title="Automatic synchronization"
+          help={
+            <>
+              <p>
+                Connect to a shared catalog and choose which additional data to receive.
+                Identification and reviews stay local.
+              </p>
+              <p>
+                The first sync imports a snapshot. Later syncs request changes from the saved
+                checkpoint. Incomplete imports keep the current published copy intact.
+              </p>
+              <p>
+                Saving waits for the next automatic sync. Use Run manual import for an immediate
+                import. Failed or incomplete runs leave the published copy and checkpoint unchanged.
+              </p>
+            </>
+          }
+        >
           <div className="switch-row">
-            <Label
-              htmlFor="remote-auto-sync"
-              help={
-                <>
-                  <p>
-                    Connect to a shared catalog and choose which additional data to receive.
-                    Identification and reviews stay local.
-                  </p>
-                  <p>
-                    The first sync imports a snapshot. Later syncs request changes from the saved
-                    checkpoint. Incomplete imports keep the current published copy intact.
-                  </p>
-                  <p>
-                    Saving waits for the next automatic sync. Use Run manual import for an immediate
-                    import. Failed or incomplete runs leave the published copy and checkpoint
-                    unchanged.
-                  </p>
-                </>
-              }
-            >
-              Automatic synchronization
-            </Label>
+            <Label htmlFor="remote-auto-sync">Automatic synchronization</Label>
             <Switch
               id="remote-auto-sync"
               checked={draft.autoSync}
@@ -692,11 +693,12 @@ function RemoteForm({
               max={525600}
               step={1}
               required
+              placeholder="60"
               value={draft.intervalMinutes}
               onChange={(event) => change('intervalMinutes', event.target.value)}
             />
           </div>
-        </section>
+        </Disclosure>
       </fieldset>
 
       {original && (

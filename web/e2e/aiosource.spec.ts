@@ -334,7 +334,6 @@ test('private playback saves independently and fields have space below their lab
   }
   await page.goto('/debrid/settings')
   const configuration = page.getByRole('form', { name: 'Cache availability', exact: true })
-  await openDisclosure(page, 'Private source playback')
   const playback = page.getByRole('form', { name: 'Private source playback', exact: true })
   const source = page.locator('div.border-t').filter({
     has: page.getByRole('heading', { name: 'Synthetic private source', exact: true }),
@@ -395,7 +394,6 @@ test('private playback saves independently and fields have space below their lab
   await playback.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(playback.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await page.reload()
-  await openDisclosure(page, 'Private source playback')
   await expect(selector).toHaveValue('private_announce_url')
   await expect(page.getByLabel('Announce URL (without passkey)', { exact: true })).toHaveCount(0)
   await expect(page.getByLabel('Passkey secret', { exact: true })).toHaveCount(0)

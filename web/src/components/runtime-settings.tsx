@@ -112,7 +112,7 @@ export function RuntimeSettingsPanel({
               }}
             >
               <div className="form-grid">
-                {definition.fields.map(([key, label, min, max]) => {
+                {definition.fields.map(([key, label, min, max, defaultValue]) => {
                   const id = `runtime-${section}-${key}`
                   const fieldInvalid = !isWholeNumberString(values[key], min, max)
                   return (
@@ -126,6 +126,7 @@ export function RuntimeSettingsPanel({
                         max={max}
                         step={1}
                         required
+                        placeholder={String(defaultValue)}
                         value={values[key] ?? ''}
                         disabled={save.isPending}
                         aria-invalid={fieldInvalid}

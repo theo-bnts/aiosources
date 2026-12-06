@@ -87,7 +87,6 @@ test('personal announces follow encrypted services across public Search, Stremio
     await visitor.goto('/public/search')
     await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
     await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
-    await visitor.locator('summary', { hasText: 'Private source playback' }).click()
     await visitor.getByLabel('TorBox API key', { exact: true }).fill(key)
     const field = visitor.getByLabel('Example Library announce URL', { exact: true })
     await field.fill(announce)
@@ -116,8 +115,7 @@ test('personal announces follow encrypted services across public Search, Stremio
     expect(stored).not.toContain(announce)
     await nav.getByRole('link', { name: 'Debrid', exact: true }).click()
     await visitor.getByRole('button', { name: 'Forget saved credentials', exact: true }).click()
-    await visitor.locator('summary', { hasText: 'Private source playback' }).click()
-    await expect(field).toHaveAttribute('placeholder', 'Complete announce URL')
+    await expect(field).toHaveAttribute('placeholder', 'https://tracker.example/announce?passkey=…')
     await nav.getByRole('link', { name: 'Search', exact: true }).click()
     await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
     expect(

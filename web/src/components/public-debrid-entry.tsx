@@ -29,6 +29,12 @@ export function PublicDebridEntry({ info }: { info: PublicInfo }) {
                   ? 'Personal service keys and optional private announce URLs are encrypted and stored only on this browser, then reused across Trending, Search, Stremio and Torznab.'
                   : 'Personal announce URLs are encrypted and stored only on this browser, then reused across Trending, Search, Stremio and Torznab.'}
               </p>
+              {showDebridKeys && (
+                <p>
+                  Request history retains media, results and errors for the instance’s configured
+                  retention period without identifying you.
+                </p>
+              )}
             </InfoTip>
           </div>
           {(connectedServices.length > 0 || savedAnnounces.length > 0) && (
@@ -52,7 +58,7 @@ export function PublicDebridEntry({ info }: { info: PublicInfo }) {
             sources={privateSources}
             pending={false}
             scope={info.credential_scope}
-            collapsible={showDebridKeys}
+            showHeading={showDebridKeys}
           />
         </PublicCredentialsForm>
       </section>

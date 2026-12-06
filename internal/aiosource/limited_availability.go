@@ -161,5 +161,10 @@ func (s *Service) limitedAvailability(ctx context.Context, c model.AIOConfig, re
 		}
 		start = end
 	}
+	for _, service := range model.DebridServices() {
+		if key := p.keys[service]; key != "" {
+			s.scheduleServiceAgingRefresh(service, key, resource, unique, p.states[service], c, p.public, target, "playback")
+		}
+	}
 	return p.states, nil
 }

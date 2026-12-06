@@ -189,6 +189,13 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 	if preferences.ResponseSeconds > 0 {
 		c.ResponseSeconds = preferences.ResponseSeconds
 	}
+	if preferences.MaxCached == 0 {
+		defaultMaxCached, err := s.DB.RuntimeValue(ctx, "stremio", "max_cached")
+		if err != nil {
+			return nil, err
+		}
+		preferences.MaxCached = defaultMaxCached
+	}
 	var availability map[string]map[string]model.AIOAvailability
 	// Filter before availability checks, so an unselected service is never
 	// contacted. The stored configuration and visitor credential remain intact.

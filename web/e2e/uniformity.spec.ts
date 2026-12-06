@@ -192,6 +192,7 @@ test('source, schedule and remote editors disable no-op saves and clear reverted
   await expect(remoteSave).toBeEnabled()
   await remoteName.fill('Remote example')
   await expect(remoteSave).toBeDisabled()
+  await openDisclosure(dialog, 'Automatic synchronization')
   const interval = dialog.getByLabel('Synchronization interval (minutes)', { exact: true })
   await interval.fill('120')
   await expect(remoteSave).toBeEnabled()

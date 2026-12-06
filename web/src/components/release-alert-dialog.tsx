@@ -471,6 +471,7 @@ function ReleaseAlertForm({
                       max={999}
                       step={1}
                       required
+                      placeholder="1"
                       value={seasonText}
                       onChange={(event) => {
                         setSeasonText(event.target.value)
@@ -487,6 +488,7 @@ function ReleaseAlertForm({
                       max={9999}
                       step={1}
                       required
+                      placeholder="1"
                       value={episodeText}
                       onChange={(event) => {
                         setEpisodeText(event.target.value)

@@ -154,28 +154,39 @@ test('proxy profiles use Secrets and route services independently without activa
     ).status(),
   ).toBe(200)
   await page.getByRole('tab', { name: 'Routing', exact: true }).click()
-  await expect(page.locator('main .section-title')).toHaveText([
-    'Default connection',
-    'Sources',
-    'Metadata',
-    'Debrid',
-    'Alerts & notifications',
-  ])
-  await page.getByLabel('AllDebrid', { exact: true }).selectOption(initial.proxies[0].id)
-  await page.getByLabel('Sample connection', { exact: true }).selectOption('direct')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await expect(page.locator('main .section-title')).toHaveText(['Default connection'])
+  await expect(page.locator('main details[open]')).toHaveCount(0)
+  await openDisclosure(page, 'Debrid')
+  await openDisclosure(page, 'Sources')
+  const debridForm = page.getByRole('form', { name: 'Debrid', exact: true })
+  const sourcesForm = page.getByRole('form', { name: 'Sources', exact: true })
+  await debridForm.getByLabel('AllDebrid', { exact: true }).selectOption(initial.proxies[0].id)
+  await sourcesForm.getByLabel('Sample connection', { exact: true }).selectOption('direct')
+  // Saving Debrid persists only Debrid and leaves the unsaved Sources draft intact.
+  await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(debridForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  const afterDebrid = await settings(page)
+  expect(afterDebrid.overrides['debrid:alldebrid']).toBe(initial.proxies[0].id)
+  expect(afterDebrid.overrides['source:sample']).toBeUndefined()
+  await expect(sourcesForm.getByLabel('Sample connection', { exact: true })).toHaveValue('direct')
+  await sourcesForm.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(sourcesForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await page.reload()
-  await expect(page.getByLabel('AllDebrid', { exact: true })).toHaveValue(initial.proxies[0].id)
-  await expect(page.getByLabel('TorBox', { exact: true })).toHaveValue('')
-  await expect(page.getByLabel('Browser downloads', { exact: true })).toHaveValue('')
-  await expect(page.getByLabel('Sample connection', { exact: true })).toHaveValue('direct')
+  await openDisclosure(page, 'Debrid')
+  await openDisclosure(page, 'Sources')
+  await expect(debridForm.getByLabel('AllDebrid', { exact: true })).toHaveValue(
+    initial.proxies[0].id,
+  )
+  await expect(debridForm.getByLabel('TorBox', { exact: true })).toHaveValue('')
+  await expect(debridForm.getByLabel('Browser downloads', { exact: true })).toHaveValue('')
+  await expect(sourcesForm.getByLabel('Sample connection', { exact: true })).toHaveValue('direct')
   await page.getByRole('tab', { name: 'Proxies', exact: true }).click()
   await expect(card.getByRole('button', { name: 'Delete', exact: true })).toBeDisabled()
   await page.getByRole('tab', { name: 'Routing', exact: true }).click()
-  await page.getByLabel('AllDebrid', { exact: true }).selectOption('')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await openDisclosure(page, 'Debrid')
+  await debridForm.getByLabel('AllDebrid', { exact: true }).selectOption('')
+  await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(debridForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await page.getByRole('tab', { name: 'Proxies', exact: true }).click()
   await card.getByRole('button', { name: 'Delete', exact: true }).click()
   await page
@@ -208,7 +219,8 @@ test('network drafts survive concurrent changes and mobile proxy forms keep shar
   await editor.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(editor).toBeHidden()
   await page.getByRole('tab', { name: 'Routing', exact: true }).click()
-  await page.getByLabel('Outgoing connections', { exact: true }).selectOption('direct')
+  const defaultForm = page.getByRole('form', { name: 'Default connection', exact: true })
+  await defaultForm.getByLabel('Outgoing connections', { exact: true }).selectOption('direct')
   const current = await settings(page)
   expect(
     (
@@ -218,17 +230,21 @@ test('network drafts survive concurrent changes and mobile proxy forms keep shar
       })
     ).status(),
   ).toBe(200)
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await defaultForm.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(
-    page.getByText(
+    defaultForm.getByText(
       'Network settings changed. Your draft is preserved; discard it to load the saved settings.',
       { exact: true },
     ),
   ).toBeVisible()
-  await expect(page.getByLabel('Outgoing connections', { exact: true })).toHaveValue('direct')
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-  await page.getByRole('button', { name: 'Discard changes and reload', exact: true }).click()
-  await expect(page.getByLabel('Outgoing connections', { exact: true })).toHaveValue('system')
+  await expect(defaultForm.getByLabel('Outgoing connections', { exact: true })).toHaveValue(
+    'direct',
+  )
+  await expect(defaultForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await defaultForm.getByRole('button', { name: 'Discard changes and reload', exact: true }).click()
+  await expect(defaultForm.getByLabel('Outgoing connections', { exact: true })).toHaveValue(
+    'system',
+  )
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
@@ -263,15 +279,19 @@ test('MediaFlow uses an encrypted secret reference and only appears in debrid AP
   const card = page.getByRole('region', { name: 'Proxy MediaFlow relay', exact: true })
   await card.getByRole('switch', { name: 'Enable MediaFlow relay', exact: true }).click()
   await page.getByRole('tab', { name: 'Routing', exact: true }).click()
+  await openDisclosure(page, 'Metadata')
+  await openDisclosure(page, 'Debrid')
   for (const label of ['Outgoing connections', 'TMDB', 'Browser downloads'])
     await expect(
       page.getByLabel(label, { exact: true }).locator(`option[value="${proxy.id}"]`),
     ).toHaveCount(0)
-  await page.getByLabel('AllDebrid', { exact: true }).selectOption(proxy.id)
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  const debridForm = page.getByRole('form', { name: 'Debrid', exact: true })
+  await debridForm.getByLabel('AllDebrid', { exact: true }).selectOption(proxy.id)
+  await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(debridForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await page.reload()
-  await expect(page.getByLabel('AllDebrid', { exact: true })).toHaveValue(proxy.id)
+  await openDisclosure(page, 'Debrid')
+  await expect(debridForm.getByLabel('AllDebrid', { exact: true })).toHaveValue(proxy.id)
 })
 
 test('incoming proxy trust and public quotas use coherent forms and apply to both public protocols', async ({

@@ -25,6 +25,7 @@ export function CodeEditor({
   label,
   height = '460px',
   readOnly = false,
+  placeholder,
   help,
   ariaInvalid,
   ariaDescribedBy,
@@ -35,6 +36,7 @@ export function CodeEditor({
   label: string
   height?: string
   readOnly?: boolean
+  placeholder?: string
   help?: ReactNode
   ariaInvalid?: boolean
   ariaDescribedBy?: string
@@ -66,6 +68,7 @@ export function CodeEditor({
           onChange={onChange}
           height={height}
           theme="dark"
+          placeholder={placeholder}
           extensions={extensions}
           readOnly={readOnly}
           editable={!readOnly}

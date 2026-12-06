@@ -296,7 +296,6 @@ export function buildSourceAndVisitorSettings(): Setting[] {
     group: 'Debrid / Private source playback',
     route: routes.public.debrid,
     control: 'public-announce-settings',
-    reveal: ['Private source playback'],
     public: 'debrid',
     requiresAnnounces: true,
     keywords: 'private tracker passkey annonce sources',

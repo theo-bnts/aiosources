@@ -40,6 +40,7 @@ export function SecretPicker({
   addLabel = 'Add credential',
   replaceLabel = addLabel.replace(/^Add /, 'Replace '),
   valueLabel = 'Credential value',
+  valuePlaceholder,
   emptyLabel = 'Not configured',
   required = false,
   disabled = false,
@@ -54,6 +55,7 @@ export function SecretPicker({
   addLabel?: string
   replaceLabel?: string
   valueLabel?: string
+  valuePlaceholder?: string
   emptyLabel?: string
   required?: boolean
   disabled?: boolean
@@ -226,6 +228,7 @@ export function SecretPicker({
                 <Input
                   id={`${id}-value`}
                   type="password"
+                  placeholder={valuePlaceholder ?? `Enter ${valueLabel.toLowerCase()}`}
                   revealLabel={valueLabel}
                   required
                   value={secretValue}

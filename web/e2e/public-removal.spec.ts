@@ -125,7 +125,6 @@ test('public debrid removal discards a pending replacement without clearing othe
     await expect(removedKey).toHaveAttribute('type', 'password')
     await expect(removedKey).toBeFocused()
     await expect(retainedKey).toHaveValue('synthetic-retained-torbox-replacement')
-    await visitor.locator('summary', { hasText: /^Private source playback$/ }).click()
     const removedAnnounce = visitor.getByLabel('First library announce URL', { exact: true })
     const retainedAnnounce = visitor.getByLabel(`${secondLibrary} announce URL`, { exact: true })
     expect(

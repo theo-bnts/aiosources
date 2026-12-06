@@ -244,9 +244,9 @@ export function ResultLimits<T extends ResultPreferences & { cached_only?: boole
           htmlFor={`${id}-cached`}
           help={
             localOnly
-              ? 'Only saved checks are used. The cached limit applies with Cached results only.'
+              ? 'Only saved checks are used. The cached limit applies with Cached results only. Leave empty to use the instance default.'
               : cache
-                ? 'The cached limit stops new checks; local observations are reused and unchecked results stay Unknown.'
+                ? 'Stops new checks after reaching the cached target; local observations are reused and unchecked results stay Unknown. Leave empty to use the instance default.'
                 : 'The cached limit applies only with Cached results only.'
           }
         >
@@ -258,7 +258,7 @@ export function ResultLimits<T extends ResultPreferences & { cached_only?: boole
           min={0}
           max={10000}
           step={1}
-          placeholder="No limit"
+          placeholder={cache ? 'Instance default' : 'No limit'}
           disabled={(!cache || localOnly) && !value.cached_only}
           value={value.max_cached || ''}
           onChange={(event) =>

@@ -23,6 +23,7 @@ import { AccessPermissions } from '@/components/access-permissions'
 import { CredentialPolicyControls } from '@/components/credential-policy-controls'
 import { clearPublicCredentials, useRequestController } from '@/components/public-connection-fields'
 import { PublicCatalogSettings } from '@/components/public-catalog-settings'
+import { SettingsSections } from '@/components/settings-sections'
 
 const emptyUser: TrustedUser = {
   id: '',
@@ -131,7 +132,9 @@ export default function TrustedUsersPage() {
           )}
         </>
       )}
-      <PublicCatalogSettings />
+      <SettingsSections>
+        <PublicCatalogSettings />
+      </SettingsSections>
       {editing && (
         <UserEditor
           key={`${editing.id}:${editing.revision}`}
@@ -247,6 +250,7 @@ function UserEditor({
                 autoComplete="off"
                 required
                 maxLength={254}
+                placeholder="user@example.com"
                 value={value.email}
                 onChange={(e) => {
                   if (error) setError(undefined)
@@ -274,6 +278,9 @@ function UserEditor({
                 required={!original.id}
                 minLength={12}
                 maxLength={1024}
+                placeholder={
+                  original.id ? 'Leave empty to keep current password' : 'At least 12 characters'
+                }
                 value={password}
                 onChange={(e) => {
                   if (error) setError(undefined)

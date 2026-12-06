@@ -8,7 +8,7 @@ A debrid service can prepare a torrent and provide a playable or downloadable fi
 
 1. Open **Debrid → Settings** and choose the service.
 2. Add its API key through **Secrets**, select that secret and save.
-3. Choose your availability-check and cleanup preferences. Optional controls, including **Private source playback** and **Operation capacity**, have their own collapsible sections.
+3. Configure **Private source playback** directly below your debrid API keys when using private trackers. Optional controls, including **Cache availability** and **Operation capacity**, have their own collapsible sections.
 4. Select the services you want when creating a Stremio or Torznab connection. You can use several services together.
 
 Only configured services appear as download choices for the administrator. Public visitors use personal keys by default; the administrator can explicitly enable instance accounts under **Users → Public → Credentials**. Use accounts and access methods permitted by each service.
@@ -38,9 +38,9 @@ An uncached private-source release requires an announce URL authorized for that 
 
 ## Control checks and cleanup
 
-In **Debrid → Settings**, **Automatically recheck availability** starts enabled for administrator accounts. While a requested title's cache window is valid, it retries incomplete checks with increasing delays. Disable it to stop automatic rechecks; explicit searches, playback and temporary-item cleanup still work. Public and trusted visitor requests have background rechecks disabled: they use the credentials authorized for that access during the current request. Turning off instance accounts never falls back to an administrator key.
+In **Debrid → Settings**, **Automatically recheck availability** starts enabled for administrator accounts. While a requested title's cache window is valid, it retries incomplete checks with increasing delays. Disable it to stop automatic rechecks; explicit searches, playback and temporary-item cleanup still work. When any positive cached observation reaches half of its configured cache validity (50% lifetime remaining), AIOSources returns the cached result immediately and refreshes that entry asynchronously in the background using the caller's authorized credentials (kept only in ephemeral memory for visitor requests and never saved to disk or the database). Turning off instance accounts never falls back to an administrator key.
 
-Connection **Filters** can restrict results to cached files or set result and cache-check limits. With a maximum cached-results target, existing local observations are reused; new checks stop after reaching the target. Unchecked releases remain **Unknown**. These settings do not guarantee that a provider will return a particular number of files.
+Connection **Filters** can restrict results to cached files or set result and cache-check limits. Leave **Maximum cached results** empty on a Stremio connection to inherit **Instance default** (configured in **Connections → Stremio → Settings → Stream defaults**, defaulting to `10`, with `0` for no limit) without writing a value into the manifest, or set a lower or higher value per connection. With a maximum cached-results target, existing local observations are reused; new checks stop once the target is reached, all candidates are verified, or the response timeout elapses (cumulative). Unchecked releases remain **Unknown**. These settings do not guarantee that a provider will return a particular number of files.
 
 **Stream response timeout** controls how long to wait for availability results. Leave it empty to use **Instance default**, which is five seconds on a new instance, or set a different value for that connection.
 

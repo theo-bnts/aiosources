@@ -100,7 +100,6 @@ test('public connections share the shell and encrypted Torznab filters without v
       'Full endpoint URL',
     ])
     await visitor.getByRole('link', { name: 'Manage in Debrid', exact: true }).click()
-    await visitor.locator('summary', { hasText: 'Private source playback' }).click()
     const own = 'https://announce.example.invalid/visitor-private-passkey/announce'
     const announceField = visitor.getByLabel('Example Library announce URL', { exact: true })
     await announceField.fill(own)
@@ -136,11 +135,13 @@ test('public connections share the shell and encrypted Torznab filters without v
     credential = await key.inputValue()
     expect(await (await feed(credential)).text()).toContain('tr=' + encodeURIComponent(own))
     await navigation.getByRole('link', { name: 'Debrid', exact: true }).click()
-    await visitor.locator('summary', { hasText: 'Private source playback' }).click()
     await expect(announceField).toHaveAttribute('placeholder', /Saved on this browser/)
     await expect(visitor.getByLabel('TorBox API key', { exact: true })).toHaveValue('')
     await visitor.getByRole('button', { name: 'Forget saved credentials', exact: true }).click()
-    await expect(announceField).toHaveAttribute('placeholder', 'Complete announce URL')
+    await expect(announceField).toHaveAttribute(
+      'placeholder',
+      'https://tracker.example/announce?passkey=…',
+    )
     await navigation.getByRole('link', { name: 'Torznab', exact: true }).click()
     await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
     await expect(key).not.toHaveValue('')
@@ -148,7 +149,6 @@ test('public connections share the shell and encrypted Torznab filters without v
     expect(await (await feed(withoutAnnounce)).text()).not.toContain('tr=')
     // Replacing the saved value keeps the rest of the ordinary connection flow.
     await navigation.getByRole('link', { name: 'Debrid', exact: true }).click()
-    await visitor.locator('summary', { hasText: 'Private source playback' }).click()
     await announceField.fill(own)
     await visitor.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(visitor.getByText('Changes saved.', { exact: true })).toBeVisible()

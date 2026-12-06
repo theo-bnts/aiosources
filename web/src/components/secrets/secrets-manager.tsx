@@ -258,6 +258,7 @@ export function SecretsManager({ embedded = false }: { embedded?: boolean }) {
                 required
                 pattern="[A-Za-z0-9][A-Za-z0-9_-]*"
                 maxLength={128}
+                placeholder="tracker_api_key"
                 value={name}
                 readOnly={editing?.rotate}
                 disabled={busy}
@@ -275,6 +276,7 @@ export function SecretsManager({ embedded = false }: { embedded?: boolean }) {
               <Input
                 id="secret-value"
                 type="password"
+                placeholder={editing?.rotate ? 'Enter new secret value' : 'Enter secret value'}
                 revealLabel={editing?.rotate ? 'new secret value' : 'secret value'}
                 required
                 value={value}

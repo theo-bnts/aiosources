@@ -240,7 +240,6 @@ test('trusted personal credentials reuse the public forms and remember announces
     const navigation = visitor.getByRole('navigation', { name: 'Main navigation', exact: true })
     await navigation.getByRole('link', { name: 'Debrid', exact: true }).click()
     await expect(visitor.getByLabel('TorBox API key', { exact: true })).toBeVisible()
-    await visitor.locator('summary').filter({ hasText: 'Private source playback' }).click()
     const own = 'https://announce.example.invalid/synthetic-personal-passkey/announce'
     const announce = visitor.getByLabel('Example Library announce URL', { exact: true })
     await announce.fill(own)
@@ -306,7 +305,7 @@ test('Public offers instance credentials only after explicit administrator autho
     ).toBeVisible()
     await expect(visitor.getByLabel('TorBox API key', { exact: true })).toHaveCount(0)
     await expect(
-      visitor.locator('summary').filter({ hasText: 'Private source playback' }),
+      visitor.getByRole('heading', { name: 'Private source playback', exact: true }),
     ).toHaveCount(0)
     await visitor.getByRole('button', { name: 'Create installation link', exact: true }).click()
     await expect(visitor.getByLabel('Manifest URL', { exact: true })).not.toHaveValue('')

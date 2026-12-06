@@ -247,6 +247,7 @@ export function JSONField({
           label={label}
           height="150px"
           readOnly={readOnly}
+          placeholder={placeholder}
           ariaInvalid={Boolean(error)}
           ariaDescribedBy={error ? `${id}-help` : undefined}
         />
@@ -346,11 +347,15 @@ function MapRow({
   name,
   strings,
   excludeKeys = [],
+  keyPlaceholder = 'Parameter or field name',
+  valuePlaceholder,
 }: {
   path: ProviderPath
   name: string
   strings: boolean
   excludeKeys?: readonly string[]
+  keyPlaceholder?: string
+  valuePlaceholder?: string
 }) {
   const { document, change, reportDraft } = useSourceEditor()
   const [key, setKey] = useState(name)
@@ -364,6 +369,7 @@ function MapRow({
         <Input
           id={id}
           className="font-mono text-xs"
+          placeholder={keyPlaceholder}
           value={key}
           onChange={(event) => {
             setKey(event.target.value)
@@ -412,11 +418,16 @@ function MapRow({
         )}
       </div>
       {strings ? (
-        <TextField path={[...path, name]} label={`Value for ${name}`} />
+        <TextField
+          path={[...path, name]}
+          label={`Value for ${name}`}
+          placeholder={valuePlaceholder ?? 'e.g. value'}
+        />
       ) : (
         <JSONField
           path={[...path, name]}
           label={`JSON value for ${name}`}
+          placeholder={valuePlaceholder ?? '"text", 123, true'}
           help={'Use JSON: "text", 123, true, null, arrays or objects.'}
           required
         />
@@ -441,10 +452,14 @@ export function MapField({
   strings = false,
   suggestions = [],
   excludeKeys = [],
+  keyPlaceholder = 'Parameter or field name',
+  valuePlaceholder,
 }: FieldProps & {
   strings?: boolean
   suggestions?: readonly string[]
   excludeKeys?: readonly string[]
+  keyPlaceholder?: string
+  valuePlaceholder?: string
 }) {
   const { document, change } = useSourceEditor()
   const [key, setKey] = useState('')
@@ -464,7 +479,7 @@ export function MapField({
           <p className="help text-destructive" role="alert">
             This value is not an object. Repair it here or in the full JSON definition.
           </p>
-          <JSONField path={path} label={`${label} JSON`} multiline />
+          <JSONField path={path} label={`${label} JSON`} placeholder='{"key": "value"}' multiline />
         </>
       ) : (
         <>
@@ -475,6 +490,8 @@ export function MapField({
               name={name}
               strings={strings}
               excludeKeys={excludeKeys}
+              keyPlaceholder={keyPlaceholder}
+              valuePlaceholder={valuePlaceholder}
             />
           ))}
           {!keys.length && <p className="help">No entries configured.</p>}
@@ -488,7 +505,7 @@ export function MapField({
                   setKey(event.target.value)
                   setError('')
                 }}
-                placeholder="Parameter or field name"
+                placeholder={keyPlaceholder}
                 list={suggestions.length ? `${id}-suggestions` : undefined}
               />
               {suggestions.length > 0 && (
@@ -551,7 +568,7 @@ export function ArrayField({
           <p className="help text-destructive" role="alert">
             This value is not an array. Repair it here or in the full JSON definition.
           </p>
-          <JSONField path={path} label={`${label} JSON`} multiline />
+          <JSONField path={path} label={`${label} JSON`} placeholder="[]" multiline />
         </>
       ) : (
         <>
@@ -591,10 +608,12 @@ export function ArrayField({
   )
 }
 
-export function StringArrayField(props: FieldProps) {
+export function StringArrayField({ placeholder, ...props }: FieldProps & { placeholder?: string }) {
   return (
     <ArrayField {...props} initial="">
-      {(path, index) => <TextField path={path} label={`${props.label} ${index + 1}`} />}
+      {(path, index) => (
+        <TextField path={path} label={`${props.label} ${index + 1}`} placeholder={placeholder} />
+      )}
     </ArrayField>
   )
 }

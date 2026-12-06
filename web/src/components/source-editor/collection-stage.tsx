@@ -31,11 +31,17 @@ function TraversalSettings() {
         <div className="space-y-6">
           <FieldSection title="Coverage & ordering">
             <FieldGrid>
-              <JSONField path={['traversal', 'window_pages']} label="Window pages" integer />
+              <JSONField
+                path={['traversal', 'window_pages']}
+                label="Window pages"
+                integer
+                placeholder="10"
+              />
               <JSONField
                 path={['traversal', 'minimum_total']}
                 label="Minimum expected total"
                 integer
+                placeholder="0"
               />
               <SelectField
                 path={['traversal', 'total_mode']}
@@ -54,6 +60,7 @@ function TraversalSettings() {
             <StringArrayField
               path={['traversal', 'total_paths']}
               label="Total pointers"
+              placeholder="/meta/total"
               help="Response pointers used to determine expected scope coverage."
             />
             <ArrayField
@@ -64,7 +71,7 @@ function TraversalSettings() {
             >
               {(path) => (
                 <>
-                  <TextField path={[...path, 'id']} label="Scope identifier" />
+                  <TextField path={[...path, 'id']} label="Scope identifier" placeholder="movies" />
                   <MapField path={[...path, 'query']} label="Scope query" />
                   <MapField
                     path={[...path, 'match']}
@@ -92,18 +99,29 @@ function TraversalSettings() {
             >
               {(path) => (
                 <FieldGrid>
-                  <TextField path={[...path, 'parameter']} label="Partition parameter" />
-                  <JSONField path={[...path, 'start']} label="Partition start" integer />
+                  <TextField
+                    path={[...path, 'parameter']}
+                    label="Partition parameter"
+                    placeholder="year"
+                  />
+                  <JSONField
+                    path={[...path, 'start']}
+                    label="Partition start"
+                    integer
+                    placeholder="1990"
+                  />
                   <JSONField
                     path={[...path, 'end']}
                     label="Partition end"
                     integer
+                    placeholder="2026"
                     help="Clear when using an end-year offset."
                   />
                   <JSONField
                     path={[...path, 'end_year_offset']}
                     label="End-year offset"
                     integer
+                    placeholder="1"
                     help="Clear when using an explicit end."
                   />
                 </FieldGrid>
@@ -117,6 +135,7 @@ function TraversalSettings() {
             <StringArrayField
               path={['traversal', 'enrich_fields']}
               label="Source detail fields"
+              placeholder="imdb_id"
               help="Fields filled by Metadata mode through ID recovery, not by discovery itself. An optional follow-up after Update or Rebuild can fill these fields for newly inserted torrents only."
             />
             <BooleanField
@@ -169,13 +188,37 @@ function TraversalOptions() {
             <TrashIcon aria-hidden="true" />
             Remove discovered options
           </Button>
-          <TextField path={['traversal', 'options', 'url']} label="Options URL" />
+          <TextField
+            path={['traversal', 'options', 'url']}
+            label="Options URL"
+            placeholder="https://archive.example/api/filters"
+          />
           <FieldGrid>
-            <TextField path={['traversal', 'options', 'groups_path']} label="Groups pointer" />
-            <TextField path={['traversal', 'options', 'values_path']} label="Values pointer" />
-            <TextField path={['traversal', 'options', 'value_path']} label="Value pointer" />
-            <TextField path={['traversal', 'options', 'query_param']} label="Query parameter" />
-            <TextField path={['traversal', 'options', 'priority_path']} label="Priority pointer" />
+            <TextField
+              path={['traversal', 'options', 'groups_path']}
+              label="Groups pointer"
+              placeholder="/groups"
+            />
+            <TextField
+              path={['traversal', 'options', 'values_path']}
+              label="Values pointer"
+              placeholder="/values"
+            />
+            <TextField
+              path={['traversal', 'options', 'value_path']}
+              label="Value pointer"
+              placeholder="/id"
+            />
+            <TextField
+              path={['traversal', 'options', 'query_param']}
+              label="Query parameter"
+              placeholder="genre"
+            />
+            <TextField
+              path={['traversal', 'options', 'priority_path']}
+              label="Priority pointer"
+              placeholder="/priority"
+            />
           </FieldGrid>
         </>
       ) : (
@@ -219,22 +262,42 @@ function RecoverySettings() {
           </Button>
           <MapField path={[...base, 'discovery_query']} label="Discovery query" />
           <FieldGrid>
-            <JSONField path={[...base, 'first']} label="First native ID" integer />
+            <JSONField path={[...base, 'first']} label="First native ID" integer placeholder="1" />
             <TextField
               path={[...base, 'resolve_url']}
               label="Resolve URL"
+              placeholder="https://archive.example/items/{id}"
               help="Use {id} for the requested numeric ID."
             />
-            <TextField path={[...base, 'resolve_pattern']} label="Resolve path pattern" />
+            <TextField
+              path={[...base, 'resolve_pattern']}
+              label="Resolve path pattern"
+              placeholder="^[0-9]+-[a-z0-9-]+$"
+            />
             <TextField
               path={[...base, 'detail_url']}
               label="Detail URL"
+              placeholder="https://archive.example/api/items/{value}"
               help="Use {value} for the resolved last path segment."
             />
-            <TextField path={[...base, 'detail_path']} label="Detail record pointer" />
-            <TextField path={[...base, 'mapping', 'id']} label="Detail native ID pointer" />
+            <TextField
+              path={[...base, 'detail_path']}
+              label="Detail record pointer"
+              placeholder="/data"
+            />
+            <TextField
+              path={[...base, 'mapping', 'id']}
+              label="Detail native ID pointer"
+              placeholder="/id"
+            />
           </FieldGrid>
-          <MapField path={[...base, 'mapping', 'fields']} label="Detail field mappings" strings />
+          <MapField
+            path={[...base, 'mapping', 'fields']}
+            label="Detail field mappings"
+            strings
+            keyPlaceholder="Field name (e.g. title)"
+            valuePlaceholder="/name"
+          />
         </>
       ) : (
         <Button
@@ -271,9 +334,24 @@ function RequestLimitsSettings() {
       description="Optional limits shared by all runs of this source, including retries. Each rolling window counts recent requests, not calendar resets. Request spacing still applies. Use whole numbers up to 1,000,000. Keep at least one positive limit, or remove all budgets."
     >
       <FieldGrid>
-        <JSONField path={['request_limits', 'per_minute']} label="Requests per minute" integer />
-        <JSONField path={['request_limits', 'per_hour']} label="Requests per hour" integer />
-        <JSONField path={['request_limits', 'per_day']} label="Requests per day" integer />
+        <JSONField
+          path={['request_limits', 'per_minute']}
+          label="Requests per minute"
+          integer
+          placeholder="0"
+        />
+        <JSONField
+          path={['request_limits', 'per_hour']}
+          label="Requests per hour"
+          integer
+          placeholder="0"
+        />
+        <JSONField
+          path={['request_limits', 'per_day']}
+          label="Requests per day"
+          integer
+          placeholder="0"
+        />
       </FieldGrid>
 
       {document.kindIn(['request_limits']) !== undefined && (
@@ -294,10 +372,12 @@ function SourceDurationField({
   path,
   label,
   choices,
+  placeholder,
 }: {
   path: string[]
   label: string
   choices: ReadonlyArray<readonly [string, string]>
+  placeholder?: string
 }) {
   const { document, change } = useSourceEditor()
   const value = document.getIn(path)
@@ -306,6 +386,7 @@ function SourceDurationField({
       label={label}
       value={typeof value === 'string' ? value : ''}
       choices={choices}
+      placeholder={placeholder}
       emptyLabel="Use default"
       onChange={(duration) =>
         change((next) => (duration ? next.setIn(path, duration) : next.deleteIn(path)))
@@ -327,6 +408,7 @@ export function CollectionSettings() {
           <SourceDurationField
             path={['request_interval']}
             label="Request interval"
+            placeholder="1s"
             choices={[
               ['500ms', 'Half a second'],
               ['1s', '1 second'],
@@ -338,6 +420,7 @@ export function CollectionSettings() {
           <SourceDurationField
             path={['request_timeout']}
             label="Request timeout"
+            placeholder="30s"
             choices={[
               ['10s', '10 seconds'],
               ['30s', '30 seconds'],

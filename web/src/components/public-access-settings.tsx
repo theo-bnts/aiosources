@@ -152,17 +152,15 @@ export function PublicAccessSettings() {
       ) : (
         current && (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <h2 className="section-title">Public access</h2>
-              <div className="flex items-center gap-3">
-                <Label htmlFor="public-access-enabled">Enable public access</Label>
-                <Switch
-                  id="public-access-enabled"
-                  checked={current.enabled}
-                  disabled={busy}
-                  onCheckedChange={(enabled) => change({ enabled })}
-                />
-              </div>
+            <h2 className="section-title">Public access</h2>
+            <div className="switch-row">
+              <Label htmlFor="public-access-enabled">Enable public access</Label>
+              <Switch
+                id="public-access-enabled"
+                checked={current.enabled}
+                disabled={busy}
+                onCheckedChange={(enabled) => change({ enabled })}
+              />
             </div>
             <Disclosure
               title="Permissions"

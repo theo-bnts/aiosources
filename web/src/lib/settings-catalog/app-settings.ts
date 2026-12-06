@@ -33,8 +33,9 @@ export function buildAppSettings(): Setting[] {
       id: 'network.notifications',
       title: 'Notification channels routing',
       route: routes.administration.network.outgoing.routing,
-      group: 'Administration / Network / Outgoing / Routing',
+      group: 'Administration / Network / Outgoing / Routing / Alerts & notifications',
       control: 'network-notifications',
+      reveal: ['Alerts & notifications'],
       keywords: 'notifications alerts webhook proxy routing reseau',
     },
   )
@@ -54,6 +55,7 @@ export function buildAppSettings(): Setting[] {
       'Administration / Network / Outgoing',
     ],
     connections: [routes.administration.network.incoming, 'Administration / Network / Incoming'],
+    stremio: [routes.connections.stremio.settings, 'Connections / Stremio / Settings'],
     downloads: [routes.administration.network.incoming, 'Administration / Network / Incoming'],
     payloads: [routes.administration.security.limits, 'Administration / Security / Limits'],
     history: [routes.administration.storage.settings, 'Administration / Storage'],
@@ -82,34 +84,36 @@ export function buildAppSettings(): Setting[] {
         keywords: `${section.replaceAll('_', ' ')} ${key.replaceAll('_', ' ')} ${definition.help}`,
       })
   }
-  for (const [key, field] of Object.entries(importNumberFields))
+  for (const [key, field] of Object.entries(importNumberFields)) {
+    const category = importCategory(key)
     settings.push({
       id: `imports.${key}`,
       title: field.label,
       route: routes.sources.indexers.torrents.settings,
-      group: `Sources / Indexers / Torrents / Import execution / ${importCategory(key)}`,
+      group: `Sources / Indexers / Torrents / ${category}`,
       control: `collection-${key}`,
-      reveal: ['Import execution'],
-      keywords: field.help,
+      reveal: [category],
+      keywords: `import execution ${field.help}`,
     })
+  }
   settings.push(
     {
       id: 'imports.progress',
       title: 'At the no-progress threshold',
       label: 'At the no-progress threshold',
       route: routes.sources.indexers.torrents.settings,
-      group: 'Sources / Indexers / Torrents / Import execution / Useful progress',
-      reveal: ['Import execution'],
-      keywords: 'pause stop no progress',
+      group: 'Sources / Indexers / Torrents / Useful progress',
+      reveal: ['Useful progress'],
+      keywords: 'import execution pause stop no progress',
     },
     {
       id: 'imports.recovery',
       title: 'Automatically resume interrupted imports',
       label: 'Automatically resume interrupted imports',
       route: routes.sources.indexers.torrents.settings,
-      group: 'Sources / Indexers / Torrents / Import execution / Recovery',
-      reveal: ['Import execution'],
-      keywords: 'recovery restart checkpoint reprise redemarrage',
+      group: 'Sources / Indexers / Torrents / Recovery',
+      reveal: ['Recovery'],
+      keywords: 'import execution recovery restart checkpoint reprise redemarrage',
     },
   )
   add(
@@ -305,7 +309,6 @@ export function buildAppSettings(): Setting[] {
       route: routes.debrid.settings,
       group: 'Debrid / Private source playback',
       entity: 'tracker',
-      reveal: ['Private source playback'],
     },
     [
       ['tracker.private', 'Private source', 'private tracker privee'],
@@ -513,13 +516,31 @@ export function buildAppSettings(): Setting[] {
       group: 'Administration / Network / Outgoing / Routing',
       keywords: 'proxy VPN WARP route reseau connexion',
     },
+    [['routing.default', 'Outgoing connections', 'default connection']],
+  )
+  add(
+    {
+      route: routes.administration.network.outgoing.routing,
+      group: 'Administration / Network / Outgoing / Routing / Metadata',
+      reveal: ['Metadata'],
+      keywords: 'proxy VPN WARP route reseau connexion',
+    },
     [
-      ['routing.default', 'Outgoing connections', 'default connection'],
       ['routing.tmdb', 'TMDB'],
       ['routing.igdb', 'IGDB'],
       ['routing.software', 'Software'],
       ['routing.musicbrainz', 'MusicBrainz'],
       ['routing.openlibrary', 'Open Library'],
+    ],
+  )
+  add(
+    {
+      route: routes.administration.network.outgoing.routing,
+      group: 'Administration / Network / Outgoing / Routing / Debrid',
+      reveal: ['Debrid'],
+      keywords: 'proxy VPN WARP route reseau connexion',
+    },
+    [
       ...debridProviders.map((p) => [`routing.${providerSettingSuffix(p.id)}`, p.name] as const),
       ['routing.downloads', 'Browser downloads'],
     ],
@@ -528,7 +549,8 @@ export function buildAppSettings(): Setting[] {
     id: 'routing.source',
     title: 'Source connection',
     route: routes.administration.network.outgoing.routing,
-    group: 'Administration / Network / Outgoing / Routing',
+    group: 'Administration / Network / Outgoing / Routing / Sources',
+    reveal: ['Sources'],
     entity: 'source-route',
     keywords: 'source proxy VPN WARP routing',
   })
@@ -602,6 +624,17 @@ export function buildAppSettings(): Setting[] {
       ['remote.url', 'HTTPS catalog URL'],
       ['remote.password', 'Sharing password'],
       ['remote.enabled', 'Connection enabled'],
+    ],
+  )
+  add(
+    {
+      route: routes.sources.remoteCatalogs.settings,
+      group: 'Sources / Remote catalogs / Settings / Automatic synchronization',
+      entity: 'remote',
+      reveal: ['Automatic synchronization'],
+      keywords: 'remote catalog catalogue distant sync import',
+    },
+    [
       ['remote.auto', 'Automatic synchronization'],
       ['remote.interval', 'Synchronization interval (minutes)'],
     ],

@@ -98,7 +98,12 @@ export function PaginationSettings() {
             help="Body pagination requires POST."
           />
           {strategy !== 'page' && strategy !== 'offset' && (
-            <JSONField path={['pagination', 'start']} label="Starting page or offset" integer />
+            <JSONField
+              path={['pagination', 'start']}
+              label="Starting page or offset"
+              integer
+              placeholder="0"
+            />
           )}
           {parameters
             .filter((field) => !field.active)
@@ -249,6 +254,8 @@ export function MappingSettings() {
         label="Field mappings"
         strings
         suggestions={fieldMappingSuggestions}
+        keyPlaceholder="Field name (e.g. title)"
+        valuePlaceholder="/name"
         help="Map catalog field names to pointers relative to each item, such as title → /name."
       />
     </FieldSection>
@@ -294,6 +301,7 @@ export function MappingSettings() {
         <StringArrayField
           path={['output', 'fields']}
           label="Output fields"
+          placeholder="title"
           help="Use field names or attributes.NAME selectors."
         />
       </OptionalSection>

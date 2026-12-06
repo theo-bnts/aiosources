@@ -21,6 +21,8 @@ func RuntimeFields(section string) map[string]RuntimeField {
 		return map[string]RuntimeField{"metadata_seconds": {60, 5, 600}, "debrid_seconds": {60, 5, 600}, "inventory_seconds": {600, 30, 3600}}
 	case "connections":
 		return map[string]RuntimeField{"stremio_seconds": {5, 1, 300}, "torznab_seconds": {5, 1, 300}, "catalog_seconds": {5, 1, 300}}
+	case "stremio":
+		return map[string]RuntimeField{"max_cached": {10, 0, 10000}}
 	case "history":
 		return map[string]RuntimeField{"days": {7, 1, 3650}, "cleanup_seconds": {30, 5, 3600}, "batch_size": {5000, 100, 20000}, "pass_seconds": {10, 1, 60}}
 	case "identification":
@@ -88,7 +90,7 @@ func (s RuntimeSection) Valid(section string) bool {
 }
 
 func RuntimeSections() []string {
-	return []string{"debrid", "outgoing", "connections", "history", "identification", "matching", "metadata", "metadata_retries", "source_retries", "debrid_retries", "downloads", "security", "trusted_security", "payloads"}
+	return []string{"debrid", "outgoing", "connections", "stremio", "history", "identification", "matching", "metadata", "metadata_retries", "source_retries", "debrid_retries", "downloads", "security", "trusted_security", "payloads"}
 }
 
 type MatchingPolicy struct {
