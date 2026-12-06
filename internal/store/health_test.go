@@ -19,3 +19,28 @@ func TestStorageMeasurementDoesNotTakeCollectionLeases(t *testing.T) {
 		t.Fatalf("storage measurement traversed collection data or lost its scope: %v", err)
 	}
 }
+
+func TestSourceStorageRelationsExcludeRuntimeSettings(t *testing.T) {
+	ctx, _, db := activityDatabase(t)
+	var matched []string
+	rows, err := db.pool.Query(ctx, `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+ WHERE n.nspname='aiosources' AND c.relkind='r' AND c.relname IN ('runtime_settings','run_progress_identities','run_scope_memberships')
+ AND `+sourceStorageRelations+` ORDER BY c.relname`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err = rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		matched = append(matched, name)
+	}
+	if err = rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(matched) != 2 || matched[0] != "run_progress_identities" || matched[1] != "run_scope_memberships" {
+		t.Fatalf("unexpected source storage relation match: %v", matched)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -675,5 +676,81 @@ func TestHistoryRetentionExpiresSupersededFailedFullStagingAndDiscardPreparation
 	}
 	if firstStaged != 0 || secondStaged != 1 {
 		t.Fatalf("stacked failed Full cleanup unexpected: first=%d second=%d", firstStaged, secondStaged)
+	}
+}
+
+func explainText(t *testing.T, ctx context.Context, db *Store, query string, args ...any) string {
+	t.Helper()
+	rows, err := db.pool.Query(ctx, "EXPLAIN "+query, args...)
+	if err != nil {
+		t.Fatalf("EXPLAIN failed: %v\nquery: %s", err, query)
+	}
+	defer rows.Close()
+	var lines []string
+	for rows.Next() {
+		var line string
+		if err = rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		lines = append(lines, line)
+	}
+	if err = rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func TestHistoryRetentionAvoidsSeqScanWithSingleRunStatistics(t *testing.T) {
+	ctx, _, db := activityDatabase(t)
+	if _, err := db.pool.Exec(ctx, `
+INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config,created_at,finished_at)
+SELECT 'failed-'||lpad(i::text,4,'0'),'p1','P1','full','failed','r1','{"url":"https://example.test"}'::jsonb,
+ now()-interval '20 days'+(i||' minutes')::interval,now()-interval '19 days'+(i||' minutes')::interval
+FROM generate_series(1,40) i;
+INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config,created_at,finished_at)
+SELECT 'ok-'||lpad(i::text,4,'0'),'p2','P2','incremental','succeeded','r1','{"url":"https://example.test"}'::jsonb,
+ now()-interval '2 days'+(i||' minutes')::interval,now()-interval '2 days'+((i+1)||' minutes')::interval
+FROM generate_series(1,200) i;
+INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config,created_at,finished_at)
+VALUES('paused-only','p3','P3','full','paused','r1','{"url":"https://example.test"}'::jsonb,now()-interval '15 days',now()-interval '15 days');
+INSERT INTO aiosources.staged_torrents(run_id,provider_id,source_id,fields)
+SELECT 'paused-only','p3','s-'||i,jsonb_build_object('title',repeat('x',300))
+FROM generate_series(1,4000) i;
+INSERT INTO aiosources.run_scope_memberships(run_id,scope_id,source_id)
+SELECT 'failed-0001','scope_1','m-'||i
+FROM generate_series(1,4000) i;`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `VACUUM ANALYZE aiosources.runs,aiosources.staged_torrents,aiosources.run_catalog_entities,aiosources.run_scope_memberships`); err != nil {
+		t.Fatal(err)
+	}
+
+	if plan := explainText(t, ctx, db, distinctPreparedRunIDsSQL()); strings.Contains(plan, "Seq Scan on staged_torrents") {
+		t.Fatalf("distinctPreparedRunIDs fell back to Seq Scan on staged_torrents:\n%s", plan)
+	}
+	scopeTable := runWorkTable{name: "run_scope_memberships", orderBy: "w.source_id"}
+	if plan := explainText(t, ctx, db, deleteLegacySucceededWorkBatchSQL(scopeTable, ""), historyBatchSize); strings.Contains(plan, "Seq Scan on run_scope_memberships") {
+		t.Fatalf("legacy succeeded drain fell back to Seq Scan on run_scope_memberships:\n%s", plan)
+	}
+	if plan := explainText(t, ctx, db, deleteRunWorkBatchForIDsSQL(scopeTable), []string{"failed-0001"}, historyBatchSize); strings.Contains(plan, "Seq Scan on run_scope_memberships") {
+		t.Fatalf("expired work-state drain fell back to Seq Scan on run_scope_memberships:\n%s", plan)
+	}
+
+	// Ensure run_catalog_entities is also tracked by distinctPreparedRunIDs and superseded cleanup.
+	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.run_catalog_entities(run_id,kind,identity,data) VALUES('failed-0002','torrent','id-1','{}'::jsonb)`); err != nil {
+		t.Fatal(err)
+	}
+	drainHistory(t, ctx, db)
+
+	var pausedStaged, expiredFailed, entityLeft, scopeLeft int
+	if err := db.pool.QueryRow(ctx, `SELECT
+ (SELECT count(*) FROM aiosources.staged_torrents WHERE run_id='paused-only'),
+ (SELECT count(*) FROM aiosources.runs WHERE id LIKE 'failed-%'),
+ (SELECT count(*) FROM aiosources.run_catalog_entities),
+ (SELECT count(*) FROM aiosources.run_scope_memberships)`).Scan(&pausedStaged, &expiredFailed, &entityLeft, &scopeLeft); err != nil {
+		t.Fatal(err)
+	}
+	if pausedStaged != 4000 || expiredFailed != 0 || entityLeft != 0 || scopeLeft != 0 {
+		t.Fatalf("unexpected post-prune counts: pausedStaged=%d expiredFailed=%d entityLeft=%d scopeLeft=%d", pausedStaged, expiredFailed, entityLeft, scopeLeft)
 	}
 }
