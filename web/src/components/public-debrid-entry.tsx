@@ -1,67 +1,70 @@
-import { serviceNames } from '@/lib/debrid'
-import { usePublicCredential } from '@/lib/public-credentials'
+import { useState } from 'react'
+import { forgetPublicCredential, usePublicCredential } from '@/lib/public-credentials'
 import {
-  PublicAnnounceFields,
+  hasVisitorPersonalAnnounces,
   hasVisitorPersonalDebrid,
   type PublicInfo,
 } from '@/components/public-connection-fields'
-import { PublicCredentialsForm } from '@/components/public-credentials-form'
-import { Badge } from '@/components/ui/badge'
-import { InfoTip } from '@/components/ui/info-tip'
+import {
+  VisitorDebridSettingsCard,
+  VisitorPrivatePlaybackCard,
+} from '@/components/public-credentials-form'
 
 export function PublicDebridEntry({ info }: { info: PublicInfo }) {
   const saved = usePublicCredential(info.credential_scope)
+  const [savingScope, setSavingScope] = useState<'debrid' | 'trackers' | null>(null)
+  const [resetNonce, setResetNonce] = useState(0)
   const showDebridKeys = hasVisitorPersonalDebrid(info)
-  const privateSources = info.private_sources ?? []
+  const showAnnounces = hasVisitorPersonalAnnounces(info)
+  const privateSources = showAnnounces ? (info.private_sources ?? []) : []
   const connectedServices = saved?.services ?? []
   const savedAnnounces = saved?.announces ?? []
+  const showForgetInDebrid = Boolean(
+    saved &&
+    showDebridKeys &&
+    (connectedServices.length > 0 || !showAnnounces || savedAnnounces.length === 0),
+  )
+  const showForgetInAnnounces = Boolean(saved && showAnnounces && !showForgetInDebrid)
+  const busy = savingScope !== null
+
+  const handleForget = () => {
+    forgetPublicCredential(undefined, info.credential_scope)
+    setResetNonce((count) => count + 1)
+  }
+
   return (
     <div className="page">
-      <section className="section-card">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <h2 className="section-title">
-              {showDebridKeys ? 'Debrid settings' : 'Private source playback'}
-            </h2>
-            <InfoTip label={showDebridKeys ? 'Debrid settings' : 'Private source playback'}>
-              <p>
-                {showDebridKeys
-                  ? 'Personal service keys and optional private announce URLs are encrypted and stored only on this browser, then reused across Trending, Search, Stremio and Torznab.'
-                  : 'Personal announce URLs are encrypted and stored only on this browser, then reused across Trending, Search, Stremio and Torznab.'}
-              </p>
-              {showDebridKeys && (
-                <p>
-                  Request history retains media, results and errors for the instance’s configured
-                  retention period without identifying you.
-                </p>
-              )}
-            </InfoTip>
-          </div>
-          {(connectedServices.length > 0 || savedAnnounces.length > 0) && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {connectedServices.map((id) => (
-                <Badge key={id} variant="success">
-                  {serviceNames[id] ?? id}
-                </Badge>
-              ))}
-              {savedAnnounces.length > 0 && (
-                <Badge variant="outline">
-                  {savedAnnounces.length} private{' '}
-                  {savedAnnounces.length === 1 ? 'announce' : 'announces'}
-                </Badge>
-              )}
-            </div>
-          )}
-        </div>
-        <PublicCredentialsForm info={info} connection="search" submitLabel="Save">
-          <PublicAnnounceFields
-            sources={privateSources}
-            pending={false}
-            scope={info.credential_scope}
-            showHeading={showDebridKeys}
-          />
-        </PublicCredentialsForm>
-      </section>
+      {showDebridKeys && (
+        <VisitorDebridSettingsCard
+          info={info}
+          saving={savingScope === 'debrid'}
+          busy={busy}
+          showForget={showForgetInDebrid}
+          resetNonce={resetNonce}
+          onPendingChange={(pending) =>
+            setSavingScope((current) =>
+              pending ? 'debrid' : current === 'debrid' ? null : current,
+            )
+          }
+          onForget={handleForget}
+        />
+      )}
+      {showAnnounces && (
+        <VisitorPrivatePlaybackCard
+          info={info}
+          sources={privateSources}
+          saving={savingScope === 'trackers'}
+          busy={busy}
+          showForget={showForgetInAnnounces}
+          resetNonce={resetNonce}
+          onPendingChange={(pending) =>
+            setSavingScope((current) =>
+              pending ? 'trackers' : current === 'trackers' ? null : current,
+            )
+          }
+          onForget={handleForget}
+        />
+      )}
     </div>
   )
 }

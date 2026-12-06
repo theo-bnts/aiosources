@@ -29,6 +29,7 @@ import { InstallationFilters } from '@/components/installation-filters'
 import { LanguageFilter } from '@/components/language-filter'
 import { ResultSorting } from '@/components/result-controls'
 import { Button } from '@/components/ui/button'
+import { InfoTip } from '@/components/ui/info-tip'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
@@ -158,13 +159,14 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
           showSources={Boolean(info.sources)}
         />
         <form
+          aria-label="Create installation link"
           className="space-y-5"
           onSubmit={(event) => {
             event.preventDefault()
             void create()
           }}
         >
-          <fieldset disabled={pending} className="space-y-5">
+          <fieldset disabled={pending} className="min-w-0 space-y-5">
             <InstallationFilters
               value={installationOptions}
               onChange={(next) => {
@@ -234,13 +236,15 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
       </section>
       {manifest && !manifestError && (
         <section className="section-card">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h2 className="section-title">Connect your client</h2>
+            <InfoTip label="Connect your client">
+              Install this manifest in Stremio or AIOStreams. This encrypted link gives access to
+              your service configuration. Keep it private.
+            </InfoTip>
+          </div>
           <div className="field">
-            <Label
-              htmlFor="public-manifest"
-              help="This encrypted link gives access to your service configuration. Keep it private."
-            >
-              Manifest URL
-            </Label>
+            <Label htmlFor="public-manifest">Manifest URL</Label>
             <Input
               id="public-manifest"
               value={manifest}
@@ -249,9 +253,10 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
               autoComplete="off"
               spellCheck={false}
               readOnly
+              className="font-mono text-xs"
             />
           </div>
-          <div className="flex flex-wrap gap-3">
+          <div className="toolbar items-start">
             <CopyButton
               value={manifest}
               label="Copy manifest URL"

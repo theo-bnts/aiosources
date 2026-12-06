@@ -42,8 +42,22 @@ test('visitor announce fields are opt-in, use source names and clear personal in
     if (url.origin !== server.origin) return route.abort('blockedbyclient')
     if (url.pathname === '/api/public/credentials') {
       submissions++
+      if (submissions === 1) {
+        expect(route.request().postDataJSON()).toEqual({
+          services: { torbox: 'synthetic-visitor-key' },
+        })
+        return route.fulfill({
+          json: {
+            credential: 'synthetic-browser-credential-without-personal-data-step1',
+            services: ['torbox'],
+            announces: [],
+            manifest_url: '',
+          },
+        })
+      }
       expect(route.request().postDataJSON()).toEqual({
-        services: { torbox: 'synthetic-visitor-key' },
+        services: {},
+        credential: 'synthetic-browser-credential-without-personal-data-step1',
         announces: { 'private-example': ownAnnounce },
       })
       return route.fulfill({
@@ -82,20 +96,33 @@ test('visitor announce fields are opt-in, use source names and clear personal in
       0,
     )
     await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
+    const debridForm = visitor.getByRole('form', { name: 'Debrid configuration', exact: true })
+    const playbackForm = visitor.getByRole('form', { name: 'Private source playback', exact: true })
     await expect(
-      visitor.getByRole('heading', { name: 'Private source playback', exact: true }),
+      debridForm.getByRole('heading', { name: 'Debrid settings', exact: true, level: 2 }),
     ).toBeVisible()
+    await expect(
+      playbackForm.getByRole('heading', { name: 'Private source playback', exact: true, level: 2 }),
+    ).toBeVisible()
+    await expect(visitor.locator('section.section-card')).toHaveCount(2)
     await expect(visitor.locator('summary', { hasText: 'Private source playback' })).toHaveCount(0)
-    const announce = visitor.getByLabel('Example Library announce URL', { exact: true })
+    await expect(debridForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    await expect(playbackForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    const announce = playbackForm.getByLabel('Example Library announce URL', { exact: true })
     await expect(announce).toBeVisible()
     await expect(announce).toHaveAttribute('type', 'password')
     await expect(announce).toHaveAttribute('autocomplete', 'off')
-    await visitor.getByLabel('TorBox API key', { exact: true }).fill('synthetic-visitor-key')
+    await debridForm.getByLabel('TorBox API key', { exact: true }).fill('synthetic-visitor-key')
     await announce.fill(ownAnnounce)
-    await visitor.getByRole('button', { name: 'Save', exact: true }).click()
+    await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(debridForm.getByLabel('TorBox API key', { exact: true })).toHaveValue('')
+    await expect(debridForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    // Saving debrid keys must preserve the unsaved draft in Private source playback.
+    await expect(announce).toHaveValue(ownAnnounce)
+    await playbackForm.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(announce).toHaveValue('')
-    await expect(visitor.getByLabel('TorBox API key', { exact: true })).toHaveValue('')
-    expect(submissions).toBe(1)
+    await expect(playbackForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    expect(submissions).toBe(2)
     await visitor
       .getByRole('navigation', { name: 'Main navigation' })
       .getByRole('link', { name: 'Stremio', exact: true })

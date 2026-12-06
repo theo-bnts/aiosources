@@ -288,6 +288,7 @@ export function buildSourceAndVisitorSettings(): Setting[] {
       group: 'Debrid',
       public: 'debrid',
       debridService: p.id,
+      keywords: 'credential token cle',
     })
   }
   settings.push({
@@ -365,8 +366,8 @@ export function buildSourceAndVisitorSettings(): Setting[] {
           `visitor.${area}.sorting`,
           'Sort by',
           area === 'stremio'
-            ? 'cached language size publication age name ascending descending priority'
-            : 'cached size publication age name ascending descending priority',
+            ? 'cached language size publication age name source ascending descending priority'
+            : 'cached size publication age name source ascending descending priority',
         ],
         [`visitor.${area}.sorting-secondary`, 'Then by (2)'],
         [`visitor.${area}.sorting-third`, 'Then by (3)'],
