@@ -10,13 +10,6 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
-// Optional filters narrow standalone Metadata runs by source category and/or
-// current identification status, frozen on the run for pause/resume safety.
-const metadataFiltersSchema = `
-ALTER TABLE aiosources.runs ADD COLUMN metadata_filters JSONB
- CHECK (metadata_filters IS NULL OR (mode='metadata' AND metadata_parent_run_id IS NULL AND jsonb_typeof(metadata_filters)='object'));
-`
-
 // MetadataCandidates walks published native identities, not listing pages or
 // hash groups. A committed keyset cursor remains useful even for skipped rows
 // whose metadata stays absent. Empty arrays/objects and false are known values.

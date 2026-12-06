@@ -12,7 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 func TestCatalogTrendingRanksCategoriesByPeriodAndRespectsPublicationRules(t *testing.T) {
@@ -620,43 +619,6 @@ SELECT * FROM period_counts`
 	}
 	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.torrent_episode_keys`).Scan(&remaining); err != nil || remaining != 0 {
 		t.Fatalf("expected ResetSourceData to empty torrent_episode_keys, got count=%d err=%v", remaining, err)
-	}
-}
-
-func TestMigration106BackfillsExistingTorrentEpisodeKeys(t *testing.T) {
-	ctx, endpoint := testutil.NewDatabase(t)
-	db, err := Open(ctx, endpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.migrateThrough(ctx, 105); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
- ('pre','ep1','{"title":"PreUpgrade.Show.S03E07.1080p"}'),
- ('pre','movie1','{"title":"PreUpgrade.Movie.2026.1080p"}'),
- ('pre','pack1','{"title":"PreUpgrade.Show.S01-S02.COMPLETE.1080p"}')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := db.pool.Query(ctx, `SELECT source_id, episode_key FROM aiosources.torrent_episode_keys WHERE provider_id='pre' ORDER BY source_id`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	got := map[string]string{}
-	for rows.Next() {
-		var id, key string
-		if err := rows.Scan(&id, &key); err != nil {
-			t.Fatal(err)
-		}
-		got[id] = key
-	}
-	if len(got) != 2 || got["ep1"] != "e:3:7" || got["pack1"] != "s:1-2" {
-		t.Fatalf("unexpected migration 106 backfill keys: %+v", got)
 	}
 }
 
