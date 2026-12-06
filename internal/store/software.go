@@ -16,17 +16,26 @@ import (
 // SoftwareSyncMeta records checkpoints updated when a Software catalog sync
 // finishes cleanly.
 type SoftwareSyncMeta struct {
-	NVDSnapshot       string
-	NVDSnapshotSHA256 string
-	NVDSnapshotAt     *time.Time
-	NVDChangesThrough *time.Time
-	WinGetETag        string
-	WinGetSyncedAt    *time.Time
-	HomebrewETag      string
-	HomebrewSyncedAt  *time.Time
-	IconsETag         string
-	IconsSyncedAt     *time.Time
-	FullImport        bool
+	NVDSnapshot           string
+	NVDSnapshotSHA256     string
+	NVDSnapshotAt         *time.Time
+	NVDChangesThrough     *time.Time
+	WinGetETag            string
+	WinGetSyncedAt        *time.Time
+	HomebrewETag          string
+	HomebrewSyncedAt      *time.Time
+	WinGetIconsETag       string
+	WinGetIconsSyncedAt   *time.Time
+	CaskFlowIconsETag     string
+	CaskFlowIconsSyncedAt *time.Time
+	FullImport            bool
+}
+
+// StoredSoftwareIcon holds the cached source hash and validated icon reference
+// for one staged software icon provider entry.
+type StoredSoftwareIcon struct {
+	SourceHash string
+	IconRef    string
 }
 
 func SoftwareSelection(c model.AIOConfig) software.ImportSelection {
@@ -49,16 +58,20 @@ func SoftwareSelectionKey(c model.AIOConfig) string {
 
 func (s *Store) SoftwareStatus(ctx context.Context) (model.SoftwareStatus, error) {
 	var v model.SoftwareStatus
-	err := s.pool.QueryRow(ctx, `SELECT complete,works,nvd_entries,winget_entries,homebrew_entries,icons,icons_indexed,
+	err := s.pool.QueryRow(ctx, `SELECT complete,works,nvd_entries,winget_entries,homebrew_entries,
+ icons,icons_indexed,winget_icons_indexed,caskflow_icons_indexed,
  imported,position,filtered,skipped,phase,selection,generation,
  nvd_snapshot,nvd_snapshot_sha256,nvd_snapshot_at,nvd_changes_through,
- winget_etag,winget_synced_at,homebrew_etag,homebrew_synced_at,icons_etag,icons_synced_at,
+ winget_etag,winget_synced_at,homebrew_etag,homebrew_synced_at,
+ icons_etag,icons_synced_at,winget_icons_etag,winget_icons_synced_at,caskflow_icons_etag,caskflow_icons_synced_at,
  last_import,last_sync,needs_full_import,recovery_reason,retry_at,error
  FROM aiosources.sw_sync_state WHERE singleton`).Scan(
-		&v.Complete, &v.Works, &v.NVDEntries, &v.WinGetEntries, &v.HomebrewEntries, &v.Icons, &v.IconsIndexed,
+		&v.Complete, &v.Works, &v.NVDEntries, &v.WinGetEntries, &v.HomebrewEntries,
+		&v.Icons, &v.IconsIndexed, &v.WinGetIconsIndexed, &v.CaskFlowIconsIndexed,
 		&v.Imported, &v.Position, &v.Filtered, &v.Skipped, &v.Phase, &v.Selection, &v.Generation,
 		&v.NVDSnapshot, &v.NVDSnapshotSHA256, &v.NVDSnapshotAt, &v.NVDChangesThrough,
-		&v.WinGetETag, &v.WinGetSyncedAt, &v.HomebrewETag, &v.HomebrewSyncedAt, &v.IconsETag, &v.IconsSyncedAt,
+		&v.WinGetETag, &v.WinGetSyncedAt, &v.HomebrewETag, &v.HomebrewSyncedAt,
+		&v.IconsETag, &v.IconsSyncedAt, &v.WinGetIconsETag, &v.WinGetIconsSyncedAt, &v.CaskFlowIconsETag, &v.CaskFlowIconsSyncedAt,
 		&v.LastImport, &v.LastSync, &v.NeedsFullImport, &v.RecoveryReason, &v.RetryAt, &v.Error,
 	)
 	return v, databaseError("read software information status", err)
@@ -100,12 +113,18 @@ func (s *Store) TouchSoftwareCheck(ctx context.Context, meta SoftwareSyncMeta) e
  nvd_snapshot_sha256=CASE WHEN $2<>'' THEN $2 ELSE nvd_snapshot_sha256 END,
  nvd_snapshot_at=COALESCE($3,nvd_snapshot_at),
  nvd_changes_through=COALESCE($4,nvd_changes_through),
+ winget_icons_etag=CASE WHEN $6::timestamptz IS NOT NULL THEN $5 ELSE winget_icons_etag END,
+ winget_icons_synced_at=COALESCE($6,winget_icons_synced_at),
+ caskflow_icons_etag=CASE WHEN $8::timestamptz IS NOT NULL THEN $7 ELSE caskflow_icons_etag END,
+ caskflow_icons_synced_at=COALESCE($8,caskflow_icons_synced_at),
+ icons_synced_at=GREATEST(COALESCE($6,winget_icons_synced_at),COALESCE($8,caskflow_icons_synced_at)),
  recovery_reason='',
  checked_at=now(),
  error='',
  retry_at=NULL
  WHERE singleton`,
-		meta.NVDSnapshot, meta.NVDSnapshotSHA256, meta.NVDSnapshotAt, meta.NVDChangesThrough)
+		meta.NVDSnapshot, meta.NVDSnapshotSHA256, meta.NVDSnapshotAt, meta.NVDChangesThrough,
+		meta.WinGetIconsETag, meta.WinGetIconsSyncedAt, meta.CaskFlowIconsETag, meta.CaskFlowIconsSyncedAt)
 	return databaseError("record software check time", err)
 }
 
@@ -238,9 +257,16 @@ func (s *Store) PruneSoftwareSourceEntries(ctx context.Context, source string, g
 	return databaseError("prune software source entries", err)
 }
 
-// SaveSoftwareIcons replaces the lightweight selfh.st/icons metadata index
-// atomically (zero remote image bytes are ever downloaded or stored).
-func (s *Store) SaveSoftwareIcons(ctx context.Context, generation int64, icons []software.IconEntry, skipped int64) error {
+const updateSoftwareIconCountsSQL = `UPDATE aiosources.sw_sync_state SET
+ winget_icons_indexed=(SELECT count(*) FROM aiosources.sw_icons WHERE provider='winget' AND icon_ref<>''),
+ caskflow_icons_indexed=(SELECT count(*) FROM aiosources.sw_icons WHERE provider='caskflow' AND icon_ref<>''),
+ icons_indexed=(SELECT count(*) FROM aiosources.sw_icons WHERE icon_ref<>''),
+ skipped=skipped+$1
+ WHERE singleton`
+
+// SaveSoftwareProviderIcons atomically replaces one provider's remote icon
+// metadata index (zero remote image bytes are ever downloaded or stored).
+func (s *Store) SaveSoftwareProviderIcons(ctx context.Context, provider string, generation int64, icons []software.IconEntry, skipped int64) error {
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
 		return databaseError("begin software icons save", err)
@@ -250,24 +276,113 @@ func (s *Store) SaveSoftwareIcons(ctx context.Context, generation int64, icons [
 	if len(icons) > 0 {
 		batch := &pgx.Batch{}
 		for _, ic := range icons {
-			batch.Queue(`INSERT INTO aiosources.sw_icons(reference,name,normalized,sw_seen) VALUES($1,$2,$3,$4)
- ON CONFLICT(reference) DO UPDATE SET name=EXCLUDED.name,normalized=EXCLUDED.normalized,sw_seen=EXCLUDED.sw_seen`,
-				ic.Reference, ic.Name, ic.Normalized, generation)
+			batch.Queue(`INSERT INTO aiosources.sw_icons(provider,external_id,icon_ref,source_hash,sw_seen) VALUES($1,$2,$3,$4,$5)
+ ON CONFLICT(provider,external_id) DO UPDATE SET icon_ref=EXCLUDED.icon_ref,source_hash=EXCLUDED.source_hash,sw_seen=EXCLUDED.sw_seen`,
+				provider, strings.ToLower(strings.TrimSpace(ic.ExternalID)), ic.IconRef, ic.SourceHash, generation)
 		}
 		if err = execBatch(ctx, tx, batch, "save software icons"); err != nil {
 			return err
 		}
 	}
-	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.sw_icons WHERE sw_seen<$1`, generation); err != nil {
+	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.sw_icons WHERE provider=$1 AND sw_seen<$2`, provider, generation); err != nil {
 		return databaseError("prune stale software icons", err)
 	}
-	if _, err = tx.Exec(ctx, `UPDATE aiosources.sw_sync_state SET icons_indexed=(SELECT count(*) FROM aiosources.sw_icons),skipped=skipped+$1 WHERE singleton`, skipped); err != nil {
+	if _, err = tx.Exec(ctx, updateSoftwareIconCountsSQL, skipped); err != nil {
 		return databaseError("update software icons count", err)
 	}
 	return databaseError("commit software icons", tx.Commit(ctx))
 }
 
-// ClearSoftwareIcons drops the remote icon metadata index when disabled.
+// LoadSoftwareIconHashes reads previously scanned source hashes and validated
+// icon references for one provider so incremental syncs skip unchanged entries.
+func (s *Store) LoadSoftwareIconHashes(ctx context.Context, provider string) (map[string]StoredSoftwareIcon, error) {
+	rows, err := s.workerPool().Query(ctx, `SELECT external_id,source_hash,icon_ref FROM aiosources.sw_icons WHERE provider=$1`, provider)
+	if err != nil {
+		return nil, databaseError("load software icon hashes", err)
+	}
+	defer rows.Close()
+	out := make(map[string]StoredSoftwareIcon)
+	for rows.Next() {
+		var id, hash, ref string
+		if err = rows.Scan(&id, &hash, &ref); err != nil {
+			return nil, databaseError("scan software icon hash", err)
+		}
+		out[id] = StoredSoftwareIcon{SourceHash: hash, IconRef: ref}
+	}
+	return out, databaseError("read software icon hashes", rows.Err())
+}
+
+// TouchSoftwareIcons marks unchanged provider icon rows as seen in the current
+// generation so subsequent pruning retains them.
+func (s *Store) TouchSoftwareIcons(ctx context.Context, provider string, generation int64, externalIDs []string) error {
+	const chunkSize = 2000
+	for start := 0; start < len(externalIDs); start += chunkSize {
+		chunk := externalIDs[start:min(start+chunkSize, len(externalIDs))]
+		if _, err := s.workerPool().Exec(ctx, `UPDATE aiosources.sw_icons SET sw_seen=$1 WHERE provider=$2 AND external_id=ANY($3::text[])`,
+			generation, provider, chunk); err != nil {
+			return databaseError("touch software icons", err)
+		}
+	}
+	return nil
+}
+
+// SaveSoftwareIconBatch persists one resumable batch of scanned icon entries.
+// When a newly scanned manifest version lacks an icon (empty IconRef), any
+// previously resolved IconRef for that package is preserved.
+func (s *Store) SaveSoftwareIconBatch(ctx context.Context, generation int64, icons []software.IconEntry, readCount, skipped int64) error {
+	tx, err := s.workerPool().Begin(ctx)
+	if err != nil {
+		return databaseError("begin software icon batch", err)
+	}
+	defer rollback(tx)
+
+	if len(icons) > 0 {
+		batch := &pgx.Batch{}
+		for _, ic := range icons {
+			batch.Queue(`INSERT INTO aiosources.sw_icons(provider,external_id,icon_ref,source_hash,sw_seen) VALUES($1,$2,$3,$4,$5)
+ ON CONFLICT(provider,external_id) DO UPDATE SET
+  icon_ref=COALESCE(NULLIF(EXCLUDED.icon_ref,''),aiosources.sw_icons.icon_ref),
+  source_hash=EXCLUDED.source_hash,
+  sw_seen=EXCLUDED.sw_seen`,
+				ic.Provider, strings.ToLower(strings.TrimSpace(ic.ExternalID)), ic.IconRef, ic.SourceHash, generation)
+		}
+		if err = execBatch(ctx, tx, batch, "save software icon batch"); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec(ctx, `UPDATE aiosources.sw_sync_state SET
+ winget_icons_indexed=(SELECT count(*) FROM aiosources.sw_icons WHERE provider='winget' AND icon_ref<>''),
+ caskflow_icons_indexed=(SELECT count(*) FROM aiosources.sw_icons WHERE provider='caskflow' AND icon_ref<>''),
+ icons_indexed=(SELECT count(*) FROM aiosources.sw_icons WHERE icon_ref<>''),
+ position=position+$1,
+ skipped=skipped+$2
+ WHERE singleton`, readCount, skipped); err != nil {
+		return databaseError("advance software icon progress", err)
+	}
+	return databaseError("commit software icon batch", tx.Commit(ctx))
+}
+
+// PruneSoftwareProviderIcons deletes rows for packages removed from a provider
+// index and returns how many pruned rows had a resolved icon reference.
+func (s *Store) PruneSoftwareProviderIcons(ctx context.Context, provider string, generation int64) (int64, error) {
+	tx, err := s.workerPool().Begin(ctx)
+	if err != nil {
+		return 0, databaseError("begin prune software icons", err)
+	}
+	defer rollback(tx)
+	var prunedWithIcon int64
+	if err = tx.QueryRow(ctx, `WITH removed AS (
+ DELETE FROM aiosources.sw_icons WHERE provider=$1 AND sw_seen<$2 RETURNING icon_ref
+) SELECT count(*) FROM removed WHERE icon_ref<>''`, provider, generation).Scan(&prunedWithIcon); err != nil {
+		return 0, databaseError("prune software icons", err)
+	}
+	if _, err = tx.Exec(ctx, updateSoftwareIconCountsSQL, int64(0)); err != nil {
+		return 0, databaseError("refresh software icon counts", err)
+	}
+	return prunedWithIcon, databaseError("commit prune software icons", tx.Commit(ctx))
+}
+
+// ClearSoftwareIcons drops all staged remote icon metadata when disabled.
 func (s *Store) ClearSoftwareIcons(ctx context.Context) error {
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
@@ -277,14 +392,19 @@ func (s *Store) ClearSoftwareIcons(ctx context.Context) error {
 	if _, err = tx.Exec(ctx, `TRUNCATE aiosources.sw_icons`); err != nil {
 		return databaseError("clear software icons", err)
 	}
-	if _, err = tx.Exec(ctx, `UPDATE aiosources.sw_sync_state SET icons_indexed=0,icons_etag='',icons_synced_at=NULL WHERE singleton`); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE aiosources.sw_sync_state SET
+ icons_indexed=0,winget_icons_indexed=0,caskflow_icons_indexed=0,
+ icons_etag='',icons_synced_at=NULL,
+ winget_icons_etag='',winget_icons_synced_at=NULL,
+ caskflow_icons_etag='',caskflow_icons_synced_at=NULL
+ WHERE singleton`); err != nil {
 		return databaseError("reset software icon state", err)
 	}
 	return databaseError("commit clear software icons", tx.Commit(ctx))
 }
 
-// LoadSoftwareStaging reads staged source entries and optional selfh.st icons
-// for deterministic merging and projection.
+// LoadSoftwareStaging reads staged source entries and optional WinGet/CaskFlow
+// icon references for deterministic merging and projection.
 func (s *Store) LoadSoftwareStaging(ctx context.Context, includeNVD, includeIcons bool) ([]software.SourceEntry, []software.IconEntry, error) {
 	query := `SELECT source,external_id,part,name,vendor,vendor_norm,product_norm,description,license,latest_version,homepage_key,platforms,tags,languages,aliases,is_plugin,last_modified_at
  FROM aiosources.sw_source_entries`
@@ -316,13 +436,13 @@ func (s *Store) LoadSoftwareStaging(ctx context.Context, includeNVD, includeIcon
 
 	var icons []software.IconEntry
 	if includeIcons {
-		iconRows, err := s.workerPool().Query(ctx, `SELECT reference,name,normalized FROM aiosources.sw_icons ORDER BY reference`)
+		iconRows, err := s.workerPool().Query(ctx, `SELECT provider,external_id,icon_ref,source_hash FROM aiosources.sw_icons WHERE icon_ref<>'' ORDER BY provider,external_id`)
 		if err != nil {
 			return nil, nil, databaseError("load software icons", err)
 		}
 		for iconRows.Next() {
 			var ic software.IconEntry
-			if err = iconRows.Scan(&ic.Reference, &ic.Name, &ic.Normalized); err != nil {
+			if err = iconRows.Scan(&ic.Provider, &ic.ExternalID, &ic.IconRef, &ic.SourceHash); err != nil {
 				iconRows.Close()
 				return nil, nil, databaseError("scan software icon", err)
 			}
@@ -591,7 +711,9 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
  winget_entries=(SELECT count(*) FROM aiosources.sw_source_entries WHERE source='winget'),
  homebrew_entries=(SELECT count(*) FROM aiosources.sw_source_entries WHERE source='homebrew'),
  icons=(SELECT count(*) FROM aiosources.aio_works WHERE media_type='software' AND software_key<>'' AND poster_path<>''),
- icons_indexed=(SELECT count(*) FROM aiosources.sw_icons),
+ winget_icons_indexed=(SELECT count(*) FROM aiosources.sw_icons WHERE provider='winget' AND icon_ref<>''),
+ caskflow_icons_indexed=(SELECT count(*) FROM aiosources.sw_icons WHERE provider='caskflow' AND icon_ref<>''),
+ icons_indexed=(SELECT count(*) FROM aiosources.sw_icons WHERE icon_ref<>''),
  nvd_snapshot=CASE WHEN $1<>'' THEN $1 ELSE nvd_snapshot END,
  nvd_snapshot_sha256=CASE WHEN $2<>'' THEN $2 ELSE nvd_snapshot_sha256 END,
  nvd_snapshot_at=COALESCE($3,nvd_snapshot_at),
@@ -600,19 +722,24 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
  winget_synced_at=COALESCE($6,winget_synced_at),
  homebrew_etag=CASE WHEN $8::timestamptz IS NOT NULL THEN $7 ELSE homebrew_etag END,
  homebrew_synced_at=COALESCE($8,homebrew_synced_at),
- icons_etag=CASE WHEN $10::timestamptz IS NOT NULL THEN $9 ELSE icons_etag END,
- icons_synced_at=COALESCE($10,icons_synced_at),
- last_import=CASE WHEN $11::boolean OR last_import IS NULL THEN now() ELSE last_import END,
+ winget_icons_etag=CASE WHEN $10::timestamptz IS NOT NULL THEN $9 ELSE winget_icons_etag END,
+ winget_icons_synced_at=COALESCE($10,winget_icons_synced_at),
+ caskflow_icons_etag=CASE WHEN $12::timestamptz IS NOT NULL THEN $11 ELSE caskflow_icons_etag END,
+ caskflow_icons_synced_at=COALESCE($12,caskflow_icons_synced_at),
+ icons_etag='',
+ icons_synced_at=GREATEST(COALESCE($10,winget_icons_synced_at),COALESCE($12,caskflow_icons_synced_at)),
+ last_import=CASE WHEN $13::boolean OR last_import IS NULL THEN now() ELSE last_import END,
  last_sync=now(),
  needs_full_import=FALSE,
  recovery_reason='',
  retry_at=NULL,
  checked_at=now(),
  error=''
- WHERE singleton AND selection=$12 AND generation=$13`,
+ WHERE singleton AND selection=$14 AND generation=$15`,
 		meta.NVDSnapshot, meta.NVDSnapshotSHA256, meta.NVDSnapshotAt, meta.NVDChangesThrough,
 		meta.WinGetETag, meta.WinGetSyncedAt, meta.HomebrewETag, meta.HomebrewSyncedAt,
-		meta.IconsETag, meta.IconsSyncedAt, meta.FullImport, sel.Key(), generation)
+		meta.WinGetIconsETag, meta.WinGetIconsSyncedAt, meta.CaskFlowIconsETag, meta.CaskFlowIconsSyncedAt,
+		meta.FullImport, sel.Key(), generation)
 	if err != nil {
 		return databaseError("complete software catalog sync", err)
 	}

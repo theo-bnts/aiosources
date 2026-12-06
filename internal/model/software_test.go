@@ -2,26 +2,47 @@ package model
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
 func TestSoftwareCoverURLStrictValidation(t *testing.T) {
-	if got := CoverURL("software", "visual-studio-code", 0); got != "https://cdn.jsdelivr.net/gh/selfhst/icons@main/png/visual-studio-code.png" {
-		t.Fatalf("unexpected valid software icon URL: %q", got)
+	if got := CoverURL("software", "caskflow:visual-studio-code", 0); got != "https://raw.githubusercontent.com/alielsokary/CaskFlow/icons/visual-studio-code.png" {
+		t.Fatalf("unexpected valid CaskFlow icon URL: %q", got)
 	}
-	if got := CoverURL("software", "7-zip", 0); got != "https://cdn.jsdelivr.net/gh/selfhst/icons@main/png/7-zip.png" {
-		t.Fatalf("unexpected numeric-prefixed software icon URL: %q", got)
+	if got := CoverURL("software", "caskflow:4k-video-downloader+", 0); got != "https://raw.githubusercontent.com/alielsokary/CaskFlow/icons/4k-video-downloader+.png" {
+		t.Fatalf("unexpected CaskFlow plus-token icon URL: %q", got)
+	}
+	if got := CoverURL("software", "caskflow:1password@7", 0); got != "https://raw.githubusercontent.com/alielsokary/CaskFlow/icons/1password@7.png" {
+		t.Fatalf("unexpected CaskFlow versioned-token icon URL: %q", got)
+	}
+	validHash := strings.Repeat("a1", 32)
+	for _, ext := range []string{"ico", "png", "jpg", "jpeg"} {
+		ref := "winget:" + validHash + "." + ext
+		want := "https://cdn.winget.microsoft.com/icons/" + validHash + "." + ext
+		if got := CoverURL("software", ref, 0); got != want {
+			t.Fatalf("unexpected valid WinGet %s icon URL: got %q want %q", ext, got, want)
+		}
 	}
 	for _, bad := range []string{
 		"",
+		"vlc", // legacy unprefixed selfh.st ref must be rejected
+		"selfhst:vlc",
 		"https://evil.example/icon.png",
-		"../etc/passwd",
-		"vlc.png",
-		"VLC",
-		"-leading-dash",
-		"bad/slash",
-		"bad_underscore",
-		"a" + string(make([]byte, 130)),
+		"https://cdn.jsdelivr.net/gh/selfhst/icons@main/png/vlc.png",
+		"caskflow:../etc/passwd",
+		"caskflow:foo..bar",
+		"caskflow:VLC",
+		"caskflow:-leading-dash",
+		"caskflow:bad/slash",
+		"caskflow:bad?query",
+		"caskflow:" + strings.Repeat("a", 130),
+		"winget:short.ico",
+		"winget:" + strings.Repeat("A", 64) + ".ico",
+		"winget:" + validHash + ".svg",
+		"winget:" + validHash + ".exe",
+		"winget:../" + validHash + ".ico",
+		"winget:" + validHash,
 	} {
 		if got := CoverURL("software", bad, 0); got != "" {
 			t.Fatalf("expected empty cover URL for untrusted icon ref %q, got %q", bad, got)
@@ -49,7 +70,8 @@ func TestSoftwareSecretReferencesAndProviderCalls(t *testing.T) {
 		"software_nvd_incremental",
 		"software_winget",
 		"software_homebrew",
-		"software_icons",
+		"software_winget_icons",
+		"software_caskflow_icons",
 	} {
 		if !(ProviderCall{Phase: phase, HTTPStatus: 200, DurationMS: 12}).Valid() {
 			t.Fatalf("expected provider call phase %q to be valid", phase)

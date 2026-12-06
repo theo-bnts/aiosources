@@ -131,7 +131,9 @@ test('software freshness distinguishes phases, recovery, errors and disabled aut
     winget_entries: 10,
     homebrew_entries: 8,
     icons: 12,
-    icons_indexed: 3000,
+    icons_indexed: 7500,
+    winget_icons_indexed: 3000,
+    caskflow_icons_indexed: 4500,
     imported: 33,
     position: 33,
     filtered: 5,
@@ -141,6 +143,8 @@ test('software freshness distinguishes phases, recovery, errors and disabled aut
     winget_synced_at: '2026-11-14T02:00:00Z',
     homebrew_synced_at: '2026-11-14T02:00:00Z',
     icons_synced_at: '2026-11-14T02:00:00Z',
+    winget_icons_synced_at: '2026-11-14T02:00:00Z',
+    caskflow_icons_synced_at: '2026-11-14T02:00:00Z',
     last_import: '2026-11-14T01:00:00Z',
     last_sync: '2026-11-14T02:00:00Z',
     next_update: null,
@@ -171,6 +175,14 @@ test('software freshness distinguishes phases, recovery, errors and disabled aut
   assert.equal(
     softwareSyncLabel({ ...base, running: true, phase: 'homebrew' }),
     'Importing Homebrew Casks',
+  )
+  assert.equal(
+    softwareSyncLabel({ ...base, running: true, phase: 'caskflow_icons' }),
+    'Importing CaskFlow icons',
+  )
+  assert.equal(
+    softwareSyncLabel({ ...base, running: true, phase: 'winget_icons' }),
+    'Importing WinGet icons',
   )
   assert.equal(
     softwareSyncLabel({ ...base, running: true, phase: 'icons' }),

@@ -61,7 +61,7 @@ type mergeCluster struct {
 
 // MergeCatalog deterministically deduplicates source entries across Microsoft
 // WinGet, Homebrew Cask and NIST NVD CPE, applies ImportSelection filters, and
-// attaches optional selfh.st/icons references.
+// attaches optional CaskFlow and WinGet icon references by exact package ID.
 func MergeCatalog(entries []SourceEntry, icons []IconEntry, sel ImportSelection) ([]MergedSoftware, MergeStats) {
 	selectedPlatforms, ok := ImportPlatforms(sel.Platforms)
 	if !ok {
@@ -156,19 +156,27 @@ func MergeCatalog(entries []SourceEntry, icons []IconEntry, sel ImportSelection)
 		registerCluster(match, e)
 	}
 
-	// Build strict icon lookup indexes when IncludeIcons is enabled.
-	iconByRef := make(map[string]string)
-	iconByNorm := make(map[string]string)
+	// Build exact, provider-scoped icon lookup indexes when IncludeIcons is enabled.
+	caskflowByToken := make(map[string]string)
+	wingetByID := make(map[string]string)
 	if sel.IncludeIcons && len(icons) > 0 {
 		for _, ic := range icons {
-			ref := ValidIconRef(ic.Reference)
+			ref := ValidIconRef(ic.IconRef)
 			if ref == "" {
 				continue
 			}
-			iconByRef[ref] = ref
-			if ic.Normalized != "" {
-				if _, exists := iconByNorm[ic.Normalized]; !exists {
-					iconByNorm[ic.Normalized] = ref
+			extID := strings.ToLower(strings.TrimSpace(ic.ExternalID))
+			if extID == "" {
+				continue
+			}
+			switch ic.Provider {
+			case IconProviderCaskFlow:
+				if strings.HasPrefix(ref, IconProviderCaskFlow+":") {
+					caskflowByToken[extID] = ref
+				}
+			case IconProviderWinGet:
+				if strings.HasPrefix(ref, IconProviderWinGet+":") {
+					wingetByID[extID] = ref
 				}
 			}
 		}
@@ -203,8 +211,8 @@ func MergeCatalog(entries []SourceEntry, icons []IconEntry, sel ImportSelection)
 		seenKeys[key] = struct{}{}
 
 		iconRef := ""
-		if sel.IncludeIcons && len(iconByRef) > 0 {
-			iconRef = matchIconRef(c, iconByRef, iconByNorm)
+		if sel.IncludeIcons && (len(caskflowByToken) > 0 || len(wingetByID) > 0) {
+			iconRef = matchIconRef(c, caskflowByToken, wingetByID)
 			if iconRef != "" {
 				stats.IconsMatched++
 			}
@@ -549,51 +557,24 @@ func buildClusterAliases(c *mergeCluster) []string {
 	return out
 }
 
-func matchIconRef(c *mergeCluster, iconByRef, iconByNorm map[string]string) string {
-	// 1. Exact Homebrew Cask token match (highly reliable).
+func matchIconRef(c *mergeCluster, caskflowByToken, wingetByID map[string]string) string {
+	// 1. Prefer CaskFlow (uniform 256x256 image/png extracted from macOS .app
+	// bundles) on exact Homebrew Cask token match, falling back to the base
+	// token for channel variants (e.g. "firefox@esr" -> "firefox").
 	if c.homebrewCask != "" {
-		if ref, ok := iconByRef[c.homebrewCask]; ok {
+		if ref, ok := caskflowByToken[c.homebrewCask]; ok {
 			return ref
+		}
+		if base, _, hasVariant := strings.Cut(c.homebrewCask, "@"); hasVariant && base != "" {
+			if ref, ok := caskflowByToken[base]; ok {
+				return ref
+			}
 		}
 	}
-	// 2. Exact slugified canonical name match.
-	normName := Normalize(c.name)
-	if normName != "" {
-		slug := strings.ReplaceAll(normName, " ", "-")
-		if ref, ok := iconByRef[slug]; ok {
-			return ref
-		}
-		if ref, ok := iconByNorm[normName]; ok {
-			return ref
-		}
-	}
-	// 3. Exact product name match (stripped of vendor prefix, e.g. "Adobe Photoshop" -> "photoshop" or "adobe-photoshop").
-	if c.vendorNorm != "" && c.productNorm != "" {
-		vpSlug := strings.ReplaceAll(c.vendorNorm+" "+c.productNorm, " ", "-")
-		if ref, ok := iconByRef[vpSlug]; ok {
-			return ref
-		}
-	}
-	if len([]rune(c.productNorm)) >= 3 {
-		pSlug := strings.ReplaceAll(c.productNorm, " ", "-")
-		if ref, ok := iconByRef[pSlug]; ok {
-			return ref
-		}
-		if ref, ok := iconByNorm[c.productNorm]; ok {
-			return ref
-		}
-	}
-	// 4. Exact alias / moniker match (length >= 3 to avoid short collisions).
-	for _, a := range c.aliases {
-		na := Normalize(a)
-		if len([]rune(na)) < 3 {
-			continue
-		}
-		aSlug := strings.ReplaceAll(na, " ", "-")
-		if ref, ok := iconByRef[aSlug]; ok {
-			return ref
-		}
-		if ref, ok := iconByNorm[na]; ok {
+	// 2. Fall back to Microsoft WinGet official CDN icons on exact lowercase
+	// PackageIdentifier match.
+	if c.wingetID != "" {
+		if ref, ok := wingetByID[strings.ToLower(c.wingetID)]; ok {
 			return ref
 		}
 	}

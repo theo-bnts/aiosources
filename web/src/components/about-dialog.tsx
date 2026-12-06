@@ -227,14 +227,14 @@ export function AboutDialog({
             </a>{' '}
             and{' '}
             <a
-              href="https://selfh.st/icons"
+              href="https://github.com/alielsokary/CaskFlow"
               target="_blank"
               rel="noopener noreferrer"
               className="data-link"
             >
-              selfh.st/icons
+              CaskFlow
             </a>{' '}
-            (CC BY 4.0).
+            (MIT).
           </p>
           <p className="text-sm leading-6 text-muted-foreground">
             Music information and cover art:{' '}

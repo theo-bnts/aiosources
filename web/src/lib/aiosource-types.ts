@@ -89,6 +89,8 @@ export type SoftwareStatus = {
   homebrew_entries: number
   icons: number
   icons_indexed: number
+  winget_icons_indexed: number
+  caskflow_icons_indexed: number
   imported: number
   position: number
   filtered: number
@@ -99,6 +101,8 @@ export type SoftwareStatus = {
   winget_synced_at: string | null
   homebrew_synced_at: string | null
   icons_synced_at: string | null
+  winget_icons_synced_at: string | null
+  caskflow_icons_synced_at: string | null
   last_import: string | null
   last_sync: string | null
   next_update: string | null

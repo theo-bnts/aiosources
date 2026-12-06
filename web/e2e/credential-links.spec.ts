@@ -60,7 +60,7 @@ test('About credits follow the metadata navigation order', async ({ page }) => {
     'https://nvd.nist.gov',
     'https://github.com/microsoft/winget-pkgs',
     'https://brew.sh',
-    'https://selfh.st/icons',
+    'https://github.com/alielsokary/CaskFlow',
     'https://musicbrainz.org',
     'https://coverartarchive.org',
     'https://openlibrary.org',

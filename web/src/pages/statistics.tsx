@@ -1076,9 +1076,21 @@ function SoftwareStatisticsPage() {
             />
           </StatisticGroup>
           <Disclosure title="Import details">
-            <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <dl className="grid gap-4 sm:grid-cols-3">
               <div>
-                <dt className="text-sm text-muted-foreground">Indexed selfh.st icons</dt>
+                <dt className="text-sm text-muted-foreground">WinGet icons indexed</dt>
+                <dd className="mt-1 font-medium tabular-nums">
+                  {number(software.winget_icons_indexed)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-sm text-muted-foreground">CaskFlow icons indexed</dt>
+                <dd className="mt-1 font-medium tabular-nums">
+                  {number(software.caskflow_icons_indexed)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-sm text-muted-foreground">Total icons indexed</dt>
                 <dd className="mt-1 font-medium tabular-nums">{number(software.icons_indexed)}</dd>
               </div>
               <div>

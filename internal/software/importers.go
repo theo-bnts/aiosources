@@ -97,13 +97,6 @@ type SourceEntry struct {
 	LastModifiedAt *time.Time
 }
 
-// IconEntry stores lightweight metadata from selfh.st/icons (zero image bytes).
-type IconEntry struct {
-	Reference  string
-	Name       string
-	Normalized string
-}
-
 // NVDMeta holds parsed metadata from nvdcpe-2.0.meta.
 type NVDMeta struct {
 	LastModifiedRaw string
@@ -1131,59 +1124,4 @@ func parseHomebrewPlatforms(raw json.RawMessage) []string {
 		return out
 	}
 	return out
-}
-
-type selfhstIconPayload struct {
-	Name      string `json:"Name"`
-	Reference string `json:"Reference"`
-	PNG       string `json:"PNG"`
-}
-
-// ParseSelfhstIcons parses selfh.st/icons index.json and keeps only entries
-// with PNG == "Yes" and a strictly validated slug reference.
-func ParseSelfhstIcons(r io.Reader) (entries []IconEntry, skipped int64, err error) {
-	dec := json.NewDecoder(io.LimitReader(r, 16*1024*1024))
-	tok, err := dec.Token()
-	if err != nil {
-		return nil, 0, fmt.Errorf("read selfh.st icons index: %w", err)
-	}
-	if delim, ok := tok.(json.Delim); !ok || delim != '[' {
-		return nil, 0, errors.New("expected selfh.st icons json array")
-	}
-	seen := make(map[string]struct{}, 4096)
-	for dec.More() {
-		var item selfhstIconPayload
-		if err := dec.Decode(&item); err != nil {
-			return nil, skipped, fmt.Errorf("decode selfh.st icon entry: %w", err)
-		}
-		if !strings.EqualFold(strings.TrimSpace(item.PNG), "yes") {
-			skipped++
-			continue
-		}
-		ref := ValidIconRef(item.Reference)
-		if ref == "" {
-			skipped++
-			continue
-		}
-		if _, dup := seen[ref]; dup {
-			continue
-		}
-		seen[ref] = struct{}{}
-		name := strings.TrimSpace(sanitizeUTF8(item.Name))
-		if name == "" {
-			name = HumanizeCPEToken(strings.ReplaceAll(ref, "-", "_"))
-		}
-		entries = append(entries, IconEntry{
-			Reference:  ref,
-			Name:       name,
-			Normalized: Normalize(name),
-		})
-	}
-	if _, err := dec.Token(); err != nil {
-		return nil, skipped, err
-	}
-	if err := requireJSONEnd(dec); err != nil {
-		return nil, skipped, err
-	}
-	return entries, skipped, nil
 }

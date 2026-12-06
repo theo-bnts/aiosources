@@ -8,7 +8,8 @@ import (
 
 // SoftwareInformation stores compact canonical software catalog metadata
 // aggregated from NIST NVD CPE, Microsoft WinGet, Homebrew Cask and optional
-// selfh.st/icons references. Remote image bytes are never downloaded or stored.
+// WinGet and CaskFlow icon references. Remote image bytes are never downloaded
+// or stored.
 type SoftwareInformation struct {
 	Vendor        string   `json:"vendor,omitempty"`
 	Description   string   `json:"description,omitempty"`
@@ -42,41 +43,48 @@ type SoftwareHints struct {
 }
 
 // SoftwareStatus reports local Software catalog synchronization progress across
-// NVD CPE, Microsoft WinGet, Homebrew Cask and selfh.st/icons.
+// NVD CPE, Microsoft WinGet, Homebrew Cask and remote icon indexes (WinGet,
+// CaskFlow).
 type SoftwareStatus struct {
-	Selection         string     `json:"-"`
-	Generation        int64      `json:"-"`
-	Running           bool       `json:"running"`
-	Complete          bool       `json:"complete"`
-	Works             int64      `json:"works"`
-	NVDEntries        int64      `json:"nvd_entries"`
-	WinGetEntries     int64      `json:"winget_entries"`
-	HomebrewEntries   int64      `json:"homebrew_entries"`
-	Icons             int64      `json:"icons"`
-	IconsIndexed      int64      `json:"icons_indexed"`
-	Imported          int64      `json:"imported"`
-	Position          int64      `json:"position"`
-	Filtered          int64      `json:"filtered"`
-	Skipped           int64      `json:"skipped"`
-	Phase             string     `json:"phase"`
-	NVDSnapshot       string     `json:"nvd_snapshot,omitempty"`
-	NVDSnapshotSHA256 string     `json:"-"`
-	NVDSnapshotAt     *time.Time `json:"nvd_snapshot_at"`
-	NVDChangesThrough *time.Time `json:"nvd_changes_through"`
-	WinGetETag        string     `json:"-"`
-	WinGetSyncedAt    *time.Time `json:"winget_synced_at"`
-	HomebrewETag      string     `json:"-"`
-	HomebrewSyncedAt  *time.Time `json:"homebrew_synced_at"`
-	IconsETag         string     `json:"-"`
-	IconsSyncedAt     *time.Time `json:"icons_synced_at"`
-	LastImport        *time.Time `json:"last_import"`
-	LastSync          *time.Time `json:"last_sync"`
-	NextUpdate        *time.Time `json:"next_update"`
-	RetryAt           *time.Time `json:"retry_at"`
-	NVDKeyConfigured  bool       `json:"nvd_key_configured"`
-	NeedsFullImport   bool       `json:"needs_full_import"`
-	RecoveryReason    string     `json:"recovery_reason,omitempty"`
-	Error             string     `json:"error,omitempty"`
+	Selection             string     `json:"-"`
+	Generation            int64      `json:"-"`
+	Running               bool       `json:"running"`
+	Complete              bool       `json:"complete"`
+	Works                 int64      `json:"works"`
+	NVDEntries            int64      `json:"nvd_entries"`
+	WinGetEntries         int64      `json:"winget_entries"`
+	HomebrewEntries       int64      `json:"homebrew_entries"`
+	Icons                 int64      `json:"icons"`
+	IconsIndexed          int64      `json:"icons_indexed"`
+	WinGetIconsIndexed    int64      `json:"winget_icons_indexed"`
+	CaskFlowIconsIndexed  int64      `json:"caskflow_icons_indexed"`
+	Imported              int64      `json:"imported"`
+	Position              int64      `json:"position"`
+	Filtered              int64      `json:"filtered"`
+	Skipped               int64      `json:"skipped"`
+	Phase                 string     `json:"phase"`
+	NVDSnapshot           string     `json:"nvd_snapshot,omitempty"`
+	NVDSnapshotSHA256     string     `json:"-"`
+	NVDSnapshotAt         *time.Time `json:"nvd_snapshot_at"`
+	NVDChangesThrough     *time.Time `json:"nvd_changes_through"`
+	WinGetETag            string     `json:"-"`
+	WinGetSyncedAt        *time.Time `json:"winget_synced_at"`
+	HomebrewETag          string     `json:"-"`
+	HomebrewSyncedAt      *time.Time `json:"homebrew_synced_at"`
+	IconsETag             string     `json:"-"`
+	IconsSyncedAt         *time.Time `json:"icons_synced_at"`
+	WinGetIconsETag       string     `json:"-"`
+	WinGetIconsSyncedAt   *time.Time `json:"winget_icons_synced_at"`
+	CaskFlowIconsETag     string     `json:"-"`
+	CaskFlowIconsSyncedAt *time.Time `json:"caskflow_icons_synced_at"`
+	LastImport            *time.Time `json:"last_import"`
+	LastSync              *time.Time `json:"last_sync"`
+	NextUpdate            *time.Time `json:"next_update"`
+	RetryAt               *time.Time `json:"retry_at"`
+	NVDKeyConfigured      bool       `json:"nvd_key_configured"`
+	NeedsFullImport       bool       `json:"needs_full_import"`
+	RecoveryReason        string     `json:"recovery_reason,omitempty"`
+	Error                 string     `json:"error,omitempty"`
 }
 
 // SoftwareSourceHints reads only software metadata fields understood by the

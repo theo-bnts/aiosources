@@ -21,8 +21,10 @@ const (
 	softwareNVDDumpURL          = "https://nvd.nist.gov/feeds/json/cpe/2.0/nvdcpe-2.0.tar.gz"
 	softwareNVDAPIBase          = "https://services.nvd.nist.gov/rest/json/cpes/2.0"
 	softwareWinGetURL           = "https://codeload.github.com/microsoft/winget-pkgs/tar.gz/refs/heads/master"
+	softwareWinGetIndexURL      = "https://cdn.winget.microsoft.com/cache/source.msix"
+	softwareWinGetCacheBase     = "https://cdn.winget.microsoft.com/cache"
 	softwareHomebrewURL         = "https://formulae.brew.sh/api/cask.json"
-	softwareIconsURL            = "https://raw.githubusercontent.com/selfhst/icons/main/index.json"
+	softwareCaskFlowIconsURL    = "https://raw.githubusercontent.com/alielsokary/CaskFlow/icons/icons.json"
 	softwareAgent               = "AIOSources/" + Version + " (+https://github.com/theo-bnts/aiosources)"
 	softwareNVDPaceNoKey        = 6200 * time.Millisecond // NIST limit: 5 requests per 30s without API key
 	softwareNVDPaceWithKey      = 650 * time.Millisecond  // NIST limit: 50 requests per 30s with API key
@@ -37,6 +39,7 @@ func trustedSoftwareExport(r *http.Request, via []*http.Request) error {
 		!(host == "nvd.nist.gov" ||
 			host == "services.nvd.nist.gov" ||
 			host == "codeload.github.com" ||
+			host == "cdn.winget.microsoft.com" ||
 			host == "raw.githubusercontent.com" ||
 			host == "formulae.brew.sh") {
 		return errors.New("untrusted software export redirect")
@@ -181,16 +184,31 @@ func (s *Service) softwareHomebrewEndpoint() string {
 	return softwareHomebrewURL
 }
 
-func (s *Service) softwareIconsEndpoint() string {
-	if s.SoftwareIconsURL != "" {
-		return s.SoftwareIconsURL
+func (s *Service) softwareWinGetIndexEndpoint() string {
+	if s.SoftwareWinGetIndexURL != "" {
+		return s.SoftwareWinGetIndexURL
 	}
-	return softwareIconsURL
+	return softwareWinGetIndexURL
+}
+
+func (s *Service) softwareWinGetCacheBaseEndpoint() string {
+	if s.SoftwareWinGetCacheBase != "" {
+		return strings.TrimRight(s.SoftwareWinGetCacheBase, "/")
+	}
+	return softwareWinGetCacheBase
+}
+
+func (s *Service) softwareCaskFlowIconsEndpoint() string {
+	if s.SoftwareCaskFlowIconsURL != "" {
+		return s.SoftwareCaskFlowIconsURL
+	}
+	return softwareCaskFlowIconsURL
 }
 
 func (s *Service) softwareUsingCustomURLs() bool {
 	return s.SoftwareNVDMetaURL != "" || s.SoftwareNVDDumpURL != "" || s.SoftwareNVDAPIBase != "" ||
-		s.SoftwareWinGetURL != "" || s.SoftwareHomebrewURL != "" || s.SoftwareIconsURL != ""
+		s.SoftwareWinGetURL != "" || s.SoftwareWinGetIndexURL != "" || s.SoftwareWinGetCacheBase != "" ||
+		s.SoftwareHomebrewURL != "" || s.SoftwareCaskFlowIconsURL != ""
 }
 
 func (s *Service) softwareNVDPace(hasKey bool) time.Duration {
@@ -335,16 +353,26 @@ func (s *Service) SyncSoftware(ctx context.Context, trigger string) (syncErr err
 		sourcesUpdated++
 	}
 
-	// 4. selfh.st/icons lightweight remote icon index (optional, ON by default).
+	// 4. Optional lightweight remote icon indexes: CaskFlow (256x256 PNG) and
+	// Microsoft WinGet (official CDN icon references). Zero image bytes stored.
 	if c.SoftwareIncludeIcons {
-		iconsUpdated, err := s.syncSoftwareIcons(ctx, h, state, gen, &syncMeta, markImporting)
+		caskFlowUpdated, err := s.syncSoftwareCaskFlowIcons(ctx, h, state, gen, &syncMeta, markImporting)
 		if err != nil {
 			return err
 		}
-		if iconsUpdated {
+		if caskFlowUpdated {
 			sourcesUpdated++
 		}
-	} else if state.IconsIndexed > 0 || state.Icons > 0 {
+		winGetIconsUpdated, err := s.syncSoftwareWinGetIcons(ctx, h, state, gen, &syncMeta, markImporting)
+		if err != nil {
+			return err
+		}
+		if winGetIconsUpdated {
+			sourcesUpdated++
+		}
+	} else if state.IconsIndexed > 0 || state.WinGetIconsIndexed > 0 || state.CaskFlowIconsIndexed > 0 ||
+		state.Icons > 0 || state.WinGetIconsSyncedAt != nil || state.CaskFlowIconsSyncedAt != nil ||
+		state.WinGetIconsETag != "" || state.CaskFlowIconsETag != "" {
 		if err = markImporting(); err != nil {
 			return err
 		}
@@ -876,66 +904,4 @@ func (s *Service) syncSoftwareHomebrew(ctx context.Context, h *operationHistory,
 			syncMeta.HomebrewSyncedAt = at
 		},
 	}, markImporting)
-}
-
-func (s *Service) syncSoftwareIcons(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, syncMeta *store.SoftwareSyncMeta, markImporting func() error) (bool, error) {
-	if err := s.DB.SetSoftwarePhase(ctx, "icons"); err != nil {
-		return false, err
-	}
-	h.checkpoint(ctx, "software_icons")
-	endpoint := s.softwareIconsEndpoint()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return false, ErrInvalidResponse
-	}
-	req.Header.Set("User-Agent", softwareAgent)
-	if state.IconsIndexed > 0 && state.IconsETag != "" && !state.NeedsFullImport {
-		req.Header.Set("If-None-Match", state.IconsETag)
-	}
-	client, err := s.prepareOutgoingClient(ctx, s.SoftwareHTTP, "metadata_seconds", false)
-	if err != nil {
-		return false, err
-	}
-	if !s.softwareUsingCustomURLs() {
-		client.CheckRedirect = trustedSoftwareExport
-	}
-	started := time.Now()
-	res, err := client.Do(req)
-	status := 0
-	if res != nil {
-		status = res.StatusCode
-	}
-	recordCatalogProviderCall(ctx, nil, h, "software_icons", status, started, err)
-	if err != nil {
-		if ctx.Err() != nil {
-			return false, ctx.Err()
-		}
-		return false, &softwareError{message: "selfh.st software icons index could not be reached. Check network settings."}
-	}
-	defer res.Body.Close()
-	if res.StatusCode == http.StatusNotModified && req.Header.Get("If-None-Match") != "" {
-		return false, nil
-	}
-	if res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
-		wait := metadataRetryAfter(res.Header.Get("Retry-After"), 5*time.Minute, time.Now())
-		return false, &softwareError{message: "selfh.st software icons index is temporarily unavailable. Saved progress is preserved.", retryAt: time.Now().Add(wait)}
-	}
-	if res.StatusCode != http.StatusOK {
-		return false, &softwareError{message: fmt.Sprintf("selfh.st software icons index returned HTTP %d.", res.StatusCode)}
-	}
-	icons, skipped, err := software.ParseSelfhstIcons(res.Body)
-	if err != nil {
-		return false, &softwareError{message: "selfh.st software icons index could not be processed. Saved progress is preserved."}
-	}
-	if err = markImporting(); err != nil {
-		return false, err
-	}
-	if err = s.DB.SaveSoftwareIcons(ctx, gen, icons, skipped); err != nil {
-		return false, err
-	}
-	h.run.Processed += int64(len(icons))
-	now := time.Now().UTC()
-	syncMeta.IconsETag = strings.TrimSpace(res.Header.Get("ETag"))
-	syncMeta.IconsSyncedAt = &now
-	return true, nil
 }
