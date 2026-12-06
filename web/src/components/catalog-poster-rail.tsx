@@ -1,4 +1,13 @@
-import { memo, useCallback, useEffect, useId, useRef, useState } from 'react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react'
 import {
   AppWindowIcon,
   BellIcon,
@@ -15,7 +24,11 @@ import {
 import type { Icon } from '@phosphor-icons/react'
 import { Link } from 'react-router-dom'
 
-import type { CatalogCardFrame, CatalogCategoryID } from '@/lib/catalog-cards'
+import {
+  resolveCatalogCardRatio,
+  type CatalogCardFrame,
+  type CatalogCategoryID,
+} from '@/lib/catalog-cards'
 import { cn } from '@/lib/utils'
 import { isAllowedCoverURL } from '@/components/catalog-cover'
 import { Button } from '@/components/ui/button'
@@ -32,6 +45,7 @@ export type CatalogPosterCardItem = {
   metricTitle?: string
   to: string
   onSelect?: () => void
+  unavailable?: boolean
   alertActive?: boolean
   alertStatus?: 'watching' | 'retrying'
 }
@@ -51,44 +65,102 @@ export const CatalogPosterCard = memo(function CatalogPosterCard({
   icon: FallbackIcon,
   state,
   eager = false,
+  onFrameResize,
 }: {
   item: CatalogPosterCardItem
   frame: CatalogCardFrame
   icon: Icon
   state: unknown
   eager?: boolean
+  onFrameResize?: () => void
 }) {
   const titleId = useId()
   const metaId = useId()
+  const imgRef = useRef<HTMLImageElement>(null)
   const [failedSrc, setFailedSrc] = useState('')
-  const showImage = isAllowedCoverURL(item.cover) && failedSrc !== item.cover
+  const [loadedImage, setLoadedImage] = useState<{
+    src: string
+    width: number
+    height: number
+  } | null>(null)
+  const activeCover =
+    isAllowedCoverURL(item.cover) && failedSrc !== item.cover ? item.cover : undefined
+
+  const recordDimensions = useCallback((src: string, img: HTMLImageElement | null) => {
+    if (!img || img.naturalWidth <= 0 || img.naturalHeight <= 0) return
+    const width = img.naturalWidth
+    const height = img.naturalHeight
+    setLoadedImage((current) =>
+      current && current.src === src && current.width === width && current.height === height
+        ? current
+        : { src, width, height },
+    )
+  }, [])
+
+  useLayoutEffect(() => {
+    if (!activeCover || frame === 'icon') return
+    const img = imgRef.current
+    if (img?.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      recordDimensions(activeCover, img)
+    }
+  }, [activeCover, frame, recordDimensions])
+
+  const matchedImage = activeCover && loadedImage?.src === activeCover ? loadedImage : null
+  const cardRatio = resolveCatalogCardRatio(frame, matchedImage?.width, matchedImage?.height)
+  const prevRatioRef = useRef(cardRatio)
+
+  useEffect(() => {
+    if (prevRatioRef.current === cardRatio) return
+    prevRatioRef.current = cardRatio
+    onFrameResize?.()
+  }, [cardRatio, onFrameResize])
+
+  const cardStyle = { '--card-ratio': String(cardRatio) } as CSSProperties
+  const cardClassName = cn(
+    'group relative block w-[calc(var(--card-h)*var(--card-ratio))] shrink-0 snap-start rounded-2xl outline-none hover:z-10 focus-visible:z-10',
+    frame === 'portrait'
+      ? '[--card-h:13.5rem] sm:[--card-h:15rem]'
+      : '[--card-h:9rem] sm:[--card-h:10rem]',
+    item.onSelect && 'cursor-pointer text-left',
+  )
+
   const cardBody = (
     <>
       <div
         data-slot="catalog-card-frame"
         data-frame={frame}
-        className={cn(
-          'relative overflow-hidden rounded-2xl bg-card shadow-xs transition-[transform,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:will-change-transform group-hover:scale-[1.05] group-hover:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] group-focus-visible:scale-[1.05] group-focus-visible:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] motion-reduce:transition-none motion-reduce:group-hover:scale-none motion-reduce:group-focus-visible:scale-none',
-          frame === 'portrait' ? 'aspect-[2/3]' : 'aspect-square',
-        )}
+        data-unavailable={item.unavailable || undefined}
+        className="relative h-(--card-h) w-full overflow-hidden rounded-2xl bg-card shadow-xs transition-[transform,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:will-change-transform group-hover:scale-[1.05] group-hover:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] group-focus-visible:scale-[1.05] group-focus-visible:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] motion-reduce:transition-none motion-reduce:group-hover:scale-none motion-reduce:group-focus-visible:scale-none"
       >
-        {showImage ? (
+        {activeCover ? (
           <img
-            src={item.cover}
+            ref={imgRef}
+            src={activeCover}
             alt=""
             loading={eager ? 'eager' : 'lazy'}
             decoding="async"
             referrerPolicy="no-referrer"
             className={cn(
-              'h-full w-full',
-              frame === 'icon' ? 'bg-muted/40 object-contain p-7' : 'bg-muted object-cover',
+              'block h-full w-full object-contain',
+              frame === 'icon' ? 'bg-muted/40 p-7' : 'bg-muted',
+              item.unavailable &&
+                'opacity-50 grayscale transition-opacity duration-300 group-hover:opacity-70 group-focus-visible:opacity-70 motion-reduce:transition-none',
             )}
-            onError={() => setFailedSrc(item.cover ?? '')}
+            onLoad={
+              frame === 'icon'
+                ? undefined
+                : (event) => recordDimensions(activeCover, event.currentTarget)
+            }
+            onError={() => setFailedSrc(activeCover)}
           />
         ) : (
           <div
             aria-hidden="true"
-            className="flex h-full w-full items-center justify-center bg-muted/50 text-muted-foreground/70"
+            className={cn(
+              'flex h-full w-full items-center justify-center bg-muted/50 text-muted-foreground/70',
+              item.unavailable &&
+                'opacity-45 transition-opacity duration-300 group-hover:opacity-65 group-focus-visible:opacity-65 motion-reduce:transition-none',
+            )}
           >
             <FallbackIcon size={36} aria-hidden="true" />
           </div>
@@ -150,7 +222,8 @@ export const CatalogPosterCard = memo(function CatalogPosterCard({
         aria-labelledby={titleId}
         aria-describedby={metaId}
         data-slot="catalog-card"
-        className="group relative block w-36 shrink-0 cursor-pointer snap-start rounded-2xl text-left outline-none hover:z-10 focus-visible:z-10 sm:w-40"
+        style={cardStyle}
+        className={cardClassName}
       >
         {cardBody}
       </button>
@@ -163,7 +236,8 @@ export const CatalogPosterCard = memo(function CatalogPosterCard({
       aria-labelledby={titleId}
       aria-describedby={metaId}
       data-slot="catalog-card"
-      className="group relative block w-36 shrink-0 snap-start rounded-2xl outline-none hover:z-10 focus-visible:z-10 sm:w-40"
+      style={cardStyle}
+      className={cardClassName}
     >
       {cardBody}
     </Link>
@@ -327,6 +401,7 @@ export const CatalogPosterRail = memo(function CatalogPosterRail({
               icon={Icon}
               state={listState}
               eager={eagerRow && index < 6}
+              onFrameResize={measureScroll}
             />
           ))}
           {hasMore && onLoadMore && (
