@@ -15,7 +15,7 @@ import { filesExplorerPath, sourceSettingsPath } from '@/lib/source-navigation'
 import type { Items, ProviderSummary } from '@/lib/types'
 import type { CollectionOverview } from '@/lib/collection-types'
 import type { Controls, InformationStatus } from '@/lib/aiosource-types'
-import { DonutChart, ProgressMeter, SegmentedBar, TooltipMetric } from '@/components/charts'
+import { ProgressMeter, SegmentedBar, TooltipMetric } from '@/components/charts'
 import { Empty, ErrorNotice, Loading, PageHeader, ResultCount } from '@/components/common'
 import { ListFilters, useListFilters } from '@/components/list-filters'
 import { compareListNames } from '@/lib/list-view'
@@ -117,22 +117,29 @@ export function SourceStatisticsPage() {
                     tooltipSide="bottom"
                     label="Imported torrents across local sources"
                     total={sourceDistribution.sum}
-                    segments={sourceDistribution.segments.map((segment) => ({
-                      id: segment.id,
-                      label: segment.label,
-                      inlineLabel: segment.source ? segment.label : 'Other sources',
-                      value: segment.value,
-                      color: segment.color,
-                      detail: segment.source
-                        ? `of ${number(sourceDistribution.sum)} local torrents · Click to browse`
-                        : `of ${number(sourceDistribution.sum)} local torrents`,
-                      onClick: segment.source
-                        ? () =>
-                            navigate(
-                              `${filesExplorerPath}?${params({ provider: segment.source!.id })}`,
-                            )
-                        : undefined,
-                    }))}
+                    segments={sourceDistribution.segments.map((segment) => {
+                      const target = segment.source
+                        ? `${filesExplorerPath}?${params({ provider: segment.source.id })}`
+                        : undefined
+                      return {
+                        id: segment.id,
+                        label: segment.label,
+                        inlineLabel: segment.source ? segment.label : 'Other sources',
+                        value: segment.value,
+                        color: segment.color,
+                        detail: `of ${number(sourceDistribution.sum)} local torrents`,
+                        onClick: target ? () => navigate(target) : undefined,
+                        overflowChildren: segment.groupedItems?.map((entry) => ({
+                          id: entry.id,
+                          label: entry.label,
+                          value: entry.value,
+                          color: chartColors.neutral,
+                          detail: `of ${number(sourceDistribution.sum)} local torrents`,
+                          onClick: () =>
+                            navigate(`${filesExplorerPath}?${params({ provider: entry.id })}`),
+                        })),
+                      }
+                    })}
                   />
                 </div>
               ) : undefined
@@ -712,7 +719,6 @@ function BookStatisticsPage() {
 }
 
 function DebridStatisticsPage() {
-  const [activeCleanup, setActiveCleanup] = useState<string | null>(null)
   const query = useQuery({
     queryKey: ['aiosource', 'controls'],
     queryFn: ({ signal }) => api<Controls>('/aiosource/controls', { signal }),
@@ -724,7 +730,6 @@ function DebridStatisticsPage() {
         : AUTO_REFRESH_INTERVAL(),
   })
   const status = query.data
-  const cleanupTotal = (status?.status.cleanup_pending ?? 0) + (status?.status.cleanup_failed ?? 0)
   return (
     <CatalogStatisticsShell
       error={query.error}
@@ -733,95 +738,13 @@ function DebridStatisticsPage() {
       ready={Boolean(status)}
     >
       {status && (
-        <>
-          <DebridStatistics config={status.config} />
-          {(Boolean(status.config.alldebrid_secret) || cleanupTotal > 0) && (
-            <StatisticGroup
-              title="AllDebrid temporary cleanup"
-              columns={2}
-              footer={
-                cleanupTotal > 0 ? (
-                  <SegmentedBar
-                    size="sm"
-                    tooltipSide="bottom"
-                    label="AllDebrid temporary cleanup queue"
-                    total={cleanupTotal}
-                    activeId={activeCleanup}
-                    onActiveChange={setActiveCleanup}
-                    segments={[
-                      {
-                        id: 'pending',
-                        label: 'Pending cleanup',
-                        value: status.status.cleanup_pending,
-                        color: chartColors.info,
-                        detail: `of ${number(cleanupTotal)} tracked magnets`,
-                      },
-                      {
-                        id: 'failed',
-                        label: 'Needing attention',
-                        value: status.status.cleanup_failed,
-                        color: chartColors.danger,
-                        detail: `of ${number(cleanupTotal)} tracked magnets`,
-                      },
-                    ]}
-                  />
-                ) : undefined
-              }
-            >
-              <StatisticItem
-                label="Pending cleanup"
-                value={status.status.cleanup_pending}
-                indicator={cleanupTotal > 0 ? chartColors.info : undefined}
-                dimmed={activeCleanup !== null && activeCleanup !== 'pending'}
-                onHighlight={
-                  status.status.cleanup_pending > 0
-                    ? (active) => setActiveCleanup(active ? 'pending' : null)
-                    : undefined
-                }
-                tooltip={
-                  cleanupTotal > 0 ? (
-                    <TooltipMetric
-                      color={chartColors.info}
-                      label="Pending cleanup"
-                      value={number(status.status.cleanup_pending)}
-                      share={percentage(status.status.cleanup_pending, cleanupTotal)}
-                    />
-                  ) : undefined
-                }
-              />
-              <StatisticItem
-                label="Needing attention"
-                value={status.status.cleanup_failed}
-                indicator={cleanupTotal > 0 ? chartColors.danger : undefined}
-                dimmed={activeCleanup !== null && activeCleanup !== 'failed'}
-                onHighlight={
-                  status.status.cleanup_failed > 0
-                    ? (active) => setActiveCleanup(active ? 'failed' : null)
-                    : undefined
-                }
-                tooltip={
-                  cleanupTotal > 0 ? (
-                    <TooltipMetric
-                      color={chartColors.danger}
-                      label="Needing attention"
-                      value={number(status.status.cleanup_failed)}
-                      share={percentage(status.status.cleanup_failed, cleanupTotal)}
-                    />
-                  ) : undefined
-                }
-              />
-            </StatisticGroup>
-          )}
-          {status.status.cleanup_failed > 0 && (
-            <p role="alert" className="notice notice-warning">
-              Retry temporary magnet cleanup in{' '}
-              <Link className="data-link" to={`${routes.debrid.settings}#maintenance`}>
-                Settings
-              </Link>
-              .
-            </p>
-          )}
-        </>
+        <DebridStatistics
+          config={status.config}
+          allDebridCleanup={{
+            pending: status.status.cleanup_pending,
+            failed: status.status.cleanup_failed,
+          }}
+        />
       )}
     </CatalogStatisticsShell>
   )
@@ -845,20 +768,7 @@ function GameStatisticsPage() {
     >
       {games && (
         <>
-          <StatisticGroup
-            title="Catalog overview"
-            columns={games.processed > 0 ? 2 : 1}
-            footer={
-              games.processed > 0 && games.total > 0 ? (
-                <ProgressMeter
-                  label="Current update progress"
-                  value={games.processed}
-                  total={games.total}
-                  color={chartColors.accent}
-                />
-              ) : undefined
-            }
-          >
+          <StatisticGroup title="Catalog overview" columns={games.processed > 0 ? 2 : 1}>
             <StatisticItem label="Catalog entries" value={games.works} size="hero" />
             {games.processed > 0 && (
               <StatisticItem
@@ -872,6 +782,17 @@ function GameStatisticsPage() {
                       label="Current update progress"
                       value={`${number(games.processed)} / ${number(games.total)}`}
                       share={percentage(Math.min(games.processed, games.total), games.total)}
+                    />
+                  ) : undefined
+                }
+                footer={
+                  games.total > 0 ? (
+                    <ProgressMeter
+                      size="xs"
+                      label="Current update progress"
+                      value={games.processed}
+                      total={games.total}
+                      color={chartColors.accent}
                     />
                   ) : undefined
                 }
@@ -924,7 +845,6 @@ function GameStatisticsPage() {
 
 function SoftwareStatisticsPage() {
   const date = useDate()
-  const [activeIcon, setActiveIcon] = useState<string | null>(null)
   const [activeSource, setActiveSource] = useState<string | null>(null)
   const query = useCatalogControlsQuery((data) => Boolean(data?.software?.running))
   const status = query.data
@@ -935,7 +855,6 @@ function SoftwareStatisticsPage() {
   const automatic = Boolean(status?.config.software_enabled)
   const needsAttention = Boolean(software?.error || software?.needs_full_import)
   const iconsMatched = software ? Math.min(software.icons, software.works) : 0
-  const iconsMissing = software ? Math.max(0, software.works - iconsMatched) : 0
   const sourceEntriesTotal = software
     ? software.nvd_entries + software.winget_entries + software.homebrew_entries
     : 0
@@ -954,53 +873,11 @@ function SoftwareStatisticsPage() {
       {software && (
         <>
           <div className="grid gap-4 lg:grid-cols-2">
-            <StatisticGroup
-              title="Catalog overview"
-              columns={2}
-              aside={
-                software.works > 0 ? (
-                  <DonutChart
-                    label="Software icon coverage"
-                    size={84}
-                    strokeWidth={9}
-                    total={software.works}
-                    centerValue={percentage(iconsMatched, software.works)}
-                    centerLabel="icons"
-                    activeId={activeIcon}
-                    onActiveChange={setActiveIcon}
-                    segments={[
-                      {
-                        id: 'with-icon',
-                        label: 'With icon',
-                        shortLabel: 'icons',
-                        value: iconsMatched,
-                        color: chartColors.accent,
-                        detail: `of ${number(software.works)} applications`,
-                      },
-                      {
-                        id: 'without-icon',
-                        label: 'Without icon',
-                        shortLabel: 'no icon',
-                        value: iconsMissing,
-                        color: chartColors.neutralSoft,
-                        detail: `of ${number(software.works)} applications`,
-                      },
-                    ]}
-                  />
-                ) : undefined
-              }
-            >
+            <StatisticGroup title="Catalog overview" columns={2}>
               <StatisticItem label="Applications" value={software.works} />
               <StatisticItem
                 label="Software icons"
                 value={software.icons}
-                indicator={software.works > 0 ? chartColors.accent : undefined}
-                dimmed={activeIcon !== null && activeIcon !== 'with-icon'}
-                onHighlight={
-                  iconsMatched > 0
-                    ? (active) => setActiveIcon(active ? 'with-icon' : null)
-                    : undefined
-                }
                 tooltip={
                   software.works > 0 ? (
                     <TooltipMetric
@@ -1008,6 +885,18 @@ function SoftwareStatisticsPage() {
                       label="Icon coverage"
                       value={number(software.icons)}
                       share={percentage(iconsMatched, software.works)}
+                      detail={`of ${number(software.works)} applications`}
+                    />
+                  ) : undefined
+                }
+                footer={
+                  software.works > 0 ? (
+                    <ProgressMeter
+                      size="xs"
+                      label="Software icon coverage"
+                      value={iconsMatched}
+                      total={software.works}
+                      color={chartColors.accent}
                       detail={`of ${number(software.works)} applications`}
                     />
                   ) : undefined
@@ -1214,7 +1103,6 @@ function SoftwareStatisticsPage() {
 
 function MusicStatisticsPage() {
   const date = useDate()
-  const [activeCover, setActiveCover] = useState<string | null>(null)
   const query = useCatalogControlsQuery((data) => Boolean(data?.music?.running))
   const status = query.data
   const music = status?.music
@@ -1224,7 +1112,6 @@ function MusicStatisticsPage() {
   const automatic = Boolean(status?.config.musicbrainz_enabled)
   const needsAttention = Boolean(music?.error || music?.needs_export || music?.schema_unsupported)
   const coversMatched = music ? Math.min(music.covers, music.works) : 0
-  const coversMissing = music ? Math.max(0, music.works - coversMatched) : 0
   return (
     <CatalogStatisticsShell
       error={query.error}
@@ -1234,55 +1121,13 @@ function MusicStatisticsPage() {
     >
       {music && (
         <>
-          <StatisticGroup
-            title="Catalog overview"
-            columns={4}
-            aside={
-              music.works > 0 ? (
-                <DonutChart
-                  label="Cover art coverage"
-                  size={88}
-                  strokeWidth={9}
-                  total={music.works}
-                  centerValue={percentage(coversMatched, music.works)}
-                  centerLabel="covered"
-                  activeId={activeCover}
-                  onActiveChange={setActiveCover}
-                  segments={[
-                    {
-                      id: 'with-cover',
-                      label: 'With cover art',
-                      shortLabel: 'covered',
-                      value: coversMatched,
-                      color: chartColors.accent,
-                      detail: `of ${number(music.works)} release groups`,
-                    },
-                    {
-                      id: 'without-cover',
-                      label: 'Without cover art',
-                      shortLabel: 'no cover',
-                      value: coversMissing,
-                      color: chartColors.neutralSoft,
-                      detail: `of ${number(music.works)} release groups`,
-                    },
-                  ]}
-                />
-              ) : undefined
-            }
-          >
+          <StatisticGroup title="Catalog overview" columns={4}>
             <StatisticItem label="Release groups" value={music.works} />
             <StatisticItem label="Releases" value={music.releases} />
             <StatisticItem label="Artists" value={music.artists} />
             <StatisticItem
               label="Cover Art Archive covers"
               value={music.covers}
-              indicator={music.works > 0 ? chartColors.accent : undefined}
-              dimmed={activeCover !== null && activeCover !== 'with-cover'}
-              onHighlight={
-                coversMatched > 0
-                  ? (active) => setActiveCover(active ? 'with-cover' : null)
-                  : undefined
-              }
               tooltip={
                 music.works > 0 ? (
                   <TooltipMetric
@@ -1290,6 +1135,18 @@ function MusicStatisticsPage() {
                     label="Cover art coverage"
                     value={number(music.covers)}
                     share={percentage(coversMatched, music.works)}
+                    detail={`of ${number(music.works)} release groups`}
+                  />
+                ) : undefined
+              }
+              footer={
+                music.works > 0 ? (
+                  <ProgressMeter
+                    size="xs"
+                    label="Cover art coverage"
+                    value={coversMatched}
+                    total={music.works}
+                    color={chartColors.accent}
                     detail={`of ${number(music.works)} release groups`}
                   />
                 ) : undefined

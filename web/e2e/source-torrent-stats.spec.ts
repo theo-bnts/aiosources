@@ -111,9 +111,7 @@ SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records W
   await expect(
     alpha.getByRole('link', { name: 'View 5 imported torrents from Alpha source', exact: true }),
   ).toHaveText('5')
-  await expect(
-    alpha.getByRole('img', { name: '71.4% of all imported torrents', exact: true }),
-  ).toBeVisible()
+  await expect(alpha.locator('[data-slot="mini-ring"]')).toHaveCount(0)
   for (const label of [
     'Identified: 1 (20%)',
     'Not identified: 1 (20%)',
@@ -207,9 +205,14 @@ SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records W
   await expect(
     files.getByRole('button', { name: 'Remote copy: 1 (14.3%)', exact: true }),
   ).toBeVisible()
+  const overflowLegend = files.locator('[data-slot="chart-overflow-legend"]')
+  await expect(overflowLegend.getByRole('link', { name: 'Alpha source', exact: true })).toHaveCount(
+    0,
+  )
+  await expect(overflowLegend.getByRole('link', { name: 'Remote copy', exact: true })).toBeVisible()
   expect(fileListReads).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await files.getByRole('link', { name: 'Remote copy', exact: true }).click()
+  await overflowLegend.getByRole('link', { name: 'Remote copy', exact: true }).click()
   await expect(page).toHaveURL(/\/sources\/files\/explorer\?provider=remote$/)
   await expect(tabs.getByRole('tab', { name: 'Explorer' })).toHaveAttribute('aria-selected', 'true')
   await expect(
@@ -264,4 +267,80 @@ test('unavailable source counts preserve source controls and retry without inven
   ).toBeVisible()
   await expect(page.getByText('Counts unavailable', { exact: true })).toHaveCount(0)
   expect(server.sourceRequests()).toBe(0)
+})
+
+test.describe('touch chart tooltips', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+
+  test('first tap previews tooltip and second tap opens the link', async ({ page }) => {
+    await page.route('**/api/providers', async (route) => {
+      await route.fulfill({
+        json: {
+          items: [
+            {
+              id: 'alpha',
+              name: 'Alpha source',
+              adapter: 'http_json',
+              enabled: true,
+              valid: true,
+              remote_catalog: false,
+            },
+            {
+              id: 'beta',
+              name: 'Beta source',
+              adapter: 'http_json',
+              enabled: true,
+              valid: true,
+              remote_catalog: false,
+            },
+          ],
+        },
+      })
+    })
+    await page.route('**/api/source-torrent-stats', async (route) => {
+      await route.fulfill({
+        json: {
+          totals: { imported: 100, awaiting_import: 0 },
+          items: [
+            {
+              provider_id: 'alpha',
+              imported: 90,
+              matched: 80,
+              ambiguous: 5,
+              unmatched: 5,
+              pending: 0,
+            },
+            {
+              provider_id: 'beta',
+              imported: 10,
+              matched: 10,
+              ambiguous: 0,
+              unmatched: 0,
+              pending: 0,
+            },
+          ],
+        },
+      })
+    })
+
+    await page.goto('/files')
+    const files = page.getByRole('region', { name: 'Files by source', exact: true })
+    const alphaSegment = files.getByRole('button', { name: 'Alpha source: 90 (90%)', exact: true })
+    await alphaSegment.tap()
+    await expect(page).toHaveURL(/\/sources\/files\/statistics$/)
+    await expect(page.getByRole('tooltip')).toContainText('Tap again to open')
+
+    await page.getByText('Imported files', { exact: true }).tap()
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
+
+    const betaLink = files
+      .locator('[data-slot="chart-overflow-legend"]')
+      .getByRole('link', { name: 'Beta source', exact: true })
+    await betaLink.tap()
+    await expect(page).toHaveURL(/\/sources\/files\/statistics$/)
+    await expect(page.getByRole('tooltip')).toContainText('Beta source')
+
+    await betaLink.tap()
+    await expect(page).toHaveURL(/\/sources\/files\/explorer\?provider=beta$/)
+  })
 })

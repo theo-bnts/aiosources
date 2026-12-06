@@ -1,13 +1,14 @@
 import { InfoTip } from '@/components/ui/info-tip'
 import { useBrowserPreferences } from '@/lib/browser-preferences'
 import { ConfirmAction } from '@/components/common'
-import { Fragment, useEffect, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRightIcon, CaretRightIcon, TrashIcon } from '@phosphor-icons/react'
 import { api, refreshData } from '@/lib/api'
 import {
   categoricalColor,
   chartColors,
+  groupTopSegments,
   metadataCatalogColor,
   storageCategoryColor,
 } from '@/lib/charts'
@@ -16,13 +17,7 @@ import { useListViewState } from '@/lib/detail-navigation'
 import { routes, runDetailPath } from '@/lib/routes'
 import { useSourceNames } from '@/lib/source-names'
 import type { SystemHealth, StorageCategory } from '@/lib/health-types'
-import {
-  ChartTooltip,
-  InlineBar,
-  LegendDot,
-  SegmentedBar,
-  TooltipMetric,
-} from '@/components/charts'
+import { ChartTooltip, LegendDot, SegmentedBar, TooltipMetric } from '@/components/charts'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Pager, RunStatusBadge } from '@/components/common'
@@ -35,6 +30,8 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+
+const OTHER_SOURCE_STORAGE_ID = '__other_source_storage__'
 
 const labels: Record<string, string> = {
   sources: 'Sources',
@@ -75,21 +72,31 @@ const explanations: Partial<Record<string, string>> = {
     'Snapshots and changes needed by enabled catalog shares. Imported remote records are counted under Sources.',
 }
 
-function AllocationDetails({ category }: { category: StorageCategory }) {
+function AllocationDetails({
+  category,
+  showHeading,
+}: {
+  category: StorageCategory
+  showHeading: boolean
+}) {
   const [active, setActive] = useState<string | null>(null)
   if (!category.details || category.details.length <= 1) return null
-  const detailsTotal = category.details.reduce((sum, part) => sum + Math.max(0, part.bytes), 0)
+  const details = [...category.details].sort(
+    (a, b) => b.bytes - a.bytes || a.key.localeCompare(b.key),
+  )
+  const detailsTotal = details.reduce((sum, part) => sum + Math.max(0, part.bytes), 0)
   return (
     <div className="space-y-3">
+      {showHeading && <h3 className="text-sm font-medium">By purpose</h3>}
       {detailsTotal > 0 && (
         <SegmentedBar
-          size="sm"
-          label={`${labels[category.key] || category.key} allocation details`}
+          size="lg"
+          label={`${labels[category.key] || category.key} allocation by purpose`}
           total={detailsTotal}
           formatValue={bytes}
           activeId={active}
           onActiveChange={setActive}
-          segments={category.details.map((part, index) => ({
+          segments={details.map((part, index) => ({
             id: part.key,
             label: labels[part.key] || part.key,
             value: Math.max(0, part.bytes),
@@ -109,34 +116,57 @@ function AllocationDetails({ category }: { category: StorageCategory }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {category.details.map((part, index) => (
-              <TableRow
-                key={part.key}
-                className={cn(
-                  'transition-opacity duration-200',
-                  active !== null && active !== part.key && 'opacity-40',
-                )}
-                onMouseEnter={() => {
-                  if (part.bytes > 0) setActive(part.key)
-                }}
-                onMouseLeave={() => setActive(null)}
-              >
-                <TableCell className="min-w-36 whitespace-normal sm:min-w-52">
-                  <div className="flex min-w-0 items-center gap-2">
-                    {detailsTotal > 0 && <LegendDot color={categoricalColor(index)} size="xs" />}
-                    <span>{labels[part.key] || part.key}</span>
-                    {explanations[part.key] && (
-                      <InfoTip label={labels[part.key] || part.key}>
-                        {explanations[part.key]}
-                      </InfoTip>
+            {details.map((part, index) => {
+              const color = categoricalColor(index)
+              const label = labels[part.key] || part.key
+              return (
+                <TableRow
+                  key={part.key}
+                  className={cn(
+                    'transition-opacity duration-200',
+                    active !== null && active !== part.key && 'opacity-40',
+                  )}
+                  onPointerEnter={(event) => {
+                    if (event.pointerType === 'mouse' && part.bytes > 0) setActive(part.key)
+                  }}
+                  onPointerLeave={(event) => {
+                    if (event.pointerType === 'mouse') setActive(null)
+                  }}
+                >
+                  <TableCell className="min-w-36 whitespace-normal sm:min-w-52">
+                    <div className="flex min-w-0 items-center gap-2">
+                      {detailsTotal > 0 && <LegendDot color={color} size="xs" />}
+                      <span>{label}</span>
+                      {explanations[part.key] && (
+                        <InfoTip label={label}>{explanations[part.key]}</InfoTip>
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell className="mono">
+                    {detailsTotal > 0 ? (
+                      <ChartTooltip
+                        onTouchOpenChange={(open) => setActive(open ? part.key : null)}
+                        content={
+                          <TooltipMetric
+                            color={color}
+                            label={label}
+                            value={bytes(part.bytes)}
+                            share={percentage(part.bytes, detailsTotal)}
+                            detail={`of ${bytes(detailsTotal)}`}
+                          />
+                        }
+                      >
+                        <span className="cursor-default">{bytes(part.bytes)}</span>
+                      </ChartTooltip>
+                    ) : (
+                      bytes(part.bytes)
                     )}
-                  </div>
-                </TableCell>
-                <TableCell className="mono">{bytes(part.bytes)}</TableCell>
-                <TableCell className="mono">{bytes(part.table_bytes)}</TableCell>
-                <TableCell className="mono">{bytes(part.index_bytes)}</TableCell>
-              </TableRow>
-            ))}
+                  </TableCell>
+                  <TableCell className="mono">{bytes(part.table_bytes)}</TableCell>
+                  <TableCell className="mono">{bytes(part.index_bytes)}</TableCell>
+                </TableRow>
+              )
+            })}
           </TableBody>
         </Table>
       </div>
@@ -168,6 +198,7 @@ function metadataCatalogOrderIndex(kind: string) {
 }
 
 function MetadataStorageDetails({ report }: { report: SystemHealth }) {
+  const navigate = useNavigate()
   const [active, setActive] = useState<string | null>(null)
   const items = [...(report.metadata_storage ?? [])].sort(
     (a, b) =>
@@ -189,19 +220,23 @@ function MetadataStorageDetails({ report }: { report: SystemHealth }) {
       </div>
       {totalBytes > 0 && items.length > 1 && (
         <SegmentedBar
-          size="sm"
+          size="lg"
           label="Metadata storage by catalog type"
           total={totalBytes}
           formatValue={bytes}
           activeId={active}
           onActiveChange={setActive}
-          segments={items.map((item) => ({
-            id: item.type,
-            label: metadataCatalogLabels[item.type] || item.type,
-            value: Math.max(0, item.bytes),
-            color: metadataCatalogColor(item.type),
-            detail: `Data ${bytes(item.table_bytes)} · Indexes ${bytes(item.index_bytes)}`,
-          }))}
+          segments={items.map((item) => {
+            const path = metadataCatalogPaths[item.type]
+            return {
+              id: item.type,
+              label: metadataCatalogLabels[item.type] || item.type,
+              value: Math.max(0, item.bytes),
+              color: metadataCatalogColor(item.type),
+              detail: `Data ${bytes(item.table_bytes)} · Indexes ${bytes(item.index_bytes)}`,
+              onClick: path ? () => navigate(path) : undefined,
+            }
+          })}
         />
       )}
       <div className="table-frame">
@@ -226,10 +261,12 @@ function MetadataStorageDetails({ report }: { report: SystemHealth }) {
                     'transition-opacity duration-200',
                     active !== null && active !== item.type && 'opacity-40',
                   )}
-                  onMouseEnter={() => {
-                    if (item.bytes > 0) setActive(item.type)
+                  onPointerEnter={(event) => {
+                    if (event.pointerType === 'mouse' && item.bytes > 0) setActive(item.type)
                   }}
-                  onMouseLeave={() => setActive(null)}
+                  onPointerLeave={(event) => {
+                    if (event.pointerType === 'mouse') setActive(null)
+                  }}
                 >
                   <TableCell className="min-w-28 whitespace-normal sm:min-w-40">
                     <div className="flex items-center gap-2">
@@ -243,7 +280,26 @@ function MetadataStorageDetails({ report }: { report: SystemHealth }) {
                       )}
                     </div>
                   </TableCell>
-                  <TableCell className="mono">{bytes(item.bytes)}</TableCell>
+                  <TableCell className="mono">
+                    {totalBytes > 0 ? (
+                      <ChartTooltip
+                        onTouchOpenChange={(open) => setActive(open ? item.type : null)}
+                        content={
+                          <TooltipMetric
+                            color={color}
+                            label={label}
+                            value={bytes(item.bytes)}
+                            share={percentage(item.bytes, totalBytes)}
+                            detail={`of ${bytes(totalBytes)}`}
+                          />
+                        }
+                      >
+                        <span className="cursor-default">{bytes(item.bytes)}</span>
+                      </ChartTooltip>
+                    ) : (
+                      bytes(item.bytes)
+                    )}
+                  </TableCell>
                   <TableCell className="mono">{bytes(item.table_bytes)}</TableCell>
                   <TableCell className="mono">{bytes(item.index_bytes)}</TableCell>
                 </TableRow>
@@ -261,16 +317,33 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
   const date = useDate()
   const listState = useListViewState()
   const [sourceOffset, setSourceOffset] = useState(0)
-  const sources = [...(report.source_storage ?? [])].sort(
-    (a, b) => b.bytes - a.bytes || a.provider_id.localeCompare(b.provider_id),
+  const [activeSource, setActiveSource] = useState<string | null>(null)
+  const sources = useMemo(
+    () =>
+      [...(report.source_storage ?? [])].sort(
+        (a, b) => b.bytes - a.bytes || a.provider_id.localeCompare(b.provider_id),
+      ),
+    [report.source_storage],
   )
   const { pageSize } = useBrowserPreferences()
   const offset = Math.min(
     Math.floor(sourceOffset / pageSize) * pageSize,
     Math.max(0, Math.ceil(sources.length / pageSize) - 1) * pageSize,
   )
-  const maxSourceBytes = sources[0]?.bytes ?? 0
   const totalSourceBytes = sources.reduce((sum, source) => sum + Math.max(0, source.bytes), 0)
+  const grouped = useMemo(
+    () =>
+      groupTopSegments(
+        sources.map((source) => ({
+          id: source.provider_id,
+          label: sourceName(source.provider_id),
+          value: Math.max(0, source.bytes),
+        })),
+        { maxItems: 10, otherLabel: 'Other sources', otherId: OTHER_SOURCE_STORAGE_ID },
+      ),
+    [sources, sourceName],
+  )
+  const showSourceBar = sources.length > 1 && totalSourceBytes > 0
   const retainedCount = report.retained_import_count ?? 0
   const showPreparedImports = !report.import_storage_available || retainedCount > 0
   return (
@@ -284,6 +357,31 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
             separate.
           </InfoTip>
         </div>
+        {showSourceBar && (
+          <SegmentedBar
+            size="lg"
+            label="Estimated storage allocation by source"
+            total={totalSourceBytes}
+            formatValue={bytes}
+            activeId={activeSource}
+            onActiveChange={setActiveSource}
+            segments={grouped.segments.map((segment) => ({
+              id: segment.id,
+              label: segment.label,
+              inlineLabel: segment.source ? segment.label : 'Other sources',
+              value: segment.value,
+              color: segment.color,
+              detail: `of ${bytes(totalSourceBytes)} estimated source storage`,
+              overflowChildren: segment.groupedItems?.map((entry) => ({
+                id: entry.id,
+                label: entry.label,
+                value: entry.value,
+                color: chartColors.neutral,
+                detail: `of ${bytes(totalSourceBytes)} estimated source storage`,
+              })),
+            }))}
+          />
+        )}
         {sources.length ? (
           <div className="table-frame">
             <Table>
@@ -294,35 +392,65 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {sources.slice(offset, offset + pageSize).map((source) => (
-                  <TableRow key={source.provider_id}>
-                    <TableCell className="break-words whitespace-normal">
-                      {sourceName(source.provider_id)}
-                    </TableCell>
-                    <TableCell className="mono">
-                      <div className="flex items-center gap-3">
-                        <span className="shrink-0 sm:min-w-20">{bytes(source.bytes)}</span>
-                        {sources.length > 1 && maxSourceBytes > 0 && (
-                          <InlineBar
-                            value={source.bytes}
-                            max={maxSourceBytes}
-                            color={chartColors.accent}
-                            className="hidden max-w-44 flex-1 sm:block"
-                            tooltip={
+                {sources.slice(offset, offset + pageSize).map((source) => {
+                  const segmentKey = grouped.otherIds.has(source.provider_id)
+                    ? OTHER_SOURCE_STORAGE_ID
+                    : source.provider_id
+                  const color = grouped.colorById.get(source.provider_id) ?? chartColors.accent
+                  const label = sourceName(source.provider_id)
+                  return (
+                    <TableRow
+                      key={source.provider_id}
+                      className={cn(
+                        'transition-opacity duration-200',
+                        showSourceBar &&
+                          activeSource !== null &&
+                          activeSource !== segmentKey &&
+                          'opacity-40',
+                      )}
+                      onPointerEnter={(event) => {
+                        if (event.pointerType === 'mouse' && showSourceBar && source.bytes > 0)
+                          setActiveSource(segmentKey)
+                      }}
+                      onPointerLeave={(event) => {
+                        if (event.pointerType === 'mouse' && showSourceBar) setActiveSource(null)
+                      }}
+                    >
+                      <TableCell className="break-words whitespace-normal">
+                        {showSourceBar ? (
+                          <span className="inline-flex items-center gap-2">
+                            <LegendDot color={color} size="xs" />
+                            {label}
+                          </span>
+                        ) : (
+                          label
+                        )}
+                      </TableCell>
+                      <TableCell className="mono">
+                        {totalSourceBytes > 0 ? (
+                          <ChartTooltip
+                            onTouchOpenChange={(open) => {
+                              if (showSourceBar) setActiveSource(open ? segmentKey : null)
+                            }}
+                            content={
                               <TooltipMetric
-                                color={chartColors.accent}
-                                label={sourceName(source.provider_id)}
+                                color={showSourceBar ? color : chartColors.accent}
+                                label={label}
                                 value={bytes(source.bytes)}
                                 share={percentage(source.bytes, totalSourceBytes)}
                                 detail="of estimated source storage"
                               />
                             }
-                          />
+                          >
+                            <span className="cursor-default">{bytes(source.bytes)}</span>
+                          </ChartTooltip>
+                        ) : (
+                          bytes(source.bytes)
                         )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
               </TableBody>
             </Table>
           </div>
@@ -545,16 +673,20 @@ export function StorageBreakdown({ report }: { report: SystemHealth }) {
                 const isDimmed =
                   hasChart && activeCategory !== null && activeCategory !== category.key
                 const label = labels[category.key] || category.key
+                const hasSecondaryTable =
+                  category.key === 'sources' ||
+                  (category.key === 'metadata' && (report.metadata_storage?.length ?? 0) > 0)
                 return (
                   <Fragment key={category.key}>
                     <TableRow
                       className={cn('transition-opacity duration-200', isDimmed && 'opacity-40')}
-                      onMouseEnter={
-                        hasChart && category.bytes > 0
-                          ? () => setActiveCategory(category.key)
-                          : undefined
-                      }
-                      onMouseLeave={hasChart ? () => setActiveCategory(null) : undefined}
+                      onPointerEnter={(event) => {
+                        if (event.pointerType === 'mouse' && hasChart && category.bytes > 0)
+                          setActiveCategory(category.key)
+                      }}
+                      onPointerLeave={(event) => {
+                        if (event.pointerType === 'mouse' && hasChart) setActiveCategory(null)
+                      }}
                     >
                       <TableCell className="whitespace-normal">
                         {expandable ? (
@@ -586,6 +718,9 @@ export function StorageBreakdown({ report }: { report: SystemHealth }) {
                       <TableCell className="mono">
                         {hasChart && category.bytes >= 0 ? (
                           <ChartTooltip
+                            onTouchOpenChange={(open) =>
+                              setActiveCategory(open ? category.key : null)
+                            }
                             content={
                               <TooltipMetric
                                 color={color}
@@ -616,7 +751,10 @@ export function StorageBreakdown({ report }: { report: SystemHealth }) {
                           className="min-w-0 max-w-0 whitespace-normal p-4 sm:p-5"
                         >
                           <div className="min-w-0 space-y-5 overflow-hidden">
-                            <AllocationDetails category={category} />
+                            <AllocationDetails
+                              category={category}
+                              showHeading={hasSecondaryTable}
+                            />
                             {category.key === 'sources' && <SourceStorageDetails report={report} />}
                             {category.key === 'metadata' && (
                               <MetadataStorageDetails report={report} />

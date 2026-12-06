@@ -88,7 +88,7 @@ export function IdentificationStatistics() {
               segments={coverageSegments}
               total={total}
               label="Identification coverage breakdown"
-              size="lg"
+              size="sm"
               tooltipSide="bottom"
               activeId={activeDecision}
               onActiveChange={setActiveDecision}
