@@ -164,7 +164,6 @@ export function SourceStatisticsPage() {
             footer={
               activityTotal > 0 ? (
                 <SegmentedBar
-                  size="sm"
                   tooltipSide="bottom"
                   label="Active import runs"
                   total={activityTotal}
@@ -542,7 +541,6 @@ function BookStatisticsPage() {
             footer={
               storedRecords > 0 ? (
                 <SegmentedBar
-                  size="sm"
                   tooltipSide="bottom"
                   label="Stored Open Library records"
                   total={storedRecords}
@@ -788,7 +786,6 @@ function GameStatisticsPage() {
                 footer={
                   games.total > 0 ? (
                     <ProgressMeter
-                      size="xs"
                       label="Current update progress"
                       value={games.processed}
                       total={games.total}
@@ -892,7 +889,6 @@ function SoftwareStatisticsPage() {
                 footer={
                   software.works > 0 ? (
                     <ProgressMeter
-                      size="xs"
                       label="Software icon coverage"
                       value={iconsMatched}
                       total={software.works}
@@ -909,7 +905,6 @@ function SoftwareStatisticsPage() {
               footer={
                 sourceEntriesTotal > 0 ? (
                   <SegmentedBar
-                    size="sm"
                     tooltipSide="bottom"
                     label="Software source entries breakdown"
                     total={sourceEntriesTotal}
@@ -1154,7 +1149,6 @@ function MusicStatisticsPage() {
               footer={
                 music.works > 0 ? (
                   <ProgressMeter
-                    size="xs"
                     label="Cover art coverage"
                     value={coversMatched}
                     total={music.works}

@@ -115,7 +115,6 @@ export function StremioStatisticsPage() {
                 footer={
                   stats.requests > 0 ? (
                     <SegmentedBar
-                      size="sm"
                       tooltipSide="bottom"
                       label="Stremio request outcomes"
                       total={stats.requests}
@@ -577,7 +576,6 @@ export function StremioRequestPage() {
                   <h2 className="section-title">Selection details</h2>
                   {exclusionTotal > 0 && (
                     <SegmentedBar
-                      size="sm"
                       label="Excluded source records by reason"
                       total={exclusionTotal}
                       activeId={activeExclusion}

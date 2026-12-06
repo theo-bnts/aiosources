@@ -620,7 +620,6 @@ export function OperationDetailPage({
             </dl>
             {breakdown && (
               <SegmentedBar
-                size="sm"
                 tooltipSide="bottom"
                 label={breakdown.label}
                 total={breakdown.total}

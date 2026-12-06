@@ -205,7 +205,6 @@ export function RawTableView({ runId, compact = false }: { runId: string; compac
               </p>
               {countTotal > 0 && (
                 <SegmentedBar
-                  size="xs"
                   label="Processed records breakdown"
                   total={countTotal}
                   activeId={activeBucket}

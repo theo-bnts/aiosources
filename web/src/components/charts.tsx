@@ -284,10 +284,12 @@ export function ChartTooltip({
   )
 }
 
+// Standard thickness shared by every non-labeled bar visualization (matching the
+// per-source torrent identification breakdown bar); only inline-labeled bars are taller.
+export const BAR_HEIGHT_CLASS = 'h-3'
+
 const barHeights = {
-  xs: 'h-1.5',
-  sm: 'h-2',
-  md: 'h-3',
+  default: BAR_HEIGHT_CLASS,
   lg: 'h-8',
 } as const
 
@@ -301,7 +303,7 @@ export function SegmentedBar({
   segments,
   total,
   label,
-  size = 'md',
+  size = 'default',
   showInlineLabels = size === 'lg',
   showOverflowLegend = size === 'lg',
   tooltipSide = 'top',
@@ -636,7 +638,8 @@ export function InlineBar({
     <span
       aria-hidden="true"
       className={cn(
-        'block h-1.5 w-full overflow-hidden rounded-full transition-opacity duration-200',
+        'block w-full overflow-hidden rounded-full transition-opacity duration-200',
+        BAR_HEIGHT_CLASS,
         dimmed && 'opacity-30',
         className,
       )}
@@ -658,7 +661,6 @@ export function ProgressMeter({
   total,
   label,
   color = chartColors.accent,
-  size = 'sm',
   tooltipSide = 'bottom',
   formatValue = number,
   detail,
@@ -668,7 +670,6 @@ export function ProgressMeter({
   total: number
   label: string
   color?: string
-  size?: 'xs' | 'sm'
   tooltipSide?: 'top' | 'bottom'
   formatValue?: (value: number) => string
   detail?: string
@@ -705,7 +706,7 @@ export function ProgressMeter({
         data-slot="progress-meter"
         className={cn(
           'relative w-full rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring before:absolute before:-inset-y-2 before:inset-x-0 before:content-[""]',
-          size === 'xs' ? 'h-1.5' : 'h-2',
+          BAR_HEIGHT_CLASS,
           className,
         )}
         style={{ backgroundColor: chartColors.track }}
@@ -763,7 +764,8 @@ export function StatusPills({
           />
         )
         const sharedClass = cn(
-          'relative h-2 flex-1 rounded-full border-0 p-0 outline-none transition-[opacity,filter,transform] duration-200 before:absolute before:-inset-y-2 before:inset-x-0 before:content-[""] focus-visible:ring-2 focus-visible:ring-ring',
+          'relative flex-1 rounded-full border-0 p-0 outline-none transition-[opacity,filter,transform] duration-200 before:absolute before:-inset-y-2 before:inset-x-0 before:content-[""] focus-visible:ring-2 focus-visible:ring-ring',
+          BAR_HEIGHT_CLASS,
           clickable ? 'cursor-pointer' : 'cursor-default',
           isDimmed && 'opacity-35',
           hoveredId === item.id && 'brightness-115',

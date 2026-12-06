@@ -213,7 +213,6 @@ export function RemoteStatisticsPage() {
                   footer={
                     items.length > 0 ? (
                       <ProgressMeter
-                        size="xs"
                         label="Enabled remote catalogs"
                         value={enabledCount}
                         total={items.length}
@@ -238,7 +237,6 @@ export function RemoteStatisticsPage() {
                   footer={
                     items.length > 0 ? (
                       <ProgressMeter
-                        size="xs"
                         label="Synced remote catalogs"
                         value={syncedCount}
                         total={items.length}

@@ -646,7 +646,6 @@ export function RunPublicationCounts({ data }: { data: RunChanges }) {
         footer={
           total > 0 ? (
             <SegmentedBar
-              size="sm"
               tooltipSide="bottom"
               label="Published change breakdown"
               total={total}

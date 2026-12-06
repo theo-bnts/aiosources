@@ -162,7 +162,6 @@ export function SharedCatalogStatisticsPage() {
                 footer={
                   items.length > 0 ? (
                     <SegmentedBar
-                      size="sm"
                       tooltipSide="bottom"
                       label="Catalog share status breakdown"
                       total={items.length}

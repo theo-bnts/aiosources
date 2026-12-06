@@ -88,7 +88,6 @@ export function IdentificationStatistics() {
               segments={coverageSegments}
               total={total}
               label="Identification coverage breakdown"
-              size="sm"
               tooltipSide="bottom"
               activeId={activeDecision}
               onActiveChange={setActiveDecision}
@@ -141,7 +140,6 @@ export function IdentificationStatistics() {
                 segments={enrichmentSegments}
                 total={members}
                 label="Language enrichment across linked torrents"
-                size="sm"
                 tooltipSide="bottom"
                 activeId={activeEnrichment}
                 onActiveChange={setActiveEnrichment}

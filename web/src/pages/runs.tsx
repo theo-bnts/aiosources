@@ -748,7 +748,6 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
             footer={
               run.max_pages > 0 ? (
                 <ProgressMeter
-                  size="xs"
                   label="Validated pages against attempt budget"
                   value={run.pages}
                   total={run.max_pages}

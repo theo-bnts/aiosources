@@ -8,7 +8,9 @@ import { bytes } from '@/lib/format'
 import { useNotification } from '@/lib/notifications'
 import { routes } from '@/lib/routes'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
+import { BAR_HEIGHT_CLASS } from '@/components/charts'
 import { ErrorNotice, Loading } from '@/components/common'
+import { cn } from '@/lib/utils'
 import { useSessionExpired } from '@/components/public-connection-fields'
 import {
   AlertDialog,
@@ -393,7 +395,10 @@ export function DatabaseBackupPanel() {
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={uploadPercent}
-                className="h-1.5 w-full max-w-md overflow-hidden rounded-full bg-muted"
+                className={cn(
+                  BAR_HEIGHT_CLASS,
+                  'w-full max-w-md overflow-hidden rounded-full bg-muted',
+                )}
               >
                 <div
                   className="h-full bg-primary transition-[width] duration-150"
