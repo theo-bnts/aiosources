@@ -27,7 +27,6 @@ import {
   TorznabCapabilitiesErrorNotice,
   TorznabCapabilitiesProvider,
 } from '@/components/torznab-capabilities'
-import { InfoTip } from '@/components/ui/info-tip'
 import {
   Tabs,
   TabsContent,
@@ -172,28 +171,6 @@ export function SourceEditor({
     },
     [value, onChange, readOnly],
   )
-  const text = (path: string[], fallback: string) => {
-    const entry = document.getIn(path)
-    return typeof entry === 'string' && entry ? entry : fallback
-  }
-  let endpoint = 'No endpoint configured'
-  try {
-    endpoint = new URL(text(['url'], '')).hostname
-  } catch {
-    /* Invalid endpoints remain editable. */
-  }
-  const summaries = [
-    `${text(['adapter'], 'Choose adapter')} · ${document.get('enabled') === true ? 'enabled' : 'disabled'}`,
-    `${text(['http', 'method'], 'GET')} · ${endpoint}`,
-    document.get('adapter') === 'html' && !document.getIn(['pagination', 'size_param'])
-      ? text(['pagination', 'type'], 'next')
-      : `${text(['pagination', 'type'], document.get('adapter') === 'html' ? 'next' : 'none')} · ${document.rawIn(['page_size']) || 'default'} records`,
-    document.get('adapter') === 'html'
-      ? `${document.keysIn(['html', 'fields']).length} listing fields · CSS selectors`
-      : `${document.keysIn(['mapping', 'fields']).length} fields · ${text(['http', 'items_path'], 'root items')}`,
-    `${text(['request_interval'], '1s')} between requests`,
-    text(['schedule', 'every'], text(['schedule', 'cron'], 'Manual only')),
-  ]
   const current = sourceStages[selected]
   const jumpToStage = useCallback(
     (stageID: 'identity' | 'connection' | 'pagination') => {
@@ -337,13 +314,6 @@ export function SourceEditor({
                   aria-labelledby={`${id}-${current.id}`}
                   className="section-card min-w-0 p-4 sm:p-6"
                 >
-                  <div className="mb-5 flex items-center gap-2 text-xs text-muted-foreground">
-                    <span className="mono">
-                      {String(selected + 1).padStart(2, '0')} /{' '}
-                      {String(sourceStages.length).padStart(2, '0')}
-                    </span>
-                    <InfoTip label={`${current.label} stage`}>{summaries[selected]}</InfoTip>
-                  </div>
                   <fieldset disabled={readOnly} className="min-w-0 space-y-7 disabled:opacity-60">
                     <legend className="sr-only">{current.label} settings</legend>
                     {selected === 0 && <IdentitySettings sourceID={sourceID} />}

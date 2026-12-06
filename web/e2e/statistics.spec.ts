@@ -63,9 +63,15 @@ test('statistics are the first view, settings contain configuration and statuses
     )
     await expect(views.locator('svg[aria-hidden="true"]')).toHaveCount(3)
     await expect(page.getByText(statistic, { exact: true }).first()).toBeVisible()
+    if (base === '/sources/indexers/torrents') {
+      await expect(page.getByRole('region', { name: 'Source filters', exact: true })).toHaveCount(0)
+    }
     await views.getByRole('tab', { name: 'Settings', exact: true }).click()
     await expect(page).toHaveURL(server.origin + base + '/settings')
     await expect(page.getByText(statistic, { exact: true })).toHaveCount(0)
+    if (base === '/sources/indexers/torrents') {
+      await expect(page.getByRole('region', { name: 'Source filters', exact: true })).toBeVisible()
+    }
     await expect(page.locator('[role="tabpanel"] header .page-description')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toHaveCount(0)
     await views.getByRole('tab', { name: 'History', exact: true }).click()

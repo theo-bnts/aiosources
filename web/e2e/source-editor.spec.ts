@@ -224,9 +224,15 @@ test('JSON import, visual edits, export and save preserve exact numeric lexemes'
   const initial = sourceJSON(id, server.sourceURL)
   await importSource(page, initial)
   expect(await exportSource(page)).toBe(initial)
+  await expect(page.locator('[data-settings-editor="source"]')).not.toContainText(
+    /\b0[1-6]\s*\/\s*0[56]\b/,
+  )
 
   await page.getByLabel('Display name', { exact: true }).fill('Precision preserved')
   await page.getByRole('tab', { name: /^Connection/ }).click()
+  await expect(page.locator('[data-settings-editor="source"]')).not.toContainText(
+    /\b0[1-6]\s*\/\s*0[56]\b/,
+  )
   await expect(page.getByLabel('JSON value for huge', { exact: true })).toHaveValue(hugeInteger)
   await expect(page.getByLabel('JSON value for exponent', { exact: true })).toHaveValue(exponent)
   await page.getByLabel('JSON value for decimal', { exact: true }).fill(editedDecimal)
@@ -262,8 +268,14 @@ test('JSON import, visual edits, export and save preserve exact numeric lexemes'
   // Reload from the real provider file/API, not the editor's previous React state.
   await page.reload()
   await expect(page.getByLabel('Display name', { exact: true })).toHaveValue('Precision preserved')
+  await expect(page.locator('[data-settings-editor="source"]')).not.toContainText(
+    /\b0[1-6]\s*\/\s*0[56]\b/,
+  )
   expect(await exportSource(page)).toBe(exported)
   await page.getByRole('tab', { name: /^Connection/ }).click()
+  await expect(page.locator('[data-settings-editor="source"]')).not.toContainText(
+    /\b0[1-6]\s*\/\s*0[56]\b/,
+  )
   await expect(page.getByLabel('JSON value for huge', { exact: true })).toHaveValue(hugeInteger)
   await expect(page.getByLabel('JSON value for decimal', { exact: true })).toHaveValue(
     editedDecimal,
