@@ -82,7 +82,6 @@ export default function FilesStatisticsPage() {
               footer={
                 total > 0 ? (
                   <SegmentedBar
-                    size="sm"
                     tooltipSide="bottom"
                     label="File origin split"
                     total={total}

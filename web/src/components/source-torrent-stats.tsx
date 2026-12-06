@@ -153,7 +153,6 @@ export function SourceTorrentStats({
       </div>
       {counts.imported > 0 && (
         <SegmentedBar
-          size="md"
           tooltipSide="bottom"
           label={`Identification breakdown for ${source}`}
           total={counts.imported}
@@ -204,7 +203,6 @@ export function SourceTorrentStats({
           </ChartTooltip>
           {pending.torrents > 0 && (
             <SegmentedBar
-              size="xs"
               tooltipSide="bottom"
               label={`Pending import breakdown for ${source}`}
               total={pending.torrents}

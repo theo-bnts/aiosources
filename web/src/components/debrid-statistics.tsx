@@ -130,7 +130,6 @@ function ProviderCacheCard({
       ) : (
         <>
           <SegmentedBar
-            size="md"
             tooltipSide="bottom"
             label={`${name} cache availability`}
             total={total}
@@ -174,7 +173,6 @@ function ProviderCacheCard({
           {cleanupTotal > 0 && (
             <>
               <SegmentedBar
-                size="xs"
                 tooltipSide="bottom"
                 label="AllDebrid temporary cleanup queue"
                 total={cleanupTotal}
@@ -329,7 +327,6 @@ export function DebridStatistics({
                 footer={
                   sharedTotal > 0 ? (
                     <SegmentedBar
-                      size="sm"
                       tooltipSide="bottom"
                       label="Shared cache ratio"
                       total={sharedTotal}

@@ -123,6 +123,15 @@ SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records W
   await expect(alpha.locator('dl > div').filter({ hasText: 'Updates:' })).toContainText('1')
   await expect(alpha.getByRole('img', { name: 'New records: 1 (50%)', exact: true })).toBeVisible()
   await expect(alpha.getByRole('img', { name: 'Updates: 1 (50%)', exact: true })).toBeVisible()
+  const referenceBar = await alpha
+    .getByRole('group', { name: 'Identification breakdown for Alpha source', exact: true })
+    .boundingBox()
+  const pendingBar = await alpha
+    .getByRole('group', { name: 'Pending import breakdown for Alpha source', exact: true })
+    .boundingBox()
+  expect(referenceBar).not.toBeNull()
+  expect(pendingBar).not.toBeNull()
+  expect(pendingBar!.height).toBe(referenceBar!.height)
   await expect(alpha.getByRole('link', { name: '2 awaiting import completion' })).toHaveAttribute(
     'href',
     '/sources/indexers/torrents/history/synthetic-full',
@@ -157,6 +166,15 @@ SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records W
   await expect(
     remote.getByRole('button', { name: 'Identified: 1 (100%)', exact: true }),
   ).toBeVisible()
+  for (const meter of [
+    page.getByRole('progressbar', { name: 'Enabled remote catalogs', exact: true }),
+    page.getByRole('progressbar', { name: 'Synced remote catalogs', exact: true }),
+    remote.getByRole('group', { name: 'Identification breakdown for Remote copy', exact: true }),
+  ]) {
+    const box = await meter.boundingBox()
+    expect(box).not.toBeNull()
+    expect(box!.height).toBe(referenceBar!.height)
+  }
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.goto('/providers')
@@ -195,6 +213,16 @@ SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records W
     page.getByRole('img', { name: 'Remote catalogs: 1 (14.3%)', exact: true }),
   ).toBeVisible()
   const files = page.getByRole('region', { name: 'Files by source', exact: true })
+  const originBar = await page
+    .getByRole('group', { name: 'File origin split', exact: true })
+    .boundingBox()
+  const labeledFilesBar = await files
+    .getByRole('group', { name: 'Files distribution by source', exact: true })
+    .boundingBox()
+  expect(originBar).not.toBeNull()
+  expect(labeledFilesBar).not.toBeNull()
+  expect(originBar!.height).toBe(referenceBar!.height)
+  expect(labeledFilesBar!.height).toBeGreaterThan(referenceBar!.height)
   await expect(files.getByRole('table')).toHaveCount(0)
   await expect(
     files.getByRole('button', { name: 'Alpha source: 5 (71.4%)', exact: true }),

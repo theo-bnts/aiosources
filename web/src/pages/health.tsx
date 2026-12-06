@@ -96,7 +96,6 @@ export function HealthPage() {
                     {report.database.total_bytes > 0 && dbPartsTotal > 0 && (
                       <div className="mt-auto space-y-2.5 pt-1">
                         <SegmentedBar
-                          size="sm"
                           tooltipSide="bottom"
                           label="PostgreSQL allocation by data, indexes and overhead"
                           total={report.database.total_bytes}
@@ -190,7 +189,6 @@ export function HealthPage() {
                     {diskTotal > 0 && (
                       <div className="mt-auto space-y-2.5 pt-1">
                         <SegmentedBar
-                          size="sm"
                           tooltipSide="bottom"
                           label="Local filesystem capacity"
                           total={diskTotal}
