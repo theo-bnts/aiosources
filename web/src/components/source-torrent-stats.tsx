@@ -11,7 +11,7 @@ import { routes, runDetailPath } from '@/lib/routes'
 import { filesExplorerPath } from '@/lib/source-navigation'
 import { cn } from '@/lib/utils'
 import type { SourceTorrentOverview, SourceTorrentStats as TorrentStats } from '@/lib/types'
-import { ChartTooltip, LegendDot, MiniRing, SegmentedBar, TooltipMetric } from '@/components/charts'
+import { ChartTooltip, LegendDot, SegmentedBar, TooltipMetric } from '@/components/charts'
 
 export function useSourceTorrentStats(enabled: boolean) {
   const query = useQuery({
@@ -43,7 +43,9 @@ export function IdentificationLegend({
         className,
       )}
       aria-label="Identification status legend"
-      onMouseLeave={() => onActiveChange?.(null)}
+      onPointerLeave={(event) => {
+        if (event.pointerType === 'mouse') onActiveChange?.(null)
+      }}
     >
       {identificationStatuses.map((status) => {
         const isDimmed =
@@ -55,7 +57,9 @@ export function IdentificationLegend({
               'inline-flex cursor-default items-center gap-1.5 transition-opacity duration-200',
               isDimmed && 'opacity-35',
             )}
-            onMouseEnter={() => onActiveChange?.(status)}
+            onPointerEnter={(event) => {
+              if (event.pointerType === 'mouse') onActiveChange?.(status)
+            }}
           >
             <LegendDot color={identificationColors[status]} size="xs" />
             {identificationResults[status].label}
@@ -127,22 +131,13 @@ export function SourceTorrentStats({
 
   return (
     <div className="min-w-52 space-y-3.5">
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         {catalogShareTooltip ? (
-          <ChartTooltip content={catalogShareTooltip}>{importedLink}</ChartTooltip>
+          <ChartTooltip content={catalogShareTooltip} interactive>
+            {importedLink}
+          </ChartTooltip>
         ) : (
           importedLink
-        )}
-        {hasCatalogShare && counts.imported > 0 && (
-          <MiniRing
-            value={counts.imported}
-            total={totals!.imported}
-            color={chartColors.accent}
-            size={16}
-            strokeWidth={2.5}
-            ariaLabel={`${percentage(counts.imported, totals!.imported)} of all imported torrents`}
-            tooltip={catalogShareTooltip}
-          />
         )}
         {counts.storage && (
           <Link
@@ -167,7 +162,7 @@ export function SourceTorrentStats({
             label: identificationResults[status].label,
             value: counts[status],
             color: identificationColors[status],
-            detail: `of ${number(counts.imported)} imported · Click to view`,
+            detail: `of ${number(counts.imported)} imported`,
             onClick: () =>
               navigate(
                 `${identificationResultsPath}?${params({ match_status: status, match_provider: counts.provider_id })}`,
@@ -184,6 +179,7 @@ export function SourceTorrentStats({
         <div className="space-y-2 border-t pt-2.5 text-xs text-muted-foreground">
           <ChartTooltip
             disabled={!hasAwaitingShare}
+            interactive
             content={
               hasAwaitingShare ? (
                 <TooltipMetric
@@ -236,16 +232,19 @@ export function SourceTorrentStats({
                 'inline-flex items-center gap-1.5 transition-opacity duration-200',
                 activePending !== null && activePending !== 'new' && 'opacity-40',
               )}
-              onMouseEnter={() => {
-                if (pending.new > 0) setActivePending('new')
+              onPointerEnter={(event) => {
+                if (event.pointerType === 'mouse' && pending.new > 0) setActivePending('new')
               }}
-              onMouseLeave={() => setActivePending(null)}
+              onPointerLeave={(event) => {
+                if (event.pointerType === 'mouse') setActivePending(null)
+              }}
             >
               <LegendDot color={chartColors.positive} size="xs" />
               <dt className="inline">New records: </dt>
               <dd className="inline tabular-nums text-foreground">
                 <ChartTooltip
                   disabled={pending.torrents <= 0}
+                  onTouchOpenChange={(open) => setActivePending(open ? 'new' : null)}
                   content={
                     <TooltipMetric
                       color={chartColors.positive}
@@ -265,16 +264,20 @@ export function SourceTorrentStats({
                 'inline-flex items-center gap-1.5 transition-opacity duration-200',
                 activePending !== null && activePending !== 'updates' && 'opacity-40',
               )}
-              onMouseEnter={() => {
-                if (pending.updates > 0) setActivePending('updates')
+              onPointerEnter={(event) => {
+                if (event.pointerType === 'mouse' && pending.updates > 0)
+                  setActivePending('updates')
               }}
-              onMouseLeave={() => setActivePending(null)}
+              onPointerLeave={(event) => {
+                if (event.pointerType === 'mouse') setActivePending(null)
+              }}
             >
               <LegendDot color={chartColors.info} size="xs" />
               <dt className="inline">Updates: </dt>
               <dd className="inline tabular-nums text-foreground">
                 <ChartTooltip
                   disabled={pending.torrents <= 0}
+                  onTouchOpenChange={(open) => setActivePending(open ? 'updates' : null)}
                   content={
                     <TooltipMetric
                       color={chartColors.info}

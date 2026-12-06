@@ -152,22 +152,29 @@ export function RemoteStatisticsPage() {
                         tooltipSide="bottom"
                         label="Imported torrents across remote catalogs"
                         total={totals.imported}
-                        segments={distribution.segments.map((segment) => ({
-                          id: segment.id,
-                          label: segment.label,
-                          inlineLabel: segment.source ? segment.label : 'Other catalogs',
-                          value: segment.value,
-                          color: segment.color,
-                          detail: segment.source
-                            ? `of ${number(totals.imported)} remote torrents · Click to browse`
-                            : `of ${number(totals.imported)} remote torrents`,
-                          onClick: segment.source
-                            ? () =>
-                                navigate(
-                                  `${filesExplorerPath}?${params({ provider: segment.source!.id })}`,
-                                )
-                            : undefined,
-                        }))}
+                        segments={distribution.segments.map((segment) => {
+                          const target = segment.source
+                            ? `${filesExplorerPath}?${params({ provider: segment.source.id })}`
+                            : undefined
+                          return {
+                            id: segment.id,
+                            label: segment.label,
+                            inlineLabel: segment.source ? segment.label : 'Other catalogs',
+                            value: segment.value,
+                            color: segment.color,
+                            detail: `of ${number(totals.imported)} remote torrents`,
+                            onClick: target ? () => navigate(target) : undefined,
+                            overflowChildren: segment.groupedItems?.map((entry) => ({
+                              id: entry.id,
+                              label: entry.label,
+                              value: entry.value,
+                              color: chartColors.neutral,
+                              detail: `of ${number(totals.imported)} remote torrents`,
+                              onClick: () =>
+                                navigate(`${filesExplorerPath}?${params({ provider: entry.id })}`),
+                            })),
+                          }
+                        })}
                       />
                     </div>
                   ) : undefined
