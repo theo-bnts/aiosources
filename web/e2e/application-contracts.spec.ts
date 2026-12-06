@@ -49,11 +49,23 @@ test('Storage separates measurements from settings and has no backup API or dupl
     ...data.database.categories,
     { key: 'overhead', bytes: data.database.other_database_bytes },
   ]
+    .filter((c) => c.bytes > 0)
     .sort((a, b) => b.bytes - a.bytes || a.key.localeCompare(b.key))
     .map((c) => labels[c.key])
-  await expect(page.getByRole('table').getByRole('row').locator('td:first-child')).toHaveText(
-    expected,
-  )
+  const breakdownBar = page.getByRole('group', {
+    name: 'Database storage breakdown by category',
+    exact: true,
+  })
+  await expect(breakdownBar).toBeVisible()
+  await expect
+    .poll(() =>
+      breakdownBar
+        .locator('[data-slot="chart-segment"]')
+        .evaluateAll((nodes) =>
+          nodes.map((node) => (node.getAttribute('aria-label') ?? '').split(':')[0]),
+        ),
+    )
+    .toEqual(expected)
 })
 
 test('source creation and import actions appear only in Settings', async ({ page }) => {
