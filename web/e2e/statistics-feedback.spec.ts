@@ -71,7 +71,7 @@ test('Identification is a separate sidebar page and shared cache statistics matc
     .locator('section')
     .filter({ has: page.getByRole('heading', { name: 'TorBox', exact: true }) })
   await expect(card).toContainText('2 shared observations')
-  await expect(card.locator('dd')).toHaveText(['1', '1'])
+  await expect(card.locator('dd')).toHaveCount(0)
   await expect(card.getByRole('img', { name: 'Cached: 1 (50%)', exact: true })).toBeVisible()
   await expect(card.getByRole('img', { name: 'Not cached: 1 (50%)', exact: true })).toBeVisible()
   const response = await page.request.get('/api/debrid/statistics')

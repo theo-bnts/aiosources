@@ -30,7 +30,6 @@ import type { StremioRequest, StremioStatistics } from '@/lib/stremio-types'
 import { providerSteps, providerErrors } from '@/lib/provider-call'
 import {
   ChartTooltip,
-  DonutChart,
   InlineBar,
   LegendDot,
   SegmentedBar,
@@ -113,22 +112,19 @@ export function StremioStatisticsPage() {
                 title="Request outcomes"
                 columns={3}
                 className="lg:col-span-2"
-                aside={
+                footer={
                   stats.requests > 0 ? (
-                    <DonutChart
+                    <SegmentedBar
+                      size="sm"
+                      tooltipSide="bottom"
                       label="Stremio request outcomes"
-                      size={92}
-                      strokeWidth={9}
                       total={stats.requests}
-                      centerValue={percentage(stats.results, stats.requests)}
-                      centerLabel="returned"
                       activeId={activeOutcome}
                       onActiveChange={setActiveOutcome}
                       segments={[
                         {
                           id: 'results',
                           label: 'Results returned',
-                          shortLabel: 'returned',
                           value: stats.results,
                           color: chartColors.positive,
                           detail: `of ${number(stats.requests)} requests`,
@@ -138,7 +134,6 @@ export function StremioStatisticsPage() {
                         {
                           id: 'empty',
                           label: 'Without results',
-                          shortLabel: 'empty',
                           value: stats.empty,
                           color: chartColors.warning,
                           detail: `of ${number(stats.requests)} requests`,
@@ -148,7 +143,6 @@ export function StremioStatisticsPage() {
                         {
                           id: 'failed',
                           label: 'Failed or interrupted',
-                          shortLabel: 'failed',
                           value: stats.failed,
                           color: chartColors.danger,
                           detail: `of ${number(stats.requests)} requests`,
@@ -162,7 +156,6 @@ export function StremioStatisticsPage() {
                               {
                                 id: 'other',
                                 label: 'Pending or other',
-                                shortLabel: 'other',
                                 value: other,
                                 color: chartColors.info,
                                 detail: `of ${number(stats.requests)} requests`,
@@ -606,10 +599,13 @@ export function StremioRequestPage() {
                             activeExclusion !== entry.id &&
                             'opacity-40',
                         )}
-                        onMouseEnter={() => {
-                          if (entry.value > 0) setActiveExclusion(entry.id)
+                        onPointerEnter={(event) => {
+                          if (event.pointerType === 'mouse' && entry.value > 0)
+                            setActiveExclusion(entry.id)
                         }}
-                        onMouseLeave={() => setActiveExclusion(null)}
+                        onPointerLeave={(event) => {
+                          if (event.pointerType === 'mouse') setActiveExclusion(null)
+                        }}
                       >
                         <dt className="help flex items-center gap-1.5">
                           {exclusionTotal > 0 && <LegendDot color={entry.color} size="xs" />}
@@ -618,6 +614,9 @@ export function StremioRequestPage() {
                         <dd className="mt-1 tabular-nums">
                           {exclusionTotal > 0 ? (
                             <ChartTooltip
+                              onTouchOpenChange={(open) =>
+                                setActiveExclusion(open ? entry.id : null)
+                              }
                               content={
                                 <TooltipMetric
                                   color={entry.color}

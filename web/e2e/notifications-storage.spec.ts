@@ -276,8 +276,11 @@ for (const width of [1440, 390]) {
     ).toBeHidden()
     await sources.click()
     await expect(sources).toHaveAttribute('aria-expanded', 'true')
+    await expect(storage.getByRole('heading', { name: 'By purpose', exact: true })).toBeVisible()
     await expect(
-      storage.getByText('Prepared imports and resume state', { exact: true }),
+      storage
+        .locator('#storage-sources table td')
+        .getByText('Prepared imports and resume state', { exact: true }),
     ).toBeVisible()
     await expect(
       storage.getByRole('heading', { name: 'By source (estimated)', exact: true }),

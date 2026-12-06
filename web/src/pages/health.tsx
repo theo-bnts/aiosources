@@ -5,13 +5,7 @@ import { api, AUTO_REFRESH_INTERVAL } from '@/lib/api'
 import { chartColors, headroomColor } from '@/lib/charts'
 import { bytes, percentage, useDate } from '@/lib/format'
 import type { SystemHealth } from '@/lib/health-types'
-import {
-  ChartTooltip,
-  DonutChart,
-  LegendDot,
-  SegmentedBar,
-  TooltipMetric,
-} from '@/components/charts'
+import { ChartTooltip, LegendDot, SegmentedBar, TooltipMetric } from '@/components/charts'
 import { ErrorNotice, Loading } from '@/components/common'
 import { Badge } from '@/components/ui/badge'
 import { storageStatus } from '@/lib/storage-status'
@@ -58,6 +52,24 @@ export function HealthPage() {
   const diskAvailable = Math.min(diskTotal, Math.max(0, report?.disk.available_bytes ?? 0))
   const diskUsed = Math.max(0, diskTotal - diskAvailable)
   const diskFreeColor = headroomColor(diskTotal > 0 ? diskAvailable / diskTotal : 0)
+  const diskParts = [
+    {
+      id: 'free',
+      label: 'Free space',
+      short: 'Free',
+      value: diskAvailable,
+      color: diskFreeColor,
+      tooltipColor: diskFreeColor,
+    },
+    {
+      id: 'used',
+      label: 'Used space',
+      short: 'Used',
+      value: diskUsed,
+      color: chartColors.neutralSoft,
+      tooltipColor: chartColors.neutral,
+    },
+  ]
 
   return (
     <div className="page">
@@ -85,6 +97,7 @@ export function HealthPage() {
                       <div className="mt-auto space-y-2.5 pt-1">
                         <SegmentedBar
                           size="sm"
+                          tooltipSide="bottom"
                           label="PostgreSQL allocation by data, indexes and overhead"
                           total={report.database.total_bytes}
                           formatValue={bytes}
@@ -98,10 +111,17 @@ export function HealthPage() {
                             detail: `of ${bytes(report.database.total_bytes)}`,
                           }))}
                         />
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                        <div
+                          className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground"
+                          onPointerLeave={(event) => {
+                            if (event.pointerType === 'mouse') setActiveDbPart(null)
+                          }}
+                        >
                           {dbParts.map((part) => (
                             <ChartTooltip
                               key={part.id}
+                              side="bottom"
+                              onTouchOpenChange={(open) => setActiveDbPart(open ? part.id : null)}
                               content={
                                 <TooltipMetric
                                   color={part.color}
@@ -113,16 +133,19 @@ export function HealthPage() {
                               }
                             >
                               <span
+                                tabIndex={0}
+                                role="img"
+                                aria-label={`${part.label}: ${bytes(part.value)} (${percentage(part.value, report.database.total_bytes)})`}
                                 className={cn(
-                                  'inline-flex cursor-default items-center gap-1.5 transition-opacity duration-200',
+                                  'inline-flex cursor-default items-center gap-1.5 rounded-sm outline-none transition-opacity duration-200 focus-visible:ring-2 focus-visible:ring-ring',
                                   activeDbPart !== null && activeDbPart !== part.id && 'opacity-40',
                                 )}
-                                onMouseEnter={() => setActiveDbPart(part.id)}
-                                onMouseLeave={() => setActiveDbPart(null)}
+                                onPointerEnter={(event) => {
+                                  if (event.pointerType === 'mouse') setActiveDbPart(part.id)
+                                }}
                               >
                                 <LegendDot color={part.color} size="xs" />
                                 <span>{part.label}</span>
-                                <span className="mono text-foreground/85">{bytes(part.value)}</span>
                               </span>
                             </ChartTooltip>
                           ))}
@@ -154,8 +177,8 @@ export function HealthPage() {
                   )}
                 </div>
                 {report.disk.available ? (
-                  <div className="flex flex-1 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0 space-y-2">
+                  <>
+                    <div className="space-y-1.5">
                       <p className="stat-value-hero flex flex-wrap items-baseline gap-x-2 gap-y-1">
                         <span>{bytes(report.disk.available_bytes)}</span>
                         <span className="text-sm font-normal tracking-normal text-muted-foreground">
@@ -163,29 +186,39 @@ export function HealthPage() {
                         </span>
                       </p>
                       <p className="help">Measured {date(report.disk.measured_at)}.</p>
-                      {diskTotal > 0 && (
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-xs text-muted-foreground">
-                          {[
-                            {
-                              id: 'free',
-                              label: 'Free space',
-                              short: 'Free',
-                              value: diskAvailable,
-                              color: diskFreeColor,
-                            },
-                            {
-                              id: 'used',
-                              label: 'Used space',
-                              short: 'Used',
-                              value: diskUsed,
-                              color: chartColors.neutralSoft,
-                            },
-                          ].map((part) => (
+                    </div>
+                    {diskTotal > 0 && (
+                      <div className="mt-auto space-y-2.5 pt-1">
+                        <SegmentedBar
+                          size="sm"
+                          tooltipSide="bottom"
+                          label="Local filesystem capacity"
+                          total={diskTotal}
+                          formatValue={bytes}
+                          activeId={activeDiskPart}
+                          onActiveChange={setActiveDiskPart}
+                          segments={diskParts.map((part) => ({
+                            id: part.id,
+                            label: part.label,
+                            value: part.value,
+                            color: part.color,
+                            detail: `of ${bytes(diskTotal)}`,
+                          }))}
+                        />
+                        <div
+                          className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground"
+                          onPointerLeave={(event) => {
+                            if (event.pointerType === 'mouse') setActiveDiskPart(null)
+                          }}
+                        >
+                          {diskParts.map((part) => (
                             <ChartTooltip
                               key={part.id}
+                              side="bottom"
+                              onTouchOpenChange={(open) => setActiveDiskPart(open ? part.id : null)}
                               content={
                                 <TooltipMetric
-                                  color={part.id === 'used' ? chartColors.neutral : diskFreeColor}
+                                  color={part.tooltipColor}
                                   label={part.label}
                                   value={bytes(part.value)}
                                   share={percentage(part.value, diskTotal)}
@@ -194,60 +227,29 @@ export function HealthPage() {
                               }
                             >
                               <span
+                                tabIndex={0}
+                                role="img"
+                                aria-label={`${part.label}: ${bytes(part.value)} (${percentage(part.value, diskTotal)})`}
                                 className={cn(
-                                  'inline-flex cursor-default items-center gap-1.5 transition-opacity duration-200',
+                                  'inline-flex cursor-default items-center gap-1.5 rounded-sm outline-none transition-opacity duration-200 focus-visible:ring-2 focus-visible:ring-ring',
                                   activeDiskPart !== null &&
                                     activeDiskPart !== part.id &&
                                     'opacity-40',
                                 )}
-                                onMouseEnter={() => {
-                                  if (part.value > 0) setActiveDiskPart(part.id)
+                                onPointerEnter={(event) => {
+                                  if (event.pointerType === 'mouse' && part.value > 0)
+                                    setActiveDiskPart(part.id)
                                 }}
-                                onMouseLeave={() => setActiveDiskPart(null)}
                               >
                                 <LegendDot color={part.color} size="xs" />
                                 <span>{part.short}</span>
-                                {part.id === 'used' && (
-                                  <span className="mono text-foreground/85">{bytes(diskUsed)}</span>
-                                )}
                               </span>
                             </ChartTooltip>
                           ))}
                         </div>
-                      )}
-                    </div>
-                    {diskTotal > 0 && (
-                      <DonutChart
-                        label="Local filesystem capacity"
-                        size={88}
-                        strokeWidth={9}
-                        total={diskTotal}
-                        formatValue={bytes}
-                        centerValue={percentage(diskAvailable, diskTotal)}
-                        centerLabel="free"
-                        activeId={activeDiskPart}
-                        onActiveChange={setActiveDiskPart}
-                        segments={[
-                          {
-                            id: 'free',
-                            label: 'Free space',
-                            shortLabel: 'free',
-                            value: diskAvailable,
-                            color: diskFreeColor,
-                            detail: `of ${bytes(diskTotal)}`,
-                          },
-                          {
-                            id: 'used',
-                            label: 'Used space',
-                            shortLabel: 'used',
-                            value: diskUsed,
-                            color: chartColors.neutralSoft,
-                            detail: `of ${bytes(diskTotal)}`,
-                          },
-                        ]}
-                      />
+                      </div>
                     )}
-                  </div>
+                  </>
                 ) : (
                   <p className="notice notice-warning" role="status">
                     Local filesystem measurement is unavailable.

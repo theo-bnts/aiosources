@@ -11,7 +11,7 @@ export const chartColors = {
 } as const
 
 // Balanced dark-glass pastel tones matching the luminance register of accentPresets
-// (each offers >= 9.5:1 contrast with dark #0d0f12 ink for inline labels).
+// (each offers strong contrast with dark #0d0f12 ink for inline labels).
 export const categoricalPalette = [
   '#93c5fd', // sky
   '#c4b5fd', // lavender
@@ -22,13 +22,13 @@ export const categoricalPalette = [
   '#a5b4fc', // periwinkle
   '#9ee0b4', // sage
   '#7dd3fc', // ice
-  '#f5cba7', // apricot
+  '#d8b4fe', // lilac
 ] as const
 
 export const identificationColors = {
   matched: chartColors.positive,
   ambiguous: chartColors.warning,
-  unmatched: chartColors.neutral,
+  unmatched: chartColors.danger,
   pending: chartColors.info,
 } as const
 
@@ -80,6 +80,19 @@ export function headroomColor(availableRatio: number): string {
   if (!Number.isFinite(availableRatio) || availableRatio <= 0.1) return chartColors.danger
   if (availableRatio <= 0.25) return chartColors.warning
   return chartColors.positive
+}
+
+export type TouchTooltipAction = 'open' | 'activate' | 'close'
+
+// Touch devices disable hover tooltips: the first tap opens the preview tooltip,
+// and a second tap on the same open target triggers navigation/action (or closes
+// non-interactive elements).
+export function decideTouchTooltipAction(
+  isCurrentlyOpen: boolean,
+  isInteractive: boolean,
+): TouchTooltipAction {
+  if (!isCurrentlyOpen) return 'open'
+  return isInteractive ? 'activate' : 'close'
 }
 
 export type SegmentLayoutItem<T> = {
@@ -146,51 +159,6 @@ export function computeSegmentLayout<T extends { value: number }>(
   }
 }
 
-export type DonutArcItem<T> = {
-  item: T
-  share: number
-  dashLength: number
-  dashGap: number
-  dashOffset: number
-}
-
-// Computes stroke-dasharray / stroke-dashoffset geometry for an SVG ring starting at 12 o'clock
-// (with the SVG circle rotated -90deg around its center).
-export function computeDonutArcs<T extends { value: number }>(
-  items: readonly T[],
-  options: { total?: number; radius: number; gapPx?: number; minAngleDeg?: number },
-): { arcs: DonutArcItem<T>[]; circumference: number; total: number } {
-  const circumference = 2 * Math.PI * options.radius
-  const positive = items.filter((item) => Number.isFinite(item.value) && item.value > 0)
-  const sum = positive.reduce((acc, item) => acc + item.value, 0)
-  const total =
-    options.total !== undefined && Number.isFinite(options.total) && options.total > 0
-      ? Math.max(options.total, sum)
-      : sum
-  if (!positive.length || total <= 0 || circumference <= 0) {
-    return { arcs: [], circumference, total: 0 }
-  }
-
-  const fullCircle = positive.length === 1 && Math.abs(sum - total) < 1e-9
-  const minPercent = fullCircle ? 0 : ((options.minAngleDeg ?? 4) / 360) * 100
-  const layout = computeSegmentLayout(positive, { total, minPercent })
-  const gapPx = fullCircle
-    ? 0
-    : Math.min(options.gapPx ?? 2.5, circumference / (layout.items.length * 3))
-
-  let cursor = 0
-  const arcs: DonutArcItem<T>[] = layout.items.map(({ item, share, widthPercent }) => {
-    const rawLength = (widthPercent / 100) * circumference
-    const dashLength = fullCircle ? circumference : Math.max(1.5, rawLength - gapPx)
-    const dashGap = Math.max(0, circumference - dashLength)
-    const dashOffset = fullCircle ? 0 : -(cursor + gapPx / 2)
-    cursor += rawLength
-    return { item, share, dashLength, dashGap, dashOffset }
-  })
-
-  return { arcs, circumference, total }
-}
-
 export type GroupedSegment<T> = {
   id: string
   label: string
@@ -198,6 +166,7 @@ export type GroupedSegment<T> = {
   color: string
   groupedCount: number
   source?: T
+  groupedItems?: T[]
 }
 
 export function groupTopSegments<T extends { id: string; label: string; value: number }>(
@@ -234,18 +203,21 @@ export function groupTopSegments<T extends { id: string; label: string; value: n
 
   if (needsOther) {
     let otherValue = 0
+    const groupedItems: T[] = []
     for (let i = directCount; i < positive.length; i++) {
       otherValue += positive[i].value
       colorById.set(positive[i].id, chartColors.neutral)
       otherIds.add(positive[i].id)
+      groupedItems.push(positive[i])
     }
-    const count = positive.length - directCount
+    const count = groupedItems.length
     segments.push({
       id: otherId,
       label: `${otherLabel} (${count})`,
       value: otherValue,
       color: chartColors.neutral,
       groupedCount: count,
+      groupedItems,
     })
   }
 

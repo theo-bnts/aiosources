@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { number } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import type { ReactNode } from 'react'
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { ChartTooltip, LegendDot } from '@/components/charts'
 import { InfoTip } from '@/components/ui/info-tip'
 
@@ -36,7 +36,8 @@ function StatisticBody({
   valueClassName,
   loadingLabel,
   help,
-}: Omit<StatisticProps, 'className' | 'dimmed' | 'onHighlight'>) {
+  onHighlight,
+}: Omit<StatisticProps, 'className' | 'dimmed'>) {
   const text = typeof value === 'number' ? number(value) : value
   const numericDisplay = size !== 'sm' && typeof value === 'number'
   const valueNode = loadingLabel ? (
@@ -86,7 +87,9 @@ function StatisticBody({
         )}
       >
         {tooltip && !loadingLabel ? (
-          <ChartTooltip content={tooltip}>{valueNode}</ChartTooltip>
+          <ChartTooltip content={tooltip} interactive={Boolean(to)} onTouchOpenChange={onHighlight}>
+            {valueNode}
+          </ChartTooltip>
         ) : (
           valueNode
         )}
@@ -105,10 +108,12 @@ function StatisticBody({
 function highlightHandlers(onHighlight?: (active: boolean) => void) {
   if (!onHighlight) return {}
   return {
-    onMouseEnter: () => onHighlight(true),
-    onMouseLeave: () => onHighlight(false),
-    onFocus: () => onHighlight(true),
-    onBlur: () => onHighlight(false),
+    onPointerEnter: (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.pointerType === 'mouse') onHighlight(true)
+    },
+    onPointerLeave: (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.pointerType === 'mouse') onHighlight(false)
+    },
   }
 }
 
@@ -122,7 +127,7 @@ export function Statistic({ className, dimmed, onHighlight, ...props }: Statisti
       )}
       {...highlightHandlers(onHighlight)}
     >
-      <StatisticBody {...props} />
+      <StatisticBody {...props} onHighlight={onHighlight} />
     </div>
   )
 }
@@ -133,7 +138,7 @@ export function StatisticItem({ className, dimmed, onHighlight, ...props }: Stat
       className={cn('min-w-0 transition-opacity duration-200', dimmed && 'opacity-40', className)}
       {...highlightHandlers(onHighlight)}
     >
-      <StatisticBody {...props} />
+      <StatisticBody {...props} onHighlight={onHighlight} />
     </div>
   )
 }
@@ -151,7 +156,6 @@ export function StatisticGroup({
   title,
   help,
   action,
-  aside,
   columns = 2,
   className,
   footer,
@@ -160,7 +164,6 @@ export function StatisticGroup({
   title: string
   help?: ReactNode
   action?: ReactNode
-  aside?: ReactNode
   columns?: keyof typeof groupGridClasses
   className?: string
   footer?: ReactNode
@@ -179,14 +182,7 @@ export function StatisticGroup({
         </div>
         {action}
       </div>
-      {aside ? (
-        <div className="flex flex-1 flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <dl className={cn(groupGridClasses[columns], 'min-w-0 flex-1')}>{children}</dl>
-          <div className="flex shrink-0 items-center justify-start sm:justify-end">{aside}</div>
-        </div>
-      ) : (
-        <dl className={groupGridClasses[columns]}>{children}</dl>
-      )}
+      <dl className={groupGridClasses[columns]}>{children}</dl>
       {footer && <div className="mt-auto">{footer}</div>}
     </section>
   )

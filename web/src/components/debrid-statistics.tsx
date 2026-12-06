@@ -10,7 +10,6 @@ import { routes } from '@/lib/routes'
 import type { Config } from '@/lib/aiosource-types'
 import {
   ChartTooltip,
-  DonutChart,
   LegendDot,
   SegmentedBar,
   StatusPills,
@@ -29,18 +28,67 @@ type CacheStats = {
   checks?: { cached: number; uncached: number; last_checked: string | null }
 }
 
+type CleanupCounts = {
+  pending: number
+  failed: number
+}
+
+function DebridCacheLegend({
+  activeStatus,
+  onActiveChange,
+}: {
+  activeStatus: string | null
+  onActiveChange: (status: string | null) => void
+}) {
+  const entries = [
+    { id: 'cached', label: 'Cached', color: chartColors.positive },
+    { id: 'uncached', label: 'Not cached', color: chartColors.neutral },
+  ] as const
+  return (
+    <div
+      className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground"
+      aria-label="Cache status legend"
+      onPointerLeave={(event) => {
+        if (event.pointerType === 'mouse') onActiveChange(null)
+      }}
+    >
+      {entries.map((entry) => (
+        <span
+          key={entry.id}
+          className={cn(
+            'inline-flex cursor-default items-center gap-1.5 transition-opacity duration-200',
+            activeStatus !== null && activeStatus !== entry.id && 'opacity-35',
+          )}
+          onPointerEnter={(event) => {
+            if (event.pointerType === 'mouse') onActiveChange(entry.id)
+          }}
+        >
+          <LegendDot color={entry.color} size="xs" />
+          {entry.label}
+        </span>
+      ))}
+    </div>
+  )
+}
+
 function ProviderCacheCard({
   provider,
   configured,
   item,
+  cleanup,
+  activeStatus,
+  onActiveStatusChange,
   date,
 }: {
   provider: (typeof debridProviders)[number]
   configured: boolean
   item?: CacheStats
+  cleanup?: CleanupCounts
+  activeStatus: string | null
+  onActiveStatusChange: (status: string | null) => void
   date: ReturnType<typeof useDate>
 }) {
-  const [active, setActive] = useState<string | null>(null)
+  const [activeCleanup, setActiveCleanup] = useState<string | null>(null)
   const { name } = provider
   const counts = item?.checks ?? item
   const cached = counts?.cached ?? 0
@@ -48,9 +96,12 @@ function ProviderCacheCard({
   const total = cached + uncached
   const positiveOnly = 'positiveOnly' in provider && provider.positiveOnly && uncached === 0
   const observationKind = item?.checks ? 'account checks' : 'shared observations'
+  const showCleanup =
+    cleanup !== undefined && (configured || cleanup.pending > 0 || cleanup.failed > 0)
+  const cleanupTotal = cleanup ? cleanup.pending + cleanup.failed : 0
 
   return (
-    <section className="statistic-card flex h-full flex-col gap-5">
+    <section className="statistic-card flex h-full flex-col gap-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <h3 className="section-title mb-0">
@@ -65,124 +116,179 @@ function ProviderCacheCard({
         </Badge>
       </div>
 
-      <dl className="grid grid-cols-2 gap-4">
-        <div
-          className={cn(
-            'min-w-0 transition-opacity duration-200',
-            active !== null && active !== 'cached' && 'opacity-40',
-          )}
-          onMouseEnter={() => {
-            if (!positiveOnly && cached > 0) setActive('cached')
-          }}
-          onMouseLeave={() => setActive(null)}
-        >
-          <dt className="flex items-center gap-1.5 text-sm text-muted-foreground">
-            <LegendDot color={chartColors.positive} />
-            Cached
-          </dt>
-          <dd className="mt-1.5 text-xl font-semibold tabular-nums text-foreground">
-            {!positiveOnly && total > 0 ? (
-              <ChartTooltip
-                content={
-                  <TooltipMetric
-                    color={chartColors.positive}
-                    label="Cached"
-                    value={number(cached)}
-                    share={percentage(cached, total)}
-                    detail={`of ${number(total)} ${observationKind}`}
-                  />
-                }
-              >
-                <span className="cursor-default">{number(cached)}</span>
-              </ChartTooltip>
-            ) : (
-              <span>{number(cached)}</span>
-            )}
-          </dd>
+      {total === 0 ? (
+        <p className="help">No availability observations yet.</p>
+      ) : positiveOnly ? (
+        <div className="space-y-1.5">
+          <p className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+            <LegendDot color={chartColors.positive} size="xs" />
+            <span className="font-semibold tabular-nums text-foreground">{number(cached)}</span>
+            <span>cached · Not cached not reported</span>
+          </p>
+          <p className="help">Last check: {date(counts?.last_checked ?? undefined)}</p>
         </div>
-        <div
-          className={cn(
-            'min-w-0 transition-opacity duration-200',
-            active !== null && active !== 'uncached' && 'opacity-40',
-          )}
-          onMouseEnter={() => {
-            if (!positiveOnly && uncached > 0) setActive('uncached')
-          }}
-          onMouseLeave={() => setActive(null)}
-        >
-          <dt className="flex items-center gap-1.5 text-sm text-muted-foreground">
-            {!positiveOnly && <LegendDot color={chartColors.neutral} />}
-            Not cached
-          </dt>
-          <dd className="mt-1.5 text-xl font-semibold tabular-nums">
-            {positiveOnly ? (
-              <span className="text-sm font-normal text-muted-foreground">Not reported</span>
-            ) : total > 0 ? (
-              <ChartTooltip
-                content={
-                  <TooltipMetric
-                    color={chartColors.neutral}
-                    label="Not cached"
-                    value={number(uncached)}
-                    share={percentage(uncached, total)}
-                    detail={`of ${number(total)} ${observationKind}`}
-                  />
-                }
-              >
-                <span className="cursor-default">{number(uncached)}</span>
-              </ChartTooltip>
-            ) : (
-              <span>{number(uncached)}</span>
-            )}
-          </dd>
-        </div>
-      </dl>
-
-      {!positiveOnly && total > 0 && (
-        <SegmentedBar
-          size="sm"
-          tooltipSide="bottom"
-          label={`${name} cache availability`}
-          total={total}
-          activeId={active}
-          onActiveChange={setActive}
-          segments={[
-            {
-              id: 'cached',
-              label: 'Cached',
-              value: cached,
-              color: chartColors.positive,
-              detail: `of ${number(total)} ${observationKind}`,
-            },
-            {
-              id: 'uncached',
-              label: 'Not cached',
-              value: uncached,
-              color: chartColors.neutral,
-              detail: `of ${number(total)} ${observationKind}`,
-            },
-          ]}
-        />
+      ) : (
+        <>
+          <SegmentedBar
+            size="md"
+            tooltipSide="bottom"
+            label={`${name} cache availability`}
+            total={total}
+            activeId={activeStatus}
+            onActiveChange={onActiveStatusChange}
+            segments={[
+              {
+                id: 'cached',
+                label: 'Cached',
+                value: cached,
+                color: chartColors.positive,
+                detail: `of ${number(total)} ${observationKind}`,
+              },
+              {
+                id: 'uncached',
+                label: 'Not cached',
+                value: uncached,
+                color: chartColors.neutral,
+                detail: `of ${number(total)} ${observationKind}`,
+              },
+            ]}
+          />
+          <p className="help">
+            {`${number(total)} ${observationKind} · Last check: ${date(counts?.last_checked ?? undefined)}`}
+          </p>
+        </>
       )}
 
-      {total > 0 && (
-        <p className="help">
-          {`${number(total)} ${observationKind} · Last check: ${date(counts?.last_checked ?? undefined)}`}
-        </p>
-      )}
-      {item?.checks && (
+      {item?.checks && (item.cached > 0 || item.uncached > 0) && (
         <p className="help">
           Shared cache: {number(item.cached)} cached · {number(item.uncached)} not cached
         </p>
+      )}
+
+      {showCleanup && cleanup && (
+        <div className="mt-auto space-y-2 border-t pt-3 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium text-foreground/85">Temporary cleanup</span>
+            {cleanupTotal === 0 && <span>None pending</span>}
+          </div>
+          {cleanupTotal > 0 && (
+            <>
+              <SegmentedBar
+                size="xs"
+                tooltipSide="bottom"
+                label="AllDebrid temporary cleanup queue"
+                total={cleanupTotal}
+                activeId={activeCleanup}
+                onActiveChange={setActiveCleanup}
+                segments={[
+                  {
+                    id: 'pending',
+                    label: 'Pending cleanup',
+                    value: cleanup.pending,
+                    color: chartColors.info,
+                    detail: `of ${number(cleanupTotal)} tracked magnets`,
+                  },
+                  {
+                    id: 'failed',
+                    label: 'Needing attention',
+                    value: cleanup.failed,
+                    color: chartColors.danger,
+                    detail: `of ${number(cleanupTotal)} tracked magnets`,
+                  },
+                ]}
+              />
+              <dl className="flex flex-wrap gap-x-4 gap-y-1">
+                <div
+                  className={cn(
+                    'inline-flex items-center gap-1.5 transition-opacity duration-200',
+                    activeCleanup !== null && activeCleanup !== 'pending' && 'opacity-40',
+                  )}
+                  onPointerEnter={(event) => {
+                    if (event.pointerType === 'mouse' && cleanup.pending > 0)
+                      setActiveCleanup('pending')
+                  }}
+                  onPointerLeave={(event) => {
+                    if (event.pointerType === 'mouse') setActiveCleanup(null)
+                  }}
+                >
+                  <LegendDot color={chartColors.info} size="xs" />
+                  <dt className="inline">Pending: </dt>
+                  <dd className="inline tabular-nums text-foreground">
+                    <ChartTooltip
+                      onTouchOpenChange={(open) => setActiveCleanup(open ? 'pending' : null)}
+                      content={
+                        <TooltipMetric
+                          color={chartColors.info}
+                          label="Pending cleanup"
+                          value={number(cleanup.pending)}
+                          share={percentage(cleanup.pending, cleanupTotal)}
+                        />
+                      }
+                    >
+                      <span className="cursor-default">{number(cleanup.pending)}</span>
+                    </ChartTooltip>
+                  </dd>
+                </div>
+                <div
+                  className={cn(
+                    'inline-flex items-center gap-1.5 transition-opacity duration-200',
+                    activeCleanup !== null && activeCleanup !== 'failed' && 'opacity-40',
+                  )}
+                  onPointerEnter={(event) => {
+                    if (event.pointerType === 'mouse' && cleanup.failed > 0)
+                      setActiveCleanup('failed')
+                  }}
+                  onPointerLeave={(event) => {
+                    if (event.pointerType === 'mouse') setActiveCleanup(null)
+                  }}
+                >
+                  <LegendDot color={chartColors.danger} size="xs" />
+                  <dt className="inline">Needing attention: </dt>
+                  <dd className="inline tabular-nums text-foreground">
+                    <ChartTooltip
+                      onTouchOpenChange={(open) => setActiveCleanup(open ? 'failed' : null)}
+                      content={
+                        <TooltipMetric
+                          color={chartColors.danger}
+                          label="Needing attention"
+                          value={number(cleanup.failed)}
+                          share={percentage(cleanup.failed, cleanupTotal)}
+                        />
+                      }
+                    >
+                      <span className="cursor-default">{number(cleanup.failed)}</span>
+                    </ChartTooltip>
+                  </dd>
+                </div>
+              </dl>
+            </>
+          )}
+          {cleanup.failed > 0 && (
+            <p role="alert" className="text-warning-foreground">
+              Retry temporary magnet cleanup in{' '}
+              <Link className="data-link" to={`${routes.debrid.settings}#maintenance`}>
+                Settings
+              </Link>
+              .
+            </p>
+          )}
+        </div>
       )}
     </section>
   )
 }
 
-export function DebridStatistics({ config }: { config: Config }) {
+export function DebridStatistics({
+  config,
+  allDebridCleanup,
+}: {
+  config: Config
+  allDebridCleanup?: CleanupCounts
+}) {
   const date = useDate()
   const navigate = useNavigate()
   const [activeShared, setActiveShared] = useState<string | null>(null)
+  const [activeProviderStatus, setActiveProviderStatus] = useState<string | null>(null)
   const query = useQuery({
     queryKey: ['debrid-statistics'],
     queryFn: ({ signal }) => api<{ items: CacheStats[] }>('/debrid/statistics', { signal }),
@@ -198,6 +304,15 @@ export function DebridStatistics({ config }: { config: Config }) {
   )
   const sharedTotal = totals.cached + totals.uncached
   const configuredCount = debridProviders.filter((provider) => config[provider.secret]).length
+  const anyRatioBar = debridProviders.some((provider) => {
+    const item = query.data?.items.find((entry) => entry.service === provider.id)
+    const counts = item?.checks ?? item
+    const cached = counts?.cached ?? 0
+    const uncached = counts?.uncached ?? 0
+    const positiveOnly = 'positiveOnly' in provider && provider.positiveOnly && uncached === 0
+    return !positiveOnly && cached + uncached > 0
+  })
+
   return (
     <>
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
@@ -211,33 +326,29 @@ export function DebridStatistics({ config }: { config: Config }) {
                 title="Shared cache"
                 help="Last known result per torrent and service within the cache period; not the percentage of your catalog available at the provider. Shared cache counts include only reusable observations."
                 columns={2}
-                aside={
+                footer={
                   sharedTotal > 0 ? (
-                    <DonutChart
+                    <SegmentedBar
+                      size="sm"
+                      tooltipSide="bottom"
                       label="Shared cache ratio"
-                      size={88}
-                      strokeWidth={9}
                       total={sharedTotal}
-                      centerValue={percentage(totals.cached, sharedTotal)}
-                      centerLabel="cached"
                       activeId={activeShared}
                       onActiveChange={setActiveShared}
                       segments={[
                         {
                           id: 'cached',
                           label: 'Cached',
-                          shortLabel: 'cached',
                           value: totals.cached,
                           color: chartColors.positive,
-                          detail: `of ${number(sharedTotal)} observations`,
+                          detail: `of ${number(sharedTotal)} shared observations`,
                         },
                         {
                           id: 'uncached',
                           label: 'Not cached',
-                          shortLabel: 'uncached',
                           value: totals.uncached,
                           color: chartColors.neutral,
-                          detail: `of ${number(sharedTotal)} observations`,
+                          detail: `of ${number(sharedTotal)} shared observations`,
                         },
                       ]}
                     />
@@ -325,16 +436,27 @@ export function DebridStatistics({ config }: { config: Config }) {
                 <StatisticItem label="Account observations" value={totals.account} />
               </StatisticGroup>
             </div>
-            <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {debridProviders.map((provider) => (
-                <ProviderCacheCard
-                  key={provider.id}
-                  provider={provider}
-                  configured={Boolean(config[provider.secret])}
-                  item={query.data.items.find((entry) => entry.service === provider.id)}
-                  date={date}
+            <div className="space-y-3">
+              {anyRatioBar && (
+                <DebridCacheLegend
+                  activeStatus={activeProviderStatus}
+                  onActiveChange={setActiveProviderStatus}
                 />
-              ))}
+              )}
+              <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {debridProviders.map((provider) => (
+                  <ProviderCacheCard
+                    key={provider.id}
+                    provider={provider}
+                    configured={Boolean(config[provider.secret])}
+                    item={query.data.items.find((entry) => entry.service === provider.id)}
+                    cleanup={provider.id === 'alldebrid' ? allDebridCleanup : undefined}
+                    activeStatus={activeProviderStatus}
+                    onActiveStatusChange={setActiveProviderStatus}
+                    date={date}
+                  />
+                ))}
+              </div>
             </div>
           </section>
         )

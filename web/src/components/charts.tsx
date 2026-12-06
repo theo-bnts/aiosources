@@ -1,20 +1,101 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  cloneElement,
+  isValidElement,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react'
+import { Link } from 'react-router-dom'
 import { Tooltip } from 'radix-ui'
-import { chartColors, computeDonutArcs, computeSegmentLayout } from '@/lib/charts'
+import { chartColors, computeSegmentLayout, decideTouchTooltipAction } from '@/lib/charts'
 import { number, percentage } from '@/lib/format'
 import { cn } from '@/lib/utils'
+
+// Global store for the single currently-open touch tooltip across the page.
+// Tapping outside or pressing Escape dismisses it cleanly.
+let activeTouchTooltipId: string | null = null
+const touchTooltipListeners = new Set<() => void>()
+let touchDismissAttached = false
+
+function notifyTouchTooltipListeners() {
+  for (const listener of touchTooltipListeners) listener()
+}
+
+function handleGlobalPointerDown(event: PointerEvent) {
+  if (!activeTouchTooltipId) return
+  const target = event.target
+  if (target instanceof Element) {
+    const owner = target.closest('[data-touch-tooltip-id]')
+    if (owner?.getAttribute('data-touch-tooltip-id') === activeTouchTooltipId) return
+  }
+  setActiveTouchTooltipId(null)
+}
+
+function handleGlobalKeyDown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && activeTouchTooltipId) setActiveTouchTooltipId(null)
+}
+
+function syncGlobalTouchListeners() {
+  if (typeof document === 'undefined') return
+  const shouldAttach = activeTouchTooltipId !== null
+  if (shouldAttach && !touchDismissAttached) {
+    document.addEventListener('pointerdown', handleGlobalPointerDown, true)
+    document.addEventListener('keydown', handleGlobalKeyDown, true)
+    touchDismissAttached = true
+  } else if (!shouldAttach && touchDismissAttached) {
+    document.removeEventListener('pointerdown', handleGlobalPointerDown, true)
+    document.removeEventListener('keydown', handleGlobalKeyDown, true)
+    touchDismissAttached = false
+  }
+}
+
+function setActiveTouchTooltipId(next: string | null) {
+  if (activeTouchTooltipId === next) return
+  activeTouchTooltipId = next
+  syncGlobalTouchListeners()
+  notifyTouchTooltipListeners()
+}
+
+function subscribeTouchTooltip(listener: () => void) {
+  touchTooltipListeners.add(listener)
+  return () => {
+    touchTooltipListeners.delete(listener)
+  }
+}
+
+function getActiveTouchTooltipId() {
+  return activeTouchTooltipId
+}
+
+function isCoarseTouchEnvironment() {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(hover: none) and (pointer: coarse)').matches
+  )
+}
 
 export type ChartSegment = {
   id: string
   label: string
   inlineLabel?: string
-  shortLabel?: string
   value: number
   color: string
   formattedValue?: string
   detail?: string
   ink?: 'dark' | 'light'
+  to?: string
   onClick?: () => void
+  // Individual items collapsed inside an "Other" bucket so the overflow legend
+  // keeps every item individually visible, hoverable and actionable.
+  overflowChildren?: readonly Omit<ChartSegment, 'overflowChildren'>[]
 }
 
 export function LegendDot({
@@ -75,23 +156,117 @@ export function TooltipMetric({
   )
 }
 
+type TriggerChildProps = {
+  onClick?: (event: ReactMouseEvent<HTMLElement>) => void
+  onPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void
+  onPointerEnter?: (event: ReactPointerEvent<HTMLElement>) => void
+  'data-touch-tooltip-id'?: string
+}
+
 export function ChartTooltip({
   content,
   children,
   side = 'top',
   sideOffset = 8,
   disabled = false,
+  interactive = false,
+  onTouchOpenChange,
 }: {
   content: ReactNode
   children: ReactNode
   side?: 'top' | 'bottom' | 'left' | 'right'
   sideOffset?: number
   disabled?: boolean
+  interactive?: boolean
+  onTouchOpenChange?: (open: boolean) => void
 }) {
-  if (disabled || !content) return <>{children}</>
+  const id = useId()
+  const [hoverOpen, setHoverOpen] = useState(false)
+  const lastPointerTypeRef = useRef<string>('mouse')
+  const lastPointerDownTouchRef = useRef(false)
+  const currentTouchId = useSyncExternalStore(
+    subscribeTouchTooltip,
+    getActiveTouchTooltipId,
+    () => null,
+  )
+  const touchOpen = currentTouchId === id
+  const prevTouchOpenRef = useRef(false)
+  const onTouchOpenChangeRef = useRef(onTouchOpenChange)
+  onTouchOpenChangeRef.current = onTouchOpenChange
+
+  useEffect(() => {
+    if (prevTouchOpenRef.current !== touchOpen) {
+      prevTouchOpenRef.current = touchOpen
+      onTouchOpenChangeRef.current?.(touchOpen)
+    }
+  }, [touchOpen])
+
+  useEffect(() => {
+    return () => {
+      if (activeTouchTooltipId === id) setActiveTouchTooltipId(null)
+    }
+  }, [id])
+
+  if (disabled || !content || !isValidElement<TriggerChildProps>(children)) {
+    return <>{children}</>
+  }
+
+  const child = children as ReactElement<TriggerChildProps>
+  const childProps = child.props
+  const open = touchOpen || hoverOpen
+
+  const enhancedChild = cloneElement(child, {
+    'data-touch-tooltip-id': id,
+    onPointerEnter: (event: ReactPointerEvent<HTMLElement>) => {
+      lastPointerTypeRef.current = event.pointerType
+      if (event.pointerType === 'touch' || isCoarseTouchEnvironment()) return
+      childProps.onPointerEnter?.(event)
+    },
+    onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
+      lastPointerTypeRef.current = event.pointerType
+      lastPointerDownTouchRef.current = event.pointerType === 'touch' || event.pointerType === 'pen'
+      childProps.onPointerDown?.(event)
+    },
+    onClick: (event: ReactMouseEvent<HTMLElement>) => {
+      const wasTouch =
+        lastPointerDownTouchRef.current ||
+        (event.detail > 0 && lastPointerTypeRef.current !== 'mouse' && isCoarseTouchEnvironment())
+      lastPointerDownTouchRef.current = false
+      if (wasTouch) {
+        const action = decideTouchTooltipAction(activeTouchTooltipId === id, interactive)
+        if (action === 'open') {
+          event.preventDefault()
+          event.stopPropagation()
+          setHoverOpen(false)
+          setActiveTouchTooltipId(id)
+          return
+        }
+        setActiveTouchTooltipId(null)
+        if (action === 'close') {
+          event.preventDefault()
+          event.stopPropagation()
+          return
+        }
+      }
+      childProps.onClick?.(event)
+    },
+  })
+
   return (
-    <Tooltip.Root>
-      <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
+    <Tooltip.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (touchOpen) {
+          if (!next) setHoverOpen(false)
+          return
+        }
+        if (next && (lastPointerTypeRef.current === 'touch' || isCoarseTouchEnvironment())) {
+          return
+        }
+        setHoverOpen(next)
+      }}
+    >
+      <Tooltip.Trigger asChild>{enhancedChild}</Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Content
           side={side}
@@ -100,6 +275,9 @@ export function ChartTooltip({
           className="pointer-events-none z-(--layer-dialog-menu) max-w-[16rem] select-none rounded-xl bg-chrome/96 px-3 py-2 text-xs leading-4 text-popover-foreground shadow-chrome ring-1 ring-white/[0.1] backdrop-blur-xl animate-in fade-in-0 zoom-in-95 duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95"
         >
           {content}
+          {touchOpen && interactive && (
+            <p className="mt-1 text-[10px] text-primary/90">Tap again to open</p>
+          )}
         </Tooltip.Content>
       </Tooltip.Portal>
     </Tooltip.Root>
@@ -113,12 +291,19 @@ const barHeights = {
   lg: 'h-8',
 } as const
 
+type OverflowLegendEntry = {
+  key: string
+  segmentId: string
+  item: Omit<ChartSegment, 'overflowChildren'>
+}
+
 export function SegmentedBar({
   segments,
   total,
   label,
   size = 'md',
   showInlineLabels = size === 'lg',
+  showOverflowLegend = size === 'lg',
   tooltipSide = 'top',
   formatValue = number,
   activeId: controlledActiveId,
@@ -130,6 +315,7 @@ export function SegmentedBar({
   label: string
   size?: keyof typeof barHeights
   showInlineLabels?: boolean
+  showOverflowLegend?: boolean
   tooltipSide?: 'top' | 'bottom'
   formatValue?: (value: number) => string
   activeId?: string | null
@@ -137,6 +323,8 @@ export function SegmentedBar({
   className?: string
 }) {
   const barRef = useRef<HTMLDivElement>(null)
+  const prevHiddenKeyRef = useRef<string>('')
+  const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(() => new Set())
   const [uncontrolledActiveId, setUncontrolledActiveId] = useState<string | null>(null)
   const activeId = controlledActiveId !== undefined ? controlledActiveId : uncontrolledActiveId
   const setActive = (next: string | null) => {
@@ -158,19 +346,34 @@ export function SegmentedBar({
     .join('|')
 
   // Measure each label's natural width against its segment width so labels appear
-  // only when the complete text fits cleanly without truncation or ellipsis.
+  // only when the complete text fits cleanly without truncation or ellipsis. Any
+  // segment whose label does not fit is listed in the overflow legend below.
   useLayoutEffect(() => {
     const bar = barRef.current
-    if (!bar || !renderLabels) return
+    if (!bar || !renderLabels) {
+      if (prevHiddenKeyRef.current !== '') {
+        prevHiddenKeyRef.current = ''
+        setHiddenIds(new Set())
+      }
+      return
+    }
     const measure = () => {
+      const nextHidden: string[] = []
       for (const segment of bar.querySelectorAll<HTMLElement>('[data-slot="chart-segment"]')) {
+        const segId = segment.dataset.segmentId
         const text = segment.querySelector<HTMLElement>('[data-slot="segment-label"]')
-        if (!text) continue
+        if (!text || !segId) continue
         const available = segment.clientWidth
         const needed = text.getBoundingClientRect().width
         const fits = available > 0 && needed > 0 && needed <= available - 0.5
         text.style.visibility = fits ? 'visible' : 'hidden'
         text.dataset.fits = fits ? 'true' : 'false'
+        if (!fits) nextHidden.push(segId)
+      }
+      const key = nextHidden.join('\0')
+      if (key !== prevHiddenKeyRef.current) {
+        prevHiddenKeyRef.current = key
+        setHiddenIds(new Set(nextHidden))
       }
     }
     measure()
@@ -190,7 +393,20 @@ export function SegmentedBar({
 
   if (!layout.items.length) return null
 
-  return (
+  const overflowEntries: OverflowLegendEntry[] = []
+  if (renderLabels && showOverflowLegend) {
+    for (const { item } of layout.items) {
+      if (item.overflowChildren?.length) {
+        for (const child of item.overflowChildren) {
+          overflowEntries.push({ key: `${item.id}:${child.id}`, segmentId: item.id, item: child })
+        }
+      } else if (hiddenIds.has(item.id)) {
+        overflowEntries.push({ key: item.id, segmentId: item.id, item })
+      }
+    }
+  }
+
+  const barElement = (
     <div
       ref={barRef}
       role="group"
@@ -200,10 +416,12 @@ export function SegmentedBar({
         'relative flex w-full items-stretch gap-[2px]',
         barHeights[size],
         outerRadius,
-        className,
+        !overflowEntries.length && className,
       )}
       style={{ backgroundColor: chartColors.track }}
-      onMouseLeave={() => setActive(null)}
+      onPointerLeave={(event) => {
+        if (event.pointerType === 'mouse') setActive(null)
+      }}
     >
       {layout.items.map(({ item, widthPercent }, index) => {
         const isFirst = index === 0
@@ -255,7 +473,13 @@ export function SegmentedBar({
         ) : null
 
         return (
-          <ChartTooltip key={item.id} content={tooltip} side={tooltipSide}>
+          <ChartTooltip
+            key={item.id}
+            content={tooltip}
+            side={tooltipSide}
+            interactive={clickable}
+            onTouchOpenChange={(isOpen) => setActive(isOpen ? item.id : null)}
+          >
             {clickable ? (
               <button
                 type="button"
@@ -265,9 +489,15 @@ export function SegmentedBar({
                 className={sharedClass}
                 style={{ width: `${widthPercent}%`, backgroundColor: item.color }}
                 onClick={item.onClick}
-                onMouseEnter={() => setActive(item.id)}
-                onFocus={() => setActive(item.id)}
-                onBlur={() => setActive(null)}
+                onPointerEnter={(event) => {
+                  if (event.pointerType === 'mouse') setActive(item.id)
+                }}
+                onFocus={() => {
+                  if (!isCoarseTouchEnvironment()) setActive(item.id)
+                }}
+                onBlur={() => {
+                  if (!isCoarseTouchEnvironment()) setActive(null)
+                }}
               >
                 {inner}
               </button>
@@ -280,9 +510,15 @@ export function SegmentedBar({
                 aria-label={ariaLabel}
                 className={sharedClass}
                 style={{ width: `${widthPercent}%`, backgroundColor: item.color }}
-                onMouseEnter={() => setActive(item.id)}
-                onFocus={() => setActive(item.id)}
-                onBlur={() => setActive(null)}
+                onPointerEnter={(event) => {
+                  if (event.pointerType === 'mouse') setActive(item.id)
+                }}
+                onFocus={() => {
+                  if (!isCoarseTouchEnvironment()) setActive(item.id)
+                }}
+                onBlur={() => {
+                  if (!isCoarseTouchEnvironment()) setActive(null)
+                }}
               >
                 {inner}
               </div>
@@ -292,230 +528,91 @@ export function SegmentedBar({
       })}
     </div>
   )
-}
 
-export function DonutChart({
-  segments,
-  total,
-  label,
-  size = 88,
-  strokeWidth = 9,
-  centerValue,
-  centerLabel,
-  formatValue = number,
-  activeId: controlledActiveId,
-  onActiveChange,
-  className,
-}: {
-  segments: readonly ChartSegment[]
-  total?: number
-  label: string
-  size?: number
-  strokeWidth?: number
-  centerValue?: string
-  centerLabel?: string
-  formatValue?: (value: number) => string
-  activeId?: string | null
-  onActiveChange?: (id: string | null) => void
-  className?: string
-}) {
-  const [uncontrolledActiveId, setUncontrolledActiveId] = useState<string | null>(null)
-  const activeId = controlledActiveId !== undefined ? controlledActiveId : uncontrolledActiveId
-  const setActive = (next: string | null) => {
-    if (controlledActiveId === undefined) setUncontrolledActiveId(next)
-    onActiveChange?.(next)
-  }
-
-  const hoverExpand = 2.5
-  const pad = Math.ceil((strokeWidth + hoverExpand) / 2) + 1
-  const radius = Math.max(8, size / 2 - pad)
-  const center = size / 2
-  const { arcs, total: resolvedTotal } = computeDonutArcs(segments, {
-    total,
-    radius,
-    gapPx: 2.5,
-    minAngleDeg: 5,
-  })
-
-  if (resolvedTotal <= 0 || !arcs.length) return null
-
-  const activeSegment = activeId ? segments.find((segment) => segment.id === activeId) : undefined
-  const activeValueText =
-    activeSegment && activeSegment.value > 0
-      ? percentage(activeSegment.value, resolvedTotal)
-      : centerValue
-  const activeLabelText =
-    activeSegment && activeSegment.value > 0
-      ? (activeSegment.shortLabel ?? activeSegment.label)
-      : centerLabel
+  if (!overflowEntries.length) return barElement
 
   return (
-    <div
-      role="group"
-      aria-label={label}
-      data-slot="donut-chart"
-      className={cn('relative inline-flex shrink-0 items-center justify-center', className)}
-      style={{ width: size, height: size }}
-      onMouseLeave={() => setActive(null)}
-    >
-      <svg
-        width={size}
-        height={size}
-        viewBox={`0 0 ${size} ${size}`}
-        className="overflow-visible"
-        aria-hidden="false"
+    <div className={cn('space-y-2.5', className)}>
+      {barElement}
+      <ul
+        data-slot="chart-overflow-legend"
+        aria-label={`${label} legend`}
+        className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground"
+        onPointerLeave={(event) => {
+          if (event.pointerType === 'mouse') setActive(null)
+        }}
       >
-        <circle
-          cx={center}
-          cy={center}
-          r={radius}
-          fill="none"
-          stroke={chartColors.track}
-          strokeWidth={strokeWidth}
-        />
-        <g transform={`rotate(-90 ${center} ${center})`}>
-          {arcs.map(({ item, dashLength, dashGap, dashOffset }) => {
-            const isActive = activeId === item.id
-            const isDimmed = activeId !== null && !isActive
-            const pct = percentage(item.value, resolvedTotal)
-            const formatted = item.formattedValue ?? formatValue(item.value)
-            const clickable = Boolean(item.onClick)
-            return (
+        {overflowEntries.map(({ key, segmentId, item }) => {
+          const isDimmed = activeId !== null && activeId !== segmentId
+          const pct = percentage(item.value, layout.total)
+          const formatted = item.formattedValue ?? formatValue(item.value)
+          const tooltip = (
+            <TooltipMetric
+              color={item.color}
+              label={item.label}
+              value={formatted}
+              share={pct}
+              detail={item.detail}
+            />
+          )
+          const isInteractive = Boolean(item.to || item.onClick)
+          const triggerLabel = `${item.label}: ${formatted} (${pct})`
+          const contentNode = (
+            <>
+              <LegendDot color={item.color} size="xs" />
+              <span className="truncate">{item.label}</span>
+            </>
+          )
+          return (
+            <li
+              key={key}
+              className={cn('min-w-0 transition-opacity duration-200', isDimmed && 'opacity-35')}
+              onPointerEnter={(event) => {
+                if (event.pointerType === 'mouse') setActive(segmentId)
+              }}
+            >
               <ChartTooltip
-                key={item.id}
-                content={
-                  <TooltipMetric
-                    color={item.color}
-                    label={item.label}
-                    value={formatted}
-                    share={pct}
-                    detail={item.detail}
-                  />
-                }
+                side="bottom"
+                content={tooltip}
+                interactive={isInteractive}
+                onTouchOpenChange={(isOpen) => setActive(isOpen ? segmentId : null)}
               >
-                <circle
-                  cx={center}
-                  cy={center}
-                  r={radius}
-                  fill="none"
-                  stroke={item.color}
-                  strokeWidth={isActive ? strokeWidth + hoverExpand : strokeWidth}
-                  strokeDasharray={`${dashLength} ${dashGap}`}
-                  strokeDashoffset={dashOffset}
-                  strokeLinecap="butt"
-                  tabIndex={0}
-                  role={clickable ? 'button' : 'img'}
-                  data-slot="chart-segment"
-                  data-segment-id={item.id}
-                  aria-label={`${item.label}: ${formatted} (${pct})`}
-                  className={cn(
-                    'outline-none transition-[opacity,stroke-width,filter] duration-200 focus-visible:brightness-125',
-                    clickable ? 'cursor-pointer' : 'cursor-default',
-                    isDimmed && 'opacity-28',
-                    isActive && 'brightness-110',
-                  )}
-                  onClick={item.onClick}
-                  onKeyDown={
-                    clickable
-                      ? (event) => {
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault()
-                            item.onClick?.()
-                          }
-                        }
-                      : undefined
-                  }
-                  onMouseEnter={() => setActive(item.id)}
-                  onFocus={() => setActive(item.id)}
-                  onBlur={() => setActive(null)}
-                />
+                {item.to ? (
+                  <Link
+                    data-slot="chart-legend-item"
+                    className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground underline-offset-4 transition-colors hover:text-primary hover:underline"
+                    to={item.to}
+                  >
+                    {contentNode}
+                  </Link>
+                ) : item.onClick ? (
+                  <button
+                    type="button"
+                    data-slot="chart-legend-item"
+                    aria-label={triggerLabel}
+                    className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-muted-foreground transition-colors hover:text-foreground"
+                    onClick={item.onClick}
+                  >
+                    {contentNode}
+                  </button>
+                ) : (
+                  <span
+                    tabIndex={0}
+                    role="img"
+                    data-slot="chart-legend-item"
+                    aria-label={triggerLabel}
+                    className="inline-flex min-w-0 cursor-default items-center gap-1.5 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {contentNode}
+                  </span>
+                )}
               </ChartTooltip>
-            )
-          })}
-        </g>
-      </svg>
-      {(activeValueText || activeLabelText) && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-2.5 text-center"
-        >
-          {activeValueText && (
-            <span className="text-[13px] font-semibold leading-none tabular-nums tracking-tight text-foreground">
-              {activeValueText}
-            </span>
-          )}
-          {activeLabelText && (
-            <span className="mt-1 max-w-full truncate text-[9.5px] leading-none text-muted-foreground">
-              {activeLabelText}
-            </span>
-          )}
-        </div>
-      )}
+            </li>
+          )
+        })}
+      </ul>
     </div>
   )
-}
-
-export function MiniRing({
-  value,
-  total,
-  color = chartColors.accent,
-  size = 16,
-  strokeWidth = 2.5,
-  tooltip,
-  ariaLabel,
-  className,
-}: {
-  value: number
-  total: number
-  color?: string
-  size?: number
-  strokeWidth?: number
-  tooltip?: ReactNode
-  ariaLabel?: string
-  className?: string
-}) {
-  if (total <= 0 || value <= 0) return null
-  const ratio = Math.min(1, Math.max(0, value / total))
-  const radius = (size - strokeWidth) / 2
-  const circumference = 2 * Math.PI * radius
-  const dashLength = Math.max(1.8, ratio * circumference)
-  const center = size / 2
-  const ring = (
-    <span
-      role={ariaLabel ? 'img' : undefined}
-      aria-label={ariaLabel}
-      aria-hidden={ariaLabel ? undefined : true}
-      tabIndex={tooltip ? 0 : undefined}
-      data-slot="mini-ring"
-      className={cn(
-        'inline-flex shrink-0 items-center justify-center align-middle rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        className,
-      )}
-    >
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-        <circle
-          cx={center}
-          cy={center}
-          r={radius}
-          fill="none"
-          stroke={chartColors.neutralSoft}
-          strokeWidth={strokeWidth}
-        />
-        <circle
-          cx={center}
-          cy={center}
-          r={radius}
-          fill="none"
-          stroke={color}
-          strokeWidth={strokeWidth}
-          strokeDasharray={`${dashLength} ${Math.max(0, circumference - dashLength)}`}
-          strokeLinecap="round"
-          transform={`rotate(-90 ${center} ${center})`}
-        />
-      </svg>
-    </span>
-  )
-  return tooltip ? <ChartTooltip content={tooltip}>{ring}</ChartTooltip> : ring
 }
 
 export function InlineBar({
@@ -562,6 +659,7 @@ export function ProgressMeter({
   label,
   color = chartColors.accent,
   size = 'sm',
+  tooltipSide = 'bottom',
   formatValue = number,
   detail,
   className,
@@ -571,6 +669,7 @@ export function ProgressMeter({
   label: string
   color?: string
   size?: 'xs' | 'sm'
+  tooltipSide?: 'top' | 'bottom'
   formatValue?: (value: number) => string
   detail?: string
   className?: string
@@ -583,6 +682,7 @@ export function ProgressMeter({
   const pct = percentage(clamped, total)
   return (
     <ChartTooltip
+      side={tooltipSide}
       content={
         <TooltipMetric
           color={color}
@@ -612,7 +712,7 @@ export function ProgressMeter({
       >
         {widthPercent > 0 && (
           <div
-            className="h-full rounded-full transition-[width] duration-300"
+            className="h-full min-w-[3px] rounded-full transition-[width] duration-300"
             style={{ width: `${widthPercent}%`, backgroundColor: color }}
           />
         )}
@@ -647,7 +747,9 @@ export function StatusPills({
       aria-label={label}
       data-slot="status-pills"
       className={cn('flex w-full items-center gap-1.5', className)}
-      onMouseLeave={() => setHoveredId(null)}
+      onPointerLeave={(event) => {
+        if (event.pointerType === 'mouse') setHoveredId(null)
+      }}
     >
       {items.map((item) => {
         const color = item.active ? (item.color ?? chartColors.positive) : chartColors.track
@@ -668,7 +770,13 @@ export function StatusPills({
           !item.active && 'ring-1 ring-inset ring-white/[0.06]',
         )
         return (
-          <ChartTooltip key={item.id} content={tooltip} side="bottom">
+          <ChartTooltip
+            key={item.id}
+            content={tooltip}
+            side="bottom"
+            interactive={clickable}
+            onTouchOpenChange={(isOpen) => setHoveredId(isOpen ? item.id : null)}
+          >
             {clickable ? (
               <button
                 type="button"
@@ -677,9 +785,15 @@ export function StatusPills({
                 className={sharedClass}
                 style={{ backgroundColor: color }}
                 onClick={item.onClick}
-                onMouseEnter={() => setHoveredId(item.id)}
-                onFocus={() => setHoveredId(item.id)}
-                onBlur={() => setHoveredId(null)}
+                onPointerEnter={(event) => {
+                  if (event.pointerType === 'mouse') setHoveredId(item.id)
+                }}
+                onFocus={() => {
+                  if (!isCoarseTouchEnvironment()) setHoveredId(item.id)
+                }}
+                onBlur={() => {
+                  if (!isCoarseTouchEnvironment()) setHoveredId(null)
+                }}
               />
             ) : (
               <div
@@ -689,9 +803,15 @@ export function StatusPills({
                 aria-label={`${item.label}: ${item.status}`}
                 className={sharedClass}
                 style={{ backgroundColor: color }}
-                onMouseEnter={() => setHoveredId(item.id)}
-                onFocus={() => setHoveredId(item.id)}
-                onBlur={() => setHoveredId(null)}
+                onPointerEnter={(event) => {
+                  if (event.pointerType === 'mouse') setHoveredId(item.id)
+                }}
+                onFocus={() => {
+                  if (!isCoarseTouchEnvironment()) setHoveredId(item.id)
+                }}
+                onBlur={() => {
+                  if (!isCoarseTouchEnvironment()) setHoveredId(null)
+                }}
               />
             )}
           </ChartTooltip>
