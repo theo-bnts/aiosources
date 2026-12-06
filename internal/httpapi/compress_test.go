@@ -18,7 +18,7 @@ func TestStaticFrontendCachesImmutableAssetsWithETagAndGzip(t *testing.T) {
 		"assets/app-12345.js": &fstest.MapFile{Data: []byte(jsBody)},
 		"assets/logo.png":     &fstest.MapFile{Data: []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("x", 1024))},
 	}
-	handler := staticFrontend(fsys, "https://example.test", "2.6.0")
+	handler := staticFrontend(fsys, "https://example.test", "2.7.0")
 
 	// 1. Pre-rendered index.html with gzip & ETag -> 304 Not Modified on revalidation.
 	req := httptest.NewRequest(http.MethodGet, "/browse/search", nil)
@@ -41,7 +41,7 @@ func TestStaticFrontendCachesImmutableAssetsWithETagAndGzip(t *testing.T) {
 	}
 	decoded, err := io.ReadAll(gz)
 	_ = gz.Close()
-	if err != nil || !strings.Contains(string(decoded), "https://example.test") || !strings.Contains(string(decoded), "2.6.0") {
+	if err != nil || !strings.Contains(string(decoded), "https://example.test") || !strings.Contains(string(decoded), "2.7.0") {
 		t.Fatalf("unexpected decoded index.html: %q err=%v", string(decoded), err)
 	}
 

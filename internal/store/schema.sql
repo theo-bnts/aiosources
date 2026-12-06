@@ -1,7 +1,9 @@
--- Initial AIOSources 2.3 schema. New installations use this baseline directly.
+-- Initial AIOSources 2.6 schema. New installations use this baseline directly.
 -- Release upgrades start at this version; no earlier migration is replayed.
 SET LOCAL check_function_bodies = false;
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+
+COMMENT ON SCHEMA aiosources IS 'AIOSources application data';
 
 CREATE FUNCTION aiosources.access_activity_message(kind text) RETURNS text
     LANGUAGE sql IMMUTABLE
@@ -123,19 +125,77 @@ $$;
 CREATE FUNCTION aiosources.activity_message(kind text) RETURNS text
     LANGUAGE sql IMMUTABLE
     AS $$
- SELECT CASE WHEN kind LIKE 'maintenance.%' THEN
-   CASE split_part(split_part(kind,'.',2),'_',1)
-    WHEN 'books' THEN 'Book information reset'
-    WHEN 'videos' THEN 'Video information reset'
-    WHEN 'metadata' THEN 'Information reset'
-    WHEN 'mapping' THEN 'Automatic identification reset'
-    WHEN 'cache' THEN 'Cache observations reset'
-    ELSE 'Maintenance' END
-   || CASE split_part(split_part(kind,'.',2),'_',2)
-    WHEN 'completed' THEN ' completed'
-    WHEN 'interrupted' THEN ' interrupted'
-    ELSE ' failed' END
+ SELECT CASE WHEN kind LIKE 'maintenance.software_%' THEN 'Software information reset' || CASE split_part(split_part(kind,'.',2),'_',2)
+ WHEN 'completed' THEN ' completed' WHEN 'interrupted' THEN ' interrupted' ELSE ' failed' END
+ WHEN kind LIKE 'maintenance.music_%' THEN 'Music information reset' || CASE split_part(split_part(kind,'.',2),'_',2)
+ WHEN 'completed' THEN ' completed' WHEN 'interrupted' THEN ' interrupted' ELSE ' failed' END
+ WHEN kind LIKE 'maintenance.games_%' THEN 'Game information reset' || CASE split_part(split_part(kind,'.',2),'_',2)
+ WHEN 'completed' THEN ' completed' WHEN 'interrupted' THEN ' interrupted' ELSE ' failed' END
+ WHEN kind LIKE 'maintenance.%' THEN
+ CASE split_part(split_part(kind,'.',2),'_',1)
+ WHEN 'books' THEN 'Book information reset' WHEN 'videos' THEN 'Video information reset'
+ WHEN 'metadata' THEN 'Information reset' WHEN 'mapping' THEN 'Automatic identification reset'
+ WHEN 'cache' THEN 'Cache observations reset' ELSE 'Maintenance' END
+ || CASE split_part(split_part(kind,'.',2),'_',2) WHEN 'completed' THEN ' completed' WHEN 'interrupted' THEN ' interrupted' ELSE ' failed' END
  ELSE aiosources.pre_information_reset_activity_message(kind) END;
+$$;
+
+CREATE FUNCTION aiosources.aio_bibliographic_review_evidence(fields jsonb) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+    AS $$
+ SELECT aiosources.aio_video_review_evidence(fields) || CASE WHEN
+ fields ?| ARRAY['isbn','isbn_10','isbn_13','book_title','book_format','openlibrary','openlibrary_id']
+ OR COALESCE(fields->>'media_type',fields->>'type','') IN ('book','ebook','audiobook')
+ OR COALESCE(fields->'categories',fields->'category','null')::text ~ '\m(70[0-9]{2}|3030)\M'
+ OR fields->>'title' ~* '\m(epub|pdf|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|aaxc?|audiobook|ebook|livre audio)\M'
+ OR COALESCE(fields->'attributes','{}') ?| ARRAY['isbn','isbn10','isbn13','isbn_10','isbn_13','booktitle','book_title','openlibrary','openlibrary_id']
+ OR COALESCE(fields->'external_ids','{}') ?| ARRAY['isbn','isbn_10','isbn_13','openlibrary','openlibrary_id']
+ THEN jsonb_strip_nulls(jsonb_build_object(
+  'isbn',fields->'isbn','isbn_10',fields->'isbn_10','isbn_13',fields->'isbn_13',
+  'author',fields->'author','authors',fields->'authors','book_title',fields->'book_title','book_format',fields->'book_format',
+  'openlibrary_id',fields->'openlibrary_id','openlibrary',fields->'openlibrary',
+  'book_attributes',NULLIF(jsonb_strip_nulls(jsonb_build_object(
+   'isbn',fields#>'{attributes,isbn}','isbn10',fields#>'{attributes,isbn10}','isbn13',fields#>'{attributes,isbn13}',
+   'isbn_10',fields#>'{attributes,isbn_10}','isbn_13',fields#>'{attributes,isbn_13}',
+   'author',fields#>'{attributes,author}','authors',fields#>'{attributes,authors}',
+   'booktitle',fields#>'{attributes,booktitle}','book_title',fields#>'{attributes,book_title}',
+   'openlibrary',fields#>'{attributes,openlibrary}','openlibrary_id',fields#>'{attributes,openlibrary_id}',
+   'book_format',fields#>'{attributes,book_format}')),'{}'::jsonb),
+  'book_identifiers',NULLIF(jsonb_strip_nulls(jsonb_build_object(
+   'isbn',fields#>'{external_ids,isbn}','isbn_10',fields#>'{external_ids,isbn_10}','isbn_13',fields#>'{external_ids,isbn_13}',
+   'openlibrary',fields#>'{external_ids,openlibrary}','openlibrary_id',fields#>'{external_ids,openlibrary_id}')),'{}'::jsonb)
+ )) ELSE '{}'::jsonb END;
+$$;
+
+CREATE FUNCTION aiosources.aio_game_review_evidence(fields jsonb) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+    AS $$
+ SELECT aiosources.aio_bibliographic_review_evidence(fields) || CASE WHEN
+ fields ?| ARRAY['igdb','igdb_id','game_platform'] OR fields->'external_ids' ?| ARRAY['igdb','igdb_id'] OR fields->'attributes' ?| ARRAY['igdb','igdbid','igdb_id'] OR COALESCE(fields->>'media_type',fields->>'type','') IN ('game','games','videogame') OR COALESCE(fields->'categories',fields->'category','null')::text ~ '\m(1[0-9]{3}|4050)\M'
+ THEN jsonb_strip_nulls(jsonb_build_object('igdb',fields->'igdb','igdb_id',fields->'igdb_id','game_platform',fields->'game_platform','platform',fields->'platform','platforms',fields->'platforms',
+ 'game_external',NULLIF(jsonb_strip_nulls(jsonb_build_object('igdb',fields#>'{external_ids,igdb}','igdb_id',fields#>'{external_ids,igdb_id}')),'{}'::jsonb),
+ 'game_attributes',NULLIF(jsonb_strip_nulls(jsonb_build_object('igdb',fields#>'{attributes,igdb}','igdbid',fields#>'{attributes,igdbid}','igdb_id',fields#>'{attributes,igdb_id}')),'{}'::jsonb))) ELSE '{}'::jsonb END
+$$;
+
+CREATE FUNCTION aiosources.aio_music_review_evidence(fields jsonb) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+    AS $$
+ SELECT aiosources.aio_game_review_evidence(fields) || CASE WHEN
+ fields ?| ARRAY['musicbrainz','musicbrainz_id','mbid','musicbrainz_release_group_id','musicbrainz_release_id','discogs','discogs_id','discogs_master_id','wikidata','wikidata_id','barcode','upc','ean','catalog_number','catno','label','artist','album']
+ OR fields->'external_ids' ?| ARRAY['musicbrainz','musicbrainz_id','mbid','discogs','discogs_id','wikidata','wikidata_id','barcode']
+ OR fields->'attributes' ?| ARRAY['musicbrainz','musicbrainz_id','mbid','discogs','discogs_id','wikidata','wikidata_id','barcode','artist','album','label']
+ OR COALESCE(fields->>'media_type',fields->>'type','') IN ('music','audio','album','flac','mp3','lossless')
+ OR COALESCE(fields->'categories',fields->'category','null')::text ~ '\m(3000|3010|3040|3050|3060)\M'
+ THEN jsonb_strip_nulls(jsonb_build_object(
+  'mbid',COALESCE(fields->'musicbrainz_release_group_id',fields->'musicbrainz_id',fields->'musicbrainz',fields->'mbid'),
+  'discogs',COALESCE(fields->'discogs_master_id',fields->'discogs_id',fields->'discogs'),
+  'wikidata',COALESCE(fields->'wikidata_id',fields->'wikidata'),
+  'barcode',COALESCE(fields->'barcode',fields->'upc',fields->'ean'),
+  'catno',COALESCE(fields->'catalog_number',fields->'catno'),
+  'label',fields->'label','artist',fields->'artist','album',fields->'album',
+  'music_external',NULLIF(jsonb_strip_nulls(jsonb_build_object('mbid',COALESCE(fields#>'{external_ids,musicbrainz_id}',fields#>'{external_ids,mbid}'),'discogs',COALESCE(fields#>'{external_ids,discogs_id}',fields#>'{external_ids,discogs}'),'wikidata',COALESCE(fields#>'{external_ids,wikidata_id}',fields#>'{external_ids,wikidata}'))),'{}'::jsonb),
+  'music_attributes',NULLIF(jsonb_strip_nulls(jsonb_build_object('mbid',COALESCE(fields#>'{attributes,musicbrainz_id}',fields#>'{attributes,mbid}'),'artist',fields#>'{attributes,artist}','album',fields#>'{attributes,album}','label',fields#>'{attributes,label}')),'{}'::jsonb)
+ )) ELSE '{}'::jsonb END
 $$;
 
 CREATE FUNCTION aiosources.aio_native_book_candidates(fields jsonb) RETURNS text[]
@@ -184,6 +244,19 @@ CREATE FUNCTION aiosources.aio_native_mal_candidates(fields jsonb) RETURNS text[
     FROM candidates WHERE id ~ '^[1-9][0-9]{0,15}$';
 $_$;
 
+CREATE FUNCTION aiosources.aio_queue_deleted_correspondence() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+ INSERT INTO aiosources.aio_release_correspondence_queue(scope,scope_key)
+ SELECT g.scope,g.scope_key
+ FROM aiosources.aio_release_group_members m
+ JOIN aiosources.aio_release_groups g ON g.id=m.group_id
+ WHERE m.provider_id=OLD.provider_id AND m.source_id=OLD.source_id
+ ON CONFLICT(scope,scope_key) DO UPDATE SET version=aiosources.aio_release_correspondence_queue.version+1;
+ RETURN OLD;
+END $$;
+
 CREATE FUNCTION aiosources.aio_queue_torrent() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -197,28 +270,23 @@ END $$;
 CREATE FUNCTION aiosources.aio_review_evidence(fields jsonb) RETURNS jsonb
     LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
     AS $$
- SELECT aiosources.aio_video_review_evidence(fields) || CASE WHEN
- fields ?| ARRAY['isbn','isbn_10','isbn_13','book_title','book_format','openlibrary','openlibrary_id']
- OR COALESCE(fields->>'media_type',fields->>'type','') IN ('book','ebook','audiobook')
- OR COALESCE(fields->'categories',fields->'category','null')::text ~ '\m(70[0-9]{2}|3030)\M'
- OR fields->>'title' ~* '\m(epub|pdf|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|aaxc?|audiobook|ebook|livre audio)\M'
- OR COALESCE(fields->'attributes','{}') ?| ARRAY['isbn','isbn10','isbn13','isbn_10','isbn_13','booktitle','book_title','openlibrary','openlibrary_id']
- OR COALESCE(fields->'external_ids','{}') ?| ARRAY['isbn','isbn_10','isbn_13','openlibrary','openlibrary_id']
+ SELECT aiosources.aio_music_review_evidence(fields) || CASE WHEN
+ (fields ?| ARRAY['software_key','winget_id','winget','homebrew_cask','brew_cask','cask','nvd_cpe','cpe','vendor','publisher','version','software_version','architecture','arch','os']
+  OR fields->'external_ids' ?| ARRAY['software_key','winget_id','winget','homebrew_cask','nvd_cpe','cpe']
+  OR fields->'attributes' ?| ARRAY['software_key','winget_id','homebrew_cask','nvd_cpe','vendor','publisher','version','architecture','os']
+  OR COALESCE(fields->>'media_type',fields->>'type','') IN ('software','app','application','apps','0day','iso','mac','macos','mobile','ios','android','apk')
+  OR COALESCE(fields->'categories',fields->'category','null')::text ~ '\m(4000|4010|4020|4030|4040|4060|4070)\M')
+ AND NOT (COALESCE(fields->'categories',fields->'category','null')::text ~ '\m4050\M')
  THEN jsonb_strip_nulls(jsonb_build_object(
-  'isbn',fields->'isbn','isbn_10',fields->'isbn_10','isbn_13',fields->'isbn_13',
-  'author',fields->'author','authors',fields->'authors','book_title',fields->'book_title','book_format',fields->'book_format',
-  'openlibrary_id',fields->'openlibrary_id','openlibrary',fields->'openlibrary',
-  'book_attributes',NULLIF(jsonb_strip_nulls(jsonb_build_object(
-   'isbn',fields#>'{attributes,isbn}','isbn10',fields#>'{attributes,isbn10}','isbn13',fields#>'{attributes,isbn13}',
-   'isbn_10',fields#>'{attributes,isbn_10}','isbn_13',fields#>'{attributes,isbn_13}',
-   'author',fields#>'{attributes,author}','authors',fields#>'{attributes,authors}',
-   'booktitle',fields#>'{attributes,booktitle}','book_title',fields#>'{attributes,book_title}',
-   'openlibrary',fields#>'{attributes,openlibrary}','openlibrary_id',fields#>'{attributes,openlibrary_id}',
-   'book_format',fields#>'{attributes,book_format}')),'{}'::jsonb),
-  'book_identifiers',NULLIF(jsonb_strip_nulls(jsonb_build_object(
-   'isbn',fields#>'{external_ids,isbn}','isbn_10',fields#>'{external_ids,isbn_10}','isbn_13',fields#>'{external_ids,isbn_13}',
-   'openlibrary',fields#>'{external_ids,openlibrary}','openlibrary_id',fields#>'{external_ids,openlibrary_id}')),'{}'::jsonb)
- )) ELSE '{}'::jsonb END;
+  'software_key',COALESCE(fields->'software_key',fields#>'{external_ids,software_key}',fields#>'{attributes,software_key}'),
+  'winget_id',COALESCE(fields->'winget_id',fields->'winget',fields#>'{external_ids,winget_id}',fields#>'{attributes,winget_id}'),
+  'homebrew_cask',COALESCE(fields->'homebrew_cask',fields->'brew_cask',fields->'cask',fields#>'{external_ids,homebrew_cask}',fields#>'{attributes,homebrew_cask}'),
+  'nvd_cpe',COALESCE(fields->'nvd_cpe',fields->'cpe',fields#>'{external_ids,nvd_cpe}',fields#>'{attributes,nvd_cpe}'),
+  'vendor',COALESCE(fields->'vendor',fields->'publisher',fields#>'{attributes,vendor}',fields#>'{attributes,publisher}'),
+  'version',COALESCE(fields->'version',fields->'software_version',fields#>'{attributes,version}'),
+  'architecture',COALESCE(fields->'architecture',fields->'arch',fields#>'{attributes,architecture}'),
+  'os',COALESCE(fields->'os',fields#>'{attributes,os}')
+ )) ELSE '{}'::jsonb END
 $$;
 
 CREATE FUNCTION aiosources.aio_video_review_evidence(fields jsonb) RETURNS jsonb
@@ -254,13 +322,13 @@ BEGIN
  IF TG_TABLE_NAME='aio_matches' THEN
   entity:='metadata';
   IF NEW.status<>'matched' OR NEW.work_id IS NULL THEN RETURN NULL; END IF;
-  SELECT media_type||':'||tmdb_id INTO label FROM aiosources.aio_works WHERE id=NEW.work_id AND catalog_import_source='' AND media_type<>'book';
+  SELECT media_type||':'||tmdb_id INTO label FROM aiosources.aio_works WHERE id=NEW.work_id AND catalog_import_source='' AND media_type IN ('movie','tv');
   IF label IS NULL THEN RETURN NULL; END IF;
  ELSE
-  IF NEW.media_type='book' THEN RETURN NULL; END IF;
+  IF NEW.media_type NOT IN ('movie','tv') THEN RETURN NULL; END IF;
   entity:='metadata'; label:=NEW.media_type||':'||NEW.tmdb_id;
   IF NEW.catalog_import_source<>'' THEN RETURN NULL; END IF;
-  IF TG_OP='UPDATE' AND OLD.revision=NEW.revision AND OLD.display_title=NEW.display_title AND OLD.localized_titles=NEW.localized_titles AND OLD.catalog_import_source=NEW.catalog_import_source THEN RETURN NULL; END IF;
+  IF TG_OP='UPDATE' AND OLD.revision=NEW.revision AND OLD.display_title=NEW.display_title AND OLD.localized_titles=NEW.localized_titles AND OLD.poster_path=NEW.poster_path AND OLD.localized_posters=NEW.localized_posters AND OLD.original_language=NEW.original_language AND OLD.catalog_import_source=NEW.catalog_import_source THEN RETURN NULL; END IF;
  END IF;
  IF TG_TABLE_NAME='aio_works' THEN
   IF NOT EXISTS(SELECT 1 FROM aiosources.aio_matches WHERE work_id=NEW.id AND status='matched') THEN RETURN NULL; END IF;
@@ -296,8 +364,8 @@ CREATE FUNCTION aiosources.catalog_export_active(entity text DEFAULT ''::text) R
  SELECT EXISTS(SELECT 1 FROM aiosources.shares WHERE format='catalog' AND enabled AND (expires_at IS NULL OR expires_at>now())
  AND (entity='' OR catalog_entities->>entity='true')) OR EXISTS(
  SELECT 1 FROM aiosources.aio_public_access a CROSS JOIN aiosources.public_catalog_policy p
- WHERE a.singleton AND p.singleton AND a.enabled AND a.expose_sources AND a.catalog_enabled
- AND (entity='' OR p.catalog_entities->>entity='true'));
+ WHERE a.singleton AND p.singleton AND a.enabled AND a.catalog_enabled
+ AND (entity='' OR p.catalog_entities->>entity='true')) OR EXISTS(SELECT 1 FROM aiosources.trusted_users u CROSS JOIN aiosources.public_catalog_policy p WHERE u.enabled AND u.permissions->>'catalog_enabled'='true' AND p.singleton AND (entity='' OR p.catalog_entities->>entity='true'));
 $$;
 
 CREATE FUNCTION aiosources.catalog_fields(value jsonb) RETURNS jsonb
@@ -307,6 +375,18 @@ CREATE FUNCTION aiosources.catalog_fields(value jsonb) RETURNS jsonb
  WHERE key=ANY(ARRAY['title','size','info_hash','leechers','published_at','category','categories'])
  AND (jsonb_typeof(item) IN ('string','number','boolean','null') OR
  (jsonb_typeof(item)='array' AND NOT jsonb_path_exists(item,'$[*] ? (@.type() == "object" || @.type() == "array")')));
+$_$;
+
+CREATE FUNCTION aiosources.catalog_has_download_file(files jsonb) RETURNS boolean
+    LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+    AS $_$
+ SELECT EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(files)='array' THEN files ELSE '[]'::jsonb END) item
+ CROSS JOIN LATERAL(SELECT replace(item->>'path',chr(92),'/') AS path) normalized
+ WHERE jsonb_typeof(item->'path')='string' AND octet_length(normalized.path) BETWEEN 1 AND 4096
+ AND (item->'size' IS NULL OR item->'size'='null'::jsonb OR aiosources.torrent_integer(item->'size')>=0)
+ AND normalized.path !~* '(?:^|[/ ._-])sample(?:[ ._-]|$)'
+ AND regexp_replace(regexp_replace(normalized.path,'^.*/',''),'\.[^.]*$','')
+  !~* '^(?:read[ ._-]?me(?:[ ._-]?first)?|read[ ._-]?first|licen[cs]e|changelog|release[ ._-]?notes|file[ ._-]?list|info|cover|sample|preview|extrait)$');
 $_$;
 
 CREATE FUNCTION aiosources.catalog_journal_immutable() RETURNS trigger
@@ -333,8 +413,15 @@ CREATE FUNCTION aiosources.catalog_publication_lock() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    PERFORM pg_advisory_xact_lock(1768843109, 3);
-    RETURN NULL;
+ IF TG_OP = 'TRUNCATE' THEN
+  PERFORM pg_advisory_xact_lock(1768843109, 3);
+  RETURN NULL;
+ END IF;
+ PERFORM pg_advisory_xact_lock_shared(1768843109, 3);
+ IF (SELECT enabled FROM aiosources.catalog_tracking WHERE singleton) THEN
+  PERFORM pg_advisory_xact_lock(1768843109, 7);
+ END IF;
+ RETURN NULL;
 END;
 $$;
 
@@ -376,6 +463,29 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION aiosources.catalog_share_policy_lock() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+ IF TG_OP = 'INSERT' THEN
+  IF NEW.format = 'catalog' AND NEW.enabled THEN
+   PERFORM pg_advisory_xact_lock(1768843109, 3);
+  END IF;
+  RETURN NEW;
+ END IF;
+ IF TG_OP = 'DELETE' THEN
+  IF OLD.format = 'catalog' AND OLD.enabled THEN
+   PERFORM pg_advisory_xact_lock(1768843109, 3);
+  END IF;
+  RETURN OLD;
+ END IF;
+ IF NEW.format = 'catalog' OR OLD.format = 'catalog' THEN
+  PERFORM pg_advisory_xact_lock(1768843109, 3);
+ END IF;
+ RETURN NEW;
+END;
+$$;
+
 CREATE FUNCTION aiosources.catalog_tracking_changed() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -389,10 +499,21 @@ CREATE FUNCTION aiosources.clear_catalog_tracking() RETURNS void
     LANGUAGE plpgsql
     AS $$
 BEGIN
- UPDATE aiosources.catalog_retention SET floor=GREATEST(floor,COALESCE((SELECT max(sequence) FROM aiosources.catalog_journal),0));
- PERFORM set_config('aiosources.storage_reset','on',TRUE);
- TRUNCATE aiosources.catalog_journal,aiosources.catalog_baselines;
- PERFORM set_config('aiosources.storage_reset','off',TRUE);
+ UPDATE aiosources.catalog_retention
+ SET floor = GREATEST(floor, COALESCE((SELECT max(sequence) FROM aiosources.catalog_journal), 0));
+ PERFORM set_config('aiosources.storage_reset', 'on', TRUE);
+ TRUNCATE aiosources.catalog_journal, aiosources.catalog_baselines;
+ PERFORM set_config('aiosources.storage_reset', 'off', TRUE);
+ UPDATE aiosources.catalog_tracking
+ SET initialized = TRUE,
+     seed_generation = seed_generation + 1,
+     seed_next_seq = 0,
+     seed_floor = 0,
+     seed_provider = '',
+     seed_source = '',
+     entity_seed_pending = FALSE,
+     entity_seed_work_id = 0
+ WHERE singleton;
 END;
 $$;
 
@@ -454,6 +575,21 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION aiosources.mb_resolve_rg(key text) RETURNS text
+    LANGUAGE sql STABLE PARALLEL SAFE
+    AS $$
+ SELECT COALESCE(
+  (SELECT rg.gid FROM aiosources.mb_redirects r JOIN aiosources.mb_release_groups rg ON rg.id=r.target_id WHERE r.entity='release_group' AND r.source_gid=key LIMIT 1),
+  key
+ );
+$$;
+
+CREATE FUNCTION aiosources.music_term_norm(input text) RETURNS text
+    LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+    AS $$
+ SELECT btrim(regexp_replace(lower(input), '[^[:alnum:]]+', ' ', 'g'));
+$$;
+
 CREATE FUNCTION aiosources.notify_activity() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -512,23 +648,45 @@ $$;
 CREATE FUNCTION aiosources.public_catalog_policy_changed() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
+DECLARE
+ sample_works INTEGER;
 BEGIN
- IF TG_TABLE_NAME='aio_public_access' THEN
-  IF (NEW.enabled,NEW.expose_sources,NEW.catalog_enabled) IS NOT DISTINCT FROM (OLD.enabled,OLD.expose_sources,OLD.catalog_enabled) THEN RETURN NULL; END IF;
-  UPDATE aiosources.public_catalog_policy SET revision=revision+1 WHERE singleton;
+ IF TG_TABLE_NAME = 'trusted_users' THEN
+  IF TG_OP = 'UPDATE' THEN
+   IF (NEW.enabled, NEW.permissions->>'catalog_enabled') IS NOT DISTINCT FROM (OLD.enabled, OLD.permissions->>'catalog_enabled') THEN RETURN NULL; END IF;
+  ELSIF TG_OP = 'INSERT' THEN
+   IF NOT NEW.enabled OR COALESCE(NEW.permissions->>'catalog_enabled', 'false') <> 'true' THEN RETURN NULL; END IF;
+  ELSIF TG_OP = 'DELETE' THEN
+   IF NOT OLD.enabled OR COALESCE(OLD.permissions->>'catalog_enabled', 'false') <> 'true' THEN RETURN NULL; END IF;
+  END IF;
+ END IF;
+ IF TG_TABLE_NAME = 'aio_public_access' THEN
+  IF (NEW.enabled, NEW.catalog_enabled) IS NOT DISTINCT FROM (OLD.enabled, OLD.catalog_enabled) THEN RETURN NULL; END IF;
+  UPDATE aiosources.public_catalog_policy SET revision = revision + 1 WHERE singleton;
  END IF;
  PERFORM aiosources.sync_catalog_tracking();
  PERFORM aiosources.prune_catalog_entity_index();
  IF EXISTS(SELECT 1 FROM aiosources.aio_public_access a CROSS JOIN aiosources.public_catalog_policy p
- WHERE a.singleton AND p.singleton AND a.enabled AND a.expose_sources AND a.catalog_enabled AND p.catalog_entities->>'metadata'='true') THEN
-  INSERT INTO aiosources.catalog_entity_changes(kind,identity,changed_tx)
-  SELECT 'metadata',w.media_type||':'||w.tmdb_id,pg_current_xact_id()::text::bigint
-  FROM aiosources.aio_works w CROSS JOIN aiosources.public_catalog_policy p
-  WHERE p.singleton AND w.catalog_import_source='' AND w.media_type<>'book' AND EXISTS(
-   SELECT 1 FROM aiosources.aio_matches m JOIN aiosources.torrents t USING(provider_id,source_id)
-   WHERE m.work_id=w.id AND m.status='matched' AND m.fingerprint=t.fields_fingerprint AND m.revision=w.revision
-AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_queue q WHERE q.provider_id=t.provider_id AND q.source_id=t.source_id) AND NOT w.adult
-   AND (cardinality(p.source_ids)=0 OR t.provider_id=ANY(p.source_ids))) ON CONFLICT DO NOTHING;
+  WHERE a.singleton AND p.singleton AND a.enabled AND a.catalog_enabled AND p.catalog_entities->>'metadata' = 'true')
+  OR EXISTS(SELECT 1 FROM aiosources.trusted_users u CROSS JOIN aiosources.public_catalog_policy p
+  WHERE u.enabled AND u.permissions->>'catalog_enabled' = 'true' AND p.singleton AND p.catalog_entities->>'metadata' = 'true') THEN
+  SELECT count(*) INTO sample_works FROM (SELECT 1 FROM aiosources.aio_works WHERE media_type IN ('movie', 'tv') LIMIT 2501) s;
+  IF sample_works <= 2500 THEN
+   INSERT INTO aiosources.catalog_entity_changes(kind, identity, changed_tx)
+   SELECT 'metadata', w.media_type||':'||w.tmdb_id, pg_current_xact_id()::text::bigint
+   FROM aiosources.aio_works w CROSS JOIN aiosources.public_catalog_policy p
+   WHERE p.singleton AND w.catalog_import_source = '' AND w.media_type IN ('movie', 'tv') AND EXISTS(
+    SELECT 1 FROM aiosources.aio_matches m JOIN aiosources.torrents t USING(provider_id, source_id)
+    WHERE m.work_id = w.id AND m.status = 'matched' AND m.fingerprint = t.fields_fingerprint AND m.revision = w.revision
+     AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_queue q WHERE q.provider_id = t.provider_id AND q.source_id = t.source_id)
+     AND NOT w.adult
+     AND (cardinality(p.source_ids) = 0 OR t.provider_id = ANY(p.source_ids)))
+   ON CONFLICT DO NOTHING;
+  ELSE
+   UPDATE aiosources.catalog_tracking
+   SET entity_seed_pending = TRUE, entity_seed_work_id = 0
+   WHERE singleton;
+  END IF;
  END IF;
  RETURN NULL;
 END;
@@ -562,23 +720,69 @@ CREATE FUNCTION aiosources.safe_activity_data(input jsonb) RETURNS jsonb
     OR (key='version' AND jsonb_typeof(value)='string' AND value #>> '{}' ~ '^(dev|v?[0-9]+[.][0-9]+[.][0-9]+([-+][A-Za-z0-9.-]+)?)$');
 $_$;
 
+CREATE FUNCTION aiosources.sw_resolve_key(raw text) RETURNS text
+    LANGUAGE sql STABLE PARALLEL SAFE
+    AS $$
+ SELECT COALESCE(
+  (SELECT c.software_key FROM aiosources.sw_catalog c WHERE c.software_key=lower(trim(raw)) LIMIT 1),
+  (SELECT e.software_key FROM aiosources.sw_external_ids e WHERE e.external_lower=lower(trim(raw)) LIMIT 1),
+  lower(trim(raw))
+ );
+$$;
+
 CREATE FUNCTION aiosources.sync_catalog_tracking() RETURNS void
     LANGUAGE plpgsql
     AS $$
-DECLARE active BOOLEAN; previous BOOLEAN;
+DECLARE
+ active BOOLEAN;
+ previous BOOLEAN;
+ sample_count INTEGER;
+ start_seq BIGINT;
+ est_rows BIGINT;
+ stride BIGINT;
+ floor_seq BIGINT;
 BEGIN
- PERFORM pg_advisory_xact_lock(1768843109,3);
+ PERFORM pg_advisory_xact_lock(1768843109, 3);
  SELECT aiosources.catalog_export_active() INTO active;
  SELECT enabled INTO previous FROM aiosources.catalog_tracking WHERE singleton FOR UPDATE;
- IF active=previous THEN RETURN; END IF;
+ IF active = previous THEN RETURN; END IF;
  IF NOT active THEN
   PERFORM aiosources.clear_catalog_tracking();
- ELSE
-  INSERT INTO aiosources.catalog_journal(provider_id,source_id,origin,fields)
-  SELECT provider_id,source_id,aiosources.catalog_origin(origin,provider_id,source_id),aiosources.catalog_fields(fields)
-  FROM aiosources.torrents ORDER BY last_seen_at,provider_id,source_id;
+  UPDATE aiosources.catalog_tracking SET enabled = FALSE WHERE singleton;
+  RETURN;
  END IF;
- UPDATE aiosources.catalog_tracking SET enabled=active WHERE singleton;
+ SELECT count(*) INTO sample_count FROM (SELECT 1 FROM aiosources.torrents LIMIT 2501) s;
+ IF sample_count <= 2500 THEN
+  INSERT INTO aiosources.catalog_journal(provider_id, source_id, origin, fields)
+  SELECT provider_id, source_id, aiosources.catalog_origin(origin, provider_id, source_id), aiosources.catalog_fields(fields)
+  FROM aiosources.torrents ORDER BY last_seen_at, provider_id, source_id;
+  UPDATE aiosources.catalog_tracking
+  SET enabled = TRUE,
+      initialized = TRUE,
+      seed_generation = seed_generation + 1,
+      seed_next_seq = 0,
+      seed_floor = 0,
+      seed_provider = '',
+      seed_source = ''
+  WHERE singleton;
+ ELSE
+  start_seq := nextval(pg_get_serial_sequence('aiosources.catalog_journal', 'sequence'));
+  SELECT GREATEST(COALESCE(reltuples, 0), 0)::bigint INTO est_rows
+  FROM pg_class WHERE oid = 'aiosources.torrents'::regclass;
+  stride := GREATEST(100000000::bigint, est_rows * 4 + 10000000::bigint);
+  floor_seq := start_seq + stride;
+  PERFORM setval(pg_get_serial_sequence('aiosources.catalog_journal', 'sequence'), floor_seq, true);
+  UPDATE aiosources.catalog_retention SET floor = GREATEST(floor, floor_seq) WHERE singleton;
+  UPDATE aiosources.catalog_tracking
+  SET enabled = TRUE,
+      initialized = FALSE,
+      seed_generation = seed_generation + 1,
+      seed_next_seq = start_seq,
+      seed_floor = floor_seq,
+      seed_provider = '',
+      seed_source = ''
+  WHERE singleton;
+ END IF;
 END;
 $$;
 
@@ -591,6 +795,208 @@ CREATE FUNCTION aiosources.torrent_categories(fields jsonb) RETURNS text[]
         UNION ALL
         SELECT value FROM jsonb_array_elements(CASE WHEN jsonb_typeof(fields->'categories')='array' THEN fields->'categories' ELSE jsonb_build_array(fields->'categories') END)
     ) AS categories WHERE jsonb_typeof(value) IN ('string','number','boolean');
+$$;
+
+CREATE FUNCTION aiosources.torrent_episode_key(fields jsonb) RETURNS text
+    LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE
+    AS $_$
+DECLARE
+ raw_title TEXT;
+ s TEXT;
+ m TEXT[];
+ season_num INTEGER;
+ ep_num INTEGER;
+ s1 INTEGER;
+ s2 INTEGER;
+ struct_season INTEGER;
+ struct_episode INTEGER;
+ v JSONB;
+ txt TEXT;
+ is_pack BOOLEAN := FALSE;
+BEGIN
+ v := fields->'season';
+ IF v IS NULL OR jsonb_typeof(v) = 'null' THEN
+  v := fields#>'{attributes,season}';
+ END IF;
+ IF jsonb_typeof(v) = 'array' AND jsonb_array_length(v) = 1 THEN
+  v := v->0;
+ END IF;
+ IF jsonb_typeof(v) IN ('number', 'string') THEN
+  txt := btrim(v #>> '{}');
+  IF txt ~ '^[0-9]{1,3}$' THEN
+   struct_season := txt::integer;
+  END IF;
+ END IF;
+
+ v := fields->'episode';
+ IF v IS NULL OR jsonb_typeof(v) = 'null' THEN
+  v := fields#>'{attributes,episode}';
+ END IF;
+ IF jsonb_typeof(v) = 'array' AND jsonb_array_length(v) = 1 THEN
+  v := v->0;
+ END IF;
+ IF jsonb_typeof(v) IN ('number', 'string') THEN
+  txt := btrim(v #>> '{}');
+  IF txt ~ '^[0-9]{1,5}$' AND txt::integer >= 1 THEN
+   struct_episode := txt::integer;
+  END IF;
+ END IF;
+
+ raw_title := '';
+ IF jsonb_typeof(fields->'title') = 'string' THEN
+  raw_title := btrim(left(fields->>'title', 512));
+ END IF;
+ IF raw_title = '' AND jsonb_typeof(fields->'name') = 'string' THEN
+  raw_title := btrim(left(fields->>'name', 512));
+ END IF;
+
+ IF raw_title <> '' THEN
+  s := regexp_replace(raw_title, '^(?:\s*\[[^\]]+\])+\s*', '');
+  IF s = '' THEN
+   s := raw_title;
+  END IF;
+  s := translate(s, '._', '  ');
+
+  -- 1. Standard SxxExx / Sxx Eyy / Sxx EPyy / Sxx Episode yy (fast path).
+  m := regexp_match(s, '\mS([0-9]{1,3})\s*[-–]?\s*(?:[eéÉ]pisode\s*|ep\s*|E)([0-9]{1,5})(?:\M|E[0-9]|[-–](?:[eéÉ]pisode|ep|E)?[0-9]|v[0-9]|END\M)', 'i');
+  IF m IS NOT NULL THEN
+   RETURN 'e:' || m[1]::integer || ':' || m[2]::integer;
+  END IF;
+
+  -- Normalize ordinal seasons ("2nd Season" -> "Season 2") only when needed.
+  IF s ~* '\mseason\M' THEN
+   s := regexp_replace(s, '\m([0-9]{1,3})(?:st|nd|rd|th)\s+season\M', 'Season \1', 'gi');
+  END IF;
+
+  -- 2. Spelled "Season 1 Episode 02" / "Saison 1 Épisode 02".
+  IF s ~* '\m(?:season|saison)\M' THEN
+   m := regexp_match(s, '\m(?:season|saison)\s*([0-9]{1,3})\s*[-–]?\s*(?:[eéÉ]pisode|ep|e)\s*([0-9]{1,5})(?:\M|[-–][0-9]|v[0-9])', 'i');
+   IF m IS NOT NULL THEN
+    RETURN 'e:' || m[1]::integer || ':' || m[2]::integer;
+   END IF;
+  END IF;
+
+  is_pack := s ~* '\m(?:complete|int[eéÉ]grale|pack)\M';
+
+  -- 3. Separated "S01 - 02" / "Season 1 - 02" (excluding years and pack ranges).
+  IF NOT is_pack AND (strpos(s, '-') > 0 OR strpos(s, '–') > 0) THEN
+   m := regexp_match(s, '\m(?:S|season\s*|saison\s*)([0-9]{1,3})\s+[-–]\s+([0-9]{1,5})(?:\M|[-–][0-9]|v[0-9])', 'i');
+   IF m IS NOT NULL THEN
+    ep_num := m[2]::integer;
+    IF ep_num < 1800 OR ep_num > 2199 THEN
+     RETURN 'e:' || m[1]::integer || ':' || ep_num;
+    END IF;
+   END IF;
+  END IF;
+
+  -- 4. Cross format "1x02" / "01x02".
+  IF strpos(s, 'x') > 0 OR strpos(s, 'X') > 0 THEN
+   m := regexp_match(s, '\m([0-9]{1,2})x([0-9]{1,3})\M', 'i');
+   IF m IS NOT NULL THEN
+    RETURN 'e:' || m[1]::integer || ':' || m[2]::integer;
+   END IF;
+  END IF;
+
+  -- 5. Daily / date-based episodes (YYYY-MM-DD, YYYY.MM.DD, DD.MM.YYYY).
+  IF s ~ '(?:19|20)[0-9]{2}' THEN
+   m := regexp_match(s, '\m((?:19|20)[0-9]{2})[\s-]+(0[1-9]|1[0-2])[\s-]+(0[1-9]|[12][0-9]|3[01])\M');
+   IF m IS NOT NULL THEN
+    RETURN 'e:d:' || m[1] || '-' || m[2] || '-' || m[3];
+   END IF;
+   m := regexp_match(s, '\m(0[1-9]|[12][0-9]|3[01])[\s-]+(0[1-9]|1[0-2])[\s-]+((?:19|20)[0-9]{2})\M');
+   IF m IS NOT NULL THEN
+    RETURN 'e:d:' || m[3] || '-' || m[2] || '-' || m[1];
+   END IF;
+  END IF;
+
+  -- Explicit multi-season pack range (e.g. S01-S05).
+  m := regexp_match(s, '\mS([0-9]{1,3})\s*[-–]\s*S?([0-9]{1,3})\M', 'i');
+  IF m IS NULL AND s ~* '\m(?:season|saison)\M' THEN
+   m := regexp_match(s, '\m(?:season|saison)\s*([0-9]{1,3})\s*[-–]\s*(?:season|saison)?\s*([0-9]{1,3})\M', 'i');
+  END IF;
+  IF m IS NOT NULL THEN
+   s1 := m[1]::integer;
+   s2 := m[2]::integer;
+   IF s1 <= s2 AND s2 - s1 <= 100 THEN
+    RETURN 's:' || s1 || '-' || s2;
+   END IF;
+  END IF;
+
+  m := regexp_match(s, '\mS([0-9]{1,3})\M', 'i');
+  IF m IS NULL AND s ~* '\m(?:season|saison)\M' THEN
+   m := regexp_match(s, '\m(?:season|saison)\s*([0-9]{1,3})\M', 'i');
+  END IF;
+  IF m IS NOT NULL THEN
+   season_num := m[1]::integer;
+  END IF;
+
+  -- 6. Standalone episode markers ("Ep 14", "Episode 14", "E14").
+  m := regexp_match(s, '\m(?:[eéÉ]pisode\s*|ep\s*|E)([0-9]{1,5})(?:\M|[-–](?:[eéÉ]pisode|ep|E)?[0-9]|v[0-9]|END\M)', 'i');
+  IF m IS NOT NULL THEN
+   ep_num := m[1]::integer;
+   IF season_num IS NOT NULL THEN
+    RETURN 'e:' || season_num || ':' || ep_num;
+   ELSIF struct_season IS NOT NULL THEN
+    RETURN 'e:' || struct_season || ':' || ep_num;
+   END IF;
+   RETURN 'e:a:' || ep_num;
+  END IF;
+
+  -- 7. Absolute dash episode ("[SubsPlease] Anime - 1122 (1080p)") when no season in title.
+  IF season_num IS NULL AND (strpos(s, '-') > 0 OR strpos(s, '–') > 0) THEN
+   m := regexp_match(s, '(?:^|\s)[-–]\s+([0-9]{1,5})(?:v[0-9]+)?(?:\M|\s|[\(\[])', 'i');
+   IF m IS NOT NULL THEN
+    ep_num := m[1]::integer;
+    IF ep_num < 1800 OR ep_num > 2199 THEN
+     IF struct_season IS NOT NULL THEN
+      RETURN 'e:' || struct_season || ':' || ep_num;
+     END IF;
+     RETURN 'e:a:' || ep_num;
+    END IF;
+   END IF;
+  END IF;
+ END IF;
+
+ -- 8. Structured episode fallback when title is not explicitly a pack.
+ IF struct_episode IS NOT NULL AND NOT is_pack THEN
+  IF season_num IS NOT NULL THEN
+   RETURN 'e:' || season_num || ':' || struct_episode;
+  ELSIF struct_season IS NOT NULL THEN
+   RETURN 'e:' || struct_season || ':' || struct_episode;
+  END IF;
+  RETURN 'e:a:' || struct_episode;
+ END IF;
+
+ -- 9. Single-season pack key from title or structured season.
+ IF season_num IS NOT NULL THEN
+  RETURN 's:' || season_num;
+ END IF;
+ IF struct_season IS NOT NULL THEN
+  RETURN 's:' || struct_season;
+ END IF;
+
+ RETURN '';
+END;
+$_$;
+
+CREATE FUNCTION aiosources.torrent_episode_key_sync() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+ k TEXT := aiosources.torrent_episode_key(NEW.fields);
+BEGIN
+ IF k <> '' THEN
+  INSERT INTO aiosources.torrent_episode_keys(provider_id, source_id, episode_key)
+  VALUES (NEW.provider_id, NEW.source_id, k)
+  ON CONFLICT (provider_id, source_id) DO UPDATE
+   SET episode_key = EXCLUDED.episode_key
+   WHERE aiosources.torrent_episode_keys.episode_key IS DISTINCT FROM EXCLUDED.episode_key;
+ ELSIF TG_OP = 'UPDATE' THEN
+  DELETE FROM aiosources.torrent_episode_keys
+  WHERE provider_id = NEW.provider_id AND source_id = NEW.source_id;
+ END IF;
+ RETURN NULL;
+END;
 $$;
 
 CREATE FUNCTION aiosources.torrent_hash(value jsonb) RETURNS text
@@ -629,6 +1035,7 @@ DECLARE
     old_origin JSONB;
     new_origin JSONB;
 BEGIN
+ IF NOT (SELECT (options->>'publication_history')::boolean FROM aiosources.storage_settings WHERE singleton) THEN RETURN NULL; END IF;
     IF TG_OP IN ('UPDATE','DELETE') THEN old_origin := aiosources.catalog_origin(OLD.origin,OLD.provider_id,OLD.source_id); END IF;
     IF TG_OP IN ('INSERT','UPDATE') THEN new_origin := aiosources.catalog_origin(NEW.origin,NEW.provider_id,NEW.source_id); END IF;
     IF TG_OP='UPDATE' AND OLD.provider_id=NEW.provider_id AND OLD.source_id=NEW.source_id THEN
@@ -653,6 +1060,7 @@ CREATE FUNCTION aiosources.torrent_history_truncate() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
+ IF NOT (SELECT (options->>'publication_history')::boolean FROM aiosources.storage_settings WHERE singleton) THEN RETURN NULL; END IF;
  IF current_setting('aiosources.storage_reset',TRUE)='on' THEN RETURN NULL; END IF;
  PERFORM pg_advisory_xact_lock(1768843109,3);
  INSERT INTO aiosources.torrent_history(occurrence_id,provider_id,source_id,run_id,kind,before_fields,origin,before_origin)
@@ -765,7 +1173,7 @@ CREATE TABLE aiosources.activity_logs (
     service text DEFAULT ''::text NOT NULL,
     title text DEFAULT ''::text NOT NULL,
     CONSTRAINT activity_logs_level_check CHECK ((level = ANY (ARRAY['debug'::text, 'info'::text, 'warn'::text, 'error'::text]))),
-    CONSTRAINT activity_logs_service_check CHECK ((service = ANY (ARRAY[''::text, 'tmdb'::text, 'openlibrary'::text, 'network'::text, 'alldebrid'::text, 'debridlink'::text, 'deepbrid'::text, 'premiumize'::text, 'realdebrid'::text, 'torbox'::text])))
+    CONSTRAINT activity_logs_service_check CHECK ((service = ANY (ARRAY[''::text, 'tmdb'::text, 'igdb'::text, 'software'::text, 'musicbrainz'::text, 'openlibrary'::text, 'network'::text, 'alldebrid'::text, 'debridlink'::text, 'deepbrid'::text, 'premiumize'::text, 'realdebrid'::text, 'torbox'::text])))
 );
 
 ALTER TABLE aiosources.activity_logs ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
@@ -780,13 +1188,6 @@ ALTER TABLE aiosources.activity_logs ALTER COLUMN id ADD GENERATED ALWAYS AS IDE
 CREATE TABLE aiosources.admin_security (
     singleton boolean DEFAULT true NOT NULL,
     password_hash bytea,
-    active_secret bytea,
-    pending_secret bytea,
-    pending_expires_at timestamp with time zone,
-    pending_session_id text,
-    last_step bigint DEFAULT '-1'::integer NOT NULL,
-    recovery_hashes text[] DEFAULT '{}'::text[] NOT NULL,
-    CONSTRAINT admin_security_check CHECK ((((pending_secret IS NULL) AND (pending_expires_at IS NULL) AND (pending_session_id IS NULL)) OR ((pending_secret IS NOT NULL) AND (pending_expires_at IS NOT NULL) AND (pending_session_id IS NOT NULL)))),
     CONSTRAINT admin_security_singleton_check CHECK (singleton)
 );
 
@@ -809,6 +1210,13 @@ CREATE TABLE aiosources.aio_availability (
     cached boolean NOT NULL,
     checked_at timestamp with time zone NOT NULL,
     files jsonb DEFAULT '[]'::jsonb NOT NULL
+);
+
+CREATE TABLE aiosources.aio_cache_state (
+    singleton boolean DEFAULT true NOT NULL,
+    cache_generation bigint DEFAULT 1 NOT NULL,
+    CONSTRAINT aio_cache_state_cache_generation_check CHECK ((cache_generation > 0)),
+    CONSTRAINT aio_cache_state_singleton_check CHECK (singleton)
 );
 
 CREATE TABLE aiosources.aio_cleanup (
@@ -858,10 +1266,13 @@ CREATE TABLE aiosources.aio_match_reviews (
     episode integer,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     openlibrary_id text DEFAULT ''::text NOT NULL,
+    igdb_id text DEFAULT ''::text NOT NULL,
+    musicbrainz_id text DEFAULT ''::text NOT NULL,
+    software_key text DEFAULT ''::text NOT NULL,
     CONSTRAINT aio_match_reviews_check CHECK (((episode IS NULL) OR (season IS NOT NULL))),
     CONSTRAINT aio_match_reviews_check1 CHECK (((media_type = 'tv'::text) OR ((season IS NULL) AND (episode IS NULL)))),
     CONSTRAINT aio_match_reviews_episode_check CHECK (((episode >= 1) AND (episode <= 99999))),
-    CONSTRAINT aio_match_reviews_media_type_check CHECK ((media_type = ANY (ARRAY[''::text, 'movie'::text, 'tv'::text, 'book'::text]))),
+    CONSTRAINT aio_match_reviews_media_type_check CHECK ((media_type = ANY (ARRAY[''::text, 'movie'::text, 'tv'::text, 'book'::text, 'game'::text, 'software'::text, 'music'::text]))),
     CONSTRAINT aio_match_reviews_revision_check CHECK ((revision > 0)),
     CONSTRAINT aio_match_reviews_season_check CHECK (((season >= 0) AND (season <= 999)))
 );
@@ -877,7 +1288,13 @@ CREATE TABLE aiosources.aio_matches (
     reason text NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     book_kind text DEFAULT ''::text NOT NULL,
+    media_hint text DEFAULT ''::text NOT NULL,
+    music_kind text DEFAULT ''::text NOT NULL,
+    software_kind text DEFAULT ''::text NOT NULL,
     CONSTRAINT aio_matches_book_kind_check CHECK ((book_kind = ANY (ARRAY[''::text, 'book'::text, 'ebook'::text, 'audiobook'::text]))),
+    CONSTRAINT aio_matches_media_hint_check CHECK ((media_hint = ANY (ARRAY[''::text, 'movie'::text, 'tv'::text, 'book'::text, 'game'::text, 'software'::text, 'music'::text]))),
+    CONSTRAINT aio_matches_music_kind_check CHECK ((music_kind = ANY (ARRAY[''::text, 'music'::text, 'lossless'::text, 'mp3'::text]))),
+    CONSTRAINT aio_matches_software_kind_check CHECK ((software_kind = ANY (ARRAY[''::text, 'pc'::text, '0day'::text, 'iso'::text, 'mac'::text, 'mobile'::text, 'ios'::text, 'android'::text]))),
     CONSTRAINT aio_matches_status_check CHECK ((status = ANY (ARRAY['matched'::text, 'ambiguous'::text, 'unmatched'::text])))
 );
 
@@ -903,16 +1320,78 @@ CREATE TABLE aiosources.aio_public_access (
     revision bigint DEFAULT 1 NOT NULL,
     enabled boolean DEFAULT false NOT NULL,
     generation bigint DEFAULT 1 NOT NULL,
-    expose_sources boolean DEFAULT false CONSTRAINT aio_public_access_allow_private_downloads_not_null NOT NULL,
-    torznab_enabled boolean DEFAULT false NOT NULL,
+    torznab_enabled boolean DEFAULT true NOT NULL,
     torznab_generation bigint DEFAULT 1 NOT NULL,
-    search_enabled boolean DEFAULT false NOT NULL,
+    search_enabled boolean DEFAULT true NOT NULL,
     stremio_enabled boolean DEFAULT true NOT NULL,
     stremio_generation bigint DEFAULT 1 NOT NULL,
-    catalog_enabled boolean DEFAULT false NOT NULL,
+    catalog_enabled boolean DEFAULT true NOT NULL,
     catalog_generation bigint DEFAULT 1 NOT NULL,
-    CONSTRAINT aio_public_access_singleton_check CHECK (singleton),
-    CONSTRAINT aio_public_catalog_requires_sources CHECK (((NOT catalog_enabled) OR expose_sources))
+    use_instance_debrid boolean DEFAULT false NOT NULL,
+    use_instance_announces boolean DEFAULT false NOT NULL,
+    trending_enabled boolean DEFAULT true NOT NULL,
+    CONSTRAINT aio_public_access_singleton_check CHECK (singleton)
+);
+
+CREATE TABLE aiosources.aio_release_correspondence_exclusions (
+    provider_id text NOT NULL,
+    source_id text NOT NULL,
+    match_key text NOT NULL,
+    fingerprint text NOT NULL,
+    reason text DEFAULT 'manually unlinked'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE aiosources.aio_release_correspondence_queue (
+    scope text NOT NULL,
+    scope_key text NOT NULL,
+    version bigint DEFAULT 1 NOT NULL,
+    CONSTRAINT aio_release_correspondence_queue_scope_check CHECK ((scope = ANY (ARRAY['work'::text, 'hash'::text])))
+);
+
+CREATE TABLE aiosources.aio_release_group_members (
+    group_id bigint NOT NULL,
+    provider_id text NOT NULL,
+    source_id text NOT NULL,
+    fingerprint text NOT NULL,
+    match_rule text NOT NULL,
+    own_audio text[] DEFAULT ARRAY[]::text[] NOT NULL,
+    own_subtitles text[] DEFAULT ARRAY[]::text[] NOT NULL,
+    contributed_audio text[] DEFAULT ARRAY[]::text[] NOT NULL,
+    contributed_subtitles text[] DEFAULT ARRAY[]::text[] NOT NULL,
+    CONSTRAINT aio_release_group_members_match_rule_check CHECK ((match_rule = ANY (ARRAY['exact_info_hash'::text, 'work_exact_size'::text, 'work_release_name'::text])))
+);
+
+CREATE TABLE aiosources.aio_release_groups (
+    id bigint NOT NULL,
+    scope text NOT NULL,
+    scope_key text NOT NULL,
+    work_id bigint,
+    match_rule text NOT NULL,
+    match_key text NOT NULL,
+    confidence text NOT NULL,
+    canonical_size bigint DEFAULT 0 NOT NULL,
+    canonical_title text DEFAULT ''::text NOT NULL,
+    member_count integer NOT NULL,
+    provider_count integer NOT NULL,
+    enriched_count integer DEFAULT 0 NOT NULL,
+    propagated_audio text[] DEFAULT ARRAY[]::text[] NOT NULL,
+    propagated_subtitles text[] DEFAULT ARRAY[]::text[] NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT aio_release_groups_confidence_check CHECK ((confidence = ANY (ARRAY['exact'::text, 'high'::text, 'verified'::text]))),
+    CONSTRAINT aio_release_groups_match_rule_check CHECK ((match_rule = ANY (ARRAY['exact_info_hash'::text, 'work_exact_size'::text, 'work_release_name'::text]))),
+    CONSTRAINT aio_release_groups_member_count_check CHECK ((member_count >= 2)),
+    CONSTRAINT aio_release_groups_provider_count_check CHECK ((provider_count >= 2)),
+    CONSTRAINT aio_release_groups_scope_check CHECK ((scope = ANY (ARRAY['work'::text, 'hash'::text])))
+);
+
+ALTER TABLE aiosources.aio_release_groups ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME aiosources.aio_release_groups_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
 
 CREATE TABLE aiosources.aio_resources (
@@ -971,6 +1450,30 @@ CREATE TABLE aiosources.aio_titles (
     normalized text NOT NULL
 );
 
+CREATE TABLE aiosources.aio_trending_snapshots (
+    period text NOT NULL,
+    category text NOT NULL,
+    rank integer NOT NULL,
+    work_id bigint NOT NULL,
+    revision bigint NOT NULL,
+    torrents bigint NOT NULL,
+    episodes bigint DEFAULT 0 NOT NULL,
+    seasons bigint DEFAULT 0 NOT NULL,
+    score double precision NOT NULL,
+    score_unit text DEFAULT ''::text NOT NULL,
+    CONSTRAINT aio_trending_snapshots_category_check CHECK ((category = ANY (ARRAY['videos'::text, 'games'::text, 'software'::text, 'music'::text, 'books'::text]))),
+    CONSTRAINT aio_trending_snapshots_period_check CHECK ((period = ANY (ARRAY['day'::text, 'week'::text, 'month'::text, 'quarter'::text, 'year'::text]))),
+    CONSTRAINT aio_trending_snapshots_rank_check CHECK (((rank >= 1) AND (rank <= 50))),
+    CONSTRAINT aio_trending_snapshots_score_unit_check CHECK ((score_unit = ANY (ARRAY[''::text, 'episode'::text, 'season'::text])))
+);
+
+CREATE TABLE aiosources.aio_trending_state (
+    period text NOT NULL,
+    computed_at timestamp with time zone NOT NULL,
+    duration_ms integer DEFAULT 0 NOT NULL,
+    CONSTRAINT aio_trending_state_period_check CHECK ((period = ANY (ARRAY['day'::text, 'week'::text, 'month'::text, 'quarter'::text, 'year'::text])))
+);
+
 CREATE TABLE aiosources.aio_works (
     id bigint NOT NULL,
     media_type text NOT NULL,
@@ -992,9 +1495,23 @@ CREATE TABLE aiosources.aio_works (
     ol_revision bigint DEFAULT 0 NOT NULL,
     ol_seen bigint DEFAULT 0 NOT NULL,
     ol_modified_at timestamp with time zone,
-    CONSTRAINT aio_works_identifier_namespace CHECK ((((media_type = 'book'::text) AND (tmdb_id IS NULL) AND (openlibrary_id ~ '^OL[1-9][0-9]{0,14}[WM]$'::text)) OR ((media_type = ANY (ARRAY['movie'::text, 'tv'::text])) AND (tmdb_id IS NOT NULL) AND (openlibrary_id = ''::text)))),
+    localized_posters jsonb DEFAULT '{}'::jsonb NOT NULL,
+    igdb_id text DEFAULT ''::text NOT NULL,
+    game_data jsonb DEFAULT '{}'::jsonb NOT NULL,
+    igdb_generation bigint DEFAULT 0 NOT NULL,
+    original_language text DEFAULT ''::text NOT NULL,
+    musicbrainz_id text DEFAULT ''::text NOT NULL,
+    music_data jsonb DEFAULT '{}'::jsonb NOT NULL,
+    music_normalized text DEFAULT ''::text NOT NULL,
+    mb_generation bigint DEFAULT 0 NOT NULL,
+    software_key text DEFAULT ''::text NOT NULL,
+    software_data jsonb DEFAULT '{}'::jsonb NOT NULL,
+    software_normalized text DEFAULT ''::text NOT NULL,
+    sw_generation bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT aio_works_identifier_namespace CHECK ((((media_type = 'book'::text) AND (tmdb_id IS NULL) AND (openlibrary_id ~ '^OL[1-9][0-9]{0,14}[WM]$'::text) AND (igdb_id = ''::text) AND (musicbrainz_id = ''::text) AND (software_key = ''::text)) OR ((media_type = ANY (ARRAY['movie'::text, 'tv'::text])) AND (tmdb_id IS NOT NULL) AND (openlibrary_id = ''::text) AND (igdb_id = ''::text) AND (musicbrainz_id = ''::text) AND (software_key = ''::text)) OR ((media_type = 'game'::text) AND (tmdb_id IS NULL) AND (openlibrary_id = ''::text) AND (igdb_id ~ '^[1-9][0-9]{0,14}$'::text) AND (musicbrainz_id = ''::text) AND (software_key = ''::text)) OR ((media_type = 'software'::text) AND (tmdb_id IS NULL) AND (openlibrary_id = ''::text) AND (igdb_id = ''::text) AND (musicbrainz_id = ''::text) AND (software_key ~ '^(winget|brew|cpe):[a-z0-9][a-z0-9._:-]{0,190}$'::text)) OR ((media_type = 'music'::text) AND (tmdb_id IS NULL) AND (openlibrary_id = ''::text) AND (igdb_id = ''::text) AND (musicbrainz_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text) AND (software_key = ''::text)))),
+    CONSTRAINT aio_works_localized_posters_check CHECK ((jsonb_typeof(localized_posters) = 'object'::text)),
     CONSTRAINT aio_works_localized_titles_check CHECK ((jsonb_typeof(localized_titles) = 'object'::text)),
-    CONSTRAINT aio_works_media_type_check CHECK ((media_type = ANY (ARRAY['movie'::text, 'tv'::text, 'book'::text])))
+    CONSTRAINT aio_works_media_type_check CHECK ((media_type = ANY (ARRAY['movie'::text, 'tv'::text, 'book'::text, 'game'::text, 'software'::text, 'music'::text])))
 );
 
 ALTER TABLE aiosources.aio_works ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
@@ -1064,6 +1581,14 @@ CREATE TABLE aiosources.catalog_retention (
 CREATE TABLE aiosources.catalog_tracking (
     singleton boolean DEFAULT true NOT NULL,
     enabled boolean NOT NULL,
+    initialized boolean DEFAULT true NOT NULL,
+    seed_generation bigint DEFAULT 0 NOT NULL,
+    seed_next_seq bigint DEFAULT 0 NOT NULL,
+    seed_floor bigint DEFAULT 0 NOT NULL,
+    seed_provider text DEFAULT ''::text NOT NULL,
+    seed_source text DEFAULT ''::text NOT NULL,
+    entity_seed_pending boolean DEFAULT false NOT NULL,
+    entity_seed_work_id bigint DEFAULT 0 NOT NULL,
     CONSTRAINT catalog_tracking_singleton_check CHECK (singleton)
 );
 
@@ -1109,10 +1634,205 @@ ALTER TABLE aiosources.events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     CACHE 1
 );
 
+CREATE TABLE aiosources.igdb_state (
+    singleton boolean DEFAULT true NOT NULL,
+    complete boolean DEFAULT false NOT NULL,
+    works bigint DEFAULT 0 NOT NULL,
+    processed bigint DEFAULT 0 NOT NULL,
+    total bigint DEFAULT 0 NOT NULL,
+    phase text DEFAULT 'initial'::text NOT NULL,
+    after_id bigint DEFAULT 0 NOT NULL,
+    generation bigint DEFAULT 0 NOT NULL,
+    started_at timestamp with time zone,
+    last_sync timestamp with time zone,
+    changes_through timestamp with time zone,
+    last_reconciliation timestamp with time zone,
+    retry_at timestamp with time zone,
+    error text DEFAULT ''::text NOT NULL,
+    CONSTRAINT igdb_state_phase_check CHECK ((phase = ANY (ARRAY['initial'::text, 'changes'::text, 'reconciliation'::text]))),
+    CONSTRAINT igdb_state_singleton_check CHECK (singleton)
+);
+
 CREATE TABLE aiosources.legacy_imports (
     provider_id text NOT NULL,
     source_id text NOT NULL,
     imported_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE aiosources.mb_aliases (
+    entity text NOT NULL,
+    id integer NOT NULL,
+    entity_id integer NOT NULL,
+    name text NOT NULL,
+    normalized text DEFAULT ''::text NOT NULL,
+    locale text DEFAULT ''::text NOT NULL,
+    mb_seen bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT mb_aliases_entity_check CHECK ((entity = ANY (ARRAY['artist'::text, 'release_group'::text, 'release'::text, 'label'::text])))
+);
+
+CREATE TABLE aiosources.mb_artist_credit_names (
+    artist_credit integer NOT NULL,
+    "position" integer NOT NULL,
+    artist_id integer NOT NULL,
+    name text DEFAULT ''::text NOT NULL,
+    join_phrase text DEFAULT ''::text NOT NULL,
+    mb_seen bigint DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE aiosources.mb_artist_credits (
+    id integer NOT NULL,
+    name text NOT NULL,
+    normalized text DEFAULT ''::text NOT NULL,
+    mb_seen bigint DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE aiosources.mb_artists (
+    id integer NOT NULL,
+    gid text NOT NULL,
+    name text NOT NULL,
+    sort_name text DEFAULT ''::text NOT NULL,
+    normalized text DEFAULT ''::text NOT NULL,
+    mb_seen bigint DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE aiosources.mb_cover_art (
+    id bigint NOT NULL,
+    release_id integer NOT NULL,
+    is_front boolean DEFAULT false NOT NULL,
+    ordering integer DEFAULT 0 NOT NULL,
+    mb_seen bigint DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE aiosources.mb_entity_urls (
+    entity text NOT NULL,
+    link_id integer NOT NULL,
+    entity_id integer NOT NULL,
+    url_id integer NOT NULL,
+    mb_seen bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT mb_entity_urls_entity_check CHECK ((entity = ANY (ARRAY['release_group'::text, 'release'::text, 'artist'::text])))
+);
+
+CREATE TABLE aiosources.mb_labels (
+    id integer NOT NULL,
+    gid text NOT NULL,
+    name text NOT NULL,
+    normalized text DEFAULT ''::text NOT NULL,
+    mb_seen bigint DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE aiosources.mb_lookups (
+    kind text NOT NULL,
+    id integer NOT NULL,
+    name text NOT NULL
+);
+
+CREATE TABLE aiosources.mb_mediums (
+    id integer NOT NULL,
+    release_id integer NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    format_id integer DEFAULT 0 NOT NULL,
+    track_count integer DEFAULT 0 NOT NULL,
+    mb_seen bigint DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE aiosources.mb_redirects (
+    entity text NOT NULL,
+    source_gid text NOT NULL,
+    target_id integer NOT NULL,
+    mb_seen bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT mb_redirects_entity_check CHECK ((entity = ANY (ARRAY['artist'::text, 'release_group'::text, 'release'::text, 'label'::text])))
+);
+
+CREATE TABLE aiosources.mb_release_group_secondary_types (
+    release_group_id integer NOT NULL,
+    secondary_type_id integer NOT NULL,
+    mb_seen bigint DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE aiosources.mb_release_groups (
+    id integer NOT NULL,
+    gid text NOT NULL,
+    name text NOT NULL,
+    normalized text DEFAULT ''::text NOT NULL,
+    artist_credit integer DEFAULT 0 NOT NULL,
+    primary_type integer DEFAULT 0 NOT NULL,
+    mb_seen bigint DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE aiosources.mb_release_labels (
+    id integer NOT NULL,
+    release_id integer NOT NULL,
+    label_id integer DEFAULT 0 NOT NULL,
+    catalog_number text DEFAULT ''::text NOT NULL,
+    catalog_normalized text DEFAULT ''::text NOT NULL,
+    mb_seen bigint DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE aiosources.mb_release_years (
+    release_id integer NOT NULL,
+    year integer NOT NULL,
+    mb_seen bigint DEFAULT 0 NOT NULL,
+    occurrences integer
+);
+
+CREATE TABLE aiosources.mb_releases (
+    id integer NOT NULL,
+    gid text NOT NULL,
+    release_group_id integer NOT NULL,
+    name text NOT NULL,
+    normalized text DEFAULT ''::text NOT NULL,
+    artist_credit integer DEFAULT 0 NOT NULL,
+    status integer DEFAULT 0 NOT NULL,
+    language_id integer DEFAULT 0 NOT NULL,
+    barcode text DEFAULT ''::text NOT NULL,
+    mb_seen bigint DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE aiosources.mb_rg_cover_art (
+    release_group_id integer NOT NULL,
+    release_id integer NOT NULL,
+    mb_seen bigint DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE aiosources.mb_state (
+    singleton boolean DEFAULT true NOT NULL,
+    complete boolean DEFAULT false NOT NULL,
+    works bigint DEFAULT 0 NOT NULL,
+    releases bigint DEFAULT 0 NOT NULL,
+    artists bigint DEFAULT 0 NOT NULL,
+    labels bigint DEFAULT 0 NOT NULL,
+    covers bigint DEFAULT 0 NOT NULL,
+    imported bigint DEFAULT 0 NOT NULL,
+    "position" bigint DEFAULT 0 NOT NULL,
+    filtered bigint DEFAULT 0 NOT NULL,
+    skipped bigint DEFAULT 0 NOT NULL,
+    phase text DEFAULT 'idle'::text NOT NULL,
+    selection text DEFAULT ''::text NOT NULL,
+    snapshot text DEFAULT ''::text NOT NULL,
+    snapshot_at timestamp with time zone,
+    replication_sequence bigint DEFAULT 0 NOT NULL,
+    schema_sequence integer DEFAULT 0 NOT NULL,
+    generation bigint DEFAULT 0 NOT NULL,
+    last_import timestamp with time zone,
+    last_sync timestamp with time zone,
+    changes_through timestamp with time zone,
+    last_packet_at timestamp with time zone,
+    needs_export boolean DEFAULT false NOT NULL,
+    recovery_reason text DEFAULT ''::text NOT NULL,
+    schema_unsupported boolean DEFAULT false NOT NULL,
+    retry_at timestamp with time zone,
+    checked_at timestamp with time zone,
+    error text DEFAULT ''::text NOT NULL,
+    CONSTRAINT mb_state_phase_check CHECK ((phase = ANY (ARRAY['idle'::text, 'dump'::text, 'covers'::text, 'projecting'::text, 'cleanup'::text, 'replication'::text, 'recovery'::text]))),
+    CONSTRAINT mb_state_singleton_check CHECK (singleton)
+);
+
+CREATE TABLE aiosources.mb_urls (
+    id integer NOT NULL,
+    discogs_kind text DEFAULT ''::text NOT NULL,
+    discogs_id text DEFAULT ''::text NOT NULL,
+    wikidata_id text DEFAULT ''::text NOT NULL,
+    mb_seen bigint DEFAULT 0 NOT NULL
 );
 
 CREATE TABLE aiosources.network_settings (
@@ -1129,6 +1849,23 @@ CREATE TABLE aiosources.network_settings (
     CONSTRAINT network_settings_public_limits_check CHECK (COALESCE(((jsonb_typeof(public_limits) = 'object'::text) AND (public_limits ?& ARRAY['setup_per_minute'::text, 'requests_per_minute'::text, 'concurrent'::text]) AND ((((public_limits ->> 'setup_per_minute'::text))::integer >= 0) AND (((public_limits ->> 'setup_per_minute'::text))::integer <= 100000)) AND ((((public_limits ->> 'requests_per_minute'::text))::integer >= 0) AND (((public_limits ->> 'requests_per_minute'::text))::integer <= 100000)) AND ((((public_limits ->> 'concurrent'::text))::integer >= 0) AND (((public_limits ->> 'concurrent'::text))::integer <= 1000))), false)),
     CONSTRAINT network_settings_revision_check CHECK ((revision > 0)),
     CONSTRAINT network_settings_singleton_check CHECK (singleton)
+);
+
+CREATE TABLE aiosources.notification_channels (
+    id text NOT NULL,
+    name text NOT NULL,
+    type text NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    is_default boolean DEFAULT false NOT NULL,
+    allow_trusted boolean DEFAULT true NOT NULL,
+    config jsonb DEFAULT '{}'::jsonb NOT NULL,
+    secret_ref text DEFAULT ''::text NOT NULL,
+    header_secret_ref text DEFAULT ''::text NOT NULL,
+    revision bigint DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT notification_channels_config_check CHECK ((jsonb_typeof(config) = 'object'::text)),
+    CONSTRAINT notification_channels_type_check CHECK ((type = ANY (ARRAY['discord'::text, 'ntfy'::text, 'gotify'::text, 'telegram'::text, 'slack'::text, 'webhook'::text])))
 );
 
 CREATE TABLE aiosources.ol_authors (
@@ -1243,7 +1980,7 @@ CREATE TABLE aiosources.operation_downloads (
     input jsonb NOT NULL,
     account text NOT NULL,
     CONSTRAINT operation_downloads_input_check CHECK ((jsonb_typeof(input) = 'object'::text)),
-    CONSTRAINT operation_downloads_work_id_check CHECK ((work_id > 0))
+    CONSTRAINT operation_downloads_work_id_check CHECK ((work_id >= 0))
 );
 
 CREATE TABLE aiosources.operation_events (
@@ -1286,9 +2023,9 @@ CREATE TABLE aiosources.operation_runs (
     CONSTRAINT operation_runs_check CHECK (((status = 'running'::text) = (finished_at IS NULL))),
     CONSTRAINT operation_runs_errors_check CHECK ((errors >= 0)),
     CONSTRAINT operation_runs_kind_check CHECK ((kind = ANY (ARRAY['metadata'::text, 'matching'::text, 'cache'::text, 'cleanup'::text, 'download'::text]))),
-    CONSTRAINT operation_runs_kind_service_check CHECK ((((kind = 'metadata'::text) AND (service = ANY (ARRAY['tmdb'::text, 'openlibrary'::text]))) OR ((kind = 'matching'::text) AND (service = 'local'::text)) OR ((kind = ANY (ARRAY['cache'::text, 'download'::text])) AND (service = ANY (ARRAY['alldebrid'::text, 'debridlink'::text, 'deepbrid'::text, 'premiumize'::text, 'realdebrid'::text, 'torbox'::text]))) OR ((kind = 'cleanup'::text) AND (service = 'alldebrid'::text)))),
+    CONSTRAINT operation_runs_kind_service_check CHECK ((((kind = 'metadata'::text) AND (service = ANY (ARRAY['tmdb'::text, 'igdb'::text, 'software'::text, 'musicbrainz'::text, 'openlibrary'::text]))) OR ((kind = 'matching'::text) AND (service = 'local'::text)) OR ((kind = ANY (ARRAY['cache'::text, 'download'::text])) AND (service = ANY (ARRAY['alldebrid'::text, 'debridlink'::text, 'deepbrid'::text, 'premiumize'::text, 'realdebrid'::text, 'torbox'::text]))) OR ((kind = 'cleanup'::text) AND (service = 'alldebrid'::text)))),
     CONSTRAINT operation_runs_processed_check CHECK ((processed >= 0)),
-    CONSTRAINT operation_runs_service_check CHECK ((service = ANY (ARRAY['tmdb'::text, 'openlibrary'::text, 'local'::text, 'alldebrid'::text, 'debridlink'::text, 'deepbrid'::text, 'premiumize'::text, 'realdebrid'::text, 'torbox'::text]))),
+    CONSTRAINT operation_runs_service_check CHECK ((service = ANY (ARRAY['tmdb'::text, 'igdb'::text, 'software'::text, 'musicbrainz'::text, 'openlibrary'::text, 'local'::text, 'alldebrid'::text, 'debridlink'::text, 'deepbrid'::text, 'premiumize'::text, 'realdebrid'::text, 'torbox'::text]))),
     CONSTRAINT operation_runs_status_check CHECK ((status = ANY (ARRAY['running'::text, 'succeeded'::text, 'failed'::text, 'cancelled'::text, 'interrupted'::text]))),
     CONSTRAINT operation_runs_trigger_check CHECK ((trigger = ANY (ARRAY['manual'::text, 'automatic'::text, 'playback'::text, 'public'::text])))
 );
@@ -1366,6 +2103,34 @@ ALTER TABLE aiosources.raw_records ALTER COLUMN id ADD GENERATED ALWAYS AS IDENT
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
+);
+
+CREATE TABLE aiosources.release_alerts (
+    id text NOT NULL,
+    owner_type text NOT NULL,
+    owner_id text DEFAULT ''::text NOT NULL,
+    work_id bigint NOT NULL,
+    media_type text NOT NULL,
+    season integer,
+    episode integer,
+    channel_id text NOT NULL,
+    filters jsonb DEFAULT '{}'::jsonb NOT NULL,
+    status text DEFAULT 'watching'::text NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    next_attempt timestamp with time zone DEFAULT now() NOT NULL,
+    last_error text DEFAULT ''::text NOT NULL,
+    revision bigint DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT release_alerts_attempts_check CHECK ((attempts >= 0)),
+    CONSTRAINT release_alerts_episode_check CHECK (((episode IS NULL) OR ((episode >= 1) AND (episode <= 9999)))),
+    CONSTRAINT release_alerts_filters_check CHECK ((jsonb_typeof(filters) = 'object'::text)),
+    CONSTRAINT release_alerts_media_type_check CHECK ((media_type = ANY (ARRAY['movie'::text, 'tv'::text, 'game'::text, 'software'::text, 'music'::text, 'book'::text]))),
+    CONSTRAINT release_alerts_owner_check CHECK ((((owner_type = 'admin'::text) AND (owner_id = ''::text)) OR ((owner_type = 'trusted'::text) AND (owner_id <> ''::text)))),
+    CONSTRAINT release_alerts_owner_type_check CHECK ((owner_type = ANY (ARRAY['admin'::text, 'trusted'::text]))),
+    CONSTRAINT release_alerts_season_check CHECK (((season IS NULL) OR ((season >= 0) AND (season <= 999)))),
+    CONSTRAINT release_alerts_status_check CHECK ((status = ANY (ARRAY['watching'::text, 'retrying'::text]))),
+    CONSTRAINT release_alerts_tv_episode_check CHECK ((((media_type = 'tv'::text) AND (season IS NOT NULL) AND (episode IS NOT NULL)) OR ((media_type <> 'tv'::text) AND (season IS NULL) AND (episode IS NULL))))
 );
 
 CREATE TABLE aiosources.remote_checkpoints (
@@ -1451,6 +2216,9 @@ CREATE TABLE aiosources.runs (
     coverage_attempt text DEFAULT ''::text NOT NULL,
     storage_mode text DEFAULT 'compact'::text NOT NULL,
     remote_catalog boolean GENERATED ALWAYS AS (((config @> '{"http": {"catalog": true}, "adapter": "json"}'::jsonb) OR (config @> '{"http": {"catalog": true}, "adapter": "http_json"}'::jsonb))) STORED,
+    storage_options jsonb,
+    metadata_filters jsonb,
+    CONSTRAINT runs_check CHECK (((metadata_filters IS NULL) OR ((mode = 'metadata'::text) AND (metadata_parent_run_id IS NULL) AND (jsonb_typeof(metadata_filters) = 'object'::text)))),
     CONSTRAINT runs_config_check CHECK ((jsonb_typeof(config) = 'object'::text)),
     CONSTRAINT runs_distinct_records_check CHECK ((distinct_records >= 0)),
     CONSTRAINT runs_errors_check CHECK ((errors >= 0)),
@@ -1467,6 +2235,7 @@ CREATE TABLE aiosources.runs (
     CONSTRAINT runs_requests_without_new_ids_check CHECK ((requests_without_new_ids >= 0)),
     CONSTRAINT runs_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'paused'::text, 'succeeded'::text, 'failed'::text, 'cancelled'::text]))),
     CONSTRAINT runs_storage_mode_check CHECK ((storage_mode = ANY (ARRAY['compact'::text, 'full'::text]))),
+    CONSTRAINT runs_storage_options_check CHECK ((jsonb_typeof(storage_options) = 'object'::text)),
     CONSTRAINT runs_trigger_check CHECK ((trigger = ANY (ARRAY['manual'::text, 'scheduled'::text])))
 );
 
@@ -1475,7 +2244,7 @@ CREATE TABLE aiosources.runtime_settings (
     revision bigint DEFAULT 1 NOT NULL,
     "values" jsonb NOT NULL,
     CONSTRAINT runtime_settings_revision_check CHECK ((revision > 0)),
-    CONSTRAINT runtime_settings_section_check CHECK ((section = ANY (ARRAY['debrid'::text, 'outgoing'::text, 'connections'::text, 'history'::text, 'identification'::text, 'matching'::text, 'metadata'::text, 'metadata_retries'::text, 'source_retries'::text, 'debrid_retries'::text, 'downloads'::text, 'security'::text, 'payloads'::text]))),
+    CONSTRAINT runtime_settings_section_check CHECK ((section = ANY (ARRAY['debrid'::text, 'outgoing'::text, 'connections'::text, 'history'::text, 'identification'::text, 'matching'::text, 'metadata'::text, 'metadata_retries'::text, 'source_retries'::text, 'debrid_retries'::text, 'downloads'::text, 'security'::text, 'trusted_security'::text, 'payloads'::text]))),
     CONSTRAINT runtime_settings_values_check CHECK ((jsonb_typeof("values") = 'object'::text))
 );
 
@@ -1550,11 +2319,11 @@ CREATE TABLE aiosources.shares (
     CONSTRAINT shares_catalog_entities_check CHECK ((jsonb_typeof(catalog_entities) = 'object'::text)),
     CONSTRAINT shares_catalog_media CHECK (((format <> 'catalog'::text) OR (cardinality(media_types) = 0))),
     CONSTRAINT shares_check CHECK ((((scope = 'all'::text) AND (cardinality(source_ids) = 0)) OR ((scope = 'selected'::text) AND (cardinality(source_ids) > 0)))),
-    CONSTRAINT shares_check1 CHECK ((((requests_per_minute >= 0) AND (requests_per_minute <= 3600)) AND ((format <> 'catalog'::text) OR (requests_per_minute > 0)))),
-    CONSTRAINT shares_check2 CHECK ((((max_concurrent_downloads >= 0) AND (max_concurrent_downloads <= 16)) AND ((format <> 'catalog'::text) OR (max_concurrent_downloads > 0)))),
+    CONSTRAINT shares_check1 CHECK (((requests_per_minute >= 0) AND (requests_per_minute <= 3600) AND ((format <> 'catalog'::text) OR (requests_per_minute > 0)))),
+    CONSTRAINT shares_check2 CHECK (((max_concurrent_downloads >= 0) AND (max_concurrent_downloads <= 16) AND ((format <> 'catalog'::text) OR (max_concurrent_downloads > 0)))),
     CONSTRAINT shares_fields_allowed CHECK ((((cardinality(fields) > 0) OR (NOT enabled)) AND (fields <@ ARRAY['title'::text, 'size'::text, 'info_hash'::text, 'published_at'::text, 'category'::text, 'categories'::text]))),
     CONSTRAINT shares_format_check CHECK ((format = ANY (ARRAY['catalog'::text, 'torznab'::text, 'stremio'::text]))),
-    CONSTRAINT shares_media_types_check CHECK ((media_types <@ ARRAY['movie'::text, 'tv'::text, 'book'::text, 'ebook'::text, 'audiobook'::text, 'other'::text])),
+    CONSTRAINT shares_media_types_check CHECK ((media_types <@ ARRAY['movie'::text, 'tv'::text, 'book'::text, 'ebook'::text, 'audiobook'::text, 'game'::text, 'software'::text, 'music'::text, 'other'::text])),
     CONSTRAINT shares_password_hash_check CHECK ((octet_length(password_hash) = 32)),
     CONSTRAINT shares_revision_check CHECK ((revision > 0)),
     CONSTRAINT shares_scope_check CHECK ((scope = ANY (ARRAY['selected'::text, 'all'::text]))),
@@ -1575,11 +2344,35 @@ CREATE TABLE aiosources.staged_torrents (
     CONSTRAINT staged_torrents_fields_check CHECK ((jsonb_typeof(fields) = 'object'::text))
 );
 
+CREATE TABLE aiosources.storage_index_settings (
+    singleton boolean DEFAULT true NOT NULL,
+    revision bigint DEFAULT 1 NOT NULL,
+    "values" jsonb NOT NULL,
+    errors jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT storage_index_settings_revision_check CHECK ((revision > 0)),
+    CONSTRAINT storage_index_settings_singleton_check CHECK (singleton),
+    CONSTRAINT storage_index_settings_values_check CHECK ((jsonb_typeof("values") = 'object'::text))
+);
+
+CREATE TABLE aiosources.storage_retention_settings (
+    singleton boolean DEFAULT true NOT NULL,
+    revision bigint DEFAULT 1 NOT NULL,
+    days jsonb NOT NULL,
+    request_limit integer DEFAULT 10000 NOT NULL,
+    request_results boolean DEFAULT true NOT NULL,
+    CONSTRAINT storage_retention_settings_days_check CHECK ((jsonb_typeof(days) = 'object'::text)),
+    CONSTRAINT storage_retention_settings_request_limit_check CHECK (((request_limit >= 0) AND (request_limit <= 1000000))),
+    CONSTRAINT storage_retention_settings_revision_check CHECK ((revision > 0)),
+    CONSTRAINT storage_retention_settings_singleton_check CHECK (singleton)
+);
+
 CREATE TABLE aiosources.storage_settings (
     singleton boolean DEFAULT true NOT NULL,
     mode text DEFAULT 'compact'::text NOT NULL,
     revision bigint DEFAULT 1 NOT NULL,
+    options jsonb DEFAULT '{"all_fields": false, "record_fields": false, "additional_fields": [], "successful_records": false, "publication_history": true}'::jsonb NOT NULL,
     CONSTRAINT storage_settings_mode_check CHECK ((mode = ANY (ARRAY['compact'::text, 'full'::text]))),
+    CONSTRAINT storage_settings_options_check CHECK ((jsonb_typeof(options) = 'object'::text)),
     CONSTRAINT storage_settings_revision_check CHECK ((revision > 0)),
     CONSTRAINT storage_settings_singleton_check CHECK (singleton)
 );
@@ -1628,6 +2421,118 @@ ALTER TABLE aiosources.stremio_requests ALTER COLUMN id ADD GENERATED ALWAYS AS 
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
+);
+
+CREATE TABLE aiosources.sw_aliases (
+    software_key text NOT NULL,
+    alias text NOT NULL,
+    normalized text NOT NULL
+);
+
+CREATE TABLE aiosources.sw_catalog (
+    software_key text NOT NULL,
+    name text NOT NULL,
+    normalized text DEFAULT ''::text NOT NULL,
+    vendor text DEFAULT ''::text NOT NULL,
+    vendor_norm text DEFAULT ''::text NOT NULL,
+    part text DEFAULT 'a'::text NOT NULL,
+    description text DEFAULT ''::text NOT NULL,
+    license text DEFAULT ''::text NOT NULL,
+    latest_version text DEFAULT ''::text NOT NULL,
+    platforms text[] DEFAULT '{}'::text[] NOT NULL,
+    tags text[] DEFAULT '{}'::text[] NOT NULL,
+    languages text[] DEFAULT '{}'::text[] NOT NULL,
+    nvd_cpe text DEFAULT ''::text NOT NULL,
+    winget_id text DEFAULT ''::text NOT NULL,
+    homebrew_cask text DEFAULT ''::text NOT NULL,
+    icon_ref text DEFAULT ''::text NOT NULL,
+    sw_generation bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT sw_catalog_icon_ref_check CHECK (((icon_ref = ''::text) OR (icon_ref ~ '^[a-z0-9][a-z0-9-]{0,127}$'::text))),
+    CONSTRAINT sw_catalog_part_check CHECK ((part = ANY (ARRAY['a'::text, 'o'::text]))),
+    CONSTRAINT sw_catalog_software_key_check CHECK ((software_key ~ '^(winget|brew|cpe):[a-z0-9][a-z0-9._:-]{0,190}$'::text))
+);
+
+CREATE TABLE aiosources.sw_external_ids (
+    kind text NOT NULL,
+    external_id text NOT NULL,
+    external_lower text NOT NULL,
+    software_key text NOT NULL,
+    CONSTRAINT sw_external_ids_kind_check CHECK ((kind = ANY (ARRAY['nvd_cpe'::text, 'winget_id'::text, 'homebrew_cask'::text])))
+);
+
+CREATE TABLE aiosources.sw_icons (
+    reference text NOT NULL,
+    name text NOT NULL,
+    normalized text DEFAULT ''::text NOT NULL,
+    sw_seen bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT sw_icons_reference_check CHECK ((reference ~ '^[a-z0-9][a-z0-9-]{0,127}$'::text))
+);
+
+CREATE TABLE aiosources.sw_source_entries (
+    source text NOT NULL,
+    external_id text NOT NULL,
+    part text DEFAULT 'a'::text NOT NULL,
+    name text NOT NULL,
+    vendor text DEFAULT ''::text NOT NULL,
+    vendor_norm text DEFAULT ''::text NOT NULL,
+    product_norm text DEFAULT ''::text NOT NULL,
+    description text DEFAULT ''::text NOT NULL,
+    license text DEFAULT ''::text NOT NULL,
+    latest_version text DEFAULT ''::text NOT NULL,
+    homepage_key text DEFAULT ''::text NOT NULL,
+    platforms text[] DEFAULT '{}'::text[] NOT NULL,
+    tags text[] DEFAULT '{}'::text[] NOT NULL,
+    languages text[] DEFAULT '{}'::text[] NOT NULL,
+    aliases text[] DEFAULT '{}'::text[] NOT NULL,
+    is_plugin boolean DEFAULT false NOT NULL,
+    last_modified_at timestamp with time zone,
+    sw_seen bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT sw_source_entries_part_check CHECK ((part = ANY (ARRAY['a'::text, 'o'::text]))),
+    CONSTRAINT sw_source_entries_source_check CHECK ((source = ANY (ARRAY['nvd'::text, 'winget'::text, 'homebrew'::text])))
+);
+
+CREATE TABLE aiosources.sw_sync_state (
+    singleton boolean DEFAULT true NOT NULL,
+    complete boolean DEFAULT false NOT NULL,
+    works bigint DEFAULT 0 NOT NULL,
+    nvd_entries bigint DEFAULT 0 NOT NULL,
+    winget_entries bigint DEFAULT 0 NOT NULL,
+    homebrew_entries bigint DEFAULT 0 NOT NULL,
+    icons bigint DEFAULT 0 NOT NULL,
+    icons_indexed bigint DEFAULT 0 NOT NULL,
+    imported bigint DEFAULT 0 NOT NULL,
+    "position" bigint DEFAULT 0 NOT NULL,
+    filtered bigint DEFAULT 0 NOT NULL,
+    skipped bigint DEFAULT 0 NOT NULL,
+    phase text DEFAULT 'idle'::text NOT NULL,
+    selection text DEFAULT ''::text NOT NULL,
+    generation bigint DEFAULT 0 NOT NULL,
+    nvd_snapshot text DEFAULT ''::text NOT NULL,
+    nvd_snapshot_sha256 text DEFAULT ''::text NOT NULL,
+    nvd_snapshot_at timestamp with time zone,
+    nvd_changes_through timestamp with time zone,
+    winget_etag text DEFAULT ''::text NOT NULL,
+    winget_synced_at timestamp with time zone,
+    homebrew_etag text DEFAULT ''::text NOT NULL,
+    homebrew_synced_at timestamp with time zone,
+    icons_etag text DEFAULT ''::text NOT NULL,
+    icons_synced_at timestamp with time zone,
+    last_import timestamp with time zone,
+    last_sync timestamp with time zone,
+    needs_full_import boolean DEFAULT false NOT NULL,
+    recovery_reason text DEFAULT ''::text NOT NULL,
+    retry_at timestamp with time zone,
+    checked_at timestamp with time zone,
+    error text DEFAULT ''::text NOT NULL,
+    CONSTRAINT sw_sync_state_phase_check CHECK ((phase = ANY (ARRAY['idle'::text, 'nvd_meta'::text, 'nvd_dump'::text, 'nvd_incremental'::text, 'winget'::text, 'homebrew'::text, 'icons'::text, 'merging'::text, 'projecting'::text, 'cleanup'::text, 'recovery'::text]))),
+    CONSTRAINT sw_sync_state_singleton_check CHECK (singleton)
+);
+
+CREATE TABLE aiosources.torrent_episode_keys (
+    provider_id text NOT NULL,
+    source_id text NOT NULL,
+    episode_key text NOT NULL,
+    CONSTRAINT torrent_episode_keys_episode_key_check CHECK ((episode_key <> ''::text))
 );
 
 CREATE TABLE aiosources.torrent_history (
@@ -1699,11 +2604,36 @@ CREATE TABLE aiosources.torrents (
     CONSTRAINT torrents_fields_check CHECK ((jsonb_typeof(fields) = 'object'::text))
 );
 
+CREATE TABLE aiosources.trusted_sessions (
+    token_hash bytea NOT NULL,
+    id text NOT NULL,
+    user_id text NOT NULL,
+    generation bigint NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT trusted_sessions_token_hash_check CHECK ((octet_length(token_hash) = 32))
+);
+
+CREATE TABLE aiosources.trusted_users (
+    id text NOT NULL,
+    email text NOT NULL,
+    password_hash text NOT NULL,
+    enabled boolean DEFAULT false NOT NULL,
+    permissions jsonb DEFAULT '{}'::jsonb NOT NULL,
+    revision bigint DEFAULT 1 NOT NULL,
+    generation bigint DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT trusted_users_email_check CHECK ((((length(email) >= 3) AND (length(email) <= 254)) AND (email = lower(email))))
+);
+
 ALTER TABLE ONLY aiosources.operation_events ALTER COLUMN id SET DEFAULT nextval('aiosources.operation_events_id_seq'::regclass);
 
-INSERT INTO aiosources.admin_security VALUES (true, NULL, NULL, NULL, NULL, NULL, -1, '{}');
+INSERT INTO aiosources.admin_security VALUES (true, NULL);
 
-INSERT INTO aiosources.aio_public_access VALUES (true, 1, false, 1, false, false, 1, false, true, 1, false, 1);
+INSERT INTO aiosources.aio_cache_state VALUES (true, 1);
+
+INSERT INTO aiosources.aio_public_access VALUES (true, 1, false, 1, true, 1, true, true, 1, true, 1, false, false, true);
 
 INSERT INTO aiosources.aio_state VALUES (true, NULL, NULL, 1, 1, '', NULL, 0, '', NULL, NULL, NULL, NULL);
 
@@ -1711,9 +2641,13 @@ INSERT INTO aiosources.catalog_identity(singleton,instance_id,signing_key) VALUE
 
 INSERT INTO aiosources.catalog_retention VALUES (true, 0);
 
-INSERT INTO aiosources.catalog_tracking VALUES (true, false);
+INSERT INTO aiosources.catalog_tracking VALUES (true, false, true, 0, 0, 0, '', '', false, 0);
 
 INSERT INTO aiosources.collection_settings VALUES (true, NULL, 3, 3, 0, 1000, 'warn', true);
+
+INSERT INTO aiosources.igdb_state VALUES (true, false, 0, 0, 0, 'initial', 0, 0, NULL, NULL, NULL, NULL, NULL, '');
+
+INSERT INTO aiosources.mb_state VALUES (true, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'idle', '', '', NULL, 0, 0, 0, NULL, NULL, NULL, NULL, false, '', false, NULL, NULL, '');
 
 INSERT INTO aiosources.network_settings VALUES (true, 2, 'system', '[]', '{}', '{"format": "chain", "enabled": false, "ip_header": "X-Forwarded-For", "trusted_proxies": []}', '{"concurrent": 50, "setup_per_minute": 12, "requests_per_minute": 120}');
 
@@ -1721,11 +2655,10 @@ INSERT INTO aiosources.ol_changes_state VALUES (true, '', NULL, NULL, '', NULL, 
 
 INSERT INTO aiosources.ol_import_state VALUES (true, '', '', 0, 0, 0, 0, 0, 0, NULL, false, NULL, NULL, '', 0, NULL, 0, '', false, 0, '', 0, '', '', 0, 0, false);
 
-INSERT INTO aiosources.public_catalog_policy VALUES (true, 1, '{}', '{title,size,info_hash,published_at,category,categories}', '{"files": true, "metadata": true, "languages": true, "technical": true, "identifiers": true, "availability": true}');
+INSERT INTO aiosources.public_catalog_policy VALUES (true, 2, '{}', '{title,size,info_hash,published_at,category,categories}', '{"files": true, "metadata": true, "languages": true, "technical": true, "identifiers": true, "availability": true}');
 
 INSERT INTO aiosources.runtime_settings VALUES ('debrid', 1, '{"cache_jobs": 4, "cleanup_jobs": 4, "download_jobs": 4, "public_checks": 1}');
 INSERT INTO aiosources.runtime_settings VALUES ('outgoing', 1, '{"debrid_seconds": 60, "metadata_seconds": 60, "inventory_seconds": 600}');
-INSERT INTO aiosources.runtime_settings VALUES ('connections', 1, '{"catalog_seconds": 20, "stremio_seconds": 70, "torznab_seconds": 20}');
 INSERT INTO aiosources.runtime_settings VALUES ('history', 2, '{"days": 7, "batch_size": 5000, "pass_seconds": 10, "cleanup_seconds": 30}');
 INSERT INTO aiosources.runtime_settings VALUES ('identification', 1, '{"workers": 0, "queue_batch": 250, "transaction_batch": 25}');
 INSERT INTO aiosources.runtime_settings VALUES ('matching', 1, '{"ambiguity_margin": 8, "minimum_similarity": 92}');
@@ -1734,14 +2667,24 @@ INSERT INTO aiosources.runtime_settings VALUES ('metadata_retries', 1, '{"reques
 INSERT INTO aiosources.runtime_settings VALUES ('source_retries', 1, '{"retries": 3, "initial_seconds": 2, "maximum_seconds": 8}');
 INSERT INTO aiosources.runtime_settings VALUES ('debrid_retries', 1, '{"delay_minutes": 15, "maximum_hours": 48}');
 INSERT INTO aiosources.runtime_settings VALUES ('downloads', 1, '{"duration_hours": 24, "ticket_minutes": 10}');
-INSERT INTO aiosources.runtime_settings VALUES ('security', 1, '{"session_hours": 12, "session_limit": 256, "login_per_minute": 10, "enrollment_minutes": 10, "login_global_per_minute": 60}');
 INSERT INTO aiosources.runtime_settings VALUES ('payloads', 1, '{"source_kib": 128, "public_stremio_bytes": 8192, "public_torznab_bytes": 6000}');
+INSERT INTO aiosources.runtime_settings VALUES ('security', 3, '{"session_hours": 24, "session_limit": 10, "login_per_minute": 10, "login_global_per_minute": 50}');
+INSERT INTO aiosources.runtime_settings VALUES ('trusted_security', 1, '{"session_hours": 24, "session_limit": 10, "login_per_minute": 10, "login_global_per_minute": 50, "login_account_per_minute": 10}');
+INSERT INTO aiosources.runtime_settings VALUES ('connections', 2, '{"catalog_seconds": 5, "stremio_seconds": 5, "torznab_seconds": 5}');
 
-INSERT INTO aiosources.storage_settings VALUES (true, 'compact', 1);
+INSERT INTO aiosources.storage_index_settings VALUES (true, 1, '{"torrents_size": true, "torrents_fulltext": true, "torrents_fragments": true, "torrents_categories": true, "raw_records_fragments": true, "torrents_published_at": true}', '{}');
+
+INSERT INTO aiosources.storage_retention_settings VALUES (true, 1, '{"logs": -1, "changes": -1, "sharing": -1, "requests": -1, "operations": -1, "diagnostics": -1}', 10000, true);
+
+INSERT INTO aiosources.storage_settings VALUES (true, 'compact', 1, '{"all_fields": false, "record_fields": false, "additional_fields": [], "successful_records": false, "publication_history": true}');
+
+INSERT INTO aiosources.sw_sync_state VALUES (true, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'idle', '', 0, '', '', NULL, NULL, '', NULL, '', NULL, '', NULL, NULL, NULL, false, '', NULL, NULL, '');
 
 INSERT INTO aiosources.torrent_history_metadata VALUES (true,now());
 
 SELECT pg_catalog.setval('aiosources.activity_logs_id_seq', 1, false);
+
+SELECT pg_catalog.setval('aiosources.aio_release_groups_id_seq', 1, false);
 
 SELECT pg_catalog.setval('aiosources.aio_works_id_seq', 1, false);
 
@@ -1782,6 +2725,9 @@ ALTER TABLE ONLY aiosources.admin_sessions
 ALTER TABLE ONLY aiosources.aio_availability
     ADD CONSTRAINT aio_availability_pkey PRIMARY KEY (service, account, hash);
 
+ALTER TABLE ONLY aiosources.aio_cache_state
+    ADD CONSTRAINT aio_cache_state_pkey PRIMARY KEY (singleton);
+
 ALTER TABLE ONLY aiosources.aio_cleanup
     ADD CONSTRAINT aio_cleanup_pkey PRIMARY KEY (account, magnet_id);
 
@@ -1812,6 +2758,21 @@ ALTER TABLE ONLY aiosources.aio_preparations
 ALTER TABLE ONLY aiosources.aio_public_access
     ADD CONSTRAINT aio_public_access_pkey PRIMARY KEY (singleton);
 
+ALTER TABLE ONLY aiosources.aio_release_correspondence_exclusions
+    ADD CONSTRAINT aio_release_correspondence_exclusions_pkey PRIMARY KEY (provider_id, source_id, match_key);
+
+ALTER TABLE ONLY aiosources.aio_release_correspondence_queue
+    ADD CONSTRAINT aio_release_correspondence_queue_pkey PRIMARY KEY (scope, scope_key);
+
+ALTER TABLE ONLY aiosources.aio_release_group_members
+    ADD CONSTRAINT aio_release_group_members_pkey PRIMARY KEY (provider_id, source_id);
+
+ALTER TABLE ONLY aiosources.aio_release_groups
+    ADD CONSTRAINT aio_release_groups_match_key_key UNIQUE (match_key);
+
+ALTER TABLE ONLY aiosources.aio_release_groups
+    ADD CONSTRAINT aio_release_groups_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY aiosources.aio_resources
     ADD CONSTRAINT aio_resources_pkey PRIMARY KEY (service, account, resource);
 
@@ -1832,6 +2793,12 @@ ALTER TABLE ONLY aiosources.aio_state
 
 ALTER TABLE ONLY aiosources.aio_titles
     ADD CONSTRAINT aio_titles_pkey PRIMARY KEY (work_id, title);
+
+ALTER TABLE ONLY aiosources.aio_trending_snapshots
+    ADD CONSTRAINT aio_trending_snapshots_pkey PRIMARY KEY (period, category, rank);
+
+ALTER TABLE ONLY aiosources.aio_trending_state
+    ADD CONSTRAINT aio_trending_state_pkey PRIMARY KEY (period);
 
 ALTER TABLE ONLY aiosources.aio_works
     ADD CONSTRAINT aio_works_media_type_tmdb_id_key UNIQUE (media_type, tmdb_id);
@@ -1869,11 +2836,71 @@ ALTER TABLE ONLY aiosources.collection_state
 ALTER TABLE ONLY aiosources.events
     ADD CONSTRAINT events_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY aiosources.igdb_state
+    ADD CONSTRAINT igdb_state_pkey PRIMARY KEY (singleton);
+
 ALTER TABLE ONLY aiosources.legacy_imports
     ADD CONSTRAINT legacy_imports_pkey PRIMARY KEY (provider_id, source_id);
 
+ALTER TABLE ONLY aiosources.mb_aliases
+    ADD CONSTRAINT mb_aliases_pkey PRIMARY KEY (entity, id);
+
+ALTER TABLE ONLY aiosources.mb_artist_credit_names
+    ADD CONSTRAINT mb_artist_credit_names_pkey PRIMARY KEY (artist_credit, "position");
+
+ALTER TABLE ONLY aiosources.mb_artist_credits
+    ADD CONSTRAINT mb_artist_credits_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY aiosources.mb_artists
+    ADD CONSTRAINT mb_artists_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY aiosources.mb_cover_art
+    ADD CONSTRAINT mb_cover_art_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY aiosources.mb_entity_urls
+    ADD CONSTRAINT mb_entity_urls_pkey PRIMARY KEY (entity, link_id);
+
+ALTER TABLE ONLY aiosources.mb_labels
+    ADD CONSTRAINT mb_labels_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY aiosources.mb_lookups
+    ADD CONSTRAINT mb_lookups_pkey PRIMARY KEY (kind, id);
+
+ALTER TABLE ONLY aiosources.mb_mediums
+    ADD CONSTRAINT mb_mediums_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY aiosources.mb_redirects
+    ADD CONSTRAINT mb_redirects_pkey PRIMARY KEY (entity, source_gid);
+
+ALTER TABLE ONLY aiosources.mb_release_group_secondary_types
+    ADD CONSTRAINT mb_release_group_secondary_types_pkey PRIMARY KEY (release_group_id, secondary_type_id);
+
+ALTER TABLE ONLY aiosources.mb_release_groups
+    ADD CONSTRAINT mb_release_groups_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY aiosources.mb_release_labels
+    ADD CONSTRAINT mb_release_labels_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY aiosources.mb_release_years
+    ADD CONSTRAINT mb_release_years_pkey PRIMARY KEY (release_id, year);
+
+ALTER TABLE ONLY aiosources.mb_releases
+    ADD CONSTRAINT mb_releases_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY aiosources.mb_rg_cover_art
+    ADD CONSTRAINT mb_rg_cover_art_pkey PRIMARY KEY (release_group_id);
+
+ALTER TABLE ONLY aiosources.mb_state
+    ADD CONSTRAINT mb_state_pkey PRIMARY KEY (singleton);
+
+ALTER TABLE ONLY aiosources.mb_urls
+    ADD CONSTRAINT mb_urls_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY aiosources.network_settings
     ADD CONSTRAINT network_settings_pkey PRIMARY KEY (singleton);
+
+ALTER TABLE ONLY aiosources.notification_channels
+    ADD CONSTRAINT notification_channels_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY aiosources.ol_authors
     ADD CONSTRAINT ol_authors_pkey PRIMARY KEY (id);
@@ -1916,6 +2943,9 @@ ALTER TABLE ONLY aiosources.public_catalog_policy
 
 ALTER TABLE ONLY aiosources.raw_records
     ADD CONSTRAINT raw_records_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY aiosources.release_alerts
+    ADD CONSTRAINT release_alerts_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY aiosources.remote_checkpoints
     ADD CONSTRAINT remote_checkpoints_pkey PRIMARY KEY (provider_id);
@@ -1968,6 +2998,12 @@ ALTER TABLE ONLY aiosources.shares
 ALTER TABLE ONLY aiosources.staged_torrents
     ADD CONSTRAINT staged_torrents_pkey PRIMARY KEY (run_id, source_id);
 
+ALTER TABLE ONLY aiosources.storage_index_settings
+    ADD CONSTRAINT storage_index_settings_pkey PRIMARY KEY (singleton);
+
+ALTER TABLE ONLY aiosources.storage_retention_settings
+    ADD CONSTRAINT storage_retention_settings_pkey PRIMARY KEY (singleton);
+
 ALTER TABLE ONLY aiosources.storage_settings
     ADD CONSTRAINT storage_settings_pkey PRIMARY KEY (singleton);
 
@@ -1976,6 +3012,27 @@ ALTER TABLE ONLY aiosources.stremio_requests
 
 ALTER TABLE aiosources.stremio_requests
     ADD CONSTRAINT stremio_requests_service_check CHECK ((service = ANY (ARRAY[''::text, 'alldebrid'::text, 'debridlink'::text, 'deepbrid'::text, 'premiumize'::text, 'realdebrid'::text, 'torbox'::text]))) NOT VALID;
+
+ALTER TABLE ONLY aiosources.sw_aliases
+    ADD CONSTRAINT sw_aliases_pkey PRIMARY KEY (software_key, normalized);
+
+ALTER TABLE ONLY aiosources.sw_catalog
+    ADD CONSTRAINT sw_catalog_pkey PRIMARY KEY (software_key);
+
+ALTER TABLE ONLY aiosources.sw_external_ids
+    ADD CONSTRAINT sw_external_ids_pkey PRIMARY KEY (kind, external_lower);
+
+ALTER TABLE ONLY aiosources.sw_icons
+    ADD CONSTRAINT sw_icons_pkey PRIMARY KEY (reference);
+
+ALTER TABLE ONLY aiosources.sw_source_entries
+    ADD CONSTRAINT sw_source_entries_pkey PRIMARY KEY (source, external_id);
+
+ALTER TABLE ONLY aiosources.sw_sync_state
+    ADD CONSTRAINT sw_sync_state_pkey PRIMARY KEY (singleton);
+
+ALTER TABLE ONLY aiosources.torrent_episode_keys
+    ADD CONSTRAINT torrent_episode_keys_pkey PRIMARY KEY (provider_id, source_id) INCLUDE (episode_key);
 
 ALTER TABLE ONLY aiosources.torrent_history_baselines
     ADD CONSTRAINT torrent_history_baselines_pkey PRIMARY KEY (occurrence_id);
@@ -1988,6 +3045,18 @@ ALTER TABLE ONLY aiosources.torrent_history
 
 ALTER TABLE ONLY aiosources.torrents
     ADD CONSTRAINT torrents_pkey PRIMARY KEY (provider_id, source_id);
+
+ALTER TABLE ONLY aiosources.trusted_sessions
+    ADD CONSTRAINT trusted_sessions_id_key UNIQUE (id);
+
+ALTER TABLE ONLY aiosources.trusted_sessions
+    ADD CONSTRAINT trusted_sessions_pkey PRIMARY KEY (token_hash);
+
+ALTER TABLE ONLY aiosources.trusted_users
+    ADD CONSTRAINT trusted_users_email_key UNIQUE (email);
+
+ALTER TABLE ONLY aiosources.trusted_users
+    ADD CONSTRAINT trusted_users_pkey PRIMARY KEY (id);
 
 CREATE INDEX activity_level_recent ON aiosources.activity_logs USING btree (level, created_at DESC, id DESC);
 
@@ -2003,7 +3072,11 @@ CREATE INDEX admin_sessions_expiry ON aiosources.admin_sessions USING btree (exp
 
 CREATE INDEX aio_match_reviews_work ON aiosources.aio_match_reviews USING btree (media_type, tmdb_id) WHERE active;
 
+CREATE INDEX aio_matches_diagnostic_status ON aiosources.aio_matches USING btree (status, provider_id, source_id) INCLUDE (fingerprint, reason, updated_at) WHERE (status = ANY (ARRAY['ambiguous'::text, 'unmatched'::text]));
+
 CREATE INDEX aio_matches_fuzzy ON aiosources.aio_matches USING gin (normalized public.gin_trgm_ops);
+
+CREATE INDEX aio_matches_music_work ON aiosources.aio_matches USING btree (work_id) WHERE ((status = 'matched'::text) AND (work_id IS NOT NULL) AND (music_kind <> ''::text));
 
 CREATE INDEX aio_matches_normalized ON aiosources.aio_matches USING btree (normalized);
 
@@ -2014,6 +3087,18 @@ CREATE INDEX aio_matches_work ON aiosources.aio_matches USING btree (work_id);
 CREATE INDEX aio_metadata_jobs_due ON aiosources.aio_metadata_jobs USING btree (next_attempt, media_type, tmdb_id);
 
 CREATE INDEX aio_preparations_expiry ON aiosources.aio_preparations USING btree (expires_at);
+
+CREATE INDEX aio_release_correspondence_exclusions_key ON aiosources.aio_release_correspondence_exclusions USING btree (match_key);
+
+CREATE INDEX aio_release_group_members_group ON aiosources.aio_release_group_members USING btree (group_id, provider_id, source_id);
+
+CREATE INDEX aio_release_groups_enriched ON aiosources.aio_release_groups USING btree (id DESC) WHERE (enriched_count > 0);
+
+CREATE INDEX aio_release_groups_rule ON aiosources.aio_release_groups USING btree (match_rule, id DESC);
+
+CREATE INDEX aio_release_groups_scope ON aiosources.aio_release_groups USING btree (scope, scope_key);
+
+CREATE INDEX aio_release_groups_work ON aiosources.aio_release_groups USING btree (work_id) WHERE (work_id IS NOT NULL);
 
 CREATE INDEX aio_titles_exact ON aiosources.aio_titles USING btree (normalized);
 
@@ -2041,17 +3126,35 @@ CREATE INDEX aio_works_book_titles_exact ON aiosources.aio_works USING btree (bo
 
 CREATE INDEX aio_works_book_titles_fuzzy ON aiosources.aio_works USING gin (book_normalized public.gin_trgm_ops) WHERE (media_type = 'book'::text);
 
+CREATE UNIQUE INDEX aio_works_igdb ON aiosources.aio_works USING btree (igdb_id) WHERE (igdb_id <> ''::text);
+
 CREATE INDEX aio_works_imdb ON aiosources.aio_works USING btree (imdb_id) WHERE (imdb_id <> ''::text);
+
+CREATE INDEX aio_works_music_normalized ON aiosources.aio_works USING btree (music_normalized) WHERE ((media_type = 'music'::text) AND (music_normalized <> ''::text));
+
+CREATE INDEX aio_works_music_normalized_trgm ON aiosources.aio_works USING gin (music_normalized public.gin_trgm_ops) WHERE ((media_type = 'music'::text) AND (music_normalized <> ''::text));
+
+CREATE UNIQUE INDEX aio_works_musicbrainz ON aiosources.aio_works USING btree (musicbrainz_id) WHERE (musicbrainz_id <> ''::text);
 
 CREATE UNIQUE INDEX aio_works_openlibrary ON aiosources.aio_works USING btree (openlibrary_id) WHERE (openlibrary_id <> ''::text);
 
+CREATE INDEX aio_works_published_lookup ON aiosources.aio_works USING btree (id) INCLUDE (revision, media_type, adult);
+
 CREATE INDEX aio_works_refresh ON aiosources.aio_works USING btree (updated_at, media_type, tmdb_id) WHERE (media_type = ANY (ARRAY['movie'::text, 'tv'::text]));
+
+CREATE UNIQUE INDEX aio_works_software_key ON aiosources.aio_works USING btree (software_key) WHERE (software_key <> ''::text);
+
+CREATE INDEX aio_works_software_normalized ON aiosources.aio_works USING btree (software_normalized) WHERE ((media_type = 'software'::text) AND (software_normalized <> ''::text));
+
+CREATE INDEX aio_works_software_normalized_trgm ON aiosources.aio_works USING gin (software_normalized public.gin_trgm_ops) WHERE ((media_type = 'software'::text) AND (software_normalized <> ''::text));
 
 CREATE INDEX aio_works_tmdb ON aiosources.aio_works USING btree (tmdb_id);
 
 CREATE INDEX aio_works_tvdb ON aiosources.aio_works USING btree (tvdb_id) WHERE (tvdb_id <> ''::text);
 
 CREATE INDEX aio_works_video_entries ON aiosources.aio_works USING btree (id) WHERE (media_type = ANY (ARRAY['movie'::text, 'tv'::text]));
+
+CREATE INDEX aio_works_video_published ON aiosources.aio_works USING btree (media_type, id) INCLUDE (revision) WHERE ((NOT adult) AND (media_type = ANY (ARRAY['movie'::text, 'tv'::text])));
 
 CREATE INDEX catalog_entity_changes_cursor ON aiosources.catalog_entity_changes USING btree (changed_tx, (((kind || ':'::text) || identity)));
 
@@ -2062,6 +3165,54 @@ CREATE INDEX catalog_journal_source_sequence ON aiosources.catalog_journal USING
 CREATE INDEX events_retention ON aiosources.events USING btree (created_at, id);
 
 CREATE INDEX events_run ON aiosources.events USING btree (run_id, id);
+
+CREATE INDEX mb_aliases_entity ON aiosources.mb_aliases USING btree (entity, entity_id);
+
+CREATE INDEX mb_aliases_normalized ON aiosources.mb_aliases USING btree (entity, normalized) WHERE (normalized <> ''::text);
+
+CREATE INDEX mb_artist_credit_names_artist ON aiosources.mb_artist_credit_names USING btree (artist_id);
+
+CREATE UNIQUE INDEX mb_artists_gid ON aiosources.mb_artists USING btree (gid);
+
+CREATE INDEX mb_artists_normalized ON aiosources.mb_artists USING btree (normalized) WHERE (normalized <> ''::text);
+
+CREATE INDEX mb_cover_art_release_front ON aiosources.mb_cover_art USING btree (release_id) WHERE is_front;
+
+CREATE INDEX mb_entity_urls_entity ON aiosources.mb_entity_urls USING btree (entity, entity_id);
+
+CREATE INDEX mb_entity_urls_url ON aiosources.mb_entity_urls USING btree (url_id);
+
+CREATE UNIQUE INDEX mb_labels_gid ON aiosources.mb_labels USING btree (gid);
+
+CREATE INDEX mb_labels_normalized ON aiosources.mb_labels USING btree (normalized) WHERE (normalized <> ''::text);
+
+CREATE INDEX mb_mediums_release ON aiosources.mb_mediums USING btree (release_id);
+
+CREATE INDEX mb_redirects_target ON aiosources.mb_redirects USING btree (entity, target_id);
+
+CREATE INDEX mb_release_groups_ac ON aiosources.mb_release_groups USING btree (artist_credit);
+
+CREATE UNIQUE INDEX mb_release_groups_gid ON aiosources.mb_release_groups USING btree (gid);
+
+CREATE INDEX mb_release_labels_catno ON aiosources.mb_release_labels USING btree (catalog_normalized) WHERE (catalog_normalized <> ''::text);
+
+CREATE INDEX mb_release_labels_label ON aiosources.mb_release_labels USING btree (label_id) WHERE (label_id > 0);
+
+CREATE INDEX mb_release_labels_release ON aiosources.mb_release_labels USING btree (release_id);
+
+CREATE INDEX mb_releases_barcode ON aiosources.mb_releases USING btree (barcode) WHERE (barcode <> ''::text);
+
+CREATE UNIQUE INDEX mb_releases_gid ON aiosources.mb_releases USING btree (gid);
+
+CREATE INDEX mb_releases_normalized ON aiosources.mb_releases USING btree (normalized) WHERE (normalized <> ''::text);
+
+CREATE INDEX mb_releases_rg ON aiosources.mb_releases USING btree (release_group_id);
+
+CREATE INDEX mb_urls_discogs ON aiosources.mb_urls USING btree (discogs_id) WHERE (discogs_id <> ''::text);
+
+CREATE INDEX mb_urls_wikidata ON aiosources.mb_urls USING btree (wikidata_id) WHERE (wikidata_id <> ''::text);
+
+CREATE UNIQUE INDEX notification_channels_single_default ON aiosources.notification_channels USING btree (is_default) WHERE is_default;
 
 CREATE INDEX ol_authors_names ON aiosources.ol_authors USING gin (normalized public.gin_trgm_ops);
 
@@ -2121,6 +3272,12 @@ CREATE INDEX raw_records_run ON aiosources.raw_records USING btree (run_id, id D
 
 CREATE INDEX raw_records_source ON aiosources.raw_records USING btree (provider_id, source_id);
 
+CREATE INDEX release_alerts_owner_idx ON aiosources.release_alerts USING btree (owner_type, owner_id, created_at DESC);
+
+CREATE UNIQUE INDEX release_alerts_unique_target ON aiosources.release_alerts USING btree (owner_type, owner_id, work_id, COALESCE(season, '-1'::integer), COALESCE(episode, '-1'::integer));
+
+CREATE INDEX release_alerts_work_idx ON aiosources.release_alerts USING btree (work_id, next_attempt);
+
 CREATE INDEX run_scope_memberships_source ON aiosources.run_scope_memberships USING btree (run_id, source_id);
 
 CREATE INDEX runs_catalog_history ON aiosources.runs USING btree (remote_catalog, created_at DESC, id DESC);
@@ -2151,6 +3308,24 @@ CREATE INDEX staged_torrents_raw_record ON aiosources.staged_torrents USING btre
 
 CREATE INDEX stremio_requests_recent ON aiosources.stremio_requests USING btree (created_at DESC, id DESC);
 
+CREATE INDEX sw_aliases_normalized ON aiosources.sw_aliases USING btree (normalized) WHERE (normalized <> ''::text);
+
+CREATE INDEX sw_aliases_normalized_trgm ON aiosources.sw_aliases USING gin (normalized public.gin_trgm_ops) WHERE (normalized <> ''::text);
+
+CREATE INDEX sw_catalog_normalized ON aiosources.sw_catalog USING btree (normalized) WHERE (normalized <> ''::text);
+
+CREATE INDEX sw_catalog_normalized_trgm ON aiosources.sw_catalog USING gin (normalized public.gin_trgm_ops) WHERE (normalized <> ''::text);
+
+CREATE INDEX sw_catalog_vendor_norm ON aiosources.sw_catalog USING btree (vendor_norm) WHERE (vendor_norm <> ''::text);
+
+CREATE INDEX sw_catalog_vendor_norm_trgm ON aiosources.sw_catalog USING gin (vendor_norm public.gin_trgm_ops) WHERE (vendor_norm <> ''::text);
+
+CREATE INDEX sw_external_ids_software_key ON aiosources.sw_external_ids USING btree (software_key);
+
+CREATE INDEX sw_icons_normalized ON aiosources.sw_icons USING btree (normalized) WHERE (normalized <> ''::text);
+
+CREATE INDEX sw_source_entries_source_seen ON aiosources.sw_source_entries USING btree (source, sw_seen);
+
 CREATE INDEX torrent_history_occurrence ON aiosources.torrent_history USING btree (occurrence_id, id DESC);
 
 CREATE INDEX torrent_history_retention ON aiosources.torrent_history USING btree (occurred_at, id);
@@ -2179,11 +3354,19 @@ CREATE INDEX torrents_size ON aiosources.torrents USING btree (aiosources.torren
 
 CREATE INDEX torrents_torznab_recent ON aiosources.torrents USING btree (COALESCE(search_published_at, first_seen_at) DESC, provider_id, source_id) INCLUDE (fields_fingerprint) WHERE ((length(search_info_hash) = 40) AND (jsonb_typeof((fields -> 'title'::text)) = 'string'::text) AND ((fields ->> 'title'::text) <> ''::text) AND ((search_size IS NULL) OR ((search_size >= (0)::numeric) AND (search_size <= ('9223372036854775807'::bigint)::numeric))));
 
+CREATE INDEX torrents_trending_recent ON aiosources.torrents USING btree (COALESCE(search_published_at, first_seen_at) DESC, provider_id, source_id) INCLUDE (fields_fingerprint, search_published_at, first_seen_at);
+
+CREATE INDEX trusted_sessions_expiry ON aiosources.trusted_sessions USING btree (expires_at);
+
+CREATE INDEX trusted_sessions_user ON aiosources.trusted_sessions USING btree (user_id);
+
 CREATE STATISTICS aiosources.torrents_torznab_fields ON length(search_info_hash), jsonb_typeof(fields -> 'title'::text) FROM aiosources.torrents;
 
 CREATE TRIGGER activity_changed AFTER INSERT ON aiosources.activity_logs FOR EACH ROW EXECUTE FUNCTION aiosources.notify_activity();
 
 CREATE TRIGGER activity_event_insert AFTER INSERT ON aiosources.events FOR EACH ROW EXECUTE FUNCTION aiosources.materialize_activity();
+
+CREATE TRIGGER aio_queue_deleted_correspondence BEFORE DELETE ON aiosources.torrents FOR EACH ROW EXECUTE FUNCTION aiosources.aio_queue_deleted_correspondence();
 
 CREATE TRIGGER aio_queue_torrent AFTER INSERT OR UPDATE OF fields ON aiosources.torrents FOR EACH ROW EXECUTE FUNCTION aiosources.aio_queue_torrent();
 
@@ -2203,15 +3386,15 @@ CREATE TRIGGER catalog_metadata_deleted AFTER DELETE ON aiosources.aio_works FOR
 
 CREATE TRIGGER catalog_publication_lock BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON aiosources.torrents FOR EACH STATEMENT EXECUTE FUNCTION aiosources.catalog_publication_lock();
 
-CREATE TRIGGER catalog_publication_record AFTER INSERT OR DELETE OR UPDATE ON aiosources.torrents FOR EACH ROW EXECUTE FUNCTION aiosources.catalog_publication_record();
+CREATE TRIGGER catalog_publication_record AFTER INSERT OR DELETE OR UPDATE OF provider_id, source_id, fields, origin ON aiosources.torrents FOR EACH ROW EXECUTE FUNCTION aiosources.catalog_publication_record();
 
 CREATE TRIGGER catalog_publication_truncate BEFORE TRUNCATE ON aiosources.torrents FOR EACH STATEMENT EXECUTE FUNCTION aiosources.catalog_publication_truncate();
 
 CREATE TRIGGER catalog_tracking_policy_changed AFTER INSERT OR DELETE OR UPDATE OF enabled, expires_at ON aiosources.shares FOR EACH STATEMENT EXECUTE FUNCTION aiosources.catalog_tracking_changed();
 
-CREATE TRIGGER catalog_tracking_policy_lock BEFORE INSERT OR DELETE OR UPDATE OF enabled, expires_at ON aiosources.shares FOR EACH STATEMENT EXECUTE FUNCTION aiosources.catalog_publication_lock();
+CREATE TRIGGER catalog_tracking_policy_lock BEFORE INSERT OR DELETE OR UPDATE OF enabled, expires_at ON aiosources.shares FOR EACH ROW EXECUTE FUNCTION aiosources.catalog_share_policy_lock();
 
-CREATE TRIGGER public_catalog_access_policy AFTER UPDATE OF enabled, expose_sources, catalog_enabled ON aiosources.aio_public_access FOR EACH ROW EXECUTE FUNCTION aiosources.public_catalog_policy_changed();
+CREATE TRIGGER public_catalog_access_policy AFTER UPDATE OF enabled, catalog_enabled ON aiosources.aio_public_access FOR EACH ROW EXECUTE FUNCTION aiosources.public_catalog_policy_changed();
 
 CREATE TRIGGER public_catalog_data_policy AFTER UPDATE OF source_ids, fields, catalog_entities ON aiosources.public_catalog_policy FOR EACH ROW EXECUTE FUNCTION aiosources.public_catalog_policy_changed();
 
@@ -2225,11 +3408,15 @@ CREATE TRIGGER torrent_history_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON 
 
 CREATE TRIGGER torrent_history_metadata_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON aiosources.torrent_history_metadata FOR EACH STATEMENT EXECUTE FUNCTION aiosources.catalog_journal_immutable();
 
-CREATE TRIGGER torrent_history_record AFTER INSERT OR DELETE OR UPDATE ON aiosources.torrents FOR EACH ROW EXECUTE FUNCTION aiosources.torrent_history_record();
+CREATE TRIGGER torrent_history_record AFTER INSERT OR DELETE OR UPDATE OF provider_id, source_id, fields, origin ON aiosources.torrents FOR EACH ROW EXECUTE FUNCTION aiosources.torrent_history_record();
 
 CREATE TRIGGER torrent_history_truncate BEFORE TRUNCATE ON aiosources.torrents FOR EACH STATEMENT EXECUTE FUNCTION aiosources.torrent_history_truncate();
 
+CREATE TRIGGER torrents_episode_key_sync AFTER INSERT OR UPDATE OF fields ON aiosources.torrents FOR EACH ROW EXECUTE FUNCTION aiosources.torrent_episode_key_sync();
+
 CREATE TRIGGER torrents_retire_seeders BEFORE INSERT OR UPDATE OF fields ON aiosources.torrents FOR EACH ROW EXECUTE FUNCTION aiosources.retire_seeder_fields();
+
+CREATE TRIGGER trusted_catalog_access_policy AFTER INSERT OR DELETE OR UPDATE OF enabled, permissions ON aiosources.trusted_users FOR EACH ROW EXECUTE FUNCTION aiosources.public_catalog_policy_changed();
 
 ALTER TABLE ONLY aiosources.activity_logs
     ADD CONSTRAINT activity_logs_source_event_id_fkey FOREIGN KEY (source_event_id) REFERENCES aiosources.events(id) ON DELETE SET NULL;
@@ -2249,11 +3436,26 @@ ALTER TABLE ONLY aiosources.aio_matches
 ALTER TABLE ONLY aiosources.aio_matches
     ADD CONSTRAINT aio_matches_work_id_fkey FOREIGN KEY (work_id) REFERENCES aiosources.aio_works(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY aiosources.aio_release_correspondence_exclusions
+    ADD CONSTRAINT aio_release_correspondence_exclusion_provider_id_source_id_fkey FOREIGN KEY (provider_id, source_id) REFERENCES aiosources.torrents(provider_id, source_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY aiosources.aio_release_group_members
+    ADD CONSTRAINT aio_release_group_members_group_id_fkey FOREIGN KEY (group_id) REFERENCES aiosources.aio_release_groups(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY aiosources.aio_release_group_members
+    ADD CONSTRAINT aio_release_group_members_provider_id_source_id_fkey FOREIGN KEY (provider_id, source_id) REFERENCES aiosources.torrents(provider_id, source_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY aiosources.aio_release_groups
+    ADD CONSTRAINT aio_release_groups_work_id_fkey FOREIGN KEY (work_id) REFERENCES aiosources.aio_works(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY aiosources.aio_seasons
     ADD CONSTRAINT aio_seasons_work_id_fkey FOREIGN KEY (work_id) REFERENCES aiosources.aio_works(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY aiosources.aio_titles
     ADD CONSTRAINT aio_titles_work_id_fkey FOREIGN KEY (work_id) REFERENCES aiosources.aio_works(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY aiosources.aio_trending_snapshots
+    ADD CONSTRAINT aio_trending_snapshots_work_id_fkey FOREIGN KEY (work_id) REFERENCES aiosources.aio_works(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY aiosources.events
     ADD CONSTRAINT events_run_id_fkey FOREIGN KEY (run_id) REFERENCES aiosources.runs(id);
@@ -2278,6 +3480,12 @@ ALTER TABLE ONLY aiosources.raw_records
 
 ALTER TABLE ONLY aiosources.raw_records
     ADD CONSTRAINT raw_records_run_id_fkey FOREIGN KEY (run_id) REFERENCES aiosources.runs(id);
+
+ALTER TABLE ONLY aiosources.release_alerts
+    ADD CONSTRAINT release_alerts_channel_id_fkey FOREIGN KEY (channel_id) REFERENCES aiosources.notification_channels(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY aiosources.release_alerts
+    ADD CONSTRAINT release_alerts_work_id_fkey FOREIGN KEY (work_id) REFERENCES aiosources.aio_works(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY aiosources.run_catalog_entities
     ADD CONSTRAINT run_catalog_entities_run_id_fkey FOREIGN KEY (run_id) REFERENCES aiosources.runs(id) ON DELETE CASCADE;
@@ -2312,10 +3520,22 @@ ALTER TABLE ONLY aiosources.staged_torrents
 ALTER TABLE ONLY aiosources.staged_torrents
     ADD CONSTRAINT staged_torrents_run_id_fkey FOREIGN KEY (run_id) REFERENCES aiosources.runs(id);
 
+ALTER TABLE ONLY aiosources.sw_aliases
+    ADD CONSTRAINT sw_aliases_software_key_fkey FOREIGN KEY (software_key) REFERENCES aiosources.sw_catalog(software_key) ON DELETE CASCADE;
+
+ALTER TABLE ONLY aiosources.sw_external_ids
+    ADD CONSTRAINT sw_external_ids_software_key_fkey FOREIGN KEY (software_key) REFERENCES aiosources.sw_catalog(software_key) ON DELETE CASCADE;
+
+ALTER TABLE ONLY aiosources.torrent_episode_keys
+    ADD CONSTRAINT torrent_episode_keys_provider_id_source_id_fkey FOREIGN KEY (provider_id, source_id) REFERENCES aiosources.torrents(provider_id, source_id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY aiosources.torrent_history
     ADD CONSTRAINT torrent_history_run_id_fkey FOREIGN KEY (run_id) REFERENCES aiosources.runs(id);
 
 ALTER TABLE ONLY aiosources.torrents
     ADD CONSTRAINT torrents_raw_id_fkey FOREIGN KEY (raw_id) REFERENCES aiosources.raw_records(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY aiosources.trusted_sessions
+    ADD CONSTRAINT trusted_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES aiosources.trusted_users(id) ON DELETE CASCADE;
 
 SET LOCAL check_function_bodies = true;

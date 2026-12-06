@@ -3,7 +3,6 @@ package store
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 )
@@ -60,26 +59,5 @@ func TestLocalCoversUseBrowserLanguageEnglishThenExistingImage(t *testing.T) {
 	var after int64
 	if err := db.pool.QueryRow(ctx, `SELECT revision FROM aiosources.aio_works WHERE id=$1`, id).Scan(&after); err != nil || after != revision {
 		t.Fatal("image change invalidated identification", err)
-	}
-}
-
-func TestPosterUpgradeKeepsMetadataRetryProgressAndOnlyQueuesVisibleLocalVideos(t *testing.T) {
-	ctx, db := releasedDatabase(t, 93)
-	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_works(media_type,tmdb_id,display_title,catalog_import_source,years) VALUES('movie','101','Example','',ARRAY[2020]),('tv','202','Example series','',ARRAY[2020]),('movie','303','Shared example','remote',ARRAY[2020]),('movie','404','Unused example','',ARRAY[2020]);
- INSERT INTO aiosources.torrents(provider_id,source_id,fields) SELECT 'example',tmdb_id,'{"title":"Example"}'::jsonb FROM aiosources.aio_works WHERE tmdb_id<>'404';
- INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason) SELECT 'example',tmdb_id,'fingerprint',id,revision,'matched','Fixture' FROM aiosources.aio_works WHERE tmdb_id<>'404';
- INSERT INTO aiosources.aio_metadata_jobs(media_type,tmdb_id,attempts,next_attempt,version) VALUES('movie','101',3,now()+interval '1 hour',7);`); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	var attempts, version, count int
-	var due time.Time
-	if err := db.pool.QueryRow(ctx, `SELECT attempts,version,next_attempt FROM aiosources.aio_metadata_jobs WHERE tmdb_id='101'`).Scan(&attempts, &version, &due); err != nil || attempts != 3 || version != 7 || time.Until(due) < 59*time.Minute {
-		t.Fatal("image backfill reset a retry", err)
-	}
-	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_metadata_jobs`).Scan(&count); err != nil || count != 2 {
-		t.Fatal("image update queued unused or remote metadata", count, err)
 	}
 }

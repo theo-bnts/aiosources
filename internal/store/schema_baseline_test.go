@@ -14,8 +14,8 @@ import (
 	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
-// Released fingerprints verify the real 2.3+ metadata ledger. The obsolete SQL
-// before 2.3 is not part of the application or these test installations.
+// Released fingerprints verify the real 2.6+ metadata ledger. The obsolete SQL
+// before 2.6 is not part of the application or these test installations.
 func releasedDatabase(t *testing.T, version int) (context.Context, *Store) {
 	t.Helper()
 	ctx, endpoint := testutil.NewDatabase(t)
@@ -40,7 +40,7 @@ func releasedDatabase(t *testing.T, version int) (context.Context, *Store) {
 			t.Fatal(err)
 		}
 	}
-	data, err := os.ReadFile("testdata/schema-2.3-checksums.json")
+	data, err := os.ReadFile("testdata/schema-2.6-checksums.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func releasedDatabase(t *testing.T, version int) (context.Context, *Store) {
 
 func baselineTableState(t *testing.T, ctx context.Context, db *Store) map[string]string {
 	t.Helper()
-	rows, err := db.pool.Query(ctx, `SELECT relname,oid,relfilenode FROM pg_class WHERE relnamespace=$1::regnamespace AND relkind='r' AND relname<>'schema_migrations' ORDER BY relname`, applicationSchema)
+	rows, err := db.pool.Query(ctx, `SELECT relname,oid,relfilenode FROM pg_class WHERE relnamespace=$1::regnamespace AND relkind='r' AND relname NOT IN ('schema_migrations','sw_icons') ORDER BY relname`, applicationSchema)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,20 +86,10 @@ func baselineTableState(t *testing.T, ctx context.Context, db *Store) map[string
 	}
 	for name, prefix := range state {
 		var data string
-		if err = db.pool.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(j ORDER BY j::text),'[]'::jsonb)::text FROM (SELECT CASE WHEN '`+name+`'='runtime_settings' AND to_jsonb(t)->>'section'='security' THEN jsonb_set(to_jsonb(t)-'revision','{values}',((to_jsonb(t)->'values')-'enrollment_minutes') || jsonb_build_object(
- 'session_hours',CASE WHEN (to_jsonb(t)->'values'->>'session_hours')::int=12 THEN 24 ELSE (to_jsonb(t)->'values'->>'session_hours')::int END,
- 'session_limit',CASE WHEN (to_jsonb(t)->'values'->>'session_limit')::int=256 THEN 10 ELSE LEAST((to_jsonb(t)->'values'->>'session_limit')::int,100) END,
- 'login_global_per_minute',CASE WHEN (to_jsonb(t)->'values'->>'login_global_per_minute')::int=60 THEN GREATEST(50,(to_jsonb(t)->'values'->>'login_per_minute')::int) ELSE (to_jsonb(t)->'values'->>'login_global_per_minute')::int END))
- WHEN '`+name+`'='runtime_settings' AND to_jsonb(t)->>'section'='connections' AND to_jsonb(t)->>'revision'='1'
-  AND to_jsonb(t)->'values'='{"stremio_seconds":70,"torznab_seconds":20,"catalog_seconds":20}'::jsonb
- THEN to_jsonb(t) || '{"revision":2,"values":{"stremio_seconds":5,"torznab_seconds":5,"catalog_seconds":5}}'::jsonb
- ELSE to_jsonb(t) END-'localized_posters'-'original_language'-'storage_options'-'metadata_filters'`+map[string]string{
-			"storage_settings":  "-'options'",
-			"collection_state":  "-'last_full_succeeded_at'",
-			"aio_public_access": "-'use_instance_debrid'-'use_instance_announces'-'expose_sources'-'trending_enabled'",
-			"admin_security":    "-'active_secret'-'pending_secret'-'pending_expires_at'-'pending_session_id'-'last_step'-'recovery_hashes'",
-			"catalog_tracking":  "-'initialized'-'seed_generation'-'seed_next_seq'-'seed_floor'-'seed_provider'-'seed_source'-'entity_seed_pending'-'entity_seed_work_id'",
-		}[name]+` AS j FROM `+pgx.Identifier{applicationSchema, name}.Sanitize()+` t WHERE NOT ('`+name+`'='runtime_settings' AND to_jsonb(t)->>'section' IN ('trusted_security','stremio'))) items`).Scan(&data); err != nil {
+		if err = db.pool.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(j ORDER BY j::text),'[]'::jsonb)::text FROM (SELECT to_jsonb(t)`+map[string]string{
+			"collection_state": "-'last_full_succeeded_at'",
+			"sw_sync_state":    "-'winget_icons_indexed'-'caskflow_icons_indexed'-'winget_icons_etag'-'winget_icons_synced_at'-'caskflow_icons_etag'-'caskflow_icons_synced_at'",
+		}[name]+` AS j FROM `+pgx.Identifier{applicationSchema, name}.Sanitize()+` t WHERE NOT ('`+name+`'='runtime_settings' AND to_jsonb(t)->>'section'='stremio')) items`).Scan(&data); err != nil {
 			t.Fatal(err)
 		}
 		state[name] = prefix + data
@@ -107,11 +97,12 @@ func baselineTableState(t *testing.T, ctx context.Context, db *Store) map[string
 	return state
 }
 
-func TestUpgradesFromEvery23SchemaPreservePublishedDataAndCheckpoints(t *testing.T) {
-	for _, version := range []int{89, 90, 91, 92, 93} {
+func TestUpgradesFromEvery26SchemaPreservePublishedDataAndCheckpoints(t *testing.T) {
+	for _, version := range []int{112, 113, 114, 115, 116, 117} {
 		t.Run(fmt.Sprintf("%s-%d", applicationSchema, version), func(t *testing.T) {
 			ctx, db := releasedDatabase(t, version)
-			if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config,cursor) VALUES('saved','fixture','Example','full','paused','','{"version":1,"id":"fixture","adapter":"json"}','{"page":12}');
+			if _, err := db.pool.Exec(ctx, `UPDATE aiosources.aio_public_access SET search_enabled=false,stremio_enabled=false,torznab_enabled=false,catalog_enabled=false,trending_enabled=false WHERE singleton;
+INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config,cursor) VALUES('saved','fixture','Example','full','paused','','{"version":1,"id":"fixture","adapter":"json"}','{"page":12}');
 INSERT INTO aiosources.staged_torrents(run_id,provider_id,source_id,fields) VALUES('saved','fixture','pending','{"title":"Pending example"}');
 INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('fixture','published','{"title":"Example film"}');
 INSERT INTO aiosources.secrets(name,ciphertext) VALUES('example-secret',decode('01020304','hex'));`); err != nil {
@@ -121,12 +112,9 @@ INSERT INTO aiosources.secrets(name,ciphertext) VALUES('example-secret',decode('
 			if err := db.Migrate(ctx); err != nil {
 				t.Fatal(err)
 			}
-			// Newly introduced credential permissions must never authorize
-			// instance accounts or announces on an existing public instance,
-			// and Trending must inherit the existing Search choice.
 			access, err := db.PublicAccess(ctx)
-			if err != nil || access.UseInstanceDebrid || access.UseInstanceAnnounces || access.TrendingEnabled != access.SearchEnabled {
-				t.Fatal("upgrade changed public credential or trending permissions", access, err)
+			if err != nil || access.Enabled || access.SearchEnabled || access.StremioEnabled || access.TorznabEnabled || access.CatalogEnabled || access.TrendingEnabled || access.UseInstanceDebrid || access.UseInstanceAnnounces {
+				t.Fatal("upgrade changed public access permissions", access, err)
 			}
 			after := baselineTableState(t, ctx, db)
 			for name, state := range before {
@@ -148,24 +136,8 @@ INSERT INTO aiosources.secrets(name,ciphertext) VALUES('example-secret',decode('
 	}
 }
 
-func TestUpgradeDropsEmptyMigrationTombstoneSchema(t *testing.T) {
-	ctx, db := releasedDatabase(t, 93)
-	if _, err := db.pool.Exec(ctx, `CREATE SCHEMA legacy_tombstone;
-CREATE TABLE legacy_tombstone.schema_migrations(version INTEGER PRIMARY KEY,checksum TEXT NOT NULL,applied_at TIMESTAMPTZ NOT NULL DEFAULT now());
-INSERT INTO legacy_tombstone.schema_migrations(version,checksum) VALUES(1,'application-data-moved-to-aiosources');`); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	var exists bool
-	if err := db.pool.QueryRow(ctx, `SELECT to_regnamespace('legacy_tombstone') IS NOT NULL`).Scan(&exists); err != nil || exists {
-		t.Fatal("empty migration tombstone schema was not cleaned up", exists, err)
-	}
-}
-
-func TestPre23DatabasesAreRejectedBeforeAnyChanges(t *testing.T) {
-	for _, version := range []int{1, 17, 75, 88} {
+func TestPre26DatabasesAreRejectedBeforeAnyChanges(t *testing.T) {
+	for _, version := range []int{1, 17, 75, 89, 100, 111} {
 		t.Run(fmt.Sprintf("%s-%d", applicationSchema, version), func(t *testing.T) {
 			ctx, endpoint := testutil.NewDatabase(t)
 			db, err := Open(ctx, endpoint)
@@ -191,17 +163,32 @@ func TestPre23DatabasesAreRejectedBeforeAnyChanges(t *testing.T) {
 }
 
 func TestBaselineRejectsTamperedHistoryAtomically(t *testing.T) {
-	ctx, db := releasedDatabase(t, 92)
-	if _, err := db.pool.Exec(ctx, `UPDATE aiosources.schema_migrations SET checksum='modified' WHERE version=17`); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrate(ctx); err == nil {
-		t.Fatal("invalid history accepted")
-	}
-	var maxVersion int
-	if err := db.pool.QueryRow(ctx, `SELECT max(version) FROM aiosources.schema_migrations`).Scan(&maxVersion); err != nil || maxVersion != 92 {
-		t.Fatal("failed upgrade did not roll back", maxVersion, err)
-	}
+	t.Run("checksum mismatch", func(t *testing.T) {
+		ctx, db := releasedDatabase(t, 114)
+		if _, err := db.pool.Exec(ctx, `UPDATE aiosources.schema_migrations SET checksum='modified' WHERE version=95`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Migrate(ctx); err == nil {
+			t.Fatal("invalid history accepted")
+		}
+		var maxVersion int
+		if err := db.pool.QueryRow(ctx, `SELECT max(version) FROM aiosources.schema_migrations`).Scan(&maxVersion); err != nil || maxVersion != 114 {
+			t.Fatal("failed upgrade did not roll back", maxVersion, err)
+		}
+	})
+	t.Run("incomplete baseline", func(t *testing.T) {
+		ctx, db := releasedDatabase(t, 112)
+		if _, err := db.pool.Exec(ctx, `DELETE FROM aiosources.schema_migrations WHERE version=100`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Migrate(ctx); err == nil {
+			t.Fatal("incomplete history accepted")
+		}
+		var maxVersion int
+		if err := db.pool.QueryRow(ctx, `SELECT max(version) FROM aiosources.schema_migrations`).Scan(&maxVersion); err != nil || maxVersion != 112 {
+			t.Fatal("failed upgrade did not roll back", maxVersion, err)
+		}
+	})
 }
 
 func TestNewBaselineSeedsIndependentCatalogIdentitiesAndPolicies(t *testing.T) {
@@ -213,7 +200,11 @@ func TestNewBaselineSeedsIndependentCatalogIdentitiesAndPolicies(t *testing.T) {
 			t.Fatal("initial catalog identity is not independent", err)
 		}
 		ids[id] = true
-		for _, section := range []string{"history", "security", "metadata", "connections", "outgoing"} {
+		access, err := db.PublicAccess(ctx)
+		if err != nil || access.Enabled || access.UseInstanceDebrid || access.UseInstanceAnnounces || !access.SearchEnabled || !access.StremioEnabled || !access.TorznabEnabled || !access.CatalogEnabled || !access.TrendingEnabled {
+			t.Fatal("unexpected fresh baseline public access defaults", access, err)
+		}
+		for _, section := range []string{"history", "security", "trusted_security", "stremio", "metadata", "connections", "outgoing"} {
 			policy, err := db.RuntimeSection(ctx, section)
 			if err != nil || !policy.Valid(section) {
 				t.Fatal("initial policy missing", section, err)
@@ -247,7 +238,7 @@ func TestApplicationConnectionsPreserveConfiguredSearchPaths(t *testing.T) {
 }
 
 func TestSupportedUpgradeKeepsSearchExtensionsAndRejectsFutureVersions(t *testing.T) {
-	ctx, db := releasedDatabase(t, 92)
+	ctx, db := releasedDatabase(t, 112)
 	if err := db.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
