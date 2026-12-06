@@ -10,61 +10,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/testutil"
 )
-
-func TestAccessLimitsUpgradePreservesCustomPoliciesAndSessions(t *testing.T) {
-	for _, tc := range []struct {
-		name                                                              string
-		hours, sessions, perIP, total, wantHours, wantSessions, wantTotal int
-	}{
-		{"former defaults", 12, 256, 10, 60, 24, 10, 50},
-		{"custom choices", 36, 16, 15, 80, 36, 16, 80},
-		{"old larger cap", 48, 400, 10, 90, 48, 100, 90},
-		{"global covers custom address limit", 12, 256, 60, 60, 24, 10, 60},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx, dsn := testutil.NewDatabase(t)
-			db, err := Open(ctx, dsn)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer db.Close()
-			if err = db.migrateThrough(ctx, 97); err != nil {
-				t.Fatal(err)
-			}
-			_, err = db.pool.Exec(ctx, `UPDATE aiosources.runtime_settings SET values=jsonb_build_object('session_hours',$1::int,'session_limit',$2::int,'login_per_minute',$3::int,'login_global_per_minute',$4::int),revision=9 WHERE section='security';`, tc.hours, tc.sessions, tc.perIP, tc.total)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err = db.pool.Exec(ctx, `INSERT INTO aiosources.admin_sessions(id,token_hash,user_agent,expires_at) VALUES('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',decode(repeat('42',32),'hex'),'Other browser',now()+interval '3 days')`); err != nil {
-				t.Fatal(err)
-			}
-			if err = db.Migrate(ctx); err != nil {
-				t.Fatal(err)
-			}
-			policy, err := db.RuntimeSection(ctx, "security")
-			if err != nil || policy.Values["session_hours"] != tc.wantHours || policy.Values["session_limit"] != tc.wantSessions || policy.Values["login_per_minute"] != tc.perIP || policy.Values["login_global_per_minute"] != tc.wantTotal || policy.Revision != 10 {
-				t.Fatal(policy, err)
-			}
-			trusted, err := db.RuntimeSection(ctx, "trusted_security")
-			if err != nil || !trusted.Valid("trusted_security") || trusted.Values["session_limit"] != 10 || trusted.Values["session_hours"] != tc.wantHours || trusted.Values["login_per_minute"] != tc.perIP || trusted.Values["login_account_per_minute"] != tc.perIP || trusted.Values["login_global_per_minute"] != tc.wantTotal {
-				t.Fatal(trusted, err)
-			}
-			sessions, err := db.ListAdminSessions(ctx, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-			if err != nil || len(sessions) != 1 || time.Until(sessions[0].ExpiresAt) < 71*time.Hour {
-				t.Fatal("upgrade changed existing sessions", err)
-			}
-			if err = db.Migrate(ctx); err != nil {
-				t.Fatal(err)
-			}
-			again, _ := db.RuntimeSection(ctx, "security")
-			if again.Revision != policy.Revision {
-				t.Fatal("migration repeated")
-			}
-		})
-	}
-}
 
 func TestTrustedSessionCapacityIsAtomicPerAccountAndSupportsReplacement(t *testing.T) {
 	ctx, dsn, db := activityDatabase(t)

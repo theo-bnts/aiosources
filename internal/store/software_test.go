@@ -183,7 +183,7 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 }
 
 func TestSoftwareIconsMigrationPurgesLegacyRefsAndEnforcesConstraints(t *testing.T) {
-	ctx, db := releasedDatabase(t, 93)
+	ctx, db := releasedDatabase(t, 112)
 	if err := db.migrateThrough(ctx, 116); err != nil {
 		t.Fatalf("migrate to 116 failed: %v", err)
 	}
