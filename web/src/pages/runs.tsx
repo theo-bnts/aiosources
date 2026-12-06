@@ -40,7 +40,9 @@ import {
 } from '@/lib/api'
 import { useSourceNames } from '@/lib/source-names'
 import type { Items, Page, ProviderSummary, Run, RunEvent } from '@/lib/types'
-import { messageText, useDate, runModeLabel, number, statusLabels } from '@/lib/format'
+import { messageText, useDate, runModeLabel, number, percentage, statusLabels } from '@/lib/format'
+import { chartColors } from '@/lib/charts'
+import { ProgressMeter, TooltipMetric } from '@/components/charts'
 import { formatIdentificationStatuses, formatMetadataFiltersSummary } from '@/lib/metadata-filters'
 import { useURLPagination } from '@/lib/pagination'
 import { useListViewState, useViewSearchParams } from '@/lib/detail-navigation'
@@ -729,7 +731,32 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
             value={run.distinct_records}
             help="Records count distinct source IDs. Full collections publish only after successful completion."
           />
-          <Statistic label="Validated pages" value={run.pages} />
+          <Statistic
+            label="Validated pages"
+            value={run.pages}
+            detail={run.max_pages > 0 ? `/ ${number(run.max_pages)}` : undefined}
+            tooltip={
+              run.max_pages > 0 ? (
+                <TooltipMetric
+                  color={chartColors.accent}
+                  label="Page budget"
+                  value={`${number(run.pages)} / ${number(run.max_pages)}`}
+                  share={percentage(Math.min(run.pages, run.max_pages), run.max_pages)}
+                />
+              ) : undefined
+            }
+            footer={
+              run.max_pages > 0 ? (
+                <ProgressMeter
+                  size="xs"
+                  label="Validated pages against attempt budget"
+                  value={run.pages}
+                  total={run.max_pages}
+                  color={chartColors.accent}
+                />
+              ) : undefined
+            }
+          />
           <Statistic
             label="Historical errors"
             value={run.errors}

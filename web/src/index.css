@@ -72,6 +72,14 @@
   --accent-glow: 178 211 240;
   --html-background: #181d22;
   --selection-bg: #2b4459;
+  --chart-positive: #6ee7b7;
+  --chart-warning: #fcd34d;
+  --chart-danger: #f5a29b;
+  --chart-info: #7dd3fc;
+  --chart-neutral: #88909c;
+  --chart-neutral-soft: rgb(255 255 255 / 0.16);
+  --chart-track: rgb(255 255 255 / 0.065);
+  --chart-accent-2: #cbbbf2;
 }
 @media (min-width: 48rem) {
   :root {

@@ -4,22 +4,25 @@ import {
   DatabaseIcon,
   LinkIcon,
 } from '@phosphor-icons/react'
+import { useState } from 'react'
 import { ResultCount } from '@/components/common'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router-dom'
 
 import { api, params } from '@/lib/api'
+import { chartColors } from '@/lib/charts'
 import { useSourceNames } from '@/lib/source-names'
 import type { CatalogOrigin, Page, Torrent } from '@/lib/types'
 import type { OccurrenceHistory, RunChanges, TorrentChange } from '@/lib/history-types'
 import { OccurrenceLink } from '@/lib/occurrence-navigation'
 import { decodeSearchJSON, exactField, exactJSON, fieldChanges } from '@/lib/search-json'
-import { bytes, useDate } from '@/lib/format'
+import { bytes, number, percentage, useDate } from '@/lib/format'
 import { useURLPagination } from '@/lib/pagination'
 import { useListViewState, useViewSearchParams } from '@/lib/detail-navigation'
 import { rawRecordPath, routes, runDetailPath } from '@/lib/routes'
+import { SegmentedBar, TooltipMetric } from '@/components/charts'
 import { Badge } from '@/components/ui/badge'
-import { Statistic } from '@/components/statistic'
+import { StatisticGroup, StatisticItem } from '@/components/statistic'
 import { Button } from '@/components/ui/button'
 import { Disclosure } from '@/components/ui/disclosure'
 import { InfoTip } from '@/components/ui/info-tip'
@@ -614,6 +617,14 @@ export function OccurrenceDialog({
 
 export function RunPublicationCounts({ data }: { data: RunChanges }) {
   const date = useDate()
+  const [activeKind, setActiveKind] = useState<string | null>(null)
+  const total = data.counts.added + data.counts.updated + data.counts.deleted
+  const meta = {
+    added: { label: 'Added', color: chartColors.positive },
+    updated: { label: 'Updated', color: chartColors.info },
+    deleted: { label: 'Deleted', color: chartColors.danger },
+  } as const
+  const kinds = ['added', 'updated', 'deleted'] as const
   return (
     <section className="space-y-3" aria-labelledby="publication-counts-title">
       <h2 id="publication-counts-title" className="section-title">
@@ -629,15 +640,55 @@ export function RunPublicationCounts({ data }: { data: RunChanges }) {
           </InfoTip>
         </div>
       )}
-      <dl className="grid gap-3 sm:grid-cols-3">
-        {(['added', 'updated', 'deleted'] as const).map((kind) => (
-          <Statistic
-            key={kind}
-            label={`${kind === 'added' ? 'Added' : kind === 'updated' ? 'Updated' : 'Deleted'}${!data.history_complete ? ' (recorded)' : ''}`}
-            value={data.counts[kind]}
-          />
-        ))}
-      </dl>
+      <StatisticGroup
+        title={data.history_complete ? 'Change breakdown' : 'Recorded changes'}
+        columns={3}
+        footer={
+          total > 0 ? (
+            <SegmentedBar
+              size="sm"
+              tooltipSide="bottom"
+              label="Published change breakdown"
+              total={total}
+              activeId={activeKind}
+              onActiveChange={setActiveKind}
+              segments={kinds.map((kind) => ({
+                id: kind,
+                label: meta[kind].label,
+                value: data.counts[kind],
+                color: meta[kind].color,
+                detail: `of ${number(total)} ${data.history_complete ? 'changes' : 'recorded changes'}`,
+              }))}
+            />
+          ) : undefined
+        }
+      >
+        {kinds.map((kind) => {
+          const count = data.counts[kind]
+          const { label, color } = meta[kind]
+          return (
+            <StatisticItem
+              key={kind}
+              label={`${label}${!data.history_complete ? ' (recorded)' : ''}`}
+              value={count}
+              indicator={total > 0 ? color : undefined}
+              dimmed={activeKind !== null && activeKind !== kind}
+              onHighlight={count > 0 ? (active) => setActiveKind(active ? kind : null) : undefined}
+              tooltip={
+                total > 0 ? (
+                  <TooltipMetric
+                    color={color}
+                    label={label}
+                    value={number(count)}
+                    share={percentage(count, total)}
+                    detail={`of ${number(total)} ${data.history_complete ? 'changes' : 'recorded changes'}`}
+                  />
+                ) : undefined
+              }
+            />
+          )
+        })}
+      </StatisticGroup>
     </section>
   )
 }

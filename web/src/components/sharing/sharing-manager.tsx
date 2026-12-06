@@ -20,7 +20,9 @@ import { ResultSorting } from '@/components/result-controls'
 import { useSettingsEditor } from '@/lib/settings-navigation'
 import { DateTimeInput, useDateTimeZoneLabel } from '@/components/date-time-input'
 import { SourceFilter } from '@/components/source-filter'
+import { ProgressMeter, SegmentedBar, TooltipMetric } from '@/components/charts'
 import { StatisticGroup, StatisticItem } from '@/components/statistic'
+import { chartColors } from '@/lib/charts'
 import {
   Table,
   TableHeader,
@@ -58,7 +60,7 @@ import type {
   ConnectionFormat,
   TorznabPreferences,
 } from '@/lib/catalog-types'
-import { useDate } from '@/lib/format'
+import { number, percentage, useDate } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { PageActions } from '@/components/page-actions'
 import { Input } from '@/components/ui/input'
@@ -130,6 +132,7 @@ function useShares(format: ConnectionFormat) {
 
 export function SharedCatalogStatisticsPage() {
   const filters = useListFilters()
+  const [activeStatus, setActiveStatus] = useState<string | null>(null)
   const query = useShares('catalog')
   const date = useDate()
   const items = [...(query.data?.items ?? [])].sort(
@@ -137,6 +140,10 @@ export function SharedCatalogStatisticsPage() {
       (b.last_access_at ?? '').localeCompare(a.last_access_at ?? '') ||
       a.name.localeCompare(b.name),
   )
+  const activeCount = items.filter((share) => share.enabled && !shareExpired(share)).length
+  const expiredCount = items.filter(shareExpired).length
+  const disabledCount = Math.max(0, items.length - activeCount - expiredCount)
+  const downloadedCount = items.filter((share) => share.last_sync_at).length
   const visible = items.filter((share) => matchesShareFilters(share, filters))
   const filtered = Boolean(filters.query || filters.selection || filters.state)
   return (
@@ -148,19 +155,138 @@ export function SharedCatalogStatisticsPage() {
         query.data && (
           <>
             <div className="grid gap-4 lg:grid-cols-3">
-              <StatisticGroup title="Share status" columns={3} className="lg:col-span-2">
+              <StatisticGroup
+                title="Share status"
+                columns={disabledCount > 0 ? 4 : 3}
+                className="lg:col-span-2"
+                footer={
+                  items.length > 0 ? (
+                    <SegmentedBar
+                      size="sm"
+                      tooltipSide="bottom"
+                      label="Catalog share status breakdown"
+                      total={items.length}
+                      activeId={activeStatus}
+                      onActiveChange={setActiveStatus}
+                      segments={[
+                        {
+                          id: 'active',
+                          label: 'Active',
+                          value: activeCount,
+                          color: chartColors.positive,
+                          detail: `of ${number(items.length)} shares`,
+                        },
+                        {
+                          id: 'expired',
+                          label: 'Expired',
+                          value: expiredCount,
+                          color: chartColors.warning,
+                          detail: `of ${number(items.length)} shares`,
+                        },
+                        {
+                          id: 'disabled',
+                          label: 'Disabled',
+                          value: disabledCount,
+                          color: chartColors.neutral,
+                          detail: `of ${number(items.length)} shares`,
+                        },
+                      ]}
+                    />
+                  ) : undefined
+                }
+              >
                 <StatisticItem label="Total shares" value={items.length} />
                 <StatisticItem
                   label="Active"
-                  value={items.filter((share) => share.enabled && !shareExpired(share)).length}
+                  value={activeCount}
+                  indicator={items.length > 0 ? chartColors.positive : undefined}
+                  dimmed={activeStatus !== null && activeStatus !== 'active'}
+                  onHighlight={
+                    activeCount > 0
+                      ? (active) => setActiveStatus(active ? 'active' : null)
+                      : undefined
+                  }
+                  tooltip={
+                    items.length > 0 ? (
+                      <TooltipMetric
+                        color={chartColors.positive}
+                        label="Active"
+                        value={number(activeCount)}
+                        share={percentage(activeCount, items.length)}
+                        detail={`of ${number(items.length)} shares`}
+                      />
+                    ) : undefined
+                  }
                 />
-                <StatisticItem label="Expired" value={items.filter(shareExpired).length} />
+                <StatisticItem
+                  label="Expired"
+                  value={expiredCount}
+                  indicator={items.length > 0 ? chartColors.warning : undefined}
+                  dimmed={activeStatus !== null && activeStatus !== 'expired'}
+                  onHighlight={
+                    expiredCount > 0
+                      ? (active) => setActiveStatus(active ? 'expired' : null)
+                      : undefined
+                  }
+                  tooltip={
+                    items.length > 0 ? (
+                      <TooltipMetric
+                        color={chartColors.warning}
+                        label="Expired"
+                        value={number(expiredCount)}
+                        share={percentage(expiredCount, items.length)}
+                        detail={`of ${number(items.length)} shares`}
+                      />
+                    ) : undefined
+                  }
+                />
+                {disabledCount > 0 && (
+                  <StatisticItem
+                    label="Disabled"
+                    value={disabledCount}
+                    indicator={chartColors.neutral}
+                    dimmed={activeStatus !== null && activeStatus !== 'disabled'}
+                    onHighlight={(active) => setActiveStatus(active ? 'disabled' : null)}
+                    tooltip={
+                      <TooltipMetric
+                        color={chartColors.neutral}
+                        label="Disabled"
+                        value={number(disabledCount)}
+                        share={percentage(disabledCount, items.length)}
+                        detail={`of ${number(items.length)} shares`}
+                      />
+                    }
+                  />
+                )}
               </StatisticGroup>
-              <StatisticGroup title="Activity" columns={1}>
+              <StatisticGroup
+                title="Activity"
+                columns={1}
+                footer={
+                  items.length > 0 ? (
+                    <ProgressMeter
+                      label="Shares downloaded"
+                      value={downloadedCount}
+                      total={items.length}
+                      color={chartColors.accent}
+                    />
+                  ) : undefined
+                }
+              >
                 <StatisticItem
                   label="Shares downloaded"
-                  value={items.filter((share) => share.last_sync_at).length}
+                  value={downloadedCount}
                   size="hero"
+                  tooltip={
+                    items.length > 0 ? (
+                      <TooltipMetric
+                        color={chartColors.accent}
+                        label="Shares downloaded"
+                        value={`${number(downloadedCount)} / ${number(items.length)}`}
+                        share={percentage(downloadedCount, items.length)}
+                      />
+                    ) : undefined
+                  }
                 />
               </StatisticGroup>
             </div>

@@ -1,29 +1,36 @@
-import type { ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, Navigate, useLocation } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import {
   api,
+  params,
   AUTO_REFRESH_INTERVAL,
   LIVE_REFRESH_INTERVAL,
   COLLECTION_REFRESH_INTERVAL,
 } from '@/lib/api'
+import { categoricalPalette, chartColors, groupTopSegments } from '@/lib/charts'
 import { useListViewState } from '@/lib/detail-navigation'
 import { routes } from '@/lib/routes'
 import { filesExplorerPath, sourceSettingsPath } from '@/lib/source-navigation'
 import type { Items, ProviderSummary } from '@/lib/types'
 import type { CollectionOverview } from '@/lib/collection-types'
 import type { Controls, InformationStatus } from '@/lib/aiosource-types'
+import { DonutChart, ProgressMeter, SegmentedBar, TooltipMetric } from '@/components/charts'
 import { Empty, ErrorNotice, Loading, PageHeader, ResultCount } from '@/components/common'
 import { ListFilters, useListFilters } from '@/components/list-filters'
 import { compareListNames } from '@/lib/list-view'
-import { SourceTorrentStats, useSourceTorrentStats } from '@/components/source-torrent-stats'
+import {
+  IdentificationLegend,
+  SourceTorrentStats,
+  useSourceTorrentStats,
+} from '@/components/source-torrent-stats'
 import { Badge } from '@/components/ui/badge'
 import { Disclosure } from '@/components/ui/disclosure'
 import { StatisticGroup, StatisticItem } from '@/components/statistic'
 import { Button } from '@/components/ui/button'
 import { GearSixIcon } from '@phosphor-icons/react'
 import { DebridStatistics } from '@/components/debrid-statistics'
-import { number, useDate } from '@/lib/format'
+import { number, percentage, useDate } from '@/lib/format'
 import {
   bookSyncLabel,
   gameSyncLabel,
@@ -34,8 +41,11 @@ import {
 
 export function SourceStatisticsPage() {
   const location = useLocation()
+  const navigate = useNavigate()
   const listState = useListViewState()
   const filters = useListFilters()
+  const [activeActivity, setActiveActivity] = useState<string | null>(null)
+  const [activeCardStatus, setActiveCardStatus] = useState<string | null>(null)
   const providers = useQuery({
     queryKey: ['providers'],
     queryFn: ({ signal }) => api<Items<ProviderSummary>>('/providers', { signal }),
@@ -45,10 +55,29 @@ export function SourceStatisticsPage() {
     queryFn: ({ signal }) => api<CollectionOverview>('/settings/collections', { signal }),
     refetchInterval: COLLECTION_REFRESH_INTERVAL,
   })
-  const items = (providers.data?.items ?? [])
-    .filter((source) => !source.remote_catalog)
-    .sort(compareListNames)
+  const items = useMemo(
+    () =>
+      (providers.data?.items ?? [])
+        .filter((source) => !source.remote_catalog)
+        .sort(compareListNames),
+    [providers.data],
+  )
   const counts = useSourceTorrentStats(true)
+  const sourceDistribution = useMemo(() => {
+    const entries = items
+      .map((source) => ({
+        id: source.id,
+        label: source.name || source.id,
+        value: counts.bySource.get(source.id)?.imported ?? 0,
+      }))
+      .filter((entry) => entry.value > 0)
+    const sum = entries.reduce((acc, entry) => acc + entry.value, 0)
+    return {
+      count: entries.length,
+      sum,
+      ...groupTopSegments(entries, { maxItems: 7, otherLabel: 'Other sources' }),
+    }
+  }, [items, counts.bySource])
   const visible = items.filter(
     (source) =>
       filters.matchesItem(source.id, source.name, source.id, source.adapter) &&
@@ -67,6 +96,7 @@ export function SourceStatisticsPage() {
         replace
       />
     )
+  const activityTotal = (overview.data?.source_running ?? 0) + (overview.data?.source_queued ?? 0)
   return (
     <div className="page">
       <PageHeader title="Statistics" />
@@ -75,7 +105,39 @@ export function SourceStatisticsPage() {
       <ErrorNotice error={counts.error} retry={() => void counts.refetch()} />
       {overview.data && (
         <div className="grid gap-4 lg:grid-cols-2">
-          <StatisticGroup title="Catalog" columns={2}>
+          <StatisticGroup
+            title="Catalog"
+            columns={2}
+            footer={
+              sourceDistribution.count >= 2 && sourceDistribution.sum > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-[11px] text-muted-foreground">Local source share</p>
+                  <SegmentedBar
+                    size="lg"
+                    tooltipSide="bottom"
+                    label="Imported torrents across local sources"
+                    total={sourceDistribution.sum}
+                    segments={sourceDistribution.segments.map((segment) => ({
+                      id: segment.id,
+                      label: segment.label,
+                      inlineLabel: segment.source ? segment.label : 'Other sources',
+                      value: segment.value,
+                      color: segment.color,
+                      detail: segment.source
+                        ? `of ${number(sourceDistribution.sum)} local torrents · Click to browse`
+                        : `of ${number(sourceDistribution.sum)} local torrents`,
+                      onClick: segment.source
+                        ? () =>
+                            navigate(
+                              `${filesExplorerPath}?${params({ provider: segment.source!.id })}`,
+                            )
+                        : undefined,
+                    }))}
+                  />
+                </div>
+              ) : undefined
+            }
+          >
             <StatisticItem
               label="Imported torrents"
               value={counts.totals ? counts.totals.imported : 'Not available'}
@@ -89,15 +151,86 @@ export function SourceStatisticsPage() {
               to={routes.sources.indexers.torrents.history}
             />
           </StatisticGroup>
-          <StatisticGroup title="Import activity" columns={2}>
+          <StatisticGroup
+            title="Import activity"
+            columns={2}
+            footer={
+              activityTotal > 0 ? (
+                <SegmentedBar
+                  size="sm"
+                  tooltipSide="bottom"
+                  label="Active import runs"
+                  total={activityTotal}
+                  activeId={activeActivity}
+                  onActiveChange={setActiveActivity}
+                  segments={[
+                    {
+                      id: 'running',
+                      label: 'Running',
+                      value: overview.data.source_running,
+                      color: chartColors.info,
+                      detail: `of ${number(activityTotal)} active runs`,
+                      onClick: () =>
+                        navigate(`${routes.sources.indexers.torrents.history}?status=running`),
+                    },
+                    {
+                      id: 'queued',
+                      label: 'Queued',
+                      value: overview.data.source_queued,
+                      color: chartColors.warning,
+                      detail: `of ${number(activityTotal)} active runs`,
+                      onClick: () =>
+                        navigate(`${routes.sources.indexers.torrents.history}?status=queued`),
+                    },
+                  ]}
+                />
+              ) : undefined
+            }
+          >
             <StatisticItem
               label="Running"
               value={overview.data.source_running}
+              indicator={activityTotal > 0 ? chartColors.info : undefined}
+              dimmed={activeActivity !== null && activeActivity !== 'running'}
+              onHighlight={
+                overview.data.source_running > 0
+                  ? (active) => setActiveActivity(active ? 'running' : null)
+                  : undefined
+              }
+              tooltip={
+                activityTotal > 0 ? (
+                  <TooltipMetric
+                    color={chartColors.info}
+                    label="Running"
+                    value={number(overview.data.source_running)}
+                    share={percentage(overview.data.source_running, activityTotal)}
+                    detail={`of ${number(activityTotal)} active runs`}
+                  />
+                ) : undefined
+              }
               to={`${routes.sources.indexers.torrents.history}?status=running`}
             />
             <StatisticItem
               label="Queued"
               value={overview.data.source_queued}
+              indicator={activityTotal > 0 ? chartColors.warning : undefined}
+              dimmed={activeActivity !== null && activeActivity !== 'queued'}
+              onHighlight={
+                overview.data.source_queued > 0
+                  ? (active) => setActiveActivity(active ? 'queued' : null)
+                  : undefined
+              }
+              tooltip={
+                activityTotal > 0 ? (
+                  <TooltipMetric
+                    color={chartColors.warning}
+                    label="Queued"
+                    value={number(overview.data.source_queued)}
+                    share={percentage(overview.data.source_queued, activityTotal)}
+                    detail={`of ${number(activityTotal)} active runs`}
+                  />
+                ) : undefined
+              }
               to={`${routes.sources.indexers.torrents.history}?status=queued`}
             />
           </StatisticGroup>
@@ -120,22 +253,32 @@ export function SourceStatisticsPage() {
       {providers.isPending ? (
         <Loading />
       ) : visible.length ? (
-        <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {visible.map((source) => (
-            <section key={source.id} className="statistic-card flex h-full flex-col gap-4">
-              <h2 className="section-title">
-                <Link className="data-link" to={sourceSettingsPath(source.id)} state={listState}>
-                  {source.name || source.id}
-                </Link>
-              </h2>
-              <SourceTorrentStats
-                source={source.name || source.id}
-                counts={counts.bySource.get(source.id)}
-                unavailable={counts.isError}
-                totals={counts.totals}
-              />
-            </section>
-          ))}
+        <div className="space-y-3">
+          {visible.some((source) => (counts.bySource.get(source.id)?.imported ?? 0) > 0) && (
+            <IdentificationLegend
+              activeStatus={activeCardStatus}
+              onActiveChange={setActiveCardStatus}
+            />
+          )}
+          <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {visible.map((source) => (
+              <section key={source.id} className="statistic-card flex h-full flex-col gap-3">
+                <h2 className="section-title">
+                  <Link className="data-link" to={sourceSettingsPath(source.id)} state={listState}>
+                    {source.name || source.id}
+                  </Link>
+                </h2>
+                <SourceTorrentStats
+                  source={source.name || source.id}
+                  counts={counts.bySource.get(source.id)}
+                  unavailable={counts.isError}
+                  totals={counts.totals}
+                  activeStatus={activeCardStatus}
+                  onActiveStatusChange={setActiveCardStatus}
+                />
+              </section>
+            ))}
+          </div>
         </div>
       ) : (
         !providers.isError && (
@@ -357,6 +500,7 @@ function VideoStatisticsPage() {
 
 function BookStatisticsPage() {
   const date = useDate()
+  const [activeEntity, setActiveEntity] = useState<string | null>(null)
   const query = useCatalogControlsQuery((data) => Boolean(data?.books?.running))
   const status = query.data
   const books = status?.books
@@ -367,6 +511,15 @@ function BookStatisticsPage() {
     (status.maintenance.scope === 'books' || status.maintenance.scope === 'metadata')
   const automatic = Boolean(status?.config.openlibrary_enabled)
   const needsAttention = Boolean(books?.error || books?.needs_export)
+  const works = books?.works ?? 0
+  const editions = books?.editions ?? 0
+  const authors = books?.authors ?? 0
+  const storedRecords = works + editions + authors
+  const bookColors = {
+    works: categoricalPalette[0],
+    editions: categoricalPalette[1],
+    authors: categoricalPalette[5],
+  }
   return (
     <CatalogStatisticsShell
       error={query.error}
@@ -376,10 +529,105 @@ function BookStatisticsPage() {
     >
       {status && (
         <>
-          <StatisticGroup title="Catalog overview" columns={4}>
-            <StatisticItem label="Catalog entries" value={books?.works ?? 0} />
-            <StatisticItem label="Editions" value={books?.editions ?? 0} />
-            <StatisticItem label="Authors" value={books?.authors ?? 0} />
+          <StatisticGroup
+            title="Catalog overview"
+            columns={4}
+            footer={
+              storedRecords > 0 ? (
+                <SegmentedBar
+                  size="sm"
+                  tooltipSide="bottom"
+                  label="Stored Open Library records"
+                  total={storedRecords}
+                  activeId={activeEntity}
+                  onActiveChange={setActiveEntity}
+                  segments={[
+                    {
+                      id: 'works',
+                      label: 'Catalog entries',
+                      value: works,
+                      color: bookColors.works,
+                      detail: `of ${number(storedRecords)} stored records`,
+                    },
+                    {
+                      id: 'editions',
+                      label: 'Editions',
+                      value: editions,
+                      color: bookColors.editions,
+                      detail: `of ${number(storedRecords)} stored records`,
+                    },
+                    {
+                      id: 'authors',
+                      label: 'Authors',
+                      value: authors,
+                      color: bookColors.authors,
+                      detail: `of ${number(storedRecords)} stored records`,
+                    },
+                  ]}
+                />
+              ) : undefined
+            }
+          >
+            <StatisticItem
+              label="Catalog entries"
+              value={works}
+              indicator={storedRecords > 0 ? bookColors.works : undefined}
+              dimmed={activeEntity !== null && activeEntity !== 'works'}
+              onHighlight={
+                works > 0 ? (active) => setActiveEntity(active ? 'works' : null) : undefined
+              }
+              tooltip={
+                storedRecords > 0 ? (
+                  <TooltipMetric
+                    color={bookColors.works}
+                    label="Catalog entries"
+                    value={number(works)}
+                    share={percentage(works, storedRecords)}
+                    detail={`of ${number(storedRecords)} stored records`}
+                  />
+                ) : undefined
+              }
+            />
+            <StatisticItem
+              label="Editions"
+              value={editions}
+              indicator={storedRecords > 0 ? bookColors.editions : undefined}
+              dimmed={activeEntity !== null && activeEntity !== 'editions'}
+              onHighlight={
+                editions > 0 ? (active) => setActiveEntity(active ? 'editions' : null) : undefined
+              }
+              tooltip={
+                storedRecords > 0 ? (
+                  <TooltipMetric
+                    color={bookColors.editions}
+                    label="Editions"
+                    value={number(editions)}
+                    share={percentage(editions, storedRecords)}
+                    detail={`of ${number(storedRecords)} stored records`}
+                  />
+                ) : undefined
+              }
+            />
+            <StatisticItem
+              label="Authors"
+              value={authors}
+              indicator={storedRecords > 0 ? bookColors.authors : undefined}
+              dimmed={activeEntity !== null && activeEntity !== 'authors'}
+              onHighlight={
+                authors > 0 ? (active) => setActiveEntity(active ? 'authors' : null) : undefined
+              }
+              tooltip={
+                storedRecords > 0 ? (
+                  <TooltipMetric
+                    color={bookColors.authors}
+                    label="Authors"
+                    value={number(authors)}
+                    share={percentage(authors, storedRecords)}
+                    detail={`of ${number(storedRecords)} stored records`}
+                  />
+                ) : undefined
+              }
+            />
             <StatisticItem
               label="Information pending"
               value={books?.pending ?? 0}
@@ -464,6 +712,7 @@ function BookStatisticsPage() {
 }
 
 function DebridStatisticsPage() {
+  const [activeCleanup, setActiveCleanup] = useState<string | null>(null)
   const query = useQuery({
     queryKey: ['aiosource', 'controls'],
     queryFn: ({ signal }) => api<Controls>('/aiosource/controls', { signal }),
@@ -475,6 +724,7 @@ function DebridStatisticsPage() {
         : AUTO_REFRESH_INTERVAL(),
   })
   const status = query.data
+  const cleanupTotal = (status?.status.cleanup_pending ?? 0) + (status?.status.cleanup_failed ?? 0)
   return (
     <CatalogStatisticsShell
       error={query.error}
@@ -485,12 +735,81 @@ function DebridStatisticsPage() {
       {status && (
         <>
           <DebridStatistics config={status.config} />
-          {(Boolean(status.config.alldebrid_secret) ||
-            status.status.cleanup_pending > 0 ||
-            status.status.cleanup_failed > 0) && (
-            <StatisticGroup title="AllDebrid temporary cleanup" columns={2}>
-              <StatisticItem label="Pending cleanup" value={status.status.cleanup_pending} />
-              <StatisticItem label="Needing attention" value={status.status.cleanup_failed} />
+          {(Boolean(status.config.alldebrid_secret) || cleanupTotal > 0) && (
+            <StatisticGroup
+              title="AllDebrid temporary cleanup"
+              columns={2}
+              footer={
+                cleanupTotal > 0 ? (
+                  <SegmentedBar
+                    size="sm"
+                    tooltipSide="bottom"
+                    label="AllDebrid temporary cleanup queue"
+                    total={cleanupTotal}
+                    activeId={activeCleanup}
+                    onActiveChange={setActiveCleanup}
+                    segments={[
+                      {
+                        id: 'pending',
+                        label: 'Pending cleanup',
+                        value: status.status.cleanup_pending,
+                        color: chartColors.info,
+                        detail: `of ${number(cleanupTotal)} tracked magnets`,
+                      },
+                      {
+                        id: 'failed',
+                        label: 'Needing attention',
+                        value: status.status.cleanup_failed,
+                        color: chartColors.danger,
+                        detail: `of ${number(cleanupTotal)} tracked magnets`,
+                      },
+                    ]}
+                  />
+                ) : undefined
+              }
+            >
+              <StatisticItem
+                label="Pending cleanup"
+                value={status.status.cleanup_pending}
+                indicator={cleanupTotal > 0 ? chartColors.info : undefined}
+                dimmed={activeCleanup !== null && activeCleanup !== 'pending'}
+                onHighlight={
+                  status.status.cleanup_pending > 0
+                    ? (active) => setActiveCleanup(active ? 'pending' : null)
+                    : undefined
+                }
+                tooltip={
+                  cleanupTotal > 0 ? (
+                    <TooltipMetric
+                      color={chartColors.info}
+                      label="Pending cleanup"
+                      value={number(status.status.cleanup_pending)}
+                      share={percentage(status.status.cleanup_pending, cleanupTotal)}
+                    />
+                  ) : undefined
+                }
+              />
+              <StatisticItem
+                label="Needing attention"
+                value={status.status.cleanup_failed}
+                indicator={cleanupTotal > 0 ? chartColors.danger : undefined}
+                dimmed={activeCleanup !== null && activeCleanup !== 'failed'}
+                onHighlight={
+                  status.status.cleanup_failed > 0
+                    ? (active) => setActiveCleanup(active ? 'failed' : null)
+                    : undefined
+                }
+                tooltip={
+                  cleanupTotal > 0 ? (
+                    <TooltipMetric
+                      color={chartColors.danger}
+                      label="Needing attention"
+                      value={number(status.status.cleanup_failed)}
+                      share={percentage(status.status.cleanup_failed, cleanupTotal)}
+                    />
+                  ) : undefined
+                }
+              />
             </StatisticGroup>
           )}
           {status.status.cleanup_failed > 0 && (
@@ -526,13 +845,36 @@ function GameStatisticsPage() {
     >
       {games && (
         <>
-          <StatisticGroup title="Catalog overview" columns={games.processed > 0 ? 2 : 1}>
+          <StatisticGroup
+            title="Catalog overview"
+            columns={games.processed > 0 ? 2 : 1}
+            footer={
+              games.processed > 0 && games.total > 0 ? (
+                <ProgressMeter
+                  label="Current update progress"
+                  value={games.processed}
+                  total={games.total}
+                  color={chartColors.accent}
+                />
+              ) : undefined
+            }
+          >
             <StatisticItem label="Catalog entries" value={games.works} size="hero" />
             {games.processed > 0 && (
               <StatisticItem
                 label="Processed in current update"
                 value={games.processed}
                 size="hero"
+                tooltip={
+                  games.total > 0 ? (
+                    <TooltipMetric
+                      color={chartColors.accent}
+                      label="Current update progress"
+                      value={`${number(games.processed)} / ${number(games.total)}`}
+                      share={percentage(Math.min(games.processed, games.total), games.total)}
+                    />
+                  ) : undefined
+                }
               />
             )}
           </StatisticGroup>
@@ -582,6 +924,8 @@ function GameStatisticsPage() {
 
 function SoftwareStatisticsPage() {
   const date = useDate()
+  const [activeIcon, setActiveIcon] = useState<string | null>(null)
+  const [activeSource, setActiveSource] = useState<string | null>(null)
   const query = useCatalogControlsQuery((data) => Boolean(data?.software?.running))
   const status = query.data
   const software = status?.software
@@ -590,6 +934,16 @@ function SoftwareStatisticsPage() {
     (status.maintenance.scope === 'software' || status.maintenance.scope === 'metadata')
   const automatic = Boolean(status?.config.software_enabled)
   const needsAttention = Boolean(software?.error || software?.needs_full_import)
+  const iconsMatched = software ? Math.min(software.icons, software.works) : 0
+  const iconsMissing = software ? Math.max(0, software.works - iconsMatched) : 0
+  const sourceEntriesTotal = software
+    ? software.nvd_entries + software.winget_entries + software.homebrew_entries
+    : 0
+  const swColors = {
+    nvd: categoricalPalette[0],
+    winget: categoricalPalette[2],
+    homebrew: categoricalPalette[3],
+  }
   return (
     <CatalogStatisticsShell
       error={query.error}
@@ -599,15 +953,174 @@ function SoftwareStatisticsPage() {
     >
       {software && (
         <>
-          <StatisticGroup title="Catalog overview" columns={4}>
-            <StatisticItem label="Applications" value={software.works} />
-            <StatisticItem label="NVD CPE entries" value={software.nvd_entries} />
-            <StatisticItem
-              label="WinGet & Homebrew"
-              value={software.winget_entries + software.homebrew_entries}
-            />
-            <StatisticItem label="Software icons" value={software.icons} />
-          </StatisticGroup>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <StatisticGroup
+              title="Catalog overview"
+              columns={2}
+              aside={
+                software.works > 0 ? (
+                  <DonutChart
+                    label="Software icon coverage"
+                    size={84}
+                    strokeWidth={9}
+                    total={software.works}
+                    centerValue={percentage(iconsMatched, software.works)}
+                    centerLabel="icons"
+                    activeId={activeIcon}
+                    onActiveChange={setActiveIcon}
+                    segments={[
+                      {
+                        id: 'with-icon',
+                        label: 'With icon',
+                        shortLabel: 'icons',
+                        value: iconsMatched,
+                        color: chartColors.accent,
+                        detail: `of ${number(software.works)} applications`,
+                      },
+                      {
+                        id: 'without-icon',
+                        label: 'Without icon',
+                        shortLabel: 'no icon',
+                        value: iconsMissing,
+                        color: chartColors.neutralSoft,
+                        detail: `of ${number(software.works)} applications`,
+                      },
+                    ]}
+                  />
+                ) : undefined
+              }
+            >
+              <StatisticItem label="Applications" value={software.works} />
+              <StatisticItem
+                label="Software icons"
+                value={software.icons}
+                indicator={software.works > 0 ? chartColors.accent : undefined}
+                dimmed={activeIcon !== null && activeIcon !== 'with-icon'}
+                onHighlight={
+                  iconsMatched > 0
+                    ? (active) => setActiveIcon(active ? 'with-icon' : null)
+                    : undefined
+                }
+                tooltip={
+                  software.works > 0 ? (
+                    <TooltipMetric
+                      color={chartColors.accent}
+                      label="Icon coverage"
+                      value={number(software.icons)}
+                      share={percentage(iconsMatched, software.works)}
+                      detail={`of ${number(software.works)} applications`}
+                    />
+                  ) : undefined
+                }
+              />
+            </StatisticGroup>
+            <StatisticGroup
+              title="Source entries"
+              columns={3}
+              footer={
+                sourceEntriesTotal > 0 ? (
+                  <SegmentedBar
+                    size="sm"
+                    tooltipSide="bottom"
+                    label="Software source entries breakdown"
+                    total={sourceEntriesTotal}
+                    activeId={activeSource}
+                    onActiveChange={setActiveSource}
+                    segments={[
+                      {
+                        id: 'nvd',
+                        label: 'NVD CPE entries',
+                        value: software.nvd_entries,
+                        color: swColors.nvd,
+                        detail: `of ${number(sourceEntriesTotal)} source entries`,
+                      },
+                      {
+                        id: 'winget',
+                        label: 'WinGet packages',
+                        value: software.winget_entries,
+                        color: swColors.winget,
+                        detail: `of ${number(sourceEntriesTotal)} source entries`,
+                      },
+                      {
+                        id: 'homebrew',
+                        label: 'Homebrew Casks',
+                        value: software.homebrew_entries,
+                        color: swColors.homebrew,
+                        detail: `of ${number(sourceEntriesTotal)} source entries`,
+                      },
+                    ]}
+                  />
+                ) : undefined
+              }
+            >
+              <StatisticItem
+                label="NVD CPE entries"
+                value={software.nvd_entries}
+                indicator={sourceEntriesTotal > 0 ? swColors.nvd : undefined}
+                dimmed={activeSource !== null && activeSource !== 'nvd'}
+                onHighlight={
+                  software.nvd_entries > 0
+                    ? (active) => setActiveSource(active ? 'nvd' : null)
+                    : undefined
+                }
+                tooltip={
+                  sourceEntriesTotal > 0 ? (
+                    <TooltipMetric
+                      color={swColors.nvd}
+                      label="NVD CPE entries"
+                      value={number(software.nvd_entries)}
+                      share={percentage(software.nvd_entries, sourceEntriesTotal)}
+                      detail={`of ${number(sourceEntriesTotal)} source entries`}
+                    />
+                  ) : undefined
+                }
+              />
+              <StatisticItem
+                label="WinGet packages"
+                value={software.winget_entries}
+                indicator={sourceEntriesTotal > 0 ? swColors.winget : undefined}
+                dimmed={activeSource !== null && activeSource !== 'winget'}
+                onHighlight={
+                  software.winget_entries > 0
+                    ? (active) => setActiveSource(active ? 'winget' : null)
+                    : undefined
+                }
+                tooltip={
+                  sourceEntriesTotal > 0 ? (
+                    <TooltipMetric
+                      color={swColors.winget}
+                      label="WinGet packages"
+                      value={number(software.winget_entries)}
+                      share={percentage(software.winget_entries, sourceEntriesTotal)}
+                      detail={`of ${number(sourceEntriesTotal)} source entries`}
+                    />
+                  ) : undefined
+                }
+              />
+              <StatisticItem
+                label="Homebrew Casks"
+                value={software.homebrew_entries}
+                indicator={sourceEntriesTotal > 0 ? swColors.homebrew : undefined}
+                dimmed={activeSource !== null && activeSource !== 'homebrew'}
+                onHighlight={
+                  software.homebrew_entries > 0
+                    ? (active) => setActiveSource(active ? 'homebrew' : null)
+                    : undefined
+                }
+                tooltip={
+                  sourceEntriesTotal > 0 ? (
+                    <TooltipMetric
+                      color={swColors.homebrew}
+                      label="Homebrew Casks"
+                      value={number(software.homebrew_entries)}
+                      share={percentage(software.homebrew_entries, sourceEntriesTotal)}
+                      detail={`of ${number(sourceEntriesTotal)} source entries`}
+                    />
+                  ) : undefined
+                }
+              />
+            </StatisticGroup>
+          </div>
           <StatisticGroup
             title="Synchronization & schedule"
             columns="meta"
@@ -674,17 +1187,7 @@ function SoftwareStatisticsPage() {
             />
           </StatisticGroup>
           <Disclosure title="Import details">
-            <dl className="grid gap-4 sm:grid-cols-3">
-              <div>
-                <dt className="text-sm text-muted-foreground">WinGet packages</dt>
-                <dd className="mt-1 font-medium tabular-nums">{number(software.winget_entries)}</dd>
-              </div>
-              <div>
-                <dt className="text-sm text-muted-foreground">Homebrew Casks</dt>
-                <dd className="mt-1 font-medium tabular-nums">
-                  {number(software.homebrew_entries)}
-                </dd>
-              </div>
+            <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <dt className="text-sm text-muted-foreground">Indexed selfh.st icons</dt>
                 <dd className="mt-1 font-medium tabular-nums">{number(software.icons_indexed)}</dd>
@@ -711,6 +1214,7 @@ function SoftwareStatisticsPage() {
 
 function MusicStatisticsPage() {
   const date = useDate()
+  const [activeCover, setActiveCover] = useState<string | null>(null)
   const query = useCatalogControlsQuery((data) => Boolean(data?.music?.running))
   const status = query.data
   const music = status?.music
@@ -719,6 +1223,8 @@ function MusicStatisticsPage() {
     (status.maintenance.scope === 'music' || status.maintenance.scope === 'metadata')
   const automatic = Boolean(status?.config.musicbrainz_enabled)
   const needsAttention = Boolean(music?.error || music?.needs_export || music?.schema_unsupported)
+  const coversMatched = music ? Math.min(music.covers, music.works) : 0
+  const coversMissing = music ? Math.max(0, music.works - coversMatched) : 0
   return (
     <CatalogStatisticsShell
       error={query.error}
@@ -728,11 +1234,67 @@ function MusicStatisticsPage() {
     >
       {music && (
         <>
-          <StatisticGroup title="Catalog overview" columns={4}>
+          <StatisticGroup
+            title="Catalog overview"
+            columns={4}
+            aside={
+              music.works > 0 ? (
+                <DonutChart
+                  label="Cover art coverage"
+                  size={88}
+                  strokeWidth={9}
+                  total={music.works}
+                  centerValue={percentage(coversMatched, music.works)}
+                  centerLabel="covered"
+                  activeId={activeCover}
+                  onActiveChange={setActiveCover}
+                  segments={[
+                    {
+                      id: 'with-cover',
+                      label: 'With cover art',
+                      shortLabel: 'covered',
+                      value: coversMatched,
+                      color: chartColors.accent,
+                      detail: `of ${number(music.works)} release groups`,
+                    },
+                    {
+                      id: 'without-cover',
+                      label: 'Without cover art',
+                      shortLabel: 'no cover',
+                      value: coversMissing,
+                      color: chartColors.neutralSoft,
+                      detail: `of ${number(music.works)} release groups`,
+                    },
+                  ]}
+                />
+              ) : undefined
+            }
+          >
             <StatisticItem label="Release groups" value={music.works} />
             <StatisticItem label="Releases" value={music.releases} />
             <StatisticItem label="Artists" value={music.artists} />
-            <StatisticItem label="Cover Art Archive covers" value={music.covers} />
+            <StatisticItem
+              label="Cover Art Archive covers"
+              value={music.covers}
+              indicator={music.works > 0 ? chartColors.accent : undefined}
+              dimmed={activeCover !== null && activeCover !== 'with-cover'}
+              onHighlight={
+                coversMatched > 0
+                  ? (active) => setActiveCover(active ? 'with-cover' : null)
+                  : undefined
+              }
+              tooltip={
+                music.works > 0 ? (
+                  <TooltipMetric
+                    color={chartColors.accent}
+                    label="Cover art coverage"
+                    value={number(music.covers)}
+                    share={percentage(coversMatched, music.works)}
+                    detail={`of ${number(music.works)} release groups`}
+                  />
+                ) : undefined
+              }
+            />
           </StatisticGroup>
           <StatisticGroup
             title="Synchronization & schedule"

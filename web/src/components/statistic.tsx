@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { number } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { ReactNode } from 'react'
+import { ChartTooltip, LegendDot } from '@/components/charts'
 import { InfoTip } from '@/components/ui/info-tip'
 
 type StatisticProps = {
@@ -11,6 +12,11 @@ type StatisticProps = {
   linkLabel?: string
   size?: 'default' | 'hero' | 'sm'
   detail?: string
+  indicator?: string
+  tooltip?: ReactNode
+  footer?: ReactNode
+  dimmed?: boolean
+  onHighlight?: (active: boolean) => void
   className?: string
   valueClassName?: string
   loadingLabel?: string
@@ -24,21 +30,42 @@ function StatisticBody({
   linkLabel,
   size = 'default',
   detail,
+  indicator,
+  tooltip,
+  footer,
   valueClassName,
   loadingLabel,
   help,
-}: Omit<StatisticProps, 'className'>) {
+}: Omit<StatisticProps, 'className' | 'dimmed' | 'onHighlight'>) {
   const text = typeof value === 'number' ? number(value) : value
   const numericDisplay = size !== 'sm' && typeof value === 'number'
+  const valueNode = loadingLabel ? (
+    <span role="status" className="text-sm font-normal text-muted-foreground">
+      {loadingLabel}
+    </span>
+  ) : to ? (
+    <Link
+      className={cn('data-link', valueClassName)}
+      to={to}
+      aria-label={linkLabel ?? `View ${label.toLowerCase()}`}
+    >
+      {text}
+    </Link>
+  ) : (
+    <span className={tooltip ? 'cursor-default' : undefined}>{text}</span>
+  )
   return (
     <>
-      <dt className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+      <dt className="flex min-w-0 items-start gap-1.5 text-sm leading-5 text-muted-foreground">
+        {indicator && <LegendDot color={indicator} className="mt-[6px]" />}
         {help ? (
           <>
             <span className="min-w-0">{label}</span>
-            <InfoTip label={label} size="sm">
-              {help}
-            </InfoTip>
+            <span className="mt-[2px] inline-flex shrink-0">
+              <InfoTip label={label} size="sm">
+                {help}
+              </InfoTip>
+            </span>
           </>
         ) : (
           label
@@ -58,20 +85,10 @@ function StatisticBody({
           valueClassName,
         )}
       >
-        {loadingLabel ? (
-          <span role="status" className="text-sm font-normal text-muted-foreground">
-            {loadingLabel}
-          </span>
-        ) : to ? (
-          <Link
-            className={cn('data-link', valueClassName)}
-            to={to}
-            aria-label={linkLabel ?? `View ${label.toLowerCase()}`}
-          >
-            {text}
-          </Link>
+        {tooltip && !loadingLabel ? (
+          <ChartTooltip content={tooltip}>{valueNode}</ChartTooltip>
         ) : (
-          <span>{text}</span>
+          valueNode
         )}
         {detail && (
           <>
@@ -80,21 +97,42 @@ function StatisticBody({
           </>
         )}
       </dd>
+      {footer && <div className="mt-2.5">{footer}</div>}
     </>
   )
 }
 
-export function Statistic({ className, ...props }: StatisticProps) {
+function highlightHandlers(onHighlight?: (active: boolean) => void) {
+  if (!onHighlight) return {}
+  return {
+    onMouseEnter: () => onHighlight(true),
+    onMouseLeave: () => onHighlight(false),
+    onFocus: () => onHighlight(true),
+    onBlur: () => onHighlight(false),
+  }
+}
+
+export function Statistic({ className, dimmed, onHighlight, ...props }: StatisticProps) {
   return (
-    <div className={cn('statistic-card', className)}>
+    <div
+      className={cn(
+        'statistic-card transition-opacity duration-200',
+        dimmed && 'opacity-40',
+        className,
+      )}
+      {...highlightHandlers(onHighlight)}
+    >
       <StatisticBody {...props} />
     </div>
   )
 }
 
-export function StatisticItem({ className, ...props }: StatisticProps) {
+export function StatisticItem({ className, dimmed, onHighlight, ...props }: StatisticProps) {
   return (
-    <div className={cn('min-w-0', className)}>
+    <div
+      className={cn('min-w-0 transition-opacity duration-200', dimmed && 'opacity-40', className)}
+      {...highlightHandlers(onHighlight)}
+    >
       <StatisticBody {...props} />
     </div>
   )
@@ -113,6 +151,7 @@ export function StatisticGroup({
   title,
   help,
   action,
+  aside,
   columns = 2,
   className,
   footer,
@@ -121,6 +160,7 @@ export function StatisticGroup({
   title: string
   help?: ReactNode
   action?: ReactNode
+  aside?: ReactNode
   columns?: keyof typeof groupGridClasses
   className?: string
   footer?: ReactNode
@@ -139,8 +179,15 @@ export function StatisticGroup({
         </div>
         {action}
       </div>
-      <dl className={groupGridClasses[columns]}>{children}</dl>
-      {footer}
+      {aside ? (
+        <div className="flex flex-1 flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <dl className={cn(groupGridClasses[columns], 'min-w-0 flex-1')}>{children}</dl>
+          <div className="flex shrink-0 items-center justify-start sm:justify-end">{aside}</div>
+        </div>
+      ) : (
+        <dl className={groupGridClasses[columns]}>{children}</dl>
+      )}
+      {footer && <div className="mt-auto">{footer}</div>}
     </section>
   )
 }
