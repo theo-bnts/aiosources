@@ -22,7 +22,7 @@ export function percentage(value: number, total: number) {
 export const modeLabels: Record<RunMode, string> = {
   preview: 'Preview',
   incremental: 'Update',
-  full: 'Rebuild source catalog',
+  full: '(Re)build',
   metadata: 'Fetch source details',
 }
 export function runModeLabel(run: Pick<Run, 'mode' | 'remote_catalog'>) {
