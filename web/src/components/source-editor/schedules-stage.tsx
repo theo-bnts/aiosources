@@ -1,6 +1,8 @@
 import { TrashIcon } from '@phosphor-icons/react'
 import { useCallback, useEffect, useId, useState } from 'react'
 
+import { modeLabels } from '@/lib/format'
+
 import { Button } from '@/components/ui/button'
 import { DurationSelect, ScheduleTimingFields } from '@/components/schedule-fields'
 import { timingMode, type TimingMode } from '@/lib/schedule-input'
@@ -102,9 +104,9 @@ export function SourceScheduleSettings() {
             metadataSupported ? ['incremental', 'full', 'metadata'] : ['incremental', 'full']
           }
           labels={{
-            incremental: 'Update',
-            full: 'Rebuild source catalog',
-            metadata: 'Fetch source details',
+            incremental: modeLabels.incremental,
+            full: modeLabels.full,
+            metadata: modeLabels.metadata,
           }}
           help="Updates start with a complete import until a successful baseline exists. Rebuilds publish only after the complete collection succeeds. Source details enrich existing torrents without discovering or removing them."
         />

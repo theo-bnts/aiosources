@@ -4,31 +4,15 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 
 import { api, refreshData } from '@/lib/api'
-import type {
-  IdentificationStatus,
-  Items,
-  ProviderDocument,
-  ProviderSummary,
-  Run,
-  RunMode,
-  StartRun,
-} from '@/lib/types'
+import type { Items, ProviderDocument, ProviderSummary, Run, RunMode, StartRun } from '@/lib/types'
 import { supportsMetadata } from '@/lib/collection-types'
 import { isWholeNumberString, modeLabels } from '@/lib/format'
-import {
-  buildMetadataFilters,
-  formatMetadataFiltersSummary,
-  metadataIdentificationOptions,
-  parseMetadataCategories,
-  suggestedProviderCategories,
-} from '@/lib/metadata-filters'
 import { runDetailPath } from '@/lib/routes'
 import { useListViewState } from '@/lib/detail-navigation'
 import { Button } from '@/components/ui/button'
 import { Disclosure } from '@/components/ui/disclosure'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { MultiSelect } from '@/components/ui/multi-select'
 import {
   Dialog,
   DialogTrigger,
@@ -38,6 +22,8 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { ErrorNotice, Loading } from '@/components/common'
+
+type ManualRunMode = Exclude<RunMode, 'metadata'>
 
 export function CollectDialog({
   providerId,
@@ -50,12 +36,10 @@ export function CollectDialog({
 }) {
   const [open, setOpen] = useState(false)
   const provider = providerId
-  const [mode, setMode] = useState<RunMode>(remote ? 'incremental' : 'preview')
+  const [mode, setMode] = useState<ManualRunMode>(remote ? 'incremental' : 'preview')
   const [maxPages, setMaxPages] = useState('')
   const [maxDuration, setMaxDuration] = useState('')
   const [knownPages, setKnownPages] = useState('')
-  const [categoriesText, setCategoriesText] = useState('')
-  const [identificationStatuses, setIdentificationStatuses] = useState<IdentificationStatus[]>([])
   const navigate = useNavigate()
   const returnView = useListViewState()
   const sources = useQuery({
@@ -69,13 +53,13 @@ export function CollectDialog({
       api<ProviderDocument>(`/providers/${encodeURIComponent(provider)}`, { signal }),
     enabled: open && Boolean(provider),
   })
-  const metadataSupported = !remote && supportsMetadata(definition.data?.provider)
-  const metadataReady = metadataSupported && !definition.isPending && !definition.isError
-  const metadataFollowup =
-    metadataReady && definition.data?.provider.traversal?.metadata_after_incremental === true
-  const modeEligible = mode !== 'metadata' || metadataReady
-  const defaultKnownPages = definition.data?.provider.schedule?.known_pages ?? 0
   const definitionReady = Boolean(definition.data) && !definition.isPending && !definition.isError
+  const metadataFollowup =
+    !remote &&
+    definitionReady &&
+    supportsMetadata(definition.data?.provider) &&
+    definition.data?.provider.traversal?.metadata_after_incremental === true
+  const defaultKnownPages = definition.data?.provider.schedule?.known_pages ?? 0
   const defaultPages = definitionReady
     ? mode === 'preview'
       ? 3
@@ -88,15 +72,6 @@ export function CollectDialog({
     knownPages !== '' &&
     !isWholeNumberString(knownPages, 0, 10000)
   const invalidDuration = maxDuration !== '' && !isWholeNumberString(maxDuration, 0, 604800)
-  const parsedCategories = parseMetadataCategories(categoriesText)
-  const invalidMetadataFilters = !remote && mode === 'metadata' && Boolean(parsedCategories.error)
-  const activeMetadataFilters =
-    !remote && mode === 'metadata'
-      ? buildMetadataFilters(parsedCategories.values, identificationStatuses)
-      : undefined
-  const activeMetadataSummary = formatMetadataFiltersSummary(activeMetadataFilters)
-  const suggestedCategories =
-    !remote && mode === 'metadata' ? suggestedProviderCategories(definition.data?.provider) : []
   const mutation = useMutation({
     mutationFn: (request: StartRun) =>
       api<Run>('/runs', { method: 'POST', body: JSON.stringify(request) }),
@@ -110,9 +85,13 @@ export function CollectDialog({
   })
   const items = sources.data?.items?.filter((item) => Boolean(item.remote_catalog) === remote)
   const selected = items?.find((item) => item.id === provider)
-  const actions = remote
+  const actions: Record<ManualRunMode, string> = remote
     ? { preview: 'Preview', incremental: 'Sync changes', full: 'Full resync' }
-    : modeLabels
+    : {
+        preview: modeLabels.preview,
+        incremental: modeLabels.incremental,
+        full: modeLabels.full,
+      }
   const eligible = Boolean(
     selected?.valid &&
     selected.enabled &&
@@ -135,8 +114,6 @@ export function CollectDialog({
             setMaxPages('')
             setMaxDuration('')
             setKnownPages('')
-            setCategoriesText('')
-            setIdentificationStatuses([])
           }
         }
       }}
@@ -159,12 +136,10 @@ export function CollectDialog({
             event.preventDefault()
             if (
               eligible &&
-              modeEligible &&
               definitionReady &&
               !invalidPages &&
               !invalidDuration &&
               !invalidKnownPages &&
-              !invalidMetadataFilters &&
               !mutation.isPending
             )
               mutation.mutate({
@@ -175,7 +150,6 @@ export function CollectDialog({
                 ...(!remote && mode === 'incremental' && knownPages !== ''
                   ? { known_pages: Number(knownPages) }
                   : {}),
-                ...(activeMetadataFilters ? { metadata_filters: activeMetadataFilters } : {}),
               })
           }}
         >
@@ -207,17 +181,10 @@ export function CollectDialog({
               help={
                 <>
                   <p>
-                    Preview inspects a sample without publishing torrents. Full replaces this
-                    source’s published catalog only after successful completion. Incremental imports
-                    changes; the first import is Full. Other sources are preserved.
+                    {remote
+                      ? 'Preview inspects a sample without adding torrents to the catalog. Sync changes imports changes; the first sync downloads the complete catalog. Full resync replaces this remote catalog’s local copy only after successful completion. Other sources are preserved.'
+                      : 'Preview inspects a sample without adding torrents to the catalog. Update imports new torrents; the first import builds a complete catalog. (Re)build builds or replaces this source’s published catalog only after successful completion. Other sources are preserved.'}
                   </p>
-                  {!remote && (
-                    <p>
-                      Fetching source details requires a JSON source with ID recovery and configured
-                      missing-metadata fields. Updated records are queued for local identification
-                      automatically.
-                    </p>
-                  )}
                   {(mode === 'incremental' || mode === 'full') && metadataFollowup && (
                     <p>
                       After successful completion, a separate source-details import will fill
@@ -237,139 +204,17 @@ export function CollectDialog({
               value={mode}
               disabled={mutation.isPending}
               onChange={(event) => {
-                const next = event.target.value as RunMode
-                setMode(next)
+                setMode(event.target.value as ManualRunMode)
                 setMaxPages('')
-                if (next !== 'metadata') {
-                  setCategoriesText('')
-                  setIdentificationStatuses([])
-                }
               }}
             >
               {Object.entries(actions).map(([value, text]) => (
-                <option key={value} value={value} disabled={value === 'metadata' && !metadataReady}>
+                <option key={value} value={value}>
                   {text}
                 </option>
               ))}
             </select>
-            <p className="help">
-              {mode === 'preview'
-                ? 'Inspect a sample without adding torrents to the catalog.'
-                : mode === 'full'
-                  ? remote
-                    ? 'Replace this remote catalog’s local copy after a complete import.'
-                    : 'Replace this source’s published catalog after a complete import.'
-                  : mode === 'metadata'
-                    ? 'Fetch missing source fields for existing torrents.'
-                    : remote
-                      ? 'Import changes; the first sync downloads the complete catalog.'
-                      : 'Import new torrents; the first import is Full.'}
-            </p>
-
-            {provider && definition.isPending ? (
-              <p className="help" role="status">
-                Checking available actions…
-              </p>
-            ) : !remote && !definition.isError && !metadataSupported ? (
-              <p className="help">Fetching source details is unavailable for this source.</p>
-            ) : null}
           </div>
-          <p className="notice" aria-live="polite">
-            Applied limits:{' '}
-            {Number(maxPages || defaultPages) === 0
-              ? 'unlimited pages'
-              : `${(maxPages || defaultPages) ?? '…'} pages`}{' '}
-            · {Number(maxDuration || 0) === 0 ? 'unlimited duration' : `${maxDuration} seconds`}
-            {!remote && mode === 'metadata' && activeMetadataSummary.length > 0
-              ? ` · ${activeMetadataSummary.join(' · ')}`
-              : ''}
-            .
-          </p>
-          {!remote && mode === 'metadata' && (
-            <Disclosure
-              title={
-                <span className="flex flex-wrap items-center justify-between gap-2">
-                  <span>Target filters</span>
-                  {activeMetadataSummary.length > 0 && (
-                    <span className="text-xs font-normal text-muted-foreground">Configured</span>
-                  )}
-                </span>
-              }
-            >
-              <div className="field">
-                <Label
-                  htmlFor="collect-metadata-statuses"
-                  help="Leave unset to process all torrents missing configured source detail fields. Select Not identified and Needs review to target unresolved releases."
-                >
-                  Identification status
-                </Label>
-                <MultiSelect
-                  id="collect-metadata-statuses"
-                  label="Identification status"
-                  allLabel="All identification statuses"
-                  value={identificationStatuses}
-                  options={metadataIdentificationOptions}
-                  disabled={mutation.isPending}
-                  onChange={(values) => setIdentificationStatuses(values as IdentificationStatus[])}
-                />
-              </div>
-              <div className="field">
-                <Label
-                  htmlFor="collect-metadata-categories"
-                  help="Optional comma-separated source categories (exact match, ignoring case). Leave empty to include every category."
-                >
-                  Categories
-                </Label>
-                <Input
-                  id="collect-metadata-categories"
-                  value={categoriesText}
-                  placeholder="Exact categories, comma-separated (e.g. 2000, 5000)"
-                  aria-invalid={invalidMetadataFilters}
-                  aria-describedby={invalidMetadataFilters ? 'collect-categories-error' : undefined}
-                  disabled={mutation.isPending}
-                  onChange={(event) => setCategoriesText(event.target.value)}
-                />
-                {invalidMetadataFilters && (
-                  <p
-                    id="collect-categories-error"
-                    role="alert"
-                    className="text-sm text-destructive"
-                  >
-                    {parsedCategories.error}
-                  </p>
-                )}
-                {suggestedCategories.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <span className="text-xs text-muted-foreground">Configured on source:</span>
-                    {suggestedCategories.map((category) => {
-                      const active = parsedCategories.values.some(
-                        (item) => item.toLowerCase() === category.toLowerCase(),
-                      )
-                      return (
-                        <Button
-                          key={category}
-                          type="button"
-                          size="sm"
-                          variant={active ? 'secondary' : 'outline'}
-                          disabled={mutation.isPending}
-                          onClick={() => {
-                            const next = active
-                              ? parsedCategories.values.filter(
-                                  (item) => item.toLowerCase() !== category.toLowerCase(),
-                                )
-                              : [...parsedCategories.values, category]
-                            setCategoriesText(next.join(', '))
-                          }}
-                        >
-                          {category}
-                        </Button>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            </Disclosure>
-          )}
           <Disclosure title="Import limits">
             <div className="form-grid">
               {!remote && mode === 'incremental' && (
@@ -493,12 +338,10 @@ export function CollectDialog({
               disabled={
                 mutation.isPending ||
                 !eligible ||
-                !modeEligible ||
                 !definitionReady ||
                 invalidPages ||
                 invalidDuration ||
-                invalidKnownPages ||
-                invalidMetadataFilters
+                invalidKnownPages
               }
             >
               <PlayIcon aria-hidden="true" />
