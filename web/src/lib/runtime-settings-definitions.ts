@@ -1,3 +1,12 @@
+export type RuntimeField = readonly [
+  key: string,
+  label: string,
+  min: number,
+  max: number,
+  defaultValue: number,
+  help?: string,
+]
+
 export const runtimeSections = {
   debrid: {
     title: 'Operation capacity',
@@ -30,7 +39,16 @@ export const runtimeSections = {
   stremio: {
     title: 'Stream defaults',
     help: 'Default availability target for Stremio connections that leave Maximum cached results empty. Defaults to 10 cached results (0 = no limit). Combines with the Stremio request timeout and stops early once all candidates are checked. Any private, trusted or public connection can override this value in Filters.',
-    fields: [['max_cached', 'Default maximum cached results (0 = no limit)', 0, 10000, 10]],
+    fields: [
+      [
+        'max_cached',
+        'Default maximum cached results',
+        0,
+        10000,
+        10,
+        'Use 0 for no limit. Defaults to 10 cached results.',
+      ],
+    ],
   },
   history: {
     title: 'History retention',
@@ -46,7 +64,14 @@ export const runtimeSections = {
     title: 'Identification processing',
     help: 'Controls local identification, independently of the TMDB request rate. Use 0 workers for automatic capacity based on available database connections. Smaller batches reduce memory and checkpoint more often. Changes apply to the next batch; active batches finish.',
     fields: [
-      ['workers', 'Maximum identification workers (0 = automatic)', 0, 32, 0],
+      [
+        'workers',
+        'Maximum identification workers',
+        0,
+        32,
+        0,
+        'Use 0 for automatic capacity based on available database connections.',
+      ],
       ['queue_batch', 'Queued torrents per pass', 10, 2000, 250],
       ['transaction_batch', 'Torrents per saved batch', 1, 100, 25],
     ],

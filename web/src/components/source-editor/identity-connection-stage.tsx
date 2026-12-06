@@ -186,7 +186,7 @@ function AuthenticationSettings({ other = false }: { other?: boolean }) {
         {named && name}
       </FieldGrid>
       {incompatible.length > 0 && (
-        <div className="notice space-y-3">
+        <div className="notice notice-warning space-y-3" role="status">
           <p>
             Settings from another authentication type remain in this draft. Clear incompatible
             fields explicitly, or edit them in Other authentication settings before saving.

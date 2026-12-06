@@ -48,7 +48,7 @@ test('advanced settings stay grouped, persist, and reject contradictory values',
   await expect(form).toContainText('The saved batch cannot exceed the queued batch.')
   await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await form.getByLabel('Torrents per saved batch', { exact: true }).fill('5')
-  await form.getByLabel('Maximum identification workers (0 = automatic)', { exact: true }).fill('2')
+  await form.getByLabel('Maximum identification workers', { exact: true }).fill('2')
   await form.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   expect(

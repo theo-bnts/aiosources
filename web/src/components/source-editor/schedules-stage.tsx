@@ -111,7 +111,7 @@ export function SourceScheduleSettings() {
           help="Updates start with a complete import until a successful baseline exists. Rebuilds publish only after the complete collection succeeds. Source details enrich existing torrents without discovering or removing them."
         />
         {invalidPolicy && (
-          <p className="help text-destructive" role="alert">
+          <p className="notice notice-error notice-compact" role="alert">
             Source details require configured metadata enrichment. Detail filters require Fetch
             source details mode. A periodic rebuild requires an automatic Update schedule. Review
             the collection mode, Detail filters and Collection policy before saving.

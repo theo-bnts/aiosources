@@ -190,7 +190,7 @@ export function ScheduleTimingFields({
         </div>
       )}
       {invalid && (
-        <p role="alert" className="help text-destructive">
+        <p role="alert" className="notice notice-error notice-compact">
           Choose a valid daily time, interval or custom schedule before saving.
         </p>
       )}

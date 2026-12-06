@@ -525,7 +525,7 @@ export default function AIOSourcePage({
       <ErrorNotice error={feedback[form]?.error} />
       {review.variables === form && <ErrorNotice error={review.error} />}
       {conflict(form) && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="notice notice-warning">
           These settings changed elsewhere. Load the latest settings to review them; your edits will
           be kept.
         </p>
@@ -1028,7 +1028,21 @@ export default function AIOSourcePage({
             )}
             <Disclosure
               title="Manual actions"
-              help="Run a task now without changing its automatic settings. Stopping the current task preserves committed progress; disable its automatic option to stop future runs."
+              help={
+                <>
+                  <p>
+                    Run a task now without changing its automatic settings. Stopping the current
+                    task preserves committed progress; disable its automatic option to stop future
+                    runs.
+                  </p>
+                  {section === 'books' && (
+                    <p>Progress is saved automatically and continues after an interruption.</p>
+                  )}
+                  {(section === 'software' || section === 'music') && (
+                    <p>Existing entries remain searchable during import.</p>
+                  )}
+                </>
+              }
             >
               {section === 'videos' && status.recovery_required && (
                 <p role="status" className="notice notice-warning">
@@ -1048,12 +1062,6 @@ export default function AIOSourcePage({
                   </Link>
                 </p>
               )}
-              {section === 'books' && status.books?.running && (
-                <p role="status" className="help">
-                  Updating book information. Progress is saved automatically and continues after an
-                  interruption.
-                </p>
-              )}
               {section === 'books' && status.books?.needs_export && (
                 <p role="status" className="notice notice-warning">
                   A newer Open Library export is needed to recover a missing update period. Existing
@@ -1068,11 +1076,6 @@ export default function AIOSourcePage({
                   {catalogRecovery}
                 </p>
               )}
-              {section === 'software' && status.software?.running && (
-                <p role="status" className="help">
-                  Updating software information. Existing entries remain searchable during import.
-                </p>
-              )}
               {section === 'music' && status.music?.schema_unsupported && (
                 <div
                   role="status"
@@ -1084,11 +1087,6 @@ export default function AIOSourcePage({
                     AIOSources.
                   </p>
                 </div>
-              )}
-              {section === 'music' && status.music?.running && (
-                <p role="status" className="help">
-                  Updating music information. Existing entries remain searchable during import.
-                </p>
               )}
               {Boolean(
                 section === 'videos'
@@ -1122,7 +1120,11 @@ export default function AIOSourcePage({
                   </Link>
                 </p>
               )}
-              {dirty && <p className="help">Save your changes before starting a run.</p>}
+              {dirty && (
+                <p role="status" className="notice notice-warning">
+                  Save your changes before starting a run.
+                </p>
+              )}
               <div className="flex flex-wrap gap-3">
                 {section === 'videos' && (
                   <>

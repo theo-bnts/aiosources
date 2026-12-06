@@ -24,9 +24,10 @@ export function MaintenanceStatus({
   if (!value?.scope || !value.status || (value.status !== 'running' && value.scope !== scope))
     return null
   const stopping = value.status === 'running' && value.phase === 'stopping'
+  const failed = value.status !== 'running' && value.status !== 'succeeded'
   return (
     <div className="space-y-2" aria-label="Maintenance status">
-      <p role="status" className="help">
+      <p role={failed ? 'alert' : 'status'} className={failed ? 'notice notice-error' : 'help'}>
         {stopping
           ? `Stopping information updates and identification before resetting ${labels[value.scope].toLowerCase()}. You can leave this page while the reset completes.`
           : `${labels[value.scope]} ${

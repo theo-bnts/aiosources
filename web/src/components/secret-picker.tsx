@@ -245,8 +245,8 @@ export function SecretPicker({
               <ErrorNotice error={save.error} />
               <ErrorNotice error={review.error} />
               {conflict && (
-                <div className="notice space-y-3">
-                  <p className="help">
+                <div className="notice notice-warning space-y-3" role="status">
+                  <p className="text-xs leading-5">
                     {editor.replacing
                       ? 'This secret changed elsewhere. Load its latest revision, then review before replacing it. Your new value will be kept.'
                       : 'This reference already exists. Close this editor and add a new credential to create a fresh reference.'}

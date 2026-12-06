@@ -672,7 +672,7 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
           </p>
         )}
       {run.cancel_requested && (run.status === 'queued' || run.status === 'running') && (
-        <p className="notice">
+        <p role="status" className="notice notice-warning">
           Cancellation requested. The worker still needs to confirm the stop; resuming is
           unavailable during this transition.
         </p>

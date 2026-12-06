@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { MultiSelect } from '@/components/ui/multi-select'
-import { StorageIndexesPanel, StorageImpact } from '@/components/storage-indexes'
+import { StorageIndexesPanel, storageImpactHelp } from '@/components/storage-indexes'
 import { StorageRetentionPanel } from '@/components/storage-retention'
 import { DatabaseBackupPanel } from '@/components/database-backup'
 import { Disclosure } from '@/components/ui/disclosure'
@@ -168,10 +168,12 @@ export function StorageSettingsPanel() {
                 ).map(([key, label, storage, performance, help]) => (
                   <div key={key} className="switch-row items-start">
                     <div className="min-w-0 space-y-1">
-                      <Label htmlFor={`storage-${key}`} help={help}>
+                      <Label
+                        htmlFor={`storage-${key}`}
+                        help={storageImpactHelp(help, storage, performance)}
+                      >
                         {label}
                       </Label>
-                      <StorageImpact storage={storage} performance={performance} />
                     </div>
                     <Switch
                       id={`storage-${key}`}
@@ -192,7 +194,11 @@ export function StorageSettingsPanel() {
               <div className="field">
                 <Label
                   htmlFor="storage-fields"
-                  help="Optional mapped fields to keep individually instead of enabling all fields. An empty selection retains only required fields. Newly added source fields are not selected automatically. The impact varies with the size and number of selected fields."
+                  help={storageImpactHelp(
+                    'Optional mapped fields to keep individually instead of enabling all fields. An empty selection retains only required fields. Newly added source fields are not selected automatically. The impact varies with the size and number of selected fields.',
+                    'medium',
+                    'low',
+                  )}
                 >
                   Additional source fields
                 </Label>
@@ -217,7 +223,6 @@ export function StorageSettingsPanel() {
                     })
                   }}
                 />
-                <StorageImpact storage="medium" performance="low" />
               </div>
               <RevisionFormFooter
                 conflict={conflict}
@@ -264,7 +269,7 @@ export function StorageSettingsPanel() {
             }
           />
           <p
-            className={resetUnavailableReason ? 'help text-warning-foreground' : 'sr-only'}
+            className={resetUnavailableReason ? 'notice notice-warning' : 'sr-only'}
             id="source-data-reset-status"
             role="status"
             aria-live="polite"

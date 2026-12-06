@@ -485,7 +485,7 @@ function ReviewForm({
               </div>
 
               {invalidEpisode && (
-                <p role="alert" className="help text-destructive">
+                <p role="alert" className="notice notice-error notice-compact">
                   Enter a season from 0 to 999 and an episode from 1 to 99999, or leave them empty.
                 </p>
               )}

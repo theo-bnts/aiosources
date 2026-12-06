@@ -161,17 +161,27 @@ export default function IncomingNetworkPage() {
                   htmlFor="incoming-proxies"
                   help={
                     <>
-                      One IP address or CIDR network per line. For a tunnel, enter the cloudflared
-                      address seen by AIOSources. For Cloudflare’s standard proxy, use its{' '}
-                      <a
-                        className="data-link"
-                        href="https://www.cloudflare.com/ips/"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        published IP ranges
-                      </a>
-                      . Trust only proxies you control or explicitly authorize.
+                      <p>
+                        One IP address or CIDR network per line. For a tunnel, enter the cloudflared
+                        address seen by AIOSources. For Cloudflare’s standard proxy, use its{' '}
+                        <a
+                          className="data-link"
+                          href="https://www.cloudflare.com/ips/"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          published IP ranges
+                        </a>
+                        . Trust only proxies you control or explicitly authorize.
+                      </p>
+                      {status.data && (
+                        <p className="break-words">
+                          Direct connection address:{' '}
+                          <span className="mono">{status.data.connection_ip}</span>. Visitor address
+                          using saved settings:{' '}
+                          <span className="mono">{status.data.visitor_ip}</span>.
+                        </p>
+                      )}
                     </>
                   }
                 >
@@ -186,15 +196,6 @@ export default function IncomingNetworkPage() {
                   placeholder={'192.0.2.10\n10.0.0.0/24'}
                   onChange={(event) => change({}, event.target.value)}
                 />
-                <div className="space-y-2">
-                  {status.data && (
-                    <p className="help break-words">
-                      Direct connection address:{' '}
-                      <span className="mono">{status.data.connection_ip}</span>. Visitor address
-                      using saved settings: <span className="mono">{status.data.visitor_ip}</span>.
-                    </p>
-                  )}
-                </div>
               </div>
               <RevisionFormFooter
                 conflict={conflict}

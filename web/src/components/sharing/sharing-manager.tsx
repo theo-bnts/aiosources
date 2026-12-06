@@ -594,7 +594,7 @@ export default function SharingPage({
                         {share.expires_at ? date(share.expires_at) : 'No expiration'}
                       </dd>
                       {shareExpired(share) && (
-                        <p className="help mt-1">
+                        <p className="notice notice-warning notice-compact mt-1.5" role="status">
                           Access is blocked. Edit the expiration to restore access.
                         </p>
                       )}
@@ -619,10 +619,11 @@ export default function SharingPage({
                 </dl>
                 {!stremio && (
                   <div className="field">
-                    <Label htmlFor={`share-url-${share.id}`}>
-                      {torznab
-                        ? 'Torznab URL (no API key included)'
-                        : 'Catalog URL (no password included)'}
+                    <Label
+                      htmlFor={`share-url-${share.id}`}
+                      help={torznab ? 'No API key included.' : 'No password included.'}
+                    >
+                      {torznab ? 'Torznab URL' : 'Catalog URL'}
                     </Label>
                     <Input
                       id={`share-url-${share.id}`}
@@ -1003,7 +1004,7 @@ function ShareForm({
       />
 
       {expiresAt && new Date(expiresAt).getTime() <= Date.now() && (
-        <p className="help text-destructive">
+        <p className="notice notice-warning notice-compact" role="alert">
           This date is in the past. Access will remain blocked.
         </p>
       )}
@@ -1169,7 +1170,7 @@ function ShareForm({
       <ErrorNotice error={save.error} />
       <ErrorNotice error={reload.error} />
       {conflict && (
-        <div className="notice space-y-3">
+        <div className="notice notice-warning space-y-3" role="status">
           <p>
             This {connection ? 'access' : 'share'} changed on the server. Your settings draft is
             preserved. Reload its current revision, then review before saving. Its current enabled
@@ -1278,7 +1279,13 @@ function PasswordDialog({
             </Button>
           )}
         </div>
-        <p className="notice">
+        <p
+          className={
+            shareExpired(credential.share) || !credential.share.enabled
+              ? 'notice notice-warning'
+              : 'notice'
+          }
+        >
           {shareExpired(credential.share)
             ? 'This access has expired; update its expiration before using it.'
             : credential.share.enabled

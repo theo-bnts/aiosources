@@ -218,7 +218,7 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
               </p>
             )}
             {manifestError && (
-              <p className="text-sm text-destructive" role="alert">
+              <p className="notice notice-error" role="alert">
                 {manifestError}
               </p>
             )}
@@ -235,7 +235,12 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
       {manifest && !manifestError && (
         <section className="section-card">
           <div className="field">
-            <Label htmlFor="public-manifest">Manifest URL</Label>
+            <Label
+              htmlFor="public-manifest"
+              help="This encrypted link gives access to your service configuration. Keep it private."
+            >
+              Manifest URL
+            </Label>
             <Input
               id="public-manifest"
               value={manifest}
@@ -246,9 +251,6 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
               readOnly
             />
           </div>
-          <p className="help">
-            This encrypted link gives access to your service configuration. Keep it private.
-          </p>
           <div className="flex flex-wrap gap-3">
             <CopyButton
               value={manifest}

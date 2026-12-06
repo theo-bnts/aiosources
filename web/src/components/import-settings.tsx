@@ -203,7 +203,7 @@ export function ImportSettingsSections({ legacyBookmark }: { legacyBookmark: boo
                 onChange={(event) => change(scope, { [key]: event.target.value })}
               />
               {errors[key] && (
-                <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+                <p id={`${id}-error`} role="alert" className="notice notice-error notice-compact">
                   {errors[key]}
                 </p>
               )}

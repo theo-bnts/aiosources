@@ -311,7 +311,9 @@ export function RawTableView({ runId, compact = false }: { runId: string; compac
                               >
                                 Error
                               </Badge>
-                              <p className="help mt-1 break-words">{messageText(record.error)}</p>
+                              <p className="notice notice-error notice-compact mt-1.5 break-words">
+                                {messageText(record.error)}
+                              </p>
                             </div>
                           ) : record.auxiliary ? (
                             <Badge variant="outline">Enrichment</Badge>

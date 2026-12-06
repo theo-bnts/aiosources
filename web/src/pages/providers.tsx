@@ -247,13 +247,17 @@ function SourceCard({
                 <span className="ml-2 text-muted-foreground">Automatic imports disabled</span>
               )}
           </dd>
-          {scheduleState && <p className="help mt-1 text-warning-foreground">{scheduleState}</p>}
+          {scheduleState && (
+            <p className="notice notice-warning notice-compact mt-1.5">{scheduleState}</p>
+          )}
           {scheduleError &&
             scheduleError !== scheduleState &&
             (!run ||
               !['failed', 'paused'].includes(run.status) ||
               scheduleError !== messageText(run.error || '')) && (
-              <p className="help mt-1 break-words text-destructive">{scheduleError}</p>
+              <p className="notice notice-error notice-compact mt-1.5 break-words">
+                {scheduleError}
+              </p>
             )}
         </div>
         <ImportLastRun
@@ -656,7 +660,7 @@ function ProviderForm({
       <ErrorNotice error={importError} />
       {sourceID &&
         ((save.error instanceof ApiError && save.error.status === 409) || externallyChanged) && (
-          <section className="notice space-y-3">
+          <section className="notice notice-warning space-y-3" role="status">
             <h2 className="font-medium">Revision conflict</h2>
             <p>
               The server definition changed. Your edits are preserved. Load the current version,
@@ -681,7 +685,13 @@ function ProviderForm({
             </p>
           )}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="section-title">Current server version</h2>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <h2 className="section-title">Current server version</h2>
+              <InfoTip label="Current server version">
+                Merge keeps independent server changes. Keeping your reviewed definition uses all
+                values currently in your editor; compare and merge concurrent changes first.
+              </InfoTip>
+            </div>
             <span className="mono text-muted-foreground">{remote.revision.slice(0, 12)}</span>
           </div>
           <CodeEditor
@@ -765,10 +775,6 @@ function ProviderForm({
               }}
             />
           </div>
-          <p className="help">
-            Merge keeps independent server changes. Keeping your reviewed definition uses all values
-            currently in your editor; compare and merge concurrent changes first.
-          </p>
         </section>
       )}
       {(dirty || save.isPending) && <FormStatus dirty={dirty} saving={save.isPending} />}
@@ -798,7 +804,7 @@ function ProviderForm({
         />
       )}
       {pendingImport && (
-        <section className="notice space-y-3">
+        <section className="notice notice-warning space-y-3" role="status">
           <h2 className="font-medium">Import {pendingImport.name}?</h2>
           <p>
             This replaces the editor content, not the saved source.{' '}
@@ -887,14 +893,13 @@ function ProviderForm({
         }
       />
       {Boolean(issues?.length) && (
-        <ul
-          className="list-disc space-y-2 rounded-2xl bg-destructive/10 p-5 pl-9 text-sm"
-          aria-label="Source validation issues"
-        >
-          {issues?.map((issue, index) => (
-            <li key={`${issue}-${index}`}>{issue}</li>
-          ))}
-        </ul>
+        <div role="alert" className="notice notice-error p-5">
+          <ul className="list-disc space-y-2 pl-4" aria-label="Source validation issues">
+            {issues?.map((issue, index) => (
+              <li key={`${issue}-${index}`}>{issue}</li>
+            ))}
+          </ul>
+        </div>
       )}
       {sourceID && (
         <footer className="flex flex-wrap items-center justify-between gap-4">
@@ -940,7 +945,10 @@ function ProviderForm({
               />
             </div>
             {dirty && (
-              <p className="help w-full text-right break-words [contain:inline-size]">
+              <p
+                role="status"
+                className="notice notice-warning notice-compact w-full text-right break-words [contain:inline-size]"
+              >
                 Save your changes before starting a run.
               </p>
             )}

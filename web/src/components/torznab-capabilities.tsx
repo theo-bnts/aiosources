@@ -20,6 +20,7 @@ import {
 } from 'react'
 
 import { api, ApiError } from '@/lib/api'
+import { InfoTip } from '@/components/ui/info-tip'
 import { messageText, number } from '@/lib/format'
 import { useNotification } from '@/lib/notifications'
 import {
@@ -388,8 +389,7 @@ export function TorznabCategoryPicker({ fallback }: { fallback: ReactNode }) {
   if (!capabilities) {
     return (
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="help">Load categories from capabilities to select them by name.</p>
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="outline"
@@ -399,6 +399,9 @@ export function TorznabCategoryPicker({ fallback }: { fallback: ReactNode }) {
             <CloudArrowDownIcon aria-hidden="true" />
             {busyTarget === 'categories' ? 'Loading…' : 'Load from capabilities'}
           </Button>
+          <InfoTip label="Load categories from capabilities">
+            Load categories from capabilities to select them by name.
+          </InfoTip>
         </div>
         {fallback}
       </div>
@@ -421,7 +424,16 @@ export function TorznabCategoryPicker({ fallback }: { fallback: ReactNode }) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <Label htmlFor={filterId}>Categories</Label>
+          <Label
+            htmlFor={filterId}
+            help={
+              categoryScope === 'advertised'
+                ? 'Currently importing every category advertised by this source. Checking specific categories below switches Category requests to Combine selected categories.'
+                : undefined
+            }
+          >
+            Categories
+          </Label>
           <Badge variant={selectedIDs.length > 0 ? 'info' : 'secondary'}>
             {categoryScope === 'advertised'
               ? 'All advertised'
@@ -461,16 +473,9 @@ export function TorznabCategoryPicker({ fallback }: { fallback: ReactNode }) {
         </div>
       </div>
 
-      {categoryScope === 'advertised' && (
-        <p className="help">
-          Currently importing every category advertised by this source. Checking specific categories
-          below switches Category requests to Combine selected categories.
-        </p>
-      )}
-
       {unknownIDs.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-warning/11 px-3 py-2 text-xs">
-          <span className="text-warning-foreground">Unlisted category IDs kept in this draft:</span>
+        <div className="notice notice-warning notice-compact flex flex-wrap items-center gap-2">
+          <span>Unlisted category IDs kept in this draft:</span>
           {unknownIDs.map((id) => (
             <Badge key={id} variant="outline" className="mono gap-1.5">
               {id}

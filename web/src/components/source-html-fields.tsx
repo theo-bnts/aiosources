@@ -75,7 +75,7 @@ export function SourceHTMLCompatibility() {
   }
   if (!paths.length) return null
   return (
-    <div className="notice space-y-3">
+    <div className="notice notice-warning space-y-3" role="status">
       <p>
         Settings for another source type remain in this draft. Review the JSON or clear them before
         saving.

@@ -112,10 +112,10 @@ test('semantic color helpers keep stable, unambiguous meanings independent of ac
   assert.equal(identificationColors.unmatched, chartColors.danger)
   assert.equal(identificationColors.pending, chartColors.info)
 
-  assert.equal(headroomColor(0.5), chartColors.positive)
-  assert.equal(headroomColor(0.2), chartColors.warning)
-  assert.equal(headroomColor(0.05), chartColors.danger)
-  assert.equal(headroomColor(Number.NaN), chartColors.danger)
+  assert.equal(headroomColor(0.5), chartColors.accent)
+  assert.equal(headroomColor(0.1), chartColors.accent)
+  assert.equal(headroomColor(0.09), chartColors.warning)
+  assert.equal(headroomColor(Number.NaN), chartColors.warning)
 
   assert.equal(storageCategoryColor('overhead'), chartColors.neutral)
   assert.notEqual(storageCategoryColor('sources'), storageCategoryColor('metadata'))

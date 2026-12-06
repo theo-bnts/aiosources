@@ -6,7 +6,7 @@ import { useRevisionSave } from '@/lib/use-revision-mutation'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { ErrorNotice, Loading } from '@/components/common'
 import { RevisionFormFooter } from '@/components/revision-form-footer'
-import { StorageImpact } from '@/components/storage-indexes'
+import { storageImpactHelp } from '@/components/storage-indexes'
 import { Disclosure } from '@/components/ui/disclosure'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -171,7 +171,10 @@ export function StorageRetentionPanel() {
               <div className="form-grid">
                 {groups.map(([key, label, storage, performance, help]) => (
                   <div key={key} className="field">
-                    <Label htmlFor={`storage-retention-${key}`} help={help}>
+                    <Label
+                      htmlFor={`storage-retention-${key}`}
+                      help={storageImpactHelp(help, storage, performance)}
+                    >
                       {label}
                     </Label>
                     <Input
@@ -185,14 +188,17 @@ export function StorageRetentionPanel() {
                       disabled={save.isPending}
                       onChange={(event) => edit(key, event.target.value)}
                     />
-                    <StorageImpact storage={storage} performance={performance} />
                   </div>
                 ))}
               </div>
               <div className="field">
                 <Label
                   htmlFor="storage-request-limit"
-                  help="Maximum retained Stremio requests, in addition to their age limit. Use 0 for no count limit. Reductions are applied progressively; cumulative request statistics are retained."
+                  help={storageImpactHelp(
+                    'Maximum retained Stremio requests, in addition to their age limit. Use 0 for no count limit. Reductions are applied progressively; cumulative request statistics are retained.',
+                    'high',
+                    'medium',
+                  )}
                 >
                   Maximum retained Stremio requests
                 </Label>
@@ -207,17 +213,19 @@ export function StorageRetentionPanel() {
                   disabled={save.isPending}
                   onChange={(event) => edit('request_limit', event.target.value)}
                 />
-                <StorageImpact storage="high" performance="medium" />
               </div>
               <div className="switch-row items-start">
                 <div className="min-w-0 space-y-1">
                   <Label
                     htmlFor="storage-request-results"
-                    help="Keep the returned result summaries in request details. Disabling this retains request counts, outcomes and provider calls, but omits new result lists. It does not change the results sent to Stremio or cached availability."
+                    help={storageImpactHelp(
+                      'Keep the returned result summaries in request details. Disabling this retains request counts, outcomes and provider calls, but omits new result lists. It does not change the results sent to Stremio or cached availability.',
+                      'high',
+                      'low',
+                    )}
                   >
                     Stremio result details
                   </Label>
-                  <StorageImpact storage="high" performance="low" />
                 </div>
                 <Switch
                   id="storage-request-results"

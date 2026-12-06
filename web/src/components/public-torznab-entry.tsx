@@ -174,7 +174,7 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
           </div>
           <ErrorNotice error={error} />
           {preferenceError && (
-            <p className="text-sm text-destructive" role="alert">
+            <p className="notice notice-error" role="alert">
               {preferenceError}
             </p>
           )}
@@ -191,14 +191,17 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
           <div className="flex min-w-0 items-center gap-1.5">
             <h2 className="section-title">Connect your client</h2>
             <InfoTip label="Connect your client">
-              The connection key carries your URL filters and encrypted personal announce URLs.
-              Changing filters updates this link without changing existing connections. No visitor
-              profile is saved.
+              <p>
+                In Prowlarr, choose Generic Torznab and enter these values. Keep the API key
+                private.
+              </p>
+              <p>
+                The connection key carries your URL filters and encrypted personal announce URLs.
+                Changing filters updates this link without changing existing connections. No visitor
+                profile is saved.
+              </p>
             </InfoTip>
           </div>
-          <p className="help">
-            In Prowlarr, choose Generic Torznab and enter these values. Keep the API key private.
-          </p>
           <div className="form-grid">
             <div className="field">
               <Label htmlFor="public-torznab-url">URL</Label>

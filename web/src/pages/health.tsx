@@ -54,20 +54,20 @@ export function HealthPage() {
   const diskFreeColor = headroomColor(diskTotal > 0 ? diskAvailable / diskTotal : 0)
   const diskParts = [
     {
-      id: 'free',
-      label: 'Free space',
-      short: 'Free',
-      value: diskAvailable,
-      color: diskFreeColor,
-      tooltipColor: diskFreeColor,
-    },
-    {
       id: 'used',
       label: 'Used space',
       short: 'Used',
       value: diskUsed,
       color: chartColors.neutralSoft,
       tooltipColor: chartColors.neutral,
+    },
+    {
+      id: 'free',
+      label: 'Free space',
+      short: 'Free',
+      value: diskAvailable,
+      color: diskFreeColor,
+      tooltipColor: diskFreeColor,
     },
   ]
 
