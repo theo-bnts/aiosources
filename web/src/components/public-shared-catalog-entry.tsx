@@ -149,17 +149,19 @@ export function PublicSharedCatalogEntry({
           <div className="flex min-w-0 items-center gap-1.5">
             <h2 className="section-title">Connect your instance</h2>
             <InfoTip label="Connect your instance">
-              Save the sharing password in Secrets when adding the remote catalog. Changing data
-              choices creates a separate connection.{' '}
-              {trusted
-                ? 'Disabling your account or revoking shared catalog access revokes existing links.'
-                : 'Turning off public sharing revokes existing links.'}
+              <p>
+                On your instance, open Sources → Remote catalogs → Add remote catalog. Enter these
+                values and enable the connection.
+              </p>
+              <p>
+                Save the sharing password in Secrets when adding the remote catalog. Changing data
+                choices creates a separate connection.{' '}
+                {trusted
+                  ? 'Disabling your account or revoking shared catalog access revokes existing links.'
+                  : 'Turning off public sharing revokes existing links.'}
+              </p>
             </InfoTip>
           </div>
-          <p className="help">
-            On your instance, open Sources → Remote catalogs → Add remote catalog. Enter these
-            values and enable the connection.
-          </p>
           <div className="form-grid">
             <div className="field">
               <Label htmlFor="public-catalog-url">Catalog URL</Label>
@@ -173,7 +175,12 @@ export function PublicSharedCatalogEntry({
               <CopyButton value={connection.url} label="Copy catalog URL" />
             </div>
             <div className="field">
-              <Label htmlFor="public-catalog-password">Sharing password</Label>
+              <Label
+                htmlFor="public-catalog-password"
+                help="Keep the password private with its matching URL."
+              >
+                Sharing password
+              </Label>
               <Input
                 id="public-catalog-password"
                 value={connection.password}
@@ -191,7 +198,6 @@ export function PublicSharedCatalogEntry({
               />
             </div>
           </div>
-          <p className="help">Keep the password private with its matching URL.</p>
         </section>
       )}
     </div>

@@ -1,5 +1,9 @@
 import { useState } from 'react'
-import { runtimeSections, type RuntimeSection } from '@/lib/runtime-settings-definitions'
+import {
+  runtimeSections,
+  type RuntimeField,
+  type RuntimeSection,
+} from '@/lib/runtime-settings-definitions'
 import { useQuery } from '@tanstack/react-query'
 import { api, isRevisionConflict } from '@/lib/api'
 import { isWholeNumberString } from '@/lib/format'
@@ -112,50 +116,72 @@ export function RuntimeSettingsPanel({
               }}
             >
               <div className="form-grid">
-                {definition.fields.map(([key, label, min, max, defaultValue]) => {
-                  const id = `runtime-${section}-${key}`
-                  const fieldInvalid = !isWholeNumberString(values[key], min, max)
-                  return (
-                    <div className="field" key={key}>
-                      <Label htmlFor={id}>{label}</Label>
-                      <Input
-                        id={id}
-                        name={key}
-                        type="number"
-                        min={min}
-                        max={max}
-                        step={1}
-                        required
-                        placeholder={String(defaultValue)}
-                        value={values[key] ?? ''}
-                        disabled={save.isPending}
-                        aria-invalid={fieldInvalid}
-                        aria-describedby={fieldInvalid ? `${id}-help` : undefined}
-                        onChange={(event) => {
-                          const saved = query.data!
-                          const base = draft?.base ?? saved
-                          const nextValues = { ...values, [key]: event.target.value }
-                          if (
-                            base.revision === saved.revision &&
-                            Object.entries(nextValues).every(
-                              ([k, v]) => v === String(saved.values[k]),
-                            )
-                          ) {
-                            setDraft(null)
-                          } else {
-                            setDraft({ base, values: nextValues })
-                          }
-                          save.reset()
-                        }}
-                      />
-                      {fieldInvalid && (
-                        <p className="help text-destructive" id={`${id}-help`}>
-                          Enter a whole number between {min} and {max}.
-                        </p>
-                      )}
-                    </div>
-                  )
-                })}
+                {(definition.fields as readonly RuntimeField[]).map(
+                  ([key, label, min, max, defaultValue, fieldHelp]) => {
+                    const id = `runtime-${section}-${key}`
+                    const fieldInvalid = !isWholeNumberString(values[key], min, max)
+                    const workerHelp =
+                      section === 'identification' &&
+                      key === 'workers' &&
+                      query.data?.automatic_workers !== undefined ? (
+                        <>
+                          <p>{fieldHelp}</p>
+                          <p>
+                            Automatic currently uses {query.data.automatic_workers} workers on this
+                            process.
+                          </p>
+                        </>
+                      ) : (
+                        fieldHelp
+                      )
+                    return (
+                      <div className="field" key={key}>
+                        <Label htmlFor={id} help={workerHelp}>
+                          {label}
+                        </Label>
+                        <Input
+                          id={id}
+                          name={key}
+                          type="number"
+                          min={min}
+                          max={max}
+                          step={1}
+                          required
+                          placeholder={String(defaultValue)}
+                          value={values[key] ?? ''}
+                          disabled={save.isPending}
+                          aria-invalid={fieldInvalid}
+                          aria-describedby={fieldInvalid ? `${id}-help` : undefined}
+                          onChange={(event) => {
+                            const saved = query.data!
+                            const base = draft?.base ?? saved
+                            const nextValues = { ...values, [key]: event.target.value }
+                            if (
+                              base.revision === saved.revision &&
+                              Object.entries(nextValues).every(
+                                ([k, v]) => v === String(saved.values[k]),
+                              )
+                            ) {
+                              setDraft(null)
+                            } else {
+                              setDraft({ base, values: nextValues })
+                            }
+                            save.reset()
+                          }}
+                        />
+                        {fieldInvalid && (
+                          <p
+                            className="notice notice-error notice-compact"
+                            role="alert"
+                            id={`${id}-help`}
+                          >
+                            Enter a whole number between {min} and {max}.
+                          </p>
+                        )}
+                      </div>
+                    )
+                  },
+                )}
               </div>
               <RevisionFormFooter
                 conflict={conflict}

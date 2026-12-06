@@ -73,7 +73,7 @@ export function TextField({
         input
       )}
       {mismatch && (
-        <p id={`${id}-help`} className="help">
+        <p id={`${id}-help`} className="notice notice-error notice-compact" role="alert">
           The current value is not text. Enter text to replace it, or repair it in JSON.
         </p>
       )}
@@ -260,7 +260,11 @@ export function JSONField({
         singleLineInput
       )}
       {error ? (
-        <div id={`${id}-help`} className="space-y-1 text-xs text-destructive" role="alert">
+        <div
+          id={`${id}-help`}
+          className="notice notice-error notice-compact space-y-2"
+          role="alert"
+        >
           <p>{error} This draft has not been applied; save is blocked.</p>
           <Button
             variant="warning"
@@ -412,7 +416,7 @@ function MapRow({
           </Button>
         )}
         {error && (
-          <p className="help text-destructive" role="alert">
+          <p className="notice notice-error notice-compact" role="alert">
             {error}
           </p>
         )}
@@ -476,7 +480,7 @@ export function MapField({
       </div>
       {kind && kind !== 'object' && kind !== 'null' ? (
         <>
-          <p className="help text-destructive" role="alert">
+          <p className="notice notice-error notice-compact" role="alert">
             This value is not an object. Repair it here or in the full JSON definition.
           </p>
           <JSONField path={path} label={`${label} JSON`} placeholder='{"key": "value"}' multiline />
@@ -536,7 +540,7 @@ export function MapField({
             </Button>
           </div>
           {error && (
-            <p className="help text-destructive" role="alert">
+            <p className="notice notice-error notice-compact" role="alert">
               {error}
             </p>
           )}
@@ -565,7 +569,7 @@ export function ArrayField({
       </div>
       {kind && kind !== 'array' && kind !== 'null' ? (
         <>
-          <p className="help text-destructive" role="alert">
+          <p className="notice notice-error notice-compact" role="alert">
             This value is not an array. Repair it here or in the full JSON definition.
           </p>
           <JSONField path={path} label={`${label} JSON`} placeholder="[]" multiline />

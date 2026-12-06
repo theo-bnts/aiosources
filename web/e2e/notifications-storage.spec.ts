@@ -268,34 +268,42 @@ for (const width of [1440, 390]) {
     })
     expect(saved.ok()).toBe(true)
     await page.goto('/health')
+    const diskBar = page.getByRole('group', { name: 'Local filesystem capacity', exact: true })
+    await expect(diskBar).toBeVisible()
+    const diskLabels = await diskBar
+      .locator('[data-slot="chart-segment"]')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-segment-id')))
+    expect(diskLabels).toEqual(['used', 'free'])
     const storage = page.getByRole('region', { name: 'Where storage is used', exact: true })
-    const sources = storage.getByRole('button', { name: 'Sources', exact: true })
-    await expect(sources).toHaveAttribute('aria-expanded', 'false')
     await expect(
-      storage.getByText('Prepared imports and resume state', { exact: true }),
-    ).toBeHidden()
-    await sources.click()
-    await expect(sources).toHaveAttribute('aria-expanded', 'true')
-    await expect(storage.getByRole('heading', { name: 'By purpose', exact: true })).toBeVisible()
+      storage.getByRole('group', { name: 'Database storage breakdown by category', exact: true }),
+    ).toBeVisible()
+    const sourcesPanel = storage.locator('#storage-sources')
+    await expect(sourcesPanel.getByRole('heading', { name: 'Sources', exact: true })).toBeVisible()
     await expect(
-      storage
-        .locator('#storage-sources table td')
-        .getByText('Prepared imports and resume state', { exact: true }),
+      sourcesPanel.getByRole('heading', { name: 'By purpose', exact: true }),
     ).toBeVisible()
     await expect(
-      storage.getByRole('heading', { name: 'By source (estimated)', exact: true }),
+      sourcesPanel
+        .getByRole('group', { name: 'Sources allocation by purpose', exact: true })
+        .getByRole('img', { name: /^Prepared imports and resume state:/ }),
     ).toBeVisible()
     await expect(
-      storage.getByRole('cell', { name: 'Readable source name', exact: true }),
+      sourcesPanel.getByRole('heading', { name: 'By source (estimated)', exact: true }),
     ).toBeVisible()
     await expect(
-      storage.getByRole('heading', { name: 'Imports with prepared data', exact: true }),
+      sourcesPanel
+        .getByRole('group', { name: 'Estimated storage allocation by source', exact: true })
+        .getByRole('img', { name: /^Readable source name:/ }),
     ).toBeVisible()
-    await expect(storage.locator('#storage-sources details')).toHaveCount(0)
     await expect(
-      storage.getByText('1 cancelled import retains prepared data.', { exact: true }),
+      sourcesPanel.getByRole('heading', { name: 'Imports with prepared data', exact: true }),
     ).toBeVisible()
-    await storage
+    await expect(sourcesPanel.locator('details')).toHaveCount(0)
+    await expect(sourcesPanel.locator('table')).toHaveCount(1)
+    const cancelledNotice = sourcesPanel.locator('.notice-warning')
+    await expect(cancelledNotice).toHaveText('1 cancelled import retains prepared data.')
+    await sourcesPanel
       .getByRole('button', { name: 'About Imports with prepared data', exact: true })
       .click()
     await expect(
@@ -303,26 +311,21 @@ for (const width of [1440, 390]) {
     ).toContainText('Includes unpublished records and resume state.')
     await page.keyboard.press('Escape')
     await expect(
-      storage.getByRole('link', { name: /Open import from Readable source name/ }),
+      sourcesPanel.getByRole('link', { name: /Open import from Readable source name/ }),
     ).toHaveAttribute('href', '/sources/indexers/torrents/history/synthetic-cancelled')
-    await expect(storage.getByText('Cancelled', { exact: true })).toBeVisible()
-    const metadata = storage.getByRole('button', { name: 'Metadata', exact: true })
-    await metadata.click()
-    await expect(metadata).toHaveAttribute('aria-expanded', 'true')
+    await expect(sourcesPanel.getByText('Cancelled', { exact: true })).toBeVisible()
+    const metadataPanel = storage.locator('#storage-metadata')
     await expect(
-      storage.getByRole('heading', { name: 'By metadata type', exact: true }),
+      metadataPanel.getByRole('heading', { name: 'Metadata', exact: true }),
     ).toBeVisible()
-    for (const [label, path] of [
-      ['Books', '/metadata/catalogs/books/statistics'],
-      ['Music', '/metadata/catalogs/music/statistics'],
-      ['Software', '/metadata/catalogs/software/statistics'],
-      ['Videos', '/metadata/catalogs/videos/statistics'],
-      ['Games', '/metadata/catalogs/games/statistics'],
-    ]) {
-      await expect(storage.getByRole('link', { name: label, exact: true })).toHaveAttribute(
-        'href',
-        path,
-      )
+    await expect(
+      metadataPanel.getByRole('heading', { name: 'By metadata type', exact: true }),
+    ).toBeVisible()
+    await expect(metadataPanel.locator('table')).toHaveCount(0)
+    for (const label of ['Books', 'Music', 'Software', 'Videos', 'Games']) {
+      await expect(
+        metadataPanel.getByRole('button', { name: new RegExp(`^${label}: `) }),
+      ).toBeVisible()
     }
     expect(
       await storage
@@ -331,5 +334,7 @@ for (const width of [1440, 390]) {
         .evaluate((table) => table.scrollWidth <= table.clientWidth + 1),
     ).toBe(true)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await metadataPanel.getByRole('button', { name: /^Books: / }).click()
+    await expect(page).toHaveURL(/\/metadata\/catalogs\/books\/statistics$/)
   })
 }

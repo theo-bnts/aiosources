@@ -258,6 +258,11 @@ export function DatabaseBackupPanel() {
             encryption key (<code>vault.key</code> / <code>MASTER_KEY</code>) and source definition
             files alongside your backups.
           </p>
+          {status?.tools.version && (
+            <p>
+              Native PostgreSQL archive format ({status.tools.version}, compressed custom dump).
+            </p>
+          )}
         </>
       }
     >
@@ -335,16 +340,10 @@ export function DatabaseBackupPanel() {
             </div>
           </div>
 
-          {status?.tools.version && (
-            <p className="help">
-              Native PostgreSQL archive format ({status.tools.version}, compressed custom dump).
-            </p>
-          )}
-
           {sharedStatusMessage ? (
             <p
               id="database-export-status"
-              className="help text-warning-foreground"
+              className="notice notice-warning"
               role="status"
               aria-live="polite"
             >
@@ -354,7 +353,7 @@ export function DatabaseBackupPanel() {
             <>
               <p
                 id="database-export-status"
-                className={exportDisabledReason ? 'help text-warning-foreground' : 'sr-only'}
+                className={exportDisabledReason ? 'notice notice-warning' : 'sr-only'}
                 role="status"
                 aria-live="polite"
               >
@@ -362,7 +361,7 @@ export function DatabaseBackupPanel() {
               </p>
               <p
                 id="database-import-status"
-                className={importDisabledReason ? 'help text-warning-foreground' : 'sr-only'}
+                className={importDisabledReason ? 'notice notice-warning' : 'sr-only'}
                 role="status"
                 aria-live="polite"
               >

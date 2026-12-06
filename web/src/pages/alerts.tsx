@@ -129,9 +129,9 @@ export function ActiveAlertsPage({
   return (
     <div className="page min-w-0">
       {noTrustedChannels && items.length > 0 && (
-        <div className="notice space-y-1">
+        <div className="notice notice-warning space-y-1" role="status">
           <p className="text-sm font-medium">No notification channels available</p>
-          <p className="help">
+          <p className="text-xs leading-5 text-warning-foreground/90">
             The administrator has not enabled any notification channels for trusted users yet.
           </p>
         </div>

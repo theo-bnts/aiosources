@@ -93,10 +93,12 @@ export function SourceTorrentStats({
   const [localActiveStatus, setLocalActiveStatus] = useState<string | null>(null)
   const [activePending, setActivePending] = useState<string | null>(null)
   if (!counts)
-    return (
-      <p className={`text-sm ${unavailable ? 'text-destructive' : 'text-muted-foreground'}`}>
-        {unavailable ? 'Counts unavailable' : 'Loading counts…'}
+    return unavailable ? (
+      <p className="notice notice-error notice-compact" role="alert">
+        Counts unavailable
       </p>
+    ) : (
+      <p className="text-sm text-muted-foreground">Loading counts…</p>
     )
 
   const activeStatus = sharedActiveStatus ?? localActiveStatus
@@ -171,7 +173,7 @@ export function SourceTorrentStats({
         />
       )}
       {unavailable && (
-        <p role="status" className="help text-warning-foreground">
+        <p role="status" className="notice notice-warning notice-compact">
           Last available counts.
         </p>
       )}

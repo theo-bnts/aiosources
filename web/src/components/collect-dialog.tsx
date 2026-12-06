@@ -252,7 +252,11 @@ export function CollectDialog({
                   />
 
                   {invalidKnownPages && (
-                    <p id="collect-known-error" role="alert" className="text-sm text-destructive">
+                    <p
+                      id="collect-known-error"
+                      role="alert"
+                      className="notice notice-error notice-compact"
+                    >
                       Enter a whole number from 0 to 10000, or leave empty to use the source
                       default.
                     </p>
@@ -292,7 +296,11 @@ export function CollectDialog({
                 />
 
                 {invalidPages && (
-                  <p id="collect-budget-error" role="alert" className="text-sm text-destructive">
+                  <p
+                    id="collect-budget-error"
+                    role="alert"
+                    className="notice notice-error notice-compact"
+                  >
                     Enter a whole number from 0 to 10000, or leave empty to use the source limit.
                   </p>
                 )}
@@ -324,7 +332,11 @@ export function CollectDialog({
                 />
 
                 {invalidDuration && (
-                  <p id="collect-duration-error" role="alert" className="text-sm text-destructive">
+                  <p
+                    id="collect-duration-error"
+                    role="alert"
+                    className="notice notice-error notice-compact"
+                  >
                     Enter a whole number from 0 to 604800, or leave empty for unlimited duration.
                   </p>
                 )}

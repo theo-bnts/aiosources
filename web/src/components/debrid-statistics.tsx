@@ -264,7 +264,7 @@ function ProviderCacheCard({
             </>
           )}
           {cleanup.failed > 0 && (
-            <p role="alert" className="text-warning-foreground">
+            <p role="alert" className="notice notice-warning notice-compact">
               Retry temporary magnet cleanup in{' '}
               <Link className="data-link" to={`${routes.debrid.settings}#maintenance`}>
                 Settings
