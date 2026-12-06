@@ -263,60 +263,100 @@ test('source stages use a full-width single row and leave room for a visible hor
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
-test('horizontal tabs switch on touch swipe and support dragging an overflowing tab bar', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/debrid/statistics')
-  await expect(page.getByRole('tab', { name: 'Statistics', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  )
+async function dispatchHorizontalSwipe(
+  page: Page,
+  startX: number,
+  endX: number,
+  startY = 300,
+  endY = 305,
+) {
   const panel = page.locator('[data-slot="tabs-content"][data-state="active"]').first()
-  const swipe = async (startX: number, endX: number, startY = 300, endY = 305) => {
-    await panel.evaluate(
-      (element, { startX, endX, startY, endY }) => {
-        const makeTouch = (x: number, y: number) =>
-          new Touch({
-            identifier: 1,
-            target: element,
-            clientX: x,
-            clientY: y,
-            pageX: x,
-            pageY: y,
-          })
-        const first = makeTouch(startX, startY)
-        const last = makeTouch(endX, endY)
-        element.dispatchEvent(
-          new TouchEvent('touchstart', {
-            bubbles: true,
-            cancelable: true,
-            touches: [first],
-            targetTouches: [first],
-            changedTouches: [first],
-          }),
-        )
-        element.dispatchEvent(
-          new TouchEvent('touchend', {
-            bubbles: true,
-            cancelable: true,
-            touches: [],
-            targetTouches: [],
-            changedTouches: [last],
-          }),
-        )
-      },
-      { startX, endX, startY, endY },
+  await panel.evaluate(
+    (element, { startX, endX, startY, endY }) => {
+      const makeTouch = (x: number, y: number) =>
+        new Touch({
+          identifier: 1,
+          target: element,
+          clientX: x,
+          clientY: y,
+          pageX: x,
+          pageY: y,
+        })
+      const first = makeTouch(startX, startY)
+      const last = makeTouch(endX, endY)
+      element.dispatchEvent(
+        new TouchEvent('touchstart', {
+          bubbles: true,
+          cancelable: true,
+          touches: [first],
+          targetTouches: [first],
+          changedTouches: [first],
+        }),
+      )
+      element.dispatchEvent(
+        new TouchEvent('touchend', {
+          bubbles: true,
+          cancelable: true,
+          touches: [],
+          targetTouches: [],
+          changedTouches: [last],
+        }),
+      )
+    },
+    { startX, endX, startY, endY },
+  )
+}
+
+test('desktop disables horizontal tab swipe and mouse-drag scrolling', async ({ page }) => {
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto('/debrid/statistics')
+    await expect(page.getByRole('tab', { name: 'Statistics', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await dispatchHorizontalSwipe(page, 300, 120)
+    await expect(page).toHaveURL(/\/debrid\/statistics$/)
+    await expect(page.getByRole('tab', { name: 'Statistics', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
     )
   }
-  // Swipe left moves to Settings, then History; swipe right moves back to Settings.
-  await swipe(300, 120)
-  await expect(page).toHaveURL(/\/debrid\/settings$/)
-  await swipe(300, 120)
-  await expect(page).toHaveURL(/\/debrid\/history$/)
-  await swipe(120, 300)
-  await expect(page).toHaveURL(/\/debrid\/settings$/)
-  // Vertical scroll gesture must not switch tabs.
-  await swipe(200, 170, 400, 180)
-  await expect(page).toHaveURL(/\/debrid\/settings$/)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/providers/new')
+  await page
+    .getByRole('row')
+    .filter({ has: page.getByText('HTML', { exact: true }) })
+    .getByRole('button', { name: 'Use this template', exact: true })
+    .click()
+  const scroller = page.locator('[data-slot="tabs-scroll"]').last()
+  const box = (await scroller.boundingBox())!
+  await page.mouse.move(box.x + box.width - 20, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 20, box.y + box.height / 2, { steps: 6 })
+  await expect(scroller).not.toHaveAttribute('data-dragging', 'true')
+  expect(await scroller.evaluate((element) => element.scrollLeft)).toBe(0)
+  await page.mouse.up()
+})
+
+test.describe('mobile touch tab swipe', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+
+  test('horizontal tabs switch on touch swipe on mobile', async ({ page }) => {
+    await page.goto('/debrid/statistics')
+    await expect(page.getByRole('tab', { name: 'Statistics', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    // Swipe left moves to Settings, then History; swipe right moves back to Settings.
+    await dispatchHorizontalSwipe(page, 300, 120)
+    await expect(page).toHaveURL(/\/debrid\/settings$/)
+    await dispatchHorizontalSwipe(page, 300, 120)
+    await expect(page).toHaveURL(/\/debrid\/history$/)
+    await dispatchHorizontalSwipe(page, 120, 300)
+    await expect(page).toHaveURL(/\/debrid\/settings$/)
+    // Vertical scroll gesture must not switch tabs.
+    await dispatchHorizontalSwipe(page, 200, 170, 400, 180)
+    await expect(page).toHaveURL(/\/debrid\/settings$/)
+  })
 })
