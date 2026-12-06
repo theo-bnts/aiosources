@@ -102,30 +102,29 @@ SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records W
     pending_import: { run_id: 'synthetic-full', torrents: 2, new: 1, updates: 1 },
   })
   await page.goto('/providers')
-  const alpha = page.locator('section').filter({ hasText: 'Alpha source' })
+  const alpha = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'Alpha source', exact: true }) })
+  const beta = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'Beta source', exact: true }) })
   await expect(
     alpha.getByRole('link', { name: 'View 5 imported torrents from Alpha source', exact: true }),
+  ).toHaveText('5')
+  await expect(
+    alpha.getByRole('img', { name: '71.4% of all imported torrents', exact: true }),
   ).toBeVisible()
-  await expect(
-    alpha.getByRole('link', { name: 'View 5 imported torrents from Alpha source', exact: true }),
-  ).toContainText('71.4%')
-  await expect(
-    alpha.getByRole('link', { name: 'View 1 identified torrents from Alpha source', exact: true }),
-  ).toContainText('20%')
-  await expect(alpha.locator('dl > div').filter({ hasText: 'New records:' })).toContainText('50%')
-  await expect(alpha.locator('dl > div').filter({ hasText: 'Updates:' })).toContainText('50%')
-  for (const [total, result] of [
-    [1, 'identified'],
-    [1, 'not identified'],
-    [1, 'needs review'],
-    [2, 'awaiting identification'],
+  for (const label of [
+    'Identified: 1 (20%)',
+    'Not identified: 1 (20%)',
+    'Needs review: 1 (20%)',
+    'Awaiting identification: 2 (40%)',
   ])
-    await expect(
-      alpha.getByRole('link', {
-        name: `View ${total} ${result} torrents from Alpha source`,
-        exact: true,
-      }),
-    ).toBeVisible()
+    await expect(alpha.getByRole('button', { name: label, exact: true })).toBeVisible()
+  await expect(alpha.locator('dl > div').filter({ hasText: 'New records:' })).toContainText('1')
+  await expect(alpha.locator('dl > div').filter({ hasText: 'Updates:' })).toContainText('1')
+  await expect(alpha.getByRole('img', { name: 'New records: 1 (50%)', exact: true })).toBeVisible()
+  await expect(alpha.getByRole('img', { name: 'Updates: 1 (50%)', exact: true })).toBeVisible()
   await expect(alpha.getByRole('link', { name: '2 awaiting import completion' })).toHaveAttribute(
     'href',
     '/sources/indexers/torrents/history/synthetic-full',
@@ -133,9 +132,7 @@ SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records W
   await expect(
     page.getByRole('link', { name: 'View 0 imported torrents from Empty source', exact: true }),
   ).toBeVisible()
-  await page
-    .getByRole('link', { name: 'View 1 identified torrents from Beta source', exact: true })
-    .click()
+  await beta.getByRole('button', { name: 'Identified: 1 (100%)', exact: true }).click()
   await expect(page).toHaveURL(/match_status=matched&match_provider=beta$/)
   await expect(
     page
@@ -160,7 +157,7 @@ SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records W
     remote.getByRole('link', { name: 'View 1 imported torrents from Remote copy', exact: true }),
   ).toBeVisible()
   await expect(
-    remote.getByRole('link', { name: 'View 1 identified torrents from Remote copy', exact: true }),
+    remote.getByRole('button', { name: 'Identified: 1 (100%)', exact: true }),
   ).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -189,13 +186,27 @@ SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records W
   await expect(page.getByRole('link', { name: 'View imported files', exact: true })).toHaveText('7')
   await expect(
     page.getByText('Local sources', { exact: true }).locator('..').locator('dd'),
-  ).toHaveText('6 (85.7%)')
+  ).toHaveText('6')
   await expect(
     page.getByText('Remote catalogs', { exact: true }).locator('..').locator('dd'),
-  ).toHaveText('1 (14.3%)')
-  const files = page.getByRole('table', { name: 'Files by source', exact: true })
-  await expect(files.getByRole('row')).toHaveCount(4)
-  await expect(files.getByRole('row').filter({ hasText: 'Alpha source' })).toContainText('71.4%')
+  ).toHaveText('1')
+  await expect(
+    page.getByRole('img', { name: 'Local sources: 6 (85.7%)', exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('img', { name: 'Remote catalogs: 1 (14.3%)', exact: true }),
+  ).toBeVisible()
+  const files = page.getByRole('region', { name: 'Files by source', exact: true })
+  await expect(files.getByRole('table')).toHaveCount(0)
+  await expect(
+    files.getByRole('button', { name: 'Alpha source: 5 (71.4%)', exact: true }),
+  ).toBeVisible()
+  await expect(
+    files.getByRole('button', { name: 'Beta source: 1 (14.3%)', exact: true }),
+  ).toBeVisible()
+  await expect(
+    files.getByRole('button', { name: 'Remote copy: 1 (14.3%)', exact: true }),
+  ).toBeVisible()
   expect(fileListReads).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await files.getByRole('link', { name: 'Remote copy', exact: true }).click()

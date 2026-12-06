@@ -10,12 +10,15 @@ import {
   Pager,
   RunStatusBadge,
 } from '@/components/common'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
 import { ArrowRightIcon, GearSixIcon } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { api, AUTO_REFRESH_INTERVAL, params, LIVE_REFRESH_INTERVAL } from '@/lib/api'
-import { messageText, number, statusLabels, useDate } from '@/lib/format'
+import { chartColors, identificationColors } from '@/lib/charts'
+import { messageText, number, percentage, statusLabels, useDate } from '@/lib/format'
+import { SegmentedBar, TooltipMetric, type ChartSegment } from '@/components/charts'
 import { useURLPagination } from '@/lib/pagination'
 import { resetListView } from '@/lib/list-view'
 import { useListViewState, useViewSearchParams } from '@/lib/detail-navigation'
@@ -427,7 +430,74 @@ export function OperationDetailPage({
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[1] === id ? previousData : undefined,
   })
+  const [activeOutcome, setActiveOutcome] = useState<string | null>(null)
   const result = run.data
+  const breakdown: {
+    label: string
+    segments: ChartSegment[]
+    total: number
+    colorByLabel: Map<string, { id: string; color: string }>
+  } | null = (() => {
+    if (!result) return null
+    const r = result.results
+    if (result.kind === 'matching') {
+      const matched = r.matched ?? 0
+      const ambiguous = r.ambiguous ?? 0
+      const unmatched = r.unmatched ?? 0
+      const total = matched + ambiguous + unmatched
+      if (total <= 0) return null
+      const colorByLabel = new Map<string, { id: string; color: string }>([
+        ['Identified', { id: 'matched', color: identificationColors.matched }],
+        ['Needs review', { id: 'ambiguous', color: identificationColors.ambiguous }],
+        ['Not identified', { id: 'unmatched', color: identificationColors.unmatched }],
+      ])
+      return {
+        label: 'Identification operation results',
+        total,
+        colorByLabel,
+        segments: [
+          {
+            id: 'matched',
+            label: 'Identified',
+            value: matched,
+            color: identificationColors.matched,
+          },
+          {
+            id: 'ambiguous',
+            label: 'Needs review',
+            value: ambiguous,
+            color: identificationColors.ambiguous,
+          },
+          {
+            id: 'unmatched',
+            label: 'Not identified',
+            value: unmatched,
+            color: identificationColors.unmatched,
+          },
+        ],
+      }
+    }
+    if (result.kind === 'cache') {
+      const cached = r.cached ?? 0
+      const uncached = r.uncached ?? 0
+      const total = cached + uncached
+      if (total <= 0) return null
+      const colorByLabel = new Map<string, { id: string; color: string }>([
+        ['Cached', { id: 'cached', color: chartColors.positive }],
+        ['Not cached', { id: 'uncached', color: chartColors.neutral }],
+      ])
+      return {
+        label: 'Cache verification results',
+        total,
+        colorByLabel,
+        segments: [
+          { id: 'cached', label: 'Cached', value: cached, color: chartColors.positive },
+          { id: 'uncached', label: 'Not cached', value: uncached, color: chartColors.neutral },
+        ],
+      }
+    }
+    return null
+  })()
   if (result && targetHistory !== currentHistoryPath)
     return (
       <Navigate
@@ -504,26 +574,62 @@ export function OperationDetailPage({
                   ]),
                 ),
                 ...(result.resource ? { Resource: result.resource } : {}),
-              }).map(([label, value]) => (
-                <Statistic
-                  key={label}
-                  label={label}
-                  value={value}
-                  size={typeof value === 'number' ? 'default' : 'sm'}
-                  help={
-                    label === 'Errors' ? (
-                      <>
-                        {' '}
-                        Counts show the last recorded progress for this attempt. Unidentified
-                        torrents and uncached torrents are results, not errors. Stopping or
-                        restarting preserves saved data; pending work follows the existing automatic
-                        retry settings.{' '}
-                      </>
-                    ) : undefined
-                  }
-                />
-              ))}
+              }).map(([label, value]) => {
+                const match = breakdown?.colorByLabel.get(label)
+                const numericValue = typeof value === 'number' ? value : 0
+                return (
+                  <Statistic
+                    key={label}
+                    label={label}
+                    value={value}
+                    size={typeof value === 'number' ? 'default' : 'sm'}
+                    indicator={match?.color}
+                    dimmed={Boolean(match && activeOutcome !== null && activeOutcome !== match.id)}
+                    onHighlight={
+                      match && numericValue > 0
+                        ? (active) => setActiveOutcome(active ? match.id : null)
+                        : undefined
+                    }
+                    tooltip={
+                      match && breakdown ? (
+                        <TooltipMetric
+                          color={match.color}
+                          label={label}
+                          value={number(numericValue)}
+                          share={percentage(numericValue, breakdown.total)}
+                          detail={`of ${number(breakdown.total)} checked`}
+                        />
+                      ) : undefined
+                    }
+                    help={
+                      label === 'Errors' ? (
+                        <>
+                          {' '}
+                          Counts show the last recorded progress for this attempt. Unidentified
+                          torrents and uncached torrents are results, not errors. Stopping or
+                          restarting preserves saved data; pending work follows the existing
+                          automatic retry settings.{' '}
+                        </>
+                      ) : undefined
+                    }
+                  />
+                )
+              })}
             </dl>
+            {breakdown && (
+              <SegmentedBar
+                size="sm"
+                tooltipSide="bottom"
+                label={breakdown.label}
+                total={breakdown.total}
+                activeId={activeOutcome}
+                onActiveChange={setActiveOutcome}
+                segments={breakdown.segments.map((segment) => ({
+                  ...segment,
+                  detail: `of ${number(breakdown.total)} checked`,
+                }))}
+              />
+            )}
 
             {result.kind === 'metadata' && result.errors > 0 && result.status === 'succeeded' && (
               <p className="notice notice-warning" role="status">

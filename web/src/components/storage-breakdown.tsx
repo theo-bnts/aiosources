@@ -5,11 +5,24 @@ import { Fragment, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { ArrowRightIcon, CaretRightIcon, TrashIcon } from '@phosphor-icons/react'
 import { api, refreshData } from '@/lib/api'
+import {
+  categoricalColor,
+  chartColors,
+  metadataCatalogColor,
+  storageCategoryColor,
+} from '@/lib/charts'
 import { bytes, number, percentage, useDate } from '@/lib/format'
 import { useListViewState } from '@/lib/detail-navigation'
 import { routes, runDetailPath } from '@/lib/routes'
 import { useSourceNames } from '@/lib/source-names'
 import type { SystemHealth, StorageCategory } from '@/lib/health-types'
+import {
+  ChartTooltip,
+  InlineBar,
+  LegendDot,
+  SegmentedBar,
+  TooltipMetric,
+} from '@/components/charts'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Pager, RunStatusBadge } from '@/components/common'
@@ -21,6 +34,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { cn } from '@/lib/utils'
 
 const labels: Record<string, string> = {
   sources: 'Sources',
@@ -62,36 +76,70 @@ const explanations: Partial<Record<string, string>> = {
 }
 
 function AllocationDetails({ category }: { category: StorageCategory }) {
+  const [active, setActive] = useState<string | null>(null)
   if (!category.details || category.details.length <= 1) return null
+  const detailsTotal = category.details.reduce((sum, part) => sum + Math.max(0, part.bytes), 0)
   return (
-    <div className="table-frame">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Purpose</TableHead>
-            <TableHead>Total</TableHead>
-            <TableHead>Data</TableHead>
-            <TableHead>Indexes</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {category.details.map((part) => (
-            <TableRow key={part.key}>
-              <TableCell className="min-w-36 whitespace-normal sm:min-w-52">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <span>{labels[part.key] || part.key}</span>
-                  {explanations[part.key] && (
-                    <InfoTip label={labels[part.key] || part.key}>{explanations[part.key]}</InfoTip>
-                  )}
-                </div>
-              </TableCell>
-              <TableCell className="mono">{bytes(part.bytes)}</TableCell>
-              <TableCell className="mono">{bytes(part.table_bytes)}</TableCell>
-              <TableCell className="mono">{bytes(part.index_bytes)}</TableCell>
+    <div className="space-y-3">
+      {detailsTotal > 0 && (
+        <SegmentedBar
+          size="sm"
+          label={`${labels[category.key] || category.key} allocation details`}
+          total={detailsTotal}
+          formatValue={bytes}
+          activeId={active}
+          onActiveChange={setActive}
+          segments={category.details.map((part, index) => ({
+            id: part.key,
+            label: labels[part.key] || part.key,
+            value: Math.max(0, part.bytes),
+            color: categoricalColor(index),
+            detail: `Data ${bytes(part.table_bytes)} · Indexes ${bytes(part.index_bytes)}`,
+          }))}
+        />
+      )}
+      <div className="table-frame">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Purpose</TableHead>
+              <TableHead>Total</TableHead>
+              <TableHead>Data</TableHead>
+              <TableHead>Indexes</TableHead>
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+          </TableHeader>
+          <TableBody>
+            {category.details.map((part, index) => (
+              <TableRow
+                key={part.key}
+                className={cn(
+                  'transition-opacity duration-200',
+                  active !== null && active !== part.key && 'opacity-40',
+                )}
+                onMouseEnter={() => {
+                  if (part.bytes > 0) setActive(part.key)
+                }}
+                onMouseLeave={() => setActive(null)}
+              >
+                <TableCell className="min-w-36 whitespace-normal sm:min-w-52">
+                  <div className="flex min-w-0 items-center gap-2">
+                    {detailsTotal > 0 && <LegendDot color={categoricalColor(index)} size="xs" />}
+                    <span>{labels[part.key] || part.key}</span>
+                    {explanations[part.key] && (
+                      <InfoTip label={labels[part.key] || part.key}>
+                        {explanations[part.key]}
+                      </InfoTip>
+                    )}
+                  </div>
+                </TableCell>
+                <TableCell className="mono">{bytes(part.bytes)}</TableCell>
+                <TableCell className="mono">{bytes(part.table_bytes)}</TableCell>
+                <TableCell className="mono">{bytes(part.index_bytes)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
     </div>
   )
 }
@@ -120,6 +168,7 @@ function metadataCatalogOrderIndex(kind: string) {
 }
 
 function MetadataStorageDetails({ report }: { report: SystemHealth }) {
+  const [active, setActive] = useState<string | null>(null)
   const items = [...(report.metadata_storage ?? [])].sort(
     (a, b) =>
       b.bytes - a.bytes ||
@@ -127,6 +176,7 @@ function MetadataStorageDetails({ report }: { report: SystemHealth }) {
       a.type.localeCompare(b.type),
   )
   if (!items.length) return null
+  const totalBytes = items.reduce((sum, item) => sum + Math.max(0, item.bytes), 0)
   return (
     <div className="space-y-3">
       <div className="flex min-w-0 items-center gap-1.5">
@@ -137,6 +187,23 @@ function MetadataStorageDetails({ report }: { report: SystemHealth }) {
           state remain counted separately above.
         </InfoTip>
       </div>
+      {totalBytes > 0 && items.length > 1 && (
+        <SegmentedBar
+          size="sm"
+          label="Metadata storage by catalog type"
+          total={totalBytes}
+          formatValue={bytes}
+          activeId={active}
+          onActiveChange={setActive}
+          segments={items.map((item) => ({
+            id: item.type,
+            label: metadataCatalogLabels[item.type] || item.type,
+            value: Math.max(0, item.bytes),
+            color: metadataCatalogColor(item.type),
+            detail: `Data ${bytes(item.table_bytes)} · Indexes ${bytes(item.index_bytes)}`,
+          }))}
+        />
+      )}
       <div className="table-frame">
         <Table>
           <TableHeader>
@@ -151,16 +218,30 @@ function MetadataStorageDetails({ report }: { report: SystemHealth }) {
             {items.map((item) => {
               const label = metadataCatalogLabels[item.type] || item.type
               const path = metadataCatalogPaths[item.type]
+              const color = metadataCatalogColor(item.type)
               return (
-                <TableRow key={item.type}>
+                <TableRow
+                  key={item.type}
+                  className={cn(
+                    'transition-opacity duration-200',
+                    active !== null && active !== item.type && 'opacity-40',
+                  )}
+                  onMouseEnter={() => {
+                    if (item.bytes > 0) setActive(item.type)
+                  }}
+                  onMouseLeave={() => setActive(null)}
+                >
                   <TableCell className="min-w-28 whitespace-normal sm:min-w-40">
-                    {path ? (
-                      <Link className="data-link" to={path}>
-                        {label}
-                      </Link>
-                    ) : (
-                      label
-                    )}
+                    <div className="flex items-center gap-2">
+                      {totalBytes > 0 && items.length > 1 && <LegendDot color={color} size="xs" />}
+                      {path ? (
+                        <Link className="data-link" to={path}>
+                          {label}
+                        </Link>
+                      ) : (
+                        label
+                      )}
+                    </div>
                   </TableCell>
                   <TableCell className="mono">{bytes(item.bytes)}</TableCell>
                   <TableCell className="mono">{bytes(item.table_bytes)}</TableCell>
@@ -188,6 +269,8 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
     Math.floor(sourceOffset / pageSize) * pageSize,
     Math.max(0, Math.ceil(sources.length / pageSize) - 1) * pageSize,
   )
+  const maxSourceBytes = sources[0]?.bytes ?? 0
+  const totalSourceBytes = sources.reduce((sum, source) => sum + Math.max(0, source.bytes), 0)
   const retainedCount = report.retained_import_count ?? 0
   const showPreparedImports = !report.import_storage_available || retainedCount > 0
   return (
@@ -216,7 +299,28 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
                     <TableCell className="break-words whitespace-normal">
                       {sourceName(source.provider_id)}
                     </TableCell>
-                    <TableCell className="mono">{bytes(source.bytes)}</TableCell>
+                    <TableCell className="mono">
+                      <div className="flex items-center gap-3">
+                        <span className="shrink-0 sm:min-w-20">{bytes(source.bytes)}</span>
+                        {sources.length > 1 && maxSourceBytes > 0 && (
+                          <InlineBar
+                            value={source.bytes}
+                            max={maxSourceBytes}
+                            color={chartColors.accent}
+                            className="hidden max-w-44 flex-1 sm:block"
+                            tooltip={
+                              <TooltipMetric
+                                color={chartColors.accent}
+                                label={sourceName(source.provider_id)}
+                                value={bytes(source.bytes)}
+                                share={percentage(source.bytes, totalSourceBytes)}
+                                detail="of estimated source storage"
+                              />
+                            }
+                          />
+                        )}
+                      </div>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -356,6 +460,7 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
 
 export function StorageBreakdown({ report }: { report: SystemHealth }) {
   const routerLocation = useLocation()
+  const [activeCategory, setActiveCategory] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<string | null>(() =>
     routerLocation.hash === '#source-storage' ? 'sources' : null,
   )
@@ -378,6 +483,7 @@ export function StorageBreakdown({ report }: { report: SystemHealth }) {
     if (category.key === 'metadata' && (report.metadata_storage?.length ?? 0) > 0) return true
     return false
   }
+  const hasChart = Boolean(report.database.measured_at && report.database.total_bytes > 0)
   return (
     <section className="section-card" id="source-storage" aria-labelledby="storage-usage-title">
       <div className="flex min-w-0 items-center gap-1.5">
@@ -395,6 +501,32 @@ export function StorageBreakdown({ report }: { report: SystemHealth }) {
           </p>
         </InfoTip>
       </div>
+      {hasChart && (
+        <SegmentedBar
+          size="lg"
+          label="Database storage breakdown by category"
+          total={report.database.total_bytes}
+          formatValue={bytes}
+          activeId={activeCategory}
+          onActiveChange={setActiveCategory}
+          segments={items.map((category) => {
+            const expandable = canExpand(category)
+            return {
+              id: category.key,
+              label: labels[category.key] || category.key,
+              value: Math.max(0, category.bytes),
+              color: storageCategoryColor(category.key),
+              detail:
+                category.key === 'overhead'
+                  ? 'System catalogs, WAL and reusable overhead'
+                  : `Data ${bytes(category.table_bytes)} · Indexes ${bytes(category.index_bytes)}`,
+              onClick: expandable
+                ? () => setExpanded(expanded === category.key ? null : category.key)
+                : undefined,
+            }
+          })}
+        />
+      )}
       {report.database.measured_at ? (
         <div className="table-frame">
           <Table>
@@ -402,7 +534,6 @@ export function StorageBreakdown({ report }: { report: SystemHealth }) {
               <TableRow>
                 <TableHead className="whitespace-normal">Stored data</TableHead>
                 <TableHead className="whitespace-normal">Total</TableHead>
-                <TableHead title="Share of database">Share</TableHead>
                 <TableHead className="hidden sm:table-cell">Data</TableHead>
                 <TableHead className="hidden sm:table-cell">Indexes</TableHead>
               </TableRow>
@@ -410,9 +541,21 @@ export function StorageBreakdown({ report }: { report: SystemHealth }) {
             <TableBody>
               {items.map((category) => {
                 const expandable = canExpand(category)
+                const color = storageCategoryColor(category.key)
+                const isDimmed =
+                  hasChart && activeCategory !== null && activeCategory !== category.key
+                const label = labels[category.key] || category.key
                 return (
                   <Fragment key={category.key}>
-                    <TableRow>
+                    <TableRow
+                      className={cn('transition-opacity duration-200', isDimmed && 'opacity-40')}
+                      onMouseEnter={
+                        hasChart && category.bytes > 0
+                          ? () => setActiveCategory(category.key)
+                          : undefined
+                      }
+                      onMouseLeave={hasChart ? () => setActiveCategory(null) : undefined}
+                    >
                       <TableCell className="whitespace-normal">
                         {expandable ? (
                           <Button
@@ -430,21 +573,34 @@ export function StorageBreakdown({ report }: { report: SystemHealth }) {
                               aria-hidden="true"
                               className={expanded === category.key ? 'rotate-90' : ''}
                             />
-                            <span className="min-w-0 break-words">
-                              {labels[category.key] || category.key}
-                            </span>
+                            {hasChart && <LegendDot color={color} />}
+                            <span className="min-w-0 break-words">{label}</span>
                           </Button>
                         ) : (
-                          <span className="inline-flex min-h-8 items-center pl-3">
-                            {labels[category.key] || category.key}
+                          <span className="inline-flex min-h-8 items-center gap-2 pl-3">
+                            {hasChart && <LegendDot color={color} />}
+                            {label}
                           </span>
                         )}
                       </TableCell>
-                      <TableCell className="mono">{bytes(category.bytes)}</TableCell>
-                      <TableCell className="text-xs tabular-nums">
-                        {category.bytes >= 0
-                          ? percentage(category.bytes, report.database.total_bytes)
-                          : 'Not available'}
+                      <TableCell className="mono">
+                        {hasChart && category.bytes >= 0 ? (
+                          <ChartTooltip
+                            content={
+                              <TooltipMetric
+                                color={color}
+                                label={label}
+                                value={bytes(category.bytes)}
+                                share={percentage(category.bytes, report.database.total_bytes)}
+                                detail={`of ${bytes(report.database.total_bytes)}`}
+                              />
+                            }
+                          >
+                            <span className="cursor-default">{bytes(category.bytes)}</span>
+                          </ChartTooltip>
+                        ) : (
+                          bytes(category.bytes)
+                        )}
                       </TableCell>
                       <TableCell className="mono hidden sm:table-cell">
                         {category.key === 'overhead' ? '—' : bytes(category.table_bytes)}
@@ -456,7 +612,7 @@ export function StorageBreakdown({ report }: { report: SystemHealth }) {
                     {expanded === category.key && expandable && (
                       <TableRow id={`storage-${category.key}`}>
                         <TableCell
-                          colSpan={5}
+                          colSpan={4}
                           className="min-w-0 max-w-0 whitespace-normal p-4 sm:p-5"
                         >
                           <div className="min-w-0 space-y-5 overflow-hidden">

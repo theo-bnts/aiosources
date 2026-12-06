@@ -14,19 +14,28 @@ import { CatalogDataControls, catalogEntitiesSummary } from '@/components/catalo
 import { useSettingsEditor } from '@/lib/settings-navigation'
 import { toggleProvider } from '@/lib/provider-state'
 import { SecretPicker } from '@/components/secret-picker'
+import { ProgressMeter, SegmentedBar, TooltipMetric } from '@/components/charts'
 import { StatisticGroup, StatisticItem } from '@/components/statistic'
+import { chartColors, groupTopSegments } from '@/lib/charts'
 import { useNotification } from '@/lib/notifications'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 
-import { api, ApiError, ConnectionError, refreshData, AUTO_REFRESH_INTERVAL } from '@/lib/api'
+import {
+  api,
+  params,
+  ApiError,
+  ConnectionError,
+  refreshData,
+  AUTO_REFRESH_INTERVAL,
+} from '@/lib/api'
 import type { RemoteCatalog } from '@/lib/catalog-types'
 import type { Items, ProviderDocument, Validation } from '@/lib/types'
 import { mergeRemoteDraft, remoteDraft, remoteJSON, validateRemoteURL } from '@/lib/remote-config'
 import type { RemoteDraft } from '@/lib/remote-config'
-import { messageText, useDate } from '@/lib/format'
+import { messageText, number, percentage, useDate } from '@/lib/format'
 import { useListViewState } from '@/lib/detail-navigation'
 import { routes } from '@/lib/routes'
 import { filesExplorerPath } from '@/lib/source-navigation'
@@ -34,7 +43,11 @@ import { ListFilters, useListFilters } from '@/components/list-filters'
 import { compareListNames } from '@/lib/list-view'
 import { FormStatus } from '@/components/form-status'
 import { CollectDialog } from '@/components/collect-dialog'
-import { SourceTorrentStats, useSourceTorrentStats } from '@/components/source-torrent-stats'
+import {
+  IdentificationLegend,
+  SourceTorrentStats,
+  useSourceTorrentStats,
+} from '@/components/source-torrent-stats'
 import { Button } from '@/components/ui/button'
 import { Disclosure } from '@/components/ui/disclosure'
 import { PageActions } from '@/components/page-actions'
@@ -81,10 +94,15 @@ function useRemotes() {
 }
 
 export function RemoteStatisticsPage() {
+  const navigate = useNavigate()
+  const [activeCardStatus, setActiveCardStatus] = useState<string | null>(null)
   const remotes = useRemotes()
   const filters = useListFilters()
   const date = useDate()
-  const items = [...(remotes.data?.items ?? [])].sort(compareListNames)
+  const items = useMemo(
+    () => [...(remotes.data?.items ?? [])].sort(compareListNames),
+    [remotes.data],
+  )
   const visible = items.filter((remote) => matchesRemoteFilters(remote, filters))
   const filtered = Boolean(filters.query || filters.selection || filters.state)
   const counts = useSourceTorrentStats(true)
@@ -97,6 +115,21 @@ export function RemoteStatisticsPage() {
     },
     { imported: 0, awaiting_import: 0 },
   )
+  const distribution = useMemo(() => {
+    const entries = items
+      .map((remote) => ({
+        id: remote.id,
+        label: remote.name || remote.id,
+        value: counts.bySource.get(remote.id)?.imported ?? 0,
+      }))
+      .filter((entry) => entry.value > 0)
+    return {
+      count: entries.length,
+      ...groupTopSegments(entries, { maxItems: 7, otherLabel: 'Other catalogs' }),
+    }
+  }, [items, counts.bySource])
+  const enabledCount = items.filter((item) => item.enabled).length
+  const syncedCount = items.filter((item) => item.has_checkpoint).length
   return (
     <div className="page">
       <ErrorNotice error={remotes.error} retry={() => void remotes.refetch()} />
@@ -107,7 +140,39 @@ export function RemoteStatisticsPage() {
         remotes.data && (
           <>
             <div className="grid gap-4 lg:grid-cols-2">
-              <StatisticGroup title="Imported data" columns={2}>
+              <StatisticGroup
+                title="Imported data"
+                columns={2}
+                footer={
+                  distribution.count >= 2 && totals.imported > 0 ? (
+                    <div className="space-y-2">
+                      <p className="text-[11px] text-muted-foreground">Catalog share</p>
+                      <SegmentedBar
+                        size="lg"
+                        tooltipSide="bottom"
+                        label="Imported torrents across remote catalogs"
+                        total={totals.imported}
+                        segments={distribution.segments.map((segment) => ({
+                          id: segment.id,
+                          label: segment.label,
+                          inlineLabel: segment.source ? segment.label : 'Other catalogs',
+                          value: segment.value,
+                          color: segment.color,
+                          detail: segment.source
+                            ? `of ${number(totals.imported)} remote torrents · Click to browse`
+                            : `of ${number(totals.imported)} remote torrents`,
+                          onClick: segment.source
+                            ? () =>
+                                navigate(
+                                  `${filesExplorerPath}?${params({ provider: segment.source!.id })}`,
+                                )
+                            : undefined,
+                        }))}
+                      />
+                    </div>
+                  ) : undefined
+                }
+              >
                 <StatisticItem
                   label="Imported torrents"
                   value={counts.data || !items.length ? totals.imported : 'Not available'}
@@ -127,11 +192,53 @@ export function RemoteStatisticsPage() {
               <StatisticGroup title="Catalogs" columns={2}>
                 <StatisticItem
                   label="Enabled"
-                  value={items.filter((item) => item.enabled).length}
+                  value={enabledCount}
+                  tooltip={
+                    items.length > 0 ? (
+                      <TooltipMetric
+                        color={chartColors.positive}
+                        label="Enabled catalogs"
+                        value={`${number(enabledCount)} / ${number(items.length)}`}
+                        share={percentage(enabledCount, items.length)}
+                      />
+                    ) : undefined
+                  }
+                  footer={
+                    items.length > 0 ? (
+                      <ProgressMeter
+                        size="xs"
+                        label="Enabled remote catalogs"
+                        value={enabledCount}
+                        total={items.length}
+                        color={chartColors.positive}
+                      />
+                    ) : undefined
+                  }
                 />
                 <StatisticItem
                   label="Synced"
-                  value={items.filter((item) => item.has_checkpoint).length}
+                  value={syncedCount}
+                  tooltip={
+                    items.length > 0 ? (
+                      <TooltipMetric
+                        color={chartColors.accent}
+                        label="Synced catalogs"
+                        value={`${number(syncedCount)} / ${number(items.length)}`}
+                        share={percentage(syncedCount, items.length)}
+                      />
+                    ) : undefined
+                  }
+                  footer={
+                    items.length > 0 ? (
+                      <ProgressMeter
+                        size="xs"
+                        label="Synced remote catalogs"
+                        value={syncedCount}
+                        total={items.length}
+                        color={chartColors.accent}
+                      />
+                    ) : undefined
+                  }
                 />
               </StatisticGroup>
             </div>
@@ -148,27 +255,37 @@ export function RemoteStatisticsPage() {
               <ResultCount total={0} label="remote catalogs" />
             )}
             {visible.length ? (
-              <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-                {visible.map((remote) => (
-                  <section
-                    key={remote.id}
-                    className="section-card"
-                    aria-label={`Remote catalog ${remote.name || remote.id}`}
-                  >
-                    <h2 className="section-title">{remote.name || remote.id}</h2>
-                    <SourceTorrentStats
-                      source={remote.name || remote.id}
-                      counts={counts.bySource.get(remote.id)}
-                      unavailable={counts.isError}
-                      totals={totals}
-                      remote
-                    />
-                    <p className="help">
-                      Last successful sync:{' '}
-                      {remote.last_synced_at ? date(remote.last_synced_at) : 'Never completed'}
-                    </p>
-                  </section>
-                ))}
+              <div className="space-y-3">
+                {visible.some((remote) => (counts.bySource.get(remote.id)?.imported ?? 0) > 0) && (
+                  <IdentificationLegend
+                    activeStatus={activeCardStatus}
+                    onActiveChange={setActiveCardStatus}
+                  />
+                )}
+                <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {visible.map((remote) => (
+                    <section
+                      key={remote.id}
+                      className="statistic-card flex h-full flex-col gap-3"
+                      aria-label={`Remote catalog ${remote.name || remote.id}`}
+                    >
+                      <h2 className="section-title">{remote.name || remote.id}</h2>
+                      <SourceTorrentStats
+                        source={remote.name || remote.id}
+                        counts={counts.bySource.get(remote.id)}
+                        unavailable={counts.isError}
+                        totals={totals}
+                        remote
+                        activeStatus={activeCardStatus}
+                        onActiveStatusChange={setActiveCardStatus}
+                      />
+                      <p className="help mt-auto">
+                        Last successful sync:{' '}
+                        {remote.last_synced_at ? date(remote.last_synced_at) : 'Never completed'}
+                      </p>
+                    </section>
+                  ))}
+                </div>
               </div>
             ) : (
               !remotes.isError && (

@@ -1,20 +1,26 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
 import type { Status } from '@/lib/aiosource-types'
+import { chartColors, identificationColors } from '@/lib/charts'
 import { identificationResults, identificationStatuses } from '@/lib/identification'
 import {
   identificationCorrespondencesPath,
   identificationResultsPath,
 } from '@/lib/metadata-navigation'
 import { routes } from '@/lib/routes'
-import { percentage, useDate } from '@/lib/format'
+import { number, percentage, useDate } from '@/lib/format'
+import { SegmentedBar, TooltipMetric, type ChartSegment } from '@/components/charts'
 import { ErrorNotice, Loading } from '@/components/common'
 import { StatisticGroup, StatisticItem } from '@/components/statistic'
 import { Badge } from '@/components/ui/badge'
 
 export function IdentificationStatistics() {
   const date = useDate()
+  const navigate = useNavigate()
+  const [activeDecision, setActiveDecision] = useState<string | null>(null)
+  const [activeEnrichment, setActiveEnrichment] = useState<string | null>(null)
   const query = useQuery({
     queryKey: ['aiosource'],
     queryFn: ({ signal }) => api<Status>('/aiosource', { signal }),
@@ -35,9 +41,41 @@ export function IdentificationStatistics() {
     status.status.unmatched +
     status.status.matching_pending
   const next = status.automation.next_identification
-  const matchedPct = total > 0 ? (status.status.matched / total) * 100 : 0
-  const reviewPct = total > 0 ? (status.status.ambiguous / total) * 100 : 0
-  const unmatchedPct = total > 0 ? (status.status.unmatched / total) * 100 : 0
+
+  const coverageSegments: ChartSegment[] = identificationStatuses.map((decision) => {
+    const count = status.status[decision === 'pending' ? 'matching_pending' : decision]
+    const label = decision === 'matched' ? 'Identified' : identificationResults[decision].label
+    return {
+      id: decision,
+      label,
+      value: count,
+      color: identificationColors[decision],
+      detail: total > 0 ? `of ${number(total)} imported torrents` : undefined,
+      onClick: () => navigate(`${identificationResultsPath}?match_status=${decision}`),
+    }
+  })
+
+  const members = status.status.correspondence_members ?? 0
+  const enriched = Math.min(status.status.correspondence_enriched ?? 0, members)
+  const notEnriched = Math.max(0, members - enriched)
+  const enrichmentSegments: ChartSegment[] = [
+    {
+      id: 'enriched',
+      label: 'Enriched torrents',
+      value: enriched,
+      color: chartColors.info,
+      detail: members > 0 ? `of ${number(members)} linked torrents` : undefined,
+      onClick: () => navigate(`${identificationCorrespondencesPath}?corr_enriched=true`),
+    },
+    {
+      id: 'not-enriched',
+      label: 'Without added languages',
+      value: notEnriched,
+      color: chartColors.neutralSoft,
+      detail: members > 0 ? `of ${number(members)} linked torrents` : undefined,
+    },
+  ]
+
   return (
     <section className="page" aria-label="Identification statistics">
       {notice}
@@ -46,40 +84,71 @@ export function IdentificationStatistics() {
         columns={5}
         footer={
           total > 0 ? (
-            <div
-              className="flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]"
-              aria-hidden="true"
-            >
-              {matchedPct > 0 && (
-                <div className="h-full bg-primary" style={{ width: `${matchedPct}%` }} />
-              )}
-              {reviewPct > 0 && (
-                <div className="h-full bg-warning/75" style={{ width: `${reviewPct}%` }} />
-              )}
-              {unmatchedPct > 0 && (
-                <div className="h-full bg-white/20" style={{ width: `${unmatchedPct}%` }} />
-              )}
-            </div>
+            <SegmentedBar
+              segments={coverageSegments}
+              total={total}
+              label="Identification coverage breakdown"
+              size="lg"
+              tooltipSide="bottom"
+              activeId={activeDecision}
+              onActiveChange={setActiveDecision}
+            />
           ) : undefined
         }
       >
         <StatisticItem label="Imported torrents" value={total} to={identificationResultsPath} />
         {identificationStatuses.map((decision) => {
           const count = status.status[decision === 'pending' ? 'matching_pending' : decision]
+          const label =
+            decision === 'matched' ? 'Identified' : identificationResults[decision].label
+          const color = identificationColors[decision]
           return (
             <StatisticItem
               key={decision}
-              label={decision === 'matched' ? 'Identified' : identificationResults[decision].label}
+              label={label}
               linkLabel={decision === 'matched' ? 'View identified torrents' : undefined}
               value={count}
-              detail={`(${percentage(count, total)})`}
+              indicator={color}
+              dimmed={activeDecision !== null && activeDecision !== decision}
+              onHighlight={
+                total > 0 && count > 0
+                  ? (active) => setActiveDecision(active ? decision : null)
+                  : undefined
+              }
+              tooltip={
+                total > 0 ? (
+                  <TooltipMetric
+                    color={color}
+                    label={label}
+                    value={number(count)}
+                    share={percentage(count, total)}
+                    detail={`of ${number(total)} imported torrents`}
+                  />
+                ) : undefined
+              }
               to={`${identificationResultsPath}?match_status=${decision}`}
             />
           )
         })}
       </StatisticGroup>
       <div className="grid gap-4 lg:grid-cols-2">
-        <StatisticGroup title="Cross-source correspondences" columns={2}>
+        <StatisticGroup
+          title="Cross-source correspondences"
+          columns={2}
+          footer={
+            members > 0 ? (
+              <SegmentedBar
+                segments={enrichmentSegments}
+                total={members}
+                label="Language enrichment across linked torrents"
+                size="sm"
+                tooltipSide="bottom"
+                activeId={activeEnrichment}
+                onActiveChange={setActiveEnrichment}
+              />
+            ) : undefined
+          }
+        >
           <StatisticItem
             label="Groups"
             value={status.status.correspondence_groups ?? 0}
@@ -88,12 +157,40 @@ export function IdentificationStatistics() {
           />
           <StatisticItem
             label="Linked torrents"
-            value={status.status.correspondence_members ?? 0}
+            value={members}
             to={identificationCorrespondencesPath}
+            tooltip={
+              total > 0 && members > 0 ? (
+                <TooltipMetric
+                  label="Linked torrents"
+                  value={number(members)}
+                  share={percentage(members, total)}
+                  detail={`of ${number(total)} imported torrents`}
+                />
+              ) : undefined
+            }
           />
           <StatisticItem
             label="Enriched torrents"
             value={status.status.correspondence_enriched ?? 0}
+            indicator={members > 0 ? chartColors.info : undefined}
+            dimmed={activeEnrichment !== null && activeEnrichment !== 'enriched'}
+            onHighlight={
+              members > 0 && enriched > 0
+                ? (active) => setActiveEnrichment(active ? 'enriched' : null)
+                : undefined
+            }
+            tooltip={
+              members > 0 ? (
+                <TooltipMetric
+                  color={chartColors.info}
+                  label="Enriched torrents"
+                  value={number(status.status.correspondence_enriched ?? 0)}
+                  share={percentage(enriched, members)}
+                  detail={`of ${number(members)} linked torrents`}
+                />
+              ) : undefined
+            }
             to={`${identificationCorrespondencesPath}?corr_enriched=true`}
             help="Torrents receiving additional audio or subtitle languages from verified cross-source peers."
           />

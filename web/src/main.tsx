@@ -1,3 +1,4 @@
+import { Tooltip } from 'radix-ui'
 import {
   ArrowLeftIcon,
   BellIcon,
@@ -632,11 +633,13 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <RootBoundary>
     <React.StrictMode>
       <IconContext.Provider value={{ weight: 'regular', size: 18 }}>
-        <QueryClientProvider client={queryClient}>
-          <NotificationProvider>
-            <RouterProvider router={router} />
-          </NotificationProvider>
-        </QueryClientProvider>
+        <Tooltip.Provider delayDuration={60} skipDelayDuration={120}>
+          <QueryClientProvider client={queryClient}>
+            <NotificationProvider>
+              <RouterProvider router={router} />
+            </NotificationProvider>
+          </QueryClientProvider>
+        </Tooltip.Provider>
       </IconContext.Provider>
     </React.StrictMode>
   </RootBoundary>,

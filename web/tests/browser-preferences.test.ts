@@ -43,6 +43,7 @@ test('accent color defaults to mist and random picks strictly from curated prese
   assert.ok(!validIDs.has('white' as never))
   assert.equal(normalizeBrowserPreferences({ accentColor: 'sand' }).accentColor, 'sky')
   for (const preset of accentPresets) {
+    assert.notEqual(preset.secondary, preset.primary)
     const picked = pickRandomAccentPreset(preset.id, () => 0.42)
     assert.ok(validIDs.has(picked.id))
     assert.notEqual(picked.id, preset.id)
