@@ -113,26 +113,56 @@ test('debrid statistics summarize shared observations without counting them as u
     }),
   )
   await page.goto('/debrid')
-  const shared = page.getByRole('region', { name: 'Shared cache', exact: true })
+  const shared = page.getByRole('region', { name: 'Reusable cache', exact: true })
   await expect(shared.locator('dd')).toHaveText(['50', '50'])
   await expect(shared.getByRole('img', { name: 'Cached: 50 (50%)', exact: true })).toBeVisible()
   await expect(shared.getByRole('img', { name: 'Not cached: 50 (50%)', exact: true })).toBeVisible()
   const accounts = page.getByRole('region', { name: 'Instance accounts', exact: true })
   await expect(accounts).toContainText('Account observations10')
+  const statistics = page.getByRole('region', { name: 'Availability checks', exact: true })
+  await expect(statistics.getByRole('heading', { level: 3 })).toHaveText(['AllDebrid', 'TorBox'])
+  const allDebrid = statistics
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'AllDebrid', exact: true }) })
+  await expect(allDebrid).toContainText('Observed checks')
+  await expect(allDebrid).toContainText('Reusable cache')
+  await expect(allDebrid).not.toContainText('account checks')
+  await expect(allDebrid).not.toContainText('Last check:')
+  const observedGroup = allDebrid.getByRole('group', {
+    name: 'AllDebrid observed checks',
+    exact: true,
+  })
+  await expect(
+    observedGroup.getByRole('img', { name: 'Cached: 3 (60%)', exact: true }),
+  ).toBeVisible()
+  await expect(
+    observedGroup.getByRole('img', { name: 'Not cached: 2 (40%)', exact: true }),
+  ).toBeVisible()
+  const reusableGroup = allDebrid.getByRole('group', {
+    name: 'AllDebrid reusable cache',
+    exact: true,
+  })
+  await expect(
+    reusableGroup.getByRole('img', { name: 'Cached: 30 (75%)', exact: true }),
+  ).toBeVisible()
+  await expect(
+    reusableGroup.getByRole('img', { name: 'Not cached: 10 (25%)', exact: true }),
+  ).toBeVisible()
   const sharedBar = await shared
-    .getByRole('group', { name: 'Shared cache ratio', exact: true })
+    .getByRole('group', { name: 'Reusable cache ratio', exact: true })
     .boundingBox()
   const statusPill = await accounts
     .getByRole('group', { name: 'Configured debrid services', exact: true })
     .locator('[data-slot="status-pill"]')
     .first()
     .boundingBox()
-  const providerBar = await page
-    .getByRole('group', { name: 'AllDebrid cache availability', exact: true })
-    .boundingBox()
+  const providerObservedBar = await observedGroup.boundingBox()
+  const providerReusableBar = await reusableGroup.boundingBox()
   expect(sharedBar).not.toBeNull()
   expect(statusPill).not.toBeNull()
-  expect(providerBar).not.toBeNull()
+  expect(providerObservedBar).not.toBeNull()
+  expect(providerReusableBar).not.toBeNull()
   expect(statusPill!.height).toBe(sharedBar!.height)
-  expect(providerBar!.height).toBe(sharedBar!.height)
+  expect(providerObservedBar!.height).toBe(sharedBar!.height)
+  expect(providerReusableBar!.height).toBe(sharedBar!.height)
 })
