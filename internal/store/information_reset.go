@@ -183,7 +183,7 @@ sync_failures=0,sync_error='',recovery_started_at=NULL,applied_through=NULL;`); 
 	}
 	if scope == "software" || scope == "metadata" {
 		if _, err = tx.Exec(ctx, `TRUNCATE aiosources.sw_source_entries,aiosources.sw_icons,aiosources.sw_catalog,aiosources.sw_aliases,aiosources.sw_external_ids;
-UPDATE aiosources.sw_sync_state SET complete=FALSE,works=0,nvd_entries=0,winget_entries=0,homebrew_entries=0,icons=0,icons_indexed=0,imported=0,position=0,filtered=0,skipped=0,phase='idle',generation=generation+1,nvd_snapshot='',nvd_snapshot_sha256='',nvd_snapshot_at=NULL,nvd_changes_through=NULL,winget_etag='',winget_synced_at=NULL,homebrew_etag='',homebrew_synced_at=NULL,icons_etag='',icons_synced_at=NULL,last_import=NULL,last_sync=NULL,needs_full_import=FALSE,recovery_reason='',retry_at=NULL,checked_at=NULL,error='' WHERE singleton`); err != nil {
+UPDATE aiosources.sw_sync_state SET complete=FALSE,works=0,nvd_entries=0,winget_entries=0,homebrew_entries=0,icons=0,icons_indexed=0,winget_icons_indexed=0,caskflow_icons_indexed=0,imported=0,position=0,filtered=0,skipped=0,phase='idle',generation=generation+1,nvd_snapshot='',nvd_snapshot_sha256='',nvd_snapshot_at=NULL,nvd_changes_through=NULL,winget_etag='',winget_synced_at=NULL,homebrew_etag='',homebrew_synced_at=NULL,icons_etag='',icons_synced_at=NULL,winget_icons_etag='',winget_icons_synced_at=NULL,caskflow_icons_etag='',caskflow_icons_synced_at=NULL,last_import=NULL,last_sync=NULL,needs_full_import=FALSE,recovery_reason='',retry_at=NULL,checked_at=NULL,error='' WHERE singleton`); err != nil {
 			return databaseError("reset software information", err)
 		}
 	}

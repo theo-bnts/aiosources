@@ -92,7 +92,7 @@ export function SoftwareImportFilters({
         <div className="switch-row">
           <Label
             htmlFor="software_include_icons"
-            help="Imports lightweight metadata from selfh.st/icons (CC BY 4.0). Remote PNG icons stay external and are never downloaded or stored on disk."
+            help="Imports lightweight icon metadata from Microsoft WinGet (MIT) and CaskFlow (MIT). Remote icons stay external and are never downloaded or stored on disk."
           >
             Include software icons index
           </Label>

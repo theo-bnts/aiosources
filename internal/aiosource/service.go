@@ -40,8 +40,10 @@ type Service struct {
 	SoftwareNVDDumpURL        string
 	SoftwareNVDAPIBase        string
 	SoftwareWinGetURL         string
+	SoftwareWinGetIndexURL    string
+	SoftwareWinGetCacheBase   string
 	SoftwareHomebrewURL       string
-	SoftwareIconsURL          string
+	SoftwareCaskFlowIconsURL  string
 	softwareRunning           bool
 	softwareCancel            context.CancelFunc
 	softwareDone              <-chan struct{}

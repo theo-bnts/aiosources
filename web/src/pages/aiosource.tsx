@@ -593,7 +593,7 @@ export default function AIOSourcePage({
               section === 'games'
                 ? 'IGDB supplies game titles, platforms and cover references. Use a confidential Twitch application; no OAuth redirect or browser sign-in is required. Images stay remote.'
                 : section === 'software'
-                  ? 'Software combines local bulk catalogs from NIST NVD CPE 2.0 (US Gov Public Domain), Microsoft WinGet (MIT) and Homebrew Cask (BSD-2-Clause), plus optional remote icon metadata from selfh.st/icons (CC BY 4.0). No external requests are made per torrent or per search. Adding an optional free NVD API key accelerates incremental NVD updates from 5 to 50 requests per 30 seconds.'
+                  ? 'Software combines local bulk catalogs from NIST NVD CPE 2.0 (US Gov Public Domain), Microsoft WinGet (MIT) and Homebrew Cask (BSD-2-Clause), plus optional remote icon metadata from Microsoft WinGet and CaskFlow (MIT). No external requests are made per torrent or per search. Adding an optional free NVD API key accelerates incremental NVD updates from 5 to 50 requests per 30 seconds.'
                   : section === 'books'
                     ? 'Open Library supplies book and audiobook information without an API key. The first import can take hours; later updates follow recent changes. Cover images stay remote.'
                     : section === 'music'
@@ -776,7 +776,7 @@ export default function AIOSourcePage({
                     15,
                     1440,
                     automaticScope,
-                    'Checks NVD CPE incremental changes, WinGet, Homebrew Cask and selfh.st/icons on this interval (default 360 minutes). Conditional requests skip unchanged bulk feeds.',
+                    'Checks NVD CPE incremental changes, WinGet, Homebrew Cask and remote icon indexes (WinGet and CaskFlow) on this interval (default 360 minutes). Conditional requests skip unchanged bulk feeds.',
                   )}
                 {section === 'books' &&
                   number(
@@ -912,7 +912,7 @@ export default function AIOSourcePage({
           {section === 'software' && (
             <ConfirmAction
               title="Reset software information?"
-              description="Information updates and identification will be stopped first. NVD CPE, WinGet, Homebrew Cask and selfh.st icon metadata, related automatic and manual identifications, availability observations and software operation history will be removed. Source records, video, game, music and book information, settings and files in your debrid accounts are retained. Automatic software updates can import the catalog again."
+              description="Information updates and identification will be stopped first. NVD CPE, WinGet, Homebrew Cask, and WinGet and CaskFlow icon metadata, related automatic and manual identifications, availability observations and software operation history will be removed. Source records, video, game, music and book information, settings and files in your debrid accounts are retained. Automatic software updates can import the catalog again."
               label="Reset software information"
               variant="destructive"
               action={() => action.mutateAsync('reset-software')}

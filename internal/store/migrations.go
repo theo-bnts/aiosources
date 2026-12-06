@@ -72,6 +72,7 @@ var migrations = []struct {
 	{114, trackerSeedersSchema},
 	{115, collectionStateSchema},
 	{116, stremioDefaultsSchema},
+	{117, softwareIconsSchema},
 }
 
 // Older workers could advance the visible MusicBrainz snapshot before the
