@@ -6,7 +6,7 @@ test('navigation waits for an explicit save to finish without offering to discar
   page,
 }) => {
   await page.goto('/import-settings')
-  await openDisclosure(page, 'Import execution')
+  await openDisclosure(page, 'Concurrency')
   const workers = page.getByLabel('Simultaneous imports', { exact: true })
   await workers.fill('2')
   let release!: () => void
@@ -107,7 +107,7 @@ test('unsaved forms survive navigation, browser Back and reload until explicitly
   const beforeSettings = await page.evaluate(() => history.state.idx)
   await page.getByRole('tab', { name: 'Settings', exact: true }).click()
   await expect.poll(() => page.evaluate(() => history.state.idx)).toBe(beforeSettings + 1)
-  await openDisclosure(page, 'Import execution')
+  await openDisclosure(page, 'Concurrency')
   const workers = page.getByLabel('Simultaneous imports', { exact: true })
   await workers.fill('7')
   await page.evaluate(() => history.back())
@@ -140,10 +140,11 @@ test('unsaved forms survive navigation, browser Back and reload until explicitly
     .getByRole('link', { name: 'Torrents', exact: true })
     .click()
   await page.getByRole('tab', { name: 'Settings', exact: true }).click()
-  await openDisclosure(page, 'Import execution')
+  await openDisclosure(page, 'Concurrency')
   await expect(workers).toHaveValue(String(persisted.settings.workers))
-  // Each group inside Import execution owns its save without nested disclosures.
-  await expect(page.locator('#import-execution-settings details')).toHaveCount(0)
+  // Each import execution group is its own sibling disclosure with its own Save.
+  await expect(page.locator('main details details')).toHaveCount(0)
+  await openDisclosure(page, 'Quota handling')
   const retries = page.getByLabel('Automatic retries after HTTP 429', { exact: true })
   await retries.fill('11')
   await expect(retries).toBeVisible()

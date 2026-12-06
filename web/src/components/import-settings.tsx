@@ -1,15 +1,15 @@
 import { ArrowClockwiseIcon, PencilSimpleIcon, FloppyDiskIcon } from '@phosphor-icons/react'
-import { InfoTip } from '@/components/ui/info-tip'
+import { useEffect, useRef, useState } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { importNumberFields as numberFields } from '@/lib/import-settings-definitions'
 import { Switch } from '@/components/ui/switch'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
-import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, ApiError, commitRevisionQueryData, isRevisionConflict, queryClient } from '@/lib/api'
 import { isWholeNumberString } from '@/lib/format'
 import type { CollectionOverview, CollectionSettings } from '@/lib/collection-types'
 import { ErrorNotice, Loading } from '@/components/common'
 import { Button } from '@/components/ui/button'
+import { Disclosure } from '@/components/ui/disclosure'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { FormStatus } from '@/components/form-status'
@@ -66,11 +66,32 @@ function blockSettings(scope: Scope, draft: Draft): CollectionSettings {
   return result
 }
 
-export function ImportSettingsPanel({ active }: { active: boolean }) {
+export function ImportSettingsSections({ legacyBookmark }: { legacyBookmark: boolean }) {
+  const firstSection = useRef<HTMLDetailsElement>(null)
+  const [openScopes, setOpenScopes] = useState<Partial<Record<Scope, boolean>>>({})
+  const [visitedScopes, setVisitedScopes] = useState<Partial<Record<Scope, boolean>>>({})
+  const anyOpen = scopes.some((scope) => openScopes[scope])
+
+  useEffect(() => {
+    // Older bookmarks still lead to the import controls. Ordinary visits and
+    // field-level settings-search links start with every optional section closed.
+    if (legacyBookmark) {
+      setOpenScopes((current) => ({ ...current, concurrency: true }))
+      setVisitedScopes((current) => ({ ...current, concurrency: true }))
+      firstSection.current?.scrollIntoView({ block: 'start' })
+      firstSection.current?.querySelector('summary')?.focus({ preventScroll: true })
+    }
+  }, [legacyBookmark])
+
+  function setScopeOpen(scope: Scope, next: boolean) {
+    setOpenScopes((current) => ({ ...current, [scope]: next }))
+    if (next) setVisitedScopes((current) => ({ ...current, [scope]: true }))
+  }
+
   const queryKey = ['collection-settings']
   const overview = useQuery({
     queryKey,
-    enabled: active,
+    enabled: anyOpen,
     queryFn: ({ signal }) => api<CollectionOverview>('/settings/collections', { signal }),
   })
   const [drafts, setDrafts] = useState<Partial<Record<Scope, Draft>>>({})
@@ -132,202 +153,227 @@ export function ImportSettingsPanel({ active }: { active: boolean }) {
   }
 
   return (
-    <section className="divide-y divide-white/[0.06]" aria-label="Import execution">
-      <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />
-      {overview.isPending ? (
-        <Loading label="Loading import settings" />
-      ) : (
-        data &&
-        scopes.map((scope) => {
-          const group = groups[scope]
-          const draft = drafts[scope]
-          const values = draft?.values ?? formValues(data.settings)
-          const dirty = changed(scope, draft)
-          const error = feedback[scope]?.error
-          const rejected = error instanceof ApiError && error.status === 409
-          const conflict = Boolean(
-            draft && isRevisionConflict(draft.base.revision, data.settings.revision, error),
-          )
-          const latestAvailable = Boolean(draft && data.settings.revision > draft.base.revision)
-          const errors: Partial<Record<NumberField, string>> = {}
+    <>
+      {scopes.map((scope) => {
+        const group = groups[scope]
+        const open = Boolean(openScopes[scope])
+        const mounted = Boolean(visitedScopes[scope] || open)
+        const draft = drafts[scope]
+        const values = data ? (draft?.values ?? formValues(data.settings)) : undefined
+        const dirty = changed(scope, draft)
+        const error = feedback[scope]?.error
+        const rejected = error instanceof ApiError && error.status === 409
+        const conflict = Boolean(
+          data && draft && isRevisionConflict(draft.base.revision, data.settings.revision, error),
+        )
+        const latestAvailable = Boolean(
+          data && draft && data.settings.revision > draft.base.revision,
+        )
+        const errors: Partial<Record<NumberField, string>> = {}
+        if (values) {
           for (const key of numberKeys) {
             if (!(group.keys as readonly string[]).includes(key)) continue
             const field = numberFields[key]
             if (!isWholeNumberString(values[key], field.min, field.max))
               errors[key] = `Enter a whole number from ${field.min} to ${field.max}.`
           }
-          const invalid = Object.keys(errors).length > 0
-          function numberInput(key: NumberField) {
-            const field = numberFields[key]
-            const id = `collection-${key}`
-            return (
-              <div className="field" key={key}>
-                <Label htmlFor={id} help={field.help}>
-                  {field.label}
-                </Label>
-                <Input
-                  id={id}
-                  name={key}
-                  type="number"
-                  min={field.min}
-                  max={field.max}
-                  step={1}
-                  required
-                  value={values[key]}
-                  disabled={save.isPending}
-                  aria-invalid={Boolean(errors[key])}
-                  aria-describedby={errors[key] ? `${id}-error` : undefined}
-                  onChange={(event) => change(scope, { [key]: event.target.value })}
-                />
-                {errors[key] && (
-                  <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
-                    {errors[key]}
-                  </p>
-                )}
-              </div>
-            )
-          }
+        }
+        const invalid = Object.keys(errors).length > 0
+        function numberInput(key: NumberField) {
+          const field = numberFields[key]
+          const id = `collection-${key}`
           return (
-            <form
-              key={scope}
-              aria-label={group.title}
-              className="space-y-4 py-5 first:pt-0 last:pb-0"
-              noValidate
-              onSubmit={(event) => {
-                event.preventDefault()
-                if (draft && dirty && !save.isPending && !conflict && !invalid)
-                  save.mutate({ scope, value: blockSettings(scope, draft) })
-              }}
-            >
-              <div className="flex items-center gap-1.5">
-                <h3 className="text-sm font-medium">{group.title}</h3>
-                {group.help && <InfoTip label={group.title}>{group.help}</InfoTip>}
-              </div>
-              {scope === 'recovery' ? (
-                <div className="switch-row">
-                  <Label
-                    htmlFor="collection-auto-resume"
-                    help="Resume from the last committed checkpoint after a process or connection failure. Manual pauses, quota holds, cancellations and configuration failures still require attention. When disabled, interrupted imports remain paused for manual resume."
-                  >
-                    Automatically resume interrupted imports
-                  </Label>
-                  <Switch
-                    id="collection-auto-resume"
-                    checked={values.auto_resume_interrupted}
-                    disabled={save.isPending}
-                    onCheckedChange={(value) => change(scope, { auto_resume_interrupted: value })}
-                  />
-                </div>
-              ) : (
-                <div className="form-grid">
-                  {numberKeys
-                    .filter((key) => (group.keys as readonly string[]).includes(key))
-                    .map(numberInput)}
-                  {scope === 'progress' && (
-                    <div className="field">
-                      <Label
-                        htmlFor="collection-no-progress-action"
-                        help="Send one warning per streak. New source IDs reset the streak. A pause requires manual resume, which grants a fresh allowance without forgetting seen IDs. A completed traversal is not paused. This action has no effect when the threshold is 0."
-                      >
-                        At the no-progress threshold
-                      </Label>
-                      <select
-                        id="collection-no-progress-action"
-                        name="no_progress_action"
-                        className="native-select w-full"
-                        value={values.no_progress_action}
-                        disabled={save.isPending}
-                        onChange={(event) =>
-                          change(scope, {
-                            no_progress_action: event.target
-                              .value as CollectionSettings['no_progress_action'],
-                          })
-                        }
-                      >
-                        <option value="warn">Warn and continue</option>
-                        <option value="pause">Warn and pause</option>
-                      </select>
-                    </div>
-                  )}
-                </div>
+            <div className="field" key={key}>
+              <Label htmlFor={id} help={field.help}>
+                {field.label}
+              </Label>
+              <Input
+                id={id}
+                name={key}
+                type="number"
+                min={field.min}
+                max={field.max}
+                step={1}
+                required
+                placeholder={String(field.defaultValue)}
+                value={values![key]}
+                disabled={save.isPending}
+                aria-invalid={Boolean(errors[key])}
+                aria-describedby={errors[key] ? `${id}-error` : undefined}
+                onChange={(event) => change(scope, { [key]: event.target.value })}
+              />
+              {errors[key] && (
+                <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+                  {errors[key]}
+                </p>
               )}
-              {conflict && (
-                <div className="notice notice-warning space-y-3" role="alert">
-                  <p>
-                    These settings changed while you were editing. Your unsaved draft is preserved.
-                    {latestAvailable
-                      ? ' Choose whether to use the saved values or keep your edits to this block. Other blocks are preserved.'
-                      : ' Refresh the saved settings before choosing how to continue.'}
-                  </p>
-                  <div className="toolbar">
-                    {latestAvailable ? (
-                      <>
-                        <Button
-                          type="button"
-                          variant="warning"
-                          disabled={save.isPending}
-                          onClick={() => {
-                            setDrafts((current) => {
-                              const next = { ...current }
-                              delete next[scope]
-                              return next
-                            })
-                            setFeedback((current) => ({ ...current, [scope]: undefined }))
-                          }}
-                        >
-                          <ArrowClockwiseIcon aria-hidden="true" />
-                          Use saved values
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          disabled={save.isPending}
-                          onClick={() => {
-                            setDrafts((current) => {
-                              const next = { ...current }
-                              const nextDraft = { values, base: data.settings }
-                              if (!changed(scope, nextDraft)) delete next[scope]
-                              else next[scope] = nextDraft
-                              return next
-                            })
-                            setFeedback((current) => ({ ...current, [scope]: undefined }))
-                          }}
-                        >
-                          <PencilSimpleIcon aria-hidden="true" />
-                          Keep my draft
-                        </Button>
-                      </>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={overview.isFetching}
-                        onClick={() => void overview.refetch()}
-                      >
-                        <ArrowClockwiseIcon aria-hidden="true" />
-                        {overview.isFetching ? 'Loading…' : 'Load latest settings'}
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              )}
-              {!rejected && <ErrorNotice error={error} />}
-              <div className="flex flex-wrap items-center gap-4">
-                <Button type="submit" disabled={!dirty || invalid || save.isPending || conflict}>
-                  <FloppyDiskIcon aria-hidden="true" />
-                  {save.isPending && save.variables.scope === scope ? 'Saving…' : 'Save'}
-                </Button>
-                <FormStatus
-                  dirty={dirty}
-                  saving={save.isPending && save.variables.scope === scope}
-                  saved={feedback[scope]?.saved}
-                  message={invalid ? 'Correct the highlighted values before saving.' : undefined}
-                />
-              </div>
-            </form>
+            </div>
           )
-        })
-      )}
-    </section>
+        }
+        return (
+          <Disclosure
+            key={scope}
+            id={`import-execution-${scope}`}
+            ref={scope === 'concurrency' ? firstSection : undefined}
+            title={group.title}
+            help={group.help}
+            open={open}
+            onOpenChange={(next) => setScopeOpen(scope, next)}
+          >
+            {mounted && (
+              // Folding hides the form without discarding its draft or pending save.
+              <>
+                <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />
+                {overview.isPending
+                  ? open && <Loading label={`Loading ${group.title.toLowerCase()}`} />
+                  : data &&
+                    values && (
+                      <form
+                        aria-label={group.title}
+                        className="space-y-5"
+                        noValidate
+                        onSubmit={(event) => {
+                          event.preventDefault()
+                          if (draft && dirty && !save.isPending && !conflict && !invalid)
+                            save.mutate({ scope, value: blockSettings(scope, draft) })
+                        }}
+                      >
+                        {scope === 'recovery' ? (
+                          <div className="switch-row">
+                            <Label
+                              htmlFor="collection-auto-resume"
+                              help="Resume from the last committed checkpoint after a process or connection failure. Manual pauses, quota holds, cancellations and configuration failures still require attention. When disabled, interrupted imports remain paused for manual resume."
+                            >
+                              Automatically resume interrupted imports
+                            </Label>
+                            <Switch
+                              id="collection-auto-resume"
+                              checked={values.auto_resume_interrupted}
+                              disabled={save.isPending}
+                              onCheckedChange={(value) =>
+                                change(scope, { auto_resume_interrupted: value })
+                              }
+                            />
+                          </div>
+                        ) : (
+                          <div className="form-grid">
+                            {numberKeys
+                              .filter((key) => (group.keys as readonly string[]).includes(key))
+                              .map(numberInput)}
+                            {scope === 'progress' && (
+                              <div className="field">
+                                <Label
+                                  htmlFor="collection-no-progress-action"
+                                  help="Send one warning per streak. New source IDs reset the streak. A pause requires manual resume, which grants a fresh allowance without forgetting seen IDs. A completed traversal is not paused. This action has no effect when the threshold is 0."
+                                >
+                                  At the no-progress threshold
+                                </Label>
+                                <select
+                                  id="collection-no-progress-action"
+                                  name="no_progress_action"
+                                  className="native-select w-full"
+                                  value={values.no_progress_action}
+                                  disabled={save.isPending}
+                                  onChange={(event) =>
+                                    change(scope, {
+                                      no_progress_action: event.target
+                                        .value as CollectionSettings['no_progress_action'],
+                                    })
+                                  }
+                                >
+                                  <option value="warn">Warn and continue</option>
+                                  <option value="pause">Warn and pause</option>
+                                </select>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        {conflict && (
+                          <div className="notice notice-warning space-y-3" role="alert">
+                            <p>
+                              These settings changed while you were editing. Your unsaved draft is
+                              preserved.
+                              {latestAvailable
+                                ? ' Choose whether to use the saved values or keep your edits to this block. Other blocks are preserved.'
+                                : ' Refresh the saved settings before choosing how to continue.'}
+                            </p>
+                            <div className="toolbar">
+                              {latestAvailable ? (
+                                <>
+                                  <Button
+                                    type="button"
+                                    variant="warning"
+                                    disabled={save.isPending}
+                                    onClick={() => {
+                                      setDrafts((current) => {
+                                        const next = { ...current }
+                                        delete next[scope]
+                                        return next
+                                      })
+                                      setFeedback((current) => ({ ...current, [scope]: undefined }))
+                                    }}
+                                  >
+                                    <ArrowClockwiseIcon aria-hidden="true" />
+                                    Use saved values
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={save.isPending}
+                                    onClick={() => {
+                                      setDrafts((current) => {
+                                        const next = { ...current }
+                                        const nextDraft = { values, base: data.settings }
+                                        if (!changed(scope, nextDraft)) delete next[scope]
+                                        else next[scope] = nextDraft
+                                        return next
+                                      })
+                                      setFeedback((current) => ({ ...current, [scope]: undefined }))
+                                    }}
+                                  >
+                                    <PencilSimpleIcon aria-hidden="true" />
+                                    Keep my draft
+                                  </Button>
+                                </>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  disabled={overview.isFetching}
+                                  onClick={() => void overview.refetch()}
+                                >
+                                  <ArrowClockwiseIcon aria-hidden="true" />
+                                  {overview.isFetching ? 'Loading…' : 'Load latest settings'}
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                        {!rejected && <ErrorNotice error={error} />}
+                        <div className="flex flex-wrap items-center gap-4">
+                          <Button
+                            type="submit"
+                            disabled={!dirty || invalid || save.isPending || conflict}
+                          >
+                            <FloppyDiskIcon aria-hidden="true" />
+                            {save.isPending && save.variables.scope === scope ? 'Saving…' : 'Save'}
+                          </Button>
+                          <FormStatus
+                            dirty={dirty}
+                            saving={save.isPending && save.variables.scope === scope}
+                            saved={feedback[scope]?.saved}
+                            message={
+                              invalid ? 'Correct the highlighted values before saving.' : undefined
+                            }
+                          />
+                        </div>
+                      </form>
+                    )}
+              </>
+            )}
+          </Disclosure>
+        )
+      })}
+    </>
   )
 }

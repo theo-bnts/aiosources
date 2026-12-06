@@ -82,10 +82,12 @@ test('visitor announce fields are opt-in, use source names and clear personal in
       0,
     )
     await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
-    await expect(visitor.locator('summary', { hasText: 'Private source playback' })).toBeVisible()
+    await expect(
+      visitor.getByRole('heading', { name: 'Private source playback', exact: true }),
+    ).toBeVisible()
+    await expect(visitor.locator('summary', { hasText: 'Private source playback' })).toHaveCount(0)
     const announce = visitor.getByLabel('Example Library announce URL', { exact: true })
-    await expect(announce).not.toBeVisible()
-    await visitor.locator('summary', { hasText: 'Private source playback' }).click()
+    await expect(announce).toBeVisible()
     await expect(announce).toHaveAttribute('type', 'password')
     await expect(announce).toHaveAttribute('autocomplete', 'off')
     await visitor.getByLabel('TorBox API key', { exact: true }).fill('synthetic-visitor-key')

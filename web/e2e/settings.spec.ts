@@ -13,12 +13,13 @@ test('the full import concurrency range persists without local-capacity warnings
   page,
 }) => {
   await page.goto('/import-settings')
-  await openDisclosure(page, 'Import execution')
+  await openDisclosure(page, 'Concurrency')
   const form = page.getByRole('form', { name: 'Concurrency', exact: true })
   const workers = form.getByLabel('Simultaneous imports', { exact: true })
   const save = form.getByRole('button', { name: 'Save', exact: true })
   await expect(workers).toHaveAttribute('min', '1')
   await expect(workers).toHaveAttribute('max', '32')
+  await expect(workers).toHaveAttribute('placeholder', '5')
   const initial = await (await page.request.get('/api/settings/collections')).json()
   expect(initial.capacity).toBe(32)
   for (const value of ['5', '32', '1']) {
@@ -38,7 +39,7 @@ test('the full import concurrency range persists without local-capacity warnings
     expect((await savedSettings(page)).workers).toBe(Number(value))
   }
   await page.reload()
-  await openDisclosure(page, 'Import execution')
+  await openDisclosure(page, 'Concurrency')
   await expect(workers).toHaveValue('1')
   for (const value of ['0', '33', '1.5']) {
     await workers.fill(value)
@@ -58,14 +59,14 @@ test('advanced import controls load on demand and folding preserves drafts and n
       requests.push(request.method())
   })
   await page.goto('/providers/settings')
-  const section = page.locator('#import-execution-settings')
+  const section = page.locator('#import-execution-concurrency')
   const toggle = section.locator(':scope > summary')
   const form = section.getByRole('form', { name: 'Concurrency', exact: true })
   await expect(section).not.toHaveAttribute('open', '')
   await expect(form).toHaveCount(0)
   expect(requests).toEqual([])
   await toggle.click()
-  await openDisclosure(page, 'Import execution')
+  await openDisclosure(page, 'Concurrency')
   const workers = form.getByLabel('Simultaneous imports', { exact: true })
   await expect(workers).toHaveValue(String(original.workers))
   const changed = original.workers === 7 ? '6' : '7'
@@ -87,10 +88,10 @@ test('advanced import controls load on demand and folding preserves drafts and n
   await toggle.click()
   await expect(section).toHaveAttribute('open', '')
   expect(new URL(page.url()).searchParams.has('settings')).toBe(false)
-  await openDisclosure(page, 'Import execution')
+  await openDisclosure(page, 'Concurrency')
   await expect(workers).toHaveValue(changed)
   await page.goto('/import-settings?q=Original')
-  await openDisclosure(page, 'Import execution')
+  await openDisclosure(page, 'Concurrency')
   await expect(workers).toHaveValue(changed)
   await expect(page).toHaveURL(
     (url) =>
@@ -116,13 +117,15 @@ test('moved import settings preserve validation, persisted policies and concurre
 }) => {
   const original = await savedSettings(page)
   await page.goto('/import-settings')
-  await openDisclosure(page, 'Import execution')
+  await openDisclosure(page, 'Concurrency')
+  await openDisclosure(page, 'Quota handling')
+  await openDisclosure(page, 'Useful progress')
   const form = page.getByRole('form', { name: 'Concurrency', exact: true })
   const workers = form.getByLabel('Simultaneous imports', { exact: true })
   const progressForm = page.getByRole('form', { name: 'Useful progress', exact: true })
   const progress = progressForm.getByLabel('Responses without new source IDs', { exact: true })
   let save = form.getByRole('button', { name: 'Save', exact: true })
-  await expect(page.locator('#import-execution-settings details')).toHaveCount(0)
+  await expect(page.locator('#import-execution-concurrency details')).toHaveCount(0)
   await expect(
     form.getByLabel('Automatically resume technically interrupted runs', { exact: true }),
   ).toHaveCount(0)
@@ -168,7 +171,8 @@ test('moved import settings preserve validation, persisted policies and concurre
   })
   expect(updated.revision).toBeGreaterThan(original.revision)
   await page.reload()
-  await openDisclosure(page, 'Import execution')
+  await openDisclosure(page, 'Concurrency')
+  await openDisclosure(page, 'Useful progress')
   await expect(workers).toHaveValue('3')
   await expect(progress).toHaveValue('7')
   await expect(page.getByLabel('Display timezone', { exact: true })).toHaveCount(0)

@@ -80,16 +80,16 @@ export default function IncomingNetworkPage() {
       ) : (
         current &&
         value && (
-          <form
-            className="space-y-5"
-            aria-label="Incoming proxy settings"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (dirty && draft && !conflict && !save.isPending)
-                save.mutate({ ...draft.base, incoming: value })
-            }}
-          >
-            <section className="section-card" aria-label="Trusted proxy">
+          <section className="section-card" aria-label="Trusted proxy">
+            <form
+              className="space-y-5"
+              aria-label="Incoming proxy settings"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (dirty && draft && !conflict && !save.isPending)
+                  save.mutate({ ...draft.base, incoming: value })
+              }}
+            >
               <h2 className="section-title">Trusted proxy</h2>
               <div className="switch-row">
                 <Label
@@ -115,7 +115,7 @@ export default function IncomingNetworkPage() {
                     maxLength={128}
                     value={current.ip_header}
                     disabled={save.isPending}
-                    placeholder="CF-Connecting-IP"
+                    placeholder="X-Forwarded-For"
                     onChange={(event) => {
                       const ip_header = event.target.value
                       const common = ip_header.toLowerCase()
@@ -196,22 +196,22 @@ export default function IncomingNetworkPage() {
                   )}
                 </div>
               </div>
-            </section>
-            <RevisionFormFooter
-              conflict={conflict}
-              conflictMessage="Network settings changed. Your draft is preserved; discard it to load the saved settings."
-              reloadLabel="Discard changes and reload"
-              reloadInToolbar
-              onReload={() => {
-                setDraft(null)
-                save.reset()
-              }}
-              error={save.error}
-              dirty={dirty}
-              saving={save.isPending}
-              saved={save.isSuccess}
-            />
-          </form>
+              <RevisionFormFooter
+                conflict={conflict}
+                conflictMessage="Network settings changed. Your draft is preserved; discard it to load the saved settings."
+                reloadLabel="Discard changes and reload"
+                reloadInToolbar
+                onReload={() => {
+                  setDraft(null)
+                  save.reset()
+                }}
+                error={save.error}
+                dirty={dirty}
+                saving={save.isPending}
+                saved={save.isSuccess}
+              />
+            </form>
+          </section>
         )
       )}
       <SettingsSections>

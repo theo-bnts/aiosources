@@ -27,21 +27,21 @@ test('source setting sections save independently and folding preserves both draf
   page,
 }) => {
   const initial = await (await page.request.get('/api/settings/collections')).json()
-  await openDisclosure(page, 'Import execution')
+  await openDisclosure(page, 'Concurrency')
   const imports = page.getByRole('form', { name: 'Concurrency', exact: true })
   await imports.getByLabel('Simultaneous imports', { exact: true }).fill('7')
   await openDisclosure(page, 'Temporary source errors')
   const retries = page.getByRole('form', { name: 'Temporary source errors', exact: true })
   const delay = retries.getByLabel('Initial source retry delay (seconds)', { exact: true })
   await delay.fill('3')
-  await page.locator('summary', { hasText: /^Import execution$/ }).click()
+  await page.locator('summary', { hasText: /^Concurrency$/ }).click()
   await expect(imports).toBeHidden()
   await retries.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(retries.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   expect((await (await page.request.get('/api/settings/collections')).json()).settings).toEqual(
     initial.settings,
   )
-  await openDisclosure(page, 'Import execution')
+  await openDisclosure(page, 'Concurrency')
   await expect(imports.getByLabel('Simultaneous imports', { exact: true })).toHaveValue('7')
   await imports.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(imports.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()

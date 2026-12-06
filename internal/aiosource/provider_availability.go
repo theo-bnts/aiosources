@@ -133,6 +133,10 @@ func (p *ProviderHTTP) Check(ctx context.Context, service, key string, hashes []
 }
 
 func (s *Service) checkPublicService(ctx context.Context, service, key, resource string, hashes []string) (observed []model.AIOAvailability, checkErr error) {
+	return s.checkPublicServiceSince(ctx, service, key, resource, hashes, time.Time{})
+}
+
+func (s *Service) checkPublicServiceSince(ctx context.Context, service, key, resource string, hashes []string, freshAfter time.Time) (observed []model.AIOAvailability, checkErr error) {
 	if !model.IsDebridService(service) {
 		return nil, model.ErrInvalid
 	}
@@ -174,7 +178,11 @@ func (s *Service) checkPublicService(ctx context.Context, service, key, resource
 	if err != nil {
 		return nil, err
 	}
-	previous, err := s.DB.SharedAvailability(ctx, service, hashes, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
+	after := freshAfter
+	if after.IsZero() {
+		after = time.Now().Add(-time.Duration(c.CacheMinutes) * time.Minute)
+	}
+	previous, err := s.DB.SharedAvailability(ctx, service, hashes, after)
 	if err != nil {
 		return nil, err
 	}

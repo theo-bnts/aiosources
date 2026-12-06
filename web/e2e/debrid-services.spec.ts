@@ -127,9 +127,8 @@ test('six configured services stay alphabetic in settings, statistics, Stremio, 
     )
   }
   await page.goto('/network/outgoing/routing')
-  const routing = page
-    .locator('section')
-    .filter({ has: page.getByRole('heading', { name: 'Debrid', exact: true, level: 2 }) })
+  await openDisclosure(page, 'Debrid')
+  const routing = page.getByRole('form', { name: 'Debrid', exact: true })
   await expect(routing.locator('label[for^="network-debrid:"]')).toHaveText(
     debridProviders.map((p) => p.name),
   )

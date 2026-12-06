@@ -18,10 +18,12 @@ import {
 } from '@/components/ui/dialog'
 
 export function AboutDialogTrigger({
+  active = false,
   onClick,
   className,
   ref,
 }: {
+  active?: boolean
   onClick?: () => void
   className?: string
   ref?: RefObject<HTMLButtonElement | null>
@@ -32,7 +34,9 @@ export function AboutDialogTrigger({
       variant="outline"
       size="icon"
       onClick={onClick}
-      className={`rounded-2xl bg-black/25 hover:bg-white/10 ${className ?? ''}`}
+      data-active={active ? 'true' : undefined}
+      aria-expanded={active}
+      className={`rounded-2xl ${active ? 'bg-primary/13 text-primary hover:bg-primary/20 hover:text-primary' : 'bg-black/25 hover:bg-white/10'} ${className ?? ''}`}
       aria-label="About AIOSources"
       title="About AIOSources"
     >

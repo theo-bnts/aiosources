@@ -70,7 +70,7 @@ export function IdentitySettings({ sourceID }: { sourceID?: string }) {
       />
       <SourceHTMLCompatibility />
       <OptionalSection title="Definition format">
-        <JSONField path={['version']} label="Definition version" integer />
+        <JSONField path={['version']} label="Definition version" integer placeholder="1" />
       </OptionalSection>
     </FieldSection>
   )
@@ -120,10 +120,12 @@ function AuthenticationSettings({ other = false }: { other?: boolean }) {
       help="API keys require header or query. Keep other placement settings only when required by your source."
     />
   )
+  const placementValue = document.getIn(['auth', 'in'])
   const name = (
     <TextField
       path={['auth', 'name']}
       label="Credential parameter name"
+      placeholder={type === 'header' || placementValue === 'header' ? 'X-API-Key' : 'apikey'}
       help="Parameter or header name expected by this source."
     />
   )
@@ -131,7 +133,6 @@ function AuthenticationSettings({ other = false }: { other?: boolean }) {
   const incompatible = fields
     .filter((field) => !field.active && document.getIn(['auth', field.key]))
     .map((field) => field.key)
-  const placementValue = document.getIn(['auth', 'in'])
   if (
     placementValue &&
     (type === 'none' || type === 'basic' || (type !== 'api_key' && placementValue !== type))
@@ -259,6 +260,7 @@ export function ConnectionSettings() {
             <JSONField
               path={['http', 'body']}
               label={html ? 'Form values · JSON object' : 'Request body · JSON'}
+              placeholder={html ? '{"search": "", "sort": "newest"}' : '{"query": ""}'}
               help={
                 html
                   ? 'Form field names and values, for example {"search": "", "sort": "newest"}. Sent as an HTML form, not JSON.'
@@ -293,7 +295,11 @@ export function ConnectionSettings() {
               help="Use separate requests when the source limits each category independently."
             />
           </FieldGrid>
-          <TextField path={['search', 'query']} label="Search query" />
+          <TextField
+            path={['search', 'query']}
+            label="Search query"
+            placeholder="Leave empty for all releases"
+          />
           <TorznabCategoryPicker
             fallback={
               <ArrayField
@@ -302,7 +308,14 @@ export function ConnectionSettings() {
                 initial={0}
                 help="Numeric category identifiers, especially for Torznab."
               >
-                {(path, index) => <JSONField path={path} label={`Category ${index + 1}`} integer />}
+                {(path, index) => (
+                  <JSONField
+                    path={path}
+                    label={`Category ${index + 1}`}
+                    integer
+                    placeholder="2000"
+                  />
+                )}
               </ArrayField>
             }
           />
@@ -314,6 +327,7 @@ export function ConnectionSettings() {
           <StringArrayField
             path={['http', 'listing_paths']}
             label="Additional listing paths"
+            placeholder="/catalog/audio"
             help="Paths on the same source, such as /catalog/audio. Imported after Source URL with the same fields and request settings. Each listing keeps its own pagination and update boundary."
           />
         </OptionalSection>
@@ -336,6 +350,7 @@ export function ConnectionSettings() {
               <JSONField
                 path={['http', 'body']}
                 label="Request body · JSON"
+                placeholder='{"query": ""}'
                 multiline
                 help="Used for POST requests. Existing values are retained when the HTTP method changes."
               />
@@ -352,12 +367,32 @@ export function ConnectionSettings() {
         ]}
         description="Ordinary headers contain non-secret values. Secret headers map a header name to a vault reference."
       >
-        <MapField path={['http', 'headers']} label="HTTP headers" strings />
-        <MapField path={['http', 'secret_headers']} label="Secret header references" strings />
-        {!torznab && !html && <TextField path={['search', 'query']} label="Search query" />}
+        <MapField
+          path={['http', 'headers']}
+          label="HTTP headers"
+          strings
+          keyPlaceholder="Header name (e.g. Accept)"
+          valuePlaceholder="application/json"
+        />
+        <MapField
+          path={['http', 'secret_headers']}
+          label="Secret header references"
+          strings
+          keyPlaceholder="Header name (e.g. X-API-Key)"
+          valuePlaceholder="secret_ref_name"
+        />
+        {!torznab && !html && (
+          <TextField
+            path={['search', 'query']}
+            label="Search query"
+            placeholder="Leave empty for all releases"
+          />
+        )}
         {!torznab && !html && (
           <ArrayField path={['search', 'categories']} label="Categories" initial={0}>
-            {(path, index) => <JSONField path={path} label={`Category ${index + 1}`} integer />}
+            {(path, index) => (
+              <JSONField path={path} label={`Category ${index + 1}`} integer placeholder="2000" />
+            )}
           </ArrayField>
         )}
       </OptionalSection>
@@ -380,7 +415,14 @@ export function ConnectionSettings() {
           {torznab && (
             <MapField path={['http', 'incremental_query']} label="Incremental query overrides" />
           )}
-          {torznab && <JSONField path={['http', 'body']} label="Request body · JSON" multiline />}
+          {torznab && (
+            <JSONField
+              path={['http', 'body']}
+              label="Request body · JSON"
+              placeholder='{"query": ""}'
+              multiline
+            />
+          )}
         </OptionalSection>
       )}
     </>

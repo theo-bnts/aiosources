@@ -81,6 +81,8 @@ type Service struct {
 	lastError                 string
 	reset                     ResetState
 	flights                   map[string]*flight
+	refreshActive             map[string]bool
+	refreshCooldown           map[string]time.Time
 	probes                    map[string]*adProbe
 	hashLocks                 map[string]chan struct{}
 	visitorPreparations       map[string]visitorPreparation

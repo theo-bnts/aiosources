@@ -892,7 +892,7 @@ function ShareForm({
             id="share-request-limit"
             type="number"
             required={!connection}
-            placeholder={connection ? 'No limit' : undefined}
+            placeholder={connection ? 'No limit' : '120'}
             min={connection ? 0 : 1}
             max="3600"
             step="1"
@@ -908,7 +908,7 @@ function ShareForm({
             id="share-concurrent-limit"
             type="number"
             required={!connection}
-            placeholder={connection ? 'No limit' : undefined}
+            placeholder={connection ? 'No limit' : '2'}
             min={connection ? 0 : 1}
             max="16"
             step="1"
@@ -936,6 +936,13 @@ function ShareForm({
             id="share-name"
             required
             maxLength={120}
+            placeholder={
+              stremio
+                ? 'e.g. Living room TV'
+                : format === 'torznab'
+                  ? 'e.g. Prowlarr'
+                  : 'e.g. Friend catalog'
+            }
             value={name}
             onChange={(event) => setName(event.target.value)}
           />

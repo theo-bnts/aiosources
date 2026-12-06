@@ -73,7 +73,9 @@ test('book catalog filters and the main automation switch never publish one anot
 test('import settings retain folded drafts and scope validation and saves to each block', async ({
   page,
 }) => {
-  await openDisclosure(page, 'Import execution')
+  await openDisclosure(page, 'Concurrency')
+  await openDisclosure(page, 'Quota handling')
+  await openDisclosure(page, 'Recovery')
   const concurrency = page.getByRole('form', { name: 'Concurrency', exact: true })
   const quota = page.getByRole('form', { name: 'Quota handling', exact: true })
   const recovery = page.getByRole('form', { name: 'Recovery', exact: true })
@@ -84,9 +86,8 @@ test('import settings retain folded drafts and scope validation and saves to eac
   await quota.getByLabel('Automatic retries after HTTP 429', { exact: true }).fill('11')
   await recovery.getByRole('switch').uncheck()
   await expect(quota.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-  await page.locator('summary', { hasText: /^Import execution$/ }).click()
+  await page.locator('summary', { hasText: /^Quota handling$/ }).click()
   await expect(quota).toBeHidden()
-  await openDisclosure(page, 'Import execution')
   await concurrency.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(concurrency.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   expect(await read()).toMatchObject({
@@ -101,6 +102,7 @@ test('import settings retain folded drafts and scope validation and saves to eac
     max_quota_retries: original.max_quota_retries,
     auto_resume_interrupted: false,
   })
+  await openDisclosure(page, 'Quota handling')
   await expect(quota.getByLabel('Automatic retries after HTTP 429', { exact: true })).toHaveValue(
     '11',
   )
@@ -123,15 +125,26 @@ test('contextual help supports hover and keyboard without opening its settings b
       writes.push(new URL(request.url()).pathname)
   })
   await page.goto('/debrid/settings')
-  const playback = page
+  const playback = page.getByRole('form', { name: 'Private source playback', exact: true })
+  await expect(playback).toBeVisible()
+  await expect(
+    page.locator('details > summary', { hasText: /^Private source playback$/ }),
+  ).toHaveCount(0)
+  const capacity = page
     .locator('details')
-    .filter({ has: page.locator(':scope > summary', { hasText: /^Private source playback$/ }) })
+    .filter({ has: page.locator(':scope > summary', { hasText: /^Operation capacity$/ }) })
+  const capacityHelp = capacity.getByRole('button', {
+    name: 'About Operation capacity',
+    exact: true,
+  })
+  await capacityHelp.click()
+  await expect(capacity).not.toHaveAttribute('open', '')
+  await page.keyboard.press('Escape')
   const help = playback.getByRole('button', { name: 'About Private source playback', exact: true })
   await help.hover()
   const popup = page.getByRole('dialog', { name: 'About Private source playback', exact: true })
   await expect(popup).toContainText('complete announce URL')
   await expect(popup).toHaveCSS('pointer-events', 'none')
-  await expect(playback).not.toHaveAttribute('open', '')
   await help.click()
   await expect(popup).toBeVisible()
   await expect(popup).toHaveCSS('pointer-events', 'auto')
@@ -145,7 +158,6 @@ test('contextual help supports hover and keyboard without opening its settings b
   await expect(popup.getByRole('link', { name: 'Secrets', exact: true })).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(help).toBeFocused()
-  await expect(playback).not.toHaveAttribute('open', '')
   expect(writes).toEqual([])
 })
 
@@ -163,9 +175,15 @@ test('contextual help opens on a real touch screen and its links never toggle th
   try {
     const mobile = await context.newPage()
     await mobile.goto(server.origin + '/debrid/settings')
-    const playback = mobile
+    const capacity = mobile
       .locator('details')
-      .filter({ has: mobile.locator(':scope > summary', { hasText: /^Private source playback$/ }) })
+      .filter({ has: mobile.locator(':scope > summary', { hasText: /^Operation capacity$/ }) })
+    await capacity.getByRole('button', { name: 'About Operation capacity', exact: true }).tap()
+    await expect(
+      mobile.getByRole('dialog', { name: 'About Operation capacity', exact: true }),
+    ).toBeVisible()
+    await expect(capacity).not.toHaveAttribute('open', '')
+    const playback = mobile.getByRole('form', { name: 'Private source playback', exact: true })
     const help = playback.getByRole('button', {
       name: 'About Private source playback',
       exact: true,
@@ -173,7 +191,6 @@ test('contextual help opens on a real touch screen and its links never toggle th
     await help.tap()
     const popup = mobile.getByRole('dialog', { name: 'About Private source playback', exact: true })
     await expect(popup).toBeVisible()
-    await expect(playback).not.toHaveAttribute('open', '')
     const bounds = await popup.boundingBox()
     expect(bounds!.x).toBeGreaterThanOrEqual(8)
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390)
@@ -210,9 +227,7 @@ test('a hover preview lets controls underneath receive their clicks outside a mo
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/debrid/settings')
-  const playback = page
-    .locator('details')
-    .filter({ has: page.locator(':scope > summary', { hasText: /^Private source playback$/ }) })
+  const playback = page.getByRole('form', { name: 'Private source playback', exact: true })
   const capacity = page
     .locator('details')
     .filter({ has: page.locator(':scope > summary', { hasText: /^Operation capacity$/ }) })
