@@ -269,6 +269,8 @@ func (s *Service) runReset(ctx context.Context, scope string, waiting []<-chan s
 		for _, f := range s.flights {
 			f.cancel()
 		}
+		clear(s.refreshActive)
+		clear(s.refreshCooldown)
 		s.mu.Unlock()
 		s.clearVisitorSeeders()
 		return s.DB.ResetAIOCache(ctx)

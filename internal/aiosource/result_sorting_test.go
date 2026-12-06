@@ -330,3 +330,99 @@ func TestLimitedAllDebridRetainsNegativeRetryClockAndNeverDeletesExistingItems(t
 		}
 	}
 }
+
+func TestStremioStreamsApplyInstanceDefaultMaxCachedAndAllowOverrides(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		instanceDefault int
+		override        int
+		cachedOnly      bool
+		public          bool
+		wantChecked     int
+		wantReturned    int
+	}{
+		{name: "admin inherits default 10", instanceDefault: 10, override: 0, wantChecked: 10, wantReturned: 14},
+		{name: "visitor inherits default 10", instanceDefault: 10, override: 0, public: true, wantChecked: 10, wantReturned: 14},
+		{name: "cached-only inherits default 10", instanceDefault: 10, override: 0, cachedOnly: true, wantChecked: 10, wantReturned: 10},
+		{name: "override below default", instanceDefault: 10, override: 3, wantChecked: 3, wantReturned: 14},
+		{name: "override above default", instanceDefault: 10, override: 12, wantChecked: 12, wantReturned: 14},
+		{name: "instance default 0 disables limit", instanceDefault: 0, override: 0, wantChecked: 14, wantReturned: 14},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, s, conn := testService(t)
+			for i := range 14 {
+				hash := fmt.Sprintf("%040x", i+1)
+				seedMovie(t, ctx, s, conn, "source", fmt.Sprint(i+1), hash)
+			}
+			if err := s.Vault.Put(ctx, "tb", "synthetic-test-key"); err != nil {
+				t.Fatal(err)
+			}
+			c, _ := s.DB.AIOConfig(ctx)
+			c.TorBoxSecret = "tb"
+			c.ResponseSeconds = 5
+			c.Trackers["source"] = model.AIOTracker{Private: false}
+			if err := s.DB.SetAIOConfig(ctx, c); err != nil {
+				t.Fatal(err)
+			}
+			policy, err := s.DB.RuntimeSection(ctx, "stremio")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if policy.Values["max_cached"] != 10 {
+				t.Fatalf("unexpected initial stremio.max_cached default: %d", policy.Values["max_cached"])
+			}
+			if tc.instanceDefault != policy.Values["max_cached"] {
+				policy.Values["max_cached"] = tc.instanceDefault
+				if err := s.DB.UpdateRuntimeSection(ctx, "stremio", policy); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var mu sync.Mutex
+			checked := map[string]bool{}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/torrents/checkcached" {
+					t.Errorf("unexpected request: %s", r.URL.Path)
+					w.WriteHeader(400)
+					return
+				}
+				values := strings.Split(r.URL.Query().Get("hash"), ",")
+				data := map[string]any{}
+				mu.Lock()
+				for _, hash := range values {
+					if hash == "" {
+						continue
+					}
+					checked[hash] = true
+					data[hash] = map[string]any{"hash": hash, "name": "Example", "size": 100, "files": []any{map[string]any{"id": 0, "name": "Example.mkv", "size": 100}}}
+				}
+				mu.Unlock()
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": data})
+			}))
+			defer server.Close()
+			s.Providers.TBBase, s.Providers.Client = server.URL, server.Client()
+			prefs := model.StreamPreferences{
+				Mode:              "all",
+				CachedOnly:        tc.cachedOnly,
+				ResultPreferences: model.ResultPreferences{MaxCached: tc.override},
+			}
+			var streams []Stream
+			if tc.public {
+				visitor := &PublicInstallation{Services: map[string]string{"torbox": "synthetic-visitor-key"}, Preferences: prefs}
+				streams, err = s.PublicStreams(ctx, "http://local", "synthetic-capability", "movie", "tt1234567", visitor)
+			} else {
+				token := testPrivateToken(t, ctx, s)
+				setTestInstallationPreferences(t, ctx, s, token, prefs)
+				streams, err = s.Streams(ctx, "http://local", token, "movie", "tt1234567")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			mu.Lock()
+			gotChecked := len(checked)
+			mu.Unlock()
+			if gotChecked != tc.wantChecked || len(streams) != tc.wantReturned {
+				t.Fatalf("got checked=%d returned=%d, want checked=%d returned=%d", gotChecked, len(streams), tc.wantChecked, tc.wantReturned)
+			}
+		})
+	}
+}

@@ -199,7 +199,7 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
           <p className="help">
             In Prowlarr, choose Generic Torznab and enter these values. Keep the API key private.
           </p>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="form-grid">
             <div className="field">
               <Label htmlFor="public-torznab-url">URL</Label>
               <Input id="public-torznab-url" readOnly value={endpoint?.origin ?? ''} />

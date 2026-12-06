@@ -15,9 +15,11 @@ import { Empty, ErrorNotice, Loading } from '@/components/common'
 export function VisitorEntry({
   trusted,
   layout = (content) => content,
+  loginFallback = <Login />,
 }: {
   trusted: boolean
   layout?: (children: ReactNode) => ReactNode
+  loginFallback?: ReactNode
 }) {
   const location = useLocation()
   const info = useVisitorConfig(trusted)
@@ -33,7 +35,7 @@ export function VisitorEntry({
         <ErrorNotice error={info.error} retry={() => void info.refetch()} />
       </main>
     )
-  if (!trusted && !info.data?.enabled) return <Login />
+  if (!trusted && !info.data?.enabled) return loginFallback
   const access = info.data!
   const { section, available, validPath, fallbackTarget, canonicalPath } = resolveVisitorSection(
     access,
@@ -41,7 +43,7 @@ export function VisitorEntry({
     trusted ? '/trusted' : '/public',
   )
   if (!fallbackTarget) {
-    if (!trusted) return <Login />
+    if (!trusted) return loginFallback
     return layout(
       <div className="page">
         <Empty

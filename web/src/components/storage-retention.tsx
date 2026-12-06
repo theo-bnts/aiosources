@@ -68,6 +68,15 @@ export function StorageRetentionPanel() {
     enabled: open,
     queryFn: ({ signal }) => api<Settings>('/settings/storage/retention', { signal }),
   })
+  const historyQuery = useQuery({
+    queryKey: ['runtime-settings', 'history'],
+    enabled: open,
+    queryFn: ({ signal }) =>
+      api<{ revision: number; values: Record<string, number> }>('/settings/runtime/history', {
+        signal,
+      }),
+  })
+  const defaultRetentionDays = String(historyQuery.data?.values?.days ?? 7)
   const values = draft?.values ?? {
     ...Object.fromEntries(
       Object.entries(query.data?.days ?? {}).map(([key, days]) => [
@@ -172,7 +181,7 @@ export function StorageRetentionPanel() {
                       max={3650}
                       step={1}
                       value={values[key] ?? ''}
-                      placeholder="Default retention"
+                      placeholder={defaultRetentionDays}
                       disabled={save.isPending}
                       onChange={(event) => edit(key, event.target.value)}
                     />
@@ -193,6 +202,7 @@ export function StorageRetentionPanel() {
                   min={0}
                   max={1000000}
                   step={1}
+                  placeholder="10000"
                   value={values.request_limit}
                   disabled={save.isPending}
                   onChange={(event) => edit('request_limit', event.target.value)}

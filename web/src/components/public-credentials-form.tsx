@@ -21,7 +21,6 @@ import { FormStatus } from '@/components/form-status'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { InfoTip } from '@/components/ui/info-tip'
 import { CredentialPageLink } from '@/components/credential-page-link'
 import type { LanguagePreferences, InstallationOptions } from '@/lib/language-preferences'
 
@@ -191,7 +190,9 @@ export function PublicCredentialsForm({
                       maxLength={512}
                       autoFocus={removed.includes(provider.id)}
                       placeholder={
-                        retained ? 'Saved on this browser · enter a key to replace it' : undefined
+                        retained
+                          ? 'Saved on this browser · enter a key to replace it'
+                          : `Enter ${provider.name} API key`
                       }
                     />
                     {retained && activeServiceCount > 1 && (
@@ -220,25 +221,6 @@ export function PublicCredentialsForm({
                 </div>
               )
             })}
-          </div>
-        )}
-        {showDebridKeys && (
-          <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
-            <p>
-              Enter at least one key. Credentials are remembered on this browser, not saved on the
-              server.
-            </p>
-            <InfoTip label="Personal credentials">
-              <p>
-                Your personal keys and optional announce URLs are remembered automatically on this
-                browser in an encrypted configuration, shared between Trending, Search, Stremio and
-                Torznab.
-              </p>
-              <p>
-                Request history retains media, results and errors for the instance’s configured
-                retention period without identifying you.
-              </p>
-            </InfoTip>
           </div>
         )}
         {children}

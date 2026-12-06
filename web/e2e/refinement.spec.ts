@@ -46,7 +46,7 @@ test('menus respect the application header and remain usable inside dialogs', as
   await trigger.click()
   const menu = page.getByRole('menu', { name: 'Type', exact: true })
   await expect(menu).toBeVisible()
-  const header = await page.locator('[data-app-shell] > div > header').boundingBox()
+  const header = await page.locator('[data-app-header]').boundingBox()
   const rect = await menu.boundingBox()
   expect(rect!.y).toBeGreaterThanOrEqual(header!.y + header!.height)
   expect(await menu.evaluate((element) => getComputedStyle(element).fontSize)).toBe('14px')

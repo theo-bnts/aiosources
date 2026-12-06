@@ -250,6 +250,29 @@ test('mobile navigation and horizontal page tabs retain their current section', 
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/addon')
+  const header = page.locator('[data-app-header]')
+  const collapsedHeaderBox = (await header.boundingBox())!
+  const logo = header.getByText('AIOSources', { exact: true })
+  const collapsedLogoBox = (await logo.boundingBox())!
+  // Logo sits on the right side of the collapsed mobile header and stays anchored when unfolded.
+  expect(collapsedLogoBox.x).toBeGreaterThan(collapsedHeaderBox.x + collapsedHeaderBox.width / 3)
+  await logo.click()
+  await expect(page.getByRole('dialog', { name: 'Main navigation', exact: true })).toBeVisible()
+  const expandedHeaderBox = (await header.boundingBox())!
+  const expandedLogoBox = (await logo.boundingBox())!
+  expect(Math.abs(expandedHeaderBox.width - collapsedHeaderBox.width)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(expandedLogoBox.x - collapsedLogoBox.x)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(expandedLogoBox.y - collapsedLogoBox.y)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(expandedLogoBox.width - collapsedLogoBox.width)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(expandedLogoBox.height - collapsedLogoBox.height)).toBeLessThanOrEqual(0.5)
+  // Clicking the anchored logo folds the menu back up.
+  await logo.click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  // Opening via burger button and clicking beside the menu also folds it back up.
+  await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Main navigation', exact: true })).toBeVisible()
+  await page.mouse.click(350, 400)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
   let navigation = page.getByRole('navigation', { name: 'Main navigation', exact: true })
   await navigation.getByRole('button', { name: 'Sources', exact: true }).click()

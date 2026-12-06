@@ -232,25 +232,39 @@ func (s *Service) checkResourceTriggered(ctx context.Context, service, key, reso
 					}
 				}
 			}
-			if ctx.Err() == nil && len(remaining) > 0 {
-				for i := range remaining {
-					remaining[i].Generation = generation
+			if len(remaining) > 0 && (ctx.Err() == nil || errors.Is(ctx.Err(), context.DeadlineExceeded)) {
+				saveCtx, saveCancel := context.WithCancel(ctx)
+				if ctx.Err() != nil {
+					saveCancel()
+					saveCtx, saveCancel = context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 				}
-				if saveErr := s.DB.SaveAIOAvailabilityBatch(ctx, service, account, remaining); saveErr != nil {
-					return saveErr
+				currentGen, genErr := s.DB.AIOCacheGeneration(saveCtx)
+				if genErr != nil {
+					saveCancel()
+					return genErr
 				}
-				saved += len(remaining)
-				history.run.Processed += int64(len(remaining))
-				for _, a := range remaining {
-					if a.Cached {
-						history.run.Results["cached"]++
-					} else {
-						history.run.Results["uncached"]++
+				if currentGen == generation {
+					for i := range remaining {
+						remaining[i].Generation = generation
 					}
-					if activeFlight != nil {
-						activeFlight.notify(a)
+					if saveErr := s.DB.SaveAIOAvailabilityBatch(saveCtx, service, account, remaining); saveErr != nil {
+						saveCancel()
+						return saveErr
+					}
+					saved += len(remaining)
+					history.run.Processed += int64(len(remaining))
+					for _, a := range remaining {
+						if a.Cached {
+							history.run.Results["cached"]++
+						} else {
+							history.run.Results["uncached"]++
+						}
+						if activeFlight != nil {
+							activeFlight.notify(a)
+						}
 					}
 				}
+				saveCancel()
 			}
 			if e != nil {
 				if ctx.Err() != nil {
@@ -609,6 +623,7 @@ func (s *Service) availability(ctx context.Context, c model.AIOConfig, resource 
 			return nil, err
 		}
 		mergeAccountAvailability(out[service], service, items)
+		s.scheduleServiceAgingRefresh(service, key, resource, hashes, out[service], c, false, 0, trigger)
 	}
 	return out, nil
 }

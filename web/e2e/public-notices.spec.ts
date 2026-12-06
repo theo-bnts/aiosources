@@ -168,15 +168,27 @@ test('one About entry stays in the same place on public, sign-in and administrat
       width < 1024 &&
       (await target.getByRole('button', { name: 'Open navigation', exact: true }).isVisible())
     const address = target.url()
+    const aboutButton = target.locator('aside button[aria-label="About AIOSources"]')
     await openAbout(target)
+    if (!usesDrawer) await expect(aboutButton).toHaveAttribute('data-active', 'true')
     await target.keyboard.press('Escape')
     await expect(target.getByRole('dialog')).toHaveCount(0)
+    if (!usesDrawer) await expect(aboutButton).not.toHaveAttribute('data-active', 'true')
     await expect(
       target.getByRole('button', {
         name: usesDrawer ? 'Open navigation' : 'About AIOSources',
         exact: true,
       }),
     ).toBeFocused()
+    if (!usesDrawer) {
+      const prefs = target.locator('aside button[aria-label="Interface preferences"]')
+      await prefs.click()
+      await expect(prefs).toHaveAttribute('data-active', 'true')
+      await target.keyboard.press('Escape')
+      await expect(target.getByRole('dialog')).toHaveCount(0)
+      await expect(prefs).not.toHaveAttribute('data-active', 'true')
+      await expect(prefs).toBeFocused()
+    }
     expect(target.url()).toBe(address)
     expect(await target.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
@@ -186,12 +198,22 @@ test('one About entry stays in the same place on public, sign-in and administrat
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 950 })
       await visitor.setViewportSize({ width, height: 950 })
-      await position(page)
+      const anchor = await position(page)
       await visitor.goto('/')
       const password = visitor.getByLabel('Password', { exact: true })
       await expect(password).toBeVisible()
       await password.fill('synthetic-form-draft')
-      await checkAtSamePosition(visitor)
+      if (width >= 1024) {
+        await expect(
+          visitor
+            .getByRole('navigation', { name: 'Main navigation', exact: true })
+            .getByRole('link'),
+        ).toHaveCount(0)
+        const loginButton = visitor.getByRole('button', { name: 'Login', exact: true })
+        await expect(loginButton).toHaveAttribute('aria-current', 'page')
+        await expect(loginButton).toHaveAttribute('data-active', 'true')
+      }
+      await checkAtSamePosition(visitor, anchor)
       await expect(password).toHaveValue('synthetic-form-draft')
     }
 
@@ -222,7 +244,7 @@ test('one About entry stays in the same place on public, sign-in and administrat
       await visitor.getByRole('link', { name: 'Login', exact: true }).click()
       await visitor.getByRole('tab', { name: 'Administrator', exact: true }).click()
       await expect(visitor.getByLabel('Administrator password', { exact: true })).toBeVisible()
-      await checkAtSamePosition(visitor)
+      await checkAtSamePosition(visitor, anchor)
 
       await page.goto('/public/connections/stremio')
       await expect(

@@ -667,6 +667,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                         min={0}
                         max={999}
                         required
+                        placeholder="1"
                         defaultValue={selection.season}
                       />
                     )}
@@ -680,6 +681,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                       min={1}
                       max={9999}
                       required
+                      placeholder="1"
                       defaultValue={selection.episode}
                     />
                   </div>

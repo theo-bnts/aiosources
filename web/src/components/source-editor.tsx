@@ -293,6 +293,7 @@ export function SourceEditor({
                 onChange(next)
               }}
               label="Source JSON definition"
+              placeholder={'{\n  "version": 1,\n  "id": "archive-main"\n}'}
               help={
                 <>
                   Strict JSON object · no comments, duplicate keys or trailing commas · {limitKiB}{' '}

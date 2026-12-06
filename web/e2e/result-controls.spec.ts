@@ -18,6 +18,10 @@ test('Stremio saves independent sorting priorities, optional limits and a timeou
     'Stream response timeout (seconds)',
   ])
     await expect(editor.getByLabel(label, { exact: true })).toHaveValue('')
+  await expect(editor.getByLabel('Maximum cached results', { exact: true })).toHaveAttribute(
+    'placeholder',
+    'Instance default',
+  )
   await editor.getByLabel('Maximum results', { exact: true }).fill('80')
   await editor.getByLabel('Maximum cached results', { exact: true }).fill('20')
   await editor.getByLabel('Stream response timeout (seconds)', { exact: true }).fill('12')
@@ -125,7 +129,12 @@ test('public Stremio and Torznab use the same optional controls without creating
         await expect(
           visitor.getByRole('switch', { name: 'Use saved cache checks only', exact: true }),
         ).toHaveCount(0)
-      await expect(visitor.getByLabel('Maximum results', { exact: true })).toHaveValue('')
+      for (const label of ['Maximum results', 'Maximum cached results'])
+        await expect(visitor.getByLabel(label, { exact: true })).toHaveValue('')
+      await expect(visitor.getByLabel('Maximum cached results', { exact: true })).toHaveAttribute(
+        'placeholder',
+        path === '/public' ? 'Instance default' : 'No limit',
+      )
       await visitor.getByRole('switch', { name: 'Cached results only', exact: true }).check()
       await expect(visitor.getByLabel('Maximum results', { exact: true })).toBeDisabled()
       await expect(visitor.getByLabel('Maximum cached results', { exact: true })).toBeEnabled()
@@ -153,11 +162,12 @@ test('source execution saves each group independently, while torrent sorting kee
   page,
 }) => {
   await page.goto('/providers/settings')
-  await page.locator('summary', { hasText: /^Import execution$/ }).click()
-  const form = page.getByRole('form', { name: 'Concurrency', exact: true })
-  await expect(page.locator('#import-execution-settings details')).toHaveCount(0)
-  for (const name of ['Concurrency', 'Quota handling', 'Useful progress', 'Recovery'])
+  for (const name of ['Concurrency', 'Quota handling', 'Useful progress', 'Recovery']) {
+    await openDisclosure(page, name)
     await expect(page.getByRole('form', { name, exact: true })).toBeVisible()
+  }
+  await expect(page.locator('main details details')).toHaveCount(0)
+  const form = page.getByRole('form', { name: 'Concurrency', exact: true })
   await form.getByLabel('Simultaneous imports', { exact: true }).fill('7')
   await page.getByLabel('Automatic retries after HTTP 429', { exact: true }).fill('4')
   await expect(form.getByRole('button', { name: 'Save', exact: true })).toHaveCount(1)
