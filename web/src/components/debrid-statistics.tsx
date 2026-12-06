@@ -5,7 +5,7 @@ import { debridProviders } from '@/lib/debrid'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
-import { number, percentage, useDate } from '@/lib/format'
+import { number, percentage } from '@/lib/format'
 import { routes } from '@/lib/routes'
 import type { Config } from '@/lib/aiosource-types'
 import {
@@ -31,6 +31,10 @@ type CacheStats = {
 type CleanupCounts = {
   pending: number
   failed: number
+}
+
+function isPositiveOnly(provider: (typeof debridProviders)[number], uncached: number) {
+  return 'positiveOnly' in provider && provider.positiveOnly && uncached === 0
 }
 
 function DebridCacheLegend({
@@ -71,6 +75,65 @@ function DebridCacheLegend({
   )
 }
 
+function CacheAvailabilityRow({
+  title,
+  ariaLabel,
+  cached,
+  uncached,
+  positiveOnly,
+  detailKind,
+  activeStatus,
+  onActiveStatusChange,
+}: {
+  title: string
+  ariaLabel: string
+  cached: number
+  uncached: number
+  positiveOnly: boolean
+  detailKind: string
+  activeStatus: string | null
+  onActiveStatusChange: (status: string | null) => void
+}) {
+  const total = cached + uncached
+  if (total === 0) return null
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs font-medium text-muted-foreground">{title}</p>
+      {positiveOnly ? (
+        <p className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+          <LegendDot color={chartColors.positive} size="xs" />
+          <span className="font-semibold tabular-nums text-foreground">{number(cached)}</span>
+          <span>cached · Not cached not reported</span>
+        </p>
+      ) : (
+        <SegmentedBar
+          tooltipSide="bottom"
+          label={ariaLabel}
+          total={total}
+          activeId={activeStatus}
+          onActiveChange={onActiveStatusChange}
+          segments={[
+            {
+              id: 'cached',
+              label: 'Cached',
+              value: cached,
+              color: chartColors.positive,
+              detail: `of ${number(total)} ${detailKind}`,
+            },
+            {
+              id: 'uncached',
+              label: 'Not cached',
+              value: uncached,
+              color: chartColors.neutral,
+              detail: `of ${number(total)} ${detailKind}`,
+            },
+          ]}
+        />
+      )}
+    </div>
+  )
+}
+
 function ProviderCacheCard({
   provider,
   configured,
@@ -78,7 +141,6 @@ function ProviderCacheCard({
   cleanup,
   activeStatus,
   onActiveStatusChange,
-  date,
 }: {
   provider: (typeof debridProviders)[number]
   configured: boolean
@@ -86,16 +148,16 @@ function ProviderCacheCard({
   cleanup?: CleanupCounts
   activeStatus: string | null
   onActiveStatusChange: (status: string | null) => void
-  date: ReturnType<typeof useDate>
 }) {
   const [activeCleanup, setActiveCleanup] = useState<string | null>(null)
   const { name } = provider
-  const counts = item?.checks ?? item
-  const cached = counts?.cached ?? 0
-  const uncached = counts?.uncached ?? 0
-  const total = cached + uncached
-  const positiveOnly = 'positiveOnly' in provider && provider.positiveOnly && uncached === 0
-  const observationKind = item?.checks ? 'account checks' : 'shared observations'
+  const accountCached = item?.checks?.cached ?? 0
+  const accountUncached = item?.checks?.uncached ?? 0
+  const accountTotal = accountCached + accountUncached
+  const sharedCached = item?.cached ?? 0
+  const sharedUncached = item?.uncached ?? 0
+  const sharedTotal = sharedCached + sharedUncached
+  const hasObservations = accountTotal > 0 || sharedTotal > 0
   const showCleanup =
     cleanup !== undefined && (configured || cleanup.pending > 0 || cleanup.failed > 0)
   const cleanupTotal = cleanup ? cleanup.pending + cleanup.failed : 0
@@ -116,56 +178,39 @@ function ProviderCacheCard({
         </Badge>
       </div>
 
-      {total === 0 ? (
-        <p className="help">No availability observations yet.</p>
-      ) : positiveOnly ? (
-        <div className="space-y-1.5">
-          <p className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
-            <LegendDot color={chartColors.positive} size="xs" />
-            <span className="font-semibold tabular-nums text-foreground">{number(cached)}</span>
-            <span>cached · Not cached not reported</span>
-          </p>
-          <p className="help">Last check: {date(counts?.last_checked ?? undefined)}</p>
-        </div>
-      ) : (
-        <>
-          <SegmentedBar
-            tooltipSide="bottom"
-            label={`${name} cache availability`}
-            total={total}
-            activeId={activeStatus}
-            onActiveChange={onActiveStatusChange}
-            segments={[
-              {
-                id: 'cached',
-                label: 'Cached',
-                value: cached,
-                color: chartColors.positive,
-                detail: `of ${number(total)} ${observationKind}`,
-              },
-              {
-                id: 'uncached',
-                label: 'Not cached',
-                value: uncached,
-                color: chartColors.neutral,
-                detail: `of ${number(total)} ${observationKind}`,
-              },
-            ]}
-          />
-          <p className="help">
-            {`${number(total)} ${observationKind} · Last check: ${date(counts?.last_checked ?? undefined)}`}
-          </p>
-        </>
+      {accountTotal > 0 && (
+        <CacheAvailabilityRow
+          title="Observed checks"
+          ariaLabel={`${name} observed checks`}
+          cached={accountCached}
+          uncached={accountUncached}
+          positiveOnly={isPositiveOnly(provider, accountUncached)}
+          detailKind="account checks"
+          activeStatus={activeStatus}
+          onActiveStatusChange={onActiveStatusChange}
+        />
       )}
 
-      {item?.checks && (item.cached > 0 || item.uncached > 0) && (
-        <p className="help">
-          Shared cache: {number(item.cached)} cached · {number(item.uncached)} not cached
-        </p>
+      {sharedTotal > 0 && (
+        <CacheAvailabilityRow
+          title="Reusable cache"
+          ariaLabel={`${name} reusable cache`}
+          cached={sharedCached}
+          uncached={sharedUncached}
+          positiveOnly={isPositiveOnly(provider, sharedUncached)}
+          detailKind="reusable observations"
+          activeStatus={activeStatus}
+          onActiveStatusChange={onActiveStatusChange}
+        />
       )}
 
       {showCleanup && cleanup && (
-        <div className="mt-auto space-y-2 border-t pt-3 text-xs text-muted-foreground">
+        <div
+          className={cn(
+            'mt-auto space-y-2 text-xs text-muted-foreground',
+            hasObservations && 'border-t pt-3',
+          )}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium text-foreground/85">Temporary cleanup</span>
             {cleanupTotal === 0 && <span>None pending</span>}
@@ -283,7 +328,6 @@ export function DebridStatistics({
   config: Config
   allDebridCleanup?: CleanupCounts
 }) {
-  const date = useDate()
   const navigate = useNavigate()
   const [activeShared, setActiveShared] = useState<string | null>(null)
   const [activeProviderStatus, setActiveProviderStatus] = useState<string | null>(null)
@@ -292,7 +336,8 @@ export function DebridStatistics({
     queryFn: ({ signal }) => api<{ items: CacheStats[] }>('/debrid/statistics', { signal }),
     refetchInterval: COLLECTION_REFRESH_INTERVAL,
   })
-  const totals = (query.data?.items ?? []).reduce(
+  const items = query.data?.items ?? []
+  const totals = items.reduce(
     (sum, item) => ({
       cached: sum.cached + item.cached,
       uncached: sum.uncached + item.uncached,
@@ -302,13 +347,23 @@ export function DebridStatistics({
   )
   const sharedTotal = totals.cached + totals.uncached
   const configuredCount = debridProviders.filter((provider) => config[provider.secret]).length
-  const anyRatioBar = debridProviders.some((provider) => {
-    const item = query.data?.items.find((entry) => entry.service === provider.id)
-    const counts = item?.checks ?? item
-    const cached = counts?.cached ?? 0
-    const uncached = counts?.uncached ?? 0
-    const positiveOnly = 'positiveOnly' in provider && provider.positiveOnly && uncached === 0
-    return !positiveOnly && cached + uncached > 0
+  const visibleProviders = debridProviders
+    .map((provider) => {
+      const item = items.find((entry) => entry.service === provider.id)
+      const cleanup = provider.id === 'alldebrid' ? allDebridCleanup : undefined
+      const accountTotal = (item?.checks?.cached ?? 0) + (item?.checks?.uncached ?? 0)
+      const reusableTotal = (item?.cached ?? 0) + (item?.uncached ?? 0)
+      const cleanupTotal = cleanup ? cleanup.pending + cleanup.failed : 0
+      return { provider, item, cleanup, accountTotal, reusableTotal, cleanupTotal }
+    })
+    .filter(
+      ({ accountTotal, reusableTotal, cleanupTotal }) =>
+        accountTotal > 0 || reusableTotal > 0 || cleanupTotal > 0,
+    )
+  const anyRatioBar = visibleProviders.some(({ provider, item, accountTotal, reusableTotal }) => {
+    const accountRatio = accountTotal > 0 && !isPositiveOnly(provider, item?.checks?.uncached ?? 0)
+    const reusableRatio = reusableTotal > 0 && !isPositiveOnly(provider, item?.uncached ?? 0)
+    return accountRatio || reusableRatio
   })
 
   return (
@@ -321,14 +376,14 @@ export function DebridStatistics({
           <section className="space-y-5" aria-label="Availability checks">
             <div className="grid gap-4 lg:grid-cols-2">
               <StatisticGroup
-                title="Shared cache"
-                help="Last known result per torrent and service within the cache period; not the percentage of your catalog available at the provider. Shared cache counts include only reusable observations."
+                title="Reusable cache"
+                help="Saved, account-independent availability results currently reused across requests within the cache period; not the percentage of your catalog available at the provider."
                 columns={2}
                 footer={
                   sharedTotal > 0 ? (
                     <SegmentedBar
                       tooltipSide="bottom"
-                      label="Shared cache ratio"
+                      label="Reusable cache ratio"
                       total={sharedTotal}
                       activeId={activeShared}
                       onActiveChange={setActiveShared}
@@ -338,14 +393,14 @@ export function DebridStatistics({
                           label: 'Cached',
                           value: totals.cached,
                           color: chartColors.positive,
-                          detail: `of ${number(sharedTotal)} shared observations`,
+                          detail: `of ${number(sharedTotal)} reusable observations`,
                         },
                         {
                           id: 'uncached',
                           label: 'Not cached',
                           value: totals.uncached,
                           color: chartColors.neutral,
-                          detail: `of ${number(sharedTotal)} shared observations`,
+                          detail: `of ${number(sharedTotal)} reusable observations`,
                         },
                       ]}
                     />
@@ -369,7 +424,7 @@ export function DebridStatistics({
                         label="Cached"
                         value={number(totals.cached)}
                         share={percentage(totals.cached, sharedTotal)}
-                        detail={`of ${number(sharedTotal)} shared observations`}
+                        detail={`of ${number(sharedTotal)} reusable observations`}
                       />
                     ) : undefined
                   }
@@ -391,7 +446,7 @@ export function DebridStatistics({
                         label="Not cached"
                         value={number(totals.uncached)}
                         share={percentage(totals.uncached, sharedTotal)}
-                        detail={`of ${number(sharedTotal)} shared observations`}
+                        detail={`of ${number(sharedTotal)} reusable observations`}
                       />
                     ) : undefined
                   }
@@ -433,28 +488,29 @@ export function DebridStatistics({
                 <StatisticItem label="Account observations" value={totals.account} />
               </StatisticGroup>
             </div>
-            <div className="space-y-3">
-              {anyRatioBar && (
-                <DebridCacheLegend
-                  activeStatus={activeProviderStatus}
-                  onActiveChange={setActiveProviderStatus}
-                />
-              )}
-              <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {debridProviders.map((provider) => (
-                  <ProviderCacheCard
-                    key={provider.id}
-                    provider={provider}
-                    configured={Boolean(config[provider.secret])}
-                    item={query.data.items.find((entry) => entry.service === provider.id)}
-                    cleanup={provider.id === 'alldebrid' ? allDebridCleanup : undefined}
+            {visibleProviders.length > 0 && (
+              <div className="space-y-3">
+                {anyRatioBar && (
+                  <DebridCacheLegend
                     activeStatus={activeProviderStatus}
-                    onActiveStatusChange={setActiveProviderStatus}
-                    date={date}
+                    onActiveChange={setActiveProviderStatus}
                   />
-                ))}
+                )}
+                <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {visibleProviders.map(({ provider, item, cleanup }) => (
+                    <ProviderCacheCard
+                      key={provider.id}
+                      provider={provider}
+                      configured={Boolean(config[provider.secret])}
+                      item={item}
+                      cleanup={cleanup}
+                      activeStatus={activeProviderStatus}
+                      onActiveStatusChange={setActiveProviderStatus}
+                    />
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </section>
         )
       )}

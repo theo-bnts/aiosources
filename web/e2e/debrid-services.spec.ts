@@ -1,7 +1,7 @@
 import { test, expect, selectMultiple } from './fixtures'
 import { openDisclosure } from './disclosures'
 import { debridProviders } from '../src/lib/debrid'
-import type { Page } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
 
 async function enablePublicConnections(page: Page, origin: string) {
   const session = await (await page.request.get('/api/session')).json()
@@ -83,6 +83,26 @@ test('six configured services stay alphabetic in settings, statistics, Stremio, 
   await page.setViewportSize({ width: 1440, height: 1100 })
   await page.goto('/debrid')
   const statistics = page.getByRole('region', { name: 'Availability checks', exact: true })
+  await expect(statistics.getByRole('heading', { level: 3 })).toHaveCount(0)
+  await expect(
+    statistics
+      .getByRole('group', { name: 'Configured debrid services', exact: true })
+      .locator('[data-slot="status-pill"]'),
+  ).toHaveCount(6)
+  const mockStats = (route: Route) =>
+    route.fulfill({
+      json: {
+        items: debridProviders.map((provider) => ({
+          service: provider.id,
+          cached: 1,
+          uncached: 0,
+          last_checked: '',
+          checks: { cached: 1, uncached: 0, last_checked: null },
+        })),
+      },
+    })
+  await page.route('**/api/debrid/statistics', mockStats)
+  await page.reload()
   await expect(statistics.getByRole('heading', { level: 3 })).toHaveText(
     debridProviders.map((p) => p.name),
   )
@@ -95,6 +115,7 @@ test('six configured services stay alphabetic in settings, statistics, Stremio, 
     ).toContainText(provider.hint)
     await page.keyboard.press('Escape')
   }
+  await page.unroute('**/api/debrid/statistics', mockStats)
 
   for (const format of ['stremio', 'torznab']) {
     await page.goto(format === 'stremio' ? '/addon/settings' : '/torznab')

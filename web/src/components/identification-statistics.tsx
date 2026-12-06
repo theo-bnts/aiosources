@@ -81,7 +81,7 @@ export function IdentificationStatistics() {
       {notice}
       <StatisticGroup
         title="Identification coverage"
-        columns={5}
+        columns={4}
         footer={
           total > 0 ? (
             <SegmentedBar
@@ -95,7 +95,6 @@ export function IdentificationStatistics() {
           ) : undefined
         }
       >
-        <StatisticItem label="Imported torrents" value={total} to={identificationResultsPath} />
         {identificationStatuses.map((decision) => {
           const count = status.status[decision === 'pending' ? 'matching_pending' : decision]
           const label =
