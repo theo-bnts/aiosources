@@ -66,11 +66,15 @@ test('Identification is a separate sidebar page and shared cache statistics matc
     await db.end()
   }
   await page.goto('/debrid')
-  const card = page
-    .getByRole('region', { name: 'Availability checks' })
+  const availability = page.getByRole('region', { name: 'Availability checks' })
+  await expect(availability.getByRole('heading', { level: 3 })).toHaveText(['TorBox'])
+  const card = availability
     .locator('section')
     .filter({ has: page.getByRole('heading', { name: 'TorBox', exact: true }) })
-  await expect(card).toContainText('2 shared observations')
+  await expect(card).toContainText('Reusable cache')
+  await expect(card).not.toContainText('Observed checks')
+  await expect(card).not.toContainText('shared observations')
+  await expect(card).not.toContainText('Last check:')
   await expect(card.locator('dd')).toHaveCount(0)
   await expect(card.getByRole('img', { name: 'Cached: 1 (50%)', exact: true })).toBeVisible()
   await expect(card.getByRole('img', { name: 'Not cached: 1 (50%)', exact: true })).toBeVisible()
@@ -96,6 +100,14 @@ test('Identification is a separate sidebar page and shared cache statistics matc
   await expect(
     page.getByRole('heading', { name: 'Identification', exact: true, level: 1 }),
   ).toBeVisible()
+  const coverage = page.getByRole('region', { name: 'Identification coverage', exact: true })
+  await expect(coverage.locator('dt')).toHaveText([
+    'Identified',
+    'Needs review',
+    'Not identified',
+    'Awaiting identification',
+  ])
+  await expect(coverage).not.toContainText('Imported torrents')
   await expect(nav.locator('a[aria-current="page"]')).toHaveText('Identification')
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
