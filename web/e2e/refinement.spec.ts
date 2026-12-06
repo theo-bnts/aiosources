@@ -119,4 +119,20 @@ test('debrid statistics summarize shared observations without counting them as u
   await expect(shared.getByRole('img', { name: 'Not cached: 50 (50%)', exact: true })).toBeVisible()
   const accounts = page.getByRole('region', { name: 'Instance accounts', exact: true })
   await expect(accounts).toContainText('Account observations10')
+  const sharedBar = await shared
+    .getByRole('group', { name: 'Shared cache ratio', exact: true })
+    .boundingBox()
+  const statusPill = await accounts
+    .getByRole('group', { name: 'Configured debrid services', exact: true })
+    .locator('[data-slot="status-pill"]')
+    .first()
+    .boundingBox()
+  const providerBar = await page
+    .getByRole('group', { name: 'AllDebrid cache availability', exact: true })
+    .boundingBox()
+  expect(sharedBar).not.toBeNull()
+  expect(statusPill).not.toBeNull()
+  expect(providerBar).not.toBeNull()
+  expect(statusPill!.height).toBe(sharedBar!.height)
+  expect(providerBar!.height).toBe(sharedBar!.height)
 })
