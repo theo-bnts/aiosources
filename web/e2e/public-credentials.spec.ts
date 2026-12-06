@@ -46,9 +46,24 @@ test('personal announces follow encrypted services across public Search, Stremio
       })
     if (['/api/public/install', '/api/public/credentials'].includes(url.pathname)) {
       const body = request.postDataJSON()
-      if (installs++ === 0) {
+      const step = installs++
+      if (step === 0) {
         expect(body.services).toEqual({ torbox: key })
+        expect(body.announces).toBeUndefined()
+        return route.fulfill({
+          json: {
+            credential: current,
+            services: ['torbox'],
+            announces: [],
+            manifest_url: '',
+          },
+        })
+      }
+      if (step === 1) {
+        expect(body.credential).toBe(current)
+        expect(body.services).toEqual({})
         expect(body.announces).toEqual({ 'private-example': announce })
+        current += '0'
       } else {
         expect(body.credential).toBe(current)
         expect(body.services).toEqual({})
@@ -87,10 +102,17 @@ test('personal announces follow encrypted services across public Search, Stremio
     await visitor.goto('/public/search')
     await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
     await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
-    await visitor.getByLabel('TorBox API key', { exact: true }).fill(key)
-    const field = visitor.getByLabel('Example Library announce URL', { exact: true })
+    const debridForm = visitor.getByRole('form', { name: 'Debrid configuration', exact: true })
+    const playbackForm = visitor.getByRole('form', { name: 'Private source playback', exact: true })
+    await debridForm.getByLabel('TorBox API key', { exact: true }).fill(key)
+    await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(debridForm.getByLabel('TorBox API key', { exact: true })).toHaveAttribute(
+      'placeholder',
+      /Saved on this browser/,
+    )
+    const field = playbackForm.getByLabel('Example Library announce URL', { exact: true })
     await field.fill(announce)
-    await visitor.getByRole('button', { name: 'Save', exact: true }).click()
+    await playbackForm.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(field).toHaveValue('')
     await expect(field).toHaveAttribute('placeholder', /Saved on this browser/)
     const nav = visitor.getByRole('navigation', { name: 'Main navigation' })

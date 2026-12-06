@@ -25,13 +25,13 @@ export function VisitorEntry({
   const info = useVisitorConfig(trusted)
   if (info.isPending)
     return (
-      <main className="mx-auto max-w-sm px-6 py-24">
+      <main className="mx-auto max-w-lg px-6 py-24">
         <Loading label={trusted ? 'Loading your access' : 'Checking public access'} />
       </main>
     )
   if (!info.data && (trusted || info.error))
     return (
-      <main className="mx-auto max-w-md px-6 py-24">
+      <main className="mx-auto max-w-lg px-6 py-24">
         <ErrorNotice error={info.error} retry={() => void info.refetch()} />
       </main>
     )

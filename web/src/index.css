@@ -346,6 +346,7 @@ html[data-header-collapsed='true'] [data-header-actions]:has(:focus-visible) {
     #verification,
     #sessions,
     #maintenance,
+    #public-announce-settings,
     #public-request-limits,
     #matching-results,
     #source-storage,
