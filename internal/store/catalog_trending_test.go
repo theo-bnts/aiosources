@@ -105,7 +105,7 @@ func TestCatalogTrendingRanksCategoriesByPeriodAndRespectsPublicationRules(t *te
 
 	// Other 4 categories.
 	gameWork := insertWork("game", "Pixel Quest", "", "co1234", "", []int{2026}, "")
-	softwareWork := insertWork("software", "MediaPlayer", "", "vlc", "", []int{}, `UPDATE aiosources.aio_works SET software_data='{"vendor":"VideoLAN"}'::jsonb WHERE id=$1`)
+	softwareWork := insertWork("software", "MediaPlayer", "", "caskflow:vlc", "", []int{}, `UPDATE aiosources.aio_works SET software_data='{"vendor":"VideoLAN"}'::jsonb WHERE id=$1`)
 	musicWork := insertWork("music", "Midnight Echo", "", "11111111-1111-4111-8111-111111111111", "", []int{2025}, `UPDATE aiosources.aio_works SET music_data='{"artists":["The Synths"],"primary_type":"Album"}'::jsonb WHERE id=$1`)
 	bookWork := insertWork("book", "Starlight Atlas", "", "", "", []int{2024}, `UPDATE aiosources.aio_works SET book_data='{"cover":12345,"author_keys":["OL1A"]}'::jsonb WHERE id=$1`)
 	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.ol_authors(id,name,normalized) VALUES('OL1A','Ada Lovelace','ada lovelace')`); err != nil {
@@ -179,7 +179,7 @@ func TestCatalogTrendingRanksCategoriesByPeriodAndRespectsPublicationRules(t *te
 	if len(dayCats["games"]) != 1 || dayCats["games"][0].ID != gameWork || dayCats["games"][0].Cover != "https://images.igdb.com/igdb/image/upload/t_cover_big/co1234.jpg" {
 		t.Fatalf("unexpected day games: %+v", dayCats["games"])
 	}
-	if len(dayCats["software"]) != 1 || dayCats["software"][0].Vendor != "VideoLAN" || dayCats["software"][0].Cover != "https://cdn.jsdelivr.net/gh/selfhst/icons@main/png/vlc.png" {
+	if len(dayCats["software"]) != 1 || dayCats["software"][0].Vendor != "VideoLAN" || dayCats["software"][0].Cover != "https://raw.githubusercontent.com/alielsokary/CaskFlow/icons/vlc.png" {
 		t.Fatalf("unexpected day software: %+v", dayCats["software"])
 	}
 	if len(dayCats["music"]) != 1 || len(dayCats["music"][0].Artists) != 1 || dayCats["music"][0].Artists[0] != "The Synths" || dayCats["music"][0].MusicType != "Album" {

@@ -9,10 +9,10 @@ import {
 import { cn } from '@/lib/utils'
 
 const allowedCoverPattern =
-  /^https:\/\/(?:image\.tmdb\.org\/t\/p\/|covers\.openlibrary\.org\/b\/id\/|images\.igdb\.com\/igdb\/image\/upload\/t_cover_big\/|cdn\.jsdelivr\.net\/gh\/selfhst\/icons@main\/png\/[a-z0-9][a-z0-9-]{0,127}\.png$|coverartarchive\.org\/release(?:-group)?\/[0-9a-f-]{36}\/front(?:-500|-250)?$)/
+  /^https:\/\/(?:image\.tmdb\.org\/t\/p\/|covers\.openlibrary\.org\/b\/id\/|images\.igdb\.com\/igdb\/image\/upload\/t_cover_big\/|cdn\.winget\.microsoft\.com\/icons\/[0-9a-f]{64}\.(?:ico|png|jpe?g)$|raw\.githubusercontent\.com\/alielsokary\/CaskFlow\/icons\/[a-z0-9][a-z0-9@+._-]{0,127}\.png$|coverartarchive\.org\/release(?:-group)?\/[0-9a-f-]{36}\/front(?:-500|-250)?$)/
 
 export function isAllowedCoverURL(src?: string): src is string {
-  return Boolean(src && allowedCoverPattern.test(src))
+  return Boolean(src && !src.includes('..') && allowedCoverPattern.test(src))
 }
 
 export function CatalogCover({

@@ -91,7 +91,10 @@ func TestIdentifiersAndCPEParsing(t *testing.T) {
 	if CompareVersions("2.0.0", "2.0.0-beta.1") <= 0 {
 		t.Fatal("expected stable 2.0.0 > prerelease 2.0.0-beta.1")
 	}
-	if ValidIconRef("visual-studio-code") != "visual-studio-code" || ValidIconRef("../etc/passwd") != "" {
+	if ValidIconRef("caskflow:visual-studio-code") != "caskflow:visual-studio-code" ||
+		ValidIconRef("winget:"+strings.Repeat("a", 64)+".ico") != "winget:"+strings.Repeat("a", 64)+".ico" ||
+		ValidIconRef("visual-studio-code") != "" ||
+		ValidIconRef("caskflow:../etc/passwd") != "" {
 		t.Fatal("unexpected ValidIconRef validation behavior")
 	}
 }
@@ -247,18 +250,20 @@ func TestStreamImportersAndMeta(t *testing.T) {
 		t.Fatalf("unexpected homebrew result: err=%v stats=%+v entries=%+v", err, brewStats, brewEntries)
 	}
 
-	// selfh.st/icons parsing.
-	iconsJSON := `[
-		{"Name":"VLC","Reference":"vlc","PNG":"Yes"},
-		{"Name":"SVG Only","Reference":"svg-only","PNG":"No"},
-		{"Name":"Bad Ref","Reference":"../evil","PNG":"Yes"}
-	]`
-	icons, skippedIcons, err := ParseSelfhstIcons(strings.NewReader(iconsJSON))
-	if err != nil || len(icons) != 1 || skippedIcons != 2 || icons[0].Reference != "vlc" {
+	// CaskFlow icons parsing.
+	iconsJSON := `{
+		"version": 1,
+		"hashes": {
+			"vlc": "6187299a4a96a3fae3e6b8e9da47e60d03321aa8",
+			"../evil": "6187299a4a96a3fae3e6b8e9da47e60d03321aa8"
+		}
+	}`
+	icons, skippedIcons, err := ParseCaskFlowIcons(strings.NewReader(iconsJSON))
+	if err != nil || len(icons) != 1 || skippedIcons != 1 || icons[0].IconRef != "caskflow:vlc" {
 		t.Fatalf("unexpected icons parse: err=%v skipped=%d icons=%+v", err, skippedIcons, icons)
 	}
 
-	// Cross-source merge across WinGet + Homebrew + NVD + selfh.st/icons.
+	// Cross-source merge across WinGet + Homebrew + NVD + CaskFlow icons.
 	allEntries := append(append(nvdEntries, wingetEntries...), brewEntries...)
 	merged, mStats := MergeCatalog(allEntries, icons, DefaultImportSelection())
 	if len(merged) != 1 || mStats.IconsMatched != 1 {
@@ -277,8 +282,8 @@ func TestStreamImportersAndMeta(t *testing.T) {
 	if vlc.Info.Description != "Free and open source cross-platform multimedia player." {
 		t.Fatalf("expected WinGet description priority, got %q", vlc.Info.Description)
 	}
-	if vlc.Info.IconRef != "vlc" || !vlc.Info.HasIcon {
-		t.Fatalf("expected selfh.st icon ref 'vlc', got %+v", vlc.Info)
+	if vlc.Info.IconRef != "caskflow:vlc" || !vlc.Info.HasIcon {
+		t.Fatalf("expected CaskFlow icon ref 'caskflow:vlc', got %+v", vlc.Info)
 	}
 }
 

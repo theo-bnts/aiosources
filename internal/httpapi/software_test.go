@@ -41,15 +41,23 @@ func TestSoftwareTorznabCapsCSPAndStremioExclusion(t *testing.T) {
 		}
 	}
 
-	// CSP header allows jsDelivr selfh.st/icons remote PNGs.
+	// CSP header allows Microsoft WinGet and CaskFlow remote icons and no longer allows jsDelivr.
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	securityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})).ServeHTTP(rec, req)
 	csp := rec.Header().Get("Content-Security-Policy")
-	if !strings.Contains(csp, "https://cdn.jsdelivr.net") {
-		t.Fatalf("CSP missing https://cdn.jsdelivr.net: %s", csp)
+	for _, want := range []string{
+		"https://cdn.winget.microsoft.com/icons/",
+		"https://raw.githubusercontent.com/alielsokary/CaskFlow/icons/",
+	} {
+		if !strings.Contains(csp, want) {
+			t.Fatalf("CSP missing %s: %s", want, csp)
+		}
+	}
+	if strings.Contains(csp, "cdn.jsdelivr.net") {
+		t.Fatalf("CSP still permits removed cdn.jsdelivr.net origin: %s", csp)
 	}
 }
 
@@ -85,14 +93,14 @@ func TestSoftwareSearchTorznabIsolationAndNoSecretLeak(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.sw_catalog(software_key,name,normalized,vendor,vendor_norm,part,description,license,latest_version,platforms,nvd_cpe,winget_id,homebrew_cask,icon_ref,sw_generation)
- VALUES($1,'VLC media player','vlc media player','VideoLAN','videolan','a','Multimedia player','GPL-2.0','3.0.21','{windows,macos,linux}','cpe:2.3:a:videolan:vlc_media_player','VideoLAN.VLC','vlc','vlc',1)`, swKey); err != nil {
+ VALUES($1,'VLC media player','vlc media player','VideoLAN','videolan','a','Multimedia player','GPL-2.0','3.0.21','{windows,macos,linux}','cpe:2.3:a:videolan:vlc_media_player','VideoLAN.VLC','vlc','caskflow:vlc',1)`, swKey); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.sw_external_ids(kind,external_id,external_lower,software_key) VALUES('winget_id','VideoLAN.VLC','videolan.vlc',$1)`, swKey); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.aio_works(media_type,software_key,display_title,years,poster_path,software_normalized,software_data,sw_generation)
- VALUES('software',$1,'VLC media player','{}','vlc','vlc media player','{"vendor":"VideoLAN","description":"Multimedia player","license":"GPL-2.0","latest_version":"3.0.21","platforms":["windows","macos","linux"],"nvd_cpe":"cpe:2.3:a:videolan:vlc_media_player","winget_id":"VideoLAN.VLC","homebrew_cask":"vlc","icon_ref":"vlc","has_icon":true}',1)`, swKey); err != nil {
+ VALUES('software',$1,'VLC media player','{}','caskflow:vlc','vlc media player','{"vendor":"VideoLAN","description":"Multimedia player","license":"GPL-2.0","latest_version":"3.0.21","platforms":["windows","macos","linux"],"nvd_cpe":"cpe:2.3:a:videolan:vlc_media_player","winget_id":"VideoLAN.VLC","homebrew_cask":"vlc","icon_ref":"caskflow:vlc","has_icon":true}',1)`, swKey); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.aio_titles(work_id,title,normalized) SELECT id,'VLC media player','vlc media player' FROM aiosources.aio_works WHERE software_key=$1`, swKey); err != nil {
@@ -114,10 +122,10 @@ func TestSoftwareSearchTorznabIsolationAndNoSecretLeak(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Catalog Search returns software entry with jsDelivr selfh.st/icons PNG URL and external IDs.
+	// Catalog Search returns software entry with CaskFlow PNG URL and external IDs.
 	r := f.request("GET", "/api/catalog/search?q=VLC&type=software", "", true, "")
 	var titles model.List[model.CatalogTitle]
-	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &titles) != nil || titles.Total != 1 || titles.Items[0].Type != "software" || titles.Items[0].SoftwareKey != swKey || titles.Items[0].Cover != "https://cdn.jsdelivr.net/gh/selfhst/icons@main/png/vlc.png" {
+	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &titles) != nil || titles.Total != 1 || titles.Items[0].Type != "software" || titles.Items[0].SoftwareKey != swKey || titles.Items[0].Cover != "https://raw.githubusercontent.com/alielsokary/CaskFlow/icons/vlc.png" {
 		t.Fatalf("software search failed: code=%d body=%s", r.Code, r.Body.String())
 	}
 

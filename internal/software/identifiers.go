@@ -8,19 +8,22 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 var (
-	softwareKeyRE  = regexp.MustCompile(`^(winget|brew|cpe):[a-z0-9][a-z0-9._:-]{0,190}$`)
-	iconRefRE      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,127}$`)
-	wingetIDRE     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}\.[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
-	homebrewCaskRE = regexp.MustCompile(`^[a-z0-9][a-z0-9@+._-]{0,127}$`)
-	cpeTokenRE     = regexp.MustCompile(`^[a-z0-9][a-z0-9._+-]{0,127}$`)
-	cpeTitleTailRE = regexp.MustCompile(`(?i)\s+(?:v?\d+(?:\.\d+){1,4}(?:[._-][a-z0-9]+)?|for\s+(?:windows|macos|mac\s+os\s+x?|os\s+x|linux|android|ios|iphone\s+os|ipados|ubuntu|debian|fedora|freebsd|unix)(?:\s+\S+)?)\s*$`)
-	cpeVersionRE   = regexp.MustCompile(`(?i)\s+v?\d+(?:\.\d+){1,4}(?:[._-](?:alpha|beta|rc|sp|update|patch|build)\d*)?$`)
-	verSegmentRE   = regexp.MustCompile(`[0-9]+|[A-Za-z]+`)
+	softwareKeyRE     = regexp.MustCompile(`^(winget|brew|cpe):[a-z0-9][a-z0-9._:-]{0,190}$`)
+	wingetIconRefRE   = regexp.MustCompile(`^winget:([0-9a-f]{64}\.(?:ico|png|jpe?g))$`)
+	wingetIconPathRE  = regexp.MustCompile(`^/icons/([0-9a-f]{64}\.(?:ico|png|jpe?g))$`)
+	caskflowIconRefRE = regexp.MustCompile(`^caskflow:([a-z0-9][a-z0-9@+._-]{0,127})$`)
+	wingetIDRE        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}\.[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
+	homebrewCaskRE    = regexp.MustCompile(`^[a-z0-9][a-z0-9@+._-]{0,127}$`)
+	cpeTokenRE        = regexp.MustCompile(`^[a-z0-9][a-z0-9._+-]{0,127}$`)
+	cpeTitleTailRE    = regexp.MustCompile(`(?i)\s+(?:v?\d+(?:\.\d+){1,4}(?:[._-][a-z0-9]+)?|for\s+(?:windows|macos|mac\s+os\s+x?|os\s+x|linux|android|ios|iphone\s+os|ipados|ubuntu|debian|fedora|freebsd|unix)(?:\s+\S+)?)\s*$`)
+	cpeVersionRE      = regexp.MustCompile(`(?i)\s+v?\d+(?:\.\d+){1,4}(?:[._-](?:alpha|beta|rc|sp|update|patch|build)\d*)?$`)
+	verSegmentRE      = regexp.MustCompile(`[0-9]+|[A-Za-z]+`)
 )
 
 // DefaultPlatforms lists the default OS platforms included by Software catalog
@@ -59,7 +62,7 @@ func (s ImportSelection) Key() string {
 		platforms = slices.Clone(DefaultPlatforms)
 		slices.Sort(platforms)
 	}
-	return "v1:nvd=" + strconv.FormatBool(s.IncludeNVD) +
+	return "v2:nvd=" + strconv.FormatBool(s.IncludeNVD) +
 		";noplugins=" + strconv.FormatBool(s.ExcludePlugins) +
 		";os=" + strconv.FormatBool(s.IncludeOS) +
 		";icons=" + strconv.FormatBool(s.IncludeIcons) +
@@ -90,13 +93,69 @@ func CanonicalSoftwareKey(raw string) string {
 	return ""
 }
 
-// ValidIconRef validates a selfh.st/icons PNG reference slug.
+// ValidIconRef validates a provider-namespaced software icon reference
+// ("winget:<sha256>.<ext>" or "caskflow:<cask-token>").
 func ValidIconRef(raw string) string {
 	s := strings.ToLower(strings.TrimSpace(raw))
-	if iconRefRE.MatchString(s) {
+	if wingetIconRefRE.MatchString(s) {
+		return s
+	}
+	if m := caskflowIconRefRE.FindStringSubmatch(s); m != nil && !strings.Contains(m[1], "..") {
 		return s
 	}
 	return ""
+}
+
+// ParseWinGetIconURL extracts a canonical "winget:<sha256>.<ext>" reference
+// strictly from official Microsoft WinGet CDN icon URLs. Any other host,
+// scheme, port, query, fragment or file extension is rejected.
+func ParseWinGetIconURL(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || len(s) > 256 {
+		return ""
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return ""
+	}
+	if port := u.Port(); port != "" && port != "443" {
+		return ""
+	}
+	if !strings.EqualFold(u.Hostname(), "cdn.winget.microsoft.com") {
+		return ""
+	}
+	m := wingetIconPathRE.FindStringSubmatch(strings.ToLower(u.Path))
+	if m == nil {
+		return ""
+	}
+	return IconProviderWinGet + ":" + m[1]
+}
+
+// ValidWinGetManifestPath checks a relative compiled manifest path from
+// source.msix ("manifests/<bucket>/<Publisher>/<Package>/<Version>/<leaf>") and
+// returns its raw path segments ready for per-segment URL escaping.
+func ValidWinGetManifestPath(raw string) ([]string, bool) {
+	if raw == "" || len(raw) > 512 || !utf8.ValidString(raw) {
+		return nil, false
+	}
+	if strings.ContainsAny(raw, "\\?\x00\r\n") {
+		return nil, false
+	}
+	for _, r := range raw {
+		if r < 0x20 || r == 0x7f {
+			return nil, false
+		}
+	}
+	segments := strings.Split(raw, "/")
+	if len(segments) < 5 || len(segments) > 12 || segments[0] != "manifests" {
+		return nil, false
+	}
+	for _, seg := range segments {
+		if seg == "" || seg == "." || seg == ".." {
+			return nil, false
+		}
+	}
+	return segments, true
 }
 
 // WinGetID validates a Microsoft WinGet PackageIdentifier (e.g. "VideoLAN.VLC").

@@ -236,7 +236,7 @@ test('trending ranks categories across all periods, scrolls horizontally and ret
 
   // Adaptive artwork widths keep uniform per-rail height without cropping and gray out 0-torrent posters.
   await page.route(
-    /https:\/\/(image\.tmdb\.org|coverartarchive\.org|cdn\.jsdelivr\.net)\//,
+    /https:\/\/(image\.tmdb\.org|coverartarchive\.org|raw\.githubusercontent\.com|cdn\.winget\.microsoft\.com)\//,
     async (route) => {
       const url = route.request().url()
       const [width, height] = url.includes('narrow')
@@ -326,7 +326,7 @@ test('trending ranks categories across all periods, scrolls horizontally and ret
                 type: 'software',
                 title: 'Wide Logo App',
                 years: [],
-                cover: 'https://cdn.jsdelivr.net/gh/selfhst/icons@main/png/wide-app.png',
+                cover: 'https://raw.githubusercontent.com/alielsokary/CaskFlow/icons/wide-app.png',
                 torrents: 2,
               },
             ],
