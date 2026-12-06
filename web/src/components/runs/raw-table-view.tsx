@@ -1,9 +1,11 @@
 import { ArrowRightIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { api, params } from '@/lib/api'
+import { chartColors } from '@/lib/charts'
+import { LegendDot, SegmentedBar } from '@/components/charts'
 import { useListViewState, useViewSearchParams } from '@/lib/detail-navigation'
 import { messageText, number, useDate } from '@/lib/format'
 import { resetListView } from '@/lib/list-view'
@@ -130,6 +132,7 @@ function ProcessedRecordFilters({
 export function RawTableView({ runId, compact = false }: { runId: string; compact?: boolean }) {
   const listState = useListViewState()
   const date = useDate()
+  const [activeBucket, setActiveBucket] = useState<string | null>(null)
   const [search, setSearch] = useViewSearchParams()
   const statusKey = 'raw_status'
   const processing = search.get(statusKey) ?? ''
@@ -176,14 +179,76 @@ export function RawTableView({ runId, compact = false }: { runId: string; compac
           setSearch(next, { flushSync: true })
         }}
       />
-      {records.data?.counts && !compact && (
-        <p className="help" role="status">
-          {number(records.data.counts.error)} {records.data.counts.error === 1 ? 'error' : 'errors'}{' '}
-          · {number(records.data.counts.ignored)} ignored · {number(records.data.counts.enrichment)}{' '}
-          enrichment · {number(records.data.counts.accepted)} accepted across the current source,
-          import and text filters.
-        </p>
-      )}
+      {records.data?.counts &&
+        !compact &&
+        (() => {
+          const c = records.data.counts
+          const countTotal =
+            (c.error ?? 0) + (c.ignored ?? 0) + (c.enrichment ?? 0) + (c.accepted ?? 0)
+          const toggleProcessing = (value: string) => {
+            const next = resetListView(search, [], offsetKey)
+            if (processing === value) next.delete(statusKey)
+            else next.set(statusKey, value)
+            setSearch(next, { flushSync: true })
+          }
+          return (
+            <div className="space-y-2">
+              <p className="help" role="status">
+                <LegendDot color={chartColors.danger} size="xs" className="mr-1 align-middle" />
+                {number(c.error)} {c.error === 1 ? 'error' : 'errors'} ·{' '}
+                <LegendDot color={chartColors.neutral} size="xs" className="mr-1 align-middle" />
+                {number(c.ignored)} ignored ·{' '}
+                <LegendDot color={chartColors.info} size="xs" className="mr-1 align-middle" />
+                {number(c.enrichment)} enrichment ·{' '}
+                <LegendDot color={chartColors.positive} size="xs" className="mr-1 align-middle" />
+                {number(c.accepted)} accepted across the current source, import and text filters.
+              </p>
+              {countTotal > 0 && (
+                <SegmentedBar
+                  size="xs"
+                  label="Processed records breakdown"
+                  total={countTotal}
+                  activeId={activeBucket}
+                  onActiveChange={setActiveBucket}
+                  segments={[
+                    {
+                      id: 'error',
+                      label: 'Errors',
+                      value: c.error ?? 0,
+                      color: chartColors.danger,
+                      detail: 'Click to filter',
+                      onClick: () => toggleProcessing('error'),
+                    },
+                    {
+                      id: 'ignored',
+                      label: 'Ignored',
+                      value: c.ignored ?? 0,
+                      color: chartColors.neutral,
+                      detail: 'Click to filter',
+                      onClick: () => toggleProcessing('ignored'),
+                    },
+                    {
+                      id: 'enrichment',
+                      label: 'Enrichment',
+                      value: c.enrichment ?? 0,
+                      color: chartColors.info,
+                      detail: 'Click to filter',
+                      onClick: () => toggleProcessing('enrichment'),
+                    },
+                    {
+                      id: 'accepted',
+                      label: 'Accepted',
+                      value: c.accepted ?? 0,
+                      color: chartColors.positive,
+                      detail: 'Click to filter',
+                      onClick: () => toggleProcessing('accepted'),
+                    },
+                  ]}
+                />
+              )}
+            </div>
+          )
+        })()}
       <ErrorNotice error={records.error} retry={() => void records.refetch()} />
       {records.isPending ? (
         <Loading />

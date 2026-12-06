@@ -11,12 +11,13 @@ import {
   PageHeader,
   Pager,
 } from '@/components/common'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 
 import { api, params, AUTO_REFRESH_INTERVAL } from '@/lib/api'
+import { categoricalPalette, chartColors } from '@/lib/charts'
 import { useSourceNames } from '@/lib/source-names'
 import { number, bytes, percentage, useDate } from '@/lib/format'
 import { useURLPagination } from '@/lib/pagination'
@@ -27,6 +28,14 @@ import { resetListView } from '@/lib/list-view'
 import type { Page } from '@/lib/types'
 import type { StremioRequest, StremioStatistics } from '@/lib/stremio-types'
 import { providerSteps, providerErrors } from '@/lib/provider-call'
+import {
+  ChartTooltip,
+  DonutChart,
+  InlineBar,
+  LegendDot,
+  SegmentedBar,
+  TooltipMetric,
+} from '@/components/charts'
 import { Button } from '@/components/ui/button'
 import { Statistic, StatisticGroup, StatisticItem } from '@/components/statistic'
 import { Badge } from '@/components/ui/badge'
@@ -82,38 +91,158 @@ function Outcome({ item }: { item: StremioRequest }) {
 }
 
 export function StremioStatisticsPage() {
+  const navigate = useNavigate()
+  const [activeOutcome, setActiveOutcome] = useState<string | null>(null)
   const query = useQuery({
     queryKey: ['stremio-statistics'],
     queryFn: ({ signal }) => api<StremioStatistics>('/stremio/statistics', { signal }),
     refetchInterval: AUTO_REFRESH_INTERVAL,
   })
+  const stats = query.data
+  const other = stats ? Math.max(0, stats.requests - stats.results - stats.empty - stats.failed) : 0
   return (
     <div className="page">
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
       {query.isPending ? (
         <Loading label="Loading statistics" />
       ) : (
-        query.data && (
+        stats && (
           <>
             <div className="grid gap-4 lg:grid-cols-3">
-              <StatisticGroup title="Request outcomes" columns={3} className="lg:col-span-2">
+              <StatisticGroup
+                title="Request outcomes"
+                columns={3}
+                className="lg:col-span-2"
+                aside={
+                  stats.requests > 0 ? (
+                    <DonutChart
+                      label="Stremio request outcomes"
+                      size={92}
+                      strokeWidth={9}
+                      total={stats.requests}
+                      centerValue={percentage(stats.results, stats.requests)}
+                      centerLabel="returned"
+                      activeId={activeOutcome}
+                      onActiveChange={setActiveOutcome}
+                      segments={[
+                        {
+                          id: 'results',
+                          label: 'Results returned',
+                          shortLabel: 'returned',
+                          value: stats.results,
+                          color: chartColors.positive,
+                          detail: `of ${number(stats.requests)} requests`,
+                          onClick: () =>
+                            navigate(`${routes.connections.stremio.history}?status=results`),
+                        },
+                        {
+                          id: 'empty',
+                          label: 'Without results',
+                          shortLabel: 'empty',
+                          value: stats.empty,
+                          color: chartColors.warning,
+                          detail: `of ${number(stats.requests)} requests`,
+                          onClick: () =>
+                            navigate(`${routes.connections.stremio.history}?status=empty`),
+                        },
+                        {
+                          id: 'failed',
+                          label: 'Failed or interrupted',
+                          shortLabel: 'failed',
+                          value: stats.failed,
+                          color: chartColors.danger,
+                          detail: `of ${number(stats.requests)} requests`,
+                          onClick: () =>
+                            navigate(
+                              `${routes.connections.stremio.history}?status=failed,cancelled,invalid,busy`,
+                            ),
+                        },
+                        ...(other > 0
+                          ? [
+                              {
+                                id: 'other',
+                                label: 'Pending or other',
+                                shortLabel: 'other',
+                                value: other,
+                                color: chartColors.info,
+                                detail: `of ${number(stats.requests)} requests`,
+                              },
+                            ]
+                          : []),
+                      ]}
+                    />
+                  ) : undefined
+                }
+              >
                 <StatisticItem
                   label="Results returned"
-                  value={query.data.results}
+                  value={stats.results}
+                  indicator={chartColors.positive}
+                  dimmed={activeOutcome !== null && activeOutcome !== 'results'}
+                  onHighlight={
+                    stats.results > 0
+                      ? (active) => setActiveOutcome(active ? 'results' : null)
+                      : undefined
+                  }
+                  tooltip={
+                    stats.requests > 0 ? (
+                      <TooltipMetric
+                        color={chartColors.positive}
+                        label="Results returned"
+                        value={number(stats.results)}
+                        share={percentage(stats.results, stats.requests)}
+                        detail={`of ${number(stats.requests)} requests`}
+                      />
+                    ) : undefined
+                  }
                   to={`${routes.connections.stremio.history}?status=results`}
                   linkLabel="View requests with results"
                 />
                 <StatisticItem
                   label="Without results"
-                  value={query.data.empty}
-                  detail={`(${percentage(query.data.empty, query.data.requests)})`}
+                  value={stats.empty}
+                  indicator={chartColors.warning}
+                  dimmed={activeOutcome !== null && activeOutcome !== 'empty'}
+                  onHighlight={
+                    stats.empty > 0
+                      ? (active) => setActiveOutcome(active ? 'empty' : null)
+                      : undefined
+                  }
+                  tooltip={
+                    stats.requests > 0 ? (
+                      <TooltipMetric
+                        color={chartColors.warning}
+                        label="Without results"
+                        value={number(stats.empty)}
+                        share={percentage(stats.empty, stats.requests)}
+                        detail={`of ${number(stats.requests)} requests`}
+                      />
+                    ) : undefined
+                  }
                   to={`${routes.connections.stremio.history}?status=empty`}
                   linkLabel="View requests without results"
                 />
                 <StatisticItem
                   label="Failed or interrupted"
-                  value={query.data.failed}
-                  detail={`(${percentage(query.data.failed, query.data.requests)})`}
+                  value={stats.failed}
+                  indicator={chartColors.danger}
+                  dimmed={activeOutcome !== null && activeOutcome !== 'failed'}
+                  onHighlight={
+                    stats.failed > 0
+                      ? (active) => setActiveOutcome(active ? 'failed' : null)
+                      : undefined
+                  }
+                  tooltip={
+                    stats.requests > 0 ? (
+                      <TooltipMetric
+                        color={chartColors.danger}
+                        label="Failed or interrupted"
+                        value={number(stats.failed)}
+                        share={percentage(stats.failed, stats.requests)}
+                        detail={`of ${number(stats.requests)} requests`}
+                      />
+                    ) : undefined
+                  }
                   to={`${routes.connections.stremio.history}?status=failed,cancelled,invalid,busy`}
                   linkLabel="View failed or interrupted requests"
                 />
@@ -121,13 +250,13 @@ export function StremioStatisticsPage() {
               <StatisticGroup title="Performance" columns={1}>
                 <StatisticItem
                   label="Average response time"
-                  value={query.data.average_ms}
+                  value={stats.average_ms}
                   detail="ms"
                   size="hero"
                 />
               </StatisticGroup>
             </div>
-            {query.data.requests === 0 && (
+            {stats.requests === 0 && (
               <Empty
                 title="No Stremio requests yet"
                 description="Requests appear when Stremio or AIOStreams asks this instance for streams."
@@ -350,6 +479,7 @@ export function StremioRequestPage() {
   const sourceName = useSourceNames()
   const { id = '' } = useParams(),
     date = useDate()
+  const [activeExclusion, setActiveExclusion] = useState<string | null>(null)
   const query = useQuery({
     queryKey: ['stremio-request', id],
     queryFn: ({ signal }) =>
@@ -359,6 +489,45 @@ export function StremioRequestPage() {
     staleTime: Infinity,
   })
   const item = query.data
+  const exclusions = item
+    ? [
+        {
+          id: 'invalid_hash',
+          label: 'Invalid or missing info hash',
+          value: item.invalid_hash,
+          color: chartColors.danger,
+        },
+        {
+          id: 'language_excluded',
+          label: 'Excluded by language filter',
+          value: item.language_excluded ?? 0,
+          color: categoricalPalette[1],
+        },
+        {
+          id: 'wrong_episode',
+          label: 'Different episode',
+          value: item.wrong_episode,
+          color: chartColors.warning,
+        },
+        {
+          id: 'private_unavailable',
+          label: 'Private source unavailable for playback',
+          value: item.private_unavailable,
+          color: categoricalPalette[3],
+        },
+        {
+          id: 'file_unavailable',
+          label: 'No matching video in provider files',
+          value: item.file_unavailable,
+          color: chartColors.neutral,
+        },
+      ]
+    : []
+  const exclusionTotal = exclusions.reduce((sum, entry) => sum + Math.max(0, entry.value), 0)
+  const maxCallDuration =
+    item?.calls && item.calls.length >= 2
+      ? Math.max(...item.calls.map((call) => Math.max(0, call.duration_ms)))
+      : 0
   return (
     <div className="page">
       <PageHeader
@@ -413,27 +582,60 @@ export function StremioRequestPage() {
                 </dl>
                 <section className="section-card">
                   <h2 className="section-title">Selection details</h2>
+                  {exclusionTotal > 0 && (
+                    <SegmentedBar
+                      size="sm"
+                      label="Excluded source records by reason"
+                      total={exclusionTotal}
+                      activeId={activeExclusion}
+                      onActiveChange={setActiveExclusion}
+                      segments={exclusions.map((entry) => ({
+                        ...entry,
+                        detail: `of ${number(exclusionTotal)} excluded`,
+                      }))}
+                    />
+                  )}
                   <dl className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                      <dt className="help">Invalid or missing info hash</dt>
-                      <dd className="mt-1 tabular-nums">{number(item.invalid_hash)}</dd>
-                    </div>
-                    <div>
-                      <dt className="help">Excluded by language filter</dt>
-                      <dd className="mt-1 tabular-nums">{number(item.language_excluded ?? 0)}</dd>
-                    </div>
-                    <div>
-                      <dt className="help">Different episode</dt>
-                      <dd className="mt-1 tabular-nums">{number(item.wrong_episode)}</dd>
-                    </div>
-                    <div>
-                      <dt className="help">Private source unavailable for playback</dt>
-                      <dd className="mt-1 tabular-nums">{number(item.private_unavailable)}</dd>
-                    </div>
-                    <div>
-                      <dt className="help">No matching video in provider files</dt>
-                      <dd className="mt-1 tabular-nums">{number(item.file_unavailable)}</dd>
-                    </div>
+                    {exclusions.map((entry) => (
+                      <div
+                        key={entry.id}
+                        className={cn(
+                          'transition-opacity duration-200',
+                          exclusionTotal > 0 &&
+                            activeExclusion !== null &&
+                            activeExclusion !== entry.id &&
+                            'opacity-40',
+                        )}
+                        onMouseEnter={() => {
+                          if (entry.value > 0) setActiveExclusion(entry.id)
+                        }}
+                        onMouseLeave={() => setActiveExclusion(null)}
+                      >
+                        <dt className="help flex items-center gap-1.5">
+                          {exclusionTotal > 0 && <LegendDot color={entry.color} size="xs" />}
+                          {entry.label}
+                        </dt>
+                        <dd className="mt-1 tabular-nums">
+                          {exclusionTotal > 0 ? (
+                            <ChartTooltip
+                              content={
+                                <TooltipMetric
+                                  color={entry.color}
+                                  label={entry.label}
+                                  value={number(entry.value)}
+                                  share={percentage(entry.value, exclusionTotal)}
+                                  detail={`of ${number(exclusionTotal)} excluded`}
+                                />
+                              }
+                            >
+                              <span className="cursor-default">{number(entry.value)}</span>
+                            </ChartTooltip>
+                          ) : (
+                            number(entry.value)
+                          )}
+                        </dd>
+                      </div>
+                    ))}
                   </dl>
 
                   {item.outcome === 'empty' && (
@@ -564,7 +766,23 @@ export function StremioRequestPage() {
                               <p className="help mt-1">HTTP {call.http_status}</p>
                             )}
                           </TableCell>
-                          <TableCell className="mono">{number(call.duration_ms)} ms</TableCell>
+                          <TableCell className="mono">
+                            <div className="flex items-center gap-3">
+                              <span className="shrink-0 sm:min-w-16">
+                                {number(call.duration_ms)} ms
+                              </span>
+                              {maxCallDuration > 0 && (
+                                <InlineBar
+                                  value={call.duration_ms}
+                                  max={maxCallDuration}
+                                  color={
+                                    call.error_code ? chartColors.warning : chartColors.positive
+                                  }
+                                  className="hidden max-w-36 flex-1 sm:block"
+                                />
+                              )}
+                            </div>
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
