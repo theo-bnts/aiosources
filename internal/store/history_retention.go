@@ -3,7 +3,127 @@ package store
 import (
 	"context"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
+
+type runWorkTable struct {
+	name    string
+	orderBy string
+}
+
+var (
+	preparedRunWorkTables = []runWorkTable{
+		{name: "staged_torrents", orderBy: "w.source_id"},
+		{name: "run_catalog_entities", orderBy: "w.kind,w.identity"},
+	}
+	ephemeralRunWorkTables = []runWorkTable{
+		{name: "run_progress_identities", orderBy: "w.source_id"},
+		{name: "run_scope_memberships", orderBy: "w.source_id"},
+		{name: "run_scope_counts", orderBy: "w.scope_id"},
+		{name: "run_scope_refresh_candidates", orderBy: "w.source_id"},
+	}
+	expiredRunWorkTables = []runWorkTable{
+		{name: "run_record_identities", orderBy: "w.source_id"},
+		{name: "run_scope_memberships", orderBy: "w.source_id"},
+		{name: "run_scope_counts", orderBy: "w.scope_id"},
+		{name: "run_scope_refresh_candidates", orderBy: "w.source_id"},
+		{name: "run_progress_identities", orderBy: "w.source_id"},
+	}
+)
+
+// distinctRunIDsCTE enumerates distinct run_id values via a loose index scan
+// over a table whose primary key or index leads with run_id. This keeps probes
+// proportional to the number of distinct runs even when n_distinct=1 on a large
+// bloated heap, avoiding correlated Seq Scans under EXISTS/OR predicates.
+func distinctRunIDsCTE(alias, table string) string {
+	return alias + `(run_id) AS (
+ (SELECT run_id FROM aiosources.` + table + ` ORDER BY run_id LIMIT 1)
+ UNION ALL
+ SELECT next_run.run_id FROM ` + alias + ` prev
+ CROSS JOIN LATERAL (
+  SELECT t.run_id FROM aiosources.` + table + ` t
+  WHERE t.run_id>prev.run_id ORDER BY t.run_id LIMIT 1
+ ) next_run
+)`
+}
+
+func distinctPreparedRunIDsSQL() string {
+	return `WITH RECURSIVE ` +
+		distinctRunIDsCTE("staged_runs", "staged_torrents") + `, ` +
+		distinctRunIDsCTE("entity_runs", "run_catalog_entities") + `
+SELECT run_id FROM staged_runs
+UNION
+SELECT run_id FROM entity_runs`
+}
+
+func distinctPreparedRunIDs(ctx context.Context, tx pgx.Tx) ([]string, error) {
+	rows, err := tx.Query(ctx, distinctPreparedRunIDsSQL())
+	if err != nil {
+		return nil, databaseError("list prepared collections", err)
+	}
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			return nil, databaseError("read prepared collections", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, databaseError("read prepared collections", rows.Err())
+}
+
+func deleteRunWorkBatchForIDsSQL(table runWorkTable) string {
+	return `DELETE FROM aiosources.` + table.name + ` WHERE ctid=ANY(ARRAY(
+ SELECT t.ctid FROM unnest($1::text[]) AS target(run_id)
+ CROSS JOIN LATERAL (
+  SELECT w.ctid FROM aiosources.` + table.name + ` w
+  WHERE w.run_id=target.run_id
+  ORDER BY ` + table.orderBy + `
+  LIMIT $2
+ ) t
+ LIMIT $2))`
+}
+
+func deleteLegacySucceededWorkBatchSQL(table runWorkTable, extraRunPredicate string) string {
+	return `WITH RECURSIVE ` + distinctRunIDsCTE("work_runs", table.name) + `
+DELETE FROM aiosources.` + table.name + ` WHERE ctid=ANY(ARRAY(
+ SELECT t.ctid FROM (
+  SELECT matched.id AS run_id FROM work_runs wr
+  CROSS JOIN LATERAL (
+   SELECT r.id FROM aiosources.runs r
+   WHERE r.id=wr.run_id AND r.status='succeeded' AND r.mode<>'preview'` + extraRunPredicate + `
+   LIMIT 1
+  ) matched
+  LIMIT 64
+ ) target
+ CROSS JOIN LATERAL (
+  SELECT w.ctid FROM aiosources.` + table.name + ` w
+  WHERE w.run_id=target.run_id
+  ORDER BY ` + table.orderBy + `
+  LIMIT $1
+ ) t
+ LIMIT $1))`
+}
+
+const supersededPreparedRunsSQL = `SELECT r.id FROM aiosources.runs r
+ WHERE r.id=ANY($2::text[])
+ AND r.finished_at<$1 AND r.status IN ('failed','cancelled')
+ AND NOT ` + retryableScheduledFailureSQL + `
+ AND (
+  EXISTS(SELECT 1 FROM aiosources.collection_state cs
+   WHERE cs.provider_id=r.provider_id
+   AND COALESCE(cs.last_full_succeeded_at,cs.initialized_at)>r.finished_at)
+  OR EXISTS(SELECT 1 FROM aiosources.remote_checkpoints rc
+   WHERE rc.provider_id=r.provider_id AND rc.endpoint=r.config->>'url'
+   AND rc.last_synced_at>r.finished_at)
+  OR EXISTS(SELECT 1 FROM aiosources.runs newer
+   WHERE newer.provider_id=r.provider_id AND newer.mode=r.mode
+   AND newer.created_at>r.created_at
+   AND newer.status IN ('queued','running','paused','failed','succeeded'))
+ )
+ ORDER BY r.finished_at,r.id LIMIT 64 FOR UPDATE OF r SKIP LOCKED`
 
 // PruneHistory expires diagnostic content under the saved retention policy.
 // Diagnostic cleanup commits independently of the shared publication journal.
@@ -11,6 +131,12 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
 	batchSize, err := s.RuntimeValue(ctx, "history", "batch_size")
 	if err != nil {
 		return 0, err
+	}
+	var softDeadline time.Time
+	if deadline, ok := ctx.Deadline(); ok {
+		if budget := time.Until(deadline); budget >= 2*time.Second {
+			softDeadline = time.Now().Add(budget / 2)
+		}
 	}
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
@@ -32,6 +158,10 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
 	if _, err = tx.Exec(ctx, `SELECT set_config('aiosources.history_retention','on',true)`); err != nil {
 		return 0, databaseError("authorize history cleanup", err)
 	}
+	preparedIDs, err := distinctPreparedRunIDs(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
 	// Paused work, opted-in scheduled retries and unsuccessful full imports
 	// with staging are recoverable.
 	// A metadata child retains its parent's identity membership until it expires.
@@ -39,10 +169,9 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
 	rows, err := tx.Query(ctx, `SELECT r.id FROM aiosources.runs r
  WHERE r.finished_at<$1 AND r.status IN ('succeeded','failed','cancelled')
  AND NOT `+retryableScheduledFailureSQL+`
- AND NOT EXISTS(SELECT 1 FROM aiosources.staged_torrents t WHERE t.run_id=r.id)
- AND NOT EXISTS(SELECT 1 FROM aiosources.run_catalog_entities e WHERE e.run_id=r.id)
+ AND NOT (r.id=ANY($2::text[]))
  AND NOT EXISTS(SELECT 1 FROM aiosources.runs child WHERE child.metadata_parent_run_id=r.id)
- ORDER BY r.finished_at,r.id LIMIT 64 FOR UPDATE OF r SKIP LOCKED`, cutoff)
+ ORDER BY r.finished_at,r.id LIMIT 64 FOR UPDATE OF r SKIP LOCKED`, cutoff, preparedIDs)
 	if err != nil {
 		return 0, databaseError("select expired collections", err)
 	}
@@ -64,43 +193,34 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
 	// successful Full/checkpoint or a newer Full attempt no longer need to keep
 	// their staging rows forever. Drain them in bounded batches so the normal
 	// run expiration pass can retire the obsolete run afterward.
-	supersededRows, err := tx.Query(ctx, `SELECT r.id FROM aiosources.runs r
- WHERE r.finished_at<$1 AND r.status IN ('failed','cancelled')
- AND NOT `+retryableScheduledFailureSQL+`
- AND (EXISTS(SELECT 1 FROM aiosources.staged_torrents t WHERE t.run_id=r.id)
-  OR EXISTS(SELECT 1 FROM aiosources.run_catalog_entities e WHERE e.run_id=r.id))
- AND (
-  EXISTS(SELECT 1 FROM aiosources.collection_state cs
-   WHERE cs.provider_id=r.provider_id
-   AND COALESCE(cs.last_full_succeeded_at,cs.initialized_at)>r.finished_at)
-  OR EXISTS(SELECT 1 FROM aiosources.remote_checkpoints rc
-   WHERE rc.provider_id=r.provider_id AND rc.endpoint=r.config->>'url'
-   AND rc.last_synced_at>r.finished_at)
-  OR EXISTS(SELECT 1 FROM aiosources.runs newer
-   WHERE newer.provider_id=r.provider_id AND newer.mode=r.mode
-   AND newer.created_at>r.created_at
-   AND newer.status IN ('queued','running','paused','failed','succeeded'))
- )
- ORDER BY r.finished_at,r.id LIMIT 64 FOR UPDATE OF r SKIP LOCKED`, cutoff)
-	if err != nil {
-		return 0, databaseError("select superseded prepared collections", err)
-	}
 	supersededIDs := []string{}
-	for supersededRows.Next() {
-		var id string
-		if err = supersededRows.Scan(&id); err != nil {
-			supersededRows.Close()
+	if len(preparedIDs) > 0 {
+		supersededRows, err := tx.Query(ctx, supersededPreparedRunsSQL, cutoff, preparedIDs)
+		if err != nil {
+			return 0, databaseError("select superseded prepared collections", err)
+		}
+		for supersededRows.Next() {
+			var id string
+			if err = supersededRows.Scan(&id); err != nil {
+				supersededRows.Close()
+				return 0, databaseError("read superseded prepared collections", err)
+			}
+			supersededIDs = append(supersededIDs, id)
+		}
+		err = supersededRows.Err()
+		supersededRows.Close()
+		if err != nil {
 			return 0, databaseError("read superseded prepared collections", err)
 		}
-		supersededIDs = append(supersededIDs, id)
-	}
-	err = supersededRows.Err()
-	supersededRows.Close()
-	if err != nil {
-		return 0, databaseError("read superseded prepared collections", err)
 	}
 	var removed int64
+	budgetExceeded := func() bool {
+		return removed > 0 && !softDeadline.IsZero() && !time.Now().Before(softDeadline)
+	}
 	exec := func(query string, args ...any) error {
+		if budgetExceeded() {
+			return nil
+		}
 		result, err := tx.Exec(ctx, query, args...)
 		if err == nil {
 			removed += result.RowsAffected()
@@ -108,48 +228,11 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
 		return databaseError("expire history batch", err)
 	}
 	if len(supersededIDs) > 0 {
-		for _, table := range []string{"staged_torrents", "run_catalog_entities"} {
-			if err = exec(`DELETE FROM aiosources.`+table+` WHERE ctid IN (
- SELECT ctid FROM aiosources.`+table+` WHERE run_id=ANY($1::text[]) LIMIT $2)`, supersededIDs, batchSize); err != nil {
+		for _, table := range preparedRunWorkTables {
+			if err = exec(deleteRunWorkBatchForIDsSQL(table), supersededIDs, batchSize); err != nil {
 				return 0, err
 			}
 		}
-	}
-	// Retroactively drain ephemeral work-state rows left behind by already
-	// succeeded non-preview runs (for upgrades or runs completed before immediate cleanup).
-	for _, table := range []string{"run_progress_identities", "run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates"} {
-		if err = exec(`DELETE FROM aiosources.`+table+` WHERE ctid IN (
- SELECT t.ctid FROM aiosources.`+table+` t
- WHERE t.run_id IN (
-  SELECT r.id FROM aiosources.runs r
-  WHERE r.status='succeeded' AND r.mode<>'preview'
-  AND EXISTS(SELECT 1 FROM aiosources.`+table+` w WHERE w.run_id=r.id)
-  LIMIT 64
- ) LIMIT $1)`, batchSize); err != nil {
-			return 0, err
-		}
-	}
-	if err = exec(`DELETE FROM aiosources.run_record_identities WHERE ctid IN (
- SELECT t.ctid FROM aiosources.run_record_identities t
- WHERE t.run_id IN (
-  SELECT r.id FROM aiosources.runs r
-  WHERE r.status='succeeded' AND r.mode<>'preview'
-  AND NOT EXISTS(SELECT 1 FROM aiosources.runs child WHERE child.metadata_parent_run_id=r.id AND child.status<>'succeeded')
-  AND EXISTS(SELECT 1 FROM aiosources.run_record_identities w WHERE w.run_id=r.id)
-  LIMIT 64
- ) LIMIT $1)`, batchSize); err != nil {
-		return 0, err
-	}
-	if err = exec(`DELETE FROM aiosources.run_filter_records WHERE ctid IN (
- SELECT f.ctid FROM aiosources.run_filter_records f
- JOIN aiosources.pages p ON p.id=f.page_id
- WHERE p.run_id IN (
-  SELECT r.id FROM aiosources.runs r
-  WHERE r.status='succeeded' AND r.mode<>'preview'
-  AND EXISTS(SELECT 1 FROM aiosources.pages p2 JOIN aiosources.run_filter_records f2 ON f2.page_id=p2.id WHERE p2.run_id=r.id)
-  LIMIT 64
- ) LIMIT $1)`, batchSize); err != nil {
-		return 0, err
 	}
 	if err = exec(`DELETE FROM aiosources.aio_preparations WHERE (service,account,hash) IN (
  SELECT service,account,hash FROM aiosources.aio_preparations WHERE expires_at<now() ORDER BY expires_at LIMIT $1)`, batchSize); err != nil {
@@ -162,6 +245,9 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
 	// A reference never keeps an old original archive alive indefinitely. New
 	// observations retain their processing identity, with no archived payload.
 	for _, table := range []string{"raw_records", "pages"} {
+		if budgetExceeded() {
+			break
+		}
 		if result, e := tx.Exec(ctx, `UPDATE aiosources.`+table+` SET payload_id=NULL,payload_retained=FALSE
  WHERE id IN (SELECT r.id FROM aiosources.`+table+` r JOIN aiosources.`+table+` payload ON payload.id=r.payload_id
  WHERE payload.created_at<$1 ORDER BY r.id LIMIT $2)`, cutoff, batchSize); e != nil {
@@ -178,12 +264,14 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
 	}
 	// Fingerprints, filter coverage and the latest retry observation still serve
 	// an unfinished traversal. Their original response bytes are diagnostic only.
-	if result, e := tx.Exec(ctx, `UPDATE aiosources.pages SET body=''::bytea,payload_id=NULL,payload_retained=FALSE
+	if !budgetExceeded() {
+		if result, e := tx.Exec(ctx, `UPDATE aiosources.pages SET body=''::bytea,payload_id=NULL,payload_retained=FALSE
  WHERE id IN (SELECT id FROM aiosources.pages WHERE created_at<$1
  AND (payload_retained OR octet_length(body)>0) ORDER BY created_at,id LIMIT $2)`, cutoff, batchSize); e != nil {
-		return 0, databaseError("expire response payloads", e)
-	} else {
-		removed += result.RowsAffected()
+			return 0, databaseError("expire response payloads", e)
+		} else {
+			removed += result.RowsAffected()
+		}
 	}
 	if err = exec(`DELETE FROM aiosources.pages WHERE id IN (
  SELECT p.id FROM aiosources.pages p JOIN aiosources.runs r ON r.id=p.run_id WHERE p.created_at<$1
@@ -219,10 +307,11 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
  ORDER BY finished_at,id LIMIT $2 FOR UPDATE SKIP LOCKED)`, cutoffs["operations"], batchSize); err != nil {
 		return 0, err
 	}
-	for _, table := range []string{"run_record_identities", "run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates", "run_progress_identities"} {
-		if err = exec(`DELETE FROM aiosources.`+table+` WHERE ctid IN (
- SELECT ctid FROM aiosources.`+table+` WHERE run_id=ANY($1::text[]) LIMIT $2)`, ids, batchSize); err != nil {
-			return 0, err
+	if len(ids) > 0 {
+		for _, table := range expiredRunWorkTables {
+			if err = exec(deleteRunWorkBatchForIDsSQL(table), ids, batchSize); err != nil {
+				return 0, err
+			}
 		}
 	}
 	before := removed
@@ -239,7 +328,8 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
 			return 0, databaseError("advance retained history boundary", err)
 		}
 	}
-	if err = exec(`DELETE FROM aiosources.runs r WHERE r.id=ANY($1::text[])
+	if len(ids) > 0 {
+		if err = exec(`DELETE FROM aiosources.runs r WHERE r.id=ANY($1::text[])
  AND NOT EXISTS(SELECT 1 FROM aiosources.pages p WHERE p.run_id=r.id)
  AND NOT EXISTS(SELECT 1 FROM aiosources.raw_records raw WHERE raw.run_id=r.id)
  AND NOT EXISTS(SELECT 1 FROM aiosources.events e WHERE e.run_id=r.id)
@@ -249,10 +339,37 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
  AND NOT EXISTS(SELECT 1 FROM aiosources.run_scope_counts i WHERE i.run_id=r.id)
  AND NOT EXISTS(SELECT 1 FROM aiosources.run_scope_refresh_candidates i WHERE i.run_id=r.id)
  AND NOT EXISTS(SELECT 1 FROM aiosources.run_progress_identities i WHERE i.run_id=r.id)`, ids); err != nil {
+			return 0, err
+		}
+	}
+	// Retroactively drain ephemeral work-state rows left behind by already
+	// succeeded non-preview runs (for upgrades or runs completed before immediate cleanup)
+	// after regular expiration so large backlogs never starve scheduled retention.
+	for _, table := range ephemeralRunWorkTables {
+		if err = exec(deleteLegacySucceededWorkBatchSQL(table, ""), batchSize); err != nil {
+			return 0, err
+		}
+	}
+	const noPendingMetadataChild = ` AND NOT EXISTS(SELECT 1 FROM aiosources.runs child WHERE child.metadata_parent_run_id=r.id AND child.status<>'succeeded')`
+	if err = exec(deleteLegacySucceededWorkBatchSQL(runWorkTable{name: "run_record_identities", orderBy: "w.source_id"}, noPendingMetadataChild), batchSize); err != nil {
+		return 0, err
+	}
+	if err = exec(`DELETE FROM aiosources.run_filter_records WHERE ctid IN (
+ SELECT f.ctid FROM aiosources.run_filter_records f
+ JOIN aiosources.pages p ON p.id=f.page_id
+ WHERE p.run_id IN (
+  SELECT r.id FROM aiosources.runs r
+  WHERE r.status='succeeded' AND r.mode<>'preview'
+  AND EXISTS(SELECT 1 FROM aiosources.pages p2 JOIN aiosources.run_filter_records f2 ON f2.page_id=p2.id WHERE p2.run_id=r.id)
+  LIMIT 64
+ ) LIMIT $1)`, batchSize); err != nil {
 		return 0, err
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return 0, databaseError("commit diagnostic history cleanup", err)
+	}
+	if budgetExceeded() {
+		return removed, nil
 	}
 	shared, err := s.pruneSharedHistory(ctx, cutoffs["sharing"], batchSize)
 	return removed + shared, err
