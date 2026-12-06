@@ -81,7 +81,14 @@ test('source directories share filters and a stale activation is reloaded withou
   await addSource(page, server.origin, server.sourceURL, 'beta', 'Beta local')
   await addRemote(page)
   const views = [
-    ['/providers', 'beta', 'disabled', 'Showing 1 of 2 sources', 'Source filters', 'Source'],
+    [
+      '/providers/settings',
+      'beta',
+      'disabled',
+      'Showing 1 of 2 sources',
+      'Source filters',
+      'Source',
+    ],
     [
       '/remotes/settings',
       'remote',

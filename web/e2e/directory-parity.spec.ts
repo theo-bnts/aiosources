@@ -101,7 +101,6 @@ async function seedDirectories(page: Page, origin: string, sourceURL: string, lo
 }
 
 const directories = [
-  ['/providers', 'Source filters', 'Source', 'sources'],
   ['/providers/settings', 'Source filters', 'Source', 'sources'],
   ['/remotes', 'Remote catalog filters', 'Remote catalog', 'remote catalogs'],
   ['/remotes/settings', 'Remote catalog filters', 'Remote catalog', 'remote catalogs'],
@@ -187,7 +186,6 @@ test('directory and history dropdowns share one width regardless of their labels
   test.setTimeout(120_000)
   await seedDirectories(page, server.origin, server.sourceURL, true)
   const paths = [
-    ['/providers', 'Source'],
     ['/providers/settings', 'Source'],
     ['/runs', 'Source'],
     ['/remotes', 'Remote catalog'],

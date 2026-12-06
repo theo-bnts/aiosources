@@ -16,8 +16,7 @@ import type { Items, ProviderSummary } from '@/lib/types'
 import type { CollectionOverview } from '@/lib/collection-types'
 import type { Controls, InformationStatus } from '@/lib/aiosource-types'
 import { ProgressMeter, SegmentedBar, TooltipMetric } from '@/components/charts'
-import { Empty, ErrorNotice, Loading, PageHeader, ResultCount } from '@/components/common'
-import { ListFilters, useListFilters } from '@/components/list-filters'
+import { Empty, ErrorNotice, Loading, PageHeader } from '@/components/common'
 import { compareListNames } from '@/lib/list-view'
 import {
   IdentificationLegend,
@@ -43,7 +42,6 @@ export function SourceStatisticsPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const listState = useListViewState()
-  const filters = useListFilters()
   const [activeActivity, setActiveActivity] = useState<string | null>(null)
   const [activeCardStatus, setActiveCardStatus] = useState<string | null>(null)
   const providers = useQuery({
@@ -78,15 +76,6 @@ export function SourceStatisticsPage() {
       ...groupTopSegments(entries, { maxItems: 7, otherLabel: 'Other sources' }),
     }
   }, [items, counts.bySource])
-  const visible = items.filter(
-    (source) =>
-      filters.matchesItem(source.id, source.name, source.id, source.adapter) &&
-      filters.matchesState(
-        source.enabled ? 'enabled' : 'disabled',
-        ...(!source.valid ? ['invalid'] : []),
-      ),
-  )
-  const filtered = Boolean(filters.query || filters.selection || filters.state)
   // Keep existing bookmarks to advanced settings useful after separating views.
   if (new URLSearchParams(location.search).get('settings') === 'advanced')
     return (
@@ -242,32 +231,18 @@ export function SourceStatisticsPage() {
           </StatisticGroup>
         </div>
       )}
-      {providers.data && (items.length > 0 || filtered) && (
-        <ListFilters
-          filters={filters}
-          entries={items}
-          states={[
-            { value: 'enabled', label: 'Enabled' },
-            { value: 'disabled', label: 'Disabled' },
-            { value: 'invalid', label: 'Needs fixing' },
-          ]}
-          count={visible.length}
-          total={items.length}
-        />
-      )}
-      {providers.data && !items.length && !filtered && <ResultCount total={0} label="sources" />}
       {providers.isPending ? (
         <Loading />
-      ) : visible.length ? (
+      ) : items.length ? (
         <div className="space-y-3">
-          {visible.some((source) => (counts.bySource.get(source.id)?.imported ?? 0) > 0) && (
+          {items.some((source) => (counts.bySource.get(source.id)?.imported ?? 0) > 0) && (
             <IdentificationLegend
               activeStatus={activeCardStatus}
               onActiveChange={setActiveCardStatus}
             />
           )}
           <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {visible.map((source) => (
+            {items.map((source) => (
               <section key={source.id} className="statistic-card flex h-full flex-col gap-3">
                 <h2 className="section-title">
                   <Link className="data-link" to={sourceSettingsPath(source.id)} state={listState}>
@@ -289,21 +264,15 @@ export function SourceStatisticsPage() {
       ) : (
         !providers.isError && (
           <Empty
-            title={filtered ? 'No sources match these filters' : 'No sources configured'}
-            description={
-              filtered
-                ? 'Clear the filters to see your other sources.'
-                : 'Add a source to start importing.'
-            }
+            title="No sources configured"
+            description="Add a source to start importing."
             action={
-              !filtered ? (
-                <Button asChild variant="outline">
-                  <Link to={routes.sources.indexers.torrents.settings}>
-                    <GearSixIcon aria-hidden="true" />
-                    Open Settings
-                  </Link>
-                </Button>
-              ) : undefined
+              <Button asChild variant="outline">
+                <Link to={routes.sources.indexers.torrents.settings}>
+                  <GearSixIcon aria-hidden="true" />
+                  Open Settings
+                </Link>
+              </Button>
             }
           />
         )
