@@ -979,6 +979,7 @@ test.describe('browser language preferences', () => {
 test('direct torrent Search is always reachable and reuses release formatting without metadata matches', async ({
   page,
   server,
+  browser,
 }) => {
   const ids = await seedCatalog(page, server, true)
   const db = new pg.Client({ connectionString: server.databaseURL })
@@ -1006,7 +1007,7 @@ test('direct torrent Search is always reachable and reuses release formatting wi
     await expect(page).toHaveURL(/\/browse\/search\/torrents$/)
     await expect(torrentsTab).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByRole('heading', { name: 'Find a torrent', exact: true })).toBeVisible()
-    // Swipe right on the Torrents panel to return to Titles.
+    // Touch swipe does not switch tabs on desktop viewports with a fine pointer.
     await page.locator('[data-slot="tabs-content"][data-state="active"]').evaluate((element) => {
       const dispatch = (type: string, x: number, y: number) => {
         const touch = new Touch({
@@ -1031,6 +1032,9 @@ test('direct torrent Search is always reachable and reuses release formatting wi
       dispatch('touchmove', 170, 404)
       dispatch('touchend', 170, 404)
     })
+    await expect(page).toHaveURL(/\/browse\/search\/torrents$/)
+    await expect(torrentsTab).toHaveAttribute('aria-selected', 'true')
+    await titlesTab.click()
     await expect(page).toHaveURL(/\/browse\/search$/)
     await expect(titlesTab).toHaveAttribute('aria-selected', 'true')
     await page.getByLabel('Title, author or identifier', { exact: true }).fill('Example Film')
@@ -1050,6 +1054,44 @@ test('direct torrent Search is always reachable and reuses release formatting wi
     await expect(page.getByRole('button', { name: 'Download', exact: true })).toHaveCount(1)
     await expect(page.getByRole('button', { name: 'Add to debrid', exact: true })).toHaveCount(1)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  const mobileContext = await browser.newContext({
+    baseURL: server.origin,
+    storageState: await page.context().storageState(),
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  })
+  try {
+    const mobile = await mobileContext.newPage()
+    await mobile.goto('/browse/search/torrents')
+    await mobile.locator('[data-slot="tabs-content"][data-state="active"]').evaluate((element) => {
+      const dispatch = (type: string, x: number, y: number) => {
+        const touch = new Touch({
+          identifier: 1,
+          target: element,
+          clientX: x,
+          clientY: y,
+          pageX: x,
+          pageY: y,
+        })
+        element.dispatchEvent(
+          new TouchEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            touches: type === 'touchend' ? [] : [touch],
+            targetTouches: type === 'touchend' ? [] : [touch],
+            changedTouches: [touch],
+          }),
+        )
+      }
+      dispatch('touchstart', 60, 400)
+      dispatch('touchmove', 170, 404)
+      dispatch('touchend', 170, 404)
+    })
+    await expect(mobile).toHaveURL(/\/browse\/search$/)
+  } finally {
+    await mobileContext.close()
   }
   const response = await page.request.get('/api/catalog/torrents?q=Example%20Film')
   expect(response.status()).toBe(200)

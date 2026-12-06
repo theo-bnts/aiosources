@@ -2,11 +2,12 @@ import * as React from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 import {
-  TAB_BAR_DRAG_THRESHOLD,
+  MOBILE_TAB_SWIPE_QUERY,
   canScrollElementInDirection,
   pickAdjacentTabIndex,
   resolveSwipeDirection,
 } from '@/lib/tab-swipe'
+import { useMediaQuery } from '@/lib/use-media-query'
 import { Tabs as TabsPrimitive } from 'radix-ui'
 
 type TabsContextValue = {
@@ -114,34 +115,6 @@ function TabsList({
   const { orientation } = React.useContext(TabsContext)
   const viewport = React.useRef<HTMLDivElement | null>(null)
   const list = React.useRef<HTMLDivElement | null>(null)
-  const drag = React.useRef<{
-    pointerId: number
-    startX: number
-    startScrollLeft: number
-    dragged: boolean
-  } | null>(null)
-  const suppressClick = React.useRef(false)
-  const cleanupDragListeners = React.useRef<(() => void) | null>(null)
-  const [dragging, setDragging] = React.useState(false)
-  const clearDrag = React.useCallback((pointerId?: number) => {
-    const state = drag.current
-    if (!state) return
-    if (pointerId !== undefined && state.pointerId !== pointerId) return
-    cleanupDragListeners.current?.()
-    cleanupDragListeners.current = null
-    if (state.dragged) {
-      suppressClick.current = true
-      setDragging(false)
-      if (viewport.current?.hasPointerCapture(state.pointerId)) {
-        viewport.current.releasePointerCapture(state.pointerId)
-      }
-      requestAnimationFrame(() => {
-        suppressClick.current = false
-      })
-    }
-    drag.current = null
-  }, [])
-  React.useEffect(() => () => clearDrag(), [clearDrag])
   const setRef = React.useCallback(
     (element: HTMLDivElement | null) => {
       list.current = element
@@ -183,60 +156,6 @@ function TabsList({
       size.disconnect()
     }
   }, [orientation])
-  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType !== 'mouse' || event.button !== 0) return
-    const scroller = viewport.current
-    if (!scroller || scroller.scrollWidth <= scroller.clientWidth + 1) return
-    clearDrag()
-    const pointerId = event.pointerId
-    drag.current = {
-      pointerId,
-      startX: event.clientX,
-      startScrollLeft: scroller.scrollLeft,
-      dragged: false,
-    }
-    const onWindowRelease = (windowEvent: PointerEvent) => clearDrag(windowEvent.pointerId)
-    const onWindowBlur = () => clearDrag()
-    window.addEventListener('pointerup', onWindowRelease)
-    window.addEventListener('pointercancel', onWindowRelease)
-    window.addEventListener('blur', onWindowBlur)
-    cleanupDragListeners.current = () => {
-      window.removeEventListener('pointerup', onWindowRelease)
-      window.removeEventListener('pointercancel', onWindowRelease)
-      window.removeEventListener('blur', onWindowBlur)
-    }
-  }
-  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    const state = drag.current
-    const scroller = viewport.current
-    if (!state || !scroller || state.pointerId !== event.pointerId) return
-    if ((event.buttons & 1) === 0) {
-      clearDrag(event.pointerId)
-      return
-    }
-    const delta = event.clientX - state.startX
-    if (!state.dragged && Math.abs(delta) >= TAB_BAR_DRAG_THRESHOLD) {
-      state.dragged = true
-      setDragging(true)
-      try {
-        scroller.setPointerCapture(event.pointerId)
-      } catch {
-        // Synthetic or already-released pointers cannot be captured.
-      }
-    }
-    if (state.dragged) {
-      scroller.scrollLeft = state.startScrollLeft - delta
-    }
-  }
-  const finishDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    clearDrag(event.pointerId)
-  }
-  const handleClickCapture = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (!suppressClick.current) return
-    event.preventDefault()
-    event.stopPropagation()
-    suppressClick.current = false
-  }
   const content = (
     <TabsPrimitive.List
       ref={setRef}
@@ -251,14 +170,8 @@ function TabsList({
     <div
       ref={viewport}
       data-slot="tabs-scroll"
-      data-dragging={dragging ? 'true' : undefined}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={finishDrag}
-      onPointerCancel={finishDrag}
-      onClickCapture={handleClickCapture}
       className={cn(
-        'min-w-0 max-w-full touch-pan-x overflow-x-auto overflow-y-hidden select-none data-[dragging=true]:cursor-grabbing',
+        'min-w-0 max-w-full overflow-x-auto overflow-y-hidden select-none [@media(hover:none)_and_(pointer:coarse)]:touch-pan-x',
         containerClassName,
       )}
     >
@@ -294,6 +207,8 @@ function TabsContent({
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Content>) {
   const { orientation, rootRef, activateTab } = React.useContext(TabsContext)
+  const isMobileTouch = useMediaQuery(MOBILE_TAB_SWIPE_QUERY, false)
+  const touchSwipeEnabled = orientation === 'horizontal' && isMobileTouch
   const touch = React.useRef<{
     x: number
     y: number
@@ -302,9 +217,13 @@ function TabsContent({
     cancelled: boolean
   } | null>(null)
 
+  React.useEffect(() => {
+    if (!touchSwipeEnabled) touch.current = null
+  }, [touchSwipeEnabled])
+
   const handleTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
     onTouchStart?.(event)
-    if (orientation !== 'horizontal' || event.touches.length !== 1) {
+    if (!touchSwipeEnabled || event.touches.length !== 1) {
       touch.current = null
       return
     }
@@ -340,7 +259,7 @@ function TabsContent({
     const start = touch.current
     touch.current = null
     if (
-      orientation !== 'horizontal' ||
+      !touchSwipeEnabled ||
       !start ||
       start.cancelled ||
       event.changedTouches.length !== 1 ||
@@ -381,10 +300,10 @@ function TabsContent({
   return (
     <TabsPrimitive.Content
       data-slot="tabs-content"
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
-      onTouchCancel={handleTouchCancel}
+      onTouchStart={touchSwipeEnabled ? handleTouchStart : onTouchStart}
+      onTouchMove={touchSwipeEnabled ? handleTouchMove : onTouchMove}
+      onTouchEnd={touchSwipeEnabled ? handleTouchEnd : onTouchEnd}
+      onTouchCancel={touchSwipeEnabled ? handleTouchCancel : onTouchCancel}
       className={cn('flex-1 outline-none', className)}
       {...props}
     />

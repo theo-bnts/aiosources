@@ -1,4 +1,4 @@
-export const TAB_BAR_DRAG_THRESHOLD = 6
+export const MOBILE_TAB_SWIPE_QUERY = '(hover: none) and (pointer: coarse)'
 export const TAB_SWIPE_MIN_DISTANCE = 56
 export const TAB_SWIPE_DIRECTION_RATIO = 1.5
 export const TAB_SWIPE_MAX_DURATION_MS = 900
