@@ -53,7 +53,7 @@ export function BookImportFilters({
         />
       </div>
       {busy && (
-        <p role="status" className="help">
+        <p role="status" className="notice notice-warning">
           Wait for the current update or reset to finish before changing catalog filters.
         </p>
       )}

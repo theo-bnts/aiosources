@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, AUTO_REFRESH_INTERVAL, isRevisionConflict } from '@/lib/api'
 import { bytes } from '@/lib/format'
@@ -12,20 +12,19 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 
 type Impact = 'low' | 'medium' | 'high'
-export function StorageImpact({
-  storage,
-  performance,
+export function storageImpactHelp(
+  help: ReactNode | undefined,
+  storage: Impact,
+  performance: Impact,
   benefit = false,
-}: {
-  storage: Impact
-  performance: Impact
-  benefit?: boolean
-}) {
+): ReactNode {
+  const line = `Storage: ${storage[0].toUpperCase() + storage.slice(1)} · Performance ${benefit ? 'benefit' : 'cost'}: ${performance[0].toUpperCase() + performance.slice(1)}.`
+  if (!help) return line
   return (
-    <p className="help">
-      Storage: {storage[0].toUpperCase() + storage.slice(1)} · Performance{' '}
-      {benefit ? 'benefit' : 'cost'}: {performance[0].toUpperCase() + performance.slice(1)}
-    </p>
+    <>
+      <p>{help}</p>
+      <p>{line}</p>
+    </>
   )
 }
 
@@ -128,16 +127,18 @@ export function StorageIndexesPanel() {
                   return (
                     <div key={key} className="switch-row items-start">
                       <div className="min-w-0 space-y-1">
-                        <Label htmlFor={`storage-index-${key}`} help={help}>
+                        <Label
+                          htmlFor={`storage-index-${key}`}
+                          help={storageImpactHelp(help, storage, performance, true)}
+                        >
                           {label}
                         </Label>
-                        <StorageImpact storage={storage} performance={performance} benefit />
                         <p className="help">
                           {bytes(status?.bytes ?? 0)}
                           {status && !status.ready && ' · Change pending'}
                         </p>
                         {status?.error && (
-                          <p className="help text-warning-foreground" role="status">
+                          <p className="notice notice-warning notice-compact mt-1" role="status">
                             {status.error}
                           </p>
                         )}

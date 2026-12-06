@@ -65,7 +65,7 @@ export function CopyButton({
         </p>
       )}
       {feedback === 'failed' && (
-        <p className="help text-destructive" role="alert">
+        <p className="notice notice-error notice-compact" role="alert">
           {manualCopyMessage}
         </p>
       )}

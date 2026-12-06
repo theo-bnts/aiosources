@@ -293,8 +293,8 @@ export function SecretsManager({ embedded = false }: { embedded?: boolean }) {
             <ErrorNotice error={save.error} />
             <ErrorNotice error={review.error} />
             {save.error instanceof ApiError && save.error.status === 409 && (
-              <div className="notice space-y-3">
-                <p className="help">
+              <div className="notice notice-warning space-y-3" role="status">
+                <p className="text-xs leading-5">
                   {editing?.rotate
                     ? 'This secret changed elsewhere. Load its latest revision, then review before replacing it. Your new value will be kept.'
                     : 'This name already holds a different value. Your input has been kept. Choose an unused name, or cancel and use Replace on the existing entry.'}

@@ -77,9 +77,8 @@ export function categoricalColor(index: number): string {
 }
 
 export function headroomColor(availableRatio: number): string {
-  if (!Number.isFinite(availableRatio) || availableRatio <= 0.1) return chartColors.danger
-  if (availableRatio <= 0.25) return chartColors.warning
-  return chartColors.positive
+  if (!Number.isFinite(availableRatio) || availableRatio < 0.1) return chartColors.warning
+  return chartColors.accent
 }
 
 export type TouchTooltipAction = 'open' | 'activate' | 'close'

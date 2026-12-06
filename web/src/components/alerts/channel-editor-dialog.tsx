@@ -140,7 +140,9 @@ export function ChannelEditorDialog({
             </div>
 
             <div className="field">
-              <Label htmlFor="channel-type">Type</Label>
+              <Label htmlFor="channel-type" help={selectedType?.description}>
+                Type
+              </Label>
               <select
                 id="channel-type"
                 className="native-select"
@@ -157,7 +159,6 @@ export function ChannelEditorDialog({
                   </optgroup>
                 ))}
               </select>
-              {selectedType && <p className="help">{selectedType.description}</p>}
             </div>
 
             {value.type === 'discord' && (

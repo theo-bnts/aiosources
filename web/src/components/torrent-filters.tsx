@@ -194,7 +194,7 @@ export function TorrentSearchForm({
                   }}
                 />
                 {value && !valid && (
-                  <p className="text-xs text-destructive">
+                  <p role="alert" className="notice notice-error notice-compact">
                     Invalid date in URL. Choose a valid date or clear filters.
                   </p>
                 )}

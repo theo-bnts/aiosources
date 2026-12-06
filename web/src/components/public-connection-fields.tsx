@@ -65,7 +65,7 @@ export function PublicAnnounceFields({
       id="public-announce-settings"
       className={showHeading ? 'space-y-4 border-t border-white/[0.06] pt-5' : 'space-y-4'}
     >
-      {showHeading ? (
+      {showHeading && (
         <div className="flex min-w-0 items-center gap-1.5">
           <h3 className="text-base font-medium tracking-tight">Private source playback</h3>
           <InfoTip label="Private source playback">
@@ -73,20 +73,22 @@ export function PublicAnnounceFields({
             your connection links. Without one, private sources are limited to known cached results.
           </InfoTip>
         </div>
-      ) : (
-        <p className="help">
-          Your announce URL unlocks uncached private-source downloads.{' '}
-          {torznab
-            ? 'Your client receives your announce in its magnets.'
-            : 'These URLs are sent only to your debrid account when needed.'}
-        </p>
       )}
       <div className="form-grid-wide">
         {sources.map((source) => {
           const retained = saved?.announces?.includes(source.id) && !removed.includes(source.id)
+          const fieldHelp = !showHeading
+            ? `Your announce URL unlocks uncached private-source downloads. ${
+                torznab
+                  ? 'Your client receives your announce in its magnets.'
+                  : 'These URLs are sent only to your debrid account when needed.'
+              }`
+            : undefined
           return (
             <div className="field" key={source.id}>
-              <Label htmlFor={`public-announce-${source.id}`}>{source.name} announce URL</Label>
+              <Label htmlFor={`public-announce-${source.id}`} help={fieldHelp}>
+                {source.name} announce URL
+              </Label>
               <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
                 <Input
                   key={retained ? 'remembered' : 'new'}

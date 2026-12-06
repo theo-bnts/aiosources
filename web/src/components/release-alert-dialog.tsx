@@ -407,9 +407,9 @@ function ReleaseAlertForm({
           <Loading label="Loading notification channels" />
         ) : noChannels ? (
           <div className="space-y-4">
-            <div className="notice space-y-2">
+            <div className="notice notice-warning space-y-2" role="status">
               <p className="text-sm font-medium">No notification channel available</p>
-              <p className="help">
+              <p className="text-xs leading-5 text-warning-foreground/90">
                 {trusted
                   ? 'Ask the administrator to enable a notification channel before creating release alerts.'
                   : 'Configure and enable at least one notification channel (Discord, ntfy, Gotify, Telegram, Slack or webhook) before creating release alerts.'}
@@ -573,7 +573,7 @@ function ReleaseAlertForm({
                       }}
                     />
                     {minParsed.error && (
-                      <p role="alert" className="text-xs text-destructive">
+                      <p role="alert" className="notice notice-error notice-compact">
                         {minParsed.error}
                       </p>
                     )}
@@ -592,14 +592,14 @@ function ReleaseAlertForm({
                       }}
                     />
                     {maxParsed.error && (
-                      <p role="alert" className="text-xs text-destructive">
+                      <p role="alert" className="notice notice-error notice-compact">
                         {maxParsed.error}
                       </p>
                     )}
                   </div>
                 </div>
                 {sizeOrderError && (
-                  <p role="alert" className="text-xs text-destructive">
+                  <p role="alert" className="notice notice-error notice-compact">
                     {sizeOrderError}
                   </p>
                 )}

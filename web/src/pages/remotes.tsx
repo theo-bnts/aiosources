@@ -429,7 +429,7 @@ export default function RemotesPage() {
                         !['failed', 'paused'].includes(remote.last_run.status) ||
                         messageText(remote.sync_error) !==
                           messageText(remote.last_run.error || '')) && (
-                        <p className="help mt-1 text-destructive">
+                        <p className="notice notice-error notice-compact mt-1.5 break-words">
                           {messageText(remote.sync_error)}
                         </p>
                       )}
@@ -728,7 +728,7 @@ function RemoteForm({
           />
 
           {original && draft.url.trim() !== original.provider.url && (
-            <p className="help">
+            <p className="notice notice-warning notice-compact" role="status">
               Changing the URL starts a new snapshot on the next sync; the current copy stays until
               completion.
             </p>
@@ -797,6 +797,13 @@ function RemoteForm({
                 Saving waits for the next automatic sync. Use Run manual import for an immediate
                 import. Failed or incomplete runs leave the published copy and checkpoint unchanged.
               </p>
+              {original && (
+                <p>
+                  Editing a source with a paused scheduled run can block automatic continuation.
+                  Resume or cancel the old run from history. Imported fields cannot be changed in
+                  this form.
+                </p>
+              )}
             </>
           }
         >
@@ -825,17 +832,11 @@ function RemoteForm({
         </Disclosure>
       </fieldset>
 
-      {original && (
-        <p className="help">
-          Editing a source with a paused scheduled run can block automatic continuation. Resume or
-          cancel the old run from history. Imported fields cannot be changed in this form.
-        </p>
-      )}
       <ErrorNotice error={localError} />
       <ErrorNotice error={save.error} />
       <ErrorNotice error={reload.error} />
       {conflict && (
-        <div className="notice space-y-3">
+        <div className="notice notice-warning space-y-3" role="status">
           <p>
             Your draft is preserved. Reload the current source to retain its comments and unrelated
             settings. Only your changed form values will be reapplied; review them before saving.
