@@ -65,6 +65,7 @@ export function CatalogTrendingPage() {
         metric: trendingMetricLabel(item),
         metricTitle: trendingMetricTitle(item),
         to: `${searchPath}/${item.id}`,
+        unavailable: item.torrents === 0,
       })),
     )
   }

@@ -4,6 +4,33 @@ export type CatalogCardKind = 'movie' | 'tv' | 'game' | 'software' | 'music' | '
 
 export type CatalogCardFrame = 'portrait' | 'square' | 'icon'
 
+export const MIN_CATALOG_CARD_RATIO = 0.45
+export const MAX_CATALOG_CARD_RATIO = 2.5
+
+export function defaultCatalogCardRatio(frame: CatalogCardFrame): number {
+  return frame === 'portrait' ? 2 / 3 : 1
+}
+
+export function resolveCatalogCardRatio(
+  frame: CatalogCardFrame,
+  naturalWidth?: number,
+  naturalHeight?: number,
+): number {
+  if (
+    frame === 'icon' ||
+    !naturalWidth ||
+    !naturalHeight ||
+    !Number.isFinite(naturalWidth) ||
+    !Number.isFinite(naturalHeight) ||
+    naturalWidth <= 0 ||
+    naturalHeight <= 0
+  ) {
+    return defaultCatalogCardRatio(frame)
+  }
+  const ratio = naturalWidth / naturalHeight
+  return Math.min(MAX_CATALOG_CARD_RATIO, Math.max(MIN_CATALOG_CARD_RATIO, ratio))
+}
+
 export type CatalogCategorySpec = {
   id: CatalogCategoryID
   label: string

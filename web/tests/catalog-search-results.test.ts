@@ -15,6 +15,10 @@ import {
   catalogCardSummary,
   catalogMusicTypeLabel,
   catalogSubtypeLabel,
+  defaultCatalogCardRatio,
+  MAX_CATALOG_CARD_RATIO,
+  MIN_CATALOG_CARD_RATIO,
+  resolveCatalogCardRatio,
 } from '../src/lib/catalog-cards.ts'
 import type { CatalogTitle } from '../src/lib/catalog-search-types.ts'
 
@@ -165,4 +169,35 @@ test('catalogSearchCategories matches Trending category order and frames while p
   assert.equal(catalogCardSubtitle({ type: 'movie', artists: ['Ignored'] }), undefined)
   assert.equal(catalogCardSummary({ type: 'tv', years: [2024, 2026] }), 'Series · 2024')
   assert.equal(catalogCardSummary({ type: 'movie', years: [2026] }), 'Movie · 2026')
+})
+
+test('resolveCatalogCardRatio adapts frame width to loaded artwork without cropping and keeps sensible defaults', () => {
+  assert.equal(defaultCatalogCardRatio('portrait'), 2 / 3)
+  assert.equal(defaultCatalogCardRatio('square'), 1)
+  assert.equal(defaultCatalogCardRatio('icon'), 1)
+
+  // Missing or invalid image dimensions keep the category default ratio.
+  assert.equal(resolveCatalogCardRatio('portrait'), 2 / 3)
+  assert.equal(resolveCatalogCardRatio('square', 0, 500), 1)
+  assert.equal(resolveCatalogCardRatio('portrait', 300, -1), 2 / 3)
+  assert.equal(resolveCatalogCardRatio('portrait', Number.NaN, 300), 2 / 3)
+  assert.equal(resolveCatalogCardRatio('square', Number.POSITIVE_INFINITY, 300), 1)
+
+  // Loaded portrait and square covers follow the natural ratio (narrower and wider).
+  assert.equal(resolveCatalogCardRatio('portrait', 72, 144), 0.5)
+  assert.equal(resolveCatalogCardRatio('portrait', 96, 144), 2 / 3)
+  assert.equal(resolveCatalogCardRatio('portrait', 264, 352), 0.75)
+  assert.equal(resolveCatalogCardRatio('portrait', 96, 96), 1)
+  assert.equal(resolveCatalogCardRatio('portrait', 144, 96), 1.5)
+  assert.equal(resolveCatalogCardRatio('square', 320, 500), 0.64)
+  assert.equal(resolveCatalogCardRatio('square', 500, 500), 1)
+  assert.equal(resolveCatalogCardRatio('square', 600, 300), 2)
+
+  // Extreme outlier ratios are bounded while object-contain keeps images uncropped.
+  assert.equal(resolveCatalogCardRatio('portrait', 40, 500), MIN_CATALOG_CARD_RATIO)
+  assert.equal(resolveCatalogCardRatio('square', 1200, 200), MAX_CATALOG_CARD_RATIO)
+
+  // Software icons stay square padded tiles.
+  assert.equal(resolveCatalogCardRatio('icon', 512, 256), 1)
+  assert.equal(resolveCatalogCardRatio('icon', 256, 512), 1)
 })

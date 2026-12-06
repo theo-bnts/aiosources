@@ -283,7 +283,8 @@ export function CatalogSearchPage() {
                   key={section.id}
                   category={{ id: section.id, label: section.label, frame: section.frame }}
                   items={section.items.map((title) => {
-                    const unavailable = title.releases === 0 && canAlert
+                    const noReleases = title.releases === 0
+                    const unavailable = noReleases && canAlert
                     const alertActive = unavailable && activeAlertsByWork.has(title.id)
                     return {
                       id: title.id,
@@ -297,6 +298,7 @@ export function CatalogSearchPage() {
                           : 'No releases'
                         : catalogTorrentCount(title.releases),
                       to: `${searchPath}/${title.id}?${params({ q })}`,
+                      unavailable: noReleases,
                       alertActive,
                       ...(unavailable
                         ? {

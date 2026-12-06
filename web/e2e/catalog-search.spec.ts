@@ -78,7 +78,7 @@ async function seedCatalog(page: Page, server: TestServer, debrid = false) {
   }
 }
 
-test('catalog covers contain every artwork shape in square areas on desktop and mobile', async ({
+test('catalog covers preserve natural aspect ratios at uniform height, keep default placeholders, and gray out unavailable titles', async ({
   page,
   server,
 }) => {
@@ -87,14 +87,27 @@ test('catalog covers contain every artwork shape in square areas on desktop and 
   await db.connect()
   try {
     await db.query(`UPDATE aiosources.aio_works SET poster_path=CASE WHEN media_type='movie' THEN '/portrait.jpg' ELSE '/landscape.jpg' END;
+      INSERT INTO aiosources.aio_works(media_type,tmdb_id,imdb_id,years,display_title,poster_path)
+      VALUES
+        ('movie','102','tt1234568',ARRAY[2026],'Example Narrow','/narrow.jpg'),
+        ('movie','103','tt1234569',ARRAY[2026],'Example Blank',''),
+        ('movie','104','tt1234570',ARRAY[2026],'Example Upcoming','/portrait.jpg');
       INSERT INTO aiosources.aio_works(media_type,igdb_id,years,display_title,poster_path)
       VALUES('game','303',ARRAY[2026],'Example Game','syntheticSquare');
       INSERT INTO aiosources.aio_titles(work_id,title,normalized)
-      SELECT id,display_title,'example game' FROM aiosources.aio_works WHERE media_type='game';
+      SELECT id,display_title,lower(display_title) FROM aiosources.aio_works WHERE tmdb_id IN ('102','103','104') OR igdb_id='303';
       INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
+      ('zulu','film-narrow','{"title":"Example.Narrow.2026.1080p","info_hash":"1111111111111111111111111111111111111111","size":150,"imdb_id":"tt1234568"}'),
+      ('zulu','film-blank','{"title":"Example.Blank.2026.1080p","info_hash":"2222222222222222222222222222222222222222","size":120,"imdb_id":"tt1234569"}'),
       ('zulu','game-one','{"title":"Example.Game.Windows.v1.2.3","info_hash":"dddddddddddddddddddddddddddddddddddddddd","size":300,"igdb_id":"303"}');
       INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason)
-      SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched','native identifier' FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.igdb_id=t.fields->>'igdb_id' WHERE w.media_type='game';
+      SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched','native identifier'
+      FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.imdb_id=t.fields->>'imdb_id'
+      WHERE w.tmdb_id IN ('102','103');
+      INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason)
+      SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched','native identifier'
+      FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.igdb_id=t.fields->>'igdb_id'
+      WHERE w.media_type='game';
       UPDATE aiosources.aio_matches m SET revision=w.revision FROM aiosources.aio_works w WHERE w.id=m.work_id;
       DELETE FROM aiosources.aio_match_queue;`)
   } finally {
@@ -102,11 +115,13 @@ test('catalog covers contain every artwork shape in square areas on desktop and 
   }
   await page.route(/https:\/\/(image\.tmdb\.org|images\.igdb\.com)\//, async (route) => {
     const url = route.request().url()
-    const [width, height] = url.includes('portrait')
-      ? [96, 144]
-      : url.includes('landscape')
-        ? [144, 96]
-        : [96, 96]
+    const [width, height] = url.includes('narrow')
+      ? [72, 144]
+      : url.includes('portrait')
+        ? [96, 144]
+        : url.includes('landscape')
+          ? [144, 96]
+          : [96, 96]
     await route.fulfill({
       contentType: 'image/svg+xml',
       body: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#80c6b6"/></svg>`,
@@ -117,29 +132,38 @@ test('catalog covers contain every artwork shape in square areas on desktop and 
     await page.goto('/search?q=example')
     await expect(page.locator('main h2')).toHaveText(['Videos', 'Games'])
     const cards = page.locator('[data-slot="catalog-card"]')
-    await expect(cards).toHaveCount(3)
+    await expect(cards).toHaveCount(5)
     const covers = page.locator('[data-slot="catalog-card"] img')
-    await expect(covers).toHaveCount(3)
+    await expect(covers).toHaveCount(4)
     await expect
       .poll(() =>
-        covers.evaluateAll((images) =>
-          images.every((image) => (image as HTMLImageElement).naturalWidth > 0),
+        page.locator('[data-slot="catalog-card-frame"]').evaluateAll((boxes) =>
+          boxes.every((box) => {
+            const rect = box.getBoundingClientRect()
+            const img = box.querySelector('img')
+            if (!img) return Math.abs(rect.width / rect.height - 2 / 3) < 0.03
+            if (img.naturalWidth === 0 || img.naturalHeight === 0) return false
+            const expected = img.naturalWidth / img.naturalHeight
+            const style = getComputedStyle(img)
+            return (
+              Math.abs(rect.width / rect.height - expected) < 0.03 &&
+              style.objectFit === 'contain' &&
+              style.filter === 'none' &&
+              Number(style.opacity) === 1
+            )
+          }),
         ),
       )
       .toBe(true)
-    for (const frame of await page.locator('[data-slot="catalog-card-frame"]').all()) {
-      expect(
-        await frame.evaluate((box) => {
-          const rect = box.getBoundingClientRect()
-          return {
-            ratio: Math.abs(rect.width / rect.height - 2 / 3) < 0.03,
-            fit: getComputedStyle(box.querySelector('img')!).objectFit,
-          }
-        }),
-      ).toEqual({ ratio: true, fit: 'cover' })
+    const expectedHeight = width >= 640 ? 240 : 216
+    const frameHeights = await page
+      .locator('[data-slot="catalog-card-frame"]')
+      .evaluateAll((boxes) => boxes.map((box) => box.getBoundingClientRect().height))
+    for (const height of frameHeights) {
+      expect(Math.abs(height - expectedHeight)).toBeLessThan(1)
     }
     const videoCards = page.locator('[data-slot="catalog-rail"][data-category="videos"] a')
-    await expect(videoCards).toHaveCount(2)
+    await expect(videoCards).toHaveCount(4)
     const firstBox = (await videoCards.nth(0).boundingBox())!
     const secondBox = (await videoCards.nth(1).boundingBox())!
     expect(Math.abs(firstBox.y - secondBox.y)).toBeLessThan(2)
@@ -164,6 +188,20 @@ test('catalog covers contain every artwork shape in square areas on desktop and 
     expect(box && Math.abs(box.width - box.height) < 1).toBe(true)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
+
+  // Titles with no torrents show a grayed-out poster when included in Search.
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto('/search?q=example&unavailable=true')
+  const upcomingCard = page.locator('[data-slot="catalog-card"]', { hasText: 'Example Upcoming' })
+  await expect(upcomingCard).toBeVisible()
+  const upcomingFrame = upcomingCard.locator('[data-slot="catalog-card-frame"]')
+  await expect(upcomingFrame).toHaveAttribute('data-unavailable', 'true')
+  const upcomingStyle = await upcomingFrame.locator('img').evaluate((img) => {
+    const style = getComputedStyle(img)
+    return { filter: style.filter, opacity: Number(style.opacity) }
+  })
+  expect(upcomingStyle.filter).toContain('grayscale(1)')
+  expect(upcomingStyle.opacity).toBeLessThan(0.7)
 })
 
 test('Search displays the same release details as Stremio at desktop and mobile widths', async ({
