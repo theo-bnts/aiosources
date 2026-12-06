@@ -2,10 +2,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  MOBILE_TAB_SWIPE_QUERY,
   canScrollElementInDirection,
   pickAdjacentTabIndex,
   resolveSwipeDirection,
 } from '../src/lib/tab-swipe.ts'
+
+test('mobile tab swipe targets coarse non-hover touch devices only', () => {
+  assert.equal(MOBILE_TAB_SWIPE_QUERY, '(hover: none) and (pointer: coarse)')
+})
 
 test('resolveSwipeDirection detects deliberate horizontal swipes and ignores vertical or slow gestures', () => {
   assert.equal(resolveSwipeDirection(-80, 10, 200), 1)
