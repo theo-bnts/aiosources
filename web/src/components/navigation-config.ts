@@ -245,6 +245,13 @@ export const navigationGroups: NavigationGroup[] = [
             icon: KeyIcon,
           },
           {
+            to: routes.administration.security.antivirus.statistics,
+            match: routes.administration.security.antivirus.base,
+            label: 'Antivirus',
+            description: 'Optional parallel antivirus scanning on browser downloads.',
+            icon: ShieldCheckIcon,
+          },
+          {
             to: routes.administration.security.limits,
             label: 'Limits',
             description: 'Manage administrator, trusted user and public access limits.',
@@ -280,8 +287,7 @@ export const navigationGroups: NavigationGroup[] = [
         ],
       },
       {
-        to: routes.administration.users.trusted,
-        match: routes.administration.users.base,
+        to: routes.administration.users,
         label: 'Users',
         description: 'Trusted user accounts and visitor access.',
         icon: UsersThreeIcon,

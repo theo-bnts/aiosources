@@ -18,6 +18,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/providers"
 	"github.com/theo-bnts/aiosources/internal/store"
 	"github.com/theo-bnts/aiosources/internal/vault"
+	"github.com/theo-bnts/aiosources/internal/virustotal"
 )
 
 type Options struct {
@@ -48,6 +49,7 @@ type server struct {
 	torznab        chan struct{}
 	torznabCaps    chan struct{}
 	backup         databaseBackupController
+	virustotal     *virustotal.Manager
 }
 
 func New(options Options) (http.Handler, error) {
@@ -80,6 +82,7 @@ func New(options Options) (http.Handler, error) {
 	s.initRequestPolicy()
 	network := &outbound.Router{Settings: options.Store.NetworkSettingsCached, Secrets: options.Vault.Resolve}
 	s.fileClient.Transport = network.Transport("downloads", s.fileClient.Transport.(*http.Transport))
+	s.virustotal = virustotal.NewManager(options.Store, options.Vault.Resolve, network.Transport("security:virustotal", outbound.HTTPTransport()))
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -136,6 +139,7 @@ func New(options Options) (http.Handler, error) {
 	s.registerCollectionSettingsRoutes(mux)
 	s.registerRuntimeSettingsRoutes(mux)
 	s.registerNetworkRoutes(mux)
+	s.registerVirusTotalRoutes(mux)
 	s.registerNotificationRoutes(mux)
 	s.registerTrustedUsers(mux)
 	mux.HandleFunc("/api/", auth.protect(func(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +160,9 @@ type apiHandler struct {
 // Shutdown cancels and drains tracked asynchronous HTTP background tasks
 // (such as an in-flight database restore) before the database pools close.
 func (h *apiHandler) Shutdown(ctx context.Context) error {
-	return h.srv.backup.shutdown(ctx)
+	backupErr := h.srv.backup.shutdown(ctx)
+	vtErr := h.srv.virustotal.Shutdown(ctx)
+	return errors.Join(backupErr, vtErr)
 }
 
 func recoverRequests(next http.Handler) http.Handler {

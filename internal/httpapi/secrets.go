@@ -36,6 +36,9 @@ func (s *server) putSecret(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
+	if s.virustotal != nil {
+		s.virustotal.ClearAuthError()
+	}
 	s.options.Jobs.Notify("secret", r.PathValue("name"))
 	w.WriteHeader(http.StatusNoContent)
 }

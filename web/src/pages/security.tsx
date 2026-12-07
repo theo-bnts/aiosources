@@ -7,7 +7,10 @@ import type { Items } from '@/lib/types'
 import type { AdminSession } from '@/lib/security-types'
 import { PublicRequestLimitsPanel } from '@/components/public-request-limits'
 import { SecretsManager } from '@/components/secrets/secrets-manager'
-import { PageActions } from '@/components/page-actions'
+import {
+  VirusTotalSettingsPanel,
+  VirusTotalStatisticsPanel,
+} from '@/components/virustotal-settings'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { RuntimeSettingsPanel } from '@/components/runtime-settings'
@@ -41,6 +44,22 @@ export function SecuritySecretsPage() {
   )
 }
 
+export function SecurityAntivirusStatisticsPage() {
+  return (
+    <div className="page">
+      <VirusTotalStatisticsPanel />
+    </div>
+  )
+}
+
+export function SecurityAntivirusSettingsPage() {
+  return (
+    <div className="page">
+      <VirusTotalSettingsPanel />
+    </div>
+  )
+}
+
 export function SecurityLimitsPage() {
   return (
     <div className="page">
@@ -67,25 +86,6 @@ export function SecuritySessionsPage() {
   return (
     <div className="page" id="sessions">
       <section className="space-y-4" aria-label="Active sessions">
-        <PageActions>
-          <ConfirmAction
-            title="Revoke all other sessions?"
-            description="Every session except this browser will be signed out. Other browsers will need your password."
-            label="Revoke others"
-            variant="warning"
-            trigger={
-              <Button variant="warning" disabled={!sessions.data || sessionItems.length < 2}>
-                <SignOutIcon aria-hidden="true" />
-                Revoke others
-              </Button>
-            }
-            action={async () => {
-              await api<void>('/security/sessions/revoke-others', { method: 'POST' })
-              notify({ message: 'All other sessions were revoked.' })
-              await refresh()
-            }}
-          />
-        </PageActions>
         <ErrorNotice error={sessions.error} retry={() => void sessions.refetch()} />
         {sessions.data && <ResultCount total={sessionItems.length} label="sessions" />}
         {sessions.isPending ? (
