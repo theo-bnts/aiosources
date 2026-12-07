@@ -168,7 +168,7 @@ UPDATE aiosources.ol_import_state SET snapshot='',etag='',position=0,imported=0,
 		}
 	}
 	if scope == "videos" || scope == "metadata" {
-		if _, err = tx.Exec(ctx, `TRUNCATE aiosources.aio_metadata_jobs,aiosources.aio_season_requests,aiosources.aio_inventory;
+		if _, err = tx.Exec(ctx, `TRUNCATE aiosources.aio_metadata_jobs,aiosources.aio_metadata_changes,aiosources.aio_season_requests,aiosources.aio_inventory;
 DELETE FROM aiosources.catalog_entity_changes WHERE kind='metadata';
 UPDATE aiosources.aio_state SET last_sync=NULL,changes_through=NULL,inventory_date='',
 sync_retry_at=CASE WHEN provider_retry_at>now() THEN provider_retry_at END,

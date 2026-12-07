@@ -20,6 +20,7 @@ func informationResetFixture(t *testing.T) (context.Context, *Store) {
 	_, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_works(media_type,tmdb_id,openlibrary_id,display_title,years) VALUES
  ('book',NULL,'OL100W','Synthetic Book','{2024}'),('movie','101','','Synthetic Film','{2024}'),('tv','202','','Synthetic Series','{2025}');
 INSERT INTO aiosources.aio_titles(work_id,title,normalized) SELECT id,display_title,lower(display_title) FROM aiosources.aio_works;
+INSERT INTO aiosources.aio_metadata_changes(change_date,media_type,tmdb_id,observed_through,closed) VALUES('2026-01-02','movie','101','2026-01-02 12:00:00+00',FALSE);
 INSERT INTO aiosources.ol_authors(id,name) VALUES('OL200A','Synthetic Author');
 INSERT INTO aiosources.ol_editions(id,work_keys,title,normalized,isbn) VALUES('OL300M','{OL100W}','Synthetic Edition','synthetic edition','{9780306406157}');
 INSERT INTO aiosources.ol_redirects(source,target) VALUES('OL400W','OL100W');
@@ -134,6 +135,10 @@ func TestInformationResetRemovesOnlyItsDependentData(t *testing.T) {
 			}[scope]
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("reset %s did not preserve independent data: got %v, want %v", scope, got, want)
+			}
+			var videoChanges bool
+			if err := db.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.aio_metadata_changes)`).Scan(&videoChanges); err != nil || videoChanges != (scope == "books") {
+				t.Fatal("reset changed the wrong change history", scope, videoChanges, err)
 			}
 			var decisions []string
 			if err := db.pool.QueryRow(ctx, `SELECT ARRAY(SELECT source_id FROM aiosources.aio_matches ORDER BY source_id)`).Scan(&decisions); err != nil {

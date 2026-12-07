@@ -88,6 +88,22 @@ func (s *Store) QueueAIOMetadata(ctx context.Context, typ string, ids []string, 
 	_, err := s.workerPool().Exec(ctx, q, typ, ids)
 	return databaseError("queue metadata", err)
 }
+
+// Replaying a day queues only newly observed IDs or their one closing refresh.
+// Record discovery and enqueue together so either both survive a restart or neither does.
+func (s *Store) QueueAIOMetadataChanges(ctx context.Context, typ string, day, through time.Time, closed bool, ids []string) error {
+	_, err := s.workerPool().Exec(ctx, `WITH discovered AS (
+ INSERT INTO aiosources.aio_metadata_changes AS c(change_date,media_type,tmdb_id,observed_through,closed)
+ SELECT ($1::timestamptz AT TIME ZONE 'UTC')::date,$2,id,$3,$4 FROM (SELECT DISTINCT unnest($5::text[]) id) i ORDER BY id
+ ON CONFLICT(change_date,media_type,tmdb_id) DO UPDATE SET closed=TRUE WHERE EXCLUDED.closed AND NOT c.closed
+ RETURNING media_type,tmdb_id
+)
+ INSERT INTO aiosources.aio_metadata_jobs AS j(media_type,tmdb_id)
+ SELECT media_type,tmdb_id FROM discovered ORDER BY media_type,tmdb_id
+ ON CONFLICT(media_type,tmdb_id) DO UPDATE SET version=j.version+1`, day, typ, through, closed, ids)
+	return databaseError("queue metadata changes", err)
+}
+
 func (s *Store) QueueAIOInventory(ctx context.Context, typ string, ids []string, date string) error {
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
@@ -235,7 +251,12 @@ func (s *Store) AIOInventoryDate(ctx context.Context, date string) error {
 	return databaseError("save inventory checkpoint", err)
 }
 func (s *Store) AIOChangesThrough(ctx context.Context, at time.Time) error {
-	_, err := s.workerPool().Exec(ctx, `UPDATE aiosources.aio_state SET changes_through=$1`, at)
+	// An older day can be retired once the discovery checkpoint has passed it.
+	_, err := s.workerPool().Exec(ctx, `WITH checkpoint AS (
+ UPDATE aiosources.aio_state SET changes_through=$1 RETURNING changes_through
+)
+ DELETE FROM aiosources.aio_metadata_changes c USING checkpoint
+ WHERE c.change_date<(checkpoint.changes_through AT TIME ZONE 'UTC')::date`, at)
 	return databaseError("save change checkpoint", err)
 }
 func (s *Store) AIORequestedSeasons(ctx context.Context, tmdb, imdb, tvdb string) ([]int, error) {

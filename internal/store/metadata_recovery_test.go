@@ -88,6 +88,58 @@ func TestInformationRecoveryRefillsBoundedJobsAndKeepsAcknowledgedProgress(t *te
 	}
 }
 
+func TestMetadataChangeReplayKeepsBackoffAndAcknowledgementVersions(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	day := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	open, closed := day.Add(time.Hour), day.AddDate(0, 0, 1)
+	if err := db.QueueAIOMetadataChanges(ctx, "movie", day, open, false, []string{"101", "101"}); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := db.AIOMetadataJobs(ctx)
+	if err != nil || len(jobs) != 1 || jobs[0].Version != 1 {
+		t.Fatal("duplicate IDs created multiple jobs", jobs, err)
+	}
+	if err := db.FinishAIOMetadata(ctx, jobs[0], false); err != nil {
+		t.Fatal(err)
+	}
+	const scheduledJob = `SELECT version,attempts,next_attempt FROM aiosources.aio_metadata_jobs WHERE media_type='movie' AND tmdb_id='101'`
+	var version int64
+	var attempts int
+	var retry time.Time
+	if err := db.pool.QueryRow(ctx, scheduledJob).Scan(&version, &attempts, &retry); err != nil || attempts != 1 {
+		t.Fatal("failed job was not deferred", attempts, err)
+	}
+	check := func(wantVersion int64) {
+		t.Helper()
+		var next time.Time
+		if err := db.pool.QueryRow(ctx, scheduledJob).Scan(&version, &attempts, &next); err != nil || version != wantVersion || attempts != 1 || !next.Equal(retry) {
+			t.Fatal("change replay altered the pending job", version, attempts, next, err)
+		}
+	}
+	if err := db.QueueAIOMetadataChanges(ctx, "movie", day, open.Add(time.Hour), false, []string{"101"}); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
+	for range 2 {
+		if err := db.QueueAIOMetadataChanges(ctx, "movie", day, closed, true, []string{"101"}); err != nil {
+			t.Fatal(err)
+		}
+		check(2)
+	}
+	if err := db.FinishAIOMetadata(ctx, jobs[0], true); err != nil {
+		t.Fatal(err)
+	}
+	check(2)
+	if err := db.AIOChangesThrough(ctx, closed); err != nil {
+		t.Fatal(err)
+	}
+	var seen int
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_metadata_changes`).Scan(&seen); err != nil || seen != 0 {
+		t.Fatal("checkpoint did not retire the closed day", seen, err)
+	}
+	check(2)
+}
+
 func TestBookScheduleAndAdmissionUseTheSameDurableDeadlines(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	if _, err := db.pool.Exec(ctx, `UPDATE aiosources.ol_import_state SET complete=TRUE;

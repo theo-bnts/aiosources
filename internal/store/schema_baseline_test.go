@@ -106,6 +106,8 @@ func TestUpgradesFromEvery26SchemaPreservePublishedDataAndCheckpoints(t *testing
 INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config,cursor) VALUES('saved','fixture','Example','full','paused','','{"version":1,"id":"fixture","adapter":"json"}','{"page":12}');
 INSERT INTO aiosources.staged_torrents(run_id,provider_id,source_id,fields) VALUES('saved','fixture','pending','{"title":"Pending example"}');
 INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('fixture','published','{"title":"Example film"}');
+INSERT INTO aiosources.aio_metadata_jobs(media_type,tmdb_id,version,attempts,next_attempt) VALUES('movie','101',5,2,now()+interval '1 hour');
+UPDATE aiosources.aio_state SET changes_through=now()-interval '1 hour',applied_through=now()-interval '2 hours';
 INSERT INTO aiosources.secrets(name,ciphertext) VALUES('example-secret',decode('01020304','hex'));`); err != nil {
 				t.Fatal(err)
 			}

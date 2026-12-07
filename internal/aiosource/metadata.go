@@ -511,13 +511,13 @@ func isBlockingMetadataError(ctx context.Context, err error) bool {
 	return ctx.Err() != nil || errors.Is(err, ErrAuth) || errors.Is(err, errMetadataStorage) || errors.As(err, &provider) && provider.retryAt.After(time.Now())
 }
 
-func (s *Service) queueMetadataIDs(ctx context.Context, typ string, ids []string) error {
+func (s *Service) queueMetadataIDs(ctx context.Context, typ string, day, through time.Time, closed bool, ids []string) error {
 	for start := 0; start < len(ids); start += 1000 {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		batch := ids[start:min(start+1000, len(ids))]
-		if err := s.DB.QueueAIOMetadata(ctx, typ, batch, true); err != nil {
+		if err := s.DB.QueueAIOMetadataChanges(ctx, typ, day, through, closed, batch); err != nil {
 			return metadataStorageError(err)
 		}
 	}
@@ -641,7 +641,7 @@ func (s *Service) syncChanges(ctx context.Context, key string, start, end time.T
 			}
 		}
 		for i, typ := range []string{"movie", "tv"} {
-			if err := s.queueMetadataIDs(ctx, typ, perType[i]); err != nil {
+			if err := s.queueMetadataIDs(ctx, typ, day, end, !liveDay, perType[i]); err != nil {
 				return checkpoint, err
 			}
 		}
