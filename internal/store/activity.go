@@ -177,20 +177,20 @@ func recordActivityTx(ctx context.Context, tx pgx.Tx, level, kind, message, prov
 }
 
 var activityCustomMessages = map[string]string{
-	"security.public_credentials_changed": "Public credential policy changed",
-	"security.public_trending_enabled":    "Public Trending enabled",
-	"security.public_trending_disabled":   "Public Trending disabled",
-	"security.trusted_user_changed":       "Trusted user account updated",
-	"security.trusted_user_deleted":       "Trusted user account deleted",
+	"security.public_credentials_changed":  "Public credential policy changed",
+	"security.public_trending_enabled":     "Public Trending enabled",
+	"security.public_trending_disabled":    "Public Trending disabled",
+	"security.trusted_user_changed":        "Trusted user account updated",
+	"security.trusted_user_deleted":        "Trusted user account deleted",
 	"security.virustotal_settings_changed": "VirusTotal file scanning settings changed",
-	"catalog.trusted_exported":            "Trusted user catalog exported",
-	"catalog.trusted_failed":              "Trusted user catalog export failed",
-	"storage.database_exported":           "Database backup exported",
-	"storage.database_imported":           "Database backup restored",
-	"notifications.channel_saved":         "Notification channel saved",
-	"notifications.channel_deleted":       "Notification channel deleted",
-	"notifications.alert_sent":            "Release alert notification sent",
-	"notifications.alert_failed":          "Release alert notification delivery failed",
+	"catalog.trusted_exported":             "Trusted user catalog exported",
+	"catalog.trusted_failed":               "Trusted user catalog export failed",
+	"storage.database_exported":            "Database backup exported",
+	"storage.database_imported":            "Database backup restored",
+	"notifications.channel_saved":          "Notification channel saved",
+	"notifications.channel_deleted":        "Notification channel deleted",
+	"notifications.alert_sent":             "Release alert notification sent",
+	"notifications.alert_failed":           "Release alert notification delivery failed",
 }
 
 var activityServicePrefixes = []struct {

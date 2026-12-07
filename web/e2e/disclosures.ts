@@ -5,7 +5,9 @@ import { expect, type Locator, type Page } from '@playwright/test'
 export async function openDisclosure(page: Page | Locator, title: string) {
   const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const summary = page.locator('summary').filter({
-    hasText: new RegExp(`^${escaped}\\s*(?:Configured)?$`),
+    hasText: new RegExp(
+      `^${escaped}\\s*(?:Configured|\\d+ overrides?(?:\\s*·\\s*\\d+ custom users?)?)?$`,
+    ),
   })
   await expect(summary).toHaveCount(1)
   const parents = summary.locator('xpath=ancestor::details')
@@ -19,4 +21,17 @@ export async function openDisclosure(page: Page | Locator, title: string) {
     }
     await expect(parent).toHaveAttribute('open', '')
   }
+}
+
+export async function openPublicAccessEditor(page: Page): Promise<Locator> {
+  const card = page.getByRole('region', { name: 'Public access', exact: true })
+  await card.getByRole('button', { name: 'Edit', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit public access', exact: true })
+  await expect(dialog).toBeVisible()
+  return dialog
+}
+
+export async function savePublicAccessEditor(dialog: Locator) {
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog).toBeHidden()
 }

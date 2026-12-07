@@ -1,9 +1,10 @@
 import { ArrowSquareOutIcon, FloppyDiskIcon, PencilSimpleIcon } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { api, isRevisionConflict, LIVE_REFRESH_INTERVAL, queryClient } from '@/lib/api'
 import { routes } from '@/lib/routes'
+import { useSettingDestination } from '@/lib/settings-navigation'
 import { trustedPermissionControls } from '@/lib/trusted-users'
 import { useSaveVirusTotal, useVirusTotalSettings } from '@/lib/virustotal-settings'
 import { Button } from '@/components/ui/button'
@@ -66,6 +67,28 @@ export function PublicAccessCard() {
   })
   const vtQuery = useVirusTotalSettings()
   const [editing, setEditing] = useState(false)
+  const location = useLocation()
+  const destination = useSettingDestination()
+  const handledSetting = useRef<{ key: string; opened: boolean } | null>(null)
+  const needsDialog = Boolean(
+    destination &&
+    destination.id.startsWith('public.') &&
+    destination.id !== 'public.enabled' &&
+    !destination.id.startsWith('public.catalog-'),
+  )
+  useEffect(() => {
+    const navKey = `${location.key}:${location.hash}`
+    if (handledSetting.current?.key === navKey) return
+    if (!needsDialog) {
+      const shouldClose = Boolean(handledSetting.current?.opened)
+      handledSetting.current = { key: navKey, opened: false }
+      if (shouldClose) setEditing(false)
+      return
+    }
+    if (!query.data) return
+    handledSetting.current = { key: navKey, opened: true }
+    setEditing(true)
+  }, [needsDialog, query.data, location.key, location.hash])
 
   const toggle = useMutation({
     mutationFn: ({ current, enabled }: { current: PublicAccess; enabled: boolean }) =>
@@ -247,7 +270,11 @@ function PublicAccessEditor({
         if (!open && !pending) close()
       }}
     >
-      <DialogContent aria-describedby={undefined} showCloseButton={!pending}>
+      <DialogContent
+        aria-describedby={undefined}
+        data-settings-editor="public-access"
+        showCloseButton={!pending}
+      >
         <DialogHeader>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <DialogTitle>Edit public access</DialogTitle>

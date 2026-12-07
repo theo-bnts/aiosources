@@ -1,3 +1,4 @@
+import { openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 
@@ -218,11 +219,10 @@ test('one About entry stays in the same place on public, sign-in and administrat
     }
 
     await page.goto('/administration/users/public')
-    const access = page.getByRole('form', { name: 'Public', exact: true })
+    const access = await openPublicAccessEditor(page)
     await access.locator('summary').getByText('Permissions', { exact: true }).click()
     await access.getByLabel('Enable public access', { exact: true }).check()
-    await access.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    await savePublicAccessEditor(access)
 
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 950 })

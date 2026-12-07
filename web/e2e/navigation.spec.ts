@@ -58,11 +58,15 @@ test('navigation and page tabs remain coherent on every current and legacy route
     ['Connections', 'Alerts', '/connections/alerts'],
     ['Connections', 'Alerts', '/alerts'],
     ['Administration', 'Secrets', '/administration/security/secrets'],
+    ['Administration', 'Antivirus', '/administration/security/antivirus/statistics'],
+    ['Administration', 'Antivirus', '/administration/security/antivirus/settings'],
+    ['Administration', 'Antivirus', '/administration/security/antivirus'],
     ['Administration', 'Limits', '/administration/security/limits'],
     ['Administration', 'Active sessions', '/administration/security/active-sessions'],
     ['Administration', 'Incoming', '/administration/network/incoming'],
     ['Administration', 'Outgoing', '/administration/network/outgoing/proxies'],
     ['Administration', 'Outgoing', '/administration/network/outgoing/routing'],
+    ['Administration', 'Users', '/administration/users'],
     ['Administration', 'Users', '/administration/users/trusted'],
     ['Administration', 'Users', '/administration/users/public'],
     ['Administration', 'Storage', '/administration/storage/statistics'],
@@ -229,20 +233,13 @@ test('navigation and page tabs remain coherent on every current and legacy route
   await expect(page).toHaveURL(/\/sources\/indexers\/torrents\/history\?provider=example$/)
   await expect(page.getByLabel('Processing result', { exact: true })).toHaveCount(0)
   await navigation.getByRole('link', { name: 'Users', exact: true }).click()
-  await expect(page).toHaveURL(/\/administration\/users\/trusted$/)
-  const userTabs = page.getByRole('tablist', { name: 'Users views', exact: true })
-  await expect(userTabs).toHaveAttribute('aria-orientation', 'horizontal')
-  await expect(userTabs.getByRole('tab')).toHaveText(['Trusted', 'Public'])
-  await expect(userTabs.getByRole('tab', { name: 'Trusted', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  )
-  await userTabs.getByRole('tab', { name: 'Public', exact: true }).click()
-  await expect(page).toHaveURL(/\/administration\/users\/public$/)
-  await expect(userTabs.getByRole('tab', { name: 'Public', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  )
+  await expect(page).toHaveURL(/\/administration\/users$/)
+  await expect(page.getByRole('tablist', { name: 'Users views', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Public access', exact: true })).toBeVisible()
+  await page.goto('/administration/users/public')
+  await expect(page).toHaveURL(/\/administration\/users$/)
+  await page.goto('/administration/users/trusted')
+  await expect(page).toHaveURL(/\/administration\/users$/)
 })
 
 test('mobile navigation and horizontal page tabs retain their current section', async ({
@@ -319,7 +316,6 @@ test('mobile navigation and horizontal page tabs retain their current section', 
   await expect(page.getByRole('tablist', { name: 'Security views', exact: true })).toHaveCount(0)
   const createSecret = page.getByRole('button', { name: 'Create secret', exact: true })
   await expect(createSecret).toBeVisible()
-  const createPosition = (await createSecret.boundingBox())!
   await expect(page.getByRole('region', { name: 'Active sessions', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
   await page
@@ -327,12 +323,8 @@ test('mobile navigation and horizontal page tabs retain their current section', 
     .getByRole('link', { name: 'Active sessions', exact: true })
     .click()
   await expect(page.getByText('This session', { exact: true })).toBeVisible()
-  const revokeOthers = page.getByRole('button', { name: 'Revoke others', exact: true })
-  await expect(revokeOthers).toBeDisabled()
-  const revokePosition = (await revokeOthers.boundingBox())!
-  expect(
-    Math.abs(createPosition.x + createPosition.width - revokePosition.x - revokePosition.width),
-  ).toBeLessThan(1)
+  await expect(page.getByRole('button', { name: 'Revoke others', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible()
   await expect(
     page.getByRole('heading', { name: 'Active sessions', exact: true, level: 1 }),
   ).toBeVisible()

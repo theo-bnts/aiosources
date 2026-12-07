@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import { openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 
 test('trusted users have the visitor workspace with instance services and no administration', async ({
   page,
@@ -6,12 +7,10 @@ test('trusted users have the visitor workspace with instance services and no adm
   browser,
 }) => {
   await page.goto('/trusted-users')
+  await expect(page).toHaveURL(/\/administration\/users$/)
   await expect(page.getByRole('heading', { name: 'Users', exact: true, level: 1 })).toBeVisible()
-  await expect(
-    page
-      .getByRole('tablist', { name: 'Users views', exact: true })
-      .getByRole('tab', { name: 'Trusted', exact: true }),
-  ).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tablist', { name: 'Users views', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Public access', exact: true })).toBeVisible()
   await expect(
     page
       .getByRole('navigation', { name: 'Main navigation', exact: true })
@@ -114,7 +113,11 @@ test('trusted users have the visitor workspace with instance services and no adm
     await visitor.getByLabel('Title, author or identifier', { exact: true }).fill('Example')
     await visitor.getByRole('button', { name: 'Search', exact: true }).click()
     await expect(visitor.getByText('No matching titles', { exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    await page
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'reader@example.invalid', exact: true }) })
+      .getByRole('button', { name: 'Edit', exact: true })
+      .click()
     const edit = page.getByRole('dialog', { name: 'Edit trusted user', exact: true })
     await edit.getByRole('switch', { name: 'Enable account', exact: true }).uncheck()
     await edit.getByRole('button', { name: 'Save', exact: true }).click()
@@ -163,7 +166,13 @@ test('trusted account controls fit on mobile and saved permissions remain explic
   }
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(dialog).toBeHidden()
-  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await page
+    .locator('section')
+    .filter({
+      has: page.getByRole('heading', { name: 'mobile.reader@example.invalid', exact: true }),
+    })
+    .getByRole('button', { name: 'Edit', exact: true })
+    .click()
   const edit = page.getByRole('dialog', { name: 'Edit trusted user', exact: true })
   await expect(edit.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await expect(edit.getByRole('switch', { name: 'Enable account', exact: true })).not.toBeChecked()
@@ -294,7 +303,7 @@ test('Public offers instance credentials only after explicit administrator autho
   browser,
 }) => {
   await page.goto('/public-access')
-  const form = page.getByRole('form', { name: 'Public', exact: true })
+  const form = await openPublicAccessEditor(page)
   await form.locator('summary').getByText('Permissions', { exact: true }).click()
   await form.getByRole('switch', { name: 'Enable public access', exact: true }).check()
   await form.locator('summary').filter({ hasText: 'Credentials' }).click()
@@ -303,8 +312,7 @@ test('Public offers instance credentials only after explicit administrator autho
     await expect(option).not.toBeChecked()
     await option.check()
   }
-  await form.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await savePublicAccessEditor(form)
   const context = await browser.newContext({ baseURL: server.origin })
   const visitor = await context.newPage()
   try {
@@ -320,9 +328,12 @@ test('Public offers instance credentials only after explicit administrator autho
     await expect(visitor.getByLabel('Manifest URL', { exact: true })).not.toHaveValue('')
     const manifest = await visitor.getByLabel('Manifest URL', { exact: true }).inputValue()
     expect((await context.request.get(new URL(manifest).pathname)).status()).toBe(200)
-    await form.getByRole('switch', { name: 'Use instance debrid accounts', exact: true }).uncheck()
-    await form.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    const editAgain = await openPublicAccessEditor(page)
+    await editAgain.locator('summary').filter({ hasText: 'Credentials' }).click()
+    await editAgain
+      .getByRole('switch', { name: 'Use instance debrid accounts', exact: true })
+      .uncheck()
+    await savePublicAccessEditor(editAgain)
     expect((await context.request.get(new URL(manifest).pathname)).status()).toBe(401)
     await visitor.reload()
     await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
