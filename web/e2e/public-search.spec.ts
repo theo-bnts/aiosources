@@ -1,3 +1,4 @@
+import { openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 import { test, expect } from './fixtures'
 
 // Provider-backed encryption, authorization, cache privacy, preparation and
@@ -11,12 +12,11 @@ test('public downloads discard a missing preparation before an explicit retry', 
   browser,
 }) => {
   await page.goto('/public-access')
-  const access = page.getByRole('form', { name: 'Public', exact: true })
+  const access = await openPublicAccessEditor(page)
   await access.locator('summary').getByText('Permissions', { exact: true }).click()
   await access.getByLabel('Enable public access', { exact: true }).check()
   await access.getByLabel('Allow Search', { exact: true }).check()
-  await access.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await savePublicAccessEditor(access)
   const context = await browser.newContext({ baseURL: server.origin })
   await context.addInitScript((credential) => {
     localStorage.setItem(
@@ -119,12 +119,11 @@ test('Search is opt-in and remembers encrypted services across Stremio, reloads 
   browser,
 }) => {
   await page.goto('/public-access')
-  const access = page.getByRole('form', { name: 'Public', exact: true })
+  const access = await openPublicAccessEditor(page)
   await access.locator('summary').getByText('Permissions', { exact: true }).click()
   await access.getByLabel('Enable public access', { exact: true }).check()
   await access.getByLabel('Allow Search', { exact: true }).uncheck()
-  await access.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await savePublicAccessEditor(access)
   const context = await browser.newContext({ baseURL: server.origin })
   const visitor = await context.newPage()
   let submissions = 0
@@ -252,9 +251,10 @@ test('Search is opt-in and remembers encrypted services across Stremio, reloads 
         .getByRole('navigation', { name: 'Main navigation' })
         .getByRole('link', { name: 'Search', exact: true }),
     ).toHaveCount(0)
-    await access.getByLabel('Allow Search', { exact: true }).check()
-    await access.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    const reopened = await openPublicAccessEditor(page)
+    await reopened.locator('summary').getByText('Permissions', { exact: true }).click()
+    await reopened.getByLabel('Allow Search', { exact: true }).check()
+    await savePublicAccessEditor(reopened)
     const searchLink = visitor
       .getByRole('navigation', { name: 'Main navigation' })
       .getByRole('link', { name: 'Search', exact: true })
@@ -480,12 +480,11 @@ test('public direct torrent Search keeps visitor credentials and uses the same r
   browser,
 }) => {
   await page.goto('/public-access')
-  const access = page.getByRole('form', { name: 'Public', exact: true })
+  const access = await openPublicAccessEditor(page)
   await access.locator('summary').getByText('Permissions', { exact: true }).click()
   await access.getByLabel('Enable public access', { exact: true }).check()
   await access.getByLabel('Allow Search', { exact: true }).check()
-  await access.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await savePublicAccessEditor(access)
   const context = await browser.newContext({
     baseURL: server.origin,
     viewport: { width: 390, height: 1000 },

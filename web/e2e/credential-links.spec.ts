@@ -1,3 +1,4 @@
+import { openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 import { test, expect } from './fixtures'
 
 const keyPages = [
@@ -28,10 +29,9 @@ test('debrid key pages are available in administrator and personal visitor forms
   await page.goto('/debrid/settings')
   await checkLinks(page)
   await page.goto('/public-access')
-  const form = page.getByRole('form', { name: 'Public', exact: true })
+  const form = await openPublicAccessEditor(page)
   await form.getByRole('switch', { name: 'Enable public access', exact: true }).check()
-  await form.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await savePublicAccessEditor(form)
   const context = await browser.newContext({ baseURL: server.origin })
   const visitor = await context.newPage()
   try {

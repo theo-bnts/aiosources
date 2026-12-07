@@ -427,41 +427,45 @@ export function buildAppSettings(): Setting[] {
       ['limits.concurrent', 'Simultaneous public requests'],
     ],
   )
-  add(
-    {
+  settings.push({
+    id: 'public.enabled',
+    title: 'Enable public access',
+    route: routes.administration.users,
+    group: 'Administration / Users / Public / Settings',
+    control: 'public-access-enabled',
+    keywords: 'public access acces',
+  })
+  for (const [id, title, control] of [
+    ['public.trending', 'Allow Trending', 'public-trending-enabled'],
+    ['public.search', 'Allow Search', 'public-search-enabled'],
+    ['public.stremio', 'Allow Stremio connections', 'public-stremio-enabled'],
+    ['public.torznab', 'Allow Torznab connections', 'public-torznab-enabled'],
+    ['public.catalog', 'Allow shared catalogs', 'public-catalog-enabled'],
+  ] as const) {
+    settings.push({
+      id,
+      title,
       route: routes.administration.users,
       group: 'Administration / Users / Public / Settings',
-      keywords: 'public access acces',
-    },
-    [['public.enabled', 'Enable public access']],
-  )
-  add(
-    {
-      route: routes.administration.users,
-      group: 'Administration / Users / Public / Settings',
+      control,
       reveal: ['Permissions'],
       keywords: 'public access acces',
-    },
-    [
-      ['public.trending', 'Allow Trending'],
-      ['public.search', 'Allow Search'],
-      ['public.stremio', 'Allow Stremio connections'],
-      ['public.torznab', 'Allow Torznab connections'],
-      ['public.catalog', 'Allow shared catalogs'],
-    ],
-  )
-  add(
-    {
+    })
+  }
+  for (const [id, title, control] of [
+    ['public.credentials.debrid', 'Use instance debrid accounts', 'public-credentials-debrid'],
+    ['public.credentials.announces', 'Use instance announce URLs', 'public-credentials-announces'],
+  ] as const) {
+    settings.push({
+      id,
+      title,
       route: routes.administration.users,
       group: 'Administration / Users / Public / Credentials',
+      control,
       reveal: ['Credentials'],
       keywords: 'admin instance credentials keys announces debrid identifiants cles',
-    },
-    [
-      ['public.credentials.debrid', 'Use instance debrid accounts'],
-      ['public.credentials.announces', 'Use instance announce URLs'],
-    ],
-  )
+    })
+  }
   add(
     {
       route: routes.administration.users,
@@ -533,29 +537,29 @@ export function buildAppSettings(): Setting[] {
       ['routing.openlibrary', 'Open Library'],
     ],
   )
-  add(
-    {
+  for (const p of debridProviders) {
+    settings.push({
+      id: `routing.${providerSettingSuffix(p.id)}`,
+      title: `${p.name} API`,
       route: routes.administration.network.outgoing.routing,
       group: 'Administration / Network / Outgoing / Routing / Debrid',
+      control: `network-debrid:${p.id}`,
       reveal: ['Debrid'],
       keywords: 'proxy VPN WARP route reseau connexion api admin trusted public audience',
-    },
-    debridProviders.map(
-      (p) => [`routing.${providerSettingSuffix(p.id)}`, `${p.name} API`] as const,
-    ),
-  )
-  add(
-    {
+    })
+  }
+  for (const p of debridProviders) {
+    settings.push({
+      id: `routing.download.${providerSettingSuffix(p.id)}`,
+      title: `${p.name} downloads`,
       route: routes.administration.network.outgoing.routing,
       group: 'Administration / Network / Outgoing / Routing / Debrid',
+      control: `network-download:${p.id}`,
       reveal: ['Debrid'],
       keywords:
         'proxy VPN WARP route reseau connexion direct browser download admin trusted public audience',
-    },
-    debridProviders.map(
-      (p) => [`routing.download.${providerSettingSuffix(p.id)}`, `${p.name} downloads`] as const,
-    ),
-  )
+    })
+  }
   settings.push({
     id: 'routing.antivirus',
     title: 'VirusTotal routing',

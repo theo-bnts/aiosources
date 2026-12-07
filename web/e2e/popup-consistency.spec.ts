@@ -23,7 +23,8 @@ test('directory editors and shared preferences use consistent, accessible mobile
       ['/connections/stremio/settings', 'Create access', 'Create access'],
       ['/connections/torznab', 'Create access', 'Create access'],
       ['/connections/shared-catalogs/settings', 'Create share', 'Create share'],
-      ['/administration/users/trusted', 'Add user', 'Add trusted user'],
+      ['/administration/users', 'Add user', 'Add trusted user'],
+      ['/administration/users', 'Edit', 'Edit public access'],
       ['/administration/security/secrets', 'Create secret', 'Create secret'],
     ]) {
       await page.goto(route)

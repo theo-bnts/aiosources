@@ -227,7 +227,12 @@ test('public access reviews a competing revision while preserving the local choi
   const session = await (await page.request.get('/api/session')).json()
   const headers = { 'X-CSRF-Token': session.csrf_token, Origin: server.origin }
   await page.goto('/public-access')
-  const form = page.getByRole('form', { name: 'Public', exact: true })
+  const form = page.getByRole('dialog', { name: 'Edit public access', exact: true })
+  await page
+    .getByRole('region', { name: 'Public access', exact: true })
+    .getByRole('button', { name: 'Edit', exact: true })
+    .click()
+  await expect(form).toBeVisible()
   await form.locator('summary').getByText('Permissions', { exact: true }).click()
   const choice = form.getByLabel('Enable public access', { exact: true })
   await choice.check()
@@ -254,7 +259,7 @@ test('public access reviews a competing revision while preserving the local choi
   await expect(reload).toHaveCount(0)
   await expect(choice).toBeChecked()
   await form.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await expect(form).toBeHidden()
   expect((await (await page.request.get('/api/public-access')).json()).enabled).toBe(true)
 })
 

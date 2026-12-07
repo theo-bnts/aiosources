@@ -1,3 +1,4 @@
+import { openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 import { test, expect } from './fixtures'
 
 test('content families and individual types can be combined without changing saved filter values', async ({
@@ -42,13 +43,12 @@ test('public connections use the same selectable content families and show Torzn
   browser,
 }) => {
   await page.goto('/public-access')
-  const access = page.getByRole('form', { name: 'Public', exact: true })
+  const access = await openPublicAccessEditor(page)
   await access.locator('summary').getByText('Permissions', { exact: true }).click()
   await access.getByLabel('Enable public access', { exact: true }).check()
   await access.getByLabel('Allow Torznab connections', { exact: true }).check()
   await access.getByLabel('Allow Stremio connections', { exact: true }).check()
-  await access.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await savePublicAccessEditor(access)
   const context = await browser.newContext({ baseURL: server.origin })
   const visitor = await context.newPage()
   try {

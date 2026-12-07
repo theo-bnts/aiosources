@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, createStremioAccess } from './fixtures'
 import { runtimeSections } from '../src/lib/runtime-settings-definitions'
 import { settingsCatalog, settingsHash } from '../src/lib/settings-catalog'
-import { openDisclosure } from './disclosures'
+import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 
 async function expectHeaderControlsSeparated(page: Page, name: string) {
   await expect
@@ -450,12 +450,11 @@ test('public settings search follows enabled features and never fetches administ
   browser,
 }) => {
   await page.goto('/public-access')
-  const access = page.getByRole('form', { name: 'Public', exact: true })
+  const access = await openPublicAccessEditor(page)
   await access.locator('summary').getByText('Permissions', { exact: true }).click()
   await access.getByLabel('Enable public access', { exact: true }).check()
   await access.getByLabel('Allow Torznab connections', { exact: true }).check()
-  await access.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await savePublicAccessEditor(access)
   const context = await browser.newContext({ baseURL: server.origin })
   const privateCalls: string[] = []
   await context.route('**/*', async (route) => {
@@ -486,10 +485,12 @@ test('public settings search follows enabled features and never fetches administ
     await expect(search.getByRole('option')).toHaveCount(0)
     await visitor.keyboard.press('Escape')
 
-    await access.locator('summary').filter({ hasText: 'Credentials' }).click()
-    await access.getByRole('switch', { name: 'Use instance debrid accounts', exact: true }).check()
-    await access.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    const reopened = await openPublicAccessEditor(page)
+    await reopened.locator('summary').filter({ hasText: 'Credentials' }).click()
+    await reopened
+      .getByRole('switch', { name: 'Use instance debrid accounts', exact: true })
+      .check()
+    await savePublicAccessEditor(reopened)
 
     await visitor.reload()
     await visitor.getByRole('button', { name: 'Search settings', exact: true }).click()

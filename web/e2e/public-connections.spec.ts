@@ -1,3 +1,4 @@
+import { openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 import pg from 'pg'
 import { test, expect, selectMultiple } from './fixtures'
 
@@ -47,12 +48,11 @@ test('public connections share the shell and encrypted Torznab filters without v
       `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('private-example','one','{"title":"Example Feature 2024","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}')`,
     )
     await page.goto('/public-access')
-    const access = page.getByRole('form', { name: 'Public', exact: true })
+    const access = await openPublicAccessEditor(page)
     await access.locator('summary').getByText('Permissions', { exact: true }).click()
     await access.getByLabel('Enable public access', { exact: true }).check()
     await access.getByLabel('Allow Torznab connections', { exact: true }).check()
-    await access.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    await savePublicAccessEditor(access)
     await visitor.goto('/')
     const navigation = visitor.getByRole('navigation', { name: 'Main navigation' })
     await expect(navigation.getByRole('link')).toHaveText([
@@ -186,9 +186,10 @@ test('public connections share the shell and encrypted Torznab filters without v
       fullPage: true,
       animations: 'disabled',
     })
-    await access.getByLabel('Allow Torznab connections', { exact: true }).uncheck()
-    await access.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    const reopened = await openPublicAccessEditor(page)
+    await reopened.locator('summary').getByText('Permissions', { exact: true }).click()
+    await reopened.getByLabel('Allow Torznab connections', { exact: true }).uncheck()
+    await savePublicAccessEditor(reopened)
     expect((await feed(credential)).status()).toBe(401)
     expect((await context.request.get('/api/public-access')).status()).toBe(401)
   } finally {

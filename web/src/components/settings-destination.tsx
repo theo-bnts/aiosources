@@ -59,9 +59,14 @@ export function SettingsDestination() {
     const scan = () => {
       frame = 0
       if (finished || document.querySelector('[data-settings-search]')) return
-      const root =
-        setting.entity &&
-        ['stremio', 'torznab', 'share', 'proxy', 'remote'].includes(setting.entity)
+      const isPublicAccessDialog =
+        setting.id.startsWith('public.') &&
+        setting.id !== 'public.enabled' &&
+        !setting.id.startsWith('public.catalog-')
+      const root = isPublicAccessDialog
+        ? document.querySelector<HTMLElement>('[data-settings-editor="public-access"]')
+        : setting.entity &&
+            ['stremio', 'torznab', 'share', 'proxy', 'remote'].includes(setting.entity)
           ? document.querySelector<HTMLElement>(`[data-settings-editor="${setting.entity}"]`)
           : document.getElementById('main-content')
       if (!root) return

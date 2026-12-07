@@ -1,3 +1,4 @@
+import { openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 import { test, expect } from './fixtures'
 
 test('visitor announce fields are opt-in, use source names and clear personal inputs without retaining plaintext credentials', async ({
@@ -28,11 +29,10 @@ test('visitor announce fields are opt-in, use source names and clear personal in
   // No playback-settings save: new sources already default to private in the
   // administrator interface and must offer the same optional visitor field.
   await page.goto('/public-access')
-  const access = page.getByRole('form', { name: 'Public', exact: true })
+  const access = await openPublicAccessEditor(page)
   await access.locator('summary').getByText('Permissions', { exact: true }).click()
   await access.getByLabel('Enable public access', { exact: true }).check()
-  await access.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await savePublicAccessEditor(access)
   const context = await browser.newContext({ baseURL: server.origin })
   const visitor = await context.newPage()
   const ownAnnounce = 'https://announce.example.invalid/visitor-private-passkey/announce?mode=own'
@@ -163,7 +163,7 @@ test('reviewing concurrent public settings preserves only fields edited locally'
   const session = await (await page.request.get('/api/session')).json()
   const headers = { 'X-CSRF-Token': session.csrf_token, Origin: server.origin }
   await page.goto('/public-access')
-  const access = page.getByRole('form', { name: 'Public', exact: true })
+  const access = await openPublicAccessEditor(page)
   await access.locator('summary').getByText('Permissions', { exact: true }).click()
   await access.getByLabel('Enable public access', { exact: true }).check()
   const saved = await (await page.request.get('/api/public-access')).json()
@@ -181,8 +181,7 @@ test('reviewing concurrent public settings preserves only fields edited locally'
   await access.getByRole('button', { name: 'Load latest settings', exact: true }).click()
   await expect(access.getByLabel('Allow Torznab connections', { exact: true })).not.toBeChecked()
   await expect(access.getByLabel('Enable public access', { exact: true })).toBeChecked()
-  await access.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await savePublicAccessEditor(access)
   const after = await (await page.request.get('/api/public-access')).json()
   expect(after.enabled).toBe(true)
   expect(after.torznab_enabled).toBe(false)

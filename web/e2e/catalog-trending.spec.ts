@@ -1,3 +1,4 @@
+import { openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 import pg from 'pg'
 import { test, expect } from './fixtures'
 
@@ -425,7 +426,7 @@ test('public and trusted trending use the dedicated Trending permission under Br
 
   // First disable Trending while keeping Search enabled: /public/trending must redirect away.
   await page.goto('/public-access')
-  const access = page.getByRole('form', { name: 'Public', exact: true })
+  const access = await openPublicAccessEditor(page)
   await access.getByLabel('Enable public access', { exact: true }).check()
   await access.locator('summary').getByText('Permissions', { exact: true }).click()
   await access.getByLabel('Allow Trending', { exact: true }).uncheck()
@@ -435,8 +436,7 @@ test('public and trusted trending use the dedicated Trending permission under Br
   await access.getByLabel('Allow shared catalogs', { exact: true }).uncheck()
   await access.locator('summary').getByText('Credentials', { exact: true }).click()
   await access.getByLabel('Use instance debrid accounts', { exact: true }).check()
-  await access.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await savePublicAccessEditor(access)
 
   const context = await browser.newContext({ baseURL: server.origin })
   const visitor = await context.newPage()
@@ -449,10 +449,11 @@ test('public and trusted trending use the dedicated Trending permission under Br
     await expect(nav.getByRole('link', { name: 'Search', exact: true })).toBeVisible()
 
     // Now enable Trending while disabling Search: Trending works standalone under Browse.
-    await access.getByLabel('Allow Trending', { exact: true }).check()
-    await access.getByLabel('Allow Search', { exact: true }).uncheck()
-    await access.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    const reopened = await openPublicAccessEditor(page)
+    await reopened.locator('summary').getByText('Permissions', { exact: true }).click()
+    await reopened.getByLabel('Allow Trending', { exact: true }).check()
+    await reopened.getByLabel('Allow Search', { exact: true }).uncheck()
+    await savePublicAccessEditor(reopened)
 
     await expect(visitor).toHaveURL(/\/public\/browse\/trending$/)
     await expect(
