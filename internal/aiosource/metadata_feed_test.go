@@ -395,6 +395,7 @@ func TestTMDBLiveDayShiftDuringFullSyncCompletesBacklogAndRecoversOnNextPass(t *
 		t.Fatal(err)
 	}
 	var stabilized atomic.Bool
+	var details atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/movie/changes":
@@ -407,6 +408,7 @@ func TestTMDBLiveDayShiftDuringFullSyncCompletesBacklogAndRecoversOnNextPass(t *
 		case r.URL.Path == "/tv/changes":
 			fmt.Fprint(w, `{"page":1,"total_pages":0,"results":[]}`)
 		case strings.HasPrefix(r.URL.Path, "/movie/"):
+			details.Add(1)
 			id := strings.TrimPrefix(r.URL.Path, "/movie/")
 			fmt.Fprint(w, strings.Replace(movieDetail, `"id":101`, `"id":`+id, 1))
 		default:
@@ -439,7 +441,90 @@ func TestTMDBLiveDayShiftDuringFullSyncCompletesBacklogAndRecoversOnNextPass(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Pending != 0 || after.SyncFailures != 0 || after.ChangesThrough == nil || !after.ChangesThrough.After(prior) || after.AppliedThrough == nil || !after.AppliedThrough.Equal(*after.ChangesThrough) {
+	if after.Pending != 0 || after.SyncFailures != 0 || after.ChangesThrough == nil || !after.ChangesThrough.After(prior) || after.AppliedThrough == nil || !after.AppliedThrough.After(prior) || !after.AppliedThrough.Before(*after.ChangesThrough) {
 		t.Fatalf("stabilized sync did not catch up freshness: %+v", after)
+	}
+	if calls := details.Load(); calls != 6 {
+		t.Fatalf("stabilizing the same day fetched completed details again: %d calls", calls)
+	}
+}
+
+func TestTMDBChangeRereadsQueueNewIDsAndRefreshOnceAtClosure(t *testing.T) {
+	ctx, s, conn := testService(t)
+	day := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	var revision atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/movie/changes", "/tv/changes":
+			results := `[]`
+			if r.URL.Path == "/movie/changes" && r.URL.Query().Get("start_date") == day.Format("2006-01-02") {
+				results = `[{"id":101}]`
+				if revision.Load() > 0 {
+					results = `[{"id":101},{"id":102}]`
+				}
+			}
+			fmt.Fprintf(w, `{"page":1,"total_pages":1,"results":%s}`, results)
+		case "/movie/101":
+			body := movieDetail
+			if revision.Load() > 0 {
+				body = strings.ReplaceAll(body, "Example Movie", "Updated Movie")
+			}
+			fmt.Fprint(w, body)
+		case "/movie/102":
+			fmt.Fprint(w, strings.Replace(movieDetail, `"id":101`, `"id":102`, 1))
+		default:
+			t.Errorf("unexpected TMDB path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	s.TMDBBase, s.MetadataHTTP = server.URL, server.Client()
+
+	replay := func(start, end time.Time, want ...string) {
+		t.Helper()
+		if through, err := s.syncChanges(ctx, "synthetic", start, end); err != nil || !through.Equal(end) {
+			t.Fatal("change discovery did not advance", through, err)
+		}
+		jobs, err := s.DB.AIOMetadataJobs(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]string, 0, len(jobs))
+		for _, job := range jobs {
+			ids = append(ids, job.ID)
+		}
+		if !slices.Equal(ids, want) {
+			t.Fatal("unexpected change jobs", ids, want)
+		}
+		for _, job := range jobs {
+			if _, err := s.details(ctx, "synthetic", job); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.DB.AIOCompletedSync(ctx, end.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second, third := day.Add(time.Hour), day.Add(2*time.Hour), day.Add(3*time.Hour)
+	replay(day, first, "101")
+	revision.Store(1)
+	s = &Service{DB: s.DB, TMDBBase: server.URL, MetadataHTTP: server.Client()}
+	replay(first, second, "102")
+	replay(second, third)
+	state, err := s.DB.AIOAutomationStatus(ctx)
+	if err != nil || state.AppliedThrough == nil || !state.AppliedThrough.Equal(first) {
+		t.Fatal("a reread of the open day overstated applied progress", state, err)
+	}
+
+	closed := day.AddDate(0, 0, 1).Add(time.Hour)
+	replay(third, closed, "101", "102")
+	replay(closed, closed.Add(time.Hour))
+	var title string
+	if err := conn.QueryRow(ctx, `SELECT display_title FROM aiosources.aio_works WHERE media_type='movie' AND tmdb_id='101'`).Scan(&title); err != nil || title != "Updated Movie" {
+		t.Fatal("closing refresh missed a second change on the same day", title, err)
+	}
+	state, err = s.DB.AIOAutomationStatus(ctx)
+	if err != nil || state.AppliedThrough == nil || state.ChangesThrough == nil || !state.AppliedThrough.Equal(*state.ChangesThrough) {
+		t.Fatal("fully applied closed changes left freshness behind", state, err)
 	}
 }

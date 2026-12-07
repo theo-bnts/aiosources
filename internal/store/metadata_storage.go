@@ -15,7 +15,7 @@ import (
 // PostgreSQL ANALYZE distributions on aio_works.media_type so measurement never
 // scans catalog rows or takes collection leases.
 const (
-	videoMetadataRelations    = `'aio_seasons','aio_episodes','aio_inventory','aio_metadata_jobs','aio_title_variants','aio_season_requests'`
+	videoMetadataRelations    = `'aio_seasons','aio_episodes','aio_inventory','aio_metadata_jobs','aio_metadata_changes','aio_title_variants','aio_season_requests'`
 	gameMetadataRelations     = `'igdb_state'`
 	softwareMetadataRelations = `'sw_sync_state','sw_source_entries','sw_icons','sw_catalog','sw_aliases','sw_external_ids'`
 	musicMetadataRelations    = `'mb_state','mb_lookups','mb_artists','mb_aliases','mb_artist_credits','mb_artist_credit_names','mb_labels','mb_release_groups','mb_release_group_secondary_types','mb_releases','mb_release_years','mb_release_labels','mb_mediums','mb_urls','mb_entity_urls','mb_redirects','mb_cover_art','mb_rg_cover_art'`
