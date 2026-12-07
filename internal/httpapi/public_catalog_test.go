@@ -312,6 +312,21 @@ func TestPublicSearchFileTicketsExpireAndRecheckAccessWithoutForwardingKeys(t *t
 		s.publicCatalogFile(out, req)
 		return out
 	}
+	// By default (no override), public browser downloads redirect directly to keep bandwidth off the server.
+	direct := request(ticket, "public-catalog-file-v1")
+	if direct.Code != http.StatusTemporaryRedirect || direct.Header().Get("Location") != "https://cdn.example/visitor-secret-download" || calls != 0 {
+		t.Fatal("Default public browser download did not redirect directly", direct.Code, calls)
+	}
+	netCfg, err := f.db.NetworkSettings(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	netCfg.RoleRouting = map[string]map[string]string{
+		model.NetworkAudiencePublic: {"download:torbox": model.NetworkSystem},
+	}
+	if err := f.db.UpdateNetworkSettings(f.ctx, netCfg); err != nil {
+		t.Fatal(err)
+	}
 	good := request(ticket, "public-catalog-file-v1")
 	if good.Code != 200 || good.Body.String() != "file-body" || !strings.HasPrefix(good.Header().Get("Content-Disposition"), "attachment;") || good.Header().Get("Set-Cookie") != "" {
 		t.Fatal("Public browser attachment failed", good.Code)

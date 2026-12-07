@@ -22,6 +22,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
+	"github.com/theo-bnts/aiosources/internal/virustotal"
 )
 
 const catalogFilePurpose = "catalog-browser-download-v1"
@@ -32,10 +33,16 @@ func (s *server) downloadTicketExpiry(ctx context.Context) (int64, error) {
 }
 
 type catalogFileTicket struct {
-	Service string `json:"service,omitempty"`
-	URL     string `json:"url"`
-	Session string `json:"session"`
-	Expires int64  `json:"expires"`
+	Service    string `json:"service,omitempty"`
+	URL        string `json:"url"`
+	Filename   string `json:"filename,omitempty"`
+	Size       int64  `json:"size,omitempty"`
+	MediaType  string `json:"media_type,omitempty"`
+	ReleaseKey string `json:"release_key,omitempty"`
+	ScanID     string `json:"scan_id,omitempty"`
+	ScanOwner  string `json:"scan_owner,omitempty"`
+	Session    string `json:"session"`
+	Expires    int64  `json:"expires"`
 }
 
 func (s *server) writeCatalogDownload(w http.ResponseWriter, r *http.Request, item model.CatalogDownload, err error) {
@@ -60,11 +67,20 @@ func (s *server) writeCatalogDownload(w http.ResponseWriter, r *http.Request, it
 			respondError(w, e)
 			return
 		}
+		actor := outbound.ActorFrom(r.Context())
+		if actor.Role == "" {
+			actor = model.NetworkActor{Role: model.NetworkAudienceAdmin}
+		}
+		s.evaluateDownloadScan(r.Context(), actor, &item)
 		item.URL, item.URLValidSeconds, e = s.sealDownloadTicket(catalogFilePurpose, "/api/catalog-downloads/", expires, catalogFileTicket{
-			Service: item.Service,
-			URL:     item.URL,
-			Session: currentSession(r).id,
-			Expires: expires,
+			Service:    item.Service,
+			URL:        item.URL,
+			Filename:   item.Filename,
+			Size:       item.Size,
+			MediaType:  item.MediaType,
+			ReleaseKey: item.ReleaseKey,
+			Session:    currentSession(r).id,
+			Expires:    expires,
 		})
 		if e != nil {
 			respondError(w, e)
@@ -193,10 +209,30 @@ func (s *server) catalogFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) deliverCatalogFile(w http.ResponseWriter, r *http.Request, ticket catalogFileTicket, authorize func(context.Context) error) {
+	actor := outbound.ActorFrom(r.Context())
+	if ticket.Service != "" && s.downloadDeliveryMode(r.Context(), actor, ticket.Service) == "direct" {
+		if authorize != nil {
+			if err := authorize(r.Context()); err != nil {
+				respondError(w, err)
+				return
+			}
+		}
+		if ticket.ScanID != "" && s.virustotal != nil {
+			s.virustotal.MarkUnavailable(ticket.ScanID, ticket.ScanOwner, "direct_download", "Unavailable for direct browser downloads.")
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		allowSameOriginAttachmentFrame(w)
+		http.Redirect(w, r, ticket.URL, http.StatusTemporaryRedirect)
+		return
+	}
 	select {
 	case s.files <- struct{}{}:
 		defer func() { <-s.files }()
 	default:
+		if ticket.ScanID != "" && s.virustotal != nil {
+			s.virustotal.MarkUnavailable(ticket.ScanID, ticket.ScanOwner, "busy", "Server download capacity reached.")
+		}
 		respondError(w, model.ErrBusy)
 		return
 	}
@@ -287,7 +323,9 @@ func (s *server) deliverCatalogFile(w http.ResponseWriter, r *http.Request, tick
 			}
 		}
 	}
+	contentLength := int64(-1)
 	if n, e := strconv.ParseInt(response.Header.Get("Content-Length"), 10, 64); e == nil && n >= 0 {
+		contentLength = n
 		w.Header().Set("Content-Length", strconv.FormatInt(n, 10))
 	}
 	for _, key := range []string{"Content-Range", "Accept-Ranges", "ETag", "Last-Modified"} {
@@ -295,10 +333,38 @@ func (s *server) deliverCatalogFile(w http.ResponseWriter, r *http.Request, tick
 			w.Header().Set(key, value)
 		}
 	}
+	var scanBranch *virustotal.StreamBranch
+	if r.Method == http.MethodGet && response.StatusCode == http.StatusOK && ticket.ScanID != "" && s.virustotal != nil {
+		scanBranch = s.virustotal.Attach(ctx, ticket.ScanID, ticket.ScanOwner, filename, contentLength)
+	}
 	w.WriteHeader(response.StatusCode)
 	if r.Method != http.MethodHead {
 		bufPtr := fileCopyBufPool.Get().(*[]byte)
-		_, _ = io.CopyBuffer(w, response.Body, *bufPtr)
+		buf := *bufPtr
+		if scanBranch == nil {
+			_, _ = io.CopyBuffer(w, response.Body, buf)
+		} else {
+			for {
+				nr, rErr := response.Body.Read(buf)
+				if nr > 0 {
+					chunk := buf[:nr]
+					nw, wErr := w.Write(chunk)
+					if wErr != nil || nw != nr {
+						scanBranch.Abort(context.Canceled)
+						break
+					}
+					scanBranch.Feed(chunk)
+				}
+				if rErr != nil {
+					if errors.Is(rErr, io.EOF) {
+						scanBranch.Finish()
+					} else {
+						scanBranch.Abort(rErr)
+					}
+					break
+				}
+			}
+		}
 		fileCopyBufPool.Put(bufPtr)
 	}
 }

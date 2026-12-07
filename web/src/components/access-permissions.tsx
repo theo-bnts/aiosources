@@ -9,6 +9,7 @@ export function AccessPermissions({
   onChange,
   disabled,
   includeAlerts = false,
+  antivirus,
 }: {
   id: string
   value: Pick<
@@ -22,6 +23,12 @@ export function AccessPermissions({
   onChange: (value: Partial<TrustedPermissions>) => void
   disabled?: boolean
   includeAlerts?: boolean
+  antivirus?: {
+    checked: boolean
+    onChange: (checked: boolean) => void
+    help?: string
+    disabled?: boolean
+  }
 }) {
   const controls = includeAlerts
     ? trustedPermissionControls
@@ -41,6 +48,19 @@ export function AccessPermissions({
           />
         </div>
       ))}
+      {antivirus && (
+        <div className="switch-row">
+          <Label htmlFor={`${id}-antivirus-enabled`} help={antivirus.help}>
+            Allow antivirus scanning
+          </Label>
+          <Switch
+            id={`${id}-antivirus-enabled`}
+            checked={antivirus.checked}
+            disabled={disabled || antivirus.disabled}
+            onCheckedChange={antivirus.onChange}
+          />
+        </div>
+      )}
     </div>
   )
 }

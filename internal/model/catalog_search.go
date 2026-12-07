@@ -147,13 +147,19 @@ type CatalogDownloadInput struct {
 }
 
 type CatalogDownload struct {
-	Files           []AIOFile `json:"files,omitempty"`
-	Service         string    `json:"-"`
-	Status          string    `json:"status"`
-	URL             string    `json:"url,omitempty"`
-	URLValidSeconds int       `json:"url_valid_seconds,omitempty"`
-	OperationID     string    `json:"operation_id"`
-	PreparationID   string    `json:"preparation_id,omitempty"`
+	Files           []AIOFile              `json:"files,omitempty"`
+	Service         string                 `json:"-"`
+	ReleaseKey      string                 `json:"-"`
+	Status          string                 `json:"status"`
+	URL             string                 `json:"url,omitempty"`
+	URLValidSeconds int                    `json:"url_valid_seconds,omitempty"`
+	Delivery        string                 `json:"delivery,omitempty"`
+	Filename        string                 `json:"filename,omitempty"`
+	Size            int64                  `json:"size,omitempty"`
+	MediaType       string                 `json:"media_type,omitempty"`
+	Scan            *VirusTotalEligibility `json:"scan,omitempty"`
+	OperationID     string                 `json:"operation_id"`
+	PreparationID   string                 `json:"preparation_id,omitempty"`
 }
 
 type OperationDownload struct {

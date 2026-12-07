@@ -240,70 +240,63 @@ function ProviderCacheCard({
                   },
                 ]}
               />
-              <dl className="flex flex-wrap gap-x-4 gap-y-1">
-                <div
-                  className={cn(
-                    'inline-flex items-center gap-1.5 transition-opacity duration-200',
-                    activeCleanup !== null && activeCleanup !== 'pending' && 'opacity-40',
-                  )}
-                  onPointerEnter={(event) => {
-                    if (event.pointerType === 'mouse' && cleanup.pending > 0)
-                      setActiveCleanup('pending')
-                  }}
-                  onPointerLeave={(event) => {
-                    if (event.pointerType === 'mouse') setActiveCleanup(null)
-                  }}
-                >
-                  <LegendDot color={chartColors.info} size="xs" />
-                  <dt className="inline">Pending: </dt>
-                  <dd className="inline tabular-nums text-foreground">
-                    <ChartTooltip
-                      onTouchOpenChange={(open) => setActiveCleanup(open ? 'pending' : null)}
-                      content={
-                        <TooltipMetric
-                          color={chartColors.info}
-                          label="Pending cleanup"
-                          value={number(cleanup.pending)}
-                          share={percentage(cleanup.pending, cleanupTotal)}
-                        />
-                      }
+              <div
+                className="flex flex-wrap items-center gap-x-4 gap-y-1"
+                onPointerLeave={(event) => {
+                  if (event.pointerType === 'mouse') setActiveCleanup(null)
+                }}
+              >
+                {(
+                  [
+                    {
+                      id: 'pending',
+                      label: 'Pending',
+                      tooltipLabel: 'Pending cleanup',
+                      value: cleanup.pending,
+                      color: chartColors.info,
+                    },
+                    {
+                      id: 'failed',
+                      label: 'Needing attention',
+                      tooltipLabel: 'Needing attention',
+                      value: cleanup.failed,
+                      color: chartColors.danger,
+                    },
+                  ] as const
+                ).map((entry) => (
+                  <ChartTooltip
+                    key={entry.id}
+                    side="bottom"
+                    onTouchOpenChange={(open) => setActiveCleanup(open ? entry.id : null)}
+                    content={
+                      <TooltipMetric
+                        color={entry.color}
+                        label={entry.tooltipLabel}
+                        value={number(entry.value)}
+                        share={percentage(entry.value, cleanupTotal)}
+                        detail={`of ${number(cleanupTotal)} tracked magnets`}
+                      />
+                    }
+                  >
+                    <span
+                      tabIndex={0}
+                      role="img"
+                      aria-label={`${entry.tooltipLabel}: ${number(entry.value)} (${percentage(entry.value, cleanupTotal)})`}
+                      className={cn(
+                        'inline-flex cursor-default items-center gap-1.5 rounded-sm outline-none transition-opacity duration-200 focus-visible:ring-2 focus-visible:ring-ring',
+                        activeCleanup !== null && activeCleanup !== entry.id && 'opacity-40',
+                      )}
+                      onPointerEnter={(event) => {
+                        if (event.pointerType === 'mouse' && entry.value > 0)
+                          setActiveCleanup(entry.id)
+                      }}
                     >
-                      <span className="cursor-default">{number(cleanup.pending)}</span>
-                    </ChartTooltip>
-                  </dd>
-                </div>
-                <div
-                  className={cn(
-                    'inline-flex items-center gap-1.5 transition-opacity duration-200',
-                    activeCleanup !== null && activeCleanup !== 'failed' && 'opacity-40',
-                  )}
-                  onPointerEnter={(event) => {
-                    if (event.pointerType === 'mouse' && cleanup.failed > 0)
-                      setActiveCleanup('failed')
-                  }}
-                  onPointerLeave={(event) => {
-                    if (event.pointerType === 'mouse') setActiveCleanup(null)
-                  }}
-                >
-                  <LegendDot color={chartColors.danger} size="xs" />
-                  <dt className="inline">Needing attention: </dt>
-                  <dd className="inline tabular-nums text-foreground">
-                    <ChartTooltip
-                      onTouchOpenChange={(open) => setActiveCleanup(open ? 'failed' : null)}
-                      content={
-                        <TooltipMetric
-                          color={chartColors.danger}
-                          label="Needing attention"
-                          value={number(cleanup.failed)}
-                          share={percentage(cleanup.failed, cleanupTotal)}
-                        />
-                      }
-                    >
-                      <span className="cursor-default">{number(cleanup.failed)}</span>
-                    </ChartTooltip>
-                  </dd>
-                </div>
-              </dl>
+                      <LegendDot color={entry.color} size="xs" />
+                      <span>{entry.label}</span>
+                    </span>
+                  </ChartTooltip>
+                ))}
+              </div>
             </>
           )}
           {cleanup.failed > 0 && (

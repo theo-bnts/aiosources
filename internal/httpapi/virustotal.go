@@ -1,0 +1,453 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
+)
+
+const publicScanReadPurpose = "public-virustotal-scan-v1"
+
+type publicScanReadTicket struct {
+	ScanID     string              `json:"scan_id"`
+	OwnerKey   string              `json:"owner_key"`
+	Trusted    *model.TrustedGrant `json:"trusted,omitempty"`
+	Session    string              `json:"session,omitempty"`
+	Feature    string              `json:"feature,omitempty"`
+	Audience   string              `json:"audience"`
+	Generation int64               `json:"generation"`
+	Expires    int64               `json:"expires"`
+}
+
+func (s *server) registerVirusTotalRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/settings/security/virustotal", s.auth.protect(s.getVirusTotalSettings))
+	mux.HandleFunc("PUT /api/settings/security/virustotal", s.auth.protect(s.updateVirusTotalSettings))
+	mux.HandleFunc("POST /api/settings/security/virustotal/test", s.auth.protect(s.testVirusTotalKey))
+	mux.HandleFunc("POST /api/settings/security/virustotal/cache/clear", s.auth.protect(s.clearVirusTotalCache))
+	mux.HandleFunc("POST /api/catalog-downloads/{token}/scan", s.auth.protect(s.startCatalogFileScan))
+	mux.HandleFunc("GET /api/security/scans", s.auth.protect(s.listAdminScans))
+	mux.HandleFunc("GET /api/security/scans/{id}", s.auth.protect(s.getAdminScan))
+	mux.HandleFunc("POST /api/public/catalog-downloads/{token}/scan", s.startPublicCatalogFileScan)
+	mux.HandleFunc("GET /api/public/scans/{token}", s.getPublicScan)
+}
+
+func (s *server) getVirusTotalSettings(w http.ResponseWriter, r *http.Request) {
+	settings, err := s.options.Store.VirusTotalSettings(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	var quota model.VirusTotalQuotaStatus
+	if s.virustotal != nil {
+		quota, err = s.virustotal.QuotaStatus(r.Context())
+		if err != nil {
+			respondError(w, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"settings": settings,
+		"quota":    quota,
+	})
+}
+
+func (s *server) updateVirusTotalSettings(w http.ResponseWriter, r *http.Request) {
+	var input model.VirusTotalSettings
+	if !decodeJSONWithLimit(w, r, &input, 256<<10) {
+		return
+	}
+	if input.UserOverrides == nil {
+		input.UserOverrides = map[string]string{}
+	}
+	for k, v := range input.UserOverrides {
+		if v == "" {
+			delete(input.UserOverrides, k)
+		}
+	}
+	if input.Categories == nil {
+		input.Categories = []string{}
+	}
+	if err := input.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.options.Store.UpdateVirusTotalSettings(r.Context(), input); err != nil {
+		respondError(w, err)
+		return
+	}
+	if s.virustotal != nil {
+		s.virustotal.ClearAuthError()
+	}
+	s.notify("virustotal", "")
+	s.getVirusTotalSettings(w, r)
+}
+
+func (s *server) testVirusTotalKey(w http.ResponseWriter, r *http.Request) {
+	if s.virustotal == nil {
+		writeError(w, http.StatusServiceUnavailable, "VirusTotal scanner is unavailable")
+		return
+	}
+	var input struct {
+		APIKeySecret string `json:"api_key_secret"`
+	}
+	if r.ContentLength != 0 && !decodeJSONWithLimit(w, r, &input, 4096) {
+		return
+	}
+	secretRef := strings.TrimSpace(input.APIKeySecret)
+	if secretRef == "" {
+		settings, err := s.options.Store.VirusTotalSettings(r.Context())
+		if err != nil {
+			respondError(w, err)
+			return
+		}
+		secretRef = settings.APIKeySecret
+	}
+	result, err := s.virustotal.TestAPIKey(r.Context(), secretRef)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *server) clearVirusTotalCache(w http.ResponseWriter, r *http.Request) {
+	removed, err := s.options.Store.ClearVirusTotalCache(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"removed": removed})
+}
+
+func (s *server) downloadDeliveryMode(ctx context.Context, actor model.NetworkActor, service string) string {
+	if s.options.Store == nil || service == "" {
+		return "relay"
+	}
+	settings, err := s.options.Store.NetworkSettingsCached(ctx)
+	if err != nil {
+		return "relay"
+	}
+	if settings.RouteFor(actor, "download:"+service) == model.NetworkClientDirect {
+		return "direct"
+	}
+	return "relay"
+}
+
+func (s *server) evaluateDownloadScan(ctx context.Context, actor model.NetworkActor, item *model.CatalogDownload) {
+	if item.URL == "" {
+		return
+	}
+	delivery := s.downloadDeliveryMode(ctx, actor, item.Service)
+	item.Delivery = delivery
+	if s.virustotal == nil {
+		return
+	}
+	eligibility, err := s.virustotal.Evaluate(ctx, actor, item.MediaType, item.Size, item.ReleaseKey, delivery == "direct")
+	if err != nil {
+		return
+	}
+	if eligibility.Enabled && eligibility.Allowed {
+		item.Scan = &eligibility
+	}
+}
+
+func adminScanOwnerKey(sessionID string) string {
+	return "admin:" + sessionID
+}
+
+func trustedScanOwnerKey(userID, sessionID string) string {
+	return "trusted:" + userID + ":" + sessionID
+}
+
+func newPublicScanOwnerKey() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return "public:" + hex.EncodeToString(raw[:]), nil
+}
+
+func (s *server) startCatalogFileScan(w http.ResponseWriter, r *http.Request) {
+	if s.virustotal == nil {
+		writeError(w, http.StatusServiceUnavailable, "VirusTotal scanning is unavailable")
+		return
+	}
+	var input struct {
+		ForceRescan bool `json:"force_rescan"`
+	}
+	if r.ContentLength != 0 && !decodeJSONWithLimit(w, r, &input, 1024) {
+		return
+	}
+	var ticket catalogFileTicket
+	now := time.Now().Unix()
+	sessionID := currentSession(r).id
+	if !s.openDownloadTicket(catalogFilePurpose, r.PathValue("token"), &ticket) || (ticket.Service != "" && !model.IsDebridService(ticket.Service)) || ticket.Session != sessionID || !validDownloadTicket(ticket.URL, ticket.Expires, now) {
+		respondError(w, model.ErrNotFound)
+		return
+	}
+	actor := model.NetworkActor{Role: model.NetworkAudienceAdmin}
+	direct := s.downloadDeliveryMode(r.Context(), actor, ticket.Service) == "direct"
+	eligibility, err := s.virustotal.Evaluate(r.Context(), actor, ticket.MediaType, ticket.Size, ticket.ReleaseKey, direct)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	if !eligibility.Enabled || !eligibility.Allowed {
+		writeError(w, http.StatusForbidden, "VirusTotal scanning is not enabled for your account.")
+		return
+	}
+	if !eligibility.Available {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":       eligibility.Reason,
+			"code":        eligibility.Code,
+			"eligibility": eligibility,
+		})
+		return
+	}
+	ownerKey := adminScanOwnerKey(sessionID)
+	scan, err := s.virustotal.CreatePending(ownerKey, ticket.Filename, ticket.ReleaseKey, ticket.Size, input.ForceRescan)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	expires, err := s.downloadTicketExpiry(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	ticket.ScanID = scan.ID
+	ticket.ScanOwner = ownerKey
+	ticket.Expires = max(ticket.Expires, expires)
+	downloadURL, validSeconds, err := s.sealDownloadTicket(catalogFilePurpose, "/api/catalog-downloads/", ticket.Expires, ticket)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"scan":              scan,
+		"download_url":      downloadURL,
+		"url_valid_seconds": validSeconds,
+		"status_url":        "/api/security/scans/" + scan.ID,
+	})
+}
+
+func (s *server) listAdminScans(w http.ResponseWriter, r *http.Request) {
+	if s.virustotal == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"items": []model.VirusTotalScan{}})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": s.virustotal.ListForOwner(adminScanOwnerKey(currentSession(r).id)),
+	})
+}
+
+func (s *server) getAdminScan(w http.ResponseWriter, r *http.Request) {
+	if s.virustotal == nil {
+		respondError(w, model.ErrNotFound)
+		return
+	}
+	scan, ok := s.virustotal.Get(r.PathValue("id"), adminScanOwnerKey(currentSession(r).id))
+	if !ok {
+		respondError(w, model.ErrNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, scan)
+}
+
+func (s *server) startPublicCatalogFileScan(w http.ResponseWriter, r *http.Request) {
+	if s.virustotal == nil {
+		writeError(w, http.StatusServiceUnavailable, "VirusTotal scanning is unavailable")
+		return
+	}
+	var input struct {
+		ForceRescan bool `json:"force_rescan"`
+	}
+	if r.ContentLength != 0 && !decodeJSONWithLimit(w, r, &input, 1024) {
+		return
+	}
+	var ticket publicCatalogFileTicket
+	now := time.Now().Unix()
+	if !s.openDownloadTicket("public-catalog-file-v1", r.PathValue("token"), &ticket) {
+		respondError(w, model.ErrNotFound)
+		return
+	}
+	expectedAudience := s.auth.origin
+	if ticket.Trusted != nil {
+		expectedAudience = s.trustedSearchAudience()
+	}
+	if expectedAudience == "" || ticket.Audience != expectedAudience || !model.IsDebridService(ticket.Service) || !validDownloadTicket(ticket.URL, ticket.Expires, now) {
+		respondError(w, model.ErrNotFound)
+		return
+	}
+	if ticket.Trusted == nil && !s.hasPublicOrigin(r) {
+		writeError(w, http.StatusForbidden, "Request origin is not allowed")
+		return
+	}
+	release, ok := s.enterConnection(w, r, ticket.Trusted != nil)
+	if !ok {
+		return
+	}
+	defer release()
+
+	feature := ticket.Feature
+	if feature == "" {
+		feature = "search"
+	}
+	var actor model.NetworkActor
+	var ownerKey string
+	if ticket.Trusted != nil {
+		ts, err := s.auth.lookupTrusted(r)
+		if err != nil || ts.ID == "" || ts.ID != ticket.Session || ts.User.ID != ticket.Trusted.UserID || ts.User.Generation != ticket.Trusted.Generation || !ts.User.Allows(feature) {
+			respondError(w, model.ErrNotFound)
+			return
+		}
+		if !s.auth.validCSRF(r, ts.CSRF) {
+			writeError(w, http.StatusForbidden, "Invalid form session. Reload the page.")
+			return
+		}
+		actor = model.NetworkActor{Role: model.NetworkAudienceTrusted, UserID: ts.User.ID}
+		ownerKey = trustedScanOwnerKey(ts.User.ID, ts.ID)
+	} else {
+		if !s.publicOriginAllowed() {
+			respondError(w, model.ErrNotFound)
+			return
+		}
+		access, err := s.options.Store.PublicAccess(r.Context())
+		if err != nil {
+			respondError(w, err)
+			return
+		}
+		if !access.Enabled || !access.Allows(feature) || access.Generation != ticket.Generation {
+			respondError(w, model.ErrNotFound)
+			return
+		}
+		actor = model.NetworkActor{Role: model.NetworkAudiencePublic}
+		ownerKey, err = newPublicScanOwnerKey()
+		if err != nil {
+			respondError(w, err)
+			return
+		}
+	}
+
+	ctx := outbound.WithActor(r.Context(), actor)
+	direct := s.downloadDeliveryMode(ctx, actor, ticket.Service) == "direct"
+	eligibility, err := s.virustotal.Evaluate(ctx, actor, ticket.MediaType, ticket.Size, ticket.ReleaseKey, direct)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	if !eligibility.Enabled || !eligibility.Allowed {
+		writeError(w, http.StatusForbidden, "VirusTotal scanning is not enabled for your access.")
+		return
+	}
+	if !eligibility.Available {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":       eligibility.Reason,
+			"code":        eligibility.Code,
+			"eligibility": eligibility,
+		})
+		return
+	}
+	scan, err := s.virustotal.CreatePending(ownerKey, ticket.Filename, ticket.ReleaseKey, ticket.Size, input.ForceRescan)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	expires, err := s.downloadTicketExpiry(ctx)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	ticket.ScanID = scan.ID
+	ticket.ScanOwner = ownerKey
+	ticket.Expires = max(ticket.Expires, expires)
+	downloadURL, validSeconds, err := s.sealDownloadTicket("public-catalog-file-v1", "/api/public/catalog-downloads/", ticket.Expires, ticket)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	readExpires := time.Now().Add(45 * time.Minute).Unix()
+	statusURL, _, err := s.sealDownloadTicket(publicScanReadPurpose, "/api/public/scans/", readExpires, publicScanReadTicket{
+		ScanID:     scan.ID,
+		OwnerKey:   ownerKey,
+		Trusted:    ticket.Trusted,
+		Session:    ticket.Session,
+		Feature:    feature,
+		Audience:   expectedAudience,
+		Generation: ticket.Generation,
+		Expires:    readExpires,
+	})
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"scan":              scan,
+		"download_url":      downloadURL,
+		"url_valid_seconds": validSeconds,
+		"status_url":        statusURL,
+	})
+}
+
+func (s *server) getPublicScan(w http.ResponseWriter, r *http.Request) {
+	if s.virustotal == nil {
+		respondError(w, model.ErrNotFound)
+		return
+	}
+	var ticket publicScanReadTicket
+	now := time.Now().Unix()
+	if !s.openDownloadTicket(publicScanReadPurpose, r.PathValue("token"), &ticket) || ticket.Expires <= now || ticket.Expires > now+3600 || ticket.ScanID == "" || ticket.OwnerKey == "" {
+		respondError(w, model.ErrNotFound)
+		return
+	}
+	expectedAudience := s.auth.origin
+	if ticket.Trusted != nil {
+		expectedAudience = s.trustedSearchAudience()
+	}
+	if expectedAudience == "" || ticket.Audience != expectedAudience {
+		respondError(w, model.ErrNotFound)
+		return
+	}
+	release, ok := s.enterConnection(w, r, ticket.Trusted != nil)
+	if !ok {
+		return
+	}
+	defer release()
+	feature := ticket.Feature
+	if feature == "" {
+		feature = "search"
+	}
+	if ticket.Trusted != nil {
+		ts, err := s.auth.lookupTrusted(r)
+		if err != nil || ts.ID == "" || ts.ID != ticket.Session || ts.User.ID != ticket.Trusted.UserID || ts.User.Generation != ticket.Trusted.Generation || !ts.User.Allows(feature) {
+			respondError(w, model.ErrNotFound)
+			return
+		}
+	} else {
+		if !s.publicOriginAllowed() {
+			respondError(w, model.ErrNotFound)
+			return
+		}
+		access, err := s.options.Store.PublicAccess(r.Context())
+		if err != nil {
+			respondError(w, err)
+			return
+		}
+		if !access.Enabled || !access.Allows(feature) || access.Generation != ticket.Generation {
+			respondError(w, model.ErrNotFound)
+			return
+		}
+	}
+	scan, ok := s.virustotal.Get(ticket.ScanID, ticket.OwnerKey)
+	if !ok {
+		respondError(w, model.ErrNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, scan)
+}

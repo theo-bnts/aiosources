@@ -7,6 +7,7 @@ import {
   CircleNotchIcon,
   DownloadSimpleIcon,
   PlusIcon,
+  ShieldCheckIcon,
 } from '@phosphor-icons/react'
 import { api, ApiError, queryClient } from '@/lib/api'
 import { usePublicSearch, visitorAPI } from '@/lib/public-search'
@@ -14,6 +15,7 @@ import { routes } from '@/lib/routes'
 import { bytes } from '@/lib/format'
 import { useNotification } from '@/lib/notifications'
 import { prepareBrowserDownload } from '@/lib/browser-download'
+import { useFileScan } from '@/components/file-scan-provider'
 import { useListViewState } from '@/lib/detail-navigation'
 import type {
   CatalogRelease,
@@ -70,6 +72,7 @@ export function DownloadAction({
   const [operation, setOperation] = useState(operationID ?? '')
   const [checkVersion, setCheckVersion] = useState(0)
   const notify = useNotification()
+  const { promptDownload } = useFileScan()
   const [attempts, setAttempts] = useState(0)
   const attemptsRef = useRef(0)
   const waitingRef = useRef(waiting)
@@ -147,14 +150,27 @@ export function DownloadAction({
       setNotReady(pending && !choosing)
       if (!pending) {
         setReady(result)
-        const started = result.url && download.current?.start(result.url)
-        if (!started) download.current?.cancel()
-        download.current = null
-        notify(
-          started
-            ? 'The download link is ready.'
-            : 'The download link is ready. Use Download file to start it.',
-        )
+        if (result.url && result.scan?.allowed) {
+          download.current?.cancel()
+          download.current = null
+          promptDownload({
+            downloadURL: result.url,
+            filename: result.filename || service.filename || release.title,
+            size: result.size || service.size || undefined,
+            delivery: result.delivery,
+            scan: result.scan,
+            onStartDownload: (url) => prepareBrowserDownload().start(url),
+          })
+        } else {
+          const started = result.url && download.current?.start(result.url)
+          if (!started) download.current?.cancel()
+          download.current = null
+          notify(
+            started
+              ? 'The download link is ready.'
+              : 'The download link is ready. Use Download file to start it.',
+          )
+        }
       } else if (!stillWaiting || attemptsRef.current >= 20) {
         download.current?.cancel()
         download.current = null
@@ -264,9 +280,26 @@ export function DownloadAction({
           <Button
             size="sm"
             title={details || undefined}
-            onClick={() => prepareBrowserDownload().start(ready.url!)}
+            onClick={() => {
+              if (ready.scan?.allowed) {
+                promptDownload({
+                  downloadURL: ready.url!,
+                  filename: ready.filename || service.filename || release.title,
+                  size: ready.size || service.size || undefined,
+                  delivery: ready.delivery,
+                  scan: ready.scan,
+                  onStartDownload: (url) => prepareBrowserDownload().start(url),
+                })
+                return
+              }
+              prepareBrowserDownload().start(ready.url!)
+            }}
           >
-            <DownloadSimpleIcon aria-hidden="true" />
+            {ready.scan?.allowed && ready.scan.available ? (
+              <ShieldCheckIcon aria-hidden="true" />
+            ) : (
+              <DownloadSimpleIcon aria-hidden="true" />
+            )}
             Download file
           </Button>
         ) : (

@@ -137,7 +137,7 @@ export function ProvidersPage() {
       {providers.isPending ? (
         <Loading />
       ) : visible.length ? (
-        <div className="space-y-4">
+        <div className="grid items-stretch gap-4 xl:grid-cols-2">
           {visible.map((source) => (
             <SourceCard
               key={source.id}
@@ -209,7 +209,7 @@ function SourceCard({
         ? 'Source needs review'
         : ''
   return (
-    <section className="section-card" aria-label={`Source ${name}`}>
+    <section className="section-card flex h-full flex-col" aria-label={`Source ${name}`}>
       <div className="flex items-center justify-between gap-3">
         <h2 className="section-title min-w-0 flex-1 break-words">
           <Link className="data-link" to={sourceSettingsPath(source.id)} state={listState}>
@@ -271,7 +271,7 @@ function SourceCard({
           }
         />
       </dl>
-      <div className="card-actions">
+      <div className="card-actions mt-auto">
         <CollectDialog
           providerId={source.id}
           trigger={

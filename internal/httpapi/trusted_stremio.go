@@ -6,6 +6,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 func (s *server) registerTrustedStremio(mux *http.ServeMux) {
@@ -39,6 +40,8 @@ func (s *server) registerTrustedStremio(mux *http.ServeMux) {
 				return
 			}
 			grant := model.TrustedGrant{UserID: connection.UserID, Generation: connection.Generation}
+			ctx = outbound.WithActor(ctx, model.NetworkActor{Role: model.NetworkAudienceTrusted, UserID: grant.UserID})
+			r = r.WithContext(ctx)
 			visitor := &aiosource.PublicInstallation{Trusted: &grant, Generation: grant.Generation, Audience: s.connectionOrigin(), Preferences: connection.Preferences}
 			if !manifest {
 				visitor, err = s.options.AIOSource.TrustedVisitorWithCredentials(ctx, grant, s.connectionOrigin(), "stremio", connection.Preferences, connection.Services, connection.Announces)

@@ -10,7 +10,6 @@ import {
   ListChecksIcon,
   ListMagnifyingGlassIcon,
   PathIcon,
-  UsersThreeIcon,
 } from '@phosphor-icons/react'
 import { OccurrenceNavigationProvider } from '@/lib/occurrence-navigation'
 import { OccurrenceDialogHost } from '@/components/occurrence-dialog-host'
@@ -36,6 +35,7 @@ import { SearchWorkspace } from '@/components/search-workspace'
 import { WorkspaceLayout } from '@/components/workspace-layout'
 import { Button } from '@/components/ui/button'
 import { NotificationProvider } from '@/components/notifications'
+import { FileScanProvider } from '@/components/file-scan-provider'
 import { routes } from '@/lib/routes'
 import { filesExplorerPath, filesPath } from '@/lib/source-navigation'
 import {
@@ -63,7 +63,6 @@ import {
   OperationHistoryPage,
   ProviderEditor,
   ProvidersPage,
-  PublicAccessPage,
   RawDetailPage,
   RawPageView,
   ReleaseCorrespondences,
@@ -71,6 +70,8 @@ import {
   RemoteStatisticsPage,
   RunDetailPage,
   RunsPage,
+  SecurityAntivirusSettingsPage,
+  SecurityAntivirusStatisticsPage,
   SecuritySecretsPage,
   SecuritySessionsPage,
   SharedCatalogStatisticsPage,
@@ -463,6 +464,34 @@ const router = createBrowserRouter(
 
         {/* Administration -> Security */}
         <Route path={routes.administration.security.secrets} element={<SecuritySecretsPage />} />
+        <Route
+          element={
+            <WorkspaceLayout
+              title="Antivirus"
+              tabs={[
+                {
+                  path: routes.administration.security.antivirus.statistics,
+                  label: 'Statistics',
+                  icon: ChartBarIcon,
+                },
+                {
+                  path: routes.administration.security.antivirus.settings,
+                  label: 'Settings',
+                  icon: GearSixIcon,
+                },
+              ]}
+            />
+          }
+        >
+          <Route
+            path={routes.administration.security.antivirus.statistics}
+            element={<SecurityAntivirusStatisticsPage />}
+          />
+          <Route
+            path={routes.administration.security.antivirus.settings}
+            element={<SecurityAntivirusSettingsPage />}
+          />
+        </Route>
         <Route path={routes.administration.security.limits} element={<SecurityLimitsRoute />} />
         <Route
           path={routes.administration.security.activeSessions}
@@ -498,28 +527,7 @@ const router = createBrowserRouter(
         </Route>
 
         {/* Administration -> Users */}
-        <Route
-          element={
-            <WorkspaceLayout
-              title="Users"
-              tabs={[
-                {
-                  path: routes.administration.users.trusted,
-                  label: 'Trusted',
-                  icon: UsersThreeIcon,
-                },
-                {
-                  path: routes.administration.users.public,
-                  label: 'Public',
-                  icon: GlobeIcon,
-                },
-              ]}
-            />
-          }
-        >
-          <Route path={routes.administration.users.trusted} element={<TrustedUsersPage />} />
-          <Route path={routes.administration.users.public} element={<PublicAccessPage />} />
-        </Route>
+        <Route path={routes.administration.users} element={<TrustedUsersPage />} />
 
         {/* Administration -> Storage */}
         <Route
@@ -636,7 +644,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <Tooltip.Provider delayDuration={60} skipDelayDuration={120}>
           <QueryClientProvider client={queryClient}>
             <NotificationProvider>
-              <RouterProvider router={router} />
+              <FileScanProvider>
+                <RouterProvider router={router} />
+              </FileScanProvider>
             </NotificationProvider>
           </QueryClientProvider>
         </Tooltip.Provider>

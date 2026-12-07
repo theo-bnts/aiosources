@@ -90,12 +90,18 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
             </Toast.Root>
           )}
           {messages.map((notice) => {
-            const Icon = notice.warning ? WarningCircleIcon : CheckCircleIcon
+            const Icon = notice.danger || notice.warning ? WarningCircleIcon : CheckCircleIcon
+            const iconClass = notice.danger
+              ? 'text-destructive'
+              : notice.warning
+                ? 'text-warning-foreground'
+                : 'text-primary'
             return (
               <Toast.Root
                 key={notice.id}
                 data-notification
-                role="status"
+                duration={notice.duration}
+                role={notice.danger ? 'alert' : 'status'}
                 aria-live="off"
                 defaultOpen
                 onOpenChange={(open) => {
@@ -104,13 +110,26 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
                 }}
                 className="relative flex items-start gap-3 rounded-2xl bg-popover p-4 pr-12 text-card-foreground shadow-chrome outline-none"
               >
-                <Icon
-                  aria-hidden="true"
-                  className={`mt-0.5 size-5 shrink-0 ${notice.warning ? 'text-warning-foreground' : 'text-primary'}`}
-                />
-                <Toast.Description className="min-w-0 break-words text-sm leading-6">
-                  {messageText(notice.message)}
-                </Toast.Description>
+                <Icon aria-hidden="true" className={`mt-0.5 size-5 shrink-0 ${iconClass}`} />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <Toast.Description className="min-w-0 break-words text-sm leading-6">
+                    {messageText(notice.message)}
+                  </Toast.Description>
+                  {notice.action && (
+                    <div>
+                      <Button
+                        size="sm"
+                        variant={notice.danger ? 'destructive' : 'outline'}
+                        onClick={() => {
+                          notice.action?.onClick()
+                          setMessages((current) => current.filter((item) => item.id !== notice.id))
+                        }}
+                      >
+                        {notice.action.label}
+                      </Button>
+                    </div>
+                  )}
+                </div>
                 <Toast.Close asChild>
                   <Button
                     variant="ghost"
