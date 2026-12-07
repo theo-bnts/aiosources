@@ -666,10 +666,10 @@ func (b *StreamBranch) Feed(p []byte) {
 				return
 			case <-timer.C:
 				branchChunkPool.Put(ptr)
+				b.kill(errors.New("VirusTotal upload timed out"))
 				if b.onTimeout != nil {
 					b.onTimeout()
 				}
-				b.kill(errors.New("VirusTotal upload timed out"))
 				return
 			}
 		}
@@ -683,10 +683,10 @@ func (b *StreamBranch) Finish() {
 	}
 	b.closeOnce.Do(func() {
 		if b.fed != b.expected {
+			b.kill(io.ErrUnexpectedEOF)
 			if b.onAbort != nil {
 				b.onAbort(io.ErrUnexpectedEOF)
 			}
-			b.kill(io.ErrUnexpectedEOF)
 		}
 		close(b.ch)
 	})
@@ -701,10 +701,10 @@ func (b *StreamBranch) Abort(err error) {
 		err = context.Canceled
 	}
 	b.closeOnce.Do(func() {
+		b.kill(err)
 		if b.onAbort != nil {
 			b.onAbort(err)
 		}
-		b.kill(err)
 		close(b.ch)
 	})
 }
@@ -822,6 +822,7 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 	}
 	totalContentLength := int64(len(headerBytes)) + contentLength + int64(len(footerBytes))
 
+	uploadCtx, uploadCancel := context.WithTimeout(m.baseCtx, 30*time.Minute)
 	pipeReader, pipeWriter := io.Pipe()
 	shaCh := make(chan string, 1)
 	branch := &StreamBranch{
@@ -830,11 +831,13 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 		timeout:  m.writeTimeout(),
 		expected: contentLength,
 		onAbort: func(abortErr error) {
+			uploadCancel()
 			_ = pipeWriter.CloseWithError(abortErr)
 		},
 		onTimeout: func() {
-			_ = pipeWriter.CloseWithError(errors.New("VirusTotal upload timed out"))
 			m.finishScan(scanID, "failed", "upload_timeout", "VirusTotal upload stalled; your download continued unaffected.", nil)
+			uploadCancel()
+			_ = pipeWriter.CloseWithError(errors.New("VirusTotal upload timed out"))
 		},
 	}
 
@@ -844,7 +847,6 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 		s.BytesUploaded = 0
 	})
 
-	uploadCtx, uploadCancel := context.WithTimeout(m.baseCtx, 30*time.Minute)
 	m.wg.Add(2)
 
 	// Goroutine 1: drain bounded channel into multipart io.Pipe and hash bytes in-flight.

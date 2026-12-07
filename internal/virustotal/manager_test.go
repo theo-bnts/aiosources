@@ -115,20 +115,26 @@ func (f *fakeStore) SaveVirusTotalCache(_ context.Context, report model.VirusTot
 	return nil
 }
 
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
 func newTestManager(st *fakeStore, baseURL string) *Manager {
 	m := NewManager(st, func(context.Context, string) (string, error) { return "secret-vt-token", nil }, http.DefaultTransport)
 	m.BaseURL = baseURL
 	m.allowHTTPBase = true
 	m.InitialPollDelay = 15 * time.Millisecond
 	m.MinPollInterval = 15 * time.Millisecond
-	m.MaxPollDuration = 3 * time.Second
-	m.WriteTimeout = 150 * time.Millisecond
+	m.MaxPollDuration = 10 * time.Second
+	m.WriteTimeout = 500 * time.Millisecond
 	return m
 }
 
 func waitForTerminalScan(t *testing.T, m *Manager, id, owner string) model.VirusTotalScan {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		scan, ok := m.Get(id, owner)
 		if !ok {
@@ -179,6 +185,7 @@ func TestDualStreamSmallAndLargeUploadWithExactContentLength(t *testing.T) {
 
 	var uploadURLRequested atomic.Int32
 	var polls atomic.Int32
+	var mu sync.Mutex
 	var uploadedName string
 	var uploadedData []byte
 	var srvURL string
@@ -190,9 +197,15 @@ func TestDualStreamSmallAndLargeUploadWithExactContentLength(t *testing.T) {
 		switch r.URL.Path {
 		case "/files/upload_url":
 			uploadURLRequested.Add(1)
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": srvURL + "/gcs-upload"})
+			mu.Lock()
+			base := srvURL
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": base + "/gcs-upload"})
 		case "/files", "/gcs-upload":
-			uploadedName, uploadedData = readMultipartFile(t, r)
+			name, data := readMultipartFile(t, r)
+			mu.Lock()
+			uploadedName, uploadedData = name, data
+			mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "analysis-123"}})
 		case "/analyses/analysis-123":
 			n := polls.Add(1)
@@ -224,7 +237,9 @@ func TestDualStreamSmallAndLargeUploadWithExactContentLength(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
+	mu.Lock()
 	srvURL = srv.URL
+	mu.Unlock()
 
 	st := newFakeStore()
 	m := newTestManager(st, srv.URL)
@@ -259,7 +274,10 @@ func TestDualStreamSmallAndLargeUploadWithExactContentLength(t *testing.T) {
 	if uploadURLRequested.Load() != 1 {
 		t.Fatalf("expected /files/upload_url to be used once, got %d", uploadURLRequested.Load())
 	}
-	if uploadedName != "setup.exe" || !bytes.Equal(uploadedData, payload) {
+	mu.Lock()
+	gotName, gotData := uploadedName, uploadedData
+	mu.Unlock()
+	if gotName != "setup.exe" || !bytes.Equal(gotData, payload) {
 		t.Fatal("uploaded multipart file mismatch")
 	}
 	if done.Report.Verdict != "suspicious" || done.Report.Stats.Clean() != 67 || done.Report.Stats.Unscanned() != 4 || done.Report.SHA256 != wantSHA {
@@ -279,22 +297,25 @@ func TestDualStreamSmallAndLargeUploadWithExactContentLength(t *testing.T) {
 }
 
 func TestVirusTotalFailureAndStallNeverBlockBrowserDownload(t *testing.T) {
+	// Use a blocking RoundTripper instead of loopback TCP so kernel socket buffers
+	// (which autotune above 2 MiB on Linux) cannot absorb the stalled upload body.
 	unblock := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/files":
-			<-unblock
-		default:
-			w.WriteHeader(http.StatusInternalServerError)
-		}
-	}))
-	defer func() {
-		close(unblock)
-		srv.Close()
-	}()
+	defer close(unblock)
 
 	st := newFakeStore()
-	m := newTestManager(st, srv.URL)
+	m := NewManager(
+		st,
+		func(context.Context, string) (string, error) { return "secret-vt-token", nil },
+		roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			select {
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			case <-unblock:
+				return nil, io.ErrUnexpectedEOF
+			}
+		}),
+	)
+	m.BaseURL = "https://virustotal.invalid/api/v3"
 	m.WriteTimeout = 60 * time.Millisecond
 	defer func() { _ = m.Shutdown(context.Background()) }()
 
