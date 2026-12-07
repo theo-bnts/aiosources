@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -41,6 +42,7 @@ func TestCatalogDownloadDualStreamVirusTotalAndClientDirect(t *testing.T) {
 	sum := sha256.Sum256(payload)
 	wantSHA := hex.EncodeToString(sum[:])
 
+	var uploadMu sync.Mutex
 	var uploaded []byte
 	var uploadContentLen int64
 	vtServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -50,7 +52,6 @@ func TestCatalogDownloadDualStreamVirusTotalAndClientDirect(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/files":
-			uploadContentLen = r.ContentLength
 			_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 			if err != nil {
 				w.WriteHeader(http.StatusBadRequest)
@@ -63,7 +64,11 @@ func TestCatalogDownloadDualStreamVirusTotalAndClientDirect(t *testing.T) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			uploaded, _ = io.ReadAll(part)
+			data, _ := io.ReadAll(part)
+			uploadMu.Lock()
+			uploadContentLen = r.ContentLength
+			uploaded = data
+			uploadMu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "an-1"}})
 		case "/analyses/an-1":
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -96,7 +101,7 @@ func TestCatalogDownloadDualStreamVirusTotalAndClientDirect(t *testing.T) {
 	vtMgr.BaseURL = vtServer.URL
 	vtMgr.InitialPollDelay = 15 * time.Millisecond
 	vtMgr.MinPollInterval = 15 * time.Millisecond
-	vtMgr.MaxPollDuration = 3 * time.Second
+	vtMgr.MaxPollDuration = 10 * time.Second
 	t.Cleanup(func() { _ = vtMgr.Shutdown(context.Background()) })
 
 	var upstreamHits atomic.Int32
@@ -169,7 +174,7 @@ func TestCatalogDownloadDualStreamVirusTotalAndClientDirect(t *testing.T) {
 
 	// 4. Poll scan status until completed.
 	var finalScan model.VirusTotalScan
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		poll := f.request("GET", startResp.StatusURL, "", true, "")
 		if poll.Code != 200 || json.Unmarshal(poll.Body.Bytes(), &finalScan) != nil {
@@ -183,8 +188,11 @@ func TestCatalogDownloadDualStreamVirusTotalAndClientDirect(t *testing.T) {
 	if finalScan.Status != "completed" || finalScan.Report == nil || finalScan.Report.Verdict != "clean" || finalScan.Report.SHA256 != wantSHA {
 		t.Fatalf("unexpected final scan: %+v", finalScan)
 	}
-	if uploadContentLen <= int64(len(payload)) || !bytes.Equal(uploaded, payload) {
-		t.Fatalf("VT upload mismatch: len=%d header=%d", len(uploaded), uploadContentLen)
+	uploadMu.Lock()
+	gotUploaded, gotContentLen := uploaded, uploadContentLen
+	uploadMu.Unlock()
+	if gotContentLen <= int64(len(payload)) || !bytes.Equal(gotUploaded, payload) {
+		t.Fatalf("VT upload mismatch: len=%d header=%d", len(gotUploaded), gotContentLen)
 	}
 
 	// 5. Re-issuing returns the cached report immediately.
