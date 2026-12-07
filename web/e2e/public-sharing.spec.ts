@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { test, expect } from './fixtures'
-import { openDisclosure } from './disclosures'
+import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 
 test('public shared catalogs follow administrator permissions without saving visitor access', async ({
   page,
@@ -8,7 +8,7 @@ test('public shared catalogs follow administrator permissions without saving vis
   browser,
 }) => {
   await page.goto('/public-access')
-  const access = page.getByRole('form', { name: 'Public', exact: true })
+  const access = await openPublicAccessEditor(page)
   await access.locator('summary').getByText('Permissions', { exact: true }).click()
   const catalog = access.getByRole('switch', { name: 'Allow shared catalogs', exact: true })
   await expect(catalog).toBeDisabled()
@@ -19,8 +19,7 @@ test('public shared catalogs follow administrator permissions without saving vis
   await access.getByLabel('Allow Search', { exact: true }).uncheck()
   await access.getByLabel('Allow Torznab connections', { exact: true }).uncheck()
   await access.getByRole('switch', { name: 'Allow Stremio connections', exact: true }).uncheck()
-  await access.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await savePublicAccessEditor(access)
 
   await openDisclosure(page, 'Shared catalog data')
   const policy = page.getByRole('form', { name: 'Shared catalog data', exact: true })
@@ -38,7 +37,7 @@ test('public shared catalogs follow administrator permissions without saving vis
   await page.keyboard.press('Escape')
   await policy.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(policy.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-  await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await expect(access).toBeHidden()
   const configured = await (await page.request.get('/api/public-catalog')).json()
   expect(configured.policy.fields).toEqual(['title'])
   expect(configured.policy.catalog_entities).toEqual({ languages: true })
@@ -106,9 +105,10 @@ test('public shared catalogs follow administrator permissions without saving vis
           fullPage: true,
         })
     }
-    await catalog.uncheck()
-    await access.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    const reopened = await openPublicAccessEditor(page)
+    await reopened.locator('summary').getByText('Permissions', { exact: true }).click()
+    await reopened.getByRole('switch', { name: 'Allow shared catalogs', exact: true }).uncheck()
+    await savePublicAccessEditor(reopened)
     await expect(visitor.getByRole('tab', { name: 'Trusted user', exact: true })).toBeVisible()
     expect(
       (
@@ -167,12 +167,11 @@ test('public sharing data choices clear stale output and follow live ceilings', 
   browser,
 }) => {
   await page.goto('/public-access')
-  const access = page.getByRole('form', { name: 'Public', exact: true })
+  const access = await openPublicAccessEditor(page)
   await access.locator('summary').getByText('Permissions', { exact: true }).click()
   await access.getByLabel('Enable public access', { exact: true }).check()
   await access.getByLabel('Allow shared catalogs', { exact: true }).check()
-  await access.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await savePublicAccessEditor(access)
   const context = await browser.newContext({ baseURL: server.origin })
   const visitor = await context.newPage()
   try {

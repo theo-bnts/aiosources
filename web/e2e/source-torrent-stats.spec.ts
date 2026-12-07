@@ -119,10 +119,19 @@ SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records W
     'Awaiting identification: 2 (40%)',
   ])
     await expect(alpha.getByRole('button', { name: label, exact: true })).toBeVisible()
-  await expect(alpha.locator('dl > div').filter({ hasText: 'New records:' })).toContainText('1')
-  await expect(alpha.locator('dl > div').filter({ hasText: 'Updates:' })).toContainText('1')
-  await expect(alpha.getByRole('img', { name: 'New records: 1 (50%)', exact: true })).toBeVisible()
-  await expect(alpha.getByRole('img', { name: 'Updates: 1 (50%)', exact: true })).toBeVisible()
+  const pendingGroup = alpha.getByRole('group', {
+    name: 'Pending import breakdown for Alpha source',
+    exact: true,
+  })
+  await expect(
+    pendingGroup.getByRole('img', { name: 'New records: 1 (50%)', exact: true }),
+  ).toBeVisible()
+  await expect(
+    pendingGroup.getByRole('img', { name: 'Updates: 1 (50%)', exact: true }),
+  ).toBeVisible()
+  await expect(alpha.getByText('New records', { exact: true })).toBeVisible()
+  await expect(alpha.getByText('Updates', { exact: true })).toBeVisible()
+  await expect(alpha.locator('dl')).toHaveCount(0)
   const referenceBar = await alpha
     .getByRole('group', { name: 'Identification breakdown for Alpha source', exact: true })
     .boundingBox()

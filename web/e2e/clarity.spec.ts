@@ -322,9 +322,16 @@ SELECT run_id,provider_id,'synthetic-error',id,0,''::bytea,content_type,'{"title
       await db.end()
     }
     await page.goto(`/raw?run=${run.id}`)
-    await expect(
-      page.getByText('1 error · 0 ignored · 0 enrichment · 1 accepted', { exact: false }),
-    ).toBeVisible()
+    const breakdown = page.getByRole('status', {
+      name: /1 errors?, 0 ignored, 0 enrichment, 1 accepted/i,
+    })
+    await expect(breakdown).toBeVisible()
+    await expect(breakdown.getByRole('button')).toHaveText([
+      'Errors',
+      'Ignored',
+      'Enrichment',
+      'Accepted',
+    ])
     await openDisclosure(page, 'Filters')
     await selectMultiple(page, 'Processing result', ['error'])
     await expect(page.locator('[data-result-count]')).toHaveText('1 processed record')

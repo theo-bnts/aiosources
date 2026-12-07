@@ -1,4 +1,4 @@
-import { openDisclosure } from './disclosures'
+import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 import type { Page } from '@playwright/test'
 import type { NetworkSettings } from '../src/lib/network-types'
 import { test, expect } from './fixtures'
@@ -7,12 +7,13 @@ test('Public permissions share one optional section, while Network expands into 
   page,
 }) => {
   await page.goto('/public-access')
-  const form = page.getByRole('form', { name: 'Public', exact: true })
+  await expect(page).toHaveURL(/\/administration\/users$/)
+  const form = await openPublicAccessEditor(page)
   await form.locator('summary').getByText('Permissions', { exact: true }).click()
   const permissions = form
     .locator('details')
     .filter({ has: page.locator('summary').getByText('Permissions', { exact: true }) })
-  await expect(permissions.getByRole('switch')).toHaveCount(5)
+  await expect(permissions.getByRole('switch')).toHaveCount(6)
   for (const name of [
     'Allow Trending',
     'Allow Search',
@@ -23,6 +24,9 @@ test('Public permissions share one optional section, while Network expands into 
     await expect(permissions.getByRole('switch', { name, exact: true })).toBeVisible()
     await expect(permissions.getByRole('switch', { name, exact: true })).toBeChecked()
   }
+  await expect(
+    permissions.getByRole('switch', { name: 'Allow antivirus scanning', exact: true }),
+  ).not.toBeChecked()
   await expect(form.getByRole('group', { name: 'Search', exact: true })).toHaveCount(0)
   await expect(form.getByRole('group', { name: 'Connections', exact: true })).toHaveCount(0)
   if (process.env.QA_DIRECTORY)
@@ -31,18 +35,20 @@ test('Public permissions share one optional section, while Network expands into 
     })
   const enabled = form.getByRole('switch', { name: 'Enable public access', exact: true })
   const initial = await enabled.isChecked()
-  const security = page
-    .getByRole('navigation', { name: 'Main navigation', exact: true })
-    .getByRole('button', { name: 'Security', exact: true })
-  if ((await security.getAttribute('aria-expanded')) !== 'true') await security.click()
-  const limitsLink = page.getByRole('link', { name: 'Limits', exact: true })
   await enabled.click()
-  await limitsLink.click()
+  await form.getByRole('button', { name: 'Close', exact: true }).click()
   const guard = page.getByRole('alertdialog', { name: 'Unsaved changes', exact: true })
   await expect(guard).toBeVisible()
   await guard.getByRole('button', { name: 'Keep editing', exact: true }).click()
   await expect(enabled).toBeChecked({ checked: !initial })
   await enabled.click()
+  await form.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(form).toBeHidden()
+  const security = page
+    .getByRole('navigation', { name: 'Main navigation', exact: true })
+    .getByRole('button', { name: 'Security', exact: true })
+  if ((await security.getAttribute('aria-expanded')) !== 'true') await security.click()
+  const limitsLink = page.getByRole('link', { name: 'Limits', exact: true })
   await limitsLink.click()
   await expect(page).toHaveURL(/\/administration\/security\/limits$/)
   await openDisclosure(page, 'Public request limits')
@@ -160,7 +166,9 @@ test('proxy profiles use Secrets and route services independently without activa
   await openDisclosure(page, 'Sources')
   const debridForm = page.getByRole('form', { name: 'Debrid', exact: true })
   const sourcesForm = page.getByRole('form', { name: 'Sources', exact: true })
-  await debridForm.getByLabel('AllDebrid', { exact: true }).selectOption(initial.proxies[0].id)
+  await debridForm
+    .getByLabel('AllDebrid API for Admin', { exact: true })
+    .selectOption(initial.proxies[0].id)
   await sourcesForm.getByLabel('Sample connection', { exact: true }).selectOption('direct')
   // Saving Debrid persists only Debrid and leaves the unsaved Sources draft intact.
   await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
@@ -174,17 +182,19 @@ test('proxy profiles use Secrets and route services independently without activa
   await page.reload()
   await openDisclosure(page, 'Debrid')
   await openDisclosure(page, 'Sources')
-  await expect(debridForm.getByLabel('AllDebrid', { exact: true })).toHaveValue(
+  await expect(debridForm.getByLabel('AllDebrid API for Admin', { exact: true })).toHaveValue(
     initial.proxies[0].id,
   )
-  await expect(debridForm.getByLabel('TorBox', { exact: true })).toHaveValue('')
-  await expect(debridForm.getByLabel('Browser downloads', { exact: true })).toHaveValue('')
+  await expect(debridForm.getByLabel('TorBox API for Admin', { exact: true })).toHaveValue('')
+  await expect(debridForm.getByLabel('AllDebrid Downloads for Admin', { exact: true })).toHaveValue(
+    '',
+  )
   await expect(sourcesForm.getByLabel('Sample connection', { exact: true })).toHaveValue('direct')
   await page.getByRole('tab', { name: 'Proxies', exact: true }).click()
   await expect(card.getByRole('button', { name: 'Delete', exact: true })).toBeDisabled()
   await page.getByRole('tab', { name: 'Routing', exact: true }).click()
   await openDisclosure(page, 'Debrid')
-  await debridForm.getByLabel('AllDebrid', { exact: true }).selectOption('')
+  await debridForm.getByLabel('AllDebrid API for Admin', { exact: true }).selectOption('')
   await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(debridForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await page.getByRole('tab', { name: 'Proxies', exact: true }).click()
@@ -281,17 +291,21 @@ test('MediaFlow uses an encrypted secret reference and only appears in debrid AP
   await page.getByRole('tab', { name: 'Routing', exact: true }).click()
   await openDisclosure(page, 'Metadata')
   await openDisclosure(page, 'Debrid')
-  for (const label of ['Outgoing connections', 'TMDB', 'Browser downloads'])
+  for (const label of ['Outgoing connections', 'TMDB', 'AllDebrid Downloads for Admin (mobile)'])
     await expect(
       page.getByLabel(label, { exact: true }).locator(`option[value="${proxy.id}"]`),
     ).toHaveCount(0)
   const debridForm = page.getByRole('form', { name: 'Debrid', exact: true })
-  await debridForm.getByLabel('AllDebrid', { exact: true }).selectOption(proxy.id)
+  await debridForm
+    .getByLabel('AllDebrid API for Admin (mobile)', { exact: true })
+    .selectOption(proxy.id)
   await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(debridForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await page.reload()
   await openDisclosure(page, 'Debrid')
-  await expect(debridForm.getByLabel('AllDebrid', { exact: true })).toHaveValue(proxy.id)
+  await expect(
+    debridForm.getByLabel('AllDebrid API for Admin (mobile)', { exact: true }),
+  ).toHaveValue(proxy.id)
 })
 
 test('incoming proxy trust and public quotas use coherent forms and apply to both public protocols', async ({
@@ -381,16 +395,14 @@ test('incoming proxy trust and public quotas use coherent forms and apply to bot
   await openDisclosure(page, 'Public request limits')
   await expect(form.getByLabel('Public requests per minute', { exact: true })).toHaveValue('2')
   await page.goto('/public-access')
+  await expect(page).toHaveURL(/\/administration\/users$/)
   await expect(
     page
       .getByRole('navigation', { name: 'Main navigation', exact: true })
       .locator('a[aria-current="page"]'),
   ).toHaveText('Users')
-  await expect(
-    page
-      .getByRole('tablist', { name: 'Users views', exact: true })
-      .getByRole('tab', { name: 'Public', exact: true }),
-  ).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tablist', { name: 'Users views', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Public access', exact: true })).toBeVisible()
   await expect(page.getByLabel('Public requests per minute', { exact: true })).toHaveCount(0)
 })
 
@@ -443,7 +455,7 @@ test('public access saves preserve network quotas and concurrent request limit e
   page,
 }) => {
   await page.goto('/public-access')
-  const exposure = page.getByRole('form', { name: 'Public', exact: true })
+  const exposure = await openPublicAccessEditor(page)
   await exposure.getByRole('switch', { name: 'Enable public access', exact: true }).click()
   const network = await settings(page)
   const response = await page.request.put('/api/settings/network', {
@@ -451,8 +463,7 @@ test('public access saves preserve network quotas and concurrent request limit e
     data: { ...network, public_limits: { ...network.public_limits, requests_per_minute: 333 } },
   })
   expect(response.status()).toBe(200)
-  await exposure.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(exposure.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await savePublicAccessEditor(exposure)
   const access = await (await page.request.get('/api/public-access')).json()
   expect(access.enabled).toBe(true)
   expect(access).not.toHaveProperty('limits')

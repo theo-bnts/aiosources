@@ -1,3 +1,4 @@
+import { openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 import pg from 'pg'
 import { test, expect, selectMultiple } from './fixtures'
 
@@ -7,11 +8,10 @@ test('public access preserves the access proxy cookie without an administrator s
   browser,
 }) => {
   await page.goto('/public-access')
-  const access = page.getByRole('form', { name: 'Public', exact: true })
+  const access = await openPublicAccessEditor(page)
   await access.locator('summary').getByText('Permissions', { exact: true }).click()
   await access.getByLabel('Enable public access', { exact: true }).check()
-  await access.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await savePublicAccessEditor(access)
 
   const context = await browser.newContext({ baseURL: server.origin })
   await context.addCookies([
@@ -110,14 +110,17 @@ test('public access is opt-in and visitors get a private link without administra
   browser,
 }) => {
   await page.goto('/public-access')
-  const access = page.getByRole('form', { name: 'Public', exact: true })
+  const access = await openPublicAccessEditor(page)
   await access.locator('summary').getByText('Permissions', { exact: true }).click()
   const enabled = access.getByLabel('Enable public access', { exact: true })
   await expect(enabled).not.toBeChecked()
   await enabled.check()
-  await access.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-  await expect(access.getByRole('link', { name: 'Open public homepage' })).toBeVisible()
+  await savePublicAccessEditor(access)
+  await expect(
+    page
+      .getByRole('region', { name: 'Public access', exact: true })
+      .getByRole('link', { name: 'Open homepage', exact: true }),
+  ).toBeVisible()
   const context = await browser.newContext({ baseURL: server.origin })
   const visitor = await context.newPage()
   let submissions = 0
@@ -195,8 +198,9 @@ test('public access is opt-in and visitors get a private link without administra
     await visitor.getByRole('tab', { name: 'Administrator', exact: true }).click()
     await expect(visitor.getByLabel('Administrator password', { exact: true })).toBeVisible()
     await visitor.goto('/')
-    await enabled.uncheck()
-    await access.getByRole('button', { name: 'Save', exact: true }).click()
+    const reopened = await openPublicAccessEditor(page)
+    await reopened.getByLabel('Enable public access', { exact: true }).uncheck()
+    await savePublicAccessEditor(reopened)
     await expect(visitor.getByLabel('Password', { exact: true })).toBeVisible()
     await expect(visitor.getByLabel('Manifest URL', { exact: true })).toHaveCount(0)
   } finally {

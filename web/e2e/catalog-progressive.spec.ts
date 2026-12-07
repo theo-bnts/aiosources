@@ -1,3 +1,4 @@
+import { openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 import pg from 'pg'
 import { test, expect } from './fixtures'
 import type { TestServer } from './server'
@@ -260,12 +261,11 @@ test('public Search uses the same progressive category rails and only public aut
   browser,
 }) => {
   await page.goto('/public-access')
-  const access = page.getByRole('form', { name: 'Public', exact: true })
+  const access = await openPublicAccessEditor(page)
   await access.locator('summary').getByText('Permissions', { exact: true }).click()
   await access.getByLabel('Enable public access', { exact: true }).check()
   await access.getByLabel('Allow Search', { exact: true }).check()
-  await access.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(access.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await savePublicAccessEditor(access)
   const credential = 'synthetic-sealed-browser-credential-without-secrets-012345'
   const context = await browser.newContext({ baseURL: server.origin })
   await context.addInitScript((credential) => {

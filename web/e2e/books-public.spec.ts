@@ -1,4 +1,4 @@
-import { openDisclosure } from './disclosures'
+import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 import { test, expect, selectMultiple } from './fixtures'
 
 test('public books use the same title and file controls without administration or hidden source names', async ({
@@ -7,12 +7,11 @@ test('public books use the same title and file controls without administration o
   browser,
 }) => {
   await page.goto('/public-access')
-  const form = page.getByRole('form', { name: 'Public', exact: true })
+  const form = await openPublicAccessEditor(page)
   await form.locator('summary').getByText('Permissions', { exact: true }).click()
   await form.getByLabel('Enable public access', { exact: true }).check()
   await form.getByLabel('Allow Search', { exact: true }).check()
-  await form.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await savePublicAccessEditor(form)
   const context = await browser.newContext({
     baseURL: server.origin,
     viewport: { width: 390, height: 844 },
