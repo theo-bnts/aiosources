@@ -35,6 +35,7 @@ type Store struct {
 	aioConfigCache  ttlCache[model.AIOConfig]
 	publicCache     ttlCache[model.PublicAccess]
 	networkCache    ttlCache[model.NetworkSettings]
+	virustotalCache ttlCache[model.VirusTotalSettings]
 	retentionCache  ttlCache[model.StorageRetentionSettings]
 	pool            *pgxpool.Pool
 	backgroundPool  *pgxpool.Pool
@@ -275,6 +276,7 @@ func (s *Store) invalidateConfigCaches() {
 	s.aioConfigCache.invalidate()
 	s.publicCache.invalidate()
 	s.networkCache.invalidate()
+	s.virustotalCache.invalidate()
 	s.retentionCache.invalidate()
 }
 

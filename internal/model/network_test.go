@@ -90,3 +90,80 @@ func TestMediaFlowRequiresPasswordAndScopedDebridRoutes(t *testing.T) {
 		t.Error("Accepted an unauthenticated MediaFlow profile")
 	}
 }
+
+func TestScopedNetworkRoutingAndClientDirectDownloads(t *testing.T) {
+	s := NetworkSettings{
+		Revision: 1,
+		Default:  NetworkSystem,
+		Proxies: []NetworkProxy{
+			{ID: "warp", Name: "WARP", URL: "socks5://127.0.0.1:40000", Enabled: true},
+			{ID: "vpn", Name: "VPN", URL: "http://proxy.example:8080", Enabled: true},
+			{ID: "flow", Name: "Flow", URL: "https://relay.example", Type: NetworkMediaFlow, APIPasswordRef: "flow-key"},
+		},
+		Overrides: map[string]string{
+			"debrid:realdebrid":   "warp",
+			"download:realdebrid": "warp",
+			"security:virustotal": "vpn",
+		},
+		RoleRouting: map[string]map[string]string{
+			NetworkAudienceTrusted: {"download:realdebrid": "vpn", "download:torbox": "vpn", "debrid:torbox": "flow"},
+			NetworkAudiencePublic:  {"download:torbox": "warp"},
+		},
+		UserRouting: map[string]map[string]string{
+			"user-a": {"download:realdebrid": NetworkClientDirect},
+			"user-b": {"download:realdebrid": NetworkSystem, "debrid:realdebrid": "vpn"},
+		},
+	}
+	if err := s.Validate(); err != nil {
+		t.Fatalf("expected valid scoped routing, got %v", err)
+	}
+	cases := []struct {
+		actor  NetworkActor
+		target string
+		want   string
+	}{
+		{NetworkActor{}, "download:realdebrid", "warp"},
+		{NetworkActor{}, "security:virustotal", "vpn"},
+		{NetworkActor{Role: NetworkAudienceAdmin}, "download:realdebrid", "warp"},
+		{NetworkActor{Role: NetworkAudienceAdmin}, "download:torbox", NetworkSystem},
+		// Public downloads default to client_direct unless explicitly overridden per service.
+		{NetworkActor{Role: NetworkAudiencePublic}, "download:realdebrid", NetworkClientDirect},
+		{NetworkActor{Role: NetworkAudiencePublic}, "download:torbox", "warp"},
+		{NetworkActor{Role: NetworkAudiencePublic}, "debrid:realdebrid", "warp"},
+		// Trusted defaults inherit admin/server connection when unset, or use Trusted role overrides.
+		{NetworkActor{Role: NetworkAudienceTrusted, UserID: "user-default"}, "download:realdebrid", "vpn"},
+		{NetworkActor{Role: NetworkAudienceTrusted, UserID: "user-default"}, "download:alldebrid", NetworkSystem},
+		{NetworkActor{Role: NetworkAudienceTrusted, UserID: "user-default"}, "debrid:torbox", "flow"},
+		{NetworkActor{Role: NetworkAudienceTrusted, UserID: "user-a"}, "download:realdebrid", NetworkClientDirect},
+		{NetworkActor{Role: NetworkAudienceTrusted, UserID: "user-b"}, "download:realdebrid", NetworkSystem},
+		{NetworkActor{Role: NetworkAudienceTrusted, UserID: "user-b"}, "download:torbox", "vpn"},
+		{NetworkActor{Role: NetworkAudienceTrusted, UserID: "user-b"}, "debrid:realdebrid", "vpn"},
+		// Per-user overrides only apply to trusted actors.
+		{NetworkActor{Role: NetworkAudiencePublic, UserID: "user-b"}, "download:realdebrid", NetworkClientDirect},
+	}
+	for _, tc := range cases {
+		if got := s.RouteFor(tc.actor, tc.target); got != tc.want {
+			t.Errorf("RouteFor(%+v, %q) = %q, want %q", tc.actor, tc.target, got, tc.want)
+		}
+	}
+	if !s.UsesProxy("flow") || !s.UsesProxy("vpn") || s.UsesProxy("unused") {
+		t.Fatal("UsesProxy failed to scan role/user scoped routing")
+	}
+
+	// client_direct must be rejected outside download targets.
+	bad := s
+	bad.RoleRouting = map[string]map[string]string{NetworkAudiencePublic: {"debrid:realdebrid": NetworkClientDirect}}
+	if bad.Validate() == nil {
+		t.Fatal("accepted client_direct on debrid API route")
+	}
+	bad = s
+	bad.RoleRouting = map[string]map[string]string{NetworkAudienceAdmin: {"source:tracker": "warp"}}
+	if bad.Validate() == nil {
+		t.Fatal("accepted non-scoped target in role_routing")
+	}
+	bad = s
+	bad.RoleRouting = map[string]map[string]string{"unknown": {"downloads": "warp"}}
+	if bad.Validate() == nil {
+		t.Fatal("accepted unknown role in role_routing")
+	}
+}

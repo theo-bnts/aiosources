@@ -3,6 +3,8 @@ package aiosource
 import (
 	"context"
 	"errors"
+	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -648,14 +650,16 @@ func (s *Service) catalogDownload(ctx context.Context, workID int64, input model
 	if visitor != nil {
 		policy.Preferences = &visitor.Preferences
 	}
-	if (title.Type == "book" || title.Type == "torrent" || title.Type == "game" || title.Type == "software" || title.Type == "music") && input.File == "" && input.PreparationID == "" && !input.AllowUncached {
+	var knownFiles []model.AIOFile
+	if (title.Type == "book" || title.Type == "torrent" || title.Type == "game" || title.Type == "software" || title.Type == "music") && input.PreparationID == "" && !input.AllowUncached {
 		observed, e := s.DB.SharedAvailability(ctx, input.Service, []string{selected.Hash}, time.Now().Add(-time.Duration(config.CacheMinutes)*time.Minute))
 		if e != nil {
 			return result, e
 		}
 		if len(observed) == 1 && observed[0].Cached {
-			if files := resourceDownloadFiles(observed[0].Files, r); len(files) > 1 {
-				result.Files = files
+			knownFiles = resourceDownloadFiles(observed[0].Files, r)
+			if input.File == "" && len(knownFiles) > 1 {
+				result.Files = knownFiles
 				result.Status = "pending"
 				return result, ErrPending
 			}
@@ -683,6 +687,55 @@ func (s *Service) catalogDownload(ctx context.Context, workID int64, input model
 	if downloadErr == nil {
 		h.run.Processed = 1
 		h.run.Phase = "ready"
+		result.MediaType = model.NormalizeVirusTotalCategory(title.Type)
+		chosenPath := input.File
+		if chosenPath != "" {
+			for _, f := range knownFiles {
+				if f.Path == chosenPath && f.Size > 0 {
+					result.Size = f.Size
+					break
+				}
+			}
+			result.Filename = path.Base(strings.ReplaceAll(chosenPath, "\\", "/"))
+		} else if len(knownFiles) == 1 {
+			chosenPath = knownFiles[0].Path
+			result.Filename = path.Base(strings.ReplaceAll(knownFiles[0].Path, "\\", "/"))
+			if knownFiles[0].Size > 0 {
+				result.Size = knownFiles[0].Size
+			}
+		}
+		if result.Filename == "" || result.Filename == "." || result.Filename == "/" {
+			if parsed, pErr := url.Parse(result.URL); pErr == nil {
+				base := path.Base(parsed.Path)
+				if decoded, dErr := url.PathUnescape(base); dErr == nil && decoded != "" {
+					base = decoded
+				}
+				if base != "" && base != "." && base != "/" {
+					result.Filename = base
+				}
+			}
+		}
+		if result.Filename == "" {
+			result.Filename = selected.Title
+		}
+		hasEpisode := (r.Season != nil && *r.Season > 0) || (r.Episode != nil && *r.Episode > 0)
+		if result.Size == 0 && len(knownFiles) == 0 && selected.Size > 0 && !hasEpisode {
+			result.Size = selected.Size
+		}
+		if chosenPath != "" {
+			result.ReleaseKey = strings.ToLower(selected.Hash) + ":" + path.Clean(strings.ReplaceAll(chosenPath, "\\", "/"))
+		} else if hasEpisode {
+			seasonNum, episodeNum := 0, 0
+			if r.Season != nil {
+				seasonNum = *r.Season
+			}
+			if r.Episode != nil {
+				episodeNum = *r.Episode
+			}
+			result.ReleaseKey = strings.ToLower(selected.Hash) + ":s" + strconv.Itoa(seasonNum) + "e" + strconv.Itoa(episodeNum) + ":" + result.Filename
+		} else {
+			result.ReleaseKey = strings.ToLower(selected.Hash) + ":" + result.Filename
+		}
 	}
 	result.PreparationID = ""
 	return result, downloadErr

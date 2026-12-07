@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 	"net/http"
 	"net/url"
@@ -118,7 +119,7 @@ func (s *server) aioProtect(next http.HandlerFunc) http.HandlerFunc {
 			writeError(w, http.StatusTooManyRequests, "Too many active requests")
 			return
 		}
-		s.privateConnectionRequest(w, r, next)
+		s.privateConnectionRequest(w, r.WithContext(outbound.WithActor(r.Context(), model.NetworkActor{Role: model.NetworkAudienceAdmin})), next)
 	}
 }
 

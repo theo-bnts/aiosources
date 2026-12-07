@@ -12,11 +12,43 @@ import (
 
 const NetworkSystem = "system"
 const NetworkDirect = "direct"
+const NetworkClientDirect = "client_direct"
 const NetworkMediaFlow = "mediaflow"
+
+const (
+	NetworkAudienceAdmin   = "admin"
+	NetworkAudienceTrusted = "trusted"
+	NetworkAudiencePublic  = "public"
+)
+
+type NetworkActor struct {
+	Role   string
+	UserID string
+}
+
+func ValidNetworkAudience(role string) bool {
+	return role == NetworkAudienceAdmin || role == NetworkAudienceTrusted || role == NetworkAudiencePublic
+}
+
+func IsDownloadTarget(target string) bool {
+	if target == "downloads" {
+		return true
+	}
+	service, ok := strings.CutPrefix(target, "download:")
+	return ok && IsDebridService(service)
+}
+
+func IsScopedNetworkTarget(target string) bool {
+	if IsDownloadTarget(target) {
+		return true
+	}
+	service, ok := strings.CutPrefix(target, "debrid:")
+	return ok && IsDebridService(service)
+}
 
 var networkID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 var networkSecret = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
-var networkTarget = regexp.MustCompile(`^(source|metadata|debrid|download):[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+var networkTarget = regexp.MustCompile(`^(source|metadata|debrid|download|security):[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 
 type NetworkProxy struct {
 	ID             string `json:"id"`
@@ -38,12 +70,31 @@ func (p NetworkProxy) SupportsTarget(target string) bool {
 }
 
 type NetworkSettings struct {
-	Revision     int64             `json:"revision"`
-	Default      string            `json:"default"`
-	Proxies      []NetworkProxy    `json:"proxies"`
-	Overrides    map[string]string `json:"overrides"`
-	Incoming     *IncomingNetwork  `json:"incoming,omitempty"`
-	PublicLimits *PublicLimits     `json:"public_limits,omitempty"`
+	Revision     int64                        `json:"revision"`
+	Default      string                       `json:"default"`
+	Proxies      []NetworkProxy               `json:"proxies"`
+	Overrides    map[string]string            `json:"overrides"`
+	RoleRouting  map[string]map[string]string `json:"role_routing,omitempty"`
+	UserRouting  map[string]map[string]string `json:"user_routing,omitempty"`
+	Incoming     *IncomingNetwork             `json:"incoming,omitempty"`
+	PublicLimits *PublicLimits                `json:"public_limits,omitempty"`
+}
+
+func validateScopedRouteEntry(known map[string]NetworkProxy, target, route string) error {
+	if route == NetworkClientDirect {
+		if !IsDownloadTarget(target) {
+			return errors.New("Direct browser download can only be selected for browser downloads")
+		}
+		return nil
+	}
+	proxy, ok := known[route]
+	if !ok {
+		return errors.New("Each connection override needs a valid target and an existing proxy or direct connection")
+	}
+	if !proxy.SupportsTarget(target) {
+		return errors.New("MediaFlow Proxy can relay debrid API requests only")
+	}
+	return nil
 }
 
 func (s NetworkSettings) Validate() error {
@@ -55,7 +106,7 @@ func (s NetworkSettings) Validate() error {
 			return err
 		}
 	}
-	if s.Revision < 1 || len(s.Proxies) > 32 || len(s.Overrides) > 4096 {
+	if s.Revision < 1 || len(s.Proxies) > 32 || len(s.Overrides) > 4096 || len(s.RoleRouting) > 3 || len(s.UserRouting) > 2048 {
 		return errors.New("Network settings exceed their limits or have an invalid revision")
 	}
 	known := map[string]NetworkProxy{NetworkSystem: {}, NetworkDirect: {}}
@@ -107,30 +158,142 @@ func (s NetworkSettings) Validate() error {
 		return errors.New("Use MediaFlow Proxy for individual debrid services in Routing")
 	}
 	for target, route := range s.Overrides {
-		proxy, ok := known[route]
-		if (!networkTarget.MatchString(target) && target != "downloads" && target != "notifications") || !ok {
+		if !networkTarget.MatchString(target) && target != "downloads" && target != "notifications" {
 			return errors.New("Each connection override needs a valid target and an existing proxy or direct connection")
 		}
-		if !proxy.SupportsTarget(target) {
-			return errors.New("MediaFlow Proxy can relay debrid API requests only")
+		if err := validateScopedRouteEntry(known, target, route); err != nil {
+			return err
+		}
+	}
+	for role, routes := range s.RoleRouting {
+		if !ValidNetworkAudience(role) || len(routes) > 64 {
+			return errors.New("Invalid audience routing scope")
+		}
+		for target, route := range routes {
+			if !IsScopedNetworkTarget(target) {
+				return errors.New("Audience routing supports debrid services and browser downloads only")
+			}
+			if err := validateScopedRouteEntry(known, target, route); err != nil {
+				return err
+			}
+		}
+	}
+	for userID, routes := range s.UserRouting {
+		if !networkID.MatchString(userID) || len(routes) > 64 {
+			return errors.New("Invalid per-user routing scope")
+		}
+		for target, route := range routes {
+			if !IsScopedNetworkTarget(target) {
+				return errors.New("Per-user routing supports debrid services and browser downloads only")
+			}
+			if err := validateScopedRouteEntry(known, target, route); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
 func (s NetworkSettings) Route(target string) string {
-	if route, ok := s.Overrides[target]; ok {
+	return s.RouteFor(NetworkActor{}, target)
+}
+
+func (s NetworkSettings) RouteFor(actor NetworkActor, target string) string {
+	var userRoutes map[string]string
+	if actor.Role == NetworkAudienceTrusted && actor.UserID != "" {
+		userRoutes = s.UserRouting[actor.UserID]
+	}
+	var roleRoutes map[string]string
+	if ValidNetworkAudience(actor.Role) {
+		roleRoutes = s.RoleRouting[actor.Role]
+	}
+	adminRoutes := s.RoleRouting[NetworkAudienceAdmin]
+
+	if service, ok := strings.CutPrefix(target, "download:"); ok {
+		if actor.Role == NetworkAudiencePublic {
+			if route := roleRoutes[target]; route != "" {
+				return route
+			}
+			if route := roleRoutes["downloads"]; route != "" {
+				return route
+			}
+			// Public visitors default to direct browser downloads (matching
+			// use_instance_debrid=false) to keep file bandwidth off the server.
+			return NetworkClientDirect
+		}
+		if actor.Role == NetworkAudienceTrusted {
+			for _, layer := range []map[string]string{userRoutes, roleRoutes, adminRoutes, s.Overrides} {
+				if route := layer[target]; route != "" {
+					return route
+				}
+				if route := layer["downloads"]; route != "" {
+					return route
+				}
+			}
+			return s.RouteFor(actor, "debrid:"+service)
+		}
+		for _, layer := range []map[string]string{adminRoutes, s.Overrides} {
+			if route := layer[target]; route != "" {
+				return route
+			}
+			if route := layer["downloads"]; route != "" {
+				return route
+			}
+		}
+		return s.RouteFor(actor, "debrid:"+service)
+	}
+	if target == "downloads" {
+		if actor.Role == NetworkAudiencePublic {
+			if route := roleRoutes["downloads"]; route != "" {
+				return route
+			}
+			return NetworkClientDirect
+		}
+		for _, layer := range []map[string]string{userRoutes, roleRoutes, adminRoutes, s.Overrides} {
+			if route := layer["downloads"]; route != "" {
+				return route
+			}
+		}
+		return s.Default
+	}
+	if strings.HasPrefix(target, "debrid:") {
+		for _, layer := range []map[string]string{userRoutes, roleRoutes, adminRoutes, s.Overrides} {
+			if route := layer[target]; route != "" {
+				return route
+			}
+		}
+		return s.Default
+	}
+	if route := s.Overrides[target]; route != "" {
 		return route
 	}
-	if service, ok := strings.CutPrefix(target, "download:"); ok {
-		if route, exists := s.Overrides["downloads"]; exists {
-			return route
-		}
-		if route, exists := s.Overrides["debrid:"+service]; exists {
-			return route
+	return s.Default
+}
+
+func (s NetworkSettings) UsesProxy(id string) bool {
+	if s.Default == id {
+		return true
+	}
+	for _, route := range s.Overrides {
+		if route == id {
+			return true
 		}
 	}
-	return s.Default
+	for _, routes := range s.RoleRouting {
+		for _, route := range routes {
+			if route == id {
+				return true
+			}
+		}
+	}
+	for _, routes := range s.UserRouting {
+		for _, route := range routes {
+			if route == id {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type PublicLimits struct {

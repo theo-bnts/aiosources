@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 	"golang.org/x/crypto/argon2"
 )
@@ -105,7 +106,9 @@ func (a *authentication) protectTrusted(feature string, next http.HandlerFunc) h
 			writeError(w, http.StatusForbidden, "Invalid form session. Reload the page.")
 			return
 		}
-		next(w, r.WithContext(context.WithValue(r.Context(), trustedSessionKey{}, value)))
+		ctx := context.WithValue(r.Context(), trustedSessionKey{}, value)
+		ctx = outbound.WithActor(ctx, model.NetworkActor{Role: model.NetworkAudienceTrusted, UserID: value.User.ID})
+		next(w, r.WithContext(ctx))
 	}
 }
 

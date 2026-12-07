@@ -15,7 +15,6 @@ export type RouteChunkKey =
   | 'incoming-network'
   | 'sharing'
   | 'remotes'
-  | 'public-access'
   | 'trusted-users'
   | 'torznab'
   | 'health'
@@ -293,14 +292,13 @@ export function resolveRouteChunkKey(rawPath: string): RouteChunkKey | null {
   ) {
     return 'incoming-network'
   }
-  if (path === routes.administration.users.public || path === '/public-access') {
-    return 'public-access'
-  }
   if (
-    path === routes.administration.users.base ||
-    path === routes.administration.users.trusted ||
+    path === routes.administration.users ||
+    path === '/administration/users/trusted' ||
+    path === '/administration/users/public' ||
+    path === '/users' ||
     path === '/trusted-users' ||
-    path === '/users'
+    path === '/public-access'
   ) {
     return 'trusted-users'
   }

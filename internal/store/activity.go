@@ -124,6 +124,7 @@ func recordActivityTx(ctx context.Context, tx pgx.Tx, level, kind, message, prov
 			"maintenance.cache_completed", "maintenance.cache_failed", "maintenance.cache_interrupted":
 		case "catalog.public_link_created", "catalog.public_exported", "catalog.public_failed":
 		case "network.settings_changed", "network.test_completed", "network.test_failed":
+		case "security.virustotal_settings_changed":
 		case "notifications.channel_saved", "notifications.channel_deleted", "notifications.alert_sent", "notifications.alert_failed":
 		case "service.started", "service.stopped", "service.failed", "scheduler.started", "scheduler.stopped", "scheduler.failed", "schedule.failed", "schedule.queued", "schedule.skipped",
 			"health.warning", "health.recovered", "history.retention_failed", "history.retention_recovered", "storage.sources_reset",
@@ -181,6 +182,7 @@ var activityCustomMessages = map[string]string{
 	"security.public_trending_disabled":   "Public Trending disabled",
 	"security.trusted_user_changed":       "Trusted user account updated",
 	"security.trusted_user_deleted":       "Trusted user account deleted",
+	"security.virustotal_settings_changed": "VirusTotal file scanning settings changed",
 	"catalog.trusted_exported":            "Trusted user catalog exported",
 	"catalog.trusted_failed":              "Trusted user catalog export failed",
 	"storage.database_exported":           "Database backup exported",

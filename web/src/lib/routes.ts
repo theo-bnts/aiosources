@@ -109,6 +109,11 @@ export const routes = {
     security: {
       base: '/administration/security',
       secrets: '/administration/security/secrets',
+      antivirus: {
+        base: '/administration/security/antivirus',
+        statistics: '/administration/security/antivirus/statistics',
+        settings: '/administration/security/antivirus/settings',
+      },
       limits: '/administration/security/limits',
       activeSessions: '/administration/security/active-sessions',
     },
@@ -121,11 +126,7 @@ export const routes = {
         routing: '/administration/network/outgoing/routing',
       },
     },
-    users: {
-      base: '/administration/users',
-      trusted: '/administration/users/trusted',
-      public: '/administration/users/public',
-    },
+    users: '/administration/users',
     storage: {
       base: '/administration/storage',
       statistics: '/administration/storage/statistics',

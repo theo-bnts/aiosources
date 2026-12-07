@@ -128,7 +128,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     )
   if (location.pathname === '/trusted' || location.pathname.startsWith('/trusted/')) {
     if (!session.data.authenticated) return loginView
-    return <Navigate to={routes.administration.users.trusted} replace />
+    return <Navigate to={routes.administration.users} replace />
   }
   if (location.pathname === '/public' || location.pathname.startsWith('/public/'))
     return (

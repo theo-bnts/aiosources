@@ -180,10 +180,21 @@ func (s *Store) DeleteTrustedUser(ctx context.Context, id string, revision int64
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.release_alerts WHERE owner_type='trusted' AND owner_id=$1`, id); err != nil {
 		return databaseError("delete trusted user alerts", err)
 	}
+	if _, err = tx.Exec(ctx, `UPDATE aiosources.network_settings SET user_routing=user_routing-$1,revision=revision+1 WHERE singleton AND user_routing ? $1`, id); err != nil {
+		return databaseError("prune trusted user network routing", err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE aiosources.virustotal_settings SET user_overrides=user_overrides-$1,revision=revision+1 WHERE singleton AND user_overrides ? $1`, id); err != nil {
+		return databaseError("prune trusted user VirusTotal override", err)
+	}
 	if err = recordAccessActivityTx(ctx, tx, "security.trusted_user_deleted", id); err != nil {
 		return err
 	}
-	return databaseError("commit trusted user deletion", tx.Commit(ctx))
+	if err = tx.Commit(ctx); err != nil {
+		return databaseError("commit trusted user deletion", err)
+	}
+	s.networkCache.invalidate()
+	s.virustotalCache.invalidate()
+	return nil
 }
 
 func (s *Store) CreateTrustedSession(ctx context.Context, grant model.TrustedGrant, tokenHash []byte, lifetime time.Duration, replacements ...SessionReplacements) (string, time.Time, error) {

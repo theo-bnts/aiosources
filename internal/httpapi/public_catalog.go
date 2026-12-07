@@ -9,6 +9,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -49,7 +50,7 @@ func (s *server) publicCatalogHandler(feature string, budget time.Duration, acti
 			writeError(w, http.StatusForbidden, "Request origin is not allowed")
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), budget)
+		ctx, cancel := context.WithTimeout(outbound.WithActor(r.Context(), model.NetworkActor{Role: model.NetworkAudiencePublic}), budget)
 		defer cancel()
 		r = r.WithContext(ctx)
 		release, ok := s.public.enter(w, r, publicAddon)
@@ -249,12 +250,21 @@ func (s *server) registerVisitorCatalog(mux *http.ServeMux, prefix string, handl
 				audience = s.trustedSearchAudience()
 				sessionID = ts.ID
 			}
+			actor := model.NetworkActor{Role: model.NetworkAudiencePublic}
+			if visitor.Trusted != nil {
+				actor = model.NetworkActor{Role: model.NetworkAudienceTrusted, UserID: visitor.Trusted.UserID}
+			}
+			s.evaluateDownloadScan(outbound.WithActor(r.Context(), actor), actor, &result)
 			result.URL, result.URLValidSeconds, e = s.sealDownloadTicket("public-catalog-file-v1", "/api/public/catalog-downloads/", expires, publicCatalogFileTicket{
 				Trusted:    visitor.Trusted,
 				Session:    sessionID,
 				Feature:    ticketFeature,
 				Service:    result.Service,
 				URL:        result.URL,
+				Filename:   result.Filename,
+				Size:       result.Size,
+				MediaType:  result.MediaType,
+				ReleaseKey: result.ReleaseKey,
 				Audience:   audience,
 				Generation: visitor.Generation,
 				Expires:    expires,
@@ -273,6 +283,12 @@ type publicCatalogFileTicket struct {
 	Feature    string              `json:"feature,omitempty"`
 	Service    string              `json:"service"`
 	URL        string              `json:"url"`
+	Filename   string              `json:"filename,omitempty"`
+	Size       int64               `json:"size,omitempty"`
+	MediaType  string              `json:"media_type,omitempty"`
+	ReleaseKey string              `json:"release_key,omitempty"`
+	ScanID     string              `json:"scan_id,omitempty"`
+	ScanOwner  string              `json:"scan_owner,omitempty"`
 	Audience   string              `json:"audience"`
 	Generation int64               `json:"generation"`
 	Expires    int64               `json:"expires"`
@@ -335,5 +351,20 @@ func (s *server) publicCatalogFile(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	s.deliverCatalogFile(w, r, catalogFileTicket{Service: ticket.Service, URL: ticket.URL, Expires: ticket.Expires}, authorize)
+	actor := model.NetworkActor{Role: model.NetworkAudiencePublic}
+	if ticket.Trusted != nil {
+		actor = model.NetworkActor{Role: model.NetworkAudienceTrusted, UserID: ticket.Trusted.UserID}
+	}
+	r = r.WithContext(outbound.WithActor(r.Context(), actor))
+	s.deliverCatalogFile(w, r, catalogFileTicket{
+		Service:    ticket.Service,
+		URL:        ticket.URL,
+		Filename:   ticket.Filename,
+		Size:       ticket.Size,
+		MediaType:  ticket.MediaType,
+		ReleaseKey: ticket.ReleaseKey,
+		ScanID:     ticket.ScanID,
+		ScanOwner:  ticket.ScanOwner,
+		Expires:    ticket.Expires,
+	}, authorize)
 }

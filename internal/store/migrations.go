@@ -50,6 +50,7 @@ var migrations = []struct {
 	{115, collectionStateSchema},
 	{116, stremioDefaultsSchema},
 	{117, softwareIconsSchema},
+	{118, virustotalAndScopedRoutingSchema},
 }
 
 func schemaChecksum(sql string) string {

@@ -17,16 +17,40 @@ func (s *Store) NetworkSettingsCached(ctx context.Context) (model.NetworkSetting
 	return cloneNetworkSettings(value), nil
 }
 
+func cleanScopedRouting(input map[string]map[string]string) map[string]map[string]string {
+	out := map[string]map[string]string{}
+	for scope, routes := range input {
+		if len(routes) == 0 {
+			continue
+		}
+		cleaned := map[string]string{}
+		for target, route := range routes {
+			if route != "" {
+				cleaned[target] = route
+			}
+		}
+		if len(cleaned) > 0 {
+			out[scope] = cleaned
+		}
+	}
+	return out
+}
+
 func (s *Store) NetworkSettings(ctx context.Context) (model.NetworkSettings, error) {
 	var result model.NetworkSettings
-	var proxies, overrides, incoming, limits []byte
-	err := s.pool.QueryRow(ctx, `SELECT revision,default_route,proxies,overrides,incoming,public_limits FROM aiosources.network_settings WHERE singleton`).Scan(&result.Revision, &result.Default, &proxies, &overrides, &incoming, &limits)
+	var proxies, overrides, roleRouting, userRouting, incoming, limits []byte
+	err := s.pool.QueryRow(ctx, `SELECT revision,default_route,proxies,overrides,role_routing,user_routing,incoming,public_limits FROM aiosources.network_settings WHERE singleton`).Scan(&result.Revision, &result.Default, &proxies, &overrides, &roleRouting, &userRouting, &incoming, &limits)
 	if err != nil {
 		return result, databaseError("read network settings", err)
 	}
-	if json.Unmarshal(proxies, &result.Proxies) != nil || json.Unmarshal(overrides, &result.Overrides) != nil || json.Unmarshal(incoming, &result.Incoming) != nil || json.Unmarshal(limits, &result.PublicLimits) != nil || result.Validate() != nil {
+	if json.Unmarshal(proxies, &result.Proxies) != nil || json.Unmarshal(overrides, &result.Overrides) != nil || json.Unmarshal(roleRouting, &result.RoleRouting) != nil || json.Unmarshal(userRouting, &result.UserRouting) != nil || json.Unmarshal(incoming, &result.Incoming) != nil || json.Unmarshal(limits, &result.PublicLimits) != nil || result.Validate() != nil {
 		return model.NetworkSettings{}, errors.New("Stored network settings are invalid")
 	}
+	if result.Overrides == nil {
+		result.Overrides = map[string]string{}
+	}
+	result.RoleRouting = cleanScopedRouting(result.RoleRouting)
+	result.UserRouting = cleanScopedRouting(result.UserRouting)
 	if result.Incoming != nil && result.Incoming.TrustedProxies == nil {
 		result.Incoming.TrustedProxies = []string{}
 	}
@@ -34,20 +58,30 @@ func (s *Store) NetworkSettings(ctx context.Context) (model.NetworkSettings, err
 }
 
 func (s *Store) UpdateNetworkSettings(ctx context.Context, input model.NetworkSettings) error {
-	if input.Validate() != nil {
-		return model.ErrInvalid
-	}
 	if input.Proxies == nil {
 		input.Proxies = []model.NetworkProxy{}
 	}
 	if input.Overrides == nil {
 		input.Overrides = map[string]string{}
 	}
+	input.RoleRouting = cleanScopedRouting(input.RoleRouting)
+	input.UserRouting = cleanScopedRouting(input.UserRouting)
+	if input.Validate() != nil {
+		return model.ErrInvalid
+	}
 	proxies, err := json.Marshal(input.Proxies)
 	if err != nil {
 		return model.ErrInvalid
 	}
 	overrides, err := json.Marshal(input.Overrides)
+	if err != nil {
+		return model.ErrInvalid
+	}
+	roleRouting, err := json.Marshal(input.RoleRouting)
+	if err != nil {
+		return model.ErrInvalid
+	}
+	userRouting, err := json.Marshal(input.UserRouting)
 	if err != nil {
 		return model.ErrInvalid
 	}
@@ -88,7 +122,7 @@ func (s *Store) UpdateNetworkSettings(ctx context.Context, input model.NetworkSe
 	if err := lockSecretReferences(ctx, tx, references, model.ErrInvalid, "lock proxy credential"); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE aiosources.network_settings SET revision=revision+1,default_route=$1,proxies=$2,overrides=$3,incoming=COALESCE($4,incoming),public_limits=COALESCE($5,public_limits) WHERE singleton`, input.Default, proxies, overrides, incoming, limits); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE aiosources.network_settings SET revision=revision+1,default_route=$1,proxies=$2,overrides=$3,role_routing=$4,user_routing=$5,incoming=COALESCE($6,incoming),public_limits=COALESCE($7,public_limits) WHERE singleton`, input.Default, proxies, overrides, roleRouting, userRouting, incoming, limits); err != nil {
 		return databaseError("update network settings", err)
 	}
 	if err := recordActivityTx(ctx, tx, "info", "network.settings_changed", "", "", "", nil); err != nil {

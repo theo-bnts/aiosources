@@ -1,4 +1,5 @@
 import type { DebridService } from '@/lib/debrid'
+import type { VirusTotalEligibility } from '@/lib/virustotal-types'
 export type CatalogTitle = {
   ranking?: { precision: number; relevance: number; year: number }
   id: number
@@ -83,6 +84,11 @@ export type CatalogDownload = {
   url_valid_seconds?: number
   status: 'ready' | 'pending'
   url?: string
+  delivery?: 'relay' | 'direct'
+  filename?: string
+  size?: number
+  media_type?: string
+  scan?: VirusTotalEligibility
   operation_id: string
   preparation_id?: string
 }

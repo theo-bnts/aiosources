@@ -88,6 +88,7 @@ func baselineTableState(t *testing.T, ctx context.Context, db *Store) map[string
 		var data string
 		if err = db.pool.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(j ORDER BY j::text),'[]'::jsonb)::text FROM (SELECT to_jsonb(t)`+map[string]string{
 			"collection_state": "-'last_full_succeeded_at'",
+			"network_settings": "-'role_routing'-'user_routing'",
 			"sw_sync_state":    "-'winget_icons_indexed'-'caskflow_icons_indexed'-'winget_icons_etag'-'winget_icons_synced_at'-'caskflow_icons_etag'-'caskflow_icons_synced_at'",
 		}[name]+` AS j FROM `+pgx.Identifier{applicationSchema, name}.Sanitize()+` t WHERE NOT ('`+name+`'='runtime_settings' AND to_jsonb(t)->>'section'='stremio')) items`).Scan(&data); err != nil {
 			t.Fatal(err)

@@ -5,9 +5,9 @@ import { Link } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { api, params } from '@/lib/api'
 import { chartColors } from '@/lib/charts'
-import { LegendDot, SegmentedBar } from '@/components/charts'
+import { ChartTooltip, LegendDot, SegmentedBar, TooltipMetric } from '@/components/charts'
 import { useListViewState, useViewSearchParams } from '@/lib/detail-navigation'
-import { messageText, number, useDate } from '@/lib/format'
+import { messageText, number, percentage, useDate } from '@/lib/format'
 import { resetListView } from '@/lib/list-view'
 import { identificationResultsPath } from '@/lib/metadata-navigation'
 import { useURLPagination } from '@/lib/pagination'
@@ -191,59 +191,86 @@ export function RawTableView({ runId, compact = false }: { runId: string; compac
             else next.set(statusKey, value)
             setSearch(next, { flushSync: true })
           }
+          const buckets = [
+            { id: 'error', label: 'Errors', value: c.error ?? 0, color: chartColors.danger },
+            { id: 'ignored', label: 'Ignored', value: c.ignored ?? 0, color: chartColors.neutral },
+            {
+              id: 'enrichment',
+              label: 'Enrichment',
+              value: c.enrichment ?? 0,
+              color: chartColors.info,
+            },
+            {
+              id: 'accepted',
+              label: 'Accepted',
+              value: c.accepted ?? 0,
+              color: chartColors.positive,
+            },
+          ] as const
           return (
             <div className="space-y-2">
-              <p className="help" role="status">
-                <LegendDot color={chartColors.danger} size="xs" className="mr-1 align-middle" />
-                {number(c.error)} {c.error === 1 ? 'error' : 'errors'} ·{' '}
-                <LegendDot color={chartColors.neutral} size="xs" className="mr-1 align-middle" />
-                {number(c.ignored)} ignored ·{' '}
-                <LegendDot color={chartColors.info} size="xs" className="mr-1 align-middle" />
-                {number(c.enrichment)} enrichment ·{' '}
-                <LegendDot color={chartColors.positive} size="xs" className="mr-1 align-middle" />
-                {number(c.accepted)} accepted across the current source, import and text filters.
-              </p>
-              {countTotal > 0 && (
-                <SegmentedBar
-                  label="Processed records breakdown"
-                  total={countTotal}
-                  activeId={activeBucket}
-                  onActiveChange={setActiveBucket}
-                  segments={[
-                    {
-                      id: 'error',
-                      label: 'Errors',
-                      value: c.error ?? 0,
-                      color: chartColors.danger,
+              {countTotal > 0 ? (
+                <>
+                  <SegmentedBar
+                    label="Processed records breakdown"
+                    total={countTotal}
+                    activeId={activeBucket}
+                    onActiveChange={setActiveBucket}
+                    segments={buckets.map((bucket) => ({
+                      ...bucket,
                       detail: 'Click to filter',
-                      onClick: () => toggleProcessing('error'),
-                    },
-                    {
-                      id: 'ignored',
-                      label: 'Ignored',
-                      value: c.ignored ?? 0,
-                      color: chartColors.neutral,
-                      detail: 'Click to filter',
-                      onClick: () => toggleProcessing('ignored'),
-                    },
-                    {
-                      id: 'enrichment',
-                      label: 'Enrichment',
-                      value: c.enrichment ?? 0,
-                      color: chartColors.info,
-                      detail: 'Click to filter',
-                      onClick: () => toggleProcessing('enrichment'),
-                    },
-                    {
-                      id: 'accepted',
-                      label: 'Accepted',
-                      value: c.accepted ?? 0,
-                      color: chartColors.positive,
-                      detail: 'Click to filter',
-                      onClick: () => toggleProcessing('accepted'),
-                    },
-                  ]}
-                />
+                      onClick: () => toggleProcessing(bucket.id),
+                    }))}
+                  />
+                  <div
+                    role="status"
+                    aria-label={`${number(c.error)} errors, ${number(c.ignored)} ignored, ${number(c.enrichment)} enrichment, ${number(c.accepted)} accepted across the current source, import and text filters.`}
+                    className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground"
+                    onPointerLeave={(event) => {
+                      if (event.pointerType === 'mouse') setActiveBucket(null)
+                    }}
+                  >
+                    {buckets.map((bucket) => (
+                      <ChartTooltip
+                        key={bucket.id}
+                        side="bottom"
+                        interactive
+                        onTouchOpenChange={(open) => setActiveBucket(open ? bucket.id : null)}
+                        content={
+                          <TooltipMetric
+                            color={bucket.color}
+                            label={bucket.label}
+                            value={number(bucket.value)}
+                            share={percentage(bucket.value, countTotal)}
+                            detail="Click to filter"
+                          />
+                        }
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleProcessing(bucket.id)}
+                          aria-pressed={processing === bucket.id}
+                          className={cn(
+                            'inline-flex cursor-pointer items-center gap-1.5 rounded-sm border-0 bg-transparent p-0 text-xs text-muted-foreground outline-none transition-opacity duration-200 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
+                            processing === bucket.id && 'font-medium text-foreground',
+                            activeBucket !== null && activeBucket !== bucket.id && 'opacity-40',
+                          )}
+                          onPointerEnter={(event) => {
+                            if (event.pointerType === 'mouse' && bucket.value > 0)
+                              setActiveBucket(bucket.id)
+                          }}
+                        >
+                          <LegendDot color={bucket.color} size="xs" />
+                          <span>{bucket.label}</span>
+                        </button>
+                      </ChartTooltip>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <p className="help" role="status">
+                  No processed records across the current source, import and text filters.
+                </p>
               )}
             </div>
           )

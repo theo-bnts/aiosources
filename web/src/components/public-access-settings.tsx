@@ -1,20 +1,26 @@
-import { ArrowSquareOutIcon } from '@phosphor-icons/react'
+import { ArrowSquareOutIcon, FloppyDiskIcon, PencilSimpleIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { api, isRevisionConflict, LIVE_REFRESH_INTERVAL, queryClient } from '@/lib/api'
-import { useRevisionSave } from '@/lib/use-revision-mutation'
-import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { routes } from '@/lib/routes'
+import { trustedPermissionControls } from '@/lib/trusted-users'
+import { useSaveVirusTotal, useVirusTotalSettings } from '@/lib/virustotal-settings'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
-import { Label } from '@/components/ui/label'
-import { ErrorNotice, Loading } from '@/components/common'
-import { CredentialPolicyControls } from '@/components/credential-policy-controls'
-import { AccessPermissions } from '@/components/access-permissions'
 import { Disclosure } from '@/components/ui/disclosure'
-import { RevisionFormFooter } from '@/components/revision-form-footer'
-type Access = {
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { ErrorNotice, Loading } from '@/components/common'
+import { AccessPermissions } from '@/components/access-permissions'
+import { CredentialPolicyControls } from '@/components/credential-policy-controls'
+
+export type PublicAccess = {
   revision: number
   enabled: boolean
   trending_enabled: boolean
@@ -25,190 +31,298 @@ type Access = {
   use_instance_debrid: boolean
   use_instance_announces: boolean
 }
-type Draft = { base: Access; value: Access }
-export function PublicAccessSettings() {
+
+function samePublicAccess(a: PublicAccess, b: PublicAccess): boolean {
+  return (
+    a.enabled === b.enabled &&
+    a.trending_enabled === b.trending_enabled &&
+    a.search_enabled === b.search_enabled &&
+    a.stremio_enabled === b.stremio_enabled &&
+    a.torznab_enabled === b.torznab_enabled &&
+    a.catalog_enabled === b.catalog_enabled &&
+    a.use_instance_debrid === b.use_instance_debrid &&
+    a.use_instance_announces === b.use_instance_announces
+  )
+}
+
+function summarizePublicPermissions(access: PublicAccess, allowAntivirus: boolean): string {
+  const names = trustedPermissionControls
+    .filter(([key]) => key !== 'alerts_enabled' && access[key])
+    .map(([, label]) =>
+      label
+        .replace(/^Allow /, '')
+        .replace(/ connections$/, '')
+        .replace(/^./, (value) => value.toUpperCase()),
+    )
+  if (allowAntivirus) names.push('Antivirus')
+  return names.join(' · ') || 'No features enabled'
+}
+
+export function PublicAccessCard() {
   const query = useQuery({
     queryKey: ['public-access'],
-    queryFn: ({ signal }) => api<Access>('/public-access', { signal }),
+    queryFn: ({ signal }) => api<PublicAccess>('/public-access', { signal }),
     refetchInterval: LIVE_REFRESH_INTERVAL,
   })
-  const [draft, setDraft] = useState<Draft>()
-  const current = draft?.value || query.data
-  const dirty = Boolean(
-    draft &&
-    (draft.value.enabled !== query.data?.enabled ||
-      draft.value.use_instance_debrid !== query.data?.use_instance_debrid ||
-      draft.value.use_instance_announces !== query.data?.use_instance_announces ||
-      draft.value.trending_enabled !== query.data?.trending_enabled ||
-      draft.value.search_enabled !== query.data?.search_enabled ||
-      draft.value.stremio_enabled !== query.data?.stremio_enabled ||
-      draft.value.torznab_enabled !== query.data?.torznab_enabled ||
-      draft.value.catalog_enabled !== query.data?.catalog_enabled),
-  )
-  function change(value: Partial<Omit<Access, 'revision'>>) {
-    setDraft((draft) => {
-      const base = draft?.base || query.data!
-      const next = { ...(draft?.value || query.data!), ...value }
-      if (
-        next.revision === query.data?.revision &&
-        next.enabled === query.data.enabled &&
-        next.use_instance_debrid === query.data.use_instance_debrid &&
-        next.use_instance_announces === query.data.use_instance_announces &&
-        next.trending_enabled === query.data.trending_enabled &&
-        next.search_enabled === query.data.search_enabled &&
-        next.stremio_enabled === query.data.stremio_enabled &&
-        next.torznab_enabled === query.data.torznab_enabled &&
-        next.catalog_enabled === query.data.catalog_enabled
-      ) {
-        return undefined
-      }
-      return { base, value: next }
-    })
-    save.reset()
-    review.reset()
-  }
-  const save = useRevisionSave<Access>({
-    queryKey: ['public-access'],
-    path: '/public-access',
-    revisionOf: (value) => value.revision,
-    nextData: (_result, submitted) => ({ ...submitted, revision: submitted.revision + 1 }),
-    extraInvalidateKeys: [['public-config'], ['public-catalog-policy']],
-    onCommitted: () => setDraft(undefined),
-  })
-  const review = useMutation({
-    mutationFn: () => api<Access>('/public-access'),
-    onSuccess: async (latest) => {
-      await queryClient.cancelQueries({ queryKey: ['public-access'] })
-      queryClient.setQueryData(['public-access'], latest)
-      setDraft((draft) => {
-        if (!draft) return undefined
-        const value: Access = {
-          ...latest,
-          use_instance_debrid:
-            draft.value.use_instance_debrid !== draft.base.use_instance_debrid
-              ? draft.value.use_instance_debrid
-              : latest.use_instance_debrid,
-          use_instance_announces:
-            draft.value.use_instance_announces !== draft.base.use_instance_announces
-              ? draft.value.use_instance_announces
-              : latest.use_instance_announces,
-          enabled:
-            draft.value.enabled !== draft.base.enabled ? draft.value.enabled : latest.enabled,
-          trending_enabled:
-            draft.value.trending_enabled !== draft.base.trending_enabled
-              ? draft.value.trending_enabled
-              : latest.trending_enabled,
-          search_enabled:
-            draft.value.search_enabled !== draft.base.search_enabled
-              ? draft.value.search_enabled
-              : latest.search_enabled,
-          stremio_enabled:
-            draft.value.stremio_enabled !== draft.base.stremio_enabled
-              ? draft.value.stremio_enabled
-              : latest.stremio_enabled,
-          torznab_enabled:
-            draft.value.torznab_enabled !== draft.base.torznab_enabled
-              ? draft.value.torznab_enabled
-              : latest.torznab_enabled,
-          catalog_enabled:
-            draft.value.catalog_enabled !== draft.base.catalog_enabled
-              ? draft.value.catalog_enabled
-              : latest.catalog_enabled,
-        }
-        if (
-          value.enabled === latest.enabled &&
-          value.use_instance_debrid === latest.use_instance_debrid &&
-          value.use_instance_announces === latest.use_instance_announces &&
-          value.trending_enabled === latest.trending_enabled &&
-          value.search_enabled === latest.search_enabled &&
-          value.stremio_enabled === latest.stremio_enabled &&
-          value.torznab_enabled === latest.torznab_enabled &&
-          value.catalog_enabled === latest.catalog_enabled
-        ) {
-          return undefined
-        }
-        return { base: latest, value }
+  const vtQuery = useVirusTotalSettings()
+  const [editing, setEditing] = useState(false)
+
+  const toggle = useMutation({
+    mutationFn: ({ current, enabled }: { current: PublicAccess; enabled: boolean }) =>
+      api('/public-access', {
+        method: 'PUT',
+        body: JSON.stringify({ ...current, enabled }),
+      }),
+    onSuccess: async (_res, { current, enabled }) => {
+      queryClient.setQueryData(['public-access'], {
+        ...current,
+        enabled,
+        revision: current.revision + 1,
       })
-      save.reset()
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['public-access'] }),
+        queryClient.invalidateQueries({ queryKey: ['public-config'] }),
+        queryClient.invalidateQueries({ queryKey: ['public-catalog-policy'] }),
+      ])
     },
   })
-  const conflict = Boolean(
-    draft && isRevisionConflict(draft.value.revision, query.data?.revision, save.error),
-  )
-  const busy = save.isPending || review.isPending
-  useUnsavedChanges(dirty, 'Public', save.isPending)
+
+  const current = query.data
+  const allowAntivirus = Boolean(vtQuery.data?.settings.allow_public)
+
   return (
-    <form
-      className="section-card"
-      aria-label="Public"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (dirty && current && !conflict && !busy) save.mutate(current)
-      }}
-    >
+    <>
+      <ErrorNotice error={toggle.error} scope="action" />
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
       {query.isPending ? (
-        <Loading />
+        <Loading label="Loading public access" />
       ) : (
         current && (
-          <>
-            <h2 className="section-title">Public access</h2>
-            <div className="switch-row">
-              <Label htmlFor="public-access-enabled">Enable public access</Label>
-              <Switch
-                id="public-access-enabled"
-                checked={current.enabled}
-                disabled={busy}
-                onCheckedChange={(enabled) => change({ enabled })}
-              />
-            </div>
+          <div className="grid items-stretch gap-4 xl:grid-cols-2">
+            <section className="section-card" aria-label="Public access">
+              <div className="flex min-w-0 items-center justify-between gap-4">
+                <h2 className="section-title min-w-0">Public access</h2>
+                <Switch
+                  id="public-access-enabled"
+                  aria-label="Enable public access"
+                  checked={current.enabled}
+                  disabled={toggle.isPending}
+                  onCheckedChange={(enabled) => toggle.mutate({ current, enabled })}
+                />
+              </div>
+              <p className="help">{summarizePublicPermissions(current, allowAntivirus)}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => setEditing(true)}>
+                  <PencilSimpleIcon aria-hidden="true" />
+                  Edit
+                </Button>
+                {current.enabled && (
+                  <Button variant="outline" asChild>
+                    <Link to={routes.public.base}>
+                      <ArrowSquareOutIcon aria-hidden="true" />
+                      Open homepage
+                    </Link>
+                  </Button>
+                )}
+              </div>
+            </section>
+          </div>
+        )
+      )}
+      {editing && current && (
+        <PublicAccessEditor
+          original={current}
+          latestRevision={current.revision}
+          close={() => setEditing(false)}
+        />
+      )}
+    </>
+  )
+}
+
+function PublicAccessEditor({
+  original,
+  latestRevision,
+  close,
+}: {
+  original: PublicAccess
+  latestRevision: number
+  close: () => void
+}) {
+  const [base, setBase] = useState(original)
+  const [value, setValue] = useState(original)
+  const [pending, setPending] = useState(false)
+  const [reloading, setReloading] = useState(false)
+  const [error, setError] = useState<unknown>()
+  const vtQuery = useVirusTotalSettings()
+  const saveVT = useSaveVirusTotal()
+  const savedAntivirus = Boolean(vtQuery.data?.settings.allow_public)
+  const [antivirusDraft, setAntivirusDraft] = useState<boolean | null>(null)
+  const currentAntivirus = antivirusDraft ?? savedAntivirus
+
+  const coreChanged = !samePublicAccess(value, base)
+  const vtChanged = antivirusDraft !== null && antivirusDraft !== savedAntivirus
+  const dirty = coreChanged || vtChanged
+  const conflict = isRevisionConflict(base.revision, latestRevision, error)
+
+  async function reloadLatest() {
+    if (pending || reloading) return
+    setReloading(true)
+    setError(undefined)
+    try {
+      const latest = await api<PublicAccess>('/public-access')
+      await queryClient.cancelQueries({ queryKey: ['public-access'] })
+      queryClient.setQueryData(['public-access'], latest)
+      setValue((prev) => ({
+        ...latest,
+        enabled: prev.enabled !== base.enabled ? prev.enabled : latest.enabled,
+        trending_enabled:
+          prev.trending_enabled !== base.trending_enabled
+            ? prev.trending_enabled
+            : latest.trending_enabled,
+        search_enabled:
+          prev.search_enabled !== base.search_enabled ? prev.search_enabled : latest.search_enabled,
+        stremio_enabled:
+          prev.stremio_enabled !== base.stremio_enabled
+            ? prev.stremio_enabled
+            : latest.stremio_enabled,
+        torznab_enabled:
+          prev.torznab_enabled !== base.torznab_enabled
+            ? prev.torznab_enabled
+            : latest.torznab_enabled,
+        catalog_enabled:
+          prev.catalog_enabled !== base.catalog_enabled
+            ? prev.catalog_enabled
+            : latest.catalog_enabled,
+        use_instance_debrid:
+          prev.use_instance_debrid !== base.use_instance_debrid
+            ? prev.use_instance_debrid
+            : latest.use_instance_debrid,
+        use_instance_announces:
+          prev.use_instance_announces !== base.use_instance_announces
+            ? prev.use_instance_announces
+            : latest.use_instance_announces,
+      }))
+      setBase(latest)
+    } catch (err) {
+      setError(err)
+    } finally {
+      setReloading(false)
+    }
+  }
+
+  async function submit() {
+    if (pending || reloading || !dirty || conflict) return
+    setPending(true)
+    setError(undefined)
+    try {
+      if (coreChanged) {
+        await api('/public-access', {
+          method: 'PUT',
+          body: JSON.stringify(value),
+        })
+        queryClient.setQueryData(['public-access'], { ...value, revision: value.revision + 1 })
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['public-access'] }),
+          queryClient.invalidateQueries({ queryKey: ['public-config'] }),
+          queryClient.invalidateQueries({ queryKey: ['public-catalog-policy'] }),
+        ])
+      }
+      if (vtChanged && vtQuery.data) {
+        await saveVT.mutateAsync({ ...vtQuery.data.settings, allow_public: currentAntivirus })
+      }
+      close()
+    } catch (err) {
+      setError(err)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      unsavedChanges={{ dirty, label: 'Public access', pending }}
+      onOpenChange={(open) => {
+        if (!open && !pending) close()
+      }}
+    >
+      <DialogContent aria-describedby={undefined} showCloseButton={!pending}>
+        <DialogHeader>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <DialogTitle>Edit public access</DialogTitle>
+            <Switch
+              aria-label="Enable public access"
+              checked={value.enabled}
+              disabled={pending || reloading}
+              onCheckedChange={(enabled) => {
+                if (error) setError(undefined)
+                setValue({ ...value, enabled })
+              }}
+            />
+          </div>
+        </DialogHeader>
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void submit()
+          }}
+        >
+          <fieldset className="min-w-0 space-y-4" disabled={pending || reloading}>
             <Disclosure
               title="Permissions"
               help="Visitors can use these features without an account. Administration and source definitions stay protected. Disabling public access revokes public links."
             >
               <AccessPermissions
                 id="public"
-                value={current}
-                onChange={change}
-                disabled={busy || !current.enabled}
+                value={value}
+                onChange={(patch) => setValue({ ...value, ...patch })}
+                disabled={!value.enabled}
+                antivirus={
+                  vtQuery.data
+                    ? {
+                        checked: currentAntivirus,
+                        onChange: (checked) => setAntivirusDraft(checked),
+                        help: 'Allow optional antivirus scanning on server-relayed downloads using this instance’s quota.',
+                      }
+                    : undefined
+                }
               />
             </Disclosure>
             <Disclosure title="Credentials">
               <CredentialPolicyControls
                 id="public-credentials"
-                value={current}
-                onChange={change}
-                disabled={busy || !current.enabled}
+                value={value}
+                onChange={(patch) => setValue({ ...value, ...patch })}
+                disabled={!value.enabled}
               />
             </Disclosure>
-            <ErrorNotice error={review.error} />
-            <RevisionFormFooter
-              conflict={conflict}
-              conflictMessage="Public access was changed elsewhere. Review the latest settings before saving."
-              reloadLabel="Load latest settings"
-              reloadingLabel="Loading latest settings…"
-              reloading={review.isPending}
-              onReload={() => review.mutate()}
-              error={save.error}
-              dirty={dirty}
-              saving={save.isPending}
-              saved={save.isSuccess}
-              busy={busy}
-              showStatusAlways={false}
-              extraActions={
-                query.data?.enabled ? (
-                  <Button variant="outline" asChild>
-                    <Link to={routes.public.base}>
-                      <ArrowSquareOutIcon aria-hidden="true" />
-                      Open public homepage
-                    </Link>
-                  </Button>
-                ) : undefined
-              }
-            />
-          </>
-        )
-      )}
-    </form>
+          </fieldset>
+          {conflict && (
+            <p role="status" className="notice notice-warning">
+              Public access changed elsewhere. Reload the latest settings to review before saving.
+            </p>
+          )}
+          <ErrorNotice error={error} />
+          <DialogFooter>
+            {conflict && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending || reloading}
+                onClick={() => void reloadLatest()}
+              >
+                {reloading ? 'Loading latest settings…' : 'Load latest settings'}
+              </Button>
+            )}
+            <Button type="submit" disabled={pending || reloading || !dirty || conflict}>
+              <FloppyDiskIcon aria-hidden="true" />
+              {pending ? 'Saving…' : 'Save'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }

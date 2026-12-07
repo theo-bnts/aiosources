@@ -138,6 +138,7 @@ $1 IN (value::jsonb->>'tmdb_secret',value::jsonb->>'igdb_client_id_secret',value
 OR EXISTS(SELECT 1 FROM jsonb_each(COALESCE(value::jsonb->'trackers','{}'::jsonb)) t WHERE $1 IN (t.value->>'announce_secret',t.value->>'passkey_secret'))))
 OR EXISTS(SELECT 1 FROM aiosources.network_settings n CROSS JOIN LATERAL jsonb_array_elements(n.proxies) p
 WHERE $1 IN (p->>'username_ref',p->>'password_ref',p->>'api_password_ref'))
+OR EXISTS(SELECT 1 FROM aiosources.virustotal_settings vt WHERE vt.api_key_secret=$1)
 OR EXISTS(SELECT 1 FROM aiosources.notification_channels nc WHERE $1 IN (nc.secret_ref,nc.header_secret_ref))`, name).Scan(&referenced); err != nil {
 		return databaseError("check encrypted secret dependencies", err)
 	}

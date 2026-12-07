@@ -11,6 +11,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 func (s *server) publicOriginAllowed() bool {
@@ -206,7 +207,7 @@ func (s *server) publicInstallHandler(stremio bool) http.HandlerFunc {
 		if !decodeJSONWithLimit(w, r, &input, 2*aiosource.MaxPublicInstallationSize) {
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(outbound.WithActor(r.Context(), model.NetworkActor{Role: model.NetworkAudiencePublic}), 20*time.Second)
 		defer cancel()
 		if !aiosource.ValidStreamPreferences(input.Preferences) {
 			respondError(w, model.ErrInvalid)
@@ -283,6 +284,7 @@ func (s *server) protectPublicStremio(manifest bool, next func(http.ResponseWrit
 			return
 		}
 		defer cancel()
+		r = r.WithContext(outbound.WithActor(r.Context(), model.NetworkActor{Role: model.NetworkAudiencePublic}))
 		visitor, err := s.options.AIOSource.OpenPublicInstallation(r.Context(), s.auth.origin, r.PathValue("configuration"))
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "Invalid public installation")

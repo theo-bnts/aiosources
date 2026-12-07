@@ -81,9 +81,22 @@ func cloneAIOConfig(c model.AIOConfig) model.AIOConfig {
 	return c
 }
 
+func cloneNestedStringMap(in map[string]map[string]string) map[string]map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]map[string]string, len(in))
+	for k, v := range in {
+		out[k] = maps.Clone(v)
+	}
+	return out
+}
+
 func cloneNetworkSettings(n model.NetworkSettings) model.NetworkSettings {
 	n.Proxies = slices.Clone(n.Proxies)
 	n.Overrides = maps.Clone(n.Overrides)
+	n.RoleRouting = cloneNestedStringMap(n.RoleRouting)
+	n.UserRouting = cloneNestedStringMap(n.UserRouting)
 	if n.Incoming != nil {
 		inc := *n.Incoming
 		inc.TrustedProxies = slices.Clone(inc.TrustedProxies)
@@ -94,6 +107,12 @@ func cloneNetworkSettings(n model.NetworkSettings) model.NetworkSettings {
 		n.PublicLimits = &lim
 	}
 	return n
+}
+
+func cloneVirusTotalSettings(v model.VirusTotalSettings) model.VirusTotalSettings {
+	v.UserOverrides = maps.Clone(v.UserOverrides)
+	v.Categories = slices.Clone(v.Categories)
+	return v
 }
 
 func cloneStorageRetention(r model.StorageRetentionSettings) model.StorageRetentionSettings {

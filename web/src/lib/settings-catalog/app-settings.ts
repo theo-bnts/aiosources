@@ -15,8 +15,8 @@ export function buildAppSettings(): Setting[] {
       id: 'trusted.accounts',
       title: 'Trusted',
       label: 'Add user',
-      route: routes.administration.users.trusted,
-      group: 'Administration / Users / Trusted',
+      route: routes.administration.users,
+      group: 'Administration / Users',
       keywords:
         'trusted user account email password permissions enable disable alerts utilisateur confiance mot de passe',
     },
@@ -429,7 +429,7 @@ export function buildAppSettings(): Setting[] {
   )
   add(
     {
-      route: routes.administration.users.public,
+      route: routes.administration.users,
       group: 'Administration / Users / Public / Settings',
       keywords: 'public access acces',
     },
@@ -437,7 +437,7 @@ export function buildAppSettings(): Setting[] {
   )
   add(
     {
-      route: routes.administration.users.public,
+      route: routes.administration.users,
       group: 'Administration / Users / Public / Settings',
       reveal: ['Permissions'],
       keywords: 'public access acces',
@@ -452,7 +452,7 @@ export function buildAppSettings(): Setting[] {
   )
   add(
     {
-      route: routes.administration.users.public,
+      route: routes.administration.users,
       group: 'Administration / Users / Public / Credentials',
       reveal: ['Credentials'],
       keywords: 'admin instance credentials keys announces debrid identifiants cles',
@@ -464,7 +464,7 @@ export function buildAppSettings(): Setting[] {
   )
   add(
     {
-      route: routes.administration.users.public,
+      route: routes.administration.users,
       group: 'Administration / Users / Public / Shared catalog data',
       reveal: ['Shared catalog data'],
       keywords: 'public sharing catalog permissions',
@@ -484,7 +484,7 @@ export function buildAppSettings(): Setting[] {
       id: `public.catalog-${id}`,
       title,
       label: title,
-      route: routes.administration.users.public,
+      route: routes.administration.users,
       group: `Administration / Users / Public / Shared catalog data / ${category}`,
       reveal: ['Shared catalog data'],
       keywords: 'public sharing permissions',
@@ -538,13 +538,33 @@ export function buildAppSettings(): Setting[] {
       route: routes.administration.network.outgoing.routing,
       group: 'Administration / Network / Outgoing / Routing / Debrid',
       reveal: ['Debrid'],
-      keywords: 'proxy VPN WARP route reseau connexion',
+      keywords: 'proxy VPN WARP route reseau connexion api admin trusted public audience',
     },
-    [
-      ...debridProviders.map((p) => [`routing.${providerSettingSuffix(p.id)}`, p.name] as const),
-      ['routing.downloads', 'Browser downloads'],
-    ],
+    debridProviders.map(
+      (p) => [`routing.${providerSettingSuffix(p.id)}`, `${p.name} API`] as const,
+    ),
   )
+  add(
+    {
+      route: routes.administration.network.outgoing.routing,
+      group: 'Administration / Network / Outgoing / Routing / Debrid',
+      reveal: ['Debrid'],
+      keywords:
+        'proxy VPN WARP route reseau connexion direct browser download admin trusted public audience',
+    },
+    debridProviders.map(
+      (p) => [`routing.download.${providerSettingSuffix(p.id)}`, `${p.name} downloads`] as const,
+    ),
+  )
+  settings.push({
+    id: 'routing.antivirus',
+    title: 'VirusTotal routing',
+    route: routes.administration.network.outgoing.routing,
+    group: 'Administration / Network / Outgoing / Routing / Antivirus',
+    control: 'network-security:virustotal',
+    reveal: ['Antivirus'],
+    keywords: 'antivirus virustotal scan security proxy routing reseau',
+  })
   settings.push({
     id: 'routing.source',
     title: 'Source connection',
@@ -582,6 +602,49 @@ export function buildAppSettings(): Setting[] {
       control: 'secrets',
       keywords:
         'password credential key token mot de passe cle reference auth.secret_ref auth.username_ref auth.password_ref http.secret_headers',
+    },
+    {
+      id: 'security.antivirus.enabled',
+      title: 'Enable antivirus scanning',
+      route: routes.administration.security.antivirus.settings,
+      group: 'Administration / Security / Antivirus',
+      control: 'vt-enabled',
+      keywords: 'antivirus virustotal malware scan analyse fichier securite download',
+    },
+    {
+      id: 'security.antivirus.key',
+      title: 'VirusTotal API key',
+      route: routes.administration.security.antivirus.settings,
+      group: 'Administration / Security / Antivirus / VirusTotal',
+      control: 'vt-api-key',
+      keywords: 'antivirus virustotal api key secret token cle',
+    },
+    {
+      id: 'security.antivirus.audience',
+      title: 'Antivirus access by audience',
+      route: routes.administration.security.antivirus.settings,
+      group: 'Administration / Security / Antivirus / Access by audience',
+      control: 'vt-allow-admin',
+      reveal: ['Access by audience'],
+      keywords: 'antivirus virustotal admin trusted public user permissions acces analyse',
+    },
+    {
+      id: 'security.antivirus.max-size',
+      title: 'Maximum file size (MB)',
+      route: routes.administration.security.antivirus.settings,
+      group: 'Administration / Security / Antivirus / Scan limits',
+      control: 'vt-max-size',
+      reveal: ['Scan limits'],
+      keywords: 'antivirus virustotal 650 size taille limite cache categories',
+    },
+    {
+      id: 'security.antivirus.requests',
+      title: 'Antivirus request limits',
+      route: routes.administration.security.antivirus.settings,
+      group: 'Administration / Security / Antivirus / Request limits',
+      control: 'vt-rpm',
+      reveal: ['Request limits'],
+      keywords: 'antivirus virustotal quota rate limit minute daily monthly',
     },
 
     {

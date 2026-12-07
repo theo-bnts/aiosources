@@ -17,6 +17,8 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/theo-bnts/aiosources/internal/inbound"
+	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -443,7 +445,9 @@ func (a *authentication) protect(next http.HandlerFunc) http.HandlerFunc {
 			writeError(w, http.StatusForbidden, "Invalid form session. Reload the page.")
 			return
 		}
-		next(w, r.WithContext(context.WithValue(r.Context(), sessionContextKey{}, value)))
+		ctx := context.WithValue(r.Context(), sessionContextKey{}, value)
+		ctx = outbound.WithActor(ctx, model.NetworkActor{Role: model.NetworkAudienceAdmin})
+		next(w, r.WithContext(ctx))
 	}
 }
 

@@ -177,30 +177,32 @@ export function SourceTorrentStats({
         </p>
       )}
       {pending && (
-        <div className="space-y-2 border-t pt-2.5 text-xs text-muted-foreground">
-          <ChartTooltip
-            disabled={!hasAwaitingShare}
-            interactive
-            content={
-              hasAwaitingShare ? (
-                <TooltipMetric
-                  color={chartColors.warning}
-                  label="Awaiting import completion"
-                  value={number(pending.torrents)}
-                  share={percentage(pending.torrents, totals!.awaiting_import)}
-                  detail={`of ${number(totals!.awaiting_import)} awaiting across all sources`}
-                />
-              ) : null
-            }
-          >
-            <Link
-              className="data-link tabular-nums"
-              to={runDetailPath(pending.run_id, remote)}
-              state={listState}
+        <div className="space-y-2 border-t pt-3 text-xs text-muted-foreground">
+          <p>
+            <ChartTooltip
+              disabled={!hasAwaitingShare}
+              interactive
+              content={
+                hasAwaitingShare ? (
+                  <TooltipMetric
+                    color={chartColors.warning}
+                    label="Awaiting import completion"
+                    value={number(pending.torrents)}
+                    share={percentage(pending.torrents, totals!.awaiting_import)}
+                    detail={`of ${number(totals!.awaiting_import)} awaiting across all sources`}
+                  />
+                ) : null
+              }
             >
-              {number(pending.torrents)} awaiting import completion
-            </Link>
-          </ChartTooltip>
+              <Link
+                className="data-link tabular-nums"
+                to={runDetailPath(pending.run_id, remote)}
+                state={listState}
+              >
+                {number(pending.torrents)} awaiting import completion
+              </Link>
+            </ChartTooltip>
+          </p>
           {pending.torrents > 0 && (
             <SegmentedBar
               tooltipSide="bottom"
@@ -226,73 +228,65 @@ export function SourceTorrentStats({
               ]}
             />
           )}
-          <dl className="flex flex-wrap gap-x-4 gap-y-1">
-            <div
-              className={cn(
-                'inline-flex items-center gap-1.5 transition-opacity duration-200',
-                activePending !== null && activePending !== 'new' && 'opacity-40',
-              )}
-              onPointerEnter={(event) => {
-                if (event.pointerType === 'mouse' && pending.new > 0) setActivePending('new')
-              }}
-              onPointerLeave={(event) => {
-                if (event.pointerType === 'mouse') setActivePending(null)
-              }}
-            >
-              <LegendDot color={chartColors.positive} size="xs" />
-              <dt className="inline">New records: </dt>
-              <dd className="inline tabular-nums text-foreground">
-                <ChartTooltip
-                  disabled={pending.torrents <= 0}
-                  onTouchOpenChange={(open) => setActivePending(open ? 'new' : null)}
-                  content={
-                    <TooltipMetric
-                      color={chartColors.positive}
-                      label="New records"
-                      value={number(pending.new)}
-                      share={percentage(pending.new, pending.torrents)}
-                      detail={`of ${number(pending.torrents)} awaiting`}
-                    />
+          <div
+            className="flex flex-wrap items-center gap-x-4 gap-y-1"
+            onPointerLeave={(event) => {
+              if (event.pointerType === 'mouse') setActivePending(null)
+            }}
+          >
+            {(
+              [
+                {
+                  id: 'new',
+                  label: 'New records',
+                  value: pending.new,
+                  color: chartColors.positive,
+                },
+                {
+                  id: 'updates',
+                  label: 'Updates',
+                  value: pending.updates,
+                  color: chartColors.info,
+                },
+              ] as const
+            ).map((entry) => (
+              <ChartTooltip
+                key={entry.id}
+                side="bottom"
+                disabled={pending.torrents <= 0}
+                onTouchOpenChange={(open) => setActivePending(open ? entry.id : null)}
+                content={
+                  <TooltipMetric
+                    color={entry.color}
+                    label={entry.label}
+                    value={number(entry.value)}
+                    share={percentage(entry.value, pending.torrents)}
+                    detail={`of ${number(pending.torrents)} awaiting`}
+                  />
+                }
+              >
+                <span
+                  tabIndex={pending.torrents > 0 ? 0 : undefined}
+                  role="img"
+                  aria-label={
+                    pending.torrents > 0
+                      ? `${entry.label}: ${number(entry.value)} (${percentage(entry.value, pending.torrents)})`
+                      : entry.label
                   }
+                  className={cn(
+                    'inline-flex cursor-default items-center gap-1.5 rounded-sm outline-none transition-opacity duration-200 focus-visible:ring-2 focus-visible:ring-ring',
+                    activePending !== null && activePending !== entry.id && 'opacity-40',
+                  )}
+                  onPointerEnter={(event) => {
+                    if (event.pointerType === 'mouse' && entry.value > 0) setActivePending(entry.id)
+                  }}
                 >
-                  <span className="cursor-default">{number(pending.new)}</span>
-                </ChartTooltip>
-              </dd>
-            </div>
-            <div
-              className={cn(
-                'inline-flex items-center gap-1.5 transition-opacity duration-200',
-                activePending !== null && activePending !== 'updates' && 'opacity-40',
-              )}
-              onPointerEnter={(event) => {
-                if (event.pointerType === 'mouse' && pending.updates > 0)
-                  setActivePending('updates')
-              }}
-              onPointerLeave={(event) => {
-                if (event.pointerType === 'mouse') setActivePending(null)
-              }}
-            >
-              <LegendDot color={chartColors.info} size="xs" />
-              <dt className="inline">Updates: </dt>
-              <dd className="inline tabular-nums text-foreground">
-                <ChartTooltip
-                  disabled={pending.torrents <= 0}
-                  onTouchOpenChange={(open) => setActivePending(open ? 'updates' : null)}
-                  content={
-                    <TooltipMetric
-                      color={chartColors.info}
-                      label="Updates"
-                      value={number(pending.updates)}
-                      share={percentage(pending.updates, pending.torrents)}
-                      detail={`of ${number(pending.torrents)} awaiting`}
-                    />
-                  }
-                >
-                  <span className="cursor-default">{number(pending.updates)}</span>
-                </ChartTooltip>
-              </dd>
-            </div>
-          </dl>
+                  <LegendDot color={entry.color} size="xs" />
+                  <span>{entry.label}</span>
+                </span>
+              </ChartTooltip>
+            ))}
+          </div>
         </div>
       )}
     </div>

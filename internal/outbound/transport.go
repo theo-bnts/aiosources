@@ -21,6 +21,7 @@ var ErrSettings = errors.New("Network settings could not be loaded")
 type DialFunc func(context.Context, string, string) (net.Conn, error)
 type dialKey struct{}
 type targetKey struct{}
+type actorKey struct{}
 
 // Dial preserves caller-owned address checks: protected callers resolve and pin
 // their destination before invoking it. The proxy receives that validated IP.
@@ -33,6 +34,17 @@ func Dial(ctx context.Context, network, address string, direct DialFunc) (net.Co
 
 func WithTarget(ctx context.Context, target string) context.Context {
 	return context.WithValue(ctx, targetKey{}, target)
+}
+
+func WithActor(ctx context.Context, actor model.NetworkActor) context.Context {
+	return context.WithValue(ctx, actorKey{}, actor)
+}
+
+func ActorFrom(ctx context.Context) model.NetworkActor {
+	if actor, ok := ctx.Value(actorKey{}).(model.NetworkActor); ok {
+		return actor
+	}
+	return model.NetworkActor{}
 }
 
 func HTTPTransport() *http.Transport {
@@ -89,7 +101,10 @@ func (t *Transport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if value, ok := ctx.Value(targetKey{}).(string); ok && value != "" {
 		target = value
 	}
-	route := settings.Route(target)
+	route := settings.RouteFor(ActorFrom(ctx), target)
+	if route == model.NetworkClientDirect {
+		return nil, ErrUnavailable
+	}
 	var selected DialFunc
 	var relay *url.URL
 	var relayPassword string

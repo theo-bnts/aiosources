@@ -5,6 +5,8 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, queryClient } from '@/lib/api'
 import type { TrustedUser } from '@/lib/trusted-users'
 import { trustedPermissionControls } from '@/lib/trusted-users'
+import { useSaveVirusTotal, useVirusTotalSettings } from '@/lib/virustotal-settings'
+import type { VirusTotalSettings } from '@/lib/virustotal-types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -22,6 +24,7 @@ import { PageActions } from '@/components/page-actions'
 import { AccessPermissions } from '@/components/access-permissions'
 import { CredentialPolicyControls } from '@/components/credential-policy-controls'
 import { clearPublicCredentials, useRequestController } from '@/components/public-connection-fields'
+import { PublicAccessCard } from '@/components/public-access-settings'
 import { PublicCatalogSettings } from '@/components/public-catalog-settings'
 import { SettingsSections } from '@/components/settings-sections'
 
@@ -42,11 +45,36 @@ const emptyUser: TrustedUser = {
   use_instance_announces: true,
 }
 
+function isTrustedUserAntivirusAllowed(
+  userID: string,
+  settings: VirusTotalSettings | undefined,
+): boolean {
+  if (!settings) return false
+  const override = userID ? settings.user_overrides[userID] : undefined
+  if (override === 'allow') return true
+  if (override === 'deny') return false
+  return settings.allow_trusted
+}
+
+function summarizeUserPermissions(user: TrustedUser, allowAntivirus: boolean): string {
+  const names = trustedPermissionControls
+    .filter(([key]) => user[key])
+    .map(([, label]) =>
+      label
+        .replace(/^Allow /, '')
+        .replace(/ connections$/, '')
+        .replace(/^./, (value) => value.toUpperCase()),
+    )
+  if (allowAntivirus) names.push('Antivirus')
+  return names.join(' · ') || 'No features enabled'
+}
+
 export default function TrustedUsersPage() {
   const query = useQuery({
     queryKey: ['trusted-users'],
     queryFn: ({ signal }) => api<{ items: TrustedUser[] }>('/trusted-users', { signal }),
   })
+  const vtQuery = useVirusTotalSettings()
   const [editing, setEditing] = useState<TrustedUser | null>(null)
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['trusted-users'] })
   const toggle = useMutation({
@@ -65,13 +93,14 @@ export default function TrustedUsersPage() {
           Add user
         </Button>
       </PageActions>
+      <PublicAccessCard />
       <ErrorNotice error={toggle.error} scope="action" />
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
       {query.isPending ? (
         <Loading label="Loading trusted users" />
       ) : (
         <>
-          <ResultCount total={query.data?.items.length ?? 0} label="users" />
+          <ResultCount total={query.data?.items.length ?? 0} label="trusted users" />
           {!query.data?.items.length ? (
             <Empty
               title="No trusted users"
@@ -79,55 +108,51 @@ export default function TrustedUsersPage() {
             />
           ) : (
             <div className="grid items-stretch gap-4 xl:grid-cols-2">
-              {query.data.items.map((user) => (
-                <section className="section-card" key={user.id}>
-                  <div className="flex min-w-0 items-center justify-between gap-4">
-                    <h2 className="section-title min-w-0 break-all">{user.email}</h2>
-                    <Switch
-                      aria-label={`Enable ${user.email}`}
-                      checked={user.enabled}
-                      disabled={toggle.isPending}
-                      onCheckedChange={(enabled) => toggle.mutate({ user, enabled })}
-                    />
-                  </div>
-                  <p className="help">
-                    {trustedPermissionControls
-                      .filter(([key]) => user[key])
-                      .map(([, label]) =>
-                        label
-                          .replace(/^Allow /, '')
-                          .replace(/ connections$/, '')
-                          .replace(/^./, (value) => value.toUpperCase()),
-                      )
-                      .join(' · ') || 'No features enabled'}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" onClick={() => setEditing(user)}>
-                      <PencilSimpleIcon aria-hidden="true" />
-                      Edit
-                    </Button>
-                    <ConfirmAction
-                      title="Delete trusted user?"
-                      description="This permanently deletes the account and revokes its sessions and connection links. Instance credentials and catalog data are retained."
-                      label="Delete user"
-                      variant="destructive"
-                      action={async () => {
-                        await api(`/trusted-users/${encodeURIComponent(user.id)}`, {
-                          method: 'DELETE',
-                          body: JSON.stringify({ revision: user.revision }),
-                        })
-                        await refresh()
-                      }}
-                      trigger={
-                        <Button variant="destructive">
-                          <TrashIcon aria-hidden="true" />
-                          Delete
-                        </Button>
-                      }
-                    />
-                  </div>
-                </section>
-              ))}
+              {query.data.items.map((user) => {
+                const allowAntivirus = isTrustedUserAntivirusAllowed(
+                  user.id,
+                  vtQuery.data?.settings,
+                )
+                return (
+                  <section className="section-card" key={user.id}>
+                    <div className="flex min-w-0 items-center justify-between gap-4">
+                      <h2 className="section-title min-w-0 break-all">{user.email}</h2>
+                      <Switch
+                        aria-label={`Enable ${user.email}`}
+                        checked={user.enabled}
+                        disabled={toggle.isPending}
+                        onCheckedChange={(enabled) => toggle.mutate({ user, enabled })}
+                      />
+                    </div>
+                    <p className="help">{summarizeUserPermissions(user, allowAntivirus)}</p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="outline" onClick={() => setEditing(user)}>
+                        <PencilSimpleIcon aria-hidden="true" />
+                        Edit
+                      </Button>
+                      <ConfirmAction
+                        title="Delete trusted user?"
+                        description="This permanently deletes the account and revokes its sessions and connection links. Instance credentials and catalog data are retained."
+                        label="Delete user"
+                        variant="destructive"
+                        action={async () => {
+                          await api(`/trusted-users/${encodeURIComponent(user.id)}`, {
+                            method: 'DELETE',
+                            body: JSON.stringify({ revision: user.revision }),
+                          })
+                          await refresh()
+                        }}
+                        trigger={
+                          <Button variant="destructive">
+                            <TrashIcon aria-hidden="true" />
+                            Delete
+                          </Button>
+                        }
+                      />
+                    </div>
+                  </section>
+                )
+              })}
             </div>
           )}
         </>
@@ -161,9 +186,19 @@ function UserEditor({
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>()
   const request = useRequestController()
-  const dirty =
-    !original.id || password !== '' || JSON.stringify(value) !== JSON.stringify(original)
-  const changed = password !== '' || JSON.stringify(value) !== JSON.stringify(original)
+  const vtQuery = useVirusTotalSettings()
+  const saveVT = useSaveVirusTotal()
+  const vtSettings = vtQuery.data?.settings
+  const savedAntivirus = isTrustedUserAntivirusAllowed(original.id, vtSettings)
+  const [antivirusDraft, setAntivirusDraft] = useState<boolean | null>(null)
+  const currentAntivirus = antivirusDraft ?? savedAntivirus
+
+  const coreChanged = password !== '' || JSON.stringify(value) !== JSON.stringify(original)
+  const vtChanged = Boolean(
+    vtSettings && antivirusDraft !== null && antivirusDraft !== savedAntivirus,
+  )
+  const dirty = !original.id || coreChanged || vtChanged
+  const changed = coreChanged || vtChanged
   async function save(formElement: HTMLFormElement) {
     if (pending) return
     const form = new FormData(formElement)
@@ -175,27 +210,40 @@ function UserEditor({
       // Native form values support password managers. Credentials never enter
       // the query/mutation cache or browser storage.
       const proof = String(form.get('password') ?? '')
-      await api<TrustedUser>(
-        `/trusted-users${original.id ? '/' + encodeURIComponent(original.id) : ''}`,
-        {
-          method: original.id ? 'PUT' : 'POST',
-          signal: controller.signal,
-          body: JSON.stringify({
-            email: String(form.get('email') ?? ''),
-            enabled: value.enabled,
-            revision: value.revision,
-            trending_enabled: value.trending_enabled,
-            search_enabled: value.search_enabled,
-            alerts_enabled: value.alerts_enabled,
-            stremio_enabled: value.stremio_enabled,
-            torznab_enabled: value.torznab_enabled,
-            catalog_enabled: value.catalog_enabled,
-            use_instance_debrid: value.use_instance_debrid,
-            use_instance_announces: value.use_instance_announces,
-            ...(proof ? { password: proof } : {}),
-          }),
-        },
-      )
+      let savedUserID = original.id
+      if (!original.id || coreChanged) {
+        const result = await api<TrustedUser>(
+          `/trusted-users${original.id ? '/' + encodeURIComponent(original.id) : ''}`,
+          {
+            method: original.id ? 'PUT' : 'POST',
+            signal: controller.signal,
+            body: JSON.stringify({
+              email: String(form.get('email') ?? ''),
+              enabled: value.enabled,
+              revision: value.revision,
+              trending_enabled: value.trending_enabled,
+              search_enabled: value.search_enabled,
+              alerts_enabled: value.alerts_enabled,
+              stremio_enabled: value.stremio_enabled,
+              torznab_enabled: value.torznab_enabled,
+              catalog_enabled: value.catalog_enabled,
+              use_instance_debrid: value.use_instance_debrid,
+              use_instance_announces: value.use_instance_announces,
+              ...(proof ? { password: proof } : {}),
+            }),
+          },
+        )
+        savedUserID = result.id
+      }
+      if (vtChanged && vtSettings && savedUserID) {
+        const nextOverrides = { ...vtSettings.user_overrides }
+        if (currentAntivirus === vtSettings.allow_trusted) {
+          delete nextOverrides[savedUserID]
+        } else {
+          nextOverrides[savedUserID] = currentAntivirus ? 'allow' : 'deny'
+        }
+        await saveVT.mutateAsync({ ...vtSettings, user_overrides: nextOverrides })
+      }
       if (controller.signal.aborted) return
       await saved()
       close()
@@ -290,13 +338,22 @@ function UserEditor({
             </div>
             <Disclosure
               title="Permissions"
-              help="Accounts never have administration access. Saving changes revokes existing sessions and connection links; the user signs in again to create new links."
+              help="Accounts never have administration access. Saving account permission changes revokes existing sessions and connection links; antivirus scanning changes apply immediately."
             >
               <AccessPermissions
                 id="trusted"
                 value={value}
                 includeAlerts
                 onChange={(change) => setValue({ ...value, ...change })}
+                antivirus={
+                  vtSettings
+                    ? {
+                        checked: currentAntivirus,
+                        onChange: (checked) => setAntivirusDraft(checked),
+                        help: 'Offer optional antivirus scanning on server-relayed downloads using this instance’s configured provider and quota.',
+                      }
+                    : undefined
+                }
               />
             </Disclosure>
             <Disclosure title="Credentials">

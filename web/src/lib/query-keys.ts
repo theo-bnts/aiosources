@@ -45,6 +45,7 @@ export const QUERY_KEYS = {
   stremioRequests: ['stremio-requests'] as const,
   stremioRequest: (id: string) => ['stremio-request', id] as const,
   security: ['security'] as const,
+  virustotalSettings: ['virustotal-settings'] as const,
   collectionSettings: ['collection-settings'] as const,
   networkSettings: ['network-settings'] as const,
   networkIncomingStatus: ['network-incoming-status'] as const,
@@ -101,6 +102,7 @@ export const ALL_DATA_QUERY_KEYS = [
   'stremio-requests',
   'stremio-request',
   'security',
+  'virustotal-settings',
   'collection-settings',
   'network-settings',
   'network-incoming-status',
@@ -173,11 +175,14 @@ const SECRET_LIVE_KEYS: readonly DataQueryKey[] = [
   'providers',
   'notification-channels',
   'aiosource',
+  'virustotal-settings',
 ]
 
 const SHARE_LIVE_KEYS: readonly DataQueryKey[] = ['shares', 'settings-search-entities']
 
 const PUBLIC_ACCESS_LIVE_KEYS: readonly DataQueryKey[] = ['public-access']
+
+const VIRUSTOTAL_LIVE_KEYS: readonly DataQueryKey[] = ['virustotal-settings']
 
 const LIVE_KEYS_BY_KIND: Record<string, readonly DataQueryKey[]> = {
   run: RUN_LIVE_KEYS,
@@ -187,6 +192,7 @@ const LIVE_KEYS_BY_KIND: Record<string, readonly DataQueryKey[]> = {
   secrets: SECRET_LIVE_KEYS,
   shares: SHARE_LIVE_KEYS,
   'public-access': PUBLIC_ACCESS_LIVE_KEYS,
+  virustotal: VIRUSTOTAL_LIVE_KEYS,
 }
 
 /**

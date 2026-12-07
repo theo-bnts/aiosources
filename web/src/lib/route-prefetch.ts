@@ -77,7 +77,6 @@ const networkModule = createModuleLoader(() => import('@/pages/network'))
 const incomingNetworkModule = createModuleLoader(() => import('@/pages/incoming-network'))
 const sharingModule = createModuleLoader(() => import('@/pages/sharing'))
 const remotesModule = createModuleLoader(() => import('@/pages/remotes'))
-const publicAccessModule = createModuleLoader(() => import('@/pages/public-access'))
 const trustedUsersModule = createModuleLoader(() => import('@/pages/trusted-users'))
 const torznabModule = createModuleLoader(() => import('@/pages/torznab'))
 const healthModule = createModuleLoader(() => import('@/pages/health'))
@@ -106,7 +105,6 @@ const routeLoaders: Record<RouteChunkKey, () => void> = {
   'incoming-network': incomingNetworkModule.preload,
   sharing: sharingModule.preload,
   remotes: remotesModule.preload,
-  'public-access': publicAccessModule.preload,
   'trusted-users': trustedUsersModule.preload,
   torznab: torznabModule.preload,
   health: healthModule.preload,
@@ -163,12 +161,19 @@ export const SharedCatalogStatisticsPage = preloadableComponent(
 )
 export const RemotesPage = preloadableComponent(remotesModule, 'default')
 export const RemoteStatisticsPage = preloadableComponent(remotesModule, 'RemoteStatisticsPage')
-export const PublicAccessPage = preloadableComponent(publicAccessModule, 'default')
 export const TrustedUsersPage = preloadableComponent(trustedUsersModule, 'default')
 export const TorznabPage = preloadableComponent(torznabModule, 'default')
 export const HealthPage = preloadableComponent(healthModule, 'HealthPage')
 export const StorageSettingsPage = preloadableComponent(healthModule, 'StorageSettingsPage')
 export const SecuritySecretsPage = preloadableComponent(securityModule, 'SecuritySecretsPage')
+export const SecurityAntivirusStatisticsPage = preloadableComponent(
+  securityModule,
+  'SecurityAntivirusStatisticsPage',
+)
+export const SecurityAntivirusSettingsPage = preloadableComponent(
+  securityModule,
+  'SecurityAntivirusSettingsPage',
+)
 export const SecurityLimitsPage = preloadableComponent(securityModule, 'SecurityLimitsPage')
 export const SecuritySessionsPage = preloadableComponent(securityModule, 'SecuritySessionsPage')
 export const AIOSourcePage = preloadableComponent(aiosourceModule, 'default')
