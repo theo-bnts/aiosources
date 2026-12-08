@@ -7,7 +7,6 @@ import {
   CircleNotchIcon,
   DownloadSimpleIcon,
   PlusIcon,
-  ShieldCheckIcon,
 } from '@phosphor-icons/react'
 import { api, ApiError, queryClient } from '@/lib/api'
 import { usePublicSearch, visitorAPI } from '@/lib/public-search'
@@ -295,11 +294,7 @@ export function DownloadAction({
               prepareBrowserDownload().start(ready.url!)
             }}
           >
-            {ready.scan?.allowed && ready.scan.available ? (
-              <ShieldCheckIcon aria-hidden="true" />
-            ) : (
-              <DownloadSimpleIcon aria-hidden="true" />
-            )}
+            <DownloadSimpleIcon aria-hidden="true" />
             Download file
           </Button>
         ) : (
