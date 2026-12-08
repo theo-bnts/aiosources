@@ -11,31 +11,38 @@ import {
 import { createPortal } from 'react-dom'
 import {
   ArrowClockwiseIcon,
+  ArrowDownLeftIcon,
   ArrowSquareOutIcon,
   CheckCircleIcon,
   CircleNotchIcon,
   DownloadSimpleIcon,
+  InfoIcon,
   ShieldCheckIcon,
   WarningCircleIcon,
   XIcon,
 } from '@phosphor-icons/react'
-import { api, ApiError } from '@/lib/api'
+import { api, ApiError, queryClient } from '@/lib/api'
 import { bytes, number, percentage, useDate } from '@/lib/format'
 import { useNotification } from '@/lib/notifications'
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useSessionExpired } from '@/lib/session-events'
 import { cn } from '@/lib/utils'
 import {
   buildVerdictSegments,
+  createScanPollLoop,
   isSafeVirusTotalURL,
   isScanActive,
   reportCautionNote,
   scanStatsSummary,
+  shouldShowScanPill,
   uploadProgressPercent,
   verdictPresentation,
+  type ScanPollLoop,
   type StartVirusTotalScanResponse,
   type VirusTotalEligibility,
   type VirusTotalReport,
   type VirusTotalScan,
+  type VirusTotalScanStatus,
 } from '@/lib/virustotal-types'
 import { chartColors } from '@/lib/charts'
 import {
@@ -55,6 +62,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { InfoTip } from '@/components/ui/info-tip'
 
 export type DownloadPromptOptions = {
   downloadURL: string
@@ -68,6 +76,7 @@ export type DownloadPromptOptions = {
 type TrackedScan = {
   scan: VirusTotalScan
   statusURL: string
+  sourceDownloadURL?: string
   dismissedPill?: boolean
 }
 
@@ -113,10 +122,10 @@ export function VerdictBarCard({
       ? CheckCircleIcon
       : report.verdict === 'malicious' || report.verdict === 'suspicious'
         ? WarningCircleIcon
-        : ShieldCheckIcon
+        : InfoIcon
   const iconClass =
     report.verdict === 'clean'
-      ? 'text-emerald-400'
+      ? 'text-emerald-300'
       : report.verdict === 'malicious'
         ? 'text-destructive'
         : report.verdict === 'suspicious'
@@ -124,7 +133,7 @@ export function VerdictBarCard({
           : 'text-muted-foreground'
 
   return (
-    <div className="space-y-3 rounded-xl bg-white/[0.035] p-4 ring-1 ring-inset ring-white/[0.08]">
+    <div className="space-y-3 rounded-2xl bg-white/[0.04] p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Icon aria-hidden="true" className={`size-5 shrink-0 ${iconClass}`} />
@@ -132,10 +141,7 @@ export function VerdictBarCard({
         </div>
         <div className="flex items-center gap-2">
           {report.cached && (
-            <span
-              className="text-[11px] text-muted-foreground"
-              title={formatDate(report.scanned_at)}
-            >
+            <span className="text-xs text-muted-foreground" title={formatDate(report.scanned_at)}>
               Cached
             </span>
           )}
@@ -168,7 +174,7 @@ export function VerdictBarCard({
               onActiveChange={setActiveSegment}
             />
             <div
-              className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground"
+              className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground"
               onPointerLeave={(event) => {
                 if (event.pointerType === 'mouse') setActiveSegment(null)
               }}
@@ -210,7 +216,7 @@ export function VerdictBarCard({
         )}
       </div>
 
-      {caution && <p className="text-[11px] leading-4 text-muted-foreground">{caution}</p>}
+      {caution && <p className="help">{caution}</p>}
 
       {compact && safeLink && (
         <div className="flex justify-end pt-0.5">
@@ -218,15 +224,80 @@ export function VerdictBarCard({
             href={safeLink}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-[11px] text-muted-foreground/80 underline-offset-4 transition-colors hover:text-foreground hover:underline"
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
           >
             VirusTotal report
-            <ArrowSquareOutIcon aria-hidden="true" className="size-3" />
+            <ArrowSquareOutIcon aria-hidden="true" className="size-3.5 shrink-0" />
           </a>
         </div>
       )}
     </div>
   )
+}
+
+function scanPillPresentation(scan: VirusTotalScan): {
+  Icon: typeof CircleNotchIcon
+  iconClass: string
+  detail: string
+  detailClass: string
+} {
+  if (isScanActive(scan.status)) {
+    const detail =
+      scan.status === 'uploading' && (scan.file_size ?? 0) > 0
+        ? `${uploadProgressPercent(scan)}%`
+        : scan.status === 'uploading'
+          ? 'Uploading…'
+          : scan.status === 'analyzing'
+            ? 'Analyzing…'
+            : scan.status === 'queued'
+              ? 'Queued…'
+              : 'Starting…'
+    return {
+      Icon: CircleNotchIcon,
+      iconClass: 'text-primary motion-safe:animate-spin',
+      detail,
+      detailClass: 'font-mono text-muted-foreground',
+    }
+  }
+  if (scan.status === 'completed' && scan.report) {
+    const label = verdictPresentation(scan.report.verdict).label
+    if (scan.report.verdict === 'clean') {
+      return {
+        Icon: CheckCircleIcon,
+        iconClass: 'text-emerald-300',
+        detail: label,
+        detailClass: 'font-medium text-emerald-300',
+      }
+    }
+    if (scan.report.verdict === 'malicious') {
+      return {
+        Icon: WarningCircleIcon,
+        iconClass: 'text-destructive',
+        detail: label,
+        detailClass: 'font-medium text-destructive',
+      }
+    }
+    if (scan.report.verdict === 'suspicious') {
+      return {
+        Icon: WarningCircleIcon,
+        iconClass: 'text-warning-foreground',
+        detail: label,
+        detailClass: 'font-medium text-warning-foreground',
+      }
+    }
+    return {
+      Icon: InfoIcon,
+      iconClass: 'text-muted-foreground',
+      detail: label,
+      detailClass: 'font-medium text-muted-foreground',
+    }
+  }
+  return {
+    Icon: WarningCircleIcon,
+    iconClass: 'text-warning-foreground',
+    detail: scan.status === 'failed' ? 'Failed' : 'Unavailable',
+    detailClass: 'font-medium text-warning-foreground',
+  }
 }
 
 export function FileScanProvider({ children }: { children: ReactNode }) {
@@ -237,7 +308,12 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
   const [startError, setStartError] = useState<string | null>(null)
   const [nowTick, setNowTick] = useState(() => Date.now())
 
+  const titleRef = useRef<HTMLHeadingElement>(null)
   const notifiedRef = useRef<Set<string>>(new Set())
+  const completedReportsRef = useRef<Map<string, VirusTotalReport>>(new Map())
+  const pollerRef = useRef<ScanPollLoop | null>(null)
+  const scansRef = useRef(scans)
+  scansRef.current = scans
   const modalRef = useRef<ActiveModal>(null)
   modalRef.current = modal
 
@@ -247,18 +323,87 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
     setStarting(false)
     setStartError(null)
     notifiedRef.current.clear()
+    completedReportsRef.current.clear()
   })
 
   const openScan = useCallback((scanID: string) => {
     setStartError(null)
     setModal({ kind: 'scan', scanID })
+    const existing = scansRef.current[scanID]
+    if (!existing) return
+    if (isScanActive(existing.scan.status)) {
+      pollerRef.current?.triggerNow()
+    } else if (!existing.dismissedPill) {
+      setScans((prev) => {
+        const current = prev[scanID]
+        if (!current || current.dismissedPill) return prev
+        return { ...prev, [scanID]: { ...current, dismissedPill: true } }
+      })
+    }
   }, [])
+
+  const notifyFinishedScan = useCallback(
+    (latest: VirusTotalScan) => {
+      if (isScanActive(latest.status) || notifiedRef.current.has(latest.id)) return
+      notifiedRef.current.add(latest.id)
+      const viewingThis = modalRef.current?.kind === 'scan' && modalRef.current.scanID === latest.id
+      if (viewingThis) return
+      const name = latest.filename || 'file'
+      if (latest.status === 'completed' && latest.report) {
+        const s = scanStatsSummary(latest.report.stats)
+        if (latest.report.verdict === 'malicious') {
+          notify({
+            message: `Antivirus: threats detected in ${name} (${s.flagged}/${s.scanned}). Avoid opening it.`,
+            danger: true,
+            duration: Infinity,
+            action: { label: 'View result', onClick: () => openScan(latest.id) },
+          })
+        } else if (latest.report.verdict === 'suspicious') {
+          notify({
+            message: `Antivirus: ${name} flagged suspicious (${s.flagged}/${s.scanned}).`,
+            warning: true,
+            duration: 15_000,
+            action: { label: 'View result', onClick: () => openScan(latest.id) },
+          })
+        } else if (latest.report.verdict === 'clean') {
+          notify({
+            message: `Antivirus: ${name} is clean (${s.flagged}/${s.scanned} detections).`,
+            duration: 9_000,
+            action: { label: 'View', onClick: () => openScan(latest.id) },
+          })
+        } else {
+          notify({
+            message: `Antivirus scan finished for ${name} (inconclusive).`,
+            warning: true,
+            duration: 10_000,
+            action: { label: 'View', onClick: () => openScan(latest.id) },
+          })
+        }
+      } else if (latest.status === 'unavailable' || latest.status === 'failed') {
+        const verb = latest.status === 'failed' ? 'failed' : 'skipped'
+        notify({
+          message: `Antivirus scan ${verb} for ${name}: ${latest.message || 'Scan could not complete.'}`,
+          warning: true,
+          duration: 10_000,
+          action: { label: 'Details', onClick: () => openScan(latest.id) },
+        })
+      }
+    },
+    [notify, openScan],
+  )
 
   const promptDownload = useCallback((options: DownloadPromptOptions) => {
     setStartError(null)
     setStarting(false)
-    setNowTick(Date.now())
-    setModal({ kind: 'confirm', options, openedAt: Date.now() })
+    const now = Date.now()
+    setNowTick(now)
+    const remembered = completedReportsRef.current.get(options.downloadURL)
+    const cached = options.scan.cached_report
+    const nextOptions =
+      remembered && (!cached || remembered.scanned_at > cached.scanned_at)
+        ? { ...options, scan: { ...options.scan, cached_report: remembered } }
+        : options
+    setModal({ kind: 'confirm', options: nextOptions, openedAt: now })
   }, [])
 
   // Live countdown for temporary per-minute rate limit in the confirm dialog.
@@ -273,82 +418,53 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(timer)
   }, [needsCountdown])
 
-  // Poll all active scans even when the modal is closed or user switches pages.
-  const activeEntries = useMemo(
-    () => Object.values(scans).filter((entry) => isScanActive(entry.scan.status)),
+  // Continuously poll all active scans until completion, even when minimized or switching pages.
+  const activeIDs = useMemo(
+    () =>
+      Object.values(scans)
+        .filter((entry) => isScanActive(entry.scan.status))
+        .map((entry) => entry.scan.id)
+        .sort()
+        .join('|'),
     [scans],
   )
-  const fastPoll = activeEntries.some(
-    (entry) => entry.scan.status === 'pending' || entry.scan.status === 'uploading',
-  )
-  const activeKey = activeEntries.map((entry) => `${entry.scan.id}:${entry.scan.status}`).join('|')
 
   useEffect(() => {
-    if (!activeEntries.length) return
+    if (!activeIDs) {
+      pollerRef.current = null
+      return
+    }
     let cancelled = false
-    const intervalMs = fastPoll ? 1100 : 3500
-    const poll = async () => {
-      await Promise.all(
-        activeEntries.map(async (entry) => {
-          try {
-            const latest = await api<VirusTotalScan>(toRelativeAPIPath(entry.statusURL), {
-              cache: 'no-store',
-            })
-            if (cancelled) return
-            setScans((prev) => {
-              const existing = prev[entry.scan.id]
-              if (!existing) return prev
-              return { ...prev, [entry.scan.id]: { ...existing, scan: latest } }
-            })
-            if (!isScanActive(latest.status) && !notifiedRef.current.has(latest.id)) {
-              notifiedRef.current.add(latest.id)
+    const poller = createScanPollLoop({
+      getStatuses: () => Object.values(scansRef.current).map((entry) => entry.scan.status),
+      pollOnce: async () => {
+        const snapshot = Object.values(scansRef.current).filter((entry) =>
+          isScanActive(entry.scan.status),
+        )
+        const latestStatuses = new Map<string, VirusTotalScanStatus>()
+        let refreshAdminStats = false
+        await Promise.all(
+          snapshot.map(async (entry) => {
+            try {
+              const latest = await api<VirusTotalScan>(toRelativeAPIPath(entry.statusURL), {
+                cache: 'no-store',
+              })
+              if (cancelled) return
+              latestStatuses.set(entry.scan.id, latest.status)
+              if (
+                entry.statusURL.startsWith('/api/security/') &&
+                (entry.scan.status !== latest.status || !isScanActive(latest.status))
+              ) {
+                refreshAdminStats = true
+              }
+              if (latest.status === 'completed' && latest.report && entry.sourceDownloadURL) {
+                completedReportsRef.current.set(entry.sourceDownloadURL, {
+                  ...latest.report,
+                  cached: true,
+                })
+              }
               const viewingThis =
                 modalRef.current?.kind === 'scan' && modalRef.current.scanID === latest.id
-              if (!viewingThis) {
-                const name = latest.filename || 'file'
-                if (latest.status === 'completed' && latest.report) {
-                  const s = scanStatsSummary(latest.report.stats)
-                  if (latest.report.verdict === 'malicious') {
-                    notify({
-                      message: `Antivirus: threats detected in ${name} (${s.flagged}/${s.scanned}). Avoid opening it.`,
-                      danger: true,
-                      duration: Infinity,
-                      action: { label: 'View result', onClick: () => openScan(latest.id) },
-                    })
-                  } else if (latest.report.verdict === 'suspicious') {
-                    notify({
-                      message: `Antivirus: ${name} flagged suspicious (${s.flagged}/${s.scanned}).`,
-                      warning: true,
-                      duration: 15_000,
-                      action: { label: 'View result', onClick: () => openScan(latest.id) },
-                    })
-                  } else if (latest.report.verdict === 'clean') {
-                    notify({
-                      message: `Antivirus: ${name} is clean (${s.flagged}/${s.scanned} detections).`,
-                      duration: 9_000,
-                      action: { label: 'View', onClick: () => openScan(latest.id) },
-                    })
-                  } else {
-                    notify({
-                      message: `Antivirus scan finished for ${name} (inconclusive).`,
-                      warning: true,
-                      duration: 10_000,
-                      action: { label: 'View', onClick: () => openScan(latest.id) },
-                    })
-                  }
-                } else if (latest.status === 'unavailable' || latest.status === 'failed') {
-                  notify({
-                    message: `Antivirus scan skipped for ${name}: ${latest.message || 'Scan could not complete.'}`,
-                    warning: true,
-                    duration: 10_000,
-                    action: { label: 'Details', onClick: () => openScan(latest.id) },
-                  })
-                }
-              }
-            }
-          } catch (error) {
-            if (cancelled) return
-            if (error instanceof ApiError && error.status === 404) {
               setScans((prev) => {
                 const existing = prev[entry.scan.id]
                 if (!existing) return prev
@@ -356,26 +472,72 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                   ...prev,
                   [entry.scan.id]: {
                     ...existing,
-                    scan: {
-                      ...existing.scan,
-                      status: 'failed',
-                      message: 'Scan status expired on the server.',
-                      completed_at: new Date().toISOString(),
-                    },
+                    scan: latest,
+                    dismissedPill:
+                      existing.dismissedPill || (viewingThis && !isScanActive(latest.status)),
                   },
                 }
               })
+              if (!isScanActive(latest.status)) {
+                notifyFinishedScan(latest)
+              }
+            } catch (error) {
+              if (cancelled) return
+              if (error instanceof ApiError && error.status === 404) {
+                latestStatuses.set(entry.scan.id, 'failed')
+                const expired: VirusTotalScan = {
+                  ...entry.scan,
+                  status: 'failed',
+                  message: 'Scan status expired on the server.',
+                  completed_at: new Date().toISOString(),
+                }
+                const viewingThis =
+                  modalRef.current?.kind === 'scan' && modalRef.current.scanID === entry.scan.id
+                setScans((prev) => {
+                  const existing = prev[entry.scan.id]
+                  if (!existing) return prev
+                  return {
+                    ...prev,
+                    [entry.scan.id]: {
+                      ...existing,
+                      scan: expired,
+                      dismissedPill: existing.dismissedPill || viewingThis,
+                    },
+                  }
+                })
+                notifyFinishedScan(expired)
+              } else {
+                latestStatuses.set(entry.scan.id, entry.scan.status)
+              }
             }
-          }
-        }),
-      )
+          }),
+        )
+        if (!cancelled && refreshAdminStats) {
+          void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.virustotalSettings })
+        }
+        return Object.values(scansRef.current).map(
+          (entry) => latestStatuses.get(entry.scan.id) ?? entry.scan.status,
+        )
+      },
+      setTimer: (fn, ms) => window.setTimeout(fn, ms),
+      clearTimer: (handle) => window.clearTimeout(handle),
+    })
+    pollerRef.current = poller
+    poller.schedule()
+
+    const handleResume = () => {
+      if (document.visibilityState === 'visible') poller.triggerNow()
     }
-    const timer = window.setTimeout(() => void poll(), intervalMs)
+    document.addEventListener('visibilitychange', handleResume)
+    window.addEventListener('focus', handleResume)
     return () => {
       cancelled = true
-      window.clearTimeout(timer)
+      poller.stop()
+      if (pollerRef.current === poller) pollerRef.current = null
+      document.removeEventListener('visibilitychange', handleResume)
+      window.removeEventListener('focus', handleResume)
     }
-  }, [activeKey, fastPoll, notify, openScan]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeIDs, notifyFinishedScan])
 
   const handleDownloadOnly = (options: DownloadPromptOptions) => {
     const started = options.onStartDownload(options.downloadURL, {
@@ -399,12 +561,19 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
         method: 'POST',
         body: JSON.stringify({ force_rescan: forceRescan }),
       })
+      if (result.scan.status === 'completed' && result.scan.report) {
+        completedReportsRef.current.set(options.downloadURL, {
+          ...result.scan.report,
+          cached: true,
+        })
+      }
       setScans((prev) => ({
         ...prev,
         [result.scan.id]: {
           scan: result.scan,
           statusURL: result.status_url,
-          dismissedPill: false,
+          sourceDownloadURL: options.downloadURL,
+          dismissedPill: !isScanActive(result.scan.status),
         },
       }))
       const started = options.onStartDownload(result.download_url, { direct: false })
@@ -423,19 +592,17 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
   }
 
   const activeModalScan = modal?.kind === 'scan' ? scans[modal.scanID]?.scan : undefined
+  const showDialog = modal?.kind === 'confirm' || Boolean(activeModalScan)
 
-  // Show a compact floating pill only for active scans when their dialog is minimized.
-  const floatingScans = useMemo(
-    () =>
-      Object.values(scans)
-        .filter((entry) => {
-          if (entry.dismissedPill) return false
-          if (modal?.kind === 'scan' && modal.scanID === entry.scan.id) return false
-          return isScanActive(entry.scan.status)
-        })
-        .sort((a, b) => b.scan.started_at.localeCompare(a.scan.started_at)),
-    [scans, modal],
-  )
+  // Keep a compact floating pill for minimized active scans and background results until viewed or dismissed.
+  const floatingScans = useMemo(() => {
+    const modalScanID = modal?.kind === 'scan' ? modal.scanID : undefined
+    return Object.values(scans)
+      .filter((entry) =>
+        shouldShowScanPill(entry.scan, { dismissed: entry.dismissedPill, modalScanID }),
+      )
+      .sort((a, b) => b.scan.started_at.localeCompare(a.scan.started_at))
+  }, [scans, modal])
 
   const value = useMemo<FileScanContextValue>(
     () => ({ promptDownload, openScan }),
@@ -455,6 +622,27 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
     (modal.options.scan.available ||
       (modal.options.scan.code === 'rate_limited' && confirmRemainingWait === 0))
 
+  const confirmTitle =
+    modal?.kind === 'confirm'
+      ? modal.options.scan.cached_report
+        ? 'Antivirus check available'
+        : confirmCanScan
+          ? 'Scan with antivirus?'
+          : 'Download file'
+      : ''
+
+  const scanTitle = activeModalScan
+    ? isScanActive(activeModalScan.status)
+      ? 'Scanning while downloading'
+      : activeModalScan.status === 'completed'
+        ? 'Antivirus result'
+        : activeModalScan.status === 'canceled'
+          ? 'Scan canceled'
+          : activeModalScan.status === 'failed'
+            ? 'Scan failed'
+            : 'Scan unavailable'
+    : ''
+
   const safeModalReportURL =
     activeModalScan?.report && isSafeVirusTotalURL(activeModalScan.report.report_url)
       ? activeModalScan.report.report_url
@@ -464,7 +652,7 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
     <FileScanContext.Provider value={value}>
       {children}
 
-      {modal && (
+      {showDialog && modal && (
         <Dialog
           open
           onOpenChange={(open) => {
@@ -476,19 +664,24 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
           <DialogContent
             className="sm:max-w-md"
             showCloseButton={!starting}
-            aria-describedby={undefined}
+            onOpenAutoFocus={(event) => {
+              event.preventDefault()
+              titleRef.current?.focus({ preventScroll: true })
+            }}
           >
             {modal.kind === 'confirm' ? (
               <>
                 <DialogHeader>
-                  <DialogTitle className="flex items-center gap-2">
-                    <ShieldCheckIcon aria-hidden="true" className="size-5 text-primary" />
-                    {modal.options.scan.cached_report
-                      ? 'Antivirus check available'
-                      : confirmCanScan
-                        ? 'Scan with antivirus?'
-                        : 'Download file'}
-                  </DialogTitle>
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <DialogTitle ref={titleRef} tabIndex={-1} className="outline-none">
+                      {confirmTitle}
+                    </DialogTitle>
+                    {confirmCanScan && (
+                      <InfoTip label="Antivirus scanning">
+                        Uploaded files are shared with the VirusTotal community.
+                      </InfoTip>
+                    )}
+                  </div>
                   <DialogDescription className="break-words">
                     <span className="font-medium text-foreground">
                       {modal.options.filename || 'Download'}
@@ -505,16 +698,13 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                   )}
 
                   {confirmCanScan ? (
-                    <p className="text-sm leading-5 text-muted-foreground">
+                    <p className="text-sm leading-6 text-muted-foreground">
                       {modal.options.scan.cached_report
                         ? 'You can download immediately using this cached result, or rescan in parallel while downloading.'
-                        : 'Your download starts immediately while the file is streamed to VirusTotal in parallel.'}{' '}
-                      <span className="text-xs text-muted-foreground/80">
-                        Uploaded files are shared with the VirusTotal community.
-                      </span>
+                        : 'Your download starts immediately while the file is streamed to VirusTotal in parallel.'}
                     </p>
                   ) : (
-                    <p role="status" className="notice notice-warning text-xs leading-5">
+                    <p role="status" className="notice notice-warning notice-compact">
                       {modal.options.scan.code === 'rate_limited' && confirmRemainingWait > 0
                         ? `Antivirus per-minute limit reached. Scanning available again in ${confirmRemainingWait}s.`
                         : modal.options.scan.reason ||
@@ -523,17 +713,18 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                   )}
 
                   {startError && (
-                    <p role="alert" className="notice notice-danger text-xs leading-5">
+                    <p role="alert" className="notice notice-error notice-compact">
                       {startError}
                     </p>
                   )}
                 </div>
 
-                <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <DialogFooter>
                   {modal.options.scan.cached_report ? (
                     <>
                       {confirmCanScan && (
                         <Button
+                          type="button"
                           variant="outline"
                           disabled={starting}
                           onClick={() => void handleDownloadAndScan(modal.options, true)}
@@ -550,6 +741,7 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                         </Button>
                       )}
                       <Button
+                        type="button"
                         disabled={starting}
                         variant={
                           modal.options.scan.cached_report.verdict === 'malicious'
@@ -567,6 +759,7 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                   ) : confirmCanScan ? (
                     <>
                       <Button
+                        type="button"
                         variant="outline"
                         disabled={starting}
                         onClick={() => handleDownloadOnly(modal.options)}
@@ -575,6 +768,7 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                         Download only
                       </Button>
                       <Button
+                        type="button"
                         disabled={starting}
                         onClick={() => void handleDownloadAndScan(modal.options, false)}
                       >
@@ -590,15 +784,10 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                       </Button>
                     </>
                   ) : (
-                    <>
-                      <Button variant="ghost" onClick={() => setModal(null)}>
-                        Cancel
-                      </Button>
-                      <Button onClick={() => handleDownloadOnly(modal.options)}>
-                        <DownloadSimpleIcon aria-hidden="true" />
-                        Download file
-                      </Button>
-                    </>
+                    <Button type="button" onClick={() => handleDownloadOnly(modal.options)}>
+                      <DownloadSimpleIcon aria-hidden="true" />
+                      Download file
+                    </Button>
                   )}
                 </DialogFooter>
               </>
@@ -606,29 +795,8 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
               activeModalScan && (
                 <>
                   <DialogHeader>
-                    <DialogTitle className="flex items-center gap-2">
-                      {isScanActive(activeModalScan.status) ? (
-                        <CircleNotchIcon
-                          aria-hidden="true"
-                          className="size-5 text-primary motion-safe:animate-spin"
-                        />
-                      ) : activeModalScan.report?.verdict === 'clean' ? (
-                        <CheckCircleIcon aria-hidden="true" className="size-5 text-emerald-400" />
-                      ) : activeModalScan.report?.verdict === 'malicious' ? (
-                        <WarningCircleIcon aria-hidden="true" className="size-5 text-destructive" />
-                      ) : (
-                        <ShieldCheckIcon
-                          aria-hidden="true"
-                          className="size-5 text-warning-foreground"
-                        />
-                      )}
-                      {isScanActive(activeModalScan.status)
-                        ? 'Scanning while downloading'
-                        : activeModalScan.status === 'completed'
-                          ? 'Antivirus result'
-                          : activeModalScan.status === 'canceled'
-                            ? 'Scan canceled'
-                            : 'Scan unavailable'}
+                    <DialogTitle ref={titleRef} tabIndex={-1} className="outline-none">
+                      {scanTitle}
                     </DialogTitle>
                     <DialogDescription className="break-words">
                       <span className="font-medium text-foreground">
@@ -643,23 +811,29 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                   <div className="space-y-3">
                     {isScanActive(activeModalScan.status) ? (
                       <>
-                        <p className="text-sm leading-5 text-muted-foreground">
+                        <p className="text-sm leading-6 text-muted-foreground">
                           Your download has started. VirusTotal is scanning the file in parallel.
                         </p>
-                        <div className="space-y-2.5 rounded-xl bg-white/[0.035] p-4 ring-1 ring-inset ring-white/[0.08]">
+                        <div className="space-y-2.5 rounded-2xl bg-white/[0.04] p-4">
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-medium text-foreground">
-                              {activeModalScan.status === 'pending'
-                                ? 'Waiting for download stream…'
-                                : activeModalScan.status === 'uploading'
-                                  ? 'Streaming to VirusTotal…'
-                                  : activeModalScan.status === 'analyzing'
-                                    ? 'Scanning with antivirus engines…'
-                                    : 'Uploaded · queued on VirusTotal…'}
+                            <span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
+                              <CircleNotchIcon
+                                aria-hidden="true"
+                                className="size-4 shrink-0 text-primary motion-safe:animate-spin"
+                              />
+                              <span className="truncate">
+                                {activeModalScan.status === 'pending'
+                                  ? 'Waiting for download stream…'
+                                  : activeModalScan.status === 'uploading'
+                                    ? 'Streaming to VirusTotal…'
+                                    : activeModalScan.status === 'analyzing'
+                                      ? 'Scanning with antivirus engines…'
+                                      : 'Uploaded · queued on VirusTotal…'}
+                              </span>
                             </span>
                             {activeModalScan.status === 'uploading' &&
                               (activeModalScan.file_size ?? 0) > 0 && (
-                                <span className="font-mono tabular-nums text-muted-foreground">
+                                <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
                                   {uploadProgressPercent(activeModalScan)}%
                                 </span>
                               )}
@@ -684,13 +858,13 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                           )}
                           {activeModalScan.status === 'uploading' &&
                             (activeModalScan.file_size ?? 0) > 0 && (
-                              <p className="text-[11px] tabular-nums text-muted-foreground">
+                              <p className="text-xs tabular-nums text-muted-foreground">
                                 {bytes(activeModalScan.bytes_uploaded ?? 0)} /{' '}
                                 {bytes(activeModalScan.file_size ?? 0)}
                               </p>
                             )}
                         </div>
-                        <p className="text-xs text-muted-foreground">
+                        <p className="help">
                           You can close this popup — you’ll receive a notification when the result
                           is ready.
                         </p>
@@ -700,9 +874,10 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                     ) : (
                       <p
                         role="status"
-                        className={`notice text-xs leading-5 ${
-                          activeModalScan.status === 'canceled' ? 'notice-info' : 'notice-warning'
-                        }`}
+                        className={cn(
+                          'notice notice-compact',
+                          activeModalScan.status !== 'canceled' && 'notice-warning',
+                        )}
                       >
                         {activeModalScan.message ||
                           'Antivirus scanning could not finish. Your download was not blocked.'}
@@ -710,25 +885,36 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                     )}
                   </div>
 
-                  <DialogFooter className="flex-row items-center justify-between gap-2 sm:justify-between">
+                  <DialogFooter className="flex-row flex-wrap items-center justify-between gap-2 sm:justify-between">
                     <div>
                       {safeModalReportURL && (
                         <a
                           href={safeModalReportURL}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-xs text-muted-foreground/75 underline-offset-4 transition-colors hover:text-foreground hover:underline"
+                          className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
                         >
                           Full report
-                          <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
+                          <ArrowSquareOutIcon aria-hidden="true" className="size-3.5 shrink-0" />
                         </a>
                       )}
                     </div>
                     <Button
+                      type="button"
                       variant={isScanActive(activeModalScan.status) ? 'outline' : 'default'}
                       onClick={() => setModal(null)}
                     >
-                      {isScanActive(activeModalScan.status) ? 'Run in background' : 'Close'}
+                      {isScanActive(activeModalScan.status) ? (
+                        <>
+                          <ArrowDownLeftIcon aria-hidden="true" />
+                          Run in background
+                        </>
+                      ) : (
+                        <>
+                          <XIcon aria-hidden="true" />
+                          Close
+                        </>
+                      )}
                     </Button>
                   </DialogFooter>
                 </>
@@ -742,46 +928,42 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
         typeof document !== 'undefined' &&
         createPortal(
           <div
+            data-floating-scans
             aria-live="polite"
-            aria-label="Active antivirus scans"
-            className="fixed bottom-[calc(1rem+var(--safe-bottom))] left-[calc(1rem+var(--safe-left))] z-60 flex max-w-xs flex-col gap-2"
+            aria-label="Antivirus scans"
+            className="fixed bottom-[calc(1rem+var(--safe-bottom))] left-[calc(1rem+var(--safe-left))] z-(--layer-floating) flex max-w-[min(20rem,calc(100vw-2rem-var(--safe-left)-var(--safe-right)))] flex-col gap-2 lg:left-[calc(15rem+var(--shell-gap)+1rem+var(--safe-left))]"
           >
             {floatingScans.slice(0, 2).map((entry) => {
               const s = entry.scan
-              const detail =
-                s.status === 'uploading' && (s.file_size ?? 0) > 0
-                  ? `${uploadProgressPercent(s)}%`
-                  : s.status === 'analyzing'
-                    ? 'Analyzing…'
-                    : s.status === 'queued'
-                      ? 'Queued…'
-                      : 'Starting…'
+              const pill = scanPillPresentation(s)
+              const PillIcon = pill.Icon
               return (
                 <div
                   key={s.id}
-                  className="flex items-center gap-1 rounded-full bg-popover/95 py-1.5 pr-1.5 pl-3 text-xs text-card-foreground shadow-chrome ring-1 ring-white/[0.1] backdrop-blur-xl"
+                  className="flex min-w-0 items-center gap-1 rounded-full bg-chrome/94 py-1.5 pr-1.5 pl-3 text-xs text-card-foreground shadow-chrome backdrop-blur-xl"
                 >
                   <button
                     type="button"
                     onClick={() => openScan(s.id)}
-                    className="flex min-w-0 cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left outline-none hover:text-primary focus-visible:underline"
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left outline-none hover:text-primary focus-visible:underline"
                   >
-                    <CircleNotchIcon
+                    <PillIcon
                       aria-hidden="true"
-                      className="size-3.5 shrink-0 text-primary motion-safe:animate-spin"
+                      className={cn('size-3.5 shrink-0', pill.iconClass)}
                     />
-                    <span className="max-w-36 truncate font-medium">
+                    <span className="min-w-0 truncate font-medium">
                       {s.filename || 'Scanning file'}
                     </span>
-                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-                      {detail}
+                    <span className={cn('shrink-0 text-[11px] tabular-nums', pill.detailClass)}>
+                      {pill.detail}
                     </span>
                   </button>
                   <Button
+                    type="button"
                     size="icon-xs"
                     variant="ghost"
-                    className="min-h-0 size-7 rounded-full"
-                    aria-label={`Hide scan status for ${s.filename || 'file'}`}
+                    className="size-7 min-h-0 rounded-full text-muted-foreground hover:text-foreground"
+                    aria-label={`${isScanActive(s.status) ? 'Hide scan status' : 'Dismiss scan result'} for ${s.filename || 'file'}`}
                     onClick={() =>
                       setScans((prev) => {
                         const existing = prev[s.id]

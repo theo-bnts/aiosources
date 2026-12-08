@@ -125,6 +125,8 @@ export type StartVirusTotalScanResponse = {
 
 export const VIRUSTOTAL_MAX_MIB = 650
 export const VIRUSTOTAL_PARTIAL_COVERAGE_BYTES = 200 * 1024 * 1024
+export const SCAN_FAST_POLL_MS = 1100
+export const SCAN_SLOW_POLL_MS = 3500
 
 export const virusTotalCategoryOptions = [
   { value: 'software', label: 'Software' },
@@ -140,6 +142,97 @@ export function isScanActive(status: VirusTotalScanStatus): boolean {
   return (
     status === 'pending' || status === 'uploading' || status === 'queued' || status === 'analyzing'
   )
+}
+
+export function nextScanPollDelay(statuses: readonly VirusTotalScanStatus[]): number | null {
+  let hasActive = false
+  for (const status of statuses) {
+    if (status === 'pending' || status === 'uploading') return SCAN_FAST_POLL_MS
+    if (status === 'queued' || status === 'analyzing') hasActive = true
+  }
+  return hasActive ? SCAN_SLOW_POLL_MS : null
+}
+
+export function shouldShowScanPill(
+  scan: Pick<VirusTotalScan, 'id' | 'status'>,
+  options: { dismissed?: boolean; modalScanID?: string } = {},
+): boolean {
+  if (options.dismissed) return false
+  if (options.modalScanID === scan.id) return false
+  return scan.status !== 'canceled'
+}
+
+export type ScanPollLoop = {
+  schedule: (delayMs?: number) => void
+  triggerNow: () => void
+  stop: () => void
+}
+
+export function createScanPollLoop<TTimer = ReturnType<typeof setTimeout>>(options: {
+  getStatuses: () => readonly VirusTotalScanStatus[]
+  pollOnce: () => Promise<readonly VirusTotalScanStatus[]>
+  setTimer?: (fn: () => void, ms: number) => TTimer
+  clearTimer?: (handle: TTimer) => void
+}): ScanPollLoop {
+  const setTimer =
+    options.setTimer ?? ((fn: () => void, ms: number) => globalThis.setTimeout(fn, ms) as TTimer)
+  const clearTimer =
+    options.clearTimer ??
+    ((handle: TTimer) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>))
+  let stopped = false
+  let inFlight = false
+  let timer: TTimer | undefined
+
+  const clear = () => {
+    if (timer !== undefined) {
+      clearTimer(timer)
+      timer = undefined
+    }
+  }
+
+  const scheduleFor = (statuses: readonly VirusTotalScanStatus[], explicitDelay?: number) => {
+    if (stopped) return
+    const delay = explicitDelay ?? nextScanPollDelay(statuses)
+    if (delay === null) {
+      clear()
+      return
+    }
+    clear()
+    timer = setTimer(() => {
+      timer = undefined
+      void run()
+    }, delay)
+  }
+
+  const run = async () => {
+    if (stopped || inFlight) return
+    if (nextScanPollDelay(options.getStatuses()) === null) {
+      clear()
+      return
+    }
+    clear()
+    inFlight = true
+    let nextStatuses: readonly VirusTotalScanStatus[] | undefined
+    try {
+      nextStatuses = await options.pollOnce()
+    } catch {
+      /* Transient polling failures keep retrying on the next interval. */
+    } finally {
+      inFlight = false
+      if (!stopped) scheduleFor(nextStatuses ?? options.getStatuses())
+    }
+  }
+
+  return {
+    schedule: (delayMs?: number) => scheduleFor(options.getStatuses(), delayMs),
+    triggerNow: () => {
+      if (!stopped) void run()
+    },
+    stop: () => {
+      stopped = true
+      clear()
+    },
+  }
 }
 
 export function scanStatsSummary(stats: VirusTotalStats) {
