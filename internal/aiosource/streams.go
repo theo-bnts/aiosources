@@ -399,15 +399,24 @@ func (s *Service) playback(ctx context.Context, service, provider, sourceID, med
 	return s.playbackWithPolicy(ctx, service, provider, sourceID, mediaType, id, visitor, playbackPolicy{})
 }
 
+type preparedArchive struct {
+	Entries   []model.CatalogArchiveEntry
+	FileCount int
+	TotalSize int64
+	Native    bool
+}
+
 type playbackPolicy struct {
 	RawOccurrence string
 	SelectionFile string
+	AllFiles      bool
 	Account       string
 	CachedOnly    bool
 	Preferences   *model.StreamPreferences
 	Fingerprint   string
 	PreparationID string
 	PreparedID    *string
+	Archive       *preparedArchive
 }
 
 func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sourceID, mediaType, id string, visitor *PublicInstallation, policy playbackPolicy) (string, error) {
@@ -419,6 +428,7 @@ func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sou
 		r, err = Resource{Type: "torrent", Kind: "torrent", ID: id}, nil
 	}
 	r.File = policy.SelectionFile
+	r.AllFiles = policy.AllFiles
 	if err != nil {
 		return "", model.ErrInvalid
 	}
@@ -520,7 +530,7 @@ func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sou
 			if len(items) == 1 && items[0].Cached {
 				observed = items[0]
 				_, cachedOnly = SelectFile(observed.Files, r)
-				if (r.Type == "book" || r.Type == "torrent" || r.Type == "game" || r.Type == "software" || r.Type == "music") && r.File == "" && len(resourceDownloadFiles(observed.Files, r)) > 1 {
+				if isMultiFileResourceType(r.Type) && (r.File == "" || r.AllFiles) && len(resourceDownloadFiles(observed.Files, r)) > 1 {
 					cachedOnly = true
 				}
 				if !cachedOnly && len(observed.Files) > 0 {
@@ -549,9 +559,13 @@ func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sou
 		link, err = s.prepareProvider(life, service, key, rec, magnet, r, cachedOnly, policy, generation, visitor != nil)
 	} else if service == "torbox" {
 		var prepared string
-		link, prepared, err = s.Providers.tbPrepare(life, key, rec.Hash, magnet, r, cachedOnly, policy.PreparationID)
+		var arch preparedArchive
+		link, prepared, arch, err = s.Providers.tbPrepare(life, key, rec.Hash, magnet, r, cachedOnly, policy.PreparationID)
 		if policy.PreparedID != nil {
 			*policy.PreparedID = prepared
+		}
+		if err == nil && arch.Native && policy.Archive != nil {
+			*policy.Archive = arch
 		}
 		if providerFailureCode(err) == "not_cached" {
 			// This response describes provider-wide cache availability, unlike
@@ -625,6 +639,34 @@ func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sou
 				return err
 			}
 			stage = "file_selection"
+			if r.AllFiles && isMultiFileResourceType(r.Type) {
+				entries, total, err := selectArchiveEntries(files, r, true)
+				if err != nil {
+					return err
+				}
+				if len(entries) > 1 {
+					if policy.Archive != nil {
+						*policy.Archive = preparedArchive{
+							Entries:   entries,
+							FileCount: len(entries),
+							TotalSize: total,
+						}
+					}
+					if existing == nil {
+						_ = s.DB.SaveSharedAvailability(life, service, model.AIOAvailability{Hash: rec.Hash, Cached: true, CheckedAt: time.Now(), Files: files, Generation: generation})
+					}
+					return nil
+				}
+				if entries[0].Link == "" {
+					return ErrInvalidResponse
+				}
+				stage = "unlock"
+				link, err = s.Providers.ADUnlock(life, key, entries[0].Link)
+				if err == nil && existing == nil {
+					_ = s.DB.SaveSharedAvailability(life, service, model.AIOAvailability{Hash: rec.Hash, Cached: true, CheckedAt: time.Now(), Files: files, Generation: generation})
+				}
+				return err
+			}
 			file, ok := SelectFile(files, r)
 			if !ok {
 				return fileSelectionError(files, r)
@@ -649,8 +691,54 @@ func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sou
 		}
 	}
 	s.recordPlaybackFailure(service, err)
-	if visitor == nil && !errors.Is(err, ErrPending) && !errors.Is(err, context.Canceled) {
+	if visitor == nil && !errors.Is(err, ErrPending) && !errors.Is(err, ErrArchiveTooManyFiles) && !errors.Is(err, context.Canceled) {
 		s.observe(service, err)
 	}
 	return link, err
+}
+
+// AdminServiceKey resolves the administrator's current API key for a debrid
+// service and verifies it still matches the account that prepared a download.
+func (s *Service) AdminServiceKey(ctx context.Context, service, expectedAccount string) (string, error) {
+	if !model.IsDebridService(service) {
+		return "", model.ErrInvalid
+	}
+	config, err := s.DB.AIOConfigCached(ctx)
+	if err != nil {
+		return "", err
+	}
+	secret := config.DebridSecret(service)
+	if secret == "" {
+		return "", model.ErrConflict
+	}
+	key, err := s.key(ctx, secret)
+	if err != nil {
+		return "", err
+	}
+	if key == "" || (expectedAccount != "" && fingerprint(key) != expectedAccount) {
+		return "", model.ErrConflict
+	}
+	return key, nil
+}
+
+// UnlockArchiveEntry lazily unlocks a single provider file link while streaming
+// a multi-file archive so links stay fresh and preparation stays bounded.
+func (s *Service) UnlockArchiveEntry(ctx context.Context, service, key, link string) (string, error) {
+	if _, err := HTTPSLink(link); err != nil {
+		return "", err
+	}
+	unlockCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if s.ctx != nil {
+		stop := context.AfterFunc(s.ctx, cancel)
+		defer stop()
+	}
+	switch service {
+	case "alldebrid":
+		return s.Providers.ADUnlock(unlockCtx, key, link)
+	case "realdebrid":
+		return s.Providers.RDUnlock(unlockCtx, key, link)
+	default:
+		return "", model.ErrInvalid
+	}
 }

@@ -80,6 +80,9 @@ func (s *Service) CatalogTitle(ctx context.Context, workID int64, locales ...str
 }
 
 func catalogResource(title model.CatalogTitle, selection model.CatalogSelection) (Resource, string, error) {
+	if selection.AllFiles && selection.File != "" {
+		return Resource{}, "", model.ErrInvalid
+	}
 	if title.Type == "game" {
 		if selection.Season != nil || selection.Episode != nil || len(selection.File) > 4096 {
 			return Resource{}, "", model.ErrInvalid
@@ -87,6 +90,7 @@ func catalogResource(title model.CatalogTitle, selection model.CatalogSelection)
 		id := "igdb:" + title.IGDB
 		r, err := ParseID(id, "game")
 		r.File = selection.File
+		r.AllFiles = selection.AllFiles
 		return r, id, err
 	}
 	if title.Type == "software" {
@@ -96,6 +100,7 @@ func catalogResource(title model.CatalogTitle, selection model.CatalogSelection)
 		id := "software:" + title.SoftwareKey
 		r, err := ParseID(id, "software")
 		r.File = selection.File
+		r.AllFiles = selection.AllFiles
 		return r, id, err
 	}
 	if title.Type == "book" {
@@ -105,6 +110,7 @@ func catalogResource(title model.CatalogTitle, selection model.CatalogSelection)
 		id := "openlibrary:" + title.OpenLibrary
 		r, err := ParseID(id, "book")
 		r.File = selection.File
+		r.AllFiles = selection.AllFiles
 		return r, id, err
 	}
 	if title.Type == "music" {
@@ -114,9 +120,10 @@ func catalogResource(title model.CatalogTitle, selection model.CatalogSelection)
 		id := "musicbrainz:" + title.MusicBrainz
 		r, err := ParseID(id, "music")
 		r.File = selection.File
+		r.AllFiles = selection.AllFiles
 		return r, id, err
 	}
-	if selection.File != "" {
+	if selection.File != "" || selection.AllFiles {
 		return Resource{}, "", model.ErrInvalid
 	}
 	typ := "movie"
@@ -643,7 +650,8 @@ func (s *Service) catalogDownload(ctx context.Context, workID int64, input model
 		}
 	}
 	h.checkpoint(ctx, "download")
-	policy := playbackPolicy{SelectionFile: input.File, CachedOnly: !input.AllowUncached, Fingerprint: input.Fingerprint, Account: fingerprint(key), PreparationID: input.PreparationID, PreparedID: &result.PreparationID}
+	var archive preparedArchive
+	policy := playbackPolicy{SelectionFile: input.File, AllFiles: input.AllFiles, CachedOnly: !input.AllowUncached, Fingerprint: input.Fingerprint, Account: fingerprint(key), PreparationID: input.PreparationID, PreparedID: &result.PreparationID, Archive: &archive}
 	if workID == 0 {
 		policy.RawOccurrence = selected.OccurrenceID
 	}
@@ -651,17 +659,20 @@ func (s *Service) catalogDownload(ctx context.Context, workID int64, input model
 		policy.Preferences = &visitor.Preferences
 	}
 	var knownFiles []model.AIOFile
-	if (title.Type == "book" || title.Type == "torrent" || title.Type == "game" || title.Type == "software" || title.Type == "music") && input.PreparationID == "" && !input.AllowUncached {
+	if isMultiFileResourceType(title.Type) && input.PreparationID == "" && !input.AllowUncached {
 		observed, e := s.DB.SharedAvailability(ctx, input.Service, []string{selected.Hash}, time.Now().Add(-time.Duration(config.CacheMinutes)*time.Minute))
 		if e != nil {
 			return result, e
 		}
 		if len(observed) == 1 && observed[0].Cached {
 			knownFiles = resourceDownloadFiles(observed[0].Files, r)
-			if input.File == "" && len(knownFiles) > 1 {
+			if input.File == "" && !input.AllFiles && len(knownFiles) > 1 {
 				result.Files = knownFiles
 				result.Status = "pending"
 				return result, ErrPending
+			}
+			if input.AllFiles && input.Service != "torbox" && len(knownFiles) > model.MaxCatalogArchiveFiles {
+				return result, ErrArchiveTooManyFiles
 			}
 		}
 	}
@@ -688,6 +699,17 @@ func (s *Service) catalogDownload(ctx context.Context, workID int64, input model
 		h.run.Processed = 1
 		h.run.Phase = "ready"
 		result.MediaType = model.NormalizeVirusTotalCategory(title.Type)
+		result.Account = fingerprint(key)
+		if archive.Native || len(archive.Entries) > 0 {
+			result.Archive = true
+			result.FileCount = archive.FileCount
+			result.Size = archive.TotalSize
+			result.Filename = archiveFilename(selected.Title)
+			result.ReleaseKey = strings.ToLower(selected.Hash) + ":archive"
+			result.ArchiveEntries = archive.Entries
+			result.PreparationID = ""
+			return result, nil
+		}
 		chosenPath := input.File
 		if chosenPath != "" {
 			for _, f := range knownFiles {
@@ -751,7 +773,24 @@ func (s *Service) retireUnavailableOperationDownload(ctx context.Context, operat
 
 // Following a saved preparation never starts an uncached download. It also
 // cannot reuse an object ID after the administrator changes provider accounts.
-func (s *Service) CheckOperationDownload(ctx context.Context, id string, selectedFiles ...string) (result model.CatalogDownload, checkErr error) {
+func (s *Service) CheckOperationDownload(ctx context.Context, id string, selectedFiles ...string) (model.CatalogDownload, error) {
+	file := ""
+	if len(selectedFiles) > 0 {
+		file = selectedFiles[0]
+	}
+	return s.CheckOperationDownloadSelection(ctx, id, file, nil)
+}
+
+// CheckOperationDownloadSelection continues a saved download preparation while
+// allowing callers to switch between a single file, all files as an archive, or
+// clearing a prior archive selection back to file choice (allFiles = false).
+func (s *Service) CheckOperationDownloadSelection(ctx context.Context, id, file string, allFiles *bool) (result model.CatalogDownload, checkErr error) {
+	if file != "" && allFiles != nil && *allFiles {
+		return model.CatalogDownload{}, model.ErrInvalid
+	}
+	if len(file) > 4096 {
+		return model.CatalogDownload{}, model.ErrInvalid
+	}
 	defer func() {
 		s.retireUnavailableOperationDownload(ctx, id, checkErr)
 	}()
@@ -771,11 +810,12 @@ func (s *Service) CheckOperationDownload(ctx context.Context, id string, selecte
 	if key == "" || fingerprint(key) != saved.Account {
 		return model.CatalogDownload{}, model.ErrConflict
 	}
-	if len(selectedFiles) > 0 && selectedFiles[0] != "" {
-		if len(selectedFiles[0]) > 4096 {
-			return model.CatalogDownload{}, model.ErrInvalid
-		}
-		saved.Input.File = selectedFiles[0]
+	if file != "" {
+		saved.Input.File = file
+		saved.Input.AllFiles = false
+	} else if allFiles != nil {
+		saved.Input.AllFiles = *allFiles
+		saved.Input.File = ""
 	}
 	saved.Input.AllowUncached = false
 	return s.catalogDownload(ctx, saved.WorkID, saved.Input, id, saved.Account, nil)

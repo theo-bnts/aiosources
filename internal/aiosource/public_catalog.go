@@ -100,6 +100,23 @@ func (s *Service) openPublicCatalogValue(purpose, token string, result any) erro
 	return nil
 }
 
+// PublicCatalogPreparationService returns the debrid service bound to a sealed
+// visitor preparation token so callers can fail closed on routing constraints
+// before contacting a provider.
+func (s *Service) PublicCatalogPreparationService(visitor *PublicInstallation, token string) (string, bool) {
+	if visitor == nil || token == "" {
+		return "", false
+	}
+	var preparation publicCatalogPreparation
+	if s.openPublicCatalogValue("public-catalog-preparation-v1", token, &preparation) != nil {
+		return "", false
+	}
+	if preparation.TrustedID != trustedVisitorID(visitor) || preparation.Audience != visitor.Audience || preparation.Generation != visitor.Generation || !model.IsDebridService(preparation.Service) {
+		return "", false
+	}
+	return preparation.Service, true
+}
+
 func (s *Service) PublicCatalogDownload(ctx context.Context, visitor *PublicInstallation, workID int64, input model.CatalogDownloadInput) (result model.CatalogDownload, downloadErr error) {
 	feature := "browse"
 	if workID == 0 {
@@ -122,9 +139,21 @@ func (s *Service) PublicCatalogDownload(ctx context.Context, visitor *PublicInst
 		source = preparation.Source
 		operation, account = preparation.OperationID, preparation.Account
 		chosenFile := input.File
+		chosenAllFiles := input.AllFiles
+		resetSelection := input.ResetSelection
+		if chosenFile != "" && chosenAllFiles {
+			return model.CatalogDownload{}, model.ErrInvalid
+		}
 		input = model.CatalogDownloadInput{CatalogSelection: preparation.Selection, Service: preparation.Service, PreparationID: preparation.PreparedID}
 		if chosenFile != "" {
 			input.File = chosenFile
+			input.AllFiles = false
+		} else if chosenAllFiles {
+			input.AllFiles = true
+			input.File = ""
+		} else if resetSelection {
+			input.AllFiles = false
+			input.File = ""
 		}
 	} else if err := s.openPublicCatalogValue("public-catalog-source-v1", input.DownloadToken, &source); err != nil {
 		return model.CatalogDownload{}, err

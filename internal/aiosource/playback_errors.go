@@ -15,7 +15,7 @@ func (e *playbackError) Error() string { return "provider playback failed during
 func (e *playbackError) Unwrap() error { return e.cause }
 
 func (s *Service) recordPlaybackFailure(service string, err error) {
-	if err == nil || errors.Is(err, ErrPending) || errors.Is(err, context.Canceled) {
+	if err == nil || errors.Is(err, ErrPending) || errors.Is(err, ErrArchiveTooManyFiles) || errors.Is(err, context.Canceled) {
 		return
 	}
 	stage, code := "request", "upstream"

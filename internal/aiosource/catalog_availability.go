@@ -283,7 +283,7 @@ func (s *Service) PrepareCatalogAvailability(
 	input model.CatalogAvailabilityInput,
 	visitor *PublicInstallation,
 ) (*CatalogAvailabilityStream, error) {
-	if len(input.Items) == 0 || len(input.Items) > 200 || input.ResponseSeconds < 0 || input.ResponseSeconds > 60 || input.File != "" {
+	if len(input.Items) == 0 || len(input.Items) > 200 || input.ResponseSeconds < 0 || input.ResponseSeconds > 60 || input.File != "" || input.AllFiles {
 		return nil, model.ErrInvalid
 	}
 	if visitor != nil {

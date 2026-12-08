@@ -69,6 +69,8 @@ export type DownloadPromptOptions = {
   filename: string
   size?: number
   delivery?: 'relay' | 'direct'
+  archive?: boolean
+  fileCount?: number
   scan: VirusTotalEligibility
   onStartDownload: (url: string, options?: { direct?: boolean }) => boolean
 }
@@ -547,7 +549,9 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
     notify(
       started
         ? 'Your download has started.'
-        : 'The download link is ready. Use Download file to start it.',
+        : options.archive
+          ? 'The archive download is ready. Use Download archive to start it.'
+          : 'The download link is ready. Use Download file to start it.',
     )
   }
 
@@ -628,7 +632,9 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
         ? 'Antivirus check available'
         : confirmCanScan
           ? 'Scan with antivirus?'
-          : 'Download file'
+          : modal.options.archive
+            ? 'Download archive'
+            : 'Download file'
       : ''
 
   const scanTitle = activeModalScan
@@ -686,6 +692,9 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                     <span className="font-medium text-foreground">
                       {modal.options.filename || 'Download'}
                     </span>
+                    {modal.options.fileCount && modal.options.fileCount > 1
+                      ? ` · ${number(modal.options.fileCount)} files`
+                      : ''}
                     {modal.options.size && modal.options.size > 0
                       ? ` · ${bytes(modal.options.size)}`
                       : ''}
@@ -753,7 +762,9 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                         <DownloadSimpleIcon aria-hidden="true" />
                         {modal.options.scan.cached_report.verdict === 'malicious'
                           ? 'Download anyway'
-                          : 'Download file'}
+                          : modal.options.archive
+                            ? 'Download archive'
+                            : 'Download file'}
                       </Button>
                     </>
                   ) : confirmCanScan ? (
@@ -786,7 +797,7 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                   ) : (
                     <Button type="button" onClick={() => handleDownloadOnly(modal.options)}>
                       <DownloadSimpleIcon aria-hidden="true" />
-                      Download file
+                      {modal.options.archive ? 'Download archive' : 'Download file'}
                     </Button>
                   )}
                 </DialogFooter>

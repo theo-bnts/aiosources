@@ -38,6 +38,7 @@ type Options struct {
 type server struct {
 	files          chan struct{}
 	fileClient     *http.Client
+	bundles        archiveBundleStore
 	options        Options
 	auth           *authentication
 	streams        chan struct{}
@@ -160,6 +161,7 @@ type apiHandler struct {
 // Shutdown cancels and drains tracked asynchronous HTTP background tasks
 // (such as an in-flight database restore) before the database pools close.
 func (h *apiHandler) Shutdown(ctx context.Context) error {
+	h.srv.bundles.clearAll()
 	backupErr := h.srv.backup.shutdown(ctx)
 	vtErr := h.srv.virustotal.Shutdown(ctx)
 	return errors.Join(backupErr, vtErr)
