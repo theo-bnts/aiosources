@@ -156,6 +156,13 @@ func (s *Service) prepareProviderOwned(ctx context.Context, service, key string,
 		return "", model.ErrInvalid
 	}
 	if err == nil {
+		if len(result.ArchiveEntries) > 0 && policy.Archive != nil {
+			*policy.Archive = preparedArchive{
+				Entries:   result.ArchiveEntries,
+				FileCount: len(result.ArchiveEntries),
+				TotalSize: result.ArchiveSize,
+			}
+		}
 		availability := model.AIOAvailability{Hash: rec.Hash, Cached: true, CheckedAt: time.Now(), Files: result.Files, Generation: generation, Shareable: service == "premiumize" || service == "debridlink"}
 		if !public {
 			_ = s.DB.SaveAIOAvailability(ctx, service, fingerprint(key), availability)

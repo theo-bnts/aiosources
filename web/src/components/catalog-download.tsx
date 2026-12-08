@@ -6,14 +6,23 @@ import {
   ArrowRightIcon,
   CircleNotchIcon,
   DownloadSimpleIcon,
+  ListBulletsIcon,
   PlusIcon,
 } from '@phosphor-icons/react'
 import { api, ApiError, queryClient } from '@/lib/api'
 import { usePublicSearch, visitorAPI } from '@/lib/public-search'
 import { routes } from '@/lib/routes'
-import { bytes } from '@/lib/format'
+import { bytes, number } from '@/lib/format'
 import { useNotification } from '@/lib/notifications'
 import { prepareBrowserDownload } from '@/lib/browser-download'
+import {
+  archiveDownloadTitle,
+  buildCatalogDownloadRequest,
+  resolveCatalogArchiveState,
+  type CatalogArchiveFeedback,
+  type CatalogDownloadActionKind,
+  type CatalogDownloadIntent,
+} from '@/lib/catalog-download'
 import { useFileScan } from '@/components/file-scan-provider'
 import { useListViewState } from '@/lib/detail-navigation'
 import type {
@@ -58,8 +67,9 @@ export function DownloadAction({
   const preparationOperation = useRef(operationID ?? '')
   const [ready, setReady] = useState<CatalogDownload | null>(null)
   const [bookFiles, setBookFiles] = useState<Array<{ path: string; size: number }>>([])
+  const [archiveFeedback, setArchiveFeedback] = useState<CatalogArchiveFeedback>({})
   const [selectedFile, setSelectedFile] = useState(selection.file ?? '')
-  const fileSelection = { ...selection, ...(selectedFile ? { file: selectedFile } : {}) }
+  const [pendingAction, setPendingAction] = useState<CatalogDownloadActionKind | null>(null)
   const [waiting, setWaiting] = useState(preparing)
   const prevPreparing = useRef(preparing)
   useEffect(() => {
@@ -91,83 +101,93 @@ export function DownloadAction({
     preparationOperation.current = ''
     setReady(null)
     setBookFiles([])
+    setArchiveFeedback({})
+    setPendingAction(null)
     setWaiting(false)
     setNotReady(false)
     setOperation('')
   })
+
+  const openReadyPrompt = (item: CatalogDownload) => {
+    promptDownload({
+      downloadURL: item.url!,
+      filename: item.filename || service.filename || release.title,
+      size: item.size || service.size || undefined,
+      delivery: item.delivery,
+      archive: Boolean(item.archive),
+      fileCount: item.file_count,
+      scan: item.scan!,
+      onStartDownload: (url) => prepareBrowserDownload().start(url),
+    })
+  }
+
   const mutation = useMutation({
     gcTime: 0,
-    mutationFn: (allowUncached: boolean) => {
+    mutationFn: (intent: CatalogDownloadIntent) => {
       controller.current = new AbortController()
+      const request = buildCatalogDownloadRequest({
+        visitor: Boolean(visitor),
+        workID,
+        release,
+        service: service.service,
+        selection,
+        operationID,
+        preparationID: preparation.current,
+        preparationOperationID: preparationOperation.current,
+        intent,
+      })
       if (visitor) {
-        return visitorAPI<CatalogDownload>(`/catalog/${workID}/download`, visitor, {
+        return visitorAPI<CatalogDownload>(request.path, visitor, {
           method: 'POST',
           signal: controller.current.signal,
-          body: JSON.stringify(
-            preparation.current && !allowUncached
-              ? { preparation_id: preparation.current, file: selectedFile || undefined }
-              : {
-                  ...fileSelection,
-                  download_token: release.download_token,
-                  service: service.service,
-                  allow_uncached: allowUncached,
-                },
-          ),
+          body: JSON.stringify(request.body),
         })
       }
-      const continuation = operationID || (!allowUncached ? preparationOperation.current : '')
-      return api<CatalogDownload>(
-        continuation
-          ? `/operations/${encodeURIComponent(continuation)}/download`
-          : `/catalog/${workID}/download`,
-        {
-          method: 'POST',
-          signal: controller.current.signal,
-          body: JSON.stringify(
-            continuation
-              ? { file: selectedFile || undefined }
-              : {
-                  ...fileSelection,
-                  occurrence_id: release.occurrence_id,
-                  fingerprint: release.fingerprint,
-                  service: service.service,
-                  allow_uncached: allowUncached,
-                },
-          ),
-        },
-      )
+      return api<CatalogDownload>(request.path, {
+        method: 'POST',
+        signal: controller.current.signal,
+        body: JSON.stringify(request.body),
+      })
     },
-    onSuccess: (result, allowUncached) => {
+    onSuccess: (result, intent) => {
       preparation.current = result.preparation_id || ''
       preparationOperation.current = result.operation_id
       setOperation(result.operation_id)
       const pending = result.status === 'pending'
       const choosing = Boolean(result.files?.length)
-      if (choosing) setBookFiles(result.files!)
-      const stillWaiting = pending && !choosing && (allowUncached || waitingRef.current)
+      if (choosing) {
+        setBookFiles(result.files!)
+        if (result.archive_available !== undefined || result.archive_reason !== undefined) {
+          setArchiveFeedback({
+            available: result.archive_available,
+            reason: result.archive_reason,
+          })
+        }
+      }
+      const stillWaiting = pending && !choosing && (intent.allowUncached || waitingRef.current)
       setWaiting(stillWaiting)
       setNotReady(pending && !choosing)
       if (!pending) {
+        if (result.archive) {
+          setSelectedFile('')
+        }
         setReady(result)
         if (result.url && result.scan?.allowed) {
           download.current?.cancel()
           download.current = null
-          promptDownload({
-            downloadURL: result.url,
-            filename: result.filename || service.filename || release.title,
-            size: result.size || service.size || undefined,
-            delivery: result.delivery,
-            scan: result.scan,
-            onStartDownload: (url) => prepareBrowserDownload().start(url),
-          })
+          openReadyPrompt(result)
         } else {
           const started = result.url && download.current?.start(result.url)
           if (!started) download.current?.cancel()
           download.current = null
           notify(
             started
-              ? 'The download link is ready.'
-              : 'The download link is ready. Use Download file to start it.',
+              ? result.archive
+                ? 'The archive download is ready.'
+                : 'The download link is ready.'
+              : result.archive
+                ? 'The archive download is ready. Use Download archive to start it.'
+                : 'The download link is ready. Use Download file to start it.',
           )
         }
       } else if (!stillWaiting || attemptsRef.current >= 20) {
@@ -196,6 +216,8 @@ export function DownloadAction({
         setWaiting(false)
         setNotReady(true)
         setReady(null)
+        setBookFiles([])
+        setArchiveFeedback({})
         preparation.current = ''
         // Keep the old history link, but never retry a removed preparation.
         preparationOperation.current = ''
@@ -207,6 +229,9 @@ export function DownloadAction({
         void queryClient.invalidateQueries({ queryKey: ['operation-events', operationID] })
       }
     },
+    onSettled: () => {
+      setPendingAction(null)
+    },
   })
   const run = mutation.mutate
   useEffect(() => {
@@ -214,10 +239,11 @@ export function DownloadAction({
     const timer = window.setTimeout(() => {
       attemptsRef.current += 1
       setAttempts(attemptsRef.current)
-      run(false)
+      setPendingAction('check')
+      run({ allowUncached: false, file: selectedFile || undefined, action: 'check' })
     }, 15_000)
     return () => window.clearTimeout(timer)
-  }, [waiting, mutation.isPending, mutation.isError, run, checkVersion, attempts])
+  }, [waiting, mutation.isPending, mutation.isError, run, checkVersion, attempts, selectedFile])
   useEffect(() => {
     if (!ready) return
     const seconds = ready.url_valid_seconds ?? 600
@@ -225,17 +251,66 @@ export function DownloadAction({
     const timer = window.setTimeout(() => setReady(null), delay)
     return () => window.clearTimeout(timer)
   }, [ready])
+
+  const startRequest = (intent: CatalogDownloadIntent) => {
+    attemptsRef.current = 0
+    setAttempts(0)
+    setReady(null)
+    setPendingAction(intent.action)
+    download.current?.cancel()
+    download.current = prepareBrowserDownload()
+    mutation.mutate(intent)
+  }
+
   const details = [service.filename, service.size ? bytes(service.size) : null]
     .filter(Boolean)
     .join(' · ')
   const chooseFile = bookFiles.length > 1
+  const { fileCount, totalSize, archiveAvailable, archiveReason } = resolveCatalogArchiveState(
+    service,
+    bookFiles,
+    archiveFeedback,
+    ready,
+  )
   const fileID = `book-file-${workID}-${release.occurrence_id}-${service.service}`
   const blocked = service.state === 'invalid' || service.state === 'unavailable'
   const checking = service.state === 'checking'
   const cached = service.state === 'cached' && !notReady
   const serviceName = serviceNames[service.service] ?? service.service
+  const canArchive =
+    fileCount > 1 && archiveAvailable && !blocked && !checking && !waiting && (cached || chooseFile)
+  const showingChooseLabel = Boolean(
+    !waiting && cached && service.file_count && service.file_count > 1 && !selectedFile,
+  )
+  const isPendingArchive = mutation.isPending && pendingAction === 'archive'
+  const isPendingPrimary = mutation.isPending && pendingAction !== 'archive'
+  const archiveSize = totalSize || (ready?.archive ? (ready.size ?? 0) : 0)
+  const archiveTitle = archiveDownloadTitle(fileCount, archiveSize)
+  const displaySize = totalSize || (ready?.archive && ready.size ? ready.size : 0)
+
   return (
     <div className="w-full min-w-0 space-y-2 sm:min-w-48">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-medium">{serviceName}</span>
+        <Badge
+          variant={ready || cached ? 'success' : waiting || checking ? 'info' : 'secondary'}
+          aria-busy={checking || undefined}
+        >
+          {ready
+            ? 'Ready'
+            : waiting
+              ? 'Preparing'
+              : notReady
+                ? 'Not ready'
+                : cacheLabels[service.state]}
+        </Badge>
+        {fileCount > 1 && !notReady && (
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {number(fileCount)} files
+            {displaySize > 0 ? ` · ${bytes(displaySize)}` : ''}
+          </span>
+        )}
+      </div>
       {chooseFile && (
         <div className="field min-w-0">
           <Label htmlFor={fileID}>File</Label>
@@ -260,91 +335,157 @@ export function DownloadAction({
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium">{serviceName}</span>
-        <Badge
-          variant={ready || cached ? 'success' : waiting || checking ? 'info' : 'secondary'}
-          aria-busy={checking || undefined}
-        >
-          {ready
-            ? 'Ready'
-            : waiting
-              ? 'Preparing'
-              : notReady
-                ? 'Not ready'
-                : cacheLabels[service.state]}
-        </Badge>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {ready?.url ? (
-          <Button
-            size="sm"
-            title={details || undefined}
-            onClick={() => {
-              if (ready.scan?.allowed) {
-                promptDownload({
-                  downloadURL: ready.url!,
-                  filename: ready.filename || service.filename || release.title,
-                  size: ready.size || service.size || undefined,
-                  delivery: ready.delivery,
-                  scan: ready.scan,
-                  onStartDownload: (url) => prepareBrowserDownload().start(url),
-                })
-                return
-              }
-              prepareBrowserDownload().start(ready.url!)
-            }}
-          >
-            <DownloadSimpleIcon aria-hidden="true" />
-            Download file
-          </Button>
+        {ready?.url && !mutation.isPending ? (
+          <>
+            <Button
+              size="sm"
+              title={ready.archive ? archiveTitle : details || undefined}
+              onClick={() => {
+                if (ready.scan?.allowed) {
+                  openReadyPrompt(ready)
+                  return
+                }
+                prepareBrowserDownload().start(ready.url!)
+              }}
+            >
+              <DownloadSimpleIcon aria-hidden="true" />
+              {ready.archive ? 'Download archive' : 'Download file'}
+            </Button>
+            {ready.archive && fileCount > 1 && !chooseFile && (
+              <Button
+                size="sm"
+                variant="outline"
+                title="Inspect and download a single file"
+                onClick={() =>
+                  startRequest({ allowUncached: false, resetSelection: true, action: 'choose' })
+                }
+              >
+                <ListBulletsIcon aria-hidden="true" />
+                Choose file
+              </Button>
+            )}
+            {!ready.archive && canArchive && (
+              <Button
+                size="sm"
+                variant="outline"
+                title={archiveTitle}
+                onClick={() =>
+                  startRequest({ allowUncached: false, allFiles: true, action: 'archive' })
+                }
+              >
+                <DownloadSimpleIcon aria-hidden="true" />
+                Download all
+              </Button>
+            )}
+          </>
         ) : (
-          <Button
-            size="sm"
-            title={checking ? `Checking cache on ${serviceName}…` : details || undefined}
-            aria-busy={checking || mutation.isPending || undefined}
-            variant={cached ? 'default' : 'outline'}
-            disabled={
-              checking ||
-              mutation.isPending ||
-              (chooseFile && !selectedFile) ||
-              blocked ||
-              (!service.can_add && service.state === 'uncached' && !waiting)
-            }
-            onClick={() => {
-              attemptsRef.current = 0
-              setAttempts(0)
-              download.current?.cancel()
-              download.current = prepareBrowserDownload()
-              mutation.mutate(
-                !waiting &&
+          <>
+            {canArchive && !selectedFile && (
+              <Button
+                size="sm"
+                variant="default"
+                title={archiveTitle}
+                aria-busy={isPendingArchive || undefined}
+                disabled={mutation.isPending}
+                onClick={() =>
+                  startRequest({ allowUncached: false, allFiles: true, action: 'archive' })
+                }
+              >
+                {isPendingArchive ? (
+                  <CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />
+                ) : (
+                  <DownloadSimpleIcon aria-hidden="true" />
+                )}
+                {isPendingArchive ? 'Preparing…' : 'Download all'}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              title={
+                checking
+                  ? `Checking cache on ${serviceName}…`
+                  : showingChooseLabel
+                    ? 'Inspect and download a single file'
+                    : details || undefined
+              }
+              aria-busy={checking || isPendingPrimary || undefined}
+              variant={
+                cached || (chooseFile && selectedFile)
+                  ? canArchive && !selectedFile
+                    ? 'outline'
+                    : 'default'
+                  : 'outline'
+              }
+              disabled={
+                checking ||
+                mutation.isPending ||
+                (chooseFile && !selectedFile) ||
+                blocked ||
+                (!service.can_add && service.state === 'uncached' && !waiting)
+              }
+              onClick={() => {
+                const allowUncached =
+                  !waiting &&
                   !cached &&
                   service.can_add &&
                   !preparation.current &&
-                  !preparationOperation.current,
-              )
-            }}
-          >
-            {checking ? (
-              <CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />
-            ) : cached || waiting || (chooseFile && selectedFile) ? (
-              <DownloadSimpleIcon aria-hidden="true" />
-            ) : (
-              <PlusIcon aria-hidden="true" />
+                  !preparationOperation.current
+                startRequest({
+                  allowUncached,
+                  file: selectedFile || undefined,
+                  action: showingChooseLabel
+                    ? 'choose'
+                    : selectedFile
+                      ? 'file'
+                      : allowUncached
+                        ? 'add'
+                        : 'check',
+                })
+              }}
+            >
+              {checking || isPendingPrimary ? (
+                <CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />
+              ) : showingChooseLabel ? (
+                <ListBulletsIcon aria-hidden="true" />
+              ) : cached || waiting || chooseFile ? (
+                <DownloadSimpleIcon aria-hidden="true" />
+              ) : (
+                <PlusIcon aria-hidden="true" />
+              )}
+              {checking
+                ? `Checking ${serviceName}…`
+                : isPendingPrimary
+                  ? 'Preparing…'
+                  : waiting
+                    ? 'Check readiness'
+                    : cached || chooseFile
+                      ? showingChooseLabel
+                        ? 'Choose file'
+                        : 'Download'
+                      : service.can_add
+                        ? 'Add to debrid'
+                        : 'Check cached file'}
+            </Button>
+            {canArchive && selectedFile && (
+              <Button
+                size="sm"
+                variant="outline"
+                title={archiveTitle}
+                aria-busy={isPendingArchive || undefined}
+                disabled={mutation.isPending}
+                onClick={() =>
+                  startRequest({ allowUncached: false, allFiles: true, action: 'archive' })
+                }
+              >
+                {isPendingArchive ? (
+                  <CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />
+                ) : (
+                  <DownloadSimpleIcon aria-hidden="true" />
+                )}
+                {isPendingArchive ? 'Preparing…' : 'Download all'}
+              </Button>
             )}
-            {checking
-              ? `Checking ${serviceName}…`
-              : mutation.isPending
-                ? 'Preparing…'
-                : waiting
-                  ? 'Check readiness'
-                  : cached || (chooseFile && selectedFile)
-                    ? service.file_count && service.file_count > 1 && !selectedFile
-                      ? 'Choose file'
-                      : 'Download'
-                    : service.can_add
-                      ? 'Add to debrid'
-                      : 'Check cached file'}
-          </Button>
+          </>
         )}
         {!visitor && operation && !operationID && (
           <Button asChild size="sm" variant="ghost">
@@ -358,6 +499,9 @@ export function DownloadAction({
           </Button>
         )}
       </div>
+      {chooseFile && !archiveAvailable && archiveReason && !waiting && !notReady && (
+        <p className="help max-w-80">{archiveReason}</p>
+      )}
       {waiting && (
         <p className="help max-w-60">
           The debrid service is preparing this file.

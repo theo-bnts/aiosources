@@ -6,27 +6,120 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 )
+
+// ErrArchiveTooManyFiles indicates a multi-file release exceeds the server-side
+// streaming archive file limit and should be downloaded file by file instead.
+var ErrArchiveTooManyFiles = errors.New("too many files to bundle into a single archive")
 
 type bookFileChoice struct{ Files []model.AIOFile }
 
 var auxiliaryBookFile = regexp.MustCompile(`(?i)^(?:read[ ._-]?me(?:[ ._-]?first)?|read[ ._-]?first|licen[cs]e|changelog|release[ ._-]?notes|file[ ._-]?list|info|cover|sample|preview|extrait)$`)
 
+func isMultiFileResourceType(mediaType string) bool {
+	return mediaType == "book" || mediaType == "torrent" || mediaType == "game" || mediaType == "software" || mediaType == "music"
+}
+
 func (e *bookFileChoice) Error() string { return "choose a file" }
 func (e *bookFileChoice) Unwrap() error { return ErrPending }
 func fileSelectionError(files []model.AIOFile, r Resource) error {
-	if (r.Type == "book" || r.Type == "torrent" || r.Type == "game" || r.Type == "software" || r.Type == "music") && r.File == "" {
+	if isMultiFileResourceType(r.Type) && r.File == "" {
 		valid := resourceDownloadFiles(files, r)
 		if len(valid) > 1 {
 			return &bookFileChoice{Files: valid}
 		}
 	}
-	if r.Type != "book" && r.Type != "torrent" && r.Type != "game" && r.Type != "software" && r.Type != "music" {
+	if !isMultiFileResourceType(r.Type) {
 		return errors.New("no unambiguous matching video")
 	}
 	return newProviderError("not_found", "")
+}
+
+func sumFileSizes(files []model.AIOFile) int64 {
+	var total int64
+	for _, f := range files {
+		if f.Size > 0 {
+			total += f.Size
+		}
+	}
+	return total
+}
+
+func selectArchiveEntries(files []model.AIOFile, r Resource, needsUnlock bool) ([]model.CatalogArchiveEntry, int64, error) {
+	valid := resourceDownloadFiles(files, r)
+	if len(valid) == 0 {
+		return nil, 0, newProviderError("not_found", "")
+	}
+	if len(valid) > model.MaxCatalogArchiveFiles {
+		return nil, 0, ErrArchiveTooManyFiles
+	}
+	entries := make([]model.CatalogArchiveEntry, 0, len(valid))
+	var total int64
+	for _, f := range valid {
+		link := f.Link
+		if link != "" {
+			var err error
+			link, err = HTTPSLink(link)
+			if err != nil {
+				return nil, 0, err
+			}
+		} else if f.Size > 0 {
+			return nil, 0, ErrInvalidResponse
+		}
+		if f.Size > 0 {
+			total += f.Size
+		}
+		entries = append(entries, model.CatalogArchiveEntry{
+			Path:        f.Path,
+			Size:        f.Size,
+			Link:        link,
+			NeedsUnlock: needsUnlock && link != "",
+		})
+	}
+	return entries, total, nil
+}
+
+func archiveFilename(title string) string {
+	name := strings.TrimSpace(title)
+	if !utf8.ValidString(name) {
+		name = strings.ToValidUTF8(name, "")
+	}
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		switch r {
+		case '/', '\\', ':', '*', '?', '"', '<', '>', '|':
+			return '_'
+		default:
+			return r
+		}
+	}, name)
+	name = strings.TrimRight(strings.TrimSpace(name), ".")
+	if name == "" || name == "." {
+		name = "download"
+	}
+	if strings.HasSuffix(strings.ToLower(name), ".zip") {
+		name = strings.TrimRight(strings.TrimSpace(name[:len(name)-4]), ".")
+		if name == "" || name == "." {
+			name = "download"
+		}
+	}
+	const maxStemBytes = 200
+	if len(name) > maxStemBytes {
+		cut := maxStemBytes
+		for cut > 0 && !utf8.RuneStart(name[cut]) {
+			cut--
+		}
+		name = strings.TrimRight(strings.TrimSpace(name[:cut]), ".")
+		if name == "" || name == "." {
+			name = "download"
+		}
+	}
+	return name + ".zip"
 }
 
 func resourceDownloadFiles(files []model.AIOFile, r Resource) []model.AIOFile {

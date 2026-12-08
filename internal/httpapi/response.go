@@ -51,6 +51,11 @@ func respondError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "An operation is already queued or running. Wait for it to finish.")
 	case errors.Is(err, model.ErrConflict):
 		writeError(w, http.StatusConflict, "The state has changed. Reload before trying again.")
+	case errors.Is(err, aiosource.ErrArchiveTooManyFiles):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
+			"error": archiveTooManyFilesReason(),
+			"code":  "archive_too_many_files",
+		})
 	case errors.Is(err, model.ErrInvalid):
 		writeError(w, http.StatusUnprocessableEntity, "Invalid configuration or operation")
 	case errors.Is(err, model.ErrConfigurationLimit):

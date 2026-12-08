@@ -6,6 +6,7 @@ export type OperationRun = {
   download?: {
     work_id: number
     input: CatalogSelection & {
+      all_files?: boolean
       occurrence_id: string
       fingerprint: string
       service: DebridService

@@ -138,7 +138,11 @@ func (s *server) registerVisitorCatalog(mux *http.ServeMux, prefix string, handl
 		if len([]rune(aiosource.Normalize(opts.Query))) < 2 || selection.Season != nil || selection.Episode != nil || selection.File != "" {
 			return nil, model.ErrInvalid
 		}
-		return s.options.AIOSource.CatalogTorrents(r.Context(), opts, filters, visitor)
+		result, err := s.options.AIOSource.CatalogTorrents(r.Context(), opts, filters, visitor)
+		if err == nil {
+			s.annotateReleaseArchiveSupport(r.Context(), visitorNetworkActor(visitor), result.Items)
+		}
+		return result, err
 	}))
 	mux.HandleFunc("GET "+prefix+"/catalog/search", handler("search", 10*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) (any, error) {
 		opts, filters, ok := catalogSearchInput(w, r)
@@ -173,7 +177,11 @@ func (s *server) registerVisitorCatalog(mux *http.ServeMux, prefix string, handl
 		if !ok {
 			return nil, nil
 		}
-		return s.options.AIOSource.PublicCatalogReleases(r.Context(), visitor, id, selection, opts, filters)
+		result, err := s.options.AIOSource.PublicCatalogReleases(r.Context(), visitor, id, selection, opts, filters)
+		if err == nil {
+			s.annotateReleaseArchiveSupport(r.Context(), visitorNetworkActor(visitor), result.Items)
+		}
+		return result, err
 	}))
 	mux.HandleFunc("POST "+prefix+"/catalog/{id}/availability", handler("browse", 35*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) (any, error) {
 		id, ok := catalogID(w, r)
@@ -224,13 +232,100 @@ func (s *server) registerVisitorCatalog(mux *http.ServeMux, prefix string, handl
 				}
 			}
 		}
-		var input model.CatalogDownloadInput
-		if !decodeJSONWithLimit(w, r, &input, 16384) {
+		var payload struct {
+			model.CatalogDownloadInput
+			AllFiles *bool `json:"all_files,omitempty"`
+		}
+		if !decodeJSONWithLimit(w, r, &payload, 16384) {
 			return nil, nil
+		}
+		input := payload.CatalogDownloadInput
+		if payload.AllFiles != nil {
+			if *payload.AllFiles {
+				input.AllFiles = true
+			} else if input.PreparationID != "" && input.File == "" {
+				input.ResetSelection = true
+			}
+		}
+		if input.AllFiles && input.File != "" {
+			return nil, model.ErrInvalid
+		}
+		actor := visitorNetworkActor(visitor)
+		if input.AllFiles {
+			targetService := input.Service
+			if targetService == "" && input.PreparationID != "" {
+				if resolved, ok := s.options.AIOSource.PublicCatalogPreparationService(visitor, input.PreparationID); ok {
+					targetService = resolved
+				}
+			}
+			if model.IsDebridService(targetService) && !s.archiveServiceRelayAllowed(r.Context(), actor, targetService) {
+				writeArchiveDirectConflict(w, actor)
+				return nil, nil
+			}
 		}
 		result, err := s.options.AIOSource.PublicCatalogDownload(r.Context(), visitor, id, input)
 		if err != nil && !errors.Is(err, aiosource.ErrPending) {
+			clear(result.ArchiveEntries)
+			result.ArchiveEntries = nil
 			return nil, err
+		}
+		if errors.Is(err, aiosource.ErrPending) && len(result.Files) > 1 {
+			result.ArchiveAvailable, result.ArchiveReason = s.archiveSupport(r.Context(), actor, result.Service, len(result.Files))
+		}
+		if len(result.ArchiveEntries) > 0 {
+			if !model.IsDebridService(result.Service) {
+				clear(result.ArchiveEntries)
+				result.ArchiveEntries = nil
+				return nil, aiosource.ErrInvalidResponse
+			}
+			if s.downloadDeliveryMode(r.Context(), actor, result.Service) == "direct" {
+				clear(result.ArchiveEntries)
+				result.ArchiveEntries = nil
+				writeArchiveDirectConflict(w, actor)
+				return nil, nil
+			}
+			expires, e := s.downloadTicketExpiry(r.Context())
+			if e != nil {
+				clear(result.ArchiveEntries)
+				result.ArchiveEntries = nil
+				return nil, e
+			}
+			audience := s.auth.origin
+			sessionID := ""
+			if visitor.Trusted != nil {
+				ts, ok := r.Context().Value(trustedSessionKey{}).(trustedSession)
+				if !ok || ts.ID == "" {
+					clear(result.ArchiveEntries)
+					result.ArchiveEntries = nil
+					return nil, aiosource.ErrAuth
+				}
+				audience = s.trustedSearchAudience()
+				sessionID = ts.ID
+			}
+			s.evaluateArchiveDownloadScan(outbound.WithActor(r.Context(), actor), actor, &result)
+			owner := visitorArchiveOwner(visitor.Trusted, sessionID, audience, visitor.Generation)
+			bundleID, e := s.storeArchiveBundle(owner, &result, visitor.Services[result.Service], true, expires)
+			if e != nil {
+				return nil, e
+			}
+			result.URL, result.URLValidSeconds, e = s.sealDownloadTicket("public-catalog-file-v1", "/api/public/catalog-downloads/", expires, publicCatalogFileTicket{
+				Trusted:    visitor.Trusted,
+				Session:    sessionID,
+				Feature:    ticketFeature,
+				Service:    result.Service,
+				BundleID:   bundleID,
+				Filename:   result.Filename,
+				Size:       result.Size,
+				MediaType:  result.MediaType,
+				ReleaseKey: result.ReleaseKey,
+				Audience:   audience,
+				Generation: visitor.Generation,
+				Expires:    expires,
+			})
+			if e != nil {
+				return nil, e
+			}
+			return result, err
 		}
 		if result.URL != "" {
 			if !validCatalogFileURL(result.URL) {
@@ -249,10 +344,6 @@ func (s *server) registerVisitorCatalog(mux *http.ServeMux, prefix string, handl
 				}
 				audience = s.trustedSearchAudience()
 				sessionID = ts.ID
-			}
-			actor := model.NetworkActor{Role: model.NetworkAudiencePublic}
-			if visitor.Trusted != nil {
-				actor = model.NetworkActor{Role: model.NetworkAudienceTrusted, UserID: visitor.Trusted.UserID}
 			}
 			s.evaluateDownloadScan(outbound.WithActor(r.Context(), actor), actor, &result)
 			result.URL, result.URLValidSeconds, e = s.sealDownloadTicket("public-catalog-file-v1", "/api/public/catalog-downloads/", expires, publicCatalogFileTicket{
@@ -282,7 +373,8 @@ type publicCatalogFileTicket struct {
 	Session    string              `json:"session,omitempty"`
 	Feature    string              `json:"feature,omitempty"`
 	Service    string              `json:"service"`
-	URL        string              `json:"url"`
+	URL        string              `json:"url,omitempty"`
+	BundleID   string              `json:"bundle_id,omitempty"`
 	Filename   string              `json:"filename,omitempty"`
 	Size       int64               `json:"size,omitempty"`
 	MediaType  string              `json:"media_type,omitempty"`
@@ -305,7 +397,7 @@ func (s *server) publicCatalogFile(w http.ResponseWriter, r *http.Request) {
 	if ticket.Trusted != nil {
 		expectedAudience = s.trustedSearchAudience()
 	}
-	if expectedAudience == "" || ticket.Audience != expectedAudience || !model.IsDebridService(ticket.Service) || !validDownloadTicket(ticket.URL, ticket.Expires, now) {
+	if expectedAudience == "" || ticket.Audience != expectedAudience || !model.IsDebridService(ticket.Service) || !validCatalogFileTicket(ticket.URL, ticket.BundleID, ticket.Expires, now) {
 		respondError(w, model.ErrNotFound)
 		return
 	}
@@ -356,6 +448,19 @@ func (s *server) publicCatalogFile(w http.ResponseWriter, r *http.Request) {
 		actor = model.NetworkActor{Role: model.NetworkAudienceTrusted, UserID: ticket.Trusted.UserID}
 	}
 	r = r.WithContext(outbound.WithActor(r.Context(), actor))
+	if ticket.BundleID != "" {
+		owner := visitorArchiveOwner(ticket.Trusted, ticket.Session, ticket.Audience, ticket.Generation)
+		s.deliverCatalogArchive(w, r, catalogFileTicket{
+			Service:    ticket.Service,
+			BundleID:   ticket.BundleID,
+			Filename:   ticket.Filename,
+			Size:       ticket.Size,
+			MediaType:  ticket.MediaType,
+			ReleaseKey: ticket.ReleaseKey,
+			Expires:    ticket.Expires,
+		}, owner, authorize)
+		return
+	}
 	s.deliverCatalogFile(w, r, catalogFileTicket{
 		Service:    ticket.Service,
 		URL:        ticket.URL,

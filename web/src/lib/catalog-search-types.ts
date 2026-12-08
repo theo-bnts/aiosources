@@ -33,12 +33,18 @@ export type CatalogTitle = {
   seasons: number[] | null
   selection: CatalogSelection
 }
-export type CatalogSelection = { season?: number; episode?: number; file?: string }
+export type CatalogSelection = {
+  season?: number
+  episode?: number
+  file?: string
+}
 export type CatalogAvailability = {
   service: DebridService
   state: 'cached' | 'uncached' | 'checking' | 'unknown' | 'unavailable' | 'invalid'
   can_add: boolean
   file_count?: number
+  archive_available?: boolean
+  archive_reason?: string
   filename?: string
   size?: number
 }
@@ -81,6 +87,10 @@ export type CatalogRelease = {
 }
 export type CatalogDownload = {
   files?: { path: string; size: number }[]
+  archive?: boolean
+  archive_available?: boolean
+  archive_reason?: string
+  file_count?: number
   url_valid_seconds?: number
   status: 'ready' | 'pending'
   url?: string
