@@ -34,7 +34,8 @@ func (s *server) downloadTicketExpiry(ctx context.Context) (int64, error) {
 
 type catalogFileTicket struct {
 	Service    string `json:"service,omitempty"`
-	URL        string `json:"url"`
+	URL        string `json:"url,omitempty"`
+	BundleID   string `json:"bundle_id,omitempty"`
 	Filename   string `json:"filename,omitempty"`
 	Size       int64  `json:"size,omitempty"`
 	MediaType  string `json:"media_type,omitempty"`
@@ -46,17 +47,70 @@ type catalogFileTicket struct {
 }
 
 func (s *server) writeCatalogDownload(w http.ResponseWriter, r *http.Request, item model.CatalogDownload, err error) {
+	actor := outbound.ActorFrom(r.Context())
+	if actor.Role == "" {
+		actor = model.NetworkActor{Role: model.NetworkAudienceAdmin}
+	}
 	if errors.Is(err, aiosource.ErrPending) {
+		if len(item.Files) > 1 {
+			item.ArchiveAvailable, item.ArchiveReason = s.archiveSupport(r.Context(), actor, item.Service, len(item.Files))
+		}
 		w.Header().Set("Retry-After", "15")
 		writeJSON(w, http.StatusAccepted, item)
 		return
 	}
 	if err != nil {
+		clear(item.ArchiveEntries)
+		item.ArchiveEntries = nil
 		respondError(w, err)
 		return
 	}
 	// The browser receives only a short-lived, session-bound attachment URL.
-	// The provider URL and file contents are never saved to the database or disk.
+	// Provider URLs, archive entries and file contents are never saved to PostgreSQL or disk.
+	if len(item.ArchiveEntries) > 0 {
+		if !model.IsDebridService(item.Service) {
+			clear(item.ArchiveEntries)
+			item.ArchiveEntries = nil
+			respondError(w, aiosource.ErrInvalidResponse)
+			return
+		}
+		if s.downloadDeliveryMode(r.Context(), actor, item.Service) == "direct" {
+			clear(item.ArchiveEntries)
+			item.ArchiveEntries = nil
+			writeArchiveDirectConflict(w, actor)
+			return
+		}
+		expires, e := s.downloadTicketExpiry(r.Context())
+		if e != nil {
+			clear(item.ArchiveEntries)
+			item.ArchiveEntries = nil
+			respondError(w, e)
+			return
+		}
+		sessionID := currentSession(r).id
+		s.evaluateArchiveDownloadScan(r.Context(), actor, &item)
+		bundleID, e := s.storeArchiveBundle(adminArchiveOwner(sessionID), &item, "", false, expires)
+		if e != nil {
+			respondError(w, e)
+			return
+		}
+		item.URL, item.URLValidSeconds, e = s.sealDownloadTicket(catalogFilePurpose, "/api/catalog-downloads/", expires, catalogFileTicket{
+			Service:    item.Service,
+			BundleID:   bundleID,
+			Filename:   item.Filename,
+			Size:       item.Size,
+			MediaType:  item.MediaType,
+			ReleaseKey: item.ReleaseKey,
+			Session:    sessionID,
+			Expires:    expires,
+		})
+		if e != nil {
+			respondError(w, e)
+			return
+		}
+		writeJSON(w, http.StatusOK, item)
+		return
+	}
 	if item.URL != "" {
 		if !validCatalogFileURL(item.URL) {
 			respondError(w, aiosource.ErrInvalidResponse)
@@ -66,10 +120,6 @@ func (s *server) writeCatalogDownload(w http.ResponseWriter, r *http.Request, it
 		if e != nil {
 			respondError(w, e)
 			return
-		}
-		actor := outbound.ActorFrom(r.Context())
-		if actor.Role == "" {
-			actor = model.NetworkActor{Role: model.NetworkAudienceAdmin}
 		}
 		s.evaluateDownloadScan(r.Context(), actor, &item)
 		item.URL, item.URLValidSeconds, e = s.sealDownloadTicket(catalogFilePurpose, "/api/catalog-downloads/", expires, catalogFileTicket{
@@ -119,18 +169,47 @@ func (s *server) openDownloadTicket(purpose, token string, destination any) bool
 	return json.Unmarshal(data, destination) == nil
 }
 
+func validTicketExpiry(expires, now int64) bool {
+	return expires > now && expires <= now+model.MaxDownloadTicketMinutes*60
+}
+
 func validDownloadTicket(url string, expires, now int64) bool {
-	return expires > now && expires <= now+model.MaxDownloadTicketMinutes*60 && validCatalogFileURL(url)
+	return validTicketExpiry(expires, now) && validCatalogFileURL(url)
+}
+
+func validArchiveTicket(bundleID string, expires, now int64) bool {
+	return validTicketExpiry(expires, now) && validBundleID(bundleID)
+}
+
+func validCatalogFileTicket(rawURL, bundleID string, expires, now int64) bool {
+	if bundleID != "" {
+		return rawURL == "" && validArchiveTicket(bundleID, expires, now)
+	}
+	return validDownloadTicket(rawURL, expires, now)
 }
 
 func (s *server) operationDownload(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		File string `json:"file"`
+		File     string `json:"file"`
+		AllFiles *bool  `json:"all_files"`
 	}
 	if r.ContentLength != 0 && !decodeJSON(w, r, &input) {
 		return
 	}
-	item, err := s.options.AIOSource.CheckOperationDownload(r.Context(), r.PathValue("id"), input.File)
+	if input.File != "" && input.AllFiles != nil && *input.AllFiles {
+		respondError(w, model.ErrInvalid)
+		return
+	}
+	if input.AllFiles != nil && *input.AllFiles && s.options.Store != nil {
+		if saved, err := s.options.Store.OperationDownload(r.Context(), r.PathValue("id")); err == nil {
+			actor := model.NetworkActor{Role: model.NetworkAudienceAdmin}
+			if model.IsDebridService(saved.Input.Service) && !s.archiveServiceRelayAllowed(r.Context(), actor, saved.Input.Service) {
+				writeArchiveDirectConflict(w, actor)
+				return
+			}
+		}
+	}
+	item, err := s.options.AIOSource.CheckOperationDownloadSelection(r.Context(), r.PathValue("id"), input.File, input.AllFiles)
 	s.writeCatalogDownload(w, r, item, err)
 }
 
@@ -191,7 +270,7 @@ func (s *server) catalogFile(w http.ResponseWriter, r *http.Request) {
 	var ticket catalogFileTicket
 	now := time.Now().Unix()
 	sessionID := currentSession(r).id
-	if !s.openDownloadTicket(catalogFilePurpose, r.PathValue("token"), &ticket) || (ticket.Service != "" && !model.IsDebridService(ticket.Service)) || ticket.Session != sessionID || !validDownloadTicket(ticket.URL, ticket.Expires, now) {
+	if !s.openDownloadTicket(catalogFilePurpose, r.PathValue("token"), &ticket) || (ticket.Service != "" && !model.IsDebridService(ticket.Service)) || (ticket.BundleID != "" && !model.IsDebridService(ticket.Service)) || ticket.Session != sessionID || !validCatalogFileTicket(ticket.URL, ticket.BundleID, ticket.Expires, now) {
 		respondError(w, model.ErrNotFound)
 		return
 	}
@@ -204,6 +283,10 @@ func (s *server) catalogFile(w http.ResponseWriter, r *http.Request) {
 			}
 			return err
 		}
+	}
+	if ticket.BundleID != "" {
+		s.deliverCatalogArchive(w, r, ticket, adminArchiveOwner(sessionID), authorize)
+		return
 	}
 	s.deliverCatalogFile(w, r, ticket, authorize)
 }

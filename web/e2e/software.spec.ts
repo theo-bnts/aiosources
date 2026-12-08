@@ -160,3 +160,211 @@ test('Software history renders NVD feed labels, HTTP diagnostics and safe failur
   await expect(failEvents).toContainText('Request NIST NVD CPE changes')
   await expect(failEvents).toContainText('210 ms · HTTP 403 · Key or subscription rejected')
 })
+
+test('Multi-file software release supports one-click Download all, file picker fallback and direct-routing notice', async ({
+  page,
+  server,
+}) => {
+  const session = await (await page.request.get('/api/session')).json()
+  const headers = { 'X-CSRF-Token': session.csrf_token, Origin: server.origin }
+  const source = {
+    version: 1,
+    id: 'soft-archive-fixture',
+    name: 'Example software',
+    adapter: 'json',
+    url: server.sourceURL,
+    enabled: false,
+  }
+  expect(
+    (
+      await page.request.put('/api/providers/soft-archive-fixture', {
+        headers,
+        data: { revision: '', json: JSON.stringify(source) },
+      })
+    ).status(),
+  ).toBe(200)
+  expect(
+    (
+      await page.request.put('/api/secrets/soft_archive_ad', {
+        headers,
+        data: { revision: 0, value: 'synthetic-never-sent-ad-key' },
+      })
+    ).status(),
+  ).toBe(204)
+  const status = await (await page.request.get('/api/aiosource')).json()
+  Object.assign(status.config, {
+    auto_sync: false,
+    auto_match: false,
+    software_enabled: false,
+    alldebrid_secret: 'soft_archive_ad',
+    trackers: { 'soft-archive-fixture': { private: true, announce_secret: '' } },
+  })
+  expect(
+    (await page.request.put('/api/aiosource/config', { headers, data: status.config })).status(),
+  ).toBe(204)
+
+  const db = new pg.Client({ connectionString: server.databaseURL })
+  await db.connect()
+  let workID = ''
+  try {
+    await db.query(`INSERT INTO aiosources.aio_works(media_type,software_key,display_title,years,software_data)
+      VALUES('software','winget:archive.studio','Archive Studio',ARRAY[2026],'{"vendor":"Example"}');
+      INSERT INTO aiosources.aio_titles(work_id,title,normalized)
+      SELECT id,display_title,'archive studio' FROM aiosources.aio_works WHERE software_key='winget:archive.studio';
+      INSERT INTO aiosources.torrents(provider_id,source_id,fields)
+      VALUES('soft-archive-fixture','suite','{"title":"Archive.Studio.2026.v4.x64","info_hash":"1111111111111111111111111111111111111111","size":4096,"categories":[4000]}');
+      INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason)
+      SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched','fixture'
+      FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.software_key='winget:archive.studio'
+      WHERE t.provider_id='soft-archive-fixture' AND t.source_id='suite';
+      DELETE FROM aiosources.aio_match_queue;
+      INSERT INTO aiosources.aio_shared_availability(service,hash,cached,checked_at,files)
+      VALUES('alldebrid','1111111111111111111111111111111111111111',true,now(),'[{"path":"ArchiveStudio/setup.exe","size":1024},{"path":"ArchiveStudio/data1.bin","size":2048},{"path":"ArchiveStudio/data2.bin","size":1024}]');`)
+    const rows = await db.query(
+      "SELECT id FROM aiosources.aio_works WHERE software_key='winget:archive.studio'",
+    )
+    workID = String(rows.rows[0].id)
+  } finally {
+    await db.end()
+  }
+
+  await page.goto(`/browse/search/${workID}`)
+  const row = page.locator('tbody tr').first()
+  await expect(row).toContainText('3 files')
+  const downloadAll = row.getByRole('button', { name: 'Download all', exact: true })
+  const chooseFile = row.getByRole('button', { name: 'Choose file', exact: true })
+  await expect(downloadAll).toBeVisible()
+  await expect(chooseFile).toBeVisible()
+
+  let sawAllFiles = false
+  let sawReset = false
+  let sawSingle = false
+  await page.route(`**/api/catalog/${workID}/download`, async (route) => {
+    const body = route.request().postDataJSON()
+    expect(body.all_files).toBe(true)
+    expect(body.service).toBe('alldebrid')
+    sawAllFiles = true
+    return route.fulfill({
+      json: {
+        status: 'ready',
+        archive: true,
+        file_count: 3,
+        size: 4096,
+        filename: 'Archive.Studio.2026.v4.x64.zip',
+        delivery: 'relay',
+        url: '/api/catalog-downloads/synthetic-archive',
+        operation_id: 'synthetic-archive-op',
+      },
+    })
+  })
+  await page.route('**/api/operations/synthetic-archive-op/download', async (route) => {
+    const body = route.request().postDataJSON()
+    if (body.all_files === false) {
+      sawReset = true
+      return route.fulfill({
+        status: 202,
+        json: {
+          status: 'pending',
+          operation_id: 'synthetic-archive-op',
+          archive_available: true,
+          files: [
+            { path: 'ArchiveStudio/setup.exe', size: 1024 },
+            { path: 'ArchiveStudio/data1.bin', size: 2048 },
+            { path: 'ArchiveStudio/data2.bin', size: 1024 },
+          ],
+        },
+      })
+    }
+    expect(body.file).toBe('ArchiveStudio/setup.exe')
+    sawSingle = true
+    return route.fulfill({
+      json: {
+        status: 'ready',
+        url: '/api/catalog-downloads/synthetic-setup',
+        filename: 'setup.exe',
+        operation_id: 'synthetic-archive-op',
+      },
+    })
+  })
+  await page.context().route('**/api/catalog-downloads/synthetic-archive', (route) =>
+    route.fulfill({
+      contentType: 'application/zip',
+      headers: { 'Content-Disposition': 'attachment; filename="Archive.Studio.2026.v4.x64.zip"' },
+      body: 'PK\x05\x06' + '\x00'.repeat(18),
+    }),
+  )
+  await page.context().route('**/api/catalog-downloads/synthetic-setup', (route) =>
+    route.fulfill({
+      contentType: 'application/octet-stream',
+      headers: { 'Content-Disposition': 'attachment; filename="setup.exe"' },
+      body: 'setup',
+    }),
+  )
+
+  const mobileWebKit = page.context().browser()?.browserType().name() === 'webkit'
+  const archiveDelivery = mobileWebKit
+    ? page.waitForResponse(
+        (r) => new URL(r.url()).pathname === '/api/catalog-downloads/synthetic-archive',
+      )
+    : page.waitForEvent('download')
+  await downloadAll.click()
+  const archiveAttachment = await archiveDelivery
+  if ('suggestedFilename' in archiveAttachment) {
+    expect(archiveAttachment.suggestedFilename()).toBe('Archive.Studio.2026.v4.x64.zip')
+  }
+  expect(sawAllFiles).toBe(true)
+  await expect(row.getByRole('button', { name: 'Download archive', exact: true })).toBeVisible()
+  await expect(row.getByRole('link', { name: 'View operation', exact: true })).toBeVisible()
+
+  // Switch from ready archive to choosing an individual file.
+  await row.getByRole('button', { name: 'Choose file', exact: true }).click()
+  expect(sawReset).toBe(true)
+  await expect(row).toContainText('3 files · 4 KiB')
+  const fileSelect = row.getByLabel('File', { exact: true })
+  await expect(fileSelect).toBeVisible()
+  await fileSelect.selectOption('ArchiveStudio/setup.exe')
+  const singleDelivery = mobileWebKit
+    ? page.waitForResponse(
+        (r) => new URL(r.url()).pathname === '/api/catalog-downloads/synthetic-setup',
+      )
+    : page.waitForEvent('download')
+  await row.getByRole('button', { name: 'Download', exact: true }).click()
+  await singleDelivery
+  expect(sawSingle).toBe(true)
+  await expect(row.getByRole('button', { name: 'Download all', exact: true })).toBeVisible()
+
+  // Switching AllDebrid downloads to client_direct hides Download all and surfaces clear guidance.
+  await page.unroute(`**/api/catalog/${workID}/download`)
+  const net = await (await page.request.get('/api/settings/network')).json()
+  net.overrides = { ...(net.overrides ?? {}), 'download:alldebrid': 'client_direct' }
+  expect((await page.request.put('/api/settings/network', { headers, data: net })).status()).toBe(
+    200,
+  )
+
+  await page.reload()
+  await expect(row.getByRole('button', { name: 'Download all', exact: true })).toHaveCount(0)
+  await row.getByRole('button', { name: 'Choose file', exact: true }).click()
+  await expect(row.getByLabel('File', { exact: true })).toBeVisible()
+  await expect(row).toContainText('Archive downloads require server-relayed download routing.')
+
+  // Also check real backend 409 rejection when forcing all_files: true under client_direct.
+  const releases = await (await page.request.get(`/api/catalog/${workID}/releases`)).json()
+  const rel = releases.items[0]
+  const rejected = await page.request.post(`/api/catalog/${workID}/download`, {
+    headers,
+    data: {
+      occurrence_id: rel.occurrence_id,
+      fingerprint: rel.fingerprint,
+      service: 'alldebrid',
+      all_files: true,
+      allow_uncached: false,
+    },
+  })
+  expect(rejected.status()).toBe(409)
+  expect((await rejected.json()).code).toBe('direct_download')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(0)
+})

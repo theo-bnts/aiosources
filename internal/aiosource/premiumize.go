@@ -161,6 +161,21 @@ func (p *ProviderHTTP) pmPrepare(ctx context.Context, key, hash, magnet string, 
 		return result, err
 	}
 	stage = "file_selection"
+	if r.AllFiles && isMultiFileResourceType(r.Type) {
+		entries, total, err := selectArchiveEntries(files, r, false)
+		if err != nil {
+			return result, err
+		}
+		if len(entries) > 1 {
+			result.ArchiveEntries, result.ArchiveSize, result.Files = entries, total, files
+			return result, nil
+		}
+		if entries[0].Link == "" {
+			return result, ErrInvalidResponse
+		}
+		result.URL, result.Files = entries[0].Link, files
+		return result, nil
+	}
 	file, ok := SelectFile(files, r)
 	if !ok {
 		return result, fileSelectionError(files, r)

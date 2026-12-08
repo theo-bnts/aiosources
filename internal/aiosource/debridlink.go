@@ -194,6 +194,27 @@ func (p *ProviderHTTP) dlPrepare(ctx context.Context, key, hash, magnet string, 
 	if err != nil {
 		return result, err
 	}
+	if r.AllFiles && isMultiFileResourceType(r.Type) {
+		if len(resourceDownloadFiles(all, r)) == 0 {
+			return result, newProviderError("not_found", "")
+		}
+		if len(ready) != len(all) {
+			return result, ErrPending
+		}
+		entries, total, err := selectArchiveEntries(ready, r, false)
+		if err != nil {
+			return result, err
+		}
+		if len(entries) > 1 {
+			result.ArchiveEntries, result.ArchiveSize, result.Files = entries, total, ready
+			return result, nil
+		}
+		if entries[0].Link == "" {
+			return result, ErrInvalidResponse
+		}
+		result.URL, result.Files = entries[0].Link, ready
+		return result, nil
+	}
 	selected, ok := SelectFile(all, r)
 	if !ok {
 		return result, fileSelectionError(all, r)

@@ -100,11 +100,11 @@ func (s *Service) CatalogTorrents(ctx context.Context, opts model.ListOptions, f
 
 func (s *Service) catalogDownloadContext(ctx context.Context, workID int64, input model.CatalogDownloadInput) (model.CatalogTitle, Resource, string, []store.CatalogRecord, error) {
 	if workID == 0 {
-		if input.Season != nil || input.Episode != nil || len(input.File) > 4096 {
+		if input.Season != nil || input.Episode != nil || len(input.File) > 4096 || (input.AllFiles && input.File != "") {
 			return model.CatalogTitle{}, Resource{}, "", nil, model.ErrInvalid
 		}
 		row, err := s.DB.CatalogTorrent(ctx, input.OccurrenceID)
-		return model.CatalogTitle{Type: "torrent"}, Resource{Type: "torrent", Kind: "torrent", ID: input.OccurrenceID, File: input.File}, input.OccurrenceID, []store.CatalogRecord{row}, err
+		return model.CatalogTitle{Type: "torrent"}, Resource{Type: "torrent", Kind: "torrent", ID: input.OccurrenceID, File: input.File, AllFiles: input.AllFiles}, input.OccurrenceID, []store.CatalogRecord{row}, err
 	}
 	title, err := s.DB.CatalogTitle(ctx, workID)
 	if err != nil {

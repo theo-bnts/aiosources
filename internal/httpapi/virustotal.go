@@ -187,8 +187,15 @@ func (s *server) startCatalogFileScan(w http.ResponseWriter, r *http.Request) {
 	var ticket catalogFileTicket
 	now := time.Now().Unix()
 	sessionID := currentSession(r).id
-	if !s.openDownloadTicket(catalogFilePurpose, r.PathValue("token"), &ticket) || (ticket.Service != "" && !model.IsDebridService(ticket.Service)) || ticket.Session != sessionID || !validDownloadTicket(ticket.URL, ticket.Expires, now) {
+	if !s.openDownloadTicket(catalogFilePurpose, r.PathValue("token"), &ticket) || (ticket.Service != "" && !model.IsDebridService(ticket.Service)) || ticket.Session != sessionID || !validCatalogFileTicket(ticket.URL, ticket.BundleID, ticket.Expires, now) {
 		respondError(w, model.ErrNotFound)
+		return
+	}
+	if ticket.BundleID != "" {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": streamedArchiveScanMsg,
+			"code":  streamedArchiveScanCode,
+		})
 		return
 	}
 	actor := model.NetworkActor{Role: model.NetworkAudienceAdmin}
@@ -281,7 +288,7 @@ func (s *server) startPublicCatalogFileScan(w http.ResponseWriter, r *http.Reque
 	if ticket.Trusted != nil {
 		expectedAudience = s.trustedSearchAudience()
 	}
-	if expectedAudience == "" || ticket.Audience != expectedAudience || !model.IsDebridService(ticket.Service) || !validDownloadTicket(ticket.URL, ticket.Expires, now) {
+	if expectedAudience == "" || ticket.Audience != expectedAudience || !model.IsDebridService(ticket.Service) || !validCatalogFileTicket(ticket.URL, ticket.BundleID, ticket.Expires, now) {
 		respondError(w, model.ErrNotFound)
 		return
 	}
@@ -333,6 +340,13 @@ func (s *server) startPublicCatalogFileScan(w http.ResponseWriter, r *http.Reque
 			respondError(w, err)
 			return
 		}
+	}
+	if ticket.BundleID != "" {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": streamedArchiveScanMsg,
+			"code":  streamedArchiveScanCode,
+		})
+		return
 	}
 
 	ctx := outbound.WithActor(r.Context(), actor)

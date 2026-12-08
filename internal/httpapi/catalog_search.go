@@ -41,6 +41,7 @@ func (s *server) catalogTorrents(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
+	s.annotateReleaseArchiveSupport(r.Context(), model.NetworkActor{Role: model.NetworkAudienceAdmin}, result.Items)
 	writeJSON(w, http.StatusOK, result)
 }
 func catalogSearchInput(w http.ResponseWriter, r *http.Request) (model.ListOptions, model.CatalogSearchFilters, bool) {
@@ -219,6 +220,7 @@ func (s *server) catalogReleases(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
+	s.annotateReleaseArchiveSupport(r.Context(), model.NetworkActor{Role: model.NetworkAudienceAdmin}, items.Items)
 	writeJSON(w, http.StatusOK, items)
 }
 
@@ -252,7 +254,9 @@ func (s *server) streamCatalogAvailability(w http.ResponseWriter, r *http.Reques
 	}
 	w.WriteHeader(http.StatusOK)
 	_ = controller.Flush()
+	actor := visitorNetworkActor(visitor)
 	_ = stream.Run(r.Context(), func(update model.CatalogAvailabilityUpdate) error {
+		s.annotateAvailabilityArchiveSupport(r.Context(), actor, update.Updates)
 		payload, err := json.Marshal(update)
 		if err != nil {
 			return err
@@ -278,6 +282,17 @@ func (s *server) catalogDownload(w http.ResponseWriter, r *http.Request) {
 	var input model.CatalogDownloadInput
 	if !decodeJSON(w, r, &input) {
 		return
+	}
+	if input.AllFiles && input.File != "" {
+		respondError(w, model.ErrInvalid)
+		return
+	}
+	if input.AllFiles && model.IsDebridService(input.Service) {
+		actor := model.NetworkActor{Role: model.NetworkAudienceAdmin}
+		if !s.archiveServiceRelayAllowed(r.Context(), actor, input.Service) {
+			writeArchiveDirectConflict(w, actor)
+			return
+		}
 	}
 	item, err := s.options.AIOSource.CatalogDownload(r.Context(), id, input)
 	s.writeCatalogDownload(w, r, item, err)

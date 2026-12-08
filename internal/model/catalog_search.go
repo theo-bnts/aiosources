@@ -93,13 +93,19 @@ type ReleasePresentation struct {
 	Details    []string `json:"details"`
 }
 
+// MaxCatalogArchiveFiles bounds server-streamed multi-file ZIP archives.
+// Providers with native archive URLs (TorBox zip_link) are not subject to this cap.
+const MaxCatalogArchiveFiles = 1000
+
 type CatalogAvailability struct {
-	FileCount int    `json:"file_count,omitempty"`
-	Service   string `json:"service"`
-	State     string `json:"state"`
-	CanAdd    bool   `json:"can_add"`
-	Filename  string `json:"filename,omitempty"`
-	Size      int64  `json:"size,omitempty"`
+	FileCount        int    `json:"file_count,omitempty"`
+	ArchiveAvailable bool   `json:"archive_available,omitempty"`
+	ArchiveReason    string `json:"archive_reason,omitempty"`
+	Service          string `json:"service"`
+	State            string `json:"state"`
+	CanAdd           bool   `json:"can_add"`
+	Filename         string `json:"filename,omitempty"`
+	Size             int64  `json:"size,omitempty"`
 }
 
 type CatalogAvailabilityItem struct {
@@ -131,35 +137,52 @@ type CatalogAvailabilityUpdate struct {
 }
 
 type CatalogSelection struct {
-	File    string `json:"file,omitempty"`
-	Season  *int   `json:"season,omitempty"`
-	Episode *int   `json:"episode,omitempty"`
+	File     string `json:"file,omitempty"`
+	AllFiles bool   `json:"all_files,omitempty"`
+	Season   *int   `json:"season,omitempty"`
+	Episode  *int   `json:"episode,omitempty"`
 }
 
 type CatalogDownloadInput struct {
 	DownloadToken string `json:"download_token,omitempty"`
 	CatalogSelection
-	Fingerprint   string `json:"fingerprint"`
-	OccurrenceID  string `json:"occurrence_id"`
-	Service       string `json:"service"`
-	AllowUncached bool   `json:"allow_uncached"`
-	PreparationID string `json:"preparation_id,omitempty"`
+	ResetSelection bool   `json:"-"`
+	Fingerprint    string `json:"fingerprint"`
+	OccurrenceID   string `json:"occurrence_id"`
+	Service        string `json:"service"`
+	AllowUncached  bool   `json:"allow_uncached"`
+	PreparationID  string `json:"preparation_id,omitempty"`
+}
+
+// CatalogArchiveEntry describes one file inside a server-streamed ZIP archive.
+// Provider links stay server-side and are never serialized to clients.
+type CatalogArchiveEntry struct {
+	Path        string `json:"-"`
+	Size        int64  `json:"-"`
+	Link        string `json:"-"`
+	NeedsUnlock bool   `json:"-"`
 }
 
 type CatalogDownload struct {
-	Files           []AIOFile              `json:"files,omitempty"`
-	Service         string                 `json:"-"`
-	ReleaseKey      string                 `json:"-"`
-	Status          string                 `json:"status"`
-	URL             string                 `json:"url,omitempty"`
-	URLValidSeconds int                    `json:"url_valid_seconds,omitempty"`
-	Delivery        string                 `json:"delivery,omitempty"`
-	Filename        string                 `json:"filename,omitempty"`
-	Size            int64                  `json:"size,omitempty"`
-	MediaType       string                 `json:"media_type,omitempty"`
-	Scan            *VirusTotalEligibility `json:"scan,omitempty"`
-	OperationID     string                 `json:"operation_id"`
-	PreparationID   string                 `json:"preparation_id,omitempty"`
+	Files            []AIOFile              `json:"files,omitempty"`
+	Archive          bool                   `json:"archive,omitempty"`
+	ArchiveAvailable bool                   `json:"archive_available,omitempty"`
+	ArchiveReason    string                 `json:"archive_reason,omitempty"`
+	FileCount        int                    `json:"file_count,omitempty"`
+	ArchiveEntries   []CatalogArchiveEntry  `json:"-"`
+	Account          string                 `json:"-"`
+	Service          string                 `json:"-"`
+	ReleaseKey       string                 `json:"-"`
+	Status           string                 `json:"status"`
+	URL              string                 `json:"url,omitempty"`
+	URLValidSeconds  int                    `json:"url_valid_seconds,omitempty"`
+	Delivery         string                 `json:"delivery,omitempty"`
+	Filename         string                 `json:"filename,omitempty"`
+	Size             int64                  `json:"size,omitempty"`
+	MediaType        string                 `json:"media_type,omitempty"`
+	Scan             *VirusTotalEligibility `json:"scan,omitempty"`
+	OperationID      string                 `json:"operation_id"`
+	PreparationID    string                 `json:"preparation_id,omitempty"`
 }
 
 type OperationDownload struct {

@@ -377,14 +377,14 @@ func (p *ProviderHTTP) TBCheck(ctx context.Context, key string, hashes []string)
 	return out, nil
 }
 func (p *ProviderHTTP) TBPlay(ctx context.Context, key, hash, magnet string, r Resource) (link string, playErr error) {
-	link, _, playErr = p.tbPrepare(ctx, key, hash, magnet, r, false, "")
+	link, _, _, playErr = p.tbPrepare(ctx, key, hash, magnet, r, false, "")
 	return
 }
 
 // Preparation IDs stay in the administrator's open view. Readiness checks
 // read that account item without recreating a deleted or unfinished download.
 // Verify its hash again before selecting or unlocking any file.
-func (p *ProviderHTTP) tbPrepare(ctx context.Context, key, hash, magnet string, r Resource, cachedOnly bool, preparationID string) (link, prepared string, playErr error) {
+func (p *ProviderHTTP) tbPrepare(ctx context.Context, key, hash, magnet string, r Resource, cachedOnly bool, preparationID string) (link, prepared string, archive preparedArchive, playErr error) {
 	stage := "add"
 	resuming := preparationID != ""
 	defer func() {
@@ -399,25 +399,25 @@ func (p *ProviderHTTP) tbPrepare(ctx context.Context, key, hash, magnet string, 
 		form := multipart.NewWriter(&body)
 		if cachedOnly {
 			if err := form.WriteField("add_only_if_cached", "true"); err != nil {
-				return "", prepared, err
+				return "", prepared, archive, err
 			}
 		}
 		if err := form.WriteField("magnet", magnet); err != nil {
-			return "", prepared, err
+			return "", prepared, archive, err
 		}
 		if err := form.Close(); err != nil {
-			return "", prepared, err
+			return "", prepared, archive, err
 		}
 		b, err = p.request(ctx, "torbox", key, "POST", "torrents/createtorrent", &body, form.FormDataContentType())
 		if err != nil {
-			return "", prepared, err
+			return "", prepared, archive, err
 		}
 		var created struct {
 			ID   *int64 `json:"torrent_id"`
 			Hash string `json:"hash"`
 		}
 		if json.Unmarshal(b, &created) != nil || created.ID == nil || *created.ID < 0 || !strings.EqualFold(created.Hash, hash) {
-			return "", prepared, ErrInvalidResponse
+			return "", prepared, archive, ErrInvalidResponse
 		}
 		preparationID = itoa64(*created.ID)
 	}
@@ -426,7 +426,7 @@ func (p *ProviderHTTP) tbPrepare(ctx context.Context, key, hash, magnet string, 
 	stage = "file_list"
 	b, err = p.request(ctx, "torbox", key, "GET", "torrents/mylist?"+q.Encode(), nil, "")
 	if err != nil {
-		return "", prepared, err
+		return "", prepared, archive, err
 	}
 	var item struct {
 		Hash     string
@@ -435,35 +435,48 @@ func (p *ProviderHTTP) tbPrepare(ctx context.Context, key, hash, magnet string, 
 		Files    json.RawMessage
 	}
 	if json.Unmarshal(b, &item) != nil {
-		return "", prepared, ErrInvalidResponse
+		return "", prepared, archive, ErrInvalidResponse
 	}
 	if !strings.EqualFold(item.Hash, hash) {
 		if resuming && item.Hash != "" {
-			return "", prepared, newProviderError("not_found", "")
+			return "", prepared, archive, newProviderError("not_found", "")
 		}
-		return "", prepared, ErrInvalidResponse
+		return "", prepared, archive, ErrInvalidResponse
 	}
 	if !item.Finished || !item.Present {
-		return "", prepared, ErrPending
+		return "", prepared, archive, ErrPending
 	}
 	files, ok := tbFiles(item.Files)
 	if !ok {
-		return "", prepared, ErrInvalidResponse
+		return "", prepared, archive, ErrInvalidResponse
 	}
 	stage = "file_selection"
-	file, ok := SelectFile(files, r)
-	if !ok {
-		return "", prepared, fileSelectionError(files, r)
+	if r.AllFiles && isMultiFileResourceType(r.Type) {
+		valid := resourceDownloadFiles(files, r)
+		if len(valid) == 0 {
+			return "", prepared, archive, newProviderError("not_found", "")
+		}
+		if len(valid) > 1 {
+			q = url.Values{"token": {key}, "torrent_id": {prepared}, "zip_link": {"true"}, "redirect": {"false"}}
+			archive = preparedArchive{Native: true, FileCount: len(valid), TotalSize: sumFileSizes(valid)}
+		} else {
+			q = url.Values{"token": {key}, "torrent_id": {prepared}, "file_id": {itoa64(valid[0].ID)}, "redirect": {"false"}}
+		}
+	} else {
+		file, ok := SelectFile(files, r)
+		if !ok {
+			return "", prepared, archive, fileSelectionError(files, r)
+		}
+		q = url.Values{"token": {key}, "torrent_id": {prepared}, "file_id": {itoa64(file.ID)}, "redirect": {"false"}}
 	}
-	q = url.Values{"token": {key}, "torrent_id": {prepared}, "file_id": {itoa64(file.ID)}, "redirect": {"false"}}
 	stage = "unlock"
 	b, err = p.request(ctx, "torbox", key, "GET", "torrents/requestdl?"+q.Encode(), nil, "")
 	if err != nil {
-		return "", prepared, err
+		return "", prepared, archive, err
 	}
 	if json.Unmarshal(b, &link) != nil {
-		return "", prepared, ErrInvalidResponse
+		return "", prepared, archive, ErrInvalidResponse
 	}
 	link, err = HTTPSLink(link)
-	return link, prepared, err
+	return link, prepared, archive, err
 }

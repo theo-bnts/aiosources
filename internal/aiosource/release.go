@@ -19,6 +19,7 @@ import (
 
 type Resource struct {
 	File            string
+	AllFiles        bool
 	Kind, ID, Type  string
 	Season, Episode *int
 }

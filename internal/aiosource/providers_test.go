@@ -220,7 +220,7 @@ func TestTorBoxReadinessChecksAnExistingItemWithoutCreatingAgain(t *testing.T) {
 					w.WriteHeader(500)
 				}
 			})
-			link, prepared, err := p.tbPrepare(t.Context(), "synthetic-key", hash, "", Resource{Type: "movie"}, true, "0")
+			link, prepared, _, err := p.tbPrepare(t.Context(), "synthetic-key", hash, "", Resource{Type: "movie"}, true, "0")
 			if prepared != "0" || len(requests) == 0 {
 				t.Fatal("lost preparation identity", err)
 			}

@@ -140,8 +140,23 @@ func (p *ProviderHTTP) RDCheck(ctx context.Context, key string, hashes []string)
 }
 
 type preparedPlayback struct {
-	URL   string
-	Files []model.AIOFile
+	URL            string
+	Files          []model.AIOFile
+	ArchiveEntries []model.CatalogArchiveEntry
+	ArchiveSize    int64
+}
+
+func (p *ProviderHTTP) RDUnlock(ctx context.Context, key, link string) (string, error) {
+	if _, err := HTTPSLink(link); err != nil {
+		return "", err
+	}
+	var unlocked struct {
+		Download string `json:"download"`
+	}
+	if err := p.providerJSON(ctx, "realdebrid", key, http.MethodPost, "unrestrict/link", url.Values{"link": {link}}, &unlocked); err != nil {
+		return "", err
+	}
+	return HTTPSLink(unlocked.Download)
 }
 
 func (p *ProviderHTTP) rdPrepare(ctx context.Context, key, hash, magnet string, r Resource, cachedOnly bool, id string, saveID func(string) error) (result preparedPlayback, playErr error) {
@@ -197,7 +212,11 @@ func (p *ProviderHTTP) rdPrepare(ctx context.Context, key, hash, magnet string, 
 		if err != nil {
 			return result, err
 		}
-		if _, ok := SelectFile(files, r); !ok {
+		if r.AllFiles && isMultiFileResourceType(r.Type) {
+			if len(resourceDownloadFiles(files, r)) == 0 {
+				return result, newProviderError("not_found", "")
+			}
+		} else if _, ok := SelectFile(files, r); !ok {
 			return result, fileSelectionError(files, r)
 		}
 		stage = "add"
@@ -223,6 +242,20 @@ func (p *ProviderHTTP) rdPrepare(ctx context.Context, key, hash, magnet string, 
 		return result, err
 	}
 	stage = "file_selection"
+	if r.AllFiles && isMultiFileResourceType(r.Type) {
+		entries, total, err := selectArchiveEntries(files, r, true)
+		if err != nil {
+			return result, err
+		}
+		if len(entries) > 1 {
+			result.ArchiveEntries, result.ArchiveSize, result.Files = entries, total, files
+			return result, nil
+		}
+		stage = "unlock"
+		result.URL, err = p.RDUnlock(ctx, key, entries[0].Link)
+		result.Files = files
+		return result, err
+	}
 	file, ok := SelectFile(files, r)
 	if !ok {
 		return result, fileSelectionError(files, r)
@@ -231,13 +264,7 @@ func (p *ProviderHTTP) rdPrepare(ctx context.Context, key, hash, magnet string, 
 		return result, err
 	}
 	stage = "unlock"
-	var unlocked struct {
-		Download string `json:"download"`
-	}
-	if err := p.providerJSON(ctx, "realdebrid", key, http.MethodPost, "unrestrict/link", url.Values{"link": {file.Link}}, &unlocked); err != nil {
-		return result, err
-	}
-	result.URL, err = HTTPSLink(unlocked.Download)
+	result.URL, err = p.RDUnlock(ctx, key, file.Link)
 	result.Files = files
 	return result, err
 }
