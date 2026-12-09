@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -532,12 +533,31 @@ type tmdbChangeDayResult struct {
 	maxPages   int
 }
 
+var errTMDBChangePageCount = fmt.Errorf("TMDB change page count shifted: %w", ErrInvalidResponse)
+
 func (s *Service) changeDay(ctx context.Context, key, typ, day string, liveDay bool) (tmdbChangeDayResult, error) {
+	result, err := s.readChangeDay(ctx, key, typ, day, liveDay, "%d")
+	if !errors.Is(err, errTMDBChangePageCount) {
+		return result, err
+	}
+	// TMDB accepts zero-padded page numbers and caches them separately.
+	// Read the entire closed day again before trusting the new snapshot.
+	slog.Warn("Retrying inconsistent TMDB change pages for a closed UTC day",
+		"service", "tmdb", "operation", "changes", "media_type", typ, "day", day,
+		"first_total_pages", result.firstPages, "min_total_pages", result.minPages, "max_total_pages", result.maxPages)
+	retry, err := s.readChangeDay(ctx, key, typ, day, liveDay, "%05d")
+	if err == nil && retry.maxPages < result.maxPages {
+		return tmdbChangeDayResult{}, ErrInvalidResponse
+	}
+	return retry, err
+}
+
+func (s *Service) readChangeDay(ctx context.Context, key, typ, day string, liveDay bool, pageFormat string) (tmdbChangeDayResult, error) {
 	result := tmdbChangeDayResult{firstPages: -1, consistent: true}
 	seenPages := map[[sha256.Size]byte]bool{}
 	seenIDs := map[string]bool{}
 	for page := 1; page <= 10000; page++ {
-		q := url.Values{"start_date": {day}, "end_date": {day}, "page": {strconv.Itoa(page)}}
+		q := url.Values{"start_date": {day}, "end_date": {day}, "page": {fmt.Sprintf(pageFormat, page)}}
 		var out struct {
 			Page    int  `json:"page"`
 			Pages   *int `json:"total_pages"`
@@ -561,15 +581,14 @@ func (s *Service) changeDay(ctx context.Context, key, typ, day string, liveDay b
 			// still mutating and its CDN edge caches can serve per-page snapshots
 			// with different total_pages; collect all valid IDs without advancing
 			// the freshness checkpoint until a consistent pass completes.
-			if !liveDay || pages == 0 {
+			if pages == 0 {
 				return tmdbChangeDayResult{}, ErrInvalidResponse
 			}
 			result.consistent = false
-			if pages < result.minPages {
-				result.minPages = pages
-			}
-			if pages > result.maxPages {
-				result.maxPages = pages
+			result.minPages = min(result.minPages, pages)
+			result.maxPages = max(result.maxPages, pages)
+			if !liveDay {
+				return result, errTMDBChangePageCount
 			}
 		}
 		if pages == 0 {
