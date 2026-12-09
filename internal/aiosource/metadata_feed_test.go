@@ -333,6 +333,65 @@ func TestTMDBClosedDayMovingTotalStillFailsAndPreservesPriorDays(t *testing.T) {
 	}
 }
 
+func TestTMDBClosedDayRetriesInconsistentChangePages(t *testing.T) {
+	day := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	end := day.Add(30 * time.Hour)
+	for _, tc := range []struct {
+		name  string
+		pages int
+	}{
+		{name: "complete retry", pages: 3},
+		{name: "older retry", pages: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, s, conn := testService(t)
+			var retryRequests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				q := r.URL.Query()
+				if r.URL.Path == "/tv/changes" || q.Get("start_date") == end.Format("2006-01-02") {
+					fmt.Fprint(w, `{"page":1,"total_pages":0,"results":[]}`)
+					return
+				}
+				page, _ := strconv.Atoi(q.Get("page"))
+				switch q.Get("page") {
+				case "1", "2":
+					fmt.Fprintf(w, `{"page":%d,"total_pages":%d,"results":[{"id":%d}]}`, page, 4-page, page)
+				case "00001", "00002", "00003":
+					retryRequests.Add(1)
+					fmt.Fprintf(w, `{"page":%d,"total_pages":%d,"results":[{"id":%d}]}`, page, tc.pages, 10+page)
+				default:
+					t.Errorf("unexpected change page %q", q.Get("page"))
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer server.Close()
+			s.TMDBBase, s.MetadataHTTP = server.URL, server.Client()
+
+			err := s.changes(ctx, "synthetic", day.Add(23*time.Hour), end)
+			state, stateErr := s.DB.AIOAutomationStatus(ctx)
+			if stateErr != nil {
+				t.Fatal(stateErr)
+			}
+			var queued []string
+			if err := conn.QueryRow(ctx, `SELECT ARRAY(SELECT tmdb_id FROM aiosources.aio_metadata_jobs ORDER BY tmdb_id::bigint)`).Scan(&queued); err != nil {
+				t.Fatal(err)
+			}
+			if retryRequests.Load() != int32(tc.pages) {
+				t.Fatalf("expected %d retry requests, got %d", tc.pages, retryRequests.Load())
+			}
+			if tc.pages == 2 {
+				if !errors.Is(err, ErrInvalidResponse) || state.ChangesThrough != nil || len(queued) != 0 {
+					t.Fatalf("an older snapshot advanced the checkpoint: %v, %v, %v", err, state.ChangesThrough, queued)
+				}
+				return
+			}
+			if err != nil || state.ChangesThrough == nil || !state.ChangesThrough.Equal(end) || !slices.Equal(queued, []string{"11", "12", "13"}) {
+				t.Fatalf("a complete retry did not publish its change pages: %v, %v, %v", err, state.ChangesThrough, queued)
+			}
+		})
+	}
+}
+
 func TestTMDBFeedFailureDrainsMultipleBatchesWithoutAdvancingFreshness(t *testing.T) {
 	ctx, s, conn := testService(t)
 	if err := s.Vault.Put(ctx, "tmdb", "synthetic-token"); err != nil {
