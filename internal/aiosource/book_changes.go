@@ -371,9 +371,9 @@ func (s *Service) collectBookTail(ctx context.Context, h *operationHistory) erro
 	if err != nil {
 		return err
 	}
-	if !reached && len(page) == bookChangePageSize {
-		// The global feed rejects an explicit offset. Its dated feeds support
-		// pagination, with the last global event tying the two scans together.
+	if !reached {
+		// A short global page can also omit the saved anchor. The last
+		// global event ties the dated scan to the global feed.
 		reached, err = s.collectBookTailDays(ctx, h, state, page[len(page)-1])
 		if err != nil {
 			return err
