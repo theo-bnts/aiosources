@@ -40,6 +40,7 @@ type bookAPIFixture struct {
 	batchStatus        int
 	feedStatus         int
 	rejectGlobalOffset bool
+	globalFeedLimit    int
 	retryAfter         string
 	ignoreOffsets      bool
 	dumpCalls          int
@@ -104,6 +105,9 @@ func newBookAPIFixture(t testing.TB, s *Service) *bookAPIFixture {
 			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 			if limit < 1 || limit > 1000 {
 				limit = 1000
+			}
+			if r.URL.Path == "/recentchanges.json" && f.globalFeedLimit > 0 {
+				limit = min(limit, f.globalFeedLimit)
 			}
 			offset = min(offset, len(rows))
 			page := rows[offset:min(offset+limit, len(rows))]
@@ -404,6 +408,42 @@ func TestBookGroupedReadsReduceRequestsAndFallBackWithoutLosingRecords(t *testin
 				t.Fatal("unsupported batch endpoint did not fall back once", grouped, singles)
 			}
 		})
+	}
+}
+
+func TestBookFeedRecoversMissingAnchorAfterShortGlobalPage(t *testing.T) {
+	ctx, s, conn := testService(t)
+	f := newBookAPIFixture(t, s)
+	f.mu.Lock()
+	f.day = time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -2)
+	f.time = f.day.Add(time.Hour)
+	f.rows[0].Timestamp = f.time.Format(time.RFC3339Nano)
+	f.mu.Unlock()
+	s.BookExportURL = s.BookAPIURL + "/ol_dump_" + f.day.Format("2006-01-02") + ".txt.gz"
+	if err := s.SyncBooks(ctx, "manual"); err != nil {
+		t.Fatal(err)
+	}
+
+	headAt := f.time.Add(2 * time.Hour)
+	f.mu.Lock()
+	f.globalFeedLimit = 1
+	f.documents["OL100W"]["revision"] = 2
+	f.documents["OL100W"]["title"] = "A Title From The Dated Feed"
+	f.rows = append([]bookAPIEvent{
+		{ID: "102", Timestamp: headAt.Format(time.RFC3339Nano), Changes: []map[string]any{}},
+		{ID: "101", Timestamp: f.time.Add(time.Hour).Format(time.RFC3339Nano), Changes: []map[string]any{{"key": "/works/OL100W", "revision": 2}}},
+	}, f.rows...)
+	f.mu.Unlock()
+	if err := s.SyncBooks(ctx, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	state, err := s.DB.BookChangesState(ctx)
+	if err != nil || state.AnchorID != "102" || state.NeedsDumpAfter != nil || state.ChangesThrough == nil || !state.ChangesThrough.Equal(headAt) {
+		t.Fatalf("the dated feed did not recover the saved anchor: %+v %v", state, err)
+	}
+	var title string
+	if err = conn.QueryRow(ctx, `SELECT display_title FROM aiosources.aio_works WHERE openlibrary_id='OL100W'`).Scan(&title); err != nil || title != "A Title From The Dated Feed" {
+		t.Fatalf("the change from the dated feed was not applied: %q %v", title, err)
 	}
 }
 
