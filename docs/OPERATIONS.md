@@ -8,7 +8,7 @@
 | --- | --- |
 | Search | Find identified films, series, games, software, music and books, choose an episode or file and compare releases. |
 | Files | See imported counts by source in Statistics, then search those files directly in Results. |
-| Metadata → Identification | Track identification progress in Statistics, review uncertain records in Results, and manage automatic identification and its history. |
+| Metadata → Identification | Track coverage and the breakdown by metadata type in Statistics, review uncertain records in Matches, and manage automatic identification and its history. |
 | Sources → Indexers → Torrents | Add sources, schedule imports and inspect their history. |
 | Metadata → Catalogs → Videos / Games / Software / Music / Books | Each has its own statistics, update settings and history. |
 | Debrid | Configure accounts and follow preparation, availability checks and cleanup. |
@@ -37,7 +37,9 @@ Posters, software icons and book covers load directly from their official image 
 
 ## Review identification
 
-In **Identification → Results**, search for a record or filter its status. Open **Review**, check the suggested title and year, then choose the correct result. You can edit the title and year search if the release name is unusual.
+In **Identification → Statistics**, coverage includes all imported torrents. Once you have a match, **Identified torrents by metadata type** shows each catalog’s share of the identified torrents. Two releases of the same book count as two torrents. Films and series both count toward **Videos**.
+
+In **Identification → Matches → Results**, search for a record or filter its status. Open **Review**, check the suggested title and year, then choose the correct result. You can edit the title and year search if the release name is unusual.
 
 Manual decisions take priority over automatic suggestions. An uncertain match is kept for review instead of being silently accepted. Season and episode information affects which releases appear for a selected episode.
 

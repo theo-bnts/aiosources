@@ -208,6 +208,7 @@ func (s *Store) AIOStatus(ctx context.Context) (model.AIOStatus, error) {
 		return v, err
 	}
 	v.Matched = counts.totals.matched
+	v.MatchedByType = counts.matchedByType
 	v.Ambiguous = counts.totals.ambiguous
 	v.Unmatched = counts.totals.unmatched
 	v.MatchingPending = counts.totals.pending

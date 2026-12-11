@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 const (
@@ -10,17 +12,11 @@ const (
 	decisionCountsCacheMinRows   = 50_000
 	decisionCountsCacheTTL       = 30 * time.Second
 
-	decisionCountsQuery = `WITH decisions AS (
- SELECT t.provider_id,` + aioDiagnosticStatus + ` AS result` + aioDiagnosticSource + `
-)
-SELECT provider_id,
- count(*)::bigint AS total,
- count(*) FILTER(WHERE result='matched')::bigint AS matched,
- count(*) FILTER(WHERE result='ambiguous')::bigint AS ambiguous,
- count(*) FILTER(WHERE result='unmatched')::bigint AS unmatched,
- count(*) FILTER(WHERE result='pending')::bigint AS pending
-FROM decisions
-GROUP BY provider_id`
+	// Group the already joined work type with the current decision. This evaluates
+	// the validity predicate once per torrent and keeps the breakdown in the same scan.
+	decisionCountsQuery = `SELECT t.provider_id,` + aioDiagnosticStatus + ` AS result,
+ COALESCE(w.media_type,''),count(*)` + aioDiagnosticSource + `
+GROUP BY t.provider_id,result,w.media_type`
 
 	aioStatusQuery = decisionCountsQuery
 )
@@ -33,9 +29,24 @@ type decisionCountRow struct {
 	pending   int64
 }
 
+func (row *decisionCountRow) add(result string, count int64) {
+	row.total += count
+	switch result {
+	case "matched":
+		row.matched += count
+	case "ambiguous":
+		row.ambiguous += count
+	case "unmatched":
+		row.unmatched += count
+	case "pending":
+		row.pending += count
+	}
+}
+
 type decisionCountsSnapshot struct {
 	byProvider      map[string]decisionCountRow
 	totals          decisionCountRow
+	matchedByType   model.AIOMatchedByType
 	computedAt      time.Time
 	computeDuration time.Duration
 }
@@ -198,17 +209,29 @@ func (s *Store) computeDecisionCounts(ctx context.Context) (decisionCountsSnapsh
 		byProvider: map[string]decisionCountRow{},
 	}
 	for rows.Next() {
-		var providerID string
-		var row decisionCountRow
-		if err := rows.Scan(&providerID, &row.total, &row.matched, &row.ambiguous, &row.unmatched, &row.pending); err != nil {
+		var providerID, result, mediaType string
+		var count int64
+		if err := rows.Scan(&providerID, &result, &mediaType, &count); err != nil {
 			return decisionCountsSnapshot{}, databaseError("read identification decision counts", err)
 		}
+		row := snap.byProvider[providerID]
+		row.add(result, count)
 		snap.byProvider[providerID] = row
-		snap.totals.total += row.total
-		snap.totals.matched += row.matched
-		snap.totals.ambiguous += row.ambiguous
-		snap.totals.unmatched += row.unmatched
-		snap.totals.pending += row.pending
+		snap.totals.add(result, count)
+		if result == "matched" {
+			switch mediaType {
+			case "movie", "tv":
+				snap.matchedByType.Videos += count
+			case "game":
+				snap.matchedByType.Games += count
+			case "software":
+				snap.matchedByType.Software += count
+			case "music":
+				snap.matchedByType.Music += count
+			case "book":
+				snap.matchedByType.Books += count
+			}
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return decisionCountsSnapshot{}, databaseError("count identification decisions", err)

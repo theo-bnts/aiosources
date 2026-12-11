@@ -281,31 +281,42 @@ type AIOCleanup struct {
 	ID      int64
 	Failed  bool
 }
+
+// AIOMatchedByType counts identified torrents in the five metadata catalogs.
+type AIOMatchedByType struct {
+	Videos   int64 `json:"videos"`
+	Games    int64 `json:"games"`
+	Software int64 `json:"software"`
+	Music    int64 `json:"music"`
+	Books    int64 `json:"books"`
+}
+
 type AIOStatus struct {
-	ProviderRetryAt        *time.Time `json:"-"`
-	RecoveryStartedAt      *time.Time `json:"recovery_started_at"`
-	AppliedThrough         *time.Time `json:"applied_through"`
-	MetadataDue            bool       `json:"-"`
-	Works                  int64      `json:"works"`
-	VideoWorks             int64      `json:"video_works"`
-	Matched                int64      `json:"matched"`
-	Ambiguous              int64      `json:"ambiguous"`
-	Unmatched              int64      `json:"unmatched"`
-	MatchingPending        int64      `json:"matching_pending"`
-	CorrespondencesPending int64      `json:"correspondences_pending"`
-	CorrespondenceGroups   int64      `json:"correspondence_groups"`
-	CorrespondenceMembers  int64      `json:"correspondence_members"`
-	CorrespondenceEnriched int64      `json:"correspondence_enriched"`
-	Pending                int64      `json:"pending"`
-	CleanupPending         int64      `json:"cleanup_pending"`
-	CleanupFailed          int64      `json:"cleanup_failed"`
-	LastSync               *time.Time `json:"last_sync"`
-	LastMatch              *time.Time `json:"last_match"`
-	ChangesThrough         *time.Time `json:"changes_through"`
-	InventoryDate          string     `json:"inventory_date"`
-	SyncRetryAt            *time.Time `json:"sync_retry_at"`
-	SyncFailures           int        `json:"sync_failures"`
-	SyncError              string     `json:"sync_error"`
+	ProviderRetryAt        *time.Time       `json:"-"`
+	RecoveryStartedAt      *time.Time       `json:"recovery_started_at"`
+	AppliedThrough         *time.Time       `json:"applied_through"`
+	MetadataDue            bool             `json:"-"`
+	Works                  int64            `json:"works"`
+	VideoWorks             int64            `json:"video_works"`
+	Matched                int64            `json:"matched"`
+	MatchedByType          AIOMatchedByType `json:"matched_by_type"`
+	Ambiguous              int64            `json:"ambiguous"`
+	Unmatched              int64            `json:"unmatched"`
+	MatchingPending        int64            `json:"matching_pending"`
+	CorrespondencesPending int64            `json:"correspondences_pending"`
+	CorrespondenceGroups   int64            `json:"correspondence_groups"`
+	CorrespondenceMembers  int64            `json:"correspondence_members"`
+	CorrespondenceEnriched int64            `json:"correspondence_enriched"`
+	Pending                int64            `json:"pending"`
+	CleanupPending         int64            `json:"cleanup_pending"`
+	CleanupFailed          int64            `json:"cleanup_failed"`
+	LastSync               *time.Time       `json:"last_sync"`
+	LastMatch              *time.Time       `json:"last_match"`
+	ChangesThrough         *time.Time       `json:"changes_through"`
+	InventoryDate          string           `json:"inventory_date"`
+	SyncRetryAt            *time.Time       `json:"sync_retry_at"`
+	SyncFailures           int              `json:"sync_failures"`
+	SyncError              string           `json:"sync_error"`
 }
 
 type AIOAutomation struct {
