@@ -146,27 +146,29 @@ test('metadata shares use only identified torrents and stay readable on mobile',
   }
   await page.goto('/metadata/identification/statistics')
   const breakdown = page.getByRole('region', { name: 'Identified torrents by metadata type' })
-  await expect(breakdown.locator('dt')).toHaveText([
-    'Books',
-    'Videos',
-    'Music',
-    'Games',
-    'Software',
-  ])
-  await expect(breakdown.locator('dd')).toHaveText([
-    '50% (8)',
-    '31.3% (5)',
-    '12.5% (2)',
-    '6.3% (1)',
-    '0% (0)',
-  ])
-  await expect(breakdown.getByRole('img')).toHaveCount(4)
-  const books = breakdown.getByRole('img', { name: 'Books: 8 (50%)' })
-  await books.focus()
-  await expect(page.getByRole('tooltip')).toContainText('of 16 identified torrents')
-  await page.keyboard.press('Escape')
-  await books.blur()
+  const bar = breakdown.getByRole('group', {
+    name: 'Share of identified torrents by metadata type',
+  })
+  await expect(bar.getByRole('img')).toHaveCount(4)
+  await expect(breakdown).not.toContainText('%')
+  await expect(breakdown).not.toContainText('Software')
+  const books = bar.getByRole('img', { name: 'Books: 8 (50%)' })
+  await expect(books.getByText('Books')).toBeVisible()
+  await books.hover()
+  const tooltip = page.getByRole('tooltip')
+  await expect(tooltip).toContainText('50%')
+  await expect(tooltip).toContainText('of 16 identified torrents')
+  await page.mouse.move(0, 0, { steps: 12 })
+  await expect(tooltip).toBeHidden()
+
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(books).toBeVisible()
+  await expect(books.getByText('Books')).toBeVisible()
+  await expect(bar.getByText('Videos')).toBeVisible()
+  await expect(bar.getByText('Games')).toBeHidden()
+  const legend = breakdown.getByRole('list')
+  await expect(legend.getByRole('listitem')).toHaveText(['Music', 'Games'])
+  await expect(breakdown).not.toContainText('%')
+  await legend.getByRole('img', { name: 'Games: 1 (6.3%)' }).focus()
+  await expect(tooltip).toContainText('6.3%')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })

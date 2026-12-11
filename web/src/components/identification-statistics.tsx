@@ -18,7 +18,6 @@ import { StatisticGroup, StatisticItem } from '@/components/statistic'
 import { Badge } from '@/components/ui/badge'
 
 function IdentifiedByType({ status }: { status: Status['status'] }) {
-  const [active, setActive] = useState<string | null>(null)
   const { matched, matched_by_type: counts } = status
   if (!matched || !counts) return null
 
@@ -36,38 +35,15 @@ function IdentifiedByType({ status }: { status: Status['status'] }) {
     <StatisticGroup
       title="Identified torrents by metadata type"
       help="Each identified torrent counts once, even when several torrents match the same work. Videos include movies and series."
-      columns={5}
       footer={
         <SegmentedBar
+          size="lg"
           segments={segments}
           total={matched}
           label="Share of identified torrents by metadata type"
-          activeId={active}
-          onActiveChange={setActive}
         />
       }
-    >
-      {segments.map(({ id, label, value, color, detail }) => (
-        <StatisticItem
-          key={id}
-          label={label}
-          value={percentage(value, matched)}
-          detail={`(${number(value)})`}
-          indicator={color}
-          dimmed={active !== null && active !== id}
-          onHighlight={value > 0 ? (highlight) => setActive(highlight ? id : null) : undefined}
-          tooltip={
-            <TooltipMetric
-              color={color}
-              label={label}
-              value={number(value)}
-              share={percentage(value, matched)}
-              detail={detail}
-            />
-          }
-        />
-      ))}
-    </StatisticGroup>
+    />
   )
 }
 
