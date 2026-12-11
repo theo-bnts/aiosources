@@ -108,7 +108,65 @@ test('Identification is a separate sidebar page and shared cache statistics matc
     'Awaiting identification',
   ])
   await expect(coverage).not.toContainText('Imported torrents')
+  await expect(
+    page.getByRole('region', { name: 'Identified torrents by metadata type' }),
+  ).toHaveCount(0)
   await expect(nav.locator('a[aria-current="page"]')).toHaveText('Identification')
   await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('metadata shares use only identified torrents and stay readable on mobile', async ({
+  page,
+  server,
+}) => {
+  const session = await (await page.request.get('/api/session')).json()
+  const { config } = await (await page.request.get('/api/aiosource/controls')).json()
+  const saved = await page.request.put('/api/aiosource/config', {
+    headers: { 'X-CSRF-Token': session.csrf_token },
+    data: { ...config, auto_match: false },
+  })
+  expect(saved.status()).toBe(204)
+  const db = new pg.Client({ connectionString: server.databaseURL })
+  await db.connect()
+  try {
+    await db.query(`INSERT INTO aiosources.aio_works(media_type,tmdb_id,openlibrary_id,igdb_id,musicbrainz_id,years) VALUES
+      ('book',NULL,'OL1W','','','{}'), ('movie','1','','','','{}'), ('tv','2','','','','{}'),
+      ('game',NULL,'','3','','{}'), ('music',NULL,'','','12345678-1234-1234-1234-123456789abc','{}');
+    INSERT INTO aiosources.torrents(provider_id,source_id,fields)
+      SELECT 'example',n::text,jsonb_build_object('title','Release '||n) FROM generate_series(1,20) n;
+    INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason)
+      SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched','fixture'
+      FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.media_type=CASE
+        WHEN t.source_id::int<=8 THEN 'book' WHEN t.source_id::int<=12 THEN 'movie'
+        WHEN t.source_id::int=13 THEN 'tv' WHEN t.source_id::int<=15 THEN 'music' ELSE 'game' END;
+    DELETE FROM aiosources.aio_match_queue WHERE source_id::int<=16;`)
+  } finally {
+    await db.end()
+  }
+  await page.goto('/metadata/identification/statistics')
+  const breakdown = page.getByRole('region', { name: 'Identified torrents by metadata type' })
+  await expect(breakdown.locator('dt')).toHaveText([
+    'Books',
+    'Videos',
+    'Music',
+    'Games',
+    'Software',
+  ])
+  await expect(breakdown.locator('dd')).toHaveText([
+    '50% (8)',
+    '31.3% (5)',
+    '12.5% (2)',
+    '6.3% (1)',
+    '0% (0)',
+  ])
+  await expect(breakdown.getByRole('img')).toHaveCount(4)
+  const books = breakdown.getByRole('img', { name: 'Books: 8 (50%)' })
+  await books.focus()
+  await expect(page.getByRole('tooltip')).toContainText('of 16 identified torrents')
+  await page.keyboard.press('Escape')
+  await books.blur()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(books).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })

@@ -110,6 +110,40 @@ ORDER BY m.provider_id,m.source_id LIMIT 50 OFFSET 0`).Scan(&planJSON); err != n
 	}
 }
 
+func TestMatchedByTypeCountsCurrentTorrentsAcrossSources(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	_, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_works(media_type,tmdb_id,openlibrary_id,igdb_id,software_key,musicbrainz_id,years) VALUES
+ ('movie','1','','','','','{}'), ('tv','2','','','','','{}'),
+ ('book',NULL,'OL1W','','','','{}'), ('game',NULL,'','3','','','{}'),
+ ('software',NULL,'','','brew:example','','{}'),
+ ('music',NULL,'','','','12345678-1234-1234-1234-123456789abc','{}');
+INSERT INTO aiosources.torrents(provider_id,source_id,fields)
+SELECT provider,kind,jsonb_build_object('title',kind) FROM (VALUES
+ ('alpha','movie'),('alpha','tv'),('alpha','book'),('alpha','game'),
+ ('beta','software'),('beta','music'),('beta','book'),('beta','book-copy'),
+ ('alpha','queued'),('beta','stale'),('alpha','changed'),('beta','ambiguous')
+) AS releases(provider,kind);
+INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason,media_hint)
+SELECT t.provider_id,t.source_id,CASE WHEN t.source_id='changed' THEN 'old' ELSE t.fields_fingerprint END,
+ w.id,CASE WHEN t.source_id='stale' THEN 0 ELSE w.revision END,
+ CASE WHEN t.source_id='ambiguous' THEN 'ambiguous' ELSE 'matched' END,'fixture','movie'
+FROM aiosources.torrents t JOIN aiosources.aio_works w
+ ON w.media_type=CASE WHEN t.source_id IN ('book-copy','queued','stale','changed','ambiguous') THEN 'book' ELSE t.source_id END;
+DELETE FROM aiosources.aio_match_queue WHERE source_id<>'queued';`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, err := db.AIOStatus(ctx)
+	want := model.AIOMatchedByType{Videos: 2, Books: 3, Games: 1, Software: 1, Music: 1}
+	if err != nil || status.MatchedByType != want || status.Matched != 8 || status.MatchingPending != 3 || status.Ambiguous != 1 {
+		t.Fatalf("unexpected identification breakdown: %+v, %v", status, err)
+	}
+	stats, err := db.SourceTorrentStats(ctx, []string{"alpha", "beta"})
+	if err != nil || len(stats.Items) != 2 || stats.Items[0].Matched != 4 || stats.Items[1].Matched != 4 || stats.Totals.Imported != 12 {
+		t.Fatalf("unexpected per-source totals: %+v, %v", stats, err)
+	}
+}
+
 func TestDecisionCountsSingleflightSWRAndInvalidation(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	if err := db.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "888", Titles: []string{"Shared Stats Film"}}, []string{"shared stats film"}); err != nil {
@@ -177,6 +211,7 @@ DELETE FROM aiosources.aio_match_queue WHERE provider_id='alpha';`); err != nil 
 			"alpha": {total: 99, matched: 90, unmatched: 9},
 		},
 		totals:          decisionCountRow{total: 99, matched: 90, unmatched: 9},
+		matchedByType:   model.AIOMatchedByType{Books: 90},
 		computedAt:      time.Now(),
 		computeDuration: decisionCountsCacheThreshold + 50*time.Millisecond,
 	}
@@ -199,7 +234,7 @@ DELETE FROM aiosources.aio_match_queue WHERE provider_id='alpha';`); err != nil 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if swrStatus.Matched != 90 {
+	if swrStatus.Matched != 90 || swrStatus.MatchedByType.Books != 90 {
 		t.Fatalf("expected stale-while-revalidate response before refresh finishes, got %+v", swrStatus)
 	}
 
@@ -219,7 +254,7 @@ DELETE FROM aiosources.aio_match_queue WHERE provider_id='alpha';`); err != nil 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if refreshedStatus.Matched != 1 || refreshedStatus.Unmatched != 1 || refreshedStatus.MatchingPending != 1 {
+	if refreshedStatus.Matched != 1 || refreshedStatus.MatchedByType != (model.AIOMatchedByType{Videos: 1}) || refreshedStatus.Unmatched != 1 || refreshedStatus.MatchingPending != 1 {
 		t.Fatalf("expected refreshed live counts after SWR, got %+v", refreshedStatus)
 	}
 
@@ -248,7 +283,7 @@ DELETE FROM aiosources.aio_match_queue WHERE provider_id='alpha';`); err != nil 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if afterReset.Matched != 0 || afterReset.Unmatched != 0 || afterReset.MatchingPending != 0 {
+	if afterReset.Matched != 0 || afterReset.MatchedByType != (model.AIOMatchedByType{}) || afterReset.Unmatched != 0 || afterReset.MatchingPending != 0 {
 		t.Fatalf("expected zero counts after ResetSourceData, got %+v", afterReset)
 	}
 }
