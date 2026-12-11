@@ -560,6 +560,18 @@ export function buildAppSettings(): Setting[] {
         'proxy VPN WARP route reseau connexion direct browser download admin trusted public audience',
     })
   }
+  for (const p of debridProviders) {
+    settings.push({
+      id: `routing.stremio.${providerSettingSuffix(p.id)}`,
+      title: `${p.name} Stremio playback`,
+      route: routes.administration.network.outgoing.routing,
+      group: 'Administration / Network / Outgoing / Routing / Debrid',
+      control: `network-stremio:${p.id}`,
+      reveal: ['Debrid'],
+      keywords:
+        'proxy VPN WARP route reseau connexion player Nuvio AIOStreams streaming admin trusted public audience',
+    })
+  }
   settings.push({
     id: 'routing.antivirus',
     title: 'VirusTotal routing',

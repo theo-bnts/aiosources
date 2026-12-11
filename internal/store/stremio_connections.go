@@ -37,3 +37,22 @@ func (s *Store) StremioConnection(ctx context.Context, id, key string) (model.Sh
 func (s *Store) BeginStremioRequest(ctx context.Context, id, key string) (*CatalogDownload, error) {
 	return s.beginShareRequest(ctx, id, key, "stremio")
 }
+
+// RenewPlayback keeps a named connection's concurrency slot while video flows.
+// A short lease frees capacity even if the instance stops mid-transfer.
+func (d *CatalogDownload) RenewPlayback(ctx context.Context) error {
+	if d.format != "stremio" {
+		return model.ErrInvalid
+	}
+	result, err := d.store.pool.Exec(ctx, `UPDATE aiosources.share_requests r
+SET lease_until=clock_timestamp()+interval '90 seconds'
+FROM aiosources.shares s WHERE s.id=r.share_id AND s.id=$1 AND s.enabled AND s.revision=$2
+AND (s.expires_at IS NULL OR s.expires_at>clock_timestamp()) AND r.id=$3 AND r.lease_until>clock_timestamp()`, d.shareID, d.revision, d.id)
+	if err != nil {
+		return databaseError("renew Stremio playback", err)
+	}
+	if result.RowsAffected() == 0 {
+		return ErrCatalogAuthentication
+	}
+	return nil
+}
