@@ -386,6 +386,21 @@ type publicCatalogFileTicket struct {
 	Expires    int64               `json:"expires"`
 }
 
+func (ticket publicCatalogFileTicket) downloadTicket() catalogFileTicket {
+	return catalogFileTicket{
+		Service:    ticket.Service,
+		URL:        ticket.URL,
+		BundleID:   ticket.BundleID,
+		Filename:   ticket.Filename,
+		Size:       ticket.Size,
+		MediaType:  ticket.MediaType,
+		ReleaseKey: ticket.ReleaseKey,
+		ScanID:     ticket.ScanID,
+		ScanOwner:  ticket.ScanOwner,
+		Expires:    ticket.Expires,
+	}
+}
+
 func (s *server) publicCatalogFile(w http.ResponseWriter, r *http.Request) {
 	var ticket publicCatalogFileTicket
 	now := time.Now().Unix()
@@ -450,26 +465,8 @@ func (s *server) publicCatalogFile(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(outbound.WithActor(r.Context(), actor))
 	if ticket.BundleID != "" {
 		owner := visitorArchiveOwner(ticket.Trusted, ticket.Session, ticket.Audience, ticket.Generation)
-		s.deliverCatalogArchive(w, r, catalogFileTicket{
-			Service:    ticket.Service,
-			BundleID:   ticket.BundleID,
-			Filename:   ticket.Filename,
-			Size:       ticket.Size,
-			MediaType:  ticket.MediaType,
-			ReleaseKey: ticket.ReleaseKey,
-			Expires:    ticket.Expires,
-		}, owner, authorize)
+		s.deliverCatalogArchive(w, r, ticket.downloadTicket(), owner, authorize)
 		return
 	}
-	s.deliverCatalogFile(w, r, catalogFileTicket{
-		Service:    ticket.Service,
-		URL:        ticket.URL,
-		Filename:   ticket.Filename,
-		Size:       ticket.Size,
-		MediaType:  ticket.MediaType,
-		ReleaseKey: ticket.ReleaseKey,
-		ScanID:     ticket.ScanID,
-		ScanOwner:  ticket.ScanOwner,
-		Expires:    ticket.Expires,
-	}, authorize)
+	s.deliverCatalogFile(w, r, ticket.downloadTicket(), authorize)
 }

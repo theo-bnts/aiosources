@@ -173,6 +173,21 @@ func newPublicScanOwnerKey() (string, error) {
 	return "public:" + hex.EncodeToString(raw[:]), nil
 }
 
+func (s *server) evaluateTicketScan(ctx context.Context, actor model.NetworkActor, ticket catalogFileTicket, archiveOwner string) (model.VirusTotalEligibility, error) {
+	direct := s.downloadDeliveryMode(ctx, actor, ticket.Service) == "direct"
+	if ticket.BundleID == "" {
+		return s.virustotal.Evaluate(ctx, actor, ticket.MediaType, ticket.Size, ticket.ReleaseKey, direct)
+	}
+	// The signed ticket carries the measured size, but its in-memory bundle
+	// may already have expired or been evicted.
+	bundle, ok := s.bundles.get(ticket.BundleID, archiveOwner, ticket.Service, time.Now().Unix())
+	if !ok {
+		return model.VirusTotalEligibility{}, model.ErrNotFound
+	}
+	wipeArchiveBundle(&bundle)
+	return s.evaluateArchiveScan(ctx, actor, ticket.MediaType, ticket.Size, direct)
+}
+
 func (s *server) startCatalogFileScan(w http.ResponseWriter, r *http.Request) {
 	if s.virustotal == nil {
 		writeError(w, http.StatusServiceUnavailable, "VirusTotal scanning is unavailable")
@@ -191,16 +206,8 @@ func (s *server) startCatalogFileScan(w http.ResponseWriter, r *http.Request) {
 		respondError(w, model.ErrNotFound)
 		return
 	}
-	if ticket.BundleID != "" {
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"error": streamedArchiveScanMsg,
-			"code":  streamedArchiveScanCode,
-		})
-		return
-	}
 	actor := model.NetworkActor{Role: model.NetworkAudienceAdmin}
-	direct := s.downloadDeliveryMode(r.Context(), actor, ticket.Service) == "direct"
-	eligibility, err := s.virustotal.Evaluate(r.Context(), actor, ticket.MediaType, ticket.Size, ticket.ReleaseKey, direct)
+	eligibility, err := s.evaluateTicketScan(r.Context(), actor, ticket, adminArchiveOwner(sessionID))
 	if err != nil {
 		respondError(w, err)
 		return
@@ -230,7 +237,9 @@ func (s *server) startCatalogFileScan(w http.ResponseWriter, r *http.Request) {
 	}
 	ticket.ScanID = scan.ID
 	ticket.ScanOwner = ownerKey
-	ticket.Expires = max(ticket.Expires, expires)
+	if ticket.BundleID == "" {
+		ticket.Expires = max(ticket.Expires, expires)
+	}
 	downloadURL, validSeconds, err := s.sealDownloadTicket(catalogFilePurpose, "/api/catalog-downloads/", ticket.Expires, ticket)
 	if err != nil {
 		respondError(w, err)
@@ -341,17 +350,9 @@ func (s *server) startPublicCatalogFileScan(w http.ResponseWriter, r *http.Reque
 			return
 		}
 	}
-	if ticket.BundleID != "" {
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"error": streamedArchiveScanMsg,
-			"code":  streamedArchiveScanCode,
-		})
-		return
-	}
-
 	ctx := outbound.WithActor(r.Context(), actor)
-	direct := s.downloadDeliveryMode(ctx, actor, ticket.Service) == "direct"
-	eligibility, err := s.virustotal.Evaluate(ctx, actor, ticket.MediaType, ticket.Size, ticket.ReleaseKey, direct)
+	archiveOwner := visitorArchiveOwner(ticket.Trusted, ticket.Session, ticket.Audience, ticket.Generation)
+	eligibility, err := s.evaluateTicketScan(ctx, actor, ticket.downloadTicket(), archiveOwner)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -380,7 +381,9 @@ func (s *server) startPublicCatalogFileScan(w http.ResponseWriter, r *http.Reque
 	}
 	ticket.ScanID = scan.ID
 	ticket.ScanOwner = ownerKey
-	ticket.Expires = max(ticket.Expires, expires)
+	if ticket.BundleID == "" {
+		ticket.Expires = max(ticket.Expires, expires)
+	}
 	downloadURL, validSeconds, err := s.sealDownloadTicket("public-catalog-file-v1", "/api/public/catalog-downloads/", ticket.Expires, ticket)
 	if err != nil {
 		respondError(w, err)

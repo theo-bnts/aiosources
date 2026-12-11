@@ -541,7 +541,7 @@ func (m *Manager) MarkUnavailable(scanID, ownerKey, code, message string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	entry, ok := m.scans[scanID]
-	if !ok || (ownerKey != "" && entry.ownerKey != ownerKey) || entry.scan.CompletedAt != nil {
+	if !ok || (ownerKey != "" && entry.ownerKey != ownerKey) || entry.attached || entry.scan.CompletedAt != nil {
 		return
 	}
 	entry.attached = true
@@ -639,6 +639,10 @@ func (b *StreamBranch) isDead() bool {
 // Feed copies bytes into the bounded async queue for VirusTotal.
 func (b *StreamBranch) Feed(p []byte) {
 	if b == nil || len(p) == 0 || b.isDead() {
+		return
+	}
+	if int64(len(p)) > b.expected-b.fed {
+		b.Abort(io.ErrUnexpectedEOF)
 		return
 	}
 	b.fed += int64(len(p))
@@ -831,6 +835,9 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 		timeout:  m.writeTimeout(),
 		expected: contentLength,
 		onAbort: func(abortErr error) {
+			if errors.Is(abortErr, io.ErrUnexpectedEOF) {
+				m.finishScan(scanID, "failed", "size_mismatch", "Antivirus scanning stopped because the file size differed from the expected size.", nil)
+			}
 			uploadCancel()
 			_ = pipeWriter.CloseWithError(abortErr)
 		},
@@ -973,10 +980,13 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 			return
 		}
 
-		computedSHA := ""
-		select {
-		case computedSHA = <-shaCh:
-		default:
+		// Never accept a verdict for an incomplete stream, even if the
+		// remote server returned a successful response early.
+		_ = pipeReader.Close()
+		computedSHA := <-shaCh
+		if computedSHA == "" {
+			m.finishScan(scanID, "failed", "upload_failed", "The antivirus upload was incomplete.", nil)
+			return
 		}
 		m.updateScan(scanID, func(s *model.VirusTotalScan) {
 			s.Status = "queued"
