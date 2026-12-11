@@ -37,8 +37,12 @@ func (s *server) enterPublicSetup(w http.ResponseWriter, r *http.Request) (func(
 	return s.public.enter(w, r, publicSetup)
 }
 
-func withWriteTimeout(w http.ResponseWriter, r *http.Request, budget time.Duration) (*http.Request, context.CancelFunc, bool) {
-	ctx, cancel := context.WithTimeout(r.Context(), budget)
+// Keep the original request cancellation for the media transfer. The shorter
+// Stremio deadline still covers authorization, link resolution and file headers.
+type stremioParentKey struct{}
+
+func withStremioTimeout(w http.ResponseWriter, r *http.Request, budget time.Duration) (*http.Request, context.CancelFunc, bool) {
+	ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), stremioParentKey{}, r.Context()), budget)
 	deadline, _ := ctx.Deadline()
 	if err := http.NewResponseController(w).SetWriteDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
 		cancel()
@@ -279,7 +283,7 @@ func (s *server) protectPublicStremio(manifest bool, next func(http.ResponseWrit
 		if manifest {
 			budget = min(budget, 5*time.Second)
 		}
-		r, cancel, ok := withWriteTimeout(w, r, budget)
+		r, cancel, ok := withStremioTimeout(w, r, budget)
 		if !ok {
 			return
 		}
@@ -337,11 +341,16 @@ func (s *server) registerVisitorStremioRoutes(mux *http.ServeMux, cfg visitorStr
 			respondError(w, err)
 			return
 		}
-		if err := s.options.AIOSource.CheckPublicStremio(r.Context(), visitor); err != nil {
-			cfg.onAuthFail(w, err)
-			return
+		authorized := func(ctx context.Context) bool {
+			if err := s.options.AIOSource.CheckPublicStremio(ctx, visitor); err != nil {
+				cfg.onAuthFail(w, err)
+				return false
+			}
+			return true
 		}
-		http.Redirect(w, r, link, http.StatusTemporaryRedirect)
+		if authorized(r.Context()) {
+			s.deliverStremioPlayback(w, r, link, authorized)
+		}
 	}))
 	mux.HandleFunc("OPTIONS "+cfg.prefix+"/{rest...}", stremioOptions)
 	mux.HandleFunc(cfg.prefix+"/", stremioNotFound)

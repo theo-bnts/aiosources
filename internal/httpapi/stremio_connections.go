@@ -26,23 +26,22 @@ func (s *server) privateConnectionRequest(w http.ResponseWriter, r *http.Request
 		respondError(w, budgetErr)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), budget)
-	defer cancel()
-	controller := http.NewResponseController(w)
-	deadline, _ := ctx.Deadline()
-	if err := controller.SetWriteDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		privateConnectionError(w, err)
+	parent := r.Context()
+	r, cancel, ok := withStremioTimeout(w, r, budget)
+	if !ok {
 		return
 	}
+	defer cancel()
+	ctx := r.Context()
 	access, err := s.options.Store.BeginStremioRequest(ctx, id, key)
 	if err != nil {
 		privateConnectionError(w, err)
 		return
 	}
-	stop := context.AfterFunc(ctx, func() { _ = access.Close() })
+	stop := context.AfterFunc(parent, func() { _ = access.Close() })
 	defer func() { stop(); _ = access.Close() }()
 	next(w, r.WithContext(context.WithValue(ctx, privateConnectionContextKey{}, access)))
-	_ = controller.Flush()
+	_ = http.NewResponseController(w).Flush()
 }
 
 func validatePrivateConnection(w http.ResponseWriter, r *http.Request) bool {

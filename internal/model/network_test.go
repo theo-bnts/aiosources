@@ -73,7 +73,7 @@ func TestMediaFlowRequiresPasswordAndScopedDebridRoutes(t *testing.T) {
 	if err := s.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	for _, target := range []string{"source:remote-catalog", "metadata:tmdb", "download:torbox", "downloads", "debrid:unknown"} {
+	for _, target := range []string{"source:remote-catalog", "metadata:tmdb", "download:torbox", "stremio:torbox", "downloads", "debrid:unknown"} {
 		s.Overrides = map[string]string{target: "flow"}
 		if s.Validate() == nil {
 			t.Errorf("Accepted MediaFlow outside a supported debrid API route: %s", target)
@@ -165,5 +165,44 @@ func TestScopedNetworkRoutingAndClientDirectDownloads(t *testing.T) {
 	bad.RoleRouting = map[string]map[string]string{"unknown": {"downloads": "warp"}}
 	if bad.Validate() == nil {
 		t.Fatal("accepted unknown role in role_routing")
+	}
+}
+
+func TestStremioRoutingIsOptInPerServiceAndAudience(t *testing.T) {
+	s := NetworkSettings{
+		Revision: 1, Default: "warp",
+		Proxies:   []NetworkProxy{{ID: "warp", Name: "WARP", URL: "socks5://warp:40000", Enabled: true}},
+		Overrides: map[string]string{"debrid:torbox": NetworkDirect, "downloads": "warp"},
+	}
+	admin := NetworkActor{Role: NetworkAudienceAdmin}
+	trusted := NetworkActor{Role: NetworkAudienceTrusted, UserID: "alice"}
+	public := NetworkActor{Role: NetworkAudiencePublic, UserID: "alice"}
+	for _, service := range DebridServices() {
+		target := "stremio:" + service
+		for _, actor := range []NetworkActor{admin, trusted, public} {
+			if s.RouteFor(actor, target) != NetworkClientDirect {
+				t.Fatal("existing settings opted into a relay", service, actor)
+			}
+		}
+		s.Overrides[target] = "warp"
+		if s.Validate() != nil || s.RouteFor(trusted, target) != "warp" || s.RouteFor(public, target) != NetworkClientDirect {
+			t.Fatal("unexpected baseline for", service)
+		}
+	}
+	const target = "stremio:torbox"
+	s.RoleRouting = map[string]map[string]string{NetworkAudienceTrusted: {target: NetworkDirect}, NetworkAudiencePublic: {target: NetworkSystem}}
+	s.UserRouting = map[string]map[string]string{"alice": {target: NetworkClientDirect}}
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if s.RouteFor(admin, target) != "warp" || s.RouteFor(trusted, target) != NetworkClientDirect || s.RouteFor(public, target) != NetworkSystem || s.RouteFor(NetworkActor{Role: NetworkAudienceTrusted}, target) != NetworkDirect {
+		t.Fatal("incorrect playback scope")
+	}
+	if s.RouteFor(trusted, "download:torbox") != "warp" || s.RouteFor(trusted, "debrid:torbox") != NetworkDirect {
+		t.Fatal("playback changed another route")
+	}
+	s.Overrides["stremio:unknown"] = NetworkDirect
+	if s.Validate() == nil {
+		t.Fatal("accepted unknown playback service")
 	}
 }

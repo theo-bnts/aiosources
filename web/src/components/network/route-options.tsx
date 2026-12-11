@@ -1,18 +1,23 @@
 import { compareListNames } from '@/lib/list-view'
-import { NETWORK_CLIENT_DIRECT, NETWORK_DIRECT, NETWORK_SYSTEM } from '@/lib/network-routing'
+import {
+  NETWORK_CLIENT_DIRECT,
+  NETWORK_DIRECT,
+  NETWORK_SYSTEM,
+  routeLabel,
+} from '@/lib/network-routing'
 import type { NetworkProxy } from '@/lib/network-types'
 
 export function RouteSelectOptions({
   proxies,
   inheritLabel,
   debridAPI = false,
-  allowClientDirect = false,
+  clientDirect,
   compact = false,
 }: {
   proxies: readonly NetworkProxy[]
   inheritLabel?: string
   debridAPI?: boolean
-  allowClientDirect?: boolean
+  clientDirect?: 'browser' | 'player'
   compact?: boolean
 }) {
   const sorted = [...proxies]
@@ -23,9 +28,12 @@ export function RouteSelectOptions({
       {inheritLabel && <option value="">{inheritLabel}</option>}
       <option value={NETWORK_SYSTEM}>{compact ? 'System' : 'System connection'}</option>
       <option value={NETWORK_DIRECT}>{compact ? 'Server direct' : 'Direct from server'}</option>
-      {allowClientDirect && (
+      {clientDirect && (
         <option value={NETWORK_CLIENT_DIRECT}>
-          {compact ? 'Direct to browser' : 'Direct to browser (no relay)'}
+          {routeLabel(NETWORK_CLIENT_DIRECT, proxies, {
+            compact,
+            playback: clientDirect === 'player',
+          })}
         </option>
       )}
       {sorted.map((proxy) => (

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -127,6 +128,50 @@ func TestPublicRoutesResolveCachedPlaybackEndToEndWithoutSavingVisitorData(t *te
 	detail, err := f.db.StremioRequest(f.ctx, requests.Items[0].ID)
 	if err != nil || len(detail.Calls) != 4 || detail.Outcome != "results" {
 		t.Fatal("playback calls or outcome missing", err)
+	}
+	network, err := f.db.NetworkSettings(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	network.RoleRouting[model.NetworkAudiencePublic] = map[string]string{"stremio:torbox": model.NetworkDirect}
+	if err = f.db.UpdateNetworkSettings(f.ctx, network); err != nil {
+		t.Fatal(err)
+	}
+	auth, err := newAuthentication("synthetic-admin-password", "https://addon.example", f.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &server{options: Options{Store: f.db, AIOSource: addon}, auth: auth, public: &publicAdmission{}, files: make(chan struct{}, 1)}
+	withdraw := false
+	s.fileClient = &http.Client{Transport: catalogFileRoundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != "https://video.example/visitor-download" {
+			t.Fatal("wrong playback link")
+		}
+		if withdraw {
+			access, err := f.db.PublicAccess(r.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			access.StremioEnabled = false
+			if err := f.db.SetPublicAccess(r.Context(), access); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/html"}}, Body: io.NopCloser(strings.NewReader("movie"))}, nil
+	})}
+	mux := http.NewServeMux()
+	s.registerPublicInstance(mux)
+	f.handler = mux
+	path := strings.TrimPrefix(payload.Streams[0].URL, "https://addon.example")
+	if w := f.request("OPTIONS", path, "", false, ""); w.Code != 204 || !strings.Contains(w.Header().Get("Access-Control-Allow-Headers"), "If-Range") {
+		t.Fatal("playback preflight rejected range headers")
+	}
+	if w := f.request("GET", path, "", false, ""); w.Code != 200 || w.Body.String() != "movie" || w.Header().Get("Location") != "" || w.Header().Get("Content-Type") != "application/octet-stream" {
+		t.Fatal("public playback not relayed safely", w.Code)
+	}
+	withdraw = true
+	if w := f.request("GET", path, "", false, ""); w.Code != 401 || strings.Contains(w.Body.String(), "movie") {
+		t.Fatal("public playback survived revocation during file setup", w.Code)
 	}
 	for _, table := range []string{"stremio_requests", "operation_runs", "operation_events", "aio_shared_availability", "aio_availability", "aio_resources", "aio_cleanup", "activity_logs"} {
 		rows, e := conn.Query(f.ctx, `SELECT row_to_json(t)::text FROM aiosources.`+table+` t`)

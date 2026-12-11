@@ -36,7 +36,7 @@ Browser downloads pass through your AIOSources instance without being saved to i
 
 When antivirus scanning is enabled for your account and category, **Download & scan** sends the entire streamed ZIP to VirusTotal during the download. You get one report for the archive. The server reads each file once and stores no copy. If any file size is unknown or the ZIP exceeds the configured scan limit, you can still download the archive or select a single file to scan. If the reported sizes turn out to be wrong, the scan stops and the download continues.
 
-Stremio and compatible players open the supplied playback link themselves. Your service's bandwidth and account limits still apply.
+Stremio and compatible players open the supplied playback link themselves by default. To relay video through the server or a proxy, configure [Stremio playback](NETWORK.md#stremio-playback) separately for each debrid service. Your service's bandwidth and account limits still apply.
 
 An uncached private-source release requires an announce URL authorized for that account. Public visitors cannot use the administrator's announce URL. [Visitor announce URLs](PUBLIC_INSTANCES.md#private-sources) are optional and controlled by the administrator.
 

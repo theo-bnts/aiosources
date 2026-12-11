@@ -247,7 +247,7 @@ func newCatalogFileClient() *http.Client {
 		}
 		d := net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 		for _, ip := range ips {
-			conn, err := outbound.Dial(ctx, network, net.JoinHostPort(ip.String(), port), d.DialContext)
+			conn, err := outbound.Dial(ctx, network, net.JoinHostPort(ip.Unmap().String(), port), d.DialContext)
 			if err == nil {
 				return conn, nil
 			}
@@ -259,6 +259,8 @@ func newCatalogFileClient() *http.Client {
 	}
 	transport := &http.Transport{DialContext: dial, ForceAttemptHTTP2: true, MaxIdleConns: 8, MaxIdleConnsPerHost: 2, IdleConnTimeout: 30 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 30 * time.Second, MaxResponseHeaderBytes: 64 << 10, DisableCompression: true}
 	return &http.Client{Transport: transport, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		// Signed URLs can carry authorization in the query or path.
+		req.Header.Del("Referer")
 		if len(via) >= 5 || !validCatalogFileURL(req.URL.String()) {
 			return errors.New("file redirect not permitted")
 		}
@@ -329,38 +331,11 @@ func (s *server) deliverCatalogFile(w http.ResponseWriter, r *http.Request, tick
 	if ticket.Service != "" {
 		ctx = outbound.WithTarget(ctx, "download:"+ticket.Service)
 	}
-	request, err := http.NewRequestWithContext(ctx, r.Method, ticket.URL, nil)
-	if err != nil {
-		respondError(w, aiosource.ErrInvalidResponse)
-		return
-	}
-	request.Header.Set("Accept-Encoding", "identity")
-	// Range support lets the browser resume without buffering the file in RAM.
-	if value := r.Header.Get("Range"); value != "" {
-		request.Header.Set("Range", value)
-	}
-	if value := r.Header.Get("If-Range"); value != "" {
-		request.Header.Set("If-Range", value)
-	}
-	response, err := s.fileClient.Do(request)
-	if err != nil {
-		respondError(w, aiosource.ErrInvalidResponse)
+	response := s.openFileResponse(ctx, w, r, ticket.URL)
+	if response == nil {
 		return
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
-		if response.StatusCode == http.StatusRequestedRangeNotSatisfiable {
-			w.Header().Set("Content-Range", response.Header.Get("Content-Range"))
-			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
-			return
-		}
-		if response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusGone {
-			respondError(w, model.ErrNotFound)
-			return
-		}
-		respondError(w, aiosource.ErrInvalidResponse)
-		return
-	}
 	if authorize != nil {
 		if err := authorize(ctx); err != nil {
 			respondError(w, err)
@@ -399,6 +374,56 @@ func (s *server) deliverCatalogFile(w http.ResponseWriter, r *http.Request, tick
 	w.Header().Set("Content-Disposition", disposition)
 	allowSameOriginAttachmentFrame(w)
 	w.Header().Set("Content-Type", "application/octet-stream")
+	contentLength := setFileHeaders(w, response)
+	var scanBranch *virustotal.StreamBranch
+	if r.Method == http.MethodGet && response.StatusCode == http.StatusOK && ticket.ScanID != "" && s.virustotal != nil {
+		scanBranch = s.virustotal.Attach(ctx, ticket.ScanID, ticket.ScanOwner, filename, contentLength)
+	}
+	w.WriteHeader(response.StatusCode)
+	if r.Method != http.MethodHead {
+		copyFileBody(w, response.Body, scanBranch)
+	}
+}
+
+// Browser downloads and player requests share the same guarded client. Build a
+// fresh request so client cookies, authorization and installation URLs stay local.
+func (s *server) openFileResponse(ctx context.Context, w http.ResponseWriter, r *http.Request, link string) *http.Response {
+	request, err := http.NewRequestWithContext(ctx, r.Method, link, nil)
+	if err != nil {
+		respondError(w, aiosource.ErrInvalidResponse)
+		return nil
+	}
+	request.Header.Set("Accept-Encoding", "identity")
+	// Support resume and seeking without buffering the file in memory.
+	if value := r.Header.Get("Range"); value != "" {
+		request.Header.Set("Range", value)
+	}
+	if value := r.Header.Get("If-Range"); value != "" {
+		request.Header.Set("If-Range", value)
+	}
+	response, err := s.fileClient.Do(request)
+	if err != nil {
+		respondError(w, aiosource.ErrInvalidResponse)
+		return nil
+	}
+	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
+		defer response.Body.Close()
+		if response.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+			w.Header().Set("Content-Range", response.Header.Get("Content-Range"))
+			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+			return nil
+		}
+		if response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusGone {
+			respondError(w, model.ErrNotFound)
+			return nil
+		}
+		respondError(w, aiosource.ErrInvalidResponse)
+		return nil
+	}
+	return response
+}
+
+func setFileHeaders(w http.ResponseWriter, response *http.Response) int64 {
 	if response.StatusCode == http.StatusPartialContent {
 		if kind, params, e := mime.ParseMediaType(response.Header.Get("Content-Type")); e == nil && kind == "multipart/byteranges" && params["boundary"] != "" {
 			if formatted := mime.FormatMediaType("multipart/byteranges", map[string]string{"boundary": params["boundary"]}); formatted != "" {
@@ -416,38 +441,35 @@ func (s *server) deliverCatalogFile(w http.ResponseWriter, r *http.Request, tick
 			w.Header().Set(key, value)
 		}
 	}
-	var scanBranch *virustotal.StreamBranch
-	if r.Method == http.MethodGet && response.StatusCode == http.StatusOK && ticket.ScanID != "" && s.virustotal != nil {
-		scanBranch = s.virustotal.Attach(ctx, ticket.ScanID, ticket.ScanOwner, filename, contentLength)
-	}
-	w.WriteHeader(response.StatusCode)
-	if r.Method != http.MethodHead {
-		bufPtr := fileCopyBufPool.Get().(*[]byte)
-		buf := *bufPtr
-		if scanBranch == nil {
-			_, _ = io.CopyBuffer(w, response.Body, buf)
-		} else {
-			for {
-				nr, rErr := response.Body.Read(buf)
-				if nr > 0 {
-					chunk := buf[:nr]
-					nw, wErr := w.Write(chunk)
-					if wErr != nil || nw != nr {
-						scanBranch.Abort(context.Canceled)
-						break
-					}
-					scanBranch.Feed(chunk)
-				}
-				if rErr != nil {
-					if errors.Is(rErr, io.EOF) {
-						scanBranch.Finish()
-					} else {
-						scanBranch.Abort(rErr)
-					}
+	return contentLength
+}
+
+func copyFileBody(w http.ResponseWriter, body io.Reader, scanBranch *virustotal.StreamBranch) {
+	bufPtr := fileCopyBufPool.Get().(*[]byte)
+	buf := *bufPtr
+	if scanBranch == nil {
+		_, _ = io.CopyBuffer(w, body, buf)
+	} else {
+		for {
+			nr, rErr := body.Read(buf)
+			if nr > 0 {
+				chunk := buf[:nr]
+				nw, wErr := w.Write(chunk)
+				if wErr != nil || nw != nr {
+					scanBranch.Abort(context.Canceled)
 					break
 				}
+				scanBranch.Feed(chunk)
+			}
+			if rErr != nil {
+				if errors.Is(rErr, io.EOF) {
+					scanBranch.Finish()
+				} else {
+					scanBranch.Abort(rErr)
+				}
+				break
 			}
 		}
-		fileCopyBufPool.Put(bufPtr)
 	}
+	fileCopyBufPool.Put(bufPtr)
 }

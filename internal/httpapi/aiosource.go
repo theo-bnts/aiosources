@@ -70,10 +70,14 @@ func (s *server) registerAIOSource(mux *http.ServeMux) {
 	mux.HandleFunc("/stremio/", stremioNotFound)
 }
 
-func stremioOptions(w http.ResponseWriter, _ *http.Request) {
+func stremioOptions(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	if strings.Contains(r.URL.Path, "/play/") {
+		w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Range, If-Range")
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -404,5 +408,5 @@ func (s *server) aioPlayback(w http.ResponseWriter, r *http.Request) {
 	if !validatePrivateConnection(w, r) {
 		return
 	}
-	http.Redirect(w, r, link, http.StatusTemporaryRedirect)
+	s.deliverStremioPlayback(w, r, link, nil)
 }

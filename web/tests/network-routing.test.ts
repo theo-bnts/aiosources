@@ -108,3 +108,39 @@ test('summarizeServiceDownloads, countScopedOverrides and proxy inspection stay 
     'Direct to browser',
   )
 })
+
+test('Stremio playback stays independent from downloads and API routes', () => {
+  const target = 'stremio:realdebrid'
+  const admin = { role: 'admin' } as const
+  const visitor = { role: 'public' } as const
+  const alice = { role: 'trusted', userID: 'alice' } as const
+  for (const actor of [admin, visitor, alice]) {
+    assert.equal(resolveRouteFor(sample, actor, target), NETWORK_CLIENT_DIRECT)
+  }
+  const settings = { ...sample, overrides: { ...sample.overrides, [target]: 'warp' } }
+  assert.equal(resolveRouteFor(settings, alice, target), 'warp')
+  assert.equal(resolveRouteFor(settings, visitor, target), NETWORK_CLIENT_DIRECT)
+  assert.deepEqual(inheritedCellFallback(settings, { kind: 'admin' }, target), {
+    route: NETWORK_CLIENT_DIRECT,
+    isDefault: true,
+  })
+  const custom = {
+    ...settings,
+    role_routing: { trusted: { [target]: NETWORK_DIRECT }, public: { [target]: 'warp' } },
+    user_routing: { alice: { [target]: NETWORK_CLIENT_DIRECT } },
+  }
+  assert.equal(resolveRouteFor(custom, visitor, target), 'warp')
+  assert.equal(resolveRouteFor(custom, alice, target), NETWORK_CLIENT_DIRECT)
+  assert.deepEqual(
+    inheritedCellFallback(custom, { kind: 'trusted-user', userID: 'alice' }, target),
+    {
+      route: NETWORK_DIRECT,
+      isDefault: false,
+    },
+  )
+  assert.equal(countScopedOverrides(custom.user_routing.alice, 'stremio:'), 1)
+  assert.equal(
+    routeLabel(NETWORK_CLIENT_DIRECT, [], { compact: true, playback: true }),
+    'Direct to player',
+  )
+})

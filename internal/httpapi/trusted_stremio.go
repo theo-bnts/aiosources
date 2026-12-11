@@ -28,7 +28,7 @@ func (s *server) registerTrustedStremio(mux *http.ServeMux) {
 			if manifest {
 				budget = min(budget, 5*time.Second)
 			}
-			r, cancel, ok := withWriteTimeout(w, r, budget)
+			r, cancel, ok := withStremioTimeout(w, r, budget)
 			if !ok {
 				return
 			}

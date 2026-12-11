@@ -38,8 +38,13 @@ func IsDownloadTarget(target string) bool {
 	return ok && IsDebridService(service)
 }
 
+func IsStremioTarget(target string) bool {
+	service, ok := strings.CutPrefix(target, "stremio:")
+	return ok && IsDebridService(service)
+}
+
 func IsScopedNetworkTarget(target string) bool {
-	if IsDownloadTarget(target) {
+	if IsDownloadTarget(target) || IsStremioTarget(target) {
 		return true
 	}
 	service, ok := strings.CutPrefix(target, "debrid:")
@@ -82,8 +87,8 @@ type NetworkSettings struct {
 
 func validateScopedRouteEntry(known map[string]NetworkProxy, target, route string) error {
 	if route == NetworkClientDirect {
-		if !IsDownloadTarget(target) {
-			return errors.New("Direct browser download can only be selected for browser downloads")
+		if !IsDownloadTarget(target) && !IsStremioTarget(target) {
+			return errors.New("Direct client connections require browser downloads or Stremio playback")
 		}
 		return nil
 	}
@@ -158,7 +163,7 @@ func (s NetworkSettings) Validate() error {
 		return errors.New("Use MediaFlow Proxy for individual debrid services in Routing")
 	}
 	for target, route := range s.Overrides {
-		if !networkTarget.MatchString(target) && target != "downloads" && target != "notifications" {
+		if !networkTarget.MatchString(target) && !IsStremioTarget(target) && target != "downloads" && target != "notifications" {
 			return errors.New("Each connection override needs a valid target and an existing proxy or direct connection")
 		}
 		if err := validateScopedRouteEntry(known, target, route); err != nil {
@@ -171,7 +176,7 @@ func (s NetworkSettings) Validate() error {
 		}
 		for target, route := range routes {
 			if !IsScopedNetworkTarget(target) {
-				return errors.New("Audience routing supports debrid services and browser downloads only")
+				return errors.New("Audience routing supports debrid services, browser downloads and Stremio playback only")
 			}
 			if err := validateScopedRouteEntry(known, target, route); err != nil {
 				return err
@@ -184,7 +189,7 @@ func (s NetworkSettings) Validate() error {
 		}
 		for target, route := range routes {
 			if !IsScopedNetworkTarget(target) {
-				return errors.New("Per-user routing supports debrid services and browser downloads only")
+				return errors.New("Per-user routing supports debrid services, browser downloads and Stremio playback only")
 			}
 			if err := validateScopedRouteEntry(known, target, route); err != nil {
 				return err
@@ -209,6 +214,22 @@ func (s NetworkSettings) RouteFor(actor NetworkActor, target string) string {
 	}
 	adminRoutes := s.RoleRouting[NetworkAudienceAdmin]
 
+	// Playback was historically a redirect. Never opt an instance into
+	// carrying video traffic through an API or browser download setting.
+	if IsStremioTarget(target) {
+		if actor.Role == NetworkAudiencePublic {
+			if route := roleRoutes[target]; route != "" {
+				return route
+			}
+			return NetworkClientDirect
+		}
+		for _, layer := range []map[string]string{userRoutes, roleRoutes, adminRoutes, s.Overrides} {
+			if route := layer[target]; route != "" {
+				return route
+			}
+		}
+		return NetworkClientDirect
+	}
 	if service, ok := strings.CutPrefix(target, "download:"); ok {
 		if actor.Role == NetworkAudiencePublic {
 			if route := roleRoutes[target]; route != "" {

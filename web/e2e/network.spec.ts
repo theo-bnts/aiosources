@@ -169,12 +169,24 @@ test('proxy profiles use Secrets and route services independently without activa
   await debridForm
     .getByLabel('AllDebrid API for Admin', { exact: true })
     .selectOption(initial.proxies[0].id)
+  const playback = debridForm.getByLabel('AllDebrid Stremio playback for Admin', { exact: true })
+  const trusted = debridForm.getByLabel('AllDebrid Stremio playback for Trusted default', {
+    exact: true,
+  })
+  const visitor = debridForm.getByLabel('AllDebrid Stremio playback for Public', { exact: true })
+  await expect(playback.locator('option:checked')).toHaveText('Default (Direct to player)')
+  await playback.selectOption(initial.proxies[0].id)
+  await expect(trusted.locator('option:checked')).toHaveText('Inherit (Personal gateway)')
+  await expect(visitor.locator('option:checked')).toHaveText('Default (Direct to player)')
+  await visitor.selectOption('direct')
   await sourcesForm.getByLabel('Sample connection', { exact: true }).selectOption('direct')
   // Saving Debrid persists only Debrid and leaves the unsaved Sources draft intact.
   await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(debridForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   const afterDebrid = await settings(page)
   expect(afterDebrid.overrides['debrid:alldebrid']).toBe(initial.proxies[0].id)
+  expect(afterDebrid.overrides['stremio:alldebrid']).toBe(initial.proxies[0].id)
+  expect(afterDebrid.role_routing?.public?.['stremio:alldebrid']).toBe('direct')
   expect(afterDebrid.overrides['source:sample']).toBeUndefined()
   await expect(sourcesForm.getByLabel('Sample connection', { exact: true })).toHaveValue('direct')
   await sourcesForm.getByRole('button', { name: 'Save', exact: true }).click()
@@ -185,6 +197,8 @@ test('proxy profiles use Secrets and route services independently without activa
   await expect(debridForm.getByLabel('AllDebrid API for Admin', { exact: true })).toHaveValue(
     initial.proxies[0].id,
   )
+  await expect(playback).toHaveValue(initial.proxies[0].id)
+  await expect(visitor).toHaveValue('direct')
   await expect(debridForm.getByLabel('TorBox API for Admin', { exact: true })).toHaveValue('')
   await expect(debridForm.getByLabel('AllDebrid Downloads for Admin', { exact: true })).toHaveValue(
     '',
@@ -195,6 +209,7 @@ test('proxy profiles use Secrets and route services independently without activa
   await page.getByRole('tab', { name: 'Routing', exact: true }).click()
   await openDisclosure(page, 'Debrid')
   await debridForm.getByLabel('AllDebrid API for Admin', { exact: true }).selectOption('')
+  await playback.selectOption('')
   await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(debridForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await page.getByRole('tab', { name: 'Proxies', exact: true }).click()
@@ -291,7 +306,12 @@ test('MediaFlow uses an encrypted secret reference and only appears in debrid AP
   await page.getByRole('tab', { name: 'Routing', exact: true }).click()
   await openDisclosure(page, 'Metadata')
   await openDisclosure(page, 'Debrid')
-  for (const label of ['Outgoing connections', 'TMDB', 'AllDebrid Downloads for Admin (mobile)'])
+  for (const label of [
+    'Outgoing connections',
+    'TMDB',
+    'AllDebrid Downloads for Admin (mobile)',
+    'AllDebrid Stremio playback for Admin (mobile)',
+  ])
     await expect(
       page.getByLabel(label, { exact: true }).locator(`option[value="${proxy.id}"]`),
     ).toHaveCount(0)
