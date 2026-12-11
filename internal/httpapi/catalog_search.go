@@ -187,21 +187,19 @@ func catalogReleaseInput(w http.ResponseWriter, r *http.Request) (model.ListOpti
 		return opts, selection, filters, false
 	}
 	filters.StreamPreferences = preferences
-	if raw := r.URL.Query().Get("cached_only"); raw != "" {
-		cached, err := strconv.ParseBool(raw)
-		if err != nil {
-			respondError(w, model.ErrInvalid)
-			return opts, selection, filters, false
+	for key, dest := range map[string]*bool{
+		"cached_only":  &filters.CachedOnly,
+		"defer_cache":  &filters.DeferCache,
+		"skip_seeders": &filters.SkipSeeders,
+	} {
+		if raw := r.URL.Query().Get(key); raw != "" {
+			value, err := strconv.ParseBool(raw)
+			if err != nil {
+				respondError(w, model.ErrInvalid)
+				return opts, selection, filters, false
+			}
+			*dest = value
 		}
-		filters.CachedOnly = cached
-	}
-	if raw := r.URL.Query().Get("defer_cache"); raw != "" {
-		deferred, err := strconv.ParseBool(raw)
-		if err != nil {
-			respondError(w, model.ErrInvalid)
-			return opts, selection, filters, false
-		}
-		filters.DeferCache = deferred
 	}
 	return opts, selection, filters, true
 }

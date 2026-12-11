@@ -15,6 +15,11 @@ type CatalogReleaseFilters struct {
 	StreamPreferences StreamPreferences
 	CachedOnly        bool
 	DeferCache        bool
+	SkipSeeders       bool
+}
+
+func (f CatalogReleaseFilters) Valid() bool {
+	return validBoundedStreamPreferences(f.StreamPreferences, !f.SkipSeeders)
 }
 
 // CatalogTitle is a local, identified title. It never contains source payloads
@@ -116,6 +121,7 @@ type CatalogAvailabilityItem struct {
 
 type CatalogAvailabilityInput struct {
 	CatalogSelection
+	SkipSeeders     bool                      `json:"skip_seeders,omitempty"`
 	ResponseSeconds int                       `json:"response_seconds,omitempty"`
 	Items           []CatalogAvailabilityItem `json:"items"`
 }

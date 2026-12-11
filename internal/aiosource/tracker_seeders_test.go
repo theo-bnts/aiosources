@@ -76,6 +76,36 @@ func TestCatalogSeedersDeferStreamCacheAndDistinguishZeroFromUnknown(t *testing.
 	}
 	workID := titles.Items[0].ID
 
+	// Opting out must bypass both initial lookups and the separate availability stream.
+	for _, deferred := range []bool{false, true} {
+		filters := model.CatalogReleaseFilters{SkipSeeders: true, DeferCache: deferred}
+		page, err := s.CatalogReleases(ctx, workID, model.CatalogSelection{}, model.ListOptions{}, filters)
+		if err != nil || len(page.Items) != 4 {
+			t.Fatalf("disabled seeders: %+v %v", page, err)
+		}
+		input := model.CatalogAvailabilityInput{SkipSeeders: true}
+		for _, item := range page.Items {
+			if item.Seeders != nil {
+				t.Fatalf("disabled seeders returned %+v", item.Seeders)
+			}
+			input.Items = append(input.Items, model.CatalogAvailabilityItem{OccurrenceID: item.OccurrenceID})
+		}
+		stream, err := s.PrepareCatalogAvailability(ctx, workID, input, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = stream.Run(ctx, func(update model.CatalogAvailabilityUpdate) error {
+			if len(update.SeederUpdates) != 0 {
+				return fmt.Errorf("unexpected seeders: %+v", update)
+			}
+			return nil
+		})
+		stream.Close()
+		if err != nil || scrapeCalls.Load() != 0 {
+			t.Fatalf("disabled seeders: calls=%d err=%v", scrapeCalls.Load(), err)
+		}
+	}
+
 	// 1. Deferred load returns immediately without scraping trackers:
 	//    public uncached rows are "checking", private without announce is "unknown".
 	deferred, err := s.CatalogReleases(ctx, workID, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{DeferCache: true})

@@ -25,7 +25,9 @@ Search uses your imported information, including local titles and aliases. It do
 
 Optional **Filters** and **Sorting** start closed. New searches include all results unless you choose a restriction. Use type and year filters to narrow titles; a series spanning the selected year can match that year. Open a title, choose a season and episode when applicable, then use release **Filters** and **Sorting** to compare versions.
 
-Sorting can prioritize cached status, language, size, publication date, age, name or source. Several priorities apply in order. Optional language and cached-only filters restrict what is shown; leave them off to see all permitted results. Cache checks and downloads may still contact your debrid service.
+Sorting can prioritize cached status, seeders, language, size, publication date, age, name or source. Several priorities apply in order. Optional language and cached-only filters restrict what is shown; leave them off to see all permitted results. Cache checks and downloads may still contact your debrid service.
+
+**Automatically check seeders** is on by default. Turn it off in **Interface preferences** or in the **Filters** on a release or torrent results page. This setting applies to both searches in this browser. With checks off, results omit seeder counts and sorting by **Seeders** asks before contacting trackers. **Check and sort** allows checks for the current search only. Debrid availability checks are independent.
 
 **Search torrents directly**, below the title results, also finds releases without a metadata match. It is available before entering a search and keeps your query when you use it after searching. Results use the same release presentation, debrid download actions and file selection as a title page. Public access follows the same private-source restrictions.
 
