@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"path"
@@ -21,13 +22,14 @@ import (
 	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/virustotal"
 )
 
 const (
 	maxArchiveBundles        = 64
 	catalogArchiveKeyPurpose = "catalog-archive-key-v1"
 	streamedArchiveScanCode  = "streamed_archive"
-	streamedArchiveScanMsg   = "Unavailable for streamed multi-file archives. Choose an individual file to scan it with antivirus."
+	streamedArchiveScanMsg   = "Antivirus scanning is unavailable because the archive size is unknown. Select a single file to scan it."
 )
 
 type archiveBundle struct {
@@ -36,6 +38,7 @@ type archiveBundle struct {
 	Account   string
 	Filename  string
 	Entries   []model.CatalogArchiveEntry
+	Modified  time.Time // Keep ZIP bytes stable across downloads of the same ticket.
 	Visitor   bool
 	SealedKey []byte
 	Expires   int64
@@ -80,6 +83,7 @@ func (st *archiveBundleStore) put(bundle archiveBundle, now int64) (string, erro
 		Account:   bundle.Account,
 		Filename:  sanitizeArchiveFilename(bundle.Filename),
 		Entries:   slices.Clone(bundle.Entries),
+		Modified:  time.Unix(now, 0).UTC(),
 		Visitor:   bundle.Visitor,
 		SealedKey: slices.Clone(bundle.SealedKey),
 		Expires:   bundle.Expires,
@@ -126,6 +130,7 @@ func (st *archiveBundleStore) get(id, owner, service string, now int64) (archive
 		Account:   bundle.Account,
 		Filename:  bundle.Filename,
 		Entries:   slices.Clone(bundle.Entries),
+		Modified:  bundle.Modified,
 		Visitor:   bundle.Visitor,
 		SealedKey: slices.Clone(bundle.SealedKey),
 		Expires:   bundle.Expires,
@@ -233,21 +238,79 @@ func (s *server) annotateAvailabilityArchiveSupport(ctx context.Context, actor m
 	}
 }
 
-func (s *server) evaluateArchiveDownloadScan(ctx context.Context, actor model.NetworkActor, item *model.CatalogDownload) {
-	item.Delivery = "relay"
-	if s.virustotal == nil {
-		return
+func archiveHeader(name string, modified time.Time) *zip.FileHeader {
+	hdr := &zip.FileHeader{Name: name, Method: zip.Store, Modified: modified}
+	hdr.SetMode(0o644)
+	return hdr
+}
+
+type archiveByteCount int64
+
+func (n *archiveByteCount) Write(p []byte) (int, error) {
+	*n += archiveByteCount(len(p))
+	return len(p), nil
+}
+
+// archiveScanSize measures only the ZIP metadata, without opening any files.
+// With Store and below the scan limit, payloads add exactly their byte count
+// and cannot trigger ZIP64. Above the limit the payload alone rules out a scan.
+func archiveScanSize(entries []model.CatalogArchiveEntry) int64 {
+	if len(entries) == 0 || len(entries) > model.MaxCatalogArchiveFiles {
+		return 0
 	}
-	eligibility, err := s.virustotal.Evaluate(ctx, actor, item.MediaType, item.Size, "", false)
-	if err != nil {
-		return
+	var total int64
+	for _, entry := range entries {
+		// Only a linkless placeholder is known to be empty. A remote
+		// file with size zero may simply lack size metadata.
+		if entry.Size < 0 || entry.Size > math.MaxInt64-total || (entry.Size == 0) != (entry.Link == "") {
+			return 0
+		}
+		total += entry.Size
 	}
-	if eligibility.Enabled && eligibility.Allowed {
+	if total > model.VirusTotalMaxFileBytes {
+		return total
+	}
+	var overhead archiveByteCount
+	zw := zip.NewWriter(&overhead)
+	modified := time.Now().UTC()
+	for _, name := range sanitizeArchivePaths(entries) {
+		if _, err := zw.CreateHeader(archiveHeader(name, modified)); err != nil {
+			return 0
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return 0
+	}
+	return total + int64(overhead)
+}
+
+func (s *server) evaluateArchiveScan(ctx context.Context, actor model.NetworkActor, mediaType string, size int64, direct bool) (model.VirusTotalEligibility, error) {
+	// Generated ZIPs can differ by provider, selection and timestamp. Only the
+	// hash of the actual stream can identify a cached report.
+	eligibility, err := s.virustotal.Evaluate(ctx, actor, mediaType, size, "", direct)
+	if err != nil || !eligibility.Allowed || direct {
+		return eligibility, err
+	}
+	if size <= 0 {
 		eligibility.Available = false
 		eligibility.Code = streamedArchiveScanCode
 		eligibility.Reason = streamedArchiveScanMsg
-		eligibility.CachedReport = nil
 		eligibility.RetryAfterSeconds = 0
+	} else if eligibility.Code == "file_too_large" {
+		eligibility.Reason = fmt.Sprintf("Antivirus scanning is unavailable because the archive exceeds the %d MB limit. Select a single file to scan it.", eligibility.MaxBytes>>20)
+	}
+	return eligibility, nil
+}
+
+func (s *server) evaluateArchiveDownloadScan(ctx context.Context, actor model.NetworkActor, item *model.CatalogDownload) {
+	item.Delivery = "relay"
+	item.ReleaseKey = ""
+	if s.virustotal == nil {
+		return
+	}
+	item.Size = archiveScanSize(item.ArchiveEntries)
+	eligibility, err := s.evaluateArchiveScan(ctx, actor, item.MediaType, item.Size, false)
+	if err == nil && eligibility.Enabled && eligibility.Allowed {
 		item.Scan = &eligibility
 	}
 }
@@ -457,7 +520,27 @@ func sanitizeArchivePaths(entries []model.CatalogArchiveEntry) []string {
 	return out
 }
 
+// Feed the scanner only after the browser write succeeds. A scan failure
+// must never be returned to the ZIP writer.
+type archiveScanWriter struct {
+	dst    io.Writer
+	branch *virustotal.StreamBranch
+}
+
+func (w archiveScanWriter) Write(p []byte) (int, error) {
+	n, err := w.dst.Write(p)
+	if err == nil && n == len(p) {
+		w.branch.Feed(p)
+	}
+	return n, err
+}
+
 func (s *server) deliverCatalogArchive(w http.ResponseWriter, r *http.Request, ticket catalogFileTicket, owner string, authorize func(context.Context) error) {
+	scanRequested := r.Method == http.MethodGet && ticket.ScanID != "" && s.virustotal != nil
+	if scanRequested {
+		// A GET can fail before the first file opens. Do not leave a pending scan.
+		defer s.virustotal.MarkUnavailable(ticket.ScanID, ticket.ScanOwner, "archive_unavailable", "Antivirus scanning could not start because the archive was unavailable.")
+	}
 	bundle, ok := s.bundles.get(ticket.BundleID, owner, ticket.Service, time.Now().Unix())
 	if !ok || len(bundle.Entries) == 0 {
 		respondError(w, model.ErrNotFound)
@@ -607,8 +690,19 @@ func (s *server) deliverCatalogArchive(w http.ResponseWriter, r *http.Request, t
 	w.WriteHeader(http.StatusOK)
 
 	entryPaths := sanitizeArchivePaths(bundle.Entries)
-	modTime := time.Now().UTC()
-	zw := zip.NewWriter(w)
+	var dst io.Writer = w
+	var branch *virustotal.StreamBranch
+	if scanRequested && firstResp != nil && firstResp.ContentLength >= 0 && firstResp.ContentLength != bundle.Entries[firstRemote].Size {
+		// Avoid spending upload quota if the first response already contradicts the manifest.
+		s.virustotal.MarkUnavailable(ticket.ScanID, ticket.ScanOwner, "size_mismatch", "Antivirus scanning is unavailable because the archive size changed.")
+	} else if scanRequested {
+		branch = s.virustotal.Attach(ctx, ticket.ScanID, ticket.ScanOwner, filename, ticket.Size)
+		if branch != nil {
+			defer branch.Abort(context.Canceled) // no-op after Finish
+			dst = archiveScanWriter{dst: w, branch: branch}
+		}
+	}
+	zw := zip.NewWriter(dst)
 	bufPtr := fileCopyBufPool.Get().(*[]byte)
 	defer fileCopyBufPool.Put(bufPtr)
 	buf := *bufPtr
@@ -632,14 +726,11 @@ func (s *server) deliverCatalogArchive(w http.ResponseWriter, r *http.Request, t
 		}
 		if resp != nil {
 			defer resp.Body.Close()
+			if resp.ContentLength >= 0 && resp.ContentLength != entry.Size {
+				branch.Abort(io.ErrUnexpectedEOF)
+			}
 		}
-		hdr := &zip.FileHeader{
-			Name:     entryPaths[i],
-			Method:   zip.Store,
-			Modified: modTime,
-		}
-		hdr.SetMode(0o644)
-		ew, err := zw.CreateHeader(hdr)
+		ew, err := zw.CreateHeader(archiveHeader(entryPaths[i], bundle.Modified))
 		if err != nil {
 			return err
 		}
@@ -649,6 +740,9 @@ func (s *server) deliverCatalogArchive(w http.ResponseWriter, r *http.Request, t
 		written, err := io.CopyBuffer(ew, resp.Body, buf)
 		if err != nil {
 			return err
+		}
+		if written != entry.Size {
+			branch.Abort(io.ErrUnexpectedEOF)
 		}
 		if resp.ContentLength >= 0 && written != resp.ContentLength {
 			return io.ErrUnexpectedEOF
@@ -667,5 +761,6 @@ func (s *server) deliverCatalogArchive(w http.ResponseWriter, r *http.Request, t
 	if err := zw.Close(); err != nil {
 		panic(http.ErrAbortHandler)
 	}
+	branch.Finish()
 	_ = controller.Flush()
 }
