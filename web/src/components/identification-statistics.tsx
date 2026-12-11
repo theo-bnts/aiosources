@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
 import type { Status } from '@/lib/aiosource-types'
-import { chartColors, identificationColors } from '@/lib/charts'
+import { catalogCategories } from '@/lib/catalog-cards'
+import { chartColors, identificationColors, metadataCatalogColor } from '@/lib/charts'
 import { identificationResults, identificationStatuses } from '@/lib/identification'
 import {
   identificationCorrespondencesPath,
@@ -15,6 +16,60 @@ import { SegmentedBar, TooltipMetric, type ChartSegment } from '@/components/cha
 import { ErrorNotice, Loading } from '@/components/common'
 import { StatisticGroup, StatisticItem } from '@/components/statistic'
 import { Badge } from '@/components/ui/badge'
+
+function IdentifiedByType({ status }: { status: Status['status'] }) {
+  const [active, setActive] = useState<string | null>(null)
+  const { matched, matched_by_type: counts } = status
+  if (!matched || !counts) return null
+
+  const segments = catalogCategories
+    .map(({ id, label }) => ({
+      id,
+      label,
+      value: counts[id],
+      color: metadataCatalogColor(id),
+      detail: `of ${number(matched)} identified ${matched === 1 ? 'torrent' : 'torrents'}`,
+    }))
+    .sort((a, b) => b.value - a.value)
+
+  return (
+    <StatisticGroup
+      title="Identified torrents by metadata type"
+      help="Each identified torrent counts once, even when several torrents match the same work. Videos include movies and series."
+      columns={5}
+      footer={
+        <SegmentedBar
+          segments={segments}
+          total={matched}
+          label="Share of identified torrents by metadata type"
+          activeId={active}
+          onActiveChange={setActive}
+        />
+      }
+    >
+      {segments.map(({ id, label, value, color, detail }) => (
+        <StatisticItem
+          key={id}
+          label={label}
+          value={percentage(value, matched)}
+          detail={`(${number(value)})`}
+          indicator={color}
+          dimmed={active !== null && active !== id}
+          onHighlight={value > 0 ? (highlight) => setActive(highlight ? id : null) : undefined}
+          tooltip={
+            <TooltipMetric
+              color={color}
+              label={label}
+              value={number(value)}
+              share={percentage(value, matched)}
+              detail={detail}
+            />
+          }
+        />
+      ))}
+    </StatisticGroup>
+  )
+}
 
 export function IdentificationStatistics() {
   const date = useDate()
@@ -129,6 +184,7 @@ export function IdentificationStatistics() {
           )
         })}
       </StatisticGroup>
+      <IdentifiedByType status={status.status} />
       <div className="grid gap-4 lg:grid-cols-2">
         <StatisticGroup
           title="Cross-source correspondences"

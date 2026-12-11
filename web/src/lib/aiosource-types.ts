@@ -1,3 +1,5 @@
+import type { CatalogCategoryID } from './catalog-cards'
+
 export type Tracker = { private: boolean; announce_secret: string }
 export type Config = {
   revision: number
@@ -159,6 +161,7 @@ export type Status = {
     works: number
     video_works: number
     matched: number
+    matched_by_type: Record<CatalogCategoryID, number>
     ambiguous: number
     unmatched: number
     matching_pending: number
