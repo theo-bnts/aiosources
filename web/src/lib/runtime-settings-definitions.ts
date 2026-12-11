@@ -130,7 +130,7 @@ export const runtimeSections = {
   },
   downloads: {
     title: 'Browser downloads',
-    help: 'Applies to public and administrator downloads through this application. Transfer duration starts when a download begins. Link validity controls how long a newly generated link can be opened; existing links retain their expiry. Session revocation, public-access changes and destination checks still apply.',
+    help: 'The transfer duration applies to browser downloads and Stremio playback relayed through this server. Link validity controls how long a new browser download link can be opened. Existing links retain their expiry. Session revocation, public-access changes and destination checks still apply.',
     fields: [
       ['duration_hours', 'Maximum transfer duration (hours)', 1, 168, 24],
       ['ticket_minutes', 'New download link validity (minutes)', 1, 60, 10],

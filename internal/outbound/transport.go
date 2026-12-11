@@ -109,6 +109,28 @@ func (t *Transport) RoundTrip(request *http.Request) (*http.Response, error) {
 	var relay *url.URL
 	var relayPassword string
 	identity := route
+	// The guarded file transport has no native Proxy function. For an
+	// explicit System playback route, tunnel to the IP checked by its dialer.
+	// Letting net/http proxy by hostname would bypass that destination check.
+	if route == model.NetworkSystem && model.IsStremioTarget(target) && t.base.Proxy == nil {
+		endpoint, err := http.ProxyFromEnvironment(request)
+		if err != nil {
+			return nil, ErrUnavailable
+		}
+		if endpoint != nil {
+			switch endpoint.Scheme {
+			case "http", "https", "socks5", "socks5h":
+			default:
+				return nil, ErrUnavailable
+			}
+			password, _ := endpoint.User.Password()
+			selected, err = proxyDialer(endpoint, endpoint.User.Username(), password)
+			if err != nil {
+				return nil, ErrUnavailable
+			}
+			identity += "\x00" + endpoint.String()
+		}
+	}
 	if route != model.NetworkSystem && route != model.NetworkDirect {
 		var profile *model.NetworkProxy
 		for i := range settings.Proxies {

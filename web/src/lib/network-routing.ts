@@ -32,7 +32,7 @@ export function isDownloadTarget(target: string): boolean {
 export function routeLabel(
   route: string,
   proxies: readonly NetworkProxy[],
-  options?: { compact?: boolean },
+  options?: { compact?: boolean; playback?: boolean },
 ): string {
   const compact = options?.compact ?? false
   switch (route) {
@@ -41,6 +41,7 @@ export function routeLabel(
     case NETWORK_DIRECT:
       return compact ? 'Server direct' : 'Direct from server'
     case NETWORK_CLIENT_DIRECT:
+      if (options?.playback) return compact ? 'Direct to player' : 'Direct to player (no relay)'
       return compact ? 'Direct to browser' : 'Direct to browser (no relay)'
     default: {
       const proxy = proxies.find((item) => item.id === route)
@@ -68,6 +69,16 @@ export function resolveRouteFor(
   const adminRoutes = settings.role_routing?.admin
   const baseRoutes = settings.overrides
 
+  if (target.startsWith('stremio:')) {
+    if (actor.role === 'public') return roleRoutes?.[target] || NETWORK_CLIENT_DIRECT
+    return (
+      userRoutes?.[target] ||
+      roleRoutes?.[target] ||
+      adminRoutes?.[target] ||
+      baseRoutes?.[target] ||
+      NETWORK_CLIENT_DIRECT
+    )
+  }
   if (target.startsWith('download:')) {
     const service = target.slice('download:'.length)
     if (actor.role === 'public') {
@@ -116,6 +127,9 @@ export function inheritedCellFallback(
   scope: MatrixCellScope,
   target: string,
 ): { route: string; isDefault: boolean } {
+  if (target.startsWith('stremio:') && (scope.kind === 'admin' || scope.kind === 'public')) {
+    return { route: NETWORK_CLIENT_DIRECT, isDefault: true }
+  }
   if (scope.kind === 'public' && target.startsWith('download:')) {
     const legacy = settings.role_routing?.public?.downloads
     if (legacy) return { route: legacy, isDefault: false }
@@ -231,7 +245,7 @@ export function collectAllAssignedRoutes(settings: NetworkSettings): string[] {
 
 export function countScopedOverrides(
   map?: Record<string, string>,
-  prefix?: 'debrid:' | 'download:',
+  prefix?: 'debrid:' | 'download:' | 'stremio:',
 ): number {
   if (!map) return 0
   let count = 0

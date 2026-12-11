@@ -26,7 +26,7 @@ For WARP, a VPN or another standard proxy, use an address starting with `http://
 4. Save and choose **Test connection**. This checks the exit address and reports WARP status when available; it does not enable the profile.
 5. Enable the proxy, open **Routing** and select the requests that should use it.
 
-Set a default connection, or choose exceptions for individual sources, metadata, debrid services, remote catalogs and browser downloads. For an AllDebrid-only proxy, leave the default unchanged and select that proxy beside **AllDebrid**.
+Set a default connection, or choose exceptions for individual sources, metadata, debrid services, remote catalogs, browser downloads and Stremio playback. For an AllDebrid-only proxy, leave the default unchanged and select that proxy beside **AllDebrid**.
 
 A selected proxy that becomes unavailable blocks its assigned requests; AIOSources does not silently fall back to a direct connection. Change its assignments before deleting it. Deleting a proxy does not delete its reusable Secrets.
 
@@ -46,7 +46,7 @@ Current MediaFlow Proxy Light releases can log decrypted provider keys in their 
 3. Save and select **Test connection**. The test verifies the relay's exit address and redirect handling using `www.cloudflare.com`.
 4. Enable the proxy and select it for a service under **Routing → Debrid**.
 
-MediaFlow forwards the selected services' API requests. Choose a separate **Browser downloads** connection if you download through those services. For an IP-bound download, use a standard proxy on the same exit IP. Stremio playback links continue to open in the player.
+MediaFlow forwards API requests only. Choose a standard proxy under **Downloads** or **Stremio playback** to relay files. If the service binds links to an IP address, use the same exit IP for the API and the file transfer.
 
 Keep the relay on a trusted network and use HTTPS across hosts you do not control. The relay processes provider authorization and request bodies, so limit who can access it and its logs.
 
@@ -56,9 +56,19 @@ Configure WARP's proxy mode using [Cloudflare's guide](https://developers.cloudf
 
 The address must be reachable **from the AIOSources container**. `127.0.0.1` refers to that container, not the host or another container. A hostname such as `warp` works when the gateway is reachable on the same Docker network. Keep the proxy restricted to its intended clients.
 
-### What gets routed?
+### Stremio playback
 
-Routing controls requests made by AIOSources, including imports, metadata and debrid API calls. Browser downloads pass through the instance and follow their selected connection. Playback files opened directly by Stremio or another player use that player's own network connection.
+Open **Network → Outgoing → Routing → Debrid → Stremio playback**. Choose a route for each debrid service and audience, then save **Debrid**. The same settings apply to Nuvio and AIOStreams. Existing installation links keep working.
+
+- **Direct to player** is the default. The player opens the debrid link itself.
+- **Server direct** streams the file through AIOSources using the container’s connection. **System** also respects the container’s proxy environment settings.
+- A named HTTP(S) or SOCKS5 proxy streams the file through AIOSources using that proxy.
+
+Trusted users inherit the Admin playback route unless you set a Trusted default or select an individual user. Public playback stays direct until you explicitly set a Public route. The **API** and **Downloads** tables control link preparation and browser downloads independently.
+
+Relaying uses the server’s bandwidth and shares the eight simultaneous file transfers and maximum transfer duration with browser downloads. AIOSources streams the file without saving it to disk. Seeking requires range support from the file host. Only public HTTPS destinations on port 443 can be relayed.
+
+Direct torrents and Torznab magnets use the download client’s connection. Shared catalogs exchange catalog data. Outgoing requests to remote catalogs and notification channels already have their own routes.
 
 ## Timeouts
 

@@ -117,6 +117,8 @@ These connections play films and series. Use the web interface or Torznab for ga
 3. Save the installation link when shown, then enable the connection.
 4. Install the manifest URL as a custom addon in Stremio or Nuvio, or add it as a custom addon in AIOStreams. Use an address reachable by that application.
 
+By default, the player opens debrid links directly. To stream through the server or a proxy, configure [Stremio playback routing](docs/NETWORK.md#stremio-playback).
+
 When AIOSources provides debrid playback, leave **Service Wrap** and **Reconfigure Service** disabled for this addon in AIOStreams. Keep installation links private: they grant access without your administrator password. You can disable, replace or delete each connection independently.
 
 ### Torznab-compatible applications

@@ -327,7 +327,8 @@ const metadataRoutingTargets = [
   ['metadata:openlibrary', 'Open Library'],
 ] as const
 
-type MatrixKind = 'api' | 'downloads'
+const matrixPrefixes = { api: 'debrid:', downloads: 'download:', stremio: 'stremio:' } as const
+type MatrixKind = keyof typeof matrixPrefixes
 type SimpleScope = 'sources' | 'metadata' | 'antivirus' | 'notifications'
 type RoutingScope = 'default' | 'debrid' | SimpleScope
 
@@ -340,12 +341,8 @@ const routingScopes: RoutingScope[] = [
   'antivirus',
 ]
 
-function matrixPrefix(kind: MatrixKind): 'debrid:' | 'download:' {
-  return kind === 'api' ? 'debrid:' : 'download:'
-}
-
 function matrixTargets(kind: MatrixKind): string[] {
-  const prefix = matrixPrefix(kind)
+  const prefix = matrixPrefixes[kind]
   return debridProviders.map((provider) => `${prefix}${provider.id}`)
 }
 
@@ -649,7 +646,7 @@ export function NetworkRoutingPage() {
     if (!saved) return
     const targets = kind
       ? matrixTargets(kind)
-      : [...matrixTargets('api'), ...matrixTargets('downloads')]
+      : [...matrixTargets('api'), ...matrixTargets('downloads'), ...matrixTargets('stremio')]
     setDrafts((current) => {
       const previous = current.debrid
       const base = previous?.base ?? saved
@@ -759,13 +756,16 @@ export function NetworkRoutingPage() {
   function formatFallback(scope: Parameters<typeof inheritedCellFallback>[1], target: string) {
     if (!previewSettings || !saved) return 'Inherit'
     const fb = inheritedCellFallback(previewSettings, scope, target)
-    const label = routeLabel(fb.route, saved.proxies, { compact: true })
+    const label = routeLabel(fb.route, saved.proxies, {
+      compact: true,
+      playback: target.startsWith('stremio:'),
+    })
     return fb.isDefault ? `Default (${label})` : `Inherit (${label})`
   }
 
   function countMatrixOverrides(kind: MatrixKind) {
     if (!previewSettings) return { total: 0, customUsers: 0 }
-    const prefix = matrixPrefix(kind)
+    const prefix = matrixPrefixes[kind]
     let total = 0
     for (const target of matrixTargets(kind)) {
       if (adminOverrideFor(previewSettings, target)) total++
@@ -785,11 +785,13 @@ export function NetworkRoutingPage() {
 
   function renderTrustedSelector(ariaLabel: string, kind?: MatrixKind, showLabel = true) {
     if (!previewSettings) return null
-    const prefix = kind ? matrixPrefix(kind) : undefined
+    const prefix = kind ? matrixPrefixes[kind] : undefined
     const selectedUserOverrideCount = activeTrustedID
       ? countScopedOverrides(previewSettings.user_routing?.[activeTrustedID], prefix)
       : 0
-    const clearTarget = kind === 'api' ? 'API' : kind === 'downloads' ? 'Downloads' : 'debrid'
+    const clearTarget = kind
+      ? { api: 'API', downloads: 'Downloads', stremio: 'Stremio playback' }[kind]
+      : 'debrid'
     return (
       <div className="flex min-w-0 items-center gap-2">
         {showLabel && <span className="shrink-0">Trusted</span>}
@@ -840,20 +842,19 @@ export function NetworkRoutingPage() {
     kind,
     title,
     help,
-    debridAPI,
-    allowClientDirect,
     divider = false,
   }: {
     kind: MatrixKind
     title: string
     help: string
-    debridAPI: boolean
-    allowClientDirect: boolean
     divider?: boolean
   }) {
     if (!saved || !previewSettings) return null
-    const prefix = matrixPrefix(kind)
+    const prefix = matrixPrefixes[kind]
     const counts = countMatrixOverrides(kind)
+    const debridAPI = kind === 'api'
+    const clientDirect =
+      kind === 'stremio' ? 'player' : kind === 'downloads' ? 'browser' : undefined
     const trustedScope = activeTrustedID
       ? ({ kind: 'trusted-user', userID: activeTrustedID } as const)
       : ({ kind: 'trusted-default' } as const)
@@ -921,7 +922,7 @@ export function NetworkRoutingPage() {
                           proxies={saved.proxies}
                           inheritLabel={formatFallback({ kind: 'admin' }, target)}
                           debridAPI={debridAPI}
-                          allowClientDirect={allowClientDirect}
+                          clientDirect={clientDirect}
                           compact
                         />
                       </select>
@@ -945,7 +946,7 @@ export function NetworkRoutingPage() {
                           proxies={saved.proxies}
                           inheritLabel={formatFallback(trustedScope, target)}
                           debridAPI={debridAPI}
-                          allowClientDirect={allowClientDirect}
+                          clientDirect={clientDirect}
                           compact
                         />
                       </select>
@@ -965,7 +966,7 @@ export function NetworkRoutingPage() {
                           proxies={saved.proxies}
                           inheritLabel={formatFallback({ kind: 'public' }, target)}
                           debridAPI={debridAPI}
-                          allowClientDirect={allowClientDirect}
+                          clientDirect={clientDirect}
                           compact
                         />
                       </select>
@@ -1009,7 +1010,7 @@ export function NetworkRoutingPage() {
                         proxies={saved.proxies}
                         inheritLabel={formatFallback({ kind: 'admin' }, target)}
                         debridAPI={debridAPI}
-                        allowClientDirect={allowClientDirect}
+                        clientDirect={clientDirect}
                         compact
                       />
                     </select>
@@ -1036,7 +1037,7 @@ export function NetworkRoutingPage() {
                         proxies={saved.proxies}
                         inheritLabel={formatFallback(trustedScope, target)}
                         debridAPI={debridAPI}
-                        allowClientDirect={allowClientDirect}
+                        clientDirect={clientDirect}
                         compact
                       />
                     </select>
@@ -1057,7 +1058,7 @@ export function NetworkRoutingPage() {
                         proxies={saved.proxies}
                         inheritLabel={formatFallback({ kind: 'public' }, target)}
                         debridAPI={debridAPI}
-                        allowClientDirect={allowClientDirect}
+                        clientDirect={clientDirect}
                         compact
                       />
                     </select>
@@ -1087,7 +1088,8 @@ export function NetworkRoutingPage() {
   )
   const apiCounts = countMatrixOverrides('api')
   const downloadCounts = countMatrixOverrides('downloads')
-  const debridTotalOverrides = apiCounts.total + downloadCounts.total
+  const playbackCounts = countMatrixOverrides('stremio')
+  const debridTotalOverrides = apiCounts.total + downloadCounts.total + playbackCounts.total
   const debridCustomUsers = previewSettings
     ? Object.values(previewSettings.user_routing ?? {}).filter(
         (map) => countScopedOverrides(map) > 0,
@@ -1268,16 +1270,19 @@ export function NetworkRoutingPage() {
                     kind: 'api',
                     title: 'API',
                     help: 'Server-side API requests for availability checks and download link preparation. Admin serves as the baseline (also used by background checks). Switch the Trusted column dropdown to override an individual trusted user without revoking their session. MediaFlow Proxy applies to API requests only.',
-                    debridAPI: true,
-                    allowClientDirect: false,
                   })}
 
                   {renderDebridSubtable({
                     kind: 'downloads',
                     title: 'Downloads',
                     help: 'Browser file downloads per debrid service. Admin inherits each service’s API connection by default. Trusted users default to the server connection (matching default instance credentials); public visitors default to Direct to browser to keep file bandwidth off the server. Direct to browser (no relay) redirects straight to the debrid link, so server-side antivirus scanning is unavailable for those downloads.',
-                    debridAPI: false,
-                    allowClientDirect: true,
+                    divider: true,
+                  })}
+
+                  {renderDebridSubtable({
+                    kind: 'stremio',
+                    title: 'Stremio playback',
+                    help: 'Video playback in Stremio, Nuvio and AIOStreams. Direct to player opens the debrid link on the client. Other routes stream video through this server and use its bandwidth. Trusted users inherit Admin settings. Public playback stays direct unless you choose a route here. Torrent playback uses the client’s connection.',
                     divider: true,
                   })}
 
