@@ -167,7 +167,7 @@ export function StatisticGroup({
   columns?: keyof typeof groupGridClasses
   className?: string
   footer?: ReactNode
-  children: ReactNode
+  children?: ReactNode
 }) {
   return (
     <section className={cn('statistic-card flex flex-col gap-5', className)} aria-label={title}>
@@ -182,7 +182,7 @@ export function StatisticGroup({
         </div>
         {action}
       </div>
-      <dl className={groupGridClasses[columns]}>{children}</dl>
+      {children && <dl className={groupGridClasses[columns]}>{children}</dl>}
       {footer && <div className="mt-auto">{footer}</div>}
     </section>
   )

@@ -37,7 +37,7 @@ Posters, software icons and book covers load directly from their official image 
 
 ## Review identification
 
-In **Identification → Statistics**, coverage includes all imported torrents. Once you have a match, **Identified torrents by metadata type** shows each catalog’s share of the identified torrents. Two releases of the same book count as two torrents. Films and series both count toward **Videos**.
+In **Identification → Statistics**, coverage includes all imported torrents. Once you have a match, **Identified torrents by metadata type** shows each catalog’s share of the identified torrents. Hover over a segment or its label in the legend to see the count and percentage. On a touchscreen, tap it. Two releases of the same book count as two torrents. Films and series both count toward **Videos**.
 
 In **Identification → Matches → Results**, search for a record or filter its status. Open **Review**, check the suggested title and year, then choose the correct result. You can edit the title and year search if the release name is unusual.
 
