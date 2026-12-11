@@ -710,7 +710,9 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                     <p className="text-sm leading-6 text-muted-foreground">
                       {modal.options.scan.cached_report
                         ? 'You can download immediately using this cached result, or rescan in parallel while downloading.'
-                        : 'Your download starts immediately while the file is streamed to VirusTotal in parallel.'}
+                        : modal.options.archive
+                          ? 'The entire ZIP is sent to VirusTotal as you download it. You’ll get one report for the archive.'
+                          : 'Your download starts immediately while the file is streamed to VirusTotal in parallel.'}
                     </p>
                   ) : (
                     <p role="status" className="notice notice-warning notice-compact">

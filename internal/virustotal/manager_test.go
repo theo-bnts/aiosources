@@ -410,3 +410,34 @@ func TestAPIKeyVerificationHandlesFreeTierQuota403(t *testing.T) {
 		t.Fatalf("expected valid free-tier verification without quota API, got res=%+v err=%v", res, err)
 	}
 }
+
+func TestStreamBranchRejectsWrongSize(t *testing.T) {
+	m := NewManager(newFakeStore(),
+		func(context.Context, string) (string, error) { return "synthetic-token", nil },
+		roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			defer r.Body.Close()
+			_, err := io.Copy(io.Discard, r.Body)
+			if err == nil {
+				t.Error("unexpected complete multipart upload")
+			}
+			return nil, io.ErrUnexpectedEOF
+		}),
+	)
+	defer m.Shutdown(context.Background())
+	for _, payload := range []string{"abc", "abcde"} {
+		scan, err := m.CreatePending("owner", "archive.zip", "", 4, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		branch := m.Attach(t.Context(), scan.ID, "owner", "archive.zip", 4)
+		if branch == nil {
+			t.Fatal("expected attached branch")
+		}
+		branch.Feed([]byte(payload))
+		branch.Finish()
+		done := waitForTerminalScan(t, m, scan.ID, "owner")
+		if done.Status != "failed" || done.Code != "size_mismatch" || done.Report != nil {
+			t.Fatalf("unexpected result for %d bytes: %+v", len(payload), done)
+		}
+	}
+}
