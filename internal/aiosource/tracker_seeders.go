@@ -118,6 +118,18 @@ func (s *Service) publicTrackers() []string {
 	return slices.Clone(s.PublicTrackers)
 }
 
+// A nil access disables both cached counts and live lookups, including public trackers.
+func (s *Service) catalogSeederAccess(ctx context.Context, c model.AIOConfig, visitor *PublicInstallation, rows []store.CatalogRecord, skip bool) (*seederAccess, error) {
+	if skip || len(rows) == 0 {
+		return nil, nil
+	}
+	providers := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		providers[row.Provider] = true
+	}
+	return s.resolveSeederAccess(ctx, c, visitor, providers)
+}
+
 // resolveSeederAccess resolves only the announce credentials permitted for the
 // caller. When providers is non-empty, only those private sources are resolved.
 // Invalid or rotated secrets skip that provider cleanly instead of failing Search.

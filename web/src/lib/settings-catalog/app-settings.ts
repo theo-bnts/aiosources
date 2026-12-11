@@ -665,6 +665,7 @@ export function buildAppSettings(): Setting[] {
     ['refresh', 'Automatic refresh'],
     ['date-format', 'Date format'],
     ['time-zone', 'Time zone'],
+    ['automatic-seeders', 'Automatically check seeders'],
     ['accent-color', 'Accent color'],
   ] as const)
     settings.push({
@@ -675,7 +676,9 @@ export function buildAppSettings(): Setting[] {
       control: `interface-${id}`,
       public: 'interface',
       keywords:
-        'browser preferences display pagination dates time refresh accent color theme background palette random navigateur affichage fuseau rafraichissement couleur fond accentuation aleatoire',
+        id === 'automatic-seeders'
+          ? 'search trackers torrents sorting recherche tri automatique'
+          : 'browser preferences display pagination dates time refresh accent color theme background palette random navigateur affichage fuseau rafraichissement couleur fond accentuation aleatoire',
     })
 
   add(

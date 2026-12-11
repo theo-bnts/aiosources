@@ -24,6 +24,8 @@ import { readResponseSeconds, readResultSorting } from '@/lib/result-preferences
 import { useCatalogAvailabilityStream } from '@/lib/use-catalog-availability'
 import type { CatalogRelease } from '@/lib/catalog-search-types'
 import type { Items, Page, ProviderSummary } from '@/lib/types'
+import { AutomaticSeeders } from '@/components/automatic-seeders'
+import { useCatalogSorting } from '@/components/catalog-sorting'
 import { CatalogReleaseList } from '@/components/catalog-release-list'
 import { SourceMultiSelect } from '@/components/source-multi-select'
 import { ResultSorting, ResponseTimeout } from '@/components/result-controls'
@@ -63,11 +65,15 @@ export function CatalogTorrentsPage() {
   const sourceOptions = visitor
     ? (visitor.info.sources ?? []).map((source) => ({ value: source.id, label: source.name }))
     : (sources.data?.items ?? []).map((source) => ({ value: source.id, label: source.name }))
+  const seederSort = useCatalogSorting(sorting, q, (rules) =>
+    filter('sorting', rules.length ? JSON.stringify(rules) : ''),
+  )
   const queryParams = params({
     q,
     provider: providers.join(','),
     cached_only: String(cachedOnly),
     defer_cache: 'true',
+    skip_seeders: seederSort.skipSeeders ? 'true' : undefined,
     sorting: sorting.length ? JSON.stringify(sorting) : '',
     response_seconds: responseSeconds,
     language: browserLanguage(),
@@ -80,26 +86,32 @@ export function CatalogTorrentsPage() {
   )
   const query = useQuery({
     queryKey: torrentsQueryKey,
-    enabled: q.trim().length >= 2,
+    enabled: q.trim().length >= 2 && !seederSort.needsApproval,
     queryFn: ({ signal }) =>
       catalogAPI<Page<CatalogRelease>>(`/catalog/torrents?${queryParams}`, visitor, { signal }),
-    placeholderData: keepPreviousData,
+    placeholderData: seederSort.skipSeeders ? undefined : keepPreviousData,
   })
   const resolvedItems = useCatalogAvailabilityStream({
     workID: 'torrents',
     queryKey: torrentsQueryKey,
     items: query.data?.items,
     responseSeconds,
+    skipSeeders: seederSort.skipSeeders,
     visitor,
     isPlaceholderData: query.isPlaceholderData,
   })
   const formRef = useRef<HTMLFormElement>(null)
+  function draftQuery() {
+    if (!formRef.current) return q
+    const draft = String(new FormData(formRef.current).get('q') || '').trim()
+    return draft.length === 1 ? q : draft
+  }
   function filter(key: string, value: string) {
     const next = new URLSearchParams(search)
-    if (key !== 'q' && formRef.current) {
-      const draftQ = String(new FormData(formRef.current).get('q') || '').trim()
-      if (draftQ.length >= 2) next.set('q', draftQ)
-      else if (!draftQ) next.delete('q')
+    if (key !== 'q') {
+      const draft = draftQuery()
+      if (draft) next.set('q', draft)
+      else next.delete('q')
     }
     value ? next.set(key, value) : next.delete(key)
     next.delete('offset')
@@ -156,6 +168,7 @@ export function CatalogTorrentsPage() {
               onCheckedChange={(checked) => filter('cached_only', checked ? 'true' : '')}
             />
           </div>
+          <AutomaticSeeders id="direct-torrent-automatic-seeders" />
         </Disclosure>
         <div className="flex flex-wrap gap-2">
           <Button id="direct-torrent-submit" type="submit">
@@ -167,9 +180,10 @@ export function CatalogTorrentsPage() {
           />
         </div>
       </form>
+      {seederSort.confirmation}
       <ResultSorting
         value={sorting}
-        onChange={(value) => filter('sorting', value.length ? JSON.stringify(value) : '')}
+        onChange={(rules) => seederSort.change(rules, draftQuery())}
         sources={discloseSources}
         seeders
       />

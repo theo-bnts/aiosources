@@ -352,12 +352,12 @@ func TestCatalogAvailabilityHTTPStreamsNDJSONAndEnforcesAuth(t *testing.T) {
 	}
 
 	// Deferred GET returns immediately with state=checking and zero provider calls.
-	deferredRes := f.request("GET", "/api/catalog/"+workID+"/releases?defer_cache=true", "", true, "")
+	deferredRes := f.request("GET", "/api/catalog/"+workID+"/releases?defer_cache=true&skip_seeders=true", "", true, "")
 	var deferred model.List[model.CatalogRelease]
 	if deferredRes.Code != 200 || json.Unmarshal(deferredRes.Body.Bytes(), &deferred) != nil || len(deferred.Items) != 1 {
 		t.Fatalf("deferred releases failed: %d %s", deferredRes.Code, deferredRes.Body)
 	}
-	if calls.Load() != 0 || len(deferred.Items[0].Services) != 1 || deferred.Items[0].Services[0].State != "checking" {
+	if deferred.Items[0].Seeders != nil || calls.Load() != 0 || len(deferred.Items[0].Services) != 1 || deferred.Items[0].Services[0].State != "checking" {
 		t.Fatalf("expected checking without provider call: calls=%d services=%+v", calls.Load(), deferred.Items[0].Services)
 	}
 
@@ -370,7 +370,7 @@ func TestCatalogAvailabilityHTTPStreamsNDJSONAndEnforcesAuth(t *testing.T) {
 	}
 
 	// Valid POST streams NDJSON updates and marks the release cached.
-	body := fmt.Sprintf(`{"items":[{"occurrence_id":%q}]}`, deferred.Items[0].OccurrenceID)
+	body := fmt.Sprintf(`{"skip_seeders":true,"items":[{"occurrence_id":%q}]}`, deferred.Items[0].OccurrenceID)
 	streamRes := f.request("POST", "/api/catalog/"+workID+"/availability", body, true, "")
 	if streamRes.Code != 200 {
 		t.Fatalf("availability stream failed: %d %s", streamRes.Code, streamRes.Body)
@@ -386,6 +386,9 @@ func TestCatalogAvailabilityHTTPStreamsNDJSONAndEnforcesAuth(t *testing.T) {
 		var chunk model.CatalogAvailabilityUpdate
 		if err := json.Unmarshal([]byte(line), &chunk); err != nil {
 			t.Fatalf("invalid NDJSON line %q: %v", line, err)
+		}
+		if len(chunk.SeederUpdates) != 0 {
+			t.Fatalf("unexpected seeder updates: %+v", chunk.SeederUpdates)
 		}
 		for _, u := range chunk.Updates {
 			if u.OccurrenceID == deferred.Items[0].OccurrenceID && u.Service.Service == "torbox" && u.Service.State == "cached" && u.Service.Filename == "Streamed.Film.2026.mkv" {
@@ -421,6 +424,13 @@ func TestCatalogSearchAcceptsSeedersSortingAndRejectsNonCatalogSeedersSorting(t 
 	workID := fmt.Sprint(titles.Items[0].ID)
 
 	sortQuery := `[{"field":"seeders","direction":"desc"}]`
+	for _, path := range []string{"/api/catalog/" + workID + "/releases?", "/api/catalog/torrents?q=API+Seeder&"} {
+		for _, query := range []string{"skip_seeders=invalid", "skip_seeders=true&sorting=" + sortQuery} {
+			if res := f.request("GET", path+query, "", true, ""); res.Code != 422 {
+				t.Fatalf("expected invalid seeder options for %s: %d %s", path+query, res.Code, res.Body)
+			}
+		}
+	}
 	if res := f.request("GET", "/api/catalog/"+workID+"/releases?sorting="+sortQuery, "", true, ""); res.Code != 200 {
 		t.Fatalf("catalog releases rejected seeders sort: %d %s", res.Code, res.Body)
 	}
