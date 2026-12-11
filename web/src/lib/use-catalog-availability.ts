@@ -30,6 +30,7 @@ export function useCatalogAvailabilityStream({
   items,
   selection,
   responseSeconds,
+  skipSeeders,
   visitor,
   isPlaceholderData = false,
 }: {
@@ -38,6 +39,7 @@ export function useCatalogAvailabilityStream({
   items: CatalogRelease[] | null | undefined
   selection?: CatalogSelection
   responseSeconds?: number
+  skipSeeders: boolean
   visitor: PublicSearchAccess | null
   isPlaceholderData?: boolean
 }): CatalogRelease[] {
@@ -107,6 +109,7 @@ export function useCatalogAvailabilityStream({
       ...(currentSelection?.season !== undefined ? { season: currentSelection.season } : {}),
       ...(currentSelection?.episode !== undefined ? { episode: currentSelection.episode } : {}),
       ...(responseSecondsRef.current ? { response_seconds: responseSecondsRef.current } : {}),
+      ...(skipSeeders ? { skip_seeders: true } : {}),
       items: pending,
     }
     void catalogStreamNDJSON<CatalogAvailabilityUpdate>(
@@ -168,7 +171,7 @@ export function useCatalogAvailabilityStream({
           finalizeReleasePageChecking(current, requested),
         )
       })
-  }, [workID, viewKey, resolvedItems, isPlaceholderData])
+  }, [workID, viewKey, resolvedItems, isPlaceholderData, skipSeeders])
 
   return resolvedItems
 }

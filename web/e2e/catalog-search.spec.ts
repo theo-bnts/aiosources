@@ -1438,3 +1438,101 @@ test('catalog search streams live tracker seeders, distinguishes zero from unkno
     await page.unroute(`**/api/catalog/${ids.movie}/availability`)
   }
 })
+
+test('automatic seeder checks stay off across searches unless sorting is confirmed', async ({
+  page,
+  server,
+}) => {
+  const ids = await seedCatalog(page, server, true)
+  const toggle = page.getByRole('switch', { name: 'Automatically check seeders' })
+  await page.getByRole('button', { name: 'Interface preferences', exact: true }).click()
+  await expect(toggle).toBeChecked()
+  await toggle.uncheck()
+  await page.keyboard.press('Escape')
+
+  const queries: URLSearchParams[] = []
+  const streams: Array<{ skip_seeders?: boolean }> = []
+  await page.route(/\/api\/catalog\/(?:\d+\/releases|torrents)\?/, async (route) => {
+    const params = new URL(route.request().url()).searchParams
+    queries.push(params)
+    if (params.get('skip_seeders') === 'true') {
+      const response = await route.fetch()
+      const data = await response.json()
+      expect(data.items.length).toBeGreaterThan(0)
+      for (const item of data.items) expect(item.seeders).toBeUndefined()
+      data.items[0].services = [{ service: 'torbox', state: 'checking', can_add: false }]
+      await route.fulfill({ json: data })
+    } else {
+      await route.fulfill({ json: { items: [], total: 0, offset: 0, limit: 50 } })
+    }
+  })
+  await page.route('**/api/catalog/*/availability', async (route) => {
+    streams.push(route.request().postDataJSON())
+    await route.fulfill({ contentType: 'application/x-ndjson', body: '{"done":true}\n' })
+  })
+
+  await page.goto(`/browse/search/${ids.movie}`)
+  await expect.poll(() => streams.length).toBe(1)
+  expect(streams[0].skip_seeders).toBe(true)
+  await expect(page.locator('[data-slot="release-seeders"]')).toHaveCount(0)
+  await openDisclosure(page, 'Sorting')
+  const sort = page.getByLabel('Sort by', { exact: true })
+  const prompt = page.getByRole('alertdialog', { name: 'Check seeders for this search?' })
+  await sort.selectOption('size')
+  await expect.poll(() => queries.at(-1)?.get('sorting')).toContain('size')
+  await sort.selectOption('seeders')
+  await expect(prompt).toBeVisible()
+  await prompt.getByRole('button', { name: 'Cancel' }).click()
+  await expect(sort).toHaveValue('size')
+  expect(queries.every((query) => query.get('skip_seeders') === 'true')).toBe(true)
+  await sort.selectOption('seeders')
+  await prompt.getByRole('button', { name: 'Check and sort' }).click()
+  await expect.poll(() => queries.at(-1)?.get('sorting')).toContain('seeders')
+  expect(queries.at(-1)?.has('skip_seeders')).toBe(false)
+  await expect(prompt).toBeHidden()
+
+  const count = queries.length
+  await page.reload()
+  await expect(prompt).toBeVisible()
+  expect(queries).toHaveLength(count)
+  await page.keyboard.press('Escape')
+  await expect.poll(() => queries.length).toBeGreaterThan(count)
+  expect(queries.at(-1)?.get('skip_seeders')).toBe('true')
+  expect(queries.at(-1)?.has('sorting')).toBe(false)
+
+  await page.goto('/browse/search/torrents?q=Example')
+  await openDisclosure(page, 'Filters')
+  await expect(toggle).not.toBeChecked()
+  await expect.poll(() => queries.at(-1)?.get('q')).toBe('Example')
+  expect(queries.at(-1)?.get('skip_seeders')).toBe('true')
+  await openDisclosure(page, 'Sorting')
+  await sort.selectOption('seeders')
+  await prompt.getByRole('button', { name: 'Check and sort' }).click()
+  await expect.poll(() => queries.at(-1)?.get('sorting')).toContain('seeders')
+  await expect(toggle).not.toBeChecked()
+  await page.getByLabel('Title or info hash').fill('Film')
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(prompt).toBeVisible()
+  expect(queries.at(-1)?.get('q')).toBe('Example')
+  await prompt.getByRole('button', { name: 'Cancel' }).click()
+  await expect.poll(() => queries.at(-1)?.get('q')).toBe('Film')
+  expect(queries.at(-1)?.get('skip_seeders')).toBe('true')
+  expect(streams.every((stream) => stream.skip_seeders)).toBe(true)
+  await toggle.check()
+  await expect.poll(() => queries.at(-1)?.has('skip_seeders')).toBe(false)
+  await sort.selectOption('seeders')
+  await expect.poll(() => queries.at(-1)?.get('sorting')).toContain('seeders')
+  await toggle.uncheck()
+  await expect(sort).toHaveValue('')
+  await expect(prompt).toBeHidden()
+
+  await page.goto('/browse/search/torrents')
+  await openDisclosure(page, 'Sorting')
+  await sort.selectOption('seeders')
+  await expect(prompt).toBeHidden()
+  await page.getByLabel('Title or info hash').fill('Example')
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(prompt).toBeVisible()
+  await prompt.getByRole('button', { name: 'Cancel' }).click()
+  await expect(sort).toHaveValue('')
+})

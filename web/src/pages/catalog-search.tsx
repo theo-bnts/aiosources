@@ -19,6 +19,8 @@ import {
 import { useCatalogSearch } from '@/lib/use-catalog-search'
 import { useCatalogAvailabilityStream } from '@/lib/use-catalog-availability'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { AutomaticSeeders } from '@/components/automatic-seeders'
+import { useCatalogSorting } from '@/components/catalog-sorting'
 import { CatalogReleaseList } from '@/components/catalog-release-list'
 import { FilterSelect } from '@/components/filter-select'
 import { catalogMediaTypes } from '@/lib/connection-options'
@@ -431,6 +433,11 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
   const responseSeconds = readResponseSeconds(search.get('response_seconds'))
   const cachedOnly = search.get('cached_only') === 'true'
   const provider = discloseSources ? search.get('provider') || '' : ''
+  const seederSort = useCatalogSorting(
+    sorting,
+    JSON.stringify([id, selection.season, selection.episode]),
+    (rules) => filter('sorting', rules.length ? JSON.stringify(rules) : ''),
+  )
   const query = params({
     ...selection,
     language,
@@ -441,6 +448,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
     provider,
     cached_only: String(cachedOnly),
     defer_cache: 'true',
+    skip_seeders: seederSort.skipSeeders ? 'true' : undefined,
     limit: pagination.limit,
     offset: pagination.offset,
   })
@@ -452,7 +460,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
     queryKey: releasesQueryKey,
     queryFn: ({ signal }) =>
       catalogAPI<Page<CatalogRelease>>(`/catalog/${id}/releases?${query}`, visitor, { signal }),
-    enabled: Boolean(title.data),
+    enabled: Boolean(title.data) && !seederSort.needsApproval,
   })
   const resolvedItems = useCatalogAvailabilityStream({
     workID: id,
@@ -460,6 +468,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
     items: releases.data?.items,
     selection,
     responseSeconds,
+    skipSeeders: seederSort.skipSeeders,
     visitor,
   })
   const canAlert = !visitor || (Boolean(visitor.trusted) && Boolean(visitor.info.alerts_enabled))
@@ -704,6 +713,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                     onCheckedChange={(checked) => filter('cached_only', checked ? 'true' : '')}
                   />
                 </div>
+                <AutomaticSeeders id="catalog-automatic-seeders" />
                 <LanguageFilter
                   layout="stacked"
                   value={preferences}
@@ -737,9 +747,10 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                 </div>
               </Disclosure>
             </section>
+            {seederSort.confirmation}
             <ResultSorting
               value={sorting}
-              onChange={(next) => filter('sorting', next.length ? JSON.stringify(next) : '')}
+              onChange={seederSort.change}
               language
               sources={discloseSources}
               seeders

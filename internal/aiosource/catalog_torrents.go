@@ -19,7 +19,7 @@ func (s *Service) CatalogTorrents(ctx context.Context, opts model.ListOptions, f
 			return empty, err
 		}
 	}
-	if !ValidCatalogPreferences(filters.StreamPreferences) || filters.StreamPreferences.Mode != "" || slices.ContainsFunc(filters.StreamPreferences.Sorting, func(r model.ResultSort) bool { return r.Field == "language" }) {
+	if !filters.Valid() || filters.StreamPreferences.Mode != "" || slices.ContainsFunc(filters.StreamPreferences.Sorting, func(r model.ResultSort) bool { return r.Field == "language" }) {
 		return empty, model.ErrInvalid
 	}
 	config, err := s.DB.AIOConfigCached(ctx)

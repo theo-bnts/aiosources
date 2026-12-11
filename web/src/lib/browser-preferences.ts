@@ -14,6 +14,7 @@ export type BrowserPreferences = {
   dateFormat: 'browser' | 'english'
   timeZone: 'browser' | 'utc'
   refresh: 'normal' | 'reduced'
+  automaticSeeders: boolean
   accentColor: AccentColorPreference
 }
 
@@ -22,6 +23,7 @@ export const defaultBrowserPreferences: BrowserPreferences = {
   dateFormat: 'browser',
   timeZone: 'browser',
   refresh: 'normal',
+  automaticSeeders: true,
   accentColor: defaultAccentColor,
 }
 const storageKey = 'aiosources.interface.preferences'
@@ -34,6 +36,7 @@ export function normalizeBrowserPreferences(value: unknown): BrowserPreferences 
     dateFormat: input.dateFormat === 'english' ? 'english' : 'browser',
     timeZone: input.timeZone === 'utc' ? 'utc' : 'browser',
     refresh: input.refresh === 'reduced' ? 'reduced' : 'normal',
+    automaticSeeders: input.automaticSeeders !== false,
     accentColor: isAccentColorPreference(input.accentColor)
       ? input.accentColor
       : defaultAccentColor,

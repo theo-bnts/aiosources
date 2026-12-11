@@ -210,7 +210,7 @@ func (s *Service) catalogReleasePageInternal(ctx context.Context, workID int64, 
 		filters = options[0]
 	}
 	prefs := filters.StreamPreferences
-	if !ValidCatalogPreferences(prefs) {
+	if !filters.Valid() {
 		return result, model.ErrInvalid
 	}
 	rows = slices.DeleteFunc(rows, func(rec store.CatalogRecord) bool { return !AllowsLanguage(rec.AIORecord, prefs) })
@@ -263,11 +263,7 @@ func (s *Service) catalogReleasePageInternal(ctx context.Context, workID int64, 
 			return result, err
 		}
 	}
-	rowProviders := make(map[string]bool, len(rows))
-	for _, row := range rows {
-		rowProviders[row.Provider] = true
-	}
-	seederAcc, err := s.resolveSeederAccess(ctx, c, visitor, rowProviders)
+	seederAcc, err := s.catalogSeederAccess(ctx, c, visitor, rows, filters.SkipSeeders)
 	if err != nil {
 		return result, err
 	}
@@ -301,6 +297,9 @@ func (s *Service) catalogReleasePageInternal(ctx context.Context, workID int64, 
 		return s.publicAvailability(ctx, c, resource, hashes, filteredVisitor)
 	}
 	resolveSeeders := func(target []store.CatalogRecord, deferLookup bool) (map[string]model.CatalogSeeders, error) {
+		if seederAcc == nil {
+			return nil, nil
+		}
 		if deferLookup {
 			saved, _, e := s.savedCatalogSeeders(ctx, c, target, seederAcc)
 			return saved, e
@@ -518,7 +517,7 @@ func (s *Service) catalogReleasePageInternal(ctx context.Context, workID int64, 
 		result.Total = int64(len(result.Items))
 		start := min(offset, len(result.Items))
 		result.Items = result.Items[start : start+min(limit, len(result.Items)-start)]
-		if !allSeeders && len(result.Items) > 0 {
+		if !allSeeders && seederAcc != nil && len(result.Items) > 0 {
 			pageRows := make([]store.CatalogRecord, 0, len(result.Items))
 			for _, item := range result.Items {
 				if row, ok := rowByOccurrence[item.OccurrenceID]; ok {

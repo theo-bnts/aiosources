@@ -435,11 +435,7 @@ func (s *Service) PrepareCatalogAvailability(
 			return nil, err
 		}
 	}
-	rowProviders := make(map[string]bool, len(rows))
-	for _, row := range rows {
-		rowProviders[row.Provider] = true
-	}
-	seederAcc, err := s.resolveSeederAccess(ctx, config, visitor, rowProviders)
+	seederAcc, err := s.catalogSeederAccess(ctx, config, visitor, rows, input.SkipSeeders)
 	if err != nil {
 		clear(services)
 		clear(announces)
@@ -558,11 +554,13 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 	after := now.Add(-ttl)
 
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		_, _ = s.resolveCatalogSeeders(workCtx, c, st.rows, st.seederAccess, 0, emitSeeders)
-	}()
+	if st.seederAccess != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = s.resolveCatalogSeeders(workCtx, c, st.rows, st.seederAccess, 0, emitSeeders)
+		}()
+	}
 
 	if len(hashes) > 0 && st.visitor == nil {
 		policy, err := s.DB.RuntimeValues(ctx, "debrid_retries")
