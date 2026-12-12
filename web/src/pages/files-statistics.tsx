@@ -8,7 +8,7 @@ import { useSourceTorrentStats } from '@/components/source-torrent-stats'
 import { StatisticGroup, StatisticItem } from '@/components/statistic'
 import { Button } from '@/components/ui/button'
 import { api, params } from '@/lib/api'
-import { chartColors, groupTopSegments } from '@/lib/charts'
+import { groupTopSegments } from '@/lib/charts'
 import { number } from '@/lib/format'
 import { compareListNames } from '@/lib/list-view'
 import { routes } from '@/lib/routes'
@@ -50,9 +50,14 @@ export default function FilesStatisticsPage() {
     () =>
       groupTopSegments(
         rows.map((row) => ({ id: row.id, label: row.name, value: row.imported })),
-        { maxItems: 10, otherLabel: 'Other sources', otherId: OTHER_SOURCES_ID },
+        {
+          maxItems: 10,
+          otherLabel: 'Other sources',
+          otherId: OTHER_SOURCES_ID,
+          categoryIds: counts.bySource.keys(),
+        },
       ),
-    [rows],
+    [rows, counts.bySource],
   )
 
   return (
@@ -89,14 +94,12 @@ export default function FilesStatisticsPage() {
                         id: 'local',
                         label: 'Local sources',
                         value: local,
-                        color: chartColors.accent,
                         detail: `of ${number(total)} imported files`,
                       },
                       {
                         id: 'remote',
                         label: 'Remote catalogs',
                         value: remote,
-                        color: chartColors.accentSecondary,
                         detail: `of ${number(total)} imported files`,
                       },
                     ]}
@@ -135,7 +138,6 @@ export default function FilesStatisticsPage() {
                       id: entry.id,
                       label: entry.label,
                       value: entry.value,
-                      color: chartColors.neutral,
                       to: `${filesExplorerPath}?${params({ provider: entry.id })}`,
                       detail: `of ${number(total)} imported files`,
                     })),

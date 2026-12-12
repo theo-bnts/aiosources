@@ -4,17 +4,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRightIcon, TrashIcon } from '@phosphor-icons/react'
 import { api, refreshData } from '@/lib/api'
-import {
-  categoricalColor,
-  chartColors,
-  groupTopSegments,
-  metadataCatalogColor,
-  storageCategoryColor,
-} from '@/lib/charts'
+import { groupTopSegments, metadataCatalogColor, storageCategoryColor } from '@/lib/charts'
 import { bytes, number, percentage, useDate } from '@/lib/format'
 import { useListViewState } from '@/lib/detail-navigation'
 import { routes, runDetailPath } from '@/lib/routes'
-import { useSourceNames } from '@/lib/source-names'
+import { useSourceDirectory } from '@/lib/source-names'
 import type { SystemHealth, StorageCategory } from '@/lib/health-types'
 import { ChartTooltip, LegendDot, SegmentedBar, TooltipMetric } from '@/components/charts'
 import { Button } from '@/components/ui/button'
@@ -118,11 +112,10 @@ function AllocationDetails({
         formatValue={bytes}
         activeId={active}
         onActiveChange={setActive}
-        segments={details.map((part, index) => ({
+        segments={details.map((part) => ({
           id: part.key,
           label: labels[part.key] || part.key,
           value: Math.max(0, part.bytes),
-          color: categoricalColor(index),
           detail: `Data ${bytes(part.table_bytes)} · Indexes ${bytes(part.index_bytes)}`,
         }))}
       />
@@ -203,7 +196,7 @@ function MetadataStorageDetails({ report }: { report: SystemHealth }) {
 }
 
 function SourceStorageDetails({ report }: { report: SystemHealth }) {
-  const sourceName = useSourceNames()
+  const { names, sourceName } = useSourceDirectory()
   const date = useDate()
   const listState = useListViewState()
   const [activeSource, setActiveSource] = useState<string | null>(null)
@@ -223,9 +216,14 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
           label: sourceName(source.provider_id),
           value: Math.max(0, source.bytes),
         })),
-        { maxItems: 10, otherLabel: 'Other sources', otherId: OTHER_SOURCE_STORAGE_ID },
+        {
+          maxItems: 10,
+          otherLabel: 'Other sources',
+          otherId: OTHER_SOURCE_STORAGE_ID,
+          categoryIds: names.keys(),
+        },
       ),
-    [sources, sourceName],
+    [sources, names, sourceName],
   )
   const retainedCount = report.retained_import_count ?? 0
   const showPreparedImports = !report.import_storage_available || retainedCount > 0
@@ -259,7 +257,6 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
                 id: entry.id,
                 label: entry.label,
                 value: entry.value,
-                color: chartColors.neutral,
                 detail: `of ${bytes(totalSourceBytes)} estimated source storage`,
               })),
             }))}

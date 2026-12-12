@@ -1,4 +1,5 @@
 import pg from 'pg'
+import { expectBarColors } from './chart-colors'
 import { test, expect } from './fixtures'
 import type { SourceTorrentOverview } from '../src/lib/types'
 
@@ -198,6 +199,9 @@ SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records W
   ).toHaveAttribute('href', /provider=remote$/)
   const remoteShare = page.getByRole('group', { name: 'Imported torrents across remote catalogs' })
   await expect(remoteShare.getByText('Remote copy', { exact: true })).toBeVisible()
+  const remoteColor = await remoteShare
+    .getByRole('button', { name: /^Remote copy:/ })
+    .evaluate((segment) => getComputedStyle(segment).backgroundColor)
   expect((await remoteShare.boundingBox())!.height).toBeGreaterThan(referenceBar!.height)
   const remote = page.getByRole('region', { name: 'Remote catalog Remote copy', exact: true })
   await expect(
@@ -243,6 +247,7 @@ SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records W
   const origin = page.getByRole('region', { name: 'Origin', exact: true })
   await expect(origin.locator('dd')).toHaveCount(0)
   const split = origin.getByRole('group', { name: 'File origin split', exact: true })
+  await expectBarColors(split, 'blue', 'lavender')
   await expect(split.getByText('Local sources')).toBeVisible()
   await expect(
     split.getByRole('img', { name: 'Local sources: 6 (85.7%)', exact: true }),
@@ -267,17 +272,22 @@ SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records W
   await expect(
     files.getByRole('button', { name: 'Beta source: 1 (14.3%)', exact: true }),
   ).toBeVisible()
-  await expect(
-    files.getByRole('button', { name: 'Remote copy: 1 (14.3%)', exact: true }),
-  ).toBeVisible()
+  const remoteSegment = files.getByRole('button', { name: 'Remote copy: 1 (14.3%)', exact: true })
+  await expect(remoteSegment).toBeVisible()
+  await expect(remoteSegment).toHaveCSS('background-color', remoteColor)
   const overflowLegend = files.locator('[data-slot="chart-overflow-legend"]')
   await expect(overflowLegend.getByRole('link', { name: 'Alpha source', exact: true })).toHaveCount(
     0,
   )
-  await expect(overflowLegend.getByRole('link', { name: 'Remote copy', exact: true })).toBeVisible()
+  const remoteLink = overflowLegend.getByRole('link', { name: 'Remote copy', exact: true })
+  await expect(remoteLink).toBeVisible()
+  await expect(remoteLink.locator('[aria-hidden="true"]')).toHaveCSS(
+    'background-color',
+    remoteColor,
+  )
   expect(fileListReads).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await overflowLegend.getByRole('link', { name: 'Remote copy', exact: true }).click()
+  await remoteLink.click()
   await expect(page).toHaveURL(/\/sources\/files\/explorer\?provider=remote$/)
   await expect(tabs.getByRole('tab', { name: 'Explorer' })).toHaveAttribute('aria-selected', 'true')
   await expect(
@@ -392,6 +402,7 @@ test.describe('touch chart tooltips', () => {
     const files = page.getByRole('region', { name: 'Files by source', exact: true })
     const origin = page.getByRole('group', { name: 'File origin split', exact: true })
     const local = origin.getByRole('img', { name: 'Local sources: 100 (100%)' })
+    await expectBarColors(origin, 'blue')
     await expect(local.getByText('Local sources')).toBeVisible()
     const distribution = files.getByRole('group', { name: 'Files distribution by source' })
     expect((await origin.boundingBox())!.height).toBe((await distribution.boundingBox())!.height)

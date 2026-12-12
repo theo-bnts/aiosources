@@ -48,7 +48,11 @@ export function useSourceBreakdown(
       return { id, label: name || id, value }
     })
     const otherLabel = scope === 'local' ? 'Other sources' : 'Other catalogs'
-    const { segments } = groupTopSegments(entries, { maxItems: 7, otherLabel })
+    const { segments, colorById } = groupTopSegments(entries, {
+      maxItems: 7,
+      otherLabel,
+      categoryIds: bySource.keys(),
+    })
     const detail = `of ${number(totals.imported)} ${scope} torrents`
     const openSource = (provider: string) => () =>
       navigate(`${filesExplorerPath}?${params({ provider })}`)
@@ -61,6 +65,7 @@ export function useSourceBreakdown(
     return {
       totals,
       filesPath,
+      colorById,
       segments: segments.map((segment) => ({
         id: segment.id,
         label: segment.label,
@@ -71,7 +76,6 @@ export function useSourceBreakdown(
         onClick: segment.source ? openSource(segment.source.id) : undefined,
         overflowChildren: segment.groupedItems?.map((entry) => ({
           ...entry,
-          color: chartColors.neutral,
           detail,
           onClick: openSource(entry.id),
         })),
@@ -125,6 +129,7 @@ export function IdentificationLegend({
 
 export function SourceTorrentStats({
   source,
+  sourceColor,
   counts,
   unavailable,
   totals,
@@ -133,6 +138,7 @@ export function SourceTorrentStats({
   onActiveStatusChange,
 }: {
   source: string
+  sourceColor: string | undefined
   counts?: TorrentStats
   unavailable: boolean
   totals?: SourceTorrentOverview['totals']
@@ -163,7 +169,7 @@ export function SourceTorrentStats({
   const hasCatalogShare = Boolean(totals && totals.imported > 0)
   const catalogShareTooltip = hasCatalogShare ? (
     <TooltipMetric
-      color={chartColors.accent}
+      color={sourceColor}
       label={source}
       value={number(counts.imported)}
       share={percentage(counts.imported, totals!.imported)}

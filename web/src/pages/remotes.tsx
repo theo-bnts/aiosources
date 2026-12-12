@@ -99,7 +99,7 @@ export function RemoteStatisticsPage() {
   const visible = items.filter((remote) => matchesRemoteFilters(remote, filters))
   const filtered = Boolean(filters.query || filters.selection || filters.state)
   const counts = useSourceTorrentStats(true)
-  const { totals, segments, filesPath } = useSourceBreakdown(items, counts, 'remote')
+  const { totals, segments, filesPath, colorById } = useSourceBreakdown(items, counts, 'remote')
   const enabledCount = items.filter((item) => item.enabled).length
   const syncedCount = items.filter((item) => item.has_checkpoint).length
   return (
@@ -228,6 +228,7 @@ export function RemoteStatisticsPage() {
                       <h2 className="section-title">{remote.name || remote.id}</h2>
                       <SourceTorrentStats
                         source={remote.name || remote.id}
+                        sourceColor={colorById.get(remote.id)}
                         counts={counts.bySource.get(remote.id)}
                         unavailable={counts.isError}
                         totals={totals}

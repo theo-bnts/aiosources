@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import pg from 'pg'
 import type { Page } from '@playwright/test'
 import type { TestServer } from './server'
+import { expectBarColors } from './chart-colors'
 import { openDisclosure } from './disclosures'
 import { test, expect } from './fixtures'
 
@@ -73,6 +74,7 @@ test('video and book workspaces keep separate counts and histories under one Met
           overview.getByRole('link', { name: 'View information pending' }),
         ).toHaveAttribute('href', '/metadata/catalogs/books/history')
         const bar = overview.getByRole('group', { name: 'Stored Open Library records' })
+        await expectBarColors(bar, 'blue', 'lavender', 'mint')
         for (const label of ['Catalog entries', 'Editions', 'Authors']) {
           await expect(bar.getByRole('img', { name: `${label}: 1 (33.3%)` })).toBeVisible()
         }
@@ -82,6 +84,7 @@ test('video and book workspaces keep separate counts and histories under one Met
           overview.getByText('Catalog entries', { exact: true }).locator('..').locator('dd'),
         ).toHaveText('2')
         const bar = overview.getByRole('group', { name: 'Video catalog by type' })
+        await expectBarColors(bar, 'blue', 'lavender')
         await expect(bar.getByRole('img', { name: 'Movies: 1 (50%)' })).toBeVisible()
         await expect(bar.getByRole('img', { name: 'Series: 1 (50%)' })).toBeVisible()
         await expect(bar.getByText('Movies')).toBeVisible()

@@ -3,7 +3,6 @@ export const accentPresets = [
     id: 'sky',
     label: 'Mist',
     primary: '#b2d3f0',
-    secondary: '#cbbbf2',
     primaryForeground: '#102336',
     glow: '178 211 240',
     htmlBackground: '#181d22',
@@ -13,7 +12,6 @@ export const accentPresets = [
     id: 'peach',
     label: 'Peach',
     primary: '#f2bfa0',
-    secondary: '#87cabc',
     primaryForeground: '#2e190e',
     glow: '242 191 160',
     htmlBackground: '#211b17',
@@ -23,7 +21,6 @@ export const accentPresets = [
     id: 'butter',
     label: 'Butter',
     primary: '#efe0a3',
-    secondary: '#b2d3f0',
     primaryForeground: '#2b240c',
     glow: '239 224 163',
     htmlBackground: '#201e17',
@@ -33,7 +30,6 @@ export const accentPresets = [
     id: 'blush',
     label: 'Blush',
     primary: '#f0bccb',
-    secondary: '#87cabc',
     primaryForeground: '#30131c',
     glow: '240 188 203',
     htmlBackground: '#21191c',
@@ -43,7 +39,6 @@ export const accentPresets = [
     id: 'lavender',
     label: 'Lavender',
     primary: '#cbbbf2',
-    secondary: '#f2bfa0',
     primaryForeground: '#1e1433',
     glow: '203 187 242',
     htmlBackground: '#1b1922',
@@ -53,7 +48,6 @@ export const accentPresets = [
     id: 'coral',
     label: 'Coral',
     primary: '#f0b3a8',
-    secondary: '#b2d3f0',
     primaryForeground: '#301511',
     glow: '240 179 168',
     htmlBackground: '#211918',
@@ -63,7 +57,6 @@ export const accentPresets = [
     id: 'mint',
     label: 'Mint',
     primary: '#87cabc',
-    secondary: '#cbbbf2',
     primaryForeground: '#102e2a',
     glow: '135 202 188',
     htmlBackground: '#1a2120',
@@ -110,7 +103,6 @@ export function applyAccentPresetToDocument(preset: AccentPreset) {
   if (typeof document === 'undefined') return
   const root = document.documentElement
   root.style.setProperty('--primary', preset.primary)
-  root.style.setProperty('--chart-accent-2', preset.secondary)
   root.style.setProperty('--primary-foreground', preset.primaryForeground)
   root.style.setProperty('--accent-glow', preset.glow)
   root.style.setProperty('--html-background', preset.htmlBackground)
