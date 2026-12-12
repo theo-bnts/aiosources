@@ -209,28 +209,25 @@ SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records W
     'true',
   )
   await expect(page.getByRole('link', { name: 'View imported files', exact: true })).toHaveText('7')
+  const origin = page.getByRole('region', { name: 'Origin', exact: true })
+  await expect(origin.locator('dd')).toHaveCount(0)
+  const split = origin.getByRole('group', { name: 'File origin split', exact: true })
+  await expect(split.getByText('Local sources')).toBeVisible()
   await expect(
-    page.getByText('Local sources', { exact: true }).locator('..').locator('dd'),
-  ).toHaveText('6')
-  await expect(
-    page.getByText('Remote catalogs', { exact: true }).locator('..').locator('dd'),
-  ).toHaveText('1')
-  await expect(
-    page.getByRole('img', { name: 'Local sources: 6 (85.7%)', exact: true }),
+    split.getByRole('img', { name: 'Local sources: 6 (85.7%)', exact: true }),
   ).toBeVisible()
   await expect(
-    page.getByRole('img', { name: 'Remote catalogs: 1 (14.3%)', exact: true }),
+    split.getByRole('img', { name: 'Remote catalogs: 1 (14.3%)', exact: true }),
   ).toBeVisible()
+  await expect(origin.getByRole('list').getByText('Remote catalogs')).toBeVisible()
   const files = page.getByRole('region', { name: 'Files by source', exact: true })
-  const originBar = await page
-    .getByRole('group', { name: 'File origin split', exact: true })
-    .boundingBox()
+  const originBar = await split.boundingBox()
   const labeledFilesBar = await files
     .getByRole('group', { name: 'Files distribution by source', exact: true })
     .boundingBox()
   expect(originBar).not.toBeNull()
   expect(labeledFilesBar).not.toBeNull()
-  expect(originBar!.height).toBe(referenceBar!.height)
+  expect(originBar!.height).toBe(labeledFilesBar!.height)
   expect(labeledFilesBar!.height).toBeGreaterThan(referenceBar!.height)
   await expect(files.getByRole('table')).toHaveCount(0)
   await expect(
@@ -362,6 +359,16 @@ test.describe('touch chart tooltips', () => {
 
     await page.goto('/files')
     const files = page.getByRole('region', { name: 'Files by source', exact: true })
+    const origin = page.getByRole('group', { name: 'File origin split', exact: true })
+    const local = origin.getByRole('img', { name: 'Local sources: 100 (100%)' })
+    await expect(local.getByText('Local sources')).toBeVisible()
+    const distribution = files.getByRole('group', { name: 'Files distribution by source' })
+    expect((await origin.boundingBox())!.height).toBe((await distribution.boundingBox())!.height)
+    await local.tap()
+    await expect(page.getByRole('tooltip')).toContainText('of 100 imported files')
+    await page.getByText('Imported files', { exact: true }).tap()
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
+
     const alphaSegment = files.getByRole('button', { name: 'Alpha source: 90 (90%)', exact: true })
     await alphaSegment.tap()
     await expect(page).toHaveURL(/\/sources\/files\/statistics$/)

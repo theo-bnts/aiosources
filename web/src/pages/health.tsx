@@ -15,7 +15,6 @@ import { cn } from '@/lib/utils'
 
 export function HealthPage() {
   const date = useDate()
-  const [activeDbPart, setActiveDbPart] = useState<string | null>(null)
   const [activeDiskPart, setActiveDiskPart] = useState<string | null>(null)
   const query = useQuery({
     queryKey: ['system-health'],
@@ -46,7 +45,7 @@ export function HealthPage() {
     { id: 'data', label: 'Data', value: dbTableBytes, color: chartColors.accent },
     { id: 'indexes', label: 'Indexes', value: dbIndexBytes, color: chartColors.accentSecondary },
     { id: 'overhead', label: 'Overhead', value: dbOverheadBytes, color: chartColors.neutral },
-  ].filter((part) => part.value > 0)
+  ]
 
   const diskTotal = Math.max(0, report?.disk.total_bytes ?? 0)
   const diskAvailable = Math.min(diskTotal, Math.max(0, report?.disk.available_bytes ?? 0))
@@ -94,62 +93,18 @@ export function HealthPage() {
                       <p className="help">Measured {date(report.database.measured_at)}.</p>
                     </div>
                     {report.database.total_bytes > 0 && dbPartsTotal > 0 && (
-                      <div className="mt-auto space-y-2.5 pt-1">
-                        <SegmentedBar
-                          tooltipSide="bottom"
-                          label="PostgreSQL allocation by data, indexes and overhead"
-                          total={report.database.total_bytes}
-                          formatValue={bytes}
-                          activeId={activeDbPart}
-                          onActiveChange={setActiveDbPart}
-                          segments={dbParts.map((part) => ({
-                            id: part.id,
-                            label: part.label,
-                            value: part.value,
-                            color: part.color,
-                            detail: `of ${bytes(report.database.total_bytes)}`,
-                          }))}
-                        />
-                        <div
-                          className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground"
-                          onPointerLeave={(event) => {
-                            if (event.pointerType === 'mouse') setActiveDbPart(null)
-                          }}
-                        >
-                          {dbParts.map((part) => (
-                            <ChartTooltip
-                              key={part.id}
-                              side="bottom"
-                              onTouchOpenChange={(open) => setActiveDbPart(open ? part.id : null)}
-                              content={
-                                <TooltipMetric
-                                  color={part.color}
-                                  label={part.label}
-                                  value={bytes(part.value)}
-                                  share={percentage(part.value, report.database.total_bytes)}
-                                  detail={`of ${bytes(report.database.total_bytes)}`}
-                                />
-                              }
-                            >
-                              <span
-                                tabIndex={0}
-                                role="img"
-                                aria-label={`${part.label}: ${bytes(part.value)} (${percentage(part.value, report.database.total_bytes)})`}
-                                className={cn(
-                                  'inline-flex cursor-default items-center gap-1.5 rounded-sm outline-none transition-opacity duration-200 focus-visible:ring-2 focus-visible:ring-ring',
-                                  activeDbPart !== null && activeDbPart !== part.id && 'opacity-40',
-                                )}
-                                onPointerEnter={(event) => {
-                                  if (event.pointerType === 'mouse') setActiveDbPart(part.id)
-                                }}
-                              >
-                                <LegendDot color={part.color} size="xs" />
-                                <span>{part.label}</span>
-                              </span>
-                            </ChartTooltip>
-                          ))}
-                        </div>
-                      </div>
+                      <SegmentedBar
+                        size="lg"
+                        className="mt-auto"
+                        tooltipSide="bottom"
+                        label="PostgreSQL allocation by data, indexes and overhead"
+                        total={report.database.total_bytes}
+                        formatValue={bytes}
+                        segments={dbParts.map((part) => ({
+                          ...part,
+                          detail: `of ${bytes(report.database.total_bytes)}`,
+                        }))}
+                      />
                     )}
                   </>
                 ) : (

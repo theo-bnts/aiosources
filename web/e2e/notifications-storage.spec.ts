@@ -270,6 +270,16 @@ for (const width of [1440, 390]) {
     await page.goto('/health')
     const diskBar = page.getByRole('group', { name: 'Local filesystem capacity', exact: true })
     await expect(diskBar).toBeVisible()
+    const databaseBar = page.getByRole('group', {
+      name: 'PostgreSQL allocation by data, indexes and overhead',
+    })
+    await expect(databaseBar.getByText('Data', { exact: true })).toBeVisible()
+    await expect(databaseBar.getByText('Indexes', { exact: true })).toBeVisible()
+    await expect(databaseBar.getByRole('img', { name: /^Overhead: .*\(5%\)$/ })).toBeVisible()
+    await expect(page.getByRole('list', { name: /PostgreSQL allocation/ })).toHaveText('Overhead')
+    expect((await databaseBar.boundingBox())!.height).toBeGreaterThan(
+      (await diskBar.boundingBox())!.height,
+    )
     const diskLabels = await diskBar
       .locator('[data-slot="chart-segment"]')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-segment-id')))

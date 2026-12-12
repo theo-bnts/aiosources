@@ -50,8 +50,8 @@ test('statistics are the first view, settings contain configuration and statuses
     ['/metadata/catalogs/videos', 'Videos', 'Catalog entries'],
     ['/metadata/catalogs/games', 'Games', 'Catalog entries'],
     ['/metadata/catalogs/software', 'Software', 'Applications'],
-    ['/metadata/catalogs/music', 'Music', 'Release groups'],
-    ['/metadata/catalogs/books', 'Books', 'Catalog entries'],
+    ['/metadata/catalogs/music', 'Music', 'Stored records'],
+    ['/metadata/catalogs/books', 'Books', 'Stored records'],
     ['/debrid', 'Debrid', 'Configured services'],
   ]) {
     await page.goto(`${base}/statistics`)
@@ -105,6 +105,54 @@ test('statistics are the first view, settings contain configuration and statuses
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   if (process.env.QA_DIRECTORY)
     await page.screenshot({ path: `${process.env.QA_DIRECTORY}/statistics-mobile.png` })
+})
+
+test('catalog bars show record totals separately from icon and cover coverage', async ({
+  page,
+  server,
+}) => {
+  const db = new pg.Client({ connectionString: server.databaseURL })
+  await db.connect()
+  try {
+    await db.query(`
+      UPDATE aiosources.sw_sync_state SET works=75,icons=60,nvd_entries=90,winget_entries=9,homebrew_entries=1;
+      UPDATE aiosources.mb_state SET works=20,releases=50,artists=30,labels=6,covers=15;
+    `)
+  } finally {
+    await db.end()
+  }
+
+  await page.goto('/metadata/catalogs/software/statistics')
+  const sources = page.getByRole('region', { name: 'Source entries' })
+  await expect(sources.locator('dd')).toHaveText(['100'])
+  const software = sources.getByRole('group', { name: 'Software source entries breakdown' })
+  await expect(software.getByText('NVD CPE entries')).toBeVisible()
+  await expect(software.getByRole('img', { name: 'WinGet packages: 9 (9%)' })).toBeVisible()
+  const casks = sources.getByRole('list').getByRole('img', { name: 'Homebrew Casks: 1 (1%)' })
+  await casks.focus()
+  await expect(page.getByRole('tooltip')).toContainText('of 100 total entries')
+  const icons = page.getByRole('progressbar', { name: 'Software icon coverage' })
+  await expect(icons).toHaveAttribute('aria-valuemax', '75')
+  expect((await software.boundingBox())!.height).toBeGreaterThan(
+    (await icons.boundingBox())!.height,
+  )
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/metadata/catalogs/music/statistics')
+  const overview = page.getByRole('region', { name: 'Catalog overview' })
+  await expect(overview.locator('dt')).toHaveText(['Stored records', 'Cover Art Archive covers'])
+  await expect(overview.locator('dd')).toHaveText(['100', '15'])
+  const music = overview.getByRole('group', { name: 'Stored MusicBrainz records' })
+  await expect(music.getByRole('img')).toHaveCount(3)
+  await expect(music.getByRole('img', { name: 'Release groups: 20 (20%)' })).toBeVisible()
+  await expect(music.getByRole('img', { name: 'Artists: 30 (30%)' })).toBeVisible()
+  await expect(music.getByText('Releases', { exact: true })).toBeVisible()
+  await music.getByRole('img', { name: 'Releases: 50 (50%)' }).hover()
+  await expect(page.getByRole('tooltip')).toContainText('of 100 stored records')
+  const covers = overview.getByRole('progressbar', { name: 'Cover art coverage' })
+  await expect(covers).toHaveAttribute('aria-valuemax', '20')
+  expect((await music.boundingBox())!.height).toBeGreaterThan((await covers.boundingBox())!.height)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
 test('the Statistics tab preserves unsaved settings until an explicit discard', async ({
