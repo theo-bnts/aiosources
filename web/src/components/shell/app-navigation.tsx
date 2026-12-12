@@ -127,7 +127,7 @@ export function AppNavigation({
               <ul
                 id={`${id}-${group.id}`}
                 hidden={!(openGroups[group.id] ?? group.defaultOpen)}
-                className="ml-5 space-y-0.5 border-l border-white/[0.055] pl-2"
+                className="ml-5 space-y-0.5 border-l border-white/20 pl-2"
               >
                 {group.items.map(navigationItem)}
               </ul>
