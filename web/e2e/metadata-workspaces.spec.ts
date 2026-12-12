@@ -81,6 +81,10 @@ test('video and book workspaces keep separate counts and histories under one Met
         await expect(
           overview.getByText('Catalog entries', { exact: true }).locator('..').locator('dd'),
         ).toHaveText('2')
+        const bar = overview.getByRole('group', { name: 'Video catalog by type' })
+        await expect(bar.getByRole('img', { name: 'Movies: 1 (50%)' })).toBeVisible()
+        await expect(bar.getByRole('img', { name: 'Series: 1 (50%)' })).toBeVisible()
+        await expect(bar.getByText('Movies')).toBeVisible()
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,

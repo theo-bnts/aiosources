@@ -98,172 +98,192 @@ export function StremioStatisticsPage() {
     refetchInterval: AUTO_REFRESH_INTERVAL,
   })
   const stats = query.data
-  const other = stats ? Math.max(0, stats.requests - stats.results - stats.empty - stats.failed) : 0
+  const notice = <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+  if (!stats)
+    return (
+      <div className="page">
+        {notice}
+        {query.isPending && <Loading label="Loading statistics" />}
+      </div>
+    )
+
+  const requestCount = `${number(stats.requests)} ${stats.requests === 1 ? 'request' : 'requests'}`
+  const detail = `of ${requestCount}`
+  const history = routes.connections.stremio.history
+  const statuses = [
+    {
+      id: 'results',
+      label: 'Completed',
+      value: stats.completed,
+      color: chartColors.positive,
+      to: `${history}?status=results`,
+      linkLabel: 'View completed requests',
+    },
+    {
+      id: 'empty',
+      label: 'Without results',
+      value: stats.empty,
+      color: chartColors.warning,
+      to: `${history}?status=empty`,
+      linkLabel: 'View requests without results',
+    },
+    {
+      id: 'failed',
+      label: 'Failed or interrupted',
+      value: stats.failed,
+      color: chartColors.danger,
+      to: `${history}?status=failed,cancelled,invalid,busy`,
+      linkLabel: 'View failed or interrupted requests',
+    },
+    {
+      id: 'pending',
+      label: 'Pending',
+      value: stats.requests - stats.completed - stats.empty - stats.failed,
+      color: chartColors.info,
+      to: `${history}?status=pending`,
+      linkLabel: 'View pending requests',
+    },
+  ]
   return (
     <div className="page">
-      <ErrorNotice error={query.error} retry={() => void query.refetch()} />
-      {query.isPending ? (
-        <Loading label="Loading statistics" />
-      ) : (
-        stats && (
-          <>
-            <div className="grid gap-4 lg:grid-cols-3">
-              <StatisticGroup
-                title="Request outcomes"
-                columns={3}
-                className="lg:col-span-2"
-                footer={
-                  stats.requests > 0 ? (
-                    <SegmentedBar
-                      tooltipSide="bottom"
-                      label="Stremio request outcomes"
-                      total={stats.requests}
-                      activeId={activeOutcome}
-                      onActiveChange={setActiveOutcome}
-                      segments={[
-                        {
-                          id: 'results',
-                          label: 'Results returned',
-                          value: stats.results,
-                          color: chartColors.positive,
-                          detail: `of ${number(stats.requests)} requests`,
-                          onClick: () =>
-                            navigate(`${routes.connections.stremio.history}?status=results`),
-                        },
-                        {
-                          id: 'empty',
-                          label: 'Without results',
-                          value: stats.empty,
-                          color: chartColors.warning,
-                          detail: `of ${number(stats.requests)} requests`,
-                          onClick: () =>
-                            navigate(`${routes.connections.stremio.history}?status=empty`),
-                        },
-                        {
-                          id: 'failed',
-                          label: 'Failed or interrupted',
-                          value: stats.failed,
-                          color: chartColors.danger,
-                          detail: `of ${number(stats.requests)} requests`,
-                          onClick: () =>
-                            navigate(
-                              `${routes.connections.stremio.history}?status=failed,cancelled,invalid,busy`,
-                            ),
-                        },
-                        ...(other > 0
-                          ? [
-                              {
-                                id: 'other',
-                                label: 'Pending or other',
-                                value: other,
-                                color: chartColors.info,
-                                detail: `of ${number(stats.requests)} requests`,
-                              },
-                            ]
-                          : []),
-                      ]}
-                    />
-                  ) : undefined
-                }
-              >
-                <StatisticItem
-                  label="Results returned"
-                  value={stats.results}
-                  indicator={chartColors.positive}
-                  dimmed={activeOutcome !== null && activeOutcome !== 'results'}
-                  onHighlight={
-                    stats.results > 0
-                      ? (active) => setActiveOutcome(active ? 'results' : null)
-                      : undefined
-                  }
-                  tooltip={
-                    stats.requests > 0 ? (
-                      <TooltipMetric
-                        color={chartColors.positive}
-                        label="Results returned"
-                        value={number(stats.results)}
-                        share={percentage(stats.results, stats.requests)}
-                        detail={`of ${number(stats.requests)} requests`}
-                      />
-                    ) : undefined
-                  }
-                  to={`${routes.connections.stremio.history}?status=results`}
-                  linkLabel="View requests with results"
-                />
-                <StatisticItem
-                  label="Without results"
-                  value={stats.empty}
-                  indicator={chartColors.warning}
-                  dimmed={activeOutcome !== null && activeOutcome !== 'empty'}
-                  onHighlight={
-                    stats.empty > 0
-                      ? (active) => setActiveOutcome(active ? 'empty' : null)
-                      : undefined
-                  }
-                  tooltip={
-                    stats.requests > 0 ? (
-                      <TooltipMetric
-                        color={chartColors.warning}
-                        label="Without results"
-                        value={number(stats.empty)}
-                        share={percentage(stats.empty, stats.requests)}
-                        detail={`of ${number(stats.requests)} requests`}
-                      />
-                    ) : undefined
-                  }
-                  to={`${routes.connections.stremio.history}?status=empty`}
-                  linkLabel="View requests without results"
-                />
-                <StatisticItem
-                  label="Failed or interrupted"
-                  value={stats.failed}
-                  indicator={chartColors.danger}
-                  dimmed={activeOutcome !== null && activeOutcome !== 'failed'}
-                  onHighlight={
-                    stats.failed > 0
-                      ? (active) => setActiveOutcome(active ? 'failed' : null)
-                      : undefined
-                  }
-                  tooltip={
-                    stats.requests > 0 ? (
-                      <TooltipMetric
-                        color={chartColors.danger}
-                        label="Failed or interrupted"
-                        value={number(stats.failed)}
-                        share={percentage(stats.failed, stats.requests)}
-                        detail={`of ${number(stats.requests)} requests`}
-                      />
-                    ) : undefined
-                  }
-                  to={`${routes.connections.stremio.history}?status=failed,cancelled,invalid,busy`}
-                  linkLabel="View failed or interrupted requests"
-                />
-              </StatisticGroup>
-              <StatisticGroup title="Performance" columns={1}>
-                <StatisticItem
-                  label="Average response time"
-                  value={stats.average_ms}
-                  detail="ms"
-                  size="hero"
-                />
-              </StatisticGroup>
-            </div>
-            {stats.requests === 0 && (
-              <Empty
-                title="No Stremio requests yet"
-                description="Requests appear when Stremio or AIOStreams asks this instance for streams."
-                action={
-                  <Button asChild variant="outline">
-                    <Link to={routes.connections.stremio.settings}>
-                      <GearSixIcon aria-hidden="true" />
-                      Open Settings
-                    </Link>
-                  </Button>
-                }
+      {notice}
+      <div className="grid gap-4 xl:grid-cols-3">
+        <StatisticGroup
+          title="Request outcomes"
+          action={
+            <span className="text-sm text-muted-foreground tabular-nums">{requestCount}</span>
+          }
+          columns={4}
+          className="xl:col-span-2"
+          footer={
+            stats.requests > 0 ? (
+              <SegmentedBar
+                tooltipSide="bottom"
+                label="Stremio request outcomes"
+                total={stats.requests}
+                activeId={activeOutcome}
+                onActiveChange={setActiveOutcome}
+                segments={statuses.map((status) => ({
+                  ...status,
+                  detail,
+                  onClick: () => navigate(status.to),
+                }))}
               />
-            )}
-          </>
-        )
+            ) : undefined
+          }
+        >
+          {statuses.map(({ id, label, value, color, to, linkLabel }) => (
+            <StatisticItem
+              key={id}
+              label={label}
+              value={value}
+              indicator={color}
+              dimmed={activeOutcome !== null && activeOutcome !== id}
+              onHighlight={value > 0 ? (active) => setActiveOutcome(active ? id : null) : undefined}
+              tooltip={
+                stats.requests > 0 ? (
+                  <TooltipMetric
+                    color={color}
+                    label={label}
+                    value={number(value)}
+                    share={percentage(value, stats.requests)}
+                    detail={detail}
+                  />
+                ) : undefined
+              }
+              to={to}
+              linkLabel={linkLabel}
+            />
+          ))}
+        </StatisticGroup>
+        <StatisticGroup title="Performance" columns={2}>
+          <StatisticItem label="Streams returned" value={stats.results} />
+          <StatisticItem label="Avg. response time" value={stats.average_ms} detail="ms" />
+        </StatisticGroup>
+      </div>
+      {stats.requests > 0 && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <StatisticGroup
+            title="Requests by installation"
+            footer={
+              <SegmentedBar
+                size="lg"
+                label="Stremio requests by installation"
+                total={stats.requests}
+                segments={[
+                  {
+                    id: 'private',
+                    label: origins.private,
+                    inlineLabel: 'Private',
+                    value: stats.requests - stats.public_requests,
+                    color: categoricalPalette[0],
+                    detail,
+                    onClick: () => navigate(`${history}?origin=private`),
+                  },
+                  {
+                    id: 'public',
+                    label: origins.public,
+                    inlineLabel: 'Public',
+                    value: stats.public_requests,
+                    color: categoricalPalette[1],
+                    detail,
+                    onClick: () => navigate(`${history}?origin=public`),
+                  },
+                ]}
+              />
+            }
+          />
+          <StatisticGroup
+            title="Requests by type"
+            footer={
+              <SegmentedBar
+                size="lg"
+                label="Stremio requests by type"
+                total={stats.requests}
+                segments={[
+                  {
+                    id: 'stream',
+                    label: kinds.stream,
+                    value: stats.stream_requests,
+                    color: categoricalPalette[2],
+                    detail,
+                    onClick: () => navigate(`${history}?kind=stream`),
+                  },
+                  {
+                    id: 'manifest',
+                    label: kinds.manifest,
+                    value: stats.manifest_requests,
+                    color: categoricalPalette[3],
+                    detail,
+                    onClick: () => navigate(`${history}?kind=manifest`),
+                  },
+                  {
+                    id: 'playback',
+                    label: kinds.playback,
+                    value: stats.requests - stats.stream_requests - stats.manifest_requests,
+                    color: categoricalPalette[5],
+                    detail,
+                    onClick: () => navigate(`${history}?kind=playback`),
+                  },
+                ]}
+              />
+            }
+          />
+        </div>
+      )}
+      {stats.requests === 0 && (
+        <Empty
+          title="No Stremio requests yet"
+          description="Requests appear when Stremio or AIOStreams asks this instance for streams."
+          action={
+            <Button asChild variant="outline">
+              <Link to={routes.connections.stremio.settings}>
+                <GearSixIcon aria-hidden="true" />
+                Open Settings
+              </Link>
+            </Button>
+          }
+        />
       )}
     </div>
   )

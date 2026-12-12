@@ -18,7 +18,12 @@ func (s *Store) GameStatus(ctx context.Context) (model.GameStatus, error) {
 
 func (s *Store) gameStatus(ctx context.Context, pool *pgxpool.Pool) (model.GameStatus, error) {
 	var v model.GameStatus
-	err := pool.QueryRow(ctx, `SELECT complete,works,processed,total,phase,after_id,generation,started_at,last_sync,changes_through,last_reconciliation,retry_at,error FROM aiosources.igdb_state WHERE singleton`).Scan(&v.Complete, &v.Works, &v.Processed, &v.Total, &v.Phase, &v.After, &v.Generation, &v.StartedAt, &v.LastSync, &v.ChangesThrough, &v.LastReconciliation, &v.RetryAt, &v.Error)
+	err := pool.QueryRow(ctx, `SELECT complete,works,main_games,dlc,expansions,processed,total,phase,
+ after_id,generation,started_at,last_sync,changes_through,last_reconciliation,retry_at,error
+ FROM aiosources.igdb_state WHERE singleton`).Scan(
+		&v.Complete, &v.Works, &v.MainGames, &v.DLC, &v.Expansions, &v.Processed, &v.Total, &v.Phase,
+		&v.After, &v.Generation, &v.StartedAt, &v.LastSync, &v.ChangesThrough, &v.LastReconciliation, &v.RetryAt, &v.Error,
+	)
 	v.Pending = v.StartedAt != nil
 	return v, databaseError("read game information status", err)
 }
@@ -92,11 +97,14 @@ func (s *Store) PublishGames(ctx context.Context, state model.GameStatus, works 
 	}
 	changed := []string{}
 	aliases := []string{}
-	inserted := 0
+	var addedKinds, removedKinds []string
 	for _, w := range works {
 		old, exists := previous[w.IGDB]
-		if !exists {
-			inserted++
+		if !exists || old.Game.Kind != w.Game.Kind {
+			addedKinds = append(addedKinds, w.Game.Kind)
+			if exists {
+				removedKinds = append(removedKinds, old.Game.Kind)
+			}
 		}
 		if !exists || gameSignature(old) != gameSignature(w) {
 			changed = append(changed, w.IGDB)
@@ -150,7 +158,16 @@ func (s *Store) PublishGames(ctx context.Context, state model.GameStatus, works 
 			return err
 		}
 	}
-	tag, err := tx.Exec(ctx, `UPDATE aiosources.igdb_state SET after_id=$1,processed=processed+$2,works=works+$3,error='',retry_at=NULL WHERE singleton AND generation=$4 AND after_id=$5 AND started_at=$6`, after, len(works), inserted, state.Generation, state.After, state.StartedAt)
+	tag, err := tx.Exec(ctx, `WITH kinds AS (
+ SELECT lower(trim(kind)) AS kind, 1 AS delta FROM unnest($6::text[]) AS kind
+ UNION ALL
+ SELECT lower(trim(kind)), -1 FROM unnest($7::text[]) AS kind
+), counts AS (`+gameKindTotals+`)
+UPDATE aiosources.igdb_state s SET after_id=$1,processed=processed+$2,
+ works=s.works+counts.works,main_games=s.main_games+counts.main_games,
+ dlc=s.dlc+counts.dlc,expansions=s.expansions+counts.expansions,error='',retry_at=NULL
+ FROM counts WHERE singleton AND generation=$3 AND after_id=$4 AND started_at=$5`,
+		after, len(works), state.Generation, state.After, state.StartedAt, addedKinds, removedKinds)
 	if err != nil {
 		return err
 	}

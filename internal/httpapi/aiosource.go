@@ -183,7 +183,11 @@ func (s *server) aioStatus(w http.ResponseWriter, r *http.Request) {
 	if controls {
 		projection = map[string]any{"has_information": state.Works > 0, "cleanup_pending": state.CleanupPending, "cleanup_failed": state.CleanupFailed, "last_sync": state.LastSync, "last_match": state.LastMatch, "sync_error": state.SyncError}
 	} else if information {
-		projection = map[string]any{"video_works": state.VideoWorks, "pending": state.Pending, "last_sync": state.LastSync, "sync_error": state.SyncError, "inventory_date": state.InventoryDate, "applied_through": state.AppliedThrough, "recovery_started_at": state.RecoveryStartedAt}
+		projection = map[string]any{
+			"video_works": state.VideoWorks, "movies": state.VideoMovies, "series": state.VideoWorks - state.VideoMovies,
+			"pending": state.Pending, "last_sync": state.LastSync, "sync_error": state.SyncError,
+			"inventory_date": state.InventoryDate, "applied_through": state.AppliedThrough, "recovery_started_at": state.RecoveryStartedAt,
+		}
 		// No substitute identification counters or automation flags: these have
 		// deliberately not been calculated by the information-only read.
 		automationProjection = map[string]any{"updates": automation.Updates, "next_update": automation.NextUpdate}

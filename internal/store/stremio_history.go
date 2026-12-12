@@ -232,6 +232,17 @@ func (s *Store) StremioRequest(ctx context.Context, id int64) (model.StremioRequ
 
 func (s *Store) StremioStatistics(ctx context.Context) (model.StremioStatistics, error) {
 	var out model.StremioStatistics
-	err := s.pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE outcome='empty'),count(*) FILTER(WHERE outcome IN ('failed','cancelled','invalid','busy')),COALESCE(sum(returned),0),COALESCE(avg(duration_ms),0)::bigint,min(created_at) FROM aiosources.stremio_requests WHERE `+stremioRetained).Scan(&out.Requests, &out.Empty, &out.Failed, &out.Results, &out.AverageMS, &out.Since)
+	// One request may return many streams. Count outcomes, origins and kinds
+	// over exactly the same retained rows, independently of the stream count.
+	err := s.pool.QueryRow(ctx, `SELECT count(*),
+ count(*) FILTER(WHERE outcome='results'), count(*) FILTER(WHERE outcome='empty'),
+ count(*) FILTER(WHERE outcome IN ('failed','cancelled','invalid','busy')),
+ count(*) FILTER(WHERE origin='public'), count(*) FILTER(WHERE kind='stream'), count(*) FILTER(WHERE kind='manifest'),
+ COALESCE(sum(returned),0), COALESCE(avg(duration_ms),0)::bigint, min(created_at)
+ FROM aiosources.stremio_requests WHERE `+stremioRetained).Scan(
+		&out.Requests, &out.Completed, &out.Empty, &out.Failed,
+		&out.PublicRequests, &out.StreamRequests, &out.ManifestRequests,
+		&out.Results, &out.AverageMS, &out.Since,
+	)
 	return out, databaseError("read Stremio statistics", err)
 }

@@ -513,6 +513,13 @@ INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','o
 	if json.Unmarshal(a["status"], &fullCounts) != nil || json.Unmarshal(info["status"], &infoCounts) != nil {
 		t.Fatal("invalid information counters")
 	}
+	// Only the information page requests the breakdown of the shared video total.
+	for key, want := range map[string]string{"movies": "1", "series": "0"} {
+		if string(infoCounts[key]) != want || fullCounts[key] != nil || flags[key] != nil {
+			t.Fatal("unexpected video breakdown in status projections", key)
+		}
+		delete(infoCounts, key)
+	}
 	for key, value := range infoCounts {
 		if string(value) != string(fullCounts[key]) {
 			t.Fatal("information count or checkpoint changed", key)

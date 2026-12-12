@@ -177,7 +177,7 @@ sync_failures=0,sync_error='',recovery_started_at=NULL,applied_through=NULL;`); 
 		}
 	}
 	if scope == "games" || scope == "metadata" {
-		if _, err = tx.Exec(ctx, `UPDATE aiosources.igdb_state SET complete=FALSE,works=0,processed=0,total=0,phase='initial',after_id=0,generation=generation+1,started_at=NULL,last_sync=NULL,changes_through=NULL,last_reconciliation=NULL,retry_at=NULL,error='' WHERE singleton`); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE aiosources.igdb_state SET complete=FALSE,works=0,main_games=0,dlc=0,expansions=0,processed=0,total=0,phase='initial',after_id=0,generation=generation+1,started_at=NULL,last_sync=NULL,changes_through=NULL,last_reconciliation=NULL,retry_at=NULL,error='' WHERE singleton`); err != nil {
 			return databaseError("reset game information", err)
 		}
 	}

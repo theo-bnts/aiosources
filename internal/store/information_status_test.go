@@ -31,7 +31,7 @@ UPDATE aiosources.aio_state SET last_sync='2026-01-02',applied_through='2026-01-
 	read, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	info, err := db.AIOInformationStatus(read)
-	if err != nil || info.Works != 3 || info.VideoWorks != 2 || info.Pending != full.Pending || info.MetadataDue != full.MetadataDue ||
+	if err != nil || info.Works != 3 || info.VideoWorks != 2 || info.VideoMovies != 1 || info.Pending != full.Pending || info.MetadataDue != full.MetadataDue ||
 		info.InventoryDate != full.InventoryDate || info.LastSync == nil || info.AppliedThrough == nil ||
 		!info.LastSync.Equal(*full.LastSync) || !info.AppliedThrough.Equal(*full.AppliedThrough) {
 		t.Fatalf("information statistics depend on torrent decisions or lost a checkpoint: %+v, %v", info, err)
