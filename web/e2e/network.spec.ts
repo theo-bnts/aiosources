@@ -13,20 +13,21 @@ test('Public permissions share one optional section, while Network expands into 
   const permissions = form
     .locator('details')
     .filter({ has: page.locator('summary').getByText('Permissions', { exact: true }) })
-  await expect(permissions.getByRole('switch')).toHaveCount(6)
-  for (const name of [
-    'Allow Trending',
-    'Allow Search',
-    'Allow Torznab connections',
-    'Allow Stremio connections',
-    'Allow shared catalogs',
-  ]) {
-    await expect(permissions.getByRole('switch', { name, exact: true })).toBeVisible()
-    await expect(permissions.getByRole('switch', { name, exact: true })).toBeChecked()
+  const permissionDefaults = [
+    ['Allow Trending', true],
+    ['Allow Search', true],
+    ['Allow seeder checks', true],
+    ['Allow Torznab connections', true],
+    ['Allow Stremio connections', true],
+    ['Allow shared catalogs', true],
+    ['Allow antivirus scanning', false],
+  ] as const
+  await expect(permissions.getByRole('switch')).toHaveCount(permissionDefaults.length)
+  for (const [name, checked] of permissionDefaults) {
+    const control = permissions.getByRole('switch', { name, exact: true })
+    await expect(control).toBeVisible()
+    await expect(control).toBeChecked({ checked })
   }
-  await expect(
-    permissions.getByRole('switch', { name: 'Allow antivirus scanning', exact: true }),
-  ).not.toBeChecked()
   await expect(form.getByRole('group', { name: 'Search', exact: true })).toHaveCount(0)
   await expect(form.getByRole('group', { name: 'Connections', exact: true })).toHaveCount(0)
   if (process.env.QA_DIRECTORY)
