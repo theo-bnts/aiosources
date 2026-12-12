@@ -388,6 +388,7 @@ func TestStremioLocalStreamAndDeferredProviderPlayback(t *testing.T) {
 				t.Fatal("public origin ignored")
 			}
 			play := strings.TrimPrefix(streams.Streams[0].URL, "https://addon.example")
+			setDirectPlayerRoute(t, f, service)
 			playback.Store(true)
 			response = f.request("GET", play, "", false, "")
 			if response.Code != http.StatusTemporaryRedirect || response.Header().Get("Location") != "https://video.example/episode2.mkv" {

@@ -60,11 +60,11 @@ The address must be reachable **from the AIOSources container**. `127.0.0.1` ref
 
 Open **Network → Outgoing → Routing → Debrid → Stremio playback**. Choose a route for each debrid service and audience, then save **Debrid**. The same settings apply to Nuvio and AIOStreams. Existing installation links keep working.
 
-- **Direct to player** is the default. The player opens the debrid link itself.
+- **Direct to player** opens the debrid link on the client. This is the default for Public visitors.
 - **Server direct** streams the file through AIOSources using the container’s connection. **System** also respects the container’s proxy environment settings.
 - A named HTTP(S) or SOCKS5 proxy streams the file through AIOSources using that proxy.
 
-Trusted users inherit the Admin playback route unless you set a Trusted default or select an individual user. Public playback stays direct until you explicitly set a Public route. The **API** and **Downloads** tables control link preparation and browser downloads independently.
+As with **Downloads**, Admin and Trusted playback defaults to the API route for that service and audience. An explicit Admin playback route also applies to Trusted users unless you set a Trusted default or an individual override. Browser download overrides apply only to **Downloads**. If the API uses MediaFlow, select a separate playback route because MediaFlow only supports API calls.
 
 Relaying uses the server’s bandwidth and shares the eight simultaneous file transfers and maximum transfer duration with browser downloads. AIOSources streams the file without saving it to disk. Seeking requires range support from the file host. Only public HTTPS destinations on port 443 can be relayed.
 

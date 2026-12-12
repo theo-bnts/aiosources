@@ -1282,7 +1282,7 @@ export function NetworkRoutingPage() {
                   {renderDebridSubtable({
                     kind: 'stremio',
                     title: 'Stremio playback',
-                    help: 'Video playback in Stremio, Nuvio and AIOStreams. Direct to player opens the debrid link on the client. Other routes stream video through this server and use its bandwidth. Trusted users inherit Admin settings. Public playback stays direct unless you choose a route here. Torrent playback uses the client’s connection.',
+                    help: 'Video playback in Stremio, Nuvio and AIOStreams. Admin and Trusted inherit each service’s API connection by default. Public visitors default to Direct to player. Other routes use this server’s bandwidth. If the API uses MediaFlow, select a separate playback route. Direct torrents use the client’s connection.',
                     divider: true,
                   })}
 

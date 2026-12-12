@@ -214,12 +214,19 @@ func (s NetworkSettings) RouteFor(actor NetworkActor, target string) string {
 	}
 	adminRoutes := s.RoleRouting[NetworkAudienceAdmin]
 
-	// Playback was historically a redirect. Never opt an instance into
-	// carrying video traffic through an API or browser download setting.
-	if IsStremioTarget(target) {
+	// Playback and download overrides are independent. Both inherit the
+	// audience's API route, except public clients who connect directly.
+	service, download := strings.CutPrefix(target, "download:")
+	if download || IsStremioTarget(target) {
+		if !download {
+			service = strings.TrimPrefix(target, "stremio:")
+		}
 		if actor.Role == NetworkAudiencePublic {
 			if route := roleRoutes[target]; route != "" {
 				return route
+			}
+			if download && roleRoutes["downloads"] != "" {
+				return roleRoutes["downloads"]
 			}
 			return NetworkClientDirect
 		}
@@ -227,38 +234,8 @@ func (s NetworkSettings) RouteFor(actor NetworkActor, target string) string {
 			if route := layer[target]; route != "" {
 				return route
 			}
-		}
-		return NetworkClientDirect
-	}
-	if service, ok := strings.CutPrefix(target, "download:"); ok {
-		if actor.Role == NetworkAudiencePublic {
-			if route := roleRoutes[target]; route != "" {
-				return route
-			}
-			if route := roleRoutes["downloads"]; route != "" {
-				return route
-			}
-			// Public visitors default to direct browser downloads (matching
-			// use_instance_debrid=false) to keep file bandwidth off the server.
-			return NetworkClientDirect
-		}
-		if actor.Role == NetworkAudienceTrusted {
-			for _, layer := range []map[string]string{userRoutes, roleRoutes, adminRoutes, s.Overrides} {
-				if route := layer[target]; route != "" {
-					return route
-				}
-				if route := layer["downloads"]; route != "" {
-					return route
-				}
-			}
-			return s.RouteFor(actor, "debrid:"+service)
-		}
-		for _, layer := range []map[string]string{adminRoutes, s.Overrides} {
-			if route := layer[target]; route != "" {
-				return route
-			}
-			if route := layer["downloads"]; route != "" {
-				return route
+			if download && layer["downloads"] != "" {
+				return layer["downloads"]
 			}
 		}
 		return s.RouteFor(actor, "debrid:"+service)
