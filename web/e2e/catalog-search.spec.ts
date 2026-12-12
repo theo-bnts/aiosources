@@ -993,7 +993,7 @@ test('direct torrent Search is always reachable and reuses release formatting wi
     await page.setViewportSize({ width, height: 1000 })
     await page.goto('/browse/search')
     const searchTabs = page.getByRole('tablist', { name: 'Search views', exact: true })
-    await expect(searchTabs.getByRole('tab')).toHaveText(['Titles', 'Torrents'])
+    await expect(searchTabs.getByRole('tab')).toHaveText(['Titles', 'Torrents', 'Settings'])
     const titlesTab = searchTabs.getByRole('tab', { name: 'Titles', exact: true })
     const torrentsTab = searchTabs.getByRole('tab', { name: 'Torrents', exact: true })
     await expect(titlesTab).toHaveAttribute('aria-selected', 'true')
@@ -1445,10 +1445,21 @@ test('automatic seeder checks stay off across searches unless sorting is confirm
 }) => {
   const ids = await seedCatalog(page, server, true)
   const toggle = page.getByRole('switch', { name: 'Automatically check seeders' })
-  await page.getByRole('button', { name: 'Interface preferences', exact: true }).click()
+  await page.goto('/browse/search')
+  await page.getByRole('tab', { name: 'Settings', exact: true }).click()
   await expect(toggle).toBeChecked()
   await toggle.uncheck()
-  await page.keyboard.press('Escape')
+  const save = page.getByRole('button', { name: 'Save', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  await expect
+    .poll(
+      async () =>
+        (await (await page.request.get('/api/aiosource/controls')).json()).config.auto_seeders,
+    )
+    .toBe(false)
+  await page.reload()
+  await expect(toggle).not.toBeChecked()
 
   const queries: URLSearchParams[] = []
   const streams: Array<{ skip_seeders?: boolean }> = []
@@ -1488,7 +1499,7 @@ test('automatic seeder checks stay off across searches unless sorting is confirm
   await sort.selectOption('seeders')
   await prompt.getByRole('button', { name: 'Check and sort' }).click()
   await expect.poll(() => queries.at(-1)?.get('sorting')).toContain('seeders')
-  expect(queries.at(-1)?.has('skip_seeders')).toBe(false)
+  expect(queries.at(-1)?.get('confirm_seeders')).toBe('true')
   await expect(prompt).toBeHidden()
 
   const count = queries.length
@@ -1502,14 +1513,14 @@ test('automatic seeder checks stay off across searches unless sorting is confirm
 
   await page.goto('/browse/search/torrents?q=Example')
   await openDisclosure(page, 'Filters')
-  await expect(toggle).not.toBeChecked()
+  await expect(toggle).toHaveCount(0)
   await expect.poll(() => queries.at(-1)?.get('q')).toBe('Example')
   expect(queries.at(-1)?.get('skip_seeders')).toBe('true')
   await openDisclosure(page, 'Sorting')
   await sort.selectOption('seeders')
   await prompt.getByRole('button', { name: 'Check and sort' }).click()
   await expect.poll(() => queries.at(-1)?.get('sorting')).toContain('seeders')
-  await expect(toggle).not.toBeChecked()
+  await expect(toggle).toHaveCount(0)
   await page.getByLabel('Title or info hash').fill('Film')
   await page.getByRole('button', { name: 'Search', exact: true }).click()
   await expect(prompt).toBeVisible()
@@ -1518,14 +1529,6 @@ test('automatic seeder checks stay off across searches unless sorting is confirm
   await expect.poll(() => queries.at(-1)?.get('q')).toBe('Film')
   expect(queries.at(-1)?.get('skip_seeders')).toBe('true')
   expect(streams.every((stream) => stream.skip_seeders)).toBe(true)
-  await toggle.check()
-  await expect.poll(() => queries.at(-1)?.has('skip_seeders')).toBe(false)
-  await sort.selectOption('seeders')
-  await expect.poll(() => queries.at(-1)?.get('sorting')).toContain('seeders')
-  await toggle.uncheck()
-  await expect(sort).toHaveValue('')
-  await expect(prompt).toBeHidden()
-
   await page.goto('/browse/search/torrents')
   await openDisclosure(page, 'Sorting')
   await sort.selectOption('seeders')
@@ -1535,4 +1538,66 @@ test('automatic seeder checks stay off across searches unless sorting is confirm
   await expect(prompt).toBeVisible()
   await prompt.getByRole('button', { name: 'Cancel' }).click()
   await expect(sort).toHaveValue('')
+  await expect(page.locator('[data-result-count]')).toHaveText('3 torrents')
+  expect(queries.at(-1)?.get('skip_seeders')).toBe('true')
+})
+
+test('a public search follows the instance setting and loses seeder sorting when permission is revoked', async ({
+  page,
+  server,
+  browser,
+}) => {
+  await seedCatalog(page, server, true)
+  const session = await (await page.request.get('/api/session')).json()
+  const headers = { 'X-CSRF-Token': session.csrf_token, Origin: server.origin }
+  const { config } = await (await page.request.get('/api/aiosource/controls')).json()
+  expect(
+    (
+      await page.request.put('/api/aiosource/config', {
+        headers,
+        data: { ...config, auto_seeders: false },
+      })
+    ).status(),
+  ).toBe(204)
+  async function setPermission(enabled: boolean) {
+    const current = await (await page.request.get('/api/public-access')).json()
+    expect(
+      (
+        await page.request.put('/api/public-access', {
+          headers,
+          data: { ...current, enabled: true, use_instance_debrid: true, seeders_enabled: enabled },
+        })
+      ).status(),
+    ).toBe(204)
+  }
+  await setPermission(true)
+  const context = await browser.newContext({ baseURL: server.origin })
+  try {
+    const visitor = await context.newPage()
+    // This private fixture has a cached release and no announce URL.
+    await visitor.goto('/public/browse/search/torrents?q=Film&provider=alpha')
+    await expect(visitor.locator('[data-result-count]')).toHaveText('1 torrent')
+    await expect(visitor.locator('[data-slot="release-seeders"]')).toHaveCount(0)
+    await openDisclosure(visitor, 'Sorting')
+    const sort = visitor.getByLabel('Sort by', { exact: true })
+    await sort.selectOption('seeders')
+    const prompt = visitor.getByRole('alertdialog')
+    await expect(prompt).toBeVisible()
+    await prompt.getByRole('button', { name: 'Check and sort' }).click()
+    await expect(visitor.locator('[data-slot="release-seeders"]')).toHaveText('Seeders unknown')
+    const bookmark = visitor.url()
+    await setPermission(false)
+    await visitor.goto(bookmark)
+    await expect(visitor).toHaveURL((url) => !url.searchParams.has('sorting'))
+    await expect(prompt).toHaveCount(0)
+    await expect(visitor.locator('[data-result-count]')).toHaveText('1 torrent')
+    await expect(visitor.locator('[data-slot="release-seeders"]')).toHaveCount(0)
+    await openDisclosure(visitor, 'Sorting')
+    await expect(sort.locator('option[value="seeders"]')).toHaveCount(0)
+    const query = new URL(bookmark).searchParams
+    query.set('confirm_seeders', 'true')
+    expect((await context.request.get('/api/public/catalog/torrents?' + query)).status()).toBe(422)
+  } finally {
+    await context.close()
+  }
 })

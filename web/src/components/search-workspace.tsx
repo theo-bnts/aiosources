@@ -1,6 +1,7 @@
-import { DownloadSimpleIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
+import { DownloadSimpleIcon, GearSixIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { Suspense, useRef, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
+import { routes } from '@/lib/routes'
 import { params } from '@/lib/api'
 import { usePageTabNavigate } from '@/lib/page-tabs'
 import { catalogSearchPath, usePublicSearch } from '@/lib/public-search'
@@ -18,8 +19,11 @@ export function SearchWorkspace({ children }: { children?: ReactNode }) {
   const tabs = [
     { path: searchPath, label: 'Titles', icon: MagnifyingGlassIcon },
     { path: torrentsPath, label: 'Torrents', icon: DownloadSimpleIcon },
-  ] as const
-  const current = location.pathname === torrentsPath ? torrentsPath : searchPath
+    ...(!visitor
+      ? [{ path: routes.browse.searchSettings, label: 'Settings', icon: GearSixIcon }]
+      : []),
+  ]
+  const current = tabs.find((tab) => tab.path === location.pathname)?.path ?? searchPath
 
   function switchTab(nextPath: string) {
     if (nextPath === current) return

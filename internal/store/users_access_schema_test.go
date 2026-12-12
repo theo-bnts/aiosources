@@ -73,3 +73,33 @@ func TestTrendingAccessLogsChanges(t *testing.T) {
 		t.Fatalf("unexpected trending audit log messages: %v", messages)
 	}
 }
+
+func TestSeederPermissionsUpgrade(t *testing.T) {
+	ctx, db := releasedDatabase(t, 117)
+	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.trusted_users(id,email,password_hash,enabled,permissions,revision,generation) VALUES
+		('reader','reader@example.invalid','opaque',true,'{"search_enabled":true,"catalog_enabled":false}',7,4)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	user, err := db.TrustedUser(ctx, model.TrustedGrant{UserID: "reader", Generation: 4})
+	if err != nil || !user.SeedersEnabled || !user.SearchEnabled || user.CatalogEnabled || user.Revision != 7 {
+		t.Fatalf("upgraded trusted permissions: %+v %v", user, err)
+	}
+	access, err := db.PublicAccess(ctx)
+	if err != nil || !access.SeedersEnabled || access.Enabled {
+		t.Fatalf("upgraded public permissions: %+v %v", access, err)
+	}
+	access.SeedersEnabled = false
+	if err := db.SetPublicAccess(ctx, access); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := db.PublicAccess(ctx)
+	if err != nil || updated.SeedersEnabled || updated.Generation != access.Generation {
+		t.Fatalf("changed other access or lost seeder setting: %+v %v", updated, err)
+	}
+}

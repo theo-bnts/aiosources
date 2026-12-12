@@ -7,6 +7,7 @@ import "time"
 type TrustedPermissions struct {
 	CredentialPolicy
 	TrendingEnabled bool `json:"trending_enabled"`
+	SeedersEnabled  bool `json:"seeders_enabled"`
 	SearchEnabled   bool `json:"search_enabled"`
 	StremioEnabled  bool `json:"stremio_enabled"`
 	TorznabEnabled  bool `json:"torznab_enabled"`

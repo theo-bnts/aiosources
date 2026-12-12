@@ -99,6 +99,7 @@ func (s *server) getPublicAccess(w http.ResponseWriter, r *http.Request) {
 func (s *server) updatePublicAccess(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		model.PublicAccess
+		SeedersEnabled  *bool `json:"seeders_enabled"`
 		TrendingEnabled *bool `json:"trending_enabled"`
 		StremioEnabled  *bool `json:"stremio_enabled"`
 		CatalogEnabled  *bool `json:"catalog_enabled"`
@@ -107,13 +108,15 @@ func (s *server) updatePublicAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	value := input.PublicAccess
-	if input.TrendingEnabled == nil || input.StremioEnabled == nil || input.CatalogEnabled == nil {
-		// A settings form opened before the upgrade must not revoke Trending, Stremio
-		// or catalog access merely because it does not yet contain the new control.
+	if input.SeedersEnabled == nil || input.TrendingEnabled == nil || input.StremioEnabled == nil || input.CatalogEnabled == nil {
+		// Keep permissions omitted by a form opened before the upgrade.
 		current, err := s.options.Store.PublicAccess(r.Context())
 		if err != nil {
 			respondError(w, err)
 			return
+		}
+		if input.SeedersEnabled == nil {
+			input.SeedersEnabled = &current.SeedersEnabled
 		}
 		if input.TrendingEnabled == nil {
 			input.TrendingEnabled = &current.TrendingEnabled
@@ -125,6 +128,7 @@ func (s *server) updatePublicAccess(w http.ResponseWriter, r *http.Request) {
 			input.CatalogEnabled = &current.CatalogEnabled
 		}
 	}
+	value.SeedersEnabled = *input.SeedersEnabled
 	value.TrendingEnabled = *input.TrendingEnabled
 	value.StremioEnabled = *input.StremioEnabled
 	value.CatalogEnabled = *input.CatalogEnabled
@@ -177,13 +181,18 @@ func (s *server) publicConfig(w http.ResponseWriter, r *http.Request) {
 			info["private_sources"] = sources
 		}
 	}
-	if enabled && value.UseInstanceDebrid {
-		config, e := s.options.Store.AIOConfig(ctx)
+	allowSeeders := enabled && value.Allows("browse") && value.SeedersEnabled
+	info["seeders_enabled"] = allowSeeders
+	if enabled && (value.UseInstanceDebrid || allowSeeders) {
+		config, e := s.options.Store.AIOConfigCached(ctx)
 		if e != nil {
 			respondError(w, e)
 			return
 		}
-		info["providers"] = availablePublicProviders(config, false)
+		if value.UseInstanceDebrid {
+			info["providers"] = availablePublicProviders(config, false)
+		}
+		info["auto_seeders"] = allowSeeders && config.AutoSeeders
 	}
 	if enabled && value.CatalogEnabled {
 		if err := s.populateCatalogPolicyConfig(ctx, info, allSources); err != nil {

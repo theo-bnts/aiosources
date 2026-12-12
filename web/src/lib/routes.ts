@@ -83,6 +83,7 @@ export const routes = {
     trending: '/browse/trending',
     search: '/browse/search',
     searchTorrents: '/browse/search/torrents',
+    searchSettings: '/browse/search/settings',
   },
   connections: {
     base: '/connections',

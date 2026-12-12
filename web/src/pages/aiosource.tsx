@@ -45,7 +45,7 @@ import { SharingPage } from '@/lib/route-prefetch'
 import { metadataSections, type MetadataSection } from '@/lib/metadata-navigation'
 import { musicRecoveryMessage, softwareRecoveryMessage } from '@/lib/information-sync'
 
-type MainScope = MetadataSection | 'debrid'
+type MainScope = MetadataSection | 'debrid' | 'search'
 type FormScope =
   | MainScope
   | 'trackers'
@@ -69,6 +69,7 @@ const sectionForms: Record<MainScope, FormScope[]> = {
   books: ['books', 'book-catalog', 'books-updates'],
   identification: ['identification', 'identification-updates'],
   debrid: ['debrid', 'cache-availability'],
+  search: ['search'],
 }
 type Changes = Partial<Omit<Config, 'revision' | 'trackers'>> & {
   trackers?: Record<string, Partial<Tracker>>
@@ -115,11 +116,7 @@ function Panel({
     </section>
   )
 }
-export default function AIOSourcePage({
-  section,
-}: {
-  section: MetadataSection | 'debrid' | 'stremio'
-}) {
+export default function AIOSourcePage({ section }: { section: MainScope | 'stremio' }) {
   const location = useLocation()
   const usesSecrets =
     section === 'games' ||
@@ -251,7 +248,11 @@ export default function AIOSourcePage({
     )
   useUnsavedChanges(
     dirty,
-    metadata ? `${metadataSections[section].label.toLowerCase()} settings` : 'debrid settings',
+    metadata
+      ? `${metadataSections[section].label.toLowerCase()} settings`
+      : section === 'search'
+        ? 'search settings'
+        : 'debrid settings',
     save.isPending && forms.includes(save.variables?.scope),
   )
   useUnsavedChanges(
@@ -469,6 +470,7 @@ export default function AIOSourcePage({
       | 'auto_sync'
       | 'auto_match'
       | 'auto_cache'
+      | 'auto_seeders'
       | 'openlibrary_enabled'
       | 'musicbrainz_enabled',
     form: FormScope = scope,
@@ -569,6 +571,37 @@ export default function AIOSourcePage({
       </div>
     </>
   )
+  if (section === 'search') {
+    return (
+      <div className="page">
+        <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+        <form
+          aria-label="Availability checks"
+          onSubmit={(event) => {
+            event.preventDefault()
+            submit('search')
+          }}
+        >
+          <Panel title="Availability checks">
+            {toggle('Automatically check seeders', 'auto_seeders')}
+            <p className="help">
+              The server checks trackers for seeder counts in title and torrent searches. When off,
+              sorting by seeders asks for confirmation for that search only. Debrid availability
+              checks are independent.
+            </p>
+            <p className="help">
+              Manage access for public visitors and individual accounts under{' '}
+              <Link className="data-link" to={routes.administration.users}>
+                Users
+              </Link>
+              .
+            </p>
+            {footer('search')}
+          </Panel>
+        </form>
+      </div>
+    )
+  }
   const settingsForm = (
     <>
       <form

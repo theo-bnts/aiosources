@@ -1,6 +1,7 @@
 export type TrustedPermissions = {
   trending_enabled: boolean
   search_enabled: boolean
+  seeders_enabled: boolean
   stremio_enabled: boolean
   torznab_enabled: boolean
   catalog_enabled: boolean
@@ -19,6 +20,11 @@ export type TrustedUser = TrustedPermissions & {
 export const trustedPermissionControls = [
   ['trending_enabled', 'Allow Trending', undefined],
   ['search_enabled', 'Allow Search', undefined],
+  [
+    'seeders_enabled',
+    'Allow seeder checks',
+    'Show seeder counts and allow sorting by seeders in search results. When automatic checks are off, sorting asks for confirmation first.',
+  ],
   [
     'alerts_enabled',
     'Allow release alerts',

@@ -188,9 +188,10 @@ func catalogReleaseInput(w http.ResponseWriter, r *http.Request) (model.ListOpti
 	}
 	filters.StreamPreferences = preferences
 	for key, dest := range map[string]*bool{
-		"cached_only":  &filters.CachedOnly,
-		"defer_cache":  &filters.DeferCache,
-		"skip_seeders": &filters.SkipSeeders,
+		"cached_only":     &filters.CachedOnly,
+		"defer_cache":     &filters.DeferCache,
+		"skip_seeders":    &filters.SkipSeeders,
+		"confirm_seeders": &filters.ConfirmSeeders,
 	} {
 		if raw := r.URL.Query().Get(key); raw != "" {
 			value, err := strconv.ParseBool(raw)

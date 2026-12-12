@@ -27,6 +27,7 @@ export type Config = {
   auto_sync: boolean
   auto_match: boolean
   auto_cache: boolean
+  auto_seeders: boolean
   openlibrary_enabled: boolean
   openlibrary_minutes: number
   openlibrary_relevant_only: boolean
