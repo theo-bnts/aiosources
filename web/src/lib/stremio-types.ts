@@ -39,6 +39,10 @@ export type StremioRequest = {
 }
 export type StremioStatistics = {
   requests: number
+  public_requests: number
+  stream_requests: number
+  manifest_requests: number
+  completed: number
   empty: number
   failed: number
   results: number

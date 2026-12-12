@@ -12,7 +12,7 @@ import {
 } from '@/lib/metadata-navigation'
 import { routes } from '@/lib/routes'
 import { number, percentage, useDate } from '@/lib/format'
-import { SegmentedBar, TooltipMetric, type ChartSegment } from '@/components/charts'
+import { ProgressMeter, SegmentedBar, TooltipMetric, type ChartSegment } from '@/components/charts'
 import { ErrorNotice, Loading } from '@/components/common'
 import { StatisticGroup, StatisticItem } from '@/components/statistic'
 import { Badge } from '@/components/ui/badge'
@@ -87,6 +87,7 @@ export function IdentificationStatistics() {
   })
 
   const members = status.status.correspondence_members ?? 0
+  const hasLinkedShare = total > 0 && members <= total
   const enriched = Math.min(status.status.correspondence_enriched ?? 0, members)
   const notEnriched = Math.max(0, members - enriched)
   const enrichmentSegments: ChartSegment[] = [
@@ -162,22 +163,7 @@ export function IdentificationStatistics() {
       </StatisticGroup>
       <IdentifiedByType status={status.status} />
       <div className="grid gap-4 lg:grid-cols-2">
-        <StatisticGroup
-          title="Cross-source correspondences"
-          columns={2}
-          footer={
-            members > 0 ? (
-              <SegmentedBar
-                segments={enrichmentSegments}
-                total={members}
-                label="Language enrichment across linked torrents"
-                tooltipSide="bottom"
-                activeId={activeEnrichment}
-                onActiveChange={setActiveEnrichment}
-              />
-            ) : undefined
-          }
-        >
+        <StatisticGroup title="Cross-source correspondences" columns={2}>
           <StatisticItem
             label="Groups"
             value={status.status.correspondence_groups ?? 0}
@@ -185,15 +171,31 @@ export function IdentificationStatistics() {
             help="Verified release groups linking identical torrents across multiple sources."
           />
           <StatisticItem
+            label="Pending"
+            value={status.status.correspondences_pending ?? 0}
+            to={identificationCorrespondencesPath}
+          />
+          <StatisticItem
             label="Linked torrents"
             value={members}
             to={identificationCorrespondencesPath}
             tooltip={
-              total > 0 && members > 0 ? (
+              hasLinkedShare ? (
                 <TooltipMetric
+                  color={chartColors.accent}
                   label="Linked torrents"
                   value={number(members)}
                   share={percentage(members, total)}
+                  detail={`of ${number(total)} imported torrents`}
+                />
+              ) : undefined
+            }
+            footer={
+              hasLinkedShare ? (
+                <ProgressMeter
+                  label="Linked torrents"
+                  value={members}
+                  total={total}
                   detail={`of ${number(total)} imported torrents`}
                 />
               ) : undefined
@@ -221,12 +223,19 @@ export function IdentificationStatistics() {
               ) : undefined
             }
             to={`${identificationCorrespondencesPath}?corr_enriched=true`}
+            footer={
+              members > 0 ? (
+                <SegmentedBar
+                  segments={enrichmentSegments}
+                  total={members}
+                  label="Language enrichment across linked torrents"
+                  tooltipSide="bottom"
+                  activeId={activeEnrichment}
+                  onActiveChange={setActiveEnrichment}
+                />
+              ) : undefined
+            }
             help="Torrents receiving additional audio or subtitle languages from verified cross-source peers."
-          />
-          <StatisticItem
-            label="Pending"
-            value={status.status.correspondences_pending ?? 0}
-            to={identificationCorrespondencesPath}
           />
         </StatisticGroup>
         <StatisticGroup

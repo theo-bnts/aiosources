@@ -3,15 +3,14 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import {
   api,
-  params,
   AUTO_REFRESH_INTERVAL,
   LIVE_REFRESH_INTERVAL,
   COLLECTION_REFRESH_INTERVAL,
 } from '@/lib/api'
-import { categoricalPalette, chartColors, groupTopSegments } from '@/lib/charts'
+import { categoricalPalette, chartColors } from '@/lib/charts'
 import { useListViewState } from '@/lib/detail-navigation'
 import { routes } from '@/lib/routes'
-import { filesExplorerPath, sourceSettingsPath } from '@/lib/source-navigation'
+import { sourceSettingsPath } from '@/lib/source-navigation'
 import type { Items, ProviderSummary } from '@/lib/types'
 import type { CollectionOverview } from '@/lib/collection-types'
 import type { Controls, InformationStatus } from '@/lib/aiosource-types'
@@ -21,6 +20,7 @@ import { compareListNames } from '@/lib/list-view'
 import {
   IdentificationLegend,
   SourceTorrentStats,
+  useSourceBreakdown,
   useSourceTorrentStats,
 } from '@/components/source-torrent-stats'
 import { Badge } from '@/components/ui/badge'
@@ -61,21 +61,11 @@ export function SourceStatisticsPage() {
     [providers.data],
   )
   const counts = useSourceTorrentStats(true)
-  const sourceDistribution = useMemo(() => {
-    const entries = items
-      .map((source) => ({
-        id: source.id,
-        label: source.name || source.id,
-        value: counts.bySource.get(source.id)?.imported ?? 0,
-      }))
-      .filter((entry) => entry.value > 0)
-    const sum = entries.reduce((acc, entry) => acc + entry.value, 0)
-    return {
-      count: entries.length,
-      sum,
-      ...groupTopSegments(entries, { maxItems: 7, otherLabel: 'Other sources' }),
-    }
-  }, [items, counts.bySource])
+  const { totals, segments, filesPath } = useSourceBreakdown(items, counts, 'local')
+  const hasCounts = providers.data && counts.data
+  const loadingCounts =
+    (providers.isPending || counts.isPending) && !providers.isError && !counts.isError
+  const slots = overview.data ? Math.min(overview.data.settings.workers, overview.data.capacity) : 0
   // Keep existing bookmarks to advanced settings useful after separating views.
   if (new URLSearchParams(location.search).get('settings') === 'advanced')
     return (
@@ -98,37 +88,15 @@ export function SourceStatisticsPage() {
             title="Catalog"
             columns={2}
             footer={
-              sourceDistribution.count >= 2 && sourceDistribution.sum > 0 ? (
+              totals.imported > 0 ? (
                 <div className="space-y-2">
                   <p className="text-[11px] text-muted-foreground">Local source share</p>
                   <SegmentedBar
                     size="lg"
                     tooltipSide="bottom"
                     label="Imported torrents across local sources"
-                    total={sourceDistribution.sum}
-                    segments={sourceDistribution.segments.map((segment) => {
-                      const target = segment.source
-                        ? `${filesExplorerPath}?${params({ provider: segment.source.id })}`
-                        : undefined
-                      return {
-                        id: segment.id,
-                        label: segment.label,
-                        inlineLabel: segment.source ? segment.label : 'Other sources',
-                        value: segment.value,
-                        color: segment.color,
-                        detail: `of ${number(sourceDistribution.sum)} local torrents`,
-                        onClick: target ? () => navigate(target) : undefined,
-                        overflowChildren: segment.groupedItems?.map((entry) => ({
-                          id: entry.id,
-                          label: entry.label,
-                          value: entry.value,
-                          color: chartColors.neutral,
-                          detail: `of ${number(sourceDistribution.sum)} local torrents`,
-                          onClick: () =>
-                            navigate(`${filesExplorerPath}?${params({ provider: entry.id })}`),
-                        })),
-                      }
-                    })}
+                    total={totals.imported}
+                    segments={segments}
                   />
                 </div>
               ) : undefined
@@ -136,14 +104,14 @@ export function SourceStatisticsPage() {
           >
             <StatisticItem
               label="Imported torrents"
-              value={counts.totals ? counts.totals.imported : 'Not available'}
-              loadingLabel={counts.isPending && !providers.isError ? 'Loading counts…' : undefined}
-              to={filesExplorerPath}
+              value={hasCounts ? totals.imported : 'Not available'}
+              loadingLabel={loadingCounts ? 'Loading counts…' : undefined}
+              to={hasCounts ? filesPath : undefined}
             />
             <StatisticItem
               label="Awaiting completion"
-              value={counts.totals ? counts.totals.awaiting_import : 'Not available'}
-              loadingLabel={counts.isPending && !providers.isError ? 'Loading counts…' : undefined}
+              value={hasCounts ? totals.awaiting_import : 'Not available'}
+              loadingLabel={loadingCounts ? 'Loading counts…' : undefined}
               to={routes.sources.indexers.torrents.history}
             />
           </StatisticGroup>
@@ -151,35 +119,53 @@ export function SourceStatisticsPage() {
             title="Import activity"
             columns={2}
             footer={
-              activityTotal > 0 ? (
-                <SegmentedBar
-                  tooltipSide="bottom"
-                  label="Active import runs"
-                  total={activityTotal}
-                  activeId={activeActivity}
-                  onActiveChange={setActiveActivity}
-                  segments={[
-                    {
-                      id: 'running',
-                      label: 'Running',
-                      value: overview.data.source_running,
-                      color: chartColors.info,
-                      detail: `of ${number(activityTotal)} active runs`,
-                      onClick: () =>
-                        navigate(`${routes.sources.indexers.torrents.history}?status=running`),
-                    },
-                    {
-                      id: 'queued',
-                      label: 'Queued',
-                      value: overview.data.source_queued,
-                      color: chartColors.warning,
-                      detail: `of ${number(activityTotal)} active runs`,
-                      onClick: () =>
-                        navigate(`${routes.sources.indexers.torrents.history}?status=queued`),
-                    },
-                  ]}
-                />
-              ) : undefined
+              <div className="space-y-4">
+                {activityTotal > 0 && (
+                  <SegmentedBar
+                    tooltipSide="bottom"
+                    label="Active import runs"
+                    total={activityTotal}
+                    activeId={activeActivity}
+                    onActiveChange={setActiveActivity}
+                    segments={[
+                      {
+                        id: 'running',
+                        label: 'Running',
+                        value: overview.data.source_running,
+                        color: chartColors.info,
+                        detail: `of ${number(activityTotal)} active runs`,
+                        onClick: () =>
+                          navigate(`${routes.sources.indexers.torrents.history}?status=running`),
+                      },
+                      {
+                        id: 'queued',
+                        label: 'Queued',
+                        value: overview.data.source_queued,
+                        color: chartColors.warning,
+                        detail: `of ${number(activityTotal)} active runs`,
+                        onClick: () =>
+                          navigate(`${routes.sources.indexers.torrents.history}?status=queued`),
+                      },
+                    ]}
+                  />
+                )}
+                {slots > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <span>Import slots across all sources</span>
+                      <span className="tabular-nums">
+                        {number(overview.data.running)} / {number(slots)}
+                      </span>
+                    </div>
+                    <ProgressMeter
+                      label="Import slots across all sources"
+                      value={overview.data.running}
+                      total={slots}
+                      detail="Includes remote catalog syncs"
+                    />
+                  </div>
+                )}
+              </div>
             }
           >
             <StatisticItem
@@ -253,7 +239,7 @@ export function SourceStatisticsPage() {
                   source={source.name || source.id}
                   counts={counts.bySource.get(source.id)}
                   unavailable={counts.isError}
-                  totals={counts.totals}
+                  totals={totals}
                   activeStatus={activeCardStatus}
                   onActiveStatusChange={setActiveCardStatus}
                 />
@@ -397,15 +383,30 @@ function VideoStatisticsPage() {
     >
       {status && (
         <>
-          <StatisticGroup title="Catalog overview" columns={2}>
-            <StatisticItem label="Catalog entries" value={status.status.video_works} size="hero" />
+          <CatalogBreakdown
+            label="Video catalog by type"
+            totalLabel="Catalog entries"
+            segments={[
+              {
+                id: 'movie',
+                label: 'Movies',
+                value: status.status.movies,
+                color: categoricalPalette[0],
+              },
+              {
+                id: 'tv',
+                label: 'Series',
+                value: status.status.series,
+                color: categoricalPalette[1],
+              },
+            ]}
+          >
             <StatisticItem
               label="Information pending"
               value={status.status.pending}
-              size="hero"
               to={`${path}/history`}
             />
-          </StatisticGroup>
+          </CatalogBreakdown>
           <StatisticGroup
             title="Synchronization & schedule"
             columns="meta"
@@ -687,13 +688,35 @@ function GameStatisticsPage() {
     >
       {games && (
         <>
-          <StatisticGroup title="Catalog overview" columns={games.processed > 0 ? 2 : 1}>
-            <StatisticItem label="Catalog entries" value={games.works} size="hero" />
+          <CatalogBreakdown
+            label="Game catalog by type"
+            totalLabel="Catalog entries"
+            segments={[
+              {
+                id: 'main',
+                label: 'Main games',
+                value: games.main_games,
+                color: categoricalPalette[0],
+              },
+              { id: 'dlc', label: 'DLC', value: games.dlc, color: categoricalPalette[1] },
+              {
+                id: 'expansion',
+                label: 'Expansions',
+                value: games.expansions,
+                color: categoricalPalette[2],
+              },
+              {
+                id: 'other',
+                label: 'Other',
+                value: Math.max(0, games.works - games.main_games - games.dlc - games.expansions),
+                color: chartColors.neutral,
+              },
+            ]}
+          >
             {games.processed > 0 && (
               <StatisticItem
                 label="Processed in current update"
                 value={games.processed}
-                size="hero"
                 tooltip={
                   games.total > 0 ? (
                     <TooltipMetric
@@ -716,7 +739,7 @@ function GameStatisticsPage() {
                 }
               />
             )}
-          </StatisticGroup>
+          </CatalogBreakdown>
           <StatisticGroup title="Synchronization & schedule" columns="meta">
             <StatisticItem
               label="Synchronization"
@@ -902,24 +925,37 @@ function SoftwareStatisticsPage() {
               to={routes.metadata.catalogs.software.settings}
             />
           </StatisticGroup>
-          <Disclosure title="Import details">
-            <dl className="grid gap-4 sm:grid-cols-3">
-              <div>
-                <dt className="text-sm text-muted-foreground">WinGet icons indexed</dt>
-                <dd className="mt-1 font-medium tabular-nums">
-                  {number(software.winget_icons_indexed)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-sm text-muted-foreground">CaskFlow icons indexed</dt>
-                <dd className="mt-1 font-medium tabular-nums">
-                  {number(software.caskflow_icons_indexed)}
-                </dd>
-              </div>
+          <Disclosure title="Import details" lazy>
+            <dl>
               <div>
                 <dt className="text-sm text-muted-foreground">Total icons indexed</dt>
                 <dd className="mt-1 font-medium tabular-nums">{number(software.icons_indexed)}</dd>
               </div>
+            </dl>
+            {software.icons_indexed > 0 && (
+              <SegmentedBar
+                size="lg"
+                label="Indexed icons by source"
+                total={software.icons_indexed}
+                segments={[
+                  {
+                    id: 'winget',
+                    label: 'WinGet',
+                    value: software.winget_icons_indexed,
+                    color: categoricalPalette[2],
+                    detail: `of ${number(software.icons_indexed)} indexed icons`,
+                  },
+                  {
+                    id: 'caskflow',
+                    label: 'CaskFlow',
+                    value: software.caskflow_icons_indexed,
+                    color: categoricalPalette[3],
+                    detail: `of ${number(software.icons_indexed)} indexed icons`,
+                  },
+                ]}
+              />
+            )}
+            <dl className="grid gap-4 sm:grid-cols-3">
               <div>
                 <dt className="text-sm text-muted-foreground">Rows processed</dt>
                 <dd className="mt-1 font-medium tabular-nums">{number(software.position)}</dd>
@@ -980,6 +1016,12 @@ function MusicStatisticsPage() {
                 label: 'Artists',
                 value: music.artists,
                 color: categoricalPalette[5],
+              },
+              {
+                id: 'labels',
+                label: 'Labels',
+                value: music.labels,
+                color: categoricalPalette[2],
               },
             ]}
           >
@@ -1070,7 +1112,7 @@ function MusicStatisticsPage() {
             />
           </StatisticGroup>
           <Disclosure title="Import details">
-            <dl className="grid gap-4 sm:grid-cols-3">
+            <dl className="grid gap-4 sm:grid-cols-2">
               <div>
                 <dt className="text-sm text-muted-foreground">Export snapshot</dt>
                 <dd className="mt-1 font-medium mono">{music.snapshot || 'Not established'}</dd>
@@ -1081,10 +1123,8 @@ function MusicStatisticsPage() {
                   {music.schema_sequence > 0 ? `#${music.schema_sequence}` : 'Not established'}
                 </dd>
               </div>
-              <div>
-                <dt className="text-sm text-muted-foreground">Labels</dt>
-                <dd className="mt-1 font-medium tabular-nums">{number(music.labels)}</dd>
-              </div>
+            </dl>
+            <dl className="grid gap-4 sm:grid-cols-3">
               <div>
                 <dt className="text-sm text-muted-foreground">Rows read from exports</dt>
                 <dd className="mt-1 font-medium tabular-nums">{number(music.position)}</dd>

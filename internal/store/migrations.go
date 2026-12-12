@@ -57,6 +57,7 @@ ALTER TABLE aiosources.aio_public_access ADD COLUMN seeders_enabled boolean NOT 
 UPDATE aiosources.trusted_users SET permissions = permissions || '{"seeders_enabled":true}'::jsonb
  WHERE NOT (permissions ? 'seeders_enabled');
 `},
+	{121, gameCountsSchema},
 }
 
 func schemaChecksum(sql string) string {

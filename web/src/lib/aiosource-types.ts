@@ -68,6 +68,9 @@ export type BookStatus = {
   next_update?: string | null
 }
 export type GameStatus = {
+  main_games: number
+  dlc: number
+  expansions: number
   pending: boolean
   running: boolean
   complete: boolean
@@ -213,7 +216,7 @@ export type InformationStatus = Omit<Status, 'status' | 'automation'> & {
     | 'inventory_date'
     | 'applied_through'
     | 'recovery_started_at'
-  >
+  > & { movies: number; series: number }
   automation: Pick<Status['automation'], 'updates' | 'next_update'>
 }
 

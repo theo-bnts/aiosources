@@ -32,6 +32,9 @@ type GameStatus struct {
 	Running            bool       `json:"running"`
 	Complete           bool       `json:"complete"`
 	Works              int64      `json:"works"`
+	MainGames          int64      `json:"main_games"`
+	DLC                int64      `json:"dlc"`
+	Expansions         int64      `json:"expansions"`
 	Processed          int64      `json:"processed"`
 	Total              int64      `json:"total"`
 	Phase              string     `json:"phase"`

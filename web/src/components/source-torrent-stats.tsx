@@ -2,12 +2,13 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, params, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
-import { chartColors, identificationColors } from '@/lib/charts'
+import { chartColors, groupTopSegments, identificationColors } from '@/lib/charts'
 import { useListViewState } from '@/lib/detail-navigation'
 import { bytes, number, percentage, useDate } from '@/lib/format'
 import { identificationResults, identificationStatuses } from '@/lib/identification'
 import { identificationResultsPath } from '@/lib/metadata-navigation'
 import { routes, runDetailPath } from '@/lib/routes'
+import { torrentFilterParams } from '@/lib/search-types'
 import { filesExplorerPath } from '@/lib/source-navigation'
 import { cn } from '@/lib/utils'
 import type { SourceTorrentOverview, SourceTorrentStats as TorrentStats } from '@/lib/types'
@@ -25,6 +26,58 @@ export function useSourceTorrentStats(enabled: boolean) {
     [query.data],
   )
   return { ...query, bySource, totals: query.data?.totals }
+}
+
+// Keep the card, its bar and per-source tooltips on the same set of providers.
+// The API totals also include providers from the other statistics page.
+export function useSourceBreakdown(
+  items: readonly { id: string; name: string }[],
+  { bySource, totals: globalTotals }: ReturnType<typeof useSourceTorrentStats>,
+  scope: 'local' | 'remote',
+) {
+  const navigate = useNavigate()
+  return useMemo(() => {
+    const totals = { imported: 0, awaiting_import: 0 }
+    const providers: string[] = []
+    const entries = items.map(({ id, name }) => {
+      const counts = bySource.get(id)
+      const value = counts?.imported ?? 0
+      if (value > 0) providers.push(id)
+      totals.imported += value
+      totals.awaiting_import += counts?.pending_import?.torrents ?? 0
+      return { id, label: name || id, value }
+    })
+    const otherLabel = scope === 'local' ? 'Other sources' : 'Other catalogs'
+    const { segments } = groupTopSegments(entries, { maxItems: 7, otherLabel })
+    const detail = `of ${number(totals.imported)} ${scope} torrents`
+    const openSource = (provider: string) => () =>
+      navigate(`${filesExplorerPath}?${params({ provider })}`)
+    // Search accepts at most 100 provider filters. The individual segments
+    // still link to their files when the whole selection is too large.
+    let filesPath: string | undefined
+    if (totals.imported === globalTotals?.imported) filesPath = filesExplorerPath
+    else if (providers.length > 0 && providers.length <= 100)
+      filesPath = `${filesExplorerPath}?${torrentFilterParams({ providers })}`
+    return {
+      totals,
+      filesPath,
+      segments: segments.map((segment) => ({
+        id: segment.id,
+        label: segment.label,
+        inlineLabel: segment.source ? segment.label : otherLabel,
+        value: segment.value,
+        color: segment.color,
+        detail,
+        onClick: segment.source ? openSource(segment.source.id) : undefined,
+        overflowChildren: segment.groupedItems?.map((entry) => ({
+          ...entry,
+          color: chartColors.neutral,
+          detail,
+          onClick: openSource(entry.id),
+        })),
+      })),
+    }
+  }, [items, bySource, scope, navigate, globalTotals])
 }
 
 export function IdentificationLegend({
@@ -189,7 +242,7 @@ export function SourceTorrentStats({
                     label="Awaiting import completion"
                     value={number(pending.torrents)}
                     share={percentage(pending.torrents, totals!.awaiting_import)}
-                    detail={`of ${number(totals!.awaiting_import)} awaiting across all sources`}
+                    detail={`of ${number(totals!.awaiting_import)} awaiting across ${remote ? 'remote catalogs' : 'local sources'}`}
                   />
                 ) : null
               }
