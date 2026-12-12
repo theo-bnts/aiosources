@@ -69,33 +69,17 @@ export function resolveRouteFor(
   const adminRoutes = settings.role_routing?.admin
   const baseRoutes = settings.overrides
 
-  if (target.startsWith('stremio:')) {
-    if (actor.role === 'public') return roleRoutes?.[target] || NETWORK_CLIENT_DIRECT
-    return (
-      userRoutes?.[target] ||
-      roleRoutes?.[target] ||
-      adminRoutes?.[target] ||
-      baseRoutes?.[target] ||
-      NETWORK_CLIENT_DIRECT
-    )
-  }
-  if (target.startsWith('download:')) {
-    const service = target.slice('download:'.length)
+  const download = target.startsWith('download:')
+  if (download || target.startsWith('stremio:')) {
+    const service = target.slice(target.indexOf(':') + 1)
     if (actor.role === 'public') {
       if (roleRoutes?.[target]) return roleRoutes[target]
-      if (roleRoutes?.downloads) return roleRoutes.downloads
+      if (download && roleRoutes?.downloads) return roleRoutes.downloads
       return NETWORK_CLIENT_DIRECT
     }
-    if (actor.role === 'trusted') {
-      for (const layer of [userRoutes, roleRoutes, adminRoutes, baseRoutes]) {
-        if (layer?.[target]) return layer[target]
-        if (layer?.downloads) return layer.downloads
-      }
-      return resolveRouteFor(settings, actor, `debrid:${service}`)
-    }
-    for (const layer of [adminRoutes, baseRoutes]) {
+    for (const layer of [userRoutes, roleRoutes, adminRoutes, baseRoutes]) {
       if (layer?.[target]) return layer[target]
-      if (layer?.downloads) return layer.downloads
+      if (download && layer?.downloads) return layer.downloads
     }
     return resolveRouteFor(settings, actor, `debrid:${service}`)
   }
@@ -127,7 +111,7 @@ export function inheritedCellFallback(
   scope: MatrixCellScope,
   target: string,
 ): { route: string; isDefault: boolean } {
-  if (target.startsWith('stremio:') && (scope.kind === 'admin' || scope.kind === 'public')) {
+  if (scope.kind === 'public' && target.startsWith('stremio:')) {
     return { route: NETWORK_CLIENT_DIRECT, isDefault: true }
   }
   if (scope.kind === 'public' && target.startsWith('download:')) {

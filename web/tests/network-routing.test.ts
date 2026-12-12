@@ -109,18 +109,24 @@ test('summarizeServiceDownloads, countScopedOverrides and proxy inspection stay 
   )
 })
 
-test('Stremio playback stays independent from downloads and API routes', () => {
+test('Stremio playback shares download defaults but keeps independent overrides', () => {
   const target = 'stremio:realdebrid'
   const admin = { role: 'admin' } as const
   const visitor = { role: 'public' } as const
   const alice = { role: 'trusted', userID: 'alice' } as const
-  for (const actor of [admin, visitor, alice]) {
-    assert.equal(resolveRouteFor(sample, actor, target), NETWORK_CLIENT_DIRECT)
-  }
-  const settings = { ...sample, overrides: { ...sample.overrides, [target]: 'warp' } }
-  assert.equal(resolveRouteFor(settings, alice, target), 'warp')
+  const bob = { role: 'trusted', userID: 'bob' } as const
+  assert.equal(resolveRouteFor(sample, admin, target), 'warp')
+  assert.equal(resolveRouteFor(sample, alice, target), 'warp')
+  assert.equal(resolveRouteFor(sample, bob, 'stremio:torbox'), 'vpn')
+  assert.equal(resolveRouteFor(sample, visitor, 'stremio:torbox'), NETWORK_CLIENT_DIRECT)
+  const settings = { ...sample, overrides: { ...sample.overrides, [target]: NETWORK_DIRECT } }
+  assert.equal(resolveRouteFor(settings, alice, target), NETWORK_DIRECT)
   assert.equal(resolveRouteFor(settings, visitor, target), NETWORK_CLIENT_DIRECT)
   assert.deepEqual(inheritedCellFallback(settings, { kind: 'admin' }, target), {
+    route: 'warp',
+    isDefault: false,
+  })
+  assert.deepEqual(inheritedCellFallback(settings, { kind: 'public' }, target), {
     route: NETWORK_CLIENT_DIRECT,
     isDefault: true,
   })

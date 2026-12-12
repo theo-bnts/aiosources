@@ -168,7 +168,7 @@ func TestScopedNetworkRoutingAndClientDirectDownloads(t *testing.T) {
 	}
 }
 
-func TestStremioRoutingIsOptInPerServiceAndAudience(t *testing.T) {
+func TestStremioRoutingSharesDownloadDefaultsAndKeepsSeparateOverrides(t *testing.T) {
 	s := NetworkSettings{
 		Revision: 1, Default: "warp",
 		Proxies:   []NetworkProxy{{ID: "warp", Name: "WARP", URL: "socks5://warp:40000", Enabled: true}},
@@ -177,12 +177,17 @@ func TestStremioRoutingIsOptInPerServiceAndAudience(t *testing.T) {
 	admin := NetworkActor{Role: NetworkAudienceAdmin}
 	trusted := NetworkActor{Role: NetworkAudienceTrusted, UserID: "alice"}
 	public := NetworkActor{Role: NetworkAudiencePublic, UserID: "alice"}
+	s.UserRouting = map[string]map[string]string{"alice": {"debrid:alldebrid": NetworkDirect, "download:torbox": NetworkClientDirect}}
 	for _, service := range DebridServices() {
 		target := "stremio:" + service
-		for _, actor := range []NetworkActor{admin, trusted, public} {
-			if s.RouteFor(actor, target) != NetworkClientDirect {
-				t.Fatal("existing settings opted into a relay", service, actor)
+		for _, actor := range []NetworkActor{admin, trusted} {
+			want := s.RouteFor(actor, "debrid:"+service)
+			if got := s.RouteFor(actor, target); got != want {
+				t.Fatalf("%s for %+v = %s, want API route %s", target, actor, got, want)
 			}
+		}
+		if s.RouteFor(public, target) != NetworkClientDirect {
+			t.Fatal("public playback should default to direct", service)
 		}
 		s.Overrides[target] = "warp"
 		if s.Validate() != nil || s.RouteFor(trusted, target) != "warp" || s.RouteFor(public, target) != NetworkClientDirect {
