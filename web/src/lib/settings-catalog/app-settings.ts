@@ -432,6 +432,7 @@ export function buildAppSettings(): Setting[] {
     title: 'Automatically check seeders',
     route: routes.browse.searchSettings,
     group: 'Browse / Search / Settings / Availability checks',
+    reveal: ['Availability checks'],
     control: 'aiosource-toggle-auto_seeders',
     keywords: 'trackers torrents sorting recherche tri automatique',
   })

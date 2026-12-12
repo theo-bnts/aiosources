@@ -1447,8 +1447,28 @@ test('automatic seeder checks stay off across searches unless sorting is confirm
   const toggle = page.getByRole('switch', { name: 'Automatically check seeders' })
   await page.goto('/browse/search')
   await page.getByRole('tab', { name: 'Settings', exact: true }).click()
+  const checks = page.locator('summary', { hasText: /^Availability checks$/ })
+  await expect(checks).toBeVisible()
+  await expect(toggle).toBeHidden()
+  await openDisclosure(page, 'Availability checks')
+  await expect(toggle).toBeChecked()
+  const helpName = 'About Automatically check seeders'
+  const help = page.getByRole('dialog', { name: helpName })
+  await expect(page.getByText('The server checks trackers')).toBeHidden()
+  await page.getByRole('button', { name: helpName }).click()
+  await expect(help).toContainText('sorting by seeders asks for confirmation')
+  await expect(help.getByRole('link', { name: 'Users' })).toHaveAttribute(
+    'href',
+    '/administration/users',
+  )
+  await page.keyboard.press('Escape')
+  await expect(help).toBeHidden()
   await expect(toggle).toBeChecked()
   await toggle.uncheck()
+  await checks.click()
+  await expect(toggle).toBeHidden()
+  await openDisclosure(page, 'Availability checks')
+  await expect(toggle).not.toBeChecked()
   const save = page.getByRole('button', { name: 'Save', exact: true })
   await save.click()
   await expect(save).toBeDisabled()
@@ -1459,6 +1479,7 @@ test('automatic seeder checks stay off across searches unless sorting is confirm
     )
     .toBe(false)
   await page.reload()
+  await openDisclosure(page, 'Availability checks')
   await expect(toggle).not.toBeChecked()
 
   const queries: URLSearchParams[] = []
