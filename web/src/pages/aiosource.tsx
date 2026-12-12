@@ -427,7 +427,7 @@ export default function AIOSourcePage({ section }: { section: MainScope | 'strem
       match_seconds: '30',
       tmdb_requests_per_second: '35',
       cache_minutes: '4320',
-      response_seconds: '5',
+      response_seconds: '20',
       igdb_minutes: '15',
       igdb_requests_per_second: '3',
       igdb_reconcile_days: '7',

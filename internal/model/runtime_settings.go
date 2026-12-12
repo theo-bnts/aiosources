@@ -20,7 +20,7 @@ func RuntimeFields(section string) map[string]RuntimeField {
 	case "outgoing":
 		return map[string]RuntimeField{"metadata_seconds": {60, 5, 600}, "debrid_seconds": {60, 5, 600}, "inventory_seconds": {600, 30, 3600}}
 	case "connections":
-		return map[string]RuntimeField{"stremio_seconds": {5, 1, 300}, "torznab_seconds": {5, 1, 300}, "catalog_seconds": {5, 1, 300}}
+		return map[string]RuntimeField{"stremio_seconds": {25, 1, 300}, "torznab_seconds": {25, 1, 300}, "catalog_seconds": {25, 1, 300}}
 	case "stremio":
 		return map[string]RuntimeField{"max_cached": {10, 0, 10000}}
 	case "history":

@@ -42,10 +42,9 @@ func (s *server) enterPublicSetup(w http.ResponseWriter, r *http.Request) (func(
 type stremioParentKey struct{}
 
 func withStremioTimeout(w http.ResponseWriter, r *http.Request, budget time.Duration) (*http.Request, context.CancelFunc, bool) {
-	ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), stremioParentKey{}, r.Context()), budget)
-	deadline, _ := ctx.Deadline()
-	if err := http.NewResponseController(w).SetWriteDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		cancel()
+	parent := context.WithValue(r.Context(), stremioParentKey{}, r.Context())
+	ctx, cancel, err := withDeliveryDeadline(parent, http.NewResponseController(w), time.Now().Add(budget))
+	if err != nil {
 		respondError(w, err)
 		return nil, nil, false
 	}
@@ -80,11 +79,17 @@ func (s *server) registerPublicInstance(mux *http.ServeMux) {
 			s.options.AIOSource.RecordAddonRequest("public", "stream", r.PathValue("type"), "", time.Now(), model.ErrInvalid)
 			writeError(w, http.StatusBadRequest, "Invalid stream resource")
 		},
-		onAuthFail: func(w http.ResponseWriter, _ error) {
-			writeError(w, http.StatusUnauthorized, "Invalid public installation")
-		},
-		protect: s.protectPublicStremio,
+		onAuthFail: publicStremioAccessError,
+		protect:    s.protectPublicStremio,
 	})
+}
+
+func publicStremioAccessError(w http.ResponseWriter, err error) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		respondError(w, err)
+		return
+	}
+	writeError(w, http.StatusUnauthorized, "Invalid public installation")
 }
 
 func (s *server) getPublicAccess(w http.ResponseWriter, r *http.Request) {
@@ -300,12 +305,12 @@ func (s *server) protectPublicStremio(manifest bool, next func(http.ResponseWrit
 		r = r.WithContext(outbound.WithActor(r.Context(), model.NetworkActor{Role: model.NetworkAudiencePublic}))
 		visitor, err := s.options.AIOSource.OpenPublicInstallation(r.Context(), s.auth.origin, r.PathValue("configuration"))
 		if err != nil {
-			writeError(w, http.StatusUnauthorized, "Invalid public installation")
+			publicStremioAccessError(w, err)
 			return
 		}
 		defer func() { clear(visitor.Services); clear(visitor.Announces) }()
 		if err := s.options.AIOSource.CheckPublicStremio(r.Context(), visitor); err != nil {
-			writeError(w, http.StatusUnauthorized, "Invalid public installation")
+			publicStremioAccessError(w, err)
 			return
 		}
 		next(w, r, visitor)

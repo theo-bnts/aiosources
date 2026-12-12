@@ -40,7 +40,7 @@ func DefaultAIOConfig() model.AIOConfig {
 		MatchSeconds:             30,
 		TMDBRequestsPerSecond:    35,
 		CacheMinutes:             4320,
-		ResponseSeconds:          5,
+		ResponseSeconds:          20,
 		Trackers:                 map[string]model.AIOTracker{},
 	}
 }

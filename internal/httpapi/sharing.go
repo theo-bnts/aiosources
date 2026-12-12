@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store"
@@ -305,15 +307,25 @@ func (s *server) catalogFeedContext(w http.ResponseWriter, r *http.Request, unav
 		respondError(w, err)
 		return nil, nil, nil, false
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), budget)
 	controller := http.NewResponseController(w)
-	deadline, _ := ctx.Deadline()
-	if err := controller.SetWriteDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		cancel()
+	ctx, cancel, err := withDeliveryDeadline(r.Context(), controller, time.Now().Add(budget))
+	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, unavailableMessage)
 		return nil, nil, nil, false
 	}
 	return ctx, cancel, controller, true
+}
+
+// Use the original request after the work deadline. Keep failure reporting
+// bounded even when the database itself caused the timeout.
+func (s *server) recordFeedFailure(r *http.Request, kind string, started time.Time, status int) {
+	ctx, cancel := context.WithTimeout(r.Context(), 100*time.Millisecond)
+	defer cancel()
+	data := map[string]any{"duration_ms": time.Since(started).Milliseconds()}
+	if status != 0 {
+		data["status_code"] = status
+	}
+	_ = s.options.Store.RecordActivity(ctx, "warn", kind, "", "", "", data)
 }
 
 func writeCatalogFeedJSON(w http.ResponseWriter, controller *http.ResponseController, head bool, payload any, encodeErrorMessage string, validate func() bool) {
@@ -371,7 +383,7 @@ func (s *server) catalogFeed(w http.ResponseWriter, r *http.Request) {
 		catalogFeedError(w, err)
 		return
 	}
-	stopRelease := context.AfterFunc(ctx, func() { _ = download.Close() })
+	stopRelease := context.AfterFunc(r.Context(), func() { _ = download.Close() })
 	defer func() {
 		stopRelease()
 		_ = download.Close()
@@ -407,7 +419,11 @@ func catalogFeedError(w http.ResponseWriter, err error) {
 		w.Header().Set("Retry-After", "5")
 		writeError(w, http.StatusServiceUnavailable, "Catalogue snapshot is still being prepared; retry shortly")
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		if errors.Is(err, context.DeadlineExceeded) {
+			slog.Warn("Shared catalog request timed out")
+		}
 		writeError(w, http.StatusServiceUnavailable, "Catalogue delivery timed out or was interrupted")
+		_ = http.NewResponseController(w).Flush()
 	default:
 		respondError(w, err)
 	}

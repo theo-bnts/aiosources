@@ -105,6 +105,7 @@ func TestUpgradesFromEvery26SchemaPreservePublishedDataAndCheckpoints(t *testing
 		t.Run(fmt.Sprintf("%s-%d", applicationSchema, version), func(t *testing.T) {
 			ctx, db := releasedDatabase(t, version)
 			if _, err := db.pool.Exec(ctx, `UPDATE aiosources.aio_public_access SET search_enabled=false,stremio_enabled=false,torznab_enabled=false,catalog_enabled=false,trending_enabled=false WHERE singleton;
+UPDATE aiosources.runtime_settings SET values='{"stremio_seconds":7,"torznab_seconds":8,"catalog_seconds":9}' WHERE section='connections';
 INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config,cursor) VALUES('saved','fixture','Example','full','paused','','{"version":1,"id":"fixture","adapter":"json"}','{"page":12}');
 INSERT INTO aiosources.staged_torrents(run_id,provider_id,source_id,fields) VALUES('saved','fixture','pending','{"title":"Pending example"}');
 INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('fixture','published','{"title":"Example film"}');

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -247,12 +246,10 @@ func (s *server) streamCatalogAvailability(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
-	controller := http.NewResponseController(w)
-	if err := controller.SetWriteDeadline(time.Now().Add(15 * time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+	const writeTimeout = 15 * time.Second
+	if err := writeStreamChunk(w, nil, writeTimeout); err != nil {
 		return
 	}
-	w.WriteHeader(http.StatusOK)
-	_ = controller.Flush()
 	actor := visitorNetworkActor(visitor)
 	_ = stream.Run(r.Context(), func(update model.CatalogAvailabilityUpdate) error {
 		s.annotateAvailabilityArchiveSupport(r.Context(), actor, update.Updates)
@@ -260,17 +257,7 @@ func (s *server) streamCatalogAvailability(w http.ResponseWriter, r *http.Reques
 		if err != nil {
 			return err
 		}
-		payload = append(payload, '\n')
-		if err := controller.SetWriteDeadline(time.Now().Add(15 * time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
-			return err
-		}
-		if _, err := w.Write(payload); err != nil {
-			return err
-		}
-		if err := controller.Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
-			return err
-		}
-		return nil
+		return writeStreamChunk(w, append(payload, '\n'), writeTimeout)
 	})
 }
 func (s *server) catalogDownload(w http.ResponseWriter, r *http.Request) {
