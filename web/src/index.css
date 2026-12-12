@@ -80,7 +80,6 @@
   --chart-neutral: #88909c;
   --chart-neutral-soft: rgb(255 255 255 / 0.16);
   --chart-track: rgb(255 255 255 / 0.065);
-  --chart-accent-2: #cbbbf2;
 }
 @media (min-width: 48rem) {
   :root {

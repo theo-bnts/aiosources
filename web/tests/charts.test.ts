@@ -9,6 +9,7 @@ import {
   headroomColor,
   identificationColors,
   metadataCatalogColor,
+  softwareSourceColors,
   storageCategoryColor,
 } from '../src/lib/charts.ts'
 
@@ -106,6 +107,51 @@ test('decideTouchTooltipAction shows preview on first tap and activates or close
   assert.equal(decideTouchTooltipAction(true, false), 'close')
 })
 
+test('a source keeps its color across local, remote, file and storage rankings', () => {
+  const categoryIds = ['beta', 'remote', 'alpha']
+  const alpha = { id: 'alpha', label: 'Alpha', value: 4 }
+  const beta = { id: 'beta', label: 'Beta', value: 2 }
+  const remote = { id: 'remote', label: 'Remote', value: 8 }
+  const files = groupTopSegments([alpha, beta, remote], { categoryIds })
+  const local = groupTopSegments([beta, alpha], { categoryIds })
+  const catalogs = groupTopSegments([remote], { categoryIds })
+  const storage = groupTopSegments([{ ...beta, value: 42 }, alpha, remote], {
+    categoryIds: [...categoryIds].reverse(),
+  })
+  assert.equal(files.segments[0].id, 'remote')
+  assert.equal(storage.segments[0].id, 'beta')
+  assert.deepEqual(files.colorById, storage.colorById)
+  assert.equal(files.colorById.get('alpha'), local.colorById.get('alpha'))
+  assert.equal(files.colorById.get('beta'), local.colorById.get('beta'))
+  assert.equal(files.colorById.get('remote'), catalogs.colorById.get('remote'))
+})
+
+test('visible sources stay distinct when more sources are configured than palette colors', () => {
+  const categoryIds = Array.from({ length: 14 }, (_, i) => String(i).padStart(2, '0'))
+  const items = ['00', '10', '01', '11'].map((id, i) => ({ id, label: id, value: 4 - i }))
+  const { colorById } = groupTopSegments(items, { categoryIds })
+  assert.equal(new Set(colorById.values()).size, items.length)
+  const reversed = items.map((item) => ({ ...item, value: 5 - item.value }))
+  assert.deepEqual(groupTopSegments(reversed, { categoryIds }).colorById, colorById)
+})
+
+test('recurring categories follow the same palette independently of the theme', () => {
+  assert.deepEqual(
+    ['videos', 'games', 'software', 'music', 'books'].map(metadataCatalogColor),
+    categoricalPalette.slice(0, 5),
+  )
+  assert.deepEqual(
+    [softwareSourceColors.nvd, softwareSourceColors.winget, softwareSourceColors.homebrew],
+    categoricalPalette.slice(0, 3),
+  )
+  assert.equal(softwareSourceColors.caskflow, softwareSourceColors.homebrew)
+  assert.equal(storageCategoryColor('other'), chartColors.neutral)
+  assert.equal(storageCategoryColor('overhead'), chartColors.neutral)
+  assert.equal(storageCategoryColor('sources'), categoricalPalette[0])
+  assert.equal(storageCategoryColor('metadata'), categoricalPalette[1])
+  assert.equal(storageCategoryColor('custom-bucket'), storageCategoryColor('custom-bucket'))
+})
+
 test('semantic color helpers keep stable, unambiguous meanings independent of accent preset', () => {
   assert.equal(identificationColors.matched, chartColors.positive)
   assert.equal(identificationColors.ambiguous, chartColors.warning)
@@ -116,9 +162,4 @@ test('semantic color helpers keep stable, unambiguous meanings independent of ac
   assert.equal(headroomColor(0.1), chartColors.accent)
   assert.equal(headroomColor(0.09), chartColors.warning)
   assert.equal(headroomColor(Number.NaN), chartColors.warning)
-
-  assert.equal(storageCategoryColor('overhead'), chartColors.neutral)
-  assert.notEqual(storageCategoryColor('sources'), storageCategoryColor('metadata'))
-  assert.equal(storageCategoryColor('custom-bucket'), storageCategoryColor('custom-bucket'))
-  assert.notEqual(metadataCatalogColor('videos'), metadataCatalogColor('books'))
 })

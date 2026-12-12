@@ -1,3 +1,4 @@
+import { expectBarColors } from './chart-colors'
 import { openDisclosure } from './disclosures'
 import pg from 'pg'
 import { test, expect } from './fixtures'
@@ -267,12 +268,25 @@ for (const width of [1440, 390]) {
       },
     })
     expect(saved.ok()).toBe(true)
+    if (width === 390) {
+      await page.evaluate(() => {
+        localStorage.setItem(
+          'aiosources.interface.preferences',
+          JSON.stringify({ accentColor: 'peach' }),
+        )
+      })
+    }
     await page.goto('/health')
     const diskBar = page.getByRole('group', { name: 'Local filesystem capacity', exact: true })
     await expect(diskBar).toBeVisible()
     const databaseBar = page.getByRole('group', {
       name: 'PostgreSQL allocation by data, indexes and overhead',
     })
+    await expectBarColors(databaseBar, 'blue', 'lavender', 'neutral')
+    await expect(diskBar.locator('[data-segment-id="free"]')).toHaveCSS(
+      'background-color',
+      width === 390 ? 'rgb(242, 191, 160)' : 'rgb(178, 211, 240)',
+    )
     await expect(databaseBar.getByText('Data', { exact: true })).toBeVisible()
     await expect(databaseBar.getByText('Indexes', { exact: true })).toBeVisible()
     await expect(databaseBar.getByRole('img', { name: /^Overhead: .*\(5%\)$/ })).toBeVisible()
@@ -325,6 +339,14 @@ for (const width of [1440, 390]) {
     ).toHaveAttribute('href', '/sources/indexers/torrents/history/synthetic-cancelled')
     await expect(sourcesPanel.getByText('Cancelled', { exact: true })).toBeVisible()
     const metadataPanel = storage.locator('#storage-metadata')
+    await expectBarColors(
+      metadataPanel.getByRole('group', { name: 'Metadata storage by catalog type' }),
+      'pink',
+      'peach',
+      'mint',
+      'blue',
+      'lavender',
+    )
     await expect(
       metadataPanel.getByRole('heading', { name: 'Metadata', exact: true }),
     ).toBeVisible()

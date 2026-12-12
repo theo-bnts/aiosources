@@ -7,7 +7,7 @@ import {
   LIVE_REFRESH_INTERVAL,
   COLLECTION_REFRESH_INTERVAL,
 } from '@/lib/api'
-import { categoricalPalette, chartColors } from '@/lib/charts'
+import { chartColors, softwareSourceColors } from '@/lib/charts'
 import { useListViewState } from '@/lib/detail-navigation'
 import { routes } from '@/lib/routes'
 import { sourceSettingsPath } from '@/lib/source-navigation'
@@ -61,7 +61,7 @@ export function SourceStatisticsPage() {
     [providers.data],
   )
   const counts = useSourceTorrentStats(true)
-  const { totals, segments, filesPath } = useSourceBreakdown(items, counts, 'local')
+  const { totals, segments, filesPath, colorById } = useSourceBreakdown(items, counts, 'local')
   const hasCounts = providers.data && counts.data
   const loadingCounts =
     (providers.isPending || counts.isPending) && !providers.isError && !counts.isError
@@ -237,6 +237,7 @@ export function SourceStatisticsPage() {
                 </h2>
                 <SourceTorrentStats
                   source={source.name || source.id}
+                  sourceColor={colorById.get(source.id)}
                   counts={counts.bySource.get(source.id)}
                   unavailable={counts.isError}
                   totals={totals}
@@ -391,13 +392,11 @@ function VideoStatisticsPage() {
                 id: 'movie',
                 label: 'Movies',
                 value: status.status.movies,
-                color: categoricalPalette[0],
               },
               {
                 id: 'tv',
                 label: 'Series',
                 value: status.status.series,
-                color: categoricalPalette[1],
               },
             ]}
           >
@@ -539,19 +538,16 @@ function BookStatisticsPage() {
                 id: 'works',
                 label: 'Catalog entries',
                 value: books?.works ?? 0,
-                color: categoricalPalette[0],
               },
               {
                 id: 'editions',
                 label: 'Editions',
                 value: books?.editions ?? 0,
-                color: categoricalPalette[1],
               },
               {
                 id: 'authors',
                 label: 'Authors',
                 value: books?.authors ?? 0,
-                color: categoricalPalette[5],
               },
             ]}
           >
@@ -696,14 +692,12 @@ function GameStatisticsPage() {
                 id: 'main',
                 label: 'Main games',
                 value: games.main_games,
-                color: categoricalPalette[0],
               },
-              { id: 'dlc', label: 'DLC', value: games.dlc, color: categoricalPalette[1] },
+              { id: 'dlc', label: 'DLC', value: games.dlc },
               {
                 id: 'expansion',
                 label: 'Expansions',
                 value: games.expansions,
-                color: categoricalPalette[2],
               },
               {
                 id: 'other',
@@ -843,19 +837,19 @@ function SoftwareStatisticsPage() {
                   id: 'nvd',
                   label: 'NVD CPE entries',
                   value: software.nvd_entries,
-                  color: categoricalPalette[0],
+                  color: softwareSourceColors.nvd,
                 },
                 {
                   id: 'winget',
                   label: 'WinGet packages',
                   value: software.winget_entries,
-                  color: categoricalPalette[2],
+                  color: softwareSourceColors.winget,
                 },
                 {
                   id: 'homebrew',
                   label: 'Homebrew Casks',
                   value: software.homebrew_entries,
-                  color: categoricalPalette[3],
+                  color: softwareSourceColors.homebrew,
                 },
               ]}
             />
@@ -942,14 +936,14 @@ function SoftwareStatisticsPage() {
                     id: 'winget',
                     label: 'WinGet',
                     value: software.winget_icons_indexed,
-                    color: categoricalPalette[2],
+                    color: softwareSourceColors.winget,
                     detail: `of ${number(software.icons_indexed)} indexed icons`,
                   },
                   {
                     id: 'caskflow',
                     label: 'CaskFlow',
                     value: software.caskflow_icons_indexed,
-                    color: categoricalPalette[3],
+                    color: softwareSourceColors.caskflow,
                     detail: `of ${number(software.icons_indexed)} indexed icons`,
                   },
                 ]}
@@ -1003,25 +997,21 @@ function MusicStatisticsPage() {
                 id: 'works',
                 label: 'Release groups',
                 value: music.works,
-                color: categoricalPalette[0],
               },
               {
                 id: 'releases',
                 label: 'Releases',
                 value: music.releases,
-                color: categoricalPalette[1],
               },
               {
                 id: 'artists',
                 label: 'Artists',
                 value: music.artists,
-                color: categoricalPalette[5],
               },
               {
                 id: 'labels',
                 label: 'Labels',
                 value: music.labels,
-                color: categoricalPalette[2],
               },
             ]}
           >

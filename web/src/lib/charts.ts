@@ -1,3 +1,5 @@
+import { catalogCategories } from './catalog-cards.ts'
+
 export const chartColors = {
   positive: 'var(--chart-positive)',
   warning: 'var(--chart-warning)',
@@ -7,7 +9,6 @@ export const chartColors = {
   neutralSoft: 'var(--chart-neutral-soft)',
   track: 'var(--chart-track)',
   accent: 'var(--primary)',
-  accentSecondary: 'var(--chart-accent-2)',
 } as const
 
 // Balanced dark-glass pastel tones matching the luminance register of accentPresets
@@ -32,25 +33,17 @@ export const identificationColors = {
   pending: chartColors.info,
 } as const
 
-const storageCategoryColors: Record<string, string> = {
-  sources: '#93c5fd',
-  metadata: '#c4b5fd',
-  debrid: '#7dd3c0',
-  stremio: '#f2bfa0',
-  sharing: '#f0b3c8',
-  access: '#a5b4fc',
-  logs: '#efe0a3',
-  other: '#9ee0b4',
-  overhead: chartColors.neutral,
-}
+// The same providers appear in the entry and icon breakdowns. CaskFlow
+// supplies the icons for Homebrew casks.
+export const softwareSourceColors = {
+  nvd: categoricalPalette[0],
+  winget: categoricalPalette[1],
+  homebrew: categoricalPalette[2],
+  caskflow: categoricalPalette[2],
+} as const
 
-const metadataCatalogColors: Record<string, string> = {
-  videos: '#93c5fd',
-  games: '#c4b5fd',
-  software: '#7dd3c0',
-  music: '#f2bfa0',
-  books: '#efe0a3',
-}
+// The order here is independent of the current ranking by size or count.
+const storageCategories = ['sources', 'metadata', 'debrid', 'stremio', 'sharing', 'logs', 'access']
 
 function stableIndex(key: string, length: number) {
   let hash = 0
@@ -59,15 +52,14 @@ function stableIndex(key: string, length: number) {
 }
 
 export function storageCategoryColor(key: string): string {
-  return (
-    storageCategoryColors[key] ?? categoricalPalette[stableIndex(key, categoricalPalette.length)]
-  )
+  if (key === 'other' || key === 'overhead') return chartColors.neutral
+  const index = storageCategories.indexOf(key)
+  return categoricalColor(index < 0 ? stableIndex(key, categoricalPalette.length) : index)
 }
 
 export function metadataCatalogColor(type: string): string {
-  return (
-    metadataCatalogColors[type] ?? categoricalPalette[stableIndex(type, categoricalPalette.length)]
-  )
+  const index = catalogCategories.findIndex(({ id }) => id === type)
+  return categoricalColor(index < 0 ? stableIndex(type, categoricalPalette.length) : index)
 }
 
 export function categoricalColor(index: number): string {
@@ -170,7 +162,12 @@ export type GroupedSegment<T> = {
 
 export function groupTopSegments<T extends { id: string; label: string; value: number }>(
   items: readonly T[],
-  options?: { maxItems?: number; otherLabel?: string; otherId?: string },
+  options?: {
+    maxItems?: number
+    otherLabel?: string
+    otherId?: string
+    categoryIds?: Iterable<string>
+  },
 ): { segments: GroupedSegment<T>[]; colorById: Map<string, string>; otherIds: Set<string> } {
   const maxItems = Math.max(2, options?.maxItems ?? 8)
   const otherLabel = options?.otherLabel ?? 'Other'
@@ -186,9 +183,33 @@ export function groupTopSegments<T extends { id: string; label: string; value: n
   const needsOther = positive.length > maxItems
   const directCount = needsOther ? maxItems - 1 : positive.length
 
+  // Use the full source list across Files, local/remote catalogs and Storage.
+  // Assign by ID independently of rank so a change in count or bytes keeps the color.
+  // If the palette wraps, give colliding visible sources an unused swatch.
+  if (options?.categoryIds) {
+    const available = new Set<string>(categoricalPalette)
+    const unassigned = new Set(
+      positive
+        .slice(0, directCount)
+        .map((item) => item.id)
+        .sort(),
+    )
+    for (const [index, id] of [...options.categoryIds].sort().entries()) {
+      if (!unassigned.has(id)) continue
+      const color = categoricalColor(index)
+      if (!available.delete(color)) continue
+      colorById.set(id, color)
+      unassigned.delete(id)
+    }
+    const remaining = available.values()
+    for (const id of unassigned) {
+      const color = remaining.next().value
+      if (color) colorById.set(id, color)
+    }
+  }
   for (let i = 0; i < directCount; i++) {
     const item = positive[i]
-    const color = categoricalColor(i)
+    const color = colorById.get(item.id) ?? categoricalColor(i)
     colorById.set(item.id, color)
     segments.push({
       id: item.id,

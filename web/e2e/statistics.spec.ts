@@ -1,3 +1,4 @@
+import { expectBarColors } from './chart-colors'
 import { openDisclosure } from './disclosures'
 import { test, expect } from './fixtures'
 import pg from 'pg'
@@ -135,6 +136,7 @@ test('catalog bars show record totals separately from icon and cover coverage', 
   const sources = page.getByRole('region', { name: 'Source entries' })
   await expect(sources.locator('dd')).toHaveText(['100'])
   const software = sources.getByRole('group', { name: 'Software source entries breakdown' })
+  await expectBarColors(software, 'blue', 'lavender', 'mint')
   await expect(software.getByText('NVD CPE entries')).toBeVisible()
   await expect(software.getByRole('img', { name: 'WinGet packages: 9 (9%)' })).toBeVisible()
   const casks = sources.getByRole('list').getByRole('img', { name: 'Homebrew Casks: 1 (1%)' })
@@ -148,12 +150,14 @@ test('catalog bars show record totals separately from icon and cover coverage', 
 
   await openDisclosure(page, 'Import details')
   const indexed = page.getByRole('group', { name: 'Indexed icons by source' })
+  await expectBarColors(indexed, 'lavender', 'mint')
   await expect(indexed.getByRole('img', { name: 'WinGet: 60 (75%)' })).toBeVisible()
   await expect(indexed.getByRole('img', { name: 'CaskFlow: 20 (25%)' })).toBeVisible()
   await expect(indexed.getByText('WinGet', { exact: true })).toBeVisible()
 
   await page.goto('/metadata/catalogs/games/statistics')
   const games = page.getByRole('group', { name: 'Game catalog by type' })
+  await expectBarColors(games, 'blue', 'lavender', 'mint', 'neutral')
   await expect(games.getByText('Main games', { exact: true })).toBeVisible()
   for (const label of [
     'Main games: 70 (70%)',
@@ -169,6 +173,7 @@ test('catalog bars show record totals separately from icon and cover coverage', 
   await expect(overview.locator('dt')).toHaveText(['Stored records', 'Cover Art Archive covers'])
   await expect(overview.locator('dd')).toHaveText(['100', '15'])
   const music = overview.getByRole('group', { name: 'Stored MusicBrainz records' })
+  await expectBarColors(music, 'blue', 'lavender', 'mint', 'peach')
   await expect(music.getByRole('img')).toHaveCount(4)
   await expect(music.getByRole('img', { name: 'Release groups: 20 (20%)' })).toBeVisible()
   await expect(music.getByRole('img', { name: 'Artists: 24 (24%)' })).toBeVisible()
@@ -216,6 +221,12 @@ test('Stremio charts count requests once and open the matching history filters',
   await expect(status.getByRole('button', { name: 'Pending: 1 (20%)' })).toBeVisible()
   const origin = page.getByRole('group', { name: 'Stremio requests by installation' })
   const kind = page.getByRole('group', { name: 'Stremio requests by type' })
+  await expectBarColors(origin, 'blue', 'lavender')
+  await expectBarColors(kind, 'blue', 'lavender', 'mint')
+  await expect(status.locator('[data-segment-id="results"]')).toHaveCSS(
+    'background-color',
+    'rgb(110, 231, 183)',
+  )
   await expect(origin.getByText('Private', { exact: true })).toBeVisible()
   await expect(kind.getByText('Playback', { exact: true })).toBeVisible()
   for (const bar of [origin, kind])
@@ -230,6 +241,18 @@ test('Stremio charts count requests once and open the matching history filters',
   await kind.getByRole('button', { name: 'Manifest: 1 (20%)' }).click()
   await expect(page).toHaveURL(/history\?kind=manifest$/)
   await expect(page.locator('main tbody tr')).toHaveCount(1)
+
+  // With no stream requests, Manifest is the first visible category.
+  await page.route('**/api/stremio/statistics', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), stream_requests: 0 } })
+  })
+  await page.goto(path)
+  await expectBarColors(kind, 'blue', 'lavender')
+  await expect(kind.locator('[data-slot="chart-segment"]').first()).toHaveAttribute(
+    'data-segment-id',
+    'manifest',
+  )
 })
 
 test('the Statistics tab preserves unsaved settings until an explicit discard', async ({
