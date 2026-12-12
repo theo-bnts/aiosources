@@ -95,21 +95,19 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 		torznabError(w, http.StatusServiceUnavailable, 910, "Connection settings are unavailable")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), budget)
-	defer cancel()
 	controller := http.NewResponseController(w)
-	deadline, _ := ctx.Deadline()
-	if err := controller.SetWriteDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
+	ctx, cancel, err := withDeliveryDeadline(r.Context(), controller, start.Add(budget))
+	if err != nil {
 		torznabError(w, 503, 910, "Delivery unavailable")
 		return
 	}
+	defer cancel()
 	q, values, queryErr := torznabQuery(r.URL.RawQuery)
 	if values == nil {
 		torznabError(w, 400, 201, "Incorrect parameter")
 		return
 	}
 	var visitor *aiosource.PublicTorznabInstallation
-	var err error
 	if trusted {
 		var connection aiosource.TrustedConnection
 		connection, err = s.options.AIOSource.OpenTrustedConnection(ctx, s.connectionOrigin(), "torznab", values.Get("apikey"))
@@ -123,18 +121,19 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 		visitor, err = s.options.AIOSource.OpenPublicTorznab(ctx, s.auth.origin, values.Get("apikey"))
 	}
 	if err != nil {
-		torznabError(w, 401, 100, "Invalid public configuration")
+		if !torznabTimeout(w, err) {
+			torznabError(w, 401, 100, "Invalid public configuration")
+		}
 		return
 	}
 	defer clear(visitor.Announces)
-	if visitor.Options.ResponseSeconds > 0 {
-		budget = min(budget, time.Duration(visitor.Options.ResponseSeconds)*time.Second)
-	}
-	ctx, responseCancel := context.WithDeadline(ctx, start.Add(budget))
-	defer responseCancel()
-	if err := controller.SetWriteDeadline(start.Add(budget)); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		torznabError(w, 503, 910, "Delivery unavailable")
-		return
+	if limit := time.Duration(visitor.Options.ResponseSeconds) * time.Second; limit > 0 && limit < budget {
+		ctx, cancel, err = withDeliveryDeadline(r.Context(), controller, start.Add(limit))
+		if err != nil {
+			torznabError(w, 503, 910, "Delivery unavailable")
+			return
+		}
+		defer cancel()
 	}
 	if queryErr != nil {
 		writeTorznabQueryError(w, queryErr)
@@ -184,8 +183,10 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 			if trusted {
 				kind = "torznab.failed"
 			}
-			_ = s.options.Store.RecordActivity(ctx, "warn", kind, "", "", "", map[string]any{"status_code": 503, "duration_ms": time.Since(start).Milliseconds()})
-			torznabError(w, 503, 910, "Search unavailable; try again later")
+			if !torznabTimeout(w, e) {
+				torznabError(w, 503, 910, "Search unavailable; try again later")
+			}
+			s.recordFeedFailure(r, kind, start, http.StatusServiceUnavailable)
 			return
 		}
 		if q.CachedOnly {
@@ -203,7 +204,9 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	writeTorznabXMLResponse(w, r, controller, response, func() bool {
 		if err := s.options.AIOSource.ValidatePublicTorznab(ctx, visitor); err != nil {
-			torznabError(w, 401, 100, "Invalid public configuration")
+			if !torznabTimeout(w, err) {
+				torznabError(w, 401, 100, "Invalid public configuration")
+			}
 			return false
 		}
 		return true

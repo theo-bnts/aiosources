@@ -3,14 +3,72 @@ package store
 import (
 	"context"
 	"errors"
+	"maps"
 	"testing"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
+func TestTimeoutDefaultsUpgrade(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		before   int
+		after    int
+		revision int64
+	}{
+		{"old default", 5, 20, 9},
+		{"custom", 10, 10, 8},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, db := releasedDatabase(t, 112)
+			if err := db.migrateThrough(ctx, 121); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.pool.Exec(ctx, `
+UPDATE aiosources.runtime_settings SET values=values || '{"torznab_seconds":42}',revision=4 WHERE section='connections';
+INSERT INTO aiosources.settings(key,value) VALUES ('other.setting','plain text')`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.settings(key,value)
+ VALUES ('aiosource.config.v2',jsonb_build_object('response_seconds',$1::int,'revision',8,'cache_minutes',120,'extra','keep')::text)`, tc.before); err != nil {
+				t.Fatal(err)
+			}
+			prefs := model.TorznabPreferences{ResultPreferences: model.ResultPreferences{ResponseSeconds: 5}}
+			grant, err := db.CreateShare(ctx, model.ShareInput{Format: "torznab", Name: "Custom timeout", Enabled: true, Scope: "all", Fields: CatalogFields(), TorznabPreferences: &prefs})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if err := db.Migrate(ctx); err != nil {
+					t.Fatal(err)
+				}
+				policy, err := db.RuntimeSection(ctx, "connections")
+				if err != nil || policy.Revision != 5 || !maps.Equal(policy.Values, map[string]int{"stremio_seconds": 25, "torznab_seconds": 42, "catalog_seconds": 25}) {
+					t.Fatal("unexpected connection settings", policy, err)
+				}
+				c, err := db.AIOConfig(ctx)
+				if err != nil || c.ResponseSeconds != tc.after || c.Revision != tc.revision || c.CacheMinutes != 120 {
+					t.Fatal("unexpected cache settings", c.ResponseSeconds, c.Revision, c.CacheMinutes, err)
+				}
+				var extra string
+				if err := db.pool.QueryRow(ctx, `SELECT value::jsonb->>'extra' FROM aiosources.settings WHERE key='aiosource.config.v2'`).Scan(&extra); err != nil || extra != "keep" {
+					t.Fatal("lost unrelated configuration", err)
+				}
+				share, err := db.Share(ctx, grant.Share.ID)
+				if err != nil || share.TorznabPreferences == nil || share.TorznabPreferences.ResponseSeconds != 5 {
+					t.Fatal("changed explicit connection timeout", err)
+				}
+			}
+		})
+	}
+}
+
 func TestRuntimeSettingsPreserveSectionsRevisionsAndEffectiveValues(t *testing.T) {
 	ctx, dsn, db := activityDatabase(t)
+	if c, err := db.AIOConfig(ctx); err != nil || c.ResponseSeconds != 20 {
+		t.Fatal("unexpected stream timeout default", c.ResponseSeconds, err)
+	}
 	peer, err := Open(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)

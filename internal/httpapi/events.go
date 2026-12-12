@@ -2,8 +2,6 @@ package httpapi
 
 import (
 	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
 	"time"
 )
@@ -33,19 +31,13 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "Too many live update streams")
 		return
 	}
-	controller := http.NewResponseController(w)
 	notices, unsubscribe := s.options.Jobs.Subscribe()
 	defer unsubscribe()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache, no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
-	if err := controller.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		return
-	}
-	if _, err := io.WriteString(w, "retry: 3000\n: connected\n\n"); err != nil {
-		return
-	}
-	if err := controller.Flush(); err != nil {
+	const writeTimeout = 10 * time.Second
+	if err := writeStreamChunk(w, []byte("retry: 3000\n: connected\n\n"), writeTimeout); err != nil {
 		return
 	}
 	heartbeat := time.NewTicker(15 * time.Second)
@@ -118,13 +110,7 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 			}
 			message = append(append([]byte("event: update\ndata: "), data...), '\n', '\n')
 		}
-		if err := controller.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
-			return
-		}
-		if _, err := w.Write(message); err != nil {
-			return
-		}
-		if err := controller.Flush(); err != nil {
+		if err := writeStreamChunk(w, message, writeTimeout); err != nil {
 			return
 		}
 	}

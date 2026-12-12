@@ -140,8 +140,8 @@ func (s *server) publicCatalogFeed(w http.ResponseWriter, r *http.Request) {
 		if trusted {
 			kind = "catalog.trusted_failed"
 		}
-		_ = s.options.Store.RecordActivity(ctx, "warn", kind, "", "", "", map[string]any{"duration_ms": time.Since(start).Milliseconds()})
 		catalogFeedError(w, err)
+		s.recordFeedFailure(r, kind, start, 0)
 		return
 	}
 	writeCatalogFeedJSON(w, controller, request.Head, result, "Could not encode the catalog response", func() bool {
