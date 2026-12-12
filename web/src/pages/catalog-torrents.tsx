@@ -24,7 +24,6 @@ import { readResponseSeconds, readResultSorting } from '@/lib/result-preferences
 import { useCatalogAvailabilityStream } from '@/lib/use-catalog-availability'
 import type { CatalogRelease } from '@/lib/catalog-search-types'
 import type { Items, Page, ProviderSummary } from '@/lib/types'
-import { AutomaticSeeders } from '@/components/automatic-seeders'
 import { useCatalogSorting } from '@/components/catalog-sorting'
 import { CatalogReleaseList } from '@/components/catalog-release-list'
 import { SourceMultiSelect } from '@/components/source-multi-select'
@@ -74,6 +73,7 @@ export function CatalogTorrentsPage() {
     cached_only: String(cachedOnly),
     defer_cache: 'true',
     skip_seeders: seederSort.skipSeeders ? 'true' : undefined,
+    confirm_seeders: seederSort.confirmed ? 'true' : undefined,
     sorting: sorting.length ? JSON.stringify(sorting) : '',
     response_seconds: responseSeconds,
     language: browserLanguage(),
@@ -86,7 +86,7 @@ export function CatalogTorrentsPage() {
   )
   const query = useQuery({
     queryKey: torrentsQueryKey,
-    enabled: q.trim().length >= 2 && !seederSort.needsApproval,
+    enabled: q.trim().length >= 2 && !seederSort.blocked,
     queryFn: ({ signal }) =>
       catalogAPI<Page<CatalogRelease>>(`/catalog/torrents?${queryParams}`, visitor, { signal }),
     placeholderData: seederSort.skipSeeders ? undefined : keepPreviousData,
@@ -168,7 +168,6 @@ export function CatalogTorrentsPage() {
               onCheckedChange={(checked) => filter('cached_only', checked ? 'true' : '')}
             />
           </div>
-          <AutomaticSeeders id="direct-torrent-automatic-seeders" />
         </Disclosure>
         <div className="flex flex-wrap gap-2">
           <Button id="direct-torrent-submit" type="submit">
@@ -185,7 +184,7 @@ export function CatalogTorrentsPage() {
         value={sorting}
         onChange={(rules) => seederSort.change(rules, draftQuery())}
         sources={discloseSources}
-        seeders
+        seeders={seederSort.allowed}
       />
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
       {!visitor && <ErrorNotice error={sources.error} retry={() => void sources.refetch()} />}

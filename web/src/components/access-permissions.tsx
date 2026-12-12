@@ -16,6 +16,7 @@ export function AccessPermissions({
     TrustedPermissions,
     | 'trending_enabled'
     | 'search_enabled'
+    | 'seeders_enabled'
     | 'torznab_enabled'
     | 'stremio_enabled'
     | 'catalog_enabled'

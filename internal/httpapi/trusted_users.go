@@ -28,6 +28,7 @@ func (s *server) registerTrustedUsers(mux *http.ServeMux) {
 		var input struct {
 			model.TrustedUser
 			TrendingEnabled      *bool  `json:"trending_enabled"`
+			SeedersEnabled       *bool  `json:"seeders_enabled"`
 			SearchEnabled        *bool  `json:"search_enabled"`
 			TorznabEnabled       *bool  `json:"torznab_enabled"`
 			StremioEnabled       *bool  `json:"stremio_enabled"`
@@ -43,6 +44,7 @@ func (s *server) registerTrustedUsers(mux *http.ServeMux) {
 		input.ID = r.PathValue("id")
 		defaultEnabled := input.ID == ""
 		input.TrustedUser.TrendingEnabled = boolOrDefault(input.TrendingEnabled, defaultEnabled)
+		input.TrustedUser.SeedersEnabled = boolOrDefault(input.SeedersEnabled, defaultEnabled)
 		input.TrustedUser.SearchEnabled = boolOrDefault(input.SearchEnabled, defaultEnabled)
 		input.TrustedUser.TorznabEnabled = boolOrDefault(input.TorznabEnabled, defaultEnabled)
 		input.TrustedUser.StremioEnabled = boolOrDefault(input.StremioEnabled, defaultEnabled)
@@ -175,6 +177,8 @@ func (s *server) trustedConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	providers := availablePublicProviders(config, !user.UseInstanceDebrid)
 	info := map[string]any{"enabled": true, "trusted": true, "credential_scope": "trusted:" + user.ID + ":" + strconv.FormatInt(user.Revision, 10), "use_instance_debrid": user.UseInstanceDebrid, "use_instance_announces": user.UseInstanceAnnounces, "providers": providers, "trending_enabled": user.TrendingEnabled, "search_enabled": user.SearchEnabled, "stremio_enabled": user.StremioEnabled, "torznab_enabled": user.TorznabEnabled, "catalog_enabled": user.Allows("catalog"), "alerts_enabled": user.AlertsEnabled}
+	info["seeders_enabled"] = user.Allows("browse") && user.SeedersEnabled
+	info["auto_seeders"] = user.Allows("browse") && user.SeedersEnabled && config.AutoSeeders
 	sources, e := s.options.AIOSource.TrustedSources(r.Context(), trustedGrant(r))
 	if e != nil {
 		respondError(w, e)

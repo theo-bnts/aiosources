@@ -19,7 +19,6 @@ import {
 import { useCatalogSearch } from '@/lib/use-catalog-search'
 import { useCatalogAvailabilityStream } from '@/lib/use-catalog-availability'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AutomaticSeeders } from '@/components/automatic-seeders'
 import { useCatalogSorting } from '@/components/catalog-sorting'
 import { CatalogReleaseList } from '@/components/catalog-release-list'
 import { FilterSelect } from '@/components/filter-select'
@@ -449,6 +448,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
     cached_only: String(cachedOnly),
     defer_cache: 'true',
     skip_seeders: seederSort.skipSeeders ? 'true' : undefined,
+    confirm_seeders: seederSort.confirmed ? 'true' : undefined,
     limit: pagination.limit,
     offset: pagination.offset,
   })
@@ -460,7 +460,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
     queryKey: releasesQueryKey,
     queryFn: ({ signal }) =>
       catalogAPI<Page<CatalogRelease>>(`/catalog/${id}/releases?${query}`, visitor, { signal }),
-    enabled: Boolean(title.data) && !seederSort.needsApproval,
+    enabled: Boolean(title.data) && !seederSort.blocked,
   })
   const resolvedItems = useCatalogAvailabilityStream({
     workID: id,
@@ -713,7 +713,6 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                     onCheckedChange={(checked) => filter('cached_only', checked ? 'true' : '')}
                   />
                 </div>
-                <AutomaticSeeders id="catalog-automatic-seeders" />
                 <LanguageFilter
                   layout="stacked"
                   value={preferences}
@@ -753,7 +752,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
               onChange={seederSort.change}
               language
               sources={discloseSources}
-              seeders
+              seeders={seederSort.allowed}
             />
             <ErrorNotice error={releases.error} retry={() => void releases.refetch()} />
             {releases.isPending ? (

@@ -52,6 +52,11 @@ var migrations = []struct {
 	{117, softwareIconsSchema},
 	{118, virustotalAndScopedRoutingSchema},
 	{119, aioMetadataChangesSchema},
+	{120, `
+ALTER TABLE aiosources.aio_public_access ADD COLUMN seeders_enabled boolean NOT NULL DEFAULT true;
+UPDATE aiosources.trusted_users SET permissions = permissions || '{"seeders_enabled":true}'::jsonb
+ WHERE NOT (permissions ? 'seeders_enabled');
+`},
 }
 
 func schemaChecksum(sql string) string {

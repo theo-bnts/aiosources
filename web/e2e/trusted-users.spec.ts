@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
+import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 
 test('trusted users have the visitor workspace with instance services and no administration', async ({
   page,
@@ -50,6 +50,9 @@ test('trusted users have the visitor workspace with instance services and no adm
   await expect(
     dialog.getByRole('switch', { name: 'Allow shared catalogs', exact: true }),
   ).toBeChecked()
+  const seederPermission = dialog.getByRole('switch', { name: 'Allow seeder checks' })
+  await expect(seederPermission).toBeChecked()
+  await seederPermission.uncheck()
   for (const name of [
     'Allow Trending',
     'Allow Search',
@@ -113,6 +116,15 @@ test('trusted users have the visitor workspace with instance services and no adm
     await visitor.getByLabel('Title, author or identifier', { exact: true }).fill('Example')
     await visitor.getByRole('button', { name: 'Search', exact: true }).click()
     await expect(visitor.getByText('No matching titles', { exact: true })).toBeVisible()
+    await visitor.getByRole('tab', { name: 'Torrents' }).click()
+    await expect(visitor.getByRole('tab', { name: 'Settings' })).toHaveCount(0)
+    await openDisclosure(visitor, 'Sorting')
+    await expect(
+      visitor.getByLabel('Sort by', { exact: true }).locator('option[value="seeders"]'),
+    ).toHaveCount(0)
+    expect((await (await context.request.get('/api/trusted/config')).json()).seeders_enabled).toBe(
+      false,
+    )
     await page
       .locator('section')
       .filter({ has: page.getByRole('heading', { name: 'reader@example.invalid', exact: true }) })
@@ -306,6 +318,7 @@ test('Public offers instance credentials only after explicit administrator autho
   const form = await openPublicAccessEditor(page)
   await form.locator('summary').getByText('Permissions', { exact: true }).click()
   await form.getByRole('switch', { name: 'Enable public access', exact: true }).check()
+  await form.getByRole('switch', { name: 'Allow seeder checks' }).uncheck()
   await form.locator('summary').filter({ hasText: 'Credentials' }).click()
   for (const name of ['Use instance debrid accounts', 'Use instance announce URLs']) {
     const option = form.getByRole('switch', { name, exact: true })
@@ -328,7 +341,13 @@ test('Public offers instance credentials only after explicit administrator autho
     await expect(visitor.getByLabel('Manifest URL', { exact: true })).not.toHaveValue('')
     const manifest = await visitor.getByLabel('Manifest URL', { exact: true }).inputValue()
     expect((await context.request.get(new URL(manifest).pathname)).status()).toBe(200)
+    const publicInfo = await (await context.request.get('/api/public/config')).json()
+    expect(publicInfo.seeders_enabled).toBe(false)
     const editAgain = await openPublicAccessEditor(page)
+    await openDisclosure(editAgain, 'Permissions')
+    const allowSeeders = editAgain.getByRole('switch', { name: 'Allow seeder checks' })
+    await expect(allowSeeders).not.toBeChecked()
+    await allowSeeders.check()
     await editAgain.locator('summary').filter({ hasText: 'Credentials' }).click()
     await editAgain
       .getByRole('switch', { name: 'Use instance debrid accounts', exact: true })

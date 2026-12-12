@@ -182,7 +182,7 @@ func (s *Service) visitorAccess(ctx context.Context, visitor *PublicInstallation
 		if feature != "credentials" && !user.Allows(feature) {
 			return model.PublicAccess{}, ErrAuth
 		}
-		return model.PublicAccess{CredentialPolicy: user.CredentialPolicy, Enabled: true, TrendingEnabled: user.TrendingEnabled, SearchEnabled: user.SearchEnabled, StremioEnabled: user.StremioEnabled, TorznabEnabled: user.TorznabEnabled, CatalogEnabled: user.CatalogEnabled, Generation: user.Generation}, nil
+		return model.PublicAccess{CredentialPolicy: user.CredentialPolicy, Enabled: true, TrendingEnabled: user.TrendingEnabled, SearchEnabled: user.SearchEnabled, SeedersEnabled: user.SeedersEnabled, StremioEnabled: user.StremioEnabled, TorznabEnabled: user.TorznabEnabled, CatalogEnabled: user.CatalogEnabled, Generation: user.Generation}, nil
 	}
 	return s.DB.PublicAccessCached(ctx)
 }

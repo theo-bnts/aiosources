@@ -76,35 +76,58 @@ func TestCatalogSeedersDeferStreamCacheAndDistinguishZeroFromUnknown(t *testing.
 	}
 	workID := titles.Items[0].ID
 
-	// Opting out must bypass both initial lookups and the separate availability stream.
-	for _, deferred := range []bool{false, true} {
-		filters := model.CatalogReleaseFilters{SkipSeeders: true, DeferCache: deferred}
+	// Either the client or the server can disable checks. Both the initial
+	// search and the separate availability streams must honor that decision.
+	setAutomatic := func(enabled bool) {
+		t.Helper()
+		config, err := s.DB.AIOConfig(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config.AutoSeeders = enabled
+		if err := s.SaveConfig(ctx, config); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertNoChecks := func(skip, deferred bool) {
+		t.Helper()
+		filters := model.CatalogReleaseFilters{SkipSeeders: skip, DeferCache: deferred}
 		page, err := s.CatalogReleases(ctx, workID, model.CatalogSelection{}, model.ListOptions{}, filters)
 		if err != nil || len(page.Items) != 4 {
 			t.Fatalf("disabled seeders: %+v %v", page, err)
 		}
-		input := model.CatalogAvailabilityInput{SkipSeeders: true}
+		input := model.CatalogAvailabilityInput{SkipSeeders: skip}
 		for _, item := range page.Items {
 			if item.Seeders != nil {
 				t.Fatalf("disabled seeders returned %+v", item.Seeders)
 			}
 			input.Items = append(input.Items, model.CatalogAvailabilityItem{OccurrenceID: item.OccurrenceID})
 		}
-		stream, err := s.PrepareCatalogAvailability(ctx, workID, input, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		err = stream.Run(ctx, func(update model.CatalogAvailabilityUpdate) error {
-			if len(update.SeederUpdates) != 0 {
-				return fmt.Errorf("unexpected seeders: %+v", update)
+		for _, id := range []int64{workID, 0} {
+			stream, err := s.PrepareCatalogAvailability(ctx, id, input, nil)
+			if err != nil {
+				t.Fatal(err)
 			}
-			return nil
-		})
-		stream.Close()
-		if err != nil || scrapeCalls.Load() != 0 {
-			t.Fatalf("disabled seeders: calls=%d err=%v", scrapeCalls.Load(), err)
+			err = stream.Run(ctx, func(update model.CatalogAvailabilityUpdate) error {
+				if len(update.SeederUpdates) != 0 {
+					return fmt.Errorf("unexpected seeders: %+v", update)
+				}
+				return nil
+			})
+			stream.Close()
+			if err != nil || scrapeCalls.Load() != 0 {
+				t.Fatalf("disabled seeders: calls=%d err=%v", scrapeCalls.Load(), err)
+			}
 		}
 	}
+	for _, deferred := range []bool{false, true} {
+		assertNoChecks(true, deferred)
+	}
+	setAutomatic(false)
+	for _, deferred := range []bool{false, true} {
+		assertNoChecks(false, deferred)
+	}
+	setAutomatic(true)
 
 	// 1. Deferred load returns immediately without scraping trackers:
 	//    public uncached rows are "checking", private without announce is "unknown".
@@ -467,6 +490,47 @@ func TestPrivateTrackerSeederPasskeyIsolation(t *testing.T) {
 		t.Fatalf("visitor personal seeder scope persisted in DB: count=%d err=%v", leaked, err)
 	}
 	assertNoVisitorData(t, ctx, conn, "visitor-own-passkey", visitorAnnounce, "visitor-torbox-key")
+
+	// Revocation must also block formerly cached observations and the separate stream.
+	access.SeedersEnabled = false
+	if err := s.DB.SetPublicAccess(ctx, access); err != nil {
+		t.Fatal(err)
+	}
+	access, _ = s.DB.PublicAccess(ctx)
+	user, err := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@example.invalid", Enabled: true, TrustedPermissions: model.TrustedPermissions{SearchEnabled: true}}, "opaque-hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trusted := &PublicInstallation{Trusted: &model.TrustedGrant{UserID: user.ID, Generation: user.Generation}, Services: visitorNoAnnounce.Services}
+	confirmed := model.CatalogReleaseFilters{ConfirmSeeders: true}
+	confirmed.StreamPreferences.Sorting = []model.ResultSort{{Field: "seeders", Direction: "desc"}}
+	for _, denied := range []*PublicInstallation{visitorOwnAnnounce, trusted} {
+		page, err := s.PublicCatalogReleases(ctx, denied, workID, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{DeferCache: true})
+		if err != nil || len(page.Items) != 2 {
+			t.Fatalf("ordinary search with checks denied: %+v %v", page, err)
+		}
+		for _, item := range page.Items {
+			if item.Seeders != nil {
+				t.Fatalf("cached seeders exposed: %+v", item.Seeders)
+			}
+		}
+		if _, err := s.CatalogTorrents(ctx, model.ListOptions{Query: "Isolation"}, confirmed, denied); err != model.ErrInvalid {
+			t.Fatalf("direct sort bypassed permission: %v", err)
+		}
+		if _, err := s.PublicCatalogReleases(ctx, denied, workID, model.CatalogSelection{}, model.ListOptions{}, confirmed); err != model.ErrInvalid {
+			t.Fatalf("title sort bypassed permission: %v", err)
+		}
+		item := page.Items[0]
+		stream, err := s.PrepareCatalogAvailability(ctx, workID, model.CatalogAvailabilityInput{Items: []model.CatalogAvailabilityItem{{OccurrenceID: item.OccurrenceID, DownloadToken: item.DownloadToken, SkipAvailability: true}}}, denied)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stream.seederAccess != nil || len(stream.rows) != 1 {
+			t.Fatal("stream did not enforce seeder permission")
+		}
+		stream.Close()
+	}
+	access.SeedersEnabled = true
 
 	// 4. Enable UseInstanceAnnounces=true: public visitor is now authorized to share admin's cached 99 seeders!
 	access.UseInstanceAnnounces = true

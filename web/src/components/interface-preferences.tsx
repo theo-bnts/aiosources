@@ -10,7 +10,6 @@ import {
   useBrowserPreferences,
   type BrowserPreferences,
 } from '@/lib/browser-preferences'
-import { AutomaticSeeders } from '@/components/automatic-seeders'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import {
@@ -190,7 +189,6 @@ export function InterfacePreferences({
               <option value="utc">UTC</option>
             </select>
           </div>
-          <AutomaticSeeders id="interface-automatic-seeders" />
           <div className="min-w-0 space-y-2.5 sm:col-span-2">
             <div className="flex items-center justify-between gap-2">
               <span id="interface-accent-color-label" className="text-sm leading-none font-medium">

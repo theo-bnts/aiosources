@@ -10,6 +10,8 @@ Trusted users use your instance’s debrid accounts and torrent sources without 
 4. In **Credentials**, choose instance or personal debrid accounts and announce URLs independently. Both instance options start enabled for a new trusted account.
 5. Enable the account, save, and give its credentials to the person privately.
 
+**Allow seeder checks** is enabled by default in each account’s **Permissions**. Turn it off to prevent tracker checks, cached counts and sorting by seeders for that account. The [instance search setting](OPERATIONS.md#search-and-choose-a-release) determines when permitted checks run.
+
 Passwords are hashed with Argon2id. Passwords and instance debrid API keys are never included in connection links or account lists. Personal keys and announces, when required, are encrypted inside the user’s configuration.
 
 When **Use instance announce URLs** is enabled, Torznab clients receive your private-source announce URLs in magnets. Authorize only recipients you trust with these URLs. When disabled, they can supply personal announces; without one, private sources remain cached-only. Stremio debrid playback and browser downloads keep debrid API keys on the server. Requests use the selected accounts and remain subject to their limits.
