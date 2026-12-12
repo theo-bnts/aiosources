@@ -10,6 +10,7 @@ type staleWorkQuerySpec struct {
 	label      string
 	selectSQL  string
 	confirmSQL string
+	deleteSQL  string
 }
 
 var (
@@ -38,6 +39,12 @@ var (
  ORDER BY id LIMIT $2`,
 		confirmSQL: `SELECT id FROM aiosources.aio_works
  WHERE id=ANY($1::bigint[]) AND media_type='game' AND igdb_id<>'' AND igdb_generation<>$2`,
+		deleteSQL: `WITH kinds AS (
+ DELETE FROM aiosources.aio_works WHERE id=ANY($1::bigint[])
+ RETURNING lower(trim(game_data->>'kind')) AS kind, -1 AS delta
+), counts AS (` + gameKindTotals + `)
+UPDATE aiosources.igdb_state s SET works=s.works+counts.works,main_games=s.main_games+counts.main_games,
+ dlc=s.dlc+counts.dlc,expansions=s.expansions+counts.expansions FROM counts WHERE singleton`,
 	}
 )
 
@@ -105,7 +112,11 @@ func pruneStaleCatalogWorks(ctx context.Context, pool *pgxpool.Pool, generation 
 				rollback(tx)
 				return err
 			}
-			if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_works WHERE id=ANY($1::bigint[])`, confirmed); err != nil {
+			deleteSQL := spec.deleteSQL
+			if deleteSQL == "" {
+				deleteSQL = `DELETE FROM aiosources.aio_works WHERE id=ANY($1::bigint[])`
+			}
+			if _, err = tx.Exec(ctx, deleteSQL, confirmed); err != nil {
 				rollback(tx)
 				return err
 			}

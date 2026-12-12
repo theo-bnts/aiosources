@@ -16,21 +16,14 @@ import { toggleProvider } from '@/lib/provider-state'
 import { SecretPicker } from '@/components/secret-picker'
 import { ProgressMeter, SegmentedBar, TooltipMetric } from '@/components/charts'
 import { StatisticGroup, StatisticItem } from '@/components/statistic'
-import { chartColors, groupTopSegments } from '@/lib/charts'
+import { chartColors } from '@/lib/charts'
 import { useNotification } from '@/lib/notifications'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 
-import {
-  api,
-  params,
-  ApiError,
-  ConnectionError,
-  refreshData,
-  AUTO_REFRESH_INTERVAL,
-} from '@/lib/api'
+import { api, ApiError, ConnectionError, refreshData, AUTO_REFRESH_INTERVAL } from '@/lib/api'
 import type { RemoteCatalog } from '@/lib/catalog-types'
 import type { Items, ProviderDocument, Validation } from '@/lib/types'
 import { mergeRemoteDraft, remoteDraft, remoteJSON, validateRemoteURL } from '@/lib/remote-config'
@@ -46,6 +39,7 @@ import { CollectDialog } from '@/components/collect-dialog'
 import {
   IdentificationLegend,
   SourceTorrentStats,
+  useSourceBreakdown,
   useSourceTorrentStats,
 } from '@/components/source-torrent-stats'
 import { Button } from '@/components/ui/button'
@@ -94,7 +88,6 @@ function useRemotes() {
 }
 
 export function RemoteStatisticsPage() {
-  const navigate = useNavigate()
   const [activeCardStatus, setActiveCardStatus] = useState<string | null>(null)
   const remotes = useRemotes()
   const filters = useListFilters()
@@ -106,28 +99,7 @@ export function RemoteStatisticsPage() {
   const visible = items.filter((remote) => matchesRemoteFilters(remote, filters))
   const filtered = Boolean(filters.query || filters.selection || filters.state)
   const counts = useSourceTorrentStats(true)
-  const totals = items.reduce(
-    (total, remote) => {
-      const count = counts.bySource.get(remote.id)
-      total.imported += count?.imported ?? 0
-      total.awaiting_import += count?.pending_import?.torrents ?? 0
-      return total
-    },
-    { imported: 0, awaiting_import: 0 },
-  )
-  const distribution = useMemo(() => {
-    const entries = items
-      .map((remote) => ({
-        id: remote.id,
-        label: remote.name || remote.id,
-        value: counts.bySource.get(remote.id)?.imported ?? 0,
-      }))
-      .filter((entry) => entry.value > 0)
-    return {
-      count: entries.length,
-      ...groupTopSegments(entries, { maxItems: 7, otherLabel: 'Other catalogs' }),
-    }
-  }, [items, counts.bySource])
+  const { totals, segments, filesPath } = useSourceBreakdown(items, counts, 'remote')
   const enabledCount = items.filter((item) => item.enabled).length
   const syncedCount = items.filter((item) => item.has_checkpoint).length
   return (
@@ -144,7 +116,7 @@ export function RemoteStatisticsPage() {
                 title="Imported data"
                 columns={2}
                 footer={
-                  distribution.count >= 2 && totals.imported > 0 ? (
+                  totals.imported > 0 ? (
                     <div className="space-y-2">
                       <p className="text-[11px] text-muted-foreground">Catalog share</p>
                       <SegmentedBar
@@ -152,29 +124,7 @@ export function RemoteStatisticsPage() {
                         tooltipSide="bottom"
                         label="Imported torrents across remote catalogs"
                         total={totals.imported}
-                        segments={distribution.segments.map((segment) => {
-                          const target = segment.source
-                            ? `${filesExplorerPath}?${params({ provider: segment.source.id })}`
-                            : undefined
-                          return {
-                            id: segment.id,
-                            label: segment.label,
-                            inlineLabel: segment.source ? segment.label : 'Other catalogs',
-                            value: segment.value,
-                            color: segment.color,
-                            detail: `of ${number(totals.imported)} remote torrents`,
-                            onClick: target ? () => navigate(target) : undefined,
-                            overflowChildren: segment.groupedItems?.map((entry) => ({
-                              id: entry.id,
-                              label: entry.label,
-                              value: entry.value,
-                              color: chartColors.neutral,
-                              detail: `of ${number(totals.imported)} remote torrents`,
-                              onClick: () =>
-                                navigate(`${filesExplorerPath}?${params({ provider: entry.id })}`),
-                            })),
-                          }
-                        })}
+                        segments={segments}
                       />
                     </div>
                   ) : undefined
@@ -182,6 +132,7 @@ export function RemoteStatisticsPage() {
               >
                 <StatisticItem
                   label="Imported torrents"
+                  to={filesPath}
                   value={counts.data || !items.length ? totals.imported : 'Not available'}
                   loadingLabel={
                     items.length > 0 && counts.isPending ? 'Loading counts…' : undefined

@@ -299,6 +299,7 @@ type AIOStatus struct {
 	MetadataDue            bool             `json:"-"`
 	Works                  int64            `json:"works"`
 	VideoWorks             int64            `json:"video_works"`
+	VideoMovies            int64            `json:"-"` // Only calculated for the video statistics projection.
 	Matched                int64            `json:"matched"`
 	MatchedByType          AIOMatchedByType `json:"matched_by_type"`
 	Ambiguous              int64            `json:"ambiguous"`

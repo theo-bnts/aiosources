@@ -180,7 +180,8 @@ func (s *Store) SetAIOConfigAndSecrets(ctx context.Context, c model.AIOConfig, e
 
 const aioUpdateStatusColumns = `(SELECT count(*) FROM aiosources.aio_metadata_jobs),EXISTS(SELECT 1 FROM aiosources.aio_metadata_jobs WHERE next_attempt<=now()),(SELECT count(*) FROM aiosources.aio_cleanup WHERE NOT failed),(SELECT count(*) FROM aiosources.aio_cleanup WHERE failed),last_sync,changes_through,inventory_date,sync_retry_at,sync_failures,sync_error,last_match,recovery_started_at,applied_through,provider_retry_at`
 
-const aioVideoCount = `SELECT count(*) AS total FROM aiosources.aio_works WHERE media_type IN ('movie','tv')`
+const aioVideoSource = ` FROM aiosources.aio_works WHERE media_type IN ('movie','tv')`
+const aioVideoCount = `SELECT count(*) AS total` + aioVideoSource
 
 // Metadata, correspondence and checkpoint totals read quickly without
 // rescanning torrents; identification decision counts come from the shared
@@ -223,9 +224,11 @@ func (s *Store) AIOStatus(ctx context.Context) (model.AIOStatus, error) {
 // to Identification, which actually displays their results.
 func (s *Store) AIOInformationStatus(ctx context.Context) (model.AIOStatus, error) {
 	var v model.AIOStatus
-	targets := append([]any{&v.Works, &v.VideoWorks}, aioUpdateStatusTargets(&v)...)
-	err := s.pool.QueryRow(ctx, `WITH video_counts AS (`+aioVideoCount+`)
-SELECT video_counts.total+(SELECT works FROM aiosources.ol_import_state WHERE singleton)+(SELECT works FROM aiosources.igdb_state WHERE singleton)+(SELECT works FROM aiosources.sw_sync_state WHERE singleton)+(SELECT works FROM aiosources.mb_state WHERE singleton),video_counts.total,`+aioUpdateStatusColumns+`
+	targets := append([]any{&v.Works, &v.VideoWorks, &v.VideoMovies}, aioUpdateStatusTargets(&v)...)
+	err := s.pool.QueryRow(ctx, `WITH video_counts AS (
+ SELECT count(*) AS total, count(*) FILTER (WHERE media_type='movie') AS movies`+aioVideoSource+`
+)
+SELECT video_counts.total+(SELECT works FROM aiosources.ol_import_state WHERE singleton)+(SELECT works FROM aiosources.igdb_state WHERE singleton)+(SELECT works FROM aiosources.sw_sync_state WHERE singleton)+(SELECT works FROM aiosources.mb_state WHERE singleton),video_counts.total,video_counts.movies,`+aioUpdateStatusColumns+`
 FROM aiosources.aio_state CROSS JOIN video_counts`).Scan(targets...)
 	return v, databaseError("read information statistics", err)
 }

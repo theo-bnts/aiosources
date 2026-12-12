@@ -71,3 +71,25 @@ func TestStremioHistoryFiltersDetailsAndRetention(t *testing.T) {
 		t.Fatal("result cap lost the returned count", err)
 	}
 }
+
+func TestStremioStatisticsCountRequestsSeparatelyFromStreams(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	if _, err := db.pool.Exec(ctx, `
+INSERT INTO aiosources.stremio_requests(created_at,media_type,resource,duration_ms,outcome,matched,eligible,invalid_hash,wrong_episode,private_unavailable,file_unavailable,returned,truncated,results,origin,kind)
+SELECT now()-age,'movie','imdb:tt1234567',25,outcome,0,0,0,0,0,0,returned,true,'[]',origin,kind
+FROM (VALUES
+ ('stream','private','results',12,interval '0'),
+ ('manifest','public','results',0,interval '0'),
+ ('stream','private','empty',0,interval '0'),
+ ('playback','public','pending',0,interval '0'),
+ ('playback','public','failed',0,interval '0'),
+ ('stream','public','results',8,interval '500 days')
+) AS fixture(kind,origin,outcome,returned,age)`); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := db.StremioStatistics(ctx)
+	if err != nil || stats.Requests != 5 || stats.Completed != 2 || stats.Results != 12 || stats.Empty != 1 || stats.Failed != 1 ||
+		stats.PublicRequests != 3 || stats.StreamRequests != 2 || stats.ManifestRequests != 1 {
+		t.Fatalf("unexpected retained request counts: %+v, %v", stats, err)
+	}
+}

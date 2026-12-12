@@ -40,10 +40,14 @@ type StremioRequest struct {
 }
 
 type StremioStatistics struct {
-	Requests  int64      `json:"requests"`
-	Empty     int64      `json:"empty"`
-	Failed    int64      `json:"failed"`
-	Results   int64      `json:"results"`
-	AverageMS int64      `json:"average_ms"`
-	Since     *time.Time `json:"since"`
+	Requests         int64      `json:"requests"`
+	Empty            int64      `json:"empty"`
+	Failed           int64      `json:"failed"`
+	Results          int64      `json:"results"` // Individual streams returned across all requests.
+	Completed        int64      `json:"completed"`
+	PublicRequests   int64      `json:"public_requests"`
+	StreamRequests   int64      `json:"stream_requests"`
+	ManifestRequests int64      `json:"manifest_requests"`
+	AverageMS        int64      `json:"average_ms"`
+	Since            *time.Time `json:"since"`
 }

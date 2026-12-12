@@ -145,6 +145,9 @@ test('metadata shares use only identified torrents and stay readable on mobile',
     await db.end()
   }
   await page.goto('/metadata/identification/statistics')
+  const linked = page.getByRole('progressbar', { name: 'Linked torrents' })
+  await expect(linked).toHaveAttribute('aria-valuemax', '20')
+  await expect(linked).toHaveAttribute('aria-valuenow', '0')
   const breakdown = page.getByRole('region', { name: 'Identified torrents by metadata type' })
   const bar = breakdown.getByRole('group', {
     name: 'Share of identified torrents by metadata type',

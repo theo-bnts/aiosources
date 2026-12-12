@@ -101,7 +101,32 @@ SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records W
     pending: 2,
     pending_import: { run_id: 'synthetic-full', torrents: 2, new: 1, updates: 1 },
   })
+  await page.route('**/api/settings/collections', async (route) => {
+    const response = await route.fetch()
+    const overview = await response.json()
+    await route.fulfill({
+      response,
+      json: {
+        ...overview,
+        running: 2,
+        source_running: 1,
+        queued: 1,
+        source_queued: 1,
+        settings: { ...overview.settings, workers: 4 },
+      },
+    })
+  })
   await page.goto('/providers')
+  const slots = page.getByRole('progressbar', { name: 'Import slots across all sources' })
+  await expect(slots).toHaveAttribute('aria-valuenow', '2')
+  await expect(slots).toHaveAttribute('aria-valuemax', '4')
+  const activity = page.getByRole('group', { name: 'Active import runs' })
+  await expect(activity.getByRole('button', { name: 'Running: 1 (50%)' })).toBeVisible()
+  const localTotal = page.getByRole('link', { name: 'View imported torrents', exact: true })
+  await expect(localTotal).toHaveText('6')
+  await expect(localTotal).toHaveAttribute('href', /provider=alpha&provider=beta$/)
+  const localShare = page.getByRole('group', { name: 'Imported torrents across local sources' })
+  await expect(localShare.getByRole('button', { name: 'Alpha source: 5 (83.3%)' })).toBeVisible()
   const alpha = page
     .locator('section')
     .filter({ has: page.getByRole('heading', { name: 'Alpha source', exact: true }) })
@@ -168,6 +193,12 @@ SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records W
     page.getByRole('link', { name: 'Beta identified release', exact: true }),
   ).toHaveCount(0)
   await page.goto('/remotes')
+  await expect(
+    page.getByRole('link', { name: 'View imported torrents', exact: true }),
+  ).toHaveAttribute('href', /provider=remote$/)
+  const remoteShare = page.getByRole('group', { name: 'Imported torrents across remote catalogs' })
+  await expect(remoteShare.getByText('Remote copy', { exact: true })).toBeVisible()
+  expect((await remoteShare.boundingBox())!.height).toBeGreaterThan(referenceBar!.height)
   const remote = page.getByRole('region', { name: 'Remote catalog Remote copy', exact: true })
   await expect(
     remote.getByRole('link', { name: 'View 1 imported torrents from Remote copy', exact: true }),
