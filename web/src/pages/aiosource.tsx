@@ -575,30 +575,39 @@ export default function AIOSourcePage({ section }: { section: MainScope | 'strem
     return (
       <div className="page">
         <ErrorNotice error={query.error} retry={() => void query.refetch()} />
-        <form
-          aria-label="Availability checks"
-          onSubmit={(event) => {
-            event.preventDefault()
-            submit('search')
-          }}
-        >
-          <Panel title="Availability checks">
-            {toggle('Automatically check seeders', 'auto_seeders')}
-            <p className="help">
-              The server checks trackers for seeder counts in title and torrent searches. When off,
-              sorting by seeders asks for confirmation for that search only. Debrid availability
-              checks are independent.
-            </p>
-            <p className="help">
-              Manage access for public visitors and individual accounts under{' '}
-              <Link className="data-link" to={routes.administration.users}>
-                Users
-              </Link>
-              .
-            </p>
-            {footer('search')}
-          </Panel>
-        </form>
+        <SettingsSections>
+          <Disclosure title="Availability checks">
+            <form
+              aria-label="Availability checks"
+              className="space-y-5"
+              onSubmit={(event) => {
+                event.preventDefault()
+                submit('search')
+              }}
+            >
+              {toggle(
+                'Automatically check seeders',
+                'auto_seeders',
+                'search',
+                <>
+                  <p>
+                    The server checks trackers for seeder counts in title and torrent searches. When
+                    off, sorting by seeders asks for confirmation for that search only. Debrid
+                    availability checks are independent.
+                  </p>
+                  <p>
+                    Manage access for public visitors and individual accounts under{' '}
+                    <Link className="data-link" to={routes.administration.users}>
+                      Users
+                    </Link>
+                    .
+                  </p>
+                </>,
+              )}
+              {footer('search')}
+            </form>
+          </Disclosure>
+        </SettingsSections>
       </div>
     )
   }
