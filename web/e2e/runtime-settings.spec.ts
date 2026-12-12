@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test, expect } from './fixtures'
 
-test('incoming connection timeouts default to five seconds and accept one through 300', async ({
+test('incoming connection timeouts default to 25 seconds and accept one through 300', async ({
   page,
 }) => {
   await page.goto('/network/incoming')
@@ -13,7 +13,7 @@ test('incoming connection timeouts default to five seconds and accept one throug
     form.getByLabel(`${connection} request timeout (seconds)`, { exact: true }),
   )
   for (const input of fields) {
-    await expect(input).toHaveValue('5')
+    await expect(input).toHaveValue('25')
     await expect(input).toHaveAttribute('min', '1')
     await expect(input).toHaveAttribute('max', '300')
   }
@@ -30,7 +30,7 @@ test('incoming connection timeouts default to five seconds and accept one throug
   await openDisclosure(page, 'Request timeouts')
   await expect(fields[0]).toHaveValue('1')
   await expect(fields[1]).toHaveValue('300')
-  await expect(fields[2]).toHaveValue('5')
+  await expect(fields[2]).toHaveValue('25')
 })
 
 test('advanced settings stay grouped, persist, and reject contradictory values', async ({

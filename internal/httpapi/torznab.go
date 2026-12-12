@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -31,6 +32,18 @@ func writeTorznabQueryError(w http.ResponseWriter, err error) {
 		code = 202
 	}
 	torznabError(w, 400, code, "Unsupported function or incorrect parameter")
+}
+
+func torznabTimeout(w http.ResponseWriter, err error) bool {
+	if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		slog.Warn("Torznab request timed out")
+	}
+	torznabError(w, http.StatusServiceUnavailable, 910, "Delivery timed out or was interrupted")
+	_ = http.NewResponseController(w).Flush()
+	return true
 }
 
 func writeTorznabXMLResponse(w http.ResponseWriter, r *http.Request, controller *http.ResponseController, response any, validate func() bool) {
@@ -81,11 +94,19 @@ func (s *server) torznabFeed(w http.ResponseWriter, r *http.Request) {
 		torznabError(w, http.StatusServiceUnavailable, 910, "Connection settings are unavailable")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), budget)
-	defer cancel()
 	controller := http.NewResponseController(w)
+	deadline := started.Add(budget)
+	ctx, cancel, err := withDeliveryDeadline(r.Context(), controller, deadline)
+	if err != nil {
+		torznabError(w, 503, 910, "Delivery unavailable")
+		return
+	}
+	defer cancel()
 	download, err := s.options.Store.BeginTorznabRequest(ctx, r.PathValue("id"), values.Get("apikey"))
 	if err != nil {
+		if torznabTimeout(w, err) {
+			return
+		}
 		var quota *store.CatalogQuotaError
 		if errors.As(err, &quota) {
 			w.Header().Set("Retry-After", strconv.Itoa(quota.RetryAfter))
@@ -97,15 +118,16 @@ func (s *server) torznabFeed(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	ctx, deliveryCancel := context.WithDeadline(ctx, download.Deadline())
-	defer deliveryCancel()
-	if err := controller.SetWriteDeadline(download.Deadline()); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		_ = download.Close()
-		torznabError(w, 503, 910, "Delivery unavailable")
-		return
-	}
-	stop := context.AfterFunc(ctx, func() { _ = download.Close() })
+	stop := context.AfterFunc(r.Context(), func() { _ = download.Close() })
 	defer func() { stop(); _ = download.Close() }()
+	if limit := download.Deadline(); limit.Before(deadline) {
+		ctx, cancel, err = withDeliveryDeadline(r.Context(), controller, limit)
+		if err != nil {
+			torznabError(w, 503, 910, "Delivery unavailable")
+			return
+		}
+		defer cancel()
+	}
 	if queryErr != nil {
 		writeTorznabQueryError(w, queryErr)
 		return
@@ -139,8 +161,10 @@ func (s *server) torznabFeed(w http.ResponseWriter, r *http.Request) {
 				torznabError(w, 401, 100, "Incorrect API key")
 				return
 			}
-			_ = s.options.Store.RecordActivity(ctx, "warn", "torznab.failed", "", "", "", map[string]any{"status_code": 503, "duration_ms": time.Since(started).Milliseconds()})
-			torznabError(w, 503, 910, "Search unavailable; try again later")
+			if !torznabTimeout(w, e) {
+				torznabError(w, 503, 910, "Search unavailable; try again later")
+			}
+			s.recordFeedFailure(r, "torznab.failed", started, http.StatusServiceUnavailable)
 			return
 		}
 		response = torznabResults(result, names, origin)
@@ -153,7 +177,9 @@ func (s *server) torznabFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	writeTorznabXMLResponse(w, r, controller, response, func() bool {
 		if err := download.Validate(ctx); err != nil {
-			torznabError(w, 401, 100, "Incorrect API key")
+			if !torznabTimeout(w, err) {
+				torznabError(w, 401, 100, "Incorrect API key")
+			}
 			return false
 		}
 		return true

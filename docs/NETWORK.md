@@ -72,6 +72,10 @@ Direct torrents and Torznab magnets use the download client’s connection. Shar
 
 ## Timeouts
 
-Less common outgoing request timeouts are in **Network → Outgoing → Proxies → Request timeouts**. In **Network → Incoming → Request timeouts**, Stremio, Torznab and shared catalogs each default to 5 seconds and accept 1–300 seconds. Increase the relevant timeout if large catalog requests or slow providers need longer. Browser downloads have their own section. Individual sources keep their timeout in their source definition, and connections can set a shorter response timeout in **Filters**.
+In **Network → Incoming → Request timeouts**, Stremio, Torznab and shared catalogs each default to 25 seconds and accept 1–300 seconds. AIOSources reserves up to one second of that time to return an error if processing runs too long. The 25-second defaults leave another five seconds for clients that time out after 30 seconds, including the default AIOSources importer.
+
+On upgrade, each instance timeout still set to the old five-second default moves to its new value. Explicit connection settings in **Filters** stay unchanged, including five-second overrides.
+
+Individual sources keep their timeout in their source definition. Browser downloads have their own section. Less common outgoing request timeouts are in **Network → Outgoing → Proxies → Request timeouts**.
 
 Use the settings search to find a timeout directly. Increasing it can help a slow service, but does not bypass the provider's own limits.

@@ -29,11 +29,11 @@ export const runtimeSections = {
   },
   connections: {
     title: 'Request timeouts',
-    help: 'Maximum processing and delivery time for new incoming requests, across private, public and trusted connections. Each defaults to 5 seconds. Increase it for large catalogs or slower providers. A connection can use a shorter timeout in Filters. Browser file downloads have their own limits.',
+    help: 'Maximum processing and delivery time for private, public and trusted requests. Each defaults to 25 seconds. Leave time for the response to reach the client before its own timeout. A connection can use a shorter timeout in Filters. Browser file downloads have their own limits.',
     fields: [
-      ['stremio_seconds', 'Stremio request timeout (seconds)', 1, 300, 5],
-      ['torznab_seconds', 'Torznab request timeout (seconds)', 1, 300, 5],
-      ['catalog_seconds', 'Shared catalog request timeout (seconds)', 1, 300, 5],
+      ['stremio_seconds', 'Stremio request timeout (seconds)', 1, 300, 25],
+      ['torznab_seconds', 'Torznab request timeout (seconds)', 1, 300, 25],
+      ['catalog_seconds', 'Shared catalog request timeout (seconds)', 1, 300, 25],
     ],
   },
   stremio: {
