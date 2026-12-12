@@ -54,9 +54,9 @@ test('video and book workspaces keep separate counts and histories under one Met
   })
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 })
-    for (const [section, label, entries, operation] of [
-      ['videos', 'Videos', '2', 'video-update'],
-      ['books', 'Books', '1', 'book-update'],
+    for (const [section, label, operation] of [
+      ['videos', 'Videos', 'video-update'],
+      ['books', 'Books', 'book-update'],
     ]) {
       await page.goto(`/metadata/${section}`)
       await expect(page.getByRole('heading', { name: label, exact: true, level: 1 })).toBeVisible()
@@ -65,9 +65,23 @@ test('video and book workspaces keep separate counts and histories under one Met
         'Settings',
         'History',
       ])
-      await expect(
-        page.getByText('Catalog entries', { exact: true }).locator('..').locator('dd'),
-      ).toHaveText(entries)
+      const overview = page.getByRole('region', { name: 'Catalog overview' })
+      if (section === 'books') {
+        await expect(overview.locator('dt')).toHaveText(['Stored records', 'Information pending'])
+        await expect(overview.locator('dd').first()).toHaveText('3')
+        await expect(
+          overview.getByRole('link', { name: 'View information pending' }),
+        ).toHaveAttribute('href', '/metadata/catalogs/books/history')
+        const bar = overview.getByRole('group', { name: 'Stored Open Library records' })
+        for (const label of ['Catalog entries', 'Editions', 'Authors']) {
+          await expect(bar.getByRole('img', { name: `${label}: 1 (33.3%)` })).toBeVisible()
+        }
+        await expect(bar.getByText('Editions')).toBeVisible()
+      } else {
+        await expect(
+          overview.getByText('Catalog entries', { exact: true }).locator('..').locator('dd'),
+        ).toHaveText('2')
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       )
@@ -302,8 +316,9 @@ test('book reset stays visible across pages without tying its lifetime to the br
       )
       .toBe('succeeded')
     await expect(
-      page.getByText('Catalog entries', { exact: true }).locator('..').locator('dd'),
+      page.getByText('Stored records', { exact: true }).locator('..').locator('dd'),
     ).toHaveText('0')
+    await expect(page.getByRole('group', { name: 'Stored Open Library records' })).toHaveCount(0)
   } finally {
     await db.query('ROLLBACK')
     await db.end()

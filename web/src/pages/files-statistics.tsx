@@ -2,14 +2,14 @@ import { useMemo, useState } from 'react'
 import { CloudArrowDownIcon, PlugsConnectedIcon } from '@phosphor-icons/react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
-import { SegmentedBar, TooltipMetric } from '@/components/charts'
+import { SegmentedBar } from '@/components/charts'
 import { Empty, ErrorNotice, Loading } from '@/components/common'
 import { useSourceTorrentStats } from '@/components/source-torrent-stats'
 import { StatisticGroup, StatisticItem } from '@/components/statistic'
 import { Button } from '@/components/ui/button'
 import { api, params } from '@/lib/api'
 import { chartColors, groupTopSegments } from '@/lib/charts'
-import { number, percentage } from '@/lib/format'
+import { number } from '@/lib/format'
 import { compareListNames } from '@/lib/list-view'
 import { routes } from '@/lib/routes'
 import { filesExplorerPath } from '@/lib/source-navigation'
@@ -19,7 +19,6 @@ const OTHER_SOURCES_ID = '__other_sources__'
 
 export default function FilesStatisticsPage() {
   const navigate = useNavigate()
-  const [activeOrigin, setActiveOrigin] = useState<string | null>(null)
   const [activeSource, setActiveSource] = useState<string | null>(null)
   const providers = useQuery({
     queryKey: ['providers'],
@@ -78,15 +77,13 @@ export default function FilesStatisticsPage() {
             </StatisticGroup>
             <StatisticGroup
               title="Origin"
-              columns={2}
               footer={
                 total > 0 ? (
                   <SegmentedBar
+                    size="lg"
                     tooltipSide="bottom"
                     label="File origin split"
                     total={total}
-                    activeId={activeOrigin}
-                    onActiveChange={setActiveOrigin}
                     segments={[
                       {
                         id: 'local',
@@ -104,54 +101,11 @@ export default function FilesStatisticsPage() {
                       },
                     ]}
                   />
-                ) : undefined
+                ) : (
+                  <p className="help">No file origins to display yet.</p>
+                )
               }
-            >
-              <StatisticItem
-                label="Local sources"
-                value={local}
-                indicator={chartColors.accent}
-                dimmed={activeOrigin !== null && activeOrigin !== 'local'}
-                onHighlight={
-                  total > 0 && local > 0
-                    ? (active) => setActiveOrigin(active ? 'local' : null)
-                    : undefined
-                }
-                tooltip={
-                  total > 0 ? (
-                    <TooltipMetric
-                      color={chartColors.accent}
-                      label="Local sources"
-                      value={number(local)}
-                      share={percentage(local, total)}
-                      detail={`of ${number(total)} imported files`}
-                    />
-                  ) : undefined
-                }
-              />
-              <StatisticItem
-                label="Remote catalogs"
-                value={remote}
-                indicator={chartColors.accentSecondary}
-                dimmed={activeOrigin !== null && activeOrigin !== 'remote'}
-                onHighlight={
-                  total > 0 && remote > 0
-                    ? (active) => setActiveOrigin(active ? 'remote' : null)
-                    : undefined
-                }
-                tooltip={
-                  total > 0 ? (
-                    <TooltipMetric
-                      color={chartColors.accentSecondary}
-                      label="Remote catalogs"
-                      value={number(remote)}
-                      share={percentage(remote, total)}
-                      detail={`of ${number(total)} imported files`}
-                    />
-                  ) : undefined
-                }
-              />
-            </StatisticGroup>
+            />
           </div>
           {rows.length > 0 && total > 0 && (
             <section className="section-card" aria-labelledby="files-by-source">
