@@ -174,7 +174,10 @@ test('proxy profiles use Secrets and route services independently without activa
     exact: true,
   })
   const visitor = debridForm.getByLabel('AllDebrid Stremio playback for Public', { exact: true })
-  await expect(playback.locator('option:checked')).toHaveText('Default (Direct to player)')
+  await expect(playback.locator('option:checked')).toHaveText('Inherit (Personal gateway)')
+  await expect(trusted.locator('option:checked')).toHaveText('Inherit (Personal gateway)')
+  await playback.selectOption('client_direct')
+  await expect(trusted.locator('option:checked')).toHaveText('Inherit (Direct to player)')
   await playback.selectOption(initial.proxies[0].id)
   await expect(trusted.locator('option:checked')).toHaveText('Inherit (Personal gateway)')
   await expect(visitor.locator('option:checked')).toHaveText('Default (Direct to player)')

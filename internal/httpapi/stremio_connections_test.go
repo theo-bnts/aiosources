@@ -28,6 +28,18 @@ func createStremioAccess(t *testing.T, f sharingAPIFixture, input model.ShareInp
 	return grant
 }
 
+func setDirectPlayerRoute(t *testing.T, f sharingAPIFixture, service string) {
+	t.Helper()
+	settings, err := f.db.NetworkSettings(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.Overrides["stremio:"+service] = model.NetworkClientDirect
+	if err := f.db.UpdateNetworkSettings(f.ctx, settings); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestStremioSavedInstallationsResolveBothPlaybackProviders(t *testing.T) {
 	for _, service := range []string{"alldebrid", "torbox"} {
 		t.Run(service, func(t *testing.T) {
@@ -86,6 +98,7 @@ func TestStremioSavedInstallationsResolveBothPlaybackProviders(t *testing.T) {
 			defer upstream.Close()
 			addon.Providers.ADBase, addon.Providers.TBBase = upstream.URL, upstream.URL
 			grant := createStremioAccess(t, f, model.ShareInput{Name: "Example playback", Scope: "all", Enabled: true, StreamPreferences: &model.StreamPreferences{Language: "fr", Mode: "preferred", Services: []string{service}}})
+			setDirectPlayerRoute(t, f, service)
 			path := stremioAccessPath(grant) + "/play/" + service + "/source/one/movie/tt1234567"
 			w := f.request("GET", path, "", false, "")
 			if w.Code != 307 || w.Header().Get("Location") != "https://video.example/ready" || calls.Load() == 0 {
