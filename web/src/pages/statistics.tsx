@@ -15,7 +15,7 @@ import { filesExplorerPath, sourceSettingsPath } from '@/lib/source-navigation'
 import type { Items, ProviderSummary } from '@/lib/types'
 import type { CollectionOverview } from '@/lib/collection-types'
 import type { Controls, InformationStatus } from '@/lib/aiosource-types'
-import { ProgressMeter, SegmentedBar, TooltipMetric } from '@/components/charts'
+import { ProgressMeter, SegmentedBar, TooltipMetric, type ChartSegment } from '@/components/charts'
 import { Empty, ErrorNotice, Loading, PageHeader } from '@/components/common'
 import { compareListNames } from '@/lib/list-view'
 import {
@@ -473,9 +473,45 @@ function VideoStatisticsPage() {
   )
 }
 
+function CatalogBreakdown({
+  title = 'Catalog overview',
+  totalLabel = 'Stored records',
+  label,
+  segments,
+  children,
+}: {
+  title?: string
+  totalLabel?: string
+  label: string
+  segments: ChartSegment[]
+  children?: ReactNode
+}) {
+  const total = segments.reduce((sum, segment) => sum + segment.value, 0)
+  const detail = `of ${number(total)} ${totalLabel.toLowerCase()}`
+  return (
+    <StatisticGroup
+      title={title}
+      columns={children ? 2 : 1}
+      footer={
+        total > 0 ? (
+          <SegmentedBar
+            size="lg"
+            tooltipSide="bottom"
+            label={label}
+            total={total}
+            segments={segments.map((segment) => ({ ...segment, detail }))}
+          />
+        ) : undefined
+      }
+    >
+      <StatisticItem label={totalLabel} value={total} />
+      {children}
+    </StatisticGroup>
+  )
+}
+
 function BookStatisticsPage() {
   const date = useDate()
-  const [activeEntity, setActiveEntity] = useState<string | null>(null)
   const query = useCatalogControlsQuery((data) => Boolean(data?.books?.running))
   const status = query.data
   const books = status?.books
@@ -486,15 +522,6 @@ function BookStatisticsPage() {
     (status.maintenance.scope === 'books' || status.maintenance.scope === 'metadata')
   const automatic = Boolean(status?.config.openlibrary_enabled)
   const needsAttention = Boolean(books?.error || books?.needs_export)
-  const works = books?.works ?? 0
-  const editions = books?.editions ?? 0
-  const authors = books?.authors ?? 0
-  const storedRecords = works + editions + authors
-  const bookColors = {
-    works: categoricalPalette[0],
-    editions: categoricalPalette[1],
-    authors: categoricalPalette[5],
-  }
   return (
     <CatalogStatisticsShell
       error={query.error}
@@ -504,110 +531,35 @@ function BookStatisticsPage() {
     >
       {status && (
         <>
-          <StatisticGroup
-            title="Catalog overview"
-            columns={4}
-            footer={
-              storedRecords > 0 ? (
-                <SegmentedBar
-                  tooltipSide="bottom"
-                  label="Stored Open Library records"
-                  total={storedRecords}
-                  activeId={activeEntity}
-                  onActiveChange={setActiveEntity}
-                  segments={[
-                    {
-                      id: 'works',
-                      label: 'Catalog entries',
-                      value: works,
-                      color: bookColors.works,
-                      detail: `of ${number(storedRecords)} stored records`,
-                    },
-                    {
-                      id: 'editions',
-                      label: 'Editions',
-                      value: editions,
-                      color: bookColors.editions,
-                      detail: `of ${number(storedRecords)} stored records`,
-                    },
-                    {
-                      id: 'authors',
-                      label: 'Authors',
-                      value: authors,
-                      color: bookColors.authors,
-                      detail: `of ${number(storedRecords)} stored records`,
-                    },
-                  ]}
-                />
-              ) : undefined
-            }
+          <CatalogBreakdown
+            label="Stored Open Library records"
+            segments={[
+              {
+                id: 'works',
+                label: 'Catalog entries',
+                value: books?.works ?? 0,
+                color: categoricalPalette[0],
+              },
+              {
+                id: 'editions',
+                label: 'Editions',
+                value: books?.editions ?? 0,
+                color: categoricalPalette[1],
+              },
+              {
+                id: 'authors',
+                label: 'Authors',
+                value: books?.authors ?? 0,
+                color: categoricalPalette[5],
+              },
+            ]}
           >
-            <StatisticItem
-              label="Catalog entries"
-              value={works}
-              indicator={storedRecords > 0 ? bookColors.works : undefined}
-              dimmed={activeEntity !== null && activeEntity !== 'works'}
-              onHighlight={
-                works > 0 ? (active) => setActiveEntity(active ? 'works' : null) : undefined
-              }
-              tooltip={
-                storedRecords > 0 ? (
-                  <TooltipMetric
-                    color={bookColors.works}
-                    label="Catalog entries"
-                    value={number(works)}
-                    share={percentage(works, storedRecords)}
-                    detail={`of ${number(storedRecords)} stored records`}
-                  />
-                ) : undefined
-              }
-            />
-            <StatisticItem
-              label="Editions"
-              value={editions}
-              indicator={storedRecords > 0 ? bookColors.editions : undefined}
-              dimmed={activeEntity !== null && activeEntity !== 'editions'}
-              onHighlight={
-                editions > 0 ? (active) => setActiveEntity(active ? 'editions' : null) : undefined
-              }
-              tooltip={
-                storedRecords > 0 ? (
-                  <TooltipMetric
-                    color={bookColors.editions}
-                    label="Editions"
-                    value={number(editions)}
-                    share={percentage(editions, storedRecords)}
-                    detail={`of ${number(storedRecords)} stored records`}
-                  />
-                ) : undefined
-              }
-            />
-            <StatisticItem
-              label="Authors"
-              value={authors}
-              indicator={storedRecords > 0 ? bookColors.authors : undefined}
-              dimmed={activeEntity !== null && activeEntity !== 'authors'}
-              onHighlight={
-                authors > 0 ? (active) => setActiveEntity(active ? 'authors' : null) : undefined
-              }
-              tooltip={
-                storedRecords > 0 ? (
-                  <TooltipMetric
-                    color={bookColors.authors}
-                    label="Authors"
-                    value={number(authors)}
-                    share={percentage(authors, storedRecords)}
-                    detail={`of ${number(storedRecords)} stored records`}
-                  />
-                ) : undefined
-              }
-            />
             <StatisticItem
               label="Information pending"
               value={books?.pending ?? 0}
               to={`${path}/history`}
             />
-          </StatisticGroup>
+          </CatalogBreakdown>
           <StatisticGroup
             title="Synchronization & schedule"
             columns="meta"
@@ -811,7 +763,6 @@ function GameStatisticsPage() {
 
 function SoftwareStatisticsPage() {
   const date = useDate()
-  const [activeSource, setActiveSource] = useState<string | null>(null)
   const query = useCatalogControlsQuery((data) => Boolean(data?.software?.running))
   const status = query.data
   const software = status?.software
@@ -821,14 +772,6 @@ function SoftwareStatisticsPage() {
   const automatic = Boolean(status?.config.software_enabled)
   const needsAttention = Boolean(software?.error || software?.needs_full_import)
   const iconsMatched = software ? Math.min(software.icons, software.works) : 0
-  const sourceEntriesTotal = software
-    ? software.nvd_entries + software.winget_entries + software.homebrew_entries
-    : 0
-  const swColors = {
-    nvd: categoricalPalette[0],
-    winget: categoricalPalette[2],
-    homebrew: categoricalPalette[3],
-  }
   return (
     <CatalogStatisticsShell
       error={query.error}
@@ -868,111 +811,31 @@ function SoftwareStatisticsPage() {
                 }
               />
             </StatisticGroup>
-            <StatisticGroup
+            <CatalogBreakdown
               title="Source entries"
-              columns={3}
-              footer={
-                sourceEntriesTotal > 0 ? (
-                  <SegmentedBar
-                    tooltipSide="bottom"
-                    label="Software source entries breakdown"
-                    total={sourceEntriesTotal}
-                    activeId={activeSource}
-                    onActiveChange={setActiveSource}
-                    segments={[
-                      {
-                        id: 'nvd',
-                        label: 'NVD CPE entries',
-                        value: software.nvd_entries,
-                        color: swColors.nvd,
-                        detail: `of ${number(sourceEntriesTotal)} source entries`,
-                      },
-                      {
-                        id: 'winget',
-                        label: 'WinGet packages',
-                        value: software.winget_entries,
-                        color: swColors.winget,
-                        detail: `of ${number(sourceEntriesTotal)} source entries`,
-                      },
-                      {
-                        id: 'homebrew',
-                        label: 'Homebrew Casks',
-                        value: software.homebrew_entries,
-                        color: swColors.homebrew,
-                        detail: `of ${number(sourceEntriesTotal)} source entries`,
-                      },
-                    ]}
-                  />
-                ) : undefined
-              }
-            >
-              <StatisticItem
-                label="NVD CPE entries"
-                value={software.nvd_entries}
-                indicator={sourceEntriesTotal > 0 ? swColors.nvd : undefined}
-                dimmed={activeSource !== null && activeSource !== 'nvd'}
-                onHighlight={
-                  software.nvd_entries > 0
-                    ? (active) => setActiveSource(active ? 'nvd' : null)
-                    : undefined
-                }
-                tooltip={
-                  sourceEntriesTotal > 0 ? (
-                    <TooltipMetric
-                      color={swColors.nvd}
-                      label="NVD CPE entries"
-                      value={number(software.nvd_entries)}
-                      share={percentage(software.nvd_entries, sourceEntriesTotal)}
-                      detail={`of ${number(sourceEntriesTotal)} source entries`}
-                    />
-                  ) : undefined
-                }
-              />
-              <StatisticItem
-                label="WinGet packages"
-                value={software.winget_entries}
-                indicator={sourceEntriesTotal > 0 ? swColors.winget : undefined}
-                dimmed={activeSource !== null && activeSource !== 'winget'}
-                onHighlight={
-                  software.winget_entries > 0
-                    ? (active) => setActiveSource(active ? 'winget' : null)
-                    : undefined
-                }
-                tooltip={
-                  sourceEntriesTotal > 0 ? (
-                    <TooltipMetric
-                      color={swColors.winget}
-                      label="WinGet packages"
-                      value={number(software.winget_entries)}
-                      share={percentage(software.winget_entries, sourceEntriesTotal)}
-                      detail={`of ${number(sourceEntriesTotal)} source entries`}
-                    />
-                  ) : undefined
-                }
-              />
-              <StatisticItem
-                label="Homebrew Casks"
-                value={software.homebrew_entries}
-                indicator={sourceEntriesTotal > 0 ? swColors.homebrew : undefined}
-                dimmed={activeSource !== null && activeSource !== 'homebrew'}
-                onHighlight={
-                  software.homebrew_entries > 0
-                    ? (active) => setActiveSource(active ? 'homebrew' : null)
-                    : undefined
-                }
-                tooltip={
-                  sourceEntriesTotal > 0 ? (
-                    <TooltipMetric
-                      color={swColors.homebrew}
-                      label="Homebrew Casks"
-                      value={number(software.homebrew_entries)}
-                      share={percentage(software.homebrew_entries, sourceEntriesTotal)}
-                      detail={`of ${number(sourceEntriesTotal)} source entries`}
-                    />
-                  ) : undefined
-                }
-              />
-            </StatisticGroup>
+              totalLabel="Total entries"
+              label="Software source entries breakdown"
+              segments={[
+                {
+                  id: 'nvd',
+                  label: 'NVD CPE entries',
+                  value: software.nvd_entries,
+                  color: categoricalPalette[0],
+                },
+                {
+                  id: 'winget',
+                  label: 'WinGet packages',
+                  value: software.winget_entries,
+                  color: categoricalPalette[2],
+                },
+                {
+                  id: 'homebrew',
+                  label: 'Homebrew Casks',
+                  value: software.homebrew_entries,
+                  color: categoricalPalette[3],
+                },
+              ]}
+            />
           </div>
           <StatisticGroup
             title="Synchronization & schedule"
@@ -1097,10 +960,29 @@ function MusicStatisticsPage() {
     >
       {music && (
         <>
-          <StatisticGroup title="Catalog overview" columns={4}>
-            <StatisticItem label="Release groups" value={music.works} />
-            <StatisticItem label="Releases" value={music.releases} />
-            <StatisticItem label="Artists" value={music.artists} />
+          <CatalogBreakdown
+            label="Stored MusicBrainz records"
+            segments={[
+              {
+                id: 'works',
+                label: 'Release groups',
+                value: music.works,
+                color: categoricalPalette[0],
+              },
+              {
+                id: 'releases',
+                label: 'Releases',
+                value: music.releases,
+                color: categoricalPalette[1],
+              },
+              {
+                id: 'artists',
+                label: 'Artists',
+                value: music.artists,
+                color: categoricalPalette[5],
+              },
+            ]}
+          >
             <StatisticItem
               label="Cover Art Archive covers"
               value={music.covers}
@@ -1127,7 +1009,7 @@ function MusicStatisticsPage() {
                 ) : undefined
               }
             />
-          </StatisticGroup>
+          </CatalogBreakdown>
           <StatisticGroup
             title="Synchronization & schedule"
             columns="meta"
