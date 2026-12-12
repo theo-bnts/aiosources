@@ -7,7 +7,7 @@ export function sourceName(names: ReadonlyMap<string, string>, id?: string, save
   return (id && names.get(id)?.trim()) || savedName?.trim() || id || 'Unknown source'
 }
 
-export function useSourceNames(
+export function useSourceDirectory(
   enabled = true,
   overrideSources?: readonly { id: string; name: string }[],
 ) {
@@ -15,6 +15,16 @@ export function useSourceNames(
   return useMemo(() => {
     const items = overrideSources ?? sources.data?.items ?? []
     const names = new Map(items.map((source) => [source.id, source.name]))
-    return (id?: string, savedName?: string) => sourceName(names, id, savedName)
+    return {
+      names,
+      sourceName: (id?: string, savedName?: string) => sourceName(names, id, savedName),
+    }
   }, [overrideSources, sources.data])
+}
+
+export function useSourceNames(
+  enabled = true,
+  overrideSources?: readonly { id: string; name: string }[],
+) {
+  return useSourceDirectory(enabled, overrideSources).sourceName
 }

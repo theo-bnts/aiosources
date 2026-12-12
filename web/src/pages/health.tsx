@@ -42,8 +42,8 @@ export function HealthPage() {
   const dbOverheadBytes = Math.max(0, report?.database.other_database_bytes ?? 0)
   const dbPartsTotal = dbTableBytes + dbIndexBytes + dbOverheadBytes
   const dbParts = [
-    { id: 'data', label: 'Data', value: dbTableBytes, color: chartColors.accent },
-    { id: 'indexes', label: 'Indexes', value: dbIndexBytes, color: chartColors.accentSecondary },
+    { id: 'data', label: 'Data', value: dbTableBytes },
+    { id: 'indexes', label: 'Indexes', value: dbIndexBytes },
     { id: 'overhead', label: 'Overhead', value: dbOverheadBytes, color: chartColors.neutral },
   ]
 

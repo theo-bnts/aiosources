@@ -1,4 +1,5 @@
 import pg from 'pg'
+import { expectBarColors } from './chart-colors'
 import { test, expect } from './fixtures'
 
 test('connection failures in a secret dialog use one notification without replaying the write or losing its draft', async ({
@@ -153,6 +154,7 @@ test('metadata shares use only identified torrents and stay readable on mobile',
     name: 'Share of identified torrents by metadata type',
   })
   await expect(bar.getByRole('img')).toHaveCount(4)
+  await expectBarColors(bar, 'pink', 'blue', 'peach', 'lavender')
   await expect(breakdown).not.toContainText('%')
   await expect(breakdown).not.toContainText('Software')
   const books = bar.getByRole('img', { name: 'Books: 8 (50%)' })

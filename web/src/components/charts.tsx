@@ -14,7 +14,12 @@ import {
 } from 'react'
 import { Link } from 'react-router-dom'
 import { Tooltip } from 'radix-ui'
-import { chartColors, computeSegmentLayout, decideTouchTooltipAction } from '@/lib/charts'
+import {
+  categoricalColor,
+  chartColors,
+  computeSegmentLayout,
+  decideTouchTooltipAction,
+} from '@/lib/charts'
 import { number, percentage } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -87,7 +92,8 @@ export type ChartSegment = {
   label: string
   inlineLabel?: string
   value: number
-  color: string
+  // Only statuses, residuals and categories shared across charts need a fixed color.
+  color?: string
   formattedValue?: string
   detail?: string
   ink?: 'dark' | 'light'
@@ -296,7 +302,7 @@ const barHeights = {
 type OverflowLegendEntry = {
   key: string
   segmentId: string
-  item: Omit<ChartSegment, 'overflowChildren'>
+  item: Omit<ChartSegment, 'overflowChildren'> & { color: string }
 }
 
 export function SegmentedBar({
@@ -336,15 +342,19 @@ export function SegmentedBar({
 
   const minPercent = size === 'lg' ? 1.1 : 1.4
   const layout = computeSegmentLayout(segments, { total, minPercent })
+  // Assign the palette after empty segments are removed. Labels, tooltips and
+  // the overflow legend all use the same resolved colors as the bar.
+  const items = layout.items.map(({ item, widthPercent }, index) => ({
+    ...item,
+    widthPercent,
+    color: item.color ?? categoricalColor(index),
+  }))
   const isLarge = size === 'lg'
   const renderLabels = showInlineLabels && isLarge
   const outerRadius = isLarge ? 'rounded-xl' : 'rounded-full'
   const fullSpan = layout.total > 0 && layout.sum >= layout.total - 1e-9
-  const layoutSignature = layout.items
-    .map(
-      ({ item, widthPercent }) =>
-        `${item.id}:${item.inlineLabel ?? item.label}:${widthPercent.toFixed(2)}`,
-    )
+  const layoutSignature = items
+    .map((item) => `${item.id}:${item.inlineLabel ?? item.label}:${item.widthPercent.toFixed(2)}`)
     .join('|')
 
   // Measure each label's natural width against its segment width so labels appear
@@ -393,14 +403,18 @@ export function SegmentedBar({
     }
   }, [renderLabels, layoutSignature])
 
-  if (!layout.items.length) return null
+  if (!items.length) return null
 
   const overflowEntries: OverflowLegendEntry[] = []
   if (renderLabels && showOverflowLegend) {
-    for (const { item } of layout.items) {
+    for (const item of items) {
       if (item.overflowChildren?.length) {
         for (const child of item.overflowChildren) {
-          overflowEntries.push({ key: `${item.id}:${child.id}`, segmentId: item.id, item: child })
+          overflowEntries.push({
+            key: `${item.id}:${child.id}`,
+            segmentId: item.id,
+            item: { ...child, color: child.color ?? item.color },
+          })
         }
       } else if (hiddenIds.has(item.id)) {
         overflowEntries.push({ key: item.id, segmentId: item.id, item })
@@ -425,9 +439,9 @@ export function SegmentedBar({
         if (event.pointerType === 'mouse') setActive(null)
       }}
     >
-      {layout.items.map(({ item, widthPercent }, index) => {
+      {items.map((item, index) => {
         const isFirst = index === 0
-        const isLast = index === layout.items.length - 1
+        const isLast = index === items.length - 1
         const isActive = activeId === item.id
         const isDimmed = activeId !== null && !isActive
         const pct = percentage(item.value, layout.total)
@@ -489,7 +503,7 @@ export function SegmentedBar({
                 data-segment-id={item.id}
                 aria-label={ariaLabel}
                 className={sharedClass}
-                style={{ width: `${widthPercent}%`, backgroundColor: item.color }}
+                style={{ width: `${item.widthPercent}%`, backgroundColor: item.color }}
                 onClick={item.onClick}
                 onPointerEnter={(event) => {
                   if (event.pointerType === 'mouse') setActive(item.id)
@@ -511,7 +525,7 @@ export function SegmentedBar({
                 data-segment-id={item.id}
                 aria-label={ariaLabel}
                 className={sharedClass}
-                style={{ width: `${widthPercent}%`, backgroundColor: item.color }}
+                style={{ width: `${item.widthPercent}%`, backgroundColor: item.color }}
                 onPointerEnter={(event) => {
                   if (event.pointerType === 'mouse') setActive(item.id)
                 }}
