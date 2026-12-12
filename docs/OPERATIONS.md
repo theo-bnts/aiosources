@@ -27,7 +27,9 @@ Optional **Filters** and **Sorting** start closed. New searches include all resu
 
 Sorting can prioritize cached status, seeders, language, size, publication date, age, name or source. Several priorities apply in order. Optional language and cached-only filters restrict what is shown; leave them off to see all permitted results. Cache checks and downloads may still contact your debrid service.
 
-**Automatically check seeders** is on by default. Turn it off in **Interface preferences** or in the **Filters** on a release or torrent results page. This setting applies to both searches in this browser. With checks off, results omit seeder counts and sorting by **Seeders** asks before contacting trackers. **Check and sort** allows checks for the current search only. Debrid availability checks are independent.
+In **Browse → Search → Settings → Availability checks**, administrators can turn **Automatically check seeders** on or off for the whole instance. It starts on. The server checks trackers for both title and torrent searches. With automatic checks off, choosing **Seeders** under **Sorting** asks for confirmation. **Check and sort** applies only to the current search. Debrid availability checks are independent.
+
+Under **Administration → Users → Permissions**, **Allow seeder checks** controls access separately for public visitors and each trusted account. With permission off, search results omit even cached counts, and sorting by seeders is unavailable. The upgrade keeps checks enabled by default. Previous browser preferences no longer apply.
 
 **Search torrents directly**, below the title results, also finds releases without a metadata match. It is available before entering a search and keeps your query when you use it after searching. Results use the same release presentation, debrid download actions and file selection as a title page. Public access follows the same private-source restrictions.
 

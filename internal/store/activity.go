@@ -178,6 +178,8 @@ func recordActivityTx(ctx context.Context, tx pgx.Tx, level, kind, message, prov
 
 var activityCustomMessages = map[string]string{
 	"security.public_credentials_changed":  "Public credential policy changed",
+	"security.public_seeders_enabled":      "Public seeder checks enabled",
+	"security.public_seeders_disabled":     "Public seeder checks disabled",
 	"security.public_trending_enabled":     "Public Trending enabled",
 	"security.public_trending_disabled":    "Public Trending disabled",
 	"security.trusted_user_changed":        "Trusted user account updated",

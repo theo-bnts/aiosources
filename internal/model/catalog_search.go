@@ -1,6 +1,9 @@
 package model
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // CatalogSearchFilters apply to local metadata, independently of release filters.
 // A year selects any known release year, or a year within a series' known span.
@@ -16,6 +19,11 @@ type CatalogReleaseFilters struct {
 	CachedOnly        bool
 	DeferCache        bool
 	SkipSeeders       bool
+	ConfirmSeeders    bool
+}
+
+func (f CatalogReleaseFilters) SortsBySeeders() bool {
+	return slices.ContainsFunc(f.StreamPreferences.Sorting, func(r ResultSort) bool { return r.Field == "seeders" })
 }
 
 func (f CatalogReleaseFilters) Valid() bool {

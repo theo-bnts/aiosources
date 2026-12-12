@@ -286,16 +286,14 @@ func (s *Service) PrepareCatalogAvailability(
 	if len(input.Items) == 0 || len(input.Items) > 200 || input.ResponseSeconds < 0 || input.ResponseSeconds > 60 || input.File != "" || input.AllFiles {
 		return nil, model.ErrInvalid
 	}
-	if visitor != nil {
-		feature := "browse"
-		if workID == 0 {
-			feature = "search"
-		}
-		if _, err := s.PublicCatalogAccess(ctx, visitor, feature); err != nil {
-			return nil, err
-		}
+	feature := "browse"
+	if workID == 0 {
+		feature = "search"
 	}
-	config, err := s.DB.AIOConfigCached(ctx)
+	// The stream can only perform automatic checks. Explicit sorts are
+	// resolved by the release request itself.
+	filters := model.CatalogReleaseFilters{SkipSeeders: input.SkipSeeders}
+	config, err := s.catalogSearchConfig(ctx, visitor, feature, &filters)
 	if err != nil {
 		return nil, err
 	}
@@ -435,7 +433,7 @@ func (s *Service) PrepareCatalogAvailability(
 			return nil, err
 		}
 	}
-	seederAcc, err := s.catalogSeederAccess(ctx, config, visitor, rows, input.SkipSeeders)
+	seederAcc, err := s.catalogSeederAccess(ctx, config, visitor, rows, filters.SkipSeeders)
 	if err != nil {
 		clear(services)
 		clear(announces)

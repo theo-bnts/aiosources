@@ -12,19 +12,12 @@ import (
 
 func (s *Service) CatalogTorrents(ctx context.Context, opts model.ListOptions, filters model.CatalogReleaseFilters, visitor *PublicInstallation) (model.List[model.CatalogRelease], error) {
 	empty := model.List[model.CatalogRelease]{Items: []model.CatalogRelease{}, Limit: opts.Limit, Offset: opts.Offset}
-	var err error
-	if visitor != nil {
-		_, err = s.PublicSearchAccess(ctx, visitor)
-		if err != nil {
-			return empty, err
-		}
-	}
-	if !filters.Valid() || filters.StreamPreferences.Mode != "" || slices.ContainsFunc(filters.StreamPreferences.Sorting, func(r model.ResultSort) bool { return r.Field == "language" }) {
-		return empty, model.ErrInvalid
-	}
-	config, err := s.DB.AIOConfigCached(ctx)
+	config, err := s.catalogSearchConfig(ctx, visitor, "search", &filters)
 	if err != nil {
 		return empty, err
+	}
+	if filters.StreamPreferences.Mode != "" || slices.ContainsFunc(filters.StreamPreferences.Sorting, func(r model.ResultSort) bool { return r.Field == "language" }) {
+		return empty, model.ErrInvalid
 	}
 	sourceNames := s.sourceNames()
 	policy := store.CatalogTorrentPolicy{Public: visitor != nil, CachedOnly: filters.CachedOnly, CacheAfter: time.Now().Add(-time.Duration(config.CacheMinutes) * time.Minute), SourceNames: sourceNames, Services: []string{}, UncachedSources: []string{}}
@@ -64,8 +57,7 @@ func (s *Service) CatalogTorrents(ctx context.Context, opts model.ListOptions, f
 			}
 		}
 	}
-	sortingBySeeders := slices.ContainsFunc(filters.StreamPreferences.Sorting, func(r model.ResultSort) bool { return r.Field == "seeders" })
-	if sortingBySeeders {
+	if filters.SortsBySeeders() {
 		candidates, total, complete, candErr := s.DB.CatalogTorrentSeederCandidates(ctx, opts, policy, maxDirectSeederSortCandidates)
 		if candErr != nil {
 			return empty, candErr
@@ -75,7 +67,7 @@ func (s *Service) CatalogTorrents(ctx context.Context, opts model.ListOptions, f
 				empty, _, _ = newCatalogReleaseList(opts)
 				return empty, nil
 			}
-			return s.catalogReleasePageInternal(ctx, 0, Resource{Type: "torrent", Kind: "torrent", ID: Normalize(opts.Query)}, candidates, opts, visitor, sourceNames, true, filters)
+			return s.catalogReleasePage(ctx, 0, Resource{Type: "torrent", Kind: "torrent", ID: Normalize(opts.Query)}, candidates, opts, visitor, sourceNames, true, config, filters)
 		}
 		seederAcc, accErr := s.resolveSeederAccess(ctx, config, visitor, nil)
 		if accErr != nil {
@@ -93,7 +85,7 @@ func (s *Service) CatalogTorrents(ctx context.Context, opts model.ListOptions, f
 	pageOpts := opts
 	pageOpts.Limit = page.Limit
 	pageOpts.Offset = 0
-	result, err := s.catalogReleasePageWithNames(ctx, 0, Resource{Type: "torrent", Kind: "torrent", ID: Normalize(opts.Query)}, page.Items, pageOpts, visitor, sourceNames, filters)
+	result, err := s.catalogReleasePage(ctx, 0, Resource{Type: "torrent", Kind: "torrent", ID: Normalize(opts.Query)}, page.Items, pageOpts, visitor, sourceNames, false, config, filters)
 	result.Limit, result.Offset, result.Total = page.Limit, page.Offset, page.Total
 	return result, err
 }

@@ -35,6 +35,7 @@ export const applicationPages = [
   ['trending', '/browse/trending'],
   ['search', '/browse/search'],
   ['search.torrents', '/browse/search/torrents'],
+  ['search.settings', '/browse/search/settings'],
   ['stremio.statistics', '/connections/stremio/statistics'],
   ['stremio.settings', '/connections/stremio/settings'],
   ['stremio.history', '/connections/stremio/history'],

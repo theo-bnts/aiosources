@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { useBrowserPreferences } from '@/lib/browser-preferences'
+import { useAiosourceControls } from '@/lib/use-shared-queries'
+import { usePublicSearch } from '@/lib/public-search'
 import { useViewSearchParams } from '@/lib/detail-navigation'
 import type { SortRule } from '@/lib/result-preferences'
 import {
@@ -22,16 +23,21 @@ export function useCatalogSorting(
   scope: string,
   apply: (rules: SortRule[]) => void,
 ) {
-  const { automaticSeeders } = useBrowserPreferences()
+  const visitor = usePublicSearch()
+  const controls = useAiosourceControls(!visitor)
+  const loading = !visitor && controls.isPending
+  const allowed = visitor ? Boolean(visitor.info.seeders_enabled) : true
+  const automatic =
+    allowed && Boolean(visitor ? visitor.info.auto_seeders : controls.data?.config.auto_seeders)
   const [search, setSearch] = useViewSearchParams()
-  const [wasAutomatic, setWasAutomatic] = useState(automaticSeeders)
   const [approved, setApproved] = useState<string | null>(null)
   const [pending, setPending] = useState<{ rules: SortRule[]; scope: string } | null>(null)
   const active = bySeeders(sorting)
-  const skipSeeders = !automaticSeeders && !(active && approved === scope)
-  // A URL can restore a sort, but never permission to contact trackers.
-  const needsApproval = active && skipSeeders && Boolean(scope)
-  const turningOff = wasAutomatic && !automaticSeeders && active
+  // Only an explicit confirmation for this search may override the instance default.
+  const confirmed = allowed && !automatic && active && approved === scope
+  const skipSeeders = !automatic && !confirmed
+  const needsApproval = allowed && !loading && active && skipSeeders && Boolean(scope)
+  const blocked = loading || (active && !allowed) || needsApproval
 
   function removeSeederSort() {
     const next = new URLSearchParams(search)
@@ -42,19 +48,15 @@ export function useCatalogSorting(
     setSearch(next, { replace: true, preventScrollReset: true })
   }
 
-  // Turning checks off also stops an existing sort without opening a second
-  // dialog over Interface preferences.
+  // A bookmarked sort cannot restore permission or consent.
   useEffect(() => {
-    if (turningOff) removeSeederSort()
-    else setWasAutomatic(automaticSeeders)
-  }, [turningOff, automaticSeeders])
-
-  useEffect(() => {
-    if (automaticSeeders || !active || approved !== scope) setApproved(null)
-  }, [automaticSeeders, active, approved, scope])
+    if (!allowed && active) removeSeederSort()
+    if (!allowed || automatic) setPending(null)
+    if (!allowed || automatic || !active || approved !== scope) setApproved(null)
+  }, [allowed, automatic, active, approved, scope])
 
   function change(rules: SortRule[], nextScope = scope) {
-    if (nextScope && !automaticSeeders && bySeeders(rules) && approved !== nextScope) {
+    if (nextScope && !automatic && bySeeders(rules) && approved !== nextScope) {
       setPending({ rules, scope: nextScope })
     } else {
       apply(rules)
@@ -74,7 +76,7 @@ export function useCatalogSorting(
 
   const confirmation = (
     <AlertDialog
-      open={pending !== null || (needsApproval && !turningOff)}
+      open={allowed && (pending !== null || needsApproval)}
       onOpenChange={(open) => {
         if (!open) cancel()
       }}
@@ -96,5 +98,5 @@ export function useCatalogSorting(
       </AlertDialogContent>
     </AlertDialog>
   )
-  return { skipSeeders, needsApproval, change, confirmation }
+  return { allowed: allowed && !loading, skipSeeders, confirmed, blocked, change, confirmation }
 }

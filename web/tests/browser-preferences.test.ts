@@ -100,15 +100,8 @@ test('retired numeric date display falls back to browser language without changi
       refresh: 'reduced',
       timeZone: 'utc',
       dateFormat: 'browser',
-      automaticSeeders: true,
       accentColor: defaultAccentColor,
     },
   )
   assert.equal(normalizeBrowserPreferences({ dateFormat: 'english' }).dateFormat, 'english')
-})
-
-test('automatic seeder checks default to on unless explicitly disabled', () => {
-  assert.equal(normalizeBrowserPreferences({ pageSize: 25 }).automaticSeeders, true)
-  assert.equal(normalizeBrowserPreferences({ automaticSeeders: 'false' }).automaticSeeders, true)
-  assert.equal(normalizeBrowserPreferences({ automaticSeeders: false }).automaticSeeders, false)
 })

@@ -269,8 +269,23 @@ func (s *server) aioConfig(w http.ResponseWriter, r *http.Request) {
 		TMDBRequestsPerSecond:    defaults.TMDBRequestsPerSecond,
 		MatchSeconds:             defaults.MatchSeconds,
 	}
-	if !decodeJSON(w, r, &c) {
+	input := struct {
+		*model.AIOConfig
+		AutoSeeders *bool `json:"auto_seeders"`
+	}{AIOConfig: &c}
+	if !decodeJSON(w, r, &input) {
 		return
+	}
+	// Older configuration forms must not re-enable disabled tracker checks.
+	if input.AutoSeeders == nil {
+		current, err := s.options.Store.AIOConfig(r.Context())
+		if err != nil {
+			respondError(w, err)
+			return
+		}
+		c.AutoSeeders = current.AutoSeeders
+	} else {
+		c.AutoSeeders = *input.AutoSeeders
 	}
 	if err := s.options.AIOSource.SaveConfig(r.Context(), c); err != nil {
 		respondError(w, err)

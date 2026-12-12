@@ -87,9 +87,10 @@ func baselineTableState(t *testing.T, ctx context.Context, db *Store) map[string
 	for name, prefix := range state {
 		var data string
 		if err = db.pool.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(j ORDER BY j::text),'[]'::jsonb)::text FROM (SELECT to_jsonb(t)`+map[string]string{
-			"collection_state": "-'last_full_succeeded_at'",
-			"network_settings": "-'role_routing'-'user_routing'",
-			"sw_sync_state":    "-'winget_icons_indexed'-'caskflow_icons_indexed'-'winget_icons_etag'-'winget_icons_synced_at'-'caskflow_icons_etag'-'caskflow_icons_synced_at'",
+			"aio_public_access": "-'seeders_enabled'",
+			"collection_state":  "-'last_full_succeeded_at'",
+			"network_settings":  "-'role_routing'-'user_routing'",
+			"sw_sync_state":     "-'winget_icons_indexed'-'caskflow_icons_indexed'-'winget_icons_etag'-'winget_icons_synced_at'-'caskflow_icons_etag'-'caskflow_icons_synced_at'",
 		}[name]+` AS j FROM `+pgx.Identifier{applicationSchema, name}.Sanitize()+` t WHERE NOT ('`+name+`'='runtime_settings' AND to_jsonb(t)->>'section'='stremio')) items`).Scan(&data); err != nil {
 			t.Fatal(err)
 		}
@@ -116,7 +117,7 @@ INSERT INTO aiosources.secrets(name,ciphertext) VALUES('example-secret',decode('
 				t.Fatal(err)
 			}
 			access, err := db.PublicAccess(ctx)
-			if err != nil || access.Enabled || access.SearchEnabled || access.StremioEnabled || access.TorznabEnabled || access.CatalogEnabled || access.TrendingEnabled || access.UseInstanceDebrid || access.UseInstanceAnnounces {
+			if err != nil || !access.SeedersEnabled || access.Enabled || access.SearchEnabled || access.StremioEnabled || access.TorznabEnabled || access.CatalogEnabled || access.TrendingEnabled || access.UseInstanceDebrid || access.UseInstanceAnnounces {
 				t.Fatal("upgrade changed public access permissions", access, err)
 			}
 			after := baselineTableState(t, ctx, db)

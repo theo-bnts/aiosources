@@ -428,6 +428,14 @@ export function buildAppSettings(): Setting[] {
     ],
   )
   settings.push({
+    id: 'search.auto-seeders',
+    title: 'Automatically check seeders',
+    route: routes.browse.searchSettings,
+    group: 'Browse / Search / Settings / Availability checks',
+    control: 'aiosource-toggle-auto_seeders',
+    keywords: 'trackers torrents sorting recherche tri automatique',
+  })
+  settings.push({
     id: 'public.enabled',
     title: 'Enable public access',
     route: routes.administration.users,
@@ -438,6 +446,7 @@ export function buildAppSettings(): Setting[] {
   for (const [id, title, control] of [
     ['public.trending', 'Allow Trending', 'public-trending-enabled'],
     ['public.search', 'Allow Search', 'public-search-enabled'],
+    ['public.seeders', 'Allow seeder checks', 'public-seeders-enabled'],
     ['public.stremio', 'Allow Stremio connections', 'public-stremio-enabled'],
     ['public.torznab', 'Allow Torznab connections', 'public-torznab-enabled'],
     ['public.catalog', 'Allow shared catalogs', 'public-catalog-enabled'],
@@ -677,7 +686,6 @@ export function buildAppSettings(): Setting[] {
     ['refresh', 'Automatic refresh'],
     ['date-format', 'Date format'],
     ['time-zone', 'Time zone'],
-    ['automatic-seeders', 'Automatically check seeders'],
     ['accent-color', 'Accent color'],
   ] as const)
     settings.push({
@@ -688,9 +696,7 @@ export function buildAppSettings(): Setting[] {
       control: `interface-${id}`,
       public: 'interface',
       keywords:
-        id === 'automatic-seeders'
-          ? 'search trackers torrents sorting recherche tri automatique'
-          : 'browser preferences display pagination dates time refresh accent color theme background palette random navigateur affichage fuseau rafraichissement couleur fond accentuation aleatoire',
+        'browser preferences display pagination dates time refresh accent color theme background palette random navigateur affichage fuseau rafraichissement couleur fond accentuation aleatoire',
     })
 
   add(

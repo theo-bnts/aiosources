@@ -46,6 +46,7 @@ test('navigation and page tabs remain coherent on every current and legacy route
     ['Browse', 'Trending', '/browse/trending'],
     ['Browse', 'Search', '/browse/search'],
     ['Browse', 'Search', '/browse/search/torrents'],
+    ['Browse', 'Search', '/browse/search/settings'],
     ['Browse', 'Search', '/browse/search/999999'],
     ['Connections', 'Torznab', '/connections/torznab'],
     ['Connections', 'Stremio', '/connections/stremio/statistics'],

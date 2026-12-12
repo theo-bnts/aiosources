@@ -26,6 +26,7 @@ export type PublicAccess = {
   enabled: boolean
   trending_enabled: boolean
   search_enabled: boolean
+  seeders_enabled: boolean
   stremio_enabled: boolean
   torznab_enabled: boolean
   catalog_enabled: boolean
@@ -38,6 +39,7 @@ function samePublicAccess(a: PublicAccess, b: PublicAccess): boolean {
     a.enabled === b.enabled &&
     a.trending_enabled === b.trending_enabled &&
     a.search_enabled === b.search_enabled &&
+    a.seeders_enabled === b.seeders_enabled &&
     a.stremio_enabled === b.stremio_enabled &&
     a.torznab_enabled === b.torznab_enabled &&
     a.catalog_enabled === b.catalog_enabled &&
@@ -203,6 +205,10 @@ function PublicAccessEditor({
           prev.trending_enabled !== base.trending_enabled
             ? prev.trending_enabled
             : latest.trending_enabled,
+        seeders_enabled:
+          prev.seeders_enabled !== base.seeders_enabled
+            ? prev.seeders_enabled
+            : latest.seeders_enabled,
         search_enabled:
           prev.search_enabled !== base.search_enabled ? prev.search_enabled : latest.search_enabled,
         stremio_enabled:

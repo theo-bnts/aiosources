@@ -148,6 +148,7 @@ export function resolveRouteChunkKey(rawPath: string): RouteChunkKey | null {
   ) {
     return 'catalog-torrents'
   }
+  if (path === routes.browse.searchSettings) return 'aiosource'
   if (
     path === routes.browse.search ||
     path.startsWith(`${routes.browse.search}/`) ||

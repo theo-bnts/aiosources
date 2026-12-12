@@ -159,12 +159,13 @@ func (s *Service) CatalogReleases(ctx context.Context, workID int64, selection m
 
 func (s *Service) catalogReleases(ctx context.Context, workID int64, selection model.CatalogSelection, opts model.ListOptions, visitor *PublicInstallation, options ...model.CatalogReleaseFilters) (model.List[model.CatalogRelease], error) {
 	result, _, _ := newCatalogReleaseList(opts)
-	if visitor != nil {
-		var err error
-		_, err = s.PublicCatalogAccess(ctx, visitor, "browse")
-		if err != nil {
-			return result, err
-		}
+	filters := model.CatalogReleaseFilters{}
+	if len(options) > 0 {
+		filters = options[0]
+	}
+	config, err := s.catalogSearchConfig(ctx, visitor, "browse", &filters)
+	if err != nil {
+		return result, err
 	}
 	if opts.Sort != "" && opts.Sort != "recent" && opts.Sort != "size_desc" && opts.Sort != "source" {
 		return result, model.ErrInvalid
@@ -190,29 +191,39 @@ func (s *Service) catalogReleases(ctx context.Context, workID int64, selection m
 			return !hashRE.MatchString(rec.Hash) || !AllowsInstallation(visitor.Preferences, rec.Provider, "", r.Type)
 		})
 	}
-	return s.catalogReleasePage(ctx, workID, r, rows, opts, visitor, options...)
+	return s.catalogReleasePage(ctx, workID, r, rows, opts, visitor, nil, true, config, filters)
+}
+
+// Resolve permissions before reading any tracker data, including the SQL sort
+// for large torrent searches. A confirmation applies only to a seeder sort.
+func (s *Service) catalogSearchConfig(ctx context.Context, visitor *PublicInstallation, feature string, filters *model.CatalogReleaseFilters) (model.AIOConfig, error) {
+	allowed := true
+	if visitor != nil {
+		access, err := s.PublicCatalogAccess(ctx, visitor, feature)
+		if err != nil {
+			return model.AIOConfig{}, err
+		}
+		allowed = access.SeedersEnabled
+	}
+	config, err := s.DB.AIOConfigCached(ctx)
+	if err != nil {
+		return model.AIOConfig{}, err
+	}
+	if filters.ConfirmSeeders && !filters.SortsBySeeders() {
+		return model.AIOConfig{}, model.ErrInvalid
+	}
+	filters.SkipSeeders = filters.SkipSeeders || !allowed || (!config.AutoSeeders && !filters.ConfirmSeeders)
+	if !filters.Valid() {
+		return model.AIOConfig{}, model.ErrInvalid
+	}
+	return config, nil
 }
 
 // Metadata-backed and direct torrent searches share formatting, availability,
 // private-source safeguards and download actions.
-func (s *Service) catalogReleasePage(ctx context.Context, workID int64, r Resource, rows []store.CatalogRecord, opts model.ListOptions, visitor *PublicInstallation, options ...model.CatalogReleaseFilters) (model.List[model.CatalogRelease], error) {
-	return s.catalogReleasePageWithNames(ctx, workID, r, rows, opts, visitor, nil, options...)
-}
-
-func (s *Service) catalogReleasePageWithNames(ctx context.Context, workID int64, r Resource, rows []store.CatalogRecord, opts model.ListOptions, visitor *PublicInstallation, names map[string]string, options ...model.CatalogReleaseFilters) (model.List[model.CatalogRelease], error) {
-	return s.catalogReleasePageInternal(ctx, workID, r, rows, opts, visitor, names, !directCatalogResource(r), options...)
-}
-
-func (s *Service) catalogReleasePageInternal(ctx context.Context, workID int64, r Resource, rows []store.CatalogRecord, opts model.ListOptions, visitor *PublicInstallation, names map[string]string, sortInMemory bool, options ...model.CatalogReleaseFilters) (model.List[model.CatalogRelease], error) {
+func (s *Service) catalogReleasePage(ctx context.Context, workID int64, r Resource, rows []store.CatalogRecord, opts model.ListOptions, visitor *PublicInstallation, names map[string]string, sortInMemory bool, c model.AIOConfig, filters model.CatalogReleaseFilters) (model.List[model.CatalogRelease], error) {
 	result, limit, offset := newCatalogReleaseList(opts)
-	filters := model.CatalogReleaseFilters{}
-	if len(options) > 0 {
-		filters = options[0]
-	}
 	prefs := filters.StreamPreferences
-	if !filters.Valid() {
-		return result, model.ErrInvalid
-	}
 	rows = slices.DeleteFunc(rows, func(rec store.CatalogRecord) bool { return !AllowsLanguage(rec.AIORecord, prefs) })
 	if opts.ProviderID != "" {
 		providers := model.SelectionValues(opts.ProviderID)
@@ -242,10 +253,7 @@ func (s *Service) catalogReleasePageInternal(ctx context.Context, workID int64, 
 	if len(rows) == 0 {
 		return result, nil
 	}
-	c, err := s.DB.AIOConfigCached(ctx)
-	if err != nil {
-		return result, err
-	}
+	var err error
 	if prefs.ResponseSeconds > 0 {
 		c.ResponseSeconds = prefs.ResponseSeconds
 	}
@@ -270,12 +278,12 @@ func (s *Service) catalogReleasePageInternal(ctx context.Context, workID int64, 
 	defer seederAcc.close()
 
 	sortingByCached := sortInMemory && slices.ContainsFunc(rules, func(rule model.ResultSort) bool { return rule.Field == "cached" })
-	sortingBySeeders := sortInMemory && slices.ContainsFunc(rules, func(rule model.ResultSort) bool { return rule.Field == "seeders" })
+	sortingBySeeders := sortInMemory && filters.SortsBySeeders()
 	canDeferCache := filters.DeferCache && !filters.CachedOnly && !sortingByCached
 	if canDeferCache && visitor != nil {
 		canDeferCache = !visitor.Preferences.CachedOnly && allCatalogRowsAllowUncached(rows, c, announces)
 	}
-	canDeferSeeders := filters.DeferCache && !sortingBySeeders
+	canDeferSeeders := filters.DeferCache && !sortingBySeeders && !filters.ConfirmSeeders
 	allCache := !canDeferCache && (filters.CachedOnly || visitor != nil || sortingByCached)
 	allSeeders := sortingBySeeders
 	seederBudget := time.Duration(c.ResponseSeconds) * time.Second

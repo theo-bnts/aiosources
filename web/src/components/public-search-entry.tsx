@@ -30,6 +30,8 @@ export function PublicSearchEntry({ info }: { info: PublicInfo }) {
       info.credential_scope,
       info.use_instance_debrid,
       info.use_instance_announces,
+      info.seeders_enabled,
+      info.auto_seeders,
       sourceScope,
     ],
   )

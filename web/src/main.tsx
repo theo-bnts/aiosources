@@ -374,6 +374,7 @@ const router = createBrowserRouter(
         <Route element={<SearchWorkspace />}>
           <Route path={routes.browse.search} element={<CatalogSearchPage />} />
           <Route path={routes.browse.searchTorrents} element={<CatalogTorrentsPage />} />
+          <Route path={routes.browse.searchSettings} element={<AIOSourcePage section="search" />} />
         </Route>
         <Route path={`${routes.browse.search}/:id`} element={<CatalogTitlePage />} />
 

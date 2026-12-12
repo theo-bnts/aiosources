@@ -10,6 +10,8 @@ export type PublicInfo = {
   torznab_enabled?: boolean
   trending_enabled?: boolean
   search_enabled?: boolean
+  seeders_enabled?: boolean
+  auto_seeders?: boolean
   alerts_enabled?: boolean
   catalog_enabled?: boolean
   catalog_revision?: number

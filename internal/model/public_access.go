@@ -13,6 +13,7 @@ type PublicAccess struct {
 	Revision          int64 `json:"revision"`
 	Enabled           bool  `json:"enabled"`
 	TrendingEnabled   bool  `json:"trending_enabled"`
+	SeedersEnabled    bool  `json:"seeders_enabled"`
 	SearchEnabled     bool  `json:"search_enabled"`
 	StremioEnabled    bool  `json:"stremio_enabled"`
 	StremioGeneration int64 `json:"-"`
