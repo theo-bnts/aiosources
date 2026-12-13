@@ -224,11 +224,21 @@ func TestCatalogTrendingRanksCategoriesByPeriodAndRespectsPublicationRules(t *te
 	for _, opts := range []model.CatalogTrendingOptions{
 		{Period: "decade"},
 		{Period: "week", Limit: -1},
-		{Period: "week", Limit: 51},
+		{Period: "week", Limit: 101},
+		{Period: "week", Category: "invalid"},
 	} {
 		if _, err := db.CatalogTrending(ctx, opts); !errors.Is(err, model.ErrInvalid) {
 			t.Fatalf("expected ErrInvalid for %+v, got %v", opts, err)
 		}
+	}
+
+	// Verify single-category filtering and limit=100 parity.
+	videosOnly, err := db.CatalogTrending(ctx, model.CatalogTrendingOptions{Period: "year", Language: "fr", Limit: 100, Category: "videos"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(videosOnly.Categories) != 1 || videosOnly.Categories[0].ID != "videos" || len(videosOnly.Categories[0].Items) != 5 {
+		t.Fatalf("unexpected category-filtered trending: %+v", videosOnly)
 	}
 }
 
@@ -498,9 +508,14 @@ func TestCatalogTrendingUsesIndexOnlyScanOnTrendingIndex(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, `DELETE FROM aiosources.aio_match_queue WHERE provider_id='perf'`); err != nil {
 		t.Fatal(err)
 	}
+	// Two freeze passes ensure PostgreSQL 18 clears committed FK FOR KEY SHARE
+	// xmax locks on the first pass and marks the visibility map all-visible on
+	// the second so Index Only Scan cost reflects a steady-state table.
 	for _, stmt := range []string{
-		`VACUUM ANALYZE aiosources.torrents`,
-		`VACUUM ANALYZE aiosources.torrent_episode_keys`,
+		`VACUUM (FREEZE) aiosources.torrents`,
+		`VACUUM (FREEZE, ANALYZE) aiosources.torrents`,
+		`VACUUM (FREEZE) aiosources.torrent_episode_keys`,
+		`VACUUM (FREEZE, ANALYZE) aiosources.torrent_episode_keys`,
 		`ANALYZE aiosources.aio_matches`,
 		`ANALYZE aiosources.aio_works`,
 		`ANALYZE aiosources.aio_match_queue`,

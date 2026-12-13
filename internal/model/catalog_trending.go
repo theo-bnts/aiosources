@@ -1,5 +1,7 @@
 package model
 
+import "slices"
+
 // Trending periods match the rolling windows exposed in the Trending view.
 const (
 	TrendingPeriodDay     = "day"
@@ -10,7 +12,7 @@ const (
 
 	DefaultTrendingPeriod = TrendingPeriodWeek
 	DefaultTrendingLimit  = 20
-	MaxTrendingLimit      = 50
+	MaxTrendingLimit      = 100
 )
 
 var trendingPeriodDays = map[string]int{
@@ -24,6 +26,10 @@ var trendingPeriodDays = map[string]int{
 // TrendingCategories defines the canonical top-to-bottom category order.
 var TrendingCategories = []string{"videos", "games", "software", "music", "books"}
 
+func ValidTrendingCategory(id string) bool {
+	return slices.Contains(TrendingCategories, id)
+}
+
 func TrendingPeriodDays(period string) (int, bool) {
 	days, ok := trendingPeriodDays[period]
 	return days, ok
@@ -33,6 +39,7 @@ type CatalogTrendingOptions struct {
 	Period   string
 	Language string
 	Limit    int
+	Category string
 }
 
 type CatalogTrending struct {

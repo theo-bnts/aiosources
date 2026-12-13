@@ -1,33 +1,25 @@
 import { MagnifyingGlassIcon, TrendUpIcon } from '@phosphor-icons/react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
-import { params } from '@/lib/api'
+import { useBrowserPreferences } from '@/lib/browser-preferences'
 import {
   defaultTrendingPeriod,
   parseTrendingPeriod,
-  trendingCategories,
   trendingItemSubtitle,
   trendingItemSummary,
   trendingMetricLabel,
   trendingMetricTitle,
   trendingPeriodLabel,
   trendingPeriods,
-  type CatalogTrending,
   type CatalogTrendingItem,
-  type TrendingCategoryID,
   type TrendingPeriod,
 } from '@/lib/catalog-trending'
 import { useListViewState, useViewSearchParams } from '@/lib/detail-navigation'
 import { browserLanguage } from '@/lib/language-preferences'
-import {
-  catalogAPI,
-  catalogQueryKey,
-  catalogSearchPath,
-  usePublicSearch,
-} from '@/lib/public-search'
+import { catalogSearchPath, usePublicSearch } from '@/lib/public-search'
+import { useCatalogTrending } from '@/lib/use-catalog-trending'
 import { cn } from '@/lib/utils'
-import { CatalogPosterRail, type CatalogPosterCardItem } from '@/components/catalog-poster-rail'
+import { CatalogPosterRail } from '@/components/catalog-poster-rail'
 import { Empty, ErrorNotice } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -36,43 +28,21 @@ export function CatalogTrendingPage() {
   const visitor = usePublicSearch()
   const searchPath = catalogSearchPath(visitor)
   const language = browserLanguage()
+  const preferences = useBrowserPreferences()
   const [search, setSearch] = useViewSearchParams()
   const listState = useListViewState()
   const period = parseTrendingPeriod(search.get('period'))
   const periodLabel = trendingPeriodLabel(period)
 
-  const query = useQuery({
-    queryKey: catalogQueryKey(visitor, 'trending', period, language),
-    queryFn: ({ signal }) =>
-      catalogAPI<CatalogTrending>(`/catalog/trending?${params({ period, language })}`, visitor, {
-        signal,
-      }),
-    staleTime: 60_000,
-    refetchInterval: false,
-    placeholderData: keepPreviousData,
+  const trending = useCatalogTrending({
+    period,
+    language,
+    limit: preferences.pageSize,
   })
 
-  const itemsByCategory = new Map<TrendingCategoryID, CatalogPosterCardItem[]>()
-  for (const category of query.data?.categories ?? []) {
-    itemsByCategory.set(
-      category.id,
-      (category.items ?? []).map((item: CatalogTrendingItem) => ({
-        id: item.id,
-        title: item.title,
-        subtitle: trendingItemSubtitle(item),
-        cover: item.cover,
-        summary: trendingItemSummary(item),
-        metric: trendingMetricLabel(item),
-        metricTitle: trendingMetricTitle(item),
-        to: `${searchPath}/${item.id}`,
-        unavailable: item.torrents === 0,
-      })),
-    )
-  }
-
-  const visibleCategories = query.isPending
-    ? trendingCategories
-    : trendingCategories.filter((category) => (itemsByCategory.get(category.id) ?? []).length > 0)
+  const visibleSections = trending.sections.filter(
+    (section) => section.isPending || section.items.length > 0,
+  )
 
   function changePeriod(nextPeriod: TrendingPeriod) {
     const next = new URLSearchParams(search)
@@ -103,37 +73,48 @@ export function CatalogTrendingPage() {
             ))}
           </select>
         </div>
-        {query.isFetching && !query.isPending && (
+        {trending.isFetching && !trending.isPending && (
           <p role="status" className="help">
             Updating trending titles…
           </p>
         )}
       </div>
 
-      <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+      <ErrorNotice error={trending.firstError} retry={trending.retryFailed} />
 
-      {(!query.isError || Boolean(query.data)) &&
-        (visibleCategories.length > 0 ? (
-          <div
-            className={cn(
-              'min-w-0 space-y-8 transition-opacity duration-150',
-              query.isPlaceholderData && query.isFetching && 'opacity-70',
-            )}
-          >
-            {visibleCategories.map((category, index) => (
-              <CatalogPosterRail
-                key={category.id}
-                category={category}
-                items={itemsByCategory.get(category.id) ?? []}
-                loading={query.isPending}
-                loadingLabel={`Loading trending ${category.label.toLowerCase()}`}
-                eagerRow={index === 0}
-                listState={listState}
-                resetScrollKey={period}
-              />
-            ))}
-          </div>
-        ) : (
+      {visibleSections.length > 0 ? (
+        <div
+          className={cn(
+            'min-w-0 space-y-8 transition-opacity duration-150',
+            trending.isPlaceholderData && trending.isFetching && 'opacity-70',
+          )}
+        >
+          {visibleSections.map((section, index) => (
+            <CatalogPosterRail
+              key={section.id}
+              category={{ id: section.id, label: section.label, frame: section.frame }}
+              items={section.items.map((item: CatalogTrendingItem) => ({
+                id: item.id,
+                title: item.title,
+                subtitle: trendingItemSubtitle(item),
+                cover: item.cover,
+                summary: trendingItemSummary(item),
+                metric: trendingMetricLabel(item),
+                metricTitle: trendingMetricTitle(item),
+                to: `${searchPath}/${item.id}`,
+                unavailable: item.torrents === 0,
+              }))}
+              loading={section.isPending}
+              loadingLabel={`Loading trending ${section.label.toLowerCase()}`}
+              eagerRow={index === 0}
+              listState={listState}
+              resetScrollKey={`${period}:${preferences.pageSize}`}
+            />
+          ))}
+        </div>
+      ) : (
+        !trending.hasError &&
+        !trending.isPending && (
           <Empty
             icon={TrendUpIcon}
             title="No trending titles"
@@ -149,7 +130,8 @@ export function CatalogTrendingPage() {
               ) : undefined
             }
           />
-        ))}
+        )
+      )}
     </div>
   )
 }

@@ -71,12 +71,17 @@ func TestCatalogTrendingAdminPublicAndValidation(t *testing.T) {
 		}
 	}
 
-	// Validation errors.
-	for _, query := range []string{"period=invalid", "period=day&period=week", "limit=0", "limit=51", "limit=abc"} {
+	// Validation errors and single-category / high-limit support.
+	for _, query := range []string{"period=invalid", "period=day&period=week", "limit=0", "limit=101", "limit=abc", "category=unknown"} {
 		out := f.request("GET", "/api/catalog/trending?"+query, "", true, "")
 		if out.Code < 400 || out.Code >= 500 {
 			t.Fatalf("invalid trending query %q accepted with %d", query, out.Code)
 		}
+	}
+	singleCat := f.request("GET", "/api/catalog/trending?period=week&category=videos&limit=100", "", true, "")
+	var singlePayload model.CatalogTrending
+	if singleCat.Code != 200 || json.Unmarshal(singleCat.Body.Bytes(), &singlePayload) != nil || len(singlePayload.Categories) != 1 || singlePayload.Categories[0].ID != "videos" || len(singlePayload.Categories[0].Items) != 2 {
+		t.Fatalf("category/limit=100 admin trending failed: %d %s", singleCat.Code, singleCat.Body)
 	}
 
 	// Public access opt-in and credential enforcement.

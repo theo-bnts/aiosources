@@ -28,6 +28,7 @@ import { compareListNames } from '@/lib/list-view'
 import {
   IdentificationLegend,
   SourceTorrentStats,
+  useFileStatistics,
   useSourceBreakdown,
   useSourceTorrentStats,
 } from '@/components/source-torrent-stats'
@@ -69,10 +70,24 @@ export function SourceStatisticsPage() {
     [providers.data],
   )
   const counts = useSourceTorrentStats(true)
-  const { totals, segments, filesPath, colorById } = useSourceBreakdown(items, counts, 'local')
-  const hasCounts = providers.data && counts.data
-  const loadingCounts =
-    (providers.isPending || counts.isPending) && !providers.isError && !counts.isError
+  const files = useFileStatistics(true)
+  const { totals, segments, filesPath, colorById } = useSourceBreakdown(
+    items,
+    counts,
+    'local',
+    files,
+  )
+  const hasImportedCounts = Boolean(providers.data && (counts.data || files.data))
+  const hasAwaitingCounts = Boolean(providers.data && counts.data)
+  const loadingImported =
+    !providers.isError &&
+    !hasImportedCounts &&
+    (providers.isPending || files.isPending || counts.isPending)
+  const loadingAwaiting =
+    !providers.isError &&
+    !hasAwaitingCounts &&
+    !counts.isError &&
+    (providers.isPending || counts.isPending)
   const slots = overview.data ? Math.min(overview.data.settings.workers, overview.data.capacity) : 0
   // Keep existing bookmarks to advanced settings useful after separating views.
   if (new URLSearchParams(location.search).get('settings') === 'advanced')
@@ -91,7 +106,13 @@ export function SourceStatisticsPage() {
       <PageHeader title="Statistics" />
       <ErrorNotice error={providers.error} retry={() => void providers.refetch()} />
       <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />
-      <ErrorNotice error={counts.error} retry={() => void counts.refetch()} />
+      <ErrorNotice
+        error={counts.error ?? (!counts.data ? files.error : null)}
+        retry={() => {
+          if (counts.isError) void counts.refetch()
+          if (files.isError) void files.refetch()
+        }}
+      />
       <div className="grid gap-4 lg:grid-cols-2">
         <StatisticGroup
           title="Catalog"
@@ -113,14 +134,14 @@ export function SourceStatisticsPage() {
         >
           <StatisticItem
             label="Imported torrents"
-            value={hasCounts ? totals.imported : 'Not available'}
-            loadingLabel={loadingCounts ? 'Loading counts…' : undefined}
-            to={hasCounts ? filesPath : undefined}
+            value={hasImportedCounts ? totals.imported : 'Not available'}
+            loadingLabel={loadingImported ? 'Loading counts…' : undefined}
+            to={hasImportedCounts ? filesPath : undefined}
           />
           <StatisticItem
             label="Awaiting completion"
-            value={hasCounts ? totals.awaiting_import : 'Not available'}
-            loadingLabel={loadingCounts ? 'Loading counts…' : undefined}
+            value={hasAwaitingCounts ? totals.awaiting_import : 'Not available'}
+            loadingLabel={loadingAwaiting ? 'Loading counts…' : undefined}
             to={routes.sources.indexers.torrents.history}
           />
         </StatisticGroup>
@@ -258,9 +279,11 @@ export function SourceStatisticsPage() {
                   </Link>
                 </h2>
                 <SourceTorrentStats
+                  providerID={source.id}
                   source={source.name || source.id}
                   sourceColor={colorById.get(source.id)}
                   counts={counts.bySource.get(source.id)}
+                  imported={files.bySource.get(source.id)}
                   unavailable={counts.isError}
                   totals={totals}
                   activeStatus={activeCardStatus}

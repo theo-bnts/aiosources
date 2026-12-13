@@ -527,3 +527,103 @@ test('public and trusted trending use the dedicated Trending permission under Br
     await trustedContext.close()
   }
 })
+
+test('trending loads category by category, retries only failed categories, and follows Rows per page', async ({
+  page,
+}) => {
+  let releaseBooks!: () => void
+  const pendingBooks = new Promise<void>((resolve) => {
+    releaseBooks = resolve
+  })
+  let failBooks = true
+  const requests: { category: string; limit: string }[] = []
+
+  await page.route('**/api/catalog/trending**', async (route) => {
+    const url = new URL(route.request().url())
+    const category = url.searchParams.get('category') || ''
+    const limit = url.searchParams.get('limit') || ''
+    requests.push({ category, limit })
+    if (category === 'videos') {
+      return route.fulfill({
+        json: {
+          period: 'week',
+          categories: [
+            {
+              id: 'videos',
+              items: [
+                {
+                  id: 1,
+                  type: 'movie',
+                  title: 'Fast Category Film',
+                  years: [2026],
+                  torrents: 5,
+                },
+              ],
+            },
+          ],
+        },
+      })
+    }
+    if (category === 'books') {
+      await pendingBooks
+      if (failBooks) {
+        return route.fulfill({ status: 500, json: { error: 'Temporary books failure.' } })
+      }
+      return route.fulfill({
+        json: {
+          period: 'week',
+          categories: [
+            {
+              id: 'books',
+              items: [
+                {
+                  id: 2,
+                  type: 'book',
+                  title: 'Recovered Book',
+                  years: [2025],
+                  torrents: 3,
+                },
+              ],
+            },
+          ],
+        },
+      })
+    }
+    return route.fulfill({ json: { period: 'week', categories: [{ id: category, items: [] }] } })
+  })
+
+  try {
+    await page.goto('/trending')
+    await expect
+      .poll(() => requests.filter((r) => r.limit === '50').length)
+      .toBeGreaterThanOrEqual(5)
+    await expect(page.getByText('Fast Category Film', { exact: true })).toBeVisible()
+    await expect(page.getByLabel('Loading trending books', { exact: true })).toBeVisible()
+
+    releaseBooks()
+    await expect(page.getByRole('alert')).toContainText('Temporary books failure.')
+    await expect(page.getByText('Fast Category Film', { exact: true })).toBeVisible()
+
+    const beforeRetry = requests.map((r) => r.category)
+    failBooks = false
+    await page.getByRole('button', { name: 'Try again', exact: true }).click()
+    await expect(page.getByText('Recovered Book', { exact: true })).toBeVisible()
+    expect(requests.slice(beforeRetry.length).map((r) => r.category)).toEqual(['books'])
+
+    await page.getByRole('button', { name: 'Interface preferences', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Interface preferences' })
+    await dialog.getByLabel('Rows per page', { exact: true }).selectOption('25')
+    await page.keyboard.press('Escape')
+    await expect
+      .poll(() =>
+        requests
+          .filter((r) => r.limit === '25')
+          .map((r) => r.category)
+          .sort(),
+      )
+      .toEqual(['books', 'games', 'music', 'software', 'videos'])
+  } finally {
+    releaseBooks()
+    await page.unroute('**/api/catalog/trending**')
+  }
+})

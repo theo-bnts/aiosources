@@ -31,18 +31,20 @@ export function useCatalogSearch({
   year,
   language,
   includeUnavailable = false,
+  initialLimit = DEFAULT_SEARCH_RAIL_LIMIT,
 }: {
   q: string
   type: string
   year: string
   language: string
   includeUnavailable?: boolean
+  initialLimit?: number
 }) {
   const visitor = usePublicSearch()
   const enabled = q.trim().length >= 2
   const categories = catalogSearchCategories(type)
   const prefix = catalogQueryKey(visitor, 'search')
-  const scopeKey = `${prefix.join('\0')}\0${q}\0${type}\0${year}\0${language}\0${includeUnavailable}`
+  const scopeKey = `${prefix.join('\0')}\0${q}\0${type}\0${year}\0${language}\0${includeUnavailable}\0${initialLimit}`
   const [extraLimits, setExtraLimits] = useState<{ scope: string; values: Record<string, number> }>(
     {
       scope: scopeKey,
@@ -69,7 +71,7 @@ export function useCatalogSearch({
 
   const queries = useQueries({
     queries: categories.map((category) => {
-      const limit = limits[category.id] ?? DEFAULT_SEARCH_RAIL_LIMIT
+      const limit = limits[category.id] ?? initialLimit
       return {
         queryKey: [
           ...prefix,
@@ -113,7 +115,7 @@ export function useCatalogSearch({
 
   const sections: CatalogSearchSection[] = categories.map((category, index) => {
     const query = queries[index]
-    const limit = limits[category.id] ?? DEFAULT_SEARCH_RAIL_LIMIT
+    const limit = limits[category.id] ?? initialLimit
     const items = query.data?.items ?? []
     const total = query.data?.total ?? 0
     return {
@@ -131,7 +133,8 @@ export function useCatalogSearch({
         setExtraLimits((current) => {
           const baseValues = current.scope === scopeKey ? current.values : {}
           const nextLimit = nextSearchRailLimit(
-            baseValues[category.id] ?? DEFAULT_SEARCH_RAIL_LIMIT,
+            baseValues[category.id] ?? initialLimit,
+            initialLimit,
           )
           return {
             scope: scopeKey,

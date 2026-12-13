@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,7 +18,6 @@ import (
 
 const (
 	decisionCountsCacheThreshold = 100 * time.Millisecond
-	decisionCountsCacheMinRows   = 50_000
 	decisionCountsMaxSlices      = 6
 	decisionCountsMaxEpochRows   = 256
 
@@ -30,8 +32,12 @@ CROSS JOIN LATERAL (VALUES (` + aioDiagnosticStatus + `)) AS s(r)
 GROUP BY t.provider_id, w.media_type`
 )
 
-// Lowered in unit tests to exercise exported-snapshot parallel slicing on small fixtures.
-var decisionCountsParallelMinRows int64 = 100_000
+// Lowered in unit tests to exercise exported-snapshot parallel slicing and
+// incremental caching on small fixtures.
+var (
+	decisionCountsCacheMinRows    int64 = 50_000
+	decisionCountsParallelMinRows int64 = 100_000
+)
 
 type decisionCountRow struct {
 	total     int64
@@ -63,16 +69,52 @@ func (row *decisionCountRow) merge(other decisionCountRow) {
 	row.pending += other.pending
 }
 
+type decisionEpochWatermark struct {
+	count int64
+	minID int64
+	maxID int64
+	sumID int64
+}
+
 type decisionCountsSnapshot struct {
-	byProvider      map[string]decisionCountRow
-	totals          decisionCountRow
-	matchedByType   model.AIOMatchedByType
-	snapshot        string
-	computeDuration time.Duration
+	byProvider              map[string]decisionCountRow
+	matchedByTypeByProvider map[string]model.AIOMatchedByType
+	totals                  decisionCountRow
+	matchedByType           model.AIOMatchedByType
+	providerEpochs          map[string]decisionEpochWatermark
+	snapshot                string
+	computeDuration         time.Duration
 }
 
 func newDecisionCountsSnapshot() decisionCountsSnapshot {
-	return decisionCountsSnapshot{byProvider: map[string]decisionCountRow{}}
+	return decisionCountsSnapshot{
+		byProvider:              map[string]decisionCountRow{},
+		matchedByTypeByProvider: map[string]model.AIOMatchedByType{},
+		providerEpochs:          map[string]decisionEpochWatermark{},
+	}
+}
+
+func addMatchedByType(dst *model.AIOMatchedByType, mediaType string, count int64) {
+	switch mediaType {
+	case "movie", "tv":
+		dst.Videos += count
+	case "game":
+		dst.Games += count
+	case "software":
+		dst.Software += count
+	case "music":
+		dst.Music += count
+	case "book":
+		dst.Books += count
+	}
+}
+
+func mergeMatchedByType(dst *model.AIOMatchedByType, src model.AIOMatchedByType) {
+	dst.Videos += src.Videos
+	dst.Games += src.Games
+	dst.Software += src.Software
+	dst.Music += src.Music
+	dst.Books += src.Books
 }
 
 func (s *decisionCountsSnapshot) record(providerID, result, mediaType string, count int64) {
@@ -81,18 +123,10 @@ func (s *decisionCountsSnapshot) record(providerID, result, mediaType string, co
 	s.byProvider[providerID] = row
 	s.totals.add(result, count)
 	if result == "matched" {
-		switch mediaType {
-		case "movie", "tv":
-			s.matchedByType.Videos += count
-		case "game":
-			s.matchedByType.Games += count
-		case "software":
-			s.matchedByType.Software += count
-		case "music":
-			s.matchedByType.Music += count
-		case "book":
-			s.matchedByType.Books += count
-		}
+		byType := s.matchedByTypeByProvider[providerID]
+		addMatchedByType(&byType, mediaType, count)
+		s.matchedByTypeByProvider[providerID] = byType
+		addMatchedByType(&s.matchedByType, mediaType, count)
 	}
 }
 
@@ -102,12 +136,46 @@ func (s *decisionCountsSnapshot) merge(part decisionCountsSnapshot) {
 		merged.merge(row)
 		s.byProvider[providerID] = merged
 	}
+	for providerID, byType := range part.matchedByTypeByProvider {
+		merged := s.matchedByTypeByProvider[providerID]
+		mergeMatchedByType(&merged, byType)
+		s.matchedByTypeByProvider[providerID] = merged
+	}
 	s.totals.merge(part.totals)
-	s.matchedByType.Videos += part.matchedByType.Videos
-	s.matchedByType.Games += part.matchedByType.Games
-	s.matchedByType.Software += part.matchedByType.Software
-	s.matchedByType.Music += part.matchedByType.Music
-	s.matchedByType.Books += part.matchedByType.Books
+	mergeMatchedByType(&s.matchedByType, part.matchedByType)
+}
+
+func (s decisionCountsSnapshot) clone() decisionCountsSnapshot {
+	cloned := decisionCountsSnapshot{
+		byProvider:              maps.Clone(s.byProvider),
+		matchedByTypeByProvider: maps.Clone(s.matchedByTypeByProvider),
+		totals:                  s.totals,
+		matchedByType:           s.matchedByType,
+		providerEpochs:          maps.Clone(s.providerEpochs),
+		snapshot:                s.snapshot,
+		computeDuration:         s.computeDuration,
+	}
+	if cloned.byProvider == nil {
+		cloned.byProvider = map[string]decisionCountRow{}
+	}
+	if cloned.matchedByTypeByProvider == nil {
+		cloned.matchedByTypeByProvider = map[string]model.AIOMatchedByType{}
+	}
+	if cloned.providerEpochs == nil {
+		cloned.providerEpochs = map[string]decisionEpochWatermark{}
+	}
+	return cloned
+}
+
+func (s *decisionCountsSnapshot) recomputeTotals() {
+	s.totals = decisionCountRow{}
+	for _, row := range s.byProvider {
+		s.totals.merge(row)
+	}
+	s.matchedByType = model.AIOMatchedByType{}
+	for _, byType := range s.matchedByTypeByProvider {
+		mergeMatchedByType(&s.matchedByType, byType)
+	}
 }
 
 type decisionCountFlight struct {
@@ -138,32 +206,62 @@ func (s *Store) invalidateDecisionCounts() {
 	s.torznabCountMu.Unlock()
 }
 
-func readDecisionEpoch(ctx context.Context, reader rowQuerier) (string, int64, error) {
-	var count, minID, maxID, sumID int64
-	err := reader.QueryRow(ctx, `SELECT count(*)::bigint, COALESCE(min(id),0)::bigint, COALESCE(max(id),0)::bigint, COALESCE(sum(id),0)::bigint
-FROM aiosources.decision_epochs`).Scan(&count, &minID, &maxID, &sumID)
+type rowsQuerier interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
+func readDecisionEpochs(ctx context.Context, reader rowsQuerier) (map[string]decisionEpochWatermark, string, int64, error) {
+	rows, err := reader.Query(ctx, `SELECT provider_id, count(*)::bigint, min(id)::bigint, max(id)::bigint, sum(id)::bigint
+FROM aiosources.decision_epochs
+GROUP BY provider_id
+ORDER BY provider_id`)
 	if err != nil {
-		return "", 0, err
+		return nil, "", 0, err
 	}
-	return fmt.Sprintf("epoch:%d:%d:%d:%d", count, minID, maxID, sumID), count, nil
+	defer rows.Close()
+	epochs := map[string]decisionEpochWatermark{}
+	var b strings.Builder
+	b.WriteString("epochs:")
+	var totalRows int64
+	for rows.Next() {
+		var providerID string
+		var w decisionEpochWatermark
+		if err := rows.Scan(&providerID, &w.count, &w.minID, &w.maxID, &w.sumID); err != nil {
+			return nil, "", 0, err
+		}
+		epochs[providerID] = w
+		totalRows += w.count
+		fmt.Fprintf(&b, "%s=%d:%d:%d:%d;", providerID, w.count, w.minID, w.maxID, w.sumID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, "", 0, err
+	}
+	return epochs, b.String(), totalRows, nil
 }
 
-// Reuse a cached aggregate while the lock-free decision_epochs watermark on the
-// 4 decision tables (torrents, aio_matches, aio_match_queue, aio_works revisions/types)
-// matches the snapshot. Unrelated writes elsewhere never invalidate this check.
-func sameDecisionEpoch(ctx context.Context, reader rowQuerier, epoch string) bool {
-	current, _, err := readDecisionEpoch(ctx, reader)
-	return epoch != "" && err == nil && current == epoch
+// Reuse a cached aggregate while every per-provider and global decision_epochs
+// watermark matches the cached snapshot. Unrelated writes elsewhere never invalidate.
+func sameDecisionEpochs(ctx context.Context, reader rowsQuerier, expected map[string]decisionEpochWatermark) bool {
+	if len(expected) == 0 {
+		return false
+	}
+	current, _, _, err := readDecisionEpochs(ctx, reader)
+	return err == nil && maps.Equal(current, expected)
 }
 
-func (s *Store) cachedDecisionCounts(ctx context.Context, reader rowQuerier) (decisionCountsSnapshot, bool) {
+func (s *Store) cachedDecisionCounts(ctx context.Context, reader rowsQuerier) (decisionCountsSnapshot, bool) {
 	s.decisionMu.Lock()
 	cached := s.decisionCache
 	s.decisionMu.Unlock()
-	if cached == nil || !cached.cacheable() || !sameDecisionEpoch(ctx, reader, cached.snapshot) {
+	if cached == nil || !cached.cacheable() || !sameDecisionEpochs(ctx, reader, cached.providerEpochs) {
 		return decisionCountsSnapshot{}, false
 	}
 	return *cached, true
+}
+
+func (s *Store) hasFreshDecisionCounts(ctx context.Context) bool {
+	_, ok := s.cachedDecisionCounts(ctx, s.pool)
+	return ok
 }
 
 func (snap decisionCountsSnapshot) cacheable() bool {
@@ -282,25 +380,31 @@ func beginRepeatableDecisionTx(ctx context.Context, pool *pgxpool.Pool, snapshot
 	return tx, nil
 }
 
-func decisionCountSlices(totalTorrents int64, maxConns int) int {
-	if totalTorrents < decisionCountsParallelMinRows || maxConns < 4 {
+func decisionCountSlices(scopeTorrents int64, maxConns int) int {
+	if scopeTorrents < decisionCountsParallelMinRows || maxConns < 4 {
 		return 1
 	}
-	slices := maxConns / 2
-	if slices > decisionCountsMaxSlices {
-		slices = decisionCountsMaxSlices
+	slicesCount := maxConns / 2
+	if slicesCount > decisionCountsMaxSlices {
+		slicesCount = decisionCountsMaxSlices
 	}
-	if slices < 2 {
+	if slicesCount < 2 {
 		return 1
 	}
-	return slices
+	return slicesCount
 }
 
-func decisionSliceBounds(ctx context.Context, tx pgx.Tx, slices int, totalTorrents int64) ([]decisionKeyBound, error) {
-	pct := math.Min(100.0, math.Max(0.05, 100.0*5000.0/float64(max(totalTorrents, 1))))
+func decisionSliceBounds(ctx context.Context, tx pgx.Tx, slicesCount int, scopeTorrents int64, providers []string) ([]decisionKeyBound, error) {
+	pct := math.Min(100.0, math.Max(0.05, 100.0*5000.0/float64(max(scopeTorrents, 1))))
+	args := []any{slicesCount}
+	where := ""
+	if len(providers) > 0 {
+		args = append(args, providers)
+		where = ` WHERE provider_id=ANY($2::text[])`
+	}
 	query := fmt.Sprintf(`WITH sample AS (
  SELECT provider_id, source_id
- FROM aiosources.torrents TABLESAMPLE SYSTEM (%.4f)
+ FROM aiosources.torrents TABLESAMPLE SYSTEM (%.4f)%s
 ), ordered AS (
  SELECT provider_id, source_id,
   ntile($1) OVER (ORDER BY provider_id, source_id) AS bucket
@@ -309,13 +413,13 @@ func decisionSliceBounds(ctx context.Context, tx pgx.Tx, slices int, totalTorren
 SELECT DISTINCT ON (bucket) provider_id, source_id
 FROM ordered
 WHERE bucket < $1
-ORDER BY bucket, provider_id DESC, source_id DESC`, pct)
-	rows, err := tx.Query(ctx, query, slices)
+ORDER BY bucket, provider_id DESC, source_id DESC`, pct, where)
+	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
 		return nil, databaseError("sample identification decision ranges", err)
 	}
 	defer rows.Close()
-	bounds := make([]decisionKeyBound, 0, slices-1)
+	bounds := make([]decisionKeyBound, 0, slicesCount-1)
 	for rows.Next() {
 		var b decisionKeyBound
 		if err := rows.Scan(&b.providerID, &b.sourceID); err != nil {
@@ -331,28 +435,43 @@ ORDER BY bucket, provider_id DESC, source_id DESC`, pct)
 	return bounds, nil
 }
 
-// Push the identical half-open (provider_id, source_id) bounds into t, m, and q
-// subqueries rather than the LEFT JOIN ON clauses so PostgreSQL keeps an index
-// Merge Left Join per slice instead of falling back to nested loops.
-func decisionSliceQuery(lower, upper *decisionKeyBound) (string, []any) {
-	var cond, tcond string
-	args := make([]any, 0, 4)
+// Push identical provider and half-open (provider_id, source_id) bounds into t,
+// m, and q so PostgreSQL keeps an index Merge Left Join per range instead of
+// falling back to nested loops or scanning unchanged providers.
+func decisionRangeQuery(providers []string, lower, upper *decisionKeyBound) (string, []any) {
+	if len(providers) == 0 && lower == nil && upper == nil {
+		return decisionCountsQuery, nil
+	}
+	var tConds, subConds []string
+	args := make([]any, 0, 5)
+	if len(providers) > 0 {
+		args = append(args, providers)
+		pArg := fmt.Sprintf("$%d::text[]", len(args))
+		tConds = append(tConds, `t.provider_id=ANY(`+pArg+`)`)
+		subConds = append(subConds, `provider_id=ANY(`+pArg+`)`)
+	}
 	if lower != nil {
 		args = append(args, lower.providerID, lower.sourceID)
-		cond = fmt.Sprintf(`(provider_id,source_id)>=($%d::text,$%d::text)`, len(args)-1, len(args))
-		tcond = fmt.Sprintf(`(t.provider_id,t.source_id)>=($%d::text,$%d::text)`, len(args)-1, len(args))
+		lPair := fmt.Sprintf(`($%d::text,$%d::text)`, len(args)-1, len(args))
+		tConds = append(tConds, `(t.provider_id,t.source_id)>=`+lPair)
+		subConds = append(subConds, `(provider_id,source_id)>=`+lPair)
 	}
 	if upper != nil {
 		args = append(args, upper.providerID, upper.sourceID)
-		part := fmt.Sprintf(`(provider_id,source_id)<($%d::text,$%d::text)`, len(args)-1, len(args))
-		tpart := fmt.Sprintf(`(t.provider_id,t.source_id)<($%d::text,$%d::text)`, len(args)-1, len(args))
-		if cond != "" {
-			cond += " AND " + part
-			tcond += " AND " + tpart
-		} else {
-			cond = part
-			tcond = tpart
-		}
+		uPair := fmt.Sprintf(`($%d::text,$%d::text)`, len(args)-1, len(args))
+		tConds = append(tConds, `(t.provider_id,t.source_id)<`+uPair)
+		subConds = append(subConds, `(provider_id,source_id)<`+uPair)
+	}
+	matchesJoin := ` LEFT JOIN aiosources.aio_matches m USING(provider_id,source_id)`
+	queueJoin := ` LEFT JOIN aiosources.aio_match_queue q USING(provider_id,source_id)`
+	if len(subConds) > 0 {
+		subWhere := ` WHERE ` + strings.Join(subConds, " AND ")
+		matchesJoin = ` LEFT JOIN (SELECT provider_id,source_id,fingerprint,work_id,revision,status FROM aiosources.aio_matches` + subWhere + `) m USING(provider_id,source_id)`
+		queueJoin = ` LEFT JOIN (SELECT provider_id,source_id FROM aiosources.aio_match_queue` + subWhere + `) q USING(provider_id,source_id)`
+	}
+	tWhere := ""
+	if len(tConds) > 0 {
+		tWhere = ` WHERE ` + strings.Join(tConds, " AND ")
 	}
 	sql := `SELECT t.provider_id,
  COALESCE(w.media_type,''),
@@ -360,12 +479,9 @@ func decisionSliceQuery(lower, upper *decisionKeyBound) (string, []any) {
  count(*) FILTER (WHERE s.r='matched'),
  count(*) FILTER (WHERE s.r='ambiguous'),
  count(*) FILTER (WHERE s.r='unmatched')
-FROM aiosources.torrents t
-LEFT JOIN (SELECT provider_id,source_id,fingerprint,work_id,revision,status FROM aiosources.aio_matches WHERE ` + cond + `) m USING(provider_id,source_id)
-LEFT JOIN (SELECT provider_id,source_id FROM aiosources.aio_match_queue WHERE ` + cond + `) q USING(provider_id,source_id)
+FROM aiosources.torrents t` + matchesJoin + queueJoin + `
 LEFT JOIN aiosources.aio_works w ON w.id=m.work_id
-CROSS JOIN LATERAL (VALUES (` + aioDiagnosticStatus + `)) AS s(r)
-WHERE ` + tcond + `
+CROSS JOIN LATERAL (VALUES (` + aioDiagnosticStatus + `)) AS s(r)` + tWhere + `
 GROUP BY t.provider_id, w.media_type`
 	return sql, args
 }
@@ -412,9 +528,158 @@ func (s *Store) pruneDecisionEpochsIfNeeded(ctx context.Context, pool *pgxpool.P
 	if epochCount <= decisionCountsMaxEpochRows {
 		return
 	}
-	_, _ = pool.Exec(ctx, `DELETE FROM aiosources.decision_epochs
-WHERE txid < pg_snapshot_xmin(pg_current_snapshot())
- AND id < (SELECT max(id) FROM aiosources.decision_epochs)`)
+	_, _ = pool.Exec(ctx, `DELETE FROM aiosources.decision_epochs d
+WHERE d.txid < pg_snapshot_xmin(pg_current_snapshot())
+ AND d.id < (SELECT max(m.id) FROM aiosources.decision_epochs m WHERE m.provider_id = d.provider_id)`)
+}
+
+func readImportedCountsByProvider(ctx context.Context, tx pgx.Tx) (map[string]int64, int64, error) {
+	rows, err := tx.Query(ctx, `SELECT provider_id, imported FROM aiosources.source_torrent_counts WHERE imported > 0`)
+	if err != nil {
+		return nil, 0, databaseError("count published torrents for decisions", err)
+	}
+	defer rows.Close()
+	byProvider := map[string]int64{}
+	var total int64
+	for rows.Next() {
+		var pid string
+		var imported int64
+		if err := rows.Scan(&pid, &imported); err != nil {
+			return nil, 0, databaseError("read published torrent counts for decisions", err)
+		}
+		byProvider[pid] = imported
+		total += imported
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, databaseError("count published torrents for decisions", err)
+	}
+	return byProvider, total, nil
+}
+
+func dirtyDecisionProviders(epochs, prevEpochs map[string]decisionEpochWatermark, prevProviders map[string]decisionCountRow) []string {
+	seen := make(map[string]struct{}, len(epochs)+len(prevEpochs)+len(prevProviders))
+	for pid := range epochs {
+		if pid != "" {
+			seen[pid] = struct{}{}
+		}
+	}
+	for pid := range prevEpochs {
+		if pid != "" {
+			seen[pid] = struct{}{}
+		}
+	}
+	for pid := range prevProviders {
+		if pid != "" {
+			seen[pid] = struct{}{}
+		}
+	}
+	var dirty []string
+	for pid := range seen {
+		curW, curOK := epochs[pid]
+		prevW, prevOK := prevEpochs[pid]
+		if curOK != prevOK || (curOK && curW != prevW) {
+			dirty = append(dirty, pid)
+		}
+	}
+	slices.Sort(dirty)
+	return dirty
+}
+
+func (s *Store) scanDecisionScope(ctx context.Context, pool *pgxpool.Pool, tx pgx.Tx, providers []string, scopeTorrents int64) (decisionCountsSnapshot, error) {
+	snap := newDecisionCountsSnapshot()
+	slicesCount := decisionCountSlices(scopeTorrents, int(pool.Config().MaxConns))
+	var bounds []decisionKeyBound
+	if slicesCount >= 2 {
+		var snapshotID string
+		if err := tx.QueryRow(ctx, `SELECT pg_export_snapshot()`).Scan(&snapshotID); err != nil {
+			return decisionCountsSnapshot{}, databaseError("export decision counts snapshot", err)
+		}
+		var err error
+		bounds, err = decisionSliceBounds(ctx, tx, slicesCount, scopeTorrents, providers)
+		if err != nil {
+			return decisionCountsSnapshot{}, err
+		}
+		if len(bounds) > 0 {
+			k := len(bounds) + 1
+			parts := make([]decisionCountsSnapshot, k)
+			errs := make([]error, k)
+			sliceCtx, sliceCancel := context.WithCancel(ctx)
+			defer sliceCancel()
+
+			var wg sync.WaitGroup
+			for i := 1; i < k; i++ {
+				idx := i
+				l := bounds[idx-1]
+				lower := &l
+				var upper *decisionKeyBound
+				if idx < len(bounds) {
+					u := bounds[idx]
+					upper = &u
+				}
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					workerTx, err := beginRepeatableDecisionTx(sliceCtx, pool, snapshotID, "decision counts slice")
+					if err != nil {
+						errs[idx] = err
+						sliceCancel()
+						return
+					}
+					defer rollback(workerTx)
+					sql, args := decisionRangeQuery(providers, lower, upper)
+					part, err := scanDecisionRows(sliceCtx, workerTx, sql, args...)
+					if err != nil {
+						errs[idx] = err
+						sliceCancel()
+						return
+					}
+					if err := workerTx.Commit(sliceCtx); err != nil {
+						errs[idx] = databaseError("finish decision counts slice", err)
+						sliceCancel()
+						return
+					}
+					parts[idx] = part
+				}()
+			}
+
+			// Coordinator computes slice 0 on its own snapshot-exporting transaction
+			// and waits for all workers before committing so the exported snapshot stays valid.
+			sql0, args0 := decisionRangeQuery(providers, nil, &bounds[0])
+			part0, err0 := scanDecisionRows(sliceCtx, tx, sql0, args0...)
+			if err0 != nil {
+				errs[0] = err0
+				sliceCancel()
+			} else {
+				parts[0] = part0
+			}
+			wg.Wait()
+
+			if err := ctx.Err(); err != nil {
+				return decisionCountsSnapshot{}, err
+			}
+			var firstErr error
+			for _, err := range errs {
+				if err != nil && (firstErr == nil || errors.Is(firstErr, context.Canceled)) {
+					firstErr = err
+				}
+			}
+			if firstErr != nil {
+				return decisionCountsSnapshot{}, firstErr
+			}
+			for _, part := range parts {
+				snap.merge(part)
+			}
+			return snap, nil
+		}
+	}
+
+	sql, args := decisionRangeQuery(providers, nil, nil)
+	part, err := scanDecisionRows(ctx, tx, sql, args...)
+	if err != nil {
+		return decisionCountsSnapshot{}, err
+	}
+	snap.merge(part)
+	return snap, nil
 }
 
 func (s *Store) computeDecisionCounts(ctx context.Context) (decisionCountsSnapshot, error) {
@@ -422,116 +687,89 @@ func (s *Store) computeDecisionCounts(ctx context.Context) (decisionCountsSnapsh
 	pool := s.workerPool()
 	s.pruneDecisionEpochsIfNeeded(ctx, pool)
 
+	s.decisionMu.Lock()
+	gen := s.decisionGen
+	var prev *decisionCountsSnapshot
+	if s.decisionCache != nil && len(s.decisionCache.providerEpochs) > 0 {
+		cloned := s.decisionCache.clone()
+		prev = &cloned
+	}
+	s.decisionMu.Unlock()
+
 	tx, err := beginRepeatableDecisionTx(ctx, pool, "", "decision counts")
 	if err != nil {
 		return decisionCountsSnapshot{}, err
 	}
 	defer rollback(tx)
 
-	epoch, epochCount, err := readDecisionEpoch(ctx, tx)
+	s.decisionMu.Lock()
+	if s.decisionGen != gen {
+		prev = nil
+	}
+	s.decisionMu.Unlock()
+
+	epochs, fp, epochCount, err := readDecisionEpochs(ctx, tx)
 	if err != nil {
 		return decisionCountsSnapshot{}, databaseError("read decision epoch", err)
 	}
 
-	var totalTorrents int64
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(imported),0)::bigint FROM aiosources.source_torrent_counts`).Scan(&totalTorrents); err != nil {
-		return decisionCountsSnapshot{}, databaseError("count published torrents for decisions", err)
+	importedByProvider, totalTorrents, err := readImportedCountsByProvider(ctx, tx)
+	if err != nil {
+		return decisionCountsSnapshot{}, err
 	}
 
-	snap := newDecisionCountsSnapshot()
-	snap.snapshot = epoch
-
-	slices := decisionCountSlices(totalTorrents, int(pool.Config().MaxConns))
-	var bounds []decisionKeyBound
-	var snapshotID string
-	if slices >= 2 {
-		if err := tx.QueryRow(ctx, `SELECT pg_export_snapshot()`).Scan(&snapshotID); err != nil {
-			return decisionCountsSnapshot{}, databaseError("export decision counts snapshot", err)
+	var dirty []string
+	incremental := false
+	if prev != nil && epochs[""] == prev.providerEpochs[""] {
+		dirty = dirtyDecisionProviders(epochs, prev.providerEpochs, prev.byProvider)
+		var dirtyTorrents int64
+		for _, pid := range dirty {
+			dirtyTorrents += importedByProvider[pid]
 		}
-		bounds, err = decisionSliceBounds(ctx, tx, slices, totalTorrents)
-		if err != nil {
-			return decisionCountsSnapshot{}, err
+		if len(dirty) == 0 || dirtyTorrents == 0 || dirtyTorrents*100 < totalTorrents*60 {
+			incremental = true
 		}
 	}
 
-	if len(bounds) == 0 {
-		part, err := scanDecisionRows(ctx, tx, decisionCountsQuery)
-		if err != nil {
-			return decisionCountsSnapshot{}, err
+	var snap decisionCountsSnapshot
+	if incremental {
+		snap = prev.clone()
+		snap.snapshot = fp
+		snap.providerEpochs = epochs
+		for _, pid := range dirty {
+			delete(snap.byProvider, pid)
+			delete(snap.matchedByTypeByProvider, pid)
 		}
-		snap.merge(part)
-	} else {
-		k := len(bounds) + 1
-		parts := make([]decisionCountsSnapshot, k)
-		errs := make([]error, k)
-		sliceCtx, sliceCancel := context.WithCancel(ctx)
-		defer sliceCancel()
-
-		var wg sync.WaitGroup
-		for i := 1; i < k; i++ {
-			idx := i
-			var lower, upper *decisionKeyBound
-			l := bounds[idx-1]
-			lower = &l
-			if idx < len(bounds) {
-				u := bounds[idx]
-				upper = &u
+		var scanProviders []string
+		var scanTorrents int64
+		for _, pid := range dirty {
+			if imported := importedByProvider[pid]; imported > 0 {
+				scanProviders = append(scanProviders, pid)
+				scanTorrents += imported
 			}
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				workerTx, err := beginRepeatableDecisionTx(sliceCtx, pool, snapshotID, "decision counts slice")
-				if err != nil {
-					errs[idx] = err
-					sliceCancel()
-					return
-				}
-				defer rollback(workerTx)
-				sql, args := decisionSliceQuery(lower, upper)
-				part, err := scanDecisionRows(sliceCtx, workerTx, sql, args...)
-				if err != nil {
-					errs[idx] = err
-					sliceCancel()
-					return
-				}
-				if err := workerTx.Commit(sliceCtx); err != nil {
-					errs[idx] = databaseError("finish decision counts slice", err)
-					sliceCancel()
-					return
-				}
-				parts[idx] = part
-			}()
 		}
-
-		// Coordinator computes slice 0 on its own snapshot-exporting transaction
-		// and waits for all workers before committing so the exported snapshot stays valid.
-		sql0, args0 := decisionSliceQuery(nil, &bounds[0])
-		part0, err0 := scanDecisionRows(sliceCtx, tx, sql0, args0...)
-		if err0 != nil {
-			errs[0] = err0
-			sliceCancel()
-		} else {
-			parts[0] = part0
-		}
-		wg.Wait()
-
-		if err := ctx.Err(); err != nil {
-			return decisionCountsSnapshot{}, err
-		}
-		var firstErr error
-		for _, err := range errs {
+		if len(scanProviders) > 0 {
+			scanned, err := s.scanDecisionScope(ctx, pool, tx, scanProviders, scanTorrents)
 			if err != nil {
-				if firstErr == nil || errors.Is(firstErr, context.Canceled) {
-					firstErr = err
-				}
+				return decisionCountsSnapshot{}, err
+			}
+			for pid, row := range scanned.byProvider {
+				snap.byProvider[pid] = row
+			}
+			for pid, byType := range scanned.matchedByTypeByProvider {
+				snap.matchedByTypeByProvider[pid] = byType
 			}
 		}
-		if firstErr != nil {
-			return decisionCountsSnapshot{}, firstErr
+		snap.recomputeTotals()
+	} else {
+		scanned, err := s.scanDecisionScope(ctx, pool, tx, nil, totalTorrents)
+		if err != nil {
+			return decisionCountsSnapshot{}, err
 		}
-		for _, part := range parts {
-			snap.merge(part)
-		}
+		snap = scanned
+		snap.snapshot = fp
+		snap.providerEpochs = epochs
+		snap.recomputeTotals()
 	}
 
 	if err := tx.Commit(ctx); err != nil {

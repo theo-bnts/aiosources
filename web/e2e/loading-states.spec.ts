@@ -45,14 +45,23 @@ test('source and remote statistics distinguish pending counts from unavailable c
     ).status(),
   ).toBe(200)
 
-  // A remote-only instance must also finish loading native source totals.
+  // A remote-only instance must also finish loading native source totals, with
+  // imported counts resolving ahead of identification breakdown.
   for (const path of ['/providers', '/remotes']) {
-    let release!: () => void
-    const pending = new Promise<void>((resolve) => {
-      release = resolve
+    let releaseFiles!: () => void
+    const pendingFiles = new Promise<void>((resolve) => {
+      releaseFiles = resolve
+    })
+    let releaseStats!: () => void
+    const pendingStats = new Promise<void>((resolve) => {
+      releaseStats = resolve
+    })
+    await page.route('**/api/files/statistics', async (route) => {
+      await pendingFiles
+      await route.continue()
     })
     await page.route('**/api/source-torrent-stats', async (route) => {
-      await pending
+      await pendingStats
       await route.continue()
     })
     try {
@@ -61,12 +70,18 @@ test('source and remote statistics distinguish pending counts from unavailable c
       await expect(totals.getByRole('status', { name: 'Loading counts…' })).toHaveCount(2)
       await expect(page.locator('main').getByText('Not available', { exact: true })).toHaveCount(0)
       await expect(totals.locator('dd[aria-busy="true"]')).toHaveCount(2)
-      release()
+      releaseFiles()
+      await expect(totals.locator('dd').first()).toHaveText('0')
+      await expect(totals.locator('dd[aria-busy="true"]')).toHaveCount(1)
+      await expect(totals.getByRole('status', { name: 'Loading counts…' })).toHaveCount(1)
+      releaseStats()
       await expect(totals.getByRole('status', { name: 'Loading counts…' })).toHaveCount(0)
       await expect(totals.locator('dd').first()).toHaveText('0')
       await expect(totals.locator('dd').nth(1)).toHaveText('0')
     } finally {
-      release()
+      releaseFiles()
+      releaseStats()
+      await page.unroute('**/api/files/statistics')
       await page.unroute('**/api/source-torrent-stats')
     }
   }
@@ -92,6 +107,13 @@ test('a failed statistic becomes unavailable instead of loading indefinitely', a
   const pending = new Promise<void>((resolve) => {
     release = resolve
   })
+  await page.route('**/api/files/statistics', (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'Temporary file count failure' }),
+    }),
+  )
   await page.route('**/api/source-torrent-stats', async (route) => {
     await pending
     await route.fulfill({
@@ -111,6 +133,7 @@ test('a failed statistic becomes unavailable instead of loading indefinitely', a
     await expect(page.locator('main dl').nth(1).locator('dd').first()).toHaveText('0')
   } finally {
     release()
+    await page.unroute('**/api/files/statistics')
     await page.unroute('**/api/source-torrent-stats')
   }
 })

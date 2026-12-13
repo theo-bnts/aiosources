@@ -15,6 +15,27 @@ import type { SourceTorrentOverview, SourceTorrentStats as TorrentStats } from '
 import { ChartTooltip, LegendDot, SegmentedBar, TooltipMetric } from '@/components/charts'
 import { Spinner } from '@/components/ui/spinner'
 
+export type FileStats = {
+  imported: number
+  items: { id: string; name: string; remote: boolean; imported: number }[]
+}
+
+export function useFileStatistics(enabled: boolean) {
+  const query = useQuery({
+    queryKey: ['source-torrent-stats', 'files'],
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: ({ signal }) => api<FileStats>('/files/statistics', { signal }),
+    enabled,
+    refetchInterval: enabled ? COLLECTION_REFRESH_INTERVAL : false,
+  })
+  const bySource = useMemo(
+    () => new Map(query.data?.items?.map((item) => [item.id, item.imported])),
+    [query.data],
+  )
+  return { ...query, bySource, importedTotal: query.data?.imported }
+}
+
 export function useSourceTorrentStats(enabled: boolean) {
   const query = useQuery({
     queryKey: ['source-torrent-stats'],
@@ -37,6 +58,7 @@ export function useSourceBreakdown(
   items: readonly { id: string; name: string }[],
   { bySource, totals: globalTotals }: ReturnType<typeof useSourceTorrentStats>,
   scope: 'local' | 'remote',
+  fileCounts?: ReturnType<typeof useFileStatistics>,
 ) {
   const navigate = useNavigate()
   return useMemo(() => {
@@ -44,17 +66,18 @@ export function useSourceBreakdown(
     const providers: string[] = []
     const entries = items.map(({ id, name }) => {
       const counts = bySource.get(id)
-      const value = counts?.imported ?? 0
+      const value = counts?.imported ?? fileCounts?.bySource.get(id) ?? 0
       if (value > 0) providers.push(id)
       totals.imported += value
       totals.awaiting_import += counts?.pending_import?.torrents ?? 0
       return { id, label: name || id, value }
     })
     const otherLabel = scope === 'local' ? 'Other sources' : 'Other catalogs'
+    const categoryIds = bySource.size > 0 ? bySource.keys() : fileCounts?.bySource.keys()
     const { segments, colorById } = groupTopSegments(entries, {
       maxItems: 7,
       otherLabel,
-      categoryIds: bySource.keys(),
+      categoryIds,
     })
     const detail = `of ${number(totals.imported)} ${scope} torrents`
     const openSource = (provider: string) => () =>
@@ -62,7 +85,9 @@ export function useSourceBreakdown(
     // Search accepts at most 100 provider filters. The individual segments
     // still link to their files when the whole selection is too large.
     let filesPath: string | undefined
-    if (totals.imported === globalTotals?.imported) filesPath = filesExplorerPath
+    const globalImported = globalTotals?.imported ?? fileCounts?.importedTotal
+    if (globalImported !== undefined && totals.imported === globalImported)
+      filesPath = filesExplorerPath
     else if (providers.length > 0 && providers.length <= 100)
       filesPath = `${filesExplorerPath}?${torrentFilterParams({ providers })}`
     return {
@@ -84,7 +109,15 @@ export function useSourceBreakdown(
         })),
       })),
     }
-  }, [items, bySource, scope, navigate, globalTotals])
+  }, [
+    items,
+    bySource,
+    fileCounts?.bySource,
+    fileCounts?.importedTotal,
+    scope,
+    navigate,
+    globalTotals,
+  ])
 }
 
 export function IdentificationLegend({
@@ -131,18 +164,22 @@ export function IdentificationLegend({
 }
 
 export function SourceTorrentStats({
+  providerID,
   source,
   sourceColor,
   counts,
+  imported,
   unavailable,
   totals,
   remote = false,
   activeStatus: sharedActiveStatus,
   onActiveStatusChange,
 }: {
+  providerID: string
   source: string
   sourceColor: string | undefined
   counts?: TorrentStats
+  imported?: number
   unavailable: boolean
   totals?: SourceTorrentOverview['totals']
   remote?: boolean
@@ -154,7 +191,9 @@ export function SourceTorrentStats({
   const listState = useListViewState()
   const [localActiveStatus, setLocalActiveStatus] = useState<string | null>(null)
   const [activePending, setActivePending] = useState<string | null>(null)
-  if (!counts)
+
+  const displayImported = counts?.imported ?? imported
+  if (displayImported === undefined)
     return unavailable ? (
       <p className="notice notice-error notice-compact" role="alert">
         Counts unavailable
@@ -174,22 +213,22 @@ export function SourceTorrentStats({
     <TooltipMetric
       color={sourceColor}
       label={source}
-      value={number(counts.imported)}
-      share={percentage(counts.imported, totals!.imported)}
+      value={number(displayImported)}
+      share={percentage(displayImported, totals!.imported)}
       detail={`of ${number(totals!.imported)} imported torrents`}
     />
   ) : undefined
 
-  const pending = counts.pending_import
+  const pending = counts?.pending_import
   const hasAwaitingShare = Boolean(pending && totals && totals.awaiting_import > 0)
 
   const importedLink = (
     <Link
       className="data-link stat-value"
-      to={`${filesExplorerPath}?${params({ provider: counts.provider_id })}`}
-      aria-label={`View ${number(counts.imported)} imported torrents from ${source}`}
+      to={`${filesExplorerPath}?${params({ provider: counts?.provider_id ?? providerID })}`}
+      aria-label={`View ${number(displayImported)} imported torrents from ${source}`}
     >
-      {number(counts.imported)}
+      {number(displayImported)}
     </Link>
   )
 
@@ -203,7 +242,7 @@ export function SourceTorrentStats({
         ) : (
           importedLink
         )}
-        {counts.storage && (
+        {counts?.storage && (
           <Link
             to={`${routes.administration.storage.statistics}#source-storage`}
             className="data-link text-xs text-muted-foreground"
@@ -213,30 +252,47 @@ export function SourceTorrentStats({
           </Link>
         )}
       </div>
-      {counts.imported > 0 && (
-        <SegmentedBar
-          tooltipSide="bottom"
-          label={`Identification breakdown for ${source}`}
-          total={counts.imported}
-          activeId={activeStatus}
-          onActiveChange={handleStatusChange}
-          segments={identificationStatuses.map((status) => ({
-            id: status,
-            label: identificationResults[status].label,
-            value: counts[status],
-            color: identificationColors[status],
-            detail: `of ${number(counts.imported)} imported`,
-            onClick: () =>
-              navigate(
-                `${identificationResultsPath}?${params({ match_status: status, match_provider: counts.provider_id })}`,
-              ),
-          }))}
-        />
-      )}
-      {unavailable && (
-        <p role="status" className="notice notice-warning notice-compact">
-          Last available counts.
-        </p>
+      {!counts ? (
+        unavailable ? (
+          <p className="notice notice-error notice-compact" role="alert">
+            Identification counts unavailable
+          </p>
+        ) : (
+          displayImported > 0 && (
+            <Spinner
+              label={`Loading identification breakdown for ${source}`}
+              className="text-muted-foreground"
+            />
+          )
+        )
+      ) : (
+        <>
+          {counts.imported > 0 && (
+            <SegmentedBar
+              tooltipSide="bottom"
+              label={`Identification breakdown for ${source}`}
+              total={counts.imported}
+              activeId={activeStatus}
+              onActiveChange={handleStatusChange}
+              segments={identificationStatuses.map((status) => ({
+                id: status,
+                label: identificationResults[status].label,
+                value: counts[status],
+                color: identificationColors[status],
+                detail: `of ${number(counts.imported)} imported`,
+                onClick: () =>
+                  navigate(
+                    `${identificationResultsPath}?${params({ match_status: status, match_provider: counts.provider_id })}`,
+                  ),
+              }))}
+            />
+          )}
+          {unavailable && (
+            <p role="status" className="notice notice-warning notice-compact">
+              Last available counts.
+            </p>
+          )}
+        </>
       )}
       {pending && (
         <div className="space-y-2 border-t pt-3 text-xs text-muted-foreground">

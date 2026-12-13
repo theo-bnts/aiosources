@@ -55,4 +55,8 @@ UPDATE aiosources.aio_works SET years='{}' WHERE media_type='book'`); err != nil
 	if !reflect.DeepEqual(want, got) {
 		t.Fatal("edition lookup optimization changed title, cover, date or redirect resolution")
 	}
+	gotLateral := read(`SELECT w.id,be.local_title,be.cover,` + bookEditionWorkYears + ` FROM aiosources.aio_works w` + bookEditionLateral("'fr'") + ` ORDER BY w.id`)
+	if !reflect.DeepEqual(want, gotLateral) {
+		t.Fatalf("single-LATERAL edition projection diverged: got %v, want %v", gotLateral, want)
+	}
 }

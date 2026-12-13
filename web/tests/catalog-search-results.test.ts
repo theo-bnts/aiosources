@@ -13,6 +13,8 @@ import {
 import {
   catalogCardSubtitle,
   catalogCardSummary,
+  catalogMetricLabel,
+  catalogMetricTitle,
   catalogMusicTypeLabel,
   catalogSubtypeLabel,
   defaultCatalogCardRatio,
@@ -146,11 +148,29 @@ test('catalogSearchCategories matches Trending category order and frames while p
   assert.deepEqual(catalogSearchCategories('unknown'), [
     { id: 'catalog', label: 'Catalog', frame: 'portrait', type: 'unknown' },
   ])
-  assert.equal(DEFAULT_SEARCH_RAIL_LIMIT, 24)
-  assert.equal(nextSearchRailLimit(24), 48)
-  assert.equal(nextSearchRailLimit(48), 96)
-  assert.equal(nextSearchRailLimit(96), 150)
-  assert.equal(nextSearchRailLimit(150), MAX_SEARCH_RAIL_LIMIT)
+  assert.equal(DEFAULT_SEARCH_RAIL_LIMIT, 50)
+  assert.equal(nextSearchRailLimit(25, 25), 50)
+  assert.equal(nextSearchRailLimit(50, 50), 100)
+  assert.equal(nextSearchRailLimit(50), 100)
+  assert.equal(nextSearchRailLimit(100, 100), MAX_SEARCH_RAIL_LIMIT)
+  assert.equal(nextSearchRailLimit(175, 50), MAX_SEARCH_RAIL_LIMIT)
+  assert.equal(catalogMetricLabel({ type: 'movie', torrents: 5 }), '5 torrents')
+  assert.equal(
+    catalogMetricLabel({ type: 'tv', torrents: 12, episodes: 4, torrents_per_episode: 3 }),
+    '3 torrents/episode',
+  )
+  assert.equal(
+    catalogMetricTitle({ type: 'tv', torrents: 12, episodes: 4, torrents_per_episode: 3 }),
+    '12 torrents · 4 episodes (3 torrents/episode)',
+  )
+  assert.equal(
+    catalogMetricLabel({ type: 'tv', torrents: 6, seasons: 3, torrents_per_season: 2 }),
+    '2 torrents/season',
+  )
+  assert.equal(
+    catalogMetricTitle({ type: 'tv', torrents: 6, seasons: 3, torrents_per_season: 2 }),
+    '6 torrents · 3 seasons (2 torrents/season)',
+  )
   assert.equal(catalogSubtypeLabel({ type: 'movie' }), 'Movie')
   assert.equal(catalogSubtypeLabel({ type: 'tv' }), 'Series')
   assert.equal(catalogSubtypeLabel({ type: 'music', music_type: 'album' }), 'Album')
