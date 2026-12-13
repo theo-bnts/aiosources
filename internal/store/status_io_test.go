@@ -36,7 +36,7 @@ ANALYZE aiosources.torrents; ANALYZE aiosources.aio_matches; ANALYZE aiosources.
 	}
 	defer conn.Exec(ctx, `RESET work_mem`)
 	var plan []byte
-	if err = conn.QueryRow(ctx, `EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) `+aioStatusQuery).Scan(&plan); err != nil {
+	if err = conn.QueryRow(ctx, `EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) `+decisionCountsQuery).Scan(&plan); err != nil {
 		t.Fatal(err)
 	}
 	var roots []struct{ Plan map[string]any }

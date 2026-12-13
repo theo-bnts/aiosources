@@ -8,3 +8,11 @@ condition = "AND"
 paths = ['''^internal/aiosource/games_test\.go$''']
 regexTarget = "secret"
 regexes = ['''^igdb\.matching\.v[12]$''']
+
+[[allowlists]]
+description = "Fixed test value for the local mock Torznab server."
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^web/e2e/torznab-capabilities\.spec\.ts$''']
+regexTarget = "secret"
+regexes = ['''^torznab-e2e-secret-key$''']

@@ -234,7 +234,11 @@ FROM aiosources.aio_state CROSS JOIN video_counts`).Scan(targets...)
 }
 func (s *Store) ResetAIOMapping(ctx context.Context) error {
 	_, err := s.workerPool().Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE;DELETE FROM aiosources.aio_release_groups;DELETE FROM aiosources.aio_release_correspondence_queue;DELETE FROM aiosources.aio_matches;DELETE FROM aiosources.aio_match_queue;INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.torrents;UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1,last_match=NULL`)
-	return databaseError("reset correspondence", err)
+	if err != nil {
+		return databaseError("reset correspondence", err)
+	}
+	s.invalidateDecisionCounts()
+	return nil
 }
 func (s *Store) ResetAIOMetadata(ctx context.Context) error {
 	return s.resetInformation(ctx, "metadata")

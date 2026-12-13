@@ -72,16 +72,12 @@ func (s *server) sharingPublicURL() string {
 // Private app connections follow the explicitly configured origin, including
 // HTTP on a trusted internal network. Never infer it from forwarded headers.
 func (s *server) connectionOrigin() string {
-	origin, err := url.Parse(s.options.PublicURL)
-	if err != nil || (origin.Scheme != "https" && origin.Scheme != "http") || origin.Host == "" || origin.Hostname() == "" || origin.User != nil || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" || (origin.Path != "" && origin.Path != "/") {
-		return ""
-	}
-	return origin.Scheme + "://" + origin.Host
+	return configuredOrigin(s.options.PublicURL)
 }
 
 func (s *server) shareURL(share *model.Share) {
 	if share.Format == "stremio" {
-		share.URL = strings.TrimSuffix(s.options.PublicURL, "/") + "/stremio/s1." + url.PathEscape(share.ID)
+		share.URL = s.connectionOrigin() + "/stremio/s1." + url.PathEscape(share.ID)
 		return
 	}
 	if share.Format == "torznab" {
@@ -143,9 +139,8 @@ func (s *server) listShares(w http.ResponseWriter, r *http.Request) {
 		s.shareURL(&items[index])
 	}
 	publicURL := s.sharingPublicURL()
-	if shareRequestFormat(r) == "stremio" {
-		publicURL = s.options.PublicURL
-	} else if shareRequestFormat(r) == "torznab" {
+	switch shareRequestFormat(r) {
+	case "stremio", "torznab":
 		publicURL = s.connectionOrigin()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "fields": store.CatalogFields(), "sources": sources, "public_url": publicURL})

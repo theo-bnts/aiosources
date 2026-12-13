@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -227,5 +228,39 @@ func TestAutomaticRecoveryRequiresTechnicalInterruptionAndFreeLease(t *testing.T
 				t.Fatalf("unsafe recovery: %+v %v", recovered, err)
 			}
 		})
+	}
+}
+
+func TestManualAndScheduledCollectionsCaptureTheSameSettings(t *testing.T) {
+	ctx, _, db := scheduleDatabase(t)
+	source := routineSource(t, "")
+	start := time.Now().UTC()
+	if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+		t.Fatal(err)
+	}
+	_, scheduled, err := db.AttemptSchedule(ctx, source, start.Add(time.Minute), nil)
+	if err != nil || scheduled == nil {
+		t.Fatal("schedule was not admitted", err)
+	}
+
+	// Admission determines the trigger, regardless of the caller's input.
+	config := source.Provider
+	config.ID = "manual-source"
+	manual, err := db.EnqueueRun(ctx, model.Run{
+		ProviderID: config.ID, Config: config, Mode: source.Plan.Mode,
+		MaxPages: config.Schedule.MaxPages, Trigger: model.TriggerScheduled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manual.Trigger != model.TriggerManual || scheduled.Trigger != model.TriggerScheduled ||
+		!manual.InitialFull || !scheduled.InitialFull || manual.Mode != model.ModeFull || scheduled.Mode != manual.Mode {
+		t.Fatalf("unexpected triggers or initial selection: manual=%s/%s scheduled=%s/%s", manual.Trigger, manual.Mode, scheduled.Trigger, scheduled.Mode)
+	}
+	if manual.ProviderName != config.Name || scheduled.ProviderName != config.Name ||
+		manual.MaxPages != scheduled.MaxPages || manual.Config.RequestTimeout != scheduled.Config.RequestTimeout ||
+		manual.EffectivePolicy() != scheduled.EffectivePolicy() || manual.StorageMode != scheduled.StorageMode ||
+		!reflect.DeepEqual(manual.StorageOptions, scheduled.StorageOptions) {
+		t.Fatal("manual and scheduled collections captured different defaults")
 	}
 }

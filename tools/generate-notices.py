@@ -97,7 +97,7 @@ def section(title, dependencies):
 
 
 def main():
-    certificate = "Alpine ca-certificates-bundle 20260909-r0"
+    certificate = "Alpine ca-certificates-bundle 20261020-r0"
     builders = [
         line.split()[2]
         for line in (ROOT / "Dockerfile").read_text().splitlines()

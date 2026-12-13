@@ -3,10 +3,27 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 from database import Database, private_json
 
 
 class PrivateWorkspace(unittest.TestCase):
+    def test_prepare_installs_trigrams_before_restore_and_vacuums_before_measurements(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dump = root / "synthetic.dump"
+            dump.write_bytes(b"synthetic archive")
+            db = Database.__new__(Database)
+            db.root, db.data, db.command = root, root / "pg", Mock()
+            with patch("database.shutil.disk_usage", return_value=Mock(free=16 * 1024**3)):
+                db.prepare(dump)
+            commands = db.command.call_args_list
+            self.assertEqual([call.args[0][0] for call in commands], ["createdb", "psql", "pg_restore", "psql"])
+            self.assertIn("CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public", commands[1].args[0])
+            self.assertIn("VACUUM (ANALYZE)", commands[-1].args[0])
+            for call in commands[1:]:
+                self.assertEqual(call.kwargs["name"], "performance_snapshot")
+
     def test_private_writes_are_atomic_and_preserve_previous_data_on_error(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "baseline.json"

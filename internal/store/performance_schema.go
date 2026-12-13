@@ -86,3 +86,50 @@ BEGIN
 END;
 $$;
 `
+
+// Keep both inputs in the same order as the match queue. PostgreSQL can
+// compare fingerprints and revisions from the indexes without sorting the
+// entire catalog or reading the payload of each torrent. Reuse the match
+// primary key so each identification write maintains just one such index.
+const decisionLookupSchema = `
+CREATE INDEX IF NOT EXISTS torrents_decision_lookup
+ ON aiosources.torrents(provider_id,source_id) INCLUDE (fields_fingerprint);
+ALTER TABLE aiosources.aio_matches
+ DROP CONSTRAINT aio_matches_pkey,
+ ADD CONSTRAINT aio_matches_pkey PRIMARY KEY (provider_id,source_id) INCLUDE (fingerprint,status,work_id,revision);
+`
+
+// Feed counts need the hash to evaluate the visitor's cache policy. Keep it
+// in the existing partial index so counting never requires the JSON payload.
+// The search document is unchanged. For ordinary UTF-8 titles it already
+// meets the byte limit, avoiding a conversion and a PL/pgSQL subtransaction.
+const catalogReadSchema = `
+DROP INDEX IF EXISTS aiosources.torrents_torznab_recent;
+CREATE INDEX torrents_torznab_recent ON aiosources.torrents (COALESCE(search_published_at, first_seen_at) DESC, provider_id, source_id)
+ INCLUDE (fields_fingerprint,search_info_hash)
+ WHERE length(search_info_hash)=40 AND jsonb_typeof(fields->'title')='string' AND fields->>'title'<>''
+ AND (search_size IS NULL OR search_size BETWEEN 0 AND 9223372036854775807);
+
+CREATE OR REPLACE FUNCTION aiosources.torrent_search_text(provider text, source text, fields jsonb) RETURNS text
+ LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE AS $$
+DECLARE
+ document text;
+ encoded bytea;
+BEGIN
+ document := left(provider,128) || ' ' || left(source,4096) || ' ' ||
+  left(COALESCE(fields->>'info_hash',''),64) || ' ' ||
+  CASE WHEN jsonb_typeof(fields->'title')='string' THEN left(fields->>'title',131072) ELSE '' END;
+ IF octet_length(document)<=131072 AND getdatabaseencoding()='UTF8' THEN
+  RETURN document;
+ END IF;
+ encoded := substring(convert_to(document,'UTF8') FROM 1 FOR 131072);
+ LOOP
+  BEGIN
+   RETURN convert_from(encoded,'UTF8');
+  EXCEPTION WHEN character_not_in_repertoire THEN
+   encoded := substring(encoded FROM 1 FOR octet_length(encoded)-1);
+  END;
+ END LOOP;
+END;
+$$;
+`

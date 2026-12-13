@@ -3,10 +3,12 @@ package store
 import (
 	"encoding/json"
 	"errors"
-	"github.com/theo-bnts/aiosources/internal/model"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 func TestIdentificationDiagnosticsExcludeStaleDecisionsAndProtectFields(t *testing.T) {
@@ -71,6 +73,25 @@ DELETE FROM aiosources.aio_match_queue WHERE source_id<>'queued'`); err != nil {
 	filtered, err := db.ListAIOMatchDiagnostics(ctx, model.ListOptions{ProviderID: "two", Status: "pending", Query: "%_"})
 	if err != nil || filtered.Total != 1 || filtered.Items[0].ProviderID != "two" {
 		t.Fatalf("literal provider search: %+v %v", filtered, err)
+	}
+	// Searching must apply the same freshness rules before counting and
+	// paging, including when a page spans several selected statuses.
+	for _, selection := range []string{"matched", "ambiguous", "unmatched", "pending", "matched,pending"} {
+		statuses := model.SelectionValues(selection)
+		var expected []model.AIOMatchDiagnostic
+		for _, item := range all.Items {
+			if item.ProviderID == "one" && slices.Contains(statuses, item.Status) {
+				expected = append(expected, item)
+			}
+		}
+		for offset := 0; offset < len(expected)+2; offset += 2 {
+			options := model.ListOptions{ProviderID: "one", Query: "Release", Status: selection, Limit: 2, Offset: offset}
+			got, err := db.ListAIOMatchDiagnostics(ctx, options)
+			wantPage := expected[min(offset, len(expected)):min(offset+2, len(expected))]
+			if err != nil || got.Total != int64(len(expected)) || !reflect.DeepEqual(got.Items, wantPage) {
+				t.Fatalf("search %s offset %d: %+v, want %+v of %d, err %v", selection, offset, got, wantPage, len(expected), err)
+			}
+		}
 	}
 	combined, err := db.ListAIOMatchDiagnostics(ctx, model.ListOptions{ProviderID: "one,two", Status: "matched,pending", Limit: 100})
 	if err != nil || combined.Total != 7 || len(combined.Items) != 7 {

@@ -105,3 +105,19 @@ INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,rev
 		t.Fatal(err)
 	}
 }
+
+func TestTorznabCountKeysKeepDifferentSelectionsSeparate(t *testing.T) {
+	key := func(categories []int, providers ...string) string {
+		return unfilteredTorznabCountKey(model.TorznabQuery{Categories: categories}, model.SearchFilters{Providers: providers}, "all", nil, nil, TorznabVisibility{})
+	}
+	if key(nil) == key([]int{}) || key(nil, "a,b") == key(nil, "a", "b") {
+		t.Fatal("distinct feed filters share the same count")
+	}
+	capped := model.TorznabQuery{ResultPreferences: model.ResultPreferences{MaxResults: 100}}
+	if key(nil) == unfilteredTorznabCountKey(capped, model.SearchFilters{}, "all", nil, nil, TorznabVisibility{}) {
+		t.Fatal("a capped count could hide results from an unlimited feed")
+	}
+	if key([]int{2000, 5000}, "a", "b") != key([]int{5000, 2000}, "b", "a") {
+		t.Fatal("equivalent selections failed to share counts")
+	}
+}

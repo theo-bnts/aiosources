@@ -14,11 +14,11 @@
     "source": "https://github.com/theKashey/react-remove-scroll-bar/blob/8ca9ba5ea52de03308fe8ced94f7b159a44d28ff/LICENSE",
     "sha256": "a79aae0c0f21990d9d963bb3c5a79cdcea9a46f8523ba55c58d7fe776b6ebc84"
   },
-  "Alpine ca-certificates-bundle 20260909-r0": {
+  "Alpine ca-certificates-bundle 20261020-r0": {
     "file": "ca-certificates.txt",
-    "source": "https://gitlab.alpinelinux.org/alpine/ca-certificates/-/archive/20260909/ca-certificates-20260909.tar.bz2",
-    "sha256": "a9dcc67ae9c92071171494bd971486517e30a51c3084f4c80bbd42300feb5b74",
-    "builder": "golang:1.26.9-alpine@sha256:3082400e369fa24d5fc60bca20edab3f6d604e0c5a690ec66b295eff4dd87ade",
+    "source": "https://gitlab.alpinelinux.org/alpine/ca-certificates/-/archive/20261020/ca-certificates-20261020.tar.bz2",
+    "sha256": "6d8f09735553cc7263501a8203238d36dda6d7d4bfae9164658cdbfc66a0f61a",
+    "builder": "golang:1.26.12-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd",
     "license_source": "https://www.mozilla.org/media/MPL/2.0/index.815ca599c9df.txt"
   }
 }
