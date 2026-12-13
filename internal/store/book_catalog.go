@@ -32,6 +32,27 @@ func bookEditionLocalizedCover(locale string) string {
  SELECT cover FROM editions ORDER BY COALESCE(languages && ` + bookLanguageSQL(locale) + `,false) DESC,COALESCE(languages && ARRAY['en'],false) DESC,id LIMIT 1) END`
 }
 
+// Resolve openlibrary aliases and scan ol_editions once per book work for
+// localized title, cover, and fallback year instead of running 4 separate
+// lateral subqueries per displayed book row.
+func bookEditionLateral(locale string) string {
+	lang := bookLanguageSQL(locale)
+	return ` LEFT JOIN LATERAL (
+ WITH editions AS MATERIALIZED (
+  SELECT e.id,e.title,e.cover,e.languages,e.year
+  FROM aiosources.ol_editions e
+  WHERE w.media_type='book' AND e.work_keys && ARRAY(SELECT unnest(aiosources.ol_aliases(w.openlibrary_id)))
+ )
+ SELECT
+  (SELECT title FROM editions WHERE languages && ` + lang + ` ORDER BY id LIMIT 1) AS local_title,
+  (SELECT title FROM editions WHERE languages && ARRAY['en'] ORDER BY id LIMIT 1) AS en_title,
+  (SELECT cover FROM editions WHERE cover>0 ORDER BY COALESCE(languages && ` + lang + `,false) DESC,COALESCE(languages && ARRAY['en'],false) DESC,id LIMIT 1) AS cover,
+  CASE WHEN cardinality(w.years)=0 THEN (SELECT min(year) FROM editions WHERE year>0) END AS first_year
+) be ON w.media_type='book'`
+}
+
+const bookEditionWorkYears = `CASE WHEN w.media_type='book' AND cardinality(w.years)=0 THEN CASE WHEN be.first_year IS NOT NULL THEN ARRAY[be.first_year] ELSE '{}'::int[] END ELSE w.years END`
+
 // Start with the edition's small set of work identifiers, then follow the same
 // eight-key, cycle-safe redirect paths as ol_aliases in the opposite direction.
 // Keeping intermediate keys preserves editions while a redirect is being

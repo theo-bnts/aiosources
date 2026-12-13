@@ -102,15 +102,21 @@ func catalogTrendingInput(w http.ResponseWriter, r *http.Request) (model.Catalog
 	if raw := query.Get("limit"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed < 1 || parsed > model.MaxTrendingLimit {
-			writeError(w, http.StatusUnprocessableEntity, "Choose a trending limit between 1 and 50.")
+			writeError(w, http.StatusUnprocessableEntity, "Choose a trending limit between 1 and 100.")
 			return model.CatalogTrendingOptions{}, false
 		}
 		limit = parsed
+	}
+	category := query.Get("category")
+	if category != "" && !model.ValidTrendingCategory(category) {
+		writeError(w, http.StatusUnprocessableEntity, "Choose a supported trending category: videos, games, software, music or books.")
+		return model.CatalogTrendingOptions{}, false
 	}
 	return model.CatalogTrendingOptions{
 		Period:   period,
 		Language: catalogLanguage(r),
 		Limit:    limit,
+		Category: category,
 	}, true
 }
 

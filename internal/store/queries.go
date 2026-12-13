@@ -218,7 +218,12 @@ func (s *Store) ListTorrents(ctx context.Context, opts model.ListOptions) (model
 		}
 		return result, nil
 	}
-	if err := tx.QueryRow(ctx, "SELECT count(*)"+filter, filterArgs...).Scan(&result.Total); err != nil {
+	if isSimpleTorrentFilter(opts) {
+		result.Total, err = countSimpleTorrents(ctx, tx, opts.Providers)
+		if err != nil {
+			return result, err
+		}
+	} else if err := tx.QueryRow(ctx, "SELECT count(*)"+filter, filterArgs...).Scan(&result.Total); err != nil {
 		return result, databaseError("count torrents", err)
 	}
 	if result.Total <= int64(opts.Offset) {

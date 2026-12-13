@@ -7,7 +7,7 @@ import { catalogMediaTypes } from './connection-options.ts'
 import type { CatalogTitle } from './catalog-search-types.ts'
 import type { Page } from './types.ts'
 
-export const DEFAULT_SEARCH_RAIL_LIMIT = 24
+export const DEFAULT_SEARCH_RAIL_LIMIT = 50
 export const MAX_SEARCH_RAIL_LIMIT = 200
 
 export type CatalogSearchCategoryRequest = {
@@ -17,11 +17,10 @@ export type CatalogSearchCategoryRequest = {
   type: string
 }
 
-export function nextSearchRailLimit(current: number): number {
-  if (current < 48) return 48
-  if (current < 96) return 96
-  if (current < 150) return 150
-  return MAX_SEARCH_RAIL_LIMIT
+export function nextSearchRailLimit(current: number, step = DEFAULT_SEARCH_RAIL_LIMIT): number {
+  const safeCurrent = Number.isFinite(current) && current > 0 ? current : 0
+  const safeStep = Number.isFinite(step) && step > 0 ? step : DEFAULT_SEARCH_RAIL_LIMIT
+  return Math.min(MAX_SEARCH_RAIL_LIMIT, safeCurrent + safeStep)
 }
 
 export function catalogSearchCategories(type: string): CatalogSearchCategoryRequest[] {

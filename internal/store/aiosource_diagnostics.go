@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -67,6 +69,12 @@ func (s *Store) ListAIOMatchDiagnostics(ctx context.Context, opts model.ListOpti
 	}) {
 		return result, model.ErrInvalid
 	}
+	simpleTorrentFilter := isSimpleTorrentFilter(opts)
+	if simpleTorrentFilter && opts.Status != "" && opts.Status != "ambiguous" && !s.hasFreshDecisionCounts(ctx) {
+		if _, err = s.decisionCounts(ctx); err != nil {
+			return result, err
+		}
+	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return result, databaseError("begin identification diagnostics", err)
@@ -80,8 +88,23 @@ func (s *Store) ListAIOMatchDiagnostics(ctx context.Context, opts model.ListOpti
 	}
 	sourceFilter, _, args, _ := torrentSearchSQL(opts)
 	selectedKeys := `SELECT provider_id,source_id,fields_fingerprint` + sourceFilter
-	if opts.Status == "pending" || (opts.Status != "" && opts.Query != "") {
-		err = filteredDecisionPage(ctx, tx, selectedKeys, args, opts, &result)
+	cachedTotal := int64(-1)
+	if simpleTorrentFilter {
+		if opts.Status == "" {
+			cachedTotal, err = countSimpleTorrents(ctx, tx, opts.Providers)
+			if err != nil {
+				return result, err
+			}
+		} else if snap, ok := s.cachedDecisionCounts(ctx, tx); ok {
+			cachedTotal = decisionCountForStatus(snap, opts.Providers, opts.Status)
+		}
+	}
+	if opts.Status == "pending" || (opts.Status != "" && (opts.Query != "" || (simpleTorrentFilter && cachedTotal >= 0 && strings.Contains(opts.Status, ",")))) {
+		if simpleTorrentFilter && cachedTotal >= 0 {
+			err = simpleFilteredDecisionPage(ctx, tx, opts, cachedTotal, &result)
+		} else {
+			err = filteredDecisionPage(ctx, tx, selectedKeys, args, opts, &result)
+		}
 		if err != nil {
 			return result, err
 		}
@@ -97,13 +120,6 @@ m.reason, w.imdb_id, m.updated_at FROM selected t` + aioDiagnosticJoins + `)`
 	listSQL := projection + ` SELECT ` + diagnosticColumns + ` FROM diagnostics` + filter + `
 ORDER BY provider_id,source_id` + fmt.Sprintf(` LIMIT $%d OFFSET $%d`, len(countArgs)+1, len(countArgs)+2)
 	listArgs := append(append([]any{}, countArgs...), opts.Limit, opts.Offset)
-	simpleTorrentFilter := opts.Query == "" && opts.Category == "" && opts.InfoHash == "" && opts.MinSize == "" && opts.MaxSize == "" && opts.PublishedAfter == "" && opts.PublishedBefore == ""
-	cachedTotal := int64(-1)
-	if simpleTorrentFilter {
-		if snap, ok := s.cachedDecisionCounts(ctx, tx); ok {
-			cachedTotal = decisionCountForStatus(snap, opts.Providers, opts.Status)
-		}
-	}
 	if opts.Status == "ambiguous" || opts.Status == "unmatched" {
 		if simpleTorrentFilter {
 			// Drive directly from aio_matches_diagnostic_status in (provider_id, source_id)
@@ -247,4 +263,60 @@ FROM diagnostics ORDER BY provider_id,source_id`
 		}
 	}
 	return nil
+}
+
+func simpleFilteredDecisionPage(ctx context.Context, tx pgx.Tx, opts model.ListOptions, total int64, result *model.List[model.AIOMatchDiagnostic]) error {
+	result.Total = total
+	if total <= int64(opts.Offset) {
+		return nil
+	}
+	var conds []string
+	var pageArgs []any
+	if len(opts.Providers) > 0 {
+		pageArgs = append(pageArgs, opts.Providers)
+		conds = append(conds, `t.provider_id=ANY($`+strconv.Itoa(len(pageArgs))+`::text[])`)
+	}
+	var pageSQL string
+	if opts.Status == "pending" {
+		conds = append(conds, `(`+aioDiagnosticStatus+`)='pending'`)
+		pageArgs = append(pageArgs, opts.Limit, opts.Offset)
+		pageSQL = `WITH page AS MATERIALIZED (
+ SELECT t.provider_id,t.source_id
+ FROM aiosources.torrents t` + aioDiagnosticJoins + `
+ WHERE ` + strings.Join(conds, " AND ") + `
+ ORDER BY t.provider_id,t.source_id LIMIT $` + strconv.Itoa(len(pageArgs)-1) + ` OFFSET $` + strconv.Itoa(len(pageArgs)) + `
+)
+SELECT t.occurrence_id,t.provider_id,t.source_id,COALESCE(t.fields->>'title',''),
+ 'pending','awaiting identification','',NULL::timestamptz
+FROM page JOIN aiosources.torrents t USING(provider_id,source_id)
+ORDER BY t.provider_id,t.source_id`
+	} else {
+		pageArgs = append(pageArgs, opts.Status)
+		conds = append(conds, `(`+aioDiagnosticStatus+`)=ANY(string_to_array($`+strconv.Itoa(len(pageArgs))+`,','))`)
+		pageArgs = append(pageArgs, opts.Limit, opts.Offset)
+		pageSQL = `WITH page AS MATERIALIZED (
+ SELECT t.provider_id,t.source_id
+ FROM aiosources.torrents t` + aioDiagnosticJoins + `
+ WHERE ` + strings.Join(conds, " AND ") + `
+ ORDER BY t.provider_id,t.source_id LIMIT $` + strconv.Itoa(len(pageArgs)-1) + ` OFFSET $` + strconv.Itoa(len(pageArgs)) + `
+), diagnostics AS (
+ SELECT t.occurrence_id,t.provider_id,t.source_id,COALESCE(t.fields->>'title','') AS title,
+  ` + aioDiagnosticStatus + ` AS status,m.reason,w.imdb_id,m.updated_at
+ FROM page JOIN aiosources.torrents t USING(provider_id,source_id)` + aioDiagnosticJoins + `
+)
+SELECT ` + diagnosticColumns + ` FROM diagnostics ORDER BY provider_id,source_id`
+	}
+	rows, err := tx.Query(ctx, pageSQL, pageArgs...)
+	if err != nil {
+		return databaseError("list identification diagnostics", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item model.AIOMatchDiagnostic
+		if err = rows.Scan(&item.OccurrenceID, &item.ProviderID, &item.SourceID, &item.Title, &item.Status, &item.Reason, &item.IMDb, &item.UpdatedAt); err != nil {
+			return databaseError("read identification diagnostic", err)
+		}
+		result.Items = append(result.Items, item)
+	}
+	return databaseError("list identification diagnostics", rows.Err())
 }

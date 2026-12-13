@@ -29,6 +29,10 @@ export type CatalogTitle = {
   tmdb: string
   imdb: string
   releases: number
+  episodes?: number
+  season_count?: number
+  torrents_per_episode?: number
+  torrents_per_season?: number
   providers: string[]
   seasons: number[] | null
   selection: CatalogSelection
