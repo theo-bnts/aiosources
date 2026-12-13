@@ -456,7 +456,7 @@ func TestTMDBRateConfigurationIsBoundedAndLegacyRequestsStillWork(t *testing.T) 
 
 func TestIdentificationIntervalValidationAndLightweightControls(t *testing.T) {
 	f, _, conn := addonAPI(t)
-	for _, path := range []string{"/api/aiosource/controls", "/api/aiosource/information"} {
+	for _, path := range []string{"/api/aiosource/controls", "/api/aiosource/information", "/api/aiosource/information/schedule", "/api/aiosource/information/videos"} {
 		if response := f.request("GET", path, "", false, ""); response.Code != 401 {
 			t.Fatal("status projection lacks authentication", path, response.Code)
 		}
@@ -513,9 +513,13 @@ INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','o
 	if json.Unmarshal(a["status"], &fullCounts) != nil || json.Unmarshal(info["status"], &infoCounts) != nil {
 		t.Fatal("invalid information counters")
 	}
-	// Only the information page requests the breakdown of the shared video total.
+	videos := f.request("GET", "/api/aiosource/information/videos", "", true, "")
+	var videoCounts map[string]json.RawMessage
+	if videos.Code != 200 || json.Unmarshal(videos.Body.Bytes(), &videoCounts) != nil || len(videoCounts) != 2 {
+		t.Fatal("invalid video breakdown", videos.Code)
+	}
 	for key, want := range map[string]string{"movies": "1", "series": "0"} {
-		if string(infoCounts[key]) != want || fullCounts[key] != nil || flags[key] != nil {
+		if string(videoCounts[key]) != want || string(infoCounts[key]) != want || fullCounts[key] != nil || flags[key] != nil {
 			t.Fatal("unexpected video breakdown in status projections", key)
 		}
 		delete(infoCounts, key)
@@ -537,6 +541,57 @@ INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','o
 	for _, key := range []string{"updates", "next_update"} {
 		if string(infoAutomation[key]) != string(fullAutomation[key]) {
 			t.Fatal("information automation changed", key)
+		}
+	}
+	schedule := f.request("GET", "/api/aiosource/information/schedule", "", true, "")
+	var videoSchedule, checkpoints map[string]json.RawMessage
+	if schedule.Code != 200 || json.Unmarshal(schedule.Body.Bytes(), &videoSchedule) != nil ||
+		json.Unmarshal(videoSchedule["status"], &checkpoints) != nil || checkpoints["video_works"] != nil ||
+		videoSchedule["books"] != nil || string(videoSchedule["next_update"]) != string(infoAutomation["next_update"]) {
+		t.Fatal("invalid video schedule", schedule.Code)
+	}
+	delete(infoCounts, "video_works")
+	for key, value := range infoCounts {
+		if string(value) != string(checkpoints[key]) {
+			t.Fatal("video schedule changed", key)
+		}
+	}
+}
+
+func TestIndependentIdentificationStatistics(t *testing.T) {
+	f, _, conn := addonAPI(t)
+	const summary = "/api/aiosource/identification"
+	const coverage = summary + "/coverage"
+	for _, path := range []string{summary, coverage} {
+		if response := f.request("GET", path, "", false, ""); response.Code != http.StatusUnauthorized {
+			t.Fatal("identification statistics are public", path)
+		}
+	}
+	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields)
+ VALUES('alpha','one','{"title":"Test"}'),('beta','two','{"title":"Test"}');
+ INSERT INTO aiosources.aio_release_groups(scope,scope_key,match_rule,match_key,confidence,member_count,provider_count,enriched_count)
+ VALUES('hash','example','exact_info_hash','key','exact',2,2,1)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path string
+		want map[string]string
+	}{
+		{summary, map[string]string{"identification": `"disabled"`, "matching": "false", "correspondence_groups": "1", "correspondence_members": "2", "correspondence_enriched": "1", "last_match": "null"}},
+		{coverage, map[string]string{"matched": "0", "ambiguous": "0", "unmatched": "0", "matching_pending": "2"}},
+	} {
+		response := f.request("GET", tc.path, "", true, "")
+		var result map[string]json.RawMessage
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil {
+			t.Fatal(tc.path, response.Code)
+		}
+		for key, want := range tc.want {
+			if string(result[key]) != want {
+				t.Errorf("%s %s = %s, want %s", tc.path, key, result[key], want)
+			}
+		}
+		if result["config"] != nil || result["books"] != nil || (result["matched_by_type"] != nil) != (tc.path == coverage) || (result["correspondences_pending"] != nil) != (tc.path == summary) {
+			t.Errorf("%s returned unrelated or incomplete statistics: %s", tc.path, response.Body.String())
 		}
 	}
 }

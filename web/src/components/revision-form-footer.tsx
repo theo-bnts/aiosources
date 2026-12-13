@@ -8,7 +8,6 @@ export function RevisionFormFooter({
   conflict,
   conflictMessage,
   reloadLabel = 'Reload saved value',
-  reloadingLabel,
   reloading = false,
   onReload,
   reloadInToolbar = false,
@@ -26,7 +25,6 @@ export function RevisionFormFooter({
   conflict: boolean
   conflictMessage: string
   reloadLabel?: string
-  reloadingLabel?: string
   reloading?: boolean
   onReload: () => void
   reloadInToolbar?: boolean
@@ -47,9 +45,15 @@ export function RevisionFormFooter({
         <div className="notice notice-warning space-y-3" role="status">
           <p>{conflictMessage}</p>
           {!reloadInToolbar && (
-            <Button type="button" variant="outline" disabled={busy} onClick={onReload}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              loading={reloading}
+              onClick={onReload}
+            >
               <ArrowClockwiseIcon aria-hidden="true" />
-              {reloading && reloadingLabel ? reloadingLabel : reloadLabel}
+              {reloadLabel}
             </Button>
           )}
         </div>
@@ -70,7 +74,13 @@ export function RevisionFormFooter({
           />
         )}
         {conflict && reloadInToolbar && (
-          <Button type="button" variant="warning" disabled={busy} onClick={onReload}>
+          <Button
+            type="button"
+            variant="warning"
+            disabled={busy}
+            loading={reloading}
+            onClick={onReload}
+          >
             <XIcon aria-hidden="true" />
             {reloadLabel}
           </Button>

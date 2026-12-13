@@ -343,10 +343,11 @@ function PublicAccessEditor({
               <Button
                 type="button"
                 variant="outline"
-                disabled={pending || reloading}
+                disabled={pending}
+                loading={reloading}
                 onClick={() => void reloadLatest()}
               >
-                {reloading ? 'Loading latest settings…' : 'Load latest settings'}
+                Load latest settings
               </Button>
             )}
             <Button type="submit" disabled={pending || reloading || !dirty || conflict}>

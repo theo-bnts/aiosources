@@ -332,10 +332,11 @@ export function TorznabFieldCapabilityButton({
       className="self-start shrink-0"
       aria-label={`Get ${label.toLowerCase()} from capabilities`}
       disabled={readOnly || blocked || busyTarget !== null}
+      loading={loading}
       onClick={() => void fillField(field)}
     >
       <CloudArrowDownIcon aria-hidden="true" />
-      {loading ? 'Loading…' : 'From capabilities'}
+      From capabilities
     </Button>
   )
 }
@@ -394,10 +395,11 @@ export function TorznabCategoryPicker({ fallback }: { fallback: ReactNode }) {
             type="button"
             variant="outline"
             disabled={readOnly || blocked || busyTarget !== null}
+            loading={busyTarget === 'categories'}
             onClick={() => void loadCategories()}
           >
             <CloudArrowDownIcon aria-hidden="true" />
-            {busyTarget === 'categories' ? 'Loading…' : 'Load from capabilities'}
+            Load from capabilities
           </Button>
           <InfoTip label="Load categories from capabilities">
             Load categories from capabilities to select them by name.

@@ -1,5 +1,13 @@
-import { createElement, lazy, type ComponentProps, type ComponentType } from 'react'
+import {
+  createElement,
+  lazy,
+  useEffect,
+  useState,
+  type ComponentProps,
+  type ComponentType,
+} from 'react'
 
+import { Loading } from '@/components/common'
 import {
   PRIMARY_ADMIN_ROUTE_CHUNKS,
   resolveRouteChunkKey,
@@ -55,6 +63,30 @@ function preloadableComponent<
   }
   Preloadable.displayName = `Preloadable(${String(exportName)})`
   return Preloadable
+}
+
+// When the session resolves just before the statistics chunk, a second
+// Suspense fallback can delay the first query by about 300 ms. Keep the
+// placeholder local so the query starts as soon as the module arrives.
+function statisticsPage<
+  M extends Record<string, unknown>,
+  K extends keyof M,
+  C extends ComponentType<any> = M[K] extends ComponentType<any> ? M[K] : ComponentType<any>,
+>(loader: ModuleLoader<M>, exportName: K): ComponentType<ComponentProps<C>> {
+  return function StatisticsPage(props: ComponentProps<C>) {
+    const [mod, setMod] = useState(loader.get)
+    useEffect(() => {
+      if (mod) return
+      void loader.load().then(setMod, (error) =>
+        setMod(() => {
+          throw error
+        }),
+      )
+    }, [mod])
+    return mod
+      ? createElement(mod[exportName] as C, props)
+      : createElement(Loading, { label: 'Loading view' })
+  }
 }
 
 const statisticsModule = createModuleLoader(() => import('@/pages/statistics'))
@@ -117,13 +149,13 @@ const routeLoaders: Record<RouteChunkKey, () => void> = {
   alerts: alertsModule.preload,
 }
 
-export const SourceStatisticsPage = preloadableComponent(statisticsModule, 'SourceStatisticsPage')
+export const SourceStatisticsPage = statisticsPage(statisticsModule, 'SourceStatisticsPage')
 export const ActiveAlertsPage = preloadableComponent(alertsModule, 'ActiveAlertsPage')
 export const NotificationChannelsPage = preloadableComponent(
   alertsModule,
   'NotificationChannelsPage',
 )
-export const AIOStatisticsPage = preloadableComponent(statisticsModule, 'AIOStatisticsPage')
+export const AIOStatisticsPage = statisticsPage(statisticsModule, 'AIOStatisticsPage')
 export const ProvidersPage = preloadableComponent(providersModule, 'ProvidersPage')
 export const ProviderEditor = preloadableComponent(providersModule, 'ProviderEditor')
 export const RunsPage = preloadableComponent(runsModule, 'RunsPage')

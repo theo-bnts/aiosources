@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom'
-import { CircleNotchIcon } from '@phosphor-icons/react'
 import { usePublicSearch } from '@/lib/public-search'
 import { routes, visitorRoutes } from '@/lib/routes'
 import { number } from '@/lib/format'
@@ -7,6 +6,7 @@ import { hasVisitorPersonalDebrid } from '@/components/public-connection-fields'
 import { ReleasePresentation } from '@/components/release-presentation'
 import { DownloadAction } from '@/components/catalog-download'
 import { Badge } from '@/components/ui/badge'
+import { Spinner } from '@/components/ui/spinner'
 import type { CatalogRelease, CatalogSeeders, CatalogSelection } from '@/lib/catalog-search-types'
 import {
   Table,
@@ -23,8 +23,7 @@ function ReleaseSeeders({ seeders }: { seeders?: CatalogSeeders }) {
     return (
       <div data-slot="release-seeders" className="mt-2 flex flex-wrap items-center gap-2">
         <Badge variant="info" aria-busy="true">
-          <CircleNotchIcon className="animate-spin" aria-hidden="true" />
-          Checking seeders
+          <Spinner label="Checking seeders" />
         </Badge>
       </div>
     )

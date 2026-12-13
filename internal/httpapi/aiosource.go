@@ -29,7 +29,11 @@ func (s *server) registerAIOSource(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/catalog/{id}/download", s.auth.protect(s.catalogDownload))
 	mux.HandleFunc("GET /api/aiosource", s.auth.protect(s.aioStatus))
 	mux.HandleFunc("GET /api/aiosource/controls", s.auth.protect(s.aioStatus))
+	mux.HandleFunc("GET /api/aiosource/identification", s.auth.protect(s.identificationSummary))
+	mux.HandleFunc("GET /api/aiosource/identification/coverage", s.auth.protect(s.identificationCoverage))
 	mux.HandleFunc("GET /api/aiosource/information", s.auth.protect(s.aioStatus))
+	mux.HandleFunc("GET /api/aiosource/information/schedule", s.auth.protect(s.aioStatus))
+	mux.HandleFunc("GET /api/aiosource/information/videos", s.auth.protect(s.videoCounts))
 	mux.HandleFunc("GET /api/debrid/statistics", s.auth.protect(s.cacheStatistics))
 	mux.HandleFunc("GET /api/operations", s.auth.protect(s.operationHistory))
 	mux.HandleFunc("GET /api/operations/{id}", s.auth.protect(s.operationDetail))
@@ -151,6 +155,49 @@ func (s *server) authorizeAddon(w http.ResponseWriter, r *http.Request) bool {
 	}
 	return true
 }
+
+func (s *server) identificationCoverage(w http.ResponseWriter, r *http.Request) {
+	v, err := s.options.Store.IdentificationCoverage(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"matched": v.Matched, "matched_by_type": v.MatchedByType, "ambiguous": v.Ambiguous,
+		"unmatched": v.Unmatched, "matching_pending": v.MatchingPending,
+	})
+}
+
+func (s *server) identificationSummary(w http.ResponseWriter, r *http.Request) {
+	c, err := s.options.Store.AIOConfig(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	v, err := s.options.Store.IdentificationSummary(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	syncing, matching, message := s.options.AIOSource.State()
+	plan := aiosource.AutomationPlan(c, v, syncing, matching, time.Now())
+	writeJSON(w, http.StatusOK, map[string]any{
+		"correspondences_pending": v.CorrespondencesPending, "correspondence_groups": v.CorrespondenceGroups,
+		"correspondence_members": v.CorrespondenceMembers, "correspondence_enriched": v.CorrespondenceEnriched,
+		"matching": matching, "matching_error": message, "last_match": v.LastMatch,
+		"identification": plan.Identification, "next_identification": plan.NextIdentification,
+	})
+}
+
+func (s *server) videoCounts(w http.ResponseWriter, r *http.Request) {
+	v, err := s.options.Store.VideoCounts(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"movies": v.VideoMovies, "series": v.VideoWorks - v.VideoMovies})
+}
+
 func (s *server) aioStatus(w http.ResponseWriter, r *http.Request) {
 	c, err := s.options.Store.AIOConfig(r.Context())
 	if err != nil {
@@ -159,9 +206,12 @@ func (s *server) aioStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	controls := r.URL.Path == "/api/aiosource/controls"
 	information := r.URL.Path == "/api/aiosource/information"
+	schedule := r.URL.Path == "/api/aiosource/information/schedule"
 	var state model.AIOStatus
 	if controls {
 		state, err = s.options.Store.AIOControlStatus(r.Context())
+	} else if schedule {
+		state, err = s.options.Store.VideoSchedule(r.Context())
 	} else if information {
 		state, err = s.options.Store.AIOInformationStatus(r.Context())
 	} else {
@@ -182,12 +232,20 @@ func (s *server) aioStatus(w http.ResponseWriter, r *http.Request) {
 	var automationProjection any = automation
 	if controls {
 		projection = map[string]any{"has_information": state.Works > 0, "cleanup_pending": state.CleanupPending, "cleanup_failed": state.CleanupFailed, "last_sync": state.LastSync, "last_match": state.LastMatch, "sync_error": state.SyncError}
-	} else if information {
-		projection = map[string]any{
-			"video_works": state.VideoWorks, "movies": state.VideoMovies, "series": state.VideoWorks - state.VideoMovies,
+	} else if information || schedule {
+		checkpoints := map[string]any{
 			"pending": state.Pending, "last_sync": state.LastSync, "sync_error": state.SyncError,
 			"inventory_date": state.InventoryDate, "applied_through": state.AppliedThrough, "recovery_started_at": state.RecoveryStartedAt,
 		}
+		if schedule {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"status": checkpoints, "auto_sync": c.AutoSync, "syncing": syncing, "next_update": automation.NextUpdate,
+				"maintenance": s.options.AIOSource.ResetState(), "recovery_required": recovery,
+			})
+			return
+		}
+		checkpoints["video_works"], checkpoints["movies"], checkpoints["series"] = state.VideoWorks, state.VideoMovies, state.VideoWorks-state.VideoMovies
+		projection = checkpoints
 		// No substitute identification counters or automation flags: these have
 		// deliberately not been calculated by the information-only read.
 		automationProjection = map[string]any{"updates": automation.Updates, "next_update": automation.NextUpdate}

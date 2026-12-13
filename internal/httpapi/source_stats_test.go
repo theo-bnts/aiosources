@@ -12,8 +12,10 @@ import (
 func TestSourceTorrentStatsRequireAdministrationAndExposeOnlyCounts(t *testing.T) {
 	f := sharingAPI(t, "https://owner.example")
 	const route = "/api/source-torrent-stats"
-	if response := f.request(http.MethodGet, route, "", false, ""); response.Code != http.StatusUnauthorized {
-		t.Fatal("source counts are public")
+	for _, path := range []string{route, "/api/files/statistics"} {
+		if response := f.request(http.MethodGet, path, "", false, ""); response.Code != http.StatusUnauthorized {
+			t.Fatal("source counts are public", path)
+		}
 	}
 	run, err := f.db.CreateRun(f.ctx, model.Run{ProviderID: "fixture", Mode: model.ModeIncremental, Config: model.Provider{ID: "fixture", Adapter: "http_json"}})
 	if err != nil {
@@ -37,8 +39,19 @@ func TestSourceTorrentStatsRequireAdministrationAndExposeOnlyCounts(t *testing.T
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &body) != nil || len(body.Items) != 1 || body.Items[0].ProviderID != "fixture" || body.Items[0].Imported != 1 || body.Items[0].Pending != 1 || body.Items[0].Matched != 0 {
 		t.Fatalf("current source counts omitted: %d %s", response.Code, response.Body.String())
 	}
+	files := f.request(http.MethodGet, "/api/files/statistics", "", true, "")
+	var stats struct {
+		Imported int64
+		Items    []struct {
+			ID       string
+			Imported int64
+		}
+	}
+	if files.Code != http.StatusOK || json.Unmarshal(files.Body.Bytes(), &stats) != nil || len(stats.Items) != 1 || stats.Items[0].ID != "fixture" || stats.Imported != 1 || stats.Items[0].Imported != 1 || strings.Contains(files.Body.String(), "matched") {
+		t.Fatalf("unexpected file statistics: %d %s", files.Code, files.Body.String())
+	}
 	for _, private := range []string{"private-path", "Private release", "synthetic-private-field", "private-source-id", "download_url"} {
-		if strings.Contains(response.Body.String(), private) {
+		if strings.Contains(response.Body.String(), private) || strings.Contains(files.Body.String(), private) {
 			t.Fatalf("counts exposed a record field: %q", private)
 		}
 	}

@@ -69,7 +69,11 @@ func BenchmarkCatalogReadPaths(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	for _, name := range []string{"source-statistics", "metadata-statistics", "information-statistics", "metadata-controls", "identification", "identification-filtered", "search", "direct-search", "title-search", "review-search", "stremio", "shared-cache", "storage"} {
+	for _, name := range []string{
+		"source-statistics", "metadata-statistics", "information-statistics", "metadata-controls",
+		"file-statistics", "identification-summary", "identification-coverage", "video-schedule", "video-counts",
+		"identification", "identification-filtered", "search", "direct-search", "title-search", "review-search", "stremio", "shared-cache", "storage",
+	} {
 		b.Run(name, func(b *testing.B) {
 			for b.Loop() {
 				switch name {
@@ -81,6 +85,19 @@ func BenchmarkCatalogReadPaths(b *testing.B) {
 					_, err = db.AIOInformationStatus(ctx)
 				case "metadata-controls":
 					_, err = db.AIOControlStatus(ctx)
+				case "file-statistics":
+					// Measure the first visit, even after the source statistics benchmark.
+					db.invalidateDecisionCounts()
+					_, _, err = db.FileCounts(ctx)
+				case "identification-summary":
+					_, err = db.IdentificationSummary(ctx)
+				case "identification-coverage":
+					db.invalidateDecisionCounts()
+					_, err = db.IdentificationCoverage(ctx)
+				case "video-schedule":
+					_, err = db.VideoSchedule(ctx)
+				case "video-counts":
+					_, err = db.VideoCounts(ctx)
 				case "identification", "identification-filtered":
 					status := ""
 					if name == "identification-filtered" {

@@ -10,13 +10,23 @@ import (
 const (
 	decisionCountsCacheThreshold = 100 * time.Millisecond
 	decisionCountsCacheMinRows   = 50_000
-	decisionCountsCacheTTL       = 30 * time.Second
 
-	// Group the already joined work type with the current decision. This evaluates
-	// the validity predicate once per torrent and keeps the breakdown in the same scan.
-	decisionCountsQuery = `SELECT t.provider_id,` + aioDiagnosticStatus + ` AS result,
- COALESCE(w.media_type,''),count(*)` + aioDiagnosticSource + `
-GROUP BY t.provider_id,result,w.media_type`
+	// Compare fingerprints and the queue in primary-key order before joining
+	// works. This lets PostgreSQL merge the covering indexes and discards both
+	// fingerprints and source IDs before the much larger work/revision join.
+	decisionCountsQuery = `SELECT d.provider_id,
+ CASE WHEN d.decision='matched' AND (w.id IS NULL OR d.revision IS DISTINCT FROM w.revision)
+ THEN 'pending' ELSE d.decision END AS result, COALESCE(w.media_type,''),count(*),
+ pg_current_snapshot()::text
+FROM (
+ SELECT t.provider_id,m.work_id,m.revision,
+ CASE WHEN ` + aioDecisionPending + ` THEN 'pending' ELSE m.status END AS decision
+ FROM aiosources.torrents t
+ LEFT JOIN aiosources.aio_matches m USING(provider_id,source_id)
+ LEFT JOIN aiosources.aio_match_queue q USING(provider_id,source_id)
+ ORDER BY t.provider_id,t.source_id
+) d LEFT JOIN aiosources.aio_works w ON w.id=d.work_id
+GROUP BY d.provider_id,result,w.media_type`
 )
 
 type decisionCountRow struct {
@@ -45,21 +55,27 @@ type decisionCountsSnapshot struct {
 	byProvider      map[string]decisionCountRow
 	totals          decisionCountRow
 	matchedByType   model.AIOMatchedByType
-	computedAt      time.Time
+	snapshot        string
 	computeDuration time.Duration
 }
 
 type decisionCountFlight struct {
-	done chan struct{}
-	snap decisionCountsSnapshot
-	err  error
+	done    chan struct{}
+	cancel  context.CancelFunc
+	waiters int
+	snap    decisionCountsSnapshot
+	err     error
 }
 
 func (s *Store) invalidateDecisionCounts() {
 	s.decisionMu.Lock()
 	s.decisionGen++
 	s.decisionCache = nil
-	s.decisionFlight = nil
+	s.fileCache = nil
+	if s.decisionFlight != nil {
+		s.decisionFlight.cancel()
+		s.decisionFlight = nil
+	}
 	s.decisionMu.Unlock()
 	s.torznabCountMu.Lock()
 	s.torznabCountGen++
@@ -67,18 +83,21 @@ func (s *Store) invalidateDecisionCounts() {
 	s.torznabCountMu.Unlock()
 }
 
-// cachedDecisionCounts returns the in-memory decision count snapshot only when
-// a large/slow catalog cache entry is already warm, triggering background
-// revalidation if stale. Small catalogs always fall through to exact queries.
-func (s *Store) cachedDecisionCounts() (decisionCountsSnapshot, bool) {
+// Only reuse an aggregate if PostgreSQL still sees exactly the same committed
+// transactions as the count statement. Unrelated writes may cause a miss, but
+// even a queue change in another process is visible without polling or triggers.
+// Diagnostics validate on their own repeatable-read transaction.
+func sameSnapshot(ctx context.Context, reader rowQuerier, snapshot string) bool {
+	var current string
+	return snapshot != "" && reader.QueryRow(ctx, `SELECT pg_current_snapshot()::text`).Scan(&current) == nil && current == snapshot
+}
+
+func (s *Store) cachedDecisionCounts(ctx context.Context, reader rowQuerier) (decisionCountsSnapshot, bool) {
 	s.decisionMu.Lock()
 	cached := s.decisionCache
 	s.decisionMu.Unlock()
-	if cached == nil || !cached.cacheable() {
+	if cached == nil || !cached.cacheable() || !sameSnapshot(ctx, reader, cached.snapshot) {
 		return decisionCountsSnapshot{}, false
-	}
-	if time.Since(cached.computedAt) > decisionCountsCacheTTL {
-		s.refreshDecisionCountsAsync()
 	}
 	return *cached, true
 }
@@ -87,39 +106,15 @@ func (snap decisionCountsSnapshot) cacheable() bool {
 	return snap.totals.total >= decisionCountsCacheMinRows || snap.computeDuration >= decisionCountsCacheThreshold
 }
 
-// decisionCounts returns per-provider and global identification decision counts
-// shared by SourceTorrentStats and AIOStatus. Concurrent callers coalesce onto
-// a single serial (non-/dev/shm) database scan, and large or slow catalog scans
-// are served stale-while-revalidate for 30s to keep rapid admin tab switching
-// instantaneous and stable.
+// Concurrent statistics requests share one read on the background pool. A
+// navigation away cancels it only once the last interested caller has left.
 func (s *Store) decisionCounts(ctx context.Context) (decisionCountsSnapshot, error) {
-	if cached, ok := s.cachedDecisionCounts(); ok {
+	if cached, ok := s.cachedDecisionCounts(ctx, s.pool); ok {
 		return cached, nil
 	}
-	return s.refreshDecisionCounts(ctx)
-}
-
-// WarmDecisionCounts populates the shared decision-count cache in the
-// background whenever identified matches exist.
-func (s *Store) WarmDecisionCounts(ctx context.Context) error {
-	var hasMatches bool
-	if err := s.workerPool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.aio_matches WHERE status='matched' AND work_id IS NOT NULL)`).Scan(&hasMatches); err != nil {
-		return databaseError("check decision count matches", err)
+	if err := ctx.Err(); err != nil {
+		return decisionCountsSnapshot{}, err
 	}
-	if !hasMatches {
-		return nil
-	}
-	s.decisionMu.Lock()
-	cached := s.decisionCache
-	s.decisionMu.Unlock()
-	if cached != nil && cached.cacheable() && time.Since(cached.computedAt) <= decisionCountsCacheTTL {
-		return nil
-	}
-	_, err := s.refreshDecisionCounts(ctx)
-	return err
-}
-
-func (s *Store) refreshDecisionCounts(ctx context.Context) (decisionCountsSnapshot, error) {
 	flight, err := s.startDecisionCountsRefresh()
 	if err != nil {
 		return decisionCountsSnapshot{}, err
@@ -128,12 +123,15 @@ func (s *Store) refreshDecisionCounts(ctx context.Context) (decisionCountsSnapsh
 	case <-flight.done:
 		return flight.snap, flight.err
 	case <-ctx.Done():
+		s.decisionMu.Lock()
+		flight.waiters--
+		if flight.waiters == 0 && s.decisionFlight == flight {
+			s.decisionFlight = nil
+			flight.cancel()
+		}
+		s.decisionMu.Unlock()
 		return decisionCountsSnapshot{}, ctx.Err()
 	}
-}
-
-func (s *Store) refreshDecisionCountsAsync() {
-	_, _ = s.startDecisionCountsRefresh()
 }
 
 func (s *Store) startDecisionCountsRefresh() (*decisionCountFlight, error) {
@@ -141,6 +139,7 @@ func (s *Store) startDecisionCountsRefresh() (*decisionCountFlight, error) {
 	s.decisionMu.Lock()
 	if s.decisionFlight != nil {
 		existing := s.decisionFlight
+		existing.waiters++
 		s.decisionMu.Unlock()
 		s.mu.Unlock()
 		return existing, nil
@@ -151,7 +150,8 @@ func (s *Store) startDecisionCountsRefresh() (*decisionCountFlight, error) {
 		s.mu.Unlock()
 		return nil, err
 	}
-	flight := &decisionCountFlight{done: make(chan struct{})}
+	refreshCtx, cancel := context.WithTimeout(parent, 3*time.Minute)
+	flight := &decisionCountFlight{done: make(chan struct{}), cancel: cancel, waiters: 1}
 	gen := s.decisionGen
 	s.decisionFlight = flight
 	s.decisionMu.Unlock()
@@ -167,15 +167,15 @@ func (s *Store) startDecisionCountsRefresh() (*decisionCountFlight, error) {
 			s.decisionMu.Unlock()
 			close(flight.done)
 		}()
-		refreshCtx, cancel := context.WithTimeout(parent, 3*time.Minute)
 		defer cancel()
 		snap, err := s.computeDecisionCounts(refreshCtx)
 		flight.snap = snap
 		flight.err = err
 		if err == nil {
 			s.decisionMu.Lock()
-			if s.decisionGen == gen {
+			if s.decisionGen == gen && s.decisionFlight == flight {
 				s.decisionCache = &snap
+				s.fileCache = nil
 			}
 			s.decisionMu.Unlock()
 		}
@@ -203,7 +203,7 @@ func (s *Store) computeDecisionCounts(ctx context.Context) (decisionCountsSnapsh
 	for rows.Next() {
 		var providerID, result, mediaType string
 		var count int64
-		if err := rows.Scan(&providerID, &result, &mediaType, &count); err != nil {
+		if err := rows.Scan(&providerID, &result, &mediaType, &count, &snap.snapshot); err != nil {
 			return decisionCountsSnapshot{}, databaseError("read identification decision counts", err)
 		}
 		row := snap.byProvider[providerID]
@@ -232,7 +232,6 @@ func (s *Store) computeDecisionCounts(ctx context.Context) (decisionCountsSnapsh
 	if err := tx.Commit(ctx); err != nil {
 		return decisionCountsSnapshot{}, databaseError("finish decision counts", err)
 	}
-	snap.computedAt = time.Now()
 	snap.computeDuration = time.Since(started)
 	return snap, nil
 }
