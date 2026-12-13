@@ -50,7 +50,8 @@ test('video and book workspaces keep separate counts and histories under one Met
   await seedInformation(page, server)
   const fullStatisticsReads: string[] = []
   page.on('request', (request) => {
-    if (new URL(request.url()).pathname === '/api/aiosource')
+    const path = new URL(request.url()).pathname
+    if (path === '/api/aiosource' || path.startsWith('/api/aiosource/identification'))
       fullStatisticsReads.push(request.url())
   })
   for (const width of [1440, 390]) {

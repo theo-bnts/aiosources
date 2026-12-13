@@ -36,4 +36,16 @@ UPDATE aiosources.aio_state SET last_sync='2026-01-02',applied_through='2026-01-
 		!info.LastSync.Equal(*full.LastSync) || !info.AppliedThrough.Equal(*full.AppliedThrough) {
 		t.Fatalf("information statistics depend on torrent decisions or lost a checkpoint: %+v, %v", info, err)
 	}
+	counts, err := db.VideoCounts(read)
+	if err != nil || counts.VideoWorks != info.VideoWorks || counts.VideoMovies != info.VideoMovies {
+		t.Fatalf("unexpected video totals: %+v, %v", counts, err)
+	}
+	if _, err := lock.Exec(ctx, `LOCK TABLE aiosources.aio_works,aiosources.aio_cleanup IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	schedule, err := db.VideoSchedule(read)
+	if err != nil || schedule.Pending != info.Pending || schedule.InventoryDate != info.InventoryDate ||
+		schedule.LastSync == nil || !schedule.LastSync.Equal(*info.LastSync) || schedule.AppliedThrough == nil || !schedule.AppliedThrough.Equal(*info.AppliedThrough) {
+		t.Fatalf("video schedule waited on catalog or cleanup locks or lost a checkpoint: %+v, %v", schedule, err)
+	}
 }

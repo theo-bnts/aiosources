@@ -348,51 +348,13 @@ test.describe('touch chart tooltips', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
 
   test('first tap previews tooltip and second tap opens the link', async ({ page }) => {
-    await page.route('**/api/providers', async (route) => {
+    await page.route('**/api/files/statistics', async (route) => {
       await route.fulfill({
         json: {
+          imported: 100,
           items: [
-            {
-              id: 'alpha',
-              name: 'Alpha source',
-              adapter: 'http_json',
-              enabled: true,
-              valid: true,
-              remote_catalog: false,
-            },
-            {
-              id: 'beta',
-              name: 'Beta source',
-              adapter: 'http_json',
-              enabled: true,
-              valid: true,
-              remote_catalog: false,
-            },
-          ],
-        },
-      })
-    })
-    await page.route('**/api/source-torrent-stats', async (route) => {
-      await route.fulfill({
-        json: {
-          totals: { imported: 100, awaiting_import: 0 },
-          items: [
-            {
-              provider_id: 'alpha',
-              imported: 90,
-              matched: 80,
-              ambiguous: 5,
-              unmatched: 5,
-              pending: 0,
-            },
-            {
-              provider_id: 'beta',
-              imported: 10,
-              matched: 10,
-              ambiguous: 0,
-              unmatched: 0,
-              pending: 0,
-            },
+            { id: 'alpha', name: 'Alpha source', remote: false, imported: 90 },
+            { id: 'beta', name: 'Beta source', remote: false, imported: 10 },
           ],
         },
       })

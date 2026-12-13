@@ -56,13 +56,13 @@ func (s *Store) AIOConfig(ctx context.Context) (model.AIOConfig, error) {
 	return readAIOConfig(ctx, s.pool)
 }
 
-type aioConfigReader interface {
+type rowQuerier interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
 // A query already holding a transaction must read configuration through that
 // transaction instead of waiting for another connection from the same pool.
-func readAIOConfig(ctx context.Context, reader aioConfigReader) (model.AIOConfig, error) {
+func readAIOConfig(ctx context.Context, reader rowQuerier) (model.AIOConfig, error) {
 	c := DefaultAIOConfig()
 	var v string
 	err := reader.QueryRow(ctx, "SELECT value FROM aiosources.settings WHERE key=$1", "aiosource.config.v2").Scan(&v)
@@ -178,10 +178,23 @@ func (s *Store) SetAIOConfigAndSecrets(ctx context.Context, c model.AIOConfig, e
 	return nil
 }
 
-const aioUpdateStatusColumns = `(SELECT count(*) FROM aiosources.aio_metadata_jobs),EXISTS(SELECT 1 FROM aiosources.aio_metadata_jobs WHERE next_attempt<=now()),(SELECT count(*) FROM aiosources.aio_cleanup WHERE NOT failed),(SELECT count(*) FROM aiosources.aio_cleanup WHERE failed),last_sync,changes_through,inventory_date,sync_retry_at,sync_failures,sync_error,last_match,recovery_started_at,applied_through,provider_retry_at`
+const videoScheduleColumns = `(SELECT count(*) FROM aiosources.aio_metadata_jobs),
+ EXISTS(SELECT 1 FROM aiosources.aio_metadata_jobs WHERE next_attempt<=now()),
+ last_sync,changes_through,inventory_date,sync_retry_at,sync_failures,sync_error,
+ recovery_started_at,applied_through,provider_retry_at`
+const aioUpdateStatusColumns = videoScheduleColumns + `,last_match,
+ (SELECT count(*) FROM aiosources.aio_cleanup WHERE NOT failed),
+ (SELECT count(*) FROM aiosources.aio_cleanup WHERE failed)`
 
 const aioVideoSource = ` FROM aiosources.aio_works WHERE media_type IN ('movie','tv')`
 const aioVideoCount = `SELECT count(*) AS total` + aioVideoSource
+const videoBreakdownQuery = `SELECT count(*) AS total, count(*) FILTER (WHERE media_type='movie') AS movies` + aioVideoSource
+
+const correspondenceCountsQuery = `SELECT count(*)::bigint AS groups,
+COALESCE(sum(member_count),0)::bigint AS members,
+COALESCE(sum(enriched_count),0)::bigint AS enriched,
+(SELECT count(*)::bigint FROM aiosources.aio_release_correspondence_queue) AS pending
+FROM aiosources.aio_release_groups`
 
 // Metadata, correspondence and checkpoint totals read quickly without
 // rescanning torrents; identification decision counts come from the shared
@@ -189,21 +202,47 @@ const aioVideoCount = `SELECT count(*) AS total` + aioVideoSource
 const aioStatusMetaQuery = `WITH video_counts AS MATERIALIZED (
 ` + aioVideoCount + `
 ), correspondence_counts AS MATERIALIZED (
-SELECT count(*)::bigint AS groups,
-COALESCE(sum(member_count),0)::bigint AS members,
-COALESCE(sum(enriched_count),0)::bigint AS enriched,
-(SELECT count(*)::bigint FROM aiosources.aio_release_correspondence_queue) AS pending
-FROM aiosources.aio_release_groups
+` + correspondenceCountsQuery + `
 ) SELECT
 video_counts.total+(SELECT works FROM aiosources.ol_import_state WHERE singleton)+(SELECT works FROM aiosources.igdb_state WHERE singleton)+(SELECT works FROM aiosources.sw_sync_state WHERE singleton)+(SELECT works FROM aiosources.mb_state WHERE singleton),video_counts.total,
 correspondence_counts.pending,correspondence_counts.groups,correspondence_counts.members,correspondence_counts.enriched,
 ` + aioUpdateStatusColumns + ` FROM aiosources.aio_state CROSS JOIN video_counts CROSS JOIN correspondence_counts`
 
-func aioUpdateStatusTargets(v *model.AIOStatus) []any {
-	return []any{&v.Pending, &v.MetadataDue, &v.CleanupPending, &v.CleanupFailed, &v.LastSync, &v.ChangesThrough, &v.InventoryDate, &v.SyncRetryAt, &v.SyncFailures, &v.SyncError, &v.LastMatch, &v.RecoveryStartedAt, &v.AppliedThrough, &v.ProviderRetryAt}
+func videoScheduleTargets(v *model.AIOStatus) []any {
+	return []any{&v.Pending, &v.MetadataDue, &v.LastSync, &v.ChangesThrough, &v.InventoryDate, &v.SyncRetryAt, &v.SyncFailures, &v.SyncError, &v.RecoveryStartedAt, &v.AppliedThrough, &v.ProviderRetryAt}
 }
 
-func (s *Store) AIOStatus(ctx context.Context) (model.AIOStatus, error) {
+func aioUpdateStatusTargets(v *model.AIOStatus) []any {
+	return append(videoScheduleTargets(v), &v.LastMatch, &v.CleanupPending, &v.CleanupFailed)
+}
+
+func (s *Store) VideoSchedule(ctx context.Context) (model.AIOStatus, error) {
+	var v model.AIOStatus
+	err := s.pool.QueryRow(ctx, `SELECT `+videoScheduleColumns+` FROM aiosources.aio_state`).Scan(videoScheduleTargets(&v)...)
+	return v, databaseError("read video update schedule", err)
+}
+
+func (s *Store) VideoCounts(ctx context.Context) (model.AIOStatus, error) {
+	var v model.AIOStatus
+	err := s.workerPool().QueryRow(ctx, videoBreakdownQuery).Scan(&v.VideoWorks, &v.VideoMovies)
+	return v, databaseError("count video catalog entries", err)
+}
+
+// IdentificationSummary uses the same queue existence checks as the scheduler.
+// It can be displayed before the independent torrent coverage scan completes.
+func (s *Store) IdentificationSummary(ctx context.Context) (model.AIOStatus, error) {
+	var v model.AIOStatus
+	err := s.pool.QueryRow(ctx, `SELECT last_match,
+ CASE WHEN EXISTS(SELECT 1 FROM aiosources.aio_works) THEN 1 ELSE 0 END,
+ CASE WHEN EXISTS(SELECT 1 FROM aiosources.aio_match_queue) THEN 1 ELSE 0 END,
+ c.pending,c.groups,c.members,c.enriched
+ FROM aiosources.aio_state CROSS JOIN (`+correspondenceCountsQuery+`) c`).Scan(
+		&v.LastMatch, &v.Works, &v.MatchingPending, &v.CorrespondencesPending,
+		&v.CorrespondenceGroups, &v.CorrespondenceMembers, &v.CorrespondenceEnriched)
+	return v, databaseError("read identification summary", err)
+}
+
+func (s *Store) IdentificationCoverage(ctx context.Context) (model.AIOStatus, error) {
 	var v model.AIOStatus
 	counts, err := s.decisionCounts(ctx)
 	if err != nil {
@@ -214,6 +253,14 @@ func (s *Store) AIOStatus(ctx context.Context) (model.AIOStatus, error) {
 	v.Ambiguous = counts.totals.ambiguous
 	v.Unmatched = counts.totals.unmatched
 	v.MatchingPending = counts.totals.pending
+	return v, nil
+}
+
+func (s *Store) AIOStatus(ctx context.Context) (model.AIOStatus, error) {
+	v, err := s.IdentificationCoverage(ctx)
+	if err != nil {
+		return v, err
+	}
 	targets := append([]any{&v.Works, &v.VideoWorks, &v.CorrespondencesPending, &v.CorrespondenceGroups, &v.CorrespondenceMembers, &v.CorrespondenceEnriched}, aioUpdateStatusTargets(&v)...)
 	err = s.pool.QueryRow(ctx, aioStatusMetaQuery).Scan(targets...)
 	return v, databaseError("read AIOSources status", err)
@@ -225,9 +272,7 @@ func (s *Store) AIOStatus(ctx context.Context) (model.AIOStatus, error) {
 func (s *Store) AIOInformationStatus(ctx context.Context) (model.AIOStatus, error) {
 	var v model.AIOStatus
 	targets := append([]any{&v.Works, &v.VideoWorks, &v.VideoMovies}, aioUpdateStatusTargets(&v)...)
-	err := s.pool.QueryRow(ctx, `WITH video_counts AS (
- SELECT count(*) AS total, count(*) FILTER (WHERE media_type='movie') AS movies`+aioVideoSource+`
-)
+	err := s.pool.QueryRow(ctx, `WITH video_counts AS (`+videoBreakdownQuery+`)
 SELECT video_counts.total+(SELECT works FROM aiosources.ol_import_state WHERE singleton)+(SELECT works FROM aiosources.igdb_state WHERE singleton)+(SELECT works FROM aiosources.sw_sync_state WHERE singleton)+(SELECT works FROM aiosources.mb_state WHERE singleton),video_counts.total,video_counts.movies,`+aioUpdateStatusColumns+`
 FROM aiosources.aio_state CROSS JOIN video_counts`).Scan(targets...)
 	return v, databaseError("read information statistics", err)

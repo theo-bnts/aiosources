@@ -57,6 +57,7 @@ type Store struct {
 	trendingFlights map[string]*trendingFlight
 	decisionMu      sync.Mutex
 	decisionCache   *decisionCountsSnapshot
+	fileCache       *fileCountsSnapshot
 	decisionFlight  *decisionCountFlight
 	decisionGen     uint64
 	torznabCountMu  sync.Mutex

@@ -47,6 +47,7 @@ import type {
 import { messageText } from '@/lib/format'
 import { frequencyLabel } from '@/lib/schedule-input'
 import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import { InfoTip } from '@/components/ui/info-tip'
@@ -235,11 +236,13 @@ function SourceCard({
               to={`${sourceSettingsPath(source.id)}#schedules`}
               state={listState}
             >
-              {schedule
-                ? frequencyLabel(schedule.schedule.every, schedule.schedule.cron)
-                : scheduleUnavailable
-                  ? 'Schedule unavailable'
-                  : 'Loading schedule…'}
+              {schedule ? (
+                frequencyLabel(schedule.schedule.every, schedule.schedule.cron)
+              ) : scheduleUnavailable ? (
+                'Schedule unavailable'
+              ) : (
+                <Spinner label="Loading schedule" />
+              )}
             </Link>
             {schedule &&
               !schedule.enabled &&
@@ -638,9 +641,14 @@ function ProviderForm({
         actions={
           <>
             <div className="inline-flex items-center gap-1.5">
-              <Button variant="outline" disabled={blocked} onClick={() => validate.mutate(json)}>
+              <Button
+                variant="outline"
+                disabled={blocked}
+                loading={validate.isPending}
+                onClick={() => validate.mutate(json)}
+              >
                 <CheckCircleIcon aria-hidden="true" />
-                {validate.isPending ? 'Checking…' : 'Check configuration'}
+                Check configuration
               </Button>
               <InfoTip label="Check configuration">
                 Checks the definition without contacting the source. Save it, then use Preview to
@@ -669,11 +677,12 @@ function ProviderForm({
             <Button
               variant="outline"
               size="sm"
-              disabled={busy || loadRemote.isPending}
+              disabled={busy}
+              loading={loadRemote.isPending}
               onClick={() => loadRemote.mutate()}
             >
               <ArrowClockwiseIcon aria-hidden="true" />
-              {loadRemote.isPending ? 'Loading…' : 'Compare server version'}
+              Compare server version
             </Button>
           </section>
         )}

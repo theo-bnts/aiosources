@@ -10,14 +10,14 @@ import (
 
 // A queued or stale result is never presented as a current identification.
 // This predicate follows the stream publication rules, including work revisions.
-const aioDiagnosticStatus = `CASE WHEN m.provider_id IS NULL OR q.provider_id IS NOT NULL
- OR m.fingerprint IS DISTINCT FROM t.fields_fingerprint
+const aioDecisionPending = `m.provider_id IS NULL OR q.provider_id IS NOT NULL
+ OR m.fingerprint IS DISTINCT FROM t.fields_fingerprint`
+const aioDiagnosticStatus = `CASE WHEN ` + aioDecisionPending + `
  OR (m.status='matched' AND (w.id IS NULL OR m.revision IS DISTINCT FROM w.revision))
  THEN 'pending' ELSE m.status END`
 const aioDiagnosticJoins = ` LEFT JOIN aiosources.aio_matches m USING(provider_id,source_id)
 LEFT JOIN aiosources.aio_match_queue q USING(provider_id,source_id)
 LEFT JOIN aiosources.aio_works w ON w.id=m.work_id`
-const aioDiagnosticSource = ` FROM aiosources.torrents t` + aioDiagnosticJoins
 
 const diagnosticColumns = `occurrence_id,provider_id,source_id,title,status,
 CASE WHEN status='pending' THEN 'awaiting identification' ELSE COALESCE(reason,'') END,
@@ -100,7 +100,7 @@ ORDER BY provider_id,source_id` + fmt.Sprintf(` LIMIT $%d OFFSET $%d`, len(count
 	simpleTorrentFilter := opts.Query == "" && opts.Category == "" && opts.InfoHash == "" && opts.MinSize == "" && opts.MaxSize == "" && opts.PublishedAfter == "" && opts.PublishedBefore == ""
 	cachedTotal := int64(-1)
 	if simpleTorrentFilter {
-		if snap, ok := s.cachedDecisionCounts(); ok {
+		if snap, ok := s.cachedDecisionCounts(ctx, tx); ok {
 			cachedTotal = decisionCountForStatus(snap, opts.Providers, opts.Status)
 		}
 	}
