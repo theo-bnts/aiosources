@@ -16,7 +16,7 @@ test('Public permissions share one optional section, while Network expands into 
   const permissionDefaults = [
     ['Allow Trending', true],
     ['Allow Search', true],
-    ['Allow seeder checks', true],
+    ['Allow seeder checks', false],
     ['Allow Torznab connections', true],
     ['Allow Stremio connections', true],
     ['Allow shared catalogs', true],

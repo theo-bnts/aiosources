@@ -119,7 +119,7 @@ INSERT INTO aiosources.secrets(name,ciphertext) VALUES('example-secret',decode('
 				t.Fatal(err)
 			}
 			access, err := db.PublicAccess(ctx)
-			if err != nil || !access.SeedersEnabled || access.Enabled || access.SearchEnabled || access.StremioEnabled || access.TorznabEnabled || access.CatalogEnabled || access.TrendingEnabled || access.UseInstanceDebrid || access.UseInstanceAnnounces {
+			if err != nil || access.SeedersEnabled || access.Enabled || access.SearchEnabled || access.StremioEnabled || access.TorznabEnabled || access.CatalogEnabled || access.TrendingEnabled || access.UseInstanceDebrid || access.UseInstanceAnnounces {
 				t.Fatal("upgrade changed public access permissions", access, err)
 			}
 			after := baselineTableState(t, ctx, db)
