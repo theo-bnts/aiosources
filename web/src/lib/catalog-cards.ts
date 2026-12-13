@@ -136,3 +136,51 @@ export function catalogCardSummary(item: {
 export function catalogTorrentCount(torrents: number): string {
   return `${torrents.toLocaleString()} ${torrents === 1 ? 'torrent' : 'torrents'}`
 }
+
+export type CatalogMetricInput = {
+  type: CatalogCardKind
+  torrents: number
+  episodes?: number
+  seasons?: number
+  torrents_per_episode?: number
+  torrents_per_season?: number
+}
+
+function formatCatalogRate(value: number, unit: 'episode' | 'season'): string {
+  const rounded = Math.max(1, Math.round(value))
+  return `${catalogTorrentCount(rounded)}/${unit}`
+}
+
+export function catalogMetricLabel(item: CatalogMetricInput): string {
+  if (item.type === 'tv' && item.torrents_per_episode && item.torrents_per_episode > 0) {
+    return formatCatalogRate(item.torrents_per_episode, 'episode')
+  }
+  if (item.type === 'tv' && item.torrents_per_season && item.torrents_per_season > 0) {
+    return formatCatalogRate(item.torrents_per_season, 'season')
+  }
+  return catalogTorrentCount(item.torrents)
+}
+
+export function catalogMetricTitle(item: CatalogMetricInput): string | undefined {
+  if (
+    item.type === 'tv' &&
+    item.torrents_per_episode &&
+    item.torrents_per_episode > 0 &&
+    item.episodes &&
+    item.episodes > 0
+  ) {
+    const episodes = `${item.episodes.toLocaleString()} ${item.episodes === 1 ? 'episode' : 'episodes'}`
+    return `${catalogTorrentCount(item.torrents)} · ${episodes} (${formatCatalogRate(item.torrents_per_episode, 'episode')})`
+  }
+  if (
+    item.type === 'tv' &&
+    item.torrents_per_season &&
+    item.torrents_per_season > 0 &&
+    item.seasons &&
+    item.seasons > 0
+  ) {
+    const seasons = `${item.seasons.toLocaleString()} ${item.seasons === 1 ? 'season' : 'seasons'}`
+    return `${catalogTorrentCount(item.torrents)} · ${seasons} (${formatCatalogRate(item.torrents_per_season, 'season')})`
+  }
+  return undefined
+}

@@ -172,17 +172,17 @@ test('an empty category cannot announce no matches before the other categories f
   }
 })
 
-test('Show more expands only the requested category rail without refetching others', async ({
+test('Show more expands only the requested category rail without refetching others and follows Rows per page', async ({
   page,
 }) => {
   const requests: { type: string; limit: string }[] = []
   await page.route('**/api/catalog/search?**', async (route) => {
     const url = new URL(route.request().url())
     const type = url.searchParams.get('type') || ''
-    const limit = Number(url.searchParams.get('limit') || '24')
+    const limit = Number(url.searchParams.get('limit') || '50')
     requests.push({ type, limit: String(limit) })
     if (type === 'movie,tv') {
-      const count = Math.min(limit, 30)
+      const count = Math.min(limit, 60)
       return route.fulfill({
         json: {
           items: Array.from({ length: count }, (_, i) => ({
@@ -197,7 +197,7 @@ test('Show more expands only the requested category rail without refetching othe
             seasons: null,
             selection: {},
           })),
-          total: 30,
+          total: 60,
           limit,
           offset: 0,
         },
@@ -207,15 +207,29 @@ test('Show more expands only the requested category rail without refetching othe
   })
   await page.goto('/search?q=video')
   const videosRail = page.locator('[data-slot="catalog-rail"][data-category="videos"]')
-  await expect(videosRail.locator('[data-slot="catalog-card"]')).toHaveCount(24)
-  await expect(videosRail).toContainText('24 of 30')
+  await expect(videosRail.locator('[data-slot="catalog-card"]')).toHaveCount(50)
+  await expect(videosRail).toContainText('50 of 60')
   const showMore = videosRail.getByRole('button', { name: 'Show more Videos', exact: true })
   await expect(showMore).toBeVisible()
   requests.length = 0
   await showMore.click()
-  await expect(videosRail.locator('[data-slot="catalog-card"]')).toHaveCount(30)
+  await expect(videosRail.locator('[data-slot="catalog-card"]')).toHaveCount(60)
   await expect(showMore).toHaveCount(0)
-  expect(requests).toEqual([{ type: 'movie,tv', limit: '48' }])
+  expect(requests).toEqual([{ type: 'movie,tv', limit: '100' }])
+
+  await page.getByRole('button', { name: 'Interface preferences', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Interface preferences' })
+  await dialog.getByLabel('Rows per page', { exact: true }).selectOption('25')
+  await page.keyboard.press('Escape')
+  await expect(videosRail.locator('[data-slot="catalog-card"]')).toHaveCount(25)
+  requests.length = 0
+  await page.goto('/search?q=fresh')
+  await expect(videosRail.locator('[data-slot="catalog-card"]')).toHaveCount(25)
+  await expect(videosRail).toContainText('25 of 60')
+  await videosRail.getByRole('button', { name: 'Show more Videos', exact: true }).click()
+  await expect(videosRail.locator('[data-slot="catalog-card"]')).toHaveCount(50)
+  expect(requests).toContainEqual({ type: 'movie,tv', limit: '25' })
+  expect(requests).toContainEqual({ type: 'movie,tv', limit: '50' })
 })
 
 test('changing or clearing a search cannot display delayed results from the previous query', async ({

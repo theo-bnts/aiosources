@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"encoding/base32"
 	"encoding/hex"
 	"fmt"
@@ -222,4 +223,20 @@ func torrentSearchSQL(options model.ListOptions) (string, string, []any, []any) 
 		}
 	}
 	return filter, " ORDER BY " + order + ",provider_id,source_id", filterArgs, args
+}
+
+func isSimpleTorrentFilter(options model.ListOptions) bool {
+	return options.Query == "" && options.Category == "" && options.InfoHash == "" &&
+		options.MinSize == "" && options.MaxSize == "" && options.PublishedAfter == "" && options.PublishedBefore == ""
+}
+
+func countSimpleTorrents(ctx context.Context, reader rowQuerier, providers []string) (int64, error) {
+	var total int64
+	var err error
+	if len(providers) == 0 {
+		err = reader.QueryRow(ctx, `SELECT COALESCE(sum(imported),0)::bigint FROM aiosources.source_torrent_counts`).Scan(&total)
+	} else {
+		err = reader.QueryRow(ctx, `SELECT COALESCE(sum(imported),0)::bigint FROM aiosources.source_torrent_counts WHERE provider_id=ANY($1::text[])`, providers).Scan(&total)
+	}
+	return total, databaseError("count torrents", err)
 }

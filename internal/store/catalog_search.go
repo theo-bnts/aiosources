@@ -18,17 +18,48 @@ const aioPublishedMatch = `m.status='matched' AND m.fingerprint=t.fields_fingerp
 AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_queue q WHERE q.provider_id=t.provider_id AND q.source_id=t.source_id) AND NOT w.adult`
 const catalogReleaseSource = ` FROM aiosources.aio_matches m JOIN aiosources.torrents t USING(provider_id,source_id) WHERE m.work_id=w.id AND ` + aioPublishedMatch
 
+const catalogNonTVReleaseSummary = ` LEFT JOIN LATERAL (
+ SELECT count(*) AS releases,COALESCE(array_agg(DISTINCT t.provider_id ORDER BY t.provider_id),'{}'::text[]) AS providers
+ FROM aiosources.aio_matches m
+ JOIN aiosources.torrents t USING(provider_id,source_id)
+ WHERE w.media_type<>'tv' AND m.work_id=w.id AND ` + aioPublishedMatch + `
+) pub_other ON w.media_type<>'tv'`
+
+func catalogTVReleaseSummary(workAlias, guardCond string) string {
+	publishedMatch := strings.NewReplacer("w.revision", workAlias+".revision", "w.adult", workAlias+".adult").Replace(aioPublishedMatch)
+	return `SELECT count(*)::bigint AS releases,COALESCE(array_agg(DISTINCT tv.provider_id ORDER BY tv.provider_id),'{}'::text[]) AS providers,
+  count(*) FILTER (WHERE tv.ep_key LIKE 'e:%')::bigint AS episode_torrents,
+  count(DISTINCT tv.ep_key) FILTER (WHERE tv.ep_key LIKE 'e:%')::bigint AS episodes,
+  count(DISTINCT tv.ep_key) FILTER (WHERE tv.ep_key LIKE 's:%')::bigint AS seasons
+ FROM (
+  SELECT t.provider_id,` + tvEpisodeKeySQL("rev", "ek") + ` AS ep_key
+  FROM aiosources.aio_matches m
+  JOIN aiosources.torrents t USING(provider_id,source_id)
+  LEFT JOIN aiosources.torrent_episode_keys ek ON ek.provider_id=t.provider_id AND ek.source_id=t.source_id
+  LEFT JOIN aiosources.aio_match_reviews rev ON rev.provider_id=t.provider_id AND rev.source_id=t.source_id AND rev.active AND rev.override_episode
+  WHERE ` + guardCond + ` AND m.work_id=` + workAlias + `.id AND ` + publishedMatch + `
+ ) tv`
+}
+
 // Count releases and list their sources in one pass over the visible page.
 // An unavailable title still has a row, with zero releases and an empty array.
-const catalogReleaseSummary = ` CROSS JOIN LATERAL (
- SELECT count(*) AS releases,COALESCE(array_agg(DISTINCT t.provider_id ORDER BY t.provider_id),'{}'::text[]) AS providers` + catalogReleaseSource + `
-) published`
+var catalogReleaseSummary = ` LEFT JOIN LATERAL (
+ ` + catalogTVReleaseSummary("w", "w.media_type='tv'") + `
+) pub_tv ON w.media_type='tv'` + catalogNonTVReleaseSummary
 
 // Localized labels do not change correspondence. A matching local alias is the
 // query-language fallback, followed by the English primary title.
-func catalogTitleLabel(locale, alias string) string {
-	return `COALESCE(NULLIF(w.localized_titles->>` + locale + `,''),` + bookEditionTitle(locale) + `,` + alias + `,` + bookEditionTitle("'en'") + `,NULLIF(w.localized_titles->>'en',''),NULLIF(w.display_title,''),
+func buildCatalogTitleLabel(locale, localBookTitle, enBookTitle, alias string) string {
+	return `COALESCE(NULLIF(w.localized_titles->>` + locale + `,''),` + localBookTitle + `,` + alias + `,` + enBookTitle + `,NULLIF(w.localized_titles->>'en',''),NULLIF(w.display_title,''),
  (SELECT title FROM aiosources.aio_titles WHERE work_id=w.id ORDER BY title LIMIT 1),'Untitled')`
+}
+
+func catalogTitleLabel(locale, alias string) string {
+	return buildCatalogTitleLabel(locale, bookEditionTitle(locale), bookEditionTitle("'en'"), alias)
+}
+
+func catalogTitleLabelFromLateral(locale, alias string) string {
+	return buildCatalogTitleLabel(locale, "be.local_title", "be.en_title", alias)
 }
 
 func catalogQueryAlias(matching, normalized string) string {
@@ -38,9 +69,13 @@ func catalogQueryAlias(matching, normalized string) string {
  ) local_titles WHERE ` + matching + ` ORDER BY public.similarity(` + normalized + `,normalized) DESC,length(normalized),title LIMIT 1)`
 }
 
-func catalogTitleColumns(locale, alias string) string {
-	return `w.id,w.media_type,` + catalogTitleLabel(locale, alias) + `,` + bookWorkYears + `,COALESCE(w.tmdb_id,''),w.imdb_id,
- published.releases,published.providers,w.openlibrary_id,COALESCE(NULLIF(w.localized_posters->>split_part(` + locale + `,'-',1),''),NULLIF(w.localized_posters->>'en',''),w.poster_path),COALESCE(` + bookEditionLocalizedCover(locale) + `,NULLIF((w.book_data->>'cover')::bigint,0),0),CASE WHEN w.media_type='book' THEN ARRAY(SELECT a.name FROM aiosources.ol_authors a WHERE a.id=ANY(ARRAY(SELECT aiosources.ol_resolve(jsonb_array_elements_text(COALESCE(w.book_data->'author_keys','[]'))))) ORDER BY a.id) ELSE '{}'::text[] END,w.igdb_id,w.game_data->'platforms',w.musicbrainz_id,w.music_data,w.software_key,w.software_data`
+func catalogTitleColumns(locale, alias string, tvFromPage bool) string {
+	tvPrefix := "pub_tv"
+	if tvFromPage {
+		tvPrefix = "page"
+	}
+	return `w.id,w.media_type,` + catalogTitleLabelFromLateral(locale, alias) + `,` + bookEditionWorkYears + `,COALESCE(w.tmdb_id,''),w.imdb_id,
+ COALESCE(CASE WHEN w.media_type='tv' THEN ` + tvPrefix + `.releases ELSE pub_other.releases END,0),COALESCE(CASE WHEN w.media_type='tv' THEN ` + tvPrefix + `.providers ELSE pub_other.providers END,'{}'::text[]),COALESCE(` + tvPrefix + `.episode_torrents,0),COALESCE(` + tvPrefix + `.episodes,0),COALESCE(` + tvPrefix + `.seasons,0),w.openlibrary_id,COALESCE(NULLIF(w.localized_posters->>split_part(` + locale + `,'-',1),''),NULLIF(w.localized_posters->>'en',''),w.poster_path),COALESCE(be.cover,NULLIF((w.book_data->>'cover')::bigint,0),0),CASE WHEN w.media_type='book' THEN ARRAY(SELECT a.name FROM aiosources.ol_authors a WHERE a.id=ANY(ARRAY(SELECT aiosources.ol_resolve(jsonb_array_elements_text(COALESCE(w.book_data->'author_keys','[]'))))) ORDER BY a.id) ELSE '{}'::text[] END,w.igdb_id,w.game_data->'platforms',w.musicbrainz_id,w.music_data,w.software_key,w.software_data`
 }
 
 func catalogYearFilter(year string) string {
@@ -54,10 +89,15 @@ func catalogYearFilter(year string) string {
 func scanCatalogTitle(row scanner, prefix ...any) (model.CatalogTitle, error) {
 	var title model.CatalogTitle
 	var poster string
-	var cover int64
+	var cover, epTorrents, epCount, seasonCount int64
 	var platforms, musicData, softwareData []byte
-	dest := append(append([]any{}, prefix...), &title.ID, &title.Type, &title.Title, &title.Years, &title.TMDB, &title.IMDb, &title.Releases, &title.Providers, &title.OpenLibrary, &poster, &cover, &title.Authors, &title.IGDB, &platforms, &title.MusicBrainz, &musicData, &title.SoftwareKey, &softwareData)
+	dest := append(append([]any{}, prefix...), &title.ID, &title.Type, &title.Title, &title.Years, &title.TMDB, &title.IMDb, &title.Releases, &title.Providers, &epTorrents, &epCount, &seasonCount, &title.OpenLibrary, &poster, &cover, &title.Authors, &title.IGDB, &platforms, &title.MusicBrainz, &musicData, &title.SoftwareKey, &softwareData)
 	err := row.Scan(dest...)
+	if err == nil && title.Type == "tv" {
+		title.Episodes = epCount
+		title.SeasonCount = seasonCount
+		title.TorrentsPerEpisode, title.TorrentsPerSeason = computeTVActivityRates(title.Type, title.Releases, epTorrents, epCount, seasonCount)
+	}
 	if err == nil && len(platforms) > 0 && string(platforms) != "null" {
 		err = json.Unmarshal(platforms, &title.Platforms)
 	}
@@ -252,29 +292,91 @@ func (s *Store) CatalogTitles(ctx context.Context, opts model.ListOptions, norma
 		year := fmt.Sprintf("$%d::int", len(args))
 		filter += ` AND ` + catalogYearFilter(year)
 	}
+	includeTV := len(media) == 0 || slices.Contains(media, "tv")
 	alias := catalogQueryAlias(candidates.matching, "$3")
-	columns := catalogTitleColumns(fmt.Sprintf("$%d", len(args)+1), alias)
+	localeParam := fmt.Sprintf("$%d", len(args)+1)
+	columns := catalogTitleColumns(localeParam, alias, includeTV)
 
 	countArgs := args
 	args = append(args, locale, opts.Limit, opts.Offset)
 	// Rank once before fetching releases. When the search includes the whole
 	// metadata catalog, prefer available works within each precision tier.
 	matchCount := "candidates.match_count"
-	availability, availabilityOrder := "", ""
+	availability, crAvailability, crOrderAvailability, pageOrderAvailability := "", "", "", ""
 	if filters.IncludeUnavailable {
 		matchCount = "COALESCE(cm.match_count,0)"
 		availability = "(" + matchCount + ">0) AS has_releases,"
-		availabilityOrder = "has_releases DESC,"
+		crAvailability = "cr.has_releases,"
+		crOrderAvailability = "cr.has_releases DESC,"
+		pageOrderAvailability = "page.has_releases DESC,"
 	}
-	// The page and the full result count share the candidate search.
-	pageSQL := candidates.scope + `SELECT page.total,page.precision,page.relevance,page.sort_year,` + columns + `
- FROM (SELECT count(*) OVER() AS total,candidates.precision,` + availability + `
- (candidates.text_sim*0.55+least(ln(greatest(` + matchCount + `,1)::double precision)/6.0,1.0)*0.45)::real AS relevance,
- COALESCE((SELECT min(y) FROM unnest(w.years) y),0) AS sort_year,w.id` + filter + `
- ORDER BY candidates.precision DESC,` + availabilityOrder + `relevance DESC,sort_year DESC,w.id` +
-		fmt.Sprintf(` LIMIT $%d OFFSET $%d`, len(args)-1, len(args)) + `) page
- JOIN aiosources.aio_works w ON w.id=page.id` + catalogReleaseSummary + `
- ORDER BY page.precision DESC,` + availabilityOrder + `page.relevance DESC,page.sort_year DESC,w.id`
+	var pageSQL string
+	if !includeTV {
+		pageSQL = candidates.scope + `SELECT page.total,page.precision,page.relevance,page.sort_year,` + columns + `
+ FROM (SELECT count(*) OVER() AS total,cr.precision,` + crAvailability + `
+  (cr.text_sim*0.55+least(ln(greatest(cr.match_count::double precision,1.0))/6.0,1.0)*0.45)::real AS relevance,
+  cr.sort_year,cr.id
+  FROM (SELECT candidates.precision,` + availability + `candidates.text_sim,` + matchCount + ` AS match_count,
+   w.id,w.media_type,w.revision,w.adult,COALESCE((SELECT min(y) FROM unnest(w.years) y),0) AS sort_year` + filter + `) cr
+  ORDER BY cr.precision DESC,` + crOrderAvailability + `relevance DESC,cr.sort_year DESC,cr.id` +
+			fmt.Sprintf(` LIMIT $%d OFFSET $%d`, len(args)-1, len(args)) + `) page
+ JOIN aiosources.aio_works w ON w.id=page.id` + bookEditionLateral(localeParam) + catalogReleaseSummary + `
+ ORDER BY page.precision DESC,` + pageOrderAvailability + `page.relevance DESC,page.sort_year DESC,w.id`
+	} else {
+		ctePrefix := "WITH "
+		if strings.TrimSpace(candidates.scope) != "" {
+			ctePrefix = strings.TrimRight(candidates.scope, " \n\t") + ",\n"
+		}
+		tierGroupCols, tierOrderCols, tierJoinCond, crHasReleasesGuard := "precision", "precision DESC", "tb.precision=cr.precision", ""
+		if filters.IncludeUnavailable {
+			tierGroupCols = "precision,has_releases"
+			tierOrderCols = "precision DESC,has_releases DESC"
+			tierJoinCond = "tb.precision=cr.precision AND tb.has_releases=cr.has_releases"
+			crHasReleasesGuard = " AND cr.has_releases"
+		}
+		limitParam := fmt.Sprintf("$%d", len(args)-1)
+		offsetParam := fmt.Sprintf("$%d", len(args))
+		windowCond := fmt.Sprintf("prev_rows < (%s::bigint + %s::bigint) AND cum_rows > %s::bigint", limitParam, offsetParam, offsetParam)
+		pageOffset := fmt.Sprintf("GREATEST(%s::bigint - COALESCE((SELECT min(prev_rows) FROM tier_bounds WHERE %s),0),0)", offsetParam, windowCond)
+		tvGuard := "cr.media_type='tv'" + crHasReleasesGuard
+		tvRankJoin := ` LEFT JOIN LATERAL (
+ ` + catalogTVReleaseSummary("cr", tvGuard) + `
+) tv_rank ON ` + tvGuard
+		scoreTorrents := `CASE WHEN cr.media_type='tv' THEN COALESCE(tv_rank.releases,0)::bigint ELSE cr.match_count::bigint END`
+		activityScore := tvActivityScoreSQL("cr.media_type", scoreTorrents, "COALESCE(tv_rank.episode_torrents,0)", "COALESCE(tv_rank.episodes,0)", "COALESCE(tv_rank.seasons,0)")
+		pageSQL = ctePrefix + `filtered_cr AS MATERIALIZED (
+ SELECT candidates.precision,` + availability + `candidates.text_sim,` + matchCount + ` AS match_count,
+  w.id,w.media_type,w.revision,w.adult,COALESCE((SELECT min(y) FROM unnest(w.years) y),0) AS sort_year` + filter + `
+),
+tier_bounds AS MATERIALIZED (
+ SELECT ` + tierGroupCols + `,
+  COALESCE(sum(count(*)) OVER (ORDER BY ` + tierOrderCols + ` ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0)::bigint AS prev_rows,
+  sum(count(*)) OVER (ORDER BY ` + tierOrderCols + ` ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)::bigint AS cum_rows,
+  sum(count(*)) OVER ()::bigint AS total_rows
+ FROM filtered_cr
+ GROUP BY ` + tierGroupCols + `
+),
+active_cr AS (
+ SELECT cr.*,tb.total_rows
+ FROM filtered_cr cr
+ JOIN tier_bounds tb ON ` + tierJoinCond + `
+ WHERE ` + strings.ReplaceAll(strings.ReplaceAll(windowCond, "prev_rows", "tb.prev_rows"), "cum_rows", "tb.cum_rows") + `
+)
+SELECT page.total,page.precision,page.relevance,page.sort_year,` + columns + `
+ FROM (SELECT cr.total_rows AS total,cr.precision,` + crAvailability + `
+  (cr.text_sim*0.55+least(ln(greatest(` + activityScore + `,1.0))/6.0,1.0)*0.45)::real AS relevance,
+  cr.sort_year,cr.id,
+  COALESCE(tv_rank.releases,0)::bigint AS releases,
+  COALESCE(tv_rank.providers,'{}'::text[]) AS providers,
+  COALESCE(tv_rank.episode_torrents,0)::bigint AS episode_torrents,
+  COALESCE(tv_rank.episodes,0)::bigint AS episodes,
+  COALESCE(tv_rank.seasons,0)::bigint AS seasons
+  FROM active_cr cr` + tvRankJoin + `
+  ORDER BY cr.precision DESC,` + crOrderAvailability + `relevance DESC,cr.sort_year DESC,cr.id` +
+			fmt.Sprintf(` LIMIT %s OFFSET %s`, limitParam, pageOffset) + `) page
+ JOIN aiosources.aio_works w ON w.id=page.id` + bookEditionLateral(localeParam) + catalogNonTVReleaseSummary + `
+ ORDER BY page.precision DESC,` + pageOrderAvailability + `page.relevance DESC,page.sort_year DESC,w.id`
+	}
 	rows, err := tx.Query(ctx, pageSQL, args...)
 	if err != nil {
 		return result, databaseError("search catalog titles", err)
@@ -460,9 +562,9 @@ func (s *Store) catalogTitleByID(ctx context.Context, id int64, requireReleases 
 	}
 	releaseClause := ""
 	if requireReleases {
-		releaseClause = ` AND published.releases>0`
+		releaseClause = ` AND COALESCE(CASE WHEN w.media_type='tv' THEN pub_tv.releases ELSE pub_other.releases END,0)>0`
 	}
-	title, err := scanCatalogTitle(s.pool.QueryRow(ctx, `SELECT `+catalogTitleColumns("$2", alias)+` FROM aiosources.aio_works w`+catalogReleaseSummary+` WHERE w.id=$1 AND NOT w.adult`+releaseClause, args...))
+	title, err := scanCatalogTitle(s.pool.QueryRow(ctx, `SELECT `+catalogTitleColumns("$2", alias, false)+` FROM aiosources.aio_works w`+bookEditionLateral("$2")+catalogReleaseSummary+` WHERE w.id=$1 AND NOT w.adult`+releaseClause, args...))
 	return title, databaseError("read catalog title", err)
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -539,7 +540,7 @@ DELETE FROM aiosources.aio_match_queue WHERE right(source_id,1) <> '8';`); err !
 	bound := decisionKeyBound{providerID: "alpha", sourceID: "row-0160"}
 	splitSnap := newDecisionCountsSnapshot()
 	for _, pair := range [][2]*decisionKeyBound{{nil, &bound}, {&bound, nil}} {
-		sql, args := decisionSliceQuery(pair[0], pair[1])
+		sql, args := decisionRangeQuery(nil, pair[0], pair[1])
 		part, err := scanDecisionRows(ctx, tx, sql, args...)
 		if err != nil {
 			t.Fatal(err)
@@ -664,5 +665,185 @@ DELETE FROM aiosources.aio_works WHERE media_type='movie'`); err != nil {
 	summary, err = db.IdentificationSummary(ctx)
 	if err != nil || summary.CorrespondenceGroups != 0 || summary.CorrespondenceMembers != 0 || summary.CorrespondenceEnriched != 0 {
 		t.Fatalf("ON DELETE CASCADE left stale correspondence counts: %+v, %v", summary, err)
+	}
+}
+
+func TestPerProviderDecisionEpochsIncrementalRefreshAndMigration126(t *testing.T) {
+	prevMin := decisionCountsCacheMinRows
+	decisionCountsCacheMinRows = 1
+	defer func() { decisionCountsCacheMinRows = prevMin }()
+
+	ctx, db := releasedDatabase(t, 112)
+	if err := db.migrateThrough(ctx, 125); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `
+INSERT INTO aiosources.aio_works(media_type,tmdb_id,openlibrary_id,igdb_id,years) VALUES
+ ('movie','3001','','','{2025}'),
+ ('tv','3002','','','{2025}'),
+ ('book',NULL,'OL3003W','','{2025}');
+INSERT INTO aiosources.aio_trending_snapshots(period,category,rank,work_id,revision,torrents,episodes,seasons,score,score_unit)
+SELECT 'week','videos',1,id,revision,5,0,0,5,'' FROM aiosources.aio_works WHERE tmdb_id='3001';
+INSERT INTO aiosources.aio_trending_state(period,computed_at,duration_ms) VALUES('week',now(),10);
+INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
+ ('alpha','m-1','{"title":"Alpha Movie"}'),
+ ('alpha','b-1','{"title":"Alpha Book"}'),
+ ('beta','t-1','{"title":"Beta Series 1"}'),
+ ('beta','t-2','{"title":"Beta Series 2"}'),
+ ('gamma','u-1','{"title":"Gamma Unmatched"}');
+INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason)
+SELECT t.provider_id,t.source_id,t.fields_fingerprint,
+ CASE t.source_id
+  WHEN 'm-1' THEN (SELECT id FROM aiosources.aio_works WHERE tmdb_id='3001')
+  WHEN 'b-1' THEN (SELECT id FROM aiosources.aio_works WHERE openlibrary_id='OL3003W')
+  WHEN 't-1' THEN (SELECT id FROM aiosources.aio_works WHERE tmdb_id='3002')
+  ELSE NULL
+ END,
+ CASE WHEN t.source_id IN ('m-1','b-1','t-1') THEN 1 ELSE 0 END,
+ CASE WHEN t.source_id IN ('m-1','b-1','t-1') THEN 'matched' ELSE 'unmatched' END,
+ 'fixture'
+FROM aiosources.torrents t;
+DELETE FROM aiosources.aio_match_queue WHERE source_id<>'t-2';`); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatalf("migrate 125 -> 126: %v", err)
+	}
+
+	var computedEpoch int64
+	if err := db.pool.QueryRow(ctx, `SELECT extract(epoch FROM computed_at)::bigint FROM aiosources.aio_trending_state WHERE period='week'`).Scan(&computedEpoch); err != nil || computedEpoch != 0 {
+		t.Fatalf("migration 126 did not mark trending snapshots stale: epoch=%d err=%v", computedEpoch, err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_trending_snapshots(period,category,rank,work_id,revision,torrents,episodes,seasons,score,score_unit)
+SELECT 'week','videos',100,id,revision,1,0,0,1,'' FROM aiosources.aio_works WHERE tmdb_id='3002'`); err != nil {
+		t.Fatalf("rank=100 rejected after migration 126: %v", err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_trending_snapshots(period,category,rank,work_id,revision,torrents,episodes,seasons,score,score_unit)
+SELECT 'week','videos',101,id,revision,1,0,0,1,'' FROM aiosources.aio_works WHERE tmdb_id='3002'`); err == nil {
+		t.Fatal("rank=101 should be rejected by constraint")
+	}
+
+	// Verify initial full compute and cached O(1) simple Explorer & Diagnostics counts.
+	status, err := db.AIOStatus(ctx)
+	if err != nil || status.Matched != 3 || status.Unmatched != 1 || status.MatchingPending != 1 || status.MatchedByType != (model.AIOMatchedByType{Videos: 2, Books: 1}) {
+		t.Fatalf("initial status: %+v err=%v", status, err)
+	}
+	listed, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: "alpha,beta", Limit: 10})
+	if err != nil || listed.Total != 4 || len(listed.Items) != 4 {
+		t.Fatalf("ListTorrents simple provider count: %+v err=%v", listed, err)
+	}
+	pendingPage, err := db.ListAIOMatchDiagnostics(ctx, model.ListOptions{Status: "pending", Limit: 10})
+	if err != nil || pendingPage.Total != 1 || len(pendingPage.Items) != 1 || pendingPage.Items[0].SourceID != "t-2" {
+		t.Fatalf("ListAIOMatchDiagnostics simple pending page: %+v err=%v", pendingPage, err)
+	}
+	emptyOffset, err := db.ListAIOMatchDiagnostics(ctx, model.ListOptions{Status: "pending", Limit: 10, Offset: 5})
+	if err != nil || emptyOffset.Total != 1 || len(emptyOffset.Items) != 0 {
+		t.Fatalf("ListAIOMatchDiagnostics simple pending past-end: %+v err=%v", emptyOffset, err)
+	}
+	multiPage, err := db.ListAIOMatchDiagnostics(ctx, model.ListOptions{Status: "pending,unmatched", Limit: 10})
+	if err != nil || multiPage.Total != 2 || len(multiPage.Items) != 2 {
+		t.Fatalf("ListAIOMatchDiagnostics simple multi-status: %+v err=%v", multiPage, err)
+	}
+
+	// Mutate ONLY beta: alpha, gamma, and global ('') epochs must stay untouched, and
+	// incremental refresh must recompute beta cleanly without scanning other providers.
+	epochsBefore, _, _, err := readDecisionEpochs(ctx, db.pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `UPDATE aiosources.aio_matches SET work_id=(SELECT id FROM aiosources.aio_works WHERE tmdb_id='3002'),revision=1,status='matched' WHERE provider_id='beta' AND source_id='t-2';
+DELETE FROM aiosources.aio_match_queue WHERE provider_id='beta' AND source_id='t-2'`); err != nil {
+		t.Fatal(err)
+	}
+	// Right after migration 126 only '' has an epoch row; mutating beta must mark ONLY beta dirty.
+	epochsAfter, _, _, err := readDecisionEpochs(ctx, db.pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if epochsAfter[""] != epochsBefore[""] || epochsAfter["alpha"] != epochsBefore["alpha"] || epochsAfter["gamma"] != epochsBefore["gamma"] || epochsAfter["beta"] == epochsBefore["beta"] {
+		t.Fatalf("unexpected per-provider epochs after beta mutation: before=%v after=%v", epochsBefore, epochsAfter)
+	}
+	prevByProvider := map[string]decisionCountRow{"alpha": {total: 2}, "beta": {total: 2}, "gamma": {total: 1}}
+	if got := dirtyDecisionProviders(epochsAfter, epochsBefore, prevByProvider); !slices.Equal(got, []string{"beta"}) {
+		t.Fatalf("expected only beta dirty after upgraded single-provider mutation, got %v", got)
+	}
+	status, err = db.AIOStatus(ctx)
+	if err != nil || status.Matched != 4 || status.MatchingPending != 0 || status.MatchedByType != (model.AIOMatchedByType{Videos: 3, Books: 1}) {
+		t.Fatalf("incremental refresh after beta match: %+v err=%v", status, err)
+	}
+
+	// Simulate an upgraded database with empty per-provider epochs, warm the cache,
+	// touch only alpha in aio_match_queue, and verify incremental refresh sees only alpha dirty.
+	if _, err := db.pool.Exec(ctx, `DELETE FROM aiosources.decision_epochs WHERE provider_id <> ''`); err != nil {
+		t.Fatal(err)
+	}
+	db.invalidateDecisionCounts()
+	if _, err := db.AIOStatus(ctx); err != nil {
+		t.Fatal(err)
+	}
+	warmSnap, ok := db.cachedDecisionCounts(ctx, db.pool)
+	if !ok {
+		t.Fatal("expected warm decision counts cache after deleting non-empty epochs")
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id) VALUES('alpha','m-1')`); err != nil {
+		t.Fatal(err)
+	}
+	queuedEpochs, _, _, err := readDecisionEpochs(ctx, db.pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := dirtyDecisionProviders(queuedEpochs, warmSnap.providerEpochs, warmSnap.byProvider); !slices.Equal(got, []string{"alpha"}) {
+		t.Fatalf("expected only alpha dirty on queue insert, got %v", got)
+	}
+	status, err = db.AIOStatus(ctx)
+	if err != nil || status.Matched != 3 || status.MatchingPending != 1 {
+		t.Fatalf("incremental refresh after alpha queue insert: %+v err=%v", status, err)
+	}
+	if _, err := db.pool.Exec(ctx, `DELETE FROM aiosources.aio_match_queue WHERE provider_id='alpha' AND source_id='m-1'`); err != nil {
+		t.Fatal(err)
+	}
+	status, err = db.AIOStatus(ctx)
+	if err != nil || status.Matched != 4 || status.MatchingPending != 0 {
+		t.Fatalf("incremental refresh after alpha queue delete: %+v err=%v", status, err)
+	}
+
+	// Deleting all torrents of gamma removes gamma from provider stats cleanly with zero scan.
+	if _, err := db.pool.Exec(ctx, `DELETE FROM aiosources.torrents WHERE provider_id='gamma'`); err != nil {
+		t.Fatal(err)
+	}
+	status, err = db.AIOStatus(ctx)
+	if err != nil || status.Matched != 4 || status.Unmatched != 0 || status.MatchingPending != 0 {
+		t.Fatalf("incremental refresh after deleting gamma: %+v err=%v", status, err)
+	}
+	stats, err := db.SourceTorrentStats(ctx, []string{"alpha", "beta", "gamma"})
+	if err != nil || stats.Totals.Imported != 4 || stats.Items[2].Imported != 0 || stats.Items[2].Unmatched != 0 {
+		t.Fatalf("source stats after deleting gamma: %+v err=%v", stats, err)
+	}
+}
+
+func TestDirtyDecisionProvidersUpgradedAndChangedCases(t *testing.T) {
+	prevProviders := map[string]decisionCountRow{
+		"untouched": {total: 100},
+		"first":     {total: 20},
+		"missing":   {total: 10},
+		"changed":   {total: 30},
+		"same":      {total: 40},
+	}
+	prevEpochs := map[string]decisionEpochWatermark{
+		"":        {count: 1, minID: 1, maxID: 1, sumID: 1},
+		"missing": {count: 1, minID: 2, maxID: 2, sumID: 2},
+		"changed": {count: 1, minID: 3, maxID: 3, sumID: 3},
+		"same":    {count: 1, minID: 4, maxID: 4, sumID: 4},
+	}
+	curEpochs := map[string]decisionEpochWatermark{
+		"":        {count: 1, minID: 1, maxID: 1, sumID: 1},
+		"first":   {count: 1, minID: 5, maxID: 5, sumID: 5},
+		"changed": {count: 2, minID: 3, maxID: 6, sumID: 9},
+		"same":    {count: 1, minID: 4, maxID: 4, sumID: 4},
+	}
+	want := []string{"changed", "first", "missing"}
+	if got := dirtyDecisionProviders(curEpochs, prevEpochs, prevProviders); !slices.Equal(got, want) {
+		t.Fatalf("dirtyDecisionProviders() = %v, want %v", got, want)
 	}
 }

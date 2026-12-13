@@ -473,3 +473,213 @@ func TestMusicSearchKeepsArtistAliasAndLabelRanking(t *testing.T) {
 		}
 	}
 }
+
+func TestCatalogSearchRanksTVSeriesByAverageTorrentsPerEpisodeAndFormatsRates(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	insertWork := func(kind, tmdb, title string) int64 {
+		var id int64
+		if err := db.pool.QueryRow(ctx, `INSERT INTO aiosources.aio_works(media_type,tmdb_id,display_title,years) VALUES($1,$2,$3,'{2026}') RETURNING id`, kind, tmdb, title).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_titles(work_id,title,normalized) VALUES($1,$2,'example tv')`, id, title); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	seq := 0
+	addTorrent := func(workID int64, title string, queued, stale bool) string {
+		seq++
+		sourceID := fmt.Sprintf("tv-%d", seq)
+		publishSharingRow(t, ctx, db, "fixture", sourceID, fmt.Sprintf(`{"title":%q,"info_hash":"%040x"}`, title, seq), nil)
+		fpMatch := "t.fields_fingerprint"
+		if stale {
+			fpMatch = "'stale'"
+		}
+		if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason)
+ SELECT t.provider_id,t.source_id,`+fpMatch+`,$2,w.revision,'matched','fixture'
+ FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.id=$2
+ WHERE t.provider_id='fixture' AND t.source_id=$1`, sourceID, workID); err != nil {
+			t.Fatal(err)
+		}
+		if !queued {
+			if _, err := db.pool.Exec(ctx, `DELETE FROM aiosources.aio_match_queue WHERE provider_id='fixture' AND source_id=$1`, sourceID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return sourceID
+	}
+
+	movie := insertWork("movie", "9101", "Example TV")
+	weekly := insertWork("tv", "9102", "Example TV")
+	singleSeason := insertWork("tv", "9103", "Example TV")
+	seasonPack := insertWork("tv", "9104", "Example TV")
+	dailySoap := insertWork("tv", "9105", "Example TV")
+	reviewed := insertWork("tv", "9106", "Example TV")
+
+	for i := range 10 {
+		addTorrent(movie, fmt.Sprintf("Example.TV.Movie.%d.1080p", i), false, false)
+	}
+	// Weekly: 2 eps x 6 = 12 -> 6/ep (plus 1 queued and 1 stale ignored).
+	for ep := 1; ep <= 2; ep++ {
+		for r := range 6 {
+			addTorrent(weekly, fmt.Sprintf("Example.TV.S01E%02d.R%d.1080p", ep, r), false, false)
+		}
+	}
+	addTorrent(weekly, "Example.TV.S01E03.Queued.1080p", true, false)
+	addTorrent(weekly, "Example.TV.S01E04.Stale.1080p", false, true)
+
+	// Single-season pack show: 5 torrents on S01 -> 5 score, no per-season rate shown.
+	for r := range 5 {
+		addTorrent(singleSeason, fmt.Sprintf("Example.TV.S01.R%d.COMPLETE.1080p", r), false, false)
+	}
+	// Multi-season pack show: 4 seasons x 2 = 8 -> 2/season.
+	for s := 1; s <= 4; s++ {
+		for r := range 2 {
+			addTorrent(seasonPack, fmt.Sprintf("Example.TV.S%02d.R%d.1080p", s, r), false, false)
+		}
+	}
+	// Daily soap: 20 episodes x 1 = 20 total, yet only 1/ep so ranked below Weekly (6/ep) and SeasonPack (2/season).
+	for ep := 1; ep <= 20; ep++ {
+		addTorrent(dailySoap, fmt.Sprintf("Example.TV.S01E%02d.1080p", ep), false, false)
+	}
+	// Reviewed show: 2 unnumbered releases mapped to S01E01 and S01E02 -> 2 total, 2 episodes -> 1/ep.
+	rev1 := addTorrent(reviewed, "Example TV Broadcast One", false, false)
+	rev2 := addTorrent(reviewed, "Example TV Broadcast Two", false, false)
+	for i, sid := range []string{rev1, rev2} {
+		if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_match_reviews(
+ provider_id,source_id,fingerprint,evidence_fingerprint,media_type,tmdb_id,override_episode,season,episode
+) SELECT t.provider_id,t.source_id,t.fields_fingerprint,md5(aiosources.aio_review_evidence(t.fields)::text),'tv','9106',TRUE,1,$2
+ FROM aiosources.torrents t WHERE t.provider_id='fixture' AND t.source_id=$1`, sid, i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	filtered, err := db.CatalogTitles(ctx, model.ListOptions{Query: "example tv", Limit: 20}, "example tv", model.CatalogSearchFilters{Type: "movie,tv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	global, err := db.CatalogTitles(ctx, model.ListOptions{Query: "example tv", Limit: 20}, "example tv", model.CatalogSearchFilters{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantOrder := []int64{movie, weekly, singleSeason, seasonPack, dailySoap, reviewed}
+	if len(filtered.Items) != len(wantOrder) || len(global.Items) != len(wantOrder) {
+		t.Fatalf("unexpected counts filtered=%d global=%d", len(filtered.Items), len(global.Items))
+	}
+	for i, wantID := range wantOrder {
+		if filtered.Items[i].ID != wantID || global.Items[i].ID != wantID {
+			t.Fatalf("pos %d: filtered=%d global=%d want=%d", i, filtered.Items[i].ID, global.Items[i].ID, wantID)
+		}
+		if *filtered.Items[i].Ranking != *global.Items[i].Ranking {
+			t.Fatalf("pos %d ranking diverged between filtered and global: %+v vs %+v", i, filtered.Items[i].Ranking, global.Items[i].Ranking)
+		}
+	}
+	if got := filtered.Items[1]; got.Releases != 12 || got.Episodes != 2 || got.TorrentsPerEpisode != 6 || got.TorrentsPerSeason != 0 {
+		t.Fatalf("weekly TV metrics = %+v", got)
+	}
+	if got := filtered.Items[2]; got.Releases != 5 || got.SeasonCount != 1 || got.TorrentsPerEpisode != 0 || got.TorrentsPerSeason != 0 {
+		t.Fatalf("single-season TV metrics = %+v", got)
+	}
+	if got := filtered.Items[3]; got.Releases != 8 || got.SeasonCount != 4 || got.TorrentsPerSeason != 2 || got.TorrentsPerEpisode != 0 {
+		t.Fatalf("season-pack TV metrics = %+v", got)
+	}
+	if got := filtered.Items[4]; got.Releases != 20 || got.Episodes != 20 || got.TorrentsPerEpisode != 1 {
+		t.Fatalf("daily soap TV metrics = %+v", got)
+	}
+	if got := filtered.Items[5]; got.Releases != 2 || got.Episodes != 2 || got.TorrentsPerEpisode != 1 {
+		t.Fatalf("reviewed TV metrics = %+v", got)
+	}
+}
+
+func TestCatalogSearchPrecisionTierPaginationWithTVAndUnavailable(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	insertWork := func(kind, tmdb, title, norm string) int64 {
+		var id int64
+		if err := db.pool.QueryRow(ctx, `INSERT INTO aiosources.aio_works(media_type,tmdb_id,display_title,years) VALUES($1,$2,$3,'{2026}') RETURNING id`, kind, tmdb, title).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_titles(work_id,title,normalized) VALUES($1,$2,$3)`, id, title, norm); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	seq := 0
+	addTorrents := func(workID int64, prefix string, count int) {
+		for range count {
+			seq++
+			sid := fmt.Sprintf("tier-%d", seq)
+			publishSharingRow(t, ctx, db, "fixture", sid, fmt.Sprintf(`{"title":"%s.%d.1080p","info_hash":"%040x"}`, prefix, seq, seq), nil)
+			if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason)
+ SELECT t.provider_id,t.source_id,t.fields_fingerprint,$2,w.revision,'matched','fixture'
+ FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.id=$2
+ WHERE t.provider_id='fixture' AND t.source_id=$1`, sid, workID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.pool.Exec(ctx, `DELETE FROM aiosources.aio_match_queue WHERE provider_id='fixture' AND source_id=$1`, sid); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	// Precision 8 (exact match)
+	exactTV := insertWork("tv", "9201", "Example Tier", "example tier")
+	addTorrents(exactTV, "Example.Tier.S01E01", 4)
+
+	// Precision 6 (prefix match): two available TV shows + one available movie + one unavailable TV show
+	prefixTVHigh := insertWork("tv", "9202", "Example Tier Alpha", "example tier alpha")
+	addTorrents(prefixTVHigh, "Example.Tier.Alpha.S01E01", 6)
+	prefixTVLow := insertWork("tv", "9203", "Example Tier Beta", "example tier beta")
+	addTorrents(prefixTVLow, "Example.Tier.Beta.S01E01", 2)
+	addTorrents(prefixTVLow, "Example.Tier.Beta.S01E02", 2)
+	prefixMovie := insertWork("movie", "9204", "Example Tier Gamma", "example tier gamma")
+	addTorrents(prefixMovie, "Example.Tier.Gamma.Movie", 3)
+	_ = insertWork("tv", "9205", "Example Tier Delta", "example tier delta") // unavailable
+
+	// Precision 4 (word boundary substring): one available TV (multi-season) + one unavailable TV + one movie
+	subTV := insertWork("tv", "9206", "Inside Example Tier World", "inside example tier world")
+	addTorrents(subTV, "Inside.Example.Tier.S01", 3)
+	addTorrents(subTV, "Inside.Example.Tier.S02", 3)
+	subMovie := insertWork("movie", "9207", "Story Example Tier", "story example tier")
+	addTorrents(subMovie, "Story.Example.Tier", 2)
+	_ = insertWork("tv", "9208", "Missing Example Tier", "missing example tier") // unavailable
+
+	for _, includeUnavailable := range []bool{false, true} {
+		filters := model.CatalogSearchFilters{Type: "movie,tv", IncludeUnavailable: includeUnavailable}
+		full, err := db.CatalogTitles(ctx, model.ListOptions{Query: "example tier", Limit: 20}, "example tier", filters)
+		if err != nil {
+			t.Fatalf("includeUnavailable=%v full failed: %v", includeUnavailable, err)
+		}
+		wantTotal := int64(6)
+		if includeUnavailable {
+			wantTotal = 8
+		}
+		if full.Total != wantTotal || int64(len(full.Items)) != wantTotal {
+			t.Fatalf("includeUnavailable=%v total=%d items=%d want=%d", includeUnavailable, full.Total, len(full.Items), wantTotal)
+		}
+
+		var collected []model.CatalogTitle
+		for _, offset := range []int{0, 2, 4, 6} {
+			page, err := db.CatalogTitles(ctx, model.ListOptions{Query: "example tier", Limit: 2, Offset: offset}, "example tier", filters)
+			if err != nil {
+				t.Fatalf("includeUnavailable=%v offset=%d failed: %v", includeUnavailable, offset, err)
+			}
+			if page.Total != full.Total {
+				t.Fatalf("includeUnavailable=%v offset=%d total=%d want=%d", includeUnavailable, offset, page.Total, full.Total)
+			}
+			collected = append(collected, page.Items...)
+		}
+		pastEnd, err := db.CatalogTitles(ctx, model.ListOptions{Query: "example tier", Limit: 2, Offset: 20}, "example tier", filters)
+		if err != nil || pastEnd.Total != full.Total || len(pastEnd.Items) != 0 {
+			t.Fatalf("includeUnavailable=%v past-end got %+v err=%v", includeUnavailable, pastEnd, err)
+		}
+		if len(collected) != len(full.Items) {
+			t.Fatalf("includeUnavailable=%v collected=%d want=%d", includeUnavailable, len(collected), len(full.Items))
+		}
+		for i := range full.Items {
+			a, b := collected[i], full.Items[i]
+			if a.ID != b.ID || *a.Ranking != *b.Ranking || a.Releases != b.Releases || !slices.Equal(a.Providers, b.Providers) || a.TorrentsPerEpisode != b.TorrentsPerEpisode || a.TorrentsPerSeason != b.TorrentsPerSeason {
+				t.Fatalf("includeUnavailable=%v pos=%d mismatch: page=%+v full=%+v", includeUnavailable, i, a, b)
+			}
+		}
+	}
+}

@@ -39,6 +39,7 @@ import { CollectDialog } from '@/components/collect-dialog'
 import {
   IdentificationLegend,
   SourceTorrentStats,
+  useFileStatistics,
   useSourceBreakdown,
   useSourceTorrentStats,
 } from '@/components/source-torrent-stats'
@@ -99,21 +100,41 @@ export function RemoteStatisticsPage() {
   const visible = items.filter((remote) => matchesRemoteFilters(remote, filters))
   const filtered = Boolean(filters.query || filters.selection || filters.state)
   const counts = useSourceTorrentStats(true)
-  const { totals, segments, filesPath, colorById } = useSourceBreakdown(items, counts, 'remote')
+  const files = useFileStatistics(true)
+  const { totals, segments, filesPath, colorById } = useSourceBreakdown(
+    items,
+    counts,
+    'remote',
+    files,
+  )
   const enabledCount = items.filter((item) => item.enabled).length
   const syncedCount = items.filter((item) => item.has_checkpoint).length
-  const hasCounts = Boolean(remotes.data && (counts.data || !items.length))
-  const loadingCounts =
-    (remotes.isPending || (Boolean(remotes.data) && items.length > 0 && counts.isPending)) &&
+  const hasImportedCounts = Boolean(remotes.data && (counts.data || files.data || !items.length))
+  const hasAwaitingCounts = Boolean(remotes.data && (counts.data || !items.length))
+  const loadingImported =
     !remotes.isError &&
-    !counts.isError
+    !hasImportedCounts &&
+    (remotes.isPending || (items.length > 0 && (files.isPending || counts.isPending)))
+      ? 'Loading counts…'
+      : undefined
+  const loadingAwaiting =
+    !remotes.isError &&
+    !hasAwaitingCounts &&
+    !counts.isError &&
+    (remotes.isPending || (items.length > 0 && counts.isPending))
       ? 'Loading counts…'
       : undefined
   const loadingRemotes = remotes.isPending ? 'Loading remote catalogs' : undefined
   return (
     <div className="page">
       <ErrorNotice error={remotes.error} retry={() => void remotes.refetch()} />
-      <ErrorNotice error={counts.error} retry={() => void counts.refetch()} />
+      <ErrorNotice
+        error={counts.error ?? (!counts.data ? files.error : null)}
+        retry={() => {
+          if (counts.isError) void counts.refetch()
+          if (files.isError) void files.refetch()
+        }}
+      />
       <div className="grid gap-4 lg:grid-cols-2">
         <StatisticGroup
           title="Imported data"
@@ -135,14 +156,14 @@ export function RemoteStatisticsPage() {
         >
           <StatisticItem
             label="Imported torrents"
-            to={hasCounts ? filesPath : undefined}
-            value={hasCounts ? totals.imported : 'Not available'}
-            loadingLabel={loadingCounts}
+            to={hasImportedCounts ? filesPath : undefined}
+            value={hasImportedCounts ? totals.imported : 'Not available'}
+            loadingLabel={loadingImported}
           />
           <StatisticItem
             label="Awaiting completion"
-            value={hasCounts ? totals.awaiting_import : 'Not available'}
-            loadingLabel={loadingCounts}
+            value={hasAwaitingCounts ? totals.awaiting_import : 'Not available'}
+            loadingLabel={loadingAwaiting}
             to={routes.sources.remoteCatalogs.history}
           />
         </StatisticGroup>
@@ -230,9 +251,11 @@ export function RemoteStatisticsPage() {
                   >
                     <h2 className="section-title">{remote.name || remote.id}</h2>
                     <SourceTorrentStats
+                      providerID={remote.id}
                       source={remote.name || remote.id}
                       sourceColor={colorById.get(remote.id)}
                       counts={counts.bySource.get(remote.id)}
+                      imported={files.bySource.get(remote.id)}
                       unavailable={counts.isError}
                       totals={totals}
                       remote

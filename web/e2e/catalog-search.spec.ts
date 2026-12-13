@@ -174,6 +174,14 @@ test('catalog covers preserve natural aspect ratios at uniform height, keep defa
     await expect(page.locator('[data-slot="catalog-rail"][data-category="videos"]')).toContainText(
       'Series · 2026',
     )
+    await expect(page.locator('[data-slot="catalog-rail"][data-category="videos"]')).toContainText(
+      '1 torrent/episode',
+    )
+    await expect(
+      page
+        .locator('[data-slot="catalog-rail"][data-category="videos"]')
+        .locator('[title="1 torrent · 1 episode (1 torrent/episode)"]'),
+    ).toBeVisible()
     await expect(
       page.locator('[data-slot="catalog-rail"][data-category="videos"]'),
     ).not.toContainText('tt1234567')

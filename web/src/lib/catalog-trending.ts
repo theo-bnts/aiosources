@@ -2,8 +2,9 @@ import {
   catalogCardSubtitle,
   catalogCardSummary,
   catalogCategories,
+  catalogMetricLabel,
+  catalogMetricTitle,
   catalogPrimaryYear,
-  catalogTorrentCount,
   type CatalogCardKind,
   type CatalogCategoryID,
 } from './catalog-cards.ts'
@@ -65,46 +66,8 @@ export function trendingPeriodLabel(period: TrendingPeriod): string {
 export const trendingPrimaryYear = catalogPrimaryYear
 export const trendingItemSubtitle = catalogCardSubtitle
 export const trendingItemSummary = catalogCardSummary
-const trendingTorrentCount = catalogTorrentCount
-
-function formatTrendingRate(value: number, unit: 'episode' | 'season'): string {
-  const rounded = Math.max(1, Math.round(value))
-  return `${catalogTorrentCount(rounded)}/${unit}`
-}
-
-export function trendingMetricLabel(item: CatalogTrendingItem): string {
-  if (item.type === 'tv' && item.torrents_per_episode && item.torrents_per_episode > 0) {
-    return formatTrendingRate(item.torrents_per_episode, 'episode')
-  }
-  if (item.type === 'tv' && item.torrents_per_season && item.torrents_per_season > 0) {
-    return formatTrendingRate(item.torrents_per_season, 'season')
-  }
-  return trendingTorrentCount(item.torrents)
-}
-
-export function trendingMetricTitle(item: CatalogTrendingItem): string | undefined {
-  if (
-    item.type === 'tv' &&
-    item.torrents_per_episode &&
-    item.torrents_per_episode > 0 &&
-    item.episodes &&
-    item.episodes > 0
-  ) {
-    const episodes = `${item.episodes.toLocaleString()} ${item.episodes === 1 ? 'episode' : 'episodes'}`
-    return `${trendingTorrentCount(item.torrents)} · ${episodes} (${formatTrendingRate(item.torrents_per_episode, 'episode')})`
-  }
-  if (
-    item.type === 'tv' &&
-    item.torrents_per_season &&
-    item.torrents_per_season > 0 &&
-    item.seasons &&
-    item.seasons > 0
-  ) {
-    const seasons = `${item.seasons.toLocaleString()} ${item.seasons === 1 ? 'season' : 'seasons'}`
-    return `${trendingTorrentCount(item.torrents)} · ${seasons} (${formatTrendingRate(item.torrents_per_season, 'season')})`
-  }
-  return undefined
-}
+export const trendingMetricLabel = catalogMetricLabel
+export const trendingMetricTitle = catalogMetricTitle
 
 export function formatTrendingMeta(item: CatalogTrendingItem): string {
   return [trendingItemSubtitle(item), trendingItemSummary(item), trendingMetricLabel(item)]

@@ -13,9 +13,11 @@ import { ReleaseAlertDialog, type ReleaseAlertTarget } from '@/components/releas
 import {
   catalogCardSubtitle,
   catalogCardSummary,
+  catalogMetricLabel,
+  catalogMetricTitle,
   catalogSubtypeLabel,
-  catalogTorrentCount,
 } from '@/lib/catalog-cards'
+import { useBrowserPreferences } from '@/lib/browser-preferences'
 import { useCatalogSearch } from '@/lib/use-catalog-search'
 import { useCatalogAvailabilityStream } from '@/lib/use-catalog-availability'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -101,6 +103,7 @@ export function CatalogSearchPage() {
   const torrentsPath = catalogTorrentsPath(visitor)
   const trendingPath = catalogTrendingPath(visitor)
   const language = browserLanguage()
+  const preferences = useBrowserPreferences()
   const [search, setSearch] = useViewSearchParams()
   const listState = useListViewState()
   const q = search.get('q') || ''
@@ -130,12 +133,13 @@ export function CatalogSearchPage() {
     year,
     language,
     includeUnavailable,
+    initialLimit: preferences.pageSize,
   })
   const visibleSections = query.sections.filter(
     (section) => section.isPending || section.items.length > 0,
   )
   const hasMatches = query.sections.some((section) => section.items.length > 0)
-  const resetScrollKey = `${q}\0${kind}\0${year}\0${includeUnavailable}`
+  const resetScrollKey = `${q}\0${kind}\0${year}\0${includeUnavailable}\0${preferences.pageSize}`
   function toggleUnavailable(enabled: boolean) {
     const next = new URLSearchParams(search)
     const trimmed = draftQueryRef.current.trim()
@@ -288,6 +292,14 @@ export function CatalogSearchPage() {
                     const noReleases = title.releases === 0
                     const unavailable = noReleases && canAlert
                     const alertActive = unavailable && activeAlertsByWork.has(title.id)
+                    const metricInput = {
+                      type: title.type,
+                      torrents: title.releases,
+                      episodes: title.episodes,
+                      seasons: title.season_count,
+                      torrents_per_episode: title.torrents_per_episode,
+                      torrents_per_season: title.torrents_per_season,
+                    }
                     return {
                       id: title.id,
                       title: title.title,
@@ -298,7 +310,8 @@ export function CatalogSearchPage() {
                         ? alertActive
                           ? 'Alert active'
                           : 'No releases'
-                        : catalogTorrentCount(title.releases),
+                        : catalogMetricLabel(metricInput),
+                      metricTitle: unavailable ? undefined : catalogMetricTitle(metricInput),
                       to: `${searchPath}/${title.id}?${params({ q })}`,
                       unavailable: noReleases,
                       alertActive,

@@ -1,35 +1,25 @@
 import { useMemo, useState } from 'react'
 import { CloudArrowDownIcon, PlugsConnectedIcon } from '@phosphor-icons/react'
-import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { SegmentedBar } from '@/components/charts'
 import { Empty, ErrorNotice } from '@/components/common'
+import { useFileStatistics } from '@/components/source-torrent-stats'
 import { Spinner } from '@/components/ui/spinner'
 import { StatisticGroup, StatisticItem } from '@/components/statistic'
 import { Button } from '@/components/ui/button'
-import { api, params, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
+import { params } from '@/lib/api'
 import { groupTopSegments } from '@/lib/charts'
 import { number } from '@/lib/format'
 import { compareListNames } from '@/lib/list-view'
 import { routes } from '@/lib/routes'
 import { filesExplorerPath } from '@/lib/source-navigation'
 
-type FileStats = {
-  imported: number
-  items: { id: string; name: string; remote: boolean; imported: number }[]
-}
-
 const OTHER_SOURCES_ID = '__other_sources__'
 
 export default function FilesStatisticsPage() {
   const navigate = useNavigate()
   const [activeSource, setActiveSource] = useState<string | null>(null)
-  const counts = useQuery({
-    queryKey: ['source-torrent-stats', 'files'],
-    queryFn: ({ signal }) => api<FileStats>('/files/statistics', { signal }),
-    gcTime: 0,
-    refetchInterval: COLLECTION_REFRESH_INTERVAL,
-  })
+  const counts = useFileStatistics(true)
   const total = counts.data?.imported
   const rows = useMemo(
     () =>
