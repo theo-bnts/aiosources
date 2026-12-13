@@ -354,7 +354,9 @@ async function invalidateData(cancelRefetch: boolean, kinds?: Iterable<string>) 
               key === 'debrid-statistics' ||
               key === 'catalog-trending' ||
               (key === 'aiosource' &&
-                (query.queryKey.length === 1 || query.queryKey[1] === 'information'))
+                (query.queryKey.length === 1 ||
+                  query.queryKey[1] === 'information' ||
+                  query.queryKey[1] === 'identification'))
             // Progress events must not turn a slower statistics read into a five-second scan.
             // Explicit writes still refresh immediately; settings and controls stay live.
             return (

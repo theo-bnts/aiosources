@@ -10,6 +10,7 @@ import { isWholeNumberString, modeLabels } from '@/lib/format'
 import { runDetailPath } from '@/lib/routes'
 import { useListViewState } from '@/lib/detail-navigation'
 import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 import { Disclosure } from '@/components/ui/disclosure'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -221,6 +222,7 @@ export function CollectDialog({
                 <div className="field">
                   <Label
                     htmlFor="collect-known-pages"
+                    helpLabel="Known pages (X)"
                     help={
                       <>
                         Empty = source schedule default
@@ -234,6 +236,7 @@ export function CollectDialog({
                     }
                   >
                     Known pages (X)
+                    {definition.isPending && <Spinner label="Loading source default" />}
                   </Label>
                   <Input
                     id="collect-known-pages"
@@ -242,9 +245,7 @@ export function CollectDialog({
                     max={10000}
                     step={1}
                     value={knownPages}
-                    placeholder={
-                      definition.data ? String(defaultKnownPages) : 'Loading source default…'
-                    }
+                    placeholder={definition.data ? String(defaultKnownPages) : undefined}
                     aria-invalid={invalidKnownPages}
                     aria-describedby={invalidKnownPages ? 'collect-known-error' : undefined}
                     disabled={mutation.isPending}
@@ -266,6 +267,7 @@ export function CollectDialog({
               <div className="field">
                 <Label
                   htmlFor="collect-budget"
+                  helpLabel="Page budget per attempt"
                   help={
                     <>
                       Empty = {remote ? 'remote catalog' : 'source'} limit
@@ -278,6 +280,7 @@ export function CollectDialog({
                   }
                 >
                   Page budget per attempt
+                  {definition.isPending && <Spinner label="Loading source limit" />}
                 </Label>
                 <Input
                   id="collect-budget"
@@ -286,9 +289,7 @@ export function CollectDialog({
                   max={10000}
                   step={1}
                   value={maxPages}
-                  placeholder={
-                    defaultPages === undefined ? 'Loading source limit…' : String(defaultPages)
-                  }
+                  placeholder={defaultPages === undefined ? undefined : String(defaultPages)}
                   aria-invalid={invalidPages}
                   aria-describedby={invalidPages ? 'collect-budget-error' : undefined}
                   disabled={mutation.isPending}

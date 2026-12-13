@@ -339,11 +339,11 @@ export function ImportSettingsSections({ legacyBookmark }: { legacyBookmark: boo
                                 <Button
                                   type="button"
                                   variant="outline"
-                                  disabled={overview.isFetching}
+                                  loading={overview.isFetching}
                                   onClick={() => void overview.refetch()}
                                 >
                                   <ArrowClockwiseIcon aria-hidden="true" />
-                                  {overview.isFetching ? 'Loading…' : 'Load latest settings'}
+                                  Load latest settings
                                 </Button>
                               )}
                             </div>

@@ -1,7 +1,9 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -201,7 +203,7 @@ DELETE FROM aiosources.aio_match_queue WHERE source_id<>'queued';`)
 	}
 }
 
-func TestDecisionCountsSingleflightSWRAndInvalidation(t *testing.T) {
+func TestDecisionCountsSharedReadAndInvalidation(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	if err := db.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "888", Titles: []string{"Shared Stats Film"}}, []string{"shared stats film"}); err != nil {
 		t.Fatal(err)
@@ -255,75 +257,28 @@ DELETE FROM aiosources.aio_match_queue WHERE provider_id='alpha';`); err != nil 
 		t.Fatal(err)
 	}
 
-	// WarmDecisionCounts succeeds when matches exist.
-	if err := db.WarmDecisionCounts(ctx); err != nil {
-		t.Fatalf("WarmDecisionCounts: %v", err)
+	// Make a real snapshot cacheable. A new queue entry must be reflected on
+	// the very first read, even when it came from a different connection and
+	// did not pass through an application invalidation hook.
+	snap, err := db.computeDecisionCounts(ctx)
+	if err != nil || snap.snapshot == "" {
+		t.Fatal("missing decision snapshot", err)
 	}
-
-	// Simulate a slow large-catalog snapshot (above decisionCountsCacheThreshold)
-	// and verify fresh cache hit, stale-while-revalidate refresh, and immediate invalidation.
+	snap.computeDuration = decisionCountsCacheThreshold
 	db.decisionMu.Lock()
-	db.decisionCache = &decisionCountsSnapshot{
-		byProvider: map[string]decisionCountRow{
-			"alpha": {total: 99, matched: 90, unmatched: 9},
-		},
-		totals:          decisionCountRow{total: 99, matched: 90, unmatched: 9},
-		matchedByType:   model.AIOMatchedByType{Books: 90},
-		computedAt:      time.Now(),
-		computeDuration: decisionCountsCacheThreshold + 50*time.Millisecond,
-	}
+	db.decisionCache = &snap
 	db.decisionMu.Unlock()
-
-	cachedStatus, err := db.AIOStatus(ctx)
-	if err != nil {
+	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id) VALUES('alpha','m1')`); err != nil {
 		t.Fatal(err)
 	}
-	if cachedStatus.Matched != 90 || cachedStatus.Unmatched != 9 {
-		t.Fatalf("expected fresh large-catalog cache hit, got %+v", cachedStatus)
-	}
-
 	opts := model.ListOptions{Status: "unmatched,matched,unmatched", ProviderID: "alpha", Limit: 1}
 	combined, err := db.ListAIOMatchDiagnostics(ctx, opts)
-	if err != nil || combined.Total != 99 || len(combined.Items) != 1 {
-		t.Fatalf("combined selection with cached provider totals: %+v, %v", combined, err)
+	if err != nil || combined.Total != 1 || len(combined.Items) != 1 {
+		t.Fatalf("diagnostics reused an outdated snapshot: %+v, %v", combined, err)
 	}
-	opts.Query = "Unknown"
-	filtered, err := db.ListAIOMatchDiagnostics(ctx, opts)
-	if err != nil || filtered.Total != 1 || len(filtered.Items) != 1 || filtered.Items[0].SourceID != "u1" {
-		t.Fatalf("text filter must count only matching records: %+v, %v", filtered, err)
-	}
-
-	// Expire the snapshot: first call serves stale immediately and kicks off async refresh.
-	db.decisionMu.Lock()
-	db.decisionCache.computedAt = time.Now().Add(-decisionCountsCacheTTL - time.Second)
-	db.decisionMu.Unlock()
-
-	swrStatus, err := db.AIOStatus(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if swrStatus.Matched != 90 || swrStatus.MatchedByType.Books != 90 {
-		t.Fatalf("expected stale-while-revalidate response before refresh finishes, got %+v", swrStatus)
-	}
-
-	// Wait briefly for the async refresh goroutine to update the cache with real DB counts.
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		db.decisionMu.Lock()
-		snap := db.decisionCache
-		flight := db.decisionFlight
-		db.decisionMu.Unlock()
-		if flight == nil && snap != nil && snap.totals.matched == 1 {
-			break
-		}
-		time.Sleep(15 * time.Millisecond)
-	}
-	refreshedStatus, err := db.AIOStatus(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if refreshedStatus.Matched != 1 || refreshedStatus.MatchedByType != (model.AIOMatchedByType{Videos: 1}) || refreshedStatus.Unmatched != 1 || refreshedStatus.MatchingPending != 1 {
-		t.Fatalf("expected refreshed live counts after SWR, got %+v", refreshedStatus)
+	refreshed, err := db.AIOStatus(ctx)
+	if err != nil || refreshed.Matched != 0 || refreshed.MatchedByType != (model.AIOMatchedByType{}) || refreshed.Unmatched != 1 || refreshed.MatchingPending != 2 {
+		t.Fatalf("first read after enqueue: %+v, %v", refreshed, err)
 	}
 
 	// Invalidation clears cache and bumps generation so ResetSourceData immediately reflects zero rows.
@@ -331,7 +286,6 @@ DELETE FROM aiosources.aio_match_queue WHERE provider_id='alpha';`); err != nil 
 	db.decisionCache = &decisionCountsSnapshot{
 		byProvider:      map[string]decisionCountRow{"alpha": {total: 50, matched: 50}},
 		totals:          decisionCountRow{total: 50, matched: 50},
-		computedAt:      time.Now(),
 		computeDuration: decisionCountsCacheThreshold + 50*time.Millisecond,
 	}
 	genBefore := db.decisionGen
@@ -362,7 +316,7 @@ func TestMappingResetClearsWarmDecisionAndFeedTotals(t *testing.T) {
 	db.decisionMu.Lock()
 	db.decisionCache = &decisionCountsSnapshot{
 		totals:          decisionCountRow{total: 1, unmatched: 1},
-		computeDuration: decisionCountsCacheThreshold, computedAt: time.Now(),
+		computeDuration: decisionCountsCacheThreshold,
 	}
 	db.decisionMu.Unlock()
 	db.storeTorznabCount("movie", 0, 1, decisionCountsCacheThreshold)
@@ -375,5 +329,76 @@ func TestMappingResetClearsWarmDecisionAndFeedTotals(t *testing.T) {
 	}
 	if _, _, ok := db.cachedTorznabCount("movie"); ok {
 		t.Fatal("reset kept a previous media feed count")
+	}
+}
+
+func TestStatisticsIndependentReadsAndCancellation(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	publishSharingRow(t, ctx, db, "alpha", "one", `{"title":"Test"}`, nil)
+	lock, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rollback(lock)
+	if _, err = lock.Exec(ctx, `LOCK TABLE aiosources.aio_matches,aiosources.staged_torrents IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	read, stop := context.WithTimeout(ctx, 3*time.Second)
+	defer stop()
+	first, cancelFirst := context.WithCancel(read)
+	defer cancelFirst()
+	second, cancelSecond := context.WithCancel(read)
+	defer cancelSecond()
+	finished := make(chan error, 2)
+	for _, waiting := range []context.Context{first, second} {
+		go func() {
+			_, err := db.IdentificationCoverage(waiting)
+			finished <- err
+		}()
+	}
+	var flight *decisionCountFlight
+	for {
+		db.decisionMu.Lock()
+		flight = db.decisionFlight
+		shared := flight != nil && flight.waiters == 2
+		db.decisionMu.Unlock()
+		if shared {
+			break
+		}
+		select {
+		case <-read.Done():
+			t.Fatal("coverage requests did not share a read")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	summary, err := db.IdentificationSummary(read)
+	if err != nil || summary.MatchingPending != 1 {
+		t.Fatal("schedule waited for coverage", summary, err)
+	}
+	files, total, err := db.FileCounts(read)
+	if err != nil || total != 1 || files["alpha"] != 1 {
+		t.Fatal("file counts waited for staged imports or coverage", files, total, err)
+	}
+	cancelFirst()
+	if err := <-finished; !errors.Is(err, context.Canceled) {
+		t.Fatal("first caller", err)
+	}
+	db.decisionMu.Lock()
+	stillRunning := db.decisionFlight == flight && flight.waiters == 1
+	db.decisionMu.Unlock()
+	if !stillRunning {
+		t.Fatal("one caller canceled the other caller's read")
+	}
+	cancelSecond()
+	if err := <-finished; !errors.Is(err, context.Canceled) {
+		t.Fatal("second caller", err)
+	}
+	select {
+	case <-flight.done:
+		if flight.err == nil {
+			t.Fatal("blocked read was not canceled")
+		}
+	case <-read.Done():
+		t.Fatal("abandoned scan still waiting for the lock")
 	}
 }

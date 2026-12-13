@@ -1,8 +1,9 @@
 package httpapi
 
 import (
-	"github.com/theo-bnts/aiosources/internal/model"
 	"net/http"
+
+	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 func (s *server) sourceTorrentStats(w http.ResponseWriter, r *http.Request) {
@@ -34,4 +35,32 @@ func (s *server) sourceTorrentStats(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, items)
+}
+
+func (s *server) fileStatistics(w http.ResponseWriter, r *http.Request) {
+	sources, err := s.options.Providers.List()
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	type fileSource struct {
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		Remote   bool   `json:"remote"`
+		Imported int64  `json:"imported"`
+	}
+	items := make([]fileSource, 0, len(sources))
+	var total int64
+	if len(sources) > 0 {
+		var counts map[string]int64
+		counts, total, err = s.options.Store.FileCounts(r.Context())
+		if err != nil {
+			respondError(w, err)
+			return
+		}
+		for _, source := range sources {
+			items = append(items, fileSource{ID: source.ID, Name: source.Name, Remote: source.RemoteCatalog, Imported: counts[source.ID]})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "imported": total})
 }

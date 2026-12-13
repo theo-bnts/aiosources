@@ -137,3 +137,20 @@ func TestSourceTorrentStatsSupersedeRetainedFailedProgressAndExcludeRemoteDeleti
 		t.Fatalf("empty source list was not an empty response: %+v %v", items, err)
 	}
 }
+
+func TestFileCountsReflectPublishedChangesOnFirstRead(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	publishSharingRow(t, ctx, db, "alpha", "one", `{"title":"First"}`, nil)
+	var snapshot string
+	if err := db.pool.QueryRow(ctx, `SELECT pg_current_snapshot()::text`).Scan(&snapshot); err != nil {
+		t.Fatal(err)
+	}
+	db.decisionMu.Lock()
+	db.fileCache = &fileCountsSnapshot{snapshot: snapshot, byProvider: map[string]int64{"alpha": 1}, total: 1}
+	db.decisionMu.Unlock()
+	publishSharingRow(t, ctx, db, "beta", "two", `{"title":"Second"}`, nil)
+	items, total, err := db.FileCounts(ctx)
+	if err != nil || total != 2 || items["alpha"] != 1 || items["beta"] != 1 {
+		t.Fatalf("new publication absent from file counts: %v, %d, %v", items, total, err)
+	}
+}

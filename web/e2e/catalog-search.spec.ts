@@ -1202,7 +1202,11 @@ test('catalog releases and direct torrents show ready downloads immediately whil
     await expect(tbChecking).toHaveAttribute('aria-busy', 'true')
     await expect(adChecking).toBeVisible()
     await expect(adChecking).toBeDisabled()
-    await expect(page.getByText('Checking', { exact: true })).toHaveCount(2)
+    for (const button of [adChecking, tbChecking]) {
+      await expect(button).toHaveText('')
+      await expect(button.locator('svg')).toBeVisible()
+    }
+    await expect(page.getByText('Checking', { exact: true })).toHaveCount(0)
     await expect.poll(() => availabilityRequests.length).toBe(1)
     expect(availabilityRequests[0].body).toEqual({
       items: [{ occurrence_id: 'occ-checking' }],
@@ -1402,7 +1406,7 @@ test('catalog search streams live tracker seeders, distinguishes zero from unkno
 
   try {
     await page.goto(`/browse/search/${ids.movie}`)
-    await expect(page.getByText('Checking seeders', { exact: true })).toHaveCount(2)
+    await expect(page.getByRole('status', { name: 'Checking seeders' })).toHaveCount(2)
     await expect(page.getByText('Seeders unknown', { exact: true })).toHaveCount(1)
     await expect.poll(() => seederStreamRequests.length).toBe(1)
     expect(seederStreamRequests[0]).toEqual({
@@ -1413,7 +1417,7 @@ test('catalog search streams live tracker seeders, distinguishes zero from unkno
     })
 
     releaseSeeders()
-    await expect(page.getByText('Checking seeders', { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('status', { name: 'Checking seeders' })).toHaveCount(0)
     await expect(page.getByText('37 seeders', { exact: true })).toBeVisible()
     await expect(page.getByText('0 seeders', { exact: true })).toBeVisible()
     await expect(page.getByText('Seeders unknown', { exact: true })).toBeVisible()

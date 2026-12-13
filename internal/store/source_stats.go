@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -94,4 +95,58 @@ SELECT provider_id,id,torrents,torrents-updates,updates FROM progress`)
 		})
 	}
 	return result, nil
+}
+
+type fileCountsSnapshot struct {
+	snapshot   string
+	byProvider map[string]int64
+	total      int64
+}
+
+// FileCounts needs just published identities. Never start a decision scan or
+// inspect staged imports for this view. The total includes all sources.
+func (s *Store) FileCounts(ctx context.Context) (map[string]int64, int64, error) {
+	s.decisionMu.Lock()
+	files, gen := s.fileCache, s.decisionGen
+	s.decisionMu.Unlock()
+	if files != nil {
+		if sameSnapshot(ctx, s.pool, files.snapshot) {
+			return maps.Clone(files.byProvider), files.total, nil
+		}
+	} else if snap, ok := s.cachedDecisionCounts(ctx, s.pool); ok {
+		counts := make(map[string]int64, len(snap.byProvider))
+		for id, row := range snap.byProvider {
+			counts[id] = row.total
+		}
+		return counts, snap.totals.total, nil
+	}
+
+	rows, err := s.workerPool().Query(ctx, `SELECT provider_id,count(*),pg_current_snapshot()::text
+ FROM aiosources.torrents GROUP BY provider_id`)
+	if err != nil {
+		return nil, 0, databaseError("count published files", err)
+	}
+	defer rows.Close()
+	result := fileCountsSnapshot{byProvider: make(map[string]int64)}
+	for rows.Next() {
+		var id string
+		var n int64
+		if err := rows.Scan(&id, &n, &result.snapshot); err != nil {
+			return nil, 0, databaseError("read published file counts", err)
+		}
+		result.byProvider[id] = n
+		result.total += n
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, databaseError("count published files", err)
+	}
+	if result.total >= decisionCountsCacheMinRows {
+		s.decisionMu.Lock()
+		if s.decisionGen == gen {
+			s.fileCache = &result
+		}
+		s.decisionMu.Unlock()
+		return maps.Clone(result.byProvider), result.total, nil
+	}
+	return result.byProvider, result.total, nil
 }

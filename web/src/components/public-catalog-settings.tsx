@@ -173,7 +173,6 @@ export function PublicCatalogSettings() {
                 conflict={conflict}
                 conflictMessage="Shared catalog data was changed elsewhere. Review the latest settings before saving."
                 reloadLabel="Load latest settings"
-                reloadingLabel="Loading latest settings…"
                 reloading={review.isPending}
                 onReload={() => review.mutate()}
                 error={save.error}

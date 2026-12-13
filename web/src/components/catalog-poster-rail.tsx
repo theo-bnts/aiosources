@@ -32,6 +32,7 @@ import {
 import { cn } from '@/lib/utils'
 import { isAllowedCoverURL } from '@/components/catalog-cover'
 import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 import { Skeleton } from '@/components/ui/skeleton'
 
 export type CatalogPosterCardItem = {
@@ -409,6 +410,7 @@ export const CatalogPosterRail = memo(function CatalogPosterRail({
               <button
                 type="button"
                 disabled={loadingMore}
+                aria-busy={loadingMore || undefined}
                 aria-label={`Show more ${category.label}`}
                 onClick={onLoadMore}
                 className={cn(
@@ -416,8 +418,14 @@ export const CatalogPosterRail = memo(function CatalogPosterRail({
                   category.frame === 'portrait' ? 'aspect-[2/3]' : 'aspect-square',
                 )}
               >
-                <PlusIcon size={24} aria-hidden="true" />
-                <span>{loadingMore ? 'Loading…' : 'Show more'}</span>
+                {loadingMore ? (
+                  <Spinner className="size-6" />
+                ) : (
+                  <>
+                    <PlusIcon size={24} aria-hidden="true" />
+                    <span>Show more</span>
+                  </>
+                )}
               </button>
             </div>
           )}

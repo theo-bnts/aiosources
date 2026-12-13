@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils'
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { ChartTooltip, LegendDot } from '@/components/charts'
 import { InfoTip } from '@/components/ui/info-tip'
+import { Spinner } from '@/components/ui/spinner'
 
 type StatisticProps = {
   label: string
@@ -39,10 +40,10 @@ function StatisticBody({
   onHighlight,
 }: Omit<StatisticProps, 'className' | 'dimmed'>) {
   const text = typeof value === 'number' ? number(value) : value
-  const numericDisplay = size !== 'sm' && typeof value === 'number'
+  const numericDisplay = size !== 'sm' && (typeof value === 'number' || loadingLabel)
   const valueNode = loadingLabel ? (
-    <span role="status" className="text-sm font-normal text-muted-foreground">
-      {loadingLabel}
+    <span className="inline-flex h-[1lh] items-center text-muted-foreground">
+      <Spinner label={loadingLabel} />
     </span>
   ) : to ? (
     <Link

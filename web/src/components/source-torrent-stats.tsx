@@ -13,10 +13,13 @@ import { filesExplorerPath } from '@/lib/source-navigation'
 import { cn } from '@/lib/utils'
 import type { SourceTorrentOverview, SourceTorrentStats as TorrentStats } from '@/lib/types'
 import { ChartTooltip, LegendDot, SegmentedBar, TooltipMetric } from '@/components/charts'
+import { Spinner } from '@/components/ui/spinner'
 
 export function useSourceTorrentStats(enabled: boolean) {
   const query = useQuery({
     queryKey: ['source-torrent-stats'],
+    staleTime: 0,
+    gcTime: 0,
     queryFn: ({ signal }) => api<SourceTorrentOverview>('/source-torrent-stats', { signal }),
     enabled,
     refetchInterval: enabled ? COLLECTION_REFRESH_INTERVAL : false,
@@ -157,7 +160,7 @@ export function SourceTorrentStats({
         Counts unavailable
       </p>
     ) : (
-      <p className="text-sm text-muted-foreground">Loading counts…</p>
+      <Spinner label={`Loading counts for ${source}`} className="text-muted-foreground" />
     )
 
   const activeStatus = sharedActiveStatus ?? localActiveStatus

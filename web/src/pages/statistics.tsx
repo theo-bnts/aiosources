@@ -13,7 +13,7 @@ import { routes } from '@/lib/routes'
 import { sourceSettingsPath } from '@/lib/source-navigation'
 import type { Items, ProviderSummary } from '@/lib/types'
 import type { CollectionOverview } from '@/lib/collection-types'
-import type { Controls, InformationStatus } from '@/lib/aiosource-types'
+import type { Controls, VideoSchedule } from '@/lib/aiosource-types'
 import { ProgressMeter, SegmentedBar, TooltipMetric, type ChartSegment } from '@/components/charts'
 import { Empty, ErrorNotice, Loading, PageHeader } from '@/components/common'
 import { compareListNames } from '@/lib/list-view'
@@ -356,8 +356,9 @@ function CatalogStatisticsShell({
 function VideoStatisticsPage() {
   const date = useDate()
   const query = useQuery({
-    queryKey: ['aiosource', 'information'],
-    queryFn: ({ signal }) => api<InformationStatus>('/aiosource/information', { signal }),
+    queryKey: ['aiosource', 'information', 'schedule'],
+    gcTime: 0,
+    queryFn: ({ signal }) => api<VideoSchedule>('/aiosource/information/schedule', { signal }),
     // A reset or active sync can finish between ordinary statistics refreshes. Follow it
     // at the control cadence, then return to the normal statistics interval.
     refetchInterval: (query) =>
@@ -371,105 +372,104 @@ function VideoStatisticsPage() {
   const resetting =
     status?.maintenance?.status === 'running' &&
     (status.maintenance.scope === 'videos' || status.maintenance.scope === 'metadata')
-  const automatic = Boolean(status?.config.auto_sync)
+  const automatic = Boolean(status?.auto_sync)
   const needsAttention = Boolean(
     status?.status.sync_error || status?.recovery_required || status?.status.recovery_started_at,
   )
+  const counts = useQuery({
+    queryKey: ['aiosource', 'information', 'videos'],
+    queryFn: ({ signal }) =>
+      api<{ movies: number; series: number }>('/aiosource/information/videos', { signal }),
+    gcTime: 0,
+    refetchInterval: running || resetting ? LIVE_REFRESH_INTERVAL() : COLLECTION_REFRESH_INTERVAL(),
+  })
   return (
-    <CatalogStatisticsShell
-      error={query.error}
-      onRetry={() => void query.refetch()}
-      isPending={query.isPending}
-      ready={Boolean(status)}
-    >
+    <div className="page">
+      <ErrorNotice error={counts.error} retry={() => void counts.refetch()} />
+      <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+      <CatalogBreakdown
+        label="Video catalog by type"
+        totalLabel="Catalog entries"
+        loading={counts.isPending}
+        segments={
+          counts.data
+            ? [
+                { id: 'movie', label: 'Movies', value: counts.data.movies },
+                { id: 'tv', label: 'Series', value: counts.data.series },
+              ]
+            : undefined
+        }
+      >
+        <StatisticItem
+          label="Information pending"
+          value={status?.status.pending ?? 'Not available'}
+          loadingLabel={query.isPending ? 'Loading pending information' : undefined}
+          to={status ? `${path}/history` : undefined}
+        />
+      </CatalogBreakdown>
+      {query.isPending && <Loading label="Loading video schedule" />}
       {status && (
-        <>
-          <CatalogBreakdown
-            label="Video catalog by type"
-            totalLabel="Catalog entries"
-            segments={[
-              {
-                id: 'movie',
-                label: 'Movies',
-                value: status.status.movies,
-              },
-              {
-                id: 'tv',
-                label: 'Series',
-                value: status.status.series,
-              },
-            ]}
-          >
-            <StatisticItem
-              label="Information pending"
-              value={status.status.pending}
-              to={`${path}/history`}
+        <StatisticGroup
+          title="Synchronization & schedule"
+          columns="meta"
+          action={
+            <CatalogActivityBadge
+              historyTo={`${path}/history`}
+              resetting={resetting}
+              running={running}
+              needsAttention={needsAttention}
             />
-          </CatalogBreakdown>
-          <StatisticGroup
-            title="Synchronization & schedule"
-            columns="meta"
-            action={
-              <CatalogActivityBadge
-                historyTo={`${path}/history`}
-                resetting={resetting}
-                running={running}
-                needsAttention={needsAttention}
-              />
+          }
+        >
+          <StatisticItem
+            label="Synchronization"
+            value={
+              resetting
+                ? 'Resetting information'
+                : metadataSyncLabel(status.status, running, automatic, status.recovery_required)
             }
-          >
-            <StatisticItem
-              label="Synchronization"
-              value={
-                resetting
-                  ? 'Resetting information'
-                  : metadataSyncLabel(status.status, running, automatic, status.recovery_required)
-              }
-              size="sm"
-              to={`${path}/settings`}
-            />
-            <StatisticItem
-              label="Last successful update"
-              value={
-                status.status.last_sync ? date(status.status.last_sync) : 'No completed update'
-              }
-              size="sm"
-              to={`${path}/history`}
-            />
-            <StatisticItem
-              label="Changes applied through"
-              value={
-                status.status.applied_through
-                  ? date(status.status.applied_through)
-                  : 'Not established'
-              }
-              size="sm"
-              to={`${path}/history`}
-            />
-            <StatisticItem
-              label="Export date"
-              value={
-                status.status.inventory_date
-                  ? date(status.status.inventory_date, 'date')
-                  : 'Not established'
-              }
-              size="sm"
-            />
-            <StatisticItem
-              label="Next automatic update"
-              value={nextUpdateText(date, {
-                resetting,
-                running,
-                automatic,
-                nextUpdate: status.automation.next_update,
-              })}
-              size="sm"
-              to={`${path}/settings`}
-            />
-          </StatisticGroup>
-        </>
+            size="sm"
+            to={`${path}/settings`}
+          />
+          <StatisticItem
+            label="Last successful update"
+            value={status.status.last_sync ? date(status.status.last_sync) : 'No completed update'}
+            size="sm"
+            to={`${path}/history`}
+          />
+          <StatisticItem
+            label="Changes applied through"
+            value={
+              status.status.applied_through
+                ? date(status.status.applied_through)
+                : 'Not established'
+            }
+            size="sm"
+            to={`${path}/history`}
+          />
+          <StatisticItem
+            label="Export date"
+            value={
+              status.status.inventory_date
+                ? date(status.status.inventory_date, 'date')
+                : 'Not established'
+            }
+            size="sm"
+          />
+          <StatisticItem
+            label="Next automatic update"
+            value={nextUpdateText(date, {
+              resetting,
+              running,
+              automatic,
+              nextUpdate: status.next_update,
+            })}
+            size="sm"
+            to={`${path}/settings`}
+          />
+        </StatisticGroup>
       )}
-    </CatalogStatisticsShell>
+    </div>
   )
 }
 
@@ -478,22 +478,26 @@ function CatalogBreakdown({
   totalLabel = 'Stored records',
   label,
   segments,
+  loading,
   children,
 }: {
   title?: string
   totalLabel?: string
   label: string
-  segments: ChartSegment[]
+  segments?: ChartSegment[]
+  loading?: boolean
   children?: ReactNode
 }) {
-  const total = segments.reduce((sum, segment) => sum + segment.value, 0)
+  const total = segments?.reduce((sum, segment) => sum + segment.value, 0) ?? 0
   const detail = `of ${number(total)} ${totalLabel.toLowerCase()}`
   return (
     <StatisticGroup
       title={title}
       columns={children ? 2 : 1}
       footer={
-        total > 0 ? (
+        loading ? (
+          <div className="h-8" aria-hidden="true" />
+        ) : segments && total > 0 ? (
           <SegmentedBar
             size="lg"
             tooltipSide="bottom"
@@ -504,7 +508,11 @@ function CatalogBreakdown({
         ) : undefined
       }
     >
-      <StatisticItem label={totalLabel} value={total} />
+      <StatisticItem
+        label={totalLabel}
+        value={segments ? total : 'Not available'}
+        loadingLabel={loading ? `Loading ${totalLabel.toLowerCase()}` : undefined}
+      />
       {children}
     </StatisticGroup>
   )

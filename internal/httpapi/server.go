@@ -100,6 +100,7 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/logout", auth.protect(auth.logoutHandler))
 	mux.HandleFunc("GET /api/health", auth.protect(s.health))
 	mux.HandleFunc("GET /api/providers", auth.protect(s.listProviders))
+	mux.HandleFunc("GET /api/files/statistics", auth.protect(s.fileStatistics))
 	mux.HandleFunc("GET /api/source-torrent-stats", auth.protect(s.sourceTorrentStats))
 	mux.HandleFunc("GET /api/schedules", auth.protect(s.listSchedules))
 	mux.HandleFunc("GET /api/provider-schema", auth.protect(func(w http.ResponseWriter, r *http.Request) {

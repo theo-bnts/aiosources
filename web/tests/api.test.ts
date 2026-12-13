@@ -261,7 +261,23 @@ test('frequent progress events honor statistics pacing while controls and explic
   Date.now = () => now
   let statistics = 0,
     controls = 0
+  const sections = [
+    ['aiosource', 'information', 'schedule'],
+    ['aiosource', 'information', 'videos'],
+    ['aiosource', 'identification'],
+    ['aiosource', 'identification', 'coverage'],
+    ['source-torrent-stats', 'files'],
+  ]
   const observers = [
+    ...sections.map((key) => {
+      queryClient.setQueryData(key, 0)
+      return new QueryObserver(queryClient, {
+        queryKey: key,
+        staleTime: Infinity,
+        refetchInterval: false,
+        queryFn: async () => (queryClient.getQueryData<number>(key) ?? 0) + 1,
+      })
+    }),
     new QueryObserver(queryClient, {
       queryKey: ['aiosource'],
       staleTime: Infinity,
@@ -283,9 +299,11 @@ test('frequent progress events honor statistics pacing while controls and explic
       now += 5000
       await refreshLiveData()
     }
+    for (const key of sections) assert.equal(queryClient.getQueryData(key), 4)
     assert.equal(statistics, 4)
     assert.equal(controls, 12)
     await refreshData()
+    for (const key of sections) assert.equal(queryClient.getQueryData(key), 5)
     assert.equal(statistics, 5)
     assert.equal(controls, 13)
   } finally {

@@ -579,20 +579,7 @@ func (s *Service) catalogSeeder() {
 
 func (s *Service) warmTrending() {
 	defer s.wg.Done()
-	// Warm decision counts promptly after startup so Identification and Source
-	// Statistics pages respond immediately without waiting for trending scans.
-	countsTimer := time.NewTimer(1 * time.Second)
-	select {
-	case <-s.ctx.Done():
-		countsTimer.Stop()
-		return
-	case <-countsTimer.C:
-	}
-	if release, ok := s.beginBackgroundTick(); ok {
-		_ = s.DB.WarmDecisionCounts(s.ctx)
-		release()
-	}
-	initial := time.NewTimer(9 * time.Second)
+	initial := time.NewTimer(10 * time.Second)
 	defer initial.Stop()
 	select {
 	case <-s.ctx.Done():
@@ -612,7 +599,6 @@ func (s *Service) warmTrending() {
 		case <-ticker.C:
 		}
 		if release, ok := s.beginBackgroundTick(); ok {
-			_ = s.DB.WarmDecisionCounts(s.ctx)
 			_ = s.DB.RefreshStaleCatalogTrending(s.ctx)
 			release()
 		}

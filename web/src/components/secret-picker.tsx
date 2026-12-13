@@ -172,10 +172,11 @@ export function SecretPicker({
           variant={canReplace ? 'warning' : 'outline'}
           className="self-start"
           disabled={disabled || busy}
+          loading={prepare.isPending}
           onClick={() => prepare.mutate(canReplace ? value : '')}
         >
           <KeyIcon aria-hidden="true" />
-          {prepare.isPending ? 'Loading…' : canReplace ? replaceLabel : addLabel}
+          {canReplace ? replaceLabel : addLabel}
         </Button>
       </div>
       {showStored && (

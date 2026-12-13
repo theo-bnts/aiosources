@@ -206,18 +206,18 @@ export type Controls = Omit<Status, 'status'> & {
   }
 }
 
-export type InformationStatus = Omit<Status, 'status' | 'automation'> & {
+export type VideoSchedule = Pick<Status, 'maintenance' | 'syncing' | 'recovery_required'> & {
+  auto_sync: boolean
+  next_update: string | null
   status: Pick<
     Status['status'],
-    | 'video_works'
     | 'pending'
     | 'last_sync'
     | 'sync_error'
     | 'inventory_date'
     | 'applied_through'
     | 'recovery_started_at'
-  > & { movies: number; series: number }
-  automation: Pick<Status['automation'], 'updates' | 'next_update'>
+  >
 }
 
 export type MatchDiagnostic = {

@@ -4,7 +4,6 @@ import { useMutation } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
   ArrowRightIcon,
-  CircleNotchIcon,
   DownloadSimpleIcon,
   ListBulletsIcon,
   PlusIcon,
@@ -35,12 +34,12 @@ import { ErrorNotice } from '@/components/common'
 import { useRequestController, useSessionExpired } from '@/components/public-connection-fields'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 import { Badge } from '@/components/ui/badge'
 
 const cacheLabels = {
   cached: 'Cached',
   uncached: 'Not cached',
-  checking: 'Checking',
   unknown: 'Cache unverified',
   unavailable: 'No matching file',
   invalid: 'No valid info hash',
@@ -292,18 +291,17 @@ export function DownloadAction({
     <div className="w-full min-w-0 space-y-2 sm:min-w-48">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium">{serviceName}</span>
-        <Badge
-          variant={ready || cached ? 'success' : waiting || checking ? 'info' : 'secondary'}
-          aria-busy={checking || undefined}
-        >
-          {ready
-            ? 'Ready'
-            : waiting
-              ? 'Preparing'
-              : notReady
-                ? 'Not ready'
-                : cacheLabels[service.state]}
-        </Badge>
+        {service.state !== 'checking' && (
+          <Badge variant={ready || cached ? 'success' : waiting ? 'info' : 'secondary'}>
+            {ready
+              ? 'Ready'
+              : waiting
+                ? 'Preparing'
+                : notReady
+                  ? 'Not ready'
+                  : cacheLabels[service.state]}
+          </Badge>
+        )}
         {fileCount > 1 && !notReady && (
           <span className="text-xs text-muted-foreground tabular-nums">
             {number(fileCount)} files
@@ -391,11 +389,7 @@ export function DownloadAction({
                   startRequest({ allowUncached: false, allFiles: true, action: 'archive' })
                 }
               >
-                {isPendingArchive ? (
-                  <CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />
-                ) : (
-                  <DownloadSimpleIcon aria-hidden="true" />
-                )}
+                {isPendingArchive ? <Spinner /> : <DownloadSimpleIcon aria-hidden="true" />}
                 {isPendingArchive ? 'Preparing…' : 'Download all'}
               </Button>
             )}
@@ -408,6 +402,7 @@ export function DownloadAction({
                     ? 'Inspect and download a single file'
                     : details || undefined
               }
+              aria-label={checking ? `Checking ${serviceName}…` : undefined}
               aria-busy={checking || isPendingPrimary || undefined}
               variant={
                 cached || (chooseFile && selectedFile)
@@ -444,7 +439,7 @@ export function DownloadAction({
               }}
             >
               {checking || isPendingPrimary ? (
-                <CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />
+                <Spinner />
               ) : showingChooseLabel ? (
                 <ListBulletsIcon aria-hidden="true" />
               ) : cached || waiting || chooseFile ? (
@@ -453,7 +448,7 @@ export function DownloadAction({
                 <PlusIcon aria-hidden="true" />
               )}
               {checking
-                ? `Checking ${serviceName}…`
+                ? null
                 : isPendingPrimary
                   ? 'Preparing…'
                   : waiting
@@ -477,11 +472,7 @@ export function DownloadAction({
                   startRequest({ allowUncached: false, allFiles: true, action: 'archive' })
                 }
               >
-                {isPendingArchive ? (
-                  <CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />
-                ) : (
-                  <DownloadSimpleIcon aria-hidden="true" />
-                )}
+                {isPendingArchive ? <Spinner /> : <DownloadSimpleIcon aria-hidden="true" />}
                 {isPendingArchive ? 'Preparing…' : 'Download all'}
               </Button>
             )}

@@ -12,20 +12,42 @@ import {
 } from '@/lib/metadata-navigation'
 import { routes } from '@/lib/routes'
 import { number, percentage, useDate } from '@/lib/format'
-import { ProgressMeter, SegmentedBar, TooltipMetric, type ChartSegment } from '@/components/charts'
-import { ErrorNotice, Loading } from '@/components/common'
+import {
+  BAR_HEIGHT_CLASS,
+  ProgressMeter,
+  SegmentedBar,
+  TooltipMetric,
+  type ChartSegment,
+} from '@/components/charts'
+import { ErrorNotice } from '@/components/common'
 import { StatisticGroup, StatisticItem } from '@/components/statistic'
 import { Badge } from '@/components/ui/badge'
+import { Spinner } from '@/components/ui/spinner'
 
-function IdentifiedByType({ status }: { status: Status['status'] }) {
-  const { matched, matched_by_type: counts } = status
-  if (!matched || !counts) return null
+type Coverage = Pick<
+  Status['status'],
+  'matched' | 'matched_by_type' | 'unmatched' | 'ambiguous' | 'matching_pending'
+>
+type Summary = Pick<
+  Status['status'],
+  | 'correspondences_pending'
+  | 'correspondence_groups'
+  | 'correspondence_members'
+  | 'correspondence_enriched'
+  | 'last_match'
+> &
+  Pick<Status, 'matching' | 'matching_error'> &
+  Pick<Status['automation'], 'identification' | 'next_identification'>
+
+function IdentifiedByType({ status }: { status?: Coverage }) {
+  if (status && (!status.matched || !status.matched_by_type)) return null
+  const matched = status?.matched ?? 0
 
   const segments = catalogCategories
     .map(({ id, label }) => ({
       id,
       label,
-      value: counts[id],
+      value: status?.matched_by_type?.[id] ?? 0,
       color: metadataCatalogColor(id),
       detail: `of ${number(matched)} identified ${matched === 1 ? 'torrent' : 'torrents'}`,
     }))
@@ -36,12 +58,18 @@ function IdentifiedByType({ status }: { status: Status['status'] }) {
       title="Identified torrents by metadata type"
       help="Each identified torrent counts once, even when several torrents match the same work. Videos include movies and series."
       footer={
-        <SegmentedBar
-          size="lg"
-          segments={segments}
-          total={matched}
-          label="Share of identified torrents by metadata type"
-        />
+        status ? (
+          <SegmentedBar
+            size="lg"
+            segments={segments}
+            total={matched}
+            label="Share of identified torrents by metadata type"
+          />
+        ) : (
+          <div className="flex h-8 items-center text-muted-foreground">
+            <Spinner label="Loading metadata types" />
+          </div>
+        )
       }
     />
   )
@@ -52,29 +80,27 @@ export function IdentificationStatistics() {
   const navigate = useNavigate()
   const [activeDecision, setActiveDecision] = useState<string | null>(null)
   const [activeEnrichment, setActiveEnrichment] = useState<string | null>(null)
-  const query = useQuery({
-    queryKey: ['aiosource'],
-    queryFn: ({ signal }) => api<Status>('/aiosource', { signal }),
+  const summary = useQuery({
+    queryKey: ['aiosource', 'identification'],
+    queryFn: ({ signal }) => api<Summary>('/aiosource/identification', { signal }),
     refetchInterval: COLLECTION_REFRESH_INTERVAL,
+    gcTime: 0,
   })
-  const status = query.data
-  const notice = <ErrorNotice error={query.error} retry={() => void query.refetch()} />
-  if (!status)
-    return (
-      <div className="page">
-        {notice}
-        {query.isPending && <Loading label="Loading statistics" />}
-      </div>
-    )
-  const total =
-    status.status.matched +
-    status.status.ambiguous +
-    status.status.unmatched +
-    status.status.matching_pending
-  const next = status.automation.next_identification
+  const coverage = useQuery({
+    queryKey: ['aiosource', 'identification', 'coverage'],
+    queryFn: ({ signal }) => api<Coverage>('/aiosource/identification/coverage', { signal }),
+    refetchInterval: COLLECTION_REFRESH_INTERVAL,
+    gcTime: 0,
+  })
+  const status = summary.data
+  const counts = coverage.data
+  const total = counts
+    ? counts.matched + counts.ambiguous + counts.unmatched + counts.matching_pending
+    : 0
+  const next = status?.next_identification
 
   const coverageSegments: ChartSegment[] = identificationStatuses.map((decision) => {
-    const count = status.status[decision === 'pending' ? 'matching_pending' : decision]
+    const count = counts?.[decision === 'pending' ? 'matching_pending' : decision] ?? 0
     const label = decision === 'matched' ? 'Identified' : identificationResults[decision].label
     return {
       id: decision,
@@ -86,9 +112,9 @@ export function IdentificationStatistics() {
     }
   })
 
-  const members = status.status.correspondence_members ?? 0
-  const hasLinkedShare = total > 0 && members <= total
-  const enriched = Math.min(status.status.correspondence_enriched ?? 0, members)
+  const members = status?.correspondence_members ?? 0
+  const hasLinkedShare = status && total > 0 && members <= total
+  const enriched = Math.min(status?.correspondence_enriched ?? 0, members)
   const notEnriched = Math.max(0, members - enriched)
   const enrichmentSegments: ChartSegment[] = [
     {
@@ -110,12 +136,14 @@ export function IdentificationStatistics() {
 
   return (
     <section className="page" aria-label="Identification statistics">
-      {notice}
+      <ErrorNotice error={coverage.error} retry={() => void coverage.refetch()} />
       <StatisticGroup
         title="Identification coverage"
         columns={4}
         footer={
-          total > 0 ? (
+          coverage.isPending ? (
+            <div aria-hidden="true" className={BAR_HEIGHT_CLASS} />
+          ) : total > 0 ? (
             <SegmentedBar
               segments={coverageSegments}
               total={total}
@@ -128,7 +156,7 @@ export function IdentificationStatistics() {
         }
       >
         {identificationStatuses.map((decision) => {
-          const count = status.status[decision === 'pending' ? 'matching_pending' : decision]
+          const count = counts?.[decision === 'pending' ? 'matching_pending' : decision] ?? 0
           const label =
             decision === 'matched' ? 'Identified' : identificationResults[decision].label
           const color = identificationColors[decision]
@@ -137,7 +165,8 @@ export function IdentificationStatistics() {
               key={decision}
               label={label}
               linkLabel={decision === 'matched' ? 'View identified torrents' : undefined}
-              value={count}
+              value={counts ? count : 'Not available'}
+              loadingLabel={coverage.isPending ? `Loading ${label.toLowerCase()}` : undefined}
               indicator={color}
               dimmed={activeDecision !== null && activeDecision !== decision}
               onHighlight={
@@ -156,29 +185,33 @@ export function IdentificationStatistics() {
                   />
                 ) : undefined
               }
-              to={`${identificationResultsPath}?match_status=${decision}`}
+              to={counts ? `${identificationResultsPath}?match_status=${decision}` : undefined}
             />
           )
         })}
       </StatisticGroup>
-      <IdentifiedByType status={status.status} />
+      {(counts || coverage.isPending) && <IdentifiedByType status={counts} />}
+      <ErrorNotice error={summary.error} retry={() => void summary.refetch()} />
       <div className="grid gap-4 lg:grid-cols-2">
         <StatisticGroup title="Cross-source correspondences" columns={2}>
           <StatisticItem
             label="Groups"
-            value={status.status.correspondence_groups ?? 0}
-            to={identificationCorrespondencesPath}
+            value={status?.correspondence_groups ?? 'Not available'}
+            loadingLabel={summary.isPending ? 'Loading groups' : undefined}
+            to={status ? identificationCorrespondencesPath : undefined}
             help="Verified release groups linking identical torrents across multiple sources."
           />
           <StatisticItem
             label="Pending"
-            value={status.status.correspondences_pending ?? 0}
-            to={identificationCorrespondencesPath}
+            value={status?.correspondences_pending ?? 'Not available'}
+            loadingLabel={summary.isPending ? 'Loading pending correspondences' : undefined}
+            to={status ? identificationCorrespondencesPath : undefined}
           />
           <StatisticItem
             label="Linked torrents"
-            value={members}
-            to={identificationCorrespondencesPath}
+            value={status ? members : 'Not available'}
+            loadingLabel={summary.isPending ? 'Loading linked torrents' : undefined}
+            to={status ? identificationCorrespondencesPath : undefined}
             tooltip={
               hasLinkedShare ? (
                 <TooltipMetric
@@ -203,7 +236,8 @@ export function IdentificationStatistics() {
           />
           <StatisticItem
             label="Enriched torrents"
-            value={status.status.correspondence_enriched ?? 0}
+            value={status?.correspondence_enriched ?? 'Not available'}
+            loadingLabel={summary.isPending ? 'Loading enriched torrents' : undefined}
             indicator={members > 0 ? chartColors.info : undefined}
             dimmed={activeEnrichment !== null && activeEnrichment !== 'enriched'}
             onHighlight={
@@ -216,13 +250,13 @@ export function IdentificationStatistics() {
                 <TooltipMetric
                   color={chartColors.info}
                   label="Enriched torrents"
-                  value={number(status.status.correspondence_enriched ?? 0)}
+                  value={number(status?.correspondence_enriched ?? 0)}
                   share={percentage(enriched, members)}
                   detail={`of ${number(members)} linked torrents`}
                 />
               ) : undefined
             }
-            to={`${identificationCorrespondencesPath}?corr_enriched=true`}
+            to={status ? `${identificationCorrespondencesPath}?corr_enriched=true` : undefined}
             footer={
               members > 0 ? (
                 <SegmentedBar
@@ -242,47 +276,57 @@ export function IdentificationStatistics() {
           title="Schedule & status"
           columns={1}
           action={
-            <Link
-              to={routes.metadata.identification.history}
-              aria-label="View identification history"
-            >
-              <Badge
-                variant={status.matching ? 'info' : status.matching_error ? 'warning' : 'secondary'}
+            status && (
+              <Link
+                to={routes.metadata.identification.history}
+                aria-label="View identification history"
               >
-                {status.matching
-                  ? 'Identification running'
-                  : status.matching_error
-                    ? 'Identification needs attention'
-                    : 'Identification idle'}
-              </Badge>
-            </Link>
+                <Badge
+                  variant={
+                    status.matching ? 'info' : status.matching_error ? 'warning' : 'secondary'
+                  }
+                >
+                  {status.matching
+                    ? 'Identification running'
+                    : status.matching_error
+                      ? 'Identification needs attention'
+                      : 'Identification idle'}
+                </Badge>
+              </Link>
+            )
           }
         >
           <StatisticItem
             label="Last identification"
+            loadingLabel={summary.isPending ? 'Loading last identification' : undefined}
             value={
-              status.status.last_match
-                ? date(status.status.last_match)
-                : 'No completed identification'
+              !status
+                ? 'Not available'
+                : status.last_match
+                  ? date(status.last_match)
+                  : 'No completed identification'
             }
             size="sm"
-            to={routes.metadata.identification.history}
+            to={status ? routes.metadata.identification.history : undefined}
           />
           <StatisticItem
             label="Next automatic identification"
+            loadingLabel={summary.isPending ? 'Loading next identification' : undefined}
             value={
-              status.matching
-                ? 'Running'
-                : next
-                  ? date(next)
-                  : !status.config.auto_match
-                    ? 'Disabled'
-                    : status.automation.identification === 'up_to_date'
-                      ? 'Up to date'
-                      : 'Waiting for information'
+              !status
+                ? 'Not available'
+                : status.matching
+                  ? 'Running'
+                  : next
+                    ? date(next)
+                    : status.identification === 'disabled'
+                      ? 'Disabled'
+                      : status.identification === 'up_to_date'
+                        ? 'Up to date'
+                        : 'Waiting for information'
             }
             size="sm"
-            to={routes.metadata.identification.settings}
+            to={status ? routes.metadata.identification.settings : undefined}
           />
         </StatisticGroup>
       </div>
