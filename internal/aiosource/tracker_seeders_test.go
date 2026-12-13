@@ -401,6 +401,7 @@ func TestPrivateTrackerSeederPasskeyIsolation(t *testing.T) {
 	access, _ := s.DB.PublicAccess(ctx)
 	access.Enabled = true
 	access.SearchEnabled = true
+	access.SeedersEnabled = true
 	access.UseInstanceAnnounces = false
 	if err := s.DB.SetPublicAccess(ctx, access); err != nil {
 		t.Fatal(err)
