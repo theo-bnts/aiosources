@@ -260,10 +260,15 @@ test('frequent progress events honor statistics pacing while controls and explic
   let now = originalNow()
   Date.now = () => now
   let statistics = 0,
-    controls = 0
+    controls = 0,
+    debridControls = 0
   const sections = [
     ['aiosource', 'information', 'schedule'],
     ['aiosource', 'information', 'videos'],
+    ['aiosource', 'information', 'games'],
+    ['aiosource', 'information', 'software'],
+    ['aiosource', 'information', 'music'],
+    ['aiosource', 'information', 'books'],
     ['aiosource', 'identification'],
     ['aiosource', 'identification', 'coverage'],
     ['source-torrent-stats', 'files'],
@@ -290,9 +295,16 @@ test('frequent progress events honor statistics pacing while controls and explic
       refetchInterval: false,
       queryFn: async () => ++controls,
     }),
+    new QueryObserver(queryClient, {
+      queryKey: ['aiosource', 'debrid-controls'],
+      staleTime: Infinity,
+      refetchInterval: false,
+      queryFn: async () => ++debridControls,
+    }),
   ]
   queryClient.setQueryData(['aiosource'], 0)
   queryClient.setQueryData(['aiosource', 'control'], 0)
+  queryClient.setQueryData(['aiosource', 'debrid-controls'], 0)
   const unsubscribes = observers.map((observer) => observer.subscribe(() => {}))
   try {
     for (let i = 0; i < 12; i++) {
@@ -302,10 +314,12 @@ test('frequent progress events honor statistics pacing while controls and explic
     for (const key of sections) assert.equal(queryClient.getQueryData(key), 4)
     assert.equal(statistics, 4)
     assert.equal(controls, 12)
+    assert.equal(debridControls, 12)
     await refreshData()
     for (const key of sections) assert.equal(queryClient.getQueryData(key), 5)
     assert.equal(statistics, 5)
     assert.equal(controls, 13)
+    assert.equal(debridControls, 13)
   } finally {
     unsubscribes.forEach((unsubscribe) => unsubscribe())
     observers.forEach((observer) => observer.destroy())

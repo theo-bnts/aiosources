@@ -146,237 +146,236 @@ export function SharedCatalogStatisticsPage() {
   const downloadedCount = items.filter((share) => share.last_sync_at).length
   const visible = items.filter((share) => matchesShareFilters(share, filters))
   const filtered = Boolean(filters.query || filters.selection || filters.state)
+  const ready = Boolean(query.data)
+  const loadingLabel = query.isPending ? 'Loading share statistics' : undefined
   return (
     <div className="page">
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
-      {query.isPending ? (
-        <Loading />
-      ) : (
-        query.data && (
-          <>
-            <div className="grid gap-4 lg:grid-cols-3">
-              <StatisticGroup
-                title="Share status"
-                columns={disabledCount > 0 ? 4 : 3}
-                className="lg:col-span-2"
-                footer={
-                  items.length > 0 ? (
-                    <SegmentedBar
-                      tooltipSide="bottom"
-                      label="Catalog share status breakdown"
-                      total={items.length}
-                      activeId={activeStatus}
-                      onActiveChange={setActiveStatus}
-                      segments={[
-                        {
-                          id: 'active',
-                          label: 'Active',
-                          value: activeCount,
-                          color: chartColors.positive,
-                          detail: `of ${number(items.length)} shares`,
-                        },
-                        {
-                          id: 'expired',
-                          label: 'Expired',
-                          value: expiredCount,
-                          color: chartColors.warning,
-                          detail: `of ${number(items.length)} shares`,
-                        },
-                        {
-                          id: 'disabled',
-                          label: 'Disabled',
-                          value: disabledCount,
-                          color: chartColors.neutral,
-                          detail: `of ${number(items.length)} shares`,
-                        },
-                      ]}
-                    />
-                  ) : undefined
-                }
-              >
-                <StatisticItem label="Total shares" value={items.length} />
-                <StatisticItem
-                  label="Active"
-                  value={activeCount}
-                  indicator={items.length > 0 ? chartColors.positive : undefined}
-                  dimmed={activeStatus !== null && activeStatus !== 'active'}
-                  onHighlight={
-                    activeCount > 0
-                      ? (active) => setActiveStatus(active ? 'active' : null)
-                      : undefined
-                  }
-                  tooltip={
-                    items.length > 0 ? (
-                      <TooltipMetric
-                        color={chartColors.positive}
-                        label="Active"
-                        value={number(activeCount)}
-                        share={percentage(activeCount, items.length)}
-                        detail={`of ${number(items.length)} shares`}
-                      />
-                    ) : undefined
-                  }
-                />
-                <StatisticItem
-                  label="Expired"
-                  value={expiredCount}
-                  indicator={items.length > 0 ? chartColors.warning : undefined}
-                  dimmed={activeStatus !== null && activeStatus !== 'expired'}
-                  onHighlight={
-                    expiredCount > 0
-                      ? (active) => setActiveStatus(active ? 'expired' : null)
-                      : undefined
-                  }
-                  tooltip={
-                    items.length > 0 ? (
-                      <TooltipMetric
-                        color={chartColors.warning}
-                        label="Expired"
-                        value={number(expiredCount)}
-                        share={percentage(expiredCount, items.length)}
-                        detail={`of ${number(items.length)} shares`}
-                      />
-                    ) : undefined
-                  }
-                />
-                {disabledCount > 0 && (
-                  <StatisticItem
-                    label="Disabled"
-                    value={disabledCount}
-                    indicator={chartColors.neutral}
-                    dimmed={activeStatus !== null && activeStatus !== 'disabled'}
-                    onHighlight={(active) => setActiveStatus(active ? 'disabled' : null)}
-                    tooltip={
-                      <TooltipMetric
-                        color={chartColors.neutral}
-                        label="Disabled"
-                        value={number(disabledCount)}
-                        share={percentage(disabledCount, items.length)}
-                        detail={`of ${number(items.length)} shares`}
-                      />
-                    }
-                  />
-                )}
-              </StatisticGroup>
-              <StatisticGroup
-                title="Activity"
-                columns={1}
-                footer={
-                  items.length > 0 ? (
-                    <ProgressMeter
-                      label="Shares downloaded"
-                      value={downloadedCount}
-                      total={items.length}
-                      color={chartColors.accent}
-                    />
-                  ) : undefined
-                }
-              >
-                <StatisticItem
-                  label="Shares downloaded"
-                  value={downloadedCount}
-                  size="hero"
-                  tooltip={
-                    items.length > 0 ? (
-                      <TooltipMetric
-                        color={chartColors.accent}
-                        label="Shares downloaded"
-                        value={`${number(downloadedCount)} / ${number(items.length)}`}
-                        share={percentage(downloadedCount, items.length)}
-                      />
-                    ) : undefined
-                  }
-                />
-              </StatisticGroup>
-            </div>
-            {items.length || filtered ? (
-              <ListFilters
-                kind="share"
-                filters={filters}
-                entries={items}
-                states={accessStates}
-                count={visible.length}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <StatisticGroup
+          title="Share status"
+          columns={ready && disabledCount > 0 ? 4 : 3}
+          className="lg:col-span-2"
+          footer={
+            ready && items.length > 0 ? (
+              <SegmentedBar
+                tooltipSide="bottom"
+                label="Catalog share status breakdown"
                 total={items.length}
+                activeId={activeStatus}
+                onActiveChange={setActiveStatus}
+                segments={[
+                  {
+                    id: 'active',
+                    label: 'Active',
+                    value: activeCount,
+                    color: chartColors.positive,
+                    detail: `of ${number(items.length)} shares`,
+                  },
+                  {
+                    id: 'expired',
+                    label: 'Expired',
+                    value: expiredCount,
+                    color: chartColors.warning,
+                    detail: `of ${number(items.length)} shares`,
+                  },
+                  {
+                    id: 'disabled',
+                    label: 'Disabled',
+                    value: disabledCount,
+                    color: chartColors.neutral,
+                    detail: `of ${number(items.length)} shares`,
+                  },
+                ]}
               />
-            ) : (
-              <ResultCount total={0} label="shares" />
-            )}
-            {visible.length ? (
-              <div className="table-frame">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Recipient</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Last access</TableHead>
-                      <TableHead>
-                        <span className="inline-flex items-center gap-1.5">
-                          Last completed download
-                          <InfoTip label="Completed downloads">
-                            A completed download means the final page was delivered; the recipient
-                            confirms its own import separately.
-                          </InfoTip>
-                        </span>
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {visible.map((share) => (
-                      <TableRow key={share.id}>
-                        <TableCell className="font-medium whitespace-normal">
-                          {share.name}
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={
-                              shareExpired(share)
-                                ? 'warning'
-                                : share.enabled
-                                  ? 'success'
-                                  : 'secondary'
-                            }
-                          >
-                            {shareExpired(share)
-                              ? 'Expired'
+            ) : undefined
+          }
+        >
+          <StatisticItem
+            label="Total shares"
+            value={ready ? items.length : 'Not available'}
+            loadingLabel={loadingLabel}
+          />
+          <StatisticItem
+            label="Active"
+            value={ready ? activeCount : 'Not available'}
+            loadingLabel={loadingLabel}
+            indicator={ready && items.length > 0 ? chartColors.positive : undefined}
+            dimmed={activeStatus !== null && activeStatus !== 'active'}
+            onHighlight={
+              ready && activeCount > 0
+                ? (active) => setActiveStatus(active ? 'active' : null)
+                : undefined
+            }
+            tooltip={
+              ready && items.length > 0 ? (
+                <TooltipMetric
+                  color={chartColors.positive}
+                  label="Active"
+                  value={number(activeCount)}
+                  share={percentage(activeCount, items.length)}
+                  detail={`of ${number(items.length)} shares`}
+                />
+              ) : undefined
+            }
+          />
+          <StatisticItem
+            label="Expired"
+            value={ready ? expiredCount : 'Not available'}
+            loadingLabel={loadingLabel}
+            indicator={ready && items.length > 0 ? chartColors.warning : undefined}
+            dimmed={activeStatus !== null && activeStatus !== 'expired'}
+            onHighlight={
+              ready && expiredCount > 0
+                ? (active) => setActiveStatus(active ? 'expired' : null)
+                : undefined
+            }
+            tooltip={
+              ready && items.length > 0 ? (
+                <TooltipMetric
+                  color={chartColors.warning}
+                  label="Expired"
+                  value={number(expiredCount)}
+                  share={percentage(expiredCount, items.length)}
+                  detail={`of ${number(items.length)} shares`}
+                />
+              ) : undefined
+            }
+          />
+          {ready && disabledCount > 0 && (
+            <StatisticItem
+              label="Disabled"
+              value={disabledCount}
+              indicator={chartColors.neutral}
+              dimmed={activeStatus !== null && activeStatus !== 'disabled'}
+              onHighlight={(active) => setActiveStatus(active ? 'disabled' : null)}
+              tooltip={
+                <TooltipMetric
+                  color={chartColors.neutral}
+                  label="Disabled"
+                  value={number(disabledCount)}
+                  share={percentage(disabledCount, items.length)}
+                  detail={`of ${number(items.length)} shares`}
+                />
+              }
+            />
+          )}
+        </StatisticGroup>
+        <StatisticGroup
+          title="Activity"
+          columns={1}
+          footer={
+            ready && items.length > 0 ? (
+              <ProgressMeter
+                label="Shares downloaded"
+                value={downloadedCount}
+                total={items.length}
+                color={chartColors.accent}
+              />
+            ) : undefined
+          }
+        >
+          <StatisticItem
+            label="Shares downloaded"
+            value={ready ? downloadedCount : 'Not available'}
+            loadingLabel={loadingLabel}
+            size="hero"
+            tooltip={
+              ready && items.length > 0 ? (
+                <TooltipMetric
+                  color={chartColors.accent}
+                  label="Shares downloaded"
+                  value={`${number(downloadedCount)} / ${number(items.length)}`}
+                  share={percentage(downloadedCount, items.length)}
+                />
+              ) : undefined
+            }
+          />
+        </StatisticGroup>
+      </div>
+      {query.data && (
+        <>
+          {items.length || filtered ? (
+            <ListFilters
+              kind="share"
+              filters={filters}
+              entries={items}
+              states={accessStates}
+              count={visible.length}
+              total={items.length}
+            />
+          ) : (
+            <ResultCount total={0} label="shares" />
+          )}
+          {visible.length ? (
+            <div className="table-frame">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Recipient</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Last access</TableHead>
+                    <TableHead>
+                      <span className="inline-flex items-center gap-1.5">
+                        Last completed download
+                        <InfoTip label="Completed downloads">
+                          A completed download means the final page was delivered; the recipient
+                          confirms its own import separately.
+                        </InfoTip>
+                      </span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {visible.map((share) => (
+                    <TableRow key={share.id}>
+                      <TableCell className="font-medium whitespace-normal">{share.name}</TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={
+                            shareExpired(share)
+                              ? 'warning'
                               : share.enabled
-                                ? 'Enabled'
-                                : 'Disabled'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          {share.last_access_at ? date(share.last_access_at) : 'Never accessed'}
-                        </TableCell>
-                        <TableCell>
-                          {share.last_sync_at ? date(share.last_sync_at) : 'Never completed'}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            ) : (
-              <Empty
-                icon={ShareNetworkIcon}
-                title={filtered ? 'No shares match these filters' : 'No shared catalogs'}
-                description={
-                  filtered
-                    ? 'Clear the filters to see your other shares.'
-                    : 'Create a share in Settings to grant access to your published torrents.'
-                }
-                action={
-                  !filtered ? (
-                    <Button asChild variant="outline">
-                      <Link to={routes.connections.sharedCatalogs.settings}>
-                        <GearSixIcon aria-hidden="true" />
-                        Open Settings
-                      </Link>
-                    </Button>
-                  ) : undefined
-                }
-              />
-            )}
-          </>
-        )
+                                ? 'success'
+                                : 'secondary'
+                          }
+                        >
+                          {shareExpired(share) ? 'Expired' : share.enabled ? 'Enabled' : 'Disabled'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        {share.last_access_at ? date(share.last_access_at) : 'Never accessed'}
+                      </TableCell>
+                      <TableCell>
+                        {share.last_sync_at ? date(share.last_sync_at) : 'Never completed'}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          ) : (
+            <Empty
+              icon={ShareNetworkIcon}
+              title={filtered ? 'No shares match these filters' : 'No shared catalogs'}
+              description={
+                filtered
+                  ? 'Clear the filters to see your other shares.'
+                  : 'Create a share in Settings to grant access to your published torrents.'
+              }
+              action={
+                !filtered ? (
+                  <Button asChild variant="outline">
+                    <Link to={routes.connections.sharedCatalogs.settings}>
+                      <GearSixIcon aria-hidden="true" />
+                      Open Settings
+                    </Link>
+                  </Button>
+                ) : undefined
+              }
+            />
+          )}
+        </>
       )}
     </div>
   )

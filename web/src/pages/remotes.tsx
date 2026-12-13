@@ -102,173 +102,175 @@ export function RemoteStatisticsPage() {
   const { totals, segments, filesPath, colorById } = useSourceBreakdown(items, counts, 'remote')
   const enabledCount = items.filter((item) => item.enabled).length
   const syncedCount = items.filter((item) => item.has_checkpoint).length
+  const hasCounts = Boolean(remotes.data && (counts.data || !items.length))
+  const loadingCounts =
+    (remotes.isPending || (Boolean(remotes.data) && items.length > 0 && counts.isPending)) &&
+    !remotes.isError &&
+    !counts.isError
+      ? 'Loading counts…'
+      : undefined
+  const loadingRemotes = remotes.isPending ? 'Loading remote catalogs' : undefined
   return (
     <div className="page">
       <ErrorNotice error={remotes.error} retry={() => void remotes.refetch()} />
       <ErrorNotice error={counts.error} retry={() => void counts.refetch()} />
-      {remotes.isPending ? (
-        <Loading />
-      ) : (
-        remotes.data && (
-          <>
-            <div className="grid gap-4 lg:grid-cols-2">
-              <StatisticGroup
-                title="Imported data"
-                columns={2}
-                footer={
-                  totals.imported > 0 ? (
-                    <div className="space-y-2">
-                      <p className="text-[11px] text-muted-foreground">Catalog share</p>
-                      <SegmentedBar
-                        size="lg"
-                        tooltipSide="bottom"
-                        label="Imported torrents across remote catalogs"
-                        total={totals.imported}
-                        segments={segments}
-                      />
-                    </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <StatisticGroup
+          title="Imported data"
+          columns={2}
+          footer={
+            totals.imported > 0 ? (
+              <div className="space-y-2">
+                <p className="text-[11px] text-muted-foreground">Catalog share</p>
+                <SegmentedBar
+                  size="lg"
+                  tooltipSide="bottom"
+                  label="Imported torrents across remote catalogs"
+                  total={totals.imported}
+                  segments={segments}
+                />
+              </div>
+            ) : undefined
+          }
+        >
+          <StatisticItem
+            label="Imported torrents"
+            to={hasCounts ? filesPath : undefined}
+            value={hasCounts ? totals.imported : 'Not available'}
+            loadingLabel={loadingCounts}
+          />
+          <StatisticItem
+            label="Awaiting completion"
+            value={hasCounts ? totals.awaiting_import : 'Not available'}
+            loadingLabel={loadingCounts}
+            to={routes.sources.remoteCatalogs.history}
+          />
+        </StatisticGroup>
+        <StatisticGroup title="Catalogs" columns={2}>
+          <StatisticItem
+            label="Enabled"
+            value={remotes.data ? enabledCount : 'Not available'}
+            loadingLabel={loadingRemotes}
+            tooltip={
+              remotes.data && items.length > 0 ? (
+                <TooltipMetric
+                  color={chartColors.positive}
+                  label="Enabled catalogs"
+                  value={`${number(enabledCount)} / ${number(items.length)}`}
+                  share={percentage(enabledCount, items.length)}
+                />
+              ) : undefined
+            }
+            footer={
+              remotes.data && items.length > 0 ? (
+                <ProgressMeter
+                  label="Enabled remote catalogs"
+                  value={enabledCount}
+                  total={items.length}
+                  color={chartColors.positive}
+                />
+              ) : undefined
+            }
+          />
+          <StatisticItem
+            label="Synced"
+            value={remotes.data ? syncedCount : 'Not available'}
+            loadingLabel={loadingRemotes}
+            tooltip={
+              remotes.data && items.length > 0 ? (
+                <TooltipMetric
+                  color={chartColors.accent}
+                  label="Synced catalogs"
+                  value={`${number(syncedCount)} / ${number(items.length)}`}
+                  share={percentage(syncedCount, items.length)}
+                />
+              ) : undefined
+            }
+            footer={
+              remotes.data && items.length > 0 ? (
+                <ProgressMeter
+                  label="Synced remote catalogs"
+                  value={syncedCount}
+                  total={items.length}
+                  color={chartColors.accent}
+                />
+              ) : undefined
+            }
+          />
+        </StatisticGroup>
+      </div>
+      {remotes.data && (
+        <>
+          {items.length > 0 || filtered ? (
+            <ListFilters
+              kind="remote"
+              filters={filters}
+              entries={items}
+              states={remoteStates}
+              count={visible.length}
+              total={items.length}
+            />
+          ) : (
+            <ResultCount total={0} label="remote catalogs" />
+          )}
+          {visible.length ? (
+            <div className="space-y-3">
+              {visible.some((remote) => (counts.bySource.get(remote.id)?.imported ?? 0) > 0) && (
+                <IdentificationLegend
+                  activeStatus={activeCardStatus}
+                  onActiveChange={setActiveCardStatus}
+                />
+              )}
+              <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {visible.map((remote) => (
+                  <section
+                    key={remote.id}
+                    className="statistic-card flex h-full flex-col gap-3"
+                    aria-label={`Remote catalog ${remote.name || remote.id}`}
+                  >
+                    <h2 className="section-title">{remote.name || remote.id}</h2>
+                    <SourceTorrentStats
+                      source={remote.name || remote.id}
+                      sourceColor={colorById.get(remote.id)}
+                      counts={counts.bySource.get(remote.id)}
+                      unavailable={counts.isError}
+                      totals={totals}
+                      remote
+                      activeStatus={activeCardStatus}
+                      onActiveStatusChange={setActiveCardStatus}
+                    />
+                    <p className="help mt-auto">
+                      Last successful sync:{' '}
+                      {remote.last_synced_at ? date(remote.last_synced_at) : 'Never completed'}
+                    </p>
+                  </section>
+                ))}
+              </div>
+            </div>
+          ) : (
+            !remotes.isError && (
+              <Empty
+                icon={filtered ? MagnifyingGlassIcon : CloudArrowDownIcon}
+                title={filtered ? 'No remote catalogs match these filters' : 'No remote catalogs'}
+                description={
+                  filtered
+                    ? 'Clear the filters to see your other remote catalogs.'
+                    : 'Add a catalog in Settings to import a shared library.'
+                }
+                action={
+                  !filtered ? (
+                    <Button asChild variant="outline">
+                      <Link to={routes.sources.remoteCatalogs.settings}>
+                        <GearSixIcon aria-hidden="true" />
+                        Open Settings
+                      </Link>
+                    </Button>
                   ) : undefined
                 }
-              >
-                <StatisticItem
-                  label="Imported torrents"
-                  to={filesPath}
-                  value={counts.data || !items.length ? totals.imported : 'Not available'}
-                  loadingLabel={
-                    items.length > 0 && counts.isPending ? 'Loading counts…' : undefined
-                  }
-                />
-                <StatisticItem
-                  label="Awaiting completion"
-                  value={counts.data || !items.length ? totals.awaiting_import : 'Not available'}
-                  loadingLabel={
-                    items.length > 0 && counts.isPending ? 'Loading counts…' : undefined
-                  }
-                  to={routes.sources.remoteCatalogs.history}
-                />
-              </StatisticGroup>
-              <StatisticGroup title="Catalogs" columns={2}>
-                <StatisticItem
-                  label="Enabled"
-                  value={enabledCount}
-                  tooltip={
-                    items.length > 0 ? (
-                      <TooltipMetric
-                        color={chartColors.positive}
-                        label="Enabled catalogs"
-                        value={`${number(enabledCount)} / ${number(items.length)}`}
-                        share={percentage(enabledCount, items.length)}
-                      />
-                    ) : undefined
-                  }
-                  footer={
-                    items.length > 0 ? (
-                      <ProgressMeter
-                        label="Enabled remote catalogs"
-                        value={enabledCount}
-                        total={items.length}
-                        color={chartColors.positive}
-                      />
-                    ) : undefined
-                  }
-                />
-                <StatisticItem
-                  label="Synced"
-                  value={syncedCount}
-                  tooltip={
-                    items.length > 0 ? (
-                      <TooltipMetric
-                        color={chartColors.accent}
-                        label="Synced catalogs"
-                        value={`${number(syncedCount)} / ${number(items.length)}`}
-                        share={percentage(syncedCount, items.length)}
-                      />
-                    ) : undefined
-                  }
-                  footer={
-                    items.length > 0 ? (
-                      <ProgressMeter
-                        label="Synced remote catalogs"
-                        value={syncedCount}
-                        total={items.length}
-                        color={chartColors.accent}
-                      />
-                    ) : undefined
-                  }
-                />
-              </StatisticGroup>
-            </div>
-            {items.length > 0 || filtered ? (
-              <ListFilters
-                kind="remote"
-                filters={filters}
-                entries={items}
-                states={remoteStates}
-                count={visible.length}
-                total={items.length}
               />
-            ) : (
-              <ResultCount total={0} label="remote catalogs" />
-            )}
-            {visible.length ? (
-              <div className="space-y-3">
-                {visible.some((remote) => (counts.bySource.get(remote.id)?.imported ?? 0) > 0) && (
-                  <IdentificationLegend
-                    activeStatus={activeCardStatus}
-                    onActiveChange={setActiveCardStatus}
-                  />
-                )}
-                <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
-                  {visible.map((remote) => (
-                    <section
-                      key={remote.id}
-                      className="statistic-card flex h-full flex-col gap-3"
-                      aria-label={`Remote catalog ${remote.name || remote.id}`}
-                    >
-                      <h2 className="section-title">{remote.name || remote.id}</h2>
-                      <SourceTorrentStats
-                        source={remote.name || remote.id}
-                        sourceColor={colorById.get(remote.id)}
-                        counts={counts.bySource.get(remote.id)}
-                        unavailable={counts.isError}
-                        totals={totals}
-                        remote
-                        activeStatus={activeCardStatus}
-                        onActiveStatusChange={setActiveCardStatus}
-                      />
-                      <p className="help mt-auto">
-                        Last successful sync:{' '}
-                        {remote.last_synced_at ? date(remote.last_synced_at) : 'Never completed'}
-                      </p>
-                    </section>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              !remotes.isError && (
-                <Empty
-                  icon={filtered ? MagnifyingGlassIcon : CloudArrowDownIcon}
-                  title={filtered ? 'No remote catalogs match these filters' : 'No remote catalogs'}
-                  description={
-                    filtered
-                      ? 'Clear the filters to see your other remote catalogs.'
-                      : 'Add a catalog in Settings to import a shared library.'
-                  }
-                  action={
-                    !filtered ? (
-                      <Button asChild variant="outline">
-                        <Link to={routes.sources.remoteCatalogs.settings}>
-                          <GearSixIcon aria-hidden="true" />
-                          Open Settings
-                        </Link>
-                      </Button>
-                    ) : undefined
-                  }
-                />
-              )
-            )}
-          </>
-        )
+            )
+          )}
+        </>
       )}
     </div>
   )

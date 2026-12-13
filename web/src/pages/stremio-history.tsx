@@ -94,27 +94,23 @@ export function StremioStatisticsPage() {
   const [activeOutcome, setActiveOutcome] = useState<string | null>(null)
   const query = useQuery({
     queryKey: ['stremio-statistics'],
+    gcTime: 0,
     queryFn: ({ signal }) => api<StremioStatistics>('/stremio/statistics', { signal }),
     refetchInterval: AUTO_REFRESH_INTERVAL,
   })
   const stats = query.data
   const notice = <ErrorNotice error={query.error} retry={() => void query.refetch()} />
-  if (!stats)
-    return (
-      <div className="page">
-        {notice}
-        {query.isPending && <Loading label="Loading statistics" />}
-      </div>
-    )
-
-  const requestCount = `${number(stats.requests)} ${stats.requests === 1 ? 'request' : 'requests'}`
-  const detail = `of ${requestCount}`
+  const requestCount = stats
+    ? `${number(stats.requests)} ${stats.requests === 1 ? 'request' : 'requests'}`
+    : undefined
+  const detail = requestCount ? `of ${requestCount}` : ''
   const history = routes.connections.stremio.history
+  const loadingLabel = query.isPending ? 'Loading request statistics' : undefined
   const statuses = [
     {
       id: 'results',
       label: 'Completed',
-      value: stats.completed,
+      value: stats?.completed ?? 0,
       color: chartColors.positive,
       to: `${history}?status=results`,
       linkLabel: 'View completed requests',
@@ -122,7 +118,7 @@ export function StremioStatisticsPage() {
     {
       id: 'empty',
       label: 'Without results',
-      value: stats.empty,
+      value: stats?.empty ?? 0,
       color: chartColors.warning,
       to: `${history}?status=empty`,
       linkLabel: 'View requests without results',
@@ -130,7 +126,7 @@ export function StremioStatisticsPage() {
     {
       id: 'failed',
       label: 'Failed or interrupted',
-      value: stats.failed,
+      value: stats?.failed ?? 0,
       color: chartColors.danger,
       to: `${history}?status=failed,cancelled,invalid,busy`,
       linkLabel: 'View failed or interrupted requests',
@@ -138,7 +134,7 @@ export function StremioStatisticsPage() {
     {
       id: 'pending',
       label: 'Pending',
-      value: stats.requests - stats.completed - stats.empty - stats.failed,
+      value: stats ? stats.requests - stats.completed - stats.empty - stats.failed : 0,
       color: chartColors.info,
       to: `${history}?status=pending`,
       linkLabel: 'View pending requests',
@@ -151,12 +147,14 @@ export function StremioStatisticsPage() {
         <StatisticGroup
           title="Request outcomes"
           action={
-            <span className="text-sm text-muted-foreground tabular-nums">{requestCount}</span>
+            requestCount ? (
+              <span className="text-sm text-muted-foreground tabular-nums">{requestCount}</span>
+            ) : undefined
           }
           columns={4}
           className="xl:col-span-2"
           footer={
-            stats.requests > 0 ? (
+            stats && stats.requests > 0 ? (
               <SegmentedBar
                 tooltipSide="bottom"
                 label="Stremio request outcomes"
@@ -176,12 +174,15 @@ export function StremioStatisticsPage() {
             <StatisticItem
               key={id}
               label={label}
-              value={value}
+              value={stats ? value : 'Not available'}
+              loadingLabel={loadingLabel}
               indicator={color}
               dimmed={activeOutcome !== null && activeOutcome !== id}
-              onHighlight={value > 0 ? (active) => setActiveOutcome(active ? id : null) : undefined}
+              onHighlight={
+                stats && value > 0 ? (active) => setActiveOutcome(active ? id : null) : undefined
+              }
               tooltip={
-                stats.requests > 0 ? (
+                stats && stats.requests > 0 ? (
                   <TooltipMetric
                     color={color}
                     label={label}
@@ -191,17 +192,26 @@ export function StremioStatisticsPage() {
                   />
                 ) : undefined
               }
-              to={to}
-              linkLabel={linkLabel}
+              to={stats ? to : undefined}
+              linkLabel={stats ? linkLabel : undefined}
             />
           ))}
         </StatisticGroup>
         <StatisticGroup title="Performance" columns={2}>
-          <StatisticItem label="Streams returned" value={stats.results} />
-          <StatisticItem label="Avg. response time" value={stats.average_ms} detail="ms" />
+          <StatisticItem
+            label="Streams returned"
+            value={stats ? stats.results : 'Not available'}
+            loadingLabel={loadingLabel}
+          />
+          <StatisticItem
+            label="Avg. response time"
+            value={stats ? stats.average_ms : 'Not available'}
+            loadingLabel={loadingLabel}
+            detail={stats ? 'ms' : undefined}
+          />
         </StatisticGroup>
       </div>
-      {stats.requests > 0 && (
+      {stats && stats.requests > 0 && (
         <div className="grid gap-4 lg:grid-cols-2">
           <StatisticGroup
             title="Requests by installation"
@@ -266,7 +276,7 @@ export function StremioStatisticsPage() {
           />
         </div>
       )}
-      {stats.requests === 0 && (
+      {stats && stats.requests === 0 && (
         <Empty
           title="No Stremio requests yet"
           description="Requests appear when Stremio or AIOStreams asks this instance for streams."

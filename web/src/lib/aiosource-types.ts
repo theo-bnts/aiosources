@@ -206,6 +206,38 @@ export type Controls = Omit<Status, 'status'> & {
   }
 }
 
+export type GameInformation = {
+  games: GameStatus
+  igdb_enabled: boolean
+  maintenance?: Status['maintenance']
+}
+
+export type SoftwareInformationStatus = {
+  software: SoftwareStatus
+  software_enabled: boolean
+  maintenance?: Status['maintenance']
+}
+
+export type MusicInformationStatus = {
+  music: MusicStatus
+  musicbrainz_enabled: boolean
+  maintenance?: Status['maintenance']
+}
+
+export type BookInformation = {
+  books: BookStatus
+  openlibrary_enabled: boolean
+  maintenance?: Status['maintenance']
+}
+
+export type DebridControls = {
+  config: Config
+  cleanup: { pending: number; failed: number }
+  syncing: boolean
+  matching: boolean
+  maintenance?: Status['maintenance']
+}
+
 export type VideoSchedule = Pick<Status, 'maintenance' | 'syncing' | 'recovery_required'> & {
   auto_sync: boolean
   next_update: string | null

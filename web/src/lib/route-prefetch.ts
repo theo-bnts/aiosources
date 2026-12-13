@@ -7,7 +7,7 @@ import {
   type ComponentType,
 } from 'react'
 
-import { Loading } from '@/components/common'
+import { Spinner } from '@/components/ui/spinner'
 import {
   PRIMARY_ADMIN_ROUTE_CHUNKS,
   resolveRouteChunkKey,
@@ -85,7 +85,11 @@ function statisticsPage<
     }, [mod])
     return mod
       ? createElement(mod[exportName] as C, props)
-      : createElement(Loading, { label: 'Loading view' })
+      : createElement(
+          'div',
+          { className: 'flex min-h-32 items-center justify-center text-muted-foreground' },
+          createElement(Spinner, { label: 'Loading view' }),
+        )
   }
 }
 
@@ -160,7 +164,7 @@ export const ProvidersPage = preloadableComponent(providersModule, 'ProvidersPag
 export const ProviderEditor = preloadableComponent(providersModule, 'ProviderEditor')
 export const RunsPage = preloadableComponent(runsModule, 'RunsPage')
 export const RunDetailPage = preloadableComponent(runsModule, 'RunDetailPage')
-export const FilesStatisticsPage = preloadableComponent(filesStatisticsModule, 'default')
+export const FilesStatisticsPage = statisticsPage(filesStatisticsModule, 'default')
 export const TorrentsPage = preloadableComponent(libraryModule, 'TorrentsPage')
 export const RawDetailPage = preloadableComponent(libraryModule, 'RawDetailPage')
 export const RawPageView = preloadableComponent(libraryModule, 'RawPageView')
@@ -172,14 +176,11 @@ export const ReleaseCorrespondences = preloadableComponent(
   releaseCorrespondencesModule,
   'ReleaseCorrespondences',
 )
-export const IdentificationStatistics = preloadableComponent(
+export const IdentificationStatistics = statisticsPage(
   identificationStatisticsModule,
   'IdentificationStatistics',
 )
-export const StremioStatisticsPage = preloadableComponent(
-  stremioHistoryModule,
-  'StremioStatisticsPage',
-)
+export const StremioStatisticsPage = statisticsPage(stremioHistoryModule, 'StremioStatisticsPage')
 export const StremioHistoryPage = preloadableComponent(stremioHistoryModule, 'StremioHistoryPage')
 export const StremioRequestPage = preloadableComponent(stremioHistoryModule, 'StremioRequestPage')
 export const LogsPage = preloadableComponent(logsModule, 'LogsPage')
@@ -187,18 +188,18 @@ export const NetworkPage = preloadableComponent(networkModule, 'NetworkPage')
 export const NetworkRoutingPage = preloadableComponent(networkModule, 'NetworkRoutingPage')
 export const IncomingNetworkPage = preloadableComponent(incomingNetworkModule, 'default')
 export const SharingPage = preloadableComponent(sharingModule, 'default')
-export const SharedCatalogStatisticsPage = preloadableComponent(
+export const SharedCatalogStatisticsPage = statisticsPage(
   sharingModule,
   'SharedCatalogStatisticsPage',
 )
 export const RemotesPage = preloadableComponent(remotesModule, 'default')
-export const RemoteStatisticsPage = preloadableComponent(remotesModule, 'RemoteStatisticsPage')
+export const RemoteStatisticsPage = statisticsPage(remotesModule, 'RemoteStatisticsPage')
 export const TrustedUsersPage = preloadableComponent(trustedUsersModule, 'default')
 export const TorznabPage = preloadableComponent(torznabModule, 'default')
-export const HealthPage = preloadableComponent(healthModule, 'HealthPage')
+export const HealthPage = statisticsPage(healthModule, 'HealthPage')
 export const StorageSettingsPage = preloadableComponent(healthModule, 'StorageSettingsPage')
 export const SecuritySecretsPage = preloadableComponent(securityModule, 'SecuritySecretsPage')
-export const SecurityAntivirusStatisticsPage = preloadableComponent(
+export const SecurityAntivirusStatisticsPage = statisticsPage(
   securityModule,
   'SecurityAntivirusStatisticsPage',
 )

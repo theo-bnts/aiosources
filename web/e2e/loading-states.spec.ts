@@ -214,3 +214,140 @@ test('files only requests published counts and does not announce an empty catalo
     release()
   }
 })
+
+test('catalog statistics request only their own information endpoint and show spinners until ready', async ({
+  page,
+}) => {
+  for (const [kind, path, region] of [
+    ['games', '/metadata/catalogs/games/statistics', 'Catalog overview'],
+    ['software', '/metadata/catalogs/software/statistics', 'Catalog overview'],
+    ['music', '/metadata/catalogs/music/statistics', 'Catalog overview'],
+    ['books', '/metadata/catalogs/books/statistics', 'Catalog overview'],
+  ] as const) {
+    const requests: string[] = []
+    const onRequest = (request: { url(): string }) => {
+      const p = new URL(request.url()).pathname
+      if (p.startsWith('/api/aiosource')) requests.push(p)
+    }
+    page.on('request', onRequest)
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const expectedPath = `/api/aiosource/information/${kind}`
+    await page.route(`**${expectedPath}`, async (route) => {
+      await pending
+      await route.continue()
+    })
+    try {
+      await page.goto(path)
+      await expect(page.getByRole('region', { name: region })).toBeVisible()
+      await expect(page.getByRole('region', { name: 'Synchronization & schedule' })).toBeVisible()
+      await expect(page.locator('main dd[aria-busy="true"] svg').first()).toBeVisible()
+      await expect(page.getByRole('status', { name: 'Loading statistics' })).toHaveCount(0)
+      release()
+      await expect(page.locator('main dd[aria-busy="true"]')).toHaveCount(0)
+      expect(requests).toEqual([expectedPath])
+    } finally {
+      release()
+      page.off('request', onRequest)
+      await page.unroute(`**${expectedPath}`)
+    }
+  }
+})
+
+test('debrid statistics load controls and availability counts in parallel with immediate cards', async ({
+  page,
+}) => {
+  let releaseStats!: () => void
+  const pendingStats = new Promise<void>((resolve) => {
+    releaseStats = resolve
+  })
+  await page.route('**/api/debrid/statistics', async (route) => {
+    await pendingStats
+    await route.continue()
+  })
+  try {
+    await page.goto('/debrid/statistics')
+    const cacheRegion = page.getByRole('region', { name: 'Reusable cache' })
+    const accountRegion = page.getByRole('region', { name: 'Instance accounts' })
+    await expect(cacheRegion.getByRole('status', { name: 'Loading cache statistics' })).toHaveCount(
+      2,
+    )
+    await expect(accountRegion.locator('dd').first()).toHaveText(/^0/)
+    await expect(accountRegion.locator('dd[aria-busy="true"]')).toHaveCount(1)
+    releaseStats()
+    await expect(cacheRegion.locator('dd')).toHaveText(['0', '0'])
+    await expect(accountRegion.locator('dd').nth(1)).toHaveText('0')
+  } finally {
+    releaseStats()
+    await page.unroute('**/api/debrid/statistics')
+  }
+})
+
+test('remaining connection, security and storage statistics render cards with spinners while loading', async ({
+  page,
+}) => {
+  for (const [path, endpoint, region, loadingLabel] of [
+    [
+      '/connections/stremio/statistics',
+      '/api/stremio/statistics',
+      'Request outcomes',
+      'Loading request statistics',
+    ],
+    [
+      '/connections/shared-catalogs/statistics',
+      '/api/shares',
+      'Share status',
+      'Loading share statistics',
+    ],
+    [
+      '/administration/security/antivirus/statistics',
+      '/api/settings/security/virustotal',
+      'Overview',
+      'Loading antivirus statistics',
+    ],
+    [
+      '/administration/storage/statistics',
+      '/api/system-health',
+      '',
+      'Loading database measurements',
+    ],
+  ] as const) {
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(`**${endpoint}`, async (route) => {
+      await pending
+      await route.continue().catch(() => undefined)
+    })
+    try {
+      await page.goto(path)
+      if (region) {
+        await expect(page.getByRole('region', { name: region }), path).toBeVisible()
+      } else {
+        await expect(page.getByRole('heading', { name: 'PostgreSQL database' }), path).toBeVisible()
+        await expect(
+          page.getByRole('heading', { name: 'Where storage is used' }),
+          path,
+        ).toBeVisible()
+      }
+      await expect(page.getByRole('status', { name: loadingLabel }).first(), path).toBeVisible()
+      await expect(page.locator('[data-slot="skeleton"]'), path).toHaveCount(0)
+      await expect(
+        page.getByRole('status', { name: 'Loading data', exact: true }),
+        path,
+      ).toHaveCount(0)
+      await expect(
+        page.getByRole('status', { name: 'Loading statistics', exact: true }),
+        path,
+      ).toHaveCount(0)
+      release()
+      await expect(page.getByRole('status', { name: loadingLabel }), path).toHaveCount(0)
+    } finally {
+      release()
+      await page.unroute(`**${endpoint}`)
+    }
+  }
+})

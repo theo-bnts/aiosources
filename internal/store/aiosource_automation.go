@@ -25,9 +25,15 @@ func (s *Store) AIOAutomationStatus(ctx context.Context) (model.AIOStatus, error
 func (s *Store) AIOControlStatus(ctx context.Context) (model.AIOStatus, error) {
 	v, err := s.AIOAutomationStatus(ctx)
 	if err == nil {
-		err = s.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE NOT failed),count(*) FILTER (WHERE failed) FROM aiosources.aio_cleanup`).Scan(&v.CleanupPending, &v.CleanupFailed)
+		v.CleanupPending, v.CleanupFailed, err = s.DebridCleanupCounts(ctx)
 	}
-	return v, databaseError("read metadata controls", err)
+	return v, err
+}
+
+func (s *Store) DebridCleanupCounts(ctx context.Context) (int64, int64, error) {
+	var pending, failed int64
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE NOT failed),count(*) FILTER (WHERE failed) FROM aiosources.aio_cleanup`).Scan(&pending, &failed)
+	return pending, failed, databaseError("read metadata controls", err)
 }
 
 // The metadata worker owns its advisory lock before advancing this durable retry

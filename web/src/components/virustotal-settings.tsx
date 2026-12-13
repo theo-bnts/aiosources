@@ -95,132 +95,150 @@ export function VirusTotalStatisticsPanel() {
   const formatDate = useDate()
   const saved = query.data?.settings
   const quota = query.data?.quota
+  const ready = Boolean(saved && quota)
+  const loadingLabel = query.isPending ? 'Loading antivirus statistics' : undefined
 
   return (
     <div className="space-y-6">
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
-      {query.isPending ? (
-        <Loading label="Loading antivirus statistics" />
-      ) : (
-        saved &&
-        quota && (
-          <>
-            {quota.auth_error && (
-              <p role="alert" className="notice notice-error">
-                VirusTotal rejected the last request using the configured API key.{' '}
-                <Link to={routes.administration.security.antivirus.settings} className="data-link">
-                  Review API key in Settings
-                </Link>
-              </p>
-            )}
-
-            {quota.cooldown_until && (
-              <p role="status" className="notice notice-warning">
-                {quota.cooldown_reason || 'VirusTotal rate limit active.'} Resumes after{' '}
-                {formatDate(quota.cooldown_until)}.
-              </p>
-            )}
-
-            <div className="grid items-stretch gap-4 xl:grid-cols-5">
-              <StatisticGroup
-                title="Overview"
-                columns={2}
-                className="xl:col-span-2"
-                action={
-                  <Badge variant={statusBadgeProps(saved).variant}>
-                    {statusBadgeProps(saved).label}
-                  </Badge>
-                }
-              >
-                <StatisticItem
-                  label="Active scans"
-                  value={quota.active_scans}
-                  detail={`of ${number(quota.max_concurrent_scans)}`}
-                  footer={
-                    quota.max_concurrent_scans > 0 ? (
-                      <ProgressMeter
-                        value={quota.active_scans}
-                        total={quota.max_concurrent_scans}
-                        label="Active concurrent antivirus scans"
-                        color={quotaBarColor(quota.active_scans, quota.max_concurrent_scans)}
-                      />
-                    ) : undefined
-                  }
-                />
-                <StatisticItem
-                  label="Cached verdicts"
-                  value={quota.cached_verdicts}
-                  detail={
-                    saved.cache_hours > 0 ? `${number(saved.cache_hours)}h retention` : 'Cache off'
-                  }
-                  to={`${routes.administration.security.antivirus.settings}#maintenance`}
-                  linkLabel="Manage cached verdicts in Settings"
-                />
-              </StatisticGroup>
-
-              <StatisticGroup
-                title="Tracked quota"
-                columns={3}
-                className="xl:col-span-3"
-                help="VirusTotal’s public free tier does not expose a live quota API (returns 403), so AIOSources tracks requests made by this instance and respects upstream HTTP 429 cooldowns automatically."
-              >
-                <StatisticItem
-                  label="Per minute"
-                  value={quota.minute_used}
-                  detail={`/ ${number(quota.minute_limit)}`}
-                  footer={
-                    <ProgressMeter
-                      value={quota.minute_used}
-                      total={Math.max(1, quota.minute_limit)}
-                      label="Requests this minute"
-                      color={quotaBarColor(quota.minute_used, quota.minute_limit)}
-                      detail={
-                        quota.minute_reset_seconds > 0
-                          ? `Next slot in ${quota.minute_reset_seconds}s`
-                          : undefined
-                      }
-                    />
-                  }
-                />
-                <StatisticItem
-                  label="Today (UTC)"
-                  value={quota.daily_used}
-                  detail={quota.daily_limit > 0 ? `/ ${number(quota.daily_limit)}` : 'unlimited'}
-                  footer={
-                    quota.daily_limit > 0 ? (
-                      <ProgressMeter
-                        value={quota.daily_used}
-                        total={quota.daily_limit}
-                        label="Daily antivirus API requests"
-                        color={quotaBarColor(quota.daily_used, quota.daily_limit)}
-                        detail={`Resets ${formatDate(quota.daily_reset_at)}`}
-                      />
-                    ) : undefined
-                  }
-                />
-                <StatisticItem
-                  label="This month (UTC)"
-                  value={quota.monthly_used}
-                  detail={
-                    quota.monthly_limit > 0 ? `/ ${number(quota.monthly_limit)}` : 'unlimited'
-                  }
-                  footer={
-                    quota.monthly_limit > 0 ? (
-                      <ProgressMeter
-                        value={quota.monthly_used}
-                        total={quota.monthly_limit}
-                        label="Monthly antivirus API requests"
-                        color={quotaBarColor(quota.monthly_used, quota.monthly_limit)}
-                        detail={`Resets ${formatDate(quota.monthly_reset_at)}`}
-                      />
-                    ) : undefined
-                  }
-                />
-              </StatisticGroup>
-            </div>
-          </>
-        )
+      {quota?.auth_error && (
+        <p role="alert" className="notice notice-error">
+          VirusTotal rejected the last request using the configured API key.{' '}
+          <Link to={routes.administration.security.antivirus.settings} className="data-link">
+            Review API key in Settings
+          </Link>
+        </p>
       )}
+
+      {quota?.cooldown_until && (
+        <p role="status" className="notice notice-warning">
+          {quota.cooldown_reason || 'VirusTotal rate limit active.'} Resumes after{' '}
+          {formatDate(quota.cooldown_until)}.
+        </p>
+      )}
+
+      <div className="grid items-stretch gap-4 xl:grid-cols-5">
+        <StatisticGroup
+          title="Overview"
+          columns={2}
+          className="xl:col-span-2"
+          action={
+            saved ? (
+              <Badge variant={statusBadgeProps(saved).variant}>
+                {statusBadgeProps(saved).label}
+              </Badge>
+            ) : undefined
+          }
+        >
+          <StatisticItem
+            label="Active scans"
+            value={quota ? quota.active_scans : 'Not available'}
+            loadingLabel={loadingLabel}
+            detail={quota ? `of ${number(quota.max_concurrent_scans)}` : undefined}
+            footer={
+              quota && quota.max_concurrent_scans > 0 ? (
+                <ProgressMeter
+                  value={quota.active_scans}
+                  total={quota.max_concurrent_scans}
+                  label="Active concurrent antivirus scans"
+                  color={quotaBarColor(quota.active_scans, quota.max_concurrent_scans)}
+                />
+              ) : undefined
+            }
+          />
+          <StatisticItem
+            label="Cached verdicts"
+            value={quota ? quota.cached_verdicts : 'Not available'}
+            loadingLabel={loadingLabel}
+            detail={
+              saved
+                ? saved.cache_hours > 0
+                  ? `${number(saved.cache_hours)}h retention`
+                  : 'Cache off'
+                : undefined
+            }
+            to={
+              ready ? `${routes.administration.security.antivirus.settings}#maintenance` : undefined
+            }
+            linkLabel={ready ? 'Manage cached verdicts in Settings' : undefined}
+          />
+        </StatisticGroup>
+
+        <StatisticGroup
+          title="Tracked quota"
+          columns={3}
+          className="xl:col-span-3"
+          help="VirusTotal’s public free tier does not expose a live quota API (returns 403), so AIOSources tracks requests made by this instance and respects upstream HTTP 429 cooldowns automatically."
+        >
+          <StatisticItem
+            label="Per minute"
+            value={quota ? quota.minute_used : 'Not available'}
+            loadingLabel={loadingLabel}
+            detail={quota ? `/ ${number(quota.minute_limit)}` : undefined}
+            footer={
+              quota ? (
+                <ProgressMeter
+                  value={quota.minute_used}
+                  total={Math.max(1, quota.minute_limit)}
+                  label="Requests this minute"
+                  color={quotaBarColor(quota.minute_used, quota.minute_limit)}
+                  detail={
+                    quota.minute_reset_seconds > 0
+                      ? `Next slot in ${quota.minute_reset_seconds}s`
+                      : undefined
+                  }
+                />
+              ) : undefined
+            }
+          />
+          <StatisticItem
+            label="Today (UTC)"
+            value={quota ? quota.daily_used : 'Not available'}
+            loadingLabel={loadingLabel}
+            detail={
+              quota
+                ? quota.daily_limit > 0
+                  ? `/ ${number(quota.daily_limit)}`
+                  : 'unlimited'
+                : undefined
+            }
+            footer={
+              quota && quota.daily_limit > 0 ? (
+                <ProgressMeter
+                  value={quota.daily_used}
+                  total={quota.daily_limit}
+                  label="Daily antivirus API requests"
+                  color={quotaBarColor(quota.daily_used, quota.daily_limit)}
+                  detail={`Resets ${formatDate(quota.daily_reset_at)}`}
+                />
+              ) : undefined
+            }
+          />
+          <StatisticItem
+            label="This month (UTC)"
+            value={quota ? quota.monthly_used : 'Not available'}
+            loadingLabel={loadingLabel}
+            detail={
+              quota
+                ? quota.monthly_limit > 0
+                  ? `/ ${number(quota.monthly_limit)}`
+                  : 'unlimited'
+                : undefined
+            }
+            footer={
+              quota && quota.monthly_limit > 0 ? (
+                <ProgressMeter
+                  value={quota.monthly_used}
+                  total={quota.monthly_limit}
+                  label="Monthly antivirus API requests"
+                  color={quotaBarColor(quota.monthly_used, quota.monthly_limit)}
+                  detail={`Resets ${formatDate(quota.monthly_reset_at)}`}
+                />
+              ) : undefined
+            }
+          />
+        </StatisticGroup>
+      </div>
     </div>
   )
 }

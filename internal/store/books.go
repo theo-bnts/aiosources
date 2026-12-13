@@ -47,7 +47,7 @@ func (s *Store) OpenLibraryStatus(ctx context.Context) (model.OpenLibraryStatus,
 func (s *Store) openLibraryStatus(ctx context.Context, pool *pgxpool.Pool) (model.OpenLibraryStatus, error) {
 	var out model.OpenLibraryStatus
 	err := pool.QueryRow(ctx, `SELECT i.snapshot,i.position,i.imported,i.works,i.editions,i.authors,COALESCE(c.last_sync,i.last_sync),COALESCE(NULLIF(i.error,''),c.error),i.complete,i.skipped,
- i.generation,i.snapshot_at,i.data_complete,i.last_sync,c.changes_through,(SELECT count(*) FROM aiosources.ol_change_jobs),NOT c.bootstrap_complete,c.needs_dump_after IS NOT NULL,
+ i.generation,i.snapshot_at,i.data_complete,i.last_sync,c.changes_through,(SELECT count FROM aiosources.ol_change_job_counts WHERE singleton),NOT c.bootstrap_complete,c.needs_dump_after IS NOT NULL,
  i.selection,i.export_phase,i.phase_snapshot,i.phase_etag,i.phase_position,i.filtered
  FROM aiosources.ol_import_state i CROSS JOIN aiosources.ol_changes_state c WHERE i.singleton AND c.singleton`).Scan(&out.Snapshot, &out.Position, &out.Imported, &out.Works, &out.Editions, &out.Authors, &out.LastSync, &out.Error, &out.Complete, &out.Skipped, &out.Generation, &out.SnapshotAt, &out.DataComplete, &out.LastImport, &out.ChangesThrough, &out.Pending, &out.CatchingUp, &out.NeedsExport, &out.Selection, &out.ExportPhase, &out.PhaseSnapshot, &out.PhaseETag, &out.PhasePosition, &out.Filtered)
 	return out, databaseError("read book information progress", err)
