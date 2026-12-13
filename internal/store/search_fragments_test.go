@@ -214,3 +214,33 @@ func TestTorrentSearchFragmentsUpdateWithoutTruncatingPublishedFields(t *testing
 		}
 	}
 }
+
+func TestCatalogReadMigrationKeepsIndexedSearchDocuments(t *testing.T) {
+	ctx, db := releasedDatabase(t, 112)
+	if err := db.migrateThrough(ctx, 123); err != nil {
+		t.Fatal(err)
+	}
+	documents := func() []string {
+		t.Helper()
+		var values []string
+		if err := db.pool.QueryRow(ctx, `
+SELECT array_agg(aiosources.torrent_search_text('alpha','test',fields) ORDER BY n)
+ FROM (VALUES
+ (1,'{"title":"Éclair 東京","info_hash":"abc"}'::jsonb),
+ (2,'{"title":null}'::jsonb),
+ (3,'{"title":42}'::jsonb),
+ (4,jsonb_build_object('title',repeat('a',131059)||'界界')),
+ (5,jsonb_build_object('title',repeat('界',48000)))
+ ) f(n,fields)`).Scan(&values); err != nil {
+			t.Fatal(err)
+		}
+		return values
+	}
+	before := documents()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if after := documents(); !reflect.DeepEqual(before, after) {
+		t.Fatal("indexed search documents changed after migration")
+	}
+}

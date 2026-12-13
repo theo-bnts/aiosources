@@ -59,6 +59,8 @@ UPDATE aiosources.trusted_users SET permissions = permissions || '{"seeders_enab
 `},
 	{121, gameCountsSchema},
 	{122, timeoutDefaultsSchema},
+	{123, decisionLookupSchema},
+	{124, catalogReadSchema},
 }
 
 func schemaChecksum(sql string) string {

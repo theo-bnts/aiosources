@@ -17,8 +17,6 @@ const (
 	decisionCountsQuery = `SELECT t.provider_id,` + aioDiagnosticStatus + ` AS result,
  COALESCE(w.media_type,''),count(*)` + aioDiagnosticSource + `
 GROUP BY t.provider_id,result,w.media_type`
-
-	aioStatusQuery = decisionCountsQuery
 )
 
 type decisionCountRow struct {
@@ -95,14 +93,8 @@ func (snap decisionCountsSnapshot) cacheable() bool {
 // are served stale-while-revalidate for 30s to keep rapid admin tab switching
 // instantaneous and stable.
 func (s *Store) decisionCounts(ctx context.Context) (decisionCountsSnapshot, error) {
-	s.decisionMu.Lock()
-	cached := s.decisionCache
-	s.decisionMu.Unlock()
-	if cached != nil && cached.cacheable() {
-		if time.Since(cached.computedAt) > decisionCountsCacheTTL {
-			s.refreshDecisionCountsAsync()
-		}
-		return *cached, nil
+	if cached, ok := s.cachedDecisionCounts(); ok {
+		return cached, nil
 	}
 	return s.refreshDecisionCounts(ctx)
 }

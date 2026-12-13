@@ -9,7 +9,7 @@ python3 tools/performance/run.py prepare --dump /path/to/private.dump
 python3 tools/performance/run.py run --binary bin/aiosources --label baseline --save-baseline
 ```
 
-For PostgreSQL tools outside `PATH`, add `--pg-bin /path/to/postgresql/bin` to `prepare`. The default report/configuration workspace is `.aiosources/performance`, which is ignored by Git. PostgreSQL files live in an owned system temporary directory outside synchronized folders. If the operating system removes that temporary database, prepare the snapshot again. The original dump is read only. Preparation disables automatic jobs and replaces stored secrets with synthetic values. It never accepts a production database URI.
+For PostgreSQL tools outside `PATH`, add `--pg-bin /path/to/postgresql/bin` to `prepare`. The default report/configuration workspace is `.aiosources/performance`, which is ignored by Git. PostgreSQL files live in an owned system temporary directory outside synchronized folders. If the operating system removes that temporary database, prepare the snapshot again. The original dump is read only. Preparation installs `pg_trgm` before restoring the application schema and runs `VACUUM (ANALYZE)` before timing reads so index-only scans can use the restored tables immediately. Preparation disables automatic jobs and replaces stored secrets with synthetic values. It never accepts a production database URI.
 
 After a passing baseline is saved, `make check` also builds the current code and runs the local performance gate. GitHub checks continue using synthetic data only. An explicit run is also available:
 

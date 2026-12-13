@@ -10,6 +10,63 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
+func TestDecisionCountSelectionsMatchSQLUnion(t *testing.T) {
+	snap := decisionCountsSnapshot{
+		byProvider: map[string]decisionCountRow{
+			"alpha": {total: 6, matched: 2, ambiguous: 1, unmatched: 3},
+			"beta":  {total: 5, unmatched: 1, pending: 4},
+		},
+		totals: decisionCountRow{total: 11, matched: 2, ambiguous: 1, unmatched: 4, pending: 4},
+	}
+	for _, tc := range []struct {
+		providers []string
+		statuses  string
+		want      int64
+	}{
+		{nil, "", 11},
+		{nil, "matched,unmatched", 6},
+		{nil, "ambiguous,unmatched,ambiguous", 5},
+		{[]string{"alpha"}, "matched,unmatched", 5},
+		{[]string{"alpha", "beta"}, "pending,ambiguous", 5},
+		{[]string{"empty"}, "unmatched,matched", 0},
+	} {
+		if got := decisionCountForStatus(snap, tc.providers, tc.statuses); got != tc.want {
+			t.Errorf("%v %q got %d, want %d", tc.providers, tc.statuses, got, tc.want)
+		}
+	}
+}
+
+func TestDecisionLookupMigrationPreservesDecisionsAndUpserts(t *testing.T) {
+	ctx, db := releasedDatabase(t, 112)
+	if err := db.migrateThrough(ctx, 122); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `
+INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES ('alpha','1','{"title":"Example"}');
+INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,revision,status,reason)
+ SELECT provider_id,source_id,fields_fingerprint,0,'unmatched','original' FROM aiosources.torrents;
+DELETE FROM aiosources.aio_match_queue;`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before, err := db.ListAIOMatchDiagnostics(ctx, model.ListOptions{Status: "unmatched"})
+	if err != nil || len(before.Items) != 1 || before.Items[0].Reason != "original" {
+		t.Fatalf("migrated decision: %+v, %v", before, err)
+	}
+	if _, err = db.pool.Exec(ctx, `
+INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,revision,status,reason)
+ SELECT provider_id,source_id,fields_fingerprint,0,'ambiguous','updated' FROM aiosources.torrents
+ ON CONFLICT (provider_id,source_id) DO UPDATE SET status=EXCLUDED.status,reason=EXCLUDED.reason`); err != nil {
+		t.Fatal(err)
+	}
+	after, err := db.ListAIOMatchDiagnostics(ctx, model.ListOptions{})
+	if err != nil || after.Total != 1 || len(after.Items) != 1 || after.Items[0].Status != "ambiguous" {
+		t.Fatalf("updated decision: %+v, %v", after, err)
+	}
+}
+
 func TestDiagnosticsFastPathUsesPartialIndexAndMatchesSemantics(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	if err := db.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "777", Titles: []string{"Indexed Film"}}, []string{"indexed film"}); err != nil {
@@ -225,6 +282,17 @@ DELETE FROM aiosources.aio_match_queue WHERE provider_id='alpha';`); err != nil 
 		t.Fatalf("expected fresh large-catalog cache hit, got %+v", cachedStatus)
 	}
 
+	opts := model.ListOptions{Status: "unmatched,matched,unmatched", ProviderID: "alpha", Limit: 1}
+	combined, err := db.ListAIOMatchDiagnostics(ctx, opts)
+	if err != nil || combined.Total != 99 || len(combined.Items) != 1 {
+		t.Fatalf("combined selection with cached provider totals: %+v, %v", combined, err)
+	}
+	opts.Query = "Unknown"
+	filtered, err := db.ListAIOMatchDiagnostics(ctx, opts)
+	if err != nil || filtered.Total != 1 || len(filtered.Items) != 1 || filtered.Items[0].SourceID != "u1" {
+		t.Fatalf("text filter must count only matching records: %+v, %v", filtered, err)
+	}
+
 	// Expire the snapshot: first call serves stale immediately and kicks off async refresh.
 	db.decisionMu.Lock()
 	db.decisionCache.computedAt = time.Now().Add(-decisionCountsCacheTTL - time.Second)
@@ -285,5 +353,27 @@ DELETE FROM aiosources.aio_match_queue WHERE provider_id='alpha';`); err != nil 
 	}
 	if afterReset.Matched != 0 || afterReset.MatchedByType != (model.AIOMatchedByType{}) || afterReset.Unmatched != 0 || afterReset.MatchingPending != 0 {
 		t.Fatalf("expected zero counts after ResetSourceData, got %+v", afterReset)
+	}
+}
+
+func TestMappingResetClearsWarmDecisionAndFeedTotals(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	publishSharingRow(t, ctx, db, "alpha", "one", `{"title":"Test"}`, nil)
+	db.decisionMu.Lock()
+	db.decisionCache = &decisionCountsSnapshot{
+		totals:          decisionCountRow{total: 1, unmatched: 1},
+		computeDuration: decisionCountsCacheThreshold, computedAt: time.Now(),
+	}
+	db.decisionMu.Unlock()
+	db.storeTorznabCount("movie", 0, 1, decisionCountsCacheThreshold)
+	if err := db.ResetAIOMapping(ctx); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := db.AIOStatus(ctx)
+	if err != nil || stats.Unmatched != 0 || stats.MatchingPending != 1 {
+		t.Fatalf("reset kept previous counts: %+v, %v", stats, err)
+	}
+	if _, _, ok := db.cachedTorznabCount("movie"); ok {
+		t.Fatal("reset kept a previous media feed count")
 	}
 }

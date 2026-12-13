@@ -80,7 +80,8 @@ func searchSoftwareCandidates(ctx context.Context, tx pgx.Tx, f model.AIOCandida
 // Scope catalog software search to works present in the local source catalog
 // so alias and vendor substring filters never scan unrelated software entries.
 const catalogSoftwareScopeCTE = `catalog_software_works AS MATERIALIZED(
- SELECT id,software_key FROM catalog_matched_works WHERE media_type='software' AND software_key<>''),
+ SELECT w.id,w.software_key FROM catalog_matched_works m JOIN aiosources.aio_works w ON w.id=m.id
+ WHERE m.media_type='software' AND w.software_key<>''),
 catalog_software_aliases AS MATERIALIZED(
  SELECT w.id AS work_id,a.normalized FROM catalog_software_works w JOIN aiosources.sw_aliases a ON a.software_key=w.software_key WHERE a.normalized<>''),
 catalog_software_vendors AS MATERIALIZED(

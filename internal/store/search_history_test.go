@@ -233,3 +233,49 @@ func TestSearchOffsetBoundsPreserveInstantAndFractions(t *testing.T) {
 		t.Fatalf("normalized search changed semantics: %+v %v", roundtrip, err)
 	}
 }
+
+func TestSizeSortPreservesUnknownTailTiesAndLongIntegers(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	prefix := strings.Repeat("9", 300)
+	for id, size := range map[string]string{"small": "12", "large": prefix + "2", "long": prefix + "1", "tie": "12", "bad": "null", "missing": "false"} {
+		publishSharingRow(t, ctx, db, "source", id, `{"title":"Test","size":`+size+`}`, nil)
+	}
+	for order, want := range map[string][]string{
+		"size_asc":  {"small", "tie", "long", "large", "bad", "missing"},
+		"size_desc": {"large", "long", "small", "tie", "bad", "missing"},
+	} {
+		for offset := 0; offset <= len(want); offset++ {
+			page, err := db.ListTorrents(ctx, model.ListOptions{Sort: order, Limit: 3, Offset: offset})
+			got := []string{}
+			for _, row := range page.Items {
+				got = append(got, row.SourceID)
+			}
+			if err != nil || page.Total != int64(len(want)) || !reflect.DeepEqual(got, want[offset:min(len(want), offset+3)]) {
+				t.Fatalf("%s offset %d: total=%d ids=%v err=%v", order, offset, page.Total, got, err)
+			}
+		}
+	}
+	if _, err := db.pool.Exec(ctx, "DROP INDEX aiosources.torrents_size"); err != nil {
+		t.Fatal(err)
+	}
+	page, err := db.ListTorrents(ctx, model.ListOptions{Sort: "size_desc", Limit: 2})
+	if err != nil || page.Total != 6 || len(page.Items) != 2 || page.Items[0].SourceID != "large" || page.Items[1].SourceID != "long" {
+		t.Fatalf("sort without optional index: %+v %v", page, err)
+	}
+}
+
+func TestTorrentNameSortKeepsTiesAcrossPages(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	for id, title := range map[string]string{"a": "Alpha", "b": "alpha", "c": "Beta", "d": "Delta"} {
+		publishSharingRow(t, ctx, db, "source", id, `{"title":"`+title+`"}`, nil)
+	}
+	publishSharingRow(t, ctx, db, "other", "x", `{"title":"Bravo"}`, nil)
+	for order, want := range map[string][]string{"name_asc": {"a", "b", "c", "d"}, "name_desc": {"d", "c", "a", "b"}} {
+		for offset, id := range want {
+			got, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: "source", Sort: order, Limit: 1, Offset: offset})
+			if err != nil || got.Total != 4 || len(got.Items) != 1 || got.Items[0].SourceID != id {
+				t.Fatalf("%s offset %d: %+v, want %s, err %v", order, offset, got, id, err)
+			}
+		}
+	}
+}

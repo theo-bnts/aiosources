@@ -29,7 +29,7 @@ func (s *Store) MeasureHealth(ctx context.Context, disk model.HealthDisk) (*mode
 	}
 	rows, err := tx.Query(ctx, `SELECT CASE
 WHEN n.nspname='aiosources' AND (`+sourceStorageRelations+` OR c.relname='run_catalog_entities') THEN 'sources'
-WHEN n.nspname='aiosources' AND c.relname IN ('igdb_state','sw_sync_state','sw_source_entries','sw_icons','sw_catalog','sw_aliases','sw_external_ids','mb_state','mb_lookups','mb_artists','mb_aliases','mb_artist_credits','mb_artist_credit_names','mb_labels','mb_release_groups','mb_release_group_secondary_types','mb_releases','mb_release_years','mb_release_labels','mb_mediums','mb_urls','mb_entity_urls','mb_redirects','mb_cover_art','mb_rg_cover_art','ol_import_references','ol_redirects','ol_authors','ol_editions','ol_import_state','ol_changes_state','ol_change_jobs','ol_deleted','aio_works','aio_titles','aio_seasons','aio_episodes','aio_metadata_jobs','aio_metadata_changes','aio_matches','aio_match_queue','aio_match_reviews','aio_trending_snapshots','aio_trending_state','aio_release_correspondence_queue','aio_release_groups','aio_release_group_members','aio_release_correspondence_exclusions','aio_state','aio_title_variants','aio_season_requests','aio_inventory') THEN 'metadata'
+WHEN n.nspname='aiosources' AND c.relname IN (`+catalogInformationRelations+`,`+catalogQueueRelations+`,`+identificationRelations+`,'aio_state') THEN 'metadata'
 WHEN n.nspname='aiosources' AND c.relname IN ('aio_availability','aio_shared_availability','aio_tracker_seeders','aio_resources','aio_preparations','aio_cleanup','aio_incidents') THEN 'debrid'
 WHEN n.nspname='aiosources' AND c.relname='stremio_requests' THEN 'stremio'
 WHEN n.nspname='aiosources' AND (c.relname IN ('catalog_journal','catalog_baselines','catalog_identity','catalog_retention','catalog_tracking','catalog_entity_changes','remote_checkpoints','shares','public_catalog_policy') OR c.relname LIKE 'share_%') THEN 'sharing'
@@ -40,9 +40,9 @@ CASE
  WHEN c.relname IN ('torrents','torrent_episode_keys') THEN 'published'
  WHEN c.relname='staged_torrents' OR c.relname LIKE 'run\_%' ESCAPE '\' THEN 'imports'
  WHEN c.relname IN ('raw_records','pages','events','torrent_history','torrent_history_baselines','torrent_history_metadata') THEN 'source-history'
- WHEN c.relname IN ('igdb_state','sw_sync_state','sw_source_entries','sw_icons','sw_catalog','sw_aliases','sw_external_ids','mb_state','mb_lookups','mb_artists','mb_aliases','mb_artist_credits','mb_artist_credit_names','mb_labels','mb_release_groups','mb_release_group_secondary_types','mb_releases','mb_release_years','mb_release_labels','mb_mediums','mb_urls','mb_entity_urls','mb_redirects','mb_cover_art','mb_rg_cover_art','ol_import_references','ol_redirects','ol_authors','ol_editions','ol_import_state','ol_changes_state','ol_change_jobs','ol_deleted','aio_works','aio_titles','aio_seasons','aio_episodes') THEN 'information'
- WHEN c.relname IN ('aio_matches','aio_match_queue','aio_match_reviews','aio_trending_snapshots','aio_trending_state','aio_release_correspondence_queue','aio_release_groups','aio_release_group_members','aio_release_correspondence_exclusions') THEN 'identification'
- WHEN c.relname IN ('aio_inventory','aio_metadata_jobs','aio_metadata_changes','aio_title_variants','aio_season_requests') THEN 'information-queue'
+ WHEN c.relname IN (`+catalogInformationRelations+`) THEN 'information'
+ WHEN c.relname IN (`+identificationRelations+`) THEN 'identification'
+ WHEN c.relname IN (`+catalogQueueRelations+`) THEN 'information-queue'
  WHEN c.relname IN ('aio_availability','aio_shared_availability','aio_tracker_seeders','aio_resources') THEN 'availability'
  WHEN c.relname IN ('aio_cleanup','aio_incidents','aio_preparations') THEN 'debrid-operations'
  WHEN c.relname IN ('catalog_journal','catalog_baselines','catalog_entity_changes') THEN 'shared-snapshots'
@@ -50,7 +50,7 @@ CASE
  WHEN c.relname='activity_logs' THEN 'activity-history'
  WHEN c.relname IN ('operation_runs','operation_events','operation_downloads') THEN 'operation-history'
  ELSE 'state' END AS purpose,
-COALESCE(SUM(pg_total_relation_size(c.oid)),0)::bigint,COALESCE(SUM(pg_table_size(c.oid)),0)::bigint,COALESCE(SUM(pg_indexes_size(c.oid)),0)::bigint
+COALESCE(SUM(pg_table_size(c.oid)),0)::bigint,COALESCE(SUM(pg_indexes_size(c.oid)),0)::bigint
 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
 WHERE c.relkind IN ('r','m') AND n.nspname !~ '^pg_' AND n.nspname<>'information_schema' GROUP BY category,purpose`)
 	if err != nil {
@@ -59,10 +59,11 @@ WHERE c.relkind IN ('r','m') AND n.nspname !~ '^pg_' AND n.nspname<>'information
 	for rows.Next() {
 		var categoryKey string
 		var part model.HealthStorageCategory
-		if err := rows.Scan(&categoryKey, &part.Key, &part.Bytes, &part.TableBytes, &part.IndexBytes); err != nil {
+		if err := rows.Scan(&categoryKey, &part.Key, &part.TableBytes, &part.IndexBytes); err != nil {
 			rows.Close()
 			return nil, databaseError("read relation measurement", err)
 		}
+		part.Bytes = part.TableBytes + part.IndexBytes
 		for i := range report.Database.Categories {
 			if report.Database.Categories[i].Key == categoryKey {
 				parent := &report.Database.Categories[i]

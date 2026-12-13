@@ -207,7 +207,7 @@ func (s *Store) CatalogTorrentRecords(ctx context.Context, opts model.ListOption
 	columns := `t.provider_id,t.source_id,(SELECT COALESCE(jsonb_object_agg(key,value),'{}'::jsonb) FROM jsonb_each(t.fields) WHERE key=ANY(` + b.bind(model.CompactTorrentFields()) + `::text[]) AND pg_column_size(value)<=16384),t.fields_fingerprint,` + aioPropagatedColumns + `,` + aioOriginalLanguageExpr + `,t.occurrence_id`
 	limit, offset := b.bind(opts.Limit), b.bind(opts.Offset)
 	orderClause := strings.Join(order, ",")
-	pageSQL := `SELECT ` + columns + `,page.total FROM (SELECT row_number() OVER (ORDER BY ` + orderClause + `) AS rn,count(*) OVER() AS total,t.provider_id,t.source_id` + b.filter + ` ORDER BY ` + orderClause + ` LIMIT ` + limit + ` OFFSET ` + offset + `) page JOIN aiosources.torrents AS t USING(provider_id,source_id)` + aioPropagatedJoin + ` ORDER BY page.rn`
+	pageSQL := `SELECT ` + columns + `,page.total FROM (SELECT count(*) OVER() AS total,t.provider_id,t.source_id` + b.filter + ` ORDER BY ` + orderClause + ` LIMIT ` + limit + ` OFFSET ` + offset + `) page JOIN aiosources.torrents AS t USING(provider_id,source_id)` + aioPropagatedJoin + ` ORDER BY ` + orderClause
 	rows, err := tx.Query(ctx, pageSQL, b.args...)
 	if err != nil {
 		return result, databaseError("search direct torrents", err)

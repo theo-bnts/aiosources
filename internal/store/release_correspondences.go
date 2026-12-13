@@ -425,7 +425,9 @@ func (s *Store) ListReleaseCorrespondences(ctx context.Context, opts model.Relea
 	if opts.EnrichedOnly {
 		clauses = append(clauses, "g.enriched_count > 0")
 	}
-	if q := strings.TrimSpace(opts.Query); q != "" {
+	var workSearch string
+	q := strings.TrimSpace(opts.Query)
+	if q != "" {
 		lowerQ := strings.ToLower(q)
 		like := "%" + escapeSearchFragment.Replace(lowerQ) + "%"
 		p := bind(like)
@@ -435,11 +437,16 @@ func (s *Store) ListReleaseCorrespondences(ctx context.Context, opts model.Relea
 			tp := bind("%" + escapeSearchFragment.Replace(tmdbTerm) + "%")
 			tmdbClause = ` OR lower(COALESCE(w.tmdb_id,'')) LIKE ` + tp + ` ESCAPE '\'`
 		}
+		// OFFSET 0 keeps this an indexed lookup by work, which PostgreSQL
+		// can memoize across groups sharing the same movie or series.
+		workSearch = ` LEFT JOIN LATERAL (
+ SELECT true AS present FROM aiosources.aio_works w WHERE w.id=g.work_id AND (
+ lower(COALESCE(w.display_title,'')) LIKE ` + p + ` ESCAPE '\'
+ OR lower(COALESCE(w.localized_titles::text,'')) LIKE ` + p + ` ESCAPE '\'
+ OR lower(COALESCE(w.imdb_id,'')) LIKE ` + p + ` ESCAPE '\'` + tmdbClause + `
+ ) OFFSET 0) work_hit ON true`
 		clauses = append(clauses, `(lower(g.canonical_title) LIKE `+p+` ESCAPE '\'
- OR lower(COALESCE(w.display_title,'')) LIKE `+p+` ESCAPE '\'
- OR lower(COALESCE(w.localized_titles::text,'')) LIKE `+p+` ESCAPE '\'
- OR lower(COALESCE(w.imdb_id,'')) LIKE `+p+` ESCAPE '\'`+tmdbClause+`
- OR EXISTS(
+ OR work_hit.present OR EXISTS(
   SELECT 1 FROM aiosources.aio_release_group_members mq
   JOIN aiosources.torrents tq USING(provider_id,source_id)
   WHERE mq.group_id=g.id AND (
@@ -459,7 +466,21 @@ func (s *Store) ListReleaseCorrespondences(ctx context.Context, opts model.Relea
 	}
 	defer rollback(tx)
 
-	if err = tx.QueryRow(ctx, `SELECT count(*)`+from+where, args...).Scan(&result.Total); err != nil {
+	const order = " ORDER BY enriched_count DESC,updated_at DESC,id DESC"
+	if q != "" {
+		// Evaluate the text predicates just once for both the total and the
+		// page, including when the page is past the end.
+		limit, offset := bind(opts.Limit), bind(opts.Offset)
+		var ids []int64
+		err = tx.QueryRow(ctx, `WITH hits AS MATERIALIZED (
+ SELECT g.id,g.enriched_count,g.updated_at FROM aiosources.aio_release_groups g`+workSearch+where+`
+) SELECT count(*),ARRAY(SELECT id FROM hits`+order+` LIMIT `+limit+` OFFSET `+offset+`) FROM hits`, args...).Scan(&result.Total, &ids)
+		where = " WHERE g.id=ANY($1::bigint[])"
+		args = []any{ids}
+	} else {
+		err = tx.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_release_groups g`+where, args...).Scan(&result.Total)
+	}
+	if err != nil {
 		return result, databaseError("count correspondences", err)
 	}
 	if result.Total <= int64(opts.Offset) {
@@ -467,8 +488,10 @@ func (s *Store) ListReleaseCorrespondences(ctx context.Context, opts model.Relea
 	}
 
 	localeArg := bind(locale)
-	limitArg := bind(opts.Limit)
-	offsetArg := bind(opts.Offset)
+	page := ""
+	if q == "" {
+		page = " LIMIT " + bind(opts.Limit) + " OFFSET " + bind(opts.Offset)
+	}
 	workLabel := `CASE WHEN w.id IS NULL THEN '' ELSE ` + catalogTitleLabel(localeArg, "NULL") + ` END`
 
 	listSQL := `SELECT g.id,g.scope,g.scope_key,g.work_id,COALESCE(w.media_type,''),` + workLabel + `,
@@ -476,7 +499,7 @@ COALESCE(w.imdb_id,''),COALESCE(w.tmdb_id,''),g.match_rule,g.match_key,g.confide
 g.canonical_size,g.canonical_title,g.member_count,g.provider_count,g.enriched_count,
 COALESCE(ARRAY(SELECT DISTINCT m.provider_id FROM aiosources.aio_release_group_members m WHERE m.group_id=g.id ORDER BY m.provider_id),ARRAY[]::text[]),
 g.propagated_audio,g.propagated_subtitles,g.updated_at` + from + where + `
-ORDER BY g.enriched_count DESC,g.updated_at DESC,g.id DESC LIMIT ` + limitArg + ` OFFSET ` + offsetArg
+ORDER BY g.enriched_count DESC,g.updated_at DESC,g.id DESC` + page
 
 	rows, err := tx.Query(ctx, listSQL, args...)
 	if err != nil {

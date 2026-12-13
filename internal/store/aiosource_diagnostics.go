@@ -19,6 +19,11 @@ LEFT JOIN aiosources.aio_match_queue q USING(provider_id,source_id)
 LEFT JOIN aiosources.aio_works w ON w.id=m.work_id`
 const aioDiagnosticSource = ` FROM aiosources.torrents t` + aioDiagnosticJoins
 
+const diagnosticColumns = `occurrence_id,provider_id,source_id,title,status,
+CASE WHEN status='pending' THEN 'awaiting identification' ELSE COALESCE(reason,'') END,
+CASE WHEN status='matched' THEN COALESCE(imdb_id,'') ELSE '' END,
+CASE WHEN status='pending' THEN NULL ELSE updated_at END`
+
 func decisionCountForStatus(snap decisionCountsSnapshot, providers []string, status string) int64 {
 	var row decisionCountRow
 	if len(providers) == 0 {
@@ -33,20 +38,20 @@ func decisionCountForStatus(snap decisionCountsSnapshot, providers []string, sta
 			row.pending += p.pending
 		}
 	}
-	switch status {
-	case "":
+	if status == "" {
 		return row.total
-	case "matched":
-		return row.matched
-	case "ambiguous":
-		return row.ambiguous
-	case "unmatched":
-		return row.unmatched
-	case "pending":
-		return row.pending
-	default:
-		return -1
 	}
+	// Match SQL ANY semantics: a repeated selection counts only once.
+	remaining := map[string]int64{
+		"matched": row.matched, "ambiguous": row.ambiguous,
+		"unmatched": row.unmatched, "pending": row.pending,
+	}
+	var total int64
+	for _, value := range model.SelectionValues(status) {
+		total += remaining[value]
+		delete(remaining, value)
+	}
+	return total
 }
 
 func (s *Store) ListAIOMatchDiagnostics(ctx context.Context, opts model.ListOptions) (model.List[model.AIOMatchDiagnostic], error) {
@@ -74,6 +79,14 @@ func (s *Store) ListAIOMatchDiagnostics(ctx context.Context, opts model.ListOpti
 		}
 	}
 	sourceFilter, _, args, _ := torrentSearchSQL(opts)
+	selectedKeys := `SELECT provider_id,source_id,fields_fingerprint` + sourceFilter
+	if opts.Status == "pending" || (opts.Status != "" && opts.Query != "") {
+		err = filteredDecisionPage(ctx, tx, selectedKeys, args, opts, &result)
+		if err != nil {
+			return result, err
+		}
+		return result, databaseError("finish identification diagnostics", tx.Commit(ctx))
+	}
 	selected := `SELECT occurrence_id,provider_id,source_id,fields,fields_fingerprint` + sourceFilter
 	projection := `WITH selected AS (` + selected + `), diagnostics AS (SELECT t.occurrence_id,t.provider_id,t.source_id,
 COALESCE(t.fields->>'title','') AS title,` + aioDiagnosticStatus + ` AS status,
@@ -81,13 +94,9 @@ m.reason, w.imdb_id, m.updated_at FROM selected t` + aioDiagnosticJoins + `)`
 	filter := fmt.Sprintf(` WHERE status=ANY(string_to_array($%d,','))`, len(args)+1)
 	countSQL := projection + ` SELECT count(*) FROM diagnostics` + filter
 	countArgs := append(append([]any{}, args...), opts.Status)
-	listSQL := projection + ` SELECT occurrence_id,provider_id,source_id,title,status,
-CASE WHEN status='pending' THEN 'awaiting identification' ELSE COALESCE(reason,'') END,
-CASE WHEN status='matched' THEN COALESCE(imdb_id,'') ELSE '' END,
-CASE WHEN status='pending' THEN NULL ELSE updated_at END FROM diagnostics` + filter + `
+	listSQL := projection + ` SELECT ` + diagnosticColumns + ` FROM diagnostics` + filter + `
 ORDER BY provider_id,source_id` + fmt.Sprintf(` LIMIT $%d OFFSET $%d`, len(countArgs)+1, len(countArgs)+2)
 	listArgs := append(append([]any{}, countArgs...), opts.Limit, opts.Offset)
-	selectedKeys := `SELECT provider_id,source_id,fields_fingerprint` + sourceFilter
 	simpleTorrentFilter := opts.Query == "" && opts.Category == "" && opts.InfoHash == "" && opts.MinSize == "" && opts.MaxSize == "" && opts.PublishedAfter == "" && opts.PublishedBefore == ""
 	cachedTotal := int64(-1)
 	if simpleTorrentFilter {
@@ -157,41 +166,7 @@ WHERE ` + where + ` AND q.provider_id IS NULL`
 			listArgs = append(append([]any{}, directArgs...), opts.Limit, opts.Offset)
 		}
 	}
-	if opts.Status == "pending" {
-		pendingSQL := `WITH selected AS (` + selectedKeys + `), page AS (
-SELECT count(*) OVER() AS total,t.provider_id,t.source_id
-FROM selected t` + aioDiagnosticJoins + `
-WHERE (` + aioDiagnosticStatus + `)='pending'
-ORDER BY t.provider_id||'',t.source_id||''` + fmt.Sprintf(` LIMIT $%d OFFSET $%d`, len(args)+1, len(args)+2) + `)
-SELECT page.total,t.occurrence_id,t.provider_id,t.source_id,COALESCE(t.fields->>'title',''),
-'pending','awaiting identification','',NULL::timestamptz
-FROM page JOIN aiosources.torrents t USING(provider_id,source_id)
-ORDER BY page.provider_id,page.source_id`
-		pendingArgs := append(append([]any{}, args...), opts.Limit, opts.Offset)
-		rows, err := tx.Query(ctx, pendingSQL, pendingArgs...)
-		if err != nil {
-			return result, databaseError("list identification diagnostics", err)
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var item model.AIOMatchDiagnostic
-			if err = rows.Scan(&result.Total, &item.OccurrenceID, &item.ProviderID, &item.SourceID, &item.Title, &item.Status, &item.Reason, &item.IMDb, &item.UpdatedAt); err != nil {
-				return result, databaseError("read identification diagnostic", err)
-			}
-			result.Items = append(result.Items, item)
-		}
-		if err = rows.Err(); err != nil {
-			return result, databaseError("list identification diagnostics", err)
-		}
-		rows.Close()
-		if len(result.Items) == 0 && opts.Offset > 0 {
-			countKeysSQL := `WITH selected AS (` + selectedKeys + `) SELECT count(*) FROM selected t` + aioDiagnosticJoins + ` WHERE (` + aioDiagnosticStatus + `)='pending'`
-			if err = tx.QueryRow(ctx, countKeysSQL, args...).Scan(&result.Total); err != nil {
-				return result, databaseError("count identification diagnostics", err)
-			}
-		}
-		return result, databaseError("finish identification diagnostics", tx.Commit(ctx))
-	}
+
 	if opts.Status == "" {
 		// Without a decision filter, count only the catalog and join decisions
 		// after selecting the visible page. Otherwise even an ordinary list
@@ -202,10 +177,7 @@ ORDER BY page.provider_id,page.source_id`
 ORDER BY provider_id,source_id` + fmt.Sprintf(` LIMIT $%d OFFSET $%d`, len(args)+1, len(args)+2) + `), diagnostics AS (
 SELECT t.occurrence_id,t.provider_id,t.source_id,COALESCE(t.fields->>'title','') AS title,` + aioDiagnosticStatus + ` AS status,
 m.reason,w.imdb_id,m.updated_at FROM selected t` + aioDiagnosticJoins + `)
-SELECT occurrence_id,provider_id,source_id,title,status,
-CASE WHEN status='pending' THEN 'awaiting identification' ELSE COALESCE(reason,'') END,
-CASE WHEN status='matched' THEN COALESCE(imdb_id,'') ELSE '' END,
-CASE WHEN status='pending' THEN NULL ELSE updated_at END FROM diagnostics ORDER BY provider_id,source_id`
+SELECT ` + diagnosticColumns + ` FROM diagnostics ORDER BY provider_id,source_id`
 		listArgs = append(append([]any{}, args...), opts.Limit, opts.Offset)
 	}
 	if cachedTotal >= 0 {
@@ -232,4 +204,47 @@ CASE WHEN status='pending' THEN NULL ELSE updated_at END FROM diagnostics ORDER 
 		return result, databaseError("list identification diagnostics", err)
 	}
 	return result, databaseError("finish identification diagnostics", tx.Commit(ctx))
+}
+
+func filteredDecisionPage(ctx context.Context, tx pgx.Tx, selectedKeys string, args []any, opts model.ListOptions, result *model.List[model.AIOMatchDiagnostic]) error {
+	// Filter and count on narrow keys in a single pass. Only the visible
+	// page needs the title, reason and IMDb data. A decision can be stale
+	// even without a queue entry, so use the same predicate as the totals.
+	keys := ` FROM selected t` + aioDiagnosticJoins +
+		fmt.Sprintf(` WHERE (`+aioDiagnosticStatus+`)=ANY(string_to_array($%d,','))`, len(args)+1)
+	keyArgs := append(append([]any{}, args...), opts.Status)
+	pageSQL := `WITH selected AS (` + selectedKeys + `), page AS MATERIALIZED (
+ SELECT count(*) OVER() AS total,t.provider_id,t.source_id` + keys + `
+ ORDER BY t.provider_id||'',t.source_id||''` + fmt.Sprintf(` LIMIT $%d OFFSET $%d`, len(keyArgs)+1, len(keyArgs)+2) + `
+), diagnostics AS (
+ SELECT page.total,t.occurrence_id,t.provider_id,t.source_id,COALESCE(t.fields->>'title','') AS title,
+ ` + aioDiagnosticStatus + ` AS status,m.reason,w.imdb_id,m.updated_at
+ FROM page JOIN aiosources.torrents t USING(provider_id,source_id)` + aioDiagnosticJoins + `
+)
+SELECT total,` + diagnosticColumns + `
+FROM diagnostics ORDER BY provider_id,source_id`
+	pageArgs := append(keyArgs, opts.Limit, opts.Offset)
+	rows, err := tx.Query(ctx, pageSQL, pageArgs...)
+	if err != nil {
+		return databaseError("list identification diagnostics", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item model.AIOMatchDiagnostic
+		if err = rows.Scan(&result.Total, &item.OccurrenceID, &item.ProviderID, &item.SourceID, &item.Title, &item.Status, &item.Reason, &item.IMDb, &item.UpdatedAt); err != nil {
+			return databaseError("read identification diagnostic", err)
+		}
+		result.Items = append(result.Items, item)
+	}
+	if err = rows.Err(); err != nil {
+		return databaseError("list identification diagnostics", err)
+	}
+	rows.Close()
+	if len(result.Items) == 0 && opts.Offset > 0 {
+		countKeysSQL := `WITH selected AS (` + selectedKeys + `) SELECT count(*)` + keys
+		if err = tx.QueryRow(ctx, countKeysSQL, keyArgs...).Scan(&result.Total); err != nil {
+			return databaseError("count identification diagnostics", err)
+		}
+	}
+	return nil
 }

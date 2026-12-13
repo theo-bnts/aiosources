@@ -125,7 +125,13 @@ class Database:
         if shutil.disk_usage(self.data.parent).free < max(8 * 1024**3, dump.stat().st_size * 8):
             raise ValueError("Insufficient space for an isolated dump restore; retain headroom for indexes and WAL")
         self.command(["createdb", "performance_snapshot"])
+        # Application backups only contain the aiosources schema. Match the
+        # application's restore path before pg_restore builds trigram indexes.
+        self.command(["psql", "-X", "-v", "ON_ERROR_STOP=1", "-c",
+                      "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public"], name="performance_snapshot")
         self.command(["pg_restore", "--no-owner", "--no-privileges", "--exit-on-error", "--jobs=2", "--dbname=performance_snapshot", dump], name="performance_snapshot", timeout=3600)
+        # A restore does not carry the visibility map. Finish this work before
+        # timing index-only scans so the first run does not race autovacuum.
+        self.command(["psql", "-X", "-v", "ON_ERROR_STOP=1", "-c", "VACUUM (ANALYZE)"], name="performance_snapshot", timeout=3600)
         private_json(self.root / "dataset.json", {"sha256": digest, "archive_bytes": dump.stat().st_size})
-        self.command(["psql", "-X", "-v", "ON_ERROR_STOP=1", "-c", "ANALYZE"], name="performance_snapshot")
 

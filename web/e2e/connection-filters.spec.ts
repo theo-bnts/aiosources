@@ -14,26 +14,26 @@ test('Torznab saves cache and media filters with its access key and removes dupl
   await expect(
     dialog.getByRole('heading', { name: 'Save this API key now', exact: true }),
   ).toBeVisible()
-  await expect(dialog.getByLabel('Torznab API key', { exact: true })).toHaveAttribute(
-    'type',
-    'password',
-  )
-  await expect(dialog.getByLabel('Torznab API key', { exact: true })).not.toHaveValue('')
+  const key = dialog.getByLabel('Torznab API key', { exact: true })
+  await expect(key).toHaveAttribute('type', 'password')
+  await expect(key).not.toHaveValue('')
   await dialog.getByRole('button', { name: 'Reveal API key', exact: true }).click()
-  const keyBox = await dialog.getByLabel('Torznab API key', { exact: true }).boundingBox()
-  const eyeBox = await dialog
-    .getByRole('button', { name: 'Hide API key', exact: true })
-    .boundingBox()
-  expect(
-    keyBox &&
-      eyeBox &&
-      eyeBox.x >= keyBox.x + keyBox.width - 44 &&
-      eyeBox.x + eyeBox.width <= keyBox.x + keyBox.width + 1,
-  ).toBe(true)
-  await expect(dialog.getByLabel('Torznab API key', { exact: true })).toHaveAttribute(
-    'type',
-    'text',
-  )
+  await expect(key).toHaveAttribute('type', 'text')
+  const eye = dialog.getByRole('button', { name: 'Hide API key', exact: true })
+  await expect(eye).toBeVisible()
+  // Measure both controls in the same frame while the dialog settles.
+  await expect
+    .poll(() =>
+      key.or(eye).evaluateAll((controls) => {
+        const [field, button] = controls.map((control) => control.getBoundingClientRect())
+        return (
+          controls.length === 2 &&
+          button.left >= field.right - 44 &&
+          button.right <= field.right + 1
+        )
+      }),
+    )
+    .toBe(true)
   await dialog.getByRole('button', { name: 'I have saved the API key', exact: true }).click()
   const card = page.getByRole('region', { name: 'Access External application' })
   await expect(card.getByRole('switch')).not.toBeChecked()

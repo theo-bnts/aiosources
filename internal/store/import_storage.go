@@ -12,13 +12,13 @@ import (
 // a count or payload scan. Unknown estimates remain null; they are not zeros.
 func importStorageEstimates(ctx context.Context, tx pgx.Tx) ([]model.ImportStorageEstimate, int64, int64, error) {
 	rows, err := tx.Query(ctx, `WITH RECURSIVE `+distinctRunIDsCTE("staged_runs", "staged_torrents")+`,
- distributions AS (
- SELECT c.oid,d.value,d.frequency FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
- JOIN pg_stats s ON s.schemaname=n.nspname AND s.tablename=c.relname AND s.attname='run_id' AND NOT s.inherited
-`+storageDistributionSQL+` WHERE n.nspname='aiosources' AND c.relkind='r' AND (c.relname='staged_torrents' OR c.relname LIKE 'run\_%' ESCAPE '\')
+ relations AS MATERIALIZED (
+ SELECT c.relname,pg_total_relation_size(c.oid) AS bytes FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+ WHERE n.nspname='aiosources' AND c.relkind='r' AND (c.relname='staged_torrents' OR c.relname LIKE 'run\_%' ESCAPE '\')
 ), sizes AS (
- SELECT value AS run_id,sum(pg_total_relation_size(oid)*GREATEST(frequency,0))::bigint AS bytes
- FROM distributions GROUP BY value
+ SELECT d.value AS run_id,sum(rel.bytes*GREATEST(d.frequency,0))::bigint AS bytes
+ FROM relations rel JOIN pg_stats s ON s.schemaname='aiosources' AND s.tablename=rel.relname AND s.attname='run_id' AND NOT s.inherited
+`+storageDistributionSQL+` GROUP BY d.value
 ), retained AS (
  SELECT r.id,r.provider_id,r.provider_name,r.status,r.created_at,s.bytes
  FROM staged_runs sr

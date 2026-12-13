@@ -63,34 +63,74 @@ func (s *Store) EnqueueRun(ctx context.Context, run model.Run) (model.Run, error
 }
 
 func (s *Store) createRun(ctx context.Context, run model.Run, resolveInitial bool) (model.Run, error) {
-	if run.ProviderID == "" || run.Config.ID != run.ProviderID || run.InitialFull || run.MetadataParentRunID != "" || run.MaxPages < 0 || run.MaxPages > 10000 || (run.Mode != model.ModePreview && run.Mode != model.ModeIncremental && run.Mode != model.ModeFull && run.Mode != model.ModeMetadata) || (run.Mode == model.ModeMetadata && !run.Config.SupportsMetadata()) || (run.Policy != nil && !run.Policy.Valid()) || (run.MetadataFilters != nil && run.Mode != model.ModeMetadata) {
-		return model.Run{}, model.ErrInvalid
-	}
-	normalizedFilters, err := run.MetadataFilters.Normalize()
-	if err != nil {
-		return model.Run{}, model.ErrInvalid
-	}
-	run.MetadataFilters = normalizedFilters
-	var metadataFilters []byte
-	if run.MetadataFilters != nil {
-		metadataFilters, err = json.Marshal(run.MetadataFilters)
-		if err != nil {
-			return model.Run{}, errors.New("cannot encode metadata filters")
-		}
-	}
-	id, err := newRunID()
-	if err != nil {
+	run.Trigger = model.TriggerManual
+	if err := normalizeNewRun(&run); err != nil {
 		return model.Run{}, err
-	}
-	if run.ProviderName == "" {
-		run.ProviderName = run.Config.Name
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return model.Run{}, databaseError("begin collection", err)
 	}
 	defer rollback(tx)
+	if err := lockProviderQueue(ctx, tx, run.ProviderID); err != nil {
+		return model.Run{}, databaseError("lock collection queue", err)
+	}
+	if resolveInitial {
+		run.Mode, run.InitialFull, err = initialCollectionMode(ctx, tx, run.Config, run.Mode)
+		if err != nil {
+			return model.Run{}, err
+		}
+	}
+	// Only CreateRun with an explicit policy already has its retry settings.
 	captureRetries := run.Policy == nil || resolveInitial
+	created, err := insertNewRunTx(ctx, tx, run, captureRetries)
+	if err != nil {
+		return model.Run{}, err
+	}
+	if err := notify(ctx, tx); err != nil {
+		return model.Run{}, databaseError("notify collection", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return model.Run{}, databaseError("commit collection", err)
+	}
+	return created, nil
+}
+
+func normalizeNewRun(run *model.Run) error {
+	if run.ProviderID == "" || run.Config.ID != run.ProviderID || run.InitialFull || run.MetadataParentRunID != "" ||
+		run.MaxPages < 0 || run.MaxPages > 10000 || (run.Policy != nil && !run.Policy.Valid()) {
+		return model.ErrInvalid
+	}
+	switch run.Mode {
+	case model.ModePreview, model.ModeIncremental, model.ModeFull:
+		if run.MetadataFilters != nil {
+			return model.ErrInvalid
+		}
+	case model.ModeMetadata:
+		if !run.Config.SupportsMetadata() {
+			return model.ErrInvalid
+		}
+		filters, err := run.MetadataFilters.Normalize()
+		if err != nil {
+			return model.ErrInvalid
+		}
+		run.MetadataFilters = filters
+	default:
+		return model.ErrInvalid
+	}
+	if run.ProviderName == "" {
+		run.ProviderName = run.Config.Name
+	}
+	return nil
+}
+
+// The caller holds the provider queue lock and has selected the execution mode.
+// Manual and scheduled collections freeze the same settings here. Continuations
+// always reuse their original snapshot and never go through this path.
+func insertNewRunTx(ctx context.Context, tx pgx.Tx, run model.Run, captureRetries bool) (model.Run, error) {
+	if err := lockProviderSecrets(ctx, tx, run.Config); err != nil {
+		return model.Run{}, err
+	}
 	if run.Policy == nil || run.Config.RequestTimeout == "" {
 		settings, err := scanCollectionSettings(tx.QueryRow(ctx, "SELECT "+collectionSettingsColumns+" FROM aiosources.collection_settings WHERE singleton"))
 		if err != nil {
@@ -103,6 +143,10 @@ func (s *Store) createRun(ctx context.Context, run model.Run, resolveInitial boo
 			return model.Run{}, err
 		}
 	}
+	id, err := newRunID()
+	if err != nil {
+		return model.Run{}, err
+	}
 	config, err := json.Marshal(run.Config)
 	if err != nil {
 		return model.Run{}, errors.New("cannot encode provider snapshot")
@@ -111,34 +155,32 @@ func (s *Store) createRun(ctx context.Context, run model.Run, resolveInitial boo
 	if err != nil {
 		return model.Run{}, errors.New("cannot encode collection policy")
 	}
-	if err := lockProviderQueue(ctx, tx, run.ProviderID); err != nil {
-		return model.Run{}, databaseError("lock collection queue", err)
-	}
-	if resolveInitial {
-		run.Mode, run.InitialFull, err = initialCollectionMode(ctx, tx, run.Config, run.Mode)
+	var metadataFilters []byte
+	if run.MetadataFilters != nil {
+		metadataFilters, err = json.Marshal(run.MetadataFilters)
 		if err != nil {
-			return model.Run{}, err
+			return model.Run{}, errors.New("cannot encode metadata filters")
 		}
 	}
-	if err := lockProviderSecrets(ctx, tx, run.Config); err != nil {
-		return model.Run{}, err
-	}
-	created, err := scanRun(tx.QueryRow(ctx, `INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,max_pages,revision,config,policy,initial_full,storage_mode,storage_options,metadata_filters)
-VALUES($1,$2,$3,$4,'queued',$5,$6,$7,$8,$9,(SELECT mode FROM aiosources.storage_settings WHERE singleton),(SELECT options FROM aiosources.storage_settings WHERE singleton),$10) RETURNING `+runColumns, id, run.ProviderID, run.ProviderName, run.Mode, run.MaxPages, run.Revision, config, policy, run.InitialFull, metadataFilters))
+	created, err := scanRun(tx.QueryRow(ctx, `INSERT INTO aiosources.runs(
+ id,provider_id,provider_name,mode,status,max_pages,revision,config,trigger,policy,initial_full,storage_mode,storage_options,metadata_filters)
+VALUES($1,$2,$3,$4,'queued',$5,$6,$7,$8,$9,$10,
+ (SELECT mode FROM aiosources.storage_settings WHERE singleton),
+ (SELECT options FROM aiosources.storage_settings WHERE singleton),$11) RETURNING `+runColumns,
+		id, run.ProviderID, run.ProviderName, run.Mode, run.MaxPages, run.Revision,
+		config, run.Trigger, policy, run.InitialFull, metadataFilters))
 	if err != nil {
 		return model.Run{}, databaseError("create collection", err)
 	}
-	if err := lifecycleEvent(ctx, tx, id, "queued", "Collection queued"); err != nil {
+	message := "Collection queued"
+	if run.Trigger == model.TriggerScheduled {
+		message = "Scheduled collection queued"
+	}
+	if err := lifecycleEvent(ctx, tx, id, "queued", message); err != nil {
 		return model.Run{}, databaseError("record collection event", err)
 	}
 	if err := initialFullEvent(ctx, tx, created); err != nil {
 		return model.Run{}, err
-	}
-	if err := notify(ctx, tx); err != nil {
-		return model.Run{}, databaseError("notify collection", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return model.Run{}, databaseError("commit collection", err)
 	}
 	return created, nil
 }

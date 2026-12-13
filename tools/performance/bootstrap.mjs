@@ -52,6 +52,7 @@ try {
     const config = JSON.parse(row.value);
     config.auto_sync =
       config.auto_match =
+      config.auto_seeders =
       config.auto_cache =
       config.openlibrary_enabled =
       config.igdb_enabled =

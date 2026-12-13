@@ -193,7 +193,7 @@ DELETE FROM aiosources.aio_match_queue WHERE source_id<>'queued';`); err != nil 
 				return "Un autre titre"
 			}
 			return work.Titles[0]
-		}() || page.Items[0].Releases != 2 {
+		}() || page.Items[0].Releases != 2 || !slices.Equal(page.Items[0].Providers, []string{"source"}) {
 			t.Fatalf("search %q: %+v %v", q.raw, page, err)
 		}
 		rows, err := db.CatalogRecords(ctx, page.Items[0].ID)
@@ -235,6 +235,36 @@ DELETE FROM aiosources.aio_match_queue WHERE source_id<>'queued';`); err != nil 
 	}
 	if _, err := db.CatalogTitle(ctx, id); !errors.Is(err, model.ErrNotFound) {
 		t.Fatal("excluded work published", err)
+	}
+}
+
+func TestCatalogWorkWithoutReleasesKeepsAnEmptySourceList(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	var id int64
+	if err := db.pool.QueryRow(ctx, `WITH work AS (
+ INSERT INTO aiosources.aio_works(media_type,tmdb_id,years) VALUES('movie','123','{2020}') RETURNING id
+)
+INSERT INTO aiosources.aio_titles(work_id,title,normalized)
+ SELECT id,'Example Film','example film' FROM work RETURNING work_id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	unavailable, err := db.CatalogWork(ctx, id)
+	if err != nil || unavailable.Releases != 0 || unavailable.Providers == nil || len(unavailable.Providers) != 0 {
+		t.Fatalf("unavailable title must have an empty source list: %+v %v", unavailable, err)
+	}
+	if _, err := db.CatalogTitle(ctx, id); !errors.Is(err, model.ErrNotFound) {
+		t.Fatal("unavailable work was published", err)
+	}
+	filter := model.CatalogSearchFilters{Type: "movie,ebook", Year: 2020, IncludeUnavailable: true}
+	opts := model.ListOptions{Query: "example", Limit: 1}
+	page, err := db.CatalogTitles(ctx, opts, opts.Query, filter)
+	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].ID != id || page.Items[0].Releases != 0 || page.Items[0].Providers == nil {
+		t.Fatalf("full catalog result: %+v, %v", page, err)
+	}
+	opts.Offset = 1
+	page, err = db.CatalogTitles(ctx, opts, opts.Query, filter)
+	if err != nil || page.Total != 1 || len(page.Items) != 0 {
+		t.Fatalf("full catalog offset changed total: %+v, %v", page, err)
 	}
 }
 
@@ -420,5 +450,26 @@ WHERE t.provider_id='fixture' AND t.source_id=$2`, w.tmdb, sourceID); err != nil
 	}
 	if len(lordPage.Items) != 2 || lordPage.Items[0].TMDB != "801" || lordPage.Items[1].TMDB != "802" {
 		t.Fatalf("multi-word boundary match should beat mid-word substring despite higher torrents: %+v", lordPage.Items)
+	}
+}
+
+func TestMusicSearchKeepsArtistAliasAndLabelRanking(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	if _, err := db.pool.Exec(ctx, `
+ INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','one','{"title":"Sample"}');
+ INSERT INTO aiosources.aio_works(media_type,musicbrainz_id,display_title,music_data,years)
+ VALUES('music','11111111-2222-3333-4444-555555555555','Sample',
+ '{"artists":["Sample.Name"],"artist_credit":"Paper—Moon","artist_aliases":["Hidden-Credit"],"labels":["Test Records"]}','{}');
+ INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason,music_kind)
+ SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched','fixture','music'
+ FROM aiosources.torrents t CROSS JOIN aiosources.aio_works w;
+ DELETE FROM aiosources.aio_match_queue;`); err != nil {
+		t.Fatal(err)
+	}
+	for q, precision := range map[string]int{"sample name": 5, "paper moon": 5, "hidden credit": 4, "test records": 2, "cred": 2, "paper records": 0} {
+		page, err := db.CatalogTitles(ctx, model.ListOptions{Query: q}, q, model.CatalogSearchFilters{Type: "music"})
+		if err != nil || (precision == 0 && page.Total != 0) || (precision != 0 && (page.Total != 1 || len(page.Items) != 1 || page.Items[0].Ranking == nil || page.Items[0].Ranking.Precision != precision)) {
+			t.Fatalf("music search %q: %+v, %v", q, page, err)
+		}
 	}
 }

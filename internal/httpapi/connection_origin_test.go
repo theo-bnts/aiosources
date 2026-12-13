@@ -42,10 +42,27 @@ func TestPrivateConnectionsSupportConfiguredInternalHTTP(t *testing.T) {
 }
 
 func TestConnectionOriginRejectsAmbiguousConfiguredURLs(t *testing.T) {
-	for _, origin := range []string{"", "/relative", "ftp://host.test", "http://user@host.test", "https://host.test/prefix", "https://host.test?key=value", "https://host.test#fragment"} {
+	for _, origin := range []string{"", "/relative", "ftp://host.test", "http://user@host.test", "https://host.test/prefix", "https://host.test?key=value", "https://host.test#fragment", "https://:443", "https://host.test?", "https://host.test/#"} {
 		s := server{options: Options{PublicURL: origin}}
-		if s.connectionOrigin() != "" || s.sharingPublicURL() != "" {
+		if s.connectionOrigin() != "" || s.sharingPublicURL() != "" || sharePreviewOrigin(origin) != "" {
 			t.Fatalf("ambiguous configured origin accepted: %q", origin)
+		}
+	}
+}
+
+func TestConfiguredOriginIsConsistentAcrossClientLinks(t *testing.T) {
+	const origin = "https://[::1]:8443"
+	s := server{options: Options{PublicURL: origin + "/"}}
+	if s.connectionOrigin() != origin || s.sharingPublicURL() != origin || sharePreviewOrigin(s.options.PublicURL) != origin {
+		t.Fatal("configured origins disagree")
+	}
+	for format, path := range map[string]string{
+		"stremio": "/stremio/s1.example", "torznab": "/torznab/example/api", "catalog": "/api/catalogs/example",
+	} {
+		share := model.Share{ID: "example", Format: format}
+		s.shareURL(&share)
+		if share.URL != origin+path {
+			t.Errorf("%s generated %q", format, share.URL)
 		}
 	}
 }
