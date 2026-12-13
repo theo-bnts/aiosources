@@ -34,6 +34,11 @@ func (s *server) registerAIOSource(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/aiosource/information", s.auth.protect(s.aioStatus))
 	mux.HandleFunc("GET /api/aiosource/information/schedule", s.auth.protect(s.aioStatus))
 	mux.HandleFunc("GET /api/aiosource/information/videos", s.auth.protect(s.videoCounts))
+	mux.HandleFunc("GET /api/aiosource/information/games", s.auth.protect(s.gameInformation))
+	mux.HandleFunc("GET /api/aiosource/information/software", s.auth.protect(s.softwareInformation))
+	mux.HandleFunc("GET /api/aiosource/information/music", s.auth.protect(s.musicInformation))
+	mux.HandleFunc("GET /api/aiosource/information/books", s.auth.protect(s.bookInformation))
+	mux.HandleFunc("GET /api/debrid/controls", s.auth.protect(s.debridControls))
 	mux.HandleFunc("GET /api/debrid/statistics", s.auth.protect(s.cacheStatistics))
 	mux.HandleFunc("GET /api/operations", s.auth.protect(s.operationHistory))
 	mux.HandleFunc("GET /api/operations/{id}", s.auth.protect(s.operationDetail))
@@ -198,6 +203,146 @@ func (s *server) videoCounts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"movies": v.VideoMovies, "series": v.VideoWorks - v.VideoMovies})
 }
 
+func (s *server) readBookStatus(ctx context.Context, c model.AIOConfig) (model.OpenLibraryStatus, error) {
+	books, err := s.options.Store.OpenLibraryStatus(ctx)
+	if err != nil {
+		return books, err
+	}
+	books.Running = s.options.AIOSource.BookState()
+	if c.OpenLibraryEnabled && !books.Running {
+		next, err := s.options.Store.NextOpenLibraryUpdate(ctx, c.OpenLibraryMinutes)
+		if err != nil {
+			return books, err
+		}
+		books.NextUpdate = &next
+	}
+	return books, nil
+}
+
+func (s *server) readGameStatus(ctx context.Context, c model.AIOConfig) (model.GameStatus, error) {
+	games, err := s.options.Store.GameStatus(ctx)
+	if err != nil {
+		return games, err
+	}
+	games.Running = s.options.AIOSource.GameState()
+	if c.IGDBEnabled && !games.Running {
+		next := aiosource.NextGameUpdate(games, c.IGDBMinutes, time.Now())
+		games.NextUpdate = &next
+	}
+	return games, nil
+}
+
+func (s *server) readSoftwareStatus(ctx context.Context, c model.AIOConfig) (model.SoftwareStatus, error) {
+	softwareStatus, err := s.options.Store.SoftwareStatus(ctx)
+	if err != nil {
+		return softwareStatus, err
+	}
+	softwareStatus.Running = s.options.AIOSource.SoftwareState()
+	softwareStatus.NVDKeyConfigured = c.SoftwareNVDSecret != ""
+	if c.SoftwareEnabled && !softwareStatus.Running {
+		next, err := s.options.Store.NextSoftwareUpdate(ctx, c.SoftwareMinutes)
+		if err != nil {
+			return softwareStatus, err
+		}
+		softwareStatus.NextUpdate = &next
+	}
+	return softwareStatus, nil
+}
+
+func (s *server) readMusicStatus(ctx context.Context, c model.AIOConfig) (model.MusicStatus, error) {
+	musicStatus, err := s.options.Store.MusicStatus(ctx)
+	if err != nil {
+		return musicStatus, err
+	}
+	musicStatus.Running = s.options.AIOSource.MusicState()
+	musicStatus.LiveEnabled = c.MusicBrainzSecret != ""
+	if c.MusicBrainzEnabled && !musicStatus.Running {
+		next, err := s.options.Store.NextMusicUpdate(ctx, c.MusicBrainzMinutes, musicStatus.LiveEnabled)
+		if err != nil {
+			return musicStatus, err
+		}
+		musicStatus.NextUpdate = &next
+	}
+	return musicStatus, nil
+}
+
+func (s *server) gameInformation(w http.ResponseWriter, r *http.Request) {
+	c, err := s.options.Store.AIOConfig(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	games, err := s.readGameStatus(r.Context(), c)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"games": games, "igdb_enabled": c.IGDBEnabled, "maintenance": s.options.AIOSource.ResetState()})
+}
+
+func (s *server) softwareInformation(w http.ResponseWriter, r *http.Request) {
+	c, err := s.options.Store.AIOConfig(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	softwareStatus, err := s.readSoftwareStatus(r.Context(), c)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"software": softwareStatus, "software_enabled": c.SoftwareEnabled, "maintenance": s.options.AIOSource.ResetState()})
+}
+
+func (s *server) musicInformation(w http.ResponseWriter, r *http.Request) {
+	c, err := s.options.Store.AIOConfig(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	musicStatus, err := s.readMusicStatus(r.Context(), c)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"music": musicStatus, "musicbrainz_enabled": c.MusicBrainzEnabled, "maintenance": s.options.AIOSource.ResetState()})
+}
+
+func (s *server) bookInformation(w http.ResponseWriter, r *http.Request) {
+	c, err := s.options.Store.AIOConfig(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	books, err := s.readBookStatus(r.Context(), c)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"books": books, "openlibrary_enabled": c.OpenLibraryEnabled, "maintenance": s.options.AIOSource.ResetState()})
+}
+
+func (s *server) debridControls(w http.ResponseWriter, r *http.Request) {
+	c, err := s.options.Store.AIOConfig(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	pending, failed, err := s.options.Store.DebridCleanupCounts(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	syncing, matching, _ := s.options.AIOSource.State()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"config":      c,
+		"cleanup":     map[string]any{"pending": pending, "failed": failed},
+		"syncing":     syncing,
+		"matching":    matching,
+		"maintenance": s.options.AIOSource.ResetState(),
+	})
+}
+
 func (s *server) aioStatus(w http.ResponseWriter, r *http.Request) {
 	c, err := s.options.Store.AIOConfig(r.Context())
 	if err != nil {
@@ -250,59 +395,25 @@ func (s *server) aioStatus(w http.ResponseWriter, r *http.Request) {
 		// deliberately not been calculated by the information-only read.
 		automationProjection = map[string]any{"updates": automation.Updates, "next_update": automation.NextUpdate}
 	}
-	books, err := s.options.Store.OpenLibraryStatus(r.Context())
+	books, err := s.readBookStatus(r.Context(), c)
 	if err != nil {
 		respondError(w, err)
 		return
 	}
-	books.Running = s.options.AIOSource.BookState()
-	if c.OpenLibraryEnabled && !books.Running {
-		next, err := s.options.Store.NextOpenLibraryUpdate(r.Context(), c.OpenLibraryMinutes)
-		if err != nil {
-			respondError(w, err)
-			return
-		}
-		books.NextUpdate = &next
-	}
-	games, err := s.options.Store.GameStatus(r.Context())
+	games, err := s.readGameStatus(r.Context(), c)
 	if err != nil {
 		respondError(w, err)
 		return
 	}
-	games.Running = s.options.AIOSource.GameState()
-	if c.IGDBEnabled && !games.Running {
-		next := aiosource.NextGameUpdate(games, c.IGDBMinutes, time.Now())
-		games.NextUpdate = &next
-	}
-	softwareStatus, err := s.options.Store.SoftwareStatus(r.Context())
+	softwareStatus, err := s.readSoftwareStatus(r.Context(), c)
 	if err != nil {
 		respondError(w, err)
 		return
 	}
-	softwareStatus.Running = s.options.AIOSource.SoftwareState()
-	softwareStatus.NVDKeyConfigured = c.SoftwareNVDSecret != ""
-	if c.SoftwareEnabled && !softwareStatus.Running {
-		next, err := s.options.Store.NextSoftwareUpdate(r.Context(), c.SoftwareMinutes)
-		if err != nil {
-			respondError(w, err)
-			return
-		}
-		softwareStatus.NextUpdate = &next
-	}
-	musicStatus, err := s.options.Store.MusicStatus(r.Context())
+	musicStatus, err := s.readMusicStatus(r.Context(), c)
 	if err != nil {
 		respondError(w, err)
 		return
-	}
-	musicStatus.Running = s.options.AIOSource.MusicState()
-	musicStatus.LiveEnabled = c.MusicBrainzSecret != ""
-	if c.MusicBrainzEnabled && !musicStatus.Running {
-		next, err := s.options.Store.NextMusicUpdate(r.Context(), c.MusicBrainzMinutes, musicStatus.LiveEnabled)
-		if err != nil {
-			respondError(w, err)
-			return
-		}
-		musicStatus.NextUpdate = &next
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"software": softwareStatus, "music": musicStatus, "games": games, "books": books, "config": c, "status": projection, "automation": automationProjection, "syncing": syncing, "matching": matching, "maintenance": s.options.AIOSource.ResetState(), "error": message, "matching_error": matchingError, "recovery_required": recovery})
 }

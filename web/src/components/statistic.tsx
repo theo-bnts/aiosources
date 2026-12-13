@@ -94,7 +94,7 @@ function StatisticBody({
         ) : (
           valueNode
         )}
-        {detail && (
+        {detail && !loadingLabel && (
           <>
             {' '}
             <span className="text-sm font-normal text-muted-foreground">{detail}</span>

@@ -13,6 +13,7 @@ import type { SystemHealth, StorageCategory } from '@/lib/health-types'
 import { ChartTooltip, LegendDot, SegmentedBar, TooltipMetric } from '@/components/charts'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { Spinner } from '@/components/ui/spinner'
 import {
   Table,
   TableBody,
@@ -394,7 +395,13 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
   )
 }
 
-export function StorageBreakdown({ report }: { report: SystemHealth }) {
+export function StorageBreakdown({
+  report,
+  loading,
+}: {
+  report?: SystemHealth
+  loading?: boolean
+}) {
   const routerLocation = useLocation()
   const [activeCategory, setActiveCategory] = useState<string | null>(null)
 
@@ -405,15 +412,17 @@ export function StorageBreakdown({ report }: { report: SystemHealth }) {
       ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }, [routerLocation.hash])
 
-  const items: StorageCategory[] = [
-    ...report.database.categories,
-    {
-      key: 'overhead',
-      bytes: report.database.other_database_bytes,
-      table_bytes: 0,
-      index_bytes: 0,
-    },
-  ].sort((a, b) => b.bytes - a.bytes || a.key.localeCompare(b.key))
+  const items: StorageCategory[] = report
+    ? [
+        ...report.database.categories,
+        {
+          key: 'overhead',
+          bytes: report.database.other_database_bytes,
+          table_bytes: 0,
+          index_bytes: 0,
+        },
+      ].sort((a, b) => b.bytes - a.bytes || a.key.localeCompare(b.key))
+    : []
 
   function hasPurposeBar(category: StorageCategory) {
     if (category.key === 'overhead' || (category.details?.length ?? 0) <= 1) return false
@@ -423,12 +432,12 @@ export function StorageBreakdown({ report }: { report: SystemHealth }) {
   function hasBreakdown(category: StorageCategory) {
     if (hasPurposeBar(category)) return true
     if (category.key === 'sources') return true
-    if (category.key === 'metadata' && (report.metadata_storage?.length ?? 0) > 0) return true
+    if (category.key === 'metadata' && (report?.metadata_storage?.length ?? 0) > 0) return true
     return false
   }
 
   const detailedCategories = items.filter(hasBreakdown)
-  const hasChart = Boolean(report.database.measured_at && report.database.total_bytes > 0)
+  const hasChart = Boolean(report?.database.measured_at && report.database.total_bytes > 0)
 
   return (
     <section className="section-card" id="source-storage" aria-labelledby="storage-usage-title">
@@ -447,7 +456,13 @@ export function StorageBreakdown({ report }: { report: SystemHealth }) {
           </p>
         </InfoTip>
       </div>
-      {report.database.measured_at ? (
+      {loading ? (
+        <div className="flex h-8 items-center text-muted-foreground">
+          <Spinner label="Loading storage breakdown" />
+        </div>
+      ) : !report ? (
+        <p className="text-xl font-semibold">Not available</p>
+      ) : report.database.measured_at ? (
         <>
           {hasChart && (
             <SegmentedBar

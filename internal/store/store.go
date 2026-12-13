@@ -31,38 +31,38 @@ const (
 )
 
 type Store struct {
-	runtime         runtimeSettingsCache
-	aioConfigCache  ttlCache[model.AIOConfig]
-	publicCache     ttlCache[model.PublicAccess]
-	networkCache    ttlCache[model.NetworkSettings]
-	virustotalCache ttlCache[model.VirusTotalSettings]
-	retentionCache  ttlCache[model.StorageRetentionSettings]
-	pool            *pgxpool.Pool
-	backgroundPool  *pgxpool.Pool
-	collectionPool  *pgxpool.Pool
-	connEnv         []string
-	databaseName    string
-	restoring       atomic.Bool
-	mu              sync.Mutex
-	leases          map[string]*runLease
-	claimSlots      chan struct{}
-	closed          bool
-	background      context.Context
-	cancel          context.CancelFunc
-	refreshCtx      context.Context
-	refreshCancel   context.CancelFunc
-	refreshWG       sync.WaitGroup
-	listeners       sync.WaitGroup
-	trendingMu      sync.Mutex
-	trendingFlights map[string]*trendingFlight
-	decisionMu      sync.Mutex
-	decisionCache   *decisionCountsSnapshot
-	fileCache       *fileCountsSnapshot
-	decisionFlight  *decisionCountFlight
-	decisionGen     uint64
-	torznabCountMu  sync.Mutex
-	torznabCounts   map[string]torznabCountEntry
-	torznabCountGen uint64
+	runtime            runtimeSettingsCache
+	aioConfigCache     ttlCache[model.AIOConfig]
+	publicCache        ttlCache[model.PublicAccess]
+	networkCache       ttlCache[model.NetworkSettings]
+	virustotalCache    ttlCache[model.VirusTotalSettings]
+	retentionCache     ttlCache[model.StorageRetentionSettings]
+	pool               *pgxpool.Pool
+	backgroundPool     *pgxpool.Pool
+	collectionPool     *pgxpool.Pool
+	connEnv            []string
+	databaseName       string
+	restoring          atomic.Bool
+	mu                 sync.Mutex
+	leases             map[string]*runLease
+	claimSlots         chan struct{}
+	closed             bool
+	background         context.Context
+	cancel             context.CancelFunc
+	refreshCtx         context.Context
+	refreshCancel      context.CancelFunc
+	refreshWG          sync.WaitGroup
+	listeners          sync.WaitGroup
+	trendingMu         sync.Mutex
+	trendingFlights    map[string]*trendingFlight
+	decisionMu         sync.Mutex
+	decisionCache      *decisionCountsSnapshot
+	decisionFlight     *decisionCountFlight
+	decisionGen        uint64
+	decisionEpochCount int64
+	torznabCountMu     sync.Mutex
+	torznabCounts      map[string]torznabCountEntry
+	torznabCountGen    uint64
 }
 
 func (s *Store) workerPool() *pgxpool.Pool {

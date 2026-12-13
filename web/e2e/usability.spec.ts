@@ -474,7 +474,9 @@ test('remote catalogs belong to Sources and use simple intervals with safe concu
     'aria-selected',
     'true',
   )
-  await expect(page.getByRole('heading', { name: 'Shared catalogs', level: 2 })).toHaveCount(0)
+  await expect(
+    page.getByRole('heading', { name: 'Shared catalogs', level: 2, exact: true }),
+  ).toHaveCount(0)
   await page.getByRole('link', { name: 'Remote catalogs', exact: true }).click()
   await page.reload()
   await expect(page.getByRole('tab', { name: 'Statistics', exact: true })).toHaveAttribute(

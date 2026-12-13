@@ -15,7 +15,7 @@ import {
   StatusPills,
   TooltipMetric,
 } from '@/components/charts'
-import { ErrorNotice, Loading } from '@/components/common'
+import { ErrorNotice } from '@/components/common'
 import { Badge } from '@/components/ui/badge'
 import { StatisticGroup, StatisticItem } from '@/components/statistic'
 import { cn } from '@/lib/utils'
@@ -316,9 +316,11 @@ function ProviderCacheCard({
 
 export function DebridStatistics({
   config,
+  controlsPending,
   allDebridCleanup,
 }: {
-  config: Config
+  config?: Config
+  controlsPending?: boolean
   allDebridCleanup?: CleanupCounts
 }) {
   const navigate = useNavigate()
@@ -326,6 +328,7 @@ export function DebridStatistics({
   const [activeProviderStatus, setActiveProviderStatus] = useState<string | null>(null)
   const query = useQuery({
     queryKey: ['debrid-statistics'],
+    gcTime: 0,
     queryFn: ({ signal }) => api<{ items: CacheStats[] }>('/debrid/statistics', { signal }),
     refetchInterval: COLLECTION_REFRESH_INTERVAL,
   })
@@ -339,7 +342,9 @@ export function DebridStatistics({
     { cached: 0, uncached: 0, account: 0 },
   )
   const sharedTotal = totals.cached + totals.uncached
-  const configuredCount = debridProviders.filter((provider) => config[provider.secret]).length
+  const configuredCount = config
+    ? debridProviders.filter((provider) => config[provider.secret]).length
+    : undefined
   const visibleProviders = debridProviders
     .map((provider) => {
       const item = items.find((entry) => entry.service === provider.id)
@@ -358,155 +363,162 @@ export function DebridStatistics({
     const reusableRatio = reusableTotal > 0 && !isPositiveOnly(provider, item?.uncached ?? 0)
     return accountRatio || reusableRatio
   })
+  const cacheLoading = query.isPending ? 'Loading cache statistics' : undefined
+  const controlsLoading = controlsPending && !config ? 'Loading debrid services' : undefined
 
   return (
     <>
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
-      {query.isPending ? (
-        <Loading label="Loading cache statistics" />
-      ) : (
-        query.data && (
-          <section className="space-y-5" aria-label="Availability checks">
-            <div className="grid gap-4 lg:grid-cols-2">
-              <StatisticGroup
-                title="Reusable cache"
-                help="Saved, account-independent availability results currently reused across requests within the cache period; not the percentage of your catalog available at the provider."
-                columns={2}
-                footer={
-                  sharedTotal > 0 ? (
-                    <SegmentedBar
-                      tooltipSide="bottom"
-                      label="Reusable cache ratio"
-                      total={sharedTotal}
-                      activeId={activeShared}
-                      onActiveChange={setActiveShared}
-                      segments={[
-                        {
-                          id: 'cached',
-                          label: 'Cached',
-                          value: totals.cached,
-                          color: chartColors.positive,
-                          detail: `of ${number(sharedTotal)} reusable observations`,
-                        },
-                        {
-                          id: 'uncached',
-                          label: 'Not cached',
-                          value: totals.uncached,
-                          color: chartColors.neutral,
-                          detail: `of ${number(sharedTotal)} reusable observations`,
-                        },
-                      ]}
-                    />
-                  ) : undefined
-                }
-              >
-                <StatisticItem
-                  label="Cached"
-                  value={totals.cached}
-                  indicator={chartColors.positive}
-                  dimmed={activeShared !== null && activeShared !== 'cached'}
-                  onHighlight={
-                    totals.cached > 0
-                      ? (active) => setActiveShared(active ? 'cached' : null)
-                      : undefined
-                  }
-                  tooltip={
-                    sharedTotal > 0 ? (
-                      <TooltipMetric
-                        color={chartColors.positive}
-                        label="Cached"
-                        value={number(totals.cached)}
-                        share={percentage(totals.cached, sharedTotal)}
-                        detail={`of ${number(sharedTotal)} reusable observations`}
-                      />
-                    ) : undefined
-                  }
+      <section className="space-y-5" aria-label="Availability checks">
+        <div className="grid gap-4 lg:grid-cols-2">
+          <StatisticGroup
+            title="Reusable cache"
+            help="Saved, account-independent availability results currently reused across requests within the cache period; not the percentage of your catalog available at the provider."
+            columns={2}
+            footer={
+              query.data && sharedTotal > 0 ? (
+                <SegmentedBar
+                  tooltipSide="bottom"
+                  label="Reusable cache ratio"
+                  total={sharedTotal}
+                  activeId={activeShared}
+                  onActiveChange={setActiveShared}
+                  segments={[
+                    {
+                      id: 'cached',
+                      label: 'Cached',
+                      value: totals.cached,
+                      color: chartColors.positive,
+                      detail: `of ${number(sharedTotal)} reusable observations`,
+                    },
+                    {
+                      id: 'uncached',
+                      label: 'Not cached',
+                      value: totals.uncached,
+                      color: chartColors.neutral,
+                      detail: `of ${number(sharedTotal)} reusable observations`,
+                    },
+                  ]}
                 />
-                <StatisticItem
-                  label="Not cached"
-                  value={totals.uncached}
-                  indicator={chartColors.neutral}
-                  dimmed={activeShared !== null && activeShared !== 'uncached'}
-                  onHighlight={
-                    totals.uncached > 0
-                      ? (active) => setActiveShared(active ? 'uncached' : null)
-                      : undefined
-                  }
-                  tooltip={
-                    sharedTotal > 0 ? (
-                      <TooltipMetric
-                        color={chartColors.neutral}
-                        label="Not cached"
-                        value={number(totals.uncached)}
-                        share={percentage(totals.uncached, sharedTotal)}
-                        detail={`of ${number(sharedTotal)} reusable observations`}
-                      />
-                    ) : undefined
-                  }
-                />
-              </StatisticGroup>
-              <StatisticGroup
-                title="Instance accounts"
-                columns={2}
-                footer={
-                  <StatusPills
-                    label="Configured debrid services"
-                    items={debridProviders.map((provider) => {
-                      const active = Boolean(config[provider.secret])
-                      return {
-                        id: provider.id,
-                        label: provider.name,
-                        status: active ? 'Configured' : 'Not configured',
-                        active,
-                        color: chartColors.positive,
-                        onClick: () => navigate(`${routes.debrid.settings}#${provider.secret}`),
-                      }
-                    })}
+              ) : undefined
+            }
+          >
+            <StatisticItem
+              label="Cached"
+              value={query.data ? totals.cached : 'Not available'}
+              loadingLabel={cacheLoading}
+              indicator={chartColors.positive}
+              dimmed={activeShared !== null && activeShared !== 'cached'}
+              onHighlight={
+                query.data && totals.cached > 0
+                  ? (active) => setActiveShared(active ? 'cached' : null)
+                  : undefined
+              }
+              tooltip={
+                query.data && sharedTotal > 0 ? (
+                  <TooltipMetric
+                    color={chartColors.positive}
+                    label="Cached"
+                    value={number(totals.cached)}
+                    share={percentage(totals.cached, sharedTotal)}
+                    detail={`of ${number(sharedTotal)} reusable observations`}
                   />
-                }
-              >
-                <StatisticItem
-                  label="Configured services"
-                  value={configuredCount}
-                  detail={`/ ${debridProviders.length}`}
-                  tooltip={
-                    <TooltipMetric
-                      color={configuredCount > 0 ? chartColors.positive : chartColors.neutral}
-                      label="Configured services"
-                      value={`${configuredCount} / ${debridProviders.length}`}
-                      share={percentage(configuredCount, debridProviders.length)}
-                    />
-                  }
-                />
-                <StatisticItem label="Account observations" value={totals.account} />
-              </StatisticGroup>
-            </div>
-            {visibleProviders.length > 0 && (
-              <div className="space-y-3">
-                {anyRatioBar && (
-                  <DebridCacheLegend
-                    activeStatus={activeProviderStatus}
-                    onActiveChange={setActiveProviderStatus}
+                ) : undefined
+              }
+            />
+            <StatisticItem
+              label="Not cached"
+              value={query.data ? totals.uncached : 'Not available'}
+              loadingLabel={cacheLoading}
+              indicator={chartColors.neutral}
+              dimmed={activeShared !== null && activeShared !== 'uncached'}
+              onHighlight={
+                query.data && totals.uncached > 0
+                  ? (active) => setActiveShared(active ? 'uncached' : null)
+                  : undefined
+              }
+              tooltip={
+                query.data && sharedTotal > 0 ? (
+                  <TooltipMetric
+                    color={chartColors.neutral}
+                    label="Not cached"
+                    value={number(totals.uncached)}
+                    share={percentage(totals.uncached, sharedTotal)}
+                    detail={`of ${number(sharedTotal)} reusable observations`}
                   />
-                )}
-                <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
-                  {visibleProviders.map(({ provider, item, cleanup }) => (
-                    <ProviderCacheCard
-                      key={provider.id}
-                      provider={provider}
-                      configured={Boolean(config[provider.secret])}
-                      item={item}
-                      cleanup={cleanup}
-                      activeStatus={activeProviderStatus}
-                      onActiveStatusChange={setActiveProviderStatus}
-                    />
-                  ))}
-                </div>
-              </div>
+                ) : undefined
+              }
+            />
+          </StatisticGroup>
+          <StatisticGroup
+            title="Instance accounts"
+            columns={2}
+            footer={
+              config ? (
+                <StatusPills
+                  label="Configured debrid services"
+                  items={debridProviders.map((provider) => {
+                    const active = Boolean(config[provider.secret])
+                    return {
+                      id: provider.id,
+                      label: provider.name,
+                      status: active ? 'Configured' : 'Not configured',
+                      active,
+                      color: chartColors.positive,
+                      onClick: () => navigate(`${routes.debrid.settings}#${provider.secret}`),
+                    }
+                  })}
+                />
+              ) : undefined
+            }
+          >
+            <StatisticItem
+              label="Configured services"
+              value={configuredCount ?? 'Not available'}
+              loadingLabel={controlsLoading}
+              detail={configuredCount !== undefined ? `/ ${debridProviders.length}` : undefined}
+              tooltip={
+                configuredCount !== undefined ? (
+                  <TooltipMetric
+                    color={configuredCount > 0 ? chartColors.positive : chartColors.neutral}
+                    label="Configured services"
+                    value={`${configuredCount} / ${debridProviders.length}`}
+                    share={percentage(configuredCount, debridProviders.length)}
+                  />
+                ) : undefined
+              }
+            />
+            <StatisticItem
+              label="Account observations"
+              value={query.data ? totals.account : 'Not available'}
+              loadingLabel={cacheLoading}
+            />
+          </StatisticGroup>
+        </div>
+        {config && visibleProviders.length > 0 && (
+          <div className="space-y-3">
+            {anyRatioBar && (
+              <DebridCacheLegend
+                activeStatus={activeProviderStatus}
+                onActiveChange={setActiveProviderStatus}
+              />
             )}
-          </section>
-        )
-      )}
+            <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {visibleProviders.map(({ provider, item, cleanup }) => (
+                <ProviderCacheCard
+                  key={provider.id}
+                  provider={provider}
+                  configured={Boolean(config[provider.secret])}
+                  item={item}
+                  cleanup={cleanup}
+                  activeStatus={activeProviderStatus}
+                  onActiveStatusChange={setActiveProviderStatus}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
     </>
   )
 }

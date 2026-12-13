@@ -186,15 +186,15 @@ const aioUpdateStatusColumns = videoScheduleColumns + `,last_match,
  (SELECT count(*) FROM aiosources.aio_cleanup WHERE NOT failed),
  (SELECT count(*) FROM aiosources.aio_cleanup WHERE failed)`
 
-const aioVideoSource = ` FROM aiosources.aio_works WHERE media_type IN ('movie','tv')`
-const aioVideoCount = `SELECT count(*) AS total` + aioVideoSource
-const videoBreakdownQuery = `SELECT count(*) AS total, count(*) FILTER (WHERE media_type='movie') AS movies` + aioVideoSource
+const aioVideoCount = `SELECT COALESCE(sum(count),0)::bigint AS total FROM aiosources.aio_video_counts`
+const videoBreakdownQuery = `SELECT COALESCE(sum(count),0)::bigint AS total, COALESCE(sum(count) FILTER (WHERE media_type='movie'),0)::bigint AS movies FROM aiosources.aio_video_counts`
 
-const correspondenceCountsQuery = `SELECT count(*)::bigint AS groups,
-COALESCE(sum(member_count),0)::bigint AS members,
-COALESCE(sum(enriched_count),0)::bigint AS enriched,
-(SELECT count(*)::bigint FROM aiosources.aio_release_correspondence_queue) AS pending
-FROM aiosources.aio_release_groups`
+const correspondenceCountsQuery = `SELECT
+ COALESCE(sum(groups) FILTER (WHERE kind='groups'),0)::bigint AS groups,
+ COALESCE(sum(members) FILTER (WHERE kind='groups'),0)::bigint AS members,
+ COALESCE(sum(enriched) FILTER (WHERE kind='groups'),0)::bigint AS enriched,
+ COALESCE(sum(pending) FILTER (WHERE kind='queue'),0)::bigint AS pending
+FROM aiosources.aio_correspondence_counts`
 
 // Metadata, correspondence and checkpoint totals read quickly without
 // rescanning torrents; identification decision counts come from the shared
@@ -224,7 +224,7 @@ func (s *Store) VideoSchedule(ctx context.Context) (model.AIOStatus, error) {
 
 func (s *Store) VideoCounts(ctx context.Context) (model.AIOStatus, error) {
 	var v model.AIOStatus
-	err := s.workerPool().QueryRow(ctx, videoBreakdownQuery).Scan(&v.VideoWorks, &v.VideoMovies)
+	err := s.pool.QueryRow(ctx, videoBreakdownQuery).Scan(&v.VideoWorks, &v.VideoMovies)
 	return v, databaseError("count video catalog entries", err)
 }
 

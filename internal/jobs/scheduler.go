@@ -118,9 +118,17 @@ func (m *Manager) CatalogSynchronizations(ctx context.Context) ([]model.Schedule
 func (m *Manager) schedules(ctx context.Context, catalogs bool) ([]model.ScheduleSummary, error) {
 	items := []model.ScheduleSummary{}
 	err := m.withSchedules(ctx, time.Now(), func(sources []scheduling.Source, clocks map[string]store.ScheduleClock) error {
-		ids := make([]string, len(sources))
-		for index, source := range sources {
-			ids[index] = source.ID
+		filtered := make([]scheduling.Source, 0, len(sources))
+		ids := make([]string, 0, len(sources))
+		for _, source := range sources {
+			if source.Provider.IsRemoteCatalog() != catalogs {
+				continue
+			}
+			filtered = append(filtered, source)
+			ids = append(ids, source.ID)
+		}
+		if len(ids) == 0 {
+			return nil
 		}
 		latest, err := m.db.LatestRuns(ctx, ids)
 		if err != nil {
@@ -130,10 +138,7 @@ func (m *Manager) schedules(ctx context.Context, catalogs bool) ([]model.Schedul
 		if err != nil {
 			return errPersistence
 		}
-		for _, source := range sources {
-			if source.Provider.IsRemoteCatalog() != catalogs {
-				continue
-			}
+		for _, source := range filtered {
 			clock := clocks[source.ID]
 			state, _, message := source.RunState(runs[source.ID])
 			if message == "" {

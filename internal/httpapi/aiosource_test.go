@@ -595,3 +595,54 @@ func TestIndependentIdentificationStatistics(t *testing.T) {
 		}
 	}
 }
+
+func TestScopedCatalogInformationAndDebridControlsEndpoints(t *testing.T) {
+	f, _, conn := addonAPI(t)
+	endpoints := []string{
+		"/api/aiosource/information/games",
+		"/api/aiosource/information/software",
+		"/api/aiosource/information/music",
+		"/api/aiosource/information/books",
+		"/api/debrid/controls",
+	}
+	for _, path := range endpoints {
+		if resp := f.request("GET", path, "", false, ""); resp.Code != http.StatusUnauthorized {
+			t.Fatalf("%s accessible without auth: %d", path, resp.Code)
+		}
+	}
+
+	tx, err := conn.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	if _, err := tx.Exec(f.ctx, `LOCK TABLE aiosources.torrents,aiosources.aio_matches,aiosources.aio_works IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		path string
+		want string
+		deny []string
+	}{
+		{"/api/aiosource/information/games", "games", []string{"books", "software", "music", "status"}},
+		{"/api/aiosource/information/software", "software", []string{"books", "games", "music", "status"}},
+		{"/api/aiosource/information/music", "music", []string{"books", "games", "software", "status"}},
+		{"/api/aiosource/information/books", "books", []string{"games", "software", "music", "status"}},
+		{"/api/debrid/controls", "cleanup", []string{"books", "games", "software", "music", "status"}},
+	} {
+		resp := f.request("GET", tc.path, "", true, "")
+		var payload map[string]json.RawMessage
+		if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &payload) != nil {
+			t.Fatalf("%s failed: %d %s", tc.path, resp.Code, resp.Body.String())
+		}
+		if payload[tc.want] == nil {
+			t.Fatalf("%s omitted %q: %s", tc.path, tc.want, resp.Body.String())
+		}
+		for _, forbidden := range tc.deny {
+			if payload[forbidden] != nil {
+				t.Errorf("%s leaked unrelated section %q", tc.path, forbidden)
+			}
+		}
+	}
+}
