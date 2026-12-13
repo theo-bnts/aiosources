@@ -88,10 +88,10 @@ func TestSeederPermissionsUpgrade(t *testing.T) {
 		t.Fatalf("upgraded trusted permissions: %+v %v", user, err)
 	}
 	access, err := db.PublicAccess(ctx)
-	if err != nil || !access.SeedersEnabled || access.Enabled {
+	if err != nil || access.SeedersEnabled || access.Enabled {
 		t.Fatalf("upgraded public permissions: %+v %v", access, err)
 	}
-	access.SeedersEnabled = false
+	access.SeedersEnabled = true
 	if err := db.SetPublicAccess(ctx, access); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestSeederPermissionsUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	updated, err := db.PublicAccess(ctx)
-	if err != nil || updated.SeedersEnabled || updated.Generation != access.Generation {
+	if err != nil || !updated.SeedersEnabled || updated.Generation != access.Generation {
 		t.Fatalf("changed other access or lost seeder setting: %+v %v", updated, err)
 	}
 }

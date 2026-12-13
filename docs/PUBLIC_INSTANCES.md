@@ -37,7 +37,7 @@ Availability checks use the credentials explicitly allowed by the administrator.
 4. In **Credentials**, choose whether visitors use their own debrid accounts and announces (the default) or those of the instance. These permissions are independent. Changing either revokes old public configurations. **Use instance debrid accounts** lets the instance act on behalf of visitors while keeping the API keys server-side. **Use instance announce URLs** permits Torznab to transmit those URLs, including any passkey they contain, to authorized clients.
 5. Review **Security → Limits → Public request limits**, and [trusted incoming proxies](NETWORK.md#incoming-proxies) if you are behind Cloudflare, a tunnel or another reverse proxy.
 
-Under **Permissions**, turn off **Allow seeder checks** to hide seeder counts and prevent public searches from querying trackers or sorting by seeders. With permission enabled, [the instance search setting](OPERATIONS.md#search-and-choose-a-release) determines whether checks run automatically or require confirmation when sorting.
+Under **Permissions**, **Allow seeder checks** is off by default: public searches hide seeder counts, do not query trackers and cannot sort by seeders. Turn it on to allow them. With permission enabled, [the instance search setting](OPERATIONS.md#search-and-choose-a-release) determines whether checks run automatically or require confirmation when sorting.
 
 Disabled pages do not appear in the public menu. Disabling a public connection blocks its requests and revokes its existing public access; turning it on again does not restore revoked links. Private administrator-created connections are managed separately.
 
