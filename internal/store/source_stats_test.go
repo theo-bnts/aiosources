@@ -141,16 +141,42 @@ func TestSourceTorrentStatsSupersedeRetainedFailedProgressAndExcludeRemoteDeleti
 func TestFileCountsReflectPublishedChangesOnFirstRead(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	publishSharingRow(t, ctx, db, "alpha", "one", `{"title":"First"}`, nil)
-	var snapshot string
-	if err := db.pool.QueryRow(ctx, `SELECT pg_current_snapshot()::text`).Scan(&snapshot); err != nil {
+	items, total, err := db.FileCounts(ctx)
+	if err != nil || total != 1 || items["alpha"] != 1 {
+		t.Fatalf("initial file counts mismatch: %v, %d, %v", items, total, err)
+	}
+	// Upsert of existing row updates fields in place without double counting.
+	publishSharingRow(t, ctx, db, "alpha", "one", `{"title":"First Revised"}`, nil)
+	publishSharingRow(t, ctx, db, "beta", "two", `{"title":"Second"}`, nil)
+	items, total, err = db.FileCounts(ctx)
+	if err != nil || total != 2 || items["alpha"] != 1 || items["beta"] != 1 {
+		t.Fatalf("new publication or upsert absent from file counts: %v, %d, %v", items, total, err)
+	}
+	// Provider reassignment decrements source and increments destination atomically.
+	if _, err = db.pool.Exec(ctx, `DELETE FROM aiosources.aio_match_queue WHERE provider_id='beta' AND source_id='two';
+UPDATE aiosources.torrents SET provider_id='gamma' WHERE provider_id='beta' AND source_id='two'`); err != nil {
 		t.Fatal(err)
 	}
-	db.decisionMu.Lock()
-	db.fileCache = &fileCountsSnapshot{snapshot: snapshot, byProvider: map[string]int64{"alpha": 1}, total: 1}
-	db.decisionMu.Unlock()
-	publishSharingRow(t, ctx, db, "beta", "two", `{"title":"Second"}`, nil)
-	items, total, err := db.FileCounts(ctx)
-	if err != nil || total != 2 || items["alpha"] != 1 || items["beta"] != 1 {
-		t.Fatalf("new publication absent from file counts: %v, %d, %v", items, total, err)
+	items, total, err = db.FileCounts(ctx)
+	if err != nil || total != 2 || items["alpha"] != 1 || items["gamma"] != 1 || items["beta"] != 0 {
+		t.Fatalf("moved row not reflected in file counts: %v, %d, %v", items, total, err)
+	}
+	if _, exists := items["beta"]; exists {
+		t.Fatalf("zero-count provider leaked into FileCounts map: %v", items)
+	}
+	// Deleting remaining rows drops total to zero without needing a table scan.
+	if _, err = db.pool.Exec(ctx, `DELETE FROM aiosources.torrents WHERE provider_id='gamma'`); err != nil {
+		t.Fatal(err)
+	}
+	items, total, err = db.FileCounts(ctx)
+	if err != nil || total != 1 || items["alpha"] != 1 {
+		t.Fatalf("deleted row lingered in file counts: %v, %d, %v", items, total, err)
+	}
+	if err := db.ResetSourceData(ctx, 1); err != nil {
+		t.Fatalf("ResetSourceData: %v", err)
+	}
+	items, total, err = db.FileCounts(ctx)
+	if err != nil || total != 0 || len(items) != 0 {
+		t.Fatalf("truncate did not clear file counts: %v, %d, %v", items, total, err)
 	}
 }

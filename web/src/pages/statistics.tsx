@@ -13,9 +13,17 @@ import { routes } from '@/lib/routes'
 import { sourceSettingsPath } from '@/lib/source-navigation'
 import type { Items, ProviderSummary } from '@/lib/types'
 import type { CollectionOverview } from '@/lib/collection-types'
-import type { Controls, VideoSchedule } from '@/lib/aiosource-types'
+import type {
+  BookInformation,
+  DebridControls,
+  GameInformation,
+  MusicInformationStatus,
+  SoftwareInformationStatus,
+  VideoSchedule,
+} from '@/lib/aiosource-types'
 import { ProgressMeter, SegmentedBar, TooltipMetric, type ChartSegment } from '@/components/charts'
-import { Empty, ErrorNotice, Loading, PageHeader } from '@/components/common'
+import { Empty, ErrorNotice, PageHeader } from '@/components/common'
+import { Spinner } from '@/components/ui/spinner'
 import { compareListNames } from '@/lib/list-view'
 import {
   IdentificationLegend,
@@ -75,50 +83,52 @@ export function SourceStatisticsPage() {
         replace
       />
     )
-  const activityTotal = (overview.data?.source_running ?? 0) + (overview.data?.source_queued ?? 0)
+  const activityTotal = overview.data
+    ? overview.data.source_running + overview.data.source_queued
+    : 0
   return (
     <div className="page">
       <PageHeader title="Statistics" />
       <ErrorNotice error={providers.error} retry={() => void providers.refetch()} />
       <ErrorNotice error={overview.error} retry={() => void overview.refetch()} />
       <ErrorNotice error={counts.error} retry={() => void counts.refetch()} />
-      {overview.data && (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <StatisticGroup
-            title="Catalog"
-            columns={2}
-            footer={
-              totals.imported > 0 ? (
-                <div className="space-y-2">
-                  <p className="text-[11px] text-muted-foreground">Local source share</p>
-                  <SegmentedBar
-                    size="lg"
-                    tooltipSide="bottom"
-                    label="Imported torrents across local sources"
-                    total={totals.imported}
-                    segments={segments}
-                  />
-                </div>
-              ) : undefined
-            }
-          >
-            <StatisticItem
-              label="Imported torrents"
-              value={hasCounts ? totals.imported : 'Not available'}
-              loadingLabel={loadingCounts ? 'Loading counts…' : undefined}
-              to={hasCounts ? filesPath : undefined}
-            />
-            <StatisticItem
-              label="Awaiting completion"
-              value={hasCounts ? totals.awaiting_import : 'Not available'}
-              loadingLabel={loadingCounts ? 'Loading counts…' : undefined}
-              to={routes.sources.indexers.torrents.history}
-            />
-          </StatisticGroup>
-          <StatisticGroup
-            title="Import activity"
-            columns={2}
-            footer={
+      <div className="grid gap-4 lg:grid-cols-2">
+        <StatisticGroup
+          title="Catalog"
+          columns={2}
+          footer={
+            totals.imported > 0 ? (
+              <div className="space-y-2">
+                <p className="text-[11px] text-muted-foreground">Local source share</p>
+                <SegmentedBar
+                  size="lg"
+                  tooltipSide="bottom"
+                  label="Imported torrents across local sources"
+                  total={totals.imported}
+                  segments={segments}
+                />
+              </div>
+            ) : undefined
+          }
+        >
+          <StatisticItem
+            label="Imported torrents"
+            value={hasCounts ? totals.imported : 'Not available'}
+            loadingLabel={loadingCounts ? 'Loading counts…' : undefined}
+            to={hasCounts ? filesPath : undefined}
+          />
+          <StatisticItem
+            label="Awaiting completion"
+            value={hasCounts ? totals.awaiting_import : 'Not available'}
+            loadingLabel={loadingCounts ? 'Loading counts…' : undefined}
+            to={routes.sources.indexers.torrents.history}
+          />
+        </StatisticGroup>
+        <StatisticGroup
+          title="Import activity"
+          columns={2}
+          footer={
+            overview.data && (activityTotal > 0 || slots > 0) ? (
               <div className="space-y-4">
                 {activityTotal > 0 && (
                   <SegmentedBar
@@ -166,59 +176,71 @@ export function SourceStatisticsPage() {
                   </div>
                 )}
               </div>
+            ) : undefined
+          }
+        >
+          <StatisticItem
+            label="Running"
+            value={overview.data ? overview.data.source_running : 'Not available'}
+            loadingLabel={overview.isPending ? 'Loading import activity' : undefined}
+            indicator={activityTotal > 0 ? chartColors.info : undefined}
+            dimmed={activeActivity !== null && activeActivity !== 'running'}
+            onHighlight={
+              overview.data && overview.data.source_running > 0
+                ? (active) => setActiveActivity(active ? 'running' : null)
+                : undefined
             }
-          >
-            <StatisticItem
-              label="Running"
-              value={overview.data.source_running}
-              indicator={activityTotal > 0 ? chartColors.info : undefined}
-              dimmed={activeActivity !== null && activeActivity !== 'running'}
-              onHighlight={
-                overview.data.source_running > 0
-                  ? (active) => setActiveActivity(active ? 'running' : null)
-                  : undefined
-              }
-              tooltip={
-                activityTotal > 0 ? (
-                  <TooltipMetric
-                    color={chartColors.info}
-                    label="Running"
-                    value={number(overview.data.source_running)}
-                    share={percentage(overview.data.source_running, activityTotal)}
-                    detail={`of ${number(activityTotal)} active runs`}
-                  />
-                ) : undefined
-              }
-              to={`${routes.sources.indexers.torrents.history}?status=running`}
-            />
-            <StatisticItem
-              label="Queued"
-              value={overview.data.source_queued}
-              indicator={activityTotal > 0 ? chartColors.warning : undefined}
-              dimmed={activeActivity !== null && activeActivity !== 'queued'}
-              onHighlight={
-                overview.data.source_queued > 0
-                  ? (active) => setActiveActivity(active ? 'queued' : null)
-                  : undefined
-              }
-              tooltip={
-                activityTotal > 0 ? (
-                  <TooltipMetric
-                    color={chartColors.warning}
-                    label="Queued"
-                    value={number(overview.data.source_queued)}
-                    share={percentage(overview.data.source_queued, activityTotal)}
-                    detail={`of ${number(activityTotal)} active runs`}
-                  />
-                ) : undefined
-              }
-              to={`${routes.sources.indexers.torrents.history}?status=queued`}
-            />
-          </StatisticGroup>
-        </div>
-      )}
+            tooltip={
+              overview.data && activityTotal > 0 ? (
+                <TooltipMetric
+                  color={chartColors.info}
+                  label="Running"
+                  value={number(overview.data.source_running)}
+                  share={percentage(overview.data.source_running, activityTotal)}
+                  detail={`of ${number(activityTotal)} active runs`}
+                />
+              ) : undefined
+            }
+            to={
+              overview.data
+                ? `${routes.sources.indexers.torrents.history}?status=running`
+                : undefined
+            }
+          />
+          <StatisticItem
+            label="Queued"
+            value={overview.data ? overview.data.source_queued : 'Not available'}
+            loadingLabel={overview.isPending ? 'Loading import activity' : undefined}
+            indicator={activityTotal > 0 ? chartColors.warning : undefined}
+            dimmed={activeActivity !== null && activeActivity !== 'queued'}
+            onHighlight={
+              overview.data && overview.data.source_queued > 0
+                ? (active) => setActiveActivity(active ? 'queued' : null)
+                : undefined
+            }
+            tooltip={
+              overview.data && activityTotal > 0 ? (
+                <TooltipMetric
+                  color={chartColors.warning}
+                  label="Queued"
+                  value={number(overview.data.source_queued)}
+                  share={percentage(overview.data.source_queued, activityTotal)}
+                  detail={`of ${number(activityTotal)} active runs`}
+                />
+              ) : undefined
+            }
+            to={
+              overview.data
+                ? `${routes.sources.indexers.torrents.history}?status=queued`
+                : undefined
+            }
+          />
+        </StatisticGroup>
+      </div>
       {providers.isPending ? (
-        <Loading />
+        <div className="flex py-6 text-muted-foreground">
+          <Spinner label="Loading sources" />
+        </div>
       ) : items.length ? (
         <div className="space-y-3">
           {items.some((source) => (counts.bySource.get(source.id)?.imported ?? 0) > 0) && (
@@ -280,17 +302,6 @@ export function AIOStatisticsPage({
   return section === 'debrid' ? <DebridStatisticsPage /> : <VideoStatisticsPage />
 }
 
-function useCatalogControlsQuery(isActive: (data: Controls | undefined) => boolean) {
-  return useQuery({
-    queryKey: ['aiosource', 'controls'],
-    queryFn: ({ signal }) => api<Controls>('/aiosource/controls', { signal }),
-    refetchInterval: (query) =>
-      query.state.data?.maintenance?.status === 'running' || isActive(query.state.data)
-        ? LIVE_REFRESH_INTERVAL()
-        : COLLECTION_REFRESH_INTERVAL(),
-  })
-}
-
 function nextUpdateText(
   date: ReturnType<typeof useDate>,
   {
@@ -332,27 +343,6 @@ function CatalogActivityBadge({
   )
 }
 
-function CatalogStatisticsShell({
-  error,
-  onRetry,
-  isPending,
-  ready,
-  children,
-}: {
-  error: unknown
-  onRetry: () => void
-  isPending: boolean
-  ready: boolean
-  children: ReactNode
-}) {
-  return (
-    <div className="page">
-      <ErrorNotice error={error} retry={onRetry} />
-      {isPending ? <Loading label="Loading statistics" /> : ready && children}
-    </div>
-  )
-}
-
 function VideoStatisticsPage() {
   const date = useDate()
   const query = useQuery({
@@ -383,6 +373,7 @@ function VideoStatisticsPage() {
     gcTime: 0,
     refetchInterval: running || resetting ? LIVE_REFRESH_INTERVAL() : COLLECTION_REFRESH_INTERVAL(),
   })
+  const scheduleLoading = query.isPending ? 'Loading video schedule' : undefined
   return (
     <div className="page">
       <ErrorNotice error={counts.error} retry={() => void counts.refetch()} />
@@ -407,68 +398,88 @@ function VideoStatisticsPage() {
           to={status ? `${path}/history` : undefined}
         />
       </CatalogBreakdown>
-      {query.isPending && <Loading label="Loading video schedule" />}
-      {status && (
-        <StatisticGroup
-          title="Synchronization & schedule"
-          columns="meta"
-          action={
+      <StatisticGroup
+        title="Synchronization & schedule"
+        columns="meta"
+        action={
+          status ? (
             <CatalogActivityBadge
               historyTo={`${path}/history`}
               resetting={resetting}
               running={running}
               needsAttention={needsAttention}
             />
-          }
-        >
-          <StatisticItem
-            label="Synchronization"
-            value={
-              resetting
+          ) : undefined
+        }
+      >
+        <StatisticItem
+          label="Synchronization"
+          value={
+            status
+              ? resetting
                 ? 'Resetting information'
                 : metadataSyncLabel(status.status, running, automatic, status.recovery_required)
-            }
-            size="sm"
-            to={`${path}/settings`}
-          />
-          <StatisticItem
-            label="Last successful update"
-            value={status.status.last_sync ? date(status.status.last_sync) : 'No completed update'}
-            size="sm"
-            to={`${path}/history`}
-          />
-          <StatisticItem
-            label="Changes applied through"
-            value={
-              status.status.applied_through
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={status ? `${path}/settings` : undefined}
+        />
+        <StatisticItem
+          label="Last successful update"
+          value={
+            status
+              ? status.status.last_sync
+                ? date(status.status.last_sync)
+                : 'No completed update'
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={status ? `${path}/history` : undefined}
+        />
+        <StatisticItem
+          label="Changes applied through"
+          value={
+            status
+              ? status.status.applied_through
                 ? date(status.status.applied_through)
                 : 'Not established'
-            }
-            size="sm"
-            to={`${path}/history`}
-          />
-          <StatisticItem
-            label="Export date"
-            value={
-              status.status.inventory_date
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={status ? `${path}/history` : undefined}
+        />
+        <StatisticItem
+          label="Export date"
+          value={
+            status
+              ? status.status.inventory_date
                 ? date(status.status.inventory_date, 'date')
                 : 'Not established'
-            }
-            size="sm"
-          />
-          <StatisticItem
-            label="Next automatic update"
-            value={nextUpdateText(date, {
-              resetting,
-              running,
-              automatic,
-              nextUpdate: status.next_update,
-            })}
-            size="sm"
-            to={`${path}/settings`}
-          />
-        </StatisticGroup>
-      )}
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+        />
+        <StatisticItem
+          label="Next automatic update"
+          value={
+            status
+              ? nextUpdateText(date, {
+                  resetting,
+                  running,
+                  automatic,
+                  nextUpdate: status.next_update,
+                })
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={status ? `${path}/settings` : undefined}
+        />
+      </StatisticGroup>
     </div>
   )
 }
@@ -520,7 +531,15 @@ function CatalogBreakdown({
 
 function BookStatisticsPage() {
   const date = useDate()
-  const query = useCatalogControlsQuery((data) => Boolean(data?.books?.running))
+  const query = useQuery({
+    queryKey: ['aiosource', 'information', 'books'],
+    gcTime: 0,
+    queryFn: ({ signal }) => api<BookInformation>('/aiosource/information/books', { signal }),
+    refetchInterval: (current) =>
+      current.state.data?.maintenance?.status === 'running' || current.state.data?.books?.running
+        ? LIVE_REFRESH_INTERVAL()
+        : COLLECTION_REFRESH_INTERVAL(),
+  })
   const status = query.data
   const books = status?.books
   const path = routes.metadata.catalogs.books.base
@@ -528,124 +547,153 @@ function BookStatisticsPage() {
   const resetting =
     status?.maintenance?.status === 'running' &&
     (status.maintenance.scope === 'books' || status.maintenance.scope === 'metadata')
-  const automatic = Boolean(status?.config.openlibrary_enabled)
+  const automatic = Boolean(status?.openlibrary_enabled)
   const needsAttention = Boolean(books?.error || books?.needs_export)
+  const scheduleLoading = query.isPending ? 'Loading book schedule' : undefined
   return (
-    <CatalogStatisticsShell
-      error={query.error}
-      onRetry={() => void query.refetch()}
-      isPending={query.isPending}
-      ready={Boolean(status)}
-    >
-      {status && (
-        <>
-          <CatalogBreakdown
-            label="Stored Open Library records"
-            segments={[
-              {
-                id: 'works',
-                label: 'Catalog entries',
-                value: books?.works ?? 0,
-              },
-              {
-                id: 'editions',
-                label: 'Editions',
-                value: books?.editions ?? 0,
-              },
-              {
-                id: 'authors',
-                label: 'Authors',
-                value: books?.authors ?? 0,
-              },
-            ]}
-          >
-            <StatisticItem
-              label="Information pending"
-              value={books?.pending ?? 0}
-              to={`${path}/history`}
+    <div className="page">
+      <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+      <CatalogBreakdown
+        label="Stored Open Library records"
+        loading={query.isPending}
+        segments={
+          books
+            ? [
+                {
+                  id: 'works',
+                  label: 'Catalog entries',
+                  value: books.works,
+                },
+                {
+                  id: 'editions',
+                  label: 'Editions',
+                  value: books.editions,
+                },
+                {
+                  id: 'authors',
+                  label: 'Authors',
+                  value: books.authors,
+                },
+              ]
+            : undefined
+        }
+      >
+        <StatisticItem
+          label="Information pending"
+          value={books?.pending ?? 'Not available'}
+          loadingLabel={query.isPending ? 'Loading pending information' : undefined}
+          to={books ? `${path}/history` : undefined}
+        />
+      </CatalogBreakdown>
+      <StatisticGroup
+        title="Synchronization & schedule"
+        columns="meta"
+        action={
+          books ? (
+            <CatalogActivityBadge
+              historyTo={`${path}/history`}
+              resetting={resetting}
+              running={running}
+              needsAttention={needsAttention}
             />
-          </CatalogBreakdown>
-          <StatisticGroup
-            title="Synchronization & schedule"
-            columns="meta"
-            action={
-              <CatalogActivityBadge
-                historyTo={`${path}/history`}
-                resetting={resetting}
-                running={running}
-                needsAttention={needsAttention}
-              />
-            }
-          >
-            <StatisticItem
-              label="Synchronization"
-              value={
-                resetting
-                  ? 'Resetting information'
-                  : books
-                    ? bookSyncLabel(books, automatic)
-                    : 'Not started'
-              }
-              size="sm"
-              to={`${path}/settings`}
-            />
-            <StatisticItem
-              label="Last successful update"
-              value={books?.last_sync ? date(books.last_sync) : 'No completed update'}
-              size="sm"
-              to={`${path}/history`}
-            />
-            <StatisticItem
-              label="Changes applied through"
-              value={books?.changes_through ? date(books.changes_through) : 'Not established'}
-              size="sm"
-              to={`${path}/history`}
-            />
-            <StatisticItem
-              label="Export date"
-              value={books?.snapshot_at ? date(books.snapshot_at, 'date') : 'Not established'}
-              size="sm"
-            />
-            <StatisticItem
-              label="Next automatic update"
-              value={nextUpdateText(date, {
-                resetting,
-                running,
-                automatic,
-                nextUpdate: books?.next_update,
-              })}
-              size="sm"
-              to={`${path}/settings`}
-            />
-          </StatisticGroup>
-          {books && books.position > 0 && (
-            <Disclosure title="Import details">
-              <dl className="grid gap-4 sm:grid-cols-3">
-                <div>
-                  <dt className="text-sm text-muted-foreground">Records read from exports</dt>
-                  <dd className="mt-1 font-medium tabular-nums">{number(books.position)}</dd>
-                </div>
-                <div>
-                  <dt className="text-sm text-muted-foreground">Excluded by catalog filters</dt>
-                  <dd className="mt-1 font-medium tabular-nums">{number(books.filtered ?? 0)}</dd>
-                </div>
-                <div>
-                  <dt className="text-sm text-muted-foreground">Unreadable records</dt>
-                  <dd className="mt-1 font-medium tabular-nums">{number(books.skipped)}</dd>
-                </div>
-              </dl>
-            </Disclosure>
-          )}
-        </>
+          ) : undefined
+        }
+      >
+        <StatisticItem
+          label="Synchronization"
+          value={
+            books
+              ? resetting
+                ? 'Resetting information'
+                : bookSyncLabel(books, automatic)
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={books ? `${path}/settings` : undefined}
+        />
+        <StatisticItem
+          label="Last successful update"
+          value={
+            books
+              ? books.last_sync
+                ? date(books.last_sync)
+                : 'No completed update'
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={books ? `${path}/history` : undefined}
+        />
+        <StatisticItem
+          label="Changes applied through"
+          value={
+            books
+              ? books.changes_through
+                ? date(books.changes_through)
+                : 'Not established'
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={books ? `${path}/history` : undefined}
+        />
+        <StatisticItem
+          label="Export date"
+          value={
+            books
+              ? books.snapshot_at
+                ? date(books.snapshot_at, 'date')
+                : 'Not established'
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+        />
+        <StatisticItem
+          label="Next automatic update"
+          value={
+            books
+              ? nextUpdateText(date, {
+                  resetting,
+                  running,
+                  automatic,
+                  nextUpdate: books.next_update,
+                })
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={books ? `${path}/settings` : undefined}
+        />
+      </StatisticGroup>
+      {books && books.position > 0 && (
+        <Disclosure title="Import details">
+          <dl className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <dt className="text-sm text-muted-foreground">Records read from exports</dt>
+              <dd className="mt-1 font-medium tabular-nums">{number(books.position)}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-muted-foreground">Excluded by catalog filters</dt>
+              <dd className="mt-1 font-medium tabular-nums">{number(books.filtered ?? 0)}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-muted-foreground">Unreadable records</dt>
+              <dd className="mt-1 font-medium tabular-nums">{number(books.skipped)}</dd>
+            </div>
+          </dl>
+        </Disclosure>
       )}
-    </CatalogStatisticsShell>
+    </div>
   )
 }
 
 function DebridStatisticsPage() {
   const query = useQuery({
-    queryKey: ['aiosource', 'controls'],
-    queryFn: ({ signal }) => api<Controls>('/aiosource/controls', { signal }),
+    queryKey: ['aiosource', 'debrid-controls'],
+    gcTime: 0,
+    queryFn: ({ signal }) => api<DebridControls>('/debrid/controls', { signal }),
     refetchInterval: (current) =>
       current.state.data?.syncing ||
       current.state.data?.matching ||
@@ -655,490 +703,606 @@ function DebridStatisticsPage() {
   })
   const status = query.data
   return (
-    <CatalogStatisticsShell
-      error={query.error}
-      onRetry={() => void query.refetch()}
-      isPending={query.isPending}
-      ready={Boolean(status)}
-    >
-      {status && (
-        <DebridStatistics
-          config={status.config}
-          allDebridCleanup={{
-            pending: status.status.cleanup_pending,
-            failed: status.status.cleanup_failed,
-          }}
-        />
-      )}
-    </CatalogStatisticsShell>
+    <div className="page">
+      <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+      <DebridStatistics
+        config={status?.config}
+        controlsPending={query.isPending}
+        allDebridCleanup={status?.cleanup}
+      />
+    </div>
   )
 }
 
 function GameStatisticsPage() {
   const date = useDate()
-  const query = useCatalogControlsQuery((data) => Boolean(data?.games?.running))
+  const query = useQuery({
+    queryKey: ['aiosource', 'information', 'games'],
+    gcTime: 0,
+    queryFn: ({ signal }) => api<GameInformation>('/aiosource/information/games', { signal }),
+    refetchInterval: (current) =>
+      current.state.data?.maintenance?.status === 'running' || current.state.data?.games?.running
+        ? LIVE_REFRESH_INTERVAL()
+        : COLLECTION_REFRESH_INTERVAL(),
+  })
   const status = query.data
   const games = status?.games
   const resetting =
     status?.maintenance?.status === 'running' &&
     (status.maintenance.scope === 'games' || status.maintenance.scope === 'metadata')
-  const sync = gameSyncLabel(games, resetting)
+  const sync = games ? gameSyncLabel(games, resetting) : 'Not available'
+  const scheduleLoading = query.isPending ? 'Loading game schedule' : undefined
   return (
-    <CatalogStatisticsShell
-      error={query.error}
-      onRetry={() => void query.refetch()}
-      isPending={query.isPending}
-      ready={Boolean(games)}
-    >
-      {games && (
-        <>
-          <CatalogBreakdown
-            label="Game catalog by type"
-            totalLabel="Catalog entries"
-            segments={[
-              {
-                id: 'main',
-                label: 'Main games',
-                value: games.main_games,
-              },
-              { id: 'dlc', label: 'DLC', value: games.dlc },
-              {
-                id: 'expansion',
-                label: 'Expansions',
-                value: games.expansions,
-              },
-              {
-                id: 'other',
-                label: 'Other',
-                value: Math.max(0, games.works - games.main_games - games.dlc - games.expansions),
-                color: chartColors.neutral,
-              },
-            ]}
-          >
-            {games.processed > 0 && (
-              <StatisticItem
-                label="Processed in current update"
-                value={games.processed}
-                tooltip={
-                  games.total > 0 ? (
-                    <TooltipMetric
-                      color={chartColors.accent}
-                      label="Current update progress"
-                      value={`${number(games.processed)} / ${number(games.total)}`}
-                      share={percentage(Math.min(games.processed, games.total), games.total)}
-                    />
-                  ) : undefined
-                }
-                footer={
-                  games.total > 0 ? (
-                    <ProgressMeter
-                      label="Current update progress"
-                      value={games.processed}
-                      total={games.total}
-                      color={chartColors.accent}
-                    />
-                  ) : undefined
-                }
-              />
-            )}
-          </CatalogBreakdown>
-          <StatisticGroup title="Synchronization & schedule" columns="meta">
-            <StatisticItem
-              label="Synchronization"
-              value={sync}
-              size="sm"
-              to={routes.metadata.catalogs.games.settings}
-            />
-            <StatisticItem
-              label="Last successful update"
-              value={games.last_sync ? date(games.last_sync) : 'No completed update'}
-              size="sm"
-              to={routes.metadata.catalogs.games.history}
-            />
-            <StatisticItem
-              label="Changes applied through"
-              value={games.changes_through ? date(games.changes_through) : 'Not established'}
-              size="sm"
-              to={routes.metadata.catalogs.games.history}
-            />
-            <StatisticItem
-              label="Last full reconciliation"
-              value={
-                games.last_reconciliation ? date(games.last_reconciliation) : 'Not established'
-              }
-              size="sm"
-            />
-            <StatisticItem
-              label="Next automatic update"
-              value={nextUpdateText(date, {
-                resetting,
-                running: games.running,
-                automatic: Boolean(status?.config.igdb_enabled),
-                nextUpdate: games.next_update,
-              })}
-              size="sm"
-              to={routes.metadata.catalogs.games.settings}
-            />
-          </StatisticGroup>
-        </>
-      )}
-    </CatalogStatisticsShell>
+    <div className="page">
+      <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+      <CatalogBreakdown
+        label="Game catalog by type"
+        totalLabel="Catalog entries"
+        loading={query.isPending}
+        segments={
+          games
+            ? [
+                {
+                  id: 'main',
+                  label: 'Main games',
+                  value: games.main_games,
+                },
+                { id: 'dlc', label: 'DLC', value: games.dlc },
+                {
+                  id: 'expansion',
+                  label: 'Expansions',
+                  value: games.expansions,
+                },
+                {
+                  id: 'other',
+                  label: 'Other',
+                  value: Math.max(0, games.works - games.main_games - games.dlc - games.expansions),
+                  color: chartColors.neutral,
+                },
+              ]
+            : undefined
+        }
+      >
+        {games && games.processed > 0 && (
+          <StatisticItem
+            label="Processed in current update"
+            value={games.processed}
+            tooltip={
+              games.total > 0 ? (
+                <TooltipMetric
+                  color={chartColors.accent}
+                  label="Current update progress"
+                  value={`${number(games.processed)} / ${number(games.total)}`}
+                  share={percentage(Math.min(games.processed, games.total), games.total)}
+                />
+              ) : undefined
+            }
+            footer={
+              games.total > 0 ? (
+                <ProgressMeter
+                  label="Current update progress"
+                  value={games.processed}
+                  total={games.total}
+                  color={chartColors.accent}
+                />
+              ) : undefined
+            }
+          />
+        )}
+      </CatalogBreakdown>
+      <StatisticGroup title="Synchronization & schedule" columns="meta">
+        <StatisticItem
+          label="Synchronization"
+          value={sync}
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={games ? routes.metadata.catalogs.games.settings : undefined}
+        />
+        <StatisticItem
+          label="Last successful update"
+          value={
+            games
+              ? games.last_sync
+                ? date(games.last_sync)
+                : 'No completed update'
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={games ? routes.metadata.catalogs.games.history : undefined}
+        />
+        <StatisticItem
+          label="Changes applied through"
+          value={
+            games
+              ? games.changes_through
+                ? date(games.changes_through)
+                : 'Not established'
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={games ? routes.metadata.catalogs.games.history : undefined}
+        />
+        <StatisticItem
+          label="Last full reconciliation"
+          value={
+            games
+              ? games.last_reconciliation
+                ? date(games.last_reconciliation)
+                : 'Not established'
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+        />
+        <StatisticItem
+          label="Next automatic update"
+          value={
+            games
+              ? nextUpdateText(date, {
+                  resetting,
+                  running: games.running,
+                  automatic: Boolean(status?.igdb_enabled),
+                  nextUpdate: games.next_update,
+                })
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={games ? routes.metadata.catalogs.games.settings : undefined}
+        />
+      </StatisticGroup>
+    </div>
   )
 }
 
 function SoftwareStatisticsPage() {
   const date = useDate()
-  const query = useCatalogControlsQuery((data) => Boolean(data?.software?.running))
+  const query = useQuery({
+    queryKey: ['aiosource', 'information', 'software'],
+    gcTime: 0,
+    queryFn: ({ signal }) =>
+      api<SoftwareInformationStatus>('/aiosource/information/software', { signal }),
+    refetchInterval: (current) =>
+      current.state.data?.maintenance?.status === 'running' || current.state.data?.software?.running
+        ? LIVE_REFRESH_INTERVAL()
+        : COLLECTION_REFRESH_INTERVAL(),
+  })
   const status = query.data
   const software = status?.software
   const resetting =
     status?.maintenance?.status === 'running' &&
     (status.maintenance.scope === 'software' || status.maintenance.scope === 'metadata')
-  const automatic = Boolean(status?.config.software_enabled)
+  const automatic = Boolean(status?.software_enabled)
   const needsAttention = Boolean(software?.error || software?.needs_full_import)
   const iconsMatched = software ? Math.min(software.icons, software.works) : 0
+  const overviewLoading = query.isPending ? 'Loading software statistics' : undefined
+  const scheduleLoading = query.isPending ? 'Loading software schedule' : undefined
   return (
-    <CatalogStatisticsShell
-      error={query.error}
-      onRetry={() => void query.refetch()}
-      isPending={query.isPending}
-      ready={Boolean(software)}
-    >
+    <div className="page">
+      <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <StatisticGroup title="Catalog overview" columns={2}>
+          <StatisticItem
+            label="Applications"
+            value={software?.works ?? 'Not available'}
+            loadingLabel={overviewLoading}
+          />
+          <StatisticItem
+            label="Software icons"
+            value={software?.icons ?? 'Not available'}
+            loadingLabel={overviewLoading}
+            tooltip={
+              software && software.works > 0 ? (
+                <TooltipMetric
+                  color={chartColors.accent}
+                  label="Icon coverage"
+                  value={number(software.icons)}
+                  share={percentage(iconsMatched, software.works)}
+                  detail={`of ${number(software.works)} applications`}
+                />
+              ) : undefined
+            }
+            footer={
+              software && software.works > 0 ? (
+                <ProgressMeter
+                  label="Software icon coverage"
+                  value={iconsMatched}
+                  total={software.works}
+                  color={chartColors.accent}
+                  detail={`of ${number(software.works)} applications`}
+                />
+              ) : undefined
+            }
+          />
+        </StatisticGroup>
+        <CatalogBreakdown
+          title="Source entries"
+          totalLabel="Total entries"
+          label="Software source entries breakdown"
+          loading={query.isPending}
+          segments={
+            software
+              ? [
+                  {
+                    id: 'nvd',
+                    label: 'NVD CPE entries',
+                    value: software.nvd_entries,
+                    color: softwareSourceColors.nvd,
+                  },
+                  {
+                    id: 'winget',
+                    label: 'WinGet packages',
+                    value: software.winget_entries,
+                    color: softwareSourceColors.winget,
+                  },
+                  {
+                    id: 'homebrew',
+                    label: 'Homebrew Casks',
+                    value: software.homebrew_entries,
+                    color: softwareSourceColors.homebrew,
+                  },
+                ]
+              : undefined
+          }
+        />
+      </div>
+      <StatisticGroup
+        title="Synchronization & schedule"
+        columns="meta"
+        action={
+          software ? (
+            <CatalogActivityBadge
+              historyTo={routes.metadata.catalogs.software.history}
+              resetting={resetting}
+              running={software.running}
+              needsAttention={needsAttention}
+            />
+          ) : undefined
+        }
+      >
+        <StatisticItem
+          label="Synchronization"
+          value={
+            software
+              ? resetting
+                ? 'Resetting information'
+                : softwareSyncLabel(software, automatic)
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={software ? routes.metadata.catalogs.software.settings : undefined}
+        />
+        <StatisticItem
+          label="NVD update mode"
+          value={
+            software
+              ? software.nvd_key_configured
+                ? 'Incremental API (API key)'
+                : 'Incremental API (public rate)'
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={software ? routes.metadata.catalogs.software.settings : undefined}
+        />
+        <StatisticItem
+          label="Last successful update"
+          value={
+            software
+              ? software.last_sync
+                ? date(software.last_sync)
+                : 'No completed update'
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={software ? routes.metadata.catalogs.software.history : undefined}
+        />
+        <StatisticItem
+          label="NVD changes applied through"
+          value={
+            software
+              ? software.nvd_changes_through
+                ? date(software.nvd_changes_through)
+                : 'Not established'
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={software ? routes.metadata.catalogs.software.history : undefined}
+        />
+        <StatisticItem
+          label="NVD snapshot date"
+          value={
+            software
+              ? software.nvd_snapshot_at
+                ? date(software.nvd_snapshot_at, 'date')
+                : 'Not established'
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+        />
+        <StatisticItem
+          label="Next automatic update"
+          value={
+            software
+              ? nextUpdateText(date, {
+                  resetting,
+                  running: software.running,
+                  automatic,
+                  nextUpdate: software.next_update,
+                })
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={software ? routes.metadata.catalogs.software.settings : undefined}
+        />
+      </StatisticGroup>
       {software && (
-        <>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <StatisticGroup title="Catalog overview" columns={2}>
-              <StatisticItem label="Applications" value={software.works} />
-              <StatisticItem
-                label="Software icons"
-                value={software.icons}
-                tooltip={
-                  software.works > 0 ? (
-                    <TooltipMetric
-                      color={chartColors.accent}
-                      label="Icon coverage"
-                      value={number(software.icons)}
-                      share={percentage(iconsMatched, software.works)}
-                      detail={`of ${number(software.works)} applications`}
-                    />
-                  ) : undefined
-                }
-                footer={
-                  software.works > 0 ? (
-                    <ProgressMeter
-                      label="Software icon coverage"
-                      value={iconsMatched}
-                      total={software.works}
-                      color={chartColors.accent}
-                      detail={`of ${number(software.works)} applications`}
-                    />
-                  ) : undefined
-                }
-              />
-            </StatisticGroup>
-            <CatalogBreakdown
-              title="Source entries"
-              totalLabel="Total entries"
-              label="Software source entries breakdown"
+        <Disclosure title="Import details" lazy>
+          <dl>
+            <div>
+              <dt className="text-sm text-muted-foreground">Total icons indexed</dt>
+              <dd className="mt-1 font-medium tabular-nums">{number(software.icons_indexed)}</dd>
+            </div>
+          </dl>
+          {software.icons_indexed > 0 && (
+            <SegmentedBar
+              size="lg"
+              label="Indexed icons by source"
+              total={software.icons_indexed}
               segments={[
                 {
-                  id: 'nvd',
-                  label: 'NVD CPE entries',
-                  value: software.nvd_entries,
-                  color: softwareSourceColors.nvd,
-                },
-                {
                   id: 'winget',
-                  label: 'WinGet packages',
-                  value: software.winget_entries,
+                  label: 'WinGet',
+                  value: software.winget_icons_indexed,
                   color: softwareSourceColors.winget,
+                  detail: `of ${number(software.icons_indexed)} indexed icons`,
                 },
                 {
-                  id: 'homebrew',
-                  label: 'Homebrew Casks',
-                  value: software.homebrew_entries,
-                  color: softwareSourceColors.homebrew,
+                  id: 'caskflow',
+                  label: 'CaskFlow',
+                  value: software.caskflow_icons_indexed,
+                  color: softwareSourceColors.caskflow,
+                  detail: `of ${number(software.icons_indexed)} indexed icons`,
                 },
               ]}
             />
-          </div>
-          <StatisticGroup
-            title="Synchronization & schedule"
-            columns="meta"
-            action={
-              <CatalogActivityBadge
-                historyTo={routes.metadata.catalogs.software.history}
-                resetting={resetting}
-                running={software.running}
-                needsAttention={needsAttention}
-              />
-            }
-          >
-            <StatisticItem
-              label="Synchronization"
-              value={resetting ? 'Resetting information' : softwareSyncLabel(software, automatic)}
-              size="sm"
-              to={routes.metadata.catalogs.software.settings}
-            />
-            <StatisticItem
-              label="NVD update mode"
-              value={
-                software.nvd_key_configured
-                  ? 'Incremental API (API key)'
-                  : 'Incremental API (public rate)'
-              }
-              size="sm"
-              to={routes.metadata.catalogs.software.settings}
-            />
-            <StatisticItem
-              label="Last successful update"
-              value={software.last_sync ? date(software.last_sync) : 'No completed update'}
-              size="sm"
-              to={routes.metadata.catalogs.software.history}
-            />
-            <StatisticItem
-              label="NVD changes applied through"
-              value={
-                software.nvd_changes_through
-                  ? date(software.nvd_changes_through)
-                  : 'Not established'
-              }
-              size="sm"
-              to={routes.metadata.catalogs.software.history}
-            />
-            <StatisticItem
-              label="NVD snapshot date"
-              value={
-                software.nvd_snapshot_at
-                  ? date(software.nvd_snapshot_at, 'date')
-                  : 'Not established'
-              }
-              size="sm"
-            />
-            <StatisticItem
-              label="Next automatic update"
-              value={nextUpdateText(date, {
-                resetting,
-                running: software.running,
-                automatic,
-                nextUpdate: software.next_update,
-              })}
-              size="sm"
-              to={routes.metadata.catalogs.software.settings}
-            />
-          </StatisticGroup>
-          <Disclosure title="Import details" lazy>
-            <dl>
-              <div>
-                <dt className="text-sm text-muted-foreground">Total icons indexed</dt>
-                <dd className="mt-1 font-medium tabular-nums">{number(software.icons_indexed)}</dd>
-              </div>
-            </dl>
-            {software.icons_indexed > 0 && (
-              <SegmentedBar
-                size="lg"
-                label="Indexed icons by source"
-                total={software.icons_indexed}
-                segments={[
-                  {
-                    id: 'winget',
-                    label: 'WinGet',
-                    value: software.winget_icons_indexed,
-                    color: softwareSourceColors.winget,
-                    detail: `of ${number(software.icons_indexed)} indexed icons`,
-                  },
-                  {
-                    id: 'caskflow',
-                    label: 'CaskFlow',
-                    value: software.caskflow_icons_indexed,
-                    color: softwareSourceColors.caskflow,
-                    detail: `of ${number(software.icons_indexed)} indexed icons`,
-                  },
-                ]}
-              />
-            )}
-            <dl className="grid gap-4 sm:grid-cols-3">
-              <div>
-                <dt className="text-sm text-muted-foreground">Rows processed</dt>
-                <dd className="mt-1 font-medium tabular-nums">{number(software.position)}</dd>
-              </div>
-              <div>
-                <dt className="text-sm text-muted-foreground">Excluded by catalog filters</dt>
-                <dd className="mt-1 font-medium tabular-nums">{number(software.filtered)}</dd>
-              </div>
-              <div>
-                <dt className="text-sm text-muted-foreground">Skipped records</dt>
-                <dd className="mt-1 font-medium tabular-nums">{number(software.skipped)}</dd>
-              </div>
-            </dl>
-          </Disclosure>
-        </>
+          )}
+          <dl className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <dt className="text-sm text-muted-foreground">Rows processed</dt>
+              <dd className="mt-1 font-medium tabular-nums">{number(software.position)}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-muted-foreground">Excluded by catalog filters</dt>
+              <dd className="mt-1 font-medium tabular-nums">{number(software.filtered)}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-muted-foreground">Skipped records</dt>
+              <dd className="mt-1 font-medium tabular-nums">{number(software.skipped)}</dd>
+            </div>
+          </dl>
+        </Disclosure>
       )}
-    </CatalogStatisticsShell>
+    </div>
   )
 }
 
 function MusicStatisticsPage() {
   const date = useDate()
-  const query = useCatalogControlsQuery((data) => Boolean(data?.music?.running))
+  const query = useQuery({
+    queryKey: ['aiosource', 'information', 'music'],
+    gcTime: 0,
+    queryFn: ({ signal }) =>
+      api<MusicInformationStatus>('/aiosource/information/music', { signal }),
+    refetchInterval: (current) =>
+      current.state.data?.maintenance?.status === 'running' || current.state.data?.music?.running
+        ? LIVE_REFRESH_INTERVAL()
+        : COLLECTION_REFRESH_INTERVAL(),
+  })
   const status = query.data
   const music = status?.music
   const resetting =
     status?.maintenance?.status === 'running' &&
     (status.maintenance.scope === 'music' || status.maintenance.scope === 'metadata')
-  const automatic = Boolean(status?.config.musicbrainz_enabled)
+  const automatic = Boolean(status?.musicbrainz_enabled)
   const needsAttention = Boolean(music?.error || music?.needs_export || music?.schema_unsupported)
   const coversMatched = music ? Math.min(music.covers, music.works) : 0
+  const scheduleLoading = query.isPending ? 'Loading music schedule' : undefined
   return (
-    <CatalogStatisticsShell
-      error={query.error}
-      onRetry={() => void query.refetch()}
-      isPending={query.isPending}
-      ready={Boolean(music)}
-    >
-      {music && (
-        <>
-          <CatalogBreakdown
-            label="Stored MusicBrainz records"
-            segments={[
-              {
-                id: 'works',
-                label: 'Release groups',
-                value: music.works,
-              },
-              {
-                id: 'releases',
-                label: 'Releases',
-                value: music.releases,
-              },
-              {
-                id: 'artists',
-                label: 'Artists',
-                value: music.artists,
-              },
-              {
-                id: 'labels',
-                label: 'Labels',
-                value: music.labels,
-              },
-            ]}
-          >
-            <StatisticItem
-              label="Cover Art Archive covers"
-              value={music.covers}
-              tooltip={
-                music.works > 0 ? (
-                  <TooltipMetric
-                    color={chartColors.accent}
-                    label="Cover art coverage"
-                    value={number(music.covers)}
-                    share={percentage(coversMatched, music.works)}
-                    detail={`of ${number(music.works)} release groups`}
-                  />
-                ) : undefined
-              }
-              footer={
-                music.works > 0 ? (
-                  <ProgressMeter
-                    label="Cover art coverage"
-                    value={coversMatched}
-                    total={music.works}
-                    color={chartColors.accent}
-                    detail={`of ${number(music.works)} release groups`}
-                  />
-                ) : undefined
-              }
-            />
-          </CatalogBreakdown>
-          <StatisticGroup
-            title="Synchronization & schedule"
-            columns="meta"
-            action={
-              <CatalogActivityBadge
-                historyTo={routes.metadata.catalogs.music.history}
-                resetting={resetting}
-                running={music.running}
-                needsAttention={needsAttention}
+    <div className="page">
+      <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+      <CatalogBreakdown
+        label="Stored MusicBrainz records"
+        loading={query.isPending}
+        segments={
+          music
+            ? [
+                {
+                  id: 'works',
+                  label: 'Release groups',
+                  value: music.works,
+                },
+                {
+                  id: 'releases',
+                  label: 'Releases',
+                  value: music.releases,
+                },
+                {
+                  id: 'artists',
+                  label: 'Artists',
+                  value: music.artists,
+                },
+                {
+                  id: 'labels',
+                  label: 'Labels',
+                  value: music.labels,
+                },
+              ]
+            : undefined
+        }
+      >
+        <StatisticItem
+          label="Cover Art Archive covers"
+          value={music?.covers ?? 'Not available'}
+          loadingLabel={query.isPending ? 'Loading cover art coverage' : undefined}
+          tooltip={
+            music && music.works > 0 ? (
+              <TooltipMetric
+                color={chartColors.accent}
+                label="Cover art coverage"
+                value={number(music.covers)}
+                share={percentage(coversMatched, music.works)}
+                detail={`of ${number(music.works)} release groups`}
               />
-            }
-          >
-            <StatisticItem
-              label="Synchronization"
-              value={resetting ? 'Resetting information' : musicSyncLabel(music, automatic)}
-              size="sm"
-              to={routes.metadata.catalogs.music.settings}
+            ) : undefined
+          }
+          footer={
+            music && music.works > 0 ? (
+              <ProgressMeter
+                label="Cover art coverage"
+                value={coversMatched}
+                total={music.works}
+                color={chartColors.accent}
+                detail={`of ${number(music.works)} release groups`}
+              />
+            ) : undefined
+          }
+        />
+      </CatalogBreakdown>
+      <StatisticGroup
+        title="Synchronization & schedule"
+        columns="meta"
+        action={
+          music ? (
+            <CatalogActivityBadge
+              historyTo={routes.metadata.catalogs.music.history}
+              resetting={resetting}
+              running={music.running}
+              needsAttention={needsAttention}
             />
-            <StatisticItem
-              label="Update feed"
-              value={
-                music.live_enabled
-                  ? music.replication_sequence > 0
-                    ? `Live Data Feed (#${number(music.replication_sequence)})`
-                    : 'Live Data Feed (waiting for dump)'
-                  : 'Full exports (CC0)'
-              }
-              size="sm"
-              to={routes.metadata.catalogs.music.settings}
-            />
-            <StatisticItem
-              label="Last successful update"
-              value={music.last_sync ? date(music.last_sync) : 'No completed update'}
-              size="sm"
-              to={routes.metadata.catalogs.music.history}
-            />
-            <StatisticItem
-              label="Changes applied through"
-              value={music.changes_through ? date(music.changes_through) : 'Not established'}
-              size="sm"
-              to={routes.metadata.catalogs.music.history}
-            />
-            <StatisticItem
-              label="Export date"
-              value={music.snapshot_at ? date(music.snapshot_at, 'date') : 'Not established'}
-              size="sm"
-            />
-            <StatisticItem
-              label="Next automatic update"
-              value={nextUpdateText(date, {
-                resetting,
-                running: music.running,
-                automatic,
-                nextUpdate: music.next_update,
-              })}
-              size="sm"
-              to={routes.metadata.catalogs.music.settings}
-            />
-          </StatisticGroup>
-          <Disclosure title="Import details">
-            <dl className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <dt className="text-sm text-muted-foreground">Export snapshot</dt>
-                <dd className="mt-1 font-medium mono">{music.snapshot || 'Not established'}</dd>
-              </div>
-              <div>
-                <dt className="text-sm text-muted-foreground">MusicBrainz schema</dt>
-                <dd className="mt-1 font-medium tabular-nums">
-                  {music.schema_sequence > 0 ? `#${music.schema_sequence}` : 'Not established'}
-                </dd>
-              </div>
-            </dl>
-            <dl className="grid gap-4 sm:grid-cols-3">
-              <div>
-                <dt className="text-sm text-muted-foreground">Rows read from exports</dt>
-                <dd className="mt-1 font-medium tabular-nums">{number(music.position)}</dd>
-              </div>
-              <div>
-                <dt className="text-sm text-muted-foreground">Excluded by catalog filters</dt>
-                <dd className="mt-1 font-medium tabular-nums">{number(music.filtered)}</dd>
-              </div>
-              <div>
-                <dt className="text-sm text-muted-foreground">Unreadable records</dt>
-                <dd className="mt-1 font-medium tabular-nums">{number(music.skipped)}</dd>
-              </div>
-            </dl>
-          </Disclosure>
-        </>
+          ) : undefined
+        }
+      >
+        <StatisticItem
+          label="Synchronization"
+          value={
+            music
+              ? resetting
+                ? 'Resetting information'
+                : musicSyncLabel(music, automatic)
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={music ? routes.metadata.catalogs.music.settings : undefined}
+        />
+        <StatisticItem
+          label="Update feed"
+          value={
+            music
+              ? music.live_enabled
+                ? music.replication_sequence > 0
+                  ? `Live Data Feed (#${number(music.replication_sequence)})`
+                  : 'Live Data Feed (waiting for dump)'
+                : 'Full exports (CC0)'
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={music ? routes.metadata.catalogs.music.settings : undefined}
+        />
+        <StatisticItem
+          label="Last successful update"
+          value={
+            music
+              ? music.last_sync
+                ? date(music.last_sync)
+                : 'No completed update'
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={music ? routes.metadata.catalogs.music.history : undefined}
+        />
+        <StatisticItem
+          label="Changes applied through"
+          value={
+            music
+              ? music.changes_through
+                ? date(music.changes_through)
+                : 'Not established'
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={music ? routes.metadata.catalogs.music.history : undefined}
+        />
+        <StatisticItem
+          label="Export date"
+          value={
+            music
+              ? music.snapshot_at
+                ? date(music.snapshot_at, 'date')
+                : 'Not established'
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+        />
+        <StatisticItem
+          label="Next automatic update"
+          value={
+            music
+              ? nextUpdateText(date, {
+                  resetting,
+                  running: music.running,
+                  automatic,
+                  nextUpdate: music.next_update,
+                })
+              : 'Not available'
+          }
+          loadingLabel={scheduleLoading}
+          size="sm"
+          to={music ? routes.metadata.catalogs.music.settings : undefined}
+        />
+      </StatisticGroup>
+      {music && (
+        <Disclosure title="Import details">
+          <dl className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <dt className="text-sm text-muted-foreground">Export snapshot</dt>
+              <dd className="mt-1 font-medium mono">{music.snapshot || 'Not established'}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-muted-foreground">MusicBrainz schema</dt>
+              <dd className="mt-1 font-medium tabular-nums">
+                {music.schema_sequence > 0 ? `#${music.schema_sequence}` : 'Not established'}
+              </dd>
+            </div>
+          </dl>
+          <dl className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <dt className="text-sm text-muted-foreground">Rows read from exports</dt>
+              <dd className="mt-1 font-medium tabular-nums">{number(music.position)}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-muted-foreground">Excluded by catalog filters</dt>
+              <dd className="mt-1 font-medium tabular-nums">{number(music.filtered)}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-muted-foreground">Unreadable records</dt>
+              <dd className="mt-1 font-medium tabular-nums">{number(music.skipped)}</dd>
+            </div>
+          </dl>
+        </Disclosure>
       )}
-    </CatalogStatisticsShell>
+    </div>
   )
 }

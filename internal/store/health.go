@@ -37,7 +37,7 @@ WHEN n.nspname='aiosources' AND c.relname IN ('activity_logs','operation_runs','
 WHEN n.nspname='aiosources' AND (c.relname IN ('aio_public_access','secrets','security_settings','security_attempts','trusted_users','trusted_sessions') OR c.relname LIKE 'admin_%') THEN 'access'
 ELSE 'other' END AS category,
 CASE
- WHEN c.relname IN ('torrents','torrent_episode_keys') THEN 'published'
+ WHEN c.relname IN ('torrents','source_torrent_counts','torrent_episode_keys') THEN 'published'
  WHEN c.relname='staged_torrents' OR c.relname LIKE 'run\_%' ESCAPE '\' THEN 'imports'
  WHEN c.relname IN ('raw_records','pages','events','torrent_history','torrent_history_baselines','torrent_history_metadata') THEN 'source-history'
  WHEN c.relname IN (`+catalogInformationRelations+`) THEN 'information'

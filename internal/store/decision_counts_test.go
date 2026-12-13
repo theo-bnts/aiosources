@@ -402,3 +402,267 @@ func TestStatisticsIndependentReadsAndCancellation(t *testing.T) {
 		t.Fatal("abandoned scan still waiting for the lock")
 	}
 }
+
+func TestDecisionEpochSurvivesUnrelatedWritesAndInvalidatesOnRelevantChanges(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	if err := db.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "910", Titles: []string{"Epoch Film"}}, []string{"epoch film"}); err != nil {
+		t.Fatal(err)
+	}
+	publishSharingRow(t, ctx, db, "alpha", "m1", `{"title":"Epoch Film"}`, nil)
+	if _, err := db.pool.Exec(ctx, `
+INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason)
+ SELECT provider_id,source_id,fields_fingerprint,(SELECT id FROM aiosources.aio_works WHERE tmdb_id='910'),1,'matched','fixture'
+ FROM aiosources.torrents WHERE provider_id='alpha';
+DELETE FROM aiosources.aio_match_queue WHERE provider_id='alpha';`); err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := db.computeDecisionCounts(ctx)
+	if err != nil || snap.totals.matched != 1 || snap.snapshot == "" {
+		t.Fatalf("initial computeDecisionCounts: %+v, %v", snap, err)
+	}
+	snap.computeDuration = decisionCountsCacheThreshold
+	db.decisionMu.Lock()
+	db.decisionCache = &snap
+	db.decisionMu.Unlock()
+
+	// Unrelated writes (aio_state, settings, inserting a new work,
+	// non-fingerprint torrent timestamp update) must NOT invalidate the decision epoch cache.
+	if _, err := db.pool.Exec(ctx, `
+UPDATE aiosources.aio_state SET last_sync=now();
+INSERT INTO aiosources.aio_works(media_type,tmdb_id,years) VALUES('movie','911',ARRAY[2025]);
+UPDATE aiosources.torrents SET last_seen_at=now() WHERE provider_id='alpha' AND source_id='m1';
+UPDATE aiosources.aio_works SET updated_at=now() WHERE tmdb_id='910';`); err != nil {
+		t.Fatal(err)
+	}
+	if cached, ok := db.cachedDecisionCounts(ctx, db.pool); !ok || cached.totals.matched != 1 {
+		t.Fatalf("unrelated writes invalidated decision cache: ok=%v %+v", ok, cached)
+	}
+
+	// Updating work revision or media type, queue insertion, match status change, or
+	// torrent fingerprint change MUST advance the epoch and miss immediately.
+	if _, err := db.pool.Exec(ctx, `UPDATE aiosources.aio_works SET revision=revision+1 WHERE tmdb_id='910'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := db.cachedDecisionCounts(ctx, db.pool); ok {
+		t.Fatal("work revision change kept stale decision cache")
+	}
+	if status, err := db.AIOStatus(ctx); err != nil || status.Matched != 0 || status.MatchingPending != 1 {
+		t.Fatalf("stale work revision not pending after cache miss: %+v, %v", status, err)
+	}
+}
+
+func TestParallelDecisionCountSlicingMatchesSerialAndSupportsCancellation(t *testing.T) {
+	prevMin := decisionCountsParallelMinRows
+	decisionCountsParallelMinRows = 50
+	defer func() { decisionCountsParallelMinRows = prevMin }()
+
+	ctx, db := sharingDatabase(t)
+	if _, err := db.pool.Exec(ctx, `
+INSERT INTO aiosources.aio_works(media_type,tmdb_id,openlibrary_id,igdb_id,software_key,musicbrainz_id,years) VALUES
+ ('movie','1001','','','','','{2024}'),
+ ('tv','1002','','','','','{2024}'),
+ ('book',NULL,'OL1003W','','','','{2023}'),
+ ('game',NULL,'','1004','','','{2022}'),
+ ('software',NULL,'','','brew:app','','{}'),
+ ('music',NULL,'','','','12345678-1234-1234-1234-123456789012','{2021}');
+INSERT INTO aiosources.torrents(provider_id,source_id,fields)
+SELECT
+ (ARRAY['alpha','beta','gamma','delta'])[1 + (n % 4)],
+ 'row-'||lpad(n::text, 4, '0'),
+ jsonb_build_object('title','Release '||n)
+FROM generate_series(1, 320) n;
+INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason)
+SELECT
+ t.provider_id,
+ t.source_id,
+ CASE WHEN right(t.source_id,1)='9' THEN 'stale-fp' ELSE t.fields_fingerprint END,
+ CASE
+  WHEN right(t.source_id,1) IN ('0','1','2','3','4','5') THEN w.id
+  ELSE NULL
+ END,
+ CASE
+  WHEN right(t.source_id,1) = '5' THEN 999
+  WHEN right(t.source_id,1) IN ('0','1','2','3','4') THEN w.revision
+  ELSE 0
+ END,
+ CASE
+  WHEN right(t.source_id,1) IN ('0','1','2','3','4','5') THEN 'matched'
+  WHEN right(t.source_id,1) IN ('6','7') THEN 'ambiguous'
+  ELSE 'unmatched'
+ END,
+ 'fixture'
+FROM aiosources.torrents t
+LEFT JOIN LATERAL (
+ SELECT id, revision FROM aiosources.aio_works ORDER BY id OFFSET (ascii(right(t.source_id,1)) % 6) LIMIT 1
+) w ON true;
+DELETE FROM aiosources.aio_match_queue WHERE right(source_id,1) <> '8';`); err != nil {
+		t.Fatal(err)
+	}
+
+	parallelSnap, err := db.computeDecisionCounts(ctx)
+	if err != nil {
+		t.Fatalf("parallel computeDecisionCounts: %v", err)
+	}
+	decisionCountsParallelMinRows = 1 << 60
+	serialSnap, err := db.computeDecisionCounts(ctx)
+	if err != nil {
+		t.Fatalf("serial computeDecisionCounts: %v", err)
+	}
+	if parallelSnap.totals != serialSnap.totals || parallelSnap.matchedByType != serialSnap.matchedByType || parallelSnap.snapshot != serialSnap.snapshot {
+		t.Fatalf("parallel vs serial mismatch:\nparallel=%+v\nserial=%+v", parallelSnap, serialSnap)
+	}
+	for id, want := range serialSnap.byProvider {
+		if got := parallelSnap.byProvider[id]; got != want {
+			t.Fatalf("provider %s mismatch: got %+v want %+v", id, got, want)
+		}
+	}
+	if parallelSnap.totals.total != 320 || parallelSnap.matchedByType.Videos == 0 || parallelSnap.matchedByType.Books == 0 {
+		t.Fatalf("unexpected seeded fixture totals: %+v", parallelSnap)
+	}
+
+	// Verify beginRepeatableDecisionTx forces generic plans so an upper bound inside
+	// the lexicographically smallest provider does not collapse row estimates, and
+	// verify splitting inside the first provider matches the serial counts exactly.
+	tx, err := beginRepeatableDecisionTx(ctx, db.pool, "", "verify generic plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rollback(tx)
+	var planCacheMode string
+	if err := tx.QueryRow(ctx, `SHOW plan_cache_mode`).Scan(&planCacheMode); err != nil {
+		t.Fatal(err)
+	}
+	if planCacheMode != "force_generic_plan" {
+		t.Fatalf("plan_cache_mode = %q, want force_generic_plan", planCacheMode)
+	}
+	bound := decisionKeyBound{providerID: "alpha", sourceID: "row-0160"}
+	splitSnap := newDecisionCountsSnapshot()
+	for _, pair := range [][2]*decisionKeyBound{{nil, &bound}, {&bound, nil}} {
+		sql, args := decisionSliceQuery(pair[0], pair[1])
+		part, err := scanDecisionRows(ctx, tx, sql, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		splitSnap.merge(part)
+	}
+	if splitSnap.totals != serialSnap.totals || splitSnap.matchedByType != serialSnap.matchedByType {
+		t.Fatalf("first-provider split mismatch:\nsplit=%+v\nserial=%+v", splitSnap, serialSnap)
+	}
+	for id, want := range serialSnap.byProvider {
+		if got := splitSnap.byProvider[id]; got != want {
+			t.Fatalf("first-provider split %s mismatch: got %+v want %+v", id, got, want)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify parallel slice cancellation when aio_matches is locked.
+	decisionCountsParallelMinRows = 50
+	lock, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rollback(lock)
+	if _, err := lock.Exec(ctx, `LOCK TABLE aiosources.aio_matches IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	cctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	if _, err := db.computeDecisionCounts(cctx); err == nil {
+		t.Fatal("expected blocked parallel slice read to cancel/timeout")
+	}
+}
+
+func TestSingleTableStatCountersStayExactUnderConcurrentMutations(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for worker := range 4 {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			p := w + 1
+			steps := []struct {
+				sql  string
+				args []any
+			}{
+				{`INSERT INTO aiosources.aio_works(media_type,tmdb_id,openlibrary_id,years)
+SELECT CASE WHEN n%3=0 THEN 'movie' WHEN n%3=1 THEN 'tv' ELSE 'book' END,
+ CASE WHEN n%3<>2 THEN (($1*100)+n)::text ELSE NULL END,
+ CASE WHEN n%3=2 THEN 'OL'||(($1*100)+n)||'W' ELSE '' END,
+ ARRAY[2024]
+FROM generate_series(1,30) n`, []any{p}},
+				{`UPDATE aiosources.aio_works SET media_type='movie',tmdb_id=(9000+id)::text,openlibrary_id='' WHERE openlibrary_id='OL'||(($1*100)+2)||'W'`, []any{p}},
+				{`DELETE FROM aiosources.aio_works WHERE tmdb_id=(($1*100)+3)::text`, []any{p}},
+				{`INSERT INTO aiosources.torrents(provider_id,source_id,fields)
+SELECT 'src-'||$1::int, 't-'||n, '{"title":"Torrent"}' FROM generate_series(1,25) n
+ON CONFLICT(provider_id,source_id) DO UPDATE SET fields='{"title":"Torrent v2"}'`, []any{p}},
+				{`DELETE FROM aiosources.torrents WHERE provider_id='src-'||$1::int AND source_id IN ('t-1','t-2')`, []any{p}},
+				{`INSERT INTO aiosources.ol_change_jobs(id,revision,changed_at)
+SELECT 'OLJ'||(($1*100)+n)||'W', n, now() FROM generate_series(1,12) n`, []any{p}},
+				{`DELETE FROM aiosources.ol_change_jobs WHERE id IN ('OLJ'||(($1*100)+1)||'W','OLJ'||(($1*100)+2)||'W')`, []any{p}},
+				{`INSERT INTO aiosources.aio_release_groups(scope,scope_key,match_rule,match_key,confidence,member_count,provider_count,enriched_count)
+VALUES ('hash','hk-'||$1::int,'exact_info_hash','mk-'||$1::int,'exact',2,2,1)`, []any{p}},
+				{`UPDATE aiosources.aio_release_groups SET member_count=3,enriched_count=2 WHERE match_key='mk-'||$1::int`, []any{p}},
+				{`INSERT INTO aiosources.aio_release_correspondence_queue(scope,scope_key) VALUES('hash','qk-'||$1::int)`, []any{p}},
+			}
+			for _, step := range steps {
+				if _, err := db.pool.Exec(ctx, step.sql, step.args...); err != nil {
+					errs <- err
+					return
+				}
+			}
+		}(worker)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+
+	var countWorks, countVideos, countVideoMovies, countJobs, countGroups, countMembers, countEnriched, countQueue int64
+	if err := db.pool.QueryRow(ctx, `SELECT
+ (SELECT count(*) FROM aiosources.aio_works),
+ (SELECT count(*) FROM aiosources.aio_works WHERE media_type IN ('movie','tv')),
+ (SELECT count(*) FROM aiosources.aio_works WHERE media_type='movie'),
+ (SELECT count(*) FROM aiosources.ol_change_jobs),
+ (SELECT count(*) FROM aiosources.aio_release_groups),
+ (SELECT COALESCE(sum(member_count),0) FROM aiosources.aio_release_groups),
+ (SELECT COALESCE(sum(enriched_count),0) FROM aiosources.aio_release_groups),
+ (SELECT count(*) FROM aiosources.aio_release_correspondence_queue)`).Scan(
+		&countWorks, &countVideos, &countVideoMovies, &countJobs, &countGroups, &countMembers, &countEnriched, &countQueue); err != nil {
+		t.Fatal(err)
+	}
+	vc, err := db.VideoCounts(ctx)
+	if err != nil || vc.VideoWorks != countVideos || vc.VideoMovies != countVideoMovies {
+		t.Fatalf("VideoCounts=%+v want works=%d movies=%d err=%v", vc, countVideos, countVideoMovies, err)
+	}
+	info, err := db.AIOInformationStatus(ctx)
+	if err != nil || info.VideoWorks != countVideos || info.VideoMovies != countVideoMovies {
+		t.Fatalf("AIOInformationStatus=%+v want works=%d movies=%d err=%v", info, countVideos, countVideoMovies, err)
+	}
+	books, err := db.OpenLibraryStatus(ctx)
+	if err != nil || books.Pending != countJobs {
+		t.Fatalf("OpenLibraryStatus.Pending=%d want %d err=%v", books.Pending, countJobs, err)
+	}
+	summary, err := db.IdentificationSummary(ctx)
+	if err != nil || summary.CorrespondenceGroups != countGroups || summary.CorrespondenceMembers != countMembers || summary.CorrespondenceEnriched != countEnriched || summary.CorrespondencesPending != countQueue {
+		t.Fatalf("IdentificationSummary=%+v want (%d,%d,%d,%d) err=%v", summary, countGroups, countMembers, countEnriched, countQueue, err)
+	}
+	files, totalFiles, err := db.FileCounts(ctx)
+	if err != nil || totalFiles != 92 || len(files) != 4 {
+		t.Fatalf("FileCounts=%v total=%d err=%v", files, totalFiles, err)
+	}
+
+	// ON DELETE CASCADE from aio_works into aio_release_groups also updates correspondence counts.
+	if _, err := db.pool.Exec(ctx, `UPDATE aiosources.aio_release_groups SET work_id=(SELECT id FROM aiosources.aio_works WHERE media_type='movie' LIMIT 1);
+DELETE FROM aiosources.aio_works WHERE media_type='movie'`); err != nil {
+		t.Fatal(err)
+	}
+	summary, err = db.IdentificationSummary(ctx)
+	if err != nil || summary.CorrespondenceGroups != 0 || summary.CorrespondenceMembers != 0 || summary.CorrespondenceEnriched != 0 {
+		t.Fatalf("ON DELETE CASCADE left stale correspondence counts: %+v, %v", summary, err)
+	}
+}

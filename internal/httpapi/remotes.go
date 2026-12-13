@@ -52,6 +52,10 @@ func (s *server) listRemotes(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
+	if len(ids) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{"items": items})
+		return
+	}
 	clocks, err := s.options.Jobs.CatalogSynchronizations(r.Context())
 	if err != nil {
 		respondError(w, err)

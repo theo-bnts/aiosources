@@ -1,12 +1,15 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/theo-bnts/aiosources/internal/connectors"
 	"github.com/theo-bnts/aiosources/internal/jobs"
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -106,5 +109,49 @@ func TestRemoteSummaryUsesCurrentDefinitionsAndEndpointBoundCheckpoint(t *testin
 	items = list()
 	if len(items) != 1 || items[0].Name != "Edited remote" || items[0].URL != updated.Provider.URL || items[0].Revision != updated.Revision || items[0].HasCheckpoint || items[0].LastSyncedAt != nil || items[0].SecretRef != "remote-password" {
 		t.Fatalf("summary used stale configuration or another endpoint's checkpoint: %+v", items)
+	}
+}
+
+func TestRemoteSummarySkipsDatabaseQueriesWhenNoRemotesConfigured(t *testing.T) {
+	ctx, databaseURL := testutil.NewDatabase(t)
+	db, err := store.Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	registry, err := providers.New(t.TempDir(), connectors.Validate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = registry.Close() })
+	if _, err := registry.Save("local-only", `{"version":1,"id":"local-only","name":"Local","adapter":"http_json","url":"https://local.example/","enabled":true}`, ""); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	if _, err := tx.Exec(ctx, `LOCK TABLE aiosources.runs, aiosources.remote_checkpoints IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	readCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	s := &server{options: Options{Store: db, Providers: registry, Jobs: jobs.New(db, registry, nil, 1)}}
+	response := httptest.NewRecorder()
+	s.listRemotes(response, httptest.NewRequest(http.MethodGet, "/api/remotes", nil).WithContext(readCtx))
+	var body struct {
+		Items []remoteSummary `json:"items"`
+	}
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &body) != nil || len(body.Items) != 0 {
+		t.Fatalf("unexpected empty remote response: %d %s", response.Code, response.Body.String())
 	}
 }
