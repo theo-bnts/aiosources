@@ -2,8 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -147,8 +145,8 @@ ORDER BY provider_id,created_at,id`, providerIDs)
 // in the SAME transaction. The row lock makes duplicate ticks across processes
 // harmless. Preparation failures consume the slot with a durable error instead
 // of a hot retry loop. Persistence failures roll back the entire slot.
-// Preparation must finish before this transaction begins. A continuation can
-// uses its immutable snapshot, including after an adapter-only file rename.
+// Preparation must finish before this transaction begins. A continuation uses
+// its immutable snapshot, including after an adapter-only file rename.
 func (s *Store) AttemptSchedule(ctx context.Context, source scheduling.Source, now time.Time, preparationErr error) (ScheduleClock, *model.Run, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -216,101 +214,36 @@ ORDER BY created_at,id FOR UPDATE`, source.ID)
 	}
 	var queued *model.Run
 	if state == "waiting" || state == "paused" {
-		config := source.Provider
-		if resume != nil {
-			config = resume.Config
-		}
-		if preparationErr != nil {
+		switch {
+		case preparationErr != nil:
 			message = "Required secrets or saved source settings are unavailable; repair them before the next scheduled tick"
-		} else {
-			var run model.Run
-			if resume != nil {
-				if err := lockProviderSecrets(ctx, tx, config); err != nil {
-					return clock, nil, err
-				}
-				run, err = scanRun(tx.QueryRow(ctx, `UPDATE aiosources.runs SET status='queued',cancel_requested=FALSE,pause_requested=FALSE,pause_reason='',finished_at=NULL,error=''
+		case resume != nil:
+			if err := lockProviderSecrets(ctx, tx, resume.Config); err != nil {
+				return clock, nil, err
+			}
+			run, err := scanRun(tx.QueryRow(ctx, `UPDATE aiosources.runs SET status='queued',cancel_requested=FALSE,pause_requested=FALSE,pause_reason='',finished_at=NULL,error=''
 WHERE id=$1 AND NOT pause_requested AND NOT cancel_requested AND
  ((status='paused' AND pause_reason='budget') OR
   (status='failed' AND trigger='scheduled' AND pause_reason NOT IN ('manual','quota','no_progress') AND config @> '{"schedule":{"retry_failed":true}}'::jsonb)) RETURNING `+runColumns, resume.ID))
-				if err == nil {
-					message := "Scheduled collection queued for continuation"
-					if resume.Status == model.StatusFailed {
-						message = "Failed scheduled collection queued for retry from its saved checkpoint"
-						_, err = tx.Exec(ctx, `WITH resumed AS (
+			if err == nil {
+				message := "Scheduled collection queued for continuation"
+				if resume.Status == model.StatusFailed {
+					message = "Failed scheduled collection queued for retry from its saved checkpoint"
+					_, err = tx.Exec(ctx, `WITH resumed AS (
  INSERT INTO aiosources.events(run_id,kind,message,data) VALUES($1,'resumed',$2,'{"from_status":"failed"}'::jsonb) RETURNING id)
  UPDATE aiosources.runs SET coverage_attempt=(SELECT id::text FROM resumed) WHERE id=$1`, run.ID, message)
-					} else {
-						err = lifecycleEvent(ctx, tx, run.ID, "resumed", message)
-					}
-				}
-			} else {
-				config.Schedule, err = scheduling.Settings(source.Provider)
-				if err != nil {
-					return clock, nil, err
-				}
-				mode := source.Plan.Mode
-				mode, initialFull, modeErr := initialCollectionMode(ctx, tx, config, mode)
-				if modeErr != nil {
-					return clock, nil, modeErr
-				}
-				if source.Plan.FullEvery > 0 && clock.FullDueAt != nil && !clock.FullDueAt.After(now) {
-					mode = model.ModeFull
-				}
-				if mode == model.ModeMetadata && !config.SupportsMetadata() {
-					return clock, nil, model.ErrInvalid
-				}
-				var metadataFilters []byte
-				if mode == model.ModeMetadata && config.Schedule.MetadataFilters != nil {
-					normalized, filterErr := config.Schedule.MetadataFilters.Normalize()
-					if filterErr != nil {
-						return clock, nil, model.ErrInvalid
-					}
-					if normalized != nil {
-						var encodeErr error
-						metadataFilters, encodeErr = json.Marshal(normalized)
-						if encodeErr != nil {
-							return clock, nil, errors.New("scheduled metadata filters cannot be encoded")
-						}
-					}
-				}
-				if err := lockProviderSecrets(ctx, tx, config); err != nil {
-					return clock, nil, err
-				}
-				settings, settingsErr := scanCollectionSettings(tx.QueryRow(ctx, "SELECT "+collectionSettingsColumns+" FROM aiosources.collection_settings WHERE singleton"))
-				if settingsErr != nil {
-					return clock, nil, settingsErr
-				}
-				snapshot := model.Run{Config: config}
-				settings.ApplyDefaults(&snapshot)
-				if err := captureSourceRetryPolicy(ctx, tx, &snapshot); err != nil {
-					return clock, nil, err
-				}
-				config = snapshot.Config
-				policy, encodeErr := json.Marshal(snapshot.Policy)
-				if encodeErr != nil {
-					return clock, nil, errors.New("scheduled collection policy cannot be encoded")
-				}
-				var encoded []byte
-				encoded, err = json.Marshal(config)
-				if err != nil {
-					return clock, nil, errors.New("scheduled provider snapshot cannot be encoded")
-				}
-				var id string
-				id, err = newRunID()
-				if err != nil {
-					return clock, nil, err
-				}
-				run, err = scanRun(tx.QueryRow(ctx, `INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,max_pages,revision,config,trigger,policy,initial_full,storage_mode,storage_options,metadata_filters)
-VALUES($1,$2,$3,$4,'queued',$5,$6,$7,'scheduled',$8,$9,(SELECT mode FROM aiosources.storage_settings WHERE singleton),(SELECT options FROM aiosources.storage_settings WHERE singleton),$10) RETURNING `+runColumns, id, source.ID, config.Name, mode, config.Schedule.MaxPages, source.Revision, encoded, policy, initialFull, metadataFilters))
-				if err == nil {
-					err = lifecycleEvent(ctx, tx, run.ID, "queued", "Scheduled collection queued")
-				}
-				if err == nil {
-					err = initialFullEvent(ctx, tx, run)
+				} else {
+					err = lifecycleEvent(ctx, tx, run.ID, "resumed", message)
 				}
 			}
 			if err != nil {
 				return clock, nil, databaseError("queue scheduled collection", err)
+			}
+			queued = &run
+		default:
+			run, err := newScheduledRunTx(ctx, tx, source, clock, now)
+			if err != nil {
+				return clock, nil, err
 			}
 			queued = &run
 		}
@@ -344,4 +277,29 @@ SET next_run_at=$2,last_attempt_at=$3,last_error=$4,full_due_at=$5 WHERE provide
 		return clock, nil, databaseError("commit scheduled collection", err)
 	}
 	return clock, queued, nil
+}
+
+func newScheduledRunTx(ctx context.Context, tx pgx.Tx, source scheduling.Source, clock ScheduleClock, now time.Time) (model.Run, error) {
+	config := source.Provider
+	settings, err := scheduling.Settings(config)
+	if err != nil {
+		return model.Run{}, err
+	}
+	config.Schedule = settings
+	run := model.Run{
+		ProviderID: source.ID, Config: config, Revision: source.Revision,
+		Trigger: model.TriggerScheduled, Mode: source.Plan.Mode,
+		MaxPages: settings.MaxPages, MetadataFilters: settings.MetadataFilters,
+	}
+	if err := normalizeNewRun(&run); err != nil {
+		return model.Run{}, err
+	}
+	run.Mode, run.InitialFull, err = initialCollectionMode(ctx, tx, config, run.Mode)
+	if err != nil {
+		return model.Run{}, err
+	}
+	if source.Plan.FullEvery > 0 && clock.FullDueAt != nil && !clock.FullDueAt.After(now) {
+		run.Mode = model.ModeFull
+	}
+	return insertNewRunTx(ctx, tx, run, true)
 }

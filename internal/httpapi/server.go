@@ -61,6 +61,7 @@ func New(options Options) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	options.PublicURL = auth.origin
 	if _, err := fs.Stat(options.Frontend, "index.html"); err != nil {
 		return nil, errors.New("compiled frontend index.html is missing; build web before starting the server")
 	}

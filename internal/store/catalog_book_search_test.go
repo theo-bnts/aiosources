@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 func TestCatalogBookScopePreservesEditionAuthorAndRedirectCandidates(t *testing.T) {
@@ -70,5 +71,22 @@ SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched',
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("catalog scope changed candidates or ranking for %q: got %v, want %v", query, got, want)
 		}
+	}
+
+	// Thousands of unrelated editions change the search strategy, but must
+	// not change the ranking, aliases, visibility or count on later pages.
+	opts := model.ListOptions{Query: "amber", Limit: 2, Offset: 2}
+	filters := model.CatalogSearchFilters{Type: "book"}
+	before, err := db.CatalogTitles(ctx, opts, "amber", filters)
+	if err != nil || len(before.Items) != 2 {
+		t.Fatalf("initial edition page: %+v %v", before, err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.ol_editions(id,work_keys,title,normalized,isbn)
+ SELECT 'OL'||n||'M',ARRAY['OL999W'],'Other Amber','other amber','{}' FROM generate_series(1000,6000) n`); err != nil {
+		t.Fatal(err)
+	}
+	after, err := db.CatalogTitles(ctx, opts, "amber", filters)
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatalf("broad edition search changed page: %+v, want %+v, err %v", after, before, err)
 	}
 }

@@ -39,6 +39,9 @@ func TestStorageBreakdownExposesAllocatedPartsAndRetainedCancelledImports(t *tes
 	for _, category := range report.Database.Categories {
 		var total, data, indexes int64
 		for _, part := range category.Details {
+			if part.Bytes != part.TableBytes+part.IndexBytes {
+				t.Fatalf("table and index bytes do not add up: %+v", part)
+			}
 			total += part.Bytes
 			data += part.TableBytes
 			indexes += part.IndexBytes

@@ -9,6 +9,39 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
+func TestTorznabCapCountsVisibleRowsBeforePagination(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	for i, provider := range []string{"private", "public", "public", "public"} {
+		publishSharingRow(t, ctx, db, provider, fmt.Sprint(i), fmt.Sprintf(
+			`{"title":"Example.%d","info_hash":"%040x","size":%d}`, i, i+1, i+1), nil)
+	}
+	policy := TorznabVisibility{Public: true, UncachedSources: []string{"public"}, CacheAfter: time.Now().Add(-time.Hour)}
+	for _, tc := range []struct {
+		cap, offset int
+		total       int64
+		want        string
+	}{
+		{2, 0, 2, "Example.1"},
+		{2, 1, 2, "Example.2"},
+		{2, 2, 2, ""},
+		{10, 2, 3, "Example.3"},
+		{0, 2, 3, "Example.3"},
+	} {
+		q := model.TorznabQuery{
+			Mode: "search", Limit: 1, Offset: tc.offset,
+			SearchFilters: model.SearchFilters{Query: "Example"},
+			ResultPreferences: model.ResultPreferences{
+				MaxResults: tc.cap, Sorting: []model.ResultSort{{Field: "size", Direction: "asc"}},
+			},
+		}
+		got, err := db.PublicTorznabCatalog(ctx, q, nil, nil, policy, nil)
+		if err != nil || got.Total != tc.total || (tc.want == "" && len(got.Items) != 0) ||
+			(tc.want != "" && (len(got.Items) != 1 || got.Items[0].Title != tc.want)) {
+			t.Fatalf("cap %d offset %d: %+v %v", tc.cap, tc.offset, got, err)
+		}
+	}
+}
+
 func TestTorznabSavedSortingCapAndIndependentTimeouts(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	for i, provider := range []string{"alpha", "beta", "gamma"} {

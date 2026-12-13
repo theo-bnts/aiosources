@@ -1,4 +1,4 @@
-CA certificate bundle — Alpine ca-certificates-bundle 20260909-r0
+CA certificate bundle — Alpine ca-certificates-bundle 20261020-r0
 
 The container copies the unmodified CA certificate bundle from its pinned Alpine
 builder image. The Mozilla certificate-store source is governed by MPL-2.0.
@@ -6,9 +6,9 @@ The package also contains MIT-licensed utilities; those utilities are not copied
 into the AIOSources runtime. This separate component does not relicense AIOSources.
 
 Unmodified source, including certdata.txt:
-https://gitlab.alpinelinux.org/alpine/ca-certificates/-/archive/20260909/ca-certificates-20260909.tar.bz2
+https://gitlab.alpinelinux.org/alpine/ca-certificates/-/archive/20261020/ca-certificates-20261020.tar.bz2
 Source archive SHA-512:
-d235529da679f14e2e8df4175bc8189507add1382fe0ef8493824b07a49763a2a3af8201f43d30a0260eb8357a10bb0d7054d9b012abf3b74ecf889551cf0dd7
+d28eb01751b1a914ffb5d8cb99e662f0a35a95148c21dcf98de1ab3108b54db9714a99472d07715023867f4f76a21f2a79a2bc1c7e9876ce5167fdd865ad2dd7
 
 Original certificate-store notice:
 #

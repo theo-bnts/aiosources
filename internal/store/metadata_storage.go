@@ -15,21 +15,19 @@ import (
 // PostgreSQL ANALYZE distributions on aio_works.media_type so measurement never
 // scans catalog rows or takes collection leases.
 const (
-	videoMetadataRelations    = `'aio_seasons','aio_episodes','aio_inventory','aio_metadata_jobs','aio_metadata_changes','aio_title_variants','aio_season_requests'`
-	gameMetadataRelations     = `'igdb_state'`
-	softwareMetadataRelations = `'sw_sync_state','sw_source_entries','sw_icons','sw_catalog','sw_aliases','sw_external_ids'`
-	musicMetadataRelations    = `'mb_state','mb_lookups','mb_artists','mb_aliases','mb_artist_credits','mb_artist_credit_names','mb_labels','mb_release_groups','mb_release_group_secondary_types','mb_releases','mb_release_years','mb_release_labels','mb_mediums','mb_urls','mb_entity_urls','mb_redirects','mb_cover_art','mb_rg_cover_art'`
-	bookMetadataRelations     = `'ol_import_references','ol_redirects','ol_authors','ol_editions','ol_import_state','ol_changes_state','ol_change_jobs','ol_deleted'`
+	catalogQueueRelations       = `'aio_inventory','aio_metadata_jobs','aio_metadata_changes','aio_title_variants','aio_season_requests'`
+	identificationRelations     = `'aio_matches','aio_match_queue','aio_match_reviews','aio_trending_snapshots','aio_trending_state','aio_release_correspondence_queue','aio_release_groups','aio_release_group_members','aio_release_correspondence_exclusions'`
+	catalogInformationRelations = gameMetadataRelations + "," + softwareMetadataRelations + "," + musicMetadataRelations + "," + bookMetadataRelations + "," + sharedMetadataRelations + "," + videoInformationRelations
+	sharedMetadataRelations     = `'aio_works','aio_titles'`
+	videoInformationRelations   = `'aio_seasons','aio_episodes'`
+	videoMetadataRelations      = videoInformationRelations + "," + catalogQueueRelations
+	gameMetadataRelations       = `'igdb_state'`
+	softwareMetadataRelations   = `'sw_sync_state','sw_source_entries','sw_icons','sw_catalog','sw_aliases','sw_external_ids'`
+	musicMetadataRelations      = `'mb_state','mb_lookups','mb_artists','mb_aliases','mb_artist_credits','mb_artist_credit_names','mb_labels','mb_release_groups','mb_release_group_secondary_types','mb_releases','mb_release_years','mb_release_labels','mb_mediums','mb_urls','mb_entity_urls','mb_redirects','mb_cover_art','mb_rg_cover_art'`
+	bookMetadataRelations       = `'ol_import_references','ol_redirects','ol_authors','ol_editions','ol_import_state','ol_changes_state','ol_change_jobs','ol_deleted'`
 )
 
 var canonicalMetadataStorageOrder = []string{"videos", "games", "software", "music", "books"}
-
-func metadataStorageOrderIndex(kind string) int {
-	if idx := slices.Index(canonicalMetadataStorageOrder, kind); idx >= 0 {
-		return idx
-	}
-	return len(canonicalMetadataStorageOrder)
-}
 
 func metadataStorageEstimates(ctx context.Context, tx pgx.Tx) ([]model.MetadataStorageEstimate, error) {
 	byType := make(map[string]*model.MetadataStorageEstimate, len(canonicalMetadataStorageOrder))
@@ -43,13 +41,13 @@ func metadataStorageEstimates(ctx context.Context, tx pgx.Tx) ([]model.MetadataS
  WHEN c.relname IN (`+softwareMetadataRelations+`) THEN 'software'
  WHEN c.relname IN (`+musicMetadataRelations+`) THEN 'music'
  WHEN c.relname IN (`+bookMetadataRelations+`) THEN 'books'
- WHEN c.relname IN ('aio_works','aio_titles') THEN 'shared'
+ WHEN c.relname IN (`+sharedMetadataRelations+`) THEN 'shared'
  ELSE '' END AS kind,
 COALESCE(SUM(pg_table_size(c.oid)),0)::bigint,
 COALESCE(SUM(pg_indexes_size(c.oid)),0)::bigint
 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
 WHERE n.nspname='aiosources' AND c.relkind IN ('r','m') AND c.relname IN (
- `+videoMetadataRelations+`,`+gameMetadataRelations+`,`+softwareMetadataRelations+`,`+musicMetadataRelations+`,`+bookMetadataRelations+`,'aio_works','aio_titles'
+ `+catalogInformationRelations+`,`+catalogQueueRelations+`
 ) GROUP BY kind`)
 	if err != nil {
 		return nil, databaseError("measure metadata catalog storage", err)
@@ -132,11 +130,9 @@ GROUP BY kind`)
 	for _, kind := range canonicalMetadataStorageOrder {
 		items = append(items, *byType[kind])
 	}
-	slices.SortFunc(items, func(a, b model.MetadataStorageEstimate) int {
-		if order := cmp.Compare(b.Bytes, a.Bytes); order != 0 {
-			return order
-		}
-		return cmp.Compare(metadataStorageOrderIndex(a.Type), metadataStorageOrderIndex(b.Type))
+	// Preserve the canonical order for categories of equal size.
+	slices.SortStableFunc(items, func(a, b model.MetadataStorageEstimate) int {
+		return cmp.Compare(b.Bytes, a.Bytes)
 	})
 	return items, nil
 }

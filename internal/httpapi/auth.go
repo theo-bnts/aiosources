@@ -55,6 +55,17 @@ type authentication struct {
 	clientAddress           func(*http.Request) string
 }
 
+// Only a configured origin can be used for session checks or client links.
+// Reject empty query and fragment delimiters too, before appending a path.
+func configuredOrigin(value string) string {
+	u, err := url.Parse(value)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil ||
+		strings.ContainsAny(value, "?#") || (u.Path != "" && u.EscapedPath() != "/") {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
 func newAuthentication(password, publicURL string, db *store.Store) (*authentication, error) {
 	if len(password) < 12 || len(password) > 72 {
 		return nil, errors.New("ADMIN_PASSWORD must contain 12 to 72 bytes")
@@ -62,16 +73,11 @@ func newAuthentication(password, publicURL string, db *store.Store) (*authentica
 	if db == nil {
 		return nil, errors.New("persistent authentication dependencies are required")
 	}
-	origin := ""
-	secure := false
-	if publicURL != "" {
-		u, err := url.Parse(publicURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-			return nil, errors.New("PUBLIC_URL must be an HTTP(S) origin without credentials, query or path")
-		}
-		origin = u.Scheme + "://" + u.Host
-		secure = u.Scheme == "https"
+	origin := configuredOrigin(publicURL)
+	if publicURL != "" && origin == "" {
+		return nil, errors.New("PUBLIC_URL must be an HTTP(S) origin without credentials, query or path")
 	}
+	secure := strings.HasPrefix(origin, "https://")
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, errors.New("could not initialize administrator authentication")

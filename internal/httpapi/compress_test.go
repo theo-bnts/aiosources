@@ -8,7 +8,26 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
+
+func TestPrivateNavigationPreservesNoStoreOnFrontendFallback(t *testing.T) {
+	for _, modified := range []time.Time{{}, time.Now()} {
+		frontend := fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte(strings.Repeat("html", 200)), ModTime: modified}}
+		handler := securityHeaders(staticFrontend(frontend, "", "test"))
+		for _, path := range []string{"/stremio/example", "/public/torznab/example", "/trusted/catalogs/example"} {
+			for _, method := range []string{http.MethodGet, http.MethodHead} {
+				req := httptest.NewRequest(method, path, nil)
+				req.Header.Set("Accept-Encoding", "gzip")
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, req)
+				if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
+					t.Errorf("%s %s returned %d with cache policy %q", method, path, w.Code, w.Header().Get("Cache-Control"))
+				}
+			}
+		}
+	}
+}
 
 func TestStaticFrontendCachesImmutableAssetsWithETagAndGzip(t *testing.T) {
 	jsBody := "export const value = '" + strings.Repeat("a", 2048) + "';\n"

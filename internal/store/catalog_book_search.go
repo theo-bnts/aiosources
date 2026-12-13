@@ -1,6 +1,27 @@
 package store
 
-import "strings"
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// For broad words it is cheaper to resolve editions for available works
+// than to follow redirects for every matching edition in Open Library.
+// The probe stops at 4097 hits. Neither search plan limits the results.
+func useLocalBookScope(ctx context.Context, tx pgx.Tx, normalized string, media []string) (bool, error) {
+	if (len(media) > 0 && !slices.Contains(media, "book")) || !hasTrigramAnchor(normalized) {
+		return false, nil
+	}
+	word := longestCatalogWord(searchWords(normalized))
+	pattern := "%" + escapeSearchFragment.Replace(word) + "%"
+	var broad bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.ol_editions
+ WHERE normalized LIKE $1 ESCAPE '\' OFFSET 4096)`, pattern).Scan(&broad)
+	return broad, databaseError("check catalog edition scope", err)
+}
 
 // Search only discovers works represented in the local source catalog. Resolve
 // their editions before applying text predicates: joining globally matching

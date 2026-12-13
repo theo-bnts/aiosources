@@ -18,6 +18,12 @@ const aioPublishedMatch = `m.status='matched' AND m.fingerprint=t.fields_fingerp
 AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_queue q WHERE q.provider_id=t.provider_id AND q.source_id=t.source_id) AND NOT w.adult`
 const catalogReleaseSource = ` FROM aiosources.aio_matches m JOIN aiosources.torrents t USING(provider_id,source_id) WHERE m.work_id=w.id AND ` + aioPublishedMatch
 
+// Count releases and list their sources in one pass over the visible page.
+// An unavailable title still has a row, with zero releases and an empty array.
+const catalogReleaseSummary = ` CROSS JOIN LATERAL (
+ SELECT count(*) AS releases,COALESCE(array_agg(DISTINCT t.provider_id ORDER BY t.provider_id),'{}'::text[]) AS providers` + catalogReleaseSource + `
+) published`
+
 // Localized labels do not change correspondence. A matching local alias is the
 // query-language fallback, followed by the English primary title.
 func catalogTitleLabel(locale, alias string) string {
@@ -34,7 +40,7 @@ func catalogQueryAlias(matching, normalized string) string {
 
 func catalogTitleColumns(locale, alias string) string {
 	return `w.id,w.media_type,` + catalogTitleLabel(locale, alias) + `,` + bookWorkYears + `,COALESCE(w.tmdb_id,''),w.imdb_id,
- (SELECT count(*)` + catalogReleaseSource + `),ARRAY(SELECT DISTINCT t.provider_id` + catalogReleaseSource + ` ORDER BY t.provider_id),w.openlibrary_id,COALESCE(NULLIF(w.localized_posters->>split_part(` + locale + `,'-',1),''),NULLIF(w.localized_posters->>'en',''),w.poster_path),COALESCE(` + bookEditionLocalizedCover(locale) + `,NULLIF((w.book_data->>'cover')::bigint,0),0),CASE WHEN w.media_type='book' THEN ARRAY(SELECT a.name FROM aiosources.ol_authors a WHERE a.id=ANY(ARRAY(SELECT aiosources.ol_resolve(jsonb_array_elements_text(COALESCE(w.book_data->'author_keys','[]'))))) ORDER BY a.id) ELSE '{}'::text[] END,w.igdb_id,w.game_data->'platforms',w.musicbrainz_id,w.music_data,w.software_key,w.software_data`
+ published.releases,published.providers,w.openlibrary_id,COALESCE(NULLIF(w.localized_posters->>split_part(` + locale + `,'-',1),''),NULLIF(w.localized_posters->>'en',''),w.poster_path),COALESCE(` + bookEditionLocalizedCover(locale) + `,NULLIF((w.book_data->>'cover')::bigint,0),0),CASE WHEN w.media_type='book' THEN ARRAY(SELECT a.name FROM aiosources.ol_authors a WHERE a.id=ANY(ARRAY(SELECT aiosources.ol_resolve(jsonb_array_elements_text(COALESCE(w.book_data->'author_keys','[]'))))) ORDER BY a.id) ELSE '{}'::text[] END,w.igdb_id,w.game_data->'platforms',w.musicbrainz_id,w.music_data,w.software_key,w.software_data`
 }
 
 func catalogYearFilter(year string) string {
@@ -85,19 +91,27 @@ func scanCatalogTitle(row scanner, prefix ...any) (model.CatalogTitle, error) {
 	return title, err
 }
 
+func longestCatalogWord(words []string) string {
+	longest := ""
+	for _, word := range words {
+		if len(word) > len(longest) {
+			longest = word
+		}
+	}
+	return longest
+}
+
 func catalogWordFilter(normalized string, args []any) ([]any, string, string) {
+	words := searchWords(normalized)
+	longest := longestCatalogWord(words)
 	terms := []string{}
-	anchor, longest := "", 0
-	for _, word := range searchWords(normalized) {
+	anchor := ""
+	for _, word := range words {
 		args = append(args, "%"+escapeSearchFragment.Replace(word)+"%")
-		if len(word) > longest {
-			longest = len(word)
+		if word == longest && anchor == "" && len(words) > 1 && len(longest) >= 3 {
 			anchor = fmt.Sprintf("$%d", len(args))
 		}
 		terms = append(terms, fmt.Sprintf(`normalized LIKE $%d ESCAPE '\'`, len(args)))
-	}
-	if len(terms) < 2 || longest < 3 {
-		anchor = ""
 	}
 	return args, strings.Join(terms, " AND "), anchor
 }
@@ -208,111 +222,59 @@ func (s *Store) CatalogTitles(ctx context.Context, opts model.ListOptions, norma
 			media = append(media, kind)
 		}
 	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return result, databaseError("begin catalog search", err)
+	}
+	defer rollback(tx)
+	var candidates catalogTitleCandidates
 	if filters.IncludeUnavailable {
-		return s.catalogTitlesWithUnavailable(ctx, opts, identity, normalized, locale, media, formats, filters)
-	}
-	args, matching, anchor := catalogWordFilter(normalized, []any{identity, media, normalized})
-	args, wordStarts := catalogWordStartFilter(normalized, args)
-	includeBooks := len(media) == 0 || slices.Contains(media, "book")
-	includeSoftware := len(media) == 0 || slices.Contains(media, "software")
-	includeMusic := len(media) == 0 || slices.Contains(media, "music")
-	titleMatching := strings.ReplaceAll(matching, "normalized ", "t.normalized ")
-	var scopePrefix, filter string
-	if hasTrigramAnchor(normalized) {
-		// Index-first candidate discovery avoids materializing every matched work
-		// and MusicBrainz/OpenLibrary graph on every search keystroke. Filter
-		// raw candidates through aio_matches_published_work BEFORE touching
-		// aio_works so broad queries like "star" never look up tens of thousands
-		// of unmatched works.
-		ctes := []string{}
-		bookExtras := ""
-		if includeBooks {
-			bookExtras = bookCatalogCandidates("$1", "$3", matching, anchor, wordStarts)
-		}
-		softwareExtras := ""
-		if includeSoftware {
-			softwareExtras = softwareCatalogCandidates("$1", "$3", matching, wordStarts)
-		}
-		musicExtras := ""
-		if includeMusic {
-			ctes = append(ctes, catalogMatchedMusicScopeCTE)
-			musicExtras = musicIndexedCatalogCandidates("$1", "$3", matching)
-		}
-		ctes = append(ctes, `matched_candidates AS MATERIALIZED(
- SELECT candidates.id,candidates.precision,candidates.text_sim,cm.match_count FROM (
-  SELECT id,max(precision) AS precision,max(relevance) AS text_sim FROM (
-   SELECT id,9 AS precision,1::real AS relevance FROM aiosources.aio_works WHERE (imdb_id<>'' AND imdb_id=$1) OR tmdb_id=$1 OR (tvdb_id<>'' AND tvdb_id=$1) OR (igdb_id<>'' AND igdb_id=$1)
-   UNION ALL SELECT t.work_id,`+catalogTitlePrecisionSQL("t.normalized", "$3", wordStarts)+`,
-   public.similarity($3,t.normalized) FROM aiosources.aio_titles t WHERE `+titleMatching+bookExtras+softwareExtras+musicExtras+`
-  ) matches GROUP BY id
- ) candidates
- CROSS JOIN LATERAL (SELECT count(*)::integer AS match_count FROM aiosources.aio_matches m WHERE m.work_id=candidates.id AND m.status='matched' AND m.work_id IS NOT NULL) cm
- WHERE cm.match_count>0)`)
-		scopePrefix = "WITH " + strings.Join(ctes, ",\n") + " "
-		filter = ` FROM matched_candidates candidates
- JOIN aiosources.aio_works w ON w.id=candidates.id
- WHERE NOT w.adult AND (cardinality($2::text[])=0 OR w.media_type=ANY($2))
- AND EXISTS(SELECT 1` + catalogReleaseSource + `)`
+		candidates = allCatalogCandidates(identity, normalized, media)
 	} else {
-		// Very short queries without a 3-character trigram anchor cannot use
-		// pg_trgm GIN indexes; keep them bounded to works present in the catalog.
-		scopeCTEs := []string{
-			catalogMatchedScope,
-			`catalog_matched_works AS MATERIALIZED(
- SELECT w.id,w.media_type,w.imdb_id,w.tmdb_id,w.tvdb_id,w.igdb_id,w.software_key,m.match_count
- FROM catalog_matched_ids m JOIN aiosources.aio_works w ON w.id=m.id
- WHERE NOT w.adult AND (cardinality($2::text[])=0 OR w.media_type=ANY($2)))`,
+		localBooks, err := useLocalBookScope(ctx, tx, normalized, media)
+		if err != nil {
+			return result, err
 		}
-		bookExtras := ""
-		if includeBooks {
-			scopeCTEs = append(scopeCTEs, catalogBookScopeCTE)
-			bookExtras = catalogBookCandidates("$1", "$3", matching, anchor, wordStarts)
-		}
-		softwareExtras := ""
-		if includeSoftware {
-			scopeCTEs = append(scopeCTEs, catalogSoftwareScopeCTE)
-			softwareExtras = catalogSoftwareCandidates("$1", "$3", matching, wordStarts)
-		}
-		musicExtras := ""
-		if includeMusic {
-			scopeCTEs = append(scopeCTEs, catalogMusicScopeCTE)
-			musicExtras = catalogMusicCandidates("$1", "$3", matching)
-		}
-		scopePrefix = "WITH " + strings.Join(scopeCTEs, ",\n") + " "
-		filter = ` FROM (SELECT ranked.id,ranked.precision,ranked.text_sim,cm.match_count FROM (SELECT id,max(precision) AS precision,max(relevance) AS text_sim FROM (
- SELECT id,9 AS precision,1::real AS relevance FROM catalog_matched_works WHERE (imdb_id<>'' AND imdb_id=$1) OR tmdb_id=$1 OR (tvdb_id<>'' AND tvdb_id=$1) OR (igdb_id<>'' AND igdb_id=$1)
- UNION ALL SELECT t.work_id,` + catalogTitlePrecisionSQL("t.normalized", "$3", wordStarts) + `,
- public.similarity($3,t.normalized) FROM catalog_matched_works cm JOIN aiosources.aio_titles t ON t.work_id=cm.id WHERE ` + titleMatching + bookExtras + softwareExtras + musicExtras + `) matches GROUP BY id) ranked JOIN catalog_matched_ids cm ON cm.id=ranked.id) candidates
- JOIN aiosources.aio_works w ON w.id=candidates.id WHERE NOT w.adult AND (cardinality($2::text[])=0 OR w.media_type=ANY($2))
- AND EXISTS(SELECT 1` + catalogReleaseSource + `)`
+		candidates = availableCatalogCandidates(identity, normalized, media, localBooks)
 	}
+	filter, args := candidates.filter, candidates.args
 	allBookFormats := slices.Contains(formats, "book") && slices.Contains(formats, "ebook") && slices.Contains(formats, "audiobook")
 	if len(formats) > 0 && !allBookFormats {
 		args = append(args, formats)
-		filter += " AND (w.media_type<>'book' OR EXISTS(SELECT 1" + catalogReleaseSource + " AND " + bookReleaseKindSQL("m") + fmt.Sprintf("=ANY($%d::text[])))", len(args))
+		filter += " AND (w.media_type<>'book'"
+		if filters.IncludeUnavailable {
+			filter += " OR NOT EXISTS(SELECT 1" + catalogReleaseSource + ")"
+		}
+		filter += " OR EXISTS(SELECT 1" + catalogReleaseSource + " AND " + bookReleaseKindSQL("m") + fmt.Sprintf("=ANY($%d::text[])))", len(args))
 	}
 	if filters.Year != 0 {
 		args = append(args, filters.Year)
 		year := fmt.Sprintf("$%d::int", len(args))
 		filter += ` AND ` + catalogYearFilter(year)
 	}
-	alias := catalogQueryAlias(matching, "$3")
+	alias := catalogQueryAlias(candidates.matching, "$3")
 	columns := catalogTitleColumns(fmt.Sprintf("$%d", len(args)+1), alias)
 
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
-	if err != nil {
-		return result, databaseError("begin catalog search", err)
-	}
-	defer rollback(tx)
-	countArgs := append([]any{}, args...)
+	countArgs := args
 	args = append(args, locale, opts.Limit, opts.Offset)
-	// Blend textual closeness with bounded log-popularity from catalog_matched_ids
-	// within each precision tier so well-seeded titles surface ahead of obscure
-	// homonyms without adding extra table scans.
-	relevanceExpr := `(candidates.text_sim*0.55+least(ln(greatest(candidates.match_count,1)::double precision)/6.0,1.0)*0.45)::real`
-	// The total and visible page share the same candidate search. In particular,
-	// book editions/aliases must not be materialized twice for every search.
-	pageSQL := scopePrefix + `SELECT page.total,page.precision,page.relevance,page.sort_year,` + columns + ` FROM (SELECT count(*) OVER() AS total,candidates.precision,` + relevanceExpr + ` AS relevance,COALESCE((SELECT min(y) FROM unnest(w.years) y),0) AS sort_year,w.id` + filter + fmt.Sprintf(` ORDER BY candidates.precision DESC,relevance DESC,sort_year DESC,w.id LIMIT $%d OFFSET $%d) page JOIN aiosources.aio_works w ON w.id=page.id ORDER BY page.precision DESC,page.relevance DESC,page.sort_year DESC,w.id`, len(args)-1, len(args))
+	// Rank once before fetching releases. When the search includes the whole
+	// metadata catalog, prefer available works within each precision tier.
+	matchCount := "candidates.match_count"
+	availability, availabilityOrder := "", ""
+	if filters.IncludeUnavailable {
+		matchCount = "COALESCE(cm.match_count,0)"
+		availability = "(" + matchCount + ">0) AS has_releases,"
+		availabilityOrder = "has_releases DESC,"
+	}
+	// The page and the full result count share the candidate search.
+	pageSQL := candidates.scope + `SELECT page.total,page.precision,page.relevance,page.sort_year,` + columns + `
+ FROM (SELECT count(*) OVER() AS total,candidates.precision,` + availability + `
+ (candidates.text_sim*0.55+least(ln(greatest(` + matchCount + `,1)::double precision)/6.0,1.0)*0.45)::real AS relevance,
+ COALESCE((SELECT min(y) FROM unnest(w.years) y),0) AS sort_year,w.id` + filter + `
+ ORDER BY candidates.precision DESC,` + availabilityOrder + `relevance DESC,sort_year DESC,w.id` +
+		fmt.Sprintf(` LIMIT $%d OFFSET $%d`, len(args)-1, len(args)) + `) page
+ JOIN aiosources.aio_works w ON w.id=page.id` + catalogReleaseSummary + `
+ ORDER BY page.precision DESC,` + availabilityOrder + `page.relevance DESC,page.sort_year DESC,w.id`
 	rows, err := tx.Query(ctx, pageSQL, args...)
 	if err != nil {
 		return result, databaseError("search catalog titles", err)
@@ -335,17 +297,107 @@ func (s *Store) CatalogTitles(ctx context.Context, opts model.ListOptions, norma
 	// An empty first page has an exact total of zero. Only an out-of-range
 	// later page needs a separate count so pagination can recover correctly.
 	if len(result.Items) == 0 && opts.Offset > 0 {
-		if err = tx.QueryRow(ctx, scopePrefix+`SELECT count(*)`+filter, countArgs...).Scan(&result.Total); err != nil {
+		if err = tx.QueryRow(ctx, candidates.scope+`SELECT count(*)`+filter, countArgs...).Scan(&result.Total); err != nil {
 			return result, databaseError("count catalog titles", err)
 		}
 	}
 	return result, databaseError("finish catalog search", tx.Commit(ctx))
 }
 
-// catalogTitlesWithUnavailable searches across all local metadata works in
-// aio_works, including titles without currently matched source releases.
-func (s *Store) catalogTitlesWithUnavailable(ctx context.Context, opts model.ListOptions, identity, normalized, locale string, media, formats []string, filters model.CatalogSearchFilters) (model.List[model.CatalogTitle], error) {
-	result := model.List[model.CatalogTitle]{Items: []model.CatalogTitle{}, Limit: opts.Limit, Offset: opts.Offset}
+// Both searches return ranked candidate IDs. The shared pagination path
+// applies the same filters, localized labels and release visibility rules.
+type catalogTitleCandidates struct {
+	scope, filter, matching string
+	args                    []any
+}
+
+func availableCatalogCandidates(identity, normalized string, media []string, localBooks bool) catalogTitleCandidates {
+	args, matching, anchor := catalogWordFilter(normalized, []any{identity, media, normalized})
+	wordPattern := anchor
+	if wordPattern == "" {
+		wordPattern = fmt.Sprintf("$%d", len(args))
+	}
+	args, wordStarts := catalogWordStartFilter(normalized, args)
+	includeBooks := len(media) == 0 || slices.Contains(media, "book")
+	includeSoftware := len(media) == 0 || slices.Contains(media, "software")
+	includeMusic := len(media) == 0 || slices.Contains(media, "music")
+	titleMatching := strings.ReplaceAll(matching, "normalized ", "t.normalized ")
+	var scopePrefix, filter string
+	if hasTrigramAnchor(normalized) {
+		// Index-first candidate discovery avoids materializing every matched work
+		// and MusicBrainz/OpenLibrary graph on every search keystroke. Filter
+		// raw candidates through aio_matches_published_work BEFORE touching
+		// aio_works so broad queries like "star" never look up tens of thousands
+		// of unmatched works.
+		ctes := []string{}
+		bookExtras := ""
+		if localBooks {
+			ctes = append(ctes, catalogMatchedScope, catalogBookScopeCTE)
+			bookExtras = catalogBookCandidates("$1", "$3", matching, anchor, wordStarts)
+		} else if includeBooks {
+			bookExtras = bookCatalogCandidates("$1", "$3", matching, anchor, wordStarts)
+		}
+		softwareExtras := ""
+		if includeSoftware {
+			softwareExtras = softwareCatalogCandidates("$1", "$3", matching, wordStarts)
+		}
+		musicExtras := ""
+		if includeMusic {
+			ctes = append(ctes, catalogMatchedMusicScopeCTE)
+			musicExtras = musicIndexedCatalogCandidates("$1", "$3", matching, wordPattern)
+		}
+		ctes = append(ctes, `matched_candidates AS MATERIALIZED(
+ SELECT candidates.id,candidates.precision,candidates.text_sim,cm.match_count FROM (
+  SELECT id,max(precision) AS precision,max(relevance) AS text_sim FROM (
+   SELECT id,9 AS precision,1::real AS relevance FROM aiosources.aio_works WHERE (imdb_id<>'' AND imdb_id=$1) OR tmdb_id=$1 OR (tvdb_id<>'' AND tvdb_id=$1) OR (igdb_id<>'' AND igdb_id=$1)
+   UNION ALL SELECT t.work_id,`+catalogTitlePrecisionSQL("t.normalized", "$3", wordStarts)+`,
+   public.similarity($3,t.normalized) FROM aiosources.aio_titles t WHERE `+titleMatching+bookExtras+softwareExtras+musicExtras+`
+  ) matches GROUP BY id
+ ) candidates
+ CROSS JOIN LATERAL (SELECT count(*)::integer AS match_count FROM aiosources.aio_matches m WHERE m.work_id=candidates.id AND m.status='matched' AND m.work_id IS NOT NULL) cm
+ WHERE cm.match_count>0)`)
+		scopePrefix = "WITH " + strings.Join(ctes, ",\n") + " "
+		filter = ` FROM matched_candidates candidates
+ JOIN aiosources.aio_works w ON w.id=candidates.id
+ WHERE NOT w.adult AND (cardinality($2::text[])=0 OR w.media_type=ANY($2))
+ AND EXISTS(SELECT 1` + catalogReleaseSource + `)`
+	} else {
+		// Very short queries without a 3-character trigram anchor cannot use
+		// pg_trgm GIN indexes; keep them bounded to works present in the catalog.
+		scopeCTEs := []string{
+			catalogMatchedScope,
+			`catalog_matched_works AS MATERIALIZED(
+ SELECT w.id,w.media_type
+ FROM catalog_matched_ids m JOIN aiosources.aio_works w ON w.id=m.id
+ WHERE NOT w.adult AND (cardinality($2::text[])=0 OR w.media_type=ANY($2)))`,
+		}
+		bookExtras := ""
+		if includeBooks {
+			scopeCTEs = append(scopeCTEs, catalogBookScopeCTE)
+			bookExtras = catalogBookCandidates("$1", "$3", matching, anchor, wordStarts)
+		}
+		softwareExtras := ""
+		if includeSoftware {
+			scopeCTEs = append(scopeCTEs, catalogSoftwareScopeCTE)
+			softwareExtras = catalogSoftwareCandidates("$1", "$3", matching, wordStarts)
+		}
+		musicExtras := ""
+		if includeMusic {
+			scopeCTEs = append(scopeCTEs, catalogMusicScopeCTE)
+			musicExtras = catalogMusicCandidates("$1", "$3", matching)
+		}
+		scopePrefix = "WITH " + strings.Join(scopeCTEs, ",\n") + " "
+		filter = ` FROM (SELECT ranked.id,ranked.precision,ranked.text_sim,cm.match_count FROM (SELECT id,max(precision) AS precision,max(relevance) AS text_sim FROM (
+ SELECT id,9 AS precision,1::real AS relevance FROM aiosources.aio_works WHERE (imdb_id<>'' AND imdb_id=$1) OR tmdb_id=$1 OR (tvdb_id<>'' AND tvdb_id=$1) OR (igdb_id<>'' AND igdb_id=$1)
+ UNION ALL SELECT t.work_id,` + catalogTitlePrecisionSQL("t.normalized", "$3", wordStarts) + `,
+ public.similarity($3,t.normalized) FROM catalog_matched_works cm JOIN aiosources.aio_titles t ON t.work_id=cm.id WHERE ` + titleMatching + bookExtras + softwareExtras + musicExtras + `) matches GROUP BY id) ranked JOIN catalog_matched_ids cm ON cm.id=ranked.id) candidates
+ JOIN aiosources.aio_works w ON w.id=candidates.id WHERE NOT w.adult AND (cardinality($2::text[])=0 OR w.media_type=ANY($2))
+ AND EXISTS(SELECT 1` + catalogReleaseSource + `)`
+	}
+	return catalogTitleCandidates{scope: scopePrefix, filter: filter, matching: matching, args: args}
+}
+
+func allCatalogCandidates(identity, normalized string, media []string) catalogTitleCandidates {
 	args := []any{identity, media, normalized}
 	matching, anchor, wordStarts := "", "", ""
 	if len([]rune(normalized)) < 3 {
@@ -371,7 +423,6 @@ func (s *Store) catalogTitlesWithUnavailable(ctx context.Context, opts model.Lis
 	if includeMusic {
 		musicExtras = musicCatalogCandidates("$1", "$3")
 	}
-	scopePrefix := ""
 	titleMatching := strings.ReplaceAll(matching, "normalized ", "t.normalized ")
 	filter := ` FROM (SELECT id,max(precision) AS precision,max(relevance) AS text_sim FROM (
  SELECT id,9 AS precision,1::real AS relevance FROM aiosources.aio_works WHERE (imdb_id<>'' AND imdb_id=$1) OR tmdb_id=$1 OR (tvdb_id<>'' AND tvdb_id=$1) OR (igdb_id<>'' AND igdb_id=$1)
@@ -380,53 +431,7 @@ func (s *Store) catalogTitlesWithUnavailable(ctx context.Context, opts model.Lis
  JOIN aiosources.aio_works w ON w.id=candidates.id
  CROSS JOIN LATERAL (SELECT count(*)::integer AS match_count FROM aiosources.aio_matches m WHERE m.work_id=w.id AND m.status='matched' AND m.work_id IS NOT NULL) cm
  WHERE NOT w.adult AND (cardinality($2::text[])=0 OR w.media_type=ANY($2))`
-	allBookFormats := slices.Contains(formats, "book") && slices.Contains(formats, "ebook") && slices.Contains(formats, "audiobook")
-	if len(formats) > 0 && !allBookFormats {
-		args = append(args, formats)
-		filter += " AND (w.media_type<>'book' OR NOT EXISTS(SELECT 1" + catalogReleaseSource + ") OR EXISTS(SELECT 1" + catalogReleaseSource + " AND " + bookReleaseKindSQL("m") + fmt.Sprintf("=ANY($%d::text[])))", len(args))
-	}
-	if filters.Year != 0 {
-		args = append(args, filters.Year)
-		year := fmt.Sprintf("$%d::int", len(args))
-		filter += ` AND ` + catalogYearFilter(year)
-	}
-	alias := catalogQueryAlias(matching, "$3")
-	columns := catalogTitleColumns(fmt.Sprintf("$%d", len(args)+1), alias)
-
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
-	if err != nil {
-		return result, databaseError("begin full catalog search", err)
-	}
-	defer rollback(tx)
-	countArgs := append([]any{}, args...)
-	args = append(args, locale, opts.Limit, opts.Offset)
-	relevanceExpr := `(candidates.text_sim*0.55+least(ln(greatest(COALESCE(cm.match_count,0),1)::double precision)/6.0,1.0)*0.45)::real`
-	pageSQL := scopePrefix + `SELECT page.total,page.precision,page.relevance,page.sort_year,` + columns + ` FROM (SELECT count(*) OVER() AS total,candidates.precision,(COALESCE(cm.match_count,0)>0) AS has_releases,` + relevanceExpr + ` AS relevance,COALESCE((SELECT min(y) FROM unnest(w.years) y),0) AS sort_year,w.id` + filter + fmt.Sprintf(` ORDER BY candidates.precision DESC,has_releases DESC,relevance DESC,sort_year DESC,w.id LIMIT $%d OFFSET $%d) page JOIN aiosources.aio_works w ON w.id=page.id ORDER BY page.precision DESC,page.has_releases DESC,page.relevance DESC,page.sort_year DESC,w.id`, len(args)-1, len(args))
-	rows, err := tx.Query(ctx, pageSQL, args...)
-	if err != nil {
-		return result, databaseError("search full catalog titles", err)
-	}
-	for rows.Next() {
-		rank := &model.CatalogSearchRanking{}
-		title, e := scanCatalogTitle(rows, &result.Total, &rank.Precision, &rank.Relevance, &rank.Year)
-		if e != nil {
-			rows.Close()
-			return result, databaseError("read full catalog title", e)
-		}
-		title.Ranking = rank
-		result.Items = append(result.Items, title)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return result, databaseError("search full catalog titles", err)
-	}
-	if len(result.Items) == 0 && opts.Offset > 0 {
-		if err = tx.QueryRow(ctx, scopePrefix+`SELECT count(*)`+filter, countArgs...).Scan(&result.Total); err != nil {
-			return result, databaseError("count full catalog titles", err)
-		}
-	}
-	return result, databaseError("finish full catalog search", tx.Commit(ctx))
+	return catalogTitleCandidates{filter: filter, matching: matching, args: args}
 }
 
 func (s *Store) CatalogTitle(ctx context.Context, id int64, locales ...string) (model.CatalogTitle, error) {
@@ -455,9 +460,9 @@ func (s *Store) catalogTitleByID(ctx context.Context, id int64, requireReleases 
 	}
 	releaseClause := ""
 	if requireReleases {
-		releaseClause = ` AND EXISTS(SELECT 1` + catalogReleaseSource + `)`
+		releaseClause = ` AND published.releases>0`
 	}
-	title, err := scanCatalogTitle(s.pool.QueryRow(ctx, `SELECT `+catalogTitleColumns("$2", alias)+` FROM aiosources.aio_works w WHERE w.id=$1 AND NOT w.adult`+releaseClause, args...))
+	title, err := scanCatalogTitle(s.pool.QueryRow(ctx, `SELECT `+catalogTitleColumns("$2", alias)+` FROM aiosources.aio_works w`+catalogReleaseSummary+` WHERE w.id=$1 AND NOT w.adult`+releaseClause, args...))
 	return title, databaseError("read catalog title", err)
 }
 

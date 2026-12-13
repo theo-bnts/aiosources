@@ -189,7 +189,9 @@ func (s *Store) ListTorrents(ctx context.Context, opts model.ListOptions) (model
 		limitParameter := "$" + strconv.Itoa(len(args)+1)
 		offsetParameter := "$" + strconv.Itoa(len(args)+2)
 		pageArgs := append(append([]any{}, args...), opts.Limit, opts.Offset)
-		pageSQL := "SELECT " + torrentColumns + ",page.total FROM (SELECT row_number() OVER (" + strings.TrimSpace(order) + ") AS rn,count(*) OVER() AS total,provider_id,source_id" + filter + order + " LIMIT " + limitParameter + " OFFSET " + offsetParameter + ") page JOIN aiosources.torrents USING(provider_id,source_id) ORDER BY page.rn"
+		// Count without numbering and sorting every hit. The outer ordering
+		// repeats the same deterministic tie-break on the visible rows only.
+		pageSQL := "SELECT " + torrentColumns + ",page.total FROM (SELECT count(*) OVER() AS total,provider_id,source_id" + filter + order + " LIMIT " + limitParameter + " OFFSET " + offsetParameter + ") page JOIN aiosources.torrents USING(provider_id,source_id)" + order
 		rows, err := tx.Query(ctx, pageSQL, pageArgs...)
 		if err != nil {
 			return result, databaseError("list torrents", err)
@@ -228,23 +230,66 @@ func (s *Store) ListTorrents(ctx context.Context, opts model.ListOptions) (model
 	limitParameter := "$" + strconv.Itoa(len(args)+1)
 	offsetParameter := "$" + strconv.Itoa(len(args)+2)
 	args = append(args, opts.Limit, opts.Offset)
-	rows, err := tx.Query(ctx, "SELECT "+torrentColumns+filter+order+" LIMIT "+limitParameter+" OFFSET "+offsetParameter, args...)
-	if err != nil {
-		return result, databaseError("list torrents", err)
+	page := " LIMIT " + limitParameter + " OFFSET " + offsetParameter
+	// The size index omits unknown sizes. Use its ordered prefix for the
+	// common unfiltered page, falling back to the full NULLS LAST order
+	// if the requested page reaches the unknown-size tail.
+	useSizeIndex := false
+	if (opts.Sort == "size_asc" || opts.Sort == "size_desc") && len(filterArgs) == 0 {
+		// During an optional index rebuild, avoid computing the index key
+		// for every torrent if PostgreSQL cannot use the index yet.
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_index
+ WHERE indexrelid=to_regclass('aiosources.torrents_size') AND indisvalid)`).Scan(&useSizeIndex)
+		if err != nil {
+			return result, databaseError("check torrent size index", err)
+		}
 	}
+	if useSizeIndex {
+		direction := "ASC"
+		if opts.Sort == "size_desc" {
+			direction = "DESC"
+		}
+		// The key truncates very large integers. Break ties by the exact size
+		// before applying the usual source ordering.
+		sized := filter + ` WHERE search_size IS NOT NULL ORDER BY aiosources.torrent_integer_key(search_size) COLLATE "C" ` +
+			direction + ",search_size " + direction + ",provider_id,source_id"
+		result.Items, err = readTorrentPage(ctx, tx, sized+page, args)
+		if err != nil {
+			return result, err
+		}
+		if len(result.Items) == opts.Limit || int64(opts.Offset+len(result.Items)) == result.Total {
+			return result, databaseError("finish torrent listing", tx.Commit(ctx))
+		}
+	}
+	selection := filter + order + page
+	if opts.Offset > 0 && (opts.Sort == "name_asc" || opts.Sort == "name_desc") {
+		// Avoid sorting the payload of every skipped row on later pages.
+		selection = " FROM (SELECT provider_id,source_id" + selection +
+			") page JOIN aiosources.torrents USING(provider_id,source_id)" + order
+	}
+	result.Items, err = readTorrentPage(ctx, tx, selection, args)
+	if err != nil {
+		return result, err
+	}
+	return result, databaseError("finish torrent listing", tx.Commit(ctx))
+}
+
+func readTorrentPage(ctx context.Context, tx pgx.Tx, selection string, args []any) ([]model.Torrent, error) {
+	rows, err := tx.Query(ctx, "SELECT "+torrentColumns+selection, args...)
+	if err != nil {
+		return nil, databaseError("list torrents", err)
+	}
+	items := []model.Torrent{}
 	defer rows.Close()
 	for rows.Next() {
 		torrent, err := scanTorrent(rows)
 		if err != nil {
-			return result, databaseError("read torrent", err)
+			return nil, databaseError("read torrent", err)
 		}
-		result.Items = append(result.Items, torrent)
+		items = append(items, torrent)
 	}
 	if err := rows.Err(); err != nil {
-		return result, databaseError("list torrents", err)
+		return nil, databaseError("list torrents", err)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return result, databaseError("finish torrent listing", err)
-	}
-	return result, nil
+	return items, nil
 }

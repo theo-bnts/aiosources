@@ -82,6 +82,8 @@ func bookTitleSearchSQL(query string, bind func(any) string) string {
 
 // Both discovery and manual review search the same local work, edition,
 // ISBN and author indexes. No search sends titles to a metadata API.
+// Resolve author keys before checking the media type. Combining those two
+// predicates can make PostgreSQL read the index of every book for one author.
 func bookCatalogCandidates(query, normalized, matching string, anchors ...string) string {
 	combined := ""
 	wordStarts := ""
@@ -97,7 +99,10 @@ func bookCatalogCandidates(query, normalized, matching string, anchors ...string
  UNION ALL SELECT w.id,9 AS precision,1::real AS relevance FROM aiosources.ol_editions e ` + bookEditionWorks + ` WHERE e.isbn @> ARRAY[` + query + `::text] OR e.id=` + identity + `
  UNION ALL SELECT w.id,` + catalogTitlePrecisionSQL("e.normalized", normalized, wordStarts) + `,public.similarity(` + normalized + `,e.normalized)
  FROM aiosources.ol_editions e ` + bookEditionWorks + ` WHERE ` + strings.ReplaceAll(matching, "normalized ", "e.normalized ") + `
- UNION ALL SELECT w.id,2 AS precision,0.6::real AS relevance FROM aiosources.aio_works w WHERE w.media_type='book' AND (w.book_data->'author_keys') ?| ARRAY(SELECT unnest(aiosources.ol_aliases(id)) FROM aiosources.ol_authors WHERE ` + matching + `)` + combined
+ UNION ALL (WITH author_works AS MATERIALIZED (
+  SELECT id,media_type FROM aiosources.aio_works WHERE (book_data->'author_keys') ?| ARRAY(
+   SELECT unnest(aiosources.ol_aliases(id)) FROM aiosources.ol_authors WHERE ` + matching + `)
+ ) SELECT id,2 AS precision,0.6::real AS relevance FROM author_works WHERE media_type='book')` + combined
 	return sql
 }
 

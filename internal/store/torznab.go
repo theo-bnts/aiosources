@@ -122,38 +122,18 @@ func unfilteredTorznabCountKey(q model.TorznabQuery, filters model.SearchFilters
 		q.CachedOnly || policy.Public {
 		return ""
 	}
-	var b strings.Builder
-	b.WriteString(scope)
-	b.WriteByte('|')
-	b.WriteString(q.Mode)
-	b.WriteByte('|')
-	sCopy := slices.Clone(sources)
-	slices.Sort(sCopy)
-	b.WriteString(strings.Join(sCopy, ","))
-	b.WriteByte('|')
-	mCopy := slices.Clone(media)
-	slices.Sort(mCopy)
-	b.WriteString(strings.Join(mCopy, ","))
-	b.WriteByte('|')
-	pCopy := slices.Clone(filters.Providers)
-	slices.Sort(pCopy)
-	b.WriteString(strings.Join(pCopy, ","))
-	b.WriteByte('|')
-	mtCopy := slices.Clone(q.MediaTypes)
-	slices.Sort(mtCopy)
-	b.WriteString(strings.Join(mtCopy, ","))
-	b.WriteByte('|')
-	if q.Categories != nil {
-		cats := slices.Clone(q.Categories)
-		slices.Sort(cats)
-		for i, c := range cats {
-			if i > 0 {
-				b.WriteByte(',')
-			}
-			fmt.Fprintf(&b, "%d", c)
-		}
+	// Preserve category selection semantics (nil means all, empty means
+	// none) and the boundaries of individual source names in cache keys.
+	sorted := func(values []string) []string {
+		sortedValues := slices.Clone(values)
+		slices.Sort(sortedValues)
+		return sortedValues
 	}
-	return b.String()
+	categories := slices.Clone(q.Categories)
+	slices.Sort(categories)
+	key, _ := json.Marshal([]any{scope, q.Mode, q.MaxResults, sorted(sources), sorted(media),
+		sorted(filters.Providers), sorted(q.MediaTypes), categories})
+	return string(key)
 }
 
 func (s *Store) cachedTorznabCount(key string) (int64, uint64, bool) {
@@ -364,7 +344,8 @@ func buildTorznabQueryPlan(q model.TorznabQuery, filters model.SearchFilters, sc
 		plan.clauses = append(plan.clauses, f.column+f.op+plan.bind(f.value)+typ)
 	}
 	countSourceJoin := "t.source_id"
-	if filters.Query == "" && q.IMDb == "" && q.TMDB == "" && q.TVDB == "" && q.BookTitle == "" && q.Author == "" && q.ISBN == "" && q.Artist == "" && q.Album == "" && q.Label == "" && q.Track == "" && q.MBID == "" && q.Year == 0 {
+	browse := filters.Query == "" && q.IMDb == "" && q.TMDB == "" && q.TVDB == "" && q.BookTitle == "" && q.Author == "" && q.ISBN == "" && q.Artist == "" && q.Album == "" && q.Label == "" && q.Track == "" && q.MBID == "" && q.Year == 0
+	if browse && q.MaxResults == 0 {
 		countSourceJoin = "t.source_id||''"
 	}
 	plan.needsWorkJoin = len(media) > 0 || q.Mode == "movie" || q.Mode == "tvsearch" || q.Mode == "book" || q.Mode == "music" ||
@@ -378,8 +359,15 @@ func buildTorznabQueryPlan(q model.TorznabQuery, filters model.SearchFilters, sc
 LEFT JOIN aiosources.aio_match_queue q ON q.provider_id=t.provider_id AND q.source_id=t.source_id
 LEFT JOIN aiosources.aio_works w ON w.id=m.work_id AND w.revision=m.revision AND NOT w.adult AND q.provider_id IS NULL`
 	}
+	workJoin := `LEFT JOIN aiosources.aio_works w ON w.id=m.work_id AND w.revision=m.revision AND NOT w.adult`
+	if browse && (q.Mode == "tvsearch" || q.Mode == "movie") && len(q.Sorting) == 0 {
+		// Walk the recent feed in order. A correlated lookup avoids expanding
+		// every episode's metadata and release groups before the page limit.
+		workJoin = `LEFT JOIN LATERAL (SELECT * FROM aiosources.aio_works
+ WHERE id=m.work_id AND revision=m.revision AND NOT adult OFFSET 0) w ON true`
+	}
 	plan.from = ` FROM aiosources.torrents t LEFT JOIN aiosources.aio_matches m ON m.provider_id=t.provider_id AND m.source_id=t.source_id AND m.status='matched' AND COALESCE(m.fingerprint=t.fields_fingerprint,false)
-LEFT JOIN aiosources.aio_works w ON w.id=m.work_id AND w.revision=m.revision AND NOT w.adult AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_queue q WHERE q.provider_id=t.provider_id AND q.source_id=t.source_id)
+` + workJoin + ` AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_queue q WHERE q.provider_id=t.provider_id AND q.source_id=t.source_id)
 LEFT JOIN aiosources.aio_match_reviews review ON review.provider_id=t.provider_id AND review.source_id=t.source_id AND review.active AND review.override_episode AND review.media_type=w.media_type AND review.tmdb_id=w.tmdb_id AND review.evidence_fingerprint=md5(aiosources.aio_review_evidence(t.fields)::text)` + aioPropagatedJoin + `
 WHERE ` + strings.Join(plan.clauses, " AND ")
 	return plan, nil
@@ -442,7 +430,16 @@ func (s *Store) torznabRows(ctx context.Context, tx pgx.Tx, q model.TorznabQuery
 			result.Total = cached
 		} else {
 			countStarted := time.Now()
-			if err = tx.QueryRow(ctx, "SELECT count(*)"+plan.countFrom+" WHERE "+strings.Join(plan.clauses, " AND "), plan.args...).Scan(&result.Total); err != nil {
+			selection := plan.countFrom + " WHERE " + strings.Join(plan.clauses, " AND ")
+			countSQL, countArgs := "SELECT count(*)"+selection, plan.args
+			if q.MaxResults > 0 {
+				// Stop after the configured number of visible results. Keep this
+				// parameter separate from the page's sorting and pagination.
+				countArgs = append(slices.Clone(plan.args), q.MaxResults)
+				countSQL = "SELECT count(*) FROM (SELECT 1" + selection +
+					fmt.Sprintf(" LIMIT $%d) visible", len(countArgs))
+			}
+			if err = tx.QueryRow(ctx, countSQL, countArgs...).Scan(&result.Total); err != nil {
 				return result, databaseError("count Torznab results", err)
 			}
 			s.storeTorznabCount(countKey, gen, result.Total, time.Since(countStarted))

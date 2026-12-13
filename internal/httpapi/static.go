@@ -62,7 +62,24 @@ func buildStaticAsset(name string, raw []byte) *cachedStaticAsset {
 	return asset
 }
 
+// A client-side fallback can be reached through an incomplete private link.
+// Preserve any stricter policy already set by the request middleware.
+func setStaticCacheControl(h http.Header, name string) {
+	if h.Get("Cache-Control") != "" {
+		return
+	}
+	switch {
+	case name == "index.html":
+		h.Set("Cache-Control", "no-cache")
+	case strings.HasPrefix(name, "assets/"):
+		h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	default:
+		h.Set("Cache-Control", "public, max-age=3600")
+	}
+}
+
 func serveCachedStaticAsset(w http.ResponseWriter, r *http.Request, name string, modTime time.Time, asset *cachedStaticAsset) {
+	setStaticCacheControl(w.Header(), name)
 	if asset.gzipped != nil {
 		w.Header().Add("Vary", "Accept-Encoding")
 		if r.Header.Get("Range") == "" && acceptsGzip(r) {
@@ -117,16 +134,10 @@ func staticFrontend(frontend fs.FS, origin, version string) http.Handler {
 		}
 		if immutable {
 			if name == "index.html" && cachedIndex != nil {
-				w.Header().Set("Cache-Control", "no-cache")
 				serveCachedStaticAsset(w, r, "index.html", time.Time{}, cachedIndex)
 				return
 			}
 			if val, ok := assets.Load(name); ok {
-				if strings.HasPrefix(name, "assets/") {
-					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-				} else {
-					w.Header().Set("Cache-Control", "public, max-age=3600")
-				}
 				serveCachedStaticAsset(w, r, name, time.Time{}, val.(*cachedStaticAsset))
 				return
 			}
@@ -141,7 +152,6 @@ func staticFrontend(frontend fs.FS, origin, version string) http.Handler {
 			}
 			name = "index.html"
 			if immutable && cachedIndex != nil {
-				w.Header().Set("Cache-Control", "no-cache")
 				serveCachedStaticAsset(w, r, "index.html", time.Time{}, cachedIndex)
 				return
 			}
@@ -158,7 +168,6 @@ func staticFrontend(frontend fs.FS, origin, version string) http.Handler {
 			return
 		}
 		if name == "index.html" {
-			w.Header().Set("Cache-Control", "no-cache")
 			// Social crawlers read the initial HTML without running JavaScript.
 			// Use only the configured origin, never request paths, query strings,
 			// forwarded headers or a visitor's credential-bearing URL.
@@ -172,11 +181,6 @@ func staticFrontend(frontend fs.FS, origin, version string) http.Handler {
 			serveCachedStaticAsset(w, r, name, info.ModTime(), buildStaticAsset(name, data))
 			return
 		}
-		if strings.HasPrefix(name, "assets/") {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else {
-			w.Header().Set("Cache-Control", "public, max-age=3600")
-		}
 		if immutable && info.Size() <= 4<<20 {
 			data, err := io.ReadAll(file)
 			if err != nil {
@@ -188,6 +192,7 @@ func staticFrontend(frontend fs.FS, origin, version string) http.Handler {
 			serveCachedStaticAsset(w, r, name, time.Time{}, asset)
 			return
 		}
+		setStaticCacheControl(w.Header(), name)
 		if seeker, ok := file.(io.ReadSeeker); ok {
 			http.ServeContent(w, r, name, info.ModTime(), seeker)
 			return
