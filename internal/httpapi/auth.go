@@ -458,7 +458,7 @@ func (a *authentication) protect(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func noStorePath(path string) bool {
-	if path == "/healthz" {
+	if path == "/healthz" || path == "/manifest.json" || path == "/configure" {
 		return true
 	}
 	for _, prefix := range []string{"/api/", "/stremio/", "/public/stremio/", "/trusted/stremio/", "/torznab/", "/public/torznab/", "/trusted/torznab/", "/public/catalogs/", "/trusted/catalogs/"} {

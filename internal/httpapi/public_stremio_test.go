@@ -155,3 +155,75 @@ func TestExistingPublicSettingsFormPreservesStremioUnlessExplicitlyChanged(t *te
 		}
 	}
 }
+
+func TestPublicStremioDiscoveryManifestAndConfigure(t *testing.T) {
+	f, _, _ := addonAPI(t)
+	discoveryPaths := []string{"/manifest.json", "/configure", "/public/stremio/manifest.json", "/public/stremio/configure"}
+	expectNotFound := func(label string) {
+		t.Helper()
+		for _, path := range discoveryPaths {
+			res := f.request(http.MethodGet, path, "", false, "")
+			if res.Code != http.StatusNotFound || res.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("%s: expected 404 no-store for %s, got %d (%q)", label, path, res.Code, res.Header().Get("Cache-Control"))
+			}
+		}
+	}
+
+	expectNotFound("public access disabled")
+
+	access, err := f.db.PublicAccess(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	access.Enabled = true
+	access.StremioEnabled = false
+	if err := f.db.SetPublicAccess(f.ctx, access); err != nil {
+		t.Fatal(err)
+	}
+	expectNotFound("stremio disabled")
+
+	access, _ = f.db.PublicAccess(f.ctx)
+	access.StremioEnabled = true
+	if err := f.db.SetPublicAccess(f.ctx, access); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{"/manifest.json", "/public/stremio/manifest.json"} {
+		preflight := f.request(http.MethodOptions, path, "", false, "")
+		if preflight.Code != http.StatusNoContent || preflight.Header().Get("Access-Control-Allow-Origin") != "*" {
+			t.Fatalf("unexpected CORS preflight for %s: %d %q", path, preflight.Code, preflight.Header().Get("Access-Control-Allow-Origin"))
+		}
+		res := f.request(http.MethodGet, path, "", false, "")
+		if res.Code != http.StatusOK || res.Header().Get("Access-Control-Allow-Origin") != "*" || res.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("unexpected manifest response for %s: %d", path, res.Code)
+		}
+		var manifest struct {
+			ID            string          `json:"id"`
+			Name          string          `json:"name"`
+			Description   string          `json:"description"`
+			BehaviorHints map[string]bool `json:"behaviorHints"`
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &manifest); err != nil {
+			t.Fatalf("invalid manifest JSON for %s: %v", path, err)
+		}
+		const wantDescription = "Turn your online indexers into one self-hosted, offline-first local indexer for movies, series, games, software, music & books, with debrid and app connectors."
+		if manifest.ID != "org.aiosource.v2" || manifest.Name != "AIOSources" || manifest.Description != wantDescription ||
+			!manifest.BehaviorHints["configurable"] || !manifest.BehaviorHints["configurationRequired"] {
+			t.Fatalf("unexpected discovery manifest for %s: %#v", path, manifest)
+		}
+	}
+
+	for _, path := range []string{"/configure", "/public/stremio/configure"} {
+		res := f.request(http.MethodGet, path, "", false, "")
+		if res.Code != http.StatusSeeOther || res.Header().Get("Location") != "/public/connections/stremio" {
+			t.Fatalf("unexpected configure redirect for %s: %d %q", path, res.Code, res.Header().Get("Location"))
+		}
+	}
+
+	access, _ = f.db.PublicAccess(f.ctx)
+	access.StremioEnabled = false
+	if err := f.db.SetPublicAccess(f.ctx, access); err != nil {
+		t.Fatal(err)
+	}
+	expectNotFound("stremio disabled again")
+}

@@ -80,7 +80,7 @@ func shouldCompressAPIPath(p string) bool {
 	if strings.HasPrefix(p, "/torznab/") || strings.HasPrefix(p, "/public/torznab/") || strings.HasPrefix(p, "/trusted/torznab/") {
 		return true
 	}
-	if (strings.HasPrefix(p, "/stremio/") || strings.HasPrefix(p, "/public/stremio/") || strings.HasPrefix(p, "/trusted/stremio/")) &&
+	if (p == "/manifest.json" || strings.HasPrefix(p, "/stremio/") || strings.HasPrefix(p, "/public/stremio/") || strings.HasPrefix(p, "/trusted/stremio/")) &&
 		!strings.Contains(p, "/play/") {
 		return true
 	}
