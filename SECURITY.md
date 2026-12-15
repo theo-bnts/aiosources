@@ -24,6 +24,6 @@ Security fixes target the current maintained code. Older builds and forks are no
 
 Visitor keys and personal announce URLs are not saved by AIOSources on the server. They are processed to use the visitor's account and can be remembered in an encrypted browser configuration. A generated link remains a credential even when its contents are encrypted.
 
-Visitors must trust their host: an operator can modify the software or surrounding infrastructure. Request history is retained according to the instance's policy. See [Public instances](docs/PUBLIC_INSTANCES.md) for source names, personal announces and public access controls.
+Visitors must trust their host: an operator can modify the software or surrounding infrastructure. Request history is retained according to the instance's policy. See [Users and public access](docs/USERS.md) for source names, personal announces and public access controls.
 
 AIOSources does not grant permission to access or redistribute third-party content. Only connect authorized sources and accounts; see [usage and service terms](LEGAL.md).

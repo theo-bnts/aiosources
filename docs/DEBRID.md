@@ -1,57 +1,33 @@
-# Debrid services and downloads
+# Debrid & downloads
 
-[Back to README](../README.md) · [Public instances](PUBLIC_INSTANCES.md)
+[Back to README](../README.md) · [App connectors](CONNECTORS.md) · [Network & proxies](NETWORK.md) · [Users & public access](USERS.md)
 
-A debrid service can prepare a torrent and provide a playable or downloadable file through your account. AIOSources supports **AllDebrid, Debrid-Link, Deepbrid, Premiumize, Real-Debrid and TorBox**.
+AIOSources integrates with **AllDebrid, Debrid-Link, Deepbrid, Premiumize, Real-Debrid, and TorBox** for cached availability checks, streaming playback, and browser downloads. Administrator keys live in **Administration → Security → Secrets**; public visitors supply personal keys encrypted in their browser unless instance accounts are explicitly authorized.
 
-## Add your account
-
-1. Open **Debrid → Settings** and choose the service.
-2. Add its API key through **Secrets**, select that secret and save.
-3. Configure **Private source playback** directly below your debrid API keys when using private trackers. Optional controls, including **Cache availability** and **Operation capacity**, have their own collapsible sections.
-4. Select the services you want when creating a Stremio or Torznab connection. You can use several services together.
-
-Only configured services appear as download choices for the administrator. Public visitors use personal keys by default; the administrator can explicitly enable instance accounts under **Users → Public → Credentials**. Use accounts and access methods permitted by each service.
-
-## Understand availability
+## Availability statuses
 
 | Status | Meaning |
 | --- | --- |
-| Cached | The service has a usable cached-availability observation for this release. |
-| Not cached | The service confirmed that it was not cached when checked. |
-| Unknown | It has not been checked, the service could not verify it, or the observation is no longer current. |
+| **Cached** | A valid cached-availability observation exists for this release. |
+| **Not cached** | The service explicitly confirmed the release was not cached when checked. |
+| **Unknown** | Not checked yet, unable to verify, or the cached observation expired. |
 
-Services do not all expose the same availability information:
+Availability capabilities vary by provider: **AllDebrid, Debrid-Link, Premiumize, and TorBox** expose reusable cache checks (some checks temporarily probe an item in your account), while **Deepbrid and Real-Debrid** rely on ready items already present in your account when global cache checks are unavailable (leaving absent items **Unknown**).
 
-- **AllDebrid, Debrid-Link, Premiumize and TorBox** can provide reusable cached observations through their supported checks. Some checks can add an item to your account.
-- **Deepbrid and Real-Debrid** rely on ready files already prepared in your account when a global cache check is unavailable. An absent account item remains **Unknown**.
+## Browser downloads & streamed archives
 
-Availability can change. A file removed from an account or no longer available may need preparation again. Errors and account limits are shown in the operation history; unknown results are not presented as verified cache misses.
+From a title or direct torrent result in **Browse → Search**:
 
-## Download or prepare a release
+- **Download / Choose file:** Streams a ready file through AIOSources without saving it to disk (or opens directly when configured in [Network](NETWORK.md)).
+- **Download all:** Delivers multi-file releases (such as software, games, music, or books) as a single `.zip` archive—using TorBox's native ZIP link when available, or lazily streaming an uncompressed `.zip` on the fly (up to 1,000 files, requires server-relayed download routing).
+- **Add to debrid:** Queues uncached preparation and links to **Debrid → History** to track progress. An uncached private-source release requires an authorized announce URL.
 
-In **Search**, open a title and choose a release. **Download** starts a ready file in your browser. For multi-file releases (software, games, music, books or direct torrent searches), use **Download all** to download every selectable file in a single `.zip` archive, or **Choose file** to pick one file. **Add to debrid** starts preparation; use **View operation** to follow it in **Debrid → History** and download when ready.
+## Antivirus scanning
 
-Browser downloads pass through your AIOSources instance without being saved to its disk (unless direct browser routing is configured in [Network](NETWORK.md)). Multi-file `.zip` downloads use TorBox's native ZIP link when available (in both relay and direct modes); for services without a native archive endpoint (including AllDebrid, Debrid-Link, Deepbrid, Premiumize and Real-Debrid), AIOSources unlocks each file lazily and streams an uncompressed `.zip` archive on the fly without writing to disk (up to 1,000 files, requires server-relayed download routing).
+Administrators can enable parallel **VirusTotal** scanning under **Administration → Security → Antivirus**, scoped by audience (admin, trusted, public), media category, max archive/file size, cache TTL, and per-minute/daily/monthly API quotas. When enabled, **Download & scan** streams the archive or selected file through VirusTotal during download without storing a local copy; if sizes exceed the configured limit or are unknown, normal download remains available.
 
-When antivirus scanning is enabled for your account and category, **Download & scan** sends the entire streamed ZIP to VirusTotal during the download. You get one report for the archive. The server reads each file once and stores no copy. If any file size is unknown or the ZIP exceeds the configured scan limit, you can still download the archive or select a single file to scan. If the reported sizes turn out to be wrong, the scan stops and the download continues.
+## Cache checks, limits & cleanup
 
-[Stremio playback](NETWORK.md#stremio-playback) uses the same defaults as browser downloads. Admin and Trusted users inherit the debrid API route, while Public visitors open the link directly. You can override playback and downloads separately. Your service's bandwidth and account limits still apply.
-
-An uncached private-source release requires an announce URL authorized for that account. Public visitors cannot use the administrator's announce URL. [Visitor announce URLs](PUBLIC_INSTANCES.md#private-sources) are optional and controlled by the administrator.
-
-## Control checks and cleanup
-
-In **Debrid → Settings**, **Automatically recheck availability** starts enabled for administrator accounts. While a requested title's cache window is valid, it retries incomplete checks with increasing delays. Disable it to stop automatic rechecks; explicit searches, playback and temporary-item cleanup still work. When any positive cached observation reaches half of its configured cache validity (50% lifetime remaining), AIOSources returns the cached result immediately and refreshes that entry asynchronously in the background using the caller's authorized credentials (kept only in ephemeral memory for visitor requests and never saved to disk or the database). Turning off instance accounts never falls back to an administrator key.
-
-Connection **Filters** can restrict results to cached files or set result and cache-check limits. Leave **Maximum cached results** empty on a Stremio connection to inherit **Instance default** (configured in **Connections → Stremio → Settings → Stream defaults**, defaulting to `10`, with `0` for no limit) without writing a value into the manifest, or set a lower or higher value per connection. With a maximum cached-results target, existing local observations are reused; new checks stop once the target is reached, all candidates are verified, or the response timeout elapses (cumulative). Unchecked releases remain **Unknown**. These settings do not guarantee that a provider will return a particular number of files.
-
-**Stream response timeout** controls how long to wait for availability results. Leave it empty to use **Instance default** (20 seconds), or set a different value for that connection. Cache checks share the 25-second Stremio request timeout and can finish earlier if enough results are available or the request is close to its deadline. On upgrade, the old five-second instance default becomes 20 seconds. Explicit connection overrides stay unchanged.
-
-In Stremio connection **Filters**, enable **Use saved cache checks only** to list results without starting debrid availability requests. This works for private and public connections. Fresh saved checks are reused; missing or expired observations remain **Unknown**. Combine it with **Cached results only** to return only verified cached results. The cached limit then controls how many results are returned; otherwise it is inactive while saved-only checks are selected. Account validation when submitting a new public key, playback and independent automatic checks still use their normal service requests.
-
-AIOSources cleans up only temporary items it can confirm it created and that are eligible under your cleanup settings. It does not remove unrelated personal library items. Use **Debrid → Statistics** and **History** to review availability, preparation and cleanup.
-
-Public AllDebrid and Debrid-Link availability probes attempt to remove their confirmed temporary additions before finishing, including after cancellation. Verified, account-independent observations remain in the shared cache without keys or personal download links. An explicit playback or download preparation can retain the item it needs. Visitor cleanup cannot be resumed after a server crash because visitor credentials are not saved. Failed cleanup remains visible in History.
-
-If a service blocks your server's address, configure an existing WARP or compatible outgoing proxy in [Network](NETWORK.md).
+- **Proactive refresh:** Enabled by default for administrators (**Automatically recheck availability**). When a positive cached observation drops below **50% remaining lifetime**, AIOSources serves the cached response immediately and refreshes it asynchronously in the background using the caller's authorized credentials in ephemeral memory (never persisted for visitors).
+- **Connection limits & timeouts:** Stremio connections support **Use saved cache checks only** (skips live debrid checks), **Cached results only**, **Maximum cached results** (instance default `10`, `0` for unlimited), and **Stream response timeout** (instance default `20s`, bounded by the `25s` incoming Stremio request timeout).
+- **Safe cleanup:** AIOSources automatically deletes only temporary items it can confirm it created during availability probes, leaving unrelated personal library items untouched. Failed cleanups remain visible in **Debrid → History**.

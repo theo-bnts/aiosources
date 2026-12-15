@@ -1,0 +1,42 @@
+# Sources
+
+[Back to README](../README.md) · [Quick start](QUICK_START.md) · [Metadata catalogs](METADATA.md) · [Catalog sharing](SHARING.md)
+
+AIOSources ships with no preconfigured sources or credentials. Administrators connect only sources they are authorized to access, either visually in **Sources → Indexers → Torrents** or by importing JSON definitions. The collection engine currently targets torrent indexers (plus shared remote AIOSources catalogs) and is built to accommodate additional source types over time.
+
+## Source templates
+
+| Template | Best used for | Authentication & format notes |
+| --- | --- | --- |
+| **Torznab** | Indexer APIs or Torznab feeds from other tools | Standard XML feed; optional `replace_invalid_xml_controls` handles malformed control characters |
+| **UNIT3D** | Compatible UNIT3D-based platforms | Pre-mapped JSON API structure ready to adapt per site |
+| **JSON** | Structured REST or JSON listing endpoints | Uses `"adapter": "json"` with configurable field paths and pagination |
+| **HTML** | Websites exposing listings only in page HTML | Uses CSS selectors for rows, fields, pagination, and optional detail pages |
+
+Store all site credentials, API keys, and cookies in **Administration → Security → Secrets** and reference them by name—never embed secrets inside JSON definitions you plan to share.
+
+## HTML source specifics
+
+When configuring an **HTML** source, keep these constraints in mind:
+
+- **Stable selectors:** Target a repeating row element and extract an immutable record identifier (such as a numeric ID in a link) rather than a title or row index that can shift when new listings arrive.
+- **Detail pages:** If the main listing omits an info hash or key metadata, configure a detail-page URL and selectors; because detail fetches multiply HTTP requests, adjust request spacing accordingly.
+- **Invalid records:** By default, a page stops if a required field is missing or invalid. Enabling **Reject the invalid record and continue** skips malformed individual rows while still stopping safely on broken layouts or connection failures.
+- **Hard limits:** The HTML collector cannot execute client-side JavaScript or bypass login challenges, CAPTCHAs, or anti-bot protections. Site redesigns can invalidate selectors without warning.
+
+## Imports, schedules & reliability
+
+Each source supports four run types:
+
+- **Preview:** Inspects parsed fields and pagination without saving records to the published catalog.
+- **Full:** Rebuilds the source catalog and swaps it in atomically on success; existing published records remain searchable throughout the rebuild.
+- **Incremental:** Fetches recent updates after the initial full catalog is built.
+- **Source details:** Enriches existing records (optionally scoped to specific categories or unresolved items, or queued automatically after successful imports).
+
+A new source becomes searchable only after its first complete import publishes. Long imports respect page and duration budgets: paused runs checkpoint progress and resume cleanly, and **Retry failed scheduled imports** (off by default) retries transient failures from the last committed page. Saving an updated source definition never mutates a run already in progress.
+
+## Private sources & raw browsing
+
+Enable **Private source** when downloading requires a personal announce URL, and store that announce URL in **Secrets**. Without an authorized announce URL, uncached private-source records are omitted from direct downloads and Torznab magnets (cached debrid playback still depends on your debrid service).
+
+To inspect imported records directly—including releases not yet matched to a metadata catalog—use **Sources → Files**.
