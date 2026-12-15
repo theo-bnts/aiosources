@@ -70,6 +70,18 @@ func (s *server) registerPublicInstance(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/public/config", s.publicConfig)
 	mux.HandleFunc("POST /api/public/install", s.publicInstallHandler(true))
 	mux.HandleFunc("POST /api/public/credentials", s.publicInstallHandler(false))
+	manifestHandler := s.protectPublicStremioDiscovery(func(w http.ResponseWriter, r *http.Request) {
+		s.options.AIOSource.RecordAddonRequest("public", "manifest", "", "", time.Now(), nil)
+		writeJSON(w, http.StatusOK, aiosource.PublicManifest())
+	})
+	configureHandler := s.protectPublicStremioDiscovery(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/public/connections/stremio", http.StatusSeeOther)
+	})
+	mux.HandleFunc("GET /manifest.json", manifestHandler)
+	mux.HandleFunc("OPTIONS /manifest.json", stremioOptions)
+	mux.HandleFunc("GET /configure", configureHandler)
+	mux.HandleFunc("GET /public/stremio/manifest.json", manifestHandler)
+	mux.HandleFunc("GET /public/stremio/configure", configureHandler)
 	s.registerVisitorStremioRoutes(mux, visitorStremioConfig{
 		prefix:          "/public/stremio",
 		historyOrigin:   "public",
@@ -368,6 +380,35 @@ func (s *server) registerVisitorStremioRoutes(mux *http.ServeMux, cfg visitorStr
 	}))
 	mux.HandleFunc("OPTIONS "+cfg.prefix+"/{rest...}", stremioOptions)
 	mux.HandleFunc(cfg.prefix+"/", stremioNotFound)
+}
+
+func (s *server) protectPublicStremioDiscovery(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		if !s.publicOriginAllowed() {
+			writeError(w, http.StatusNotFound, "Public access is disabled")
+			return
+		}
+		release, ok := s.public.enter(w, r, publicAddon)
+		if !ok {
+			return
+		}
+		defer release()
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		access, err := s.options.Store.PublicAccessCached(ctx)
+		if err != nil {
+			respondError(w, err)
+			return
+		}
+		if !access.Enabled || !access.StremioEnabled {
+			writeError(w, http.StatusNotFound, "Public access is disabled")
+			return
+		}
+		next(w, r.WithContext(ctx))
+	}
 }
 
 func availablePublicProviders(config model.AIOConfig, includeAll bool) []aiosource.PublicProvider {
