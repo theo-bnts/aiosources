@@ -31,14 +31,10 @@ def preview(repository, revision, digest):
     if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
         raise ValueError("Invalid image digest")
     metadata = {"revision": revision, "digest": digest, "ghcr": ghcr}
-    body = (
-        "This preview passed the automated checks. Test it before marking this release stable.\n\n"
-        "Test this exact image:\n\n```yaml\nimage: " + ghcr + "@" + digest + "\n```\n\n"
-        "The `preview` tag follows the newest tested build. The full commit tag identifies this build.\n\n"
-        "After testing, edit this release and clear **Set as a pre-release**. Publishing it as a stable "
-        "release promotes this image to `latest` and `stable` on GHCR, without rebuilding it.\n\n"
-        + MARKER + json.dumps(metadata, separators=(",", ":"), sort_keys=True) + " -->\n"
-    )
+    # GitHub displays the raw comment when the rendered Markdown is empty.
+    # An empty div keeps the preview blank and the image record available for promotion.
+    record = json.dumps(metadata, separators=(",", ":"), sort_keys=True)
+    body = f"<div></div>\n\n{MARKER}{record} -->"
     return "build-" + revision[:12], body
 
 

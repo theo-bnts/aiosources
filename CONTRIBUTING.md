@@ -9,3 +9,7 @@ Bug reports, usability feedback, documentation improvements and reviewed fixes a
 - Preserve copyright, attribution and third-party license notices when reusing code or assets.
 
 Report vulnerabilities through the [private security process](SECURITY.md), not public issues. Community help on [Discord](https://discord.gg/BeWXEDsuQK) is in French only.
+
+## Publishing a stable release
+
+After CI passes on `main`, test the preview image tagged with the full commit SHA. The GitHub pre-release looks blank by design. When editing it, replace `<div></div>` with the release notes and keep the hidden `<!-- AIOSources image … -->` comment intact. Clear **Set as a pre-release** and publish. The promotion workflow uses the recorded digest to tag the tested image as `stable`, `latest` and the release tag without rebuilding it.

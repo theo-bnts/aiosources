@@ -31,7 +31,7 @@ Always back up **both** PostgreSQL and `DATA_DIR` (`vault.key` + `providers`) to
 
 ## Upgrades & channels
 
-Images are published under `:stable`, `:preview`, and `:sha-FULL_COMMIT_SHA` (select the build ID in **About AIOSources** to jump directly to its release). Back up before updating or downgrading, and update any replicas sharing a database together.
+Images are published under `:stable`, `:preview`, and the full 40-character commit SHA. To pin a build, use `ghcr.io/theo-bnts/aiosources:<full-commit-sha>` with the SHA copied from the commit linked on the release page. Select the build ID in **About AIOSources** to open that page. Back up before updating or downgrading, and update any replicas sharing a database together.
 
 - **Upgrading to 2.7:** Instances older than 2.6 must upgrade to the latest 2.6 build before moving to 2.7 (the database guard blocks unsupported skips). Fresh deployments start directly on 2.7.
 - **Migrating from V1:** V1 volumes are incompatible with V2; keep a backup of V1 and deploy V2 with fresh volumes.
