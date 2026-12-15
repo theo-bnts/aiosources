@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   accentPresets,
   defaultAccentColor,
+  faviconHrefForAccent,
   pickRandomAccentPreset,
 } from '../src/lib/accent-colors.ts'
 import {
@@ -103,4 +104,16 @@ test('retired numeric date display falls back to browser language without changi
     },
   )
   assert.equal(normalizeBrowserPreferences({ dateFormat: 'english' }).dateFormat, 'english')
+})
+
+test('faviconHrefForAccent keeps static Mist svg for default and themed data URI for presets', () => {
+  for (const preset of accentPresets) {
+    const href = faviconHrefForAccent(preset)
+    if (preset.id === defaultAccentColor) {
+      assert.equal(href, '/favicon.svg')
+    } else {
+      assert.ok(href.startsWith('data:image/svg+xml,'))
+      assert.ok(decodeURIComponent(href).includes(`fill="${preset.primary}"`))
+    }
+  }
 })

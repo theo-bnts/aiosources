@@ -279,7 +279,7 @@ export function StremioStatisticsPage() {
       {stats && stats.requests === 0 && (
         <Empty
           title="No Stremio requests yet"
-          description="Requests appear when Stremio or AIOStreams asks this instance for streams."
+          description="Requests appear when Stremio, Nuvio, or AIOStreams asks this instance for streams."
           action={
             <Button asChild variant="outline">
               <Link to={routes.connections.stremio.settings}>
