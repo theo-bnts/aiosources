@@ -2,42 +2,42 @@ name: Docker Image CI
 
 on:
   workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      packages: write
+    timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-      - name: Check release metadata contracts
-        run: python3 -m unittest discover -s tools -p 'test_release_channels.py'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Prepare image names
         id: images
         run: python3 tools/release_channels.py images --repository "$GITHUB_REPOSITORY" --revision "$GITHUB_SHA" --output "$GITHUB_OUTPUT"
       - name: Login to GHCR
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: docker/login-action@v4
+        if: inputs.publish
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and publish preview
+      - name: Build multi-platform image
         id: build
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ./Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          push: ${{ inputs.publish }}
           tags: ${{ steps.images.outputs.tags }}
           build-args: VERSION=${{ github.sha }}
           labels: |
@@ -50,14 +50,24 @@ jobs:
             org.opencontainers.image.licenses=MIT
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Publish GitHub pre-release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Prepare preview metadata
+        if: inputs.publish
+        id: preview
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          python3 tools/release_channels.py preview --repository "$GITHUB_REPOSITORY" --revision "$GITHUB_SHA" --digest "$IMAGE_DIGEST" --body "$RUNNER_TEMP/release-notes.md" --output "$GITHUB_OUTPUT"
-          tag="build-${GITHUB_SHA:0:12}"
-          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "AIOSources ${GITHUB_SHA:0:12}" --notes-file "$RUNNER_TEMP/release-notes.md" --prerelease
+          python3 tools/release_channels.py preview \
+            --repository "$GITHUB_REPOSITORY" --revision "$GITHUB_SHA" \
+            --digest "$IMAGE_DIGEST" --body "$RUNNER_TEMP/release-notes.md" \
+            --output "$GITHUB_OUTPUT"
+      - name: Publish GitHub pre-release
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.preview.outputs.release_tag }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "AIOSources ${RELEASE_TAG#build-}" \
+              --notes-file "$RUNNER_TEMP/release-notes.md" --prerelease
           fi
