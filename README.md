@@ -63,7 +63,6 @@ services:
     ports:
       - 7000:7000
     networks:
-      - aiosources # Also connect AIOStreams to this network if needed.
       - aiosources_postgres
     dns:
       - 1.1.1.1
@@ -73,7 +72,6 @@ volumes:
   aiosources_data:
 
 networks:
-  aiosources:
   aiosources_postgres:
 ```
 
