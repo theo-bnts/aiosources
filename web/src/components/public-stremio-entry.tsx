@@ -239,8 +239,8 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
           <div className="flex min-w-0 items-center gap-1.5">
             <h2 className="section-title">Connect your client</h2>
             <InfoTip label="Connect your client">
-              Install this manifest in Stremio or AIOStreams. This encrypted link gives access to
-              your service configuration. Keep it private.
+              Install this manifest in Stremio, Nuvio, or AIOStreams. This encrypted link gives
+              access to your service configuration. Keep it private.
             </InfoTip>
           </div>
           <div className="field">

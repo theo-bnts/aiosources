@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"encoding/binary"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -60,5 +63,75 @@ func TestApplicationVersionIsEscapedInPublicHTML(t *testing.T) {
 		if response.Code != http.StatusOK || response.Body.String() != `<meta name="application-version" content="`+tc.expected+`">` {
 			t.Fatal("application version was not safely embedded")
 		}
+	}
+}
+
+func TestWebAppManifestAndBrandAssetsExist(t *testing.T) {
+	htmlData, err := os.ReadFile("../../web/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlText := string(htmlData)
+	for _, ref := range []string{`/manifest.webmanifest`, `/apple-touch-icon.png`, `/favicon.ico`, `/favicon.svg`} {
+		if !strings.Contains(htmlText, ref) {
+			t.Fatalf("web/index.html missing reference %q", ref)
+		}
+	}
+
+	manifestRaw, err := os.ReadFile("../../web/public/manifest.webmanifest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		Name            string `json:"name"`
+		ThemeColor      string `json:"theme_color"`
+		BackgroundColor string `json:"background_color"`
+		Icons           []struct {
+			Src string `json:"src"`
+		} `json:"icons"`
+	}
+	if err := json.Unmarshal(manifestRaw, &manifest); err != nil {
+		t.Fatalf("invalid webmanifest JSON: %v", err)
+	}
+	if manifest.Name != "AIOSources" || manifest.ThemeColor != "#181d22" || manifest.BackgroundColor != "#101010" || len(manifest.Icons) == 0 {
+		t.Fatalf("unexpected manifest fields: %+v", manifest)
+	}
+	for _, icon := range manifest.Icons {
+		iconPath := filepath.Join("../../web/public", strings.TrimPrefix(icon.Src, "/"))
+		if _, err := os.Stat(iconPath); err != nil {
+			t.Fatalf("manifest icon %q missing: %v", iconPath, err)
+		}
+	}
+
+	for _, png := range []struct {
+		path string
+		w, h uint32
+	}{
+		{"../../web/public/logo.png", 512, 512},
+		{"../../web/public/share-preview.png", 1200, 630},
+		{"../../web/public/apple-touch-icon.png", 180, 180},
+		{"../../web/public/icon-192.png", 192, 192},
+		{"../../web/public/icon-512.png", 512, 512},
+	} {
+		data, err := os.ReadFile(png.path)
+		if err != nil {
+			t.Fatalf("read %s: %v", png.path, err)
+		}
+		if len(data) < 24 || string(data[:8]) != "\x89PNG\r\n\x1a\n" {
+			t.Fatalf("%s is not a valid PNG", png.path)
+		}
+		w := binary.BigEndian.Uint32(data[16:20])
+		h := binary.BigEndian.Uint32(data[20:24])
+		if w != png.w || h != png.h {
+			t.Fatalf("%s dimensions = %dx%d, want %dx%d", png.path, w, h, png.w, png.h)
+		}
+	}
+
+	ico, err := os.ReadFile("../../web/public/favicon.ico")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ico) < 6 || binary.LittleEndian.Uint16(ico[0:2]) != 0 || binary.LittleEndian.Uint16(ico[2:4]) != 1 || binary.LittleEndian.Uint16(ico[4:6]) < 1 {
+		t.Fatalf("web/public/favicon.ico does not have a valid ICO header")
 	}
 }

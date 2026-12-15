@@ -8,14 +8,16 @@ const Version = buildinfo.Release
 // instance's access gateway. Keep the public brand asset independent of both
 // the instance origin and its installation credentials.
 const LogoURL = "https://raw.githubusercontent.com/theo-bnts/aiosources/main/web/public/logo.png"
+const BackgroundURL = "https://raw.githubusercontent.com/theo-bnts/aiosources/main/web/public/share-preview.png"
 
 func Manifest() map[string]any {
 	return map[string]any{
 		"id":          "org.aiosource.v2",
 		"version":     Version,
 		"name":        "AIOSources",
-		"description": "Search your source catalogs with verified film and series identification, optional debrid playback, and Stremio integration",
+		"description": "Self-hosted, offline-first local catalog with verified movie and series identification, optional debrid playback, and Stremio, Nuvio, or AIOStreams integration",
 		"logo":        LogoURL,
+		"background":  BackgroundURL,
 		"resources": []any{map[string]any{
 			"name":       "stream",
 			"types":      []string{"movie", "series", "anime"},

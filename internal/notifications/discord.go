@@ -49,8 +49,11 @@ type discordThumbnail struct {
 }
 
 type discordFooter struct {
-	Text string `json:"text"`
+	Text    string `json:"text"`
+	IconURL string `json:"icon_url,omitempty"`
 }
+
+const brandIconURL = "https://raw.githubusercontent.com/theo-bnts/aiosources/main/web/public/logo.png"
 
 func sendDiscord(ctx context.Context, client *http.Client, opts Options, channel model.NotificationChannel, secrets Secrets, msg Message) error {
 	u, err := validHTTPURL(secrets.Primary)
@@ -69,15 +72,15 @@ func sendDiscord(ctx context.Context, client *http.Client, opts Options, channel
 			u.RawQuery = q.Encode()
 		}
 	}
-	color := 0x22c55e
+	color := 0x6ee7b7
 	if msg.Event == EventTest {
-		color = 0x3b82f6
+		color = 0xb2d3f0
 	}
 	embed := discordEmbed{
 		Title:     truncateRunes(FormatHeading(msg), 256),
 		URL:       safeLinkURL(msg.ItemURL),
 		Color:     color,
-		Footer:    &discordFooter{Text: "AIOSources"},
+		Footer:    &discordFooter{Text: "AIOSources", IconURL: brandIconURL},
 		Timestamp: msg.Timestamp.UTC().Format(time.RFC3339),
 	}
 	if msg.Event == EventTest {

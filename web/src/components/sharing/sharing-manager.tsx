@@ -730,7 +730,7 @@ export default function SharingPage({
               filtered
                 ? `Clear the filters to see your other ${connection ? 'access keys' : 'shares'}.`
                 : stremio
-                  ? 'Create an access key, choose its sources and filters, then enable it and install the manifest in Stremio or AIOStreams.'
+                  ? 'Create an access key, choose its sources and filters, then enable it and install the manifest in Stremio, Nuvio, or AIOStreams.'
                   : torznab
                     ? 'Create an access key, choose the allowed sources and media, then enable it for your client.'
                     : 'Create a disabled share, choose its source permissions and safe fields, then enable it when you are ready.'
@@ -1290,7 +1290,7 @@ function PasswordDialog({
               ? 'This access is enabled.'
               : 'This access is disabled; enable it separately.'}{' '}
           {stremio
-            ? 'Install this manifest in Stremio or AIOStreams. Keep the link private.'
+            ? 'Install this manifest in Stremio, Nuvio, or AIOStreams. Keep the link private.'
             : torznab
               ? 'Enter the URL and API key in your Torznab client. Keep the key private.'
               : 'Send the catalog URL and password securely. Never append the password to the URL.'}

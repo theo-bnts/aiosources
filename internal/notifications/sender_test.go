@@ -64,8 +64,19 @@ func TestDiscordRichEmbedAndThreadID(t *testing.T) {
 	if embed.Thumbnail == nil || embed.Thumbnail.URL != msg.CoverURL {
 		t.Fatalf("missing thumbnail: %+v", embed.Thumbnail)
 	}
+	if embed.Color != 0x6ee7b7 || embed.Footer == nil || embed.Footer.Text != "AIOSources" || embed.Footer.IconURL == "" {
+		t.Fatalf("unexpected embed branding: %+v", embed)
+	}
 	if embed.URL != msg.ItemURL || !strings.Contains(embed.Description, "+2 other matching releases") {
 		t.Fatalf("unexpected embed details: %+v", embed)
+	}
+
+	payload = discordPayload{}
+	if err := Send(context.Background(), Options{Client: srv.Client(), AllowAnyDiscord: true}, ch, Secrets{Primary: srv.URL + "/api/webhooks/123/secret"}, TestMessage()); err != nil {
+		t.Fatalf("send discord test: %v", err)
+	}
+	if len(payload.Embeds) != 1 || payload.Embeds[0].Color != 0xb2d3f0 {
+		t.Fatalf("unexpected discord test embed color: %+v", payload.Embeds)
 	}
 }
 
@@ -174,8 +185,15 @@ func TestNtfyGotifyTelegramSlackWebhookAdapters(t *testing.T) {
 		if err := Send(context.Background(), Options{Client: srv.Client()}, ch, Secrets{Primary: srv.URL}, tvMsg); err != nil {
 			t.Fatalf("send slack: %v", err)
 		}
-		if len(body.Attachments) != 1 || !strings.Contains(body.Attachments[0].Title, "S02E05") {
+		if len(body.Attachments) != 1 || !strings.Contains(body.Attachments[0].Title, "S02E05") || body.Attachments[0].Color != "#6ee7b7" {
 			t.Fatalf("unexpected slack body: %+v", body)
+		}
+		body = slackPayload{}
+		if err := Send(context.Background(), Options{Client: srv.Client()}, ch, Secrets{Primary: srv.URL}, TestMessage()); err != nil {
+			t.Fatalf("send slack test: %v", err)
+		}
+		if len(body.Attachments) != 1 || body.Attachments[0].Color != "#b2d3f0" {
+			t.Fatalf("unexpected slack test attachment color: %+v", body.Attachments)
 		}
 	})
 
