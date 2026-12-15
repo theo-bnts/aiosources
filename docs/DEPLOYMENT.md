@@ -2,7 +2,7 @@
 
 [Back to README](../README.md) · [Network & proxies](NETWORK.md) · [Security policy](../SECURITY.md)
 
-For an instance running all metadata catalogs, automatic identification, sources, and search indexes, **4 vCPU, 4 GB RAM, and 50 GB of storage** are recommended.
+For an instance running all metadata catalogs, automatic identification, sources, and search indexes, **4 vCPU, 4 GB RAM, and 50 GB of storage** is the minimum baseline.
 
 ## Addresses & HTTPS
 
