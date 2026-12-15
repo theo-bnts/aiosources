@@ -25,13 +25,23 @@ class ReleaseChannelsTest(unittest.TestCase):
             },
         }
 
-    def test_preview_records_the_exact_image_and_never_claims_to_be_stable(self):
+    def test_preview_contains_only_empty_div_and_hidden_image_record(self):
         tag, body = preview("Example/AIOSources", self.revision, self.digest)
         self.assertEqual(tag, "build-" + self.revision[:12])
-        self.assertIn("ghcr.io/example/aiosources@" + self.digest, body)
-        self.assertIn("Test it before marking this release stable", body)
-        self.assertIn("on GHCR, without rebuilding", body)
-        self.assertNotIn("codeberg", body.lower())
+        visible, record = body.split(MARKER)
+        self.assertEqual(visible, "<div></div>\n\n")
+        self.assertTrue(record.endswith(" -->"))
+        self.assertEqual(json.loads(record[:-4]), {
+            "ghcr": "ghcr.io/example/aiosources",
+            "revision": self.revision,
+            "digest": self.digest,
+        })
+
+    def test_promotion_accepts_release_notes_replacing_the_empty_div(self):
+        event = self.event()
+        release = event["release"]
+        release["body"] = release["body"].replace("<div></div>", "## What's new\n\n- A fix")
+        self.assertEqual(promotion(event, self.revision)["digest"], self.digest)
 
     def test_promotion_preserves_the_tested_ghcr_digest(self):
         self.assertEqual(
@@ -128,7 +138,7 @@ class ReleaseChannelsTest(unittest.TestCase):
             body = root / "body"
             subprocess.run(common + ["preview", "--repository", "example/aiosources",
                                     "--digest", self.digest, "--body", str(body)], check=True)
-            self.assertNotIn("codeberg", body.read_text().lower())
+            self.assertEqual(body.read_text(), self.event()["release"]["body"])
             self.assertEqual(outputs.read_text(), "release_tag=build-" + self.revision[:12] + "\n")
             outputs.unlink()
             event = root / "event.json"

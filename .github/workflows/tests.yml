@@ -7,6 +7,9 @@ jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      matrix:
+        suite: [go, browser]
     services:
       postgres:
         image: postgres:18
@@ -25,29 +28,33 @@ jobs:
       TEST_DATABASE_URL: postgresql://aiosources:aiosources@127.0.0.1:5432/postgres
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Set up Go
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache-dependency-path: |
             go.sum
             torznab/go.sum
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        if: matrix.suite == 'browser'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Install frontend dependencies
-        run: npm --prefix web ci --no-audit --no-fund
-      - name: Build embedded application
-        run: CGO_ENABLED=0 make build
       - name: Tests with race detection
+        if: matrix.suite == 'go'
         run: |
           go test -race -count=1 ./...
           go -C torznab test -race -count=1 ./...
+      - name: Build embedded application
+        if: matrix.suite == 'browser'
+        run: CGO_ENABLED=0 make build
       - name: Browser regressions
+        if: matrix.suite == 'browser'
         env:
           BROWSER_IMAGE: mcr.microsoft.com/playwright:v1.63.0-resolute@sha256:b022639ae9197f864040f92eef7b57c6d4b47db2190f77c909d8a5d902dd4b7e
         run: |
@@ -67,6 +74,7 @@ jobs:
             "$BROWSER_IMAGE" \
             sh -c 'mkdir -p "$HOME" && npm --prefix web run e2e'
       - name: Compile both Linux architectures
+        if: matrix.suite == 'browser'
         run: |
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags production -trimpath -o /tmp/aiosource-amd64 ./cmd/aiosources
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -tags production -trimpath -o /tmp/aiosource-arm64 ./cmd/aiosources
