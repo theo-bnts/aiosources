@@ -38,7 +38,7 @@ jobs:
           file: ./Dockerfile
           platforms: linux/amd64,linux/arm64
           push: ${{ inputs.publish }}
-          tags: ${{ steps.images.outputs.tags }}
+          tags: ${{ steps.images.outputs.commit_image }}
           build-args: VERSION=${{ github.sha }}
           labels: |
             org.opencontainers.image.title=AIOSources
@@ -50,24 +50,19 @@ jobs:
             org.opencontainers.image.licenses=MIT
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Prepare preview metadata
+      - name: Update the Docker preview channel
         if: inputs.publish
-        id: preview
         env:
+          GH_TOKEN: ${{ github.token }}
+          GHCR_IMAGE: ${{ steps.images.outputs.ghcr }}
           IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          python3 tools/release_channels.py preview \
-            --repository "$GITHUB_REPOSITORY" --revision "$GITHUB_SHA" \
-            --digest "$IMAGE_DIGEST" --body "$RUNNER_TEMP/release-notes.md" \
-            --output "$GITHUB_OUTPUT"
-      - name: Publish GitHub pre-release
-        if: inputs.publish
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ steps.preview.outputs.release_tag }}
-        run: |
-          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" --title "AIOSources ${RELEASE_TAG#build-}" \
-              --notes-file "$RUNNER_TEMP/release-notes.md" --prerelease
+          set -euo pipefail
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "A newer commit is on main. Keeping only the commit image for this build."
+            exit 0
           fi
+          docker buildx imagetools create --tag "$GHCR_IMAGE:preview" "$GHCR_IMAGE@$IMAGE_DIGEST"
+          actual=$(docker buildx imagetools inspect "$GHCR_IMAGE:preview" --format '{{.Manifest.Digest}}')
+          test "$actual" = "$IMAGE_DIGEST"

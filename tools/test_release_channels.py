@@ -1,4 +1,3 @@
-import copy
 import json
 from pathlib import Path
 import subprocess
@@ -6,146 +5,112 @@ import sys
 import tempfile
 import unittest
 
-from release_channels import MARKER, images, preview, promotion
+from release_channels import images, promotion, verify_image
 
 
 class ReleaseChannelsTest(unittest.TestCase):
+    repository = "Example/AIOSources"
     revision = "a" * 40
-    digest = "sha256:" + "b" * 64
 
     def event(self):
-        tag, body = preview("example/aiosources", self.revision, self.digest)
         return {
-            "repository": {"full_name": "example/aiosources"},
-            "release": {
-                "tag_name": tag,
-                "body": body,
-                "draft": False,
-                "prerelease": False,
-            },
+            "repository": {"full_name": self.repository},
+            "release": {"tag_name": "v2.8.0", "draft": False, "prerelease": False},
         }
 
-    def test_preview_contains_only_empty_div_and_hidden_image_record(self):
-        tag, body = preview("Example/AIOSources", self.revision, self.digest)
-        self.assertEqual(tag, "build-" + self.revision[:12])
-        visible, record = body.split(MARKER)
-        self.assertEqual(visible, "<div></div>\n\n")
-        self.assertTrue(record.endswith(" -->"))
-        self.assertEqual(json.loads(record[:-4]), {
+    def configs(self):
+        return {
+            "linux/" + arch: {
+                "os": "linux",
+                "architecture": arch,
+                "config": {"Labels": {
+                    "org.opencontainers.image.revision": self.revision,
+                    "org.opencontainers.image.source": "https://github.com/" + self.repository,
+                }},
+            }
+            for arch in ("amd64", "arm64")
+        }
+
+    def test_build_uses_only_the_full_commit_as_its_initial_tag(self):
+        self.assertEqual(images(self.repository, self.revision), {
             "ghcr": "ghcr.io/example/aiosources",
-            "revision": self.revision,
-            "digest": self.digest,
+            "commit_image": "ghcr.io/example/aiosources:" + self.revision,
         })
 
-    def test_promotion_accepts_release_notes_replacing_the_empty_div(self):
+    def test_release_uses_tagged_commit_even_if_preview_or_notes_change(self):
         event = self.event()
-        release = event["release"]
-        release["body"] = release["body"].replace("<div></div>", "## What's new\n\n- A fix")
-        self.assertEqual(promotion(event, self.revision)["digest"], self.digest)
+        event["release"]["target_commitish"] = "main"
+        expected = {**images(self.repository, self.revision), "tag": "2.8.0"}
+        for tag in ("v2.8.0", "2.8.0"):
+            event["release"]["tag_name"] = tag
+            self.assertEqual(promotion(event, self.revision), expected)
+            for body in (None, "", "## Notes", '<!-- AIOSources image {"digest":"wrong"} -->'):
+                event["release"]["body"] = body
+                self.assertEqual(promotion(event, self.revision), expected)
 
-    def test_promotion_preserves_the_tested_ghcr_digest(self):
-        self.assertEqual(
-            promotion(self.event(), self.revision),
-            {
-                "ghcr": "ghcr.io/example/aiosources",
-                "digest": self.digest,
-                "tag": "build-" + self.revision[:12],
-            },
-        )
-
-    def test_preview_draft_wrong_commit_registry_and_reserved_tags_cannot_promote(self):
+    def test_rejects_preview_draft_and_invalid_version_tags(self):
         for key, value in [
-            ("prerelease", True),
-            ("draft", True),
-            ("tag_name", "preview"),
-            ("tag_name", "latest"),
-            ("tag_name", "stable"),
-            ("tag_name", self.revision),
-            ("tag_name", "v2;echo unsafe"),
-            ("tag_name", "v2\nunsafe"),
-            ("tag_name", 12),
+            ("prerelease", True), ("draft", True), ("draft", None),
+            ("tag_name", "preview"), ("tag_name", "latest"), ("tag_name", "stable"),
+            ("tag_name", self.revision), ("tag_name", "v2.8.0-rc.1"),
+            ("tag_name", "v2.8.0\nother=value"), ("tag_name", 12),
         ]:
-            with self.subTest(key=key, value=value):
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 event = self.event()
                 event["release"][key] = value
-                with self.assertRaises(ValueError):
-                    promotion(event, self.revision)
-        with self.assertRaises(ValueError):
-            promotion(self.event(), "c" * 40)
-        event = self.event()
-        event["repository"]["full_name"] = "other/aiosources"
-        with self.assertRaises(ValueError):
-            promotion(event, self.revision)
-
-    def test_missing_duplicate_and_tampered_records_fail_closed(self):
-        original = self.event()
-        for body in [
-            None,
-            "",
-            ["invalid"],
-            original["release"]["body"] * 2,
-            original["release"]["body"].replace(self.digest, "sha256:wrong"),
-            original["release"]["body"].replace("ghcr.io/example", "ghcr.io/other"),
-            MARKER + "[] -->",
-            MARKER + "true -->",
-            MARKER + "invalid -->",
-        ]:
-            event = copy.deepcopy(original)
-            event["release"]["body"] = body
+                promotion(event, self.revision)
+        for event in (None, [], {"release": []}, {}, {"release": self.event()["release"]}):
             with self.assertRaises(ValueError):
                 promotion(event, self.revision)
-        for event in [None, [], {"release": []}]:
-            with self.assertRaises(ValueError):
-                promotion(event, self.revision)
-
-    def test_ghcr_only_publications_and_semantic_release_tags_are_supported(self):
-        tag, body = preview("example/aiosources", self.revision, self.digest)
-        event = self.event()
-        event["release"].update(body=body, tag_name="v2.0.1")
-        result = promotion(event, self.revision)
-        self.assertEqual(result["tag"], "v2.0.1")
-        self.assertNotIn("codeberg", result)
-        self.assertEqual(images("Example/AIOSources"), "ghcr.io/example/aiosources")
 
     def test_image_names_cannot_inject_another_registry_or_step_output(self):
-        for repository in [
-            "../example", "example/image\nother=value", "example/image:tag", "example/image/extra", None, []
-        ]:
+        for repo in ("../example", "example/image\nother=value", "example/image:tag",
+                     "example/image/extra", "one", None, []):
             with self.assertRaises(ValueError):
-                images(repository)
+                images(repo, self.revision)
+        for revision in (None, "main", self.revision[:12], self.revision + "\ntag=latest"):
+            with self.assertRaises(ValueError):
+                images(self.repository, revision)
 
-    def test_historical_mirror_metadata_cannot_enable_a_second_registry(self):
-        event = self.event()
-        metadata = {"revision": self.revision, "digest": self.digest,
-                    "ghcr": "ghcr.io/example/aiosources"}
-        for old_mirror in ["codeberg.org/example/aiosources", "https://untrusted.invalid/image"]:
-            metadata["codeberg"] = old_mirror
-            event["release"]["body"] = MARKER + json.dumps(metadata) + " -->"
-            self.assertEqual(promotion(event, self.revision), promotion(self.event(), self.revision))
+    def test_requires_both_linux_architectures(self):
+        verify_image(self.configs(), self.repository, self.revision)
+        for data in (None, [], {}, {"linux/arm64": self.configs()["linux/arm64"]},
+                     {**self.configs(), "linux/386": {}}):
+            with self.assertRaises(ValueError):
+                verify_image(data, self.repository, self.revision)
 
-    def test_installed_workflow_transition_only_emits_ghcr_outputs(self):
+    def test_checks_every_platform_and_its_source_and_revision(self):
+        for platform in self.configs():
+            for field, value in (("architecture", "wrong"), ("os", "windows"), ("config", None)):
+                with self.subTest(platform=platform, field=field), self.assertRaises(ValueError):
+                    data = self.configs()
+                    data[platform][field] = value
+                    verify_image(data, self.repository, self.revision)
+            for field in ("org.opencontainers.image.revision", "org.opencontainers.image.source"):
+                with self.subTest(platform=platform, label=field), self.assertRaises(ValueError):
+                    data = self.configs()
+                    data[platform]["config"]["Labels"][field] = "b" * 40
+                    verify_image(data, self.repository, self.revision)
+
+    def test_workflow_commands_need_no_release_body_or_notes_file(self):
         script = Path(__file__).with_name("release_channels.py")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            outputs = root / "outputs"
-            common = [sys.executable, str(script), "--revision", self.revision,
-                      "--codeberg", "codeberg.org/retired/image", "--output", str(outputs)]
-            subprocess.run(common + ["images", "--repository", "example/aiosources"], check=True)
-            expected = {"ghcr": "ghcr.io/example/aiosources",
-                        "tags": "ghcr.io/example/aiosources:preview,ghcr.io/example/aiosources:" + self.revision}
-            self.assertEqual(dict(line.split("=", 1) for line in outputs.read_text().splitlines()), expected)
-            outputs.unlink()
-            body = root / "body"
-            subprocess.run(common + ["preview", "--repository", "example/aiosources",
-                                    "--digest", self.digest, "--body", str(body)], check=True)
-            self.assertEqual(body.read_text(), self.event()["release"]["body"])
-            self.assertEqual(outputs.read_text(), "release_tag=build-" + self.revision[:12] + "\n")
-            outputs.unlink()
-            event = root / "event.json"
+            output, event, image = root / "output", root / "event.json", root / "image.json"
             event.write_text(json.dumps(self.event()))
-            subprocess.run(common + ["promotion", "--event", str(event)], check=True)
-            values = dict(line.split("=", 1) for line in outputs.read_text().splitlines())
-            self.assertEqual(values, promotion(self.event(), self.revision))
+            image.write_text(json.dumps(self.configs()))
+
+            def run(command, *args):
+                subprocess.run([sys.executable, script, command, "--revision", self.revision, *args], check=True)
+
+            run("images", "--repository", self.repository, "--output", output)
+            self.assertEqual(dict(line.split("=", 1) for line in output.read_text().splitlines()),
+                             images(self.repository, self.revision))
+            output.unlink()
+            run("promotion", "--event", event, "--output", output)
+            self.assertEqual(dict(line.split("=", 1) for line in output.read_text().splitlines()),
+                             promotion(self.event(), self.revision))
+            run("verify", "--repository", self.repository, "--image", image)
 
 
 if __name__ == "__main__":

@@ -12,4 +12,8 @@ Report vulnerabilities through the [private security process](SECURITY.md), not 
 
 ## Publishing a stable release
 
-After CI passes on `main`, test the preview image tagged with the full commit SHA. The GitHub pre-release looks blank by design. When editing it, replace `<div></div>` with the release notes and keep the hidden `<!-- AIOSources image … -->` comment intact. Clear **Set as a pre-release** and publish. The promotion workflow uses the recorded digest to tag the tested image as `stable`, `latest` and the release tag without rebuilding it.
+1. Wait for CI to pass on `main`. Test `ghcr.io/theo-bnts/aiosources:<full-commit-sha>` and keep that commit SHA. The `:preview` tag can move while you test.
+2. In GitHub Releases, create a tag such as `v2.8.0` on that exact commit, add the release notes and publish the release as stable. Leave **Set as a pre-release** unchecked.
+3. Check **Promote stable image** in Actions. It verifies the source repository and commit on both Linux architectures, then promotes that image by digest to `:2.8.0`, `:stable` and `:latest` without rebuilding it.
+
+Builds on `main` publish Docker images only. GitHub releases and Git tags are reserved for stable versions.
