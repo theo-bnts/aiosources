@@ -15,7 +15,7 @@ func Manifest() map[string]any {
 		"id":          "org.aiosource.v2",
 		"version":     Version,
 		"name":        "AIOSources",
-		"description": "Self-hosted, offline-first local catalog with verified movie and series identification, optional debrid playback, and Stremio, Nuvio, or AIOStreams integration",
+		"description": "Turn your online indexers into one self-hosted, offline-first local indexer for movies, series, games, software, music & books, with debrid and app connectors.",
 		"logo":        LogoURL,
 		"background":  BackgroundURL,
 		"resources": []any{map[string]any{
@@ -27,4 +27,16 @@ func Manifest() map[string]any {
 		"catalogs":      []any{},
 		"behaviorHints": map[string]bool{"configurable": true},
 	}
+}
+
+// PublicManifest returns the unconfigured discovery manifest for public Stremio
+// directories, signaling that visitors must configure their installation before
+// streaming.
+func PublicManifest() map[string]any {
+	manifest := Manifest()
+	manifest["behaviorHints"] = map[string]bool{
+		"configurable":          true,
+		"configurationRequired": true,
+	}
+	return manifest
 }

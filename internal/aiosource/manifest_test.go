@@ -31,3 +31,24 @@ func TestAddonManifestsAdvertiseTheSamePublicLogoAndVersion(t *testing.T) {
 		t.Fatal("filtered branding mutated the shared manifest")
 	}
 }
+
+func TestPublicManifestRequiresConfiguration(t *testing.T) {
+	base := Manifest()
+	public := PublicManifest()
+	filtered := InstallationManifest(model.StreamPreferences{Types: []string{"movie"}, Services: []string{"torbox"}})
+	const wantDescription = "Turn your online indexers into one self-hosted, offline-first local indexer for movies, series, games, software, music & books, with debrid and app connectors."
+	if public["id"] != "org.aiosource.v2" || public["name"] != "AIOSources" || public["version"] != Version ||
+		public["logo"] != LogoURL || public["background"] != BackgroundURL || public["description"] != wantDescription {
+		t.Fatalf("unexpected public discovery manifest identity: %#v", public)
+	}
+	hints, ok := public["behaviorHints"].(map[string]bool)
+	if !ok || !hints["configurable"] || !hints["configurationRequired"] {
+		t.Fatalf("expected configurable and configurationRequired hints, got %#v", public["behaviorHints"])
+	}
+	for _, m := range []map[string]any{base, filtered} {
+		h, _ := m["behaviorHints"].(map[string]bool)
+		if !h["configurable"] || h["configurationRequired"] {
+			t.Fatalf("non-discovery manifest must not require reconfiguration: %#v", m["behaviorHints"])
+		}
+	}
+}
