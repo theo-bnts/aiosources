@@ -21,7 +21,7 @@ async function openAbout(page: Page) {
   if (build) {
     await expect(buildLink).toHaveAttribute(
       'href',
-      `https://github.com/theo-bnts/aiosources/releases/tag/build-${build}`,
+      `https://github.com/theo-bnts/aiosources/commit/${build}`,
     )
     await expect(buildLink).toHaveAttribute('target', '_blank')
     await expect(buildLink).toHaveAttribute('rel', 'noopener noreferrer')

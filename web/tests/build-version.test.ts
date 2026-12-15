@@ -2,12 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildVersion } from '../src/lib/build-version.ts'
 
-test('published versions link to the same build shown in GitHub releases', () => {
+test('published versions link directly to the GitHub commit', () => {
   assert.deepEqual(buildVersion('2.3.0.977dd1727684'), {
     display: '2.3.0.977dd1727684',
     release: '2.3.0',
     build: '977dd1727684',
-    url: 'https://github.com/theo-bnts/aiosources/releases/tag/build-977dd1727684',
+    url: 'https://github.com/theo-bnts/aiosources/commit/977dd1727684',
   })
 })
 

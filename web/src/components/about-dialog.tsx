@@ -102,7 +102,7 @@ export function AboutDialog({
                       target="_blank"
                       rel="noopener noreferrer"
                       className="data-link"
-                      title="Open this GitHub build"
+                      title="Open this commit on GitHub"
                     >
                       {version.build}
                     </a>

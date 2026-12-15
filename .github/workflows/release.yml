@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Validate release image record
+      - name: Validate stable release and resolve image name
         id: image
         run: python3 tools/release_channels.py promotion --revision "$GITHUB_SHA" --event "$GITHUB_EVENT_PATH" --output "$GITHUB_OUTPUT"
       - name: Login to GHCR
@@ -32,21 +32,22 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Verify both architectures and promote the exact tested image
+      - name: Verify the commit image and promote it by digest
         env:
           GHCR_IMAGE: ${{ steps.image.outputs.ghcr }}
-          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+          COMMIT_IMAGE: ${{ steps.image.outputs.commit_image }}
           RELEASE_TAG: ${{ steps.image.outputs.tag }}
         run: |
-          docker buildx imagetools inspect "$GHCR_IMAGE@$IMAGE_DIGEST" --raw > "$RUNNER_TEMP/manifest.json"
-          python3 - "$RUNNER_TEMP/manifest.json" <<'PY'
-          import json, sys
-          with open(sys.argv[1]) as source:
-              manifest = json.load(source)
-          platforms = {(p.get('os'), p.get('architecture')) for item in manifest.get('manifests', []) for p in [item.get('platform', {})] if p.get('os') == 'linux'}
-          if platforms != {('linux', 'amd64'), ('linux', 'arm64')}:
-              raise SystemExit('The tested image must contain Linux amd64 and arm64.')
-          PY
-          docker buildx imagetools create --tag "$GHCR_IMAGE:latest" --tag "$GHCR_IMAGE:stable" --tag "$GHCR_IMAGE:$RELEASE_TAG" "$GHCR_IMAGE@$IMAGE_DIGEST"
-          actual=$(docker buildx imagetools inspect "$GHCR_IMAGE:latest" --format '{{.Manifest.Digest}}')
-          test "$actual" = "$IMAGE_DIGEST"
+          set -euo pipefail
+          digest=$(docker buildx imagetools inspect "$COMMIT_IMAGE" --format '{{.Manifest.Digest}}')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          image="$GHCR_IMAGE@$digest"
+          docker buildx imagetools inspect "$image" --format '{{json .Image}}' > "$RUNNER_TEMP/images.json"
+          python3 tools/release_channels.py verify --repository "$GITHUB_REPOSITORY" \
+            --revision "$GITHUB_SHA" --image "$RUNNER_TEMP/images.json"
+          docker buildx imagetools create --tag "$GHCR_IMAGE:latest" --tag "$GHCR_IMAGE:stable" \
+            --tag "$GHCR_IMAGE:$RELEASE_TAG" "$image"
+          for tag in latest stable "$RELEASE_TAG"; do
+            actual=$(docker buildx imagetools inspect "$GHCR_IMAGE:$tag" --format '{{.Manifest.Digest}}')
+            test "$actual" = "$digest"
+          done
