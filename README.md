@@ -10,6 +10,8 @@ AIOSources imports catalogs from your own authorized online sources into a local
 
 [Install](#install) · [Image tags](#image-tags) · [Environment variables](#environment-variables) · [Documentation](#documentation) · [Help and support](#help-and-support)
 
+![AIOSources local sources statistics and import overview](docs/images/sources-overview.png)
+
 ## What it does
 
 - **Import your sources:** Schedule full and incremental imports from Torznab, UNIT3D, JSON APIs, HTML pages, or shared remote AIOSources catalogs (extensible to additional source types over time).

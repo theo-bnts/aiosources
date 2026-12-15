@@ -4,6 +4,8 @@
 
 AIOSources ships with no preconfigured sources or credentials. Administrators connect only sources they are authorized to access, either visually in **Sources → Indexers → Torrents** or by importing JSON definitions. The collection engine currently targets torrent indexers (plus shared remote AIOSources catalogs) and is built to accommodate additional source types over time.
 
+![AIOSources local sources statistics and import overview](images/sources-overview.png)
+
 ## Source templates
 
 | Template | Best used for | Authentication & format notes |
