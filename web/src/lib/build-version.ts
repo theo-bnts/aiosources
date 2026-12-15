@@ -5,8 +5,6 @@ export function buildVersion(value: string | undefined) {
     display,
     release: published?.[1],
     build: published?.[2],
-    url: published
-      ? `https://github.com/theo-bnts/aiosources/releases/tag/build-${published[2]}`
-      : undefined,
+    url: published ? `https://github.com/theo-bnts/aiosources/commit/${published[2]}` : undefined,
   }
 }

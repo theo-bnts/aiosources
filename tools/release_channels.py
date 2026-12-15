@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare release metadata; registry and GitHub writes stay in Actions."""
+"""Resolve GHCR tags and verify the image being promoted by GitHub Actions."""
 
 import argparse
 import json
@@ -7,112 +7,78 @@ import re
 from pathlib import Path
 
 
-MARKER = "<!-- AIOSources image "
 COMPONENT = r"[a-z0-9]+(?:[._-][a-z0-9]+)*"
 
 
-def images(repository):
-    if not isinstance(repository, str):
+def images(repository, revision):
+    if not isinstance(repository, str) or not re.fullmatch(COMPONENT + "/" + COMPONENT, repository.lower()):
         raise ValueError("Invalid repository name")
-    repository = repository.lower()
-    if not re.fullmatch(COMPONENT + "/" + COMPONENT, repository):
-        raise ValueError("Invalid repository name")
-    return "ghcr.io/" + repository
-
-
-def validate_revision(revision):
     if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("Invalid release revision")
-
-
-def preview(repository, revision, digest):
-    ghcr = images(repository)
-    validate_revision(revision)
-    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-        raise ValueError("Invalid image digest")
-    metadata = {"revision": revision, "digest": digest, "ghcr": ghcr}
-    # GitHub displays the raw comment when the rendered Markdown is empty.
-    # An empty div keeps the preview blank and the image record available for promotion.
-    record = json.dumps(metadata, separators=(",", ":"), sort_keys=True)
-    body = f"<div></div>\n\n{MARKER}{record} -->"
-    return "build-" + revision[:12], body
+    ghcr = "ghcr.io/" + repository.lower()
+    return {"ghcr": ghcr, "commit_image": ghcr + ":" + revision}
 
 
 def promotion(event, revision):
-    if not isinstance(event, dict):
+    if not isinstance(event, dict) or not isinstance(event.get("release"), dict):
         raise ValueError("Invalid release event")
-    release = event.get("release", {})
-    if not isinstance(release, dict):
-        raise ValueError("Invalid release event")
+    release = event["release"]
     if release.get("prerelease") is not False or release.get("draft") is not False:
         raise ValueError("Only a published stable release can update stable tags")
-    tag = release.get("tag_name", "")
-    if not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", tag):
-        raise ValueError("The release tag is not a valid container tag")
-    if tag in ("latest", "stable", "preview") or re.fullmatch(r"[0-9a-f]{40}", tag):
-        raise ValueError("The release tag is reserved for an image channel or commit")
-    repository = event.get("repository", {})
+    tag = release.get("tag_name")
+    if not isinstance(tag, str) or not re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+", tag) or len(tag) > 128:
+        raise ValueError("Use a stable version tag such as v2.8.0")
+    repository = event.get("repository")
     if not isinstance(repository, dict):
         raise ValueError("Invalid release repository")
-    ghcr = images(repository.get("full_name", ""))
-    validate_revision(revision)
-    body = release.get("body") or ""
-    if not isinstance(body, str):
-        raise ValueError("Invalid release image record")
-    matches = re.findall(re.escape(MARKER) + r"([^\n]+?) -->", body)
-    if len(matches) != 1:
-        raise ValueError("The release must contain exactly one verified image record")
-    try:
-        metadata = json.loads(matches[0])
-    except ValueError:
-        raise ValueError("Invalid release image record") from None
-    if not isinstance(metadata, dict):
-        raise ValueError("Invalid release image record")
-    if (
-        metadata.get("revision") != revision
-        or metadata.get("ghcr") != ghcr
-    ):
-        raise ValueError("The image record does not match this repository and revision")
-    digest = metadata.get("digest", "")
-    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-        raise ValueError("Invalid image digest")
-    return {"ghcr": ghcr, "digest": digest, "tag": tag}
+    return {**images(repository.get("full_name"), revision), "tag": tag.removeprefix("v")}
+
+
+def verify_image(configs, repository, revision):
+    """Check Buildx's platform-specific image configs before moving any stable tags."""
+    images(repository, revision)
+    if not isinstance(configs, dict) or set(configs) != {"linux/amd64", "linux/arm64"}:
+        raise ValueError("The tested image must contain Linux amd64 and arm64")
+    for platform, image in configs.items():
+        os_name, architecture = platform.split("/")
+        if not isinstance(image, dict) or image.get("os") != os_name or image.get("architecture") != architecture:
+            raise ValueError("Image platform mismatch")
+        config = image.get("config")
+        labels = config.get("Labels") if isinstance(config, dict) else None
+        if not isinstance(labels, dict) or labels.get("org.opencontainers.image.revision") != revision:
+            raise ValueError("Image revision does not match the release commit")
+        source = labels.get("org.opencontainers.image.source")
+        if not isinstance(source, str) or source.lower() != "https://github.com/" + repository.lower():
+            raise ValueError("Image source does not match the release repository")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("images", "preview", "promotion"))
-    parser.add_argument("--repository", default="")
-    parser.add_argument("--revision", required=True)
-    parser.add_argument("--digest", default="")
-    # Already-installed workflows can pass the retired option during rollout.
-    # It is never read or emitted, so it cannot enable another registry.
-    parser.add_argument("--codeberg", help=argparse.SUPPRESS)
-    parser.add_argument("--event", type=Path)
-    parser.add_argument("--body", type=Path)
-    parser.add_argument("--output", type=Path, required=True)
+    commands = parser.add_subparsers(dest="command", required=True)
+    names = commands.add_parser("images")
+    release = commands.add_parser("promotion")
+    verify = commands.add_parser("verify")
+    for command in (names, release, verify):
+        command.add_argument("--revision", required=True)
+    for command in (names, release):
+        command.add_argument("--output", type=Path, required=True)
+    for command in (names, verify):
+        command.add_argument("--repository", required=True)
+    release.add_argument("--event", type=Path, required=True)
+    verify.add_argument("--image", type=Path, required=True)
     args = parser.parse_args()
     try:
-        validate_revision(args.revision)
+        if args.command == "verify":
+            verify_image(json.loads(args.image.read_text(encoding="utf-8")), args.repository, args.revision)
+            return
         if args.command == "images":
-            ghcr = images(args.repository)
-            tags = [ghcr + ":" + tag for tag in ("preview", args.revision)]
-            result = {"tags": ",".join(tags), "ghcr": ghcr}
-        elif args.command == "preview":
-            if args.body is None:
-                raise ValueError("--body is required for preview")
-            tag, body = preview(args.repository, args.revision, args.digest)
-            args.body.write_text(body, encoding="utf-8")
-            result = {"release_tag": tag}
+            result = images(args.repository, args.revision)
         else:
-            if args.event is None:
-                raise ValueError("--event is required for promotion")
             result = promotion(json.loads(args.event.read_text(encoding="utf-8")), args.revision)
         with args.output.open("a", encoding="utf-8") as output:
             for key, value in result.items():
                 output.write(key + "=" + value + "\n")
     except (ValueError, OSError) as error:
-        # Never print the release payload, registry credentials or an event body.
         reason = str(error) if type(error) is ValueError else "Invalid or unavailable release metadata"
         parser.exit(1, reason + ".\n")
 
