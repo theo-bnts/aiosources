@@ -24,7 +24,7 @@ Using someone else's public instance? See [Users and public access](docs/USERS.m
 ## Requirements
 
 - Docker with Docker Compose (`linux/amd64` and `linux/arm64` images available).
-- Recommended resources: **4 vCPU, 4 GB RAM, and 50 GB of storage** when all features and metadata catalogs are enabled (smaller setups need less).
+- Minimum resources: **4 vCPU, 4 GB RAM, and 50 GB of storage** when all features and metadata catalogs are enabled (smaller setups need less).
 - HTTPS via a reverse proxy or tunnel for internet access (HTTP is suitable on a trusted local network).
 
 Sources, metadata providers, and debrid accounts are all optional and configured directly inside the web interface after installation.
