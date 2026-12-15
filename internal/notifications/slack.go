@@ -37,9 +37,9 @@ func sendSlack(ctx context.Context, client *http.Client, _ model.NotificationCha
 		return errors.New("Slack/Mattermost webhook URL is invalid")
 	}
 	heading := FormatHeading(msg)
-	color := "#22c55e"
+	color := "#6ee7b7"
 	if msg.Event == EventTest {
-		color = "#3b82f6"
+		color = "#b2d3f0"
 	}
 	attachment := slackAttachment{
 		Color:     color,

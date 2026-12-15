@@ -207,7 +207,7 @@ export const navigationGroups: NavigationGroup[] = [
         to: routes.connections.stremio.statistics,
         match: routes.connections.stremio.base,
         label: 'Stremio',
-        description: 'Connect your catalog to Stremio or AIOStreams.',
+        description: 'Connect your catalog to Stremio, Nuvio, or AIOStreams.',
         icon: PlayCircleIcon,
       },
       {
@@ -362,7 +362,7 @@ export const publicNavigationGroups: NavigationGroup[] = [
       {
         to: routes.public.stremio,
         label: 'Stremio',
-        description: 'Connect Stremio or AIOStreams with your own debrid accounts.',
+        description: 'Connect Stremio, Nuvio, or AIOStreams with your own debrid accounts.',
         icon: PlayCircleIcon,
       },
       {

@@ -379,7 +379,7 @@ type torznabRSS struct {
 func torznabResults(result model.List[model.TorznabRecord], names map[string]string, origin string, visitorAnnounces ...map[string]string) torznabRSS {
 	v := torznabRSS{Version: "2.0", Namespace: torznabNamespace}
 	v.Channel.Title = "AIOSources"
-	v.Channel.Description = "Published torrents"
+	v.Channel.Description = "AIOSources offline-first local catalog"
 	v.Channel.Link = origin
 	v.Channel.Response.Total = result.Total
 	v.Channel.Response.Offset = result.Offset

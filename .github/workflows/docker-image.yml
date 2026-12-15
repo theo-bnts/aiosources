@@ -41,6 +41,10 @@ jobs:
           tags: ${{ steps.images.outputs.tags }}
           build-args: VERSION=${{ github.sha }}
           labels: |
+            org.opencontainers.image.title=AIOSources
+            org.opencontainers.image.description=Self-hosted, offline-first local indexer for movies, series, games, software, music & books, with debrid and app connectors.
+            org.opencontainers.image.url=https://github.com/${{ github.repository }}
+            org.opencontainers.image.documentation=https://github.com/${{ github.repository }}/blob/main/docs/QUICK_START.md
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=MIT

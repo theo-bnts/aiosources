@@ -1,6 +1,7 @@
 import type { RefObject } from 'react'
 import {
   ArrowUpRightIcon,
+  BookOpenIcon,
   DatabaseIcon,
   DiscordLogoIcon,
   GithubLogoIcon,
@@ -114,6 +115,10 @@ export function AboutDialog({
             </span>
           </DialogTitle>
         </DialogHeader>
+        <p className="text-sm leading-6 text-muted-foreground">
+          Self-hosted, offline-first local indexer for movies, series, games, software, music and
+          books, with debrid playback and app connectors.
+        </p>
         <section aria-label="Project and support" className="grid gap-3 sm:grid-cols-2">
           <Button variant="outline" className="h-auto justify-start gap-3 px-4 py-3" asChild>
             <a
@@ -130,6 +135,20 @@ export function AboutDialog({
             </a>
           </Button>
           <Button variant="outline" className="h-auto justify-start gap-3 px-4 py-3" asChild>
+            <a
+              href="https://github.com/theo-bnts/aiosources/blob/main/docs/QUICK_START.md"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <BookOpenIcon aria-hidden="true" />
+              <span className="grid gap-1 text-left">
+                <span>Documentation</span>
+                <span className="help font-normal">Setup and feature guides</span>
+              </span>
+              <ArrowUpRightIcon className="ml-auto shrink-0" aria-hidden="true" />
+            </a>
+          </Button>
+          <Button variant="outline" className="h-auto justify-start gap-3 px-4 py-3" asChild>
             <a href="https://discord.gg/BeWXEDsuQK" target="_blank" rel="noopener noreferrer">
               <DiscordLogoIcon aria-hidden="true" />
               <span className="grid gap-1 text-left">
@@ -139,11 +158,7 @@ export function AboutDialog({
               <ArrowUpRightIcon className="ml-auto shrink-0" aria-hidden="true" />
             </a>
           </Button>
-          <Button
-            variant="outline"
-            className="h-auto justify-start gap-3 px-4 py-3 sm:col-span-2"
-            asChild
-          >
+          <Button variant="outline" className="h-auto justify-start gap-3 px-4 py-3" asChild>
             <a
               href="https://github.com/sponsors/theo-bnts"
               target="_blank"

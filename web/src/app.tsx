@@ -708,6 +708,14 @@ export function AppShell({
     </div>
   )
   const isPageRoot = location.pathname !== activeItem?.to
+  const pageTitle = activeItem?.label
+    ? `${activeItem.label} · AIOSources`
+    : loginMode
+      ? 'Sign in · AIOSources'
+      : 'AIOSources'
+  useEffect(() => {
+    document.title = pageTitle
+  }, [pageTitle])
   const headerVisibility = useMemo(
     () => ({ title: isPageRoot, description: isPageRoot }),
     [isPageRoot],
