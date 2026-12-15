@@ -80,8 +80,6 @@ func (s *server) registerPublicInstance(mux *http.ServeMux) {
 	mux.HandleFunc("GET /manifest.json", manifestHandler)
 	mux.HandleFunc("OPTIONS /manifest.json", stremioOptions)
 	mux.HandleFunc("GET /configure", configureHandler)
-	mux.HandleFunc("GET /public/stremio/manifest.json", manifestHandler)
-	mux.HandleFunc("GET /public/stremio/configure", configureHandler)
 	s.registerVisitorStremioRoutes(mux, visitorStremioConfig{
 		prefix:          "/public/stremio",
 		historyOrigin:   "public",

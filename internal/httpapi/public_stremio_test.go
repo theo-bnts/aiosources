@@ -158,7 +158,7 @@ func TestExistingPublicSettingsFormPreservesStremioUnlessExplicitlyChanged(t *te
 
 func TestPublicStremioDiscoveryManifestAndConfigure(t *testing.T) {
 	f, _, _ := addonAPI(t)
-	discoveryPaths := []string{"/manifest.json", "/configure", "/public/stremio/manifest.json", "/public/stremio/configure"}
+	discoveryPaths := []string{"/manifest.json", "/configure"}
 	expectNotFound := func(label string) {
 		t.Helper()
 		for _, path := range discoveryPaths {
@@ -188,35 +188,38 @@ func TestPublicStremioDiscoveryManifestAndConfigure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, path := range []string{"/manifest.json", "/public/stremio/manifest.json"} {
-		preflight := f.request(http.MethodOptions, path, "", false, "")
-		if preflight.Code != http.StatusNoContent || preflight.Header().Get("Access-Control-Allow-Origin") != "*" {
-			t.Fatalf("unexpected CORS preflight for %s: %d %q", path, preflight.Code, preflight.Header().Get("Access-Control-Allow-Origin"))
-		}
-		res := f.request(http.MethodGet, path, "", false, "")
-		if res.Code != http.StatusOK || res.Header().Get("Access-Control-Allow-Origin") != "*" || res.Header().Get("Cache-Control") != "no-store" {
-			t.Fatalf("unexpected manifest response for %s: %d", path, res.Code)
-		}
-		var manifest struct {
-			ID            string          `json:"id"`
-			Name          string          `json:"name"`
-			Description   string          `json:"description"`
-			BehaviorHints map[string]bool `json:"behaviorHints"`
-		}
-		if err := json.Unmarshal(res.Body.Bytes(), &manifest); err != nil {
-			t.Fatalf("invalid manifest JSON for %s: %v", path, err)
-		}
-		const wantDescription = "Turn your online indexers into one self-hosted, offline-first local indexer for movies, series, games, software, music & books, with debrid and app connectors."
-		if manifest.ID != "org.aiosource.v2" || manifest.Name != "AIOSources" || manifest.Description != wantDescription ||
-			!manifest.BehaviorHints["configurable"] || !manifest.BehaviorHints["configurationRequired"] {
-			t.Fatalf("unexpected discovery manifest for %s: %#v", path, manifest)
-		}
+	preflight := f.request(http.MethodOptions, "/manifest.json", "", false, "")
+	if preflight.Code != http.StatusNoContent || preflight.Header().Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("unexpected CORS preflight for /manifest.json: %d %q", preflight.Code, preflight.Header().Get("Access-Control-Allow-Origin"))
+	}
+	res := f.request(http.MethodGet, "/manifest.json", "", false, "")
+	if res.Code != http.StatusOK || res.Header().Get("Access-Control-Allow-Origin") != "*" || res.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("unexpected manifest response: %d", res.Code)
+	}
+	var manifest struct {
+		ID            string          `json:"id"`
+		Name          string          `json:"name"`
+		Description   string          `json:"description"`
+		BehaviorHints map[string]bool `json:"behaviorHints"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &manifest); err != nil {
+		t.Fatalf("invalid manifest JSON: %v", err)
+	}
+	const wantDescription = "Turn your online indexers into one self-hosted, offline-first local indexer for movies, series, games, software, music & books, with debrid and app connectors."
+	if manifest.ID != "org.aiosource.v2" || manifest.Name != "AIOSources" || manifest.Description != wantDescription ||
+		!manifest.BehaviorHints["configurable"] || !manifest.BehaviorHints["configurationRequired"] {
+		t.Fatalf("unexpected discovery manifest: %#v", manifest)
 	}
 
-	for _, path := range []string{"/configure", "/public/stremio/configure"} {
-		res := f.request(http.MethodGet, path, "", false, "")
-		if res.Code != http.StatusSeeOther || res.Header().Get("Location") != "/public/connections/stremio" {
-			t.Fatalf("unexpected configure redirect for %s: %d %q", path, res.Code, res.Header().Get("Location"))
+	redirect := f.request(http.MethodGet, "/configure", "", false, "")
+	if redirect.Code != http.StatusSeeOther || redirect.Header().Get("Location") != "/public/connections/stremio" {
+		t.Fatalf("unexpected configure redirect: %d %q", redirect.Code, redirect.Header().Get("Location"))
+	}
+
+	for _, removed := range []string{"/public/stremio/manifest.json", "/public/stremio/configure"} {
+		res := f.request(http.MethodGet, removed, "", false, "")
+		if res.Code != http.StatusNotFound {
+			t.Fatalf("expected 404 for removed route %s, got %d", removed, res.Code)
 		}
 	}
 
