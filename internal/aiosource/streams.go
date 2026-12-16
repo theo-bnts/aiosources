@@ -20,9 +20,9 @@ type Stream struct {
 	Hints    Behavior `json:"behaviorHints"`
 }
 type Behavior struct {
-	BingeGroup  string  `json:"bingeGroup"`
+	BingeGroup  string  `json:"bingeGroup,omitempty"`
 	Size        int64   `json:"videoSize,omitempty"`
-	Filename    string  `json:"filename"`
+	Filename    string  `json:"filename,omitempty"`
 	NotWebReady bool    `json:"notWebReady,omitempty"`
 	FolderName  string  `json:"folderName,omitempty"`
 	FolderSize  int64   `json:"folderSize,omitempty"`
@@ -88,6 +88,8 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 	names := map[string]string{}
 	var preferences model.StreamPreferences
 	ranks := []resultRank{}
+	serviceErrors := map[string]string{}
+	errorStreams := []Stream{}
 	defer func() {
 		history.DurationMS = time.Since(history.CreatedAt).Milliseconds()
 		if streamErr != nil {
@@ -100,6 +102,8 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 			history.Outcome = "empty"
 			if len(streams) > 0 {
 				history.Outcome = "results"
+			} else if len(errorStreams) > 0 {
+				history.Outcome = "failed"
 			}
 		}
 		if streamErr == nil {
@@ -108,6 +112,9 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 			if len(history.Results) > 1000 {
 				history.Results = history.Results[:1000]
 				history.Truncated = true
+			}
+			if len(errorStreams) > 0 {
+				streams = append(errorStreams, streams...)
 			}
 		}
 		s.saveStremioHistory(history)
@@ -207,10 +214,15 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 	// Resolve names once for the whole response, including remote catalogs.
 	// Presentation must not prevent playback if a definition becomes unreadable.
 	names = s.sourceNames()
+	errorAudience := "admin"
 	if visitor != nil {
-		_, e := s.visitorAccess(ctx, visitor, "stremio")
+		access, e := s.visitorAccess(ctx, visitor, "stremio")
 		if e != nil {
 			return nil, e
+		}
+		errorAudience = "personal"
+		if access.UseInstanceDebrid {
+			errorAudience = "instance"
 		}
 	}
 	var plan *availabilityPlan
@@ -246,6 +258,11 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 		// Listing results is strictly local. Unknown or expired observations stay
 		// unknown; playback resolves the chosen file through its own service.
 		availability = plan.states
+		for service, key := range plan.keys {
+			if code := s.serviceNotice(service, key); code != "" {
+				serviceErrors[service] = code
+			}
+		}
 	} else if preferences.MaxCached > 0 {
 		allowNoFiles := map[string]bool{}
 		for _, rec := range eligible {
@@ -256,14 +273,21 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 				allowNoFiles[rec.Hash] = true
 			}
 		}
-		availability, err = s.limitedAvailability(ctx, c, streamResourceKey(r, rows), hashes, plan, preferences.MaxCached, r, allowNoFiles)
+		availability, serviceErrors, err = s.limitedAvailabilityWithErrors(ctx, c, streamResourceKey(r, rows), hashes, plan, preferences.MaxCached, r, allowNoFiles)
 	} else if filtered != nil {
-		availability, err = s.publicAvailability(ctx, c, streamResourceKey(r, rows), hashes, filtered)
+		availability, serviceErrors, err = s.publicAvailabilityWithErrors(ctx, c, streamResourceKey(r, rows), hashes, filtered)
 	} else {
-		availability, err = s.Availability(ctx, c, streamResourceKey(r, rows), hashes)
+		availability, serviceErrors, err = s.availabilityWithErrors(ctx, c, streamResourceKey(r, rows), hashes, "playback")
 	}
 	if err != nil {
 		return nil, err
+	}
+	if !preferences.HideErrors && len(serviceErrors) > 0 {
+		for _, service := range model.DebridServices() {
+			if code := serviceErrors[service]; code != "" {
+				errorStreams = append(errorStreams, stremioErrorStream(base, service, code, errorAudience))
+			}
+		}
 	}
 	out := []Stream{}
 	for _, rec := range eligible {
@@ -570,9 +594,14 @@ func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sou
 		if providerFailureCode(err) == "not_cached" {
 			// This response describes provider-wide cache availability, unlike
 			// ITEM_NOT_FOUND, which may only describe the caller's account.
-			_ = s.DB.SaveAIOAvailability(life, service, fingerprint(key), model.AIOAvailability{
+			entry := model.AIOAvailability{
 				Hash: rec.Hash, CheckedAt: time.Now(), Generation: generation, Shareable: true,
-			})
+			}
+			if visitor != nil {
+				_ = s.DB.SaveSharedAvailability(life, service, entry)
+			} else {
+				_ = s.DB.SaveAIOAvailability(life, service, fingerprint(key), entry)
+			}
 		}
 	} else {
 		stage := "cleanup"
@@ -691,6 +720,7 @@ func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sou
 		}
 	}
 	s.recordPlaybackFailure(service, err)
+	s.updateServiceNotice(service, key, err)
 	if visitor == nil && !errors.Is(err, ErrPending) && !errors.Is(err, ErrArchiveTooManyFiles) && !errors.Is(err, context.Canceled) {
 		s.observe(service, err)
 	}

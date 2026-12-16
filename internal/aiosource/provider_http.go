@@ -47,7 +47,7 @@ func (p *ProviderHTTP) exchange(ctx context.Context, service, key, method, path 
 		return nil, model.ErrInvalid
 	}
 	if strings.TrimSpace(key) == "" || strings.ContainsAny(key, "\r\n\x00") || (service == "alldebrid" && allDebridDemoKey(key)) {
-		return nil, ErrAuth
+		return nil, newProviderError("authentication", "")
 	}
 	if err := p.pace(ctx, service); err != nil {
 		return nil, err
@@ -177,6 +177,7 @@ func decodeProviderError(service string, raw []byte, paths ...string) *ProviderE
 		Error     json.RawMessage `json:"error"`
 		ErrorCode int             `json:"error_code"`
 		Code      string          `json:"code"`
+		Message   string          `json:"message"`
 		Status    string          `json:"status"`
 		Success   *bool           `json:"success"`
 	}
@@ -254,6 +255,42 @@ func decodeProviderError(service string, raw []byte, paths ...string) *ProviderE
 		case "torrentTooBig":
 			category = "file_too_large"
 		}
+		if service == "premiumize" && category == "provider_error" && envelope.Message != "" {
+			category = classifyPremiumizeMessage(envelope.Message)
+		}
 	}
 	return newProviderError(category, "")
+}
+
+func classifyPremiumizeMessage(message string) string {
+	lower := strings.ToLower(message)
+	switch {
+	case containsAny(lower, "not logged in", "invalid api", "apikey", "auth"):
+		return "authentication"
+	case containsAny(lower, "premium", "subscription", "expired"):
+		return "subscription"
+	case containsAny(lower, "rate", "too many", "slow down"):
+		return "rate_limit"
+	case containsAny(lower, "fair use", "limit", "storage", "quota"):
+		return "account_limit"
+	case containsAny(lower, "too large", "too big"):
+		return "file_too_large"
+	case containsAny(lower, "not found", "deleted"):
+		return "not_found"
+	case containsAny(lower, "maintenance", "unavailable", "temporarily"):
+		return "provider_unavailable"
+	case containsAny(lower, "invalid", "magnet", "torrent"):
+		return "invalid_torrent"
+	default:
+		return "provider_error"
+	}
+}
+
+func containsAny(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
 }

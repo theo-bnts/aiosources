@@ -88,6 +88,7 @@ type Service struct {
 	probes                    map[string]*adProbe
 	hashLocks                 map[string]chan struct{}
 	visitorPreparations       map[string]visitorPreparation
+	serviceNotices            map[string]serviceNotice
 	visitorSeedersMu          sync.Mutex
 	visitorSeeders            map[string]visitorSeederEntry
 	trackerCapsMu             sync.Mutex
@@ -659,7 +660,7 @@ func (s *Service) maintainDebrid(ctx context.Context, c model.AIOConfig) {
 	}
 }
 func (s *Service) observe(service string, err error) {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrNoMatchingFile) || errors.Is(err, model.ErrInvalid) || errors.Is(err, model.ErrConflict) {
 		return
 	}
 	switch providerFailureCode(err) {

@@ -73,6 +73,24 @@ export function InstallationFilters({
           onCheckedChange={(skip_cache_check) => onChange({ ...value, skip_cache_check })}
         />
       </div>
+      <div className="switch-row">
+        <Label
+          htmlFor={`${id}-errors`}
+          help={
+            <>
+              Include an explanation card when a debrid service rejects your key or fails, and play
+              an explanation video if a stream cannot be resolved.
+            </>
+          }
+        >
+          Show error messages in Stremio
+        </Label>
+        <Switch
+          id={`${id}-errors`}
+          checked={!(value.hide_errors ?? false)}
+          onCheckedChange={(show) => onChange({ ...value, hide_errors: show ? undefined : true })}
+        />
+      </div>
       {children}
       <ResultLimits value={value} onChange={onChange} cache localOnly={value.skip_cache_check} />
     </div>

@@ -33,7 +33,7 @@ func (s *Service) recordPlaybackFailure(service string, err error) {
 		code = "authentication"
 	case errors.Is(err, ErrInvalidResponse):
 		code = "parse"
-	case stage == "file_selection":
+	case errors.Is(err, ErrNoMatchingFile), stage == "file_selection":
 		code = "no_matching_file"
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), 5*time.Second)

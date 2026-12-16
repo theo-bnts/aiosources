@@ -11,6 +11,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 func TestProviderFailuresReachPlaybackResponsesLogsAndHistoryWithoutSecrets(t *testing.T) {
@@ -43,6 +44,7 @@ func TestProviderFailuresReachPlaybackResponsesLogsAndHistoryWithoutSecrets(t *t
 				t.Fatal(err)
 			}
 			const private = "synthetic-private-provider-key"
+			const publicKey = "synthetic-public-provider-key"
 			if err := addon.Vault.Put(f.ctx, "debrid", private); err != nil {
 				t.Fatal(err)
 			}
@@ -100,7 +102,7 @@ func TestProviderFailuresReachPlaybackResponsesLogsAndHistoryWithoutSecrets(t *t
 					if err = f.db.SetPublicAccess(f.ctx, access); err != nil {
 						t.Fatal(err)
 					}
-					token, e := addon.CreatePublicInstallation(f.ctx, "https://addon.example", map[string]string{tc.service: private}, nil)
+					token, e := addon.CreatePublicInstallation(f.ctx, "https://addon.example", map[string]string{tc.service: publicKey}, nil)
 					if e != nil {
 						t.Fatal(e)
 					}
@@ -117,14 +119,9 @@ func TestProviderFailuresReachPlaybackResponsesLogsAndHistoryWithoutSecrets(t *t
 					t.Fatal("verified cached stream absent", err)
 				}
 				response := f.request("GET", strings.TrimPrefix(streams[0].URL, "https://addon.example"), "", false, "")
-				if response.Code != tc.responseStatus || !strings.Contains(response.Body.String(), model.ProviderFailureMessage(tc.category)) {
-					t.Fatalf("provider error lost in %s playback: %d %s", origin, response.Code, response.Body.String())
-				}
-				var failure struct {
-					Code string `json:"code"`
-				}
-				if json.Unmarshal(response.Body.Bytes(), &failure) != nil || failure.Code != tc.category {
-					t.Fatal("provider category missing from response", response.Body.String())
+				body := response.Body.Bytes()
+				if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "video/mp4" || response.Header().Get("Cache-Control") != "no-store" || response.Header().Get("X-AIOSources-Error-Code") != tc.category || len(body) < 12 || string(body[4:8]) != "ftyp" {
+					t.Fatalf("expected Mist UI error MP4 in %s playback: code=%d ct=%q errCode=%q len=%d", origin, response.Code, response.Header().Get("Content-Type"), response.Header().Get("X-AIOSources-Error-Code"), len(body))
 				}
 				cached, e := f.db.SharedAvailability(f.ctx, tc.service, []string{hash}, time.Now().Add(-time.Minute))
 				if e != nil || len(cached) != 1 || cached[0].Cached != (tc.category != "not_cached") {
@@ -135,8 +132,16 @@ func TestProviderFailuresReachPlaybackResponsesLogsAndHistoryWithoutSecrets(t *t
 						t.Fatal("retry header lost")
 					}
 				}
-				if strings.Contains(response.Body.String(), private) || strings.Contains(response.Body.String(), "private.example") {
+				bodyText := response.Body.String()
+				if strings.Contains(bodyText, private) || strings.Contains(bodyText, publicKey) || strings.Contains(bodyText, "private.example") {
 					t.Fatal("provider data disclosed in HTTP error")
+				}
+				for _, values := range response.Header() {
+					for _, value := range values {
+						if strings.Contains(value, private) || strings.Contains(value, publicKey) || strings.Contains(value, "private.example") {
+							t.Fatal("provider data disclosed in response headers")
+						}
+					}
 				}
 				rows, e := f.db.ListStremioRequestsFiltered(f.ctx, model.ListOptions{}, origin, "playback")
 				if e != nil || rows.Total != 1 {
@@ -147,7 +152,7 @@ func TestProviderFailuresReachPlaybackResponsesLogsAndHistoryWithoutSecrets(t *t
 					t.Fatal("actual provider failure absent from request diagnostics", e)
 				}
 				encoded, _ := json.Marshal(detail)
-				if strings.Contains(string(encoded), private) || strings.Contains(string(encoded), "private.example") {
+				if strings.Contains(string(encoded), private) || strings.Contains(string(encoded), publicKey) || strings.Contains(string(encoded), "private.example") {
 					t.Fatal("provider data retained in request history")
 				}
 			}
@@ -178,5 +183,88 @@ func TestProviderFailuresReachPlaybackResponsesLogsAndHistoryWithoutSecrets(t *t
 				t.Fatal("provider failure revoked administrator session")
 			}
 		})
+	}
+}
+
+func TestProviderFailuresRespectAcceptJSONAndHideErrorsPreference(t *testing.T) {
+	f, addon, conn := addonAPI(t)
+	hash := strings.Repeat("b", 40)
+	if err := f.db.SaveAIOWork(f.ctx, model.AIOWork{Type: "movie", TMDB: "102", IMDb: "tt7654321", Titles: []string{"Second Movie"}, Years: []int{2022}}, []string{"second movie"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','two',jsonb_build_object('title','Second.Movie.2022','info_hash',$1::text,'imdb_id','tt7654321'))`, hash); err != nil {
+		t.Fatal(err)
+	}
+	if err := addon.Match(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	const key = "synthetic-auth-fail-key"
+	if err := addon.Vault.Put(f.ctx, "debrid", key); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := f.db.AIOConfig(f.ctx)
+	c.AutoMatch = false
+	c.Trackers["source"] = model.AIOTracker{Private: true}
+	c.AllDebridSecret = "debrid"
+	if err := addon.SaveConfig(f.ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	generation, _ := f.db.AIOCacheGeneration(f.ctx)
+	if err := f.db.SaveSharedAvailability(f.ctx, "alldebrid", model.AIOAvailability{Generation: generation, Hash: hash, Cached: true, CheckedAt: time.Now(), Files: []model.AIOFile{{Path: "Second.Movie.2022.mp4", Size: 100}}}); err != nil {
+		t.Fatal(err)
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v4/user":
+			fmt.Fprint(w, `{"status":"success","data":{"user":{"isPremium":true}}}`)
+		case "/v4.1/magnet/status":
+			fmt.Fprint(w, `{"status":"success","data":{"magnets":[]}}`)
+		case "/v4/magnet/upload":
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprintf(w, `{"status":"error","error":{"code":"AUTH_BAD_APIKEY","message":%q}}`, key)
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	defer upstream.Close()
+	addon.Providers.ADBase, addon.Providers.Client = upstream.URL, upstream.Client()
+
+	// 1. Accept: application/json keeps the structured HTTP status + JSON error.
+	hiddenGrant, err := addon.DB.CreateShare(f.ctx, model.ShareInput{
+		Format:            "stremio",
+		Name:              "Hidden errors installation",
+		Enabled:           true,
+		Scope:             "all",
+		Fields:            store.CatalogFields(),
+		StreamPreferences: &model.StreamPreferences{Mode: "all", HideErrors: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hiddenToken := "s1." + hiddenGrant.Share.ID + "." + hiddenGrant.Password
+	streams, err := addon.Streams(f.ctx, "https://addon.example", hiddenToken, "movie", "tt7654321")
+	if err != nil || len(streams) != 1 {
+		t.Fatalf("expected 1 stream, got %d err=%v", len(streams), err)
+	}
+	playPath := strings.TrimPrefix(streams[0].URL, "https://addon.example")
+
+	// HideErrors=true returns JSON even for standard Stremio client headers.
+	hiddenResp := f.request("GET", playPath, "", false, "")
+	if hiddenResp.Code != http.StatusBadGateway || !strings.Contains(hiddenResp.Body.String(), `"code":"authentication"`) || strings.Contains(hiddenResp.Body.String(), key) {
+		t.Fatalf("expected JSON auth failure when HideErrors=true, got %d %s", hiddenResp.Code, hiddenResp.Body.String())
+	}
+
+	// Default installation token with explicit Accept: application/json returns JSON too.
+	defaultToken, _ := testPrivateInstallation(t, f.ctx, addon)
+	defaultStreams, err := addon.Streams(f.ctx, "https://addon.example", defaultToken, "movie", "tt7654321")
+	if err != nil || len(defaultStreams) != 2 || !strings.HasSuffix(defaultStreams[0].URL, "/stremio/errors/authentication.mp4") {
+		t.Fatalf("expected prepended error stream card + release stream, got %+v err=%v", defaultStreams, err)
+	}
+	req := httptest.NewRequest(http.MethodGet, strings.TrimPrefix(defaultStreams[1].URL, "https://addon.example"), nil).WithContext(f.ctx)
+	req.Header.Set("Accept", "application/json")
+	jsonResp := httptest.NewRecorder()
+	f.handler.ServeHTTP(jsonResp, req)
+	if jsonResp.Code != http.StatusBadGateway || !strings.Contains(jsonResp.Body.String(), model.ProviderFailureMessage("authentication")) || strings.Contains(jsonResp.Body.String(), key) {
+		t.Fatalf("expected JSON error for Accept: application/json, got %d %s", jsonResp.Code, jsonResp.Body.String())
 	}
 }

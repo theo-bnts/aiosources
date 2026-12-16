@@ -99,7 +99,12 @@ func publicStremioAccessError(w http.ResponseWriter, err error) {
 		respondError(w, err)
 		return
 	}
-	writeError(w, http.StatusUnauthorized, "Invalid public installation")
+	if errors.Is(err, aiosource.ErrAuth) {
+		writeError(w, http.StatusUnauthorized, "Invalid public installation")
+		return
+	}
+	w.Header().Set("Retry-After", "1")
+	writeError(w, http.StatusServiceUnavailable, "Public installation access is temporarily unavailable")
 }
 
 func (s *server) getPublicAccess(w http.ResponseWriter, r *http.Request) {
@@ -260,11 +265,15 @@ func (s *server) publicInstallHandler(stremio bool) http.HandlerFunc {
 			err = s.options.AIOSource.CheckPublicConfigurationSize(ctx, "stremio", configuration)
 		}
 		if err != nil {
-			if errors.Is(err, model.ErrNotFound) {
+			var providerErr *aiosource.ProviderError
+			switch {
+			case errors.Is(err, model.ErrNotFound):
 				writeError(w, http.StatusNotFound, "Public access is disabled")
-			} else if hasAnnounces && errors.Is(err, model.ErrInvalid) {
+			case errors.As(err, &providerErr), errors.Is(err, model.ErrConfigurationLimit), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+				respondError(w, err)
+			case hasAnnounces && errors.Is(err, model.ErrInvalid):
 				writeError(w, http.StatusBadRequest, "Check the service keys and complete announce URLs. Visitor announce URLs must be enabled for the selected private sources.")
-			} else {
+			default:
 				writeError(w, http.StatusBadRequest, "Could not validate the service keys. Check the keys, subscription and provider connection.")
 			}
 			return
@@ -356,12 +365,15 @@ func (s *server) registerVisitorStremioRoutes(mux *http.ServeMux, cfg visitorStr
 		link, err := s.options.AIOSource.TracePlayback(r.Context(), cfg.historyOrigin, r.PathValue("service"), r.PathValue("type"), r.PathValue("id"), func(ctx context.Context) (string, error) {
 			return s.options.AIOSource.PublicPlaybackSource(ctx, r.PathValue("source"), r.PathValue("service"), r.PathValue("type"), r.PathValue("id"), visitor)
 		})
-		if errors.Is(err, aiosource.ErrPending) {
-			w.Header().Set("Retry-After", "10")
-			writeError(w, http.StatusTooEarly, "Playback is being prepared. Try again shortly.")
-			return
-		}
 		if err != nil {
+			if serveStremioPlaybackError(w, r, err, visitor.Preferences.HideErrors) {
+				return
+			}
+			if errors.Is(err, aiosource.ErrPending) {
+				w.Header().Set("Retry-After", "10")
+				writeError(w, http.StatusTooEarly, "Playback is being prepared. Try again shortly.")
+				return
+			}
 			respondError(w, err)
 			return
 		}

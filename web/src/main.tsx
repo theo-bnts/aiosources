@@ -124,7 +124,15 @@ const router = createBrowserRouter(
       }
       errorElement={
         <div className="page">
-          <Empty title="Unable to open this page" description="Reload the page to try again." />
+          <Empty
+            title="Unable to open this page"
+            description="Reload the page to try again."
+            action={
+              <Button variant="outline" onClick={() => window.location.reload()}>
+                Reload page
+              </Button>
+            }
+          />
         </div>
       }
     >

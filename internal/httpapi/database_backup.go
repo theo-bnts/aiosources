@@ -261,6 +261,10 @@ func (s *server) databaseMaintenanceGate(next http.Handler) http.Handler {
 			}
 		}
 		w.Header().Set("Retry-After", "5")
+		if strings.HasPrefix(r.URL.Path, "/torznab/") || strings.HasPrefix(r.URL.Path, "/public/torznab/") || strings.HasPrefix(r.URL.Path, "/trusted/torznab/") {
+			torznabError(w, http.StatusServiceUnavailable, 910, "Database restore is in progress. Try again shortly.")
+			return
+		}
 		writeError(w, http.StatusServiceUnavailable, "Database restore is in progress. Try again shortly.")
 	})
 }

@@ -4,12 +4,15 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 const publicScanReadPurpose = "public-virustotal-scan-v1"
@@ -217,6 +220,9 @@ func (s *server) startCatalogFileScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !eligibility.Available {
+		if eligibility.RetryAfterSeconds > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(eligibility.RetryAfterSeconds))
+		}
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":       eligibility.Reason,
 			"code":        eligibility.Code,
@@ -319,7 +325,15 @@ func (s *server) startPublicCatalogFileScan(w http.ResponseWriter, r *http.Reque
 	var ownerKey string
 	if ticket.Trusted != nil {
 		ts, err := s.auth.lookupTrusted(r)
-		if err != nil || ts.ID == "" || ts.ID != ticket.Session || ts.User.ID != ticket.Trusted.UserID || ts.User.Generation != ticket.Trusted.Generation || !ts.User.Allows(feature) {
+		if err != nil {
+			if !errors.Is(err, store.ErrAuthentication) {
+				respondError(w, err)
+				return
+			}
+			respondError(w, model.ErrNotFound)
+			return
+		}
+		if ts.ID == "" || ts.ID != ticket.Session || ts.User.ID != ticket.Trusted.UserID || ts.User.Generation != ticket.Trusted.Generation || !ts.User.Allows(feature) {
 			respondError(w, model.ErrNotFound)
 			return
 		}
@@ -362,6 +376,9 @@ func (s *server) startPublicCatalogFileScan(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if !eligibility.Available {
+		if eligibility.RetryAfterSeconds > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(eligibility.RetryAfterSeconds))
+		}
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":       eligibility.Reason,
 			"code":        eligibility.Code,
@@ -442,7 +459,15 @@ func (s *server) getPublicScan(w http.ResponseWriter, r *http.Request) {
 	}
 	if ticket.Trusted != nil {
 		ts, err := s.auth.lookupTrusted(r)
-		if err != nil || ts.ID == "" || ts.ID != ticket.Session || ts.User.ID != ticket.Trusted.UserID || ts.User.Generation != ticket.Trusted.Generation || !ts.User.Allows(feature) {
+		if err != nil {
+			if !errors.Is(err, store.ErrAuthentication) {
+				respondError(w, err)
+				return
+			}
+			respondError(w, model.ErrNotFound)
+			return
+		}
+		if ts.ID == "" || ts.ID != ticket.Session || ts.User.ID != ticket.Trusted.UserID || ts.User.Generation != ticket.Trusted.Generation || !ts.User.Allows(feature) {
 			respondError(w, model.ErrNotFound)
 			return
 		}

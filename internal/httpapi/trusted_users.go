@@ -67,6 +67,7 @@ func (s *server) registerTrustedUsers(mux *http.ServeMux) {
 			if !s.auth.runPasswordWork(r.Context(), false, func() {
 				hash, err = hashTrustedPassword(input.Password)
 			}) {
+				writeError(w, http.StatusServiceUnavailable, "Authentication is temporarily unavailable. Try again shortly.")
 				return
 			}
 			input.Password = ""

@@ -121,7 +121,9 @@ func (p *ProviderHTTP) pmPrepare(ctx context.Context, key, hash, magnet string, 
 			case "finished", "seeding":
 			case "queued", "running", "waiting", "downloading":
 				return result, ErrPending
-			case "error", "deleted":
+			case "error":
+				return result, newProviderError("transfer_failed", "")
+			case "deleted":
 				return result, newProviderError("not_found", "")
 			default:
 				return result, ErrInvalidResponse

@@ -19,6 +19,7 @@ type StreamPreferences struct {
 	Types          []string `json:"types,omitempty"`
 	CachedOnly     bool     `json:"cached_only,omitempty"`
 	SkipCacheCheck bool     `json:"skip_cache_check,omitempty"`
+	HideErrors     bool     `json:"hide_errors,omitempty"`
 }
 
 var sourceIdentifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)

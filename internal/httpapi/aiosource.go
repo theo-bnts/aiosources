@@ -73,6 +73,7 @@ func (s *server) registerAIOSource(mux *http.ServeMux) {
 			http.Redirect(w, r, "/connections/stremio/settings", http.StatusSeeOther)
 		}
 	}))
+	mux.HandleFunc("GET /stremio/errors/{video}", s.stremioErrorVideo)
 	mux.HandleFunc("GET /stremio/{token}/stream/{type}/{id}", s.aioProtect(s.aioStreams))
 	mux.HandleFunc("GET /stremio/{token}/play/{service}/{provider}/{source}/{type}/{id}", s.aioProtect(s.aioPlayback))
 	mux.HandleFunc("OPTIONS /stremio/{rest...}", stremioOptions)
@@ -83,7 +84,7 @@ func stremioOptions(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-	if strings.Contains(r.URL.Path, "/play/") {
+	if strings.Contains(r.URL.Path, "/play/") || strings.HasPrefix(r.URL.Path, "/stremio/errors/") {
 		w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Range, If-Range")
 	}
@@ -129,6 +130,7 @@ func (s *server) aioProtect(next http.HandlerFunc) http.HandlerFunc {
 			if r.Pattern == "GET /stremio/{token}/stream/{type}/{id}" {
 				s.options.AIOSource.RecordRejectedStream(r.PathValue("type"), strings.TrimSuffix(r.PathValue("id"), ".json"), true)
 			}
+			w.Header().Set("Retry-After", "1")
 			writeError(w, http.StatusTooManyRequests, "Too many active requests")
 			return
 		}
@@ -584,12 +586,15 @@ func (s *server) aioPlayback(w http.ResponseWriter, r *http.Request) {
 	link, err := s.options.AIOSource.TracePlayback(r.Context(), "private", r.PathValue("service"), r.PathValue("type"), r.PathValue("id"), func(ctx context.Context) (string, error) {
 		return s.options.AIOSource.PlaybackWithPreferences(ctx, r.PathValue("service"), r.PathValue("provider"), r.PathValue("source"), r.PathValue("type"), r.PathValue("id"), preferences)
 	})
-	if errors.Is(err, aiosource.ErrPending) {
-		w.Header().Set("Retry-After", "10")
-		writeError(w, http.StatusTooEarly, "Torrent is not ready yet. Try again shortly.")
-		return
-	}
 	if err != nil {
+		if serveStremioPlaybackError(w, r, err, preferences.HideErrors) {
+			return
+		}
+		if errors.Is(err, aiosource.ErrPending) {
+			w.Header().Set("Retry-After", "10")
+			writeError(w, http.StatusTooEarly, "Torrent is not ready yet. Try again shortly.")
+			return
+		}
 		respondError(w, err)
 		return
 	}

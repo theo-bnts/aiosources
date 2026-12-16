@@ -97,7 +97,9 @@ test('connection summaries use the same media, service and language labels as th
 test('saved-only Stremio summaries hide inactive check budgets but retain their saved values', () => {
   const record = access('stremio')
   record.stream_preferences!.skip_cache_check = true
+  record.stream_preferences!.hide_errors = true
   assert.match(connectionSummary(record)?.filters ?? '', /Saved cache checks only/)
+  assert.match(connectionSummary(record)?.filters ?? '', /Error notices hidden/)
   assert.equal(connectionSummary(record)?.limits, 'Up to 80 results')
   assert.equal(connectionSummary(record)?.response, undefined)
   assert.equal(record.stream_preferences!.response_seconds, 12)
