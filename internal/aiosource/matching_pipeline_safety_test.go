@@ -128,3 +128,37 @@ func TestSplitYearSeasonRequestDoesNotResetDeferredMetadataRetries(t *testing.T)
 		t.Fatal("identical metadata requeued matching", state, err)
 	}
 }
+
+func TestSourceVideoIDFormatsRequireCompatibleEvidence(t *testing.T) {
+	ctx, service, conn := testService(t)
+	for _, kind := range []string{"movie", "tv"} {
+		work := model.AIOWork{Type: kind, TMDB: "42", IMDb: "tt0087123", Titles: []string{"Amber Horizon"}, Years: []int{1999}}
+		if kind == "tv" {
+			work.IMDb = "tt0087124"
+		}
+		if err := service.DB.SaveAIOWork(ctx, work, []string{"amber horizon"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ id, fields, want string }{
+		{"numeric", `{"title":"Amber.Horizon.1999","imdb_id":87123,"tmdb_id":42}`, "movie"},
+		{"typed", `{"title":"Amber.Horizon.1999","attributes":{"tmdbid":["tv/42"]}}`, "tv"},
+		{"episode", `{"title":"Amber.Horizon.S02E01","tmdb_id":"movie/42"}`, ""},
+		{"category", `{"title":"Amber.Horizon.1999","tmdb_id":"tv/42","categories":[2040]}`, ""},
+		{"wrong-year", `{"title":"Amber.Horizon.2005","tmdb_id":"tv/42"}`, ""},
+		{"sequel", `{"title":"Amber.Horizon.2.1999","tmdb_id":"movie/42"}`, ""},
+		{"wrong-id", `{"title":"Amber.Horizon.1999","tmdb_id":"movie/42","imdb_id":87124}`, ""},
+		{"homonym", `{"title":"Amber.Horizon.1999","tmdb_id":42}`, ""},
+	} {
+		if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('example',$1,$2)`, tc.id, tc.fields); err != nil {
+			t.Fatal(err)
+		}
+		if err := service.Match(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := conn.QueryRow(ctx, `SELECT coalesce(w.media_type,'') FROM aiosources.aio_matches m LEFT JOIN aiosources.aio_works w ON w.id=m.work_id WHERE m.source_id=$1`, tc.id).Scan(&got); err != nil || got != tc.want {
+			t.Fatalf("%s: got %q, want %q (%v)", tc.id, got, tc.want, err)
+		}
+	}
+}

@@ -55,16 +55,17 @@ func decideSoftware(r model.AIORecord, p software.Release, find store.AIOCandida
 		}
 	}
 	addVersion(r.Normalized)
-	for _, variant := range p.Variants {
-		addVersion(variant)
-	}
-	if p.Vendor != "" {
-		addVersion(p.Vendor + " " + p.Title)
-		if stripped := software.ProductNorm(p.Title, p.Vendor); stripped != "" {
-			addVersion(stripped)
+	if !p.PlatformPrefix {
+		for _, variant := range p.Variants {
+			addVersion(variant)
+		}
+		if p.Vendor != "" {
+			addVersion(p.Vendor + " " + p.Title)
+			if stripped := software.ProductNorm(p.Title, p.Vendor); stripped != "" {
+				addVersion(stripped)
+			}
 		}
 	}
-
 	filter := model.AIOCandidateFilter{
 		Type:           "software",
 		Title:          r.Normalized,
@@ -74,11 +75,15 @@ func decideSoftware(r model.AIORecord, p software.Release, find store.AIOCandida
 		HomebrewCask:   p.HomebrewCask,
 		NVDCPE:         p.NVDCPE,
 		SoftwareVendor: p.Vendor,
-		ExactOnly:      len([]rune(r.Normalized)) < 5,
+		ExactOnly:      p.PlatformPrefix || len([]rune(r.Normalized)) < 5,
 	}
 	works, overflow, err := find(filter)
 	if err != nil {
 		return result, err
+	}
+	if overflow {
+		result.Status, result.Reason = "ambiguous", "too many software candidates"
+		return result, nil
 	}
 	if len(works) == 0 {
 		return result, nil
@@ -156,6 +161,11 @@ func decideSoftware(r model.AIORecord, p software.Release, find store.AIOCandida
 			}
 		}
 
+		// A bracketed OS label is not part of the name. Require the complete
+		// product and independent platform evidence before using that reading.
+		if p.PlatformPrefix && (len(p.Platforms) != 1 || !s.platformMatch || !s.exact || hasStrongID && !s.idMatch) {
+			continue
+		}
 		if s.idMatch {
 			s.score = max(s.score, 1.0)
 			eligible = append(eligible, s)
@@ -199,9 +209,6 @@ func decideSoftware(r model.AIORecord, p software.Release, find store.AIOCandida
 	}
 
 	if len(eligible) == 0 {
-		if overflow {
-			result.Status, result.Reason = "ambiguous", "too many software candidates"
-		}
 		return result, nil
 	}
 

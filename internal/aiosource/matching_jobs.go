@@ -3,7 +3,9 @@ package aiosource
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store"
@@ -98,7 +100,40 @@ func (s *Service) drainMatching(ctx context.Context, history *operationHistory) 
 	}
 }
 
+// Some source titles contain UTF-8 bytes decoded as Latin-1. Undo that
+// conversion only when the entire string round-trips without replacements.
+// Mixed encodings and ordinary accented names must keep their original spelling.
+func releaseText(title string) string {
+	if !strings.ContainsAny(title, "ÃÂâ") {
+		return title
+	}
+	b := make([]byte, 0, len(title))
+	for _, r := range title {
+		if r > 255 {
+			return title
+		}
+		b = append(b, byte(r))
+	}
+	if !utf8.Valid(b) || strings.ContainsRune(string(b), utf8.RuneError) {
+		return title
+	}
+	return string(b)
+}
+
 func decideAIORecord(r model.AIORecord, find store.AIOCandidateSearch) (model.AIOMatchResult, error) {
+	original := r.Title
+	r.Title = releaseText(original)
+	result, err := matchRelease(r, r.Title != original, find)
+	result.Record.Title = original
+	// A repaired title must not override an explicit source category.
+	if r.Title != original && result.Work != nil && r.VideoType != "" && result.Work.Type != r.VideoType {
+		result.Work = nil
+		result.Status, result.Reason = "unmatched", "media type conflict"
+	}
+	return result, err
+}
+
+func matchRelease(r model.AIORecord, repaired bool, find store.AIOCandidateSearch) (model.AIOMatchResult, error) {
 	if book := ParseBookRelease(r); book.Kind != "" {
 		return decideBook(r, book, find)
 	}
@@ -113,6 +148,12 @@ func decideAIORecord(r model.AIORecord, find store.AIOCandidateSearch) (model.AI
 	}
 	p := withSourceNumbering(ParseRelease(r.Title), SourceEpisode{r.Season, r.Episode})
 	r.Normalized = p.Normalized
+	if r.TMDBType != "" {
+		if p.Type != "" && p.Type != r.TMDBType || r.VideoType != "" && r.VideoType != r.TMDBType {
+			return model.AIOMatchResult{Record: r, Status: "unmatched", Reason: "media type conflict"}, nil
+		}
+		p.Type = r.TMDBType
+	}
 	r.IdentificationType = p.Type
 	// Categories corroborate an otherwise untyped title; they do not replace
 	// explicit episode evidence or turn inconsistent categories into certainty.
@@ -122,7 +163,7 @@ func decideAIORecord(r model.AIORecord, find store.AIOCandidateSearch) (model.AI
 	if p.InvalidNumbering {
 		return model.AIOMatchResult{Record: r, Status: "unmatched", Reason: "invalid or unsupported numbering range"}, nil
 	}
-	filter := model.AIOCandidateFilter{Title: p.Normalized, Titles: compoundTitleParts(p.Title), TMDB: r.TMDB, IMDb: canonicalIMDb(r.IMDb), TVDB: r.TVDB, Type: p.Type, Year: p.Year, Seasons: p.Seasons}
+	filter := model.AIOCandidateFilter{Title: p.Normalized, Titles: compoundTitleParts(p.Title), TMDB: r.TMDB, IMDb: model.CanonicalIMDb(r.IMDb), TVDB: r.TVDB, Type: p.Type, Year: p.Year, Seasons: p.Seasons}
 	if filter.Type == "" && (r.Season != nil || r.Episode != nil) {
 		filter.Type = "tv"
 	}
@@ -165,6 +206,20 @@ func decideAIORecord(r model.AIORecord, find store.AIOCandidateSearch) (model.AI
 	}
 	if err != nil {
 		return model.AIOMatchResult{}, err
+	}
+	// After an encoding repair, require a complete alias and verify every
+	// advertised season. Missing seasons go through normal metadata discovery.
+	if repaired && d.Winner != nil {
+		if !hasExactReleaseAlias(p, d.Winner.Titles) {
+			d = Decision{Status: "unmatched", Reason: "insufficient evidence"}
+		} else {
+			for _, season := range p.Seasons {
+				if d.Winner.SeasonYears[season] == 0 {
+					d = Decision{Status: "unmatched", Reason: "unverified season"}
+					break
+				}
+			}
+		}
 	}
 	result := model.AIOMatchResult{Record: r, Status: d.Status, Reason: d.Reason}
 	if d.Winner != nil {

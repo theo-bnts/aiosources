@@ -157,3 +157,30 @@ func TestSoftwareIdentificationMatchesAndPreventsCollisions(t *testing.T) {
 		t.Fatalf("single installer file was not selected: %+v %v", chosen, ok)
 	}
 }
+
+func TestSoftwarePlatformPrefixRequiresIndependentEvidence(t *testing.T) {
+	work := model.AIOWork{ID: 7, Type: "software", DisplayTitle: "Example Editor", Software: model.SoftwareInformation{Platforms: []string{"windows"}}}
+	for _, tc := range []struct {
+		title    string
+		overflow bool
+		want     string
+	}{
+		{"[Windows] Example Editor 1.2.3", false, "matched"},
+		{"(Windows) Example Editor 1.2.3", true, "ambiguous"},
+		{"[Android] Example Editor 1.2.3 APK", false, "unmatched"},
+		{"[Linux] Example Editor 1.2.3", false, "unmatched"},
+		{"[Windows] Example Editor Enterprise 1.2.3", false, "unmatched"},
+		{"[Windows] Example Editor 2 v1.2.3", false, "unmatched"},
+	} {
+		r := model.AIORecord{Title: tc.title, SoftwareHints: model.SoftwareHints{Kind: "pc"}}
+		res, err := decideAIORecord(r, func(f model.AIOCandidateFilter) ([]model.AIOWork, bool, error) {
+			if f.Type != "software" || !f.ExactOnly {
+				t.Fatal(f)
+			}
+			return []model.AIOWork{work}, tc.overflow, nil
+		})
+		if err != nil || res.Status != tc.want || (res.Work != nil) != (tc.want == "matched") {
+			t.Errorf("%s: %s (%v)", tc.title, res.Status, err)
+		}
+	}
+}

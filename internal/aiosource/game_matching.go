@@ -26,6 +26,8 @@ var gameVersionRE = regexp.MustCompile(`(?i)\b(?:v[ ._-]?\d+(?:[ ._-]\d+)+|v\d{6
 var gameArchitectureRE = regexp.MustCompile(`(?i)\b(?:x86[ ._-]64|x64|x86|preinstalled)\b`)
 var gamePlatformRE = regexp.MustCompile(`(?i)\b(?:Windows|Win32|Win64|Win[ ._-]+(?:x86[ ._-]64|x64|x86|32|64)|Linux|macOS|OSX|PC|PS[1-5]|PSP|PS[ ._-]?Vita|PlayStation[ ._-]?(?:[1-5]|Portable|Vita)|Nintendo[ ._-]?(?:Switch(?:[ ._-]?2)?|3DS|DS)|Switch(?:[ ._-]?2)?|N3DS|NDS|3DS|WiiU?|XBOX[ ._-]?(?:360|ONE|SERIES[ ._-]?[XS])|NSW)\b`)
 var gamePackageRE = regexp.MustCompile(`(?i)\b(?:NSP|NSZ|XCI|XCZ|ISO|ROM)\b`)
+var gameImageRE = regexp.MustCompile(`(?i)\s+(?:PS[12] CHD|PSP CSO|Wii (?:RVZ|WBFS))$`)
+var gameWindowsTagRE = regexp.MustCompile(`(?i)\[WIN +(MULTI\d*|PORTABLE)\b`)
 var gameYearRE = regexp.MustCompile(`(?:\((?:19|20|21)[0-9]{2}\)|\[(?:19|20|21)[0-9]{2}\])`)
 var gameCollectionRE = regexp.MustCompile(`(?i)\b(?:collection|anthology|mega[ ._-]?pack|games[ ._-]?pack)\b`)
 
@@ -74,6 +76,26 @@ func gamePlatform(value string) string {
 	return strings.ReplaceAll(v, " ", "-")
 }
 
+// Disc images sometimes repeat the first six letters of a long title
+// word as an uppercase file code. Only remove that redundant abbreviation
+// immediately before a known platform/format pair.
+func gameImageTitle(title string) string {
+	words := strings.Fields(title)
+	if len(words) < 2 {
+		return title
+	}
+	code := words[len(words)-1]
+	if len(code) != 6 || strings.Trim(code, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") != "" {
+		return title
+	}
+	for _, word := range words[:len(words)-1] {
+		if len(word) > len(code) && strings.EqualFold(word[:len(code)], code) {
+			return strings.Join(words[:len(words)-1], " ")
+		}
+	}
+	return title
+}
+
 func ParseGameRelease(r model.AIORecord) GameRelease {
 	h := r.GameHints
 	p := GameRelease{Title: r.Title}
@@ -100,6 +122,7 @@ func ParseGameRelease(r model.AIORecord) GameRelease {
 		return p
 	}
 	s := strings.ReplaceAll(strings.ReplaceAll(r.Title, ".", " "), "_", " ")
+	s = gameWindowsTagRE.ReplaceAllString(s, "[Windows $1")
 	markers := gamePlatformRE.FindAllString(s, -1)
 	strongPlatform := false
 	for _, marker := range markers {
@@ -128,6 +151,12 @@ func ParseGameRelease(r model.AIORecord) GameRelease {
 		if !slices.Contains(p.Platforms, v) {
 			p.Platforms = append(p.Platforms, v)
 		}
+	}
+	if at := gameImageRE.FindStringIndex(s); at != nil && len(p.Platforms) == 1 {
+		// Keep words such as "Portable" and all numerals in the actual title.
+		p.Title = gameImageTitle(s[:at[0]])
+		p.Normalized = Normalize(p.Title)
+		return p
 	}
 	s = gameStoreRE.ReplaceAllString(s, "")
 	s = gameNoTagRE.ReplaceAllString(s, "")

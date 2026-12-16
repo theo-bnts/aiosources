@@ -11,21 +11,22 @@ import (
 // Release captures software-specific identification evidence parsed from an
 // imported torrent record.
 type Release struct {
-	Kind         string // "", "pc", "0day", "iso", "mac", "mobile", "ios", "android"
-	Title        string
-	Normalized   string
-	Vendor       string
-	Version      string
-	Platforms    []string
-	Architecture string
-	Tags         []string
-	SoftwareKey  string
-	WinGetID     string
-	HomebrewCask string
-	NVDCPE       string
-	Collection   bool
-	InvalidID    bool
-	Variants     []string
+	Kind           string // "", "pc", "0day", "iso", "mac", "mobile", "ios", "android"
+	Title          string
+	Normalized     string
+	Vendor         string
+	Version        string
+	Platforms      []string
+	Architecture   string
+	PlatformPrefix bool
+	Tags           []string
+	SoftwareKey    string
+	WinGetID       string
+	HomebrewCask   string
+	NVDCPE         string
+	Collection     bool
+	InvalidID      bool
+	Variants       []string
 }
 
 var (
@@ -48,13 +49,15 @@ var (
 	swReleaseTag = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(Portable|Repack|Multilingual|Pro|Enterprise|Studio|VST3|VST|AAX|LTS|Desktop|Server|AppImage|DEB|RPM|DMG|PKG|MSI|APK|IPA|ISO|Silent)(?:\b|[\]\)\._-])`)
 	swAudioUnit  = regexp.MustCompile(`\bAU\b`)
 	swStripTagRE = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:Win64|Win32|macOS|Mac[ ._-]?OS[ ._-]?X?|OSX|x86[ ._-]?64|amd64|x64|x86|64[ ._-]?bit|32[ ._-]?bit|arm64|aarch64|apple[ ._-]?silicon|universal2?|Portable|Repack|Multilingual|Multi\d*|Silent|Unattended|Patched|Activated|Incl\.?Patch|Retail|Installer|AppImage|DEB|RPM|DMG|PKG|MSI|EXE|APK|IPA|ISO|VST3?|AAX|LTS|Standalone|Hotfix|x86x64|x64x86)(?:\b|[\]\)\._-])`)
-	swTailOSRE   = regexp.MustCompile(`(?i)\s+(?:Windows|Linux|Android|iOS|iPadOS|AU)\s*$`)
-	swBracketRE  = regexp.MustCompile(`[\[\(\{][^\]\)\}]*[\]\)\}]`)
-	swGroupTail  = regexp.MustCompile(`(?i)-[A-Za-z0-9_]{2,20}$`)
-	swEditionRE  = regexp.MustCompile(`(?i)\s+(?:Enterprise|Ultimate|Professional|ProPlus|Pro\s+Plus|Standard|Community|Home|Business|Desktop|Server|Workstation|Edition|Suite|CC)\s*$`)
-	swCollRE     = regexp.MustCompile(`(?i)\b(?:master[ ._-]?collection|software[ ._-]?pack|apps?[ ._-]?pack|mega[ ._-]?pack|all[ ._-]?in[ ._-]?one[ ._-]?pack|aio[ ._-]?pack|pack[ ._-]?(?:logiciels?|applications?)|collection[ ._-]?(?:logiciels?|software)|wpi[ ._-]?pack|complete[ ._-]?bundle)\b`)
-	swAudioPlug  = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:VST3?|AU|CLAP|LV2|RTAS|Win64|Win32|macOS|OSX|x64|x86|Universal)(?:\b|[\]\)\._-])`)
-	swAudioAAX   = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])AAX(?:\b|[\]\)\._-])`)
+	// macOS is already handled by swStripTagRE inside technical groups.
+	swPlatformPrefixRE = regexp.MustCompile(`(?i)^(?:\[(?:Windows|Linux|Android|iOS)\]|\((?:Windows|Linux|Android|iOS)\))[ ._-]*`)
+	swTailOSRE         = regexp.MustCompile(`(?i)\s+(?:Windows|Linux|Android|iOS|iPadOS|AU)\s*$`)
+	swBracketRE        = regexp.MustCompile(`[\[\(\{][^\]\)\}]*[\]\)\}]`)
+	swGroupTail        = regexp.MustCompile(`(?i)-[A-Za-z0-9_]{2,20}$`)
+	swEditionRE        = regexp.MustCompile(`(?i)\s+(?:Enterprise|Ultimate|Professional|ProPlus|Pro\s+Plus|Standard|Community|Home|Business|Desktop|Server|Workstation|Edition|Suite|CC)\s*$`)
+	swCollRE           = regexp.MustCompile(`(?i)\b(?:master[ ._-]?collection|software[ ._-]?pack|apps?[ ._-]?pack|mega[ ._-]?pack|all[ ._-]?in[ ._-]?one[ ._-]?pack|aio[ ._-]?pack|pack[ ._-]?(?:logiciels?|applications?)|collection[ ._-]?(?:logiciels?|software)|wpi[ ._-]?pack|complete[ ._-]?bundle)\b`)
+	swAudioPlug        = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:VST3?|AU|CLAP|LV2|RTAS|Win64|Win32|macOS|OSX|x64|x86|Universal)(?:\b|[\]\)\._-])`)
+	swAudioAAX         = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])AAX(?:\b|[\]\)\._-])`)
 )
 
 // ParseRecord classifies whether an imported torrent record is a Software
@@ -275,7 +278,9 @@ func ParseRecord(r model.AIORecord) Release {
 	out.Collection = swCollRE.MatchString(rawTitle)
 
 	// Strip version/OS/arch/tag noise to recover clean canonical software title and variants.
-	out.Title, out.Variants = extractSoftwareTitle(rawTitle, shortVer, ccYear, releaseYear)
+	product := swPlatformPrefixRE.ReplaceAllString(rawTitle, "")
+	out.PlatformPrefix = product != rawTitle
+	out.Title, out.Variants = extractSoftwareTitle(product, shortVer, ccYear, releaseYear)
 	out.Normalized = Normalize(out.Title)
 	return out
 }

@@ -256,9 +256,9 @@ func decodeWork(typ, id string, b []byte) (model.AIOWork, error) {
 			}
 		}
 	}
-	w.IMDb = canonicalIMDb(d.External.IMDb)
+	w.IMDb = model.CanonicalIMDb(d.External.IMDb)
 	if w.IMDb == "" {
-		w.IMDb = canonicalIMDb(d.IMDb)
+		w.IMDb = model.CanonicalIMDb(d.IMDb)
 	}
 	if w.IMDb != "" && !regexpIMDb.MatchString(w.IMDb) {
 		return w, ErrInvalidResponse

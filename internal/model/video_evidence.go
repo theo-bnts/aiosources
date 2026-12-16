@@ -6,6 +6,18 @@ import (
 	"strings"
 )
 
+// CanonicalIMDb restores leading zeroes lost when a source stores a title ID
+// as a number. Never pad a truncated tt-prefixed assertion or shorten long IDs.
+func CanonicalIMDb(value string) string {
+	if value == "" {
+		return ""
+	}
+	if len(value) < 7 && value[0] != '0' && strings.Trim(value, "0123456789") == "" {
+		value = strings.Repeat("0", 7-len(value)) + value
+	}
+	return "tt" + strings.TrimPrefix(strings.ToLower(value), "tt")
+}
+
 // Only explicit video kinds and standard Torznab category ranges establish a
 // type. Native numeric category IDs and the word Anime cannot distinguish a
 // film from a series. Conflicting declarations cannot corroborate a type.
