@@ -76,9 +76,20 @@ func TestInvalidSourceDefinitionCannotAuthorizeVisitorDownloads(t *testing.T) {
 		t.Fatal("invalid definition still offered a visitor announce field", err)
 	}
 	var validations atomic.Int64
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		validations.Add(1)
-		fmt.Fprint(w, `{"status":"success","data":{"user":{"isPremium":true}}}`)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v4/user":
+			validations.Add(1)
+			fmt.Fprint(w, `{"status":"success","data":{"user":{"isPremium":true}}}`)
+		case "/v4.1/magnet/status":
+			fmt.Fprint(w, `{"status":"success","data":{"magnets":[]}}`)
+		case "/v4/magnet/upload":
+			fmt.Fprintf(w, `{"status":"success","data":{"magnets":[{"id":1,"hash":%q,"ready":false}]}}`, hash)
+		case "/v4/magnet/delete":
+			fmt.Fprint(w, `{"status":"success","data":{"message":"Deleted"}}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
 	}))
 	defer upstream.Close()
 	s.Providers.ADBase = upstream.URL
@@ -394,7 +405,16 @@ func TestVisitorAnnounceSeasonPacksNeverInventCachedEpisodeAvailability(t *testi
 		t.Fatal(err)
 	}
 	access, _ = s.DB.PublicAccess(ctx)
-	visitor := &PublicInstallation{Generation: access.Generation, Services: map[string]string{"alldebrid": "visitor-service-key"}, Announces: map[string]string{"private-one": "udp://announce.example.invalid:6969/visitor/announce"}}
+	s.Providers = providerTest(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected live provider request: %s", r.URL.Path)
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	visitor := &PublicInstallation{
+		Generation:  access.Generation,
+		Preferences: model.StreamPreferences{SkipCacheCheck: true},
+		Services:    map[string]string{"alldebrid": "visitor-service-key"},
+		Announces:   map[string]string{"private-one": "udp://announce.example.invalid:6969/visitor/announce"},
+	}
 	streams, err := s.PublicStreams(ctx, "https://public.example", "encrypted", "series", "tt1234567:2:4", visitor)
 	if err != nil || len(streams) != 1 || streams[0].Hints.Cached != nil || streams[0].InfoHash != "" {
 		t.Fatal("uncached season pack was lost or presented as verified cached", err)
