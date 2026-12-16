@@ -56,7 +56,11 @@ func (s *server) registerAIOSource(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/stremio/requests/{id}", s.auth.protect(s.stremioRequest))
 	mux.HandleFunc("PUT /api/aiosource/config", s.auth.protect(s.aioConfig))
 	mux.HandleFunc("POST /api/aiosource/{action}", s.auth.protect(s.aioAction))
-	mux.HandleFunc("GET /stremio/{token}/manifest.json", s.aioProtect(func(w http.ResponseWriter, r *http.Request) {
+	s.registerStremioRoutes(mux)
+}
+
+func (s *server) registerStremioRoutes(mux *http.ServeMux) {
+	manifestHandler := s.aioProtect(func(w http.ResponseWriter, r *http.Request) {
 		manifest, err := s.options.AIOSource.PrivateManifest(r.Context(), r.PathValue("token"))
 		if err != nil {
 			respondError(w, err)
@@ -67,13 +71,29 @@ func (s *server) registerAIOSource(mux *http.ServeMux) {
 		}
 		s.options.AIOSource.RecordAddonRequest("private", "manifest", "", "", time.Now(), nil)
 		writeJSON(w, http.StatusOK, manifest)
-	}))
-	mux.HandleFunc("GET /stremio/{token}/configure", s.aioProtect(func(w http.ResponseWriter, r *http.Request) {
+	})
+	configureHandler := s.aioProtect(func(w http.ResponseWriter, r *http.Request) {
 		if validatePrivateConnection(w, r) {
 			http.Redirect(w, r, "/connections/stremio/settings", http.StatusSeeOther)
 		}
-	}))
-	mux.HandleFunc("GET /stremio/errors/{video}", s.stremioErrorVideo)
+	})
+	// Dispatch 3-segment /stremio/ paths here because Go's ServeMux treats
+	// /stremio/errors/{video} and /stremio/{token}/manifest.json as ambiguous
+	// on /stremio/errors/manifest.json. Installation tokens can never be "errors".
+	mux.HandleFunc("GET /stremio/{token}/{resource}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("token") == "errors" {
+			s.stremioErrorVideo(w, r, r.PathValue("resource"))
+			return
+		}
+		switch r.PathValue("resource") {
+		case "manifest.json":
+			manifestHandler(w, r)
+		case "configure":
+			configureHandler(w, r)
+		default:
+			stremioNotFound(w, r)
+		}
+	})
 	mux.HandleFunc("GET /stremio/{token}/stream/{type}/{id}", s.aioProtect(s.aioStreams))
 	mux.HandleFunc("GET /stremio/{token}/play/{service}/{provider}/{source}/{type}/{id}", s.aioProtect(s.aioPlayback))
 	mux.HandleFunc("OPTIONS /stremio/{rest...}", stremioOptions)

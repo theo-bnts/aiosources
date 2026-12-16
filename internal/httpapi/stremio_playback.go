@@ -120,8 +120,8 @@ func serveStremioErrorVideoBytes(w http.ResponseWriter, r *http.Request, name st
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 }
 
-func (s *server) stremioErrorVideo(w http.ResponseWriter, r *http.Request) {
-	slug, ok := strings.CutSuffix(r.PathValue("video"), ".mp4")
+func (s *server) stremioErrorVideo(w http.ResponseWriter, r *http.Request, video string) {
+	slug, ok := strings.CutSuffix(video, ".mp4")
 	if !ok {
 		stremioNotFound(w, r)
 		return
