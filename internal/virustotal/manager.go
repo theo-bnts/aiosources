@@ -338,9 +338,13 @@ func (m *Manager) Evaluate(ctx context.Context, actor model.NetworkActor, mediaT
 		out.Reason = "VirusTotal API key is not configured."
 		return out, nil
 	}
+	admin := actor.Role == model.NetworkAudienceAdmin || actor.Role == ""
 	if directDownload {
 		out.Code = "direct_download"
-		out.Reason = "Unavailable for direct browser downloads. Route this service’s downloads through the server to enable antivirus scanning."
+		out.Reason = "Unavailable for direct browser downloads."
+		if admin {
+			out.Reason = "Unavailable for direct browser downloads. Route this service’s downloads through the server to enable antivirus scanning."
+		}
 		return out, nil
 	}
 	if size > 0 && size > maxBytes {
@@ -353,7 +357,10 @@ func (m *Manager) Evaluate(ctx context.Context, actor model.NetworkActor, mediaT
 	m.mu.Unlock()
 	if authErr {
 		out.Code = "api_auth_error"
-		out.Reason = "The configured VirusTotal API key was rejected. Check Security settings."
+		out.Reason = "Antivirus scanning is temporarily unavailable."
+		if admin {
+			out.Reason = "The configured VirusTotal API key was rejected. Check Security settings."
+		}
 		return out, nil
 	}
 	now := m.now()

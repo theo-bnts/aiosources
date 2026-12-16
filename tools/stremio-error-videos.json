@@ -1,0 +1,122 @@
+[
+  {
+    "slug": "authentication",
+    "tone": "danger",
+    "badge": "AUTHENTICATION",
+    "headline": ["Invalid or revoked", "debrid API key."],
+    "subtitle": "The debrid provider refused your key. Update it in AIOSources to restore playback.",
+    "steps": [
+      "Check your debrid provider account for the active API key",
+      "Update your key in AIOSources settings or Debrid setup",
+      "Reinstall your Stremio link if you use personal credentials"
+    ]
+  },
+  {
+    "slug": "subscription",
+    "tone": "warning",
+    "badge": "SUBSCRIPTION",
+    "headline": ["Active debrid plan", "is required."],
+    "subtitle": "The provider requires an active premium subscription or a different plan for this stream.",
+    "steps": [
+      "Open your debrid provider account page",
+      "Check your subscription status or plan limits",
+      "Retry playback once your plan is active"
+    ]
+  },
+  {
+    "slug": "pending",
+    "tone": "info",
+    "badge": "PREPARING",
+    "headline": ["Downloading release", "to your debrid."],
+    "subtitle": "This torrent is not cached yet and is currently being prepared by your debrid service.",
+    "steps": [
+      "Wait a moment while the transfer completes",
+      "Select this stream again in Stremio",
+      "Or choose a stream marked Cached"
+    ]
+  },
+  {
+    "slug": "not_cached",
+    "tone": "warning",
+    "badge": "NOT CACHED",
+    "headline": ["Release is no longer", "cached at provider."],
+    "subtitle": "This connection only allows cached playback or cannot start an uncached download for this source.",
+    "steps": [
+      "Pick another stream marked Cached",
+      "Or disable Cached only in your Stremio filters",
+      "For private sources, authorize an announce URL"
+    ]
+  },
+  {
+    "slug": "account_limit",
+    "tone": "warning",
+    "badge": "ACCOUNT LIMIT",
+    "headline": ["Debrid account limit", "has been reached."],
+    "subtitle": "Your debrid account reached its active torrent, storage, or monthly download limit.",
+    "steps": [
+      "Remove finished or stalled transfers on your debrid account",
+      "Wait for periodic account quotas to reset",
+      "Retry playback in Stremio"
+    ]
+  },
+  {
+    "slug": "rate_limit",
+    "tone": "warning",
+    "badge": "RATE LIMIT",
+    "headline": ["Provider rate limit", "temporarily reached."],
+    "subtitle": "Too many requests were sent to the debrid provider in a short window.",
+    "steps": [
+      "Wait a short moment before retrying",
+      "Avoid opening many streams at once",
+      "Retry playback once the cooldown clears"
+    ]
+  },
+  {
+    "slug": "no_matching_file",
+    "tone": "danger",
+    "badge": "FILE SELECTION",
+    "headline": ["No matching video", "found in release."],
+    "subtitle": "AIOSources could not identify a unique matching video file for this movie or episode.",
+    "steps": [
+      "Choose another release from the stream list",
+      "For series, verify the episode is inside the pack",
+      "Prefer single-episode or verified cached streams"
+    ]
+  },
+  {
+    "slug": "file_too_large",
+    "tone": "warning",
+    "badge": "FILE SIZE LIMIT",
+    "headline": ["Release exceeds", "provider size limit."],
+    "subtitle": "This file is larger than what your debrid service or plan allows.",
+    "steps": [
+      "Choose a smaller release or lower bitrate",
+      "Check your debrid plan file-size limits",
+      "Try another stream from the list"
+    ]
+  },
+  {
+    "slug": "release_unavailable",
+    "tone": "danger",
+    "badge": "RELEASE UNAVAILABLE",
+    "headline": ["This release could", "not be played."],
+    "subtitle": "The torrent was rejected, failed to transfer, or is no longer available at the provider.",
+    "steps": [
+      "Select another release from the stream list",
+      "Try a different debrid service if configured",
+      "Prefer streams marked Cached"
+    ]
+  },
+  {
+    "slug": "provider_unavailable",
+    "tone": "danger",
+    "badge": "PROVIDER UNAVAILABLE",
+    "headline": ["Debrid service is", "unavailable right now."],
+    "subtitle": "The provider timed out, returned an invalid response, or is experiencing an outage.",
+    "steps": [
+      "Wait a moment and try playing again",
+      "Try another debrid service if configured",
+      "Check provider status or instance network routing"
+    ]
+  }
+]

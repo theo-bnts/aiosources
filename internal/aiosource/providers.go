@@ -92,7 +92,7 @@ func (p *ProviderHTTP) requestData(ctx context.Context, service, key, method, pa
 	if service == "alldebrid" && len(envelope.Demo) > 0 {
 		switch string(envelope.Demo) {
 		case `true`, `"true"`:
-			return nil, ErrAuth
+			return nil, newProviderError("authentication", "")
 		case `false`, `"false"`, `null`:
 		default:
 			return nil, ErrInvalidResponse
@@ -430,8 +430,9 @@ func (p *ProviderHTTP) tbPrepare(ctx context.Context, key, hash, magnet string, 
 	}
 	var item struct {
 		Hash     string
-		Finished bool `json:"download_finished"`
-		Present  bool `json:"download_present"`
+		State    string `json:"download_state"`
+		Finished bool   `json:"download_finished"`
+		Present  bool   `json:"download_present"`
 		Files    json.RawMessage
 	}
 	if json.Unmarshal(b, &item) != nil {
@@ -444,6 +445,10 @@ func (p *ProviderHTTP) tbPrepare(ctx context.Context, key, hash, magnet string, 
 		return "", prepared, archive, ErrInvalidResponse
 	}
 	if !item.Finished || !item.Present {
+		switch strings.ToLower(strings.TrimSpace(item.State)) {
+		case "error", "failed", "dead":
+			return "", prepared, archive, newProviderError("transfer_failed", "")
+		}
 		return "", prepared, archive, ErrPending
 	}
 	files, ok := tbFiles(item.Files)

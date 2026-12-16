@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -438,6 +439,42 @@ func TestStreamBranchRejectsWrongSize(t *testing.T) {
 		done := waitForTerminalScan(t, m, scan.ID, "owner")
 		if done.Status != "failed" || done.Code != "size_mismatch" || done.Report != nil {
 			t.Fatalf("unexpected result for %d bytes: %+v", len(payload), done)
+		}
+	}
+}
+
+func TestEvaluateScopesAdminGuidanceFromNonAdmin(t *testing.T) {
+	st := newFakeStore()
+	st.settings.AllowPublic = true
+	st.settings.AllowTrusted = true
+	m := newTestManager(st, "http://unused.invalid")
+	defer func() { _ = m.Shutdown(context.Background()) }()
+	admin := model.NetworkActor{Role: model.NetworkAudienceAdmin}
+	public := model.NetworkActor{Role: model.NetworkAudiencePublic}
+	trusted := model.NetworkActor{Role: model.NetworkAudienceTrusted, UserID: "u1"}
+
+	eligAdmin, err := m.Evaluate(context.Background(), admin, "software", 1024, "", true)
+	if err != nil || eligAdmin.Code != "direct_download" || !strings.Contains(eligAdmin.Reason, "Route this service") {
+		t.Fatalf("expected admin guidance for direct_download, got %+v err=%v", eligAdmin, err)
+	}
+	for _, nonAdmin := range []model.NetworkActor{public, trusted} {
+		elig, err := m.Evaluate(context.Background(), nonAdmin, "software", 1024, "", true)
+		if err != nil || elig.Code != "direct_download" || strings.Contains(elig.Reason, "Network settings") || strings.Contains(elig.Reason, "Route this service") {
+			t.Fatalf("non-admin %+v saw admin instructions for direct_download: %+v err=%v", nonAdmin, elig, err)
+		}
+	}
+
+	m.mu.Lock()
+	m.authError = true
+	m.mu.Unlock()
+	eligAdmin, err = m.Evaluate(context.Background(), admin, "software", 1024, "", false)
+	if err != nil || eligAdmin.Code != "api_auth_error" || !strings.Contains(eligAdmin.Reason, "Security settings") {
+		t.Fatalf("expected admin guidance for api_auth_error, got %+v err=%v", eligAdmin, err)
+	}
+	for _, nonAdmin := range []model.NetworkActor{public, trusted} {
+		elig, err := m.Evaluate(context.Background(), nonAdmin, "software", 1024, "", false)
+		if err != nil || elig.Code != "api_auth_error" || strings.Contains(elig.Reason, "Security settings") || strings.Contains(elig.Reason, "API key") {
+			t.Fatalf("non-admin %+v saw admin key instructions for api_auth_error: %+v err=%v", nonAdmin, elig, err)
 		}
 	}
 }

@@ -312,6 +312,7 @@ func (s *Service) refreshAccountAvailability(ctx context.Context, service, key, 
 		s.touchAgingResource(ctx, service, account, resource, generation, time.Now(), ttl)
 	}
 	s.observe(service, checkErr)
+	s.updateServiceNotice(service, key, checkErr)
 	return checkErr
 }
 

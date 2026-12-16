@@ -321,6 +321,13 @@ func (s *server) deliverCatalogFile(w http.ResponseWriter, r *http.Request, tick
 		respondError(w, model.ErrBusy)
 		return
 	}
+	scanRequested := r.Method == http.MethodGet && ticket.ScanID != "" && s.virustotal != nil
+	scanAttached := false
+	defer func() {
+		if scanRequested && !scanAttached {
+			s.virustotal.MarkUnavailable(ticket.ScanID, ticket.ScanOwner, "download_failed", "The file download failed before antivirus scanning could start.")
+		}
+	}()
 	hours, err := s.options.Store.RuntimeValue(r.Context(), "downloads", "duration_hours")
 	if err != nil {
 		respondError(w, err)
@@ -377,7 +384,10 @@ func (s *server) deliverCatalogFile(w http.ResponseWriter, r *http.Request, tick
 	contentLength := setFileHeaders(w, response)
 	var scanBranch *virustotal.StreamBranch
 	if r.Method == http.MethodGet && response.StatusCode == http.StatusOK && ticket.ScanID != "" && s.virustotal != nil {
+		scanAttached = true
 		scanBranch = s.virustotal.Attach(ctx, ticket.ScanID, ticket.ScanOwner, filename, contentLength)
+	} else if response.StatusCode != http.StatusOK {
+		scanAttached = true
 	}
 	w.WriteHeader(response.StatusCode)
 	if r.Method != http.MethodHead {
@@ -403,6 +413,10 @@ func (s *server) openFileResponse(ctx context.Context, w http.ResponseWriter, r 
 	}
 	response, err := s.fileClient.Do(request)
 	if err != nil {
+		if ctx.Err() != nil {
+			respondError(w, ctx.Err())
+			return nil
+		}
 		respondError(w, aiosource.ErrInvalidResponse)
 		return nil
 	}

@@ -43,7 +43,7 @@ func (s *Service) CreateTrustedConnection(ctx context.Context, grant model.Trust
 func (s *Service) CreateTrustedConnectionWithCredentials(ctx context.Context, grant model.TrustedGrant, audience, feature string, prefs model.StreamPreferences, tz model.PublicTorznabOptions, catalog model.PublicCatalogOptions, personal *PublicInstallation) (string, error) {
 	user, err := s.DB.TrustedUser(ctx, grant)
 	if err != nil {
-		return "", err
+		return "", trustedAccessError(err)
 	}
 	if feature != "credentials" && !user.Allows(feature) {
 		return "", ErrAuth
@@ -190,7 +190,7 @@ func (s *Service) visitorAccess(ctx context.Context, visitor *PublicInstallation
 func (s *Service) TrustedSources(ctx context.Context, grant model.TrustedGrant) ([]PublicPrivateSource, error) {
 	_, err := s.DB.TrustedUser(ctx, grant)
 	if err != nil {
-		return nil, err
+		return nil, trustedAccessError(err)
 	}
 	items := []PublicPrivateSource{}
 	for id, name := range s.sourceNames() {
@@ -203,7 +203,7 @@ func (s *Service) TrustedSources(ctx context.Context, grant model.TrustedGrant) 
 func (s *Service) TrustedPrivateSources(ctx context.Context, grant model.TrustedGrant) ([]PublicPrivateSource, error) {
 	user, err := s.DB.TrustedUser(ctx, grant)
 	if err != nil {
-		return nil, err
+		return nil, trustedAccessError(err)
 	}
 	if user.UseInstanceAnnounces {
 		return []PublicPrivateSource{}, nil

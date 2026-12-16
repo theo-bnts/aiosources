@@ -264,17 +264,16 @@ func (a *authentication) allowRoleAttempt(r *http.Request, trusted bool) bool {
 	return err == nil && allowed
 }
 
-func (a *authentication) checkPassword(r *http.Request, password string) bool {
+func (a *authentication) checkPassword(r *http.Request, password string) (valid, completed bool) {
 	if len(password) > 72 || len(password) < 12 {
-		return false
+		return false, true
 	}
-	var valid bool
 	if !a.runPasswordWork(r.Context(), false, func() {
 		valid = bcrypt.CompareHashAndPassword(a.passwordHash, []byte(password)) == nil
 	}) {
-		return false
+		return false, false
 	}
-	return valid
+	return valid, true
 }
 
 func (a *authentication) admitPasswordRequest(w http.ResponseWriter) (func(), bool) {
@@ -332,7 +331,12 @@ func (a *authentication) loginHandler(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONWithLimit(w, r, &input, maxPasswordProofBytes) {
 		return
 	}
-	if !a.checkPassword(r, input.Password) {
+	valid, completed := a.checkPassword(r, input.Password)
+	if !completed {
+		writeError(w, http.StatusServiceUnavailable, "Authentication is temporarily unavailable. Try again shortly.")
+		return
+	}
+	if !valid {
 		writeError(w, http.StatusUnauthorized, "Incorrect administrator password")
 		return
 	}
@@ -458,6 +462,9 @@ func (a *authentication) protect(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func noStorePath(path string) bool {
+	if strings.HasPrefix(path, "/stremio/errors/") {
+		return false
+	}
 	if path == "/healthz" || path == "/manifest.json" || path == "/configure" {
 		return true
 	}

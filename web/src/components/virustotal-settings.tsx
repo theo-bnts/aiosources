@@ -249,6 +249,7 @@ export function VirusTotalSettingsPanel() {
   const [drafts, setDrafts] = useState<Partial<Record<Scope, Draft>>>({})
   const [savedScope, setSavedScope] = useState<Scope | null>(null)
   const [savingScope, setSavingScope] = useState<Scope | null>(null)
+  const [errorScope, setErrorScope] = useState<Scope | null>(null)
 
   const save = useSaveVirusTotal((updated) => {
     const scope = savingScope
@@ -265,6 +266,7 @@ export function VirusTotalSettingsPanel() {
     })
     if (scope) setSavedScope(scope)
     setSavingScope(null)
+    setErrorScope(null)
   })
   const clearCache = useClearVirusTotalCache()
 
@@ -280,6 +282,7 @@ export function VirusTotalSettingsPanel() {
   function updateScope(scope: Scope, patch: Partial<VirusTotalSettings>) {
     if (!saved) return
     setSavedScope((current) => (current === scope ? null : current))
+    setErrorScope((current) => (current === scope ? null : current))
     setDrafts((prev) => {
       const base = prev[scope]?.base ?? saved
       const nextValue = { ...(prev[scope]?.value ?? saved), ...patch }
@@ -296,8 +299,12 @@ export function VirusTotalSettingsPanel() {
     const draft = drafts[scope]
     if (!draft || !saved || save.isPending) return
     setSavingScope(scope)
+    setErrorScope(null)
     save.mutate(applyScopePayload(scope, draft), {
-      onError: () => setSavingScope(null),
+      onError: () => {
+        setSavingScope(null)
+        setErrorScope(scope)
+      },
     })
   }
 
@@ -308,27 +315,24 @@ export function VirusTotalSettingsPanel() {
       return next
     })
     setSavedScope((current) => (current === scope ? null : current))
+    setErrorScope((current) => (current === scope ? null : current))
     save.reset()
   }
 
   function renderFooter(scope: Scope) {
     if (!saved) return null
     const draft = drafts[scope]
+    const scopeError = errorScope === scope ? save.error : undefined
     return (
       <RevisionFormFooter
         conflict={Boolean(
-          draft &&
-          isRevisionConflict(
-            draft.base.revision,
-            saved.revision,
-            savingScope === scope ? save.error : undefined,
-          ),
+          draft && isRevisionConflict(draft.base.revision, saved.revision, scopeError),
         )}
         conflictMessage="Antivirus settings changed elsewhere. Discard your draft to load the latest values."
         reloadLabel="Discard changes and reload"
         reloadInToolbar
         onReload={() => resetScope(scope)}
-        error={savingScope === scope ? save.error : undefined}
+        error={scopeError}
         dirty={scopeDirty(scope)}
         saving={save.isPending && savingScope === scope}
         saved={savedScope === scope}

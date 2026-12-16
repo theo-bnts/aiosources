@@ -792,7 +792,10 @@ export function buildAppSettings(): Setting[] {
             [`${entity}.sources`, 'Sources'],
             [`${entity}.cached`, 'Cached results only'],
             ...(entity === 'stremio'
-              ? ([[`${entity}.saved-cache`, 'Use saved cache checks only']] as const)
+              ? ([
+                  [`${entity}.saved-cache`, 'Use saved cache checks only'],
+                  [`${entity}.errors`, 'Show error messages in Stremio'],
+                ] as const)
               : []),
             [`${entity}.services`, 'Services'],
           ],

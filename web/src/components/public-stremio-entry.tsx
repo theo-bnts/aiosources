@@ -125,6 +125,7 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
   if (needsDebrid)
     return (
       <div className="page">
+        {error ? <ErrorNotice error={error} /> : null}
         <Empty
           icon={CloudCheckIcon}
           title="Connect your debrid services"

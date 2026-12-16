@@ -310,10 +310,12 @@ func (s *Service) checkPublicServiceSince(ctx context.Context, service, key, res
 		}
 		cancel()
 		if e != nil {
+			s.updateServiceNotice(service, key, e)
 			h.run.Errors++
 			return observed, e
 		}
 		h.checkpoint(ctx, "availability")
 	}
+	s.clearServiceNotice(service, key)
 	return observed, nil
 }

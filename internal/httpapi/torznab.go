@@ -177,8 +177,13 @@ func (s *server) torznabFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	writeTorznabXMLResponse(w, r, controller, response, func() bool {
 		if err := download.Validate(ctx); err != nil {
-			if !torznabTimeout(w, err) {
+			if torznabTimeout(w, err) {
+				return false
+			}
+			if errors.Is(err, store.ErrCatalogAuthentication) || errors.Is(err, store.ErrAuthentication) || errors.Is(err, aiosource.ErrAuth) {
 				torznabError(w, 401, 100, "Incorrect API key")
+			} else {
+				torznabError(w, 503, 910, "Search unavailable")
 			}
 			return false
 		}

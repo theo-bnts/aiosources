@@ -74,6 +74,11 @@ func (s *Service) readPlannedAvailability(ctx context.Context, c model.AIOConfig
 // Batches never contain more hashes than the remaining target. They are joined
 // before another starts; no speculative job continues checking the rest later.
 func (s *Service) limitedAvailability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, p *availabilityPlan, target int, r Resource, allowNoFiles map[string]bool) (map[string]map[string]model.AIOAvailability, error) {
+	states, _, err := s.limitedAvailabilityWithErrors(ctx, c, resource, hashes, p, target, r, allowNoFiles)
+	return states, err
+}
+
+func (s *Service) limitedAvailabilityWithErrors(ctx context.Context, c model.AIOConfig, resource string, hashes []string, p *availabilityPlan, target int, r Resource, allowNoFiles map[string]bool) (map[string]map[string]model.AIOAvailability, map[string]string, error) {
 	unique := []string{}
 	seen := map[string]bool{}
 	for _, hash := range hashes {
@@ -101,11 +106,12 @@ func (s *Service) limitedAvailability(ctx context.Context, c model.AIOConfig, re
 	if !p.public && p.keys["alldebrid"] != "" {
 		delay, err := s.DB.RuntimeValue(ctx, "debrid_retries", "delay_minutes")
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		negativeRetryBefore = time.Now().Add(-time.Duration(delay) * time.Minute)
 	}
 	stopped := map[string]bool{}
+	serviceErrors := map[string]string{}
 	for start := 0; start < len(unique) && count() < target && check.Err() == nil; {
 		end := min(len(unique), start+min(100, target-count()))
 		for _, service := range model.DebridServices() {
@@ -129,7 +135,6 @@ func (s *Service) limitedAvailability(ctx context.Context, c model.AIOConfig, re
 			todo = todo[:min(len(todo), target-count())]
 			key := p.keys[service]
 			var err error
-			var observeErr bool
 			if p.public {
 				var items []model.AIOAvailability
 				items, err = s.checkPublicService(check, service, key, resource, todo)
@@ -141,30 +146,31 @@ func (s *Service) limitedAvailability(ctx context.Context, c model.AIOConfig, re
 					batchResource := resource + ":limited:" + fingerprint(strings.Join(todo, ","))
 					err = s.checkResourceTriggered(check, service, key, batchResource, todo, c, "playback")
 					s.slots.release()
-				} else {
-					observeErr = true
 				}
 			}
 			if err != nil {
 				stopped[service] = true
-				// checkResourceTriggered already observes non-public errors;
-				// visitor/public errors must never poison admin incident tracking.
-				if observeErr {
-					s.observe(service, err)
+				if code := stremioServiceErrorCode(err); code != "" {
+					serviceErrors[service] = code
 				}
 			}
 			// A provider timeout must not turn successful local results into
 			// an HTTP error. Read them with the caller's remaining delivery time.
 			if e := s.readPlannedAvailability(ctx, c, p, service, todo); e != nil {
-				return nil, e
+				return nil, nil, e
 			}
 		}
 		start = end
 	}
 	for _, service := range model.DebridServices() {
 		if key := p.keys[service]; key != "" {
+			if serviceErrors[service] == "" {
+				if code := s.serviceNotice(service, key); code != "" {
+					serviceErrors[service] = code
+				}
+			}
 			s.scheduleServiceAgingRefresh(service, key, resource, unique, p.states[service], c, p.public, target, "playback")
 		}
 	}
-	return p.states, nil
+	return p.states, serviceErrors, nil
 }
