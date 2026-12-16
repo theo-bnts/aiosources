@@ -123,3 +123,23 @@ func TestBookParsingDoesNotMutateSharedEvidence(t *testing.T) {
 		t.Fatal("parser mutated the source evidence backing array")
 	}
 }
+
+func TestBookTechnicalAnnotationsKeepCountsAndYearsSeparate(t *testing.T) {
+	for _, raw := range []string{"Morgan.Vale.The.Orchard.2024.EPUB", "Morgan Vale - The Orchard 2024.epub"} {
+		p := Parse(raw, Hints{})
+		if p.Collection || !p.StrippedYear || p.Year != 2024 {
+			t.Error(raw, p)
+		}
+	}
+	for _, raw := range []string{"Pack 2024 EPUB", "2024 EPUBs", "3 EPUB", "The Orchard Tomes 1-3 2024.epub"} {
+		if !Parse(raw, Hints{Kind: "ebook"}).Collection {
+			t.Error("count or pack lost", raw)
+		}
+	}
+	for _, raw := range []string{"[Livre Audio] Morgan Vale - The Orchard [MP3.64.kbps]", "Morgan Vale - The Orchard [mp3-128 Kb/s]"} {
+		p := Parse(raw, Hints{Categories: []int{3030}})
+		if p.Title != "The Orchard" || p.Author != "Morgan Vale" || p.Kind != "audiobook" {
+			t.Error(raw, p)
+		}
+	}
+}

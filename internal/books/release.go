@@ -37,6 +37,10 @@ var ebookRE = regexp.MustCompile(`(?i)\b(?:e[ ._-]?books?|ebooks?|livres?|romans
 var videoRE = regexp.MustCompile(`(?i)\b(?:[48]k|\d{3,4}[pi]|bluray|b[dr]rip|hdtv|s\d{1,3}e\d{1,4})\b|\.(?:mkv|mp4|avi|webm)$`)
 var softwarePluginRE = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:VST3?|AU|CLAP|LV2|RTAS|Win64|Win32|macOS|OSX|x64|x86|Universal|Keygen|R2R|DMG|PKG|MSI|AppImage|APK|IPA)(?:\b|[\]\)\._-])`)
 var yearRE = regexp.MustCompile(`\b(?:18|19|20|21)\d{2}\b`)
+
+// A publication year before a singular file extension is checked against
+// edition years during matching. Plural counts and explicit packs still veto.
+var yearBeforeEPUB = regexp.MustCompile(`(?i)\b((?:18|19|20|21)\d{2})\s+epub\b`)
 var collectionRE = regexp.MustCompile(`(?i)\b(?:pack\s*(?:de\s*)?\d+|\d+\s*(?:books?|ebooks?|livres?|epubs?)|(?:tomes?|volumes?|books?|livres?)\s*\d+\s*[-–]\s*\d+|(?:integrale|intégrale|complete)\s*(?:collection|series|saga)|(?:collection|series|saga)\s*(?:integrale|intégrale|complete))\b|(?i)\[(?:pack|integrale|intégrale|complete)\]`)
 
 var groupRE = regexp.MustCompile(`\[[^\]]*\]`)
@@ -96,7 +100,7 @@ func ISBN(raw string) string {
 	return s
 }
 
-var technicalBookGroupRE = regexp.MustCompile(`(?i)^(?:(?:ebooks?|books?|audiobooks?|pdf|epub|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|aaxc?|mp3|flac|aac|m4a|fr|en|eng|fre|fra|french|english|multi|retail|ocr|scan|unabridged|abridged|vbr|cbr|\d{2,3}(?:kbps)?)[ ._+/-]*)+$`)
+var technicalBookGroupRE = regexp.MustCompile(`(?i)^(?:(?:ebooks?|books?|audiobooks?|livres?[ ._-]+audio|pdf|epub|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|aaxc?|mp3|flac|aac|m4a|fr|en|eng|fre|fra|french|english|multi|retail|ocr|scan|unabridged|abridged|vbr|cbr|\d{2,3}(?:[ ._-]*k(?:bps|b/s))?)[ ._+/-]*)+$`)
 
 // Full language names can be part of a real title (for example a language
 // guide). Only abbreviations or explicit bracketed groups are decorations.
@@ -106,7 +110,7 @@ var languageSuffixRE = regexp.MustCompile(`(?i)(?:\s+(?:fr|en|eng|fre|fra|multi|
 // annotation it is technical metadata; keep the original title as an alias.
 var yearLanguageSuffixRE = regexp.MustCompile(`(?i)(\b(?:18|19|20|21)\d{2})\s+(?:(?:french|english|german|spanish|italian|portuguese|dutch|russian|japanese|chinese|korean|arabic|polish|swedish|danish|norwegian|finnish)\s*)+$`)
 var volumePackRE = regexp.MustCompile(`(?i)\bT\d{1,3}(?:(?:[ ._-]+|\s*[&,/+]+\s*)T?\d{1,3})+\b`)
-var formatTailRE = regexp.MustCompile(`(?i)^[\s._()\[\]+/-]*(?:(?:epub|pdf|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|aaxc?|mp3|flac|aac|m4a|ogg|opus|wav|e[ ._-]?books?|audio[ ._-]?books?|fr|en|eng|fre|fra|french|english|multi|retail|ocr|scan|vbr|cbr|\d{2,3}(?:kbps)?|v\d+|[12]\d{3})[\s._()\[\]+/-]*)*(?:-[A-Za-z0-9_-]{2,40})?$`)
+var formatTailRE = regexp.MustCompile(`(?i)^[\s._()\[\]+/-]*(?:(?:epub|pdf|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|aaxc?|mp3|flac|aac|m4a|ogg|opus|wav|e[ ._-]?books?|audio[ ._-]?books?|fr|en|eng|fre|fra|french|english|multi|retail|ocr|scan|vbr|cbr|\d{2,3}(?:[ ._-]*k(?:bps|b/s))?|v\d+|[12]\d{3})[\s._()\[\]+/-]*)*(?:-[A-Za-z0-9_-]{2,40})?$`)
 var bookTailFormatRE = regexp.MustCompile(`(?i)\b(?:epub|pdf|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|aaxc?|mp3|flac|aac|m4a|ogg|opus|wav|zip|rar|7z|txt|rtf|docx?|e[ ._-]?books?|audio[ ._-]?books?)\b`)
 var bookLabelSuffixRE = regexp.MustCompile(`(?i)\be[ ._-]?books?\s*$`)
 var audioFileRE = regexp.MustCompile(`(?i)\b(?:mp3|flac|aac|m4a|ogg|opus|wav)\b`)
@@ -246,7 +250,7 @@ func Parse(raw string, hints Hints) Release {
 		}
 		return value
 	})
-	r.Collection = collectionRE.MatchString(collectionText) || volumePackRE.MatchString(collectionText)
+	r.Collection = collectionRE.MatchString(yearBeforeEPUB.ReplaceAllString(collectionText, "$1")) || volumePackRE.MatchString(collectionText)
 	if years := yearRE.FindAllString(text, -1); len(years) > 0 {
 		r.Year, _ = strconv.Atoi(years[len(years)-1])
 	}

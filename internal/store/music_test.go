@@ -44,6 +44,31 @@ func TestMusicSelectionKeyChangesOnlyOnMeaningfulFilterChanges(t *testing.T) {
 	}
 }
 
+func TestMusicArtistFilterCannotHideCandidateOverflow(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rollback(tx)
+	// Only the first and last rows match the artist. The last row is beyond
+	// the SQL limit, so the first match cannot establish uniqueness.
+	_, err = tx.Exec(ctx, `
+INSERT INTO aiosources.aio_works(media_type,musicbrainz_id,display_title,music_normalized,music_data,years)
+SELECT 'music',md5(i::text)::uuid::text,'Horizon','horizon',
+  jsonb_build_object('artist_credit',CASE WHEN i IN (1,$1) THEN 'Synthetic Duo' ELSE 'Other' END),'{}'
+FROM generate_series(1,$1::int) i ORDER BY i`, aioCandidateLimit+2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	works, overflow, err := searchAIOCandidates(ctx, tx, model.AIOCandidateFilter{
+		Type: "music", Title: "horizon", MusicArtist: "Synthetic Duo", ExactOnly: true,
+	})
+	if err != nil || !overflow || len(works) != 1 {
+		t.Fatalf("got %d results, overflow=%v, err=%v", len(works), overflow, err)
+	}
+}
+
 func TestMusicDumpProjectionReplicationAndCandidateSearch(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	cfg, err := db.AIOConfig(ctx)

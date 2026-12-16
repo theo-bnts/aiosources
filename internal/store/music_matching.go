@@ -68,7 +68,11 @@ func searchMusicCandidates(ctx context.Context, tx pgx.Tx, f model.AIOCandidateF
 	}
 	defer rows.Close()
 	out := []model.AIOWork{}
+	// SQL applies its limit before the Go artist check. Discarding rows here
+	// must never make a truncated candidate set look complete.
+	scanned := 0
 	for rows.Next() {
+		scanned++
 		w, e := scanAIOWork(rows)
 		if e != nil {
 			return nil, false, databaseError("read music candidate", e)
@@ -98,11 +102,8 @@ func searchMusicCandidates(ctx context.Context, tx pgx.Tx, f model.AIOCandidateF
 		}
 		w.Music.YearVerified = f.Year != nil && slices.Contains(w.Years, *f.Year)
 		out = append(out, w)
-		if len(out) > aioCandidateLimit {
-			break
-		}
 	}
-	return out, len(out) > aioCandidateLimit, databaseError("find music candidates", rows.Err())
+	return out, scanned > aioCandidateLimit, databaseError("find music candidates", rows.Err())
 }
 
 // Scope catalog music search to works present in the local source catalog,

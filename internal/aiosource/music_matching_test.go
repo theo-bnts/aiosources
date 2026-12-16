@@ -163,3 +163,74 @@ func TestMusicKeepsAudiobooksVideosAndAudioFileSelectionSeparate(t *testing.T) {
 		t.Fatal("multi-track album silently chose one track instead of prompting")
 	}
 }
+
+func TestJoinedMusicNamesRequireAUniqueFullCreditAlbumAndYear(t *testing.T) {
+	album := func(id int64, credit, title string) model.AIOWork {
+		return model.AIOWork{ID: id, Type: "music", DisplayTitle: title, Titles: []string{title}, Years: []int{2024}, Music: model.MusicInformation{ArtistCredit: credit}}
+	}
+	work := album(1, "Synthetic Duo", "Neon Horizon")
+	alias := album(2, "Synthetic Duo", "Another Album")
+	alias.Titles = append(alias.Titles, "Neon Horizon")
+	collab := album(3, "Synthetic Duo & Guest", "Neon Horizon")
+	collab.Music.Artists = []string{"Synthetic Duo", "Guest"}
+	wrongYear := work
+	wrongYear.Years = []int{2023}
+	const filename = "Synthetic.Duo.Neon.Horizon.2024.FLAC.[16bits.44.1kHz]-TAG"
+	for _, tc := range []struct {
+		name, title string
+		works       []model.AIOWork
+		overflow    bool
+		want        string
+	}{
+		{"lossless", filename, []model.AIOWork{work}, false, "matched"},
+		{"compressed", "Synthetic.Duo.Neon.Horizon.2024.WEB.MP3.320kbps-TAG", []model.AIOWork{work}, false, "matched"},
+		{"wrong year", filename, []model.AIOWork{wrongYear}, false, "unmatched"},
+		{"missing year", "Synthetic.Duo.Neon.Horizon.FLAC", []model.AIOWork{work}, false, "unmatched"},
+		{"partial credit", filename, []model.AIOWork{collab}, false, "unmatched"},
+		{"edition alias", filename, []model.AIOWork{alias}, false, "unmatched"},
+		{"competing alias", filename, []model.AIOWork{alias, work}, false, "ambiguous"},
+		{"other boundary", filename, []model.AIOWork{work, album(4, "Synthetic", "Duo Neon Horizon")}, false, "ambiguous"},
+		{"unsplit title", filename, []model.AIOWork{album(5, "Other", "Synthetic Duo Neon Horizon"), work}, false, "ambiguous"},
+		{"overflow", filename, []model.AIOWork{work}, true, "ambiguous"},
+		{"volume", "Synthetic.Duo.Neon.Horizon.2.2024.FLAC", []model.AIOWork{work}, false, "unmatched"},
+		{"unknown suffix", "Synthetic.Duo.Neon.Horizon.2024.FLAC.Bonus.Tracks", []model.AIOWork{work}, false, "unmatched"},
+		{"two years", "Synthetic.Duo.Neon.Horizon.2023.2024.FLAC", []model.AIOWork{work}, false, "unmatched"},
+		{"year in tag", "Synthetic.Duo.Neon.Horizon.2023.FLAC.16bit.44.1kHz-2024", []model.AIOWork{work}, false, "unmatched"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fields := map[string]any{"media_type": "music"}
+			r := model.AIORecord{Title: tc.title, MusicHints: model.MusicSourceHints(fields), BookHints: model.BookSourceHints(fields)}
+			res, err := decideAIORecord(r, func(f model.AIOCandidateFilter) ([]model.AIOWork, bool, error) {
+				if f.Type != "music" || !f.ExactOnly || f.Year == nil || *f.Year != 2024 {
+					t.Fatal(f)
+				}
+				return tc.works, tc.overflow, nil
+			})
+			if err != nil || res.Status != tc.want || (res.Work != nil) != (tc.want == "matched") {
+				t.Fatalf("got %+v (%v)", res, err)
+			}
+			if res.Work != nil && (res.Work.ID != 1 || res.Record.Normalized != "neon horizon") {
+				t.Fatal(res)
+			}
+		})
+	}
+}
+
+func TestMusicCannotIgnoreNumbersOrTruncatedSearch(t *testing.T) {
+	for _, overflow := range []bool{false, true} {
+		r := model.AIORecord{Title: "Synthetic Duo - The Extremely Long Neon Horizon Volume 2 (2024) [FLAC]", MusicHints: model.MusicHints{Kind: "music"}}
+		work := model.AIOWork{ID: 1, Type: "music", DisplayTitle: "The Extremely Long Neon Horizon Volume 1", Music: model.MusicInformation{ArtistCredit: "Synthetic Duo"}, Years: []int{2024}}
+		if overflow {
+			work.DisplayTitle = "The Extremely Long Neon Horizon Volume 2"
+		}
+		res, err := decideAIORecord(r, func(f model.AIOCandidateFilter) ([]model.AIOWork, bool, error) {
+			if f.ExactOnly && !overflow {
+				return nil, false, nil
+			}
+			return []model.AIOWork{work}, overflow, nil
+		})
+		if err != nil || res.Work != nil || overflow && res.Status != "ambiguous" {
+			t.Fatal(res, err)
+		}
+	}
+}

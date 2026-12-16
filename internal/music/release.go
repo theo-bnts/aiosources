@@ -31,6 +31,20 @@ type Release struct {
 	Alternatives  []string
 }
 
+// Joined filenames have no artist separator. Only a terminal year and a
+// complete audio descriptor establish the boundary of the combined name.
+var joinedAudioTail = regexp.MustCompile(`(?i)[._](?:19|20)\d{2}[._](?:(?:WEB|CD|CDRIP|VINYL)[._])?(?:FLAC|ALAC|MP3)(?:[._]\[?(?:(?:16|24)[ ._-]?bits?[ ._-]+(?:44[ .]1|48|88[ .]2|96|176[ .]4|192)[ ._-]?khz|(?:128|192|256|320)(?:kbps)?)\]?(?:-[a-z0-9]{2,30})?)?$`)
+
+// JoinedName retains every artist and album word, including numbers. The
+// catalog must account for both sides of any proposed split.
+func JoinedName(raw string) string {
+	at := joinedAudioTail.FindStringIndex(raw)
+	if at == nil || musicVideoRE.MatchString(raw) || len(musicYearRE.FindAllStringIndex(strings.ReplaceAll(raw, "_", " "), 2)) != 1 {
+		return ""
+	}
+	return Normalize(raw[:at[0]])
+}
+
 var (
 	musicLosslessRE = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:FLAC|ALAC|WAV|AIFF|DSD(?:64|128|256)?|SACD|LOSSLESS|24[ ._-]?bit|16[ ._-]?bit|24-?96|24-?192|24-?48|24-?44(?:\.1)?|WEB[ ._-]?FLAC|CD[ ._-]?FLAC|VINYL[ ._-]?FLAC|APE|WV)(?:\b|[\]\)\._-])`)
 	musicMP3RE      = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:MP3|320\s?kbps|CBR\s?320|V0|V2|AAC\s?256|M4A|OGG|OPUS)(?:\b|[\]\)\._-])`)
@@ -44,6 +58,14 @@ var (
 	musicSplitRE    = regexp.MustCompile(`\s+[-–—]\s+`)
 )
 
+func musicKind(kind string) bool {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "music", "audio", "album", "mp3", "flac", "lossless":
+		return true
+	}
+	return false
+}
+
 // ParseRecord classifies whether a torrent record is a music release and
 // extracts artist, album, year, format and external identifiers.
 func ParseRecord(r model.AIORecord) Release {
@@ -52,7 +74,9 @@ func ParseRecord(r model.AIORecord) Release {
 		Title:    strings.TrimSpace(r.Title),
 		Variants: []string{},
 	}
-	if (r.VideoType != "" || r.IMDb != "" || r.TMDB != "" || r.TVDB != "" || r.MAL != "" || r.IGDB != "" || r.BookHints.Kind != "" || r.SoftwareKey != "") &&
+	// BookHints.Kind carries the source's raw media_type, including music.
+	otherKind := r.BookHints.Kind != "" && !musicKind(r.BookHints.Kind)
+	if (r.VideoType != "" || r.IMDb != "" || r.TMDB != "" || r.TVDB != "" || r.MAL != "" || r.IGDB != "" || otherKind || r.SoftwareKey != "") &&
 		h.MBID == "" && r.MusicBrainz == "" && h.ReleaseMBID == "" && h.DiscogsID == "" && h.Barcode == "" && h.CatalogNumber == "" && h.Artist == "" && h.Album == "" {
 		return Release{}
 	}
@@ -119,8 +143,7 @@ func ParseRecord(r model.AIORecord) Release {
 	out.Artist = strings.TrimSpace(h.Artist)
 
 	// Determine whether independent music evidence exists.
-	kindHint := strings.ToLower(strings.TrimSpace(h.Kind))
-	isMusic := kindHint == "music" || kindHint == "audio" || kindHint == "album" || kindHint == "mp3" || kindHint == "flac" || kindHint == "lossless"
+	isMusic := musicKind(h.Kind)
 	isMusic = isMusic || out.MBID != "" || out.ReleaseMBID != "" || out.DiscogsID != "" || out.Barcode != "" || out.CatalogNumber != "" || h.Artist != "" || h.Album != ""
 	for _, c := range h.Categories {
 		if c == 3000 || c == 3010 || c == 3040 || c == 3050 || c == 3060 {

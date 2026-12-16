@@ -23,6 +23,17 @@ const aioMALAssertionPredicate = `fields ? 'mal_id' OR fields ? 'mal'
 OR fields->'external_ids' ?| ARRAY['mal','mal_id']
 OR fields->'attributes' ?| ARRAY['mal','malid']`
 
+// A TMDB number can refer to both a movie and an unrelated series.
+// Preserve the namespace whenever a source supplies a qualified ID.
+func splitTMDB(value string) (id, kind string, ok bool) {
+	kind, id, qualified := strings.Cut(value, "/")
+	if !qualified {
+		return value, "", true
+	}
+	n, err := strconv.ParseUint(id, 10, 53)
+	return id, kind, (kind == "movie" || kind == "tv") && err == nil && n > 0 && id[0] != '0'
+}
+
 func scanAIORecord(row scanner, extra ...any) (model.AIORecord, error) {
 	return scanAIORecordQueue(row, false, extra...)
 }
@@ -107,8 +118,19 @@ func scanAIORecordQueue(row scanner, queue bool, extra ...any) (model.AIORecord,
 			if v == "" || v == "0" || v == "null" {
 				continue
 			}
+			if spec.kind == "tmdb" {
+				id, kind, ok := splitTMDB(v)
+				if !ok || kind != "" && r.TMDBType != "" && kind != r.TMDBType {
+					established = "invalid conflicting values"
+					break
+				}
+				if kind != "" {
+					r.TMDBType = kind
+				}
+				v = id
+			}
 			if spec.kind == "imdb" {
-				v = "tt" + strings.TrimPrefix(strings.ToLower(v), "tt")
+				v = model.CanonicalIMDb(v)
 			} else if num, err := strconv.ParseUint(v, 10, 53); err == nil {
 				v = strconv.FormatUint(num, 10)
 			}
