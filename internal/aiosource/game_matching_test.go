@@ -128,3 +128,32 @@ func TestGameReleaseTechnicalLabelsPreserveExactIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestGameImageTitlesNeedTheRightPlatformAndCompleteAlias(t *testing.T) {
+	for _, tc := range []struct {
+		raw, title, platform string
+		match                bool
+	}{
+		{"Celestial.Harbor.CELEST.PS2.CHD", "Celestial Harbor", "PS2", true},
+		{"Celestial.Harbor.Portable.CELEST.PSP.CSO", "Celestial Harbor Portable", "PSP", true},
+		{"Celestial.Harbor.2.Wii.RVZ", "Celestial Harbor 2", "Wii", true},
+		{"Celestial Harbor [WIN MULTI PORTABLE]", "Celestial Harbor", "Windows", true},
+		{"Celestial Harbor [WIN MULTI]", "Celestial Harbor", "Linux", false},
+		{"Celestial.Harbor.CELEST.PS2.CHD", "Celestial Harbor", "PSP", false},
+		{"Celestial.Harbor.DELUXE.PS2.CHD", "Celestial Harbor", "PS2", false},
+		{"Celestial.Harbor.2.PS2.CHD", "Celestial Harbor", "PS2", false},
+		{"Celestial.Harbor.PSP.CHD", "Celestial Harbor", "PSP", false},
+		{"Celestial.Harbor.Wii.DLC.RVZ", "Celestial Harbor", "Wii", false},
+	} {
+		r := model.AIORecord{Title: tc.raw, GameHints: model.GameHints{Kind: "game"}}
+		res, err := decideAIORecord(r, func(f model.AIOCandidateFilter) ([]model.AIOWork, bool, error) {
+			if !f.ExactOnly || f.Type != "game" {
+				t.Fatal(f)
+			}
+			return []model.AIOWork{{ID: 1, Type: "game", Titles: []string{tc.title}, Game: model.GameInformation{Platforms: []model.GamePlatform{{Name: tc.platform}}}}}, false, nil
+		})
+		if err != nil || (res.Work != nil) != tc.match {
+			t.Errorf("%s on %s: %s (%v)", tc.raw, tc.platform, res.Status, err)
+		}
+	}
+}

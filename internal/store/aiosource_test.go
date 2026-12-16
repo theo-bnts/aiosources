@@ -270,3 +270,59 @@ ANALYZE aiosources.aio_works;ANALYZE aiosources.aio_titles;`); err != nil {
 		inspect(root.Plan)
 	}
 }
+
+func TestSourceVideoIdentifiersPreserveNamespacesAndConflicts(t *testing.T) {
+	for _, tc := range []struct{ fields, imdb, tmdb, kind string }{
+		{`{"imdb_id":87123,"tmdb_id":42,"attributes":{"imdbid":["tt0087123"],"tmdbid":["movie/42"]}}`, "tt0087123", "42", "movie"},
+		{`{"external_ids":{"tmdb":"tv/42","imdb":"12345678"}}`, "tt12345678", "42", "tv"},
+		{`{"imdb_id":"tt12345"}`, "tt12345", "", ""},
+		{`{"imdb_id":87123,"tt_id":"tt1087123"}`, "invalid conflicting values", "", ""},
+	} {
+		r, err := scanAIORecord(aioFakeRow{tc.fields})
+		if err != nil || r.IMDb != tc.imdb || r.TMDB != tc.tmdb || r.TMDBType != tc.kind {
+			t.Fatalf("%s: got %q %q %q (%v)", tc.fields, r.IMDb, r.TMDB, r.TMDBType, err)
+		}
+	}
+	for _, other := range []string{"tv/42", "movie/43", "show/42", "movie/", "movie/0", "movie/42/2", "movie/+42", "movie/042"} {
+		r, err := scanAIORecord(aioFakeRow{`{"tmdb_id":"movie/42","attributes":{"tmdbid":["` + other + `"]}}`})
+		if err != nil || r.TMDB != "invalid conflicting values" {
+			t.Fatalf("lost contradictory assertion %q: %+v %v", other, r, err)
+		}
+	}
+}
+
+func TestMatchingUpgradeQueuesOnlyUnreviewedMissesOnce(t *testing.T) {
+	ctx, dsn := testutil.NewDatabase(t)
+	db, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.migrateThrough(ctx, 127); err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.pool.Exec(ctx, `
+INSERT INTO aiosources.torrents(provider_id,source_id,fields)
+SELECT 'example',id,jsonb_build_object('title','RÃ©cit.2024') FROM unnest(ARRAY['miss','matched','ambiguous','manual','queued']) id;
+INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
+('example','untyped','{"title":"Synthetic.Duo.Horizon.2024.FLAC","media_type":"music"}'),
+('example','unaffected','{"title":"Unknown.2024","media_type":"movie"}');
+INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,status,reason)
+SELECT provider_id,source_id,fields_fingerprint,CASE WHEN source_id IN ('matched','ambiguous') THEN source_id ELSE 'unmatched' END,'fixture' FROM aiosources.torrents;
+INSERT INTO aiosources.aio_match_reviews(provider_id,source_id,fingerprint,evidence_fingerprint,media_type,tmdb_id)
+VALUES('example','manual','fixture','fixture','','');
+DELETE FROM aiosources.aio_match_queue WHERE source_id<>'queued';`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := db.Migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var ids string
+		var decisions int
+		if err := db.pool.QueryRow(ctx, `SELECT string_agg(source_id||':'||version,',' ORDER BY source_id),(SELECT count(*) FROM aiosources.aio_matches) FROM aiosources.aio_match_queue`).Scan(&ids, &decisions); err != nil || ids != "miss:1,queued:1,untyped:1" || decisions != 7 {
+			t.Fatalf("queue %q, decisions %d: %v", ids, decisions, err)
+		}
+	}
+}

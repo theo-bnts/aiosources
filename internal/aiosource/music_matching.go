@@ -50,6 +50,14 @@ func decideMusic(r model.AIORecord, p music.Release, find store.AIOCandidateSear
 		return result, nil
 	}
 
+	if !hasStrongID && p.Artist == "" {
+		if p.Year == 0 || r.MusicHints.Album != "" || r.MusicHints.ArtistMBID != "" ||
+			r.VideoType != "" || r.TMDB != "" || r.IMDb != "" || r.TVDB != "" || r.Season != nil || r.Episode != nil {
+			return result, nil
+		}
+		return matchJoinedAlbum(result, music.JoinedName(r.Title), p.Year, find)
+	}
+
 	versions := []string{}
 	if r.Normalized != "" {
 		versions = append(versions, r.Normalized)
@@ -80,21 +88,35 @@ func decideMusic(r model.AIORecord, p music.Release, find store.AIOCandidateSear
 		Year:              year,
 		ExactOnly:         len([]rune(r.Normalized)) < 5,
 	}
-	works, overflow, err := find(filter)
+	// Exact artist/album pairs outrank every fuzzy result. Fetch that whole
+	// tier first so unrelated fuzzy neighbours cannot fill its safety cap.
+	lookup := func(f model.AIOCandidateFilter) ([]model.AIOWork, bool, error) {
+		if !hasStrongID && !f.ExactOnly {
+			exact := f
+			exact.ExactOnly = true
+			works, overflow, err := find(exact)
+			if err != nil || overflow || len(works) > 0 {
+				return works, overflow, err
+			}
+		}
+		return find(f)
+	}
+	works, overflow, err := lookup(filter)
 	if err != nil {
 		return result, err
 	}
 	// If year was stripped from a reissue/remaster whose year wasn't listed on
 	// the release group yet, retry with exact artist+title when we have an artist.
-	if len(works) == 0 && year != nil && (p.Artist != "" || hasStrongID) {
+	if !overflow && len(works) == 0 && year != nil && (p.Artist != "" || hasStrongID) {
 		retry := filter
 		retry.Year = nil
-		works, overflow, err = find(retry)
+		works, overflow, err = lookup(retry)
 		if err != nil {
 			return result, err
 		}
 	}
-	if len(works) == 0 {
+	if overflow {
+		result.Status, result.Reason = "ambiguous", "too many music candidates"
 		return result, nil
 	}
 
@@ -138,6 +160,9 @@ func decideMusic(r model.AIORecord, p music.Release, find store.AIOCandidateSear
 				continue
 			}
 			for _, inputTitle := range versions {
+				if extractNumbers(inputTitle) != extractNumbers(normCand) {
+					continue
+				}
 				sim := similarity(inputTitle, normCand)
 				if sim > s.score {
 					s.score = sim
@@ -186,9 +211,6 @@ func decideMusic(r model.AIORecord, p music.Release, find store.AIOCandidateSear
 	}
 
 	if len(eligible) == 0 {
-		if overflow {
-			result.Status, result.Reason = "ambiguous", "too many music candidates"
-		}
 		return result, nil
 	}
 
@@ -234,6 +256,57 @@ func decideMusic(r model.AIORecord, p music.Release, find store.AIOCandidateSear
 	result.Status = "matched"
 	result.Reason = best.reason
 	result.Work = &winner
+	return result, nil
+}
+
+// Check all possible album suffixes in one exact lookup. A partial artist
+// credit, reordered tokens or a missing year cannot establish a boundary.
+func matchJoinedAlbum(result model.AIOMatchResult, name string, year int, find store.AIOCandidateSearch) (model.AIOMatchResult, error) {
+	words := strings.Fields(name)
+	if len(words) < 2 || len(words) > 30 || len([]rune(name)) < 10 {
+		return result, nil
+	}
+	titles := make([]string, 0, len(words)-1)
+	for i := 1; i < len(words); i++ {
+		titles = append(titles, strings.Join(words[i:], " "))
+	}
+	works, overflow, err := find(model.AIOCandidateFilter{Type: "music", Title: name, Titles: titles, Year: &year, ExactOnly: true})
+	if err != nil {
+		return result, err
+	}
+	if overflow {
+		result.Status, result.Reason = "ambiguous", "too many music candidates"
+		return result, nil
+	}
+	var winner *model.AIOWork
+	plausible := 0
+	for i := range works {
+		w := &works[i]
+		if w.Type != "music" || !slices.Contains(w.Years, year) {
+			continue
+		}
+		credit := Normalize(w.Music.ArtistCredit)
+		album, split := strings.CutPrefix(name, credit+" ")
+		primary := Normalize(w.DisplayTitle)
+		hasTitle := func(title string) bool {
+			return primary == title || slices.ContainsFunc(w.Titles, func(t string) bool { return Normalize(t) == title })
+		}
+		// A full, unsplit album or an edition alias can rule out a split.
+		// Only the primary album title can independently establish one.
+		if hasTitle(name) || split && hasTitle(album) {
+			plausible++
+		}
+		if split && album == primary && len([]rune(credit)) >= 3 && len([]rune(album)) >= 3 {
+			winner = w
+		}
+	}
+	if plausible > 1 {
+		result.Status, result.Reason = "ambiguous", "multiple matching music releases"
+	} else if winner != nil {
+		result.Work = winner
+		result.Record.Normalized = Normalize(winner.DisplayTitle)
+		result.Status, result.Reason = "matched", "exact artist, album and year"
+	}
 	return result, nil
 }
 

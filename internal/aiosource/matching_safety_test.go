@@ -168,3 +168,48 @@ func TestMalformedRangesNeverBecomeUnscopedPacks(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseTextRequiresLosslessDecoding(t *testing.T) {
+	for raw, want := range map[string]string{
+		"RÃ©cit.dâ\u0080\u0099hiver": "Récit.d’hiver",
+		"Âme d'été":                  "Âme d'été",
+		"Un été Ã Paris":             "Un été Ã Paris",
+		"Été Ã©":                     "Été Ã©",
+		"東京 Ã©":                      "東京 Ã©",
+		"RÃ©cit ï¿½":                 "RÃ©cit ï¿½",
+	} {
+		if got := releaseText(raw); got != want {
+			t.Errorf("%q became %q, want %q", raw, got, want)
+		}
+	}
+	r := model.AIORecord{Title: "RÃ©cit.d.hiver.2024.FRENCH"}
+	find := func(f model.AIOCandidateFilter) ([]model.AIOWork, bool, error) {
+		if f.Title != "recit d hiver" {
+			t.Fatalf("bad query %q", f.Title)
+		}
+		return []model.AIOWork{{ID: 1, Type: "movie", Titles: []string{"Récit d'hiver"}, Years: []int{2024}}}, false, nil
+	}
+	res, err := decideAIORecord(r, find)
+	if err != nil || res.Work == nil || res.Record.Title != r.Title {
+		t.Fatalf("source text lost or alias not recognized: %+v %v", res, err)
+	}
+	r.VideoType = "tv"
+	res, err = decideAIORecord(r, find)
+	if err != nil || res.Work != nil || res.Status != "unmatched" || res.Record.Title != r.Title {
+		t.Fatalf("repaired title overrode the source type: %+v %v", res, err)
+	}
+	r.Title = "RÃ©cit.d.hiver.S04E01"
+	tv := model.AIOWork{ID: 2, TMDB: "234", Type: "tv", Titles: []string{"Récit d'hiver"}, SeasonYears: map[int]int{1: 2020}}
+	find = func(model.AIOCandidateFilter) ([]model.AIOWork, bool, error) {
+		return []model.AIOWork{tv}, false, nil
+	}
+	res, err = decideAIORecord(r, find)
+	if err != nil || res.Work != nil || res.Status != "unmatched" || len(res.Seasons) != 1 || res.Seasons[0].Season != 4 {
+		t.Fatalf("unverified season: %+v %v", res, err)
+	}
+	tv.SeasonYears[4] = 2024
+	res, err = decideAIORecord(r, find)
+	if err != nil || res.Work == nil || res.Work.ID != tv.ID {
+		t.Fatalf("verified season: %+v %v", res, err)
+	}
+}

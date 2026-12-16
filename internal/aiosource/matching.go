@@ -59,13 +59,6 @@ func extractNumbers(s string) string {
 	return strings.Join(numberRE.FindAllString(s, -1), ",")
 }
 
-func canonicalIMDb(s string) string {
-	s = strings.TrimPrefix(strings.ToLower(s), "tt")
-	if s != "" {
-		return "tt" + s
-	}
-	return ""
-}
 func similarity(a, b string) float64 {
 	return model.TitleSimilarity(a, b)
 }
@@ -95,7 +88,7 @@ func ChooseMatchWithPolicy(p Release, candidates []Candidate, ids SourceIDs, ove
 	pNormRunes := utf8.RuneCountInString(p.Normalized)
 	short := utf8.RuneCountInString(strings.ReplaceAll(p.Normalized, " ", "")) < 5
 	pSingleChar := utf8.RuneCountInString(nfcString(strings.TrimSpace(p.Title))) == 1
-	srcIMDb := canonicalIMDb(ids.IMDb)
+	srcIMDb := model.CanonicalIMDb(ids.IMDb)
 	for _, c := range candidates {
 		e := evidence{c: c}
 		compatible := 0.0
@@ -120,7 +113,7 @@ func ChooseMatchWithPolicy(p Release, candidates []Candidate, ids SourceIDs, ove
 		if compound {
 			e.exact, e.titleScore, compatible, hasCompatible = true, 1, 1, true
 		}
-		candIMDb := canonicalIMDb(c.IDs["imdb"])
+		candIMDb := model.CanonicalIMDb(c.IDs["imdb"])
 		e.id = (ids.TMDB != "" && c.Source == "tmdb" && ids.TMDB == c.SourceID) || (ids.IMDb != "" && candIMDb != "" && srcIMDb == candIMDb) || (ids.TVDB != "" && ids.TVDB == c.IDs["tvdb"])
 		idConflict := (ids.TMDB != "" && c.Source == "tmdb" && ids.TMDB != c.SourceID) || (ids.IMDb != "" && candIMDb != "" && srcIMDb != candIMDb) || (ids.TVDB != "" && c.IDs["tvdb"] != "" && ids.TVDB != c.IDs["tvdb"])
 		unverified := (ids.TMDB != "" && c.Source != "tmdb") || (ids.IMDb != "" && c.IDs["imdb"] == "") || (ids.TVDB != "" && c.IDs["tvdb"] == "")

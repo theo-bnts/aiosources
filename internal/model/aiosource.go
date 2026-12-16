@@ -97,6 +97,7 @@ type AIORecord struct {
 	SoftwareKey                 string              `json:"software_key,omitempty"`
 	GameHints                   GameHints           `json:"-"`
 	IGDB                        string              `json:"igdb,omitempty"`
+	TMDBType                    string              `json:"-"`
 	VideoType                   string              `json:"-"`
 	BookInformationPending      bool                `json:"-"`
 	BookHints                   BookHints           `json:"-"`
