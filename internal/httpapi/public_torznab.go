@@ -10,6 +10,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 func (s *server) registerPublicTorznab(mux *http.ServeMux) {
@@ -68,8 +69,12 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	trusted := strings.HasPrefix(r.URL.Path, "/trusted/")
+	invalidConfigMsg := "Invalid public configuration"
+	if trusted {
+		invalidConfigMsg = "Invalid trusted configuration"
+	}
 	if (!trusted && !s.publicOriginAllowed()) || (trusted && s.connectionOrigin() == "") {
-		torznabError(w, 401, 100, "Invalid public configuration")
+		torznabError(w, 401, 100, invalidConfigMsg)
 		return
 	}
 	var release func()
@@ -121,8 +126,13 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 		visitor, err = s.options.AIOSource.OpenPublicTorznab(ctx, s.auth.origin, values.Get("apikey"))
 	}
 	if err != nil {
-		if !torznabTimeout(w, err) {
-			torznabError(w, 401, 100, "Invalid public configuration")
+		if torznabTimeout(w, err) {
+			return
+		}
+		if errors.Is(err, aiosource.ErrAuth) || errors.Is(err, store.ErrAuthentication) || errors.Is(err, store.ErrCatalogAuthentication) {
+			torznabError(w, 401, 100, invalidConfigMsg)
+		} else {
+			torznabError(w, 503, 910, "Search unavailable")
 		}
 		return
 	}
@@ -153,7 +163,7 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 		policy, announces, e := s.options.AIOSource.PublicTorznabPolicy(ctx, visitor)
 		if e != nil {
 			if errors.Is(e, aiosource.ErrAuth) {
-				torznabError(w, 401, 100, "Invalid public configuration")
+				torznabError(w, 401, 100, invalidConfigMsg)
 				return
 			}
 			torznabError(w, 503, 910, "Search unavailable")
@@ -167,7 +177,7 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 		}
 		if e != nil {
 			if errors.Is(e, aiosource.ErrAuth) {
-				torznabError(w, 401, 100, "Invalid public configuration")
+				torznabError(w, 401, 100, invalidConfigMsg)
 				return
 			}
 			torznabError(w, 503, 910, "Search unavailable")
@@ -204,8 +214,13 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	writeTorznabXMLResponse(w, r, controller, response, func() bool {
 		if err := s.options.AIOSource.ValidatePublicTorznab(ctx, visitor); err != nil {
-			if !torznabTimeout(w, err) {
-				torznabError(w, 401, 100, "Invalid public configuration")
+			if torznabTimeout(w, err) {
+				return false
+			}
+			if errors.Is(err, aiosource.ErrAuth) || errors.Is(err, store.ErrAuthentication) || errors.Is(err, store.ErrCatalogAuthentication) {
+				torznabError(w, 401, 100, invalidConfigMsg)
+			} else {
+				torznabError(w, 503, 910, "Search unavailable")
 			}
 			return false
 		}

@@ -45,6 +45,20 @@ func respondError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, aiosource.ErrAuth):
 		writeError(w, http.StatusUnauthorized, "Invalid installation token")
+	case errors.Is(err, store.ErrAuthentication):
+		writeError(w, http.StatusUnauthorized, "Authentication required")
+	case errors.Is(err, store.ErrCatalogAuthentication):
+		writeError(w, http.StatusUnprocessableEntity, "Selected catalog data is no longer available")
+	case errors.Is(err, aiosource.ErrInvalidResponse):
+		writeJSON(w, http.StatusBadGateway, map[string]string{
+			"error": model.ProviderFailureMessage("invalid_response"),
+			"code":  "invalid_response",
+		})
+	case errors.Is(err, aiosource.ErrNoMatchingFile):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
+			"error": "No unique matching video was found.",
+			"code":  "no_matching_file",
+		})
 	case errors.Is(err, model.ErrNotFound):
 		writeError(w, http.StatusNotFound, "Item not found")
 	case errors.Is(err, model.ErrBusy):

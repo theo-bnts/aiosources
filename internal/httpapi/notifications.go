@@ -119,7 +119,8 @@ func (s *server) testNotificationChannel(w http.ResponseWriter, r *http.Request)
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	if err := s.options.AIOSource.TestNotificationChannel(ctx, r.PathValue("id")); err != nil {
-		if errors.Is(err, model.ErrNotFound) || errors.Is(err, model.ErrInvalid) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		var dbErr *store.DatabaseError
+		if errors.As(err, &dbErr) || errors.Is(err, model.ErrNotFound) || errors.Is(err, model.ErrInvalid) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			respondError(w, err)
 			return
 		}

@@ -28,6 +28,7 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 	case pool <- struct{}{}:
 		defer func() { <-pool }()
 	default:
+		w.Header().Set("Retry-After", "1")
 		writeError(w, http.StatusServiceUnavailable, "Too many live update streams")
 		return
 	}

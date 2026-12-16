@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -89,6 +91,64 @@ func (s *server) deliverStremioPlayback(w http.ResponseWriter, r *http.Request, 
 	if r.Method != http.MethodHead {
 		copyFileBody(w, response.Body, nil)
 	}
+}
+
+func requestWantsJSON(r *http.Request) bool {
+	accept := r.Header.Get("Accept")
+	if accept == "" {
+		return false
+	}
+	wantsJSON := false
+	for part := range strings.SplitSeq(accept, ",") {
+		mediaType, _, _ := strings.Cut(part, ";")
+		mediaType = strings.ToLower(strings.TrimSpace(mediaType))
+		switch mediaType {
+		case "*/*", "video/*", "video/mp4", "application/octet-stream":
+			return false
+		case "application/json":
+			wantsJSON = true
+		}
+	}
+	return wantsJSON
+}
+
+func serveStremioErrorVideoBytes(w http.ResponseWriter, r *http.Request, name string, data []byte, cacheControl string) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Expose-Headers", "Accept-Ranges, Content-Range, Content-Length")
+	w.Header().Set("Content-Type", "video/mp4")
+	w.Header().Set("Cache-Control", cacheControl)
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+}
+
+func (s *server) stremioErrorVideo(w http.ResponseWriter, r *http.Request) {
+	slug, ok := strings.CutSuffix(r.PathValue("video"), ".mp4")
+	if !ok {
+		stremioNotFound(w, r)
+		return
+	}
+	data, ok := aiosource.StremioErrorVideo(slug)
+	if !ok {
+		stremioNotFound(w, r)
+		return
+	}
+	serveStremioErrorVideoBytes(w, r, slug+".mp4", data, "public, max-age=3600")
+}
+
+func serveStremioPlaybackError(w http.ResponseWriter, r *http.Request, err error, hideErrors bool) bool {
+	code, slug, retryAfter, ok := aiosource.StremioPlaybackErrorInfo(err)
+	if !ok || hideErrors || requestWantsJSON(r) {
+		return false
+	}
+	data, found := aiosource.StremioErrorVideo(slug)
+	if !found {
+		return false
+	}
+	w.Header().Set("X-AIOSources-Error-Code", code)
+	if retryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+	}
+	serveStremioErrorVideoBytes(w, r, slug+".mp4", data, "no-store")
+	return true
 }
 
 func keepPlaybackLease(ctx context.Context, cancel context.CancelFunc, access *store.CatalogDownload) {

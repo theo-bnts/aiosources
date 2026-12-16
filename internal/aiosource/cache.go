@@ -283,6 +283,7 @@ func (s *Service) checkResourceTriggered(ctx context.Context, service, key, reso
 		checkErr = s.checkADResource(ctx, key, todo, generation, history)
 	}
 	s.observe(service, checkErr)
+	s.updateServiceNotice(service, key, checkErr)
 	return checkErr
 }
 func (s *Service) withHash(ctx context.Context, account, hash string, work func() error) error {
@@ -550,22 +551,28 @@ func (s *Service) RecoverCleanup(ctx context.Context, key string, retry bool) (c
 	return err
 }
 func (s *Service) Availability(ctx context.Context, c model.AIOConfig, resource string, hashes []string) (map[string]map[string]model.AIOAvailability, error) {
-	return s.availability(ctx, c, resource, hashes, "playback")
+	out, _, err := s.availabilityWithErrors(ctx, c, resource, hashes, "playback")
+	return out, err
 }
 func (s *Service) availability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, trigger string) (map[string]map[string]model.AIOAvailability, error) {
+	out, _, err := s.availabilityWithErrors(ctx, c, resource, hashes, trigger)
+	return out, err
+}
+func (s *Service) availabilityWithErrors(ctx context.Context, c model.AIOConfig, resource string, hashes []string, trigger string) (map[string]map[string]model.AIOAvailability, map[string]string, error) {
 	sort.Strings(hashes)
 	hashes = uniqueStrings(hashes)
 	out := map[string]map[string]model.AIOAvailability{}
 	keys := map[string]string{}
 	defer clear(keys)
 	flights := []*flight{}
+	flightServices := map[string]*flight{}
 	for service, name := range c.DebridSecrets() {
 		if name == "" {
 			continue
 		}
 		key, err := s.key(ctx, name)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		keys[service] = key
 		// Decide from the resource that existed before starting this check.
@@ -573,7 +580,7 @@ func (s *Service) availability(ctx context.Context, c model.AIOConfig, resource 
 		// reading after launch could incorrectly treat a cold check as warm.
 		shared, err := s.DB.SharedAvailability(ctx, service, hashes, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		out[service] = map[string]model.AIOAvailability{}
 		for _, a := range shared {
@@ -591,7 +598,7 @@ func (s *Service) availability(ctx context.Context, c model.AIOConfig, resource 
 		if service == "deepbrid" {
 			prepared, err := s.DB.AIOPreparations(ctx, service, fingerprint(key), missing)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if len(prepared) == 0 {
 				continue
@@ -599,14 +606,15 @@ func (s *Service) availability(ctx context.Context, c model.AIOConfig, resource 
 		}
 		resourceState, found, err := s.DB.AIOResource(ctx, service, fingerprint(key), resource)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		warm := found && freshResource(resourceState, missing, time.Now(), time.Duration(c.CacheMinutes)*time.Minute)
 		f, err := s.cacheFlightTriggered(service, key, resource, missing, c, trigger, warm)
 		if err == nil && (!warm || !f.warm) {
 			flights = append(flights, f)
+			flightServices[service] = f
 		} else if err != nil && !errors.Is(err, model.ErrBusy) {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	wait, cancel := responseWorkContext(ctx, time.Duration(c.ResponseSeconds)*time.Second)
@@ -617,15 +625,31 @@ func (s *Service) availability(ctx context.Context, c model.AIOConfig, resource 
 		case <-wait.Done():
 		}
 	}
+	serviceErrors := map[string]string{}
 	for service, key := range keys {
+		if f := flightServices[service]; f != nil {
+			select {
+			case <-f.done:
+				if code := stremioServiceErrorCode(f.err); code != "" {
+					serviceErrors[service] = code
+				}
+			default:
+				serviceErrors[service] = "timeout"
+			}
+		}
+		if serviceErrors[service] == "" {
+			if code := s.serviceNotice(service, key); code != "" {
+				serviceErrors[service] = code
+			}
+		}
 		items, err := s.DB.AIOAvailability(ctx, service, fingerprint(key), hashes, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		mergeAccountAvailability(out[service], service, items)
 		s.scheduleServiceAgingRefresh(service, key, resource, hashes, out[service], c, false, 0, trigger)
 	}
-	return out, nil
+	return out, serviceErrors, nil
 }
 
 func mergeAccountAvailability(target map[string]model.AIOAvailability, service string, items []model.AIOAvailability) {

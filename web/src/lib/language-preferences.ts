@@ -108,6 +108,7 @@ export type InstallationOptions = ResultPreferences & {
   types?: string[]
   cached_only?: boolean
   skip_cache_check?: boolean
+  hide_errors?: boolean
   max_cached?: number
 }
 
@@ -147,6 +148,7 @@ export function preferenceManifest(
       options.types?.length ||
       options.cached_only ||
       options.skip_cache_check ||
+      options.hide_errors ||
       options.max_cached ||
       Object.keys(resultPreferences(options)).length)
   ) {

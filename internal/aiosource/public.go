@@ -404,14 +404,21 @@ func (s *Service) PublicPlaybackSource(ctx context.Context, value, service, medi
 	return s.PublicPlayback(ctx, service, source.Provider, source.Source, mediaType, id, visitor)
 }
 func (s *Service) publicAvailability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, visitor *PublicInstallation) (map[string]map[string]model.AIOAvailability, error) {
+	out, _, err := s.publicAvailabilityWithErrors(ctx, c, resource, hashes, visitor)
+	return out, err
+}
+
+func (s *Service) publicAvailabilityWithErrors(ctx context.Context, c model.AIOConfig, resource string, hashes []string, visitor *PublicInstallation) (map[string]map[string]model.AIOAvailability, map[string]string, error) {
 	hashes = append([]string{}, hashes...)
 	sort.Strings(hashes)
 	hashes = uniqueStrings(hashes)
 	out := map[string]map[string]model.AIOAvailability{}
+	serviceErrors := map[string]string{}
 	type checkResult struct {
-		service string
-		states  map[string]model.AIOAvailability
-		err     error
+		service  string
+		states   map[string]model.AIOAvailability
+		probeErr error
+		err      error
 	}
 	results := make(chan checkResult, len(PublicProviders))
 	checks := 0
@@ -422,8 +429,8 @@ func (s *Service) publicAvailability(ctx context.Context, c model.AIOConfig, res
 		}
 		checks++
 		go func(service, key string) {
-			states, err := s.publicServiceAvailability(ctx, c, resource, hashes, service, key)
-			results <- checkResult{service, states, err}
+			states, probeErr, err := s.publicServiceAvailabilityWithError(ctx, c, resource, hashes, service, key)
+			results <- checkResult{service, states, probeErr, err}
 		}(provider.ID, key)
 	}
 	// Join request-scoped checks before the caller clears the visitor keys. A slow
@@ -434,16 +441,29 @@ func (s *Service) publicAvailability(ctx context.Context, c model.AIOConfig, res
 		out[result.service] = result.states
 		if result.err != nil {
 			checkErr = result.err
+			continue
+		}
+		if code := stremioServiceErrorCode(result.probeErr); code != "" {
+			serviceErrors[result.service] = code
+		} else if key := visitor.Services[result.service]; key != "" {
+			if code := s.serviceNotice(result.service, key); code != "" {
+				serviceErrors[result.service] = code
+			}
 		}
 	}
-	return out, checkErr
+	return out, serviceErrors, checkErr
 }
 
 func (s *Service) publicServiceAvailability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, service, key string) (map[string]model.AIOAvailability, error) {
+	states, _, err := s.publicServiceAvailabilityWithError(ctx, c, resource, hashes, service, key)
+	return states, err
+}
+
+func (s *Service) publicServiceAvailabilityWithError(ctx context.Context, c model.AIOConfig, resource string, hashes []string, service, key string) (map[string]model.AIOAvailability, error, error) {
 	states := map[string]model.AIOAvailability{}
 	items, err := s.DB.SharedAvailability(ctx, service, hashes, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, a := range items {
 		states[a.Hash] = a
@@ -456,12 +476,13 @@ func (s *Service) publicServiceAvailability(ctx context.Context, c model.AIOConf
 	}
 	if len(missing) == 0 {
 		s.scheduleServiceAgingRefresh(service, key, resource, hashes, states, c, true, 0, "playback")
-		return states, nil
+		return states, nil, nil
 	}
+	var probeErr error
 	if service == "deepbrid" {
 		generation, e := s.DB.AIOCacheGeneration(ctx)
 		if e != nil {
-			return nil, e
+			return nil, nil, e
 		}
 		pending := []string{}
 		for _, hash := range missing {
@@ -474,7 +495,8 @@ func (s *Service) publicServiceAvailability(ctx context.Context, c model.AIOConf
 		}
 		if len(pending) > 0 {
 			check, cancel := responseWorkContext(ctx, time.Duration(c.ResponseSeconds)*time.Second)
-			observed, _ := s.checkPublicService(check, service, key, resource, pending)
+			var observed []model.AIOAvailability
+			observed, probeErr = s.checkPublicService(check, service, key, resource, pending)
 			cancel()
 			for _, item := range observed {
 				states[item.Hash] = item
@@ -483,7 +505,8 @@ func (s *Service) publicServiceAvailability(ctx context.Context, c model.AIOConf
 
 	} else {
 		check, cancel := responseWorkContext(ctx, time.Duration(c.ResponseSeconds)*time.Second)
-		observed, _ := s.checkPublicService(check, service, key, resource, missing)
+		var observed []model.AIOAvailability
+		observed, probeErr = s.checkPublicService(check, service, key, resource, missing)
 		cancel()
 		for _, item := range observed {
 			states[item.Hash] = item
@@ -491,13 +514,13 @@ func (s *Service) publicServiceAvailability(ctx context.Context, c model.AIOConf
 	}
 	items, err = s.DB.SharedAvailability(ctx, service, hashes, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, a := range items {
 		states[a.Hash] = a
 	}
 	s.scheduleServiceAgingRefresh(service, key, resource, hashes, states, c, true, 0, "playback")
-	return states, nil
+	return states, probeErr, nil
 }
 
 func (p *ProviderHTTP) ValidateKey(ctx context.Context, service, key string) error {
@@ -522,7 +545,7 @@ func (p *ProviderHTTP) ValidateKey(ctx context.Context, service, key string) err
 			return ErrInvalidResponse
 		}
 		if !payload.User.Premium {
-			return ErrAuth
+			return newProviderError("subscription", "")
 		}
 	} else {
 		var payload struct {

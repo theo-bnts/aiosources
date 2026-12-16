@@ -64,6 +64,7 @@ export function connectionSummary(
   }
   if (value?.cached_only) filters.push('Cached only')
   if (stremio && language?.skip_cache_check) filters.push('Saved cache checks only')
+  if (stremio && language?.hide_errors) filters.push('Error notices hidden')
 
   const limits: string[] = []
   if (value?.cached_only) {

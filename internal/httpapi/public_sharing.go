@@ -86,8 +86,12 @@ func (s *server) publicCatalogFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	trusted := strings.HasPrefix(r.URL.Path, "/trusted/")
-	if (!trusted && !s.publicOriginAllowed()) || (trusted && s.connectionOrigin() == "") {
+	if !trusted && !s.publicOriginAllowed() {
 		writeError(w, http.StatusNotFound, "Public access is disabled")
+		return
+	}
+	if trusted && s.connectionOrigin() == "" {
+		writeError(w, http.StatusNotFound, "Trusted access requires an instance origin")
 		return
 	}
 	release, ok := s.enterConnection(w, r, trusted)

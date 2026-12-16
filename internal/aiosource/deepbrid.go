@@ -67,6 +67,7 @@ func (p *ProviderHTTP) dbPrepare(ctx context.Context, key, hash, magnet string, 
 			}
 		}
 		if candidates > 1 && unknown {
+			stage = "file_selection"
 			return result, fileSelectionError(files, r)
 		}
 	}

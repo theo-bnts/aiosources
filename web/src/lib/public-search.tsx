@@ -66,8 +66,7 @@ export async function visitorAPI<T>(
       error instanceof ApiError &&
       error.status === 401 &&
       visitor.credential &&
-      (!visitor.trusted ||
-        (!path.startsWith('/catalog/search') && !path.startsWith('/catalog/trending')))
+      !visitor.trusted
     ) {
       forgetPublicCredential(visitor.credential, visitor.info.credential_scope)
     }
@@ -105,7 +104,12 @@ export async function catalogStreamNDJSON<T>(
       onMessage,
     )
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401 && visitor.credential) {
+    if (
+      error instanceof ApiError &&
+      error.status === 401 &&
+      visitor.credential &&
+      !visitor.trusted
+    ) {
       forgetPublicCredential(visitor.credential, visitor.info.credential_scope)
     }
     throw error

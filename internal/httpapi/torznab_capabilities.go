@@ -66,6 +66,7 @@ func (s *server) inspectTorznabCapabilities(w http.ResponseWriter, r *http.Reque
 	case s.torznabCaps <- struct{}{}:
 		defer func() { <-s.torznabCaps }()
 	default:
+		w.Header().Set("Retry-After", "1")
 		writeError(w, http.StatusTooManyRequests, "Too many capability checks are running. Try again shortly.")
 		return
 	}

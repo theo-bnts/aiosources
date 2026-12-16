@@ -161,6 +161,7 @@ func (s *server) trustedLogin(w http.ResponseWriter, r *http.Request) {
 	if !a.runPasswordWork(r.Context(), true, func() {
 		valid = checkTrustedPassword(hash, input.Password)
 	}) {
+		writeError(w, http.StatusServiceUnavailable, "Authentication is temporarily unavailable. Try again shortly.")
 		return
 	}
 	input.Password = ""

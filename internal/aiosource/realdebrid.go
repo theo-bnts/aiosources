@@ -212,6 +212,7 @@ func (p *ProviderHTTP) rdPrepare(ctx context.Context, key, hash, magnet string, 
 		if err != nil {
 			return result, err
 		}
+		stage = "file_selection"
 		if r.AllFiles && isMultiFileResourceType(r.Type) {
 			if len(resourceDownloadFiles(files, r)) == 0 {
 				return result, newProviderError("not_found", "")

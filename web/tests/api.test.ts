@@ -335,3 +335,26 @@ test('ConnectionError preserves its name and uploadBinary rejects invalid paths'
     return true
   })
 })
+
+test('ApiError captures Retry-After delays and keeps public 403 messages free of CSRF hints', async () => {
+  globalThis.fetch = async () =>
+    Response.json(
+      { error: 'Rate limit active', code: 'rate_limit' },
+      { status: 429, headers: { 'Retry-After': '45' } },
+    )
+  await assert.rejects(api('/rate-limited'), (error: unknown) => {
+    assert.ok(error instanceof ApiError)
+    assert.equal(error.status, 429)
+    assert.equal(error.code, 'rate_limit')
+    assert.equal(error.retryAfter, 45)
+    return true
+  })
+
+  globalThis.fetch = async () => new Response('', { status: 403 })
+  await assert.rejects(api('/public/catalog/file'), (error: unknown) => {
+    assert.ok(error instanceof ApiError)
+    assert.equal(error.status, 403)
+    assert.equal(error.message, 'Access to this resource is not allowed.')
+    return true
+  })
+})

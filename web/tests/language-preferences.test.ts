@@ -80,3 +80,20 @@ test('new language filters are disabled without changing the browser locale fall
   first.mode = 'all'
   assert.equal(defaultLanguagePreferences().mode, 'all')
 })
+
+test('hiding Stremio error messages encodes in versioned URLs while visible errors stay compact', () => {
+  assert.equal(
+    preferenceManifest('/stremio/opaque-token/manifest.json', { language: 'en', mode: 'all' }, {}),
+    '/stremio/opaque-token~en~all/manifest.json',
+  )
+  const hidden = preferenceManifest(
+    '/stremio/opaque-token/manifest.json',
+    { language: 'en', mode: 'all' },
+    { hide_errors: true },
+  )
+  assert.match(hidden, /^\/stremio\/opaque-token~v1~[A-Za-z0-9_-]+\/manifest\.json$/)
+  const decoded = JSON.parse(
+    Buffer.from(hidden.split('~v1~')[1].split('/')[0], 'base64url').toString(),
+  )
+  assert.equal(decoded.hide_errors, true)
+})

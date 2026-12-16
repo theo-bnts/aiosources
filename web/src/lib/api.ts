@@ -8,12 +8,20 @@ export class ApiError extends Error {
   status: number
   details: string[]
   code?: string
-  constructor(status: number, message: string, details: string[] = [], code?: string) {
+  retryAfter?: number
+  constructor(
+    status: number,
+    message: string,
+    details: string[] = [],
+    code?: string,
+    retryAfter?: number,
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.details = details
     this.code = code
+    this.retryAfter = retryAfter
   }
 }
 
@@ -121,10 +129,23 @@ function parseErrorPayload(value: unknown): {
   }
 }
 
+function parseRetryAfter(header: string | null): number | undefined {
+  const trimmed = header?.trim()
+  if (!trimmed) return undefined
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed)
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined
+  }
+  const parsed = Date.parse(trimmed)
+  if (!Number.isFinite(parsed)) return undefined
+  return Math.max(0, Math.ceil((parsed - Date.now()) / 1000))
+}
+
 function buildApiError(
   path: string,
   status: number,
   payload: { error?: string; details?: string[]; code?: string },
+  retryAfter?: number,
 ): ApiError {
   if (
     status === 401 &&
@@ -139,9 +160,17 @@ function buildApiError(
   }
   const fallback =
     status === 403
-      ? 'The security session must be refreshed. Try again after refreshing.'
+      ? path.startsWith('/public/')
+        ? 'Access to this resource is not allowed.'
+        : 'The security session must be refreshed. Try again after refreshing.'
       : `The request failed (HTTP ${status}).`
-  return new ApiError(status, payload.error || fallback, payload.details ?? [], payload.code)
+  return new ApiError(
+    status,
+    payload.error || fallback,
+    payload.details ?? [],
+    payload.code,
+    retryAfter,
+  )
 }
 
 async function checkedResponse(path: string, init: RequestInit = {}) {
@@ -165,7 +194,12 @@ async function checkedResponse(path: string, init: RequestInit = {}) {
       if (error instanceof Error && error.name === 'AbortError') throw error
       /* A proxy may return a non-JSON error. */
     }
-    throw buildApiError(path, response.status, payload)
+    throw buildApiError(
+      path,
+      response.status,
+      payload,
+      parseRetryAfter(response.headers.get('Retry-After')),
+    )
   }
   return response
 }
@@ -307,7 +341,14 @@ export function uploadBinary<T>(
         } catch {
           /* A proxy may return a non-JSON error. */
         }
-        reject(buildApiError(path, status, payload))
+        reject(
+          buildApiError(
+            path,
+            status,
+            payload,
+            parseRetryAfter(xhr.getResponseHeader('Retry-After')),
+          ),
+        )
         return
       }
       if (status === 204) {

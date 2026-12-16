@@ -336,7 +336,10 @@ export function buildSourceAndVisitorSettings(): Setting[] {
       [
         [`visitor.${area}.cached`, 'Cached results only'],
         ...(area === 'stremio'
-          ? ([[`visitor.${area}.saved-cache`, 'Use saved cache checks only']] as const)
+          ? ([
+              [`visitor.${area}.saved-cache`, 'Use saved cache checks only'],
+              [`visitor.${area}.errors`, 'Show error messages in Stremio'],
+            ] as const)
           : []),
         [`visitor.${area}.services`, 'Services'],
         [`visitor.${area}.max-results`, 'Maximum results'],

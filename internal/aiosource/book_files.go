@@ -15,6 +15,9 @@ import (
 // streaming archive file limit and should be downloaded file by file instead.
 var ErrArchiveTooManyFiles = errors.New("too many files to bundle into a single archive")
 
+// ErrNoMatchingFile indicates a torrent does not contain an unambiguous matching video.
+var ErrNoMatchingFile = errors.New("no unambiguous matching video")
+
 type bookFileChoice struct{ Files []model.AIOFile }
 
 var auxiliaryBookFile = regexp.MustCompile(`(?i)^(?:read[ ._-]?me(?:[ ._-]?first)?|read[ ._-]?first|licen[cs]e|changelog|release[ ._-]?notes|file[ ._-]?list|info|cover|sample|preview|extrait)$`)
@@ -33,7 +36,7 @@ func fileSelectionError(files []model.AIOFile, r Resource) error {
 		}
 	}
 	if !isMultiFileResourceType(r.Type) {
-		return errors.New("no unambiguous matching video")
+		return ErrNoMatchingFile
 	}
 	return newProviderError("not_found", "")
 }

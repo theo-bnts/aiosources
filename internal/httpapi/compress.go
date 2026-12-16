@@ -81,7 +81,8 @@ func shouldCompressAPIPath(p string) bool {
 		return true
 	}
 	if (p == "/manifest.json" || strings.HasPrefix(p, "/stremio/") || strings.HasPrefix(p, "/public/stremio/") || strings.HasPrefix(p, "/trusted/stremio/")) &&
-		!strings.Contains(p, "/play/") {
+		!strings.Contains(p, "/play/") &&
+		!strings.HasPrefix(p, "/stremio/errors/") {
 		return true
 	}
 	if strings.HasPrefix(p, "/catalog/") || strings.HasPrefix(p, "/public/catalog/") || strings.HasPrefix(p, "/trusted/catalog/") {
