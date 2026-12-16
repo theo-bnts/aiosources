@@ -462,7 +462,7 @@ func (a *authentication) protect(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func noStorePath(path string) bool {
-	if strings.HasPrefix(path, "/stremio/errors/") {
+	if strings.HasPrefix(path, "/stremio/errors/") && strings.HasSuffix(path, ".mp4") {
 		return false
 	}
 	if path == "/healthz" || path == "/manifest.json" || path == "/configure" {

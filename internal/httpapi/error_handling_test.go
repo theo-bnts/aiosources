@@ -92,9 +92,8 @@ func TestRespondErrorMappings(t *testing.T) {
 func TestStremioErrorVideoEndpointAndMiddleware(t *testing.T) {
 	s := &server{}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /stremio/errors/{video}", s.stremioErrorVideo)
-	mux.HandleFunc("OPTIONS /stremio/{rest...}", stremioOptions)
-	mux.HandleFunc("/stremio/", stremioNotFound)
+	// Exercise real production Stremio route registration so any ServeMux conflict panics immediately.
+	s.registerStremioRoutes(mux)
 	handler := securityHeaders(compressResponses(mux))
 
 	if shouldCompressAPIPath("/stremio/errors/authentication.mp4") {
@@ -102,6 +101,9 @@ func TestStremioErrorVideoEndpointAndMiddleware(t *testing.T) {
 	}
 	if noStorePath("/stremio/errors/authentication.mp4") {
 		t.Fatal("MP4 error video route should remain cacheable")
+	}
+	if !noStorePath("/stremio/errors/manifest.json") {
+		t.Fatal("non-video /stremio/errors/ routes must retain no-store")
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/stremio/errors/authentication.mp4", nil)
@@ -141,7 +143,14 @@ func TestStremioErrorVideoEndpointAndMiddleware(t *testing.T) {
 		t.Fatalf("unexpected OPTIONS response: code=%d headers=%v", optW.Code, optW.Header())
 	}
 
-	for _, bad := range []string{"/stremio/errors/unknown.mp4", "/stremio/errors/authentication", "/stremio/errors/..%2Fauthentication.mp4"} {
+	for _, bad := range []string{
+		"/stremio/errors/unknown.mp4",
+		"/stremio/errors/authentication",
+		"/stremio/errors/..%2Fauthentication.mp4",
+		"/stremio/errors/manifest.json",
+		"/stremio/errors/configure",
+		"/stremio/some-token/unknown",
+	} {
 		badW := httptest.NewRecorder()
 		handler.ServeHTTP(badW, httptest.NewRequest(http.MethodGet, bad, nil))
 		if badW.Code != http.StatusNotFound {

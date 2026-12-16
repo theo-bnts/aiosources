@@ -76,10 +76,28 @@ func TestPrivateSourceWithoutAnnounceRequiresVerifiedCachedStreams(t *testing.T)
 			token := testPrivateToken(t, ctx, s)
 			setTestInstallationPreferences(t, ctx, s, token, model.StreamPreferences{Mode: "all", CachedOnly: tc.cachedOnly})
 			streams, err := s.Streams(ctx, "https://addon.example", token, "movie", "tt1234567")
-			if err != nil || len(streams) != tc.want {
-				t.Fatalf("unsafe private-source selection: %d streams, want %d, %v", len(streams), tc.want, err)
+			var errorCards, playable []Stream
+			for _, stream := range streams {
+				if strings.HasPrefix(stream.URL, "https://addon.example/stremio/errors/") {
+					errorCards = append(errorCards, stream)
+				} else {
+					playable = append(playable, stream)
+				}
 			}
-			if tc.private && !tc.announce && len(streams) > 0 && (streams[0].Hints.Cached == nil || !*streams[0].Hints.Cached) {
+			wantErrors := 0
+			if tc.debrid && tc.cache == "unknown" {
+				wantErrors = 1
+			}
+			if err != nil || len(playable) != tc.want || len(errorCards) != wantErrors {
+				t.Fatalf("unsafe private-source selection: playable=%d (want %d), errors=%d (want %d), err=%v", len(playable), tc.want, len(errorCards), wantErrors, err)
+			}
+			if wantErrors == 1 && (errorCards[0].URL != "https://addon.example/stremio/errors/provider_unavailable.mp4" || errorCards[0].InfoHash != "") {
+				t.Fatalf("unexpected error card on 503 cache check: %+v", errorCards[0])
+			}
+			if encoded, _ := json.Marshal(streams); strings.Contains(string(encoded), "synthetic-private-error-data") {
+				t.Fatal("provider error response leaked into stream cards")
+			}
+			if tc.private && !tc.announce && len(playable) > 0 && (playable[0].Hints.Cached == nil || !*playable[0].Hints.Cached) {
 				t.Fatal("unverified cache was offered without an announce")
 			}
 			if tc.cachedOnly {

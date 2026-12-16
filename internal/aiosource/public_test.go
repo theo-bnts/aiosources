@@ -449,8 +449,12 @@ func TestPublicCacheFailureStaysUnknownAndDoesNotSaveCredentials(t *testing.T) {
 	defer upstream.Close()
 	s.Providers.TBBase = upstream.URL
 	out, err := s.PublicStreams(ctx, "https://public.example", "sealed-private-configuration", "movie", "tt1234567", &PublicInstallation{Services: map[string]string{"torbox": "visitor-key-in-error-must-not-be-saved"}})
-	if err != nil || len(out) != 0 {
-		t.Fatal("failed cache check exposed private stream", err)
+	if err != nil || len(out) != 1 || out[0].URL != "https://public.example/stremio/errors/authentication.mp4" || out[0].InfoHash != "" {
+		t.Fatalf("failed cache check exposed private stream or missed auth error card: out=%+v err=%v", out, err)
+	}
+	encoded, _ := json.Marshal(out)
+	if strings.Contains(string(encoded), "visitor-key-in-error") || strings.Contains(string(encoded), "sealed-private-configuration") {
+		t.Fatal("private data leaked into stream card")
 	}
 	shared, _ := s.DB.SharedAvailability(ctx, "torbox", []string{hash}, time.Now().Add(-time.Hour))
 	if len(shared) != 0 {
