@@ -15,7 +15,7 @@ import {
   VIRUSTOTAL_MAX_MIB,
   virusTotalCategoryOptions,
   type VirusTotalSettings,
-} from '@/features/administration/lib/virustotal-types'
+} from '@/lib/virustotal-types'
 import { chartColors } from '@/lib/charts'
 import { ProgressMeter } from '@/components/charts'
 import { ConfirmAction, ErrorNotice, Loading } from '@/components/common'

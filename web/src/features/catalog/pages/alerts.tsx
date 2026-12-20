@@ -1,3 +1,5 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
+import { useNotificationChannels } from '@/lib/use-shared-queries'
 import {
   BellIcon,
   MagnifyingGlassIcon,
@@ -7,7 +9,7 @@ import {
   TrashIcon,
 } from '@phosphor-icons/react'
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
 import { api, AUTO_REFRESH_INTERVAL, ConnectionError, queryClient } from '@/lib/api'
@@ -22,17 +24,15 @@ import {
   groupAlertsByCategory,
   notificationChannelTypeLabel,
   type NotificationChannel,
-  type NotificationChannelSummary,
 } from '@/lib/notification-types'
 import { useNotification } from '@/lib/notifications'
 import { useReleaseAlerts } from '@/features/catalog/lib/use-release-alerts'
 import { routes } from '@/app/navigation/routes'
-import { useSourceNames } from '@/features/sources/lib/source-names'
-import type { Items } from '@/lib/types'
+import { useSourceNames } from '@/lib/source-names'
 import { CatalogPosterRail } from '@/features/catalog/components/catalog-poster-rail'
 import { ConfirmAction, Empty, ErrorNotice, Loading, ResultCount } from '@/components/common'
 import { PageActions } from '@/components/page-actions'
-import type { PublicInfo } from '@/features/access/lib/public-types'
+import type { PublicInfo } from '@/features/connections/lib/public-types'
 import {
   channelBody,
   ChannelEditorDialog,
@@ -102,24 +102,13 @@ export function ActiveAlertsPage({
   const listState = useListViewState()
   const sourceName = useSourceNames(!trusted, trusted ? (trustedInfo?.sources ?? []) : undefined)
 
-  const channelsKey = trusted ? ['trusted-notification-channels'] : ['notification-channels']
-
   const alertsQuery = useReleaseAlerts({
     trusted,
     language,
     refetchInterval: AUTO_REFRESH_INTERVAL,
   })
 
-  const channelsQuery = useQuery({
-    queryKey: channelsKey,
-    enabled: trusted,
-    queryFn: ({ signal }) =>
-      api<Items<NotificationChannel | NotificationChannelSummary>>(
-        '/trusted/notifications/channels',
-        { signal },
-      ),
-    refetchInterval: AUTO_REFRESH_INTERVAL,
-  })
+  const channelsQuery = useNotificationChannels({ trusted, enabled: trusted, refresh: true })
 
   const [editing, setEditing] = useState<ReleaseAlertTarget | null>(null)
 
@@ -244,13 +233,9 @@ export function ActiveAlertsPage({
 
 export function NotificationChannelsPage() {
   const notify = useNotification()
-  const query = useQuery({
-    queryKey: ['notification-channels'],
-    queryFn: ({ signal }) => api<Items<NotificationChannel>>('/notifications/channels', { signal }),
-    refetchInterval: AUTO_REFRESH_INTERVAL,
-  })
+  const query = useNotificationChannels({ refresh: true })
   const [editing, setEditing] = useState<NotificationChannel | null>(null)
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['notification-channels'] })
+  const refresh = () => queryClient.invalidateQueries({ queryKey: QUERY_KEYS.notificationChannels })
 
   const toggle = useMutation({
     mutationFn: ({ channel, enabled }: { channel: NotificationChannel; enabled: boolean }) =>
@@ -381,7 +366,7 @@ export function NotificationChannelsPage() {
                           },
                         )
                         await refresh()
-                        await queryClient.invalidateQueries({ queryKey: ['alerts'] })
+                        await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.alerts })
                         notify('Notification channel deleted.')
                       }}
                       trigger={
@@ -406,7 +391,7 @@ export function NotificationChannelsPage() {
           close={() => setEditing(null)}
           saved={async () => {
             await refresh()
-            await queryClient.invalidateQueries({ queryKey: ['alerts'] })
+            await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.alerts })
           }}
         />
       )}

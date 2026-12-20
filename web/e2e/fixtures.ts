@@ -72,18 +72,21 @@ export function statisticValue(scope: Page | Locator, label: RegExp) {
   return scope.locator('dt', { hasText: label }).locator('..').locator('dd')
 }
 
-export async function saveSettings(form: Locator, endpoint: string) {
+export async function saveSettings(form: Locator | Page, endpoint: string, expectedStatus = 204) {
   const save = form.getByRole('button', { name: 'Save', exact: true })
   // The button is already disabled while the write is still in flight.
-  const saved = form
-    .page()
-    .waitForResponse(
-      (response) => response.url().endsWith(endpoint) && response.request().method() === 'PUT',
-    )
-  await save.click()
-  expect((await saved).status()).toBe(204)
+  const page = 'page' in form ? form.page() : form
+  const [saved] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === endpoint && response.request().method() === 'PUT',
+    ),
+    save.click(),
+  ])
+  expect(saved.status()).toBe(expectedStatus)
   await expect(save).not.toHaveAttribute('aria-busy', 'true')
   await expect(save).toBeDisabled()
+  return saved
 }
 
 export async function createStremioAccess(page: Page, name = 'Test installation') {

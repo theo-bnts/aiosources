@@ -1,4 +1,4 @@
-import { debridProviders } from '../../../debrid/lib/providers.ts'
+import { debridProviders } from '../../../../lib/debrid-providers.ts'
 import { routes } from '../../../../app/navigation/routes.ts'
 import { addSettings, type Setting } from './types.ts'
 

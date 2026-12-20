@@ -5,7 +5,8 @@ import (
 	"unicode/utf8"
 )
 
-func archiveFilename(title string) string {
+// ArchiveFilename converts a release title into a bounded ZIP attachment name.
+func ArchiveFilename(title string) string {
 	name := strings.TrimSpace(title)
 	if !utf8.ValidString(name) {
 		name = strings.ToValidUTF8(name, "")
@@ -22,14 +23,8 @@ func archiveFilename(title string) string {
 		}
 	}, name)
 	name = strings.TrimRight(strings.TrimSpace(name), ".")
-	if name == "" || name == "." {
-		name = "download"
-	}
 	if strings.HasSuffix(strings.ToLower(name), ".zip") {
 		name = strings.TrimRight(strings.TrimSpace(name[:len(name)-4]), ".")
-		if name == "" || name == "." {
-			name = "download"
-		}
 	}
 	const maxStemBytes = 200
 	if len(name) > maxStemBytes {
@@ -38,9 +33,9 @@ func archiveFilename(title string) string {
 			cut--
 		}
 		name = strings.TrimRight(strings.TrimSpace(name[:cut]), ".")
-		if name == "" || name == "." {
-			name = "download"
-		}
+	}
+	if name == "" {
+		name = "download"
 	}
 	return name + ".zip"
 }

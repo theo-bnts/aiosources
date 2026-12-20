@@ -9,8 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/theo-bnts/aiosources/internal/model"
 	"golang.org/x/text/language"
+
+	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 // Probe only the fields needed by the selection. Large descriptions, subject
@@ -105,6 +106,15 @@ type ImportSelection struct {
 	Languages    []string
 	Titles       map[string]bool
 	Identifiers  map[string]bool
+}
+
+func SelectionFromConfig(c model.AIOConfig) ImportSelection {
+	return ImportSelection{RelevantOnly: c.OpenLibraryRelevantOnly, Languages: c.OpenLibraryLanguages}
+}
+
+func (s ImportSelection) Key() string {
+	languages, _ := ImportLanguages(s.Languages)
+	return strconv.FormatBool(s.RelevantOnly) + "|" + strings.Join(languages, ",")
 }
 
 func ImportLanguages(values []string) ([]string, bool) {

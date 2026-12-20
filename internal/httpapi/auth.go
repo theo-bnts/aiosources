@@ -22,6 +22,12 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
+func (s *server) registerSessionRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/session", s.auth.sessionHandler)
+	mux.HandleFunc("POST /api/login", s.auth.loginHandler)
+	mux.HandleFunc("POST /api/logout", s.auth.protect(s.auth.logoutHandler))
+}
+
 const sessionCookie = "aiosources_session"
 const maxPasswordProofBytes = 4096
 

@@ -26,7 +26,7 @@ const (
 	softwareWinGetMaxRetryWait     = 2 * time.Second
 )
 
-func (s *Service) syncSoftwareCaskFlowIcons(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, syncMeta *store.SoftwareSyncMeta, markImporting func() error) (bool, error) {
+func (s *softwareSync) syncSoftwareCaskFlowIcons(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, syncMeta *store.SoftwareSyncMeta, markImporting func() error) (bool, error) {
 	if err := s.DB.SetSoftwarePhase(ctx, "caskflow_icons"); err != nil {
 		return false, err
 	}
@@ -88,7 +88,7 @@ func (s *Service) syncSoftwareCaskFlowIcons(ctx context.Context, h *operationHis
 	return true, nil
 }
 
-func (s *Service) syncSoftwareWinGetIcons(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, syncMeta *store.SoftwareSyncMeta, markImporting func() error) (bool, error) {
+func (s *softwareSync) syncSoftwareWinGetIcons(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, syncMeta *store.SoftwareSyncMeta, markImporting func() error) (bool, error) {
 	if err := s.DB.SetSoftwarePhase(ctx, "winget_icons"); err != nil {
 		return false, err
 	}
@@ -154,7 +154,7 @@ func (s *Service) syncSoftwareWinGetIcons(ctx context.Context, h *operationHisto
 	return updated, nil
 }
 
-func (s *Service) downloadWinGetIconIndex(ctx context.Context, h *operationHistory, state model.SoftwareStatus) ([]software.WinGetIndexManifest, int64, string, bool, error) {
+func (s *softwareSync) downloadWinGetIconIndex(ctx context.Context, h *operationHistory, state model.SoftwareStatus) ([]software.WinGetIndexManifest, int64, string, bool, error) {
 	client, err := s.prepareOutgoingClient(ctx, s.SoftwareHTTP, "inventory_seconds", false)
 	if err != nil {
 		return nil, 0, "", false, err
@@ -263,7 +263,7 @@ type winGetManifestFailure struct {
 	cause   error
 }
 
-func (s *Service) scanWinGetManifestIcons(
+func (s *softwareSync) scanWinGetManifestIcons(
 	ctx context.Context,
 	h *operationHistory,
 	gen int64,

@@ -1,10 +1,12 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
 import type { Status } from '@/features/metadata/lib/types'
-import { catalogCategories } from '@/features/catalog/lib/catalog-cards'
-import { chartColors, identificationColors, metadataCatalogColor } from '@/lib/charts'
+import { catalogCategories } from '@/lib/catalog-cards'
+import { chartColors } from '@/lib/charts'
+import { identificationColors, metadataCatalogColor } from '@/lib/chart-categories'
 import {
   identificationResults,
   identificationStatuses,
@@ -84,13 +86,13 @@ export function IdentificationStatistics() {
   const [activeDecision, setActiveDecision] = useState<string | null>(null)
   const [activeEnrichment, setActiveEnrichment] = useState<string | null>(null)
   const summary = useQuery({
-    queryKey: ['aiosource', 'identification'],
+    queryKey: QUERY_KEYS.aiosourceIdentification,
     queryFn: ({ signal }) => api<Summary>('/aiosource/identification', { signal }),
     refetchInterval: COLLECTION_REFRESH_INTERVAL,
     gcTime: 0,
   })
   const coverage = useQuery({
-    queryKey: ['aiosource', 'identification', 'coverage'],
+    queryKey: QUERY_KEYS.aiosourceCoverage,
     queryFn: ({ signal }) => api<Coverage>('/aiosource/identification/coverage', { signal }),
     refetchInterval: COLLECTION_REFRESH_INTERVAL,
     gcTime: 0,

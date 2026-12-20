@@ -61,6 +61,7 @@ func (p *Client) dbPrepare(ctx context.Context, key, hash, magnet string, r rele
 	if err != nil {
 		return result, err
 	}
+	stage = "file_selection"
 	if !r.AllFiles && (r.Type == "movie" || r.Episode == nil) {
 		candidates, unknown := 0, false
 		for _, file := range files {
@@ -70,32 +71,10 @@ func (p *Client) dbPrepare(ctx context.Context, key, hash, magnet string, r rele
 			}
 		}
 		if candidates > 1 && unknown {
-			stage = "file_selection"
 			return result, FileSelectionError(files, r)
 		}
 	}
-	stage = "file_selection"
-	if r.AllFiles && IsMultiFileResource(r.Type) {
-		entries, total, err := SelectArchiveEntries(files, r, false)
-		if err != nil {
-			return result, err
-		}
-		if len(entries) > 1 {
-			result.ArchiveEntries, result.ArchiveSize, result.Files = entries, total, files
-			return result, nil
-		}
-		if entries[0].Link == "" {
-			return result, outbound.ErrInvalidResponse
-		}
-		result.URL, result.Files = entries[0].Link, files
-		return result, nil
-	}
-	file, ok := release.SelectFile(files, r)
-	if !ok {
-		return result, FileSelectionError(files, r)
-	}
-	result.URL, result.Files = file.Link, files
-	return result, nil
+	return selectDirectPlayback(files, r)
 }
 
 func (p *Client) DBFiles(ctx context.Context, key, id string, resources ...release.Resource) ([]model.AIOFile, error) {

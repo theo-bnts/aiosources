@@ -41,7 +41,7 @@ func ValidPublicTorznabOptions(o model.PublicTorznabOptions) bool {
 	return err == nil && len(b) <= 4096
 }
 
-func (s *Service) CreatePublicTorznab(ctx context.Context, audience string, options model.PublicTorznabOptions, announces map[string]string) (string, error) {
+func (s *installations) CreatePublicTorznab(ctx context.Context, audience string, options model.PublicTorznabOptions, announces map[string]string) (string, error) {
 	access, err := s.DB.PublicAccess(ctx)
 	if err != nil {
 		return "", err
@@ -69,7 +69,7 @@ func (s *Service) CreatePublicTorznab(ctx context.Context, audience string, opti
 	return configuration, nil
 }
 
-func (s *Service) OpenPublicTorznab(ctx context.Context, audience, value string) (*PublicTorznabInstallation, error) {
+func (s *installations) OpenPublicTorznab(ctx context.Context, audience, value string) (*PublicTorznabInstallation, error) {
 	if strings.TrimSpace(audience) == "" || len(value) < 32 || len(value) > MaxPublicTorznabSize {
 		return nil, outbound.ErrAuth
 	}
@@ -94,7 +94,7 @@ func (s *Service) OpenPublicTorznab(ctx context.Context, audience, value string)
 	return &v, nil
 }
 
-func (s *Service) PublicTorznabPolicy(ctx context.Context, v *PublicTorznabInstallation) (store.TorznabVisibility, map[string]string, error) {
+func (s *installations) PublicTorznabPolicy(ctx context.Context, v *PublicTorznabInstallation) (store.TorznabVisibility, map[string]string, error) {
 	if v == nil {
 		return store.TorznabVisibility{}, nil, outbound.ErrAuth
 	}
@@ -114,7 +114,7 @@ func (s *Service) PublicTorznabPolicy(ctx context.Context, v *PublicTorznabInsta
 	return policy, announces, nil
 }
 
-func (s *Service) ValidatePublicTorznab(ctx context.Context, v *PublicTorznabInstallation) error {
+func (s *installations) ValidatePublicTorznab(ctx context.Context, v *PublicTorznabInstallation) error {
 	if v != nil && v.Trusted != nil {
 		_, err := s.visitorAccess(ctx, &PublicInstallation{Trusted: v.Trusted}, "torznab")
 		return err

@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { InfoTip } from '@/components/ui/info-tip'
 import {
   MagnifyingGlassIcon,
@@ -11,8 +12,8 @@ import { reviewMediaTypes } from '@/features/connections/lib/connection-options'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, ApiError, params, queryClient, refreshData } from '@/lib/api'
 import { browserLanguage } from '@/lib/language-preferences'
-import { useSourceNames } from '@/features/sources/lib/source-names'
-import { catalogMusicTypeLabel } from '@/features/catalog/lib/catalog-cards'
+import { useSourceNames } from '@/lib/source-names'
+import { catalogMusicTypeLabel } from '@/lib/catalog-cards'
 import type { MatchDiagnostic, ReviewDetail, ReviewWork } from '@/features/metadata/lib/types'
 import type { Items } from '@/lib/types'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
@@ -127,7 +128,7 @@ export function IdentificationReview({
   const [reviewVersion, setReviewVersion] = useState(0)
   const [busy, setBusy] = useState(false)
   const detail = useQuery({
-    queryKey: ['identification-review', item.occurrence_id, language],
+    queryKey: [...QUERY_KEYS.identificationReview, item.occurrence_id, language],
     queryFn: ({ signal }) =>
       api<ReviewDetail>(
         `/aiosource/matches/${encodeURIComponent(item.occurrence_id)}?${params({ language })}`,
@@ -166,7 +167,7 @@ export function IdentificationReview({
               reload={async () => {
                 // Load candidates before a changed record can replace the edited form.
                 await queryClient.invalidateQueries(
-                  { queryKey: ['review-candidates'] },
+                  { queryKey: QUERY_KEYS.reviewCandidates },
                   { throwOnError: true },
                 )
                 await detail.refetch({ throwOnError: true })
@@ -209,7 +210,7 @@ function ReviewForm({
   )
   const canSearch = q.trim().length >= 3 || /^\d+$/.test(q.trim())
   const candidates = useQuery({
-    queryKey: ['review-candidates', q, kind, year, language],
+    queryKey: [...QUERY_KEYS.reviewCandidates, q, kind, year, language],
     queryFn: ({ signal }) =>
       api<Items<ReviewWork>>(`/aiosource/candidates?${params({ q, type: kind, year, language })}`, {
         signal,

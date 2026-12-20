@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/statistics"
 )
 
 func TestStorageMeasurementDoesNotTakeCollectionLeases(t *testing.T) {
@@ -28,7 +29,7 @@ func TestSourceStorageRelationsExcludeRuntimeSettings(t *testing.T) {
 	var matched []string
 	rows, err := db.pool.Query(ctx, `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
  WHERE n.nspname='aiosources' AND c.relkind='r' AND c.relname IN ('runtime_settings','run_progress_identities','run_scope_memberships')
- AND `+sourceStorageRelations+` ORDER BY c.relname`)
+ AND `+statistics.SourceStorageRelations+` ORDER BY c.relname`)
 	if err != nil {
 		t.Fatal(err)
 	}

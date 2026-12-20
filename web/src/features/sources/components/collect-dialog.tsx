@@ -1,10 +1,12 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
+import { useProviders } from '@/lib/use-shared-queries'
 import { PlayIcon } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 
 import { api, refreshData } from '@/lib/api'
-import type { Items, ProviderDocument, ProviderSummary, Run, RunMode, StartRun } from '@/lib/types'
+import type { ProviderDocument, Run, RunMode, StartRun } from '@/lib/types'
 import { supportsMetadata } from '@/features/sources/lib/collection-types'
 import { isWholeNumberString, modeLabels } from '@/lib/format'
 import { runDetailPath } from '@/app/navigation/routes'
@@ -43,13 +45,9 @@ export function CollectDialog({
   const [knownPages, setKnownPages] = useState('')
   const navigate = useNavigate()
   const returnView = useListViewState()
-  const sources = useQuery({
-    queryKey: ['providers'],
-    queryFn: ({ signal }) => api<Items<ProviderSummary>>('/providers', { signal }),
-    enabled: open,
-  })
+  const sources = useProviders(open)
   const definition = useQuery({
-    queryKey: ['provider', provider],
+    queryKey: QUERY_KEYS.provider(provider),
     queryFn: ({ signal }) =>
       api<ProviderDocument>(`/providers/${encodeURIComponent(provider)}`, { signal }),
     enabled: open && Boolean(provider),

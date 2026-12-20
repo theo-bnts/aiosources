@@ -14,6 +14,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/auditlog"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/sharing"
 )
 
 func NormalizePublicCatalogOptions(value model.PublicCatalogOptions) model.PublicCatalogOptions {
@@ -52,7 +53,7 @@ func validPublicCatalogOptions(value model.PublicCatalogOptions, maxSources, max
 	return err == nil && marshalErr == nil && len(data) <= maxBytes
 }
 
-func scanPublicCatalogPolicy(row scanner) (model.PublicCatalogPolicy, error) {
+func scanPublicCatalogPolicy(row pgx.Row) (model.PublicCatalogPolicy, error) {
 	var value model.PublicCatalogPolicy
 	var entities []byte
 	err := row.Scan(&value.Revision, &value.Sources, &value.Fields, &entities)
@@ -84,10 +85,10 @@ func (s *Store) SetPublicCatalogPolicy(ctx context.Context, value model.PublicCa
 		return postgres.Wrap("begin public catalog policy", err)
 	}
 	defer postgres.Rollback(tx)
-	if err = lockCatalogPolicy(ctx, tx, "lock public catalog policy"); err != nil {
+	if err = postgres.LockCatalogPolicy(ctx, tx, "lock public catalog policy"); err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, `UPDATE aiosources.public_catalog_policy SET revision=revision+1,source_ids=$1,fields=$2,catalog_entities=$3 WHERE singleton AND revision=$4`, value.Sources, value.Fields, catalogEntitiesJSON(value.CatalogEntities), value.Revision)
+	tag, err := tx.Exec(ctx, `UPDATE aiosources.public_catalog_policy SET revision=revision+1,source_ids=$1,fields=$2,catalog_entities=$3 WHERE singleton AND revision=$4`, value.Sources, value.Fields, sharing.EntitiesJSON(value.CatalogEntities), value.Revision)
 	if err != nil {
 		return postgres.Wrap("save public catalog policy", err)
 	}
@@ -188,7 +189,7 @@ func (s *Store) PublicCatalogPage(ctx context.Context, grant model.PublicCatalog
 	if err != nil {
 		return model.CatalogEnvelope{}, 0, err
 	}
-	result, err := catalogExportPage(ctx, tx, share, publicCatalogScopeID(grant.PublicCatalogOptions), request)
+	result, err := sharing.ExportPage(ctx, tx, share, publicCatalogScopeID(grant.PublicCatalogOptions), request)
 	if err != nil {
 		return model.CatalogEnvelope{}, 0, err
 	}

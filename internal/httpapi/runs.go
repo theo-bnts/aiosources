@@ -7,6 +7,18 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
+func (s *server) registerRunRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/runs", s.auth.protect(s.listRuns))
+	mux.HandleFunc("POST /api/runs", s.auth.protect(s.startRun))
+	mux.HandleFunc("GET /api/runs/{id}", s.auth.protect(s.getRun))
+	mux.HandleFunc("POST /api/runs/{id}/pause", s.auth.protect(s.pauseRun))
+	mux.HandleFunc("POST /api/runs/{id}/cancel", s.auth.protect(s.cancelRun))
+	mux.HandleFunc("POST /api/runs/{id}/resume", s.auth.protect(s.resumeRun))
+	mux.HandleFunc("POST /api/runs/{id}/discard-preparation", s.auth.protect(s.discardRunPreparation))
+	mux.HandleFunc("GET /api/runs/{id}/events", s.auth.protect(s.runEvents))
+	mux.HandleFunc("GET /api/events", s.auth.protect(s.events))
+}
+
 func (s *server) startRun(w http.ResponseWriter, r *http.Request) {
 	var request model.StartRun
 	if !decodeJSON(w, r, &request) {

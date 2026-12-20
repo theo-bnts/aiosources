@@ -37,11 +37,11 @@ type TrustedConnection struct {
 	Announces   map[string]string          `json:"announces,omitempty"`
 }
 
-func (s *Service) CreateTrustedConnection(ctx context.Context, grant model.TrustedGrant, audience, feature string, prefs model.StreamPreferences, tz model.PublicTorznabOptions, catalog model.PublicCatalogOptions) (string, error) {
+func (s *installations) CreateTrustedConnection(ctx context.Context, grant model.TrustedGrant, audience, feature string, prefs model.StreamPreferences, tz model.PublicTorznabOptions, catalog model.PublicCatalogOptions) (string, error) {
 	return s.CreateTrustedConnectionWithCredentials(ctx, grant, audience, feature, prefs, tz, catalog, nil)
 }
 
-func (s *Service) CreateTrustedConnectionWithCredentials(ctx context.Context, grant model.TrustedGrant, audience, feature string, prefs model.StreamPreferences, tz model.PublicTorznabOptions, catalog model.PublicCatalogOptions, personal *PublicInstallation) (string, error) {
+func (s *installations) CreateTrustedConnectionWithCredentials(ctx context.Context, grant model.TrustedGrant, audience, feature string, prefs model.StreamPreferences, tz model.PublicTorznabOptions, catalog model.PublicCatalogOptions, personal *PublicInstallation) (string, error) {
 	user, err := s.DB.TrustedUser(ctx, grant)
 	if err != nil {
 		return "", trustedAccessError(err)
@@ -105,7 +105,7 @@ func (s *Service) CreateTrustedConnectionWithCredentials(ctx context.Context, gr
 	return token, nil
 }
 
-func (s *Service) OpenTrustedConnection(ctx context.Context, audience, feature, token string) (TrustedConnection, error) {
+func (s *installations) OpenTrustedConnection(ctx context.Context, audience, feature, token string) (TrustedConnection, error) {
 	var value TrustedConnection
 	if strings.TrimSpace(audience) == "" || len(token) < 32 || len(token) > MaxPublicInstallationSize {
 		return value, outbound.ErrAuth
@@ -142,10 +142,10 @@ func (s *Service) OpenTrustedConnection(ctx context.Context, audience, feature, 
 	return value, nil
 }
 
-func (s *Service) TrustedVisitor(ctx context.Context, grant model.TrustedGrant, audience, feature string, prefs model.StreamPreferences) (*PublicInstallation, error) {
+func (s *installations) TrustedVisitor(ctx context.Context, grant model.TrustedGrant, audience, feature string, prefs model.StreamPreferences) (*PublicInstallation, error) {
 	return s.TrustedVisitorWithCredentials(ctx, grant, audience, feature, prefs, nil, nil)
 }
-func (s *Service) TrustedVisitorWithCredentials(ctx context.Context, grant model.TrustedGrant, audience, feature string, prefs model.StreamPreferences, services, announces map[string]string) (*PublicInstallation, error) {
+func (s *installations) TrustedVisitorWithCredentials(ctx context.Context, grant model.TrustedGrant, audience, feature string, prefs model.StreamPreferences, services, announces map[string]string) (*PublicInstallation, error) {
 	user, err := s.DB.TrustedUser(ctx, grant)
 	if err != nil {
 		return nil, trustedAccessError(err)
@@ -174,7 +174,7 @@ func (s *Service) TrustedVisitorWithCredentials(ctx context.Context, grant model
 	return visitor, nil
 }
 
-func (s *Service) visitorAccess(ctx context.Context, visitor *PublicInstallation, feature string) (model.PublicAccess, error) {
+func (s *installations) visitorAccess(ctx context.Context, visitor *PublicInstallation, feature string) (model.PublicAccess, error) {
 	if visitor != nil && visitor.Trusted != nil {
 		user, err := s.DB.TrustedUser(ctx, *visitor.Trusted)
 		if err != nil {
@@ -188,7 +188,7 @@ func (s *Service) visitorAccess(ctx context.Context, visitor *PublicInstallation
 	return s.DB.PublicAccessCached(ctx)
 }
 
-func (s *Service) TrustedSources(ctx context.Context, grant model.TrustedGrant) ([]PublicPrivateSource, error) {
+func (s *installations) TrustedSources(ctx context.Context, grant model.TrustedGrant) ([]PublicPrivateSource, error) {
 	_, err := s.DB.TrustedUser(ctx, grant)
 	if err != nil {
 		return nil, trustedAccessError(err)
@@ -201,7 +201,7 @@ func (s *Service) TrustedSources(ctx context.Context, grant model.TrustedGrant) 
 	return items, nil
 }
 
-func (s *Service) TrustedPrivateSources(ctx context.Context, grant model.TrustedGrant) ([]PublicPrivateSource, error) {
+func (s *installations) TrustedPrivateSources(ctx context.Context, grant model.TrustedGrant) ([]PublicPrivateSource, error) {
 	user, err := s.DB.TrustedUser(ctx, grant)
 	if err != nil {
 		return nil, trustedAccessError(err)

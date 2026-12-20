@@ -42,7 +42,7 @@ func metadataHTTPError(status int) *metadataError {
 	return &metadataError{code: code, status: status, cause: cause}
 }
 
-func (s *Service) metadataResponseFailure(ctx context.Context, status int, retryAfter string, fallback time.Duration) error {
+func (s *videoSync) metadataResponseFailure(ctx context.Context, status int, retryAfter string, fallback time.Duration) error {
 	failure := metadataHTTPError(status)
 	if status == 429 || status == 503 && strings.TrimSpace(retryAfter) != "" {
 		delay := metadataRetryAfter(retryAfter, fallback, time.Now())

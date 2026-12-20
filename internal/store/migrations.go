@@ -14,27 +14,6 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
-// Keep the advisory lock namespace and object IDs stable across releases.
-// Global transaction lock order:
-//
-//	sourceDataLockID (5) -> historyCleanupLockID (4) -> catalogPublicationLockID (3)
-//	-> catalogJournalOrderLockID (7) / catalogPolicyLockID (9)
-//	-> recipient rows (aio_public_access, public_catalog_policy, shares, trusted_users)
-//	-> aio_state -> aio_cache_state -> catalogEntityIndexLockID (8).
-const (
-	migrationLockNamespace    int32 = 1768843109
-	migrationLockID           int32 = 1
-	legacyImportLockID        int32 = 2
-	catalogPublicationLockID  int32 = 3
-	historyCleanupLockID      int32 = 4
-	sourceDataLockID          int32 = 5
-	catalogJournalOrderLockID int32 = 7
-	catalogEntityIndexLockID  int32 = 8
-	catalogPolicyLockID       int32 = 9
-	trendingSnapshotLockID    int32 = 10
-	databaseRestoreLockID     int32 = 11
-)
-
 const applicationSchema = "aiosources"
 const minimumSchemaVersion = 112 // The first AIOSources 2.6.0 release.
 
@@ -113,7 +92,7 @@ func (s *Store) migrateVersion(ctx context.Context, version int, recoverRestore 
 		return postgres.Wrap("begin schema migration", err)
 	}
 	defer postgres.Rollback(tx)
-	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1,$2)", migrationLockNamespace, migrationLockID); err != nil {
+	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1,$2)", postgres.MigrationLockNamespace, postgres.MigrationLockID); err != nil {
 		return postgres.Wrap("lock schema migration", err)
 	}
 	if recoverRestore {

@@ -43,6 +43,20 @@ type ImportSelection struct {
 	Platforms      []string
 }
 
+func SelectionFromConfig(c model.AIOConfig) ImportSelection {
+	platforms, ok := ImportPlatforms(c.SoftwarePlatforms)
+	if !ok {
+		platforms = slices.Clone(DefaultPlatforms)
+	}
+	return ImportSelection{
+		IncludeNVD:     c.SoftwareIncludeNVD,
+		ExcludePlugins: c.SoftwareExcludePlugins,
+		IncludeOS:      c.SoftwareIncludeOS,
+		IncludeIcons:   c.SoftwareIncludeIcons,
+		Platforms:      platforms,
+	}
+}
+
 // DefaultImportSelection returns the default Software catalog filter values.
 func DefaultImportSelection() ImportSelection {
 	return ImportSelection{

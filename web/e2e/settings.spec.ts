@@ -1,7 +1,7 @@
 import { openDisclosure } from './disclosures'
 import type { Page } from '@playwright/test'
 import type { CollectionSettings } from '../src/features/sources/lib/collection-types'
-import { test, expect } from './fixtures'
+import { test, expect, saveSettings } from './fixtures'
 
 async function savedSettings(page: Page): Promise<CollectionSettings> {
   const response = await page.request.get('/api/settings/collections')
@@ -26,16 +26,8 @@ test('the full import concurrency range persists without local-capacity warnings
     await workers.fill(value)
     await expect(workers).toHaveAttribute('aria-invalid', 'false')
     await expect(page.getByText(/exceeds.*capacity|cannot fill the shared limit/)).toHaveCount(0)
-    const response = page.waitForResponse(
-      (response) =>
-        response.url().endsWith('/api/settings/collections') &&
-        response.request().method() === 'PUT',
-    )
-    await save.click()
-    const result = await response
-    expect(result.status()).toBe(200)
+    const result = await saveSettings(form, '/api/settings/collections', 200)
     expect((await result.json()).settings.workers).toBe(Number(value))
-    await expect(save).toBeDisabled()
     expect((await savedSettings(page)).workers).toBe(Number(value))
   }
   await page.reload()
@@ -79,8 +71,7 @@ test('advanced import controls load on demand and folding preserves drafts and n
   await prompt.getByRole('button', { name: 'Keep editing', exact: true }).click()
   await toggle.click()
   await expect(workers).toHaveValue(changed)
-  await form.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(form, '/api/settings/collections', 200)
   expect(requests.filter((method) => method === 'PUT')).toEqual(['PUT'])
   await toggle.click()
   await page.reload()
@@ -149,19 +140,12 @@ test('moved import settings preserve validation, persisted policies and concurre
 
   await workers.fill('3')
   await progress.fill('7')
-  const saved = page.waitForResponse(
-    (response) =>
-      response.url().endsWith('/api/settings/collections') && response.request().method() === 'PUT',
-  )
-  await save.click()
-  expect((await saved).status()).toBe(200)
-  await expect(save).toBeDisabled()
+  await saveSettings(form, '/api/settings/collections', 200)
   const concurrencyOnly = await savedSettings(page)
   expect(concurrencyOnly.no_progress_requests).toBe(original.no_progress_requests)
   await expect(progress).toHaveValue('7')
   save = progressForm.getByRole('button', { name: 'Save', exact: true })
-  await save.click()
-  await expect(save).toBeDisabled()
+  await saveSettings(progressForm, '/api/settings/collections', 200)
   const updated = await savedSettings(page)
   expect(updated).toEqual({
     ...original,
@@ -217,13 +201,7 @@ test('moved import settings preserve validation, persisted policies and concurre
   await expect(progress).toHaveValue('11')
   await expect(save).toBeDisabled()
   await progressForm.getByRole('button', { name: 'Keep my draft', exact: true }).click()
-  const retried = page.waitForResponse(
-    (response) =>
-      response.url().endsWith('/api/settings/collections') && response.request().method() === 'PUT',
-  )
-  await save.click()
-  expect((await retried).status()).toBe(200)
-  await expect(save).toBeDisabled()
+  await saveSettings(progressForm, '/api/settings/collections', 200)
   const resolved = await savedSettings(page)
   expect(resolved).toEqual({
     ...updated,

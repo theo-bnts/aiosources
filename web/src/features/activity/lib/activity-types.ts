@@ -1,4 +1,4 @@
-import { debridProviders } from '@/features/debrid/lib/providers'
+import { debridProviders } from '@/lib/debrid-providers'
 import { routes } from '@/app/navigation/routes'
 
 export type ActivityLevel = 'debug' | 'info' | 'warn' | 'error'

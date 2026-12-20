@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
-import { debridProviders } from '@/features/debrid/lib/providers'
+import { debridProviders } from '@/lib/debrid-providers'
 import { routes } from './routes'
 import { settingFromHash, type Setting } from '@/features/settings/lib/settings-catalog'
 import { isSourceSettingsPath } from './source-navigation'

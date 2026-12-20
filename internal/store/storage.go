@@ -4,42 +4,10 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/auditlog"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
-
-// Admission and control changes share this lock. A data reset owns it
-// exclusively, so no scheduled import or Resume can race the reset boundary.
-func lockSourceData(ctx context.Context, tx pgx.Tx) error {
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared($1,$2)`, migrationLockNamespace, sourceDataLockID)
-	return postgres.Wrap("lock source data admission", err)
-}
-
-func lockSourceDataExclusive(ctx context.Context, tx pgx.Tx, operation string) error {
-	var locked bool
-	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1,$2)`, migrationLockNamespace, sourceDataLockID).Scan(&locked); err != nil {
-		return postgres.Wrap(operation, err)
-	}
-	if !locked {
-		return model.ErrBusy
-	}
-	// Retention locks diagnostic tables before publication. Wait for it before
-	// taking that lock or attempting TRUNCATE, using the same transaction order.
-	return lockHistoryCleanup(ctx, tx, "wait for source history cleanup")
-}
-
-func lockHistoryCleanup(ctx context.Context, tx pgx.Tx, operation string) error {
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, historyCleanupLockID)
-	return postgres.Wrap(operation, err)
-}
-
-func lockCatalogPublication(ctx context.Context, tx pgx.Tx, operation string) error {
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, catalogPublicationLockID)
-	return postgres.Wrap(operation, err)
-}
 
 func (s *Store) StorageOverview(ctx context.Context) (model.StorageOverview, error) {
 	var result model.StorageOverview
@@ -85,7 +53,7 @@ func (s *Store) UpdateStorageSettings(ctx context.Context, settings model.Storag
 		return postgres.Wrap("begin data selection", err)
 	}
 	defer postgres.Rollback(tx)
-	if err = lockSourceData(ctx, tx); err != nil {
+	if err = postgres.LockSourceData(ctx, tx); err != nil {
 		return err
 	}
 	var historyChanged bool
@@ -95,7 +63,7 @@ func (s *Store) UpdateStorageSettings(ctx context.Context, settings model.Storag
 	if historyChanged {
 		// Changing publication_history advances torrent_history_metadata, so
 		// fence in-flight torrent publications in global lock order (5 -> 3).
-		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, catalogPublicationLockID); err != nil {
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, postgres.MigrationLockNamespace, postgres.CatalogPublicationLockID); err != nil {
 			return postgres.Wrap("lock data selection", err)
 		}
 	}
@@ -103,7 +71,7 @@ func (s *Store) UpdateStorageSettings(ctx context.Context, settings model.Storag
 		return postgres.Wrap("read previous history selection", err)
 	}
 	if historyChanged {
-		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, catalogPublicationLockID); err != nil {
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, postgres.MigrationLockNamespace, postgres.CatalogPublicationLockID); err != nil {
 			return postgres.Wrap("lock data selection", err)
 		}
 	}
@@ -135,7 +103,7 @@ func (s *Store) ResetSourceData(ctx context.Context, revision int64) error {
 		return postgres.Wrap("begin source data reset", err)
 	}
 	defer postgres.Rollback(tx)
-	if err := lockSourceDataExclusive(ctx, tx, "lock source data reset"); err != nil {
+	if err := postgres.LockSourceDataExclusive(ctx, tx, "lock source data reset"); err != nil {
 		return err
 	}
 	var saved int64
@@ -155,7 +123,7 @@ func (s *Store) ResetSourceData(ctx context.Context, revision int64) error {
 	// Acquire publication before table locks, matching every publishing writer.
 	// Exports lock their recipient before their snapshot boundary. Lock recipients
 	// before clearing that boundary so an in-flight export cannot deadlock reset.
-	if err := lockCatalogPublication(ctx, tx, "lock source data reset"); err != nil {
+	if err := postgres.LockCatalogPublication(ctx, tx, "lock source data reset"); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `SELECT revision FROM aiosources.aio_public_access WHERE singleton FOR UPDATE;

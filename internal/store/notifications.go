@@ -12,6 +12,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/auditlog"
+	"github.com/theo-bnts/aiosources/internal/store/internal/catalog"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
@@ -20,7 +21,7 @@ var ErrDuplicateReleaseAlert = errors.New("an alert already exists for this targ
 const notificationChannelColumns = `c.id,c.name,c.type,c.enabled,c.is_default,c.allow_trusted,c.config,c.secret_ref,c.header_secret_ref,
  (SELECT count(*) FROM aiosources.release_alerts a WHERE a.channel_id=c.id),c.revision,c.created_at,c.updated_at`
 
-func scanNotificationChannel(row scanner) (model.NotificationChannel, error) {
+func scanNotificationChannel(row pgx.Row) (model.NotificationChannel, error) {
 	var c model.NotificationChannel
 	var cfg []byte
 	err := row.Scan(&c.ID, &c.Name, &c.Type, &c.Enabled, &c.IsDefault, &c.AllowTrusted, &cfg, &c.SecretRef, &c.HeaderSecretRef, &c.ActiveAlerts, &c.Revision, &c.CreatedAt, &c.UpdatedAt)
@@ -180,15 +181,15 @@ func (s *Store) DeleteNotificationChannel(ctx context.Context, id string, revisi
 }
 
 func releaseAlertColumns(locale string) string {
-	return `a.id,a.owner_type,a.owner_id,COALESCE(u.email,''),a.work_id,a.media_type,` + catalogTitleLabel(locale, "NULL") + `,` + bookWorkYears + `,
+	return `a.id,a.owner_type,a.owner_id,COALESCE(u.email,''),a.work_id,a.media_type,` + catalog.TitleLabel(locale, "NULL") + `,` + catalog.BookWorkYears + `,
  COALESCE(NULLIF(w.localized_posters->>split_part(` + locale + `,'-',1),''),NULLIF(w.localized_posters->>'en',''),w.poster_path),
- COALESCE(` + bookEditionLocalizedCover(locale) + `,NULLIF((w.book_data->>'cover')::bigint,0),0),
+ COALESCE(` + catalog.BookEditionLocalizedCover(locale) + `,NULLIF((w.book_data->>'cover')::bigint,0),0),
  CASE WHEN w.media_type='book' THEN ARRAY(SELECT au.name FROM aiosources.ol_authors au WHERE au.id=ANY(ARRAY(SELECT aiosources.ol_resolve(jsonb_array_elements_text(CASE WHEN jsonb_typeof(w.book_data->'author_keys')='array' THEN w.book_data->'author_keys' ELSE '[]'::jsonb END)))) ORDER BY au.id) ELSE '{}'::text[] END,
  w.music_data,w.software_data,
  a.season,a.episode,a.channel_id,c.name,c.type,a.filters,a.status,a.attempts,a.next_attempt,a.last_error,a.revision,a.created_at,a.updated_at`
 }
 
-func scanReleaseAlert(row scanner) (model.ReleaseAlert, error) {
+func scanReleaseAlert(row pgx.Row) (model.ReleaseAlert, error) {
 	var a model.ReleaseAlert
 	var poster string
 	var cover int64
@@ -449,7 +450,7 @@ func (s *Store) DueReleaseAlerts(ctx context.Context, now time.Time, limit int) 
   AND c.enabled
   AND (a.owner_type='admin' OR (c.allow_trusted AND u.enabled AND COALESCE((u.permissions->>'alerts_enabled')::boolean,false)))
   AND NOT w.adult
-  AND EXISTS(SELECT 1`+catalogReleaseSource+`)
+  AND EXISTS(SELECT 1`+catalog.ReleaseSource+`)
  ORDER BY a.next_attempt,a.created_at,a.id
  LIMIT $2`, now, limit)
 	if err != nil {

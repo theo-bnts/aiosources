@@ -15,7 +15,7 @@ import {
   verdictPresentation,
   VIRUSTOTAL_PARTIAL_COVERAGE_BYTES,
   type VirusTotalScanStatus,
-} from '../src/features/administration/lib/virustotal-types.ts'
+} from '../src/lib/virustotal-types.ts'
 
 test('scanStatsSummary and buildVerdictSegments produce compact bar data', () => {
   const stats = {

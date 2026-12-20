@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, isRevisionConflict, LIVE_REFRESH_INTERVAL, queryClient } from '@/lib/api'
@@ -10,8 +11,8 @@ import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import {
   CatalogDataControls,
   CatalogPublishedFields,
-} from '@/features/catalog/components/catalog-data-controls'
-import { SourceFilter } from '@/features/sources/components/source-filter'
+} from '@/features/connections/components/catalog-data-controls'
+import { SourceFilter } from '@/components/source-filter'
 import { Disclosure } from '@/components/ui/disclosure'
 import { ErrorNotice, Loading } from '@/components/common'
 import { RevisionFormFooter } from '@/components/revision-form-footer'
@@ -38,7 +39,7 @@ function changed(value: Policy, base: Policy) {
 
 export function PublicCatalogSettings() {
   const query = useQuery({
-    queryKey: ['public-catalog-policy'],
+    queryKey: QUERY_KEYS.publicCatalogPolicy,
     queryFn: ({ signal }) => api<CatalogSettings>('/public-catalog', { signal }),
     refetchInterval: LIVE_REFRESH_INTERVAL,
   })
@@ -48,10 +49,10 @@ export function PublicCatalogSettings() {
   const save = useMutation({
     mutationFn: (value: Policy) =>
       api('/public-catalog', { method: 'PUT', body: JSON.stringify(value) }),
-    onMutate: () => queryClient.cancelQueries({ queryKey: ['public-catalog-policy'] }),
+    onMutate: () => queryClient.cancelQueries({ queryKey: QUERY_KEYS.publicCatalogPolicy }),
     onSuccess: async (_result, submitted) => {
-      await queryClient.cancelQueries({ queryKey: ['public-catalog-policy'] })
-      queryClient.setQueryData<CatalogSettings>(['public-catalog-policy'], (current) =>
+      await queryClient.cancelQueries({ queryKey: QUERY_KEYS.publicCatalogPolicy })
+      queryClient.setQueryData<CatalogSettings>(QUERY_KEYS.publicCatalogPolicy, (current) =>
         current && current.policy.revision > submitted.revision
           ? current
           : current
@@ -59,18 +60,18 @@ export function PublicCatalogSettings() {
             : current,
       )
       setDraft(undefined)
-      await queryClient.invalidateQueries({ queryKey: ['public-catalog-policy'] })
-      await queryClient.invalidateQueries({ queryKey: ['public-config'] })
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.publicCatalogPolicy })
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.publicConfig })
     },
     onError: () => {
-      void queryClient.invalidateQueries({ queryKey: ['public-catalog-policy'] })
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.publicCatalogPolicy })
     },
   })
   const review = useMutation({
     mutationFn: () => api<CatalogSettings>('/public-catalog'),
     onSuccess: async (latest) => {
-      await queryClient.cancelQueries({ queryKey: ['public-catalog-policy'] })
-      queryClient.setQueryData(['public-catalog-policy'], latest)
+      await queryClient.cancelQueries({ queryKey: QUERY_KEYS.publicCatalogPolicy })
+      queryClient.setQueryData(QUERY_KEYS.publicCatalogPolicy, latest)
       setDraft((draft) => {
         if (!draft) return undefined
         const fields =

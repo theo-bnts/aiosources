@@ -21,7 +21,7 @@ import {
   MAX_CATALOG_CARD_RATIO,
   MIN_CATALOG_CARD_RATIO,
   resolveCatalogCardRatio,
-} from '../src/features/catalog/lib/catalog-cards.ts'
+} from '../src/lib/catalog-cards.ts'
 import type { CatalogTitle } from '../src/features/catalog/lib/catalog-search-types.ts'
 
 function title(id: number, type: CatalogTitle['type'], year: number): CatalogTitle {

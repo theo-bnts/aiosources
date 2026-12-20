@@ -190,7 +190,7 @@ func TestVisitorAnnouncesAreOptInScopedEncryptedAndNeverStored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restarted := &Service{DB: s.DB, Vault: restartedVault}
+	restarted := &installations{serviceRuntime: &serviceRuntime{DB: s.DB, Vault: restartedVault}}
 	if _, err := restarted.OpenPublicInstallation(ctx, "https://public.example", configuration); err != nil {
 		t.Fatal("restart discarded stateless visitor configuration", err)
 	}

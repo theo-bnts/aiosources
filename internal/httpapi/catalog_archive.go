@@ -361,38 +361,7 @@ func (s *server) storeArchiveBundle(owner string, item *model.CatalogDownload, v
 
 func sanitizeArchiveFilename(raw string) string {
 	name := path.Base(strings.ReplaceAll(strings.TrimSpace(raw), `\`, "/"))
-	if !utf8.ValidString(name) {
-		name = strings.ToValidUTF8(name, "")
-	}
-	name = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
-			return -1
-		}
-		switch r {
-		case '/', '\\', ':', '*', '?', '"', '<', '>', '|':
-			return '_'
-		default:
-			return r
-		}
-	}, name)
-	name = strings.TrimRight(strings.TrimSpace(name), ".")
-	if name == "" || name == "." || name == "/" {
-		name = "download"
-	}
-	if strings.HasSuffix(strings.ToLower(name), ".zip") {
-		name = strings.TrimRight(strings.TrimSpace(name[:len(name)-4]), ".")
-		if name == "" || name == "." {
-			name = "download"
-		}
-	}
-	const maxStemBytes = 200
-	if len(name) > maxStemBytes {
-		name = strings.TrimRight(strings.TrimSpace(truncateUTF8Bytes(name, maxStemBytes)), ".")
-		if name == "" || name == "." {
-			name = "download"
-		}
-	}
-	return name + ".zip"
+	return aiosource.ArchiveFilename(name)
 }
 
 func truncateUTF8Bytes(s string, maxBytes int) string {

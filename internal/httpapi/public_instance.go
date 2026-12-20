@@ -63,10 +63,10 @@ type visitorStremioConfig struct {
 	protect         func(bool, func(http.ResponseWriter, *http.Request, *aiosource.PublicInstallation)) http.HandlerFunc
 }
 
-func (s *server) registerPublicInstance(mux *http.ServeMux) {
-	s.registerPublicTorznab(mux)
-	s.registerPublicCatalog(mux)
-	s.registerPublicSharing(mux)
+func (s *server) registerPublicInstanceRoutes(mux *http.ServeMux) {
+	s.registerPublicTorznabRoutes(mux)
+	s.registerPublicCatalogRoutes(mux)
+	s.registerPublicSharingRoutes(mux)
 	mux.HandleFunc("GET /api/public-access", s.auth.protect(s.getPublicAccess))
 	mux.HandleFunc("PUT /api/public-access", s.auth.protect(s.updatePublicAccess))
 	mux.HandleFunc("GET /api/public/config", s.publicConfig)

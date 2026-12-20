@@ -1,7 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { subscribeLiveEvents } from '../src/lib/live-events.ts'
-import { ALL_DATA_QUERY_KEYS, liveInvalidationKeys } from '../src/lib/query-keys.ts'
+import {
+  ALL_DATA_QUERY_KEYS,
+  QUERY_KEYS,
+  catalogQueryKey,
+  liveInvalidationKeys,
+} from '../src/lib/query-keys.ts'
 
 class FakeEventSource {
   static instances: FakeEventSource[] = []
@@ -243,4 +248,26 @@ test('liveInvalidationKeys maps share and public-access updates and falls back o
   assert.deepEqual(liveInvalidationKeys(['public-access']), ['public-access'])
   assert.equal(liveInvalidationKeys(['reset']), ALL_DATA_QUERY_KEYS)
   assert.equal(liveInvalidationKeys(), ALL_DATA_QUERY_KEYS)
+})
+
+test('catalog keys isolate visitors, administrators and live refreshes', () => {
+  const roots = new Set<string>(ALL_DATA_QUERY_KEYS)
+  assert.equal(roots.size, ALL_DATA_QUERY_KEYS.length)
+  for (const key of [
+    QUERY_KEYS.session,
+    QUERY_KEYS.publicCatalog,
+    QUERY_KEYS.rawPage,
+    QUERY_KEYS.publicConfig,
+    QUERY_KEYS.trustedConfig,
+  ]) {
+    assert.equal(roots.has(key[0]), false)
+  }
+  for (const resource of ['search', 'title', 'releases', 'trending', 'torrents'] as const) {
+    const admin = catalogQueryKey(null, resource, 'one')
+    const visitor = catalogQueryKey({ scope: 'guest' }, resource, 'one')
+    assert.ok(roots.has(String(admin[0])))
+    assert.deepEqual(visitor, ['public-catalog', 'guest', resource, 'one'])
+    assert.notDeepEqual(visitor, catalogQueryKey({ scope: 'trusted' }, resource, 'one'))
+    assert.notDeepEqual(visitor, admin)
+  }
 })

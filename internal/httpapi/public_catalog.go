@@ -126,12 +126,12 @@ func writeVisitorCatalogResult(w http.ResponseWriter, result any, err error) {
 	writeJSON(w, status, result)
 }
 
-func (s *server) registerPublicCatalog(mux *http.ServeMux) {
-	s.registerVisitorCatalog(mux, "/api/public", s.publicCatalogHandler)
+func (s *server) registerPublicCatalogRoutes(mux *http.ServeMux) {
+	s.registerVisitorCatalogRoutes(mux, "/api/public", s.publicCatalogHandler)
 	mux.HandleFunc("GET /api/public/catalog-downloads/{token}", s.publicCatalogFile)
 }
 
-func (s *server) registerVisitorCatalog(mux *http.ServeMux, prefix string, handler func(string, time.Duration, publicCatalogAction) http.HandlerFunc) {
+func (s *server) registerVisitorCatalogRoutes(mux *http.ServeMux, prefix string, handler func(string, time.Duration, publicCatalogAction) http.HandlerFunc) {
 	mux.HandleFunc("GET "+prefix+"/catalog/torrents", handler("search", 20*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) (any, error) {
 		opts, selection, filters, ok := catalogReleaseInput(w, r)
 		if !ok {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/statistics"
 )
 
 func TestSourceStorageEstimatesIncludePreparedDataWithoutReadingSourceRows(t *testing.T) {
@@ -45,7 +46,7 @@ func TestSourceStorageEstimatesIncludePreparedDataWithoutReadingSourceRows(t *te
 		return counts
 	}
 	before := readCounts()
-	estimates, err := sourceStorageEstimates(ctx, tx)
+	estimates, err := statistics.SourceStorageEstimates(ctx, tx)
 	if err != nil {
 		t.Fatal(err)
 	}

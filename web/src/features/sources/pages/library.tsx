@@ -1,3 +1,5 @@
+import { DetailPageHeader } from '@/app/navigation/detail-page-header'
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { InfoTip } from '@/components/ui/info-tip'
 import {
   ArrowRightIcon,
@@ -12,7 +14,6 @@ import {
   ErrorNotice,
   ListEmpty,
   Loading,
-  PageHeader,
   Pager,
   ResultCount,
 } from '@/components/common'
@@ -22,12 +23,13 @@ import { Link, useParams } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 
 import { api, ApiError, AUTO_REFRESH_INTERVAL, downloadBytes, rawPage } from '@/lib/api'
-import { useSourceNames } from '@/features/sources/lib/source-names'
+import { useSourceNames } from '@/lib/source-names'
 import type { Page, RawDetail, Torrent } from '@/lib/types'
 import { useDate, number } from '@/lib/format'
 import { resetListView } from '@/lib/list-view'
 import { useURLPagination } from '@/lib/pagination'
-import { useListViewState, useViewSearchParams } from '@/app/navigation/detail-navigation'
+import { useListViewState } from '@/app/navigation/detail-navigation'
+import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { rawPagePath, routes, runDetailPath } from '@/app/navigation/routes'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
@@ -76,7 +78,7 @@ export function TorrentsPage() {
   query.set('limit', String(limit))
   query.set('offset', String(offset))
   const torrents = useQuery({
-    queryKey: ['torrents', query.toString()],
+    queryKey: [...QUERY_KEYS.torrents, query.toString()],
     queryFn: ({ signal }) =>
       api<Page<Torrent>>(`/torrents?${query}`, { signal }, decodeSearchJSON<Page<Torrent>>),
     placeholderData: keepPreviousData,
@@ -149,7 +151,7 @@ export function RawDetailPage() {
   const listState = useListViewState()
   const { id = '' } = useParams()
   const detail = useQuery({
-    queryKey: ['raw-record', id],
+    queryKey: QUERY_KEYS.rawRecord(id),
     queryFn: ({ signal }) =>
       api<RawDetail>(`/raw/${encodeURIComponent(id)}`, { signal }, decodeSearchJSON<RawDetail>),
   })
@@ -162,7 +164,7 @@ export function RawDetailPage() {
   if (!detail.data)
     return (
       <div className="page">
-        <PageHeader
+        <DetailPageHeader
           title="Processed record"
           back={{ to: routes.sources.indexers.torrents.history, label: 'Torrent history' }}
         />
@@ -178,7 +180,7 @@ export function RawDetailPage() {
       : 'text'
   return (
     <div className="page">
-      <PageHeader
+      <DetailPageHeader
         title={`Processed record #${record.id}`}
         description={`${sourceName(record.provider_id)} · ${record.source_id || 'Source ID missing'}`}
         back={{
@@ -327,7 +329,7 @@ export function RawDetailPage() {
 export function RawPageView() {
   const { id = '' } = useParams()
   const page = useQuery({
-    queryKey: ['raw-page', id],
+    queryKey: [...QUERY_KEYS.rawPage, id],
     queryFn: ({ signal }) => rawPage(id, signal),
     staleTime: Infinity,
     // Immutable archive bytes need one download; failed reads still recover.
@@ -344,7 +346,7 @@ export function RawPageView() {
         : 'text'
   return (
     <div className="page">
-      <PageHeader
+      <DetailPageHeader
         title={`Original page #${id}`}
         description="Historical response archive"
         help="New response bodies are not stored. Historical archived responses remain available when their page exists."

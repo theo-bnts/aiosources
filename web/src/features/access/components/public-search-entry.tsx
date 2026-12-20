@@ -1,9 +1,9 @@
 import { CloudCheckIcon } from '@phosphor-icons/react'
 import { Suspense, useMemo } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { usePublicCredential } from '@/features/access/lib/public-credentials'
+import { usePublicCredential } from '@/features/connections/lib/public-credentials'
 import { randomID } from '@/lib/random-id'
-import { PublicSearchContext } from '@/features/access/lib/public-search'
+import { PublicSearchContext } from '@/features/catalog/lib/public-search'
 import { visitorRoutes } from '@/app/navigation/routes'
 import {
   CatalogSearchPage,

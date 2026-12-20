@@ -11,7 +11,7 @@ import (
 const correspondenceBatchSize = 50
 const correspondenceChunkSize = 10
 
-func (s *Service) drainCorrespondences(ctx context.Context, history *operationHistory) error {
+func (s *identifier) drainCorrespondences(ctx context.Context, history *operationHistory) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -50,7 +50,7 @@ func (s *Service) drainCorrespondences(ctx context.Context, history *operationHi
 	}
 }
 
-func (s *Service) StartCorrespondenceRecompute(ctx context.Context) error {
+func (s *identifier) StartCorrespondenceRecompute(ctx context.Context) error {
 	if err := s.DB.QueueAllReleaseCorrespondences(ctx); err != nil {
 		return err
 	}
@@ -62,10 +62,10 @@ func (s *Service) StartCorrespondenceRecompute(ctx context.Context) error {
 	return err
 }
 
-func (s *Service) UnlinkCorrespondenceMember(ctx context.Context, groupID int64, occurrenceID string) (int64, error) {
+func (s *identifier) UnlinkCorrespondenceMember(ctx context.Context, groupID int64, occurrenceID string) (int64, error) {
 	return s.DB.UnlinkReleaseCorrespondenceMember(ctx, groupID, occurrenceID, release.BuildCorrespondences)
 }
 
-func (s *Service) RestoreCorrespondenceExclusion(ctx context.Context, groupID int64, occurrenceID string) (int64, error) {
+func (s *identifier) RestoreCorrespondenceExclusion(ctx context.Context, groupID int64, occurrenceID string) (int64, error) {
 	return s.DB.RestoreReleaseCorrespondenceExclusion(ctx, groupID, occurrenceID, release.BuildCorrespondences)
 }

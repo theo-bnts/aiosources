@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/settings"
 )
 
 func TestMatchingPolicyRechecksAutomaticResultsAndKeepsManualReviews(t *testing.T) {
@@ -66,14 +67,11 @@ func TestMatchingPolicyIsFencedWithPublicationAndBypassesStaleRuntimeSnapshots(t
 		t.Fatal(err)
 	}
 	defer peer.Close()
+	// Keep a stale snapshot on this replica while the peer commits a new policy.
+	db.Runtime = settings.NewRuntime(db.pool, time.Hour)
 	if _, err := db.RuntimeValues(ctx, "matching"); err != nil {
 		t.Fatal(err)
 	}
-	// Model a different replica's old snapshot. Decisions must use the policy
-	// under the same publication fence, independently of this ordinary cache.
-	db.runtime.mu.Lock()
-	db.runtime.until = time.Now().Add(time.Hour)
-	db.runtime.mu.Unlock()
 	rows, _ := db.AIOMatchBatch(ctx, 10)
 	entered, release := make(chan struct{}), make(chan struct{})
 	released := false

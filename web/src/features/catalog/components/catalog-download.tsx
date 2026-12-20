@@ -1,4 +1,5 @@
-import { serviceNames } from '@/features/debrid/lib/providers'
+import { QUERY_KEYS } from '@/lib/query-keys'
+import { serviceNames } from '@/lib/debrid-providers'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -9,7 +10,7 @@ import {
   PlusIcon,
 } from '@phosphor-icons/react'
 import { api, ApiError, queryClient } from '@/lib/api'
-import { usePublicSearch, visitorAPI } from '@/features/access/lib/public-search'
+import { usePublicSearch, visitorAPI } from '@/features/catalog/lib/public-search'
 import { routes } from '@/app/navigation/routes'
 import { bytes, number } from '@/lib/format'
 import { useNotification } from '@/lib/notifications'
@@ -201,10 +202,10 @@ export function DownloadAction({
       // render. Schedule the next check even when its visible state is unchanged.
       setCheckVersion((version) => version + 1)
       if (!visitor)
-        void queryClient.invalidateQueries({ queryKey: ['operation-history', 'debrid'] })
+        void queryClient.invalidateQueries({ queryKey: [...QUERY_KEYS.operationHistory, 'debrid'] })
       if (operationID) {
-        void queryClient.invalidateQueries({ queryKey: ['operation', operationID] })
-        void queryClient.invalidateQueries({ queryKey: ['operation-events', operationID] })
+        void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.operation(operationID) })
+        void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.operationEvents(operationID) })
       }
     },
     onError: (error) => {
@@ -224,10 +225,10 @@ export function DownloadAction({
         preparationOperation.current = ''
       }
       if (!visitor)
-        void queryClient.invalidateQueries({ queryKey: ['operation-history', 'debrid'] })
+        void queryClient.invalidateQueries({ queryKey: [...QUERY_KEYS.operationHistory, 'debrid'] })
       if (operationID) {
-        void queryClient.invalidateQueries({ queryKey: ['operation', operationID] })
-        void queryClient.invalidateQueries({ queryKey: ['operation-events', operationID] })
+        void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.operation(operationID) })
+        void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.operationEvents(operationID) })
       }
     },
     onSettled: () => {

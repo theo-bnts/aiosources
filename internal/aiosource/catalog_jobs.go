@@ -33,20 +33,20 @@ func (j activeJob) stop() {
 	}
 }
 
-func (s *Service) jobRunning(kind jobKind) bool {
+func (s *serviceRuntime) jobRunning(kind jobKind) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.jobs[kind].running()
 }
 
-func (s *Service) stopJob(kind jobKind) {
+func (s *serviceRuntime) stopJob(kind jobKind) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.jobs[kind].stop()
 }
 
 // Reserve maintenance before calling this and wait outside the mutex.
-func (s *Service) stopJobsLocked() []<-chan struct{} {
+func (s *serviceRuntime) stopJobsLocked() []<-chan struct{} {
 	var waiting []<-chan struct{}
 	for _, job := range s.jobs {
 		if job.running() {
@@ -57,7 +57,7 @@ func (s *Service) stopJobsLocked() []<-chan struct{} {
 	return waiting
 }
 
-func (s *Service) startJob(kind jobKind, run func(context.Context) error) error {
+func (s *serviceRuntime) startJob(kind jobKind, run func(context.Context) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.runningLocked() {

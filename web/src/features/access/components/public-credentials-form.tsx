@@ -1,14 +1,14 @@
 import { EraserIcon, FloppyDiskIcon, TrashIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError } from '@/lib/api'
-import { debridProviders, serviceNames } from '@/features/debrid/lib/providers'
+import { debridProviders, serviceNames } from '@/lib/debrid-providers'
 import {
   forgetPublicCredential,
   isCurrentPublicCredential,
   savePublicCredential,
   usePublicCredential,
   type PublicInstallation,
-} from '@/features/access/lib/public-credentials'
+} from '@/features/connections/lib/public-credentials'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import {
   clearPublicCredentials,

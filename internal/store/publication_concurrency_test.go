@@ -28,7 +28,7 @@ func TestSourceDeletionDefersUntilRemoteMetadataPublicationFinishes(t *testing.T
 		t.Fatal(err)
 	}
 	defer postgres.Rollback(gate)
-	var gatePID int
+	var gatePID int32
 	if err = gate.QueryRow(ctx, `SELECT pg_backend_pid() FROM aiosources.aio_state FOR UPDATE`).Scan(&gatePID); err != nil {
 		t.Fatal(err)
 	}
@@ -37,8 +37,7 @@ func TestSourceDeletionDefersUntilRemoteMetadataPublicationFinishes(t *testing.T
 		_, err := db.FinishRun(ctx, run.ID, model.StatusSucceeded, "", "")
 		finished <- err
 	}()
-	waitForStorageLock(t, ctx, db, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity
- WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))`, gatePID)
+	waitForBlockedTransaction(t, ctx, db, gatePID)
 	deleted := make(chan error, 1)
 	go func() { deleted <- db.DeleteSourceData(ctx, "removed", nil) }()
 	select {

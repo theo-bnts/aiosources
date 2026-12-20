@@ -1,11 +1,11 @@
-import { SourceFilter } from '@/features/sources/components/source-filter'
+import { SourceFilter } from '@/components/source-filter'
 import { MultiSelect, type MultiSelectOption } from '@/components/ui/multi-select'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import type { ReactNode } from 'react'
 
 export { stremioMediaTypes, torznabMediaTypes } from '@/features/connections/lib/connection-options'
-export { debridServices } from '@/features/debrid/lib/providers'
+export { debridServices } from '@/lib/debrid-providers'
 
 export function MediaTypeFilter({
   id,

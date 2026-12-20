@@ -25,7 +25,6 @@ import { Link } from 'react-router-dom'
 import { ApiError } from '@/lib/api'
 import { RequestNotices } from '@/lib/request-notices'
 import { messageText, number, statusLabels } from '@/lib/format'
-import { useDetailBackLink, type BackLink } from '@/app/navigation/detail-navigation'
 import type { Run } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { PageActions, PageActionsTarget } from '@/components/page-actions'
@@ -48,19 +47,18 @@ export function PageHeader({
   description,
   help,
   actions,
-  back: defaultBack,
+  back,
 }: {
   title: string
   description?: string
   help?: ReactNode
   actions?: ReactNode
-  back?: BackLink
+  back?: { to: string; label: string; state?: unknown }
 }) {
   const level = useContext(PageHeadingLevel)
   const visibility = useContext(PageHeaderVisibility)
   const actionsTarget = useContext(PageActionsTarget)
   const Heading = level === 1 ? 'h1' : 'h2'
-  const back = useDetailBackLink(defaultBack)
   const showDescription = visibility.description && description
   if (actionsTarget && !visibility.title && !showDescription && !back)
     return actions ? <PageActions>{actions}</PageActions> : null

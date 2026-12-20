@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { useAiosourceControls } from '@/lib/use-shared-queries'
-import { usePublicSearch } from '@/features/access/lib/public-search'
-import { useViewSearchParams } from '@/app/navigation/detail-navigation'
+import { useAiosourceControls } from '@/features/metadata/lib/use-controls'
+import { usePublicSearch } from '@/features/catalog/lib/public-search'
+import { useViewSearchParams } from '@/lib/use-view-search-params'
 import type { SortRule } from '@/lib/result-preferences'
 import {
   AlertDialog,
@@ -24,7 +24,7 @@ export function useCatalogSorting(
   apply: (rules: SortRule[]) => void,
 ) {
   const visitor = usePublicSearch()
-  const controls = useAiosourceControls(!visitor)
+  const controls = useAiosourceControls({ enabled: !visitor })
   const loading = !visitor && controls.isPending
   const allowed = visitor ? Boolean(visitor.info.seeders_enabled) : true
   const automatic =

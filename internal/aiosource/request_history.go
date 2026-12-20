@@ -27,7 +27,7 @@ func newStremioHistory(mediaType, id string) model.StremioRequest {
 	return item
 }
 
-func (s *Service) saveStremioHistory(item model.StremioRequest) {
+func (s *playbackService) saveStremioHistory(item model.StremioRequest) {
 	save, cancel := context.WithTimeout(s.ctx, time.Second)
 	defer cancel()
 	if err := s.DB.RecordStremioRequest(save, item); err != nil && s.ctx.Err() == nil {
@@ -37,7 +37,7 @@ func (s *Service) saveStremioHistory(item model.StremioRequest) {
 
 // Called only after installation-token authorization. Rejected resources are
 // normalized or replaced by a fixed label, never persisted as request URLs.
-func (s *Service) RecordRejectedStream(mediaType, id string, busy bool) {
+func (s *playbackService) RecordRejectedStream(mediaType, id string, busy bool) {
 	item := newStremioHistory(mediaType, id)
 	item.Outcome = "invalid"
 	if busy {

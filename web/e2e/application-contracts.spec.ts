@@ -1,7 +1,7 @@
 import { openDisclosure } from './disclosures'
 import type { Page } from '@playwright/test'
 import type { SecretInfo } from '../src/lib/types'
-import { test, expect } from './fixtures'
+import { test, expect, saveSettings } from './fixtures'
 
 async function proof(page: Page, origin: string) {
   const session = await (await page.request.get('/api/session')).json()
@@ -310,8 +310,7 @@ test('debrid drafts require review before adopting another writer after a separa
   await configuration.getByRole('button', { name: 'Load latest settings', exact: true }).click()
   await expect(page.getByLabel('Cache validity (minutes)')).toHaveValue('1500')
   await expect(page.getByLabel('Stream response timeout (seconds)')).toHaveCount(0)
-  await configuration.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(configuration.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(configuration, '/api/aiosource/config')
   const saved = await (await page.request.get('/api/aiosource')).json()
   expect(saved.config.cache_minutes).toBe(1500)
   expect(saved.config.response_seconds).toBe(12)

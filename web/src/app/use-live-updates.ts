@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useEffect } from 'react'
 import { queryClient, refreshLiveData, LIVE_REFRESH_INTERVAL } from '@/lib/api'
 import { subscribeLiveEvents } from '@/lib/live-events'
@@ -55,7 +56,10 @@ export function useLiveUpdates(enabled = true) {
           pendingFullRefresh = true
           return
         }
-        void queryClient.invalidateQueries({ queryKey: ['session'] }, { cancelRefetch: false })
+        void queryClient.invalidateQueries(
+          { queryKey: QUERY_KEYS.session },
+          { cancelRefetch: false },
+        )
       },
     })
     return () => {

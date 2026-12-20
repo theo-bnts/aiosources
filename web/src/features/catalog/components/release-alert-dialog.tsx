@@ -1,10 +1,12 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
+import { useNotificationChannels, useProviders } from '@/lib/use-shared-queries'
 import { BellIcon, FloppyDiskIcon, GearSixIcon, TrashIcon } from '@phosphor-icons/react'
 import { useId, useMemo, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 
 import { api, queryClient } from '@/lib/api'
-import { catalogCardSubtitle, catalogCardSummary } from '@/features/catalog/lib/catalog-cards'
+import { catalogCardSubtitle, catalogCardSummary } from '@/lib/catalog-cards'
 import type { CatalogTitle } from '@/features/catalog/lib/catalog-search-types'
 import {
   browserLanguage,
@@ -17,18 +19,15 @@ import {
   hasActiveAlertFilters,
   notificationChannelTypeLabel,
   parseAlertSizeInput,
-  type NotificationChannel,
-  type NotificationChannelSummary,
   type ReleaseAlert,
   type ReleaseAlertFilters,
 } from '@/lib/notification-types'
 import { useNotification } from '@/lib/notifications'
 import { routes } from '@/app/navigation/routes'
-import type { Items, ProviderSummary } from '@/lib/types'
 import { CatalogCover } from '@/features/catalog/components/catalog-cover'
 import { ConfirmAction, ErrorNotice, Loading } from '@/components/common'
 import { LanguageFilter } from '@/components/language-filter'
-import { SourceMultiSelect } from '@/features/sources/components/source-multi-select'
+import { SourceMultiSelect } from '@/components/source-multi-select'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -130,23 +129,14 @@ function ReleaseAlertForm({
   const idPrefix = useId()
   const navigate = useNavigate()
   const notify = useNotification()
-  const channelsKey = trusted ? ['trusted-notification-channels'] : ['notification-channels']
-  const alertsKey = trusted ? ['trusted-alerts'] : ['alerts']
+  const channelsKey = trusted
+    ? QUERY_KEYS.trustedNotificationChannels
+    : QUERY_KEYS.notificationChannels
+  const alertsKey = trusted ? QUERY_KEYS.trustedAlerts : QUERY_KEYS.alerts
 
-  const channelsQuery = useQuery({
-    queryKey: channelsKey,
-    queryFn: ({ signal }) =>
-      api<Items<NotificationChannel | NotificationChannelSummary>>(
-        trusted ? '/trusted/notifications/channels' : '/notifications/channels',
-        { signal },
-      ),
-  })
+  const channelsQuery = useNotificationChannels({ trusted })
 
-  const sourcesQuery = useQuery({
-    queryKey: ['providers'],
-    enabled: !trusted,
-    queryFn: ({ signal }) => api<Items<ProviderSummary>>('/providers', { signal }),
-  })
+  const sourcesQuery = useProviders(!trusted)
 
   const availableChannels = useMemo(() => {
     const raw = channelsQuery.data?.items ?? []

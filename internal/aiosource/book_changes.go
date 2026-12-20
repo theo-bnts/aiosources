@@ -29,7 +29,7 @@ var errBookContinuity = errors.New("Open Library change continuity could not be 
 var errBookRequest = errors.New("Open Library information could not be retrieved")
 var errBookDetailsBudget = errors.New("Open Library document processing exceeded its time limit without settling a record")
 
-func (s *Service) SyncBooks(ctx context.Context, trigger string) (syncErr error) {
+func (s *bookSync) SyncBooks(ctx context.Context, trigger string) (syncErr error) {
 	if trigger != "manual" && trigger != "automatic" {
 		return model.ErrInvalid
 	}
@@ -170,7 +170,7 @@ func (s *Service) SyncBooks(ctx context.Context, trigger string) (syncErr error)
 
 type bookRequestFailure struct{ retryAt time.Time }
 
-func (s *Service) bookSyncRetryDelay(ctx context.Context, attempt int) time.Duration {
+func (s *bookSync) bookSyncRetryDelay(ctx context.Context, attempt int) time.Duration {
 	policy, err := s.DB.RuntimeValues(ctx, "metadata_retries")
 	if err != nil {
 		return syncRetryDelay(attempt)
@@ -178,7 +178,7 @@ func (s *Service) bookSyncRetryDelay(ctx context.Context, attempt int) time.Dura
 	return model.RetryBackoff(attempt-1, time.Duration(policy["sync_retry_seconds"])*time.Second, time.Duration(policy["sync_retry_max_seconds"])*time.Second)
 }
 
-func (s *Service) bookProviderFailure(ctx context.Context, retryAfter string) error {
+func (s *bookSync) bookProviderFailure(ctx context.Context, retryAfter string) error {
 	delay := metadataRetryAfter(retryAfter, s.bookSyncRetryDelay(ctx, 1), time.Now())
 	until := time.Now().Add(delay)
 	s.bookRate.cooldown(delay)
@@ -194,7 +194,7 @@ func (e *bookRequestFailure) Error() string {
 	return "Open Library requested a retry; saved progress is preserved"
 }
 
-func (s *Service) bookGET(ctx context.Context, h *operationHistory, path, step string) ([]byte, int, string, error) {
+func (s *bookSync) bookGET(ctx context.Context, h *operationHistory, path, step string) ([]byte, int, string, error) {
 	policy, err := s.DB.RuntimeValues(ctx, "metadata_retries")
 	if err != nil {
 		return nil, 0, "", err
@@ -210,7 +210,7 @@ func (s *Service) bookGET(ctx context.Context, h *operationHistory, path, step s
 	}
 }
 
-func (s *Service) bookGETOnce(ctx context.Context, h *operationHistory, path, step string) ([]byte, int, string, error) {
+func (s *bookSync) bookGETOnce(ctx context.Context, h *operationHistory, path, step string) ([]byte, int, string, error) {
 	state, err := s.DB.BookChangesState(ctx)
 	if err != nil {
 		return nil, 0, "", err
@@ -285,7 +285,7 @@ func (s *Service) bookGETOnce(ctx context.Context, h *operationHistory, path, st
 	return body, status, "", nil
 }
 
-func (s *Service) bookChangePage(ctx context.Context, h *operationHistory, path string, offset int) ([]books.Change, error) {
+func (s *bookSync) bookChangePage(ctx context.Context, h *operationHistory, path string, offset int) ([]books.Change, error) {
 	query := path + "?limit=" + strconv.Itoa(bookChangePageSize)
 	if offset > 0 {
 		query += "&offset=" + strconv.Itoa(offset)
@@ -300,7 +300,7 @@ func (s *Service) bookChangePage(ctx context.Context, h *operationHistory, path 
 	return books.DecodeChanges(body, time.Now().UTC())
 }
 
-func (s *Service) queueBookPage(ctx context.Context, page []books.Change) error {
+func (s *bookSync) queueBookPage(ctx context.Context, page []books.Change) error {
 	byID := map[string]books.ChangeKey{}
 	for _, change := range page {
 		for _, key := range change.Keys {
@@ -345,7 +345,7 @@ func bookPageOverlaps(previous, next []books.Change) bool {
 
 // A head is acknowledged only after every page leading back to the saved
 // anchor has been validated and all its document jobs have committed.
-func (s *Service) collectBookTail(ctx context.Context, h *operationHistory) error {
+func (s *bookSync) collectBookTail(ctx context.Context, h *operationHistory) error {
 	state, err := s.DB.BookChangesState(ctx)
 	if err != nil {
 		return err
@@ -385,7 +385,7 @@ func (s *Service) collectBookTail(ctx context.Context, h *operationHistory) erro
 	return s.DB.AdvanceBookAnchor(ctx, state.AnchorID, head)
 }
 
-func (s *Service) queueBookTailPage(ctx context.Context, state store.BookChangesState, page []books.Change) (bool, error) {
+func (s *bookSync) queueBookTailPage(ctx context.Context, state store.BookChangesState, page []books.Change) (bool, error) {
 	for i, row := range page {
 		if row.ID == state.AnchorID {
 			if state.AnchorAt == nil || !row.At.Equal(*state.AnchorAt) {
@@ -397,7 +397,7 @@ func (s *Service) queueBookTailPage(ctx context.Context, state store.BookChanges
 	return false, s.queueBookPage(ctx, page)
 }
 
-func (s *Service) collectBookTailDays(ctx context.Context, h *operationHistory, state store.BookChangesState, covered books.Change) (bool, error) {
+func (s *bookSync) collectBookTailDays(ctx context.Context, h *operationHistory, state store.BookChangesState, covered books.Change) (bool, error) {
 	if state.AnchorAt == nil {
 		return false, errBookContinuity
 	}
@@ -440,7 +440,7 @@ func (s *Service) collectBookTailDays(ctx context.Context, h *operationHistory, 
 	return false, nil
 }
 
-func (s *Service) collectBookTailIfDue(ctx context.Context, h *operationHistory, minutes int, force bool, delay time.Duration) error {
+func (s *bookSync) collectBookTailIfDue(ctx context.Context, h *operationHistory, minutes int, force bool, delay time.Duration) error {
 	state, err := s.DB.BookChangesState(ctx)
 	if err != nil {
 		return err
@@ -467,7 +467,7 @@ func (s *Service) collectBookTailIfDue(ctx context.Context, h *operationHistory,
 
 // Collect while the large gzip stream or a backlog is being processed. The
 // collector stores only compact jobs and never mutates the bibliographic data.
-func (s *Service) keepBookTail(ctx context.Context, h *operationHistory, minutes int, retry time.Duration) func() {
+func (s *bookSync) keepBookTail(ctx context.Context, h *operationHistory, minutes int, retry time.Duration) func() {
 	life, cancel := context.WithCancel(ctx)
 	var group sync.WaitGroup
 	group.Add(1)
@@ -489,7 +489,7 @@ func (s *Service) keepBookTail(ctx context.Context, h *operationHistory, minutes
 
 // Historical days bridge the published snapshot and the beginning of the
 // continuous tail. Reaching a provider cap is a gap, never a successful sync.
-func (s *Service) catchUpBookDay(ctx context.Context, h *operationHistory) error {
+func (s *bookSync) catchUpBookDay(ctx context.Context, h *operationHistory) error {
 	state, err := s.DB.BookChangesState(ctx)
 	if err != nil {
 		return err
@@ -522,7 +522,7 @@ func (s *Service) catchUpBookDay(ctx context.Context, h *operationHistory) error
 
 // Walk a UTC day until the visitor finds its boundary or the provider
 // reaches the end. A repeated page or the offset cap leaves coverage unproven.
-func (s *Service) walkBookChangeDay(ctx context.Context, h *operationHistory, day time.Time, visit func([]books.Change) (bool, error)) (bool, error) {
+func (s *bookSync) walkBookChangeDay(ctx context.Context, h *operationHistory, day time.Time, visit func([]books.Change) (bool, error)) (bool, error) {
 	path := "/recentchanges/" + day.Format("2006/01/02") + ".json"
 	nextDay := day.AddDate(0, 0, 1)
 	var previous []books.Change
@@ -554,7 +554,7 @@ func (s *Service) walkBookChangeDay(ctx context.Context, h *operationHistory, da
 	}
 }
 
-func (s *Service) readBookDocument(ctx context.Context, h *operationHistory, job store.BookChangeJob) (books.Record, error) {
+func (s *bookSync) readBookDocument(ctx context.Context, h *operationHistory, job store.BookChangeJob) (books.Record, error) {
 	docPath := books.Path(job.ID)
 	if docPath == "" {
 		return books.Record{}, books.ErrChanges
@@ -596,7 +596,7 @@ func (s *Service) readBookDocument(ctx context.Context, h *operationHistory, job
 
 // Grouped reads reduce requests without depending on the legacy endpoint for
 // correctness. Unsupported envelopes fall back to individual document reads.
-func (s *Service) readBookDocuments(ctx context.Context, h *operationHistory, jobs []store.BookChangeJob) (map[string]books.Record, bool, error) {
+func (s *bookSync) readBookDocuments(ctx context.Context, h *operationHistory, jobs []store.BookChangeJob) (map[string]books.Record, bool, error) {
 	keys := make([]string, 0, len(jobs))
 	revisions := make(map[string]int64, len(jobs))
 	for _, job := range jobs {
@@ -631,7 +631,7 @@ func (s *Service) readBookDocuments(ctx context.Context, h *operationHistory, jo
 	return records, true, nil
 }
 
-func (s *Service) applyBookChanges(ctx context.Context, h *operationHistory) (applyErr error) {
+func (s *bookSync) applyBookChanges(ctx context.Context, h *operationHistory) (applyErr error) {
 	policy, err := s.DB.RuntimeValues(ctx, "metadata_retries")
 	if err != nil {
 		return err

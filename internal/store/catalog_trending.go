@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/catalog"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
@@ -194,7 +195,7 @@ func (s *Store) computeAndStoreTrending(ctx context.Context, period string) erro
 	query := `WITH matched_rows AS (
  SELECT m.work_id,m.revision,
   COALESCE(t.search_published_at,t.first_seen_at) AS published_at,
-  ` + tvEpisodeKeySQL("rev", "ek") + ` AS ep_key
+  ` + catalog.TVEpisodeKeySQL("rev", "ek") + ` AS ep_key
  FROM aiosources.torrents t
  JOIN aiosources.aio_matches m
   ON m.provider_id=t.provider_id
@@ -238,8 +239,8 @@ scored AS (
   c.torrents,
   CASE WHEN w.media_type='tv' THEN c.episode_count ELSE 0 END AS episodes,
   CASE WHEN w.media_type='tv' THEN c.season_count ELSE 0 END AS seasons,
-  ` + tvActivityScoreSQL("w.media_type", "c.torrents", "c.episode_torrents", "c.episode_count", "c.season_count") + ` AS score,
-  ` + tvActivityUnitSQL("w.media_type", "c.episode_torrents", "c.episode_count", "c.torrents", "c.season_count") + ` AS score_unit,
+  ` + catalog.TVActivityScoreSQL("w.media_type", "c.torrents", "c.episode_torrents", "c.episode_count", "c.season_count") + ` AS score,
+  ` + catalog.TVActivityUnitSQL("w.media_type", "c.episode_torrents", "c.episode_count", "c.torrents", "c.season_count") + ` AS score_unit,
   c.latest_at
  FROM period_counts c
  JOIN aiosources.aio_works w ON w.id=c.work_id AND w.revision=c.revision
@@ -296,7 +297,7 @@ ORDER BY category,rn`
 		return postgres.Wrap("begin trending snapshot save", err)
 	}
 	defer postgres.Rollback(writeTx)
-	if _, err := writeTx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, trendingSnapshotLockID); err != nil {
+	if _, err := writeTx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, postgres.MigrationLockNamespace, postgres.TrendingSnapshotLockID); err != nil {
 		return postgres.Wrap("lock trending snapshot", err)
 	}
 	if _, err := writeTx.Exec(ctx, `DELETE FROM aiosources.aio_trending_snapshots WHERE period=$1`, period); err != nil {
@@ -417,13 +418,13 @@ func (s *Store) CatalogTrending(ctx context.Context, opts model.CatalogTrendingO
 		categoryClause = ` AND s.category=$4`
 		args = append(args, opts.Category)
 	}
-	query := `SELECT s.category,s.torrents,s.episodes,s.seasons,s.score,s.score_unit,w.id,w.media_type,` + catalogTitleLabelFromLateral("$3", "NULL") + `,` + bookEditionWorkYears + `,
+	query := `SELECT s.category,s.torrents,s.episodes,s.seasons,s.score,s.score_unit,w.id,w.media_type,` + catalog.TitleLabelFromLateral("$3", "NULL") + `,` + catalog.BookEditionWorkYears + `,
  COALESCE(NULLIF(w.localized_posters->>split_part($3,'-',1),''),NULLIF(w.localized_posters->>'en',''),w.poster_path,''),
  COALESCE(be.cover,CASE WHEN (w.book_data->>'cover') ~ '^[0-9]{1,18}$' THEN NULLIF((w.book_data->>'cover')::bigint,0) END,0),
  CASE WHEN w.media_type='book' THEN ARRAY(SELECT a.name FROM aiosources.ol_authors a WHERE a.id=ANY(ARRAY(SELECT aiosources.ol_resolve(jsonb_array_elements_text(CASE WHEN jsonb_typeof(w.book_data->'author_keys')='array' THEN w.book_data->'author_keys' ELSE '[]'::jsonb END)))) ORDER BY a.id) ELSE '{}'::text[] END,
  w.music_data,w.software_data
 FROM aiosources.aio_trending_snapshots s
-JOIN aiosources.aio_works w ON w.id=s.work_id AND w.revision=s.revision` + bookEditionLateral("$3") + `
+JOIN aiosources.aio_works w ON w.id=s.work_id AND w.revision=s.revision` + catalog.BookEditionLateral("$3") + `
 WHERE s.period=$1 AND s.rank<=$2` + categoryClause + ` AND NOT w.adult
 ORDER BY s.category,s.rank`
 
@@ -459,7 +460,7 @@ ORDER BY s.category,s.rank`
 			return result, postgres.Wrap("read trending catalog title", err)
 		}
 		if item.Type == "tv" {
-			item.TorrentsPerEpisode, item.TorrentsPerSeason = roundTVActivityRate(scoreUnit, score, item.Episodes, item.Seasons)
+			item.TorrentsPerEpisode, item.TorrentsPerSeason = catalog.RoundTVActivityRate(scoreUnit, score, item.Episodes, item.Seasons)
 		}
 		if item.Years == nil {
 			item.Years = []int{}

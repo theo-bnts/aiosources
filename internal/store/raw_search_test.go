@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/catalog"
 )
 
 func TestRawFragmentSearchUsesIndexBeforeResolvingPayloads(t *testing.T) {
@@ -52,7 +53,7 @@ VALUES($1,'reference','different-identity',$2,0,''::bytea,'application/json','{}
 			t.Fatal("indexed search lost exact canonical fields or page order")
 		}
 	}
-	selection, args := rawSelection(model.ListOptions{Query: "ronomic"})
+	selection, args := catalog.RawSelection(model.ListOptions{Query: "ronomic"})
 	var indexed, original string
 	if err := db.pool.QueryRow(ctx, "EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*) FROM ("+selection+") AS selected", args...).Scan(&indexed); err != nil {
 		t.Fatal(err)
@@ -60,7 +61,7 @@ VALUES($1,'reference','different-identity',$2,0,''::bytea,'application/json','{}
 	if !strings.Contains(indexed, `"Index Name": "raw_records_fragments"`) || !strings.Contains(indexed, `"Index Name": "raw_records_payload"`) {
 		t.Fatalf("selective search still scanned all fields/references: %s", indexed)
 	}
-	if err := db.pool.QueryRow(ctx, `EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*)`+rawSource+` WHERE strpos(lower(record.source_id),'ronomic')>0 OR strpos(lower(COALESCE(payload.fields,record.fields)::text),'ronomic')>0 OR strpos(lower(record.error),'ronomic')>0`).Scan(&original); err != nil {
+	if err := db.pool.QueryRow(ctx, `EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*)`+catalog.RawSource+` WHERE strpos(lower(record.source_id),'ronomic')>0 OR strpos(lower(COALESCE(payload.fields,record.fields)::text),'ronomic')>0 OR strpos(lower(record.error),'ronomic')>0`).Scan(&original); err != nil {
 		t.Fatal(err)
 	}
 	executionTime := func(plan string) float64 {

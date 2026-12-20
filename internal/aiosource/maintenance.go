@@ -130,7 +130,7 @@ func (s *Service) maintainDebrid(ctx context.Context, c model.AIOConfig) {
 	}
 }
 
-func (s *Service) observe(service string, err error) {
+func (s *serviceRuntime) observe(service string, err error) {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, debrid.ErrNoMatchingFile) || errors.Is(err, model.ErrInvalid) || errors.Is(err, model.ErrConflict) {
 		return
 	}

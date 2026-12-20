@@ -2,17 +2,17 @@ package aiosource
 
 import (
 	"context"
-	"errors"
-	"net/url"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
-	"github.com/theo-bnts/aiosources/internal/stremio"
 )
+
+type installations struct {
+	*serviceRuntime
+}
 
 const publicInstallationPurpose = "public-installation-v1"
 
@@ -51,7 +51,7 @@ type PublicPrivateSource struct {
 	Name string `json:"name"`
 }
 
-func (s *Service) publicPrivateSources(c model.AIOConfig) ([]PublicPrivateSource, error) {
+func (s *installations) publicPrivateSources(c model.AIOConfig) ([]PublicPrivateSource, error) {
 	out := []PublicPrivateSource{}
 	if s.sources == nil {
 		return out, nil
@@ -80,7 +80,7 @@ func (s *Service) publicPrivateSources(c model.AIOConfig) ([]PublicPrivateSource
 }
 
 // PublicSources returns source names for enabled public features, never definitions.
-func (s *Service) PublicSources(ctx context.Context) ([]PublicPrivateSource, error) {
+func (s *installations) PublicSources(ctx context.Context) ([]PublicPrivateSource, error) {
 	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return nil, err
@@ -101,7 +101,7 @@ func (s *Service) PublicSources(ctx context.Context) ([]PublicPrivateSource, err
 	return out, nil
 }
 
-func (s *Service) PublicPrivateSources(ctx context.Context) ([]PublicPrivateSource, error) {
+func (s *installations) PublicPrivateSources(ctx context.Context) ([]PublicPrivateSource, error) {
 	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return nil, err
@@ -132,7 +132,7 @@ func validPublicAnnounces(announces map[string]string) bool {
 	return true
 }
 
-func (s *Service) validatePublicAnnounces(ctx context.Context, access model.PublicAccess, announces map[string]string) error {
+func (s *installations) validatePublicAnnounces(ctx context.Context, access model.PublicAccess, announces map[string]string) error {
 	if len(announces) == 0 {
 		return nil
 	}
@@ -161,7 +161,7 @@ func (s *Service) validatePublicAnnounces(ctx context.Context, access model.Publ
 
 // Re-read permissions for every stream/playback request. Instance credentials
 // are resolved only under a live grant; encrypted URLs never carry their values.
-func (s *Service) visitorAnnounces(ctx context.Context, c model.AIOConfig, visitor *PublicInstallation) (map[string]string, error) {
+func (s *installations) visitorAnnounces(ctx context.Context, c model.AIOConfig, visitor *PublicInstallation) (map[string]string, error) {
 	if visitor == nil {
 		return nil, nil
 	}
@@ -228,17 +228,17 @@ func validPublicKeys(keys map[string]string) bool {
 	}
 	return true
 }
-func (s *Service) CreatePublicInstallation(ctx context.Context, audience string, keys, announces map[string]string) (string, error) {
+func (s *installations) CreatePublicInstallation(ctx context.Context, audience string, keys, announces map[string]string) (string, error) {
 	return s.createPublicInstallation(ctx, audience, keys, announces, true)
 }
 
 // Search uses the same credential policy without granting an addon connection
 // when Stremio has been disabled independently.
-func (s *Service) CreatePublicSearchCredential(ctx context.Context, audience string, keys, announces map[string]string) (string, error) {
+func (s *installations) CreatePublicSearchCredential(ctx context.Context, audience string, keys, announces map[string]string) (string, error) {
 	return s.createPublicInstallation(ctx, audience, keys, announces, false)
 }
 
-func (s *Service) createPublicInstallation(ctx context.Context, audience string, keys, announces map[string]string, stremio bool) (string, error) {
+func (s *installations) createPublicInstallation(ctx context.Context, audience string, keys, announces map[string]string, stremio bool) (string, error) {
 	access, err := s.DB.PublicAccess(ctx)
 	if err != nil {
 		return "", err
@@ -290,7 +290,7 @@ func (s *Service) createPublicInstallation(ctx context.Context, audience string,
 
 // Old installation links had no protocol counter. They remain valid only until
 // the first Stremio policy change. Browser credentials deliberately ignore it.
-func (s *Service) CheckPublicStremio(ctx context.Context, visitor *PublicInstallation) error {
+func (s *installations) CheckPublicStremio(ctx context.Context, visitor *PublicInstallation) error {
 	if visitor != nil && visitor.Trusted != nil {
 		_, err := s.visitorAccess(ctx, visitor, "stremio")
 		return err
@@ -306,7 +306,7 @@ func (s *Service) CheckPublicStremio(ctx context.Context, visitor *PublicInstall
 	return nil
 }
 
-func (s *Service) sealPublicInstallation(ctx context.Context, installation PublicInstallation) (string, error) {
+func (s *installations) sealPublicInstallation(ctx context.Context, installation PublicInstallation) (string, error) {
 	configuration, err := s.sealVaultJSON(publicInstallationPurpose, installation)
 	if err != nil {
 		return "", err
@@ -317,7 +317,7 @@ func (s *Service) sealPublicInstallation(ctx context.Context, installation Publi
 	return configuration, nil
 }
 
-func (s *Service) CheckPublicConfigurationSize(ctx context.Context, format, configuration string) error {
+func (s *installations) CheckPublicConfigurationSize(ctx context.Context, format, configuration string) error {
 	if format != "stremio" && format != "torznab" {
 		return model.ErrInvalid
 	}
@@ -331,7 +331,7 @@ func (s *Service) CheckPublicConfigurationSize(ctx context.Context, format, conf
 	return nil
 }
 
-func (s *Service) OpenPublicInstallation(ctx context.Context, audience, value string) (*PublicInstallation, error) {
+func (s *installations) OpenPublicInstallation(ctx context.Context, audience, value string) (*PublicInstallation, error) {
 	visitor, err := s.openPublicCredential(ctx, audience, value, true)
 	if err != nil {
 		return nil, err
@@ -348,7 +348,7 @@ func (s *Service) OpenPublicInstallation(ctx context.Context, audience, value st
 	return visitor, nil
 }
 
-func (s *Service) openPublicCredential(ctx context.Context, audience, value string, requireServices bool) (*PublicInstallation, error) {
+func (s *installations) openPublicCredential(ctx context.Context, audience, value string, requireServices bool) (*PublicInstallation, error) {
 	if strings.TrimSpace(audience) == "" || len(value) < 32 || len(value) > MaxPublicInstallationSize {
 		return nil, outbound.ErrAuth
 	}
@@ -371,249 +371,4 @@ func (s *Service) openPublicCredential(ctx context.Context, audience, value stri
 	}
 	out.Preferences = preferences
 	return &out, nil
-}
-func (s *Service) PublicStreams(ctx context.Context, base, configuration, mediaType, id string, visitor *PublicInstallation) ([]stremio.Stream, error) {
-	if visitor == nil {
-		return nil, outbound.ErrAuth
-	}
-	if !validPublicKeys(visitor.Services) {
-		access, err := s.visitorCredentialAccess(ctx, visitor)
-		// A live instance-credential grant remains valid while no service is
-		// configured. Return an empty result rather than invalidating its URL.
-		if err != nil || !access.UseInstanceDebrid || len(visitor.Services) != 0 {
-			return nil, outbound.ErrAuth
-		}
-	}
-	return s.streams(ctx, base, configuration, mediaType, id, visitor)
-}
-
-type publicSource struct {
-	Provider string `json:"provider"`
-	Source   string `json:"source"`
-}
-
-func (s *Service) sealPublicSource(provider, source string) (string, error) {
-	return s.sealVaultJSON("public-playback-v1", publicSource{provider, source})
-}
-func (s *Service) PublicPlaybackSource(ctx context.Context, value, service, mediaType, id string, visitor *PublicInstallation) (string, error) {
-	if visitor == nil || visitor.Services[service] == "" || len(value) > 4096 || strings.Contains(value, "~") {
-		return "", outbound.ErrAuth
-	}
-	var source publicSource
-	if err := s.openVaultJSON("public-playback-v1", value, &source); err != nil {
-		return "", model.ErrInvalid
-	}
-	return s.PublicPlayback(ctx, service, source.Provider, source.Source, mediaType, id, visitor)
-}
-func (s *Service) publicAvailability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, visitor *PublicInstallation) (map[string]map[string]model.AIOAvailability, error) {
-	out, _, err := s.publicAvailabilityWithErrors(ctx, c, resource, hashes, visitor)
-	return out, err
-}
-
-func (s *Service) publicAvailabilityWithErrors(ctx context.Context, c model.AIOConfig, resource string, hashes []string, visitor *PublicInstallation) (map[string]map[string]model.AIOAvailability, map[string]string, error) {
-	hashes = append([]string{}, hashes...)
-	sort.Strings(hashes)
-	hashes = uniqueStrings(hashes)
-	out := map[string]map[string]model.AIOAvailability{}
-	serviceErrors := map[string]string{}
-	type checkResult struct {
-		service  string
-		states   map[string]model.AIOAvailability
-		probeErr error
-		err      error
-	}
-	results := make(chan checkResult, len(PublicProviders))
-	checks := 0
-	for _, provider := range PublicProviders {
-		key, enabled := visitor.Services[provider.ID]
-		if !enabled {
-			continue
-		}
-		checks++
-		go func(service, key string) {
-			states, probeErr, err := s.publicServiceAvailabilityWithError(ctx, c, resource, hashes, service, key)
-			results <- checkResult{service, states, probeErr, err}
-		}(provider.ID, key)
-	}
-	// Join request-scoped checks before the caller clears the visitor keys. A slow
-	// or unavailable provider never consumes the other provider's response budget.
-	var checkErr error
-	for range checks {
-		result := <-results
-		out[result.service] = result.states
-		if result.err != nil {
-			checkErr = result.err
-			continue
-		}
-		if code := stremio.ServiceErrorCode(result.probeErr); code != "" {
-			serviceErrors[result.service] = code
-		} else if key := visitor.Services[result.service]; key != "" {
-			if code := s.serviceNotice(result.service, key); code != "" {
-				serviceErrors[result.service] = code
-			}
-		}
-	}
-	return out, serviceErrors, checkErr
-}
-
-func (s *Service) publicServiceAvailability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, service, key string) (map[string]model.AIOAvailability, error) {
-	states, _, err := s.publicServiceAvailabilityWithError(ctx, c, resource, hashes, service, key)
-	return states, err
-}
-
-func (s *Service) publicServiceAvailabilityWithError(ctx context.Context, c model.AIOConfig, resource string, hashes []string, service, key string) (map[string]model.AIOAvailability, error, error) {
-	states := map[string]model.AIOAvailability{}
-	items, err := s.DB.SharedAvailability(ctx, service, hashes, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
-	if err != nil {
-		return nil, nil, err
-	}
-	for _, a := range items {
-		states[a.Hash] = a
-	}
-	missing := []string{}
-	for _, hash := range hashes {
-		if _, ok := states[hash]; !ok {
-			missing = append(missing, hash)
-		}
-	}
-	if len(missing) == 0 {
-		s.scheduleServiceAgingRefresh(service, key, resource, hashes, states, c, true, 0, "playback")
-		return states, nil, nil
-	}
-	var probeErr error
-	if service == "deepbrid" {
-		generation, e := s.DB.AIOCacheGeneration(ctx)
-		if e != nil {
-			return nil, nil, e
-		}
-		pending := []string{}
-		for _, hash := range missing {
-			item := s.visitorPreparation(service, key, hash)
-			if len(item.Files) > 0 && item.Generation == generation {
-				states[hash] = model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: time.Now(), Files: item.Files}
-			} else if item.ID != "" {
-				pending = append(pending, hash)
-			}
-		}
-		if len(pending) > 0 {
-			check, cancel := responseWorkContext(ctx, time.Duration(c.ResponseSeconds)*time.Second)
-			var observed []model.AIOAvailability
-			observed, probeErr = s.checkPublicService(check, service, key, resource, pending)
-			cancel()
-			for _, item := range observed {
-				states[item.Hash] = item
-			}
-		}
-
-	} else {
-		check, cancel := responseWorkContext(ctx, time.Duration(c.ResponseSeconds)*time.Second)
-		var observed []model.AIOAvailability
-		observed, probeErr = s.checkPublicService(check, service, key, resource, missing)
-		cancel()
-		for _, item := range observed {
-			states[item.Hash] = item
-		}
-	}
-	items, err = s.DB.SharedAvailability(ctx, service, hashes, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
-	if err != nil {
-		return nil, nil, err
-	}
-	for _, a := range items {
-		states[a.Hash] = a
-	}
-	s.scheduleServiceAgingRefresh(service, key, resource, hashes, states, c, true, 0, "playback")
-	return states, probeErr, nil
-}
-
-func (s *Service) RecordAddonRequest(origin, kind, mediaType, id string, started time.Time, err error) {
-	item := newStremioHistory(mediaType, id)
-	item.Origin = origin
-	item.Kind = kind
-	s.finishAddonRequest(item, started, err)
-}
-
-// TracePlayback retains safe provider diagnostics under the existing request,
-// including failures. Neither keys nor the resolved download URL are stored.
-func (s *Service) TracePlayback(ctx context.Context, origin, service, mediaType, id string, resolve func(context.Context) (string, error)) (string, error) {
-	started := time.Now()
-	item := newStremioHistory(mediaType, id)
-	item.Origin, item.Kind = origin, "playback"
-	if model.IsDebridService(service) {
-		item.Service = service
-	}
-	h := &debrid.CallLog{}
-	link, err := resolve(debrid.WithRecorder(ctx, h))
-	item.Calls = h.Calls()
-	s.finishAddonRequest(item, started, err)
-	return link, err
-}
-
-func (s *Service) finishAddonRequest(item model.StremioRequest, started time.Time, err error) {
-	item.DurationMS = time.Since(started).Milliseconds()
-	item.Outcome = "results"
-	if item.Kind == "manifest" {
-		item.Resource = "Manifest"
-		item.MediaType = "invalid"
-	}
-	if err != nil {
-		item.Outcome = "failed"
-		if errors.Is(err, debrid.ErrPending) {
-			item.Outcome = "pending"
-		}
-		if errors.Is(err, model.ErrInvalid) {
-			item.Outcome = "invalid"
-		}
-		if errors.Is(err, context.Canceled) {
-			item.Outcome = "cancelled"
-		}
-	}
-	s.saveStremioHistory(item)
-}
-
-// Public magnets never resolve administrator source credentials. A visitor's
-// own announce is included only after the current uncached policy allows it.
-func publicMagnet(rec model.AIORecord, announce string) string {
-	magnet := "magnet:?xt=urn:btih:" + strings.ToLower(rec.Hash)
-	if announce != "" {
-		magnet += "&tr=" + strings.ReplaceAll(url.QueryEscape(announce), "+", "%20")
-	}
-	return magnet
-}
-
-func createdADMagnet(hash string, item debrid.ADMagnet, inventory []debrid.ADMagnet) bool {
-	if item.ID <= 0 || !strings.EqualFold(item.Hash, hash) {
-		return false
-	}
-	for _, prior := range inventory {
-		if prior.ID == item.ID {
-			return false
-		}
-	}
-	return true
-}
-
-func (s *Service) cleanupCachedOnlyMagnet(ctx context.Context, key, hash string, item debrid.ADMagnet, inventory []debrid.ADMagnet, administrator bool) error {
-	if !createdADMagnet(hash, item, inventory) {
-		return nil
-	}
-	// Even an incomplete readiness response can return a confirmed new ID.
-	// The administrator's configured account can recover cleanup after restart.
-	// Visitor jobs stay ephemeral because their credentials are never retained.
-	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer stop()
-	if administrator {
-		if err := s.DB.AddAIOCleanup(cleanup, model.AIOCleanup{Account: fingerprint(key), Hash: hash, ID: item.ID}); err == nil {
-			if err = s.cleanupHash(cleanup, key, hash, false); err != nil {
-				s.recordPlaybackFailure("alldebrid", &debrid.PlaybackError{Stage: "cleanup", Cause: err})
-			}
-			return err
-		}
-		// If ownership could not be saved, still compensate directly while its
-		// identity is confirmed, as for an ephemeral visitor request.
-	}
-	if err := s.Providers.ADDelete(cleanup, key, item.ID); err != nil {
-		s.recordPlaybackFailure("alldebrid", &debrid.PlaybackError{Stage: "cleanup", Cause: err})
-		return err
-	}
-	return nil
 }

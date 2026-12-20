@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { Suspense, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useLocation, Navigate } from 'react-router-dom'
@@ -5,7 +6,7 @@ import { routes } from '@/app/navigation/routes'
 import { api, queryClient, setCSRF, AUTO_REFRESH_INTERVAL } from '@/lib/api'
 import type { Session } from '@/lib/types'
 import { ErrorNotice, Loading } from '@/components/common'
-import { Login } from '@/components/login'
+import { Login } from '@/features/access/components/login'
 import { useSessionExpired } from '@/lib/session-events'
 import { PublicEntry, TrustedEntry } from '@/app/navigation/route-prefetch'
 import { AppShell } from './shell/app-shell'
@@ -19,7 +20,7 @@ export async function fetchSession({ signal }: { signal?: AbortSignal } = {}) {
 export function SessionGate({ children }: { children: ReactNode }) {
   const location = useLocation()
   const session = useQuery({
-    queryKey: ['session'],
+    queryKey: QUERY_KEYS.session,
     queryFn: fetchSession,
     staleTime: 60_000,
     refetchInterval: AUTO_REFRESH_INTERVAL,
@@ -27,8 +28,8 @@ export function SessionGate({ children }: { children: ReactNode }) {
   })
   useSessionExpired(() => {
     setCSRF()
-    queryClient.setQueryData<Session>(['session'], { authenticated: false })
-    queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'session' })
+    queryClient.setQueryData<Session>(QUERY_KEYS.session, { authenticated: false })
+    queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== QUERY_KEYS.session[0] })
     queryClient.getMutationCache().clear()
     void queryClient.cancelQueries()
   })

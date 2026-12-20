@@ -10,7 +10,7 @@ import (
 
 // Overlap slow upstream responses without increasing the shared provider rate.
 // Each hash retains its own fresh ownership check and durable cleanup record.
-func (s *Service) checkADResource(ctx context.Context, key string, hashes []string, generation int64, history *operationHistory) error {
+func (s *debridCache) checkADResource(ctx context.Context, key string, hashes []string, generation int64, history *operationHistory) error {
 	work, cancel := context.WithCancel(ctx)
 	var workers sync.WaitGroup
 	defer func() { cancel(); workers.Wait() }()

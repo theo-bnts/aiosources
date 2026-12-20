@@ -1,38 +1,12 @@
 package store
 
 import (
-	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
-
-func waitForSecretLock(t *testing.T, ctx context.Context, db *Store, blocker int32) {
-	t.Helper()
-	deadline := time.NewTimer(5 * time.Second)
-	defer deadline.Stop()
-	tick := time.NewTicker(10 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		var waiting bool
-		if err := db.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))`, blocker).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting {
-			return
-		}
-		select {
-		case <-tick.C:
-		case <-deadline.C:
-			t.Fatal("secret operation did not wait for the concurrent transaction")
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		}
-	}
-}
 
 func TestDeleteSecretSeesAdmissionCommittedWhileWaiting(t *testing.T) {
 	ctx, _, db := activityDatabase(t)
@@ -50,7 +24,7 @@ func TestDeleteSecretSeesAdmissionCommittedWhileWaiting(t *testing.T) {
 	}
 	deleted := make(chan error, 1)
 	go func() { deleted <- db.DeleteSecret(ctx, "credential") }()
-	waitForSecretLock(t, ctx, db, pid)
+	waitForBlockedTransaction(t, ctx, db, pid)
 	// Model the immutable snapshot commit at the end of an admitted request.
 	if _, err := tx.Exec(ctx, `INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config)
 VALUES('admitted','source','Source','full','queued','','{"id":"source","auth":{"secret_ref":"credential"}}')`); err != nil {
@@ -89,7 +63,7 @@ func TestCollectionAdmissionWaitsForSecretDeletion(t *testing.T) {
 		_, err := db.CreateRun(ctx, model.Run{ProviderID: "source", Mode: model.ModeFull, Config: model.Provider{ID: "source", Auth: model.Auth{SecretRef: "credential"}}})
 		admitted <- err
 	}()
-	waitForSecretLock(t, ctx, db, pid)
+	waitForBlockedTransaction(t, ctx, db, pid)
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}

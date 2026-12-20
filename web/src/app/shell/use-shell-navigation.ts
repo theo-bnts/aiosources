@@ -9,13 +9,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useDiscardChanges } from '@/lib/unsaved-changes'
 import { schedulePrimaryRoutePrefetch } from '@/app/navigation/route-prefetch'
-import { usePublicCredential } from '@/features/access/lib/public-credentials'
+import { usePublicCredential } from '@/features/connections/lib/public-credentials'
 import { routes, visitorRoutes, type VisitorPrefix } from '@/app/navigation/routes'
 import {
   hasVisitorDebridTab,
   hasVisitorPersonalDebrid,
   resolveVisitorSection,
-} from '@/features/access/lib/public-types'
+} from '@/features/connections/lib/public-types'
 import { useVisitorConfig } from '@/features/connections/components/public-connection-fields'
 import { navigationStorageKey } from '@/app/shell/app-navigation'
 import { useLiveUpdates } from '../use-live-updates'

@@ -380,7 +380,7 @@ func TestCatalogEntitiesEnablingShareIncludesEarlierInFlightMetadata(t *testing.
 		t.Fatal(err)
 	}
 	defer postgres.Rollback(tx)
-	if err = lockCatalogEntityWrites(ctx, tx); err != nil {
+	if err = postgres.LockCatalogEntityWrites(ctx, tx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_works SET localized_titles='{"fr":"Titre en cours"}',updated_at=now()`); err != nil {

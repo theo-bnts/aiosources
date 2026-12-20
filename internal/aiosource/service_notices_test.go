@@ -14,7 +14,7 @@ import (
 )
 
 func TestServiceNoticesRecordExpireClearAndBound(t *testing.T) {
-	s := &Service{}
+	s := &debridCache{serviceRuntime: &serviceRuntime{}}
 	const key = "synthetic-service-notice-key"
 
 	// Transient and per-item failures never enter the 5-minute stream notice cache.
@@ -86,7 +86,7 @@ func TestHideErrorsPreferenceRoundTrip(t *testing.T) {
 func TestObserveIgnoresPerItemAndCancelledErrors(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s := &Service{ctx: ctx}
+	s := &serviceRuntime{ctx: ctx}
 	for _, err := range []error{
 		context.Canceled,
 		context.DeadlineExceeded,

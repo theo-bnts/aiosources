@@ -8,60 +8,35 @@ import (
 	"strings"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
-func (s *server) registerAIOSource(mux *http.ServeMux) {
+func (s *server) registerAIOSourceRoutes(mux *http.ServeMux) {
 	if s.options.AIOSource == nil {
 		return
 	}
-	s.registerPublicInstance(mux)
-	mux.HandleFunc("GET /api/catalog-downloads/{token}", s.auth.protect(s.catalogFile))
-	mux.HandleFunc("POST /api/operations/{id}/download", s.auth.protect(s.operationDownload))
-	mux.HandleFunc("GET /api/catalog/search", s.auth.protect(s.catalogSearch))
-	mux.HandleFunc("GET /api/catalog/trending", s.auth.protect(s.catalogTrending))
-	mux.HandleFunc("GET /api/catalog/torrents", s.auth.protect(s.catalogTorrents))
-	mux.HandleFunc("GET /api/catalog/{id}", s.auth.protect(s.catalogTitle))
-	mux.HandleFunc("GET /api/catalog/{id}/releases", s.auth.protect(s.catalogReleases))
-	mux.HandleFunc("POST /api/catalog/{id}/availability", s.auth.protect(s.catalogAvailability))
-	mux.HandleFunc("POST /api/catalog/{id}/download", s.auth.protect(s.catalogDownload))
-	mux.HandleFunc("GET /api/aiosource", s.auth.protect(s.aioStatus))
-	mux.HandleFunc("GET /api/aiosource/controls", s.auth.protect(s.aioStatus))
-	mux.HandleFunc("GET /api/aiosource/identification", s.auth.protect(s.identificationSummary))
-	mux.HandleFunc("GET /api/aiosource/identification/coverage", s.auth.protect(s.identificationCoverage))
-	mux.HandleFunc("GET /api/aiosource/information", s.auth.protect(s.aioStatus))
-	mux.HandleFunc("GET /api/aiosource/information/schedule", s.auth.protect(s.aioStatus))
-	mux.HandleFunc("GET /api/aiosource/information/videos", s.auth.protect(s.videoCounts))
-	mux.HandleFunc("GET /api/aiosource/information/games", s.auth.protect(s.gameInformation))
-	mux.HandleFunc("GET /api/aiosource/information/software", s.auth.protect(s.softwareInformation))
-	mux.HandleFunc("GET /api/aiosource/information/music", s.auth.protect(s.musicInformation))
-	mux.HandleFunc("GET /api/aiosource/information/books", s.auth.protect(s.bookInformation))
-	mux.HandleFunc("GET /api/debrid/controls", s.auth.protect(s.debridControls))
-	mux.HandleFunc("GET /api/debrid/statistics", s.auth.protect(s.cacheStatistics))
-	mux.HandleFunc("GET /api/operations", s.auth.protect(s.operationHistory))
-	mux.HandleFunc("GET /api/operations/{id}", s.auth.protect(s.operationDetail))
-	mux.HandleFunc("GET /api/operations/{id}/events", s.auth.protect(s.operationEvents))
+	s.registerPublicInstanceRoutes(mux)
+	s.registerAIOStatusRoutes(mux)
 	mux.HandleFunc("GET /api/aiosource/matches", s.auth.protect(s.aioMatches))
 	mux.HandleFunc("GET /api/aiosource/matches/{id}", s.auth.protect(s.aioReviewDetail))
 	mux.HandleFunc("PUT /api/aiosource/matches/{id}", s.auth.protect(s.aioReviewSave))
-	mux.HandleFunc("GET /api/aiosource/correspondences", s.auth.protect(s.aioCorrespondences))
-	mux.HandleFunc("GET /api/aiosource/correspondences/{id}", s.auth.protect(s.aioCorrespondenceDetail))
-	mux.HandleFunc("DELETE /api/aiosource/correspondences/{id}/members/{occurrence}", s.auth.protect(s.aioCorrespondenceUnlink))
-	mux.HandleFunc("POST /api/aiosource/correspondences/{id}/exclusions/{occurrence}/restore", s.auth.protect(s.aioCorrespondenceRestore))
 	mux.HandleFunc("GET /api/aiosource/candidates", s.auth.protect(s.aioReviewCandidates))
-	mux.HandleFunc("GET /api/stremio/statistics", s.auth.protect(s.stremioStatistics))
-	mux.HandleFunc("GET /api/stremio/requests", s.auth.protect(s.stremioRequests))
-	mux.HandleFunc("GET /api/stremio/requests/{id}", s.auth.protect(s.stremioRequest))
 	mux.HandleFunc("PUT /api/aiosource/config", s.auth.protect(s.aioConfig))
 	mux.HandleFunc("POST /api/aiosource/{action}", s.auth.protect(s.aioAction))
+	s.registerCatalogRoutes(mux)
+	s.registerOperationRoutes(mux)
+	s.registerCorrespondenceRoutes(mux)
+	s.registerDebridRoutes(mux)
 	s.registerStremioRoutes(mux)
 }
 
 func (s *server) registerStremioRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/stremio/statistics", s.auth.protect(s.stremioStatistics))
+	mux.HandleFunc("GET /api/stremio/requests", s.auth.protect(s.stremioRequests))
+	mux.HandleFunc("GET /api/stremio/requests/{id}", s.auth.protect(s.stremioRequest))
 	manifestHandler := s.aioProtect(func(w http.ResponseWriter, r *http.Request) {
 		manifest, err := s.options.AIOSource.PrivateManifest(r.Context(), r.PathValue("token"))
 		if err != nil {
@@ -190,275 +165,6 @@ func (s *server) authorizeAddon(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-func (s *server) identificationCoverage(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel, ok := withStatisticsDeadline(w, r)
-	if !ok {
-		return
-	}
-	defer cancel()
-	v, err := s.options.Store.IdentificationCoverage(ctx)
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"matched": v.Matched, "matched_by_type": v.MatchedByType, "ambiguous": v.Ambiguous,
-		"unmatched": v.Unmatched, "matching_pending": v.MatchingPending,
-	})
-}
-
-func (s *server) identificationSummary(w http.ResponseWriter, r *http.Request) {
-	c, err := s.options.Store.AIOConfig(r.Context())
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	v, err := s.options.Store.IdentificationSummary(r.Context())
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	syncing, matching, message := s.options.AIOSource.State()
-	plan := aiosource.AutomationPlan(c, v, syncing, matching, time.Now())
-	writeJSON(w, http.StatusOK, map[string]any{
-		"correspondences_pending": v.CorrespondencesPending, "correspondence_groups": v.CorrespondenceGroups,
-		"correspondence_members": v.CorrespondenceMembers, "correspondence_enriched": v.CorrespondenceEnriched,
-		"matching": matching, "matching_error": message, "last_match": v.LastMatch,
-		"identification": plan.Identification, "next_identification": plan.NextIdentification,
-	})
-}
-
-func (s *server) videoCounts(w http.ResponseWriter, r *http.Request) {
-	v, err := s.options.Store.VideoCounts(r.Context())
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"movies": v.VideoMovies, "series": v.VideoWorks - v.VideoMovies})
-}
-
-func (s *server) readBookStatus(ctx context.Context, c model.AIOConfig) (model.OpenLibraryStatus, error) {
-	books, err := s.options.Store.OpenLibraryStatus(ctx)
-	if err != nil {
-		return books, err
-	}
-	books.Running = s.options.AIOSource.BookState()
-	if c.OpenLibraryEnabled && !books.Running {
-		next, err := s.options.Store.NextOpenLibraryUpdate(ctx, c.OpenLibraryMinutes)
-		if err != nil {
-			return books, err
-		}
-		books.NextUpdate = &next
-	}
-	return books, nil
-}
-
-func (s *server) readGameStatus(ctx context.Context, c model.AIOConfig) (model.GameStatus, error) {
-	games, err := s.options.Store.GameStatus(ctx)
-	if err != nil {
-		return games, err
-	}
-	games.Running = s.options.AIOSource.GameState()
-	if c.IGDBEnabled && !games.Running {
-		next := aiosource.NextGameUpdate(games, c.IGDBMinutes, time.Now())
-		games.NextUpdate = &next
-	}
-	return games, nil
-}
-
-func (s *server) readSoftwareStatus(ctx context.Context, c model.AIOConfig) (model.SoftwareStatus, error) {
-	softwareStatus, err := s.options.Store.SoftwareStatus(ctx)
-	if err != nil {
-		return softwareStatus, err
-	}
-	softwareStatus.Running = s.options.AIOSource.SoftwareState()
-	softwareStatus.NVDKeyConfigured = c.SoftwareNVDSecret != ""
-	if c.SoftwareEnabled && !softwareStatus.Running {
-		next, err := s.options.Store.NextSoftwareUpdate(ctx, c.SoftwareMinutes)
-		if err != nil {
-			return softwareStatus, err
-		}
-		softwareStatus.NextUpdate = &next
-	}
-	return softwareStatus, nil
-}
-
-func (s *server) readMusicStatus(ctx context.Context, c model.AIOConfig) (model.MusicStatus, error) {
-	musicStatus, err := s.options.Store.MusicStatus(ctx)
-	if err != nil {
-		return musicStatus, err
-	}
-	musicStatus.Running = s.options.AIOSource.MusicState()
-	musicStatus.LiveEnabled = c.MusicBrainzSecret != ""
-	if c.MusicBrainzEnabled && !musicStatus.Running {
-		next, err := s.options.Store.NextMusicUpdate(ctx, c.MusicBrainzMinutes, musicStatus.LiveEnabled)
-		if err != nil {
-			return musicStatus, err
-		}
-		musicStatus.NextUpdate = &next
-	}
-	return musicStatus, nil
-}
-
-func (s *server) gameInformation(w http.ResponseWriter, r *http.Request) {
-	c, err := s.options.Store.AIOConfig(r.Context())
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	games, err := s.readGameStatus(r.Context(), c)
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"games": games, "igdb_enabled": c.IGDBEnabled, "maintenance": s.options.AIOSource.ResetState()})
-}
-
-func (s *server) softwareInformation(w http.ResponseWriter, r *http.Request) {
-	c, err := s.options.Store.AIOConfig(r.Context())
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	softwareStatus, err := s.readSoftwareStatus(r.Context(), c)
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"software": softwareStatus, "software_enabled": c.SoftwareEnabled, "maintenance": s.options.AIOSource.ResetState()})
-}
-
-func (s *server) musicInformation(w http.ResponseWriter, r *http.Request) {
-	c, err := s.options.Store.AIOConfig(r.Context())
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	musicStatus, err := s.readMusicStatus(r.Context(), c)
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"music": musicStatus, "musicbrainz_enabled": c.MusicBrainzEnabled, "maintenance": s.options.AIOSource.ResetState()})
-}
-
-func (s *server) bookInformation(w http.ResponseWriter, r *http.Request) {
-	c, err := s.options.Store.AIOConfig(r.Context())
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	books, err := s.readBookStatus(r.Context(), c)
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"books": books, "openlibrary_enabled": c.OpenLibraryEnabled, "maintenance": s.options.AIOSource.ResetState()})
-}
-
-func (s *server) debridControls(w http.ResponseWriter, r *http.Request) {
-	c, err := s.options.Store.AIOConfig(r.Context())
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	pending, failed, err := s.options.Store.DebridCleanupCounts(r.Context())
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	syncing, matching, _ := s.options.AIOSource.State()
-	writeJSON(w, http.StatusOK, map[string]any{
-		"config":      c,
-		"cleanup":     map[string]any{"pending": pending, "failed": failed},
-		"syncing":     syncing,
-		"matching":    matching,
-		"maintenance": s.options.AIOSource.ResetState(),
-	})
-}
-
-func (s *server) aioStatus(w http.ResponseWriter, r *http.Request) {
-	c, err := s.options.Store.AIOConfig(r.Context())
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	controls := r.URL.Path == "/api/aiosource/controls"
-	information := r.URL.Path == "/api/aiosource/information"
-	schedule := r.URL.Path == "/api/aiosource/information/schedule"
-	reqCtx := r.Context()
-	var state model.AIOStatus
-	if controls {
-		state, err = s.options.Store.AIOControlStatus(reqCtx)
-	} else if schedule {
-		state, err = s.options.Store.VideoSchedule(reqCtx)
-	} else if information {
-		state, err = s.options.Store.AIOInformationStatus(reqCtx)
-	} else {
-		var cancel context.CancelFunc
-		var ok bool
-		reqCtx, cancel, ok = withStatisticsDeadline(w, r)
-		if !ok {
-			return
-		}
-		defer cancel()
-		state, err = s.options.Store.AIOStatus(reqCtx)
-	}
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	syncing, matching, message := s.options.AIOSource.State()
-	matchingError := message
-	if state.SyncError != "" {
-		message = strings.TrimSpace(state.SyncError + " " + message)
-	}
-	recovery := aiosource.MetadataRecoveryRequired(state, time.Now())
-	automation := aiosource.AutomationPlan(c, state, syncing, matching, time.Now())
-	var projection any = state
-	var automationProjection any = automation
-	if controls {
-		projection = map[string]any{"has_information": state.Works > 0, "cleanup_pending": state.CleanupPending, "cleanup_failed": state.CleanupFailed, "last_sync": state.LastSync, "last_match": state.LastMatch, "sync_error": state.SyncError}
-	} else if information || schedule {
-		checkpoints := map[string]any{
-			"pending": state.Pending, "last_sync": state.LastSync, "sync_error": state.SyncError,
-			"inventory_date": state.InventoryDate, "applied_through": state.AppliedThrough, "recovery_started_at": state.RecoveryStartedAt,
-		}
-		if schedule {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"status": checkpoints, "auto_sync": c.AutoSync, "syncing": syncing, "next_update": automation.NextUpdate,
-				"maintenance": s.options.AIOSource.ResetState(), "recovery_required": recovery,
-			})
-			return
-		}
-		checkpoints["video_works"], checkpoints["movies"], checkpoints["series"] = state.VideoWorks, state.VideoMovies, state.VideoWorks-state.VideoMovies
-		projection = checkpoints
-		// No substitute identification counters or automation flags: these have
-		// deliberately not been calculated by the information-only read.
-		automationProjection = map[string]any{"updates": automation.Updates, "next_update": automation.NextUpdate}
-	}
-	books, err := s.readBookStatus(reqCtx, c)
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	games, err := s.readGameStatus(reqCtx, c)
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	softwareStatus, err := s.readSoftwareStatus(reqCtx, c)
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	musicStatus, err := s.readMusicStatus(reqCtx, c)
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"software": softwareStatus, "music": musicStatus, "games": games, "books": books, "config": c, "status": projection, "automation": automationProjection, "syncing": syncing, "matching": matching, "maintenance": s.options.AIOSource.ResetState(), "error": message, "matching_error": matchingError, "recovery_required": recovery})
-}
 func (s *server) aioConfig(w http.ResponseWriter, r *http.Request) {
 	defaults := store.DefaultAIOConfig()
 	c := model.AIOConfig{

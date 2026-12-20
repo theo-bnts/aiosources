@@ -1,8 +1,10 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, params, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
-import { chartColors, groupTopSegments, identificationColors } from '@/lib/charts'
+import { chartColors, groupTopSegments } from '@/lib/charts'
+import { identificationColors } from '@/lib/chart-categories'
 import { useListViewState } from '@/app/navigation/detail-navigation'
 import { bytes, number, percentage, useDate } from '@/lib/format'
 import {
@@ -25,7 +27,7 @@ export type FileStats = {
 
 export function useFileStatistics(enabled: boolean) {
   const query = useQuery({
-    queryKey: ['source-torrent-stats', 'files'],
+    queryKey: [...QUERY_KEYS.sourceTorrentStats, 'files'],
     staleTime: 0,
     gcTime: 0,
     queryFn: ({ signal }) => api<FileStats>('/files/statistics', { signal }),
@@ -41,7 +43,7 @@ export function useFileStatistics(enabled: boolean) {
 
 export function useSourceTorrentStats(enabled: boolean) {
   const query = useQuery({
-    queryKey: ['source-torrent-stats'],
+    queryKey: QUERY_KEYS.sourceTorrentStats,
     staleTime: 0,
     gcTime: 0,
     queryFn: ({ signal }) => api<SourceTorrentOverview>('/source-torrent-stats', { signal }),

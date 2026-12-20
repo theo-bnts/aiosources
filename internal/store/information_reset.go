@@ -4,12 +4,15 @@ import (
 	"context"
 	"slices"
 
+	"github.com/theo-bnts/aiosources/internal/store/internal/metadata"
+
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/books"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/music"
 	"github.com/theo-bnts/aiosources/internal/software"
+	"github.com/theo-bnts/aiosources/internal/store/internal/catalog"
 	"github.com/theo-bnts/aiosources/internal/store/internal/operations"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
@@ -46,7 +49,7 @@ func (s *Store) resetInformation(ctx context.Context, scope string) error {
 	}
 	defer postgres.Rollback(tx)
 	// Retention takes this fence before catalog publication and metadata locks.
-	if err = lockHistoryCleanup(ctx, tx, "lock information reset"); err != nil {
+	if err = postgres.LockHistoryCleanup(ctx, tx, "lock information reset"); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE;
@@ -166,7 +169,7 @@ WHERE r.kind IN ('cache','download') ORDER BY r.lock_key`)
 	}
 	if scope == "books" || scope == "metadata" {
 		if _, err = tx.Exec(ctx, `TRUNCATE aiosources.ol_authors,aiosources.ol_editions,aiosources.ol_redirects;
-UPDATE aiosources.ol_import_state SET snapshot='',etag='',position=0,imported=0,works=0,editions=0,authors=0,skipped=0,last_sync=NULL,checked_at=NULL,retry_at=NULL,error='',complete=FALSE WHERE singleton;`+resetBookChangesSQL); err != nil {
+UPDATE aiosources.ol_import_state SET snapshot='',etag='',position=0,imported=0,works=0,editions=0,authors=0,skipped=0,last_sync=NULL,checked_at=NULL,retry_at=NULL,error='',complete=FALSE WHERE singleton;`+metadata.ResetBookChangesSQL); err != nil {
 			return postgres.Wrap("reset book information", err)
 		}
 	}
@@ -225,7 +228,7 @@ func selectResetInformationRecords(ctx context.Context, tx pgx.Tx, types []strin
 	// retained between batches and the surrounding transaction owns the fence.
 	if _, err := tx.Exec(ctx, `SET LOCAL cursor_tuple_fraction=1.0;
 DECLARE reset_information_cursor NO SCROLL CURSOR FOR
-SELECT `+aioRecordColumns+`,COALESCE(CASE WHEN r.active THEN NULLIF(r.media_type,'') END,w.media_type,NULLIF(m.media_hint,''),''),m.provider_id IS NOT NULL
+SELECT `+catalog.RecordColumns+`,COALESCE(CASE WHEN r.active THEN NULLIF(r.media_type,'') END,w.media_type,NULLIF(m.media_hint,''),''),m.provider_id IS NOT NULL
 FROM reset_information_candidates c JOIN aiosources.torrents t USING(provider_id,source_id)
 LEFT JOIN aiosources.aio_match_reviews r USING(provider_id,source_id) LEFT JOIN aiosources.aio_matches m USING(provider_id,source_id)
 LEFT JOIN aiosources.aio_works w ON w.id=m.work_id`); err != nil {
@@ -241,7 +244,7 @@ LEFT JOIN aiosources.aio_works w ON w.id=m.work_id`); err != nil {
 		for rows.Next() {
 			var kind string
 			var decision bool
-			record, err := scanAIORecord(rows, &kind, &decision)
+			record, err := catalog.ScanRecord(rows, &kind, &decision)
 			if err != nil {
 				rows.Close()
 				return postgres.Wrap("read related cache records", err)
@@ -281,4 +284,26 @@ WHERE (provider_id,source_id) IN(SELECT * FROM unnest($1::text[],$2::text[])) ON
 			return postgres.Wrap("close related cache records", err)
 		}
 	}
+}
+
+// Video maintenance removes its dependent history, reviews and observations
+// while preserving the book catalog and its independent data.
+func (s *Store) ResetVideoInformation(ctx context.Context) error {
+	return s.resetInformation(ctx, "videos")
+}
+
+func (s *Store) ResetBookInformation(ctx context.Context) error {
+	return s.resetInformation(ctx, "books")
+}
+
+func (s *Store) ResetGameInformation(ctx context.Context) error {
+	return s.resetInformation(ctx, "games")
+}
+
+func (s *Store) ResetSoftwareInformation(ctx context.Context) error {
+	return s.resetInformation(ctx, "software")
+}
+
+func (s *Store) ResetMusicInformation(ctx context.Context) error {
+	return s.resetInformation(ctx, "music")
 }

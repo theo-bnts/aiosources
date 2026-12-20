@@ -1,6 +1,7 @@
+import { catalogQueryKey } from '@/lib/query-keys'
 import { keepPreviousData, useQueries } from '@tanstack/react-query'
 import { params } from '@/lib/api'
-import { catalogAPI, catalogQueryKey, usePublicSearch } from '@/features/access/lib/public-search'
+import { catalogAPI, usePublicSearch } from '@/features/catalog/lib/public-search'
 import {
   trendingCategories,
   type CatalogTrending,
@@ -8,7 +9,7 @@ import {
   type TrendingCategoryID,
   type TrendingPeriod,
 } from './catalog-trending'
-import type { CatalogCardFrame } from './catalog-cards'
+import type { CatalogCardFrame } from '../../../lib/catalog-cards'
 
 export type CatalogTrendingSection = {
   id: TrendingCategoryID

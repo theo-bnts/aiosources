@@ -29,7 +29,7 @@ func (s *server) registerNotificationRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/alerts/{id}", s.auth.protect(s.deleteAdminAlert))
 }
 
-func (s *server) registerTrustedAlerts(mux *http.ServeMux) {
+func (s *server) registerTrustedAlertsRoutes(mux *http.ServeMux) {
 	if s.options.AIOSource == nil {
 		return
 	}
@@ -46,7 +46,7 @@ func (s *server) listNotificationChannels(w http.ResponseWriter, r *http.Request
 		respondError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeItems(w, items)
 }
 
 func (s *server) listTrustedNotificationChannels(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +55,7 @@ func (s *server) listTrustedNotificationChannels(w http.ResponseWriter, r *http.
 		respondError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeItems(w, items)
 }
 
 func (s *server) saveNotificationChannel(w http.ResponseWriter, r *http.Request) {
@@ -257,7 +257,7 @@ func (s *server) listScopedAlerts(w http.ResponseWriter, r *http.Request, ownerT
 		respondError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeItems(w, items)
 }
 
 func (s *server) createScopedAlert(w http.ResponseWriter, r *http.Request, scope alertScope) {

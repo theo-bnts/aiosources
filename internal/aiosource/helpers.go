@@ -29,7 +29,7 @@ func drainAndClose(body io.ReadCloser) {
 
 var regexpIMDb = regexp.MustCompile(`^tt[0-9]+$`)
 
-func (s *Service) sealVaultJSON(purpose string, value any) (string, error) {
+func (s *serviceRuntime) sealVaultJSON(purpose string, value any) (string, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return "", err
@@ -42,7 +42,7 @@ func (s *Service) sealVaultJSON(purpose string, value any) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(sealed), nil
 }
 
-func (s *Service) openVaultJSON(purpose, token string, out any) error {
+func (s *serviceRuntime) openVaultJSON(purpose, token string, out any) error {
 	if len(token) < 32 || strings.Contains(token, "~") {
 		return model.ErrInvalid
 	}

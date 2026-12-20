@@ -29,7 +29,7 @@ type visitorPreparation struct {
 
 // Bounded, short-lived deduplication has no keys or announce URLs. Nothing in
 // this map is written to PostgreSQL or restored after a process restart.
-func (s *Service) visitorPreparation(service, key, hash string) visitorPreparation {
+func (s *debridCache) visitorPreparation(service, key, hash string) visitorPreparation {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	identity := service + ":" + fingerprint(key) + ":" + hash
@@ -41,7 +41,7 @@ func (s *Service) visitorPreparation(service, key, hash string) visitorPreparati
 	return item
 }
 
-func (s *Service) rememberVisitorPreparation(service, key, hash, id string, files []model.AIOFile, generation int64) {
+func (s *debridCache) rememberVisitorPreparation(service, key, hash, id string, files []model.AIOFile, generation int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.visitorPreparations == nil {
@@ -77,14 +77,14 @@ func (s *Service) rememberVisitorPreparation(service, key, hash, id string, file
 	s.visitorPreparations[identity] = visitorPreparation{ID: id, Expires: time.Now().Add(30 * time.Minute), Files: safe, Generation: generation}
 }
 
-func (s *Service) sealPreparation(service, key, hash, id string) (string, error) {
+func (s *playbackService) sealPreparation(service, key, hash, id string) (string, error) {
 	if !model.IsDebridService(service) || !debrid.ObjectID.MatchString(id) || !model.ValidInfoHash(hash) {
 		return "", model.ErrInvalid
 	}
 	return s.sealVaultJSON("provider-preparation-v1", providerPreparation{service, fingerprint(key), hash, id, time.Now().Add(7 * 24 * time.Hour).Unix()})
 }
 
-func (s *Service) openPreparation(service, key, hash, token string) (string, error) {
+func (s *playbackService) openPreparation(service, key, hash, token string) (string, error) {
 	if len(token) < 32 || len(token) > 1024 {
 		return "", model.ErrInvalid
 	}
@@ -98,15 +98,15 @@ func (s *Service) openPreparation(service, key, hash, token string) (string, err
 	return saved.ID, nil
 }
 
-func (s *Service) prepareProvider(ctx context.Context, service, key string, rec model.AIORecord, magnet string, r release.Resource, cachedOnly bool, policy playbackPolicy, generation int64, public bool) (link string, prepareErr error) {
-	err := s.withHash(ctx, service+":"+fingerprint(key), rec.Hash, func() error {
+func (s *playbackService) prepareProvider(ctx context.Context, service, key string, rec model.AIORecord, magnet string, r release.Resource, cachedOnly bool, policy playbackPolicy, generation int64, public bool) (link string, prepareErr error) {
+	err := s.cache.withHash(ctx, service+":"+fingerprint(key), rec.Hash, func() error {
 		link, prepareErr = s.prepareProviderOwned(ctx, service, key, rec, magnet, r, cachedOnly, policy, generation, public)
 		return prepareErr
 	})
 	return link, err
 }
 
-func (s *Service) prepareProviderOwned(ctx context.Context, service, key string, rec model.AIORecord, magnet string, r release.Resource, cachedOnly bool, policy playbackPolicy, generation int64, public bool) (string, error) {
+func (s *playbackService) prepareProviderOwned(ctx context.Context, service, key string, rec model.AIORecord, magnet string, r release.Resource, cachedOnly bool, policy playbackPolicy, generation int64, public bool) (string, error) {
 	started := time.Now()
 	id := ""
 	if policy.PreparationID != "" {
@@ -116,7 +116,7 @@ func (s *Service) prepareProviderOwned(ctx context.Context, service, key string,
 			return "", err
 		}
 	} else if public {
-		id = s.visitorPreparation(service, key, rec.Hash).ID
+		id = s.cache.visitorPreparation(service, key, rec.Hash).ID
 	} else {
 		var err error
 		id, err = s.DB.AIOPreparation(ctx, service, fingerprint(key), rec.Hash)
@@ -133,7 +133,7 @@ func (s *Service) prepareProviderOwned(ctx context.Context, service, key string,
 			*policy.PreparedID = token
 		}
 		if public {
-			s.rememberVisitorPreparation(service, key, rec.Hash, id, nil, 0)
+			s.cache.rememberVisitorPreparation(service, key, rec.Hash, id, nil, 0)
 			return nil
 		}
 		return s.DB.SaveAIOPreparation(ctx, service, fingerprint(key), rec.Hash, id)
@@ -162,16 +162,16 @@ func (s *Service) prepareProviderOwned(ctx context.Context, service, key string,
 			if availability.Shareable {
 				_ = s.DB.SaveSharedAvailability(ctx, service, availability)
 			}
-			if item := s.visitorPreparation(service, key, rec.Hash); item.ID != "" {
-				s.rememberVisitorPreparation(service, key, rec.Hash, item.ID, availability.Files, generation)
+			if item := s.cache.visitorPreparation(service, key, rec.Hash); item.ID != "" {
+				s.cache.rememberVisitorPreparation(service, key, rec.Hash, item.ID, availability.Files, generation)
 			}
 		}
 	} else if code := debrid.FailureCode(err); code == "not_found" || code == "not_cached" && (service == "realdebrid" || service == "deepbrid") {
 		if public && id != "" {
 			s.mu.Lock()
 			identity := service + ":" + fingerprint(key) + ":" + rec.Hash
-			if current := s.visitorPreparations[identity]; current.ID == id {
-				delete(s.visitorPreparations, identity)
+			if current := s.cache.visitorPreparations[identity]; current.ID == id {
+				delete(s.cache.visitorPreparations, identity)
 			}
 			s.mu.Unlock()
 		} else if !public {

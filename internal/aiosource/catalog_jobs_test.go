@@ -12,7 +12,8 @@ import (
 
 func TestMaintenanceJoinsEveryCatalogJobBeforeResuming(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	s := &Service{ctx: ctx}
+	s := newService()
+	s.ctx = ctx
 	defer s.wg.Wait()
 	defer cancel()
 	finish := make(chan struct{})
@@ -73,7 +74,9 @@ func TestMaintenanceJoinsEveryCatalogJobBeforeResuming(t *testing.T) {
 func TestInactiveServiceRejectsMaintenance(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	for _, s := range []*Service{{}, {ctx: ctx}} {
+	cancelled := newService()
+	cancelled.ctx = ctx
+	for _, s := range []*Service{newService(), cancelled} {
 		if err := s.StartReset("cache"); !errors.Is(err, model.ErrBusy) {
 			t.Fatalf("reset admitted on inactive service: %v", err)
 		}
@@ -86,7 +89,11 @@ func TestInactiveServiceRejectsMaintenance(t *testing.T) {
 func TestInactiveServiceRejectsCacheAndPlayback(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	for _, s := range []*Service{{}, {ctx: ctx}, {ctx: t.Context(), closed: true}} {
+	closed := newService()
+	closed.ctx, closed.closed = t.Context(), true
+	cancelled := newService()
+	cancelled.ctx = ctx
+	for _, s := range []*Service{newService(), cancelled, closed} {
 		if _, err := s.cacheFlight("torbox", "key", "resource", nil, model.AIOConfig{}); !errors.Is(err, model.ErrConflict) {
 			t.Fatalf("cache admitted on inactive service: %v", err)
 		}

@@ -1,3 +1,4 @@
+import { saveSource } from './source-fixture'
 import { openDisclosure } from './disclosures'
 import pg from 'pg'
 import { test, expect, selectMultiple } from './fixtures'
@@ -84,8 +85,7 @@ test('source configuration navigation preserves unsaved edits and saving release
   await expect(page.getByLabel('Display name', { exact: true })).toHaveValue('Unsaved source name')
   const persisted = await (await page.request.get('/api/providers/guard-source')).json()
   expect(persisted.provider.name).toBe('Guard source')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSource(page, 'guard-source')
   await page
     .getByRole('navigation', { name: 'Main navigation' })
     .getByRole('link', { name: 'Torrents', exact: true })

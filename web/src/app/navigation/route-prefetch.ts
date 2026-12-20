@@ -95,6 +95,7 @@ function statisticsPage<
 
 const statisticsModule = createModuleLoader(() => import('@/features/statistics/pages/statistics'))
 const providersModule = createModuleLoader(() => import('@/features/sources/pages/providers'))
+const editorModule = createModuleLoader(() => import('@/features/sources/pages/provider-editor'))
 const runsModule = createModuleLoader(() => import('@/features/sources/pages/runs'))
 const filesStatisticsModule = createModuleLoader(
   () => import('@/features/sources/pages/files-statistics'),
@@ -148,7 +149,10 @@ const trustedEntryModule = createModuleLoader(
 
 const routeLoaders: Record<RouteChunkKey, () => void> = {
   statistics: statisticsModule.preload,
-  providers: providersModule.preload,
+  providers: () => {
+    providersModule.preload()
+    editorModule.preload()
+  },
   runs: runsModule.preload,
   'files-statistics': filesStatisticsModule.preload,
   library: libraryModule.preload,
@@ -181,7 +185,7 @@ export const NotificationChannelsPage = preloadableComponent(
 )
 export const AIOStatisticsPage = statisticsPage(statisticsModule, 'AIOStatisticsPage')
 export const ProvidersPage = preloadableComponent(providersModule, 'ProvidersPage')
-export const ProviderEditor = preloadableComponent(providersModule, 'ProviderEditor')
+export const ProviderEditor = preloadableComponent(editorModule, 'ProviderEditor')
 export const RunsPage = preloadableComponent(runsModule, 'RunsPage')
 export const RunDetailPage = preloadableComponent(runsModule, 'RunDetailPage')
 export const FilesStatisticsPage = statisticsPage(filesStatisticsModule, 'default')

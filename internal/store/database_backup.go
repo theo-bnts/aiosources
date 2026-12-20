@@ -474,7 +474,7 @@ func recoverInterruptedDatabaseRestore(ctx context.Context, tx pgx.Tx) error {
 		return nil
 	}
 	var owned bool
-	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1,$2)`, migrationLockNamespace, databaseRestoreLockID).Scan(&owned); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1,$2)`, postgres.MigrationLockNamespace, postgres.DatabaseRestoreLockID).Scan(&owned); err != nil {
 		return postgres.Wrap("lock interrupted database restore recovery", err)
 	}
 	if !owned {
@@ -534,7 +534,7 @@ func (s *Store) RestoreDatabase(ctx context.Context, archivePath, tempDir string
 	defer closeConnection(adminConn)
 
 	var restoreOwned bool
-	if err := adminConn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1,$2)`, migrationLockNamespace, databaseRestoreLockID).Scan(&restoreOwned); err != nil {
+	if err := adminConn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1,$2)`, postgres.MigrationLockNamespace, postgres.DatabaseRestoreLockID).Scan(&restoreOwned); err != nil {
 		return postgres.Wrap("acquire database restore lock", err)
 	}
 	if !restoreOwned {
@@ -544,7 +544,7 @@ func (s *Store) RestoreDatabase(ctx context.Context, archivePath, tempDir string
 	// Guard against active imports or concurrent optional index changes.
 	var runningRuns, indexing bool
 	if err := adminConn.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.runs WHERE status='running'),
- EXISTS(SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE l.locktype='advisory' AND l.classid=$1 AND l.objid=$2 AND l.granted AND a.datname=current_database() AND a.application_name='aiosources-storage-indexes')`, migrationLockNamespace, sourceDataLockID).Scan(&runningRuns, &indexing); err != nil {
+ EXISTS(SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE l.locktype='advisory' AND l.classid=$1 AND l.objid=$2 AND l.granted AND a.datname=current_database() AND a.application_name='aiosources-storage-indexes')`, postgres.MigrationLockNamespace, postgres.SourceDataLockID).Scan(&runningRuns, &indexing); err != nil {
 		return postgres.Wrap("check restore preconditions", err)
 	}
 	if runningRuns || indexing {
@@ -608,7 +608,7 @@ ALTER SCHEMA `+restoreBackupSchema+` RENAME TO aiosources`); err != nil {
 		postgres.Rollback(tx)
 		return postgres.Wrap("configure schema swap timeout", err)
 	}
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, migrationLockID); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, postgres.MigrationLockNamespace, postgres.MigrationLockID); err != nil {
 		postgres.Rollback(tx)
 		return postgres.Wrap("lock schema for restore", err)
 	}

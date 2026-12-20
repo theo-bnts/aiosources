@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { api, ApiError } from '@/lib/api'
 import { buildStremioInstallURL } from '@/features/connections/lib/connection-options'
-import { serviceNames } from '@/features/debrid/lib/providers'
+import { serviceNames } from '@/lib/debrid-providers'
 import {
   preferenceManifest,
   preferenceManifestError,
@@ -17,12 +17,12 @@ import {
   savePublicCredential,
   usePublicCredential,
   type PublicInstallation,
-} from '@/features/access/lib/public-credentials'
+} from '@/features/connections/lib/public-credentials'
 import {
   hasVisitorDebridTab,
   pruneVisitorOptions,
   type PublicInfo,
-} from '@/features/access/lib/public-types'
+} from '@/features/connections/lib/public-types'
 import { visitorRoutes } from '@/app/navigation/routes'
 import { useSessionExpired } from '@/lib/session-events'
 import { useRequestController } from '@/lib/use-request-controller'

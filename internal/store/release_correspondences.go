@@ -11,12 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/catalog"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
-)
-
-const (
-	aioPropagatedJoin    = ` LEFT JOIN aiosources.aio_release_group_members rgm ON rgm.provider_id=t.provider_id AND rgm.source_id=t.source_id AND rgm.fingerprint=t.fields_fingerprint`
-	aioPropagatedColumns = `COALESCE(rgm.contributed_audio,ARRAY[]::text[]),COALESCE(rgm.contributed_subtitles,ARRAY[]::text[])`
 )
 
 type CorrespondenceBuilder func(scope, scopeKey string, workID *int64, records []model.AIORecord, exclusions map[string]map[string]bool) []model.ComputedReleaseGroup
@@ -171,17 +167,17 @@ func recomputeCorrespondenceScopeTx(ctx context.Context, tx pgx.Tx, scope, scope
 			return 0, 0, 0, nil
 		}
 		workIDPtr = &wid
-		rows, err := tx.Query(ctx, `SELECT `+aioRecordColumns+`
+		rows, err := tx.Query(ctx, `SELECT `+catalog.RecordColumns+`
 FROM aiosources.aio_matches m
 JOIN aiosources.aio_works w ON w.id=m.work_id
 JOIN aiosources.torrents t USING(provider_id,source_id)
-WHERE m.work_id=$1 AND w.media_type IN ('movie','tv') AND `+aioPublishedMatch+`
+WHERE m.work_id=$1 AND w.media_type IN ('movie','tv') AND `+catalog.PublishedMatch+`
 ORDER BY t.provider_id,t.source_id`, wid)
 		if err != nil {
 			return 0, 0, 0, postgres.Wrap("load work correspondence candidates", err)
 		}
 		for rows.Next() {
-			rec, scanErr := scanAIORecord(rows)
+			rec, scanErr := catalog.ScanRecord(rows)
 			if scanErr != nil {
 				rows.Close()
 				return 0, 0, 0, scanErr
@@ -197,7 +193,7 @@ ORDER BY t.provider_id,t.source_id`, wid)
 		if len(scopeKey) != 40 {
 			return 0, 0, 0, nil
 		}
-		rows, err := tx.Query(ctx, `SELECT `+aioRecordColumns+`,m.work_id
+		rows, err := tx.Query(ctx, `SELECT `+catalog.RecordColumns+`,m.work_id
 FROM aiosources.torrents t
 LEFT JOIN aiosources.aio_matches m ON m.provider_id=t.provider_id AND m.source_id=t.source_id AND m.status='matched' AND m.fingerprint=t.fields_fingerprint
 LEFT JOIN aiosources.aio_release_group_members existing ON existing.provider_id=t.provider_id AND existing.source_id=t.source_id
@@ -211,7 +207,7 @@ ORDER BY t.provider_id,t.source_id`, scopeKey)
 		seenWorks := map[int64]bool{}
 		for rows.Next() {
 			var wid *int64
-			rec, scanErr := scanAIORecord(rows, &wid)
+			rec, scanErr := catalog.ScanRecord(rows, &wid)
 			if scanErr != nil {
 				rows.Close()
 				return 0, 0, 0, scanErr
@@ -370,7 +366,7 @@ JOIN aiosources.aio_works w ON w.id=m.work_id
 WHERE (r.provider_id,r.source_id) IN (SELECT * FROM unnest($1::text[],$2::text[]))
 AND r.active AND r.override_episode AND r.media_type=w.media_type AND r.tmdb_id=w.tmdb_id
 AND r.evidence_fingerprint=md5(aiosources.aio_review_evidence(t.fields)::text)
-AND `+aioPublishedMatch, providers, ids)
+AND `+catalog.PublishedMatch, providers, ids)
 	if err != nil {
 		return postgres.Wrap("read reviewed episode overrides", err)
 	}
@@ -405,7 +401,7 @@ func (s *Store) ListReleaseCorrespondences(ctx context.Context, opts model.Relea
 		Limit:  opts.Limit,
 		Offset: opts.Offset,
 	}
-	if !validSearchText(opts.Query, 200) || !model.ValidSelection(opts.Rule, model.ValidCorrespondenceRule) {
+	if !catalog.ValidSearchText(opts.Query, 200) || !model.ValidSelection(opts.Rule, model.ValidCorrespondenceRule) {
 		return result, model.ErrInvalid
 	}
 	locale := "en"
@@ -431,12 +427,12 @@ func (s *Store) ListReleaseCorrespondences(ctx context.Context, opts model.Relea
 	q := strings.TrimSpace(opts.Query)
 	if q != "" {
 		lowerQ := strings.ToLower(q)
-		like := "%" + escapeSearchFragment.Replace(lowerQ) + "%"
+		like := "%" + catalog.EscapeSearchFragment.Replace(lowerQ) + "%"
 		p := bind(like)
 		tmdbTerm := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(lowerQ, "tmdb:"), "tmdb "))
 		tmdbClause := ""
 		if tmdbTerm != "" {
-			tp := bind("%" + escapeSearchFragment.Replace(tmdbTerm) + "%")
+			tp := bind("%" + catalog.EscapeSearchFragment.Replace(tmdbTerm) + "%")
 			tmdbClause = ` OR lower(COALESCE(w.tmdb_id,'')) LIKE ` + tp + ` ESCAPE '\'`
 		}
 		// OFFSET 0 keeps this an indexed lookup by work, which PostgreSQL
@@ -494,7 +490,7 @@ func (s *Store) ListReleaseCorrespondences(ctx context.Context, opts model.Relea
 	if q == "" {
 		page = " LIMIT " + bind(opts.Limit) + " OFFSET " + bind(opts.Offset)
 	}
-	workLabel := `CASE WHEN w.id IS NULL THEN '' ELSE ` + catalogTitleLabel(localeArg, "NULL") + ` END`
+	workLabel := `CASE WHEN w.id IS NULL THEN '' ELSE ` + catalog.TitleLabel(localeArg, "NULL") + ` END`
 
 	listSQL := `SELECT g.id,g.scope,g.scope_key,g.work_id,COALESCE(w.media_type,''),` + workLabel + `,
 COALESCE(w.imdb_id,''),COALESCE(w.tmdb_id,''),g.match_rule,g.match_key,g.confidence,
@@ -540,7 +536,7 @@ func (s *Store) ReleaseCorrespondenceDetail(ctx context.Context, groupID int64, 
 	}
 	defer postgres.Rollback(tx)
 
-	workLabel := `CASE WHEN w.id IS NULL THEN '' ELSE ` + catalogTitleLabel("$2", "NULL") + ` END`
+	workLabel := `CASE WHEN w.id IS NULL THEN '' ELSE ` + catalog.TitleLabel("$2", "NULL") + ` END`
 	err = tx.QueryRow(ctx, `SELECT g.id,g.scope,g.scope_key,g.work_id,COALESCE(w.media_type,''),`+workLabel+`,
 COALESCE(w.imdb_id,''),COALESCE(w.tmdb_id,''),g.match_rule,g.match_key,g.confidence,
 g.canonical_size,g.canonical_title,g.member_count,g.provider_count,g.enriched_count,

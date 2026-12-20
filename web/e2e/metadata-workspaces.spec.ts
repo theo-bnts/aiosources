@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test'
 import type { TestServer } from './server'
 import { expectBarColors } from './chart-colors'
 import { openDisclosure } from './disclosures'
-import { test, expect, statisticValue } from './fixtures'
+import { test, expect, statisticValue, saveSettings } from './fixtures'
 
 async function seedInformation(page: Page, server: TestServer) {
   const session = await (await page.request.get('/api/session')).json()
@@ -229,12 +229,10 @@ test('workspace saves preserve other provider settings and protect drafts betwee
   await page.getByLabel('Information update interval (minutes)', { exact: true }).fill('30')
   await page.getByLabel('Automatically update film & series information').uncheck()
   const videos = page.getByRole('form', { name: 'Videos configuration', exact: true })
-  await videos.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(videos.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(videos, '/api/aiosource/config')
   for (const name of ['Videos automatic updates', 'Videos request limits']) {
     const block = page.getByRole('form', { name, exact: true })
-    await block.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(block.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    await saveSettings(block, '/api/aiosource/config')
   }
   await page.goto('/metadata/books/settings')
   await expect(page.getByLabel('TMDB requests per second')).toHaveCount(0)
@@ -242,8 +240,7 @@ test('workspace saves preserve other provider settings and protect drafts betwee
   await openDisclosure(page, 'Automatic updates')
   await page.getByLabel('Book information update interval (minutes)', { exact: true }).fill('45')
   const books = page.getByRole('form', { name: 'Books automatic updates', exact: true })
-  await books.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(books.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(books, '/api/aiosource/config')
   await page.goto('/metadata/identification/settings')
   await openDisclosure(page, 'Automatic updates')
   await page.getByLabel('Identification interval (seconds)', { exact: true }).fill('120')
@@ -251,8 +248,7 @@ test('workspace saves preserve other provider settings and protect drafts betwee
     name: 'Identification automatic updates',
     exact: true,
   })
-  await identification.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(identification.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(identification, '/api/aiosource/config')
   const saved = (await (await page.request.get('/api/aiosource/controls')).json()).config
   expect(saved).toMatchObject({
     tmdb_requests_per_second: 20,

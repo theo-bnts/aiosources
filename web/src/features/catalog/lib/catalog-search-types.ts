@@ -1,5 +1,5 @@
-import type { DebridService } from '@/features/debrid/lib/providers'
-import type { VirusTotalEligibility } from '@/features/administration/lib/virustotal-types'
+import type { DebridService } from '@/lib/debrid-providers'
+import type { VirusTotalEligibility } from '@/lib/virustotal-types'
 export type CatalogTitle = {
   ranking?: { precision: number; relevance: number; year: number }
   id: number

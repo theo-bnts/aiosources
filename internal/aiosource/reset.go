@@ -25,11 +25,11 @@ func (s *Service) ResetState() ResetState {
 	return s.reset
 }
 
-func (s *Service) maintenanceActiveLocked() bool {
+func (s *serviceRuntime) maintenanceActiveLocked() bool {
 	return s.reset.Status == "running" || s.dbMaintenance
 }
 
-func (s *Service) beginBackgroundTick() (func(), bool) {
+func (s *serviceRuntime) beginBackgroundTick() (func(), bool) {
 	s.bgWork.RLock()
 	s.mu.Lock()
 	blocked := s.closed || s.dbMaintenance

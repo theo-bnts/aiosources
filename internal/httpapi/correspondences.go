@@ -8,6 +8,13 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
+func (s *server) registerCorrespondenceRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/aiosource/correspondences", s.auth.protect(s.aioCorrespondences))
+	mux.HandleFunc("GET /api/aiosource/correspondences/{id}", s.auth.protect(s.aioCorrespondenceDetail))
+	mux.HandleFunc("DELETE /api/aiosource/correspondences/{id}/members/{occurrence}", s.auth.protect(s.aioCorrespondenceUnlink))
+	mux.HandleFunc("POST /api/aiosource/correspondences/{id}/exclusions/{occurrence}/restore", s.auth.protect(s.aioCorrespondenceRestore))
+}
+
 func (s *server) aioCorrespondences(w http.ResponseWriter, r *http.Request) {
 	opts, ok := listOptions(w, r)
 	if !ok {

@@ -15,6 +15,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/diagnostics"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/runs"
 )
 
 // Native updates replace supplied attribute values but retain absent keys.
@@ -63,11 +64,11 @@ func (s *Store) SavePage(ctx context.Context, expected model.Run, page model.Pag
 		return model.Run{}, postgres.Wrap("begin page retention", err)
 	}
 	defer postgres.Rollback(tx)
-	run, err := scanRun(tx.QueryRow(ctx, "SELECT "+runColumns+" FROM aiosources.runs WHERE id=$1 FOR UPDATE", expected.ID))
+	run, err := runs.Scan(tx.QueryRow(ctx, "SELECT "+runs.Columns+" FROM aiosources.runs WHERE id=$1 FOR UPDATE", expected.ID))
 	if err != nil {
 		return model.Run{}, postgres.Wrap("read page checkpoint", err)
 	}
-	remote := remoteCatalog(run.Config)
+	remote := runs.IsRemoteCatalog(run.Config)
 	if run.Status != model.StatusRunning || run.Pages != expected.Pages || run.Records != expected.Records || run.Errors != expected.Errors || !bytes.Equal(run.Cursor, expected.Cursor) {
 		return model.Run{}, model.ErrConflict
 	}
@@ -175,10 +176,10 @@ SELECT $1,source_id FROM unnest($2::text[]) AS accepted(source_id) ON CONFLICT D
 		}
 	}
 
-	run, err = scanRun(tx.QueryRow(ctx, `UPDATE aiosources.runs SET pages=pages+$2,records=records+$3,errors=errors+$4,
+	run, err = runs.Scan(tx.QueryRow(ctx, `UPDATE aiosources.runs SET pages=pages+$2,records=records+$3,errors=errors+$4,
 cursor=$5,traversal_done=CASE WHEN $6 THEN $7 ELSE traversal_done END,distinct_records=$8,
 requests_without_new_ids=$9,progress_warning_sent=$10,pause_reason=$11,known_page_streak=$12,rejected_primary=rejected_primary OR $13
-WHERE id=$1 RETURNING `+runColumns, run.ID, pages, primaryCount, outcome.errorCount, cursor, page.Error == "", page.Done, run.DistinctRecords, run.RequestsWithoutNewIDs, run.ProgressWarningSent, run.PauseReason, run.KnownPageStreak, page.Error == "" && outcome.rejectedPrimary))
+WHERE id=$1 RETURNING `+runs.Columns, run.ID, pages, primaryCount, outcome.errorCount, cursor, page.Error == "", page.Done, run.DistinctRecords, run.RequestsWithoutNewIDs, run.ProgressWarningSent, run.PauseReason, run.KnownPageStreak, page.Error == "" && outcome.rejectedPrimary))
 	if err != nil {
 		return model.Run{}, postgres.Wrap("save collection checkpoint", err)
 	}
@@ -410,7 +411,7 @@ func applyPageStagingAndCoverage(ctx context.Context, tx pgx.Tx, run *model.Run,
 			return postgres.Wrap("reset collection staging", err)
 		}
 	}
-	if err := refreshCoverage(ctx, tx, run.ID, page.RefreshScopes, resetStaging); err != nil {
+	if err := runs.RefreshCoverage(ctx, tx, run.ID, page.RefreshScopes, resetStaging); err != nil {
 		return err
 	}
 	if len(page.RefreshScopes) > 0 {
@@ -461,7 +462,7 @@ SELECT count(*) FROM inserted`, run.ID, outcome.recordIDs).Scan(&added); err != 
 		}
 		run.DistinctRecords += added
 	}
-	if err := saveCoverage(ctx, tx, run.ID, outcome.latestCoverage); err != nil {
+	if err := runs.SaveCoverage(ctx, tx, run.ID, outcome.latestCoverage); err != nil {
 		return err
 	}
 	var outside []string
@@ -518,7 +519,7 @@ SELECT count(*) FROM inserted`, run.ID, recordIDs).Scan(&added); err != nil {
 	}
 	if progressResponse && run.RequestsWithoutNewIDs >= int64(policy.NoProgressRequests) {
 		if !run.ProgressWarningSent {
-			if err := lifecycleEvent(ctx, tx, run.ID, "no_progress", "Collection has reached its useful-progress threshold without a new source identity"); err != nil {
+			if err := runs.LifecycleEvent(ctx, tx, run.ID, "no_progress", "Collection has reached its useful-progress threshold without a new source identity"); err != nil {
 				return postgres.Wrap("record useful-progress warning", err)
 			}
 			run.ProgressWarningSent = true

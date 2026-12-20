@@ -15,7 +15,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
-func (s *server) registerPublicTorznab(mux *http.ServeMux) {
+func (s *server) registerPublicTorznabRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/public/torznab/install", func(w http.ResponseWriter, r *http.Request) {
 		release, ok := s.enterPublicSetup(w, r)
 		if !ok {

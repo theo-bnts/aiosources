@@ -1,12 +1,13 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
+import { useSecrets } from '@/lib/use-shared-queries'
 import { KeyIcon, ArrowClockwiseIcon, FloppyDiskIcon } from '@phosphor-icons/react'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { compareListNames } from '@/lib/list-view'
 import { newSecretReference } from '@/features/administration/lib/secret-reference'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { api, ApiError, queryClient } from '@/lib/api'
 import { fetchLatestSecret } from '@/features/administration/lib/secret-vault'
 import { useNotification } from '@/lib/notifications'
-import type { Items, SecretInfo } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -69,10 +70,7 @@ export function SecretPicker({
     null,
   )
   const notify = useNotification()
-  const secrets = useQuery({
-    queryKey: ['secrets'],
-    queryFn: ({ signal }) => api<Items<SecretInfo>>('/secrets', { signal }),
-  })
+  const secrets = useSecrets()
   const save = useMutation({
     gcTime: 0,
     mutationFn: async () => {
@@ -89,11 +87,11 @@ export function SecretPicker({
       setStored({ kind: replacing ? 'replaced' : 'created', reference })
       if (replacing) notify('Credential value replaced.')
       else onChange(reference)
-      await queryClient.invalidateQueries({ queryKey: ['secrets'] })
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.secrets })
     },
     onError: (error) => {
       if (error instanceof ApiError && error.status === 409)
-        void queryClient.invalidateQueries({ queryKey: ['secrets'] })
+        void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.secrets })
     },
   })
   function openEditor(next: SecretEditor) {

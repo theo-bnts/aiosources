@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { test, expect } from './fixtures'
+import { test, expect, saveSettings } from './fixtures'
 import { openDisclosure } from './disclosures'
 import type { Locator } from '@playwright/test'
 
@@ -36,15 +36,13 @@ test('source setting sections save independently and folding preserves both draf
   await delay.fill('3')
   await page.locator('summary', { hasText: /^Concurrency$/ }).click()
   await expect(imports).toBeHidden()
-  await retries.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(retries.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(retries, '/api/settings/runtime/source_retries', 200)
   expect((await (await page.request.get('/api/settings/collections')).json()).settings).toEqual(
     initial.settings,
   )
   await openDisclosure(page, 'Concurrency')
   await expect(imports.getByLabel('Simultaneous imports', { exact: true })).toHaveValue('7')
-  await imports.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(imports.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(imports, '/api/settings/collections', 200)
   expect(
     (await (await page.request.get('/api/settings/runtime/source_retries')).json()).values
       .initial_seconds,

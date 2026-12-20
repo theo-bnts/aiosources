@@ -1,4 +1,4 @@
-import type { CatalogCategoryID } from '@/features/catalog/lib/catalog-cards'
+import type { CatalogCategoryID } from '@/lib/catalog-cards'
 
 export type Tracker = { private: boolean; announce_secret: string }
 export type Config = {

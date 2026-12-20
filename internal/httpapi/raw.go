@@ -10,6 +10,14 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
+func (s *server) registerRawRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/raw", s.auth.protect(s.listRaw))
+	mux.HandleFunc("GET /api/raw/{id}", s.auth.protect(s.rawDetail))
+	mux.HandleFunc("GET /api/raw/{id}/download", s.auth.protect(s.rawDownload))
+	mux.HandleFunc("GET /api/pages/{id}/download", s.auth.protect(s.pageDownload))
+	mux.HandleFunc("GET /api/torrents", s.auth.protect(s.torrents))
+}
+
 func (s *server) listRaw(w http.ResponseWriter, r *http.Request) {
 	options, ok := listOptions(w, r)
 	if !ok {

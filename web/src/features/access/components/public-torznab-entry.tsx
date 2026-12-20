@@ -9,7 +9,7 @@ import {
   forgetPublicCredential,
   isCurrentPublicCredential,
   type PublicCredential,
-} from '@/features/access/lib/public-credentials'
+} from '@/features/connections/lib/public-credentials'
 import { parseHttpEndpoint } from '@/features/connections/lib/connection-options'
 import { visitorRoutes } from '@/app/navigation/routes'
 import {

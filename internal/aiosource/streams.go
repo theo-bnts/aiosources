@@ -13,11 +13,11 @@ import (
 	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
-func (s *Service) magnet(ctx context.Context, rec model.AIORecord, c model.AIOConfig) (string, []string, error) {
+func (s *playbackService) magnet(ctx context.Context, rec model.AIORecord, c model.AIOConfig) (string, []string, error) {
 	q := url.Values{"dn": {rec.Title}}
 	sources := []string{}
 	t := c.Trackers[rec.Provider]
-	announce, err := s.trackerAnnounce(ctx, t)
+	announce, err := s.access.trackerAnnounce(ctx, t)
 	if err != nil {
 		return "", nil, err
 	}
@@ -31,11 +31,11 @@ func (s *Service) magnet(ctx context.Context, rec model.AIORecord, c model.AIOCo
 	return "magnet:?xt=urn:btih:" + strings.ToLower(rec.Hash) + "&" + query, sources, nil
 }
 
-func (s *Service) Streams(ctx context.Context, base, token, mediaType, id string) (streams []stremio.Stream, streamErr error) {
+func (s *playbackService) Streams(ctx context.Context, base, token, mediaType, id string) (streams []stremio.Stream, streamErr error) {
 	return s.streams(ctx, base, token, mediaType, id, nil)
 }
 
-func (s *Service) streams(ctx context.Context, base, token, mediaType, id string, visitor *PublicInstallation) (streams []stremio.Stream, streamErr error) {
+func (s *playbackService) streams(ctx context.Context, base, token, mediaType, id string, visitor *PublicInstallation) (streams []stremio.Stream, streamErr error) {
 	if mediaType == "book" || mediaType == "game" || mediaType == "software" || mediaType == "music" {
 		return []stremio.Stream{}, model.ErrInvalid
 	}
@@ -103,7 +103,7 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 	if visitor != nil {
 		preferences = visitor.Preferences
 	} else {
-		preferences, err = s.PrivatePreferences(ctx, token)
+		preferences, err = s.access.PrivatePreferences(ctx, token)
 		if err != nil {
 			return nil, err
 		}
@@ -116,7 +116,7 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 	if err != nil {
 		return nil, err
 	}
-	announces, err := s.visitorAnnounces(ctx, c, visitor)
+	announces, err := s.access.visitorAnnounces(ctx, c, visitor)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +174,7 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 	names = s.sourceNames()
 	errorAudience := "admin"
 	if visitor != nil {
-		access, e := s.visitorAccess(ctx, visitor, "stremio")
+		access, e := s.access.visitorAccess(ctx, visitor, "stremio")
 		if e != nil {
 			return nil, e
 		}
@@ -185,7 +185,7 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 	}
 	var plan *availabilityPlan
 	if preferences.SkipCacheCheck || preferences.MaxResults > 0 || preferences.MaxCached > 0 || slices.ContainsFunc(preferences.Sorting, func(rule model.ResultSort) bool { return rule.Field == "cached" }) {
-		plan, err = s.planAvailability(ctx, c, hashes, filtered)
+		plan, err = s.cache.planAvailability(ctx, c, hashes, filtered)
 		if err != nil {
 			return nil, err
 		}
@@ -217,7 +217,7 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 		// unknown; playback resolves the chosen file through its own service.
 		availability = plan.states
 		for service, key := range plan.keys {
-			if code := s.serviceNotice(service, key); code != "" {
+			if code := s.cache.serviceNotice(service, key); code != "" {
 				serviceErrors[service] = code
 			}
 		}
@@ -231,11 +231,11 @@ func (s *Service) streams(ctx context.Context, base, token, mediaType, id string
 				allowNoFiles[rec.Hash] = true
 			}
 		}
-		availability, serviceErrors, err = s.limitedAvailabilityWithErrors(ctx, c, stremio.ResourceKey(r, rows), hashes, plan, preferences.MaxCached, r, allowNoFiles)
+		availability, serviceErrors, err = s.cache.limitedAvailabilityWithErrors(ctx, c, stremio.ResourceKey(r, rows), hashes, plan, preferences.MaxCached, r, allowNoFiles)
 	} else if filtered != nil {
-		availability, serviceErrors, err = s.publicAvailabilityWithErrors(ctx, c, stremio.ResourceKey(r, rows), hashes, filtered)
+		availability, serviceErrors, err = s.cache.publicAvailabilityWithErrors(ctx, c, stremio.ResourceKey(r, rows), hashes, filtered)
 	} else {
-		availability, serviceErrors, err = s.availabilityWithErrors(ctx, c, stremio.ResourceKey(r, rows), hashes, "playback")
+		availability, serviceErrors, err = s.cache.availabilityWithErrors(ctx, c, stremio.ResourceKey(r, rows), hashes, "playback")
 	}
 	if err != nil {
 		return nil, err

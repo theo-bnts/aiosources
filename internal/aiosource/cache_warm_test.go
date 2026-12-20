@@ -76,7 +76,7 @@ func TestCanceledCacheFollowUpCancelsItsPredecessorBeforeCompleting(t *testing.T
 	hashes := []string{strings.Repeat("a", 40)}
 	identity := "torbox:" + fingerprint("synthetic-key") + ":movie:example:" + fingerprint(strings.Join(hashes, ","))
 	previous := &flight{warm: true, done: make(chan struct{}), cancel: cancelPrevious}
-	s := &Service{ctx: life, flights: map[string]*flight{identity: previous}}
+	s := &debridCache{serviceRuntime: &serviceRuntime{ctx: life}, flights: map[string]*flight{identity: previous}}
 	next, err := s.cacheFlightTriggered("torbox", "synthetic-key", "movie:example", hashes, model.AIOConfig{}, "playback", false)
 	if err != nil {
 		t.Fatal(err)

@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useState } from 'react'
 import { InfoTip } from '@/components/ui/info-tip'
 import { useQuery } from '@tanstack/react-query'
@@ -21,7 +22,7 @@ export function HealthPage() {
   const date = useDate()
   const [activeDiskPart, setActiveDiskPart] = useState<string | null>(null)
   const query = useQuery({
-    queryKey: ['system-health'],
+    queryKey: QUERY_KEYS.systemHealth,
     gcTime: 0,
     queryFn: ({ signal }) => api<SystemHealth>('/system-health', { signal }),
     refetchInterval: AUTO_REFRESH_INTERVAL,

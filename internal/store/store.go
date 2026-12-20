@@ -19,9 +19,15 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/auditlog"
 	"github.com/theo-bnts/aiosources/internal/store/internal/availability"
+	"github.com/theo-bnts/aiosources/internal/store/internal/catalog"
+	"github.com/theo-bnts/aiosources/internal/store/internal/metadata"
 	"github.com/theo-bnts/aiosources/internal/store/internal/operations"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/retention"
+	"github.com/theo-bnts/aiosources/internal/store/internal/runs"
 	"github.com/theo-bnts/aiosources/internal/store/internal/settings"
+	"github.com/theo-bnts/aiosources/internal/store/internal/sharing"
+	"github.com/theo-bnts/aiosources/internal/store/internal/statistics"
 )
 
 // DatabaseError preserves the public error type for callers of the store.
@@ -32,13 +38,19 @@ type DatabaseError = postgres.DatabaseError
 type Store struct {
 	*auditlog.Log
 	*availability.Cache
+	*catalog.Reader
+	*metadata.Importer
 	*operations.Journal
+	*retention.Cleanup
+	*runs.Queue
 	*settings.Connections
+	*settings.Runtime
+	*sharing.Grants
+	*statistics.Reports
 
-	runtime             runtimeSettingsCache
-	aioConfigCache      postgres.Snapshot[model.AIOConfig]
-	publicCache         postgres.Snapshot[model.PublicAccess]
-	retentionCache      postgres.Snapshot[model.StorageRetentionSettings]
+	aioConfigCache postgres.Snapshot[model.AIOConfig]
+	publicCache    postgres.Snapshot[model.PublicAccess]
+
 	pool                *pgxpool.Pool
 	backgroundPool      *pgxpool.Pool
 	collectionPool      *pgxpool.Pool
@@ -162,15 +174,29 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 		return nil, postgres.Wrap("open collection sessions", err)
 	}
 	background, cancel := context.WithCancel(context.Background())
+	runtime := settings.NewRuntime(pool, time.Second)
 	return &Store{
 		Log:         auditlog.New(pool),
 		Cache:       availability.New(pool, backgroundPool),
+		Reader:      catalog.New(pool),
+		Importer:    metadata.New(pool, backgroundPool, runtime),
 		Journal:     operations.New(pool, backgroundPool),
+		Cleanup:     retention.New(pool, backgroundPool, runtime),
+		Queue:       runs.New(pool),
 		Connections: settings.New(pool),
-		pool:        pool, backgroundPool: backgroundPool, collectionPool: collectionPool,
-		connEnv: buildPostgresEnv(databaseURL, config.ConnConfig), databaseName: config.ConnConfig.Database,
-		leases: make(map[string]*runLease), claimSlots: make(chan struct{}, model.MaxCollectionWorkers),
-		background: background, cancel: cancel,
+		Runtime:     runtime,
+		Grants:      sharing.New(pool),
+		Reports:     statistics.New(pool),
+
+		pool:           pool,
+		backgroundPool: backgroundPool,
+		collectionPool: collectionPool,
+		connEnv:        buildPostgresEnv(databaseURL, config.ConnConfig),
+		databaseName:   config.ConnConfig.Database,
+		leases:         make(map[string]*runLease),
+		claimSlots:     make(chan struct{}, model.MaxCollectionWorkers),
+		background:     background,
+		cancel:         cancel,
 	}, nil
 }
 
@@ -267,11 +293,11 @@ func (s *Store) ResetPools() {
 }
 
 func (s *Store) invalidateConfigCaches() {
-	s.invalidateRuntimeSettings()
+	s.InvalidateRuntimeSettings()
 	s.aioConfigCache.Invalidate()
 	s.publicCache.Invalidate()
 	s.Connections.Invalidate()
-	s.retentionCache.Invalidate()
+	s.InvalidateRetention()
 }
 
 func (s *Store) Close() {

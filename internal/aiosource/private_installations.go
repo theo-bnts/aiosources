@@ -20,7 +20,7 @@ func PrivateConnectionKey(value string) (id, key string, err error) {
 	}
 	return parts[1], parts[2], nil
 }
-func (s *Service) privateConnection(ctx context.Context, token string) (model.Share, error) {
+func (s *installations) privateConnection(ctx context.Context, token string) (model.Share, error) {
 	id, key, err := PrivateConnectionKey(token)
 	if err != nil {
 		return model.Share{}, outbound.ErrAuth
@@ -31,7 +31,7 @@ func (s *Service) privateConnection(ctx context.Context, token string) (model.Sh
 	}
 	return connection, err
 }
-func (s *Service) PrivatePreferences(ctx context.Context, token string) (model.StreamPreferences, error) {
+func (s *installations) PrivatePreferences(ctx context.Context, token string) (model.StreamPreferences, error) {
 	c, err := s.privateConnection(ctx, token)
 	if err != nil {
 		return model.StreamPreferences{}, err
@@ -47,7 +47,7 @@ func connectionPreferences(connection model.Share) model.StreamPreferences {
 	return preferences
 }
 
-func (s *Service) PrivateManifest(ctx context.Context, token string) (map[string]any, error) {
+func (s *installations) PrivateManifest(ctx context.Context, token string) (map[string]any, error) {
 	c, err := s.privateConnection(ctx, token)
 	if err != nil {
 		return nil, err

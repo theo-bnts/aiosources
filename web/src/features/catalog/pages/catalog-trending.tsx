@@ -14,9 +14,10 @@ import {
   type CatalogTrendingItem,
   type TrendingPeriod,
 } from '@/features/catalog/lib/catalog-trending'
-import { useListViewState, useViewSearchParams } from '@/app/navigation/detail-navigation'
+import { useListViewState } from '@/app/navigation/detail-navigation'
+import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { browserLanguage } from '@/lib/language-preferences'
-import { catalogSearchPath, usePublicSearch } from '@/features/access/lib/public-search'
+import { catalogSearchPath, usePublicSearch } from '@/features/catalog/lib/public-search'
 import { useCatalogTrending } from '@/features/catalog/lib/use-catalog-trending'
 import { cn } from '@/lib/utils'
 import { CatalogPosterRail } from '@/features/catalog/components/catalog-poster-rail'

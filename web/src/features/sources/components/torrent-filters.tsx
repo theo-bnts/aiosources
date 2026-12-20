@@ -1,12 +1,10 @@
+import { useProviders } from '@/lib/use-shared-queries'
 import { MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { Disclosure } from '@/components/ui/disclosure'
 import { QuerySorting } from '@/components/result-controls'
 import { DateTimeInput, useDateTimeZoneLabel } from '@/components/date-time-input'
 import { dateTimeToISO } from '@/lib/format'
 import { useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { api } from '@/lib/api'
-import type { Items, ProviderSummary } from '@/lib/types'
 import {
   torrentFilterKeys,
   torrentSorting,
@@ -15,7 +13,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { SourceMultiSelect } from '@/features/sources/components/source-multi-select'
+import { SourceMultiSelect } from '@/components/source-multi-select'
 import { ClearFiltersButton, ErrorNotice } from '@/components/common'
 
 const rangeFields = [
@@ -31,10 +29,7 @@ export function TorrentSearchForm({
   onApply: (filters: TorrentFilters) => void
 }) {
   const dateZone = useDateTimeZoneLabel()
-  const providers = useQuery({
-    queryKey: ['providers'],
-    queryFn: ({ signal }) => api<Items<ProviderSummary>>('/providers', { signal }),
-  })
+  const providers = useProviders()
   const [sort, setSort] = useState<string>(filters.sort || 'recent')
   const [error, setError] = useState<Error | null>(null)
   const [invalidFields, setInvalidFields] = useState<string[]>([])

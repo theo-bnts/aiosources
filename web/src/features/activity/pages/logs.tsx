@@ -1,3 +1,5 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
+import { useProviders } from '@/lib/use-shared-queries'
 import { InfoIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { DateTimeInput, useDateTimeZoneLabel } from '@/components/date-time-input'
 import { FilterSelect } from '@/components/filter-select'
@@ -5,7 +7,7 @@ import { selectionValues } from '@/lib/filter-values'
 import { ResultCount } from '@/components/common'
 import { useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useViewSearchParams } from '@/app/navigation/detail-navigation'
+import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { cn } from '@/lib/utils'
 
 import { api, params } from '@/lib/api'
@@ -14,7 +16,7 @@ import {
   activityServices,
   type LogEntry,
 } from '@/features/activity/lib/activity-types'
-import type { Items, Page, ProviderSummary } from '@/lib/types'
+import type { Page } from '@/lib/types'
 import { messageText, dateTimeToISO, useDate } from '@/lib/format'
 import { useURLPagination } from '@/lib/pagination'
 import { resetListView } from '@/lib/list-view'
@@ -66,14 +68,11 @@ export function LogsPage() {
   const filterKey = params({ level, provider, service, scope, run, q, from, to })
   const query = params({ level, provider, service, scope, run, q, from, to, limit, offset })
   const logs = useQuery({
-    queryKey: ['logs', query],
+    queryKey: [...QUERY_KEYS.logs, query],
     queryFn: ({ signal }) => api<Page<LogEntry>>(`/logs?${query}`, { signal }),
     placeholderData: keepPreviousData,
   })
-  const providers = useQuery({
-    queryKey: ['providers'],
-    queryFn: ({ signal }) => api<Items<ProviderSummary>>('/providers', { signal }),
-  })
+  const providers = useProviders()
   return (
     <div className="page">
       <form

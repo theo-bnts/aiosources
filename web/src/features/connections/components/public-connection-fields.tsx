@@ -1,6 +1,7 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useQuery } from '@tanstack/react-query'
 import { api, LIVE_REFRESH_INTERVAL } from '@/lib/api'
-import type { PublicInfo } from '@/features/access/lib/public-types'
+import type { PublicInfo } from '@/features/connections/lib/public-types'
 
 export { useSessionExpired } from '@/lib/session-events'
 export { useRequestController } from '@/lib/use-request-controller'
@@ -12,11 +13,11 @@ export {
   resolveVisitorSection,
   type PublicInfo,
   type VisitorSection,
-} from '@/features/access/lib/public-types'
+} from '@/features/connections/lib/public-types'
 
 export function useVisitorConfig(trusted = false, enabled = true) {
   return useQuery({
-    queryKey: trusted ? ['trusted-config'] : ['public-config'],
+    queryKey: trusted ? QUERY_KEYS.trustedConfig : QUERY_KEYS.publicConfig,
     queryFn: ({ signal }) =>
       api<PublicInfo>(trusted ? '/trusted/config' : '/public/config', {
         signal,

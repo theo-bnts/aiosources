@@ -1,22 +1,5 @@
-export type TrustedPermissions = {
-  trending_enabled: boolean
-  search_enabled: boolean
-  seeders_enabled: boolean
-  stremio_enabled: boolean
-  torznab_enabled: boolean
-  catalog_enabled: boolean
-  alerts_enabled: boolean
-  use_instance_debrid: boolean
-  use_instance_announces: boolean
-}
-export type TrustedUser = TrustedPermissions & {
-  id: string
-  email: string
-  enabled: boolean
-  revision: number
-  created_at: string
-  updated_at: string
-}
+import type { TrustedPermissions } from '@/lib/types'
+
 export const trustedPermissionControls = [
   ['trending_enabled', 'Allow Trending', undefined],
   ['search_enabled', 'Allow Search', undefined],

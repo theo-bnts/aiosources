@@ -28,7 +28,7 @@ import {
   resolveCatalogCardRatio,
   type CatalogCardFrame,
   type CatalogCategoryID,
-} from '@/features/catalog/lib/catalog-cards'
+} from '@/lib/catalog-cards'
 import { cn } from '@/lib/utils'
 import { isAllowedCoverURL } from '@/features/catalog/components/catalog-cover'
 import { Button } from '@/components/ui/button'

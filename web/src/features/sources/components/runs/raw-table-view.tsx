@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { ArrowRightIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -6,7 +7,8 @@ import { cn } from '@/lib/utils'
 import { api, params } from '@/lib/api'
 import { chartColors } from '@/lib/charts'
 import { ChartTooltip, LegendDot, SegmentedBar, TooltipMetric } from '@/components/charts'
-import { useListViewState, useViewSearchParams } from '@/app/navigation/detail-navigation'
+import { useListViewState } from '@/app/navigation/detail-navigation'
+import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { messageText, number, percentage, useDate } from '@/lib/format'
 import { resetListView } from '@/lib/list-view'
 import { identificationResultsPath } from '@/app/navigation/metadata-navigation'
@@ -143,7 +145,7 @@ export function RawTableView({ runId, compact = false }: { runId: string; compac
   const { limit, offset } = pagination
   const run = runId
   const records = useQuery({
-    queryKey: ['raw', { run, q, status: processing, offset, limit }],
+    queryKey: [...QUERY_KEYS.raw, { run, q, status: processing, offset, limit }],
     queryFn: ({ signal }) =>
       api<Page<RawRecord> & { counts: Record<string, number> }>(
         `/raw?${params({ run, q, status: processing, limit, offset })}`,

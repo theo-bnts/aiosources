@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { usePublicSearch } from '@/features/access/lib/public-search'
+import { usePublicSearch } from '@/features/catalog/lib/public-search'
 import { routes, visitorRoutes } from '@/app/navigation/routes'
 import { number } from '@/lib/format'
 import { hasVisitorPersonalDebrid } from '@/features/connections/components/public-connection-fields'

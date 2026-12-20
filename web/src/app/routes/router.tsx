@@ -8,7 +8,7 @@ import {
   Link,
   Outlet,
 } from 'react-router-dom'
-import { UnsavedChangesProvider } from '@/components/unsaved-changes-provider'
+import { UnsavedChangesProvider } from '@/app/unsaved-changes-provider'
 import { SessionGate } from '@/app/session-gate'
 import { AppShell } from '@/app/shell/app-shell'
 import { Empty } from '@/components/common'

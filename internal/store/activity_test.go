@@ -9,6 +9,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/runs"
 	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
@@ -40,7 +41,7 @@ func TestActivityAtomicLogsAndFiltering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lifecycleEvent(ctx, tx, run.ID, "succeeded", "never-publish"); err != nil {
+	if err := runs.LifecycleEvent(ctx, tx, run.ID, "succeeded", "never-publish"); err != nil {
 		t.Fatal(err)
 	}
 	var count int

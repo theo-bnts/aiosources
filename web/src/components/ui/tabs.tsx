@@ -6,7 +6,7 @@ import {
   canScrollElementInDirection,
   pickAdjacentTabIndex,
   resolveSwipeDirection,
-} from '@/app/navigation/tab-swipe'
+} from '@/lib/tab-swipe'
 import { useMediaQuery } from '@/lib/use-media-query'
 import { Tabs as TabsPrimitive } from 'radix-ui'
 

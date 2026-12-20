@@ -569,7 +569,9 @@ func TestTMDBChangeRereadsQueueNewIDsAndRefreshOnceAtClosure(t *testing.T) {
 	first, second, third := day.Add(time.Hour), day.Add(2*time.Hour), day.Add(3*time.Hour)
 	replay(day, first, "101")
 	revision.Store(1)
-	s = &Service{DB: s.DB, TMDBBase: server.URL, MetadataHTTP: server.Client()}
+	restarted := newService()
+	restarted.DB, restarted.TMDBBase, restarted.MetadataHTTP = s.DB, server.URL, server.Client()
+	s = restarted
 	replay(first, second, "102")
 	replay(second, third)
 	state, err := s.DB.AIOAutomationStatus(ctx)

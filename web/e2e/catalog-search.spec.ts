@@ -1,7 +1,7 @@
 import { openDisclosure } from './disclosures'
 import type { Page } from '@playwright/test'
 import pg from 'pg'
-import { test, expect, selectMultiple, createStremioAccess } from './fixtures'
+import { test, expect, selectMultiple, createStremioAccess, saveSettings } from './fixtures'
 import type { TestServer } from './server'
 
 async function seedCatalog(page: Page, server: TestServer, debrid = false) {
@@ -1481,9 +1481,8 @@ test('automatic seeder checks stay off across searches unless sorting is confirm
   await expect(toggle).toBeHidden()
   await openDisclosure(page, 'Availability checks')
   await expect(toggle).not.toBeChecked()
-  const save = page.getByRole('button', { name: 'Save', exact: true })
-  await save.click()
-  await expect(save).toBeDisabled()
+
+  await saveSettings(page, '/api/aiosource/config')
   await expect
     .poll(
       async () =>

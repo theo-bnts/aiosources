@@ -10,7 +10,7 @@ import (
 
 // Public checks belong to the visitor's request. Only provider-wide evidence
 // may be saved; credentials, account inventory and cleanup jobs stay ephemeral.
-func (s *Service) checkPublicAD(ctx context.Context, key string, hashes []string) ([]model.AIOAvailability, error) {
+func (s *debridCache) checkPublicAD(ctx context.Context, key string, hashes []string) ([]model.AIOAvailability, error) {
 	if err := debrid.ValidCheckHashes(hashes); err != nil {
 		return nil, err
 	}
@@ -33,7 +33,7 @@ func (s *Service) checkPublicAD(ctx context.Context, key string, hashes []string
 	return items, nil
 }
 
-func (s *Service) publicADObservation(ctx context.Context, key, hash string) (result model.AIOAvailability, checkErr error) {
+func (s *debridCache) publicADObservation(ctx context.Context, key, hash string) (result model.AIOAvailability, checkErr error) {
 	inventory, err := s.Providers.ADInventory(ctx, key)
 	if err != nil {
 		return result, err

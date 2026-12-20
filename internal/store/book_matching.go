@@ -9,6 +9,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/books"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/metadata"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
@@ -135,13 +136,13 @@ func searchBookCandidates(ctx context.Context, tx pgx.Tx, f model.AIOCandidateFi
 	if err != nil || len(ids) == 0 {
 		return []model.AIOWork{}, overflow, err
 	}
-	rows, err := tx.Query(ctx, `SELECT `+aioWorkColumns+` FROM aiosources.aio_works w WHERE w.id=ANY($1::bigint[]) ORDER BY w.id`, ids)
+	rows, err := tx.Query(ctx, `SELECT `+metadata.WorkColumns+` FROM aiosources.aio_works w WHERE w.id=ANY($1::bigint[]) ORDER BY w.id`, ids)
 	if err != nil {
 		return nil, false, postgres.Wrap("find book candidates", err)
 	}
 	out := []model.AIOWork{}
 	for rows.Next() {
-		w, e := scanAIOWork(rows)
+		w, e := metadata.ScanWork(rows)
 		if e != nil {
 			rows.Close()
 			return nil, false, e

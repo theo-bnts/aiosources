@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { DownloadSimpleIcon, UploadSimpleIcon, XIcon } from '@phosphor-icons/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
@@ -111,7 +112,7 @@ export function DatabaseBackupPanel() {
     total: number
   } | null>(null)
 
-  const queryKey = ['database-backup'] as const
+  const queryKey = QUERY_KEYS.databaseBackup
   const query = useQuery({
     queryKey,
     enabled: open,

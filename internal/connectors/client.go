@@ -17,10 +17,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/outbound"
 	"golang.org/x/net/http/httpguts"
 	"golang.org/x/net/publicsuffix"
+
+	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 const (
@@ -767,7 +768,7 @@ func (c *Client) transientRetryDelay(header http.Header, now time.Time, attempt 
 }
 
 func sourceRetryDelay(policy model.SourceRetryPolicy, header http.Header, now time.Time, attempt int) time.Duration {
-	if delay, valid := retryDelay(header.Get("Retry-After"), now); valid {
+	if delay, valid := outbound.RetryAfter(header.Get("Retry-After"), now); valid {
 		return delay
 	}
 	return model.RetryBackoff(attempt-1, time.Duration(policy.InitialSeconds)*time.Second, time.Duration(policy.MaximumSeconds)*time.Second)
@@ -916,7 +917,7 @@ func (c *Client) observe(key string, header http.Header, status int) bool {
 	if quota.exhausted && !reset.IsZero() {
 		quota.until = reset
 	}
-	delay, retryValid := retryDelay(header.Get("Retry-After"), now)
+	delay, retryValid := outbound.RetryAfter(header.Get("Retry-After"), now)
 	if retryValid && now.Add(delay).After(quota.until) {
 		quota.until = now.Add(delay)
 	}
@@ -936,23 +937,7 @@ func headerInteger(header http.Header, names ...string) (int64, bool) {
 	}
 	return 0, false
 }
-func retryDelay(value string, now time.Time) (time.Duration, bool) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return 0, false
-	}
-	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil {
-		if seconds < 0 || seconds > int64((1<<63-1)/time.Second) {
-			return 0, false
-		}
-		return time.Duration(seconds) * time.Second, true
-	}
-	when, err := http.ParseTime(value)
-	if err != nil {
-		return 0, false
-	}
-	return max(0, when.Sub(now)), true
-}
+
 func safeHTTPError(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()

@@ -7,13 +7,19 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
+func (s *server) registerSecretRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/secrets", s.auth.protect(s.listSecrets))
+	mux.HandleFunc("PUT /api/secrets/{name}", s.auth.protect(s.putSecret))
+	mux.HandleFunc("DELETE /api/secrets/{name}", s.auth.protect(s.deleteSecret))
+}
+
 func (s *server) listSecrets(w http.ResponseWriter, r *http.Request) {
 	items, err := s.options.Vault.List(r.Context())
 	if err != nil {
 		respondError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeItems(w, items)
 }
 
 func (s *server) putSecret(w http.ResponseWriter, r *http.Request) {

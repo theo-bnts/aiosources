@@ -8,7 +8,10 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/metadata"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/settings"
+	"github.com/theo-bnts/aiosources/internal/store/internal/sharing"
 )
 
 func stageCatalogEntities(ctx context.Context, tx pgx.Tx, run model.Run, supplement model.CatalogSupplement, reset bool) error {
@@ -50,7 +53,7 @@ ELSE (EXCLUDED.data->>'checked_at')::timestamptz>=(aiosources.run_catalog_entiti
 }
 
 func publishCatalogEntities(ctx context.Context, tx pgx.Tx, run model.Run, state model.CatalogCursor) error {
-	if err := publishCatalogTorrentDetails(ctx, tx, run); err != nil {
+	if err := sharing.PublishCatalogTorrentDetails(ctx, tx, run); err != nil {
 		return err
 	}
 	var metadataCount, cacheCount int64
@@ -102,7 +105,7 @@ OR EXISTS(SELECT 1 FROM aiosources.aio_works WHERE media_type=$1 AND tmdb_id=$2 
 				inputs = append(inputs, AIOMetadataPublication{Work: m.Work(), Normalized: normalized})
 				accepted = append(accepted, m)
 			}
-			if err = saveAIOMetadataBatch(ctx, tx, inputs, run.ProviderID); err != nil {
+			if err = metadata.SaveBatch(ctx, tx, inputs, run.ProviderID); err != nil {
 				return err
 			}
 			for _, m := range accepted {
@@ -114,7 +117,7 @@ OR EXISTS(SELECT 1 FROM aiosources.aio_works WHERE media_type=$1 AND tmdb_id=$2 
 		}
 	}
 	if run.Config.CatalogEntities.Availability {
-		config, err := readAIOConfig(ctx, tx)
+		config, err := settings.ReadAIOConfig(ctx, tx)
 		if err != nil {
 			return err
 		}

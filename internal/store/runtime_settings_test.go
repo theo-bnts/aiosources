@@ -220,19 +220,7 @@ func TestRuntimePolicyWaitingReadsRespectTheirOwnCancellation(t *testing.T) {
 	}
 	result := make(chan error, 1)
 	go func() { _, err := db.RuntimeValue(ctx, "debrid", "cache_jobs"); result <- err }()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		db.runtime.mu.Lock()
-		started := db.runtime.loading != nil
-		db.runtime.mu.Unlock()
-		if started {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("policy read did not start")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	waitForBlockedTransaction(t, ctx, db, int32(tx.Conn().PgConn().PID()))
 	short, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
 	defer cancel()
 	if _, err := db.RuntimeValue(short, "debrid", "cache_jobs"); !errors.Is(err, context.DeadlineExceeded) {

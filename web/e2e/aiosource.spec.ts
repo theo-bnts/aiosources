@@ -1,5 +1,5 @@
 import { openDisclosure } from './disclosures'
-import { test, expect, createStremioAccess } from './fixtures'
+import { test, expect, createStremioAccess, saveSettings } from './fixtures'
 import pg from 'pg'
 import type { Page } from '@playwright/test'
 
@@ -36,11 +36,9 @@ test('metadata configuration persists and missing information explains disabled 
   await page.getByLabel('TMDB requests per second', { exact: true }).fill('20')
   await openDisclosure(page, 'Automatic updates')
   await page.getByLabel('Information update interval (minutes)', { exact: true }).fill('30')
-  await configuration.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(configuration.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(configuration, '/api/aiosource/config')
   const requests = page.getByRole('form', { name: 'Videos request limits', exact: true })
-  await requests.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(requests.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(requests, '/api/aiosource/config')
   await page.reload()
   await expect(
     page.getByLabel('Information update interval (minutes)', { exact: true }),
@@ -57,8 +55,7 @@ test('metadata configuration persists and missing information explains disabled 
     name: 'Identification automatic updates',
     exact: true,
   })
-  await identification.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(identification.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(identification, '/api/aiosource/config')
   await page.reload()
   await expect(page.getByLabel('Identification interval (seconds)', { exact: true })).toHaveValue(
     '90',
@@ -73,8 +70,7 @@ test('metadata configuration persists and missing information explains disabled 
   ).toBe(true)
   await openDisclosure(page, 'Automatic updates')
   await page.getByLabel('Identification interval (seconds)', { exact: true }).fill('5')
-  await identification.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(identification.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(identification, '/api/aiosource/config')
   expect(
     (await (await page.request.get('/api/aiosource/controls')).json()).config.match_seconds,
   ).toBe(5)
@@ -145,8 +141,7 @@ test('metadata automation persists schedules, retry dates and manual choices wit
     await page
       .getByLabel('Automatically update film & series information', { exact: true })
       .uncheck()
-    await form.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    await saveSettings(form, '/api/aiosource/config')
     expect((await (await page.request.get('/api/aiosource')).json()).automation.updates).toBe(
       'disabled',
     )
@@ -155,8 +150,7 @@ test('metadata automation persists schedules, retry dates and manual choices wit
       page.getByLabel('Automatically update film & series information', { exact: true }),
     ).not.toBeChecked()
     await page.getByLabel('Automatically update film & series information', { exact: true }).check()
-    await form.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    await saveSettings(form, '/api/aiosource/config')
     await db.query(
       "UPDATE aiosources.aio_state SET sync_retry_at=now()+INTERVAL '5 minutes',sync_failures=2,sync_error='Information update failed. Committed progress is preserved.'",
     )
@@ -282,8 +276,7 @@ test('debrid settings validate, persist and expose no default trackers', async (
   const configuration = page.getByRole('form', { name: 'Cache availability', exact: true })
   await openDisclosure(page, 'Cache availability')
   await page.getByLabel('Cache validity (minutes)', { exact: true }).fill('1440')
-  await configuration.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(configuration.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(configuration, '/api/aiosource/config')
   await page.reload()
   await expect(page.getByLabel('Cache validity (minutes)', { exact: true })).toHaveValue('1440')
   await expect(page.getByLabel('Stream response timeout (seconds)', { exact: true })).toHaveCount(0)
@@ -362,8 +355,7 @@ test('private playback saves independently and fields have space below their lab
   await expect(page.getByLabel('Cache validity (minutes)', { exact: true })).toHaveValue('0')
   await selector.selectOption('private_announce_url')
   await expect(configuration.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
-  await playback.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(playback.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(playback, '/api/aiosource/config')
   await expect(page.getByLabel('Cache validity (minutes)', { exact: true })).toHaveValue('0')
   expect((await (await page.request.get('/api/aiosource')).json()).config.cache_minutes).toBe(
     stored.config.cache_minutes,
@@ -372,8 +364,7 @@ test('private playback saves independently and fields have space below their lab
   await openDisclosure(page, 'Cache availability')
   await page.getByLabel('Cache validity (minutes)', { exact: true }).fill('1500')
   await source.getByRole('switch', { name: 'Private source' }).uncheck()
-  await configuration.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(configuration.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(configuration, '/api/aiosource/config')
   await expect(source.getByRole('switch', { name: 'Private source' })).not.toBeChecked()
   await expect(playback.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
   const independent = await (await page.request.get('/api/aiosource')).json()
@@ -384,15 +375,13 @@ test('private playback saves independently and fields have space below their lab
   await expect(page.getByLabel('Cache validity (minutes)', { exact: true })).toHaveValue('1500')
   // The playback draft can save again against the refreshed revision.
   await source.getByRole('switch', { name: 'Private source' }).uncheck()
-  await playback.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(playback.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(playback, '/api/aiosource/config')
   expect(
     (await (await page.request.get('/api/aiosource')).json()).config.trackers['private-playback']
       .private,
   ).toBe(false)
   await source.getByRole('switch', { name: 'Private source' }).check()
-  await playback.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(playback.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(playback, '/api/aiosource/config')
   await page.reload()
   await expect(selector).toHaveValue('private_announce_url')
   await expect(page.getByLabel('Announce URL (without passkey)', { exact: true })).toHaveCount(0)

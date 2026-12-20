@@ -9,7 +9,9 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/catalog"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/sharing"
 )
 
 var detailedCatalogEntities = model.CatalogEntities{Identifiers: true, Languages: true, Technical: true, Files: true}
@@ -24,16 +26,16 @@ func TestCatalogDetailsKeepIdentifierConflictSemantics(t *testing.T) {
 		`{"season":[["1"]],"episode":["1","2"]}`,
 	} {
 		t.Run(raw, func(t *testing.T) {
-			fields, err := decodeCatalogFields([]byte(raw))
+			fields, err := sharing.DecodeCatalogFields([]byte(raw))
 			if err != nil {
 				t.Fatal(err)
 			}
 			projected, _ := json.Marshal(model.ProjectCatalogDetails(fields, detailedCatalogEntities))
-			native, err := scanAIORecord(aioFakeRow{raw})
+			native, err := catalog.ScanRecord(aioFakeRow{raw})
 			if err != nil {
 				t.Fatal(err)
 			}
-			remote, err := scanAIORecord(aioFakeRow{string(projected)})
+			remote, err := catalog.ScanRecord(aioFakeRow{string(projected)})
 			if err != nil || !reflect.DeepEqual(native, remote) {
 				t.Fatalf("sharing changed source evidence/confidence: native=%+v remote=%+v %v", native, remote, err)
 			}
@@ -264,11 +266,11 @@ func TestCatalogDetailsKeepAcknowledgementWhenOtherDataChoicesChange(t *testing.
 	if err = db.pool.QueryRow(ctx, `SELECT signing_key FROM aiosources.catalog_identity WHERE singleton`).Scan(&key); err != nil {
 		t.Fatal(err)
 	}
-	checkpoint, err := parseCatalogToken(key, first[len(first)-1].Checkpoint)
+	checkpoint, err := sharing.ParseToken(key, first[len(first)-1].Checkpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
-	continuation, err := parseCatalogToken(key, delta[0].NextCursor)
+	continuation, err := sharing.ParseToken(key, delta[0].NextCursor)
 	if err != nil || checkpoint.AuxHigh == 0 || continuation.DetailsLow != checkpoint.AuxHigh {
 		t.Fatal("metadata/cache choices reset the previously acknowledged torrent-fact boundary", err)
 	}

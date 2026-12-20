@@ -15,7 +15,7 @@ type metadataProgress struct {
 	firstDeferred                error
 }
 
-func (s *Service) nextMetadataJobs(ctx context.Context, recovering bool) ([]store.AIOJob, error) {
+func (s *videoSync) nextMetadataJobs(ctx context.Context, recovering bool) ([]store.AIOJob, error) {
 	if recovering {
 		if err := s.DB.QueueAIOMetadataRecovery(ctx); err != nil {
 			return nil, metadataStorageError(err)
@@ -27,7 +27,7 @@ func (s *Service) nextMetadataJobs(ctx context.Context, recovering bool) ([]stor
 
 // HTTP requests overlap, while one publisher commits small batches. Neither
 // in-flight requests nor results can grow with the size of the catalog.
-func (s *Service) processMetadataJobs(ctx context.Context, key string, jobs []store.AIOJob, history *operationHistory, progress *metadataProgress, autoMatch bool) error {
+func (s *videoSync) processMetadataJobs(ctx context.Context, key string, jobs []store.AIOJob, history *operationHistory, progress *metadataProgress, autoMatch bool) error {
 	policy, err := s.DB.RuntimeValues(ctx, "metadata")
 	if err != nil {
 		return metadataStorageError(err)
@@ -156,7 +156,7 @@ func (s *Service) processMetadataJobs(ctx context.Context, key string, jobs []st
 	return nil
 }
 
-func (s *Service) queueAutomaticMatching(ctx context.Context) {
+func (s *serviceRuntime) queueAutomaticMatching(ctx context.Context) {
 	_, running, _ := s.State()
 	if running || ctx.Err() != nil {
 		return

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/buildinfo"
@@ -18,6 +19,15 @@ import (
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/release"
 )
+
+type gameSync struct {
+	*serviceRuntime
+	GameHTTP               *http.Client
+	IGDBBase, IGDBTokenURL string
+	gameRate               metadataRequestLimiter
+	gameTokenMu            sync.Mutex
+	gameToken              igdbToken
+}
 
 type igdbToken struct {
 	value, client, credential string
@@ -131,7 +141,7 @@ func validateIGDBClientID(value string) error {
 	return nil
 }
 
-func (s *Service) igdbClientID(ctx context.Context, c model.AIOConfig) (string, error) {
+func (s *gameSync) igdbClientID(ctx context.Context, c model.AIOConfig) (string, error) {
 	if c.IGDBClientIDSecret == "" {
 		return "", nil
 	}
@@ -145,9 +155,9 @@ func (s *Service) igdbClientID(ctx context.Context, c model.AIOConfig) (string, 
 	return value, nil
 }
 
-func (s *Service) GameState() bool { return s.jobRunning(jobGames) }
+func (s *gameSync) GameState() bool { return s.jobRunning(jobGames) }
 
-func (s *Service) StartGames(ctx context.Context, trigger string) error {
+func (s *gameSync) StartGames(ctx context.Context, trigger string) error {
 	if trigger != "manual" && trigger != "automatic" {
 		return model.ErrInvalid
 	}
@@ -170,7 +180,7 @@ func (s *Service) StartGames(ctx context.Context, trigger string) error {
 	return s.startJob(jobGames, func(ctx context.Context) error { return s.SyncGames(ctx, trigger) })
 }
 
-func (s *Service) StopGames() { s.stopJob(jobGames) }
+func (s *gameSync) StopGames() { s.stopJob(jobGames) }
 
 func NextGameUpdate(state model.GameStatus, minutes int, now time.Time) time.Time {
 	next := now
@@ -183,7 +193,7 @@ func NextGameUpdate(state model.GameStatus, minutes int, now time.Time) time.Tim
 	return next
 }
 
-func (s *Service) SyncGames(ctx context.Context, trigger string) (syncErr error) {
+func (s *gameSync) SyncGames(ctx context.Context, trigger string) (syncErr error) {
 	if trigger != "manual" && trigger != "automatic" {
 		return model.ErrInvalid
 	}
@@ -321,7 +331,7 @@ type igdbError struct{ message string }
 
 func (e *igdbError) Error() string { return e.message }
 
-func (s *Service) igdbAccessToken(ctx context.Context, c model.AIOConfig, h *operationHistory) (string, string, error) {
+func (s *gameSync) igdbAccessToken(ctx context.Context, c model.AIOConfig, h *operationHistory) (string, string, error) {
 	clientID, err := s.igdbClientID(ctx, c)
 	if err != nil {
 		return "", "", err
@@ -397,7 +407,7 @@ func (s *Service) igdbAccessToken(ctx context.Context, c model.AIOConfig, h *ope
 	return token.Token, clientID, nil
 }
 
-func (s *Service) igdbPOST(ctx context.Context, c model.AIOConfig, h *operationHistory, path, query string, out any) error {
+func (s *gameSync) igdbPOST(ctx context.Context, c model.AIOConfig, h *operationHistory, path, query string, out any) error {
 	policy, err := s.DB.RuntimeValues(ctx, "metadata_retries")
 	if err != nil {
 		return err

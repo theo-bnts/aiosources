@@ -7,11 +7,13 @@ import {
   decideTouchTooltipAction,
   groupTopSegments,
   headroomColor,
+} from '../src/lib/charts.ts'
+import {
   identificationColors,
   metadataCatalogColor,
   softwareSourceColors,
   storageCategoryColor,
-} from '../src/lib/charts.ts'
+} from '../src/lib/chart-categories.ts'
 
 test('computeSegmentLayout handles empty, zero and non-finite inputs cleanly', () => {
   assert.deepEqual(computeSegmentLayout([]), { items: [], total: 0, sum: 0 })

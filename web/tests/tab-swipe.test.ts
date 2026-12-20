@@ -6,7 +6,7 @@ import {
   canScrollElementInDirection,
   pickAdjacentTabIndex,
   resolveSwipeDirection,
-} from '../src/app/navigation/tab-swipe.ts'
+} from '../src/lib/tab-swipe.ts'
 
 test('mobile tab swipe targets coarse non-hover touch devices only', () => {
   assert.equal(MOBILE_TAB_SWIPE_QUERY, '(hover: none) and (pointer: coarse)')

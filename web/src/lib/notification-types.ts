@@ -1,13 +1,17 @@
+import type {
+  AlertOwner,
+  AlertStatus,
+  ChannelType as NotificationChannelType,
+} from './contracts.generated.ts'
 import {
   catalogCardSubtitle,
   catalogCardSummary,
   catalogCategories,
   type CatalogCategoryID,
   type CatalogCategorySpec,
-} from '../features/catalog/lib/catalog-cards.ts'
+} from './catalog-cards.ts'
 
-export type NotificationChannelType =
-  'discord' | 'ntfy' | 'gotify' | 'telegram' | 'slack' | 'webhook'
+export type { NotificationChannelType }
 
 export type NotificationChannelConfig = {
   username?: string
@@ -53,7 +57,7 @@ export type ReleaseAlertFilters = {
 
 export type ReleaseAlert = {
   id: string
-  owner_type: 'admin' | 'trusted'
+  owner_type: AlertOwner
   owner_id?: string
   owner_email?: string
   work_id: number
@@ -71,7 +75,7 @@ export type ReleaseAlert = {
   channel_name?: string
   channel_type?: NotificationChannelType
   filters: ReleaseAlertFilters
-  status: 'watching' | 'retrying'
+  status: AlertStatus
   attempts: number
   next_attempt: string
   last_error?: string

@@ -3,8 +3,8 @@ import {
   catalogFieldsSummary,
   type ConnectionSummaryInput,
   connectionSummary,
-} from '@/features/catalog/lib/catalog-display'
-import { catalogEntitiesSummary } from '@/features/catalog/components/catalog-data-controls'
+} from '@/features/connections/lib/catalog-display'
+import { catalogEntitiesSummary } from '@/features/connections/components/catalog-data-controls'
 
 function formatSources(
   selectedIDs: readonly string[] | undefined,

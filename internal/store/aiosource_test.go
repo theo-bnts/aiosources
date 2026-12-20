@@ -3,12 +3,15 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"github.com/jackc/pgx/v5"
-	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/testutil"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/catalog"
+	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 type aioFakeRow struct{ fields string }
@@ -26,22 +29,22 @@ func TestAIOFieldExtractionAcceptsNativeAndTorznabIDs(t *testing.T) {
 		`{"title":"Title","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":"5000000000","attributes":{"imdbid":["1234567"],"tmdbid":["55"],"tvdbid":["77"],"season":["1"],"episode":["2"]}}`,
 		`{"title":"Title","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":5000000000,"external_ids":{"imdb":"tt1234567","tmdb":"55","tvdb":"77"},"season":1,"episode":2}`,
 	} {
-		r, err := scanAIORecord(aioFakeRow{fields})
+		r, err := catalog.ScanRecord(aioFakeRow{fields})
 		if err != nil || r.IMDb != "tt1234567" || r.TMDB != "55" || r.TVDB != "77" || r.Size != 5000000000 || r.Season == nil || *r.Season != 1 || r.Episode == nil || *r.Episode != 2 {
 			t.Fatalf("record %+v %v", r, err)
 		}
 	}
 	for _, fields := range []string{`{"imdb_id":"tt1","attributes":{"imdbid":["2"]}}`, `{"attributes":{"imdbid":["1","2"]}}`} {
-		r, err := scanAIORecord(aioFakeRow{fields})
+		r, err := catalog.ScanRecord(aioFakeRow{fields})
 		if err != nil || r.IMDb != "invalid conflicting values" {
 			t.Fatalf("conflicting IDs not retained as veto: %+v %v", r, err)
 		}
 	}
-	r, err := scanAIORecord(aioFakeRow{`{"season":1.5,"episode":-2}`})
+	r, err := catalog.ScanRecord(aioFakeRow{`{"season":1.5,"episode":-2}`})
 	if err != nil || r.Season == nil || *r.Season != -1 || r.Episode == nil || *r.Episode != -1 {
 		t.Fatal("invalid observations were treated as absent")
 	}
-	r, err = scanAIORecord(aioFakeRow{`{"imdb_id":0,"tmdb_id":"0"}`})
+	r, err = catalog.ScanRecord(aioFakeRow{`{"imdb_id":0,"tmdb_id":"0"}`})
 	if err != nil || r.IMDb != "" || r.TMDB != "" {
 		t.Fatal("absent zero IDs were treated as assertions")
 	}
@@ -278,13 +281,13 @@ func TestSourceVideoIdentifiersPreserveNamespacesAndConflicts(t *testing.T) {
 		{`{"imdb_id":"tt12345"}`, "tt12345", "", ""},
 		{`{"imdb_id":87123,"tt_id":"tt1087123"}`, "invalid conflicting values", "", ""},
 	} {
-		r, err := scanAIORecord(aioFakeRow{tc.fields})
+		r, err := catalog.ScanRecord(aioFakeRow{tc.fields})
 		if err != nil || r.IMDb != tc.imdb || r.TMDB != tc.tmdb || r.TMDBType != tc.kind {
 			t.Fatalf("%s: got %q %q %q (%v)", tc.fields, r.IMDb, r.TMDB, r.TMDBType, err)
 		}
 	}
 	for _, other := range []string{"tv/42", "movie/43", "show/42", "movie/", "movie/0", "movie/42/2", "movie/+42", "movie/042"} {
-		r, err := scanAIORecord(aioFakeRow{`{"tmdb_id":"movie/42","attributes":{"tmdbid":["` + other + `"]}}`})
+		r, err := catalog.ScanRecord(aioFakeRow{`{"tmdb_id":"movie/42","attributes":{"tmdbid":["` + other + `"]}}`})
 		if err != nil || r.TMDB != "invalid conflicting values" {
 			t.Fatalf("lost contradictory assertion %q: %+v %v", other, r, err)
 		}

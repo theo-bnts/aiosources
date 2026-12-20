@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { activityServices, type ActivityLevel } from '@/features/activity/lib/activity-types'
 import { useListViewState } from '@/app/navigation/detail-navigation'
 import { routes, runDetailPath } from '@/app/navigation/routes'
-import { useSourceNames } from '@/features/sources/lib/source-names'
+import { useSourceNames } from '@/lib/source-names'
 import { sourceSettingsPath } from '@/app/navigation/source-navigation'
 import { Badge } from '@/components/ui/badge'
 

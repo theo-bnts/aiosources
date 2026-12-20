@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { RuntimeSettingsPanel } from '@/features/settings/components/runtime-settings'
 import { SettingsSections } from '@/features/settings/components/settings-sections'
 import { useState } from 'react'
@@ -16,7 +17,7 @@ import { useNetworkSettings, useSaveNetwork } from '@/features/administration/li
 export default function IncomingNetworkPage() {
   const query = useNetworkSettings()
   const status = useQuery({
-    queryKey: ['network-incoming-status'],
+    queryKey: QUERY_KEYS.networkIncomingStatus,
     queryFn: ({ signal }) =>
       api<{ connection_ip: string; visitor_ip: string }>('/settings/network/incoming', { signal }),
     refetchInterval: AUTO_REFRESH_INTERVAL,

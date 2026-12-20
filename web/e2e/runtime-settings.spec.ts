@@ -1,7 +1,7 @@
 import { openDisclosure } from './disclosures'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { test, expect } from './fixtures'
+import { test, expect, saveSettings } from './fixtures'
 
 test('incoming connection timeouts default to 25 seconds and accept one through 300', async ({
   page,
@@ -24,8 +24,7 @@ test('incoming connection timeouts default to 25 seconds and accept one through 
   await expect(save).toBeDisabled()
   await fields[0].fill('1')
   await fields[1].fill('300')
-  await save.click()
-  await expect(save).toBeDisabled()
+  await saveSettings(form, '/api/settings/runtime/connections', 200)
   await page.reload()
   await openDisclosure(page, 'Request timeouts')
   await expect(fields[0]).toHaveValue('1')
@@ -49,8 +48,7 @@ test('advanced settings stay grouped, persist, and reject contradictory values',
   await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await form.getByLabel('Torrents per saved batch', { exact: true }).fill('5')
   await form.getByLabel('Maximum identification workers', { exact: true }).fill('2')
-  await form.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(form, '/api/settings/runtime/identification', 200)
   expect(
     (await (await page.request.get('/api/settings/runtime/identification')).json()).values,
   ).toEqual({ workers: 2, queue_batch: 10, transaction_batch: 5 })
@@ -60,8 +58,7 @@ test('advanced settings stay grouped, persist, and reject contradictory values',
   await security
     .getByLabel('New administrator session duration (hours)', { exact: true })
     .fill('48')
-  await security.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(security.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(security, '/api/settings/runtime/security', 200)
   await page.reload()
   await openDisclosure(page, 'Administrator limits')
   await expect(
@@ -113,8 +110,7 @@ test('operational policies persist independently and reject stale updates', asyn
   const form = section.getByRole('form', { name: 'Operation capacity' })
   const initial = await (await page.request.get('/api/settings/runtime/debrid')).json()
   await form.getByLabel('Simultaneous download preparations', { exact: true }).fill('2')
-  await form.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(form, '/api/settings/runtime/debrid', 200)
   await page.reload()
   await openDisclosure(page, 'Operation capacity')
   await expect(form.getByLabel('Simultaneous download preparations', { exact: true })).toHaveValue(
@@ -130,8 +126,7 @@ test('operational policies persist independently and reject stale updates', asyn
   await openDisclosure(page, 'Request timeouts')
   const timeouts = page.getByRole('form', { name: 'Request timeouts' })
   await timeouts.getByLabel('Debrid request timeout (seconds)', { exact: true }).fill('90')
-  await timeouts.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(timeouts.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(timeouts, '/api/settings/runtime/outgoing', 200)
   expect(
     (await (await page.request.get('/api/settings/runtime/debrid')).json()).values.download_jobs,
   ).toBe(2)
@@ -139,8 +134,7 @@ test('operational policies persist independently and reject stale updates', asyn
   await openDisclosure(page, 'History retention')
   const history = page.getByRole('form', { name: 'History retention' })
   await history.getByLabel('Keep history (days)', { exact: true }).fill('14')
-  await history.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(history.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(history, '/api/settings/runtime/history', 200)
   expect((await (await page.request.get('/api/settings/runtime/history')).json()).values.days).toBe(
     14,
   )
@@ -150,8 +144,7 @@ test('operational policies persist independently and reject stale updates', asyn
   await expect(recovery).toBeChecked()
   await recovery.click()
   const imports = page.getByRole('form', { name: 'Recovery', exact: true })
-  await imports.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(imports.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(imports, '/api/settings/collections', 200)
   expect(
     (await (await page.request.get('/api/settings/collections')).json()).settings
       .auto_resume_interrupted,

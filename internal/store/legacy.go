@@ -16,7 +16,7 @@ func (s *Store) ImportLegacy(ctx context.Context) (int64, error) {
 		return 0, postgres.Wrap("begin historical import", err)
 	}
 	defer postgres.Rollback(tx)
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1,$2)", migrationLockNamespace, legacyImportLockID); err != nil {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1,$2)", postgres.MigrationLockNamespace, postgres.LegacyImportLockID); err != nil {
 		return 0, postgres.Wrap("lock historical import", err)
 	}
 	var exists bool

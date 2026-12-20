@@ -1,3 +1,5 @@
+import { DetailPageHeader } from '@/app/navigation/detail-page-header'
+import { catalogQueryKey } from '@/lib/query-keys'
 import {
   BellIcon,
   CaretDoubleLeftIcon,
@@ -19,7 +21,7 @@ import {
   catalogMetricLabel,
   catalogMetricTitle,
   catalogSubtypeLabel,
-} from '@/features/catalog/lib/catalog-cards'
+} from '@/lib/catalog-cards'
 import { useBrowserPreferences } from '@/lib/browser-preferences'
 import { useCatalogSearch } from '@/features/catalog/lib/use-catalog-search'
 import { useCatalogAvailabilityStream } from '@/features/catalog/lib/use-catalog-availability'
@@ -46,16 +48,16 @@ import { useReleaseAlerts } from '@/features/catalog/lib/use-release-alerts'
 import { isWholeNumberString, number } from '@/lib/format'
 import {
   catalogAPI,
-  catalogQueryKey,
   catalogSearchPath,
   catalogTorrentsPath,
   catalogTrendingPath,
   usePublicSearch,
-} from '@/features/access/lib/public-search'
-import { hasVisitorPersonalAnnounces } from '@/features/access/lib/public-types'
+} from '@/features/catalog/lib/public-search'
+import { hasVisitorPersonalAnnounces } from '@/features/connections/lib/public-types'
 import { routes, visitorRoutes } from '@/app/navigation/routes'
-import { useSourceNames } from '@/features/sources/lib/source-names'
-import { useListViewState, useViewSearchParams } from '@/app/navigation/detail-navigation'
+import { useSourceNames } from '@/lib/source-names'
+import { useListViewState } from '@/app/navigation/detail-navigation'
+import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { useURLPagination } from '@/lib/pagination'
 import type { Page } from '@/lib/types'
 import type {
@@ -68,7 +70,6 @@ import {
   Empty,
   ErrorNotice,
   Loading,
-  PageHeader,
   Pager,
   ResultCount,
 } from '@/components/common'
@@ -545,7 +546,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
       : { to: searchPath, label: 'Search' }
   return (
     <div className="page min-w-0">
-      <PageHeader title={title.data?.title || 'Source releases'} back={backFallback} />
+      <DetailPageHeader title={title.data?.title || 'Source releases'} back={backFallback} />
       <ErrorNotice error={title.error} retry={() => void title.refetch()} />
       {title.isPending ? (
         <Loading label="Loading title" />

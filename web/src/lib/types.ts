@@ -1,5 +1,7 @@
-export type RunMode = 'preview' | 'incremental' | 'full' | 'metadata'
-export type RunStatus = 'queued' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled'
+import type { RunMode, RunStatus } from './contracts.generated.ts'
+
+export type { RunMode, RunStatus }
+
 export type IdentificationStatus = 'matched' | 'ambiguous' | 'unmatched' | 'pending'
 export interface MetadataFilters {
   categories?: string[]
@@ -321,9 +323,28 @@ export interface Page<T> extends Items<T> {
   offset: number
 }
 
+export type TrustedPermissions = {
+  trending_enabled: boolean
+  search_enabled: boolean
+  seeders_enabled: boolean
+  stremio_enabled: boolean
+  torznab_enabled: boolean
+  catalog_enabled: boolean
+  alerts_enabled: boolean
+  use_instance_debrid: boolean
+  use_instance_announces: boolean
+}
+export type TrustedUser = TrustedPermissions & {
+  id: string
+  email: string
+  enabled: boolean
+  revision: number
+  created_at: string
+  updated_at: string
+}
 export interface Session {
   authenticated: boolean
   csrf_token?: string
   role?: 'trusted'
-  user?: import('@/features/access/lib/trusted-users').TrustedUser
+  user?: TrustedUser
 }

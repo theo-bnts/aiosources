@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { queryClient } from '@/lib/api'
-import { catalogStreamNDJSON, type PublicSearchAccess } from '@/features/access/lib/public-search'
+import { catalogStreamNDJSON, type PublicSearchAccess } from '@/features/catalog/lib/public-search'
 import {
   applyAvailabilityOverrides,
   finalizeCheckingOverrides,

@@ -261,7 +261,7 @@ func (s *server) startCatalogFileScan(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) listAdminScans(w http.ResponseWriter, r *http.Request) {
 	if s.virustotal == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"items": []model.VirusTotalScan{}})
+		writeItems(w, []model.VirusTotalScan{})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

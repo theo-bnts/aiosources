@@ -1,5 +1,5 @@
 import { ArrowClockwiseIcon, FloppyDiskIcon } from '@phosphor-icons/react'
-import { debridProviders, type DebridSecret } from '@/features/debrid/lib/providers'
+import { debridProviders, type DebridSecret } from '@/lib/debrid-providers'
 import { BookImportFilters } from '@/features/metadata/components/book-import-filters'
 import { SoftwareImportFilters } from '@/features/metadata/components/software-import-filters'
 import { MusicImportFilters } from '@/features/metadata/components/music-import-filters'

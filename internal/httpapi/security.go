@@ -37,7 +37,7 @@ func (s *server) securitySessions(w http.ResponseWriter, r *http.Request) {
 		securityError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": values})
+	writeItems(w, values)
 }
 
 func (s *server) securityRevokeSession(w http.ResponseWriter, r *http.Request) {

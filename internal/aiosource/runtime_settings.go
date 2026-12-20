@@ -40,7 +40,7 @@ func (g *capacityGate) release() {
 
 func (g *capacityGate) count() int { g.mu.Lock(); defer g.mu.Unlock(); return g.active }
 
-func (s *Service) acquireCapacity(ctx context.Context, gate *capacityGate, key string, wait bool) error {
+func (s *serviceRuntime) acquireCapacity(ctx context.Context, gate *capacityGate, key string, wait bool) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -75,7 +75,7 @@ func (s *Service) acquireCapacity(ctx context.Context, gate *capacityGate, key s
 	}
 }
 
-func (s *Service) outgoingTimeout(ctx context.Context, key string) (time.Duration, error) {
+func (s *serviceRuntime) outgoingTimeout(ctx context.Context, key string) (time.Duration, error) {
 	seconds, err := s.DB.RuntimeValue(ctx, "outgoing", key)
 	return time.Duration(seconds) * time.Second, err
 }
@@ -90,7 +90,7 @@ func responseWorkContext(ctx context.Context, budget time.Duration) (context.Con
 	return context.WithTimeout(ctx, budget)
 }
 
-func (s *Service) prepareOutgoingClient(ctx context.Context, base *http.Client, timeoutKey string, preserveCustomTimeout bool) (http.Client, error) {
+func (s *serviceRuntime) prepareOutgoingClient(ctx context.Context, base *http.Client, timeoutKey string, preserveCustomTimeout bool) (http.Client, error) {
 	var client http.Client
 	if base != nil {
 		client = *base

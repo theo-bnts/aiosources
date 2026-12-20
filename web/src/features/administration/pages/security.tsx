@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useNotification } from '@/lib/notifications'
 import { useQuery } from '@tanstack/react-query'
 import { SignOutIcon } from '@phosphor-icons/react'
@@ -5,7 +6,7 @@ import { api, queryClient, expireSession, AUTO_REFRESH_INTERVAL } from '@/lib/ap
 import { useDate } from '@/lib/format'
 import type { Items } from '@/lib/types'
 import type { AdminSession } from '@/features/administration/lib/security-types'
-import { PublicRequestLimitsPanel } from '@/features/access/components/public-request-limits'
+import { PublicRequestLimitsPanel } from '@/features/administration/components/public-request-limits'
 import { SecretsManager } from '@/features/administration/components/secrets/secrets-manager'
 import {
   VirusTotalSettingsPanel,
@@ -76,12 +77,12 @@ export function SecuritySessionsPage() {
   const date = useDate()
   const notify = useNotification()
   const sessions = useQuery({
-    queryKey: ['security', 'sessions'],
+    queryKey: [...QUERY_KEYS.security, 'sessions'],
     queryFn: ({ signal }) => api<Items<AdminSession>>('/security/sessions', { signal }),
     refetchInterval: AUTO_REFRESH_INTERVAL,
   })
   const sessionItems = sessions.data?.items ?? []
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['security'] })
+  const refresh = () => queryClient.invalidateQueries({ queryKey: QUERY_KEYS.security })
   const signedOut = expireSession
   return (
     <div className="page" id="sessions">

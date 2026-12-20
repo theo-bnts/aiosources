@@ -2,7 +2,7 @@ import {
   catalogCategoryByGroup,
   type CatalogCardFrame,
   type CatalogCategoryID,
-} from './catalog-cards.ts'
+} from '../../../lib/catalog-cards.ts'
 import { catalogMediaTypes } from '../../connections/lib/connection-options.ts'
 import type { CatalogTitle } from './catalog-search-types.ts'
 import type { Page } from '../../../lib/types.ts'
