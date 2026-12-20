@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -70,23 +71,23 @@ func (s *Service) CreatePublicTorznab(ctx context.Context, audience string, opti
 
 func (s *Service) OpenPublicTorznab(ctx context.Context, audience, value string) (*PublicTorznabInstallation, error) {
 	if strings.TrimSpace(audience) == "" || len(value) < 32 || len(value) > MaxPublicTorznabSize {
-		return nil, ErrAuth
+		return nil, outbound.ErrAuth
 	}
 	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if !access.Enabled || !access.TorznabEnabled {
-		return nil, ErrAuth
+		return nil, outbound.ErrAuth
 	}
 	credential, options, err := PublicTorznabOptions(value)
 	if err != nil {
-		return nil, ErrAuth
+		return nil, outbound.ErrAuth
 	}
 	var v PublicTorznabInstallation
 	if s.openVaultJSON(publicTorznabPurpose, credential, &v) != nil || v.Version != 1 || v.Generation != access.Generation || v.ProtocolGeneration != access.TorznabGeneration || v.Audience != audience || !validPublicAnnounces(v.Announces) {
 		clear(v.Announces)
-		return nil, ErrAuth
+		return nil, outbound.ErrAuth
 	}
 	v.Options = options
 	v.Access = access
@@ -95,7 +96,7 @@ func (s *Service) OpenPublicTorznab(ctx context.Context, audience, value string)
 
 func (s *Service) PublicTorznabPolicy(ctx context.Context, v *PublicTorznabInstallation) (store.TorznabVisibility, map[string]string, error) {
 	if v == nil {
-		return store.TorznabVisibility{}, nil, ErrAuth
+		return store.TorznabVisibility{}, nil, outbound.ErrAuth
 	}
 	c, err := s.DB.AIOConfigCached(ctx)
 	if err != nil {
@@ -123,7 +124,7 @@ func (s *Service) ValidatePublicTorznab(ctx context.Context, v *PublicTorznabIns
 		return err
 	}
 	if !access.Enabled || !access.TorznabEnabled || v == nil || access.Generation != v.Generation || access.TorznabGeneration != v.ProtocolGeneration {
-		return ErrAuth
+		return outbound.ErrAuth
 	}
 	return nil
 }

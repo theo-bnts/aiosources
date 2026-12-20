@@ -1,4 +1,4 @@
-import { catalogCategories } from './catalog-cards.ts'
+import { catalogCategories } from '../features/catalog/lib/catalog-cards.ts'
 
 export const chartColors = {
   positive: 'var(--chart-positive)',

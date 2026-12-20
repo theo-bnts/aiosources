@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -178,5 +179,16 @@ UPDATE aiosources.torrents SET provider_id='gamma' WHERE provider_id='beta' AND 
 	items, total, err = db.FileCounts(ctx)
 	if err != nil || total != 0 || len(items) != 0 {
 		t.Fatalf("truncate did not clear file counts: %v, %d, %v", items, total, err)
+	}
+}
+
+func TestStagedTorrentsActivePartialIndexExists(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	var indexDef string
+	if err := db.pool.QueryRow(ctx, `SELECT indexdef FROM pg_indexes WHERE schemaname='aiosources' AND tablename='staged_torrents' AND indexname='staged_torrents_active'`).Scan(&indexDef); err != nil {
+		t.Fatalf("staged_torrents_active index missing: %v", err)
+	}
+	if !strings.Contains(indexDef, "(run_id, source_id)") || !strings.Contains(indexDef, "NOT deleted") {
+		t.Fatalf("unexpected staged_torrents_active definition: %s", indexDef)
 	}
 }

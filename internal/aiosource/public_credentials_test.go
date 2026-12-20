@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 func TestBrowserCredentialsShareOnlyPersonalAnnouncesAndServices(t *testing.T) {
@@ -36,10 +37,10 @@ func TestBrowserCredentialsShareOnlyPersonalAnnouncesAndServices(t *testing.T) {
 	if err != nil || len(browser.Services) != 0 || len(browser.Announces) != 1 || strings.Contains(browser.Credential, "visitor") {
 		t.Fatal("Announce-only browser configuration was not sealed", err)
 	}
-	if _, err := s.OpenPublicInstallation(ctx, origin, browser.Credential); !errors.Is(err, ErrAuth) {
+	if _, err := s.OpenPublicInstallation(ctx, origin, browser.Credential); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatal("An announce-only configuration authorized Stremio or Search", err)
 	}
-	if _, err := s.ResolvePublicCredential(ctx, origin, PublicCredentialChanges{Credential: torznab}); !errors.Is(err, ErrAuth) {
+	if _, err := s.ResolvePublicCredential(ctx, origin, PublicCredentialChanges{Credential: torznab}); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatal("A Torznab API key crossed credential purposes", err)
 	}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +83,7 @@ func TestBrowserCredentialsShareOnlyPersonalAnnouncesAndServices(t *testing.T) {
 	if err != nil || openErr != nil || feed.Announces["unspecified"] != own {
 		t.Fatal("Shared announce was not usable by Torznab", err, openErr)
 	}
-	if _, err := s.OpenPublicInstallation(ctx, origin, torznab); !errors.Is(err, ErrAuth) {
+	if _, err := s.OpenPublicInstallation(ctx, origin, torznab); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatal("Torznab authorized a debrid connection")
 	}
 	for _, input := range []PublicCredentialChanges{{Credential: browser.Credential + "x"}, {Credential: browser.Credential, RemoveServices: []string{"unknown"}}, {Credential: browser.Credential, RemoveAnnounces: []string{"../source"}}} {
@@ -90,7 +91,7 @@ func TestBrowserCredentialsShareOnlyPersonalAnnouncesAndServices(t *testing.T) {
 			t.Fatal("Invalid remembered configuration accepted")
 		}
 	}
-	if _, err := s.ResolvePublicCredential(ctx, "https://another.example", PublicCredentialChanges{Credential: browser.Credential}); !errors.Is(err, ErrAuth) {
+	if _, err := s.ResolvePublicCredential(ctx, "https://another.example", PublicCredentialChanges{Credential: browser.Credential}); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatal("Remembered personal configuration crossed origins", err)
 	}
 	access, _ = s.DB.PublicAccess(ctx)

@@ -2,11 +2,14 @@ package store
 
 import (
 	"context"
-	"github.com/jackc/pgx/v5"
-	"github.com/theo-bnts/aiosources/internal/books"
-	"github.com/theo-bnts/aiosources/internal/model"
 	"strconv"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/theo-bnts/aiosources/internal/books"
+	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func BookSelectionKey(c model.AIOConfig) string {
@@ -21,7 +24,7 @@ func (s *Store) PrepareBookImport(ctx context.Context, c model.AIOConfig) error 
 	if err != nil {
 		return err
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if err = prepareBookImport(ctx, tx, c); err != nil {
 		return err
 	}
@@ -72,7 +75,7 @@ func (s *Store) BeginBookExportPart(ctx context.Context, phase int, snapshot, et
 	if err != nil {
 		return err
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
 		return err
 	}

@@ -8,6 +8,8 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/scheduling"
+	"github.com/theo-bnts/aiosources/internal/store/internal/auditlog"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 const scheduleLockNamespace int32 = 1768843110
@@ -19,7 +21,7 @@ func lockProviderQueue(ctx context.Context, tx pgx.Tx, providerID string) error 
 	if err := lockSourceData(ctx, tx); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1,$2)", queueLockNamespace, int32(providerLockKey(providerID)))
+	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1,$2)", queueLockNamespace, int32(postgres.ProviderLockKey(providerID)))
 	return err
 }
 
@@ -38,8 +40,11 @@ const clockColumns = `provider_id,revision,active,next_run_at,full_due_at,last_a
 
 const retryableScheduledFailureSQL = `(status='failed' AND trigger='scheduled' AND NOT cancel_requested AND config @> '{"schedule":{"retry_failed":true}}'::jsonb)`
 
+// A newer manual sync can supersede an automatic mirror while it is paused.
+// Keep explicit holds, but never schedule an obsolete snapshot for publication.
 const scheduleContinuationFilter = `(status IN ('queued','running') OR pause_requested OR pause_reason IN ('manual','quota','no_progress')
- OR (status='paused' AND trigger='scheduled')
+ OR (status='paused' AND trigger='scheduled' AND NOT (remote_catalog AND pause_reason='budget' AND EXISTS (
+   SELECT 1 FROM aiosources.remote_checkpoints rc WHERE rc.provider_id=runs.provider_id AND rc.last_synced_at>runs.finished_at)))
  OR ` + retryableScheduledFailureSQL + `)`
 
 func scanClock(row scanner) (ScheduleClock, error) {
@@ -53,11 +58,11 @@ func scanClock(row scanner) (ScheduleClock, error) {
 func (s *Store) ReconcileSchedules(ctx context.Context, sources []scheduling.Source, now time.Time) (map[string]ScheduleClock, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return nil, databaseError("begin schedule reconciliation", err)
+		return nil, postgres.Wrap("begin schedule reconciliation", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1,$2)", scheduleLockNamespace, int32(1)); err != nil {
-		return nil, databaseError("lock schedule reconciliation", err)
+		return nil, postgres.Wrap("lock schedule reconciliation", err)
 	}
 	ids := make([]string, 0, len(sources))
 	changed := false
@@ -80,39 +85,39 @@ VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(provider_id) DO UPDATE
 SET revision=EXCLUDED.revision,active=EXCLUDED.active,next_run_at=EXCLUDED.next_run_at,full_due_at=EXCLUDED.full_due_at,profile=EXCLUDED.profile,last_error=''
 WHERE schedule_clocks.revision<>EXCLUDED.revision OR schedule_clocks.active<>EXCLUDED.active OR schedule_clocks.profile<>EXCLUDED.profile`, source.ID, source.Revision, source.Active(), next, fullDue, source.Profile())
 		if err != nil {
-			return nil, databaseError("reconcile schedule clock", err)
+			return nil, postgres.Wrap("reconcile schedule clock", err)
 		}
 		changed = changed || result.RowsAffected() != 0
 	}
 	result, err := tx.Exec(ctx, "DELETE FROM aiosources.schedule_clocks WHERE NOT (provider_id=ANY($1::text[]))", ids)
 	if err != nil {
-		return nil, databaseError("remove deleted schedule clocks", err)
+		return nil, postgres.Wrap("remove deleted schedule clocks", err)
 	}
 	changed = changed || result.RowsAffected() != 0
 	rows, err := tx.Query(ctx, "SELECT "+clockColumns+" FROM aiosources.schedule_clocks")
 	if err != nil {
-		return nil, databaseError("read reconciled schedule clocks", err)
+		return nil, postgres.Wrap("read reconciled schedule clocks", err)
 	}
 	clocks := make(map[string]ScheduleClock, len(sources))
 	for rows.Next() {
 		clock, err := scanClock(rows)
 		if err != nil {
 			rows.Close()
-			return nil, databaseError("read schedule clock", err)
+			return nil, postgres.Wrap("read schedule clock", err)
 		}
 		clocks[clock.ProviderID] = clock
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, databaseError("read schedule clocks", err)
+		return nil, postgres.Wrap("read schedule clocks", err)
 	}
 	if changed {
-		if err := notify(ctx, tx); err != nil {
-			return nil, databaseError("notify schedule reconciliation", err)
+		if err := postgres.Notify(ctx, tx); err != nil {
+			return nil, postgres.Wrap("notify schedule reconciliation", err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return nil, databaseError("commit schedule reconciliation", err)
+		return nil, postgres.Wrap("commit schedule reconciliation", err)
 	}
 	return clocks, nil
 }
@@ -128,17 +133,17 @@ func (s *Store) ScheduleRuns(ctx context.Context, providerIDs []string) (map[str
 WHERE provider_id=ANY($1::text[]) AND `+scheduleContinuationFilter+`
 ORDER BY provider_id,created_at,id`, providerIDs)
 	if err != nil {
-		return nil, databaseError("list schedule collections", err)
+		return nil, postgres.Wrap("list schedule collections", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		run, err := scanRun(rows)
 		if err != nil {
-			return nil, databaseError("read schedule collection", err)
+			return nil, postgres.Wrap("read schedule collection", err)
 		}
 		result[run.ProviderID] = append(result[run.ProviderID], run)
 	}
-	return result, databaseError("list schedule collections", rows.Err())
+	return result, postgres.Wrap("list schedule collections", rows.Err())
 }
 
 // AttemptSchedule advances one due slot and queues or resumes its immutable run
@@ -150,17 +155,17 @@ ORDER BY provider_id,created_at,id`, providerIDs)
 func (s *Store) AttemptSchedule(ctx context.Context, source scheduling.Source, now time.Time, preparationErr error) (ScheduleClock, *model.Run, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return ScheduleClock{}, nil, databaseError("begin scheduled collection", err)
+		return ScheduleClock{}, nil, postgres.Wrap("begin scheduled collection", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	// Acquire the shared source-data & queue lock before locking schedule_clocks
 	// to match DeleteSourceData's lock order and prevent AB-BA deadlocks.
 	if err := lockProviderQueue(ctx, tx, source.ID); err != nil {
-		return ScheduleClock{}, nil, databaseError("lock scheduled collection queue", err)
+		return ScheduleClock{}, nil, postgres.Wrap("lock scheduled collection queue", err)
 	}
 	clock, err := scanClock(tx.QueryRow(ctx, "SELECT "+clockColumns+" FROM aiosources.schedule_clocks WHERE provider_id=$1 FOR UPDATE", source.ID))
 	if err != nil {
-		return clock, nil, databaseError("lock due schedule", err)
+		return clock, nil, postgres.Wrap("lock due schedule", err)
 	}
 	if !source.Active() || !clock.Active || clock.Revision != source.Revision || clock.NextRunAt == nil || clock.NextRunAt.After(now) {
 		return clock, nil, nil
@@ -169,20 +174,20 @@ func (s *Store) AttemptSchedule(ctx context.Context, source scheduling.Source, n
 WHERE provider_id=$1 AND `+scheduleContinuationFilter+`
 ORDER BY created_at,id FOR UPDATE`, source.ID)
 	if err != nil {
-		return clock, nil, databaseError("read scheduled continuation", err)
+		return clock, nil, postgres.Wrap("read scheduled continuation", err)
 	}
 	var runs []model.Run
 	for rows.Next() {
 		run, err := scanRun(rows)
 		if err != nil {
 			rows.Close()
-			return clock, nil, databaseError("read scheduled continuation", err)
+			return clock, nil, postgres.Wrap("read scheduled continuation", err)
 		}
 		runs = append(runs, run)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return clock, nil, databaseError("read scheduled continuations", err)
+		return clock, nil, postgres.Wrap("read scheduled continuations", err)
 	}
 	for index, run := range runs {
 		if run.Status != model.StatusRunning {
@@ -200,7 +205,7 @@ ORDER BY created_at,id FOR UPDATE`, source.ID)
 		// original snapshot/cursor stays paused; no second source worker runs.
 		var discovered *time.Time
 		if err := tx.QueryRow(ctx, `SELECT max(finished_at) FROM aiosources.runs WHERE provider_id=$1 AND status='succeeded' AND mode IN ('full','incremental')`, source.ID).Scan(&discovered); err != nil {
-			return clock, nil, databaseError("read last successful discovery", err)
+			return clock, nil, postgres.Wrap("read last successful discovery", err)
 		}
 		if discovered != nil && !discovered.After(*resume.FinishedAt) {
 			if err := lifecycleEvent(ctx, tx, resume.ID, "discovery_due", "New torrents will be collected before this metadata enrichment continues"); err != nil {
@@ -237,7 +242,7 @@ WHERE id=$1 AND NOT pause_requested AND NOT cancel_requested AND
 				}
 			}
 			if err != nil {
-				return clock, nil, databaseError("queue scheduled collection", err)
+				return clock, nil, postgres.Wrap("queue scheduled collection", err)
 			}
 			queued = &run
 		default:
@@ -259,7 +264,7 @@ WHERE id=$1 AND NOT pause_requested AND NOT cancel_requested AND
 	clock, err = scanClock(tx.QueryRow(ctx, `UPDATE aiosources.schedule_clocks
 SET next_run_at=$2,last_attempt_at=$3,last_error=$4,full_due_at=$5 WHERE provider_id=$1 RETURNING `+clockColumns, source.ID, next, now, message, clock.FullDueAt))
 	if err != nil {
-		return clock, nil, databaseError("advance schedule clock", err)
+		return clock, nil, postgres.Wrap("advance schedule clock", err)
 	}
 	level, kind, runID := "error", "schedule.failed", ""
 	if queued != nil {
@@ -267,14 +272,14 @@ SET next_run_at=$2,last_attempt_at=$3,last_error=$4,full_due_at=$5 WHERE provide
 	} else if state == "running" {
 		level, kind = "info", "schedule.skipped"
 	}
-	if err := recordActivityTx(ctx, tx, level, kind, message, source.ID, runID, nil); err != nil {
-		return clock, nil, databaseError("record scheduled collection activity", err)
+	if err := auditlog.RecordTx(ctx, tx, level, kind, message, source.ID, runID, nil); err != nil {
+		return clock, nil, postgres.Wrap("record scheduled collection activity", err)
 	}
-	if err := notify(ctx, tx); err != nil {
-		return clock, nil, databaseError("notify scheduled collection", err)
+	if err := postgres.Notify(ctx, tx); err != nil {
+		return clock, nil, postgres.Wrap("notify scheduled collection", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return clock, nil, databaseError("commit scheduled collection", err)
+		return clock, nil, postgres.Wrap("commit scheduled collection", err)
 	}
 	return clock, queued, nil
 }

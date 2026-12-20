@@ -9,14 +9,16 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
 	"github.com/theo-bnts/aiosources/internal/store"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
-func catalogAvailabilityResource(r Resource, records []model.AIORecord, missing []string) string {
+func catalogAvailabilityResource(r release.Resource, records []model.AIORecord, missing []string) string {
 	if directCatalogResource(r) {
 		return "catalog:torrent:" + fingerprint(strings.Join(missing, ","))
 	}
-	return "catalog:" + streamResourceKey(r, records) + ":" + fingerprint(strings.Join(missing, ","))
+	return "catalog:" + stremio.ResourceKey(r, records) + ":" + fingerprint(strings.Join(missing, ","))
 }
 
 func allCatalogRowsAllowUncached(rows []store.CatalogRecord, c model.AIOConfig, announces map[string]string) bool {
@@ -30,7 +32,7 @@ func allCatalogRowsAllowUncached(rows []store.CatalogRecord, c model.AIOConfig, 
 }
 
 func evaluateCatalogAvailability(
-	r Resource,
+	r release.Resource,
 	row store.CatalogRecord,
 	service string,
 	observed model.AIOAvailability,
@@ -46,16 +48,16 @@ func evaluateCatalogAvailability(
 		canAdd = !visitor.Preferences.CachedOnly && ((configured && !tracker.Private) || announces[row.Provider] != "")
 	}
 	state := model.CatalogAvailability{Service: service, State: "unknown", CanAdd: canAdd}
-	if !hashRE.MatchString(row.Hash) {
+	if !model.ValidInfoHash(row.Hash) {
 		state.State = "invalid"
 		state.CanAdd = false
 	} else if known {
 		state.State = "uncached"
 		if observed.Cached {
-			file, found := SelectFile(observed.Files, r)
+			file, found := release.SelectFile(observed.Files, r)
 			state.State = "cached"
 			if r.Type == "book" || r.Type == "torrent" || r.Type == "game" || r.Type == "software" || r.Type == "music" {
-				state.FileCount = len(resourceDownloadFiles(observed.Files, r))
+				state.FileCount = len(release.DownloadFiles(observed.Files, r))
 			}
 			if found {
 				state.Filename = file.Path
@@ -85,14 +87,14 @@ func evaluateCatalogAvailability(
 func (s *Service) savedCatalogAvailability(
 	ctx context.Context,
 	c model.AIOConfig,
-	r Resource,
+	r release.Resource,
 	page []store.CatalogRecord,
 	visitor *PublicInstallation,
 ) (map[string]map[string]model.AIOAvailability, map[string]map[string]bool, error) {
 	hashes := make([]string, 0, len(page))
 	records := make([]model.AIORecord, 0, len(page))
 	for _, row := range page {
-		if hashRE.MatchString(row.Hash) {
+		if model.ValidInfoHash(row.Hash) {
 			hashes = append(hashes, row.Hash)
 		}
 		records = append(records, row.AIORecord)
@@ -257,7 +259,7 @@ func (s *Service) savedCatalogAvailability(
 
 type CatalogAvailabilityStream struct {
 	service          *Service
-	resource         Resource
+	resource         release.Resource
 	rows             []store.CatalogRecord
 	skipAvailability map[string]bool
 	config           model.AIOConfig
@@ -298,7 +300,7 @@ func (s *Service) PrepareCatalogAvailability(
 		return nil, err
 	}
 
-	var r Resource
+	var r release.Resource
 	rows := make([]store.CatalogRecord, 0, len(input.Items))
 	skipAvailability := map[string]bool{}
 	seen := make(map[string]bool, len(input.Items))
@@ -306,7 +308,7 @@ func (s *Service) PrepareCatalogAvailability(
 		if input.Season != nil || input.Episode != nil {
 			return nil, model.ErrInvalid
 		}
-		r = Resource{Type: "torrent", Kind: "torrent", ID: "direct"}
+		r = release.Resource{Type: "torrent", Kind: "torrent", ID: "direct"}
 		if visitor != nil && !AllowsInstallation(visitor.Preferences, "", "", r.Type) {
 			return &CatalogAvailabilityStream{service: s, resource: r, config: config, responseSeconds: input.ResponseSeconds, visitor: visitor}, nil
 		}
@@ -351,7 +353,7 @@ func (s *Service) PrepareCatalogAvailability(
 				if row.OccurrenceID != item.OccurrenceID || row.Fingerprint != source.Fingerprint {
 					continue
 				}
-				if !hashRE.MatchString(row.Hash) || !AllowsInstallation(visitor.Preferences, row.Provider, "", r.Type) {
+				if !model.ValidInfoHash(row.Hash) || !AllowsInstallation(visitor.Preferences, row.Provider, "", r.Type) {
 					continue
 				}
 				rows = append(rows, row)
@@ -376,7 +378,7 @@ func (s *Service) PrepareCatalogAvailability(
 		byOccurrence := make(map[string]store.CatalogRecord, len(allRows))
 		bySource := make(map[string]store.CatalogRecord, len(allRows))
 		for _, row := range allRows {
-			if !MatchesEpisode(row.AIORecord, ParseRelease(row.Title), r) {
+			if !release.MatchesEpisode(row.AIORecord, release.Parse(row.Title), r) {
 				continue
 			}
 			byOccurrence[row.OccurrenceID] = row
@@ -414,7 +416,7 @@ func (s *Service) PrepareCatalogAvailability(
 				if !ok || row.OccurrenceID != item.OccurrenceID || row.Fingerprint != source.Fingerprint {
 					continue
 				}
-				if !hashRE.MatchString(row.Hash) || !AllowsInstallation(visitor.Preferences, row.Provider, "", r.Type) {
+				if !model.ValidInfoHash(row.Hash) || !AllowsInstallation(visitor.Preferences, row.Provider, "", r.Type) {
 					continue
 				}
 				rows = append(rows, row)
@@ -468,7 +470,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 			continue
 		}
 		records = append(records, row.AIORecord)
-		if hashRE.MatchString(row.Hash) {
+		if model.ValidInfoHash(row.Hash) {
 			byHash[row.Hash] = append(byHash[row.Hash], row)
 			hashes = append(hashes, row.Hash)
 		}

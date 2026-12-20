@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..')
 const manifestPath = path.join(__dirname, 'stremio-error-videos.json')
-const outputDir = path.join(repoRoot, 'internal', 'aiosource', 'errorvideos')
+const outputDir = path.join(repoRoot, 'internal', 'stremio', 'errorvideos')
 
 const geistSansPath = path.join(
   repoRoot,
@@ -431,6 +431,16 @@ function encodeVideo(pngPath, mp4Path) {
   )
 }
 
+function loadInlineSvg(filePath) {
+  const raw = fs.readFileSync(filePath, 'utf8')
+  const start = raw.indexOf('<svg')
+  const end = raw.lastIndexOf('</svg>')
+  if (start === -1 || end === -1 || end < start) {
+    throw new Error(`Expected an <svg> root element in ${filePath}`)
+  }
+  return raw.slice(start, end + '</svg>'.length).trim()
+}
+
 async function main() {
   const { only, previewDir } = parseArgs(process.argv.slice(2))
   const specs = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
@@ -452,7 +462,7 @@ async function main() {
   const assets = {
     geistSans: fs.readFileSync(geistSansPath).toString('base64'),
     geistMono: fs.readFileSync(geistMonoPath).toString('base64'),
-    logoSvg: fs.readFileSync(logoSvgPath, 'utf8').replace(/<!--.*?-->\s*/gs, ''),
+    logoSvg: loadInlineSvg(logoSvgPath),
   }
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiosources-error-videos-'))

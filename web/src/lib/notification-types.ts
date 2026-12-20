@@ -4,7 +4,7 @@ import {
   catalogCategories,
   type CatalogCategoryID,
   type CatalogCategorySpec,
-} from './catalog-cards.ts'
+} from '../features/catalog/lib/catalog-cards.ts'
 
 export type NotificationChannelType =
   'discord' | 'ntfy' | 'gotify' | 'telegram' | 'slack' | 'webhook'

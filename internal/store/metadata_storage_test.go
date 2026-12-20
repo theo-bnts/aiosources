@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func TestMetadataStorageEstimatesBreakDownEveryTypeWithoutScanningRows(t *testing.T) {
@@ -54,7 +55,7 @@ func TestMetadataStorageEstimatesBreakDownEveryTypeWithoutScanningRows(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 
 	readCounts := func() []int64 {
 		t.Helper()

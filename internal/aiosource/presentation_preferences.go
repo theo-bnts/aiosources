@@ -2,15 +2,14 @@ package aiosource
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"slices"
 	"strings"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 func NormalizeLanguage(value string) string { return model.NormalizeLanguage(value) }
@@ -103,29 +102,15 @@ func AllowsInstallation(p model.StreamPreferences, provider, service, mediaType 
 	return (provider == "" || len(p.Sources) == 0 || slices.Contains(p.Sources, provider)) && (service == "" || len(p.Services) == 0 || slices.Contains(p.Services, service)) && (mediaType == "" || len(p.Types) == 0 || slices.Contains(p.Types, mediaType))
 }
 
-func InstallationManifest(p model.StreamPreferences) map[string]any {
-	manifest := Manifest()
-	if len(p.Types) > 0 {
-		manifest["types"] = p.Types
-		manifest["resources"] = []any{map[string]any{"name": "stream", "types": p.Types, "idPrefixes": []string{"tt", "imdb:", "tmdb:", "tvdb:", "mal:"}}}
-	}
-	if len(p.Sources) > 0 || len(p.Services) > 0 || len(p.Types) > 0 || p.CachedOnly || p.SkipCacheCheck || p.HideErrors || !p.ResultPreferences.Empty() {
-		data, _ := json.Marshal(p)
-		hash := sha256.Sum256(data)
-		manifest["id"] = "org.aiosource.v2." + hex.EncodeToString(hash[:8])
-	}
-	return manifest
-}
-
 func AllowsLanguage(rec model.AIORecord, p model.StreamPreferences) bool {
 	if p.Mode == "" || p.Mode == "all" {
 		return true
 	}
-	languages := streamLanguages(rec)
+	languages := release.Languages(rec)
 	if len(languages) == 0 {
 		return p.Mode == "unknown"
 	}
-	return slices.ContainsFunc(languages, func(l streamLanguage) bool {
-		return l.code == p.Language || (l.code == "multi" && (p.Mode == "multi" || p.Mode == "unknown"))
+	return slices.ContainsFunc(languages, func(l release.Language) bool {
+		return l.Code == p.Language || (l.Code == "multi" && (p.Mode == "multi" || p.Mode == "unknown"))
 	})
 }

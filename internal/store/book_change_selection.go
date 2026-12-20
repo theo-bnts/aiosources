@@ -6,6 +6,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/books"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // Incremental updates obey the same selection as the initial export. Unknown
@@ -63,7 +64,7 @@ func (s *Store) ExcludeBookChange(ctx context.Context, job BookChangeJob, record
 	if err != nil {
 		return err
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
 		return err
 	}

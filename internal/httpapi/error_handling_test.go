@@ -10,8 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -26,7 +27,7 @@ func TestRespondErrorMappings(t *testing.T) {
 	}{
 		{
 			name:       "aiosource_auth",
-			err:        aiosource.ErrAuth,
+			err:        outbound.ErrAuth,
 			wantStatus: http.StatusUnauthorized,
 			wantError:  "Invalid installation token",
 		},
@@ -44,21 +45,21 @@ func TestRespondErrorMappings(t *testing.T) {
 		},
 		{
 			name:       "invalid_response",
-			err:        aiosource.ErrInvalidResponse,
+			err:        outbound.ErrInvalidResponse,
 			wantStatus: http.StatusBadGateway,
 			wantCode:   "invalid_response",
 			wantError:  model.ProviderFailureMessage("invalid_response"),
 		},
 		{
 			name:       "no_matching_file",
-			err:        aiosource.ErrNoMatchingFile,
+			err:        debrid.ErrNoMatchingFile,
 			wantStatus: http.StatusUnprocessableEntity,
 			wantCode:   "no_matching_file",
 			wantError:  "No unique matching video was found.",
 		},
 		{
 			name:       "provider_rate_limit",
-			err:        &aiosource.ProviderError{Code: "rate_limit", RetryAfter: 45},
+			err:        &debrid.Error{Code: "rate_limit", RetryAfter: 45},
 			wantStatus: http.StatusTooManyRequests,
 			wantCode:   "rate_limit",
 			wantError:  model.ProviderFailureMessage("rate_limit"),
@@ -166,7 +167,7 @@ func TestServeStremioPlaybackErrorModes(t *testing.T) {
 			req.Header.Set("Accept", accept)
 		}
 		w := httptest.NewRecorder()
-		handled := serveStremioPlaybackError(w, req, &aiosource.ProviderError{Code: "rate_limit", RetryAfter: 30}, false)
+		handled := serveStremioPlaybackError(w, req, &debrid.Error{Code: "rate_limit", RetryAfter: 30}, false)
 		if !handled {
 			t.Fatalf("Accept=%q should have served video response", accept)
 		}
@@ -178,16 +179,16 @@ func TestServeStremioPlaybackErrorModes(t *testing.T) {
 
 	jsonReq := httptest.NewRequest(http.MethodGet, "/stremio/tok/play/alldebrid/src/1/movie/tt1", nil)
 	jsonReq.Header.Set("Accept", "application/json")
-	if serveStremioPlaybackError(httptest.NewRecorder(), jsonReq, &aiosource.ProviderError{Code: "rate_limit", RetryAfter: 30}, false) {
+	if serveStremioPlaybackError(httptest.NewRecorder(), jsonReq, &debrid.Error{Code: "rate_limit", RetryAfter: 30}, false) {
 		t.Fatal("Accept: application/json must not serve video bytes")
 	}
 
 	defaultReq := httptest.NewRequest(http.MethodGet, "/stremio/tok/play/alldebrid/src/1/movie/tt1", nil)
-	if serveStremioPlaybackError(httptest.NewRecorder(), defaultReq, &aiosource.ProviderError{Code: "rate_limit"}, true) {
+	if serveStremioPlaybackError(httptest.NewRecorder(), defaultReq, &debrid.Error{Code: "rate_limit"}, true) {
 		t.Fatal("HideErrors=true must fall back to JSON response")
 	}
 
-	for _, nonVideoErr := range []error{aiosource.ErrAuth, model.ErrInvalid, model.ErrNotFound, context.Canceled} {
+	for _, nonVideoErr := range []error{outbound.ErrAuth, model.ErrInvalid, model.ErrNotFound, context.Canceled} {
 		if serveStremioPlaybackError(httptest.NewRecorder(), defaultReq, nonVideoErr, false) {
 			t.Fatalf("error %v must remain HTTP status response, not video", nonVideoErr)
 		}
@@ -196,7 +197,7 @@ func TestServeStremioPlaybackErrorModes(t *testing.T) {
 
 func TestPublicStremioAccessErrorClassification(t *testing.T) {
 	wAuth := httptest.NewRecorder()
-	publicStremioAccessError(wAuth, aiosource.ErrAuth)
+	publicStremioAccessError(wAuth, outbound.ErrAuth)
 	if wAuth.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401 for ErrAuth, got %d", wAuth.Code)
 	}

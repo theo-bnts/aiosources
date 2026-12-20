@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/software"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // SoftwareSyncMeta records checkpoints updated when a Software catalog sync
@@ -74,7 +76,7 @@ func (s *Store) SoftwareStatus(ctx context.Context) (model.SoftwareStatus, error
 		&v.IconsETag, &v.IconsSyncedAt, &v.WinGetIconsETag, &v.WinGetIconsSyncedAt, &v.CaskFlowIconsETag, &v.CaskFlowIconsSyncedAt,
 		&v.LastImport, &v.LastSync, &v.NeedsFullImport, &v.RecoveryReason, &v.RetryAt, &v.Error,
 	)
-	return v, databaseError("read software information status", err)
+	return v, postgres.Wrap("read software information status", err)
 }
 
 func (s *Store) NextSoftwareUpdate(ctx context.Context, minutes int) (time.Time, error) {
@@ -87,7 +89,7 @@ func (s *Store) NextSoftwareUpdate(ctx context.Context, minutes int) (time.Time,
       WHEN needs_full_import THEN COALESCE(retry_at,now())
       ELSE COALESCE(GREATEST(last_sync,checked_at)+make_interval(mins=>$1),now())
  END) FROM aiosources.sw_sync_state WHERE singleton`, minutes).Scan(&next)
-	return next, databaseError("read software update schedule", err)
+	return next, postgres.Wrap("read software update schedule", err)
 }
 
 func (s *Store) SoftwareDue(ctx context.Context, minutes int) (bool, error) {
@@ -103,7 +105,7 @@ func prepareSoftwareImport(ctx context.Context, tx pgx.Tx, c model.AIOConfig, nv
 	_, err := tx.Exec(ctx, `UPDATE aiosources.sw_sync_state SET selection=$1,
 	 complete=FALSE,nvd_changes_through=CASE WHEN $2::boolean THEN NULL ELSE nvd_changes_through END,
  retry_at=NULL,error='' WHERE singleton`, key, nvdReenabled)
-	return databaseError("prepare software catalog filters", err)
+	return postgres.Wrap("prepare software catalog filters", err)
 }
 
 func (s *Store) TouchSoftwareCheck(ctx context.Context, meta SoftwareSyncMeta) error {
@@ -125,7 +127,7 @@ func (s *Store) TouchSoftwareCheck(ctx context.Context, meta SoftwareSyncMeta) e
  WHERE singleton`,
 		meta.NVDSnapshot, meta.NVDSnapshotSHA256, meta.NVDSnapshotAt, meta.NVDChangesThrough,
 		meta.WinGetIconsETag, meta.WinGetIconsSyncedAt, meta.CaskFlowIconsETag, meta.CaskFlowIconsSyncedAt)
-	return databaseError("record software check time", err)
+	return postgres.Wrap("record software check time", err)
 }
 
 func (s *Store) BeginSoftwareSync(ctx context.Context, sel software.ImportSelection, recoveryReason string) (int64, error) {
@@ -139,18 +141,18 @@ func (s *Store) BeginSoftwareSync(ctx context.Context, sel software.ImportSelect
  complete=complete AND (selection='' OR selection=$2),selection=$2,
  recovery_reason=$3,error='',retry_at=NULL,checked_at=now()
  WHERE singleton RETURNING generation`, phase, sel.Key(), recoveryReason).Scan(&gen)
-	return gen, databaseError("begin software catalog sync", err)
+	return gen, postgres.Wrap("begin software catalog sync", err)
 }
 
 func (s *Store) BeginSoftwareStaging(ctx context.Context) error {
 	// A failed refresh can leave staged rows ahead of the published source cursors.
 	_, err := s.workerPool().Exec(ctx, `UPDATE aiosources.sw_sync_state SET imported=0,position=0,skipped=0,needs_full_import=TRUE WHERE singleton`)
-	return databaseError("begin software staging", err)
+	return postgres.Wrap("begin software staging", err)
 }
 
 func (s *Store) SetSoftwarePhase(ctx context.Context, phase string) error {
 	_, err := s.workerPool().Exec(ctx, `UPDATE aiosources.sw_sync_state SET phase=$1 WHERE singleton`, phase)
-	return databaseError("update software sync phase", err)
+	return postgres.Wrap("update software sync phase", err)
 }
 
 // SaveSoftwareSourceBatch upserts normalized entries from NVD, WinGet or
@@ -159,9 +161,9 @@ func (s *Store) SetSoftwarePhase(ctx context.Context, phase string) error {
 func (s *Store) SaveSoftwareSourceBatch(ctx context.Context, generation int64, entries []software.SourceEntry, readCount, skippedCount int64, incremental bool) error {
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return databaseError("begin software source batch", err)
+		return postgres.Wrap("begin software source batch", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 
 	if len(entries) > 0 {
 		var nvdIDs []string
@@ -175,18 +177,18 @@ func (s *Store) SaveSoftwareSourceBatch(ctx context.Context, generation int64, e
 			rows, err := tx.Query(ctx, `SELECT external_id,latest_version FROM aiosources.sw_source_entries
  WHERE source='nvd' AND external_id=ANY($1::text[]) AND (sw_seen=$2 OR $3::boolean)`, nvdIDs, generation, incremental)
 			if err != nil {
-				return databaseError("read staged CPE versions", err)
+				return postgres.Wrap("read staged CPE versions", err)
 			}
 			for rows.Next() {
 				var id, version string
 				if err = rows.Scan(&id, &version); err != nil {
 					rows.Close()
-					return databaseError("read staged CPE version", err)
+					return postgres.Wrap("read staged CPE version", err)
 				}
 				latestVersions[id] = version
 			}
 			if err = rows.Err(); err != nil {
-				return databaseError("read staged CPE versions", err)
+				return postgres.Wrap("read staged CPE versions", err)
 			}
 		}
 		batch := &pgx.Batch{}
@@ -239,22 +241,22 @@ ON CONFLICT(source,external_id) DO UPDATE SET
 				e.Source, e.ExternalID, part, e.Name, e.Vendor, e.VendorNorm, e.ProductNorm, e.Description, e.License, e.LatestVersion, e.HomepageKey,
 				platforms, tags, languages, aliases, e.IsPlugin, e.LastModifiedAt, generation, incremental)
 		}
-		if err = execBatch(ctx, tx, batch, "save software source batch"); err != nil {
+		if err = postgres.ExecBatch(ctx, tx, batch, "save software source batch"); err != nil {
 			return err
 		}
 	}
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.sw_sync_state SET position=position+$1,imported=imported+$2,skipped=skipped+$3 WHERE singleton`,
 		readCount, int64(len(entries)), skippedCount); err != nil {
-		return databaseError("advance software sync progress", err)
+		return postgres.Wrap("advance software sync progress", err)
 	}
-	return databaseError("commit software source batch", tx.Commit(ctx))
+	return postgres.Wrap("commit software source batch", tx.Commit(ctx))
 }
 
 // PruneSoftwareSourceEntries deletes stale rows for one fully refreshed source
 // without touching untouched sources or live searchable aio_works.
 func (s *Store) PruneSoftwareSourceEntries(ctx context.Context, source string, generation int64) error {
 	_, err := s.workerPool().Exec(ctx, `DELETE FROM aiosources.sw_source_entries WHERE source=$1 AND sw_seen<$2`, source, generation)
-	return databaseError("prune software source entries", err)
+	return postgres.Wrap("prune software source entries", err)
 }
 
 const updateSoftwareIconCountsSQL = `UPDATE aiosources.sw_sync_state SET
@@ -269,9 +271,9 @@ const updateSoftwareIconCountsSQL = `UPDATE aiosources.sw_sync_state SET
 func (s *Store) SaveSoftwareProviderIcons(ctx context.Context, provider string, generation int64, icons []software.IconEntry, skipped int64) error {
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return databaseError("begin software icons save", err)
+		return postgres.Wrap("begin software icons save", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 
 	if len(icons) > 0 {
 		batch := &pgx.Batch{}
@@ -280,17 +282,17 @@ func (s *Store) SaveSoftwareProviderIcons(ctx context.Context, provider string, 
  ON CONFLICT(provider,external_id) DO UPDATE SET icon_ref=EXCLUDED.icon_ref,source_hash=EXCLUDED.source_hash,sw_seen=EXCLUDED.sw_seen`,
 				provider, strings.ToLower(strings.TrimSpace(ic.ExternalID)), ic.IconRef, ic.SourceHash, generation)
 		}
-		if err = execBatch(ctx, tx, batch, "save software icons"); err != nil {
+		if err = postgres.ExecBatch(ctx, tx, batch, "save software icons"); err != nil {
 			return err
 		}
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.sw_icons WHERE provider=$1 AND sw_seen<$2`, provider, generation); err != nil {
-		return databaseError("prune stale software icons", err)
+		return postgres.Wrap("prune stale software icons", err)
 	}
 	if _, err = tx.Exec(ctx, updateSoftwareIconCountsSQL, skipped); err != nil {
-		return databaseError("update software icons count", err)
+		return postgres.Wrap("update software icons count", err)
 	}
-	return databaseError("commit software icons", tx.Commit(ctx))
+	return postgres.Wrap("commit software icons", tx.Commit(ctx))
 }
 
 // LoadSoftwareIconHashes reads previously scanned source hashes and validated
@@ -298,18 +300,18 @@ func (s *Store) SaveSoftwareProviderIcons(ctx context.Context, provider string, 
 func (s *Store) LoadSoftwareIconHashes(ctx context.Context, provider string) (map[string]StoredSoftwareIcon, error) {
 	rows, err := s.workerPool().Query(ctx, `SELECT external_id,source_hash,icon_ref FROM aiosources.sw_icons WHERE provider=$1`, provider)
 	if err != nil {
-		return nil, databaseError("load software icon hashes", err)
+		return nil, postgres.Wrap("load software icon hashes", err)
 	}
 	defer rows.Close()
 	out := make(map[string]StoredSoftwareIcon)
 	for rows.Next() {
 		var id, hash, ref string
 		if err = rows.Scan(&id, &hash, &ref); err != nil {
-			return nil, databaseError("scan software icon hash", err)
+			return nil, postgres.Wrap("scan software icon hash", err)
 		}
 		out[id] = StoredSoftwareIcon{SourceHash: hash, IconRef: ref}
 	}
-	return out, databaseError("read software icon hashes", rows.Err())
+	return out, postgres.Wrap("read software icon hashes", rows.Err())
 }
 
 // TouchSoftwareIcons marks unchanged provider icon rows as seen in the current
@@ -320,7 +322,7 @@ func (s *Store) TouchSoftwareIcons(ctx context.Context, provider string, generat
 		chunk := externalIDs[start:min(start+chunkSize, len(externalIDs))]
 		if _, err := s.workerPool().Exec(ctx, `UPDATE aiosources.sw_icons SET sw_seen=$1 WHERE provider=$2 AND external_id=ANY($3::text[])`,
 			generation, provider, chunk); err != nil {
-			return databaseError("touch software icons", err)
+			return postgres.Wrap("touch software icons", err)
 		}
 	}
 	return nil
@@ -332,9 +334,9 @@ func (s *Store) TouchSoftwareIcons(ctx context.Context, provider string, generat
 func (s *Store) SaveSoftwareIconBatch(ctx context.Context, generation int64, icons []software.IconEntry, readCount, skipped int64) error {
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return databaseError("begin software icon batch", err)
+		return postgres.Wrap("begin software icon batch", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 
 	if len(icons) > 0 {
 		batch := &pgx.Batch{}
@@ -346,7 +348,7 @@ func (s *Store) SaveSoftwareIconBatch(ctx context.Context, generation int64, ico
   sw_seen=EXCLUDED.sw_seen`,
 				ic.Provider, strings.ToLower(strings.TrimSpace(ic.ExternalID)), ic.IconRef, ic.SourceHash, generation)
 		}
-		if err = execBatch(ctx, tx, batch, "save software icon batch"); err != nil {
+		if err = postgres.ExecBatch(ctx, tx, batch, "save software icon batch"); err != nil {
 			return err
 		}
 	}
@@ -357,9 +359,9 @@ func (s *Store) SaveSoftwareIconBatch(ctx context.Context, generation int64, ico
  position=position+$1,
  skipped=skipped+$2
  WHERE singleton`, readCount, skipped); err != nil {
-		return databaseError("advance software icon progress", err)
+		return postgres.Wrap("advance software icon progress", err)
 	}
-	return databaseError("commit software icon batch", tx.Commit(ctx))
+	return postgres.Wrap("commit software icon batch", tx.Commit(ctx))
 }
 
 // PruneSoftwareProviderIcons deletes rows for packages removed from a provider
@@ -367,30 +369,30 @@ func (s *Store) SaveSoftwareIconBatch(ctx context.Context, generation int64, ico
 func (s *Store) PruneSoftwareProviderIcons(ctx context.Context, provider string, generation int64) (int64, error) {
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return 0, databaseError("begin prune software icons", err)
+		return 0, postgres.Wrap("begin prune software icons", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	var prunedWithIcon int64
 	if err = tx.QueryRow(ctx, `WITH removed AS (
  DELETE FROM aiosources.sw_icons WHERE provider=$1 AND sw_seen<$2 RETURNING icon_ref
 ) SELECT count(*) FROM removed WHERE icon_ref<>''`, provider, generation).Scan(&prunedWithIcon); err != nil {
-		return 0, databaseError("prune software icons", err)
+		return 0, postgres.Wrap("prune software icons", err)
 	}
 	if _, err = tx.Exec(ctx, updateSoftwareIconCountsSQL, int64(0)); err != nil {
-		return 0, databaseError("refresh software icon counts", err)
+		return 0, postgres.Wrap("refresh software icon counts", err)
 	}
-	return prunedWithIcon, databaseError("commit prune software icons", tx.Commit(ctx))
+	return prunedWithIcon, postgres.Wrap("commit prune software icons", tx.Commit(ctx))
 }
 
 // ClearSoftwareIcons drops all staged remote icon metadata when disabled.
 func (s *Store) ClearSoftwareIcons(ctx context.Context) error {
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return databaseError("begin clear software icons", err)
+		return postgres.Wrap("begin clear software icons", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `TRUNCATE aiosources.sw_icons`); err != nil {
-		return databaseError("clear software icons", err)
+		return postgres.Wrap("clear software icons", err)
 	}
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.sw_sync_state SET
  icons_indexed=0,winget_icons_indexed=0,caskflow_icons_indexed=0,
@@ -398,9 +400,9 @@ func (s *Store) ClearSoftwareIcons(ctx context.Context) error {
  winget_icons_etag='',winget_icons_synced_at=NULL,
  caskflow_icons_etag='',caskflow_icons_synced_at=NULL
  WHERE singleton`); err != nil {
-		return databaseError("reset software icon state", err)
+		return postgres.Wrap("reset software icon state", err)
 	}
-	return databaseError("commit clear software icons", tx.Commit(ctx))
+	return postgres.Wrap("commit clear software icons", tx.Commit(ctx))
 }
 
 // LoadSoftwareStaging reads staged source entries and optional WinGet/CaskFlow
@@ -413,7 +415,7 @@ func (s *Store) LoadSoftwareStaging(ctx context.Context, includeNVD, includeIcon
 	}
 	rows, err := s.workerPool().Query(ctx, query)
 	if err != nil {
-		return nil, nil, databaseError("load software staging entries", err)
+		return nil, nil, postgres.Wrap("load software staging entries", err)
 	}
 	entries := []software.SourceEntry{}
 	for rows.Next() {
@@ -424,34 +426,34 @@ func (s *Store) LoadSoftwareStaging(ctx context.Context, includeNVD, includeIcon
 			&e.Platforms, &e.Tags, &e.Languages, &e.Aliases, &e.IsPlugin, &e.LastModifiedAt,
 		); err != nil {
 			rows.Close()
-			return nil, nil, databaseError("scan software staging entry", err)
+			return nil, nil, postgres.Wrap("scan software staging entry", err)
 		}
 		entries = append(entries, e)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return nil, nil, databaseError("read software staging entries", err)
+		return nil, nil, postgres.Wrap("read software staging entries", err)
 	}
 
 	var icons []software.IconEntry
 	if includeIcons {
 		iconRows, err := s.workerPool().Query(ctx, `SELECT provider,external_id,icon_ref,source_hash FROM aiosources.sw_icons WHERE icon_ref<>'' ORDER BY provider,external_id`)
 		if err != nil {
-			return nil, nil, databaseError("load software icons", err)
+			return nil, nil, postgres.Wrap("load software icons", err)
 		}
 		for iconRows.Next() {
 			var ic software.IconEntry
 			if err = iconRows.Scan(&ic.Provider, &ic.ExternalID, &ic.IconRef, &ic.SourceHash); err != nil {
 				iconRows.Close()
-				return nil, nil, databaseError("scan software icon", err)
+				return nil, nil, postgres.Wrap("scan software icon", err)
 			}
 			icons = append(icons, ic)
 		}
 		err = iconRows.Err()
 		iconRows.Close()
 		if err != nil {
-			return nil, nil, databaseError("read software icons", err)
+			return nil, nil, postgres.Wrap("read software icons", err)
 		}
 	}
 	return entries, icons, nil
@@ -475,15 +477,15 @@ func (s *Store) ProjectSoftwareCatalog(ctx context.Context, generation int64, it
 		}
 	}
 	_, err := s.workerPool().Exec(ctx, `UPDATE aiosources.sw_sync_state SET filtered=$1 WHERE singleton`, filtered)
-	return databaseError("update software filtered count", err)
+	return postgres.Wrap("update software filtered count", err)
 }
 
 func (s *Store) projectSoftwareChunk(ctx context.Context, generation int64, chunk []software.MergedSoftware) error {
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return databaseError("begin software projection chunk", err)
+		return postgres.Wrap("begin software projection chunk", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 
 	keys := make([]string, len(chunk))
 	for i, item := range chunk {
@@ -509,15 +511,15 @@ ON CONFLICT(software_key) DO UPDATE SET
 			nonNilStrings(item.Info.Platforms), nonNilStrings(item.Info.Tags), nonNilStrings(item.Info.Languages),
 			item.Info.NVDCPE, item.Info.WinGetID, item.Info.HomebrewCask, item.Info.IconRef, generation)
 	}
-	if err = execBatch(ctx, tx, catBatch, "upsert sw_catalog"); err != nil {
+	if err = postgres.ExecBatch(ctx, tx, catBatch, "upsert sw_catalog"); err != nil {
 		return err
 	}
 
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.sw_aliases WHERE software_key=ANY($1::text[])`, keys); err != nil {
-		return databaseError("clear sw_aliases", err)
+		return postgres.Wrap("clear sw_aliases", err)
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.sw_external_ids WHERE software_key=ANY($1::text[])`, keys); err != nil {
-		return databaseError("clear sw_external_ids", err)
+		return postgres.Wrap("clear sw_external_ids", err)
 	}
 	subBatch := &pgx.Batch{}
 	for _, item := range chunk {
@@ -535,12 +537,12 @@ ON CONFLICT(software_key) DO UPDATE SET
 				ext.Kind, ext.Value, strings.ToLower(ext.Value), item.SoftwareKey)
 		}
 	}
-	if err = execBatch(ctx, tx, subBatch, "upsert software aliases/external ids"); err != nil {
+	if err = postgres.ExecBatch(ctx, tx, subBatch, "upsert software aliases/external ids"); err != nil {
 		return err
 	}
 
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-		return databaseError("lock software metadata state", err)
+		return postgres.Wrap("lock software metadata state", err)
 	}
 
 	// Read previous aio_works for signature diffing so unchanged rows keep their revision.
@@ -618,7 +620,7 @@ ON CONFLICT(software_key) DO UPDATE SET
   revision=aiosources.aio_works.revision+CASE WHEN EXCLUDED.software_key=ANY($3::text[]) THEN 1 ELSE 0 END,updated_at=now()
  RETURNING id,software_key`, body, generation, changed)
 	if err != nil {
-		return databaseError("publish software works", err)
+		return postgres.Wrap("publish software works", err)
 	}
 	byKey := make(map[string]int64, len(works))
 	for retRows.Next() {
@@ -657,7 +659,7 @@ ON CONFLICT(software_key) DO UPDATE SET
 			return err
 		}
 	}
-	return databaseError("commit software projection chunk", tx.Commit(ctx))
+	return postgres.Wrap("commit software projection chunk", tx.Commit(ctx))
 }
 
 func softwareSignature(w model.AIOWork) string {
@@ -677,12 +679,12 @@ func (s *Store) FinishSoftwareSync(ctx context.Context, generation int64, meta S
 	if _, err := pool.Exec(ctx, `DELETE FROM aiosources.sw_catalog c
  WHERE c.sw_generation<>$1
   AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_reviews rev WHERE rev.active AND rev.media_type='software' AND rev.software_key=c.software_key)`, generation); err != nil {
-		return databaseError("prune stale sw_catalog", err)
+		return postgres.Wrap("prune stale sw_catalog", err)
 	}
 
 	var wasComplete bool
 	if err := pool.QueryRow(ctx, `SELECT complete FROM aiosources.sw_sync_state WHERE singleton`).Scan(&wasComplete); err != nil {
-		return databaseError("read software completion state", err)
+		return postgres.Wrap("read software completion state", err)
 	}
 	_, err := pool.Exec(ctx, `WITH backfill AS (
  INSERT INTO aiosources.settings(key,value) VALUES('software.matching.v1','1') ON CONFLICT DO NOTHING RETURNING 1
@@ -700,7 +702,7 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
   )
  ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, wasComplete)
 	if err != nil {
-		return databaseError("queue software torrents for matching", err)
+		return postgres.Wrap("queue software torrents for matching", err)
 	}
 
 	tag, err := pool.Exec(ctx, `UPDATE aiosources.sw_sync_state SET
@@ -741,7 +743,7 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
 		meta.WinGetIconsETag, meta.WinGetIconsSyncedAt, meta.CaskFlowIconsETag, meta.CaskFlowIconsSyncedAt,
 		meta.FullImport, sel.Key(), generation)
 	if err != nil {
-		return databaseError("complete software catalog sync", err)
+		return postgres.Wrap("complete software catalog sync", err)
 	}
 	if tag.RowsAffected() != 1 {
 		return model.ErrConflict
@@ -752,7 +754,7 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
 func (s *Store) FailSoftwareUpdate(ctx context.Context, message string, retryAt time.Time) error {
 	_, err := s.workerPool().Exec(ctx, `UPDATE aiosources.sw_sync_state SET phase='idle',error=$1,retry_at=GREATEST(COALESCE(retry_at,to_timestamp(0)),$2),checked_at=now() WHERE singleton`,
 		message, retryAt)
-	return databaseError("retain software update retry", err)
+	return postgres.Wrap("retain software update retry", err)
 }
 
 func (s *Store) RecordSoftwareInformationActivity(ctx context.Context, updateErr error, errorMessage string, processed int64) error {

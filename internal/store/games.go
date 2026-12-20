@@ -9,7 +9,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func (s *Store) GameStatus(ctx context.Context) (model.GameStatus, error) {
@@ -25,7 +27,7 @@ func (s *Store) gameStatus(ctx context.Context, pool *pgxpool.Pool) (model.GameS
 		&v.After, &v.Generation, &v.StartedAt, &v.LastSync, &v.ChangesThrough, &v.LastReconciliation, &v.RetryAt, &v.Error,
 	)
 	v.Pending = v.StartedAt != nil
-	return v, databaseError("read game information status", err)
+	return v, postgres.Wrap("read game information status", err)
 }
 
 // A fixed time boundary and an ID cursor avoid both offset drift and a lossy
@@ -35,7 +37,7 @@ func (s *Store) BeginGameUpdate(ctx context.Context, reconcileDays int) (model.G
  phase=CASE WHEN NOT complete THEN 'initial' WHEN last_reconciliation IS NULL OR last_reconciliation<now()-make_interval(days=>$1) THEN 'reconciliation' ELSE 'changes' END,
  started_at=date_trunc('second',clock_timestamp()-interval '2 minutes'),after_id=0,processed=0,generation=generation+1,error='',retry_at=NULL WHERE singleton AND started_at IS NULL`, reconcileDays)
 	if err != nil {
-		return model.GameStatus{}, databaseError("begin game information update", err)
+		return model.GameStatus{}, postgres.Wrap("begin game information update", err)
 	}
 	return s.gameStatus(ctx, s.workerPool())
 }
@@ -73,7 +75,7 @@ func (s *Store) PublishGames(ctx context.Context, state model.GameStatus, works 
 	if err != nil {
 		return err
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
 		return err
 	}
@@ -121,7 +123,7 @@ func (s *Store) PublishGames(ctx context.Context, state model.GameStatus, works 
  ON CONFLICT(igdb_id) WHERE igdb_id<>'' DO UPDATE SET display_title=EXCLUDED.display_title,localized_titles=EXCLUDED.localized_titles,localized_posters=EXCLUDED.localized_posters,poster_path=EXCLUDED.poster_path,years=EXCLUDED.years,game_data=EXCLUDED.game_data,igdb_generation=EXCLUDED.igdb_generation,
  revision=aiosources.aio_works.revision+CASE WHEN EXCLUDED.igdb_id=ANY($3::text[]) THEN 1 ELSE 0 END,updated_at=now() RETURNING id,igdb_id`, body, state.Generation, changed)
 	if err != nil {
-		return databaseError("publish game information", err)
+		return postgres.Wrap("publish game information", err)
 	}
 	byID := map[string]int64{}
 	for rows.Next() {
@@ -174,7 +176,7 @@ UPDATE aiosources.igdb_state s SET after_id=$1,processed=processed+$2,
 	if tag.RowsAffected() != 1 {
 		return model.ErrConflict
 	}
-	return databaseError("commit game information checkpoint", tx.Commit(ctx))
+	return postgres.Wrap("commit game information checkpoint", tx.Commit(ctx))
 }
 
 func gameSignature(w model.AIOWork) string {
@@ -193,7 +195,7 @@ func (s *Store) CompleteGameUpdate(ctx context.Context, state model.GameStatus) 
 			return model.ErrConflict
 		}
 		if err != nil {
-			return databaseError("verify game update state", err)
+			return postgres.Wrap("verify game update state", err)
 		}
 		if err := pruneStaleCatalogWorks(ctx, pool, state.Generation, staleGameWorksSpec); err != nil {
 			return err
@@ -203,7 +205,7 @@ func (s *Store) CompleteGameUpdate(ctx context.Context, state model.GameStatus) 
 	if err != nil {
 		return err
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
 		return err
 	}
@@ -227,12 +229,12 @@ func (s *Store) CompleteGameUpdate(ctx context.Context, state model.GameStatus) 
 	if tag.RowsAffected() != 1 {
 		return model.ErrConflict
 	}
-	return databaseError("finish game information update", tx.Commit(ctx))
+	return postgres.Wrap("finish game information update", tx.Commit(ctx))
 }
 
 func (s *Store) GameUpdateFailure(ctx context.Context, message string, retry time.Time) error {
 	_, err := s.workerPool().Exec(ctx, `UPDATE aiosources.igdb_state SET error=$1,retry_at=GREATEST(retry_at,$2) WHERE singleton`, message, retry)
-	return databaseError("retain game information retry", err)
+	return postgres.Wrap("retain game information retry", err)
 }
 func (s *Store) SetGameTotal(ctx context.Context, total int64) error {
 	_, err := s.workerPool().Exec(ctx, `UPDATE aiosources.igdb_state SET total=$1 WHERE singleton`, total)

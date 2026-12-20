@@ -7,6 +7,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/music"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func TestProjectedCatalogTitlesUseTheStoredAliasIdentity(t *testing.T) {
@@ -50,7 +51,7 @@ func TestMusicArtistFilterCannotHideCandidateOverflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	// Only the first and last rows match the artist. The last row is beyond
 	// the SQL limit, so the first match cannot establish uniqueness.
 	_, err = tx.Exec(ctx, `
@@ -124,7 +125,7 @@ func TestMusicDumpProjectionReplicationAndCandidateSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	works, overflow, err := searchAIOCandidates(ctx, tx, model.AIOCandidateFilter{
 		Type:        "music",
 		Title:       "neon horizon",

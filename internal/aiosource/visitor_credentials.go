@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 func (v *PublicInstallation) withAllowedServices(prefs model.StreamPreferences, mediaType string) *PublicInstallation {
@@ -72,7 +73,7 @@ func (s *Service) filterPersonalAnnounces(c model.AIOConfig, announces map[strin
 // not implicitly entitled to instance keys, and a public visitor may be.
 func (s *Service) visitorCredentialAccess(ctx context.Context, visitor *PublicInstallation) (model.PublicAccess, error) {
 	if visitor == nil {
-		return model.PublicAccess{}, ErrAuth
+		return model.PublicAccess{}, outbound.ErrAuth
 	}
 	if visitor.Trusted != nil {
 		user, err := s.DB.TrustedUser(ctx, *visitor.Trusted)
@@ -86,7 +87,7 @@ func (s *Service) visitorCredentialAccess(ctx context.Context, visitor *PublicIn
 		return access, err
 	}
 	if !access.Enabled || access.Generation != visitor.Generation {
-		return access, ErrAuth
+		return access, outbound.ErrAuth
 	}
 	return access, nil
 }
@@ -149,7 +150,7 @@ func (s *Service) PublicInstanceCatalog(ctx context.Context, audience, feature s
 		return nil, err
 	}
 	if !access.Enabled || !access.Allows(feature) || !access.UseInstanceDebrid {
-		return nil, ErrAuth
+		return nil, outbound.ErrAuth
 	}
 	visitor := &PublicInstallation{Generation: access.Generation, Audience: audience, Services: map[string]string{}}
 	if err = s.resolveVisitorServices(ctx, visitor, access.CredentialPolicy); err != nil {

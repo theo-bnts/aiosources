@@ -4,7 +4,9 @@ import (
 	"context"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 // Some services expose string IDs or omit the hash on subsequent responses.
@@ -76,7 +78,7 @@ func (s *Service) rememberVisitorPreparation(service, key, hash, id string, file
 }
 
 func (s *Service) sealPreparation(service, key, hash, id string) (string, error) {
-	if !model.IsDebridService(service) || !providerObjectID.MatchString(id) || !hashRE.MatchString(hash) {
+	if !model.IsDebridService(service) || !debrid.ObjectID.MatchString(id) || !model.ValidInfoHash(hash) {
 		return "", model.ErrInvalid
 	}
 	return s.sealVaultJSON("provider-preparation-v1", providerPreparation{service, fingerprint(key), hash, id, time.Now().Add(7 * 24 * time.Hour).Unix()})
@@ -90,13 +92,13 @@ func (s *Service) openPreparation(service, key, hash, token string) (string, err
 	if err := s.openVaultJSON("provider-preparation-v1", token, &saved); err != nil {
 		return "", model.ErrInvalid
 	}
-	if saved.Service != service || saved.Account != fingerprint(key) || saved.Hash != hash || !providerObjectID.MatchString(saved.ID) || saved.Expires <= time.Now().Unix() {
+	if saved.Service != service || saved.Account != fingerprint(key) || saved.Hash != hash || !debrid.ObjectID.MatchString(saved.ID) || saved.Expires <= time.Now().Unix() {
 		return "", model.ErrConflict
 	}
 	return saved.ID, nil
 }
 
-func (s *Service) prepareProvider(ctx context.Context, service, key string, rec model.AIORecord, magnet string, r Resource, cachedOnly bool, policy playbackPolicy, generation int64, public bool) (link string, prepareErr error) {
+func (s *Service) prepareProvider(ctx context.Context, service, key string, rec model.AIORecord, magnet string, r release.Resource, cachedOnly bool, policy playbackPolicy, generation int64, public bool) (link string, prepareErr error) {
 	err := s.withHash(ctx, service+":"+fingerprint(key), rec.Hash, func() error {
 		link, prepareErr = s.prepareProviderOwned(ctx, service, key, rec, magnet, r, cachedOnly, policy, generation, public)
 		return prepareErr
@@ -104,7 +106,7 @@ func (s *Service) prepareProvider(ctx context.Context, service, key string, rec 
 	return link, err
 }
 
-func (s *Service) prepareProviderOwned(ctx context.Context, service, key string, rec model.AIORecord, magnet string, r Resource, cachedOnly bool, policy playbackPolicy, generation int64, public bool) (string, error) {
+func (s *Service) prepareProviderOwned(ctx context.Context, service, key string, rec model.AIORecord, magnet string, r release.Resource, cachedOnly bool, policy playbackPolicy, generation int64, public bool) (string, error) {
 	started := time.Now()
 	id := ""
 	if policy.PreparationID != "" {
@@ -141,23 +143,13 @@ func (s *Service) prepareProviderOwned(ctx context.Context, service, key string,
 			return "", err
 		}
 	}
-	var result preparedPlayback
-	var err error
-	switch service {
-	case "realdebrid":
-		result, err = s.Providers.rdPrepare(ctx, key, rec.Hash, magnet, r, cachedOnly && id == "", id, saveID)
-	case "premiumize":
-		result, err = s.Providers.pmPrepare(ctx, key, rec.Hash, magnet, r, cachedOnly, id, saveID)
-	case "debridlink":
-		result, err = s.Providers.dlPrepare(ctx, key, rec.Hash, magnet, r, cachedOnly, id, saveID)
-	case "deepbrid":
-		result, err = s.Providers.dbPrepare(ctx, key, rec.Hash, magnet, r, cachedOnly, id, saveID)
-	default:
+	result, err := s.Providers.Prepare(ctx, service, key, rec.Hash, magnet, r, cachedOnly, id, saveID)
+	if err == debrid.ErrUnsupportedPreparation {
 		return "", model.ErrInvalid
 	}
 	if err == nil {
 		if len(result.ArchiveEntries) > 0 && policy.Archive != nil {
-			*policy.Archive = preparedArchive{
+			*policy.Archive = debrid.Archive{
 				Entries:   result.ArchiveEntries,
 				FileCount: len(result.ArchiveEntries),
 				TotalSize: result.ArchiveSize,
@@ -174,7 +166,7 @@ func (s *Service) prepareProviderOwned(ctx context.Context, service, key string,
 				s.rememberVisitorPreparation(service, key, rec.Hash, item.ID, availability.Files, generation)
 			}
 		}
-	} else if code := providerFailureCode(err); code == "not_found" || code == "not_cached" && (service == "realdebrid" || service == "deepbrid") {
+	} else if code := debrid.FailureCode(err); code == "not_found" || code == "not_cached" && (service == "realdebrid" || service == "deepbrid") {
 		if public && id != "" {
 			s.mu.Lock()
 			identity := service + ":" + fingerprint(key) + ":" + rec.Hash

@@ -1,6 +1,6 @@
 import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 import type { Page } from '@playwright/test'
-import type { NetworkSettings } from '../src/lib/network-types'
+import type { NetworkSettings } from '../src/features/administration/lib/network-types'
 import { test, expect } from './fixtures'
 
 test('Public permissions share one optional section, while Network expands into Incoming and Outgoing', async ({

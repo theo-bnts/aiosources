@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readNavigationPreferences } from '../src/lib/navigation-preferences.ts'
+import { readNavigationPreferences } from '../src/app/navigation/navigation-preferences.ts'
 
 function storage(entries: [string, string][]) {
   const values = new Map(entries)

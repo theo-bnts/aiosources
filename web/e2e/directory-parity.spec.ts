@@ -1,4 +1,4 @@
-import { remoteDraft, remoteJSON } from '../src/lib/remote-config'
+import { remoteDraft, remoteJSON } from '../src/features/sources/lib/remote-config'
 import type { Page } from '@playwright/test'
 import pg from 'pg'
 import { test, expect, selectMultiple } from './fixtures'

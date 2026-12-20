@@ -3,11 +3,15 @@ package aiosource
 import (
 	"context"
 	"errors"
-	"github.com/theo-bnts/aiosources/internal/model"
 	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/debrid"
+	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 type flightContextKey struct{}
@@ -49,13 +53,16 @@ func (s *Service) cacheFlightTriggered(service, key, resource string, hashes []s
 	identity := flightIdentity(service, account, resource, hashes)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	previous := s.flights[identity]
+	// A follow-up owns cancellation of the warm check it replaces. Until
+	// shutdown closes admission, let it propagate an already cancelled context
+	// to that check. A new chain always requires a live service.
+	if s.closed || s.ctx == nil || (previous == nil && s.ctx.Err() != nil) {
 		return nil, model.ErrConflict
 	}
 	if s.maintenanceActiveLocked() {
 		return nil, model.ErrBusy
 	}
-	previous := s.flights[identity]
 	if previous != nil && (warm || !previous.warm) {
 		return previous, nil
 	}
@@ -177,7 +184,7 @@ func (s *Service) checkResourceTriggered(ctx context.Context, service, key, reso
 		return err
 	}
 	defer func() { history.finish(ctx, checkResult) }()
-	ctx = withProviderHistory(ctx, history)
+	ctx = debrid.WithRecorder(ctx, history)
 	history.checkpoint(ctx, "availability")
 	if full {
 		v = model.AIOResource{Key: resource, Service: service, Account: account, Hashes: hashes, CheckedAt: now}
@@ -197,7 +204,7 @@ func (s *Service) checkResourceTriggered(ctx context.Context, service, key, reso
 			var streamSaveErr error
 			batchCtx := ctx
 			if activeFlight != nil {
-				batchCtx = withAvailabilityObserver(ctx, func(item model.AIOAvailability) {
+				batchCtx = debrid.WithAvailabilityObserver(ctx, func(item model.AIOAvailability) {
 					if ctx.Err() != nil || streamSaveErr != nil || savedHashes[item.Hash] || !activeFlight.hasWatchers() {
 						return
 					}
@@ -324,7 +331,7 @@ func (s *Service) withHash(ctx context.Context, account, hash string, work func(
 			defer release()
 			return work()
 		}
-		if err := sleepContext(ctx, 100*time.Millisecond); err != nil {
+		if err := outbound.Wait(ctx, 100*time.Millisecond); err != nil {
 			return err
 		}
 	}
@@ -369,12 +376,12 @@ func (s *Service) adCheckOwned(ctx context.Context, key, hash string) (model.AIO
 		if err != nil {
 			return err
 		}
-		existing := existingAD(inventory, hash)
+		existing := debrid.ExistingAD(inventory, hash)
 		var id int64
 		owned := false
 		if existing != nil {
 			id = existing.ID
-			result.Cached = *existing.Status == adReadyStatus
+			result.Cached = *existing.Status == debrid.ADReadyStatus
 		} else {
 			added, e := s.Providers.ADAdd(ctx, key, hash, hash)
 			id = added.ID
@@ -422,13 +429,17 @@ func (s *Service) adCheckOwned(ctx context.Context, key, hash string) (model.AIO
 	return result, err
 }
 func (s *Service) enqueueCleanup(parent context.Context, key, hash string) {
-	limit, policyErr := s.DB.RuntimeValue(s.ctx, "debrid", "cleanup_jobs")
+	lifetime, running := s.runningContext()
+	if !running {
+		return
+	}
+	limit, policyErr := s.DB.RuntimeValue(lifetime, "debrid", "cleanup_jobs")
 	if policyErr != nil {
 		return
 	}
 
 	s.mu.Lock()
-	if s.closed {
+	if !s.runningLocked() {
 		s.mu.Unlock()
 		return
 	}
@@ -443,13 +454,11 @@ func (s *Service) enqueueCleanup(parent context.Context, key, hash string) {
 	go func() {
 		defer s.wg.Done()
 		defer s.cleanupDispatch.release()
-		ctx, cancel := context.WithTimeout(s.ctx, 60*time.Second)
+		ctx, cancel := context.WithTimeout(lifetime, 60*time.Second)
 		defer cancel()
 		// Keep the safe operation reference, without inheriting the caller's
 		// cancellation into cleanup whose ownership is already durable.
-		if h, ok := parent.Value(providerHistoryKey{}).(providerCallHistory); ok {
-			ctx = context.WithValue(ctx, providerHistoryKey{}, h)
-		}
+		ctx = debrid.InheritRecorder(ctx, parent)
 		_ = s.withHash(ctx, fingerprint(key), hash, func() error { return s.cleanupHash(ctx, key, hash, false) })
 	}()
 }
@@ -514,7 +523,7 @@ func (s *Service) RecoverCleanup(ctx context.Context, key string, retry bool) (c
 		return err
 	}
 	defer func() { history.finish(ctx, cleanupResult) }()
-	ctx = withProviderHistory(ctx, history)
+	ctx = debrid.WithRecorder(ctx, history)
 	history.checkpoint(ctx, "cleanup")
 	inventory, err := s.Providers.ADInventory(ctx, key)
 	if err != nil {
@@ -630,7 +639,7 @@ func (s *Service) availabilityWithErrors(ctx context.Context, c model.AIOConfig,
 		if f := flightServices[service]; f != nil {
 			select {
 			case <-f.done:
-				if code := stremioServiceErrorCode(f.err); code != "" {
+				if code := stremio.ServiceErrorCode(f.err); code != "" {
 					serviceErrors[service] = code
 				}
 			default:

@@ -13,7 +13,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 func TestArchiveFilenameSanitization(t *testing.T) {
@@ -42,13 +46,13 @@ func TestArchiveFilenameSanitization(t *testing.T) {
 }
 
 func TestSelectArchiveEntriesValidation(t *testing.T) {
-	r := Resource{Type: "software", AllFiles: true}
+	r := release.Resource{Type: "software", AllFiles: true}
 	files := []model.AIOFile{
 		{Path: "App/setup.exe", Size: 100, Link: "https://files.example/setup"},
 		{Path: "App/empty.cfg", Size: 0, Link: ""},
 		{Path: "App/README.txt", Size: 20, Link: "https://files.example/readme"},
 	}
-	entries, total, err := selectArchiveEntries(files, r, true)
+	entries, total, err := debrid.SelectArchiveEntries(files, r, true)
 	if err != nil || len(entries) != 2 || total != 100 {
 		t.Fatalf("unexpected entries: %+v total=%d err=%v", entries, total, err)
 	}
@@ -56,10 +60,10 @@ func TestSelectArchiveEntriesValidation(t *testing.T) {
 		t.Fatalf("unexpected unlock flags: %+v", entries)
 	}
 
-	if _, _, err := selectArchiveEntries([]model.AIOFile{{Path: "App/bad.bin", Size: 50, Link: ""}}, r, true); !errors.Is(err, ErrInvalidResponse) {
+	if _, _, err := debrid.SelectArchiveEntries([]model.AIOFile{{Path: "App/bad.bin", Size: 50, Link: ""}}, r, true); !errors.Is(err, outbound.ErrInvalidResponse) {
 		t.Fatalf("missing link for non-empty file should fail: %v", err)
 	}
-	if _, _, err := selectArchiveEntries([]model.AIOFile{{Path: "App/bad.bin", Size: 50, Link: "http://insecure.example/x"}}, r, true); !errors.Is(err, ErrInvalidResponse) {
+	if _, _, err := debrid.SelectArchiveEntries([]model.AIOFile{{Path: "App/bad.bin", Size: 50, Link: "http://insecure.example/x"}}, r, true); !errors.Is(err, outbound.ErrInvalidResponse) {
 		t.Fatalf("non-HTTPS link should fail: %v", err)
 	}
 
@@ -67,7 +71,7 @@ func TestSelectArchiveEntriesValidation(t *testing.T) {
 	for i := range tooMany {
 		tooMany[i] = model.AIOFile{Path: fmt.Sprintf("App/file-%04d.bin", i), Size: 1, Link: "https://files.example/f"}
 	}
-	if _, _, err := selectArchiveEntries(tooMany, r, true); !errors.Is(err, ErrArchiveTooManyFiles) {
+	if _, _, err := debrid.SelectArchiveEntries(tooMany, r, true); !errors.Is(err, debrid.ErrArchiveTooManyFiles) {
 		t.Fatalf("expected ErrArchiveTooManyFiles, got %v", err)
 	}
 }
@@ -236,7 +240,7 @@ func TestSoftwareArchiveDownloadAllDebridAndTorBox(t *testing.T) {
 			if service == "alldebrid" {
 				wantChoice = 3
 			}
-			if !errors.Is(err, ErrPending) || len(choice.Files) != wantChoice {
+			if !errors.Is(err, debrid.ErrPending) || len(choice.Files) != wantChoice {
 				t.Fatalf("expected %d file choices on reset, got %+v err=%v", wantChoice, choice, err)
 			}
 			single, err := s.CheckOperationDownloadSelection(ctx, result.OperationID, "ExampleStudio/setup.exe", nil)
@@ -296,7 +300,7 @@ func TestArchiveDownloadRejectsOversizedCachedReleaseWithoutProviderCalls(t *tes
 		Service:          "alldebrid",
 		CatalogSelection: model.CatalogSelection{AllFiles: true},
 	})
-	if !errors.Is(err, ErrArchiveTooManyFiles) || calls.Load() != 0 {
+	if !errors.Is(err, debrid.ErrArchiveTooManyFiles) || calls.Load() != 0 {
 		t.Fatalf("expected ErrArchiveTooManyFiles with 0 provider calls, got err=%v calls=%d", err, calls.Load())
 	}
 }

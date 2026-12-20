@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func informationResetFixture(t *testing.T) (context.Context, *Store) {
@@ -99,7 +99,7 @@ func TestInformationResetForeignKeyLookupIsIndexedWithoutAStatusFilter(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SET LOCAL enable_seqscan=off`); err != nil {
 		t.Fatal(err)
 	}
@@ -220,15 +220,7 @@ func TestInformationResetRollsBackEveryDependentDeletion(t *testing.T) {
 }
 
 func TestCacheGenerationFenceRejectsConcurrentPreResetWriters(t *testing.T) {
-	ctx, db := sharingDatabase(t)
-	config := db.pool.Config()
-	db.pool.Close()
-	config.MaxConns, config.MinConns, config.MinIdleConns = 4, 0, 0
-	pool, err := pgxpool.NewWithConfig(ctx, config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.pool = pool
+	ctx, db := sharingDatabaseWithPool(t, 4)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	generation, err := db.AIOCacheGeneration(ctx)
@@ -237,7 +229,7 @@ func TestCacheGenerationFenceRejectsConcurrentPreResetWriters(t *testing.T) {
 	}
 	// The reset transaction and three cache writers occupy the smallest
 	// supported pool. Inspect their waits without needing a fifth pooled slot.
-	control, err := pgx.ConnectConfig(ctx, config.ConnConfig.Copy())
+	control, err := pgx.ConnectConfig(ctx, db.pool.Config().ConnConfig.Copy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +238,7 @@ func TestCacheGenerationFenceRejectsConcurrentPreResetWriters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err := tx.Exec(ctx, `SELECT cache_generation FROM aiosources.aio_cache_state WHERE singleton FOR UPDATE`); err != nil {
 		t.Fatal(err)
 	}

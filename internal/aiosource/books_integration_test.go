@@ -14,6 +14,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/books"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 func serveBookFixtureFeed(w http.ResponseWriter, r *http.Request) bool {
@@ -164,16 +165,16 @@ func TestBooksUseLocalMatchingSearchAndReviewWithoutVideoRegression(t *testing.T
 
 func TestBookFileChoicePreservesVideoSelection(t *testing.T) {
 	files := []model.AIOFile{{Path: "Example Book.epub", Size: 200}, {Path: "Example Book.pdf", Size: 400}, {Path: "cover.jpg", Size: 20}}
-	if _, ok := SelectFile(files, Resource{Type: "book"}); ok {
+	if _, ok := release.SelectFile(files, release.Resource{Type: "book"}); ok {
 		t.Fatal("multiple book formats were guessed")
 	}
-	if file, ok := SelectFile(files, Resource{Type: "book", File: "Example Book.epub"}); !ok || file.Path != "Example Book.epub" {
+	if file, ok := release.SelectFile(files, release.Resource{Type: "book", File: "Example Book.epub"}); !ok || file.Path != "Example Book.epub" {
 		t.Fatal("book selection failed")
 	}
-	if _, ok := SelectFile(files, Resource{Type: "movie"}); ok {
+	if _, ok := release.SelectFile(files, release.Resource{Type: "movie"}); ok {
 		t.Fatal("ebook was returned as video")
 	}
-	if _, ok := SelectFile(files, Resource{Type: "book", File: "cover.jpg"}); ok {
+	if _, ok := release.SelectFile(files, release.Resource{Type: "book", File: "cover.jpg"}); ok {
 		t.Fatal("non-book attachment was selected")
 	}
 }

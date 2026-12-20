@@ -589,32 +589,31 @@ try {
       })
       await ready()
     }
+    let nextDetail = 0
     async function sections(scope, id) {
       let count = 0
-      for (;;) {
-        const all = await scope.locator('details:not([data-perf-visited])').all()
-        let found = false
-        for (const detail of all) {
-          if (!(await detail.isVisible())) continue
-          await detail.evaluate((node) => node.setAttribute('data-perf-visited', '1'))
-          const index = count++
-          found = true
-          await measure(
-            `${id}.section.${index}`,
-            1500,
-            async () => {
-              if ((await detail.getAttribute('open')) !== null)
-                await detail.locator(':scope > summary').click({ position: { x: 8, y: 12 } })
-              await detail.locator(':scope > summary').click({ position: { x: 8, y: 12 } })
-              await ready()
-              if ((await detail.getAttribute('open')) === null) throw new Error('rendering_error')
-            },
-            () => 'open',
-            3,
-          )
-        }
-        if (!found) break
-        if (count > 100) throw new Error('rendering_error')
+      const unvisited = scope.locator('details:visible:not([data-perf-visited])')
+      while (await unvisited.count()) {
+        if (count >= 100) throw new Error('rendering_error')
+        // Locators are live. Marking a section removes it from the unvisited
+        // set, so keep a stable selector for every repetition of this case.
+        const key = String(nextDetail++)
+        await unvisited.first().evaluate((node, key) => node.setAttribute('data-perf-visited', key), key)
+        const detail = scope.locator(`details[data-perf-visited="${key}"]`)
+        const summary = detail.locator(':scope > summary')
+        await measure(
+          `${id}.section.${count++}`,
+          1500,
+          async () => {
+            if ((await detail.getAttribute('open')) !== null)
+              await summary.click({ position: { x: 8, y: 12 } })
+            await summary.click({ position: { x: 8, y: 12 } })
+            await ready()
+            if ((await detail.getAttribute('open')) === null) throw new Error('rendering_error')
+          },
+          () => 'open',
+          3,
+        )
       }
     }
     const pages = [

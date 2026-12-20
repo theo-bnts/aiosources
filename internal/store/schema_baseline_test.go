@@ -11,6 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
@@ -28,7 +30,7 @@ func releasedDatabase(t *testing.T, version int) (context.Context, *Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `CREATE SCHEMA aiosources;CREATE TABLE aiosources.schema_migrations(version INTEGER PRIMARY KEY,checksum TEXT NOT NULL,applied_at TIMESTAMPTZ NOT NULL DEFAULT now());`+initialSchema); err != nil {
 		t.Fatal(err)
 	}

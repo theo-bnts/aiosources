@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 const stremioResultLimit = 1000
@@ -130,24 +132,24 @@ func (s *Store) RecordStremioRequest(ctx context.Context, item model.StremioRequ
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return databaseError("begin Stremio history", err)
+		return postgres.Wrap("begin Stremio history", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	_, err = tx.Exec(ctx, `INSERT INTO aiosources.stremio_requests(created_at,media_type,resource,duration_ms,outcome,matched,eligible,invalid_hash,wrong_episode,private_unavailable,file_unavailable,returned,truncated,results,origin,kind,service,calls,language_excluded)
  SELECT created_at,media_type,resource,duration_ms,outcome,matched,eligible,invalid_hash,wrong_episode,private_unavailable,file_unavailable,returned,truncated,results,origin,kind,service,calls,language_excluded
  FROM jsonb_to_record($1::jsonb) AS x(created_at timestamptz,media_type text,resource text,duration_ms bigint,outcome text,matched int,eligible int,invalid_hash int,wrong_episode int,private_unavailable int,file_unavailable int,returned int,truncated boolean,results jsonb,origin text,kind text,service text,calls jsonb,language_excluded int)`, encoded)
 	if err != nil {
-		return databaseError("save Stremio request", err)
+		return postgres.Wrap("save Stremio request", err)
 	}
 	// Prune bounded history only when uncontended so concurrent Stremio
 	// playback/stream requests never serialize behind a retention DELETE.
 	if _, err = tx.Exec(ctx, `WITH guard AS MATERIALIZED (SELECT pg_try_advisory_xact_lock($1) AS locked)
 DELETE FROM aiosources.stremio_requests
 WHERE (SELECT locked FROM guard)
-  AND id IN (SELECT id FROM aiosources.stremio_requests WHERE created_at<$2 OR ($3>0 AND id<=COALESCE((SELECT id FROM aiosources.stremio_requests ORDER BY id DESC OFFSET $3 LIMIT 1),0)) ORDER BY id LIMIT 5000)`, providerLockKey("stremio-history"), cutoff, requestLimit); err != nil {
-		return databaseError("bound Stremio history", err)
+  AND id IN (SELECT id FROM aiosources.stremio_requests WHERE created_at<$2 OR ($3>0 AND id<=COALESCE((SELECT id FROM aiosources.stremio_requests ORDER BY id DESC OFFSET $3 LIMIT 1),0)) ORDER BY id LIMIT 5000)`, postgres.ProviderLockKey("stremio-history"), cutoff, requestLimit); err != nil {
+		return postgres.Wrap("bound Stremio history", err)
 	}
-	return databaseError("commit Stremio history", tx.Commit(ctx))
+	return postgres.Wrap("commit Stremio history", tx.Commit(ctx))
 }
 
 const stremioSummaryColumns = `id,created_at,media_type,resource,duration_ms,outcome,matched,eligible,invalid_hash,wrong_episode,private_unavailable,file_unavailable,returned,truncated,origin,kind,service,language_excluded`
@@ -185,7 +187,7 @@ func (s *Store) ListStremioRequests(ctx context.Context, opts model.ListOptions)
 	return s.ListStremioRequestsFiltered(ctx, opts, "", "")
 }
 func (s *Store) ListStremioRequestsFiltered(ctx context.Context, opts model.ListOptions, origin, kind string) (model.List[model.StremioRequest], error) {
-	opts = pageOptions(opts)
+	opts = postgres.PageOptions(opts)
 	out := model.List[model.StremioRequest]{Items: []model.StremioRequest{}, Limit: opts.Limit, Offset: opts.Offset}
 	if !model.ValidSelection(origin, validStremioOrigin) || !model.ValidSelection(kind, validStremioKind) {
 		return out, model.ErrInvalid
@@ -195,31 +197,31 @@ func (s *Store) ListStremioRequestsFiltered(ctx context.Context, opts model.List
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return out, databaseError("begin Stremio request list", err)
+		return out, postgres.Wrap("begin Stremio request list", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	const filter = ` WHERE ` + stremioRetained + ` AND ($1='' OR outcome=ANY(string_to_array($1,','))) AND ($2='' OR strpos(lower(resource),lower($2))>0) AND ($3='' OR origin=ANY(string_to_array($3,','))) AND ($4='' OR kind=ANY(string_to_array($4,',')))`
 	if err = tx.QueryRow(ctx, `SELECT count(*) FROM aiosources.stremio_requests`+filter, opts.Status, opts.Query, origin, kind).Scan(&out.Total); err != nil {
-		return out, databaseError("count Stremio requests", err)
+		return out, postgres.Wrap("count Stremio requests", err)
 	}
 	rows, err := tx.Query(ctx, `SELECT `+stremioSummaryColumns+` FROM aiosources.stremio_requests`+filter+` ORDER BY created_at DESC,id DESC LIMIT $5 OFFSET $6`, opts.Status, opts.Query, origin, kind, opts.Limit, opts.Offset)
 	if err != nil {
-		return out, databaseError("list Stremio requests", err)
+		return out, postgres.Wrap("list Stremio requests", err)
 	}
 	for rows.Next() {
 		item, err := scanStremioRequest(rows, false)
 		if err != nil {
 			rows.Close()
-			return out, databaseError("read Stremio requests", err)
+			return out, postgres.Wrap("read Stremio requests", err)
 		}
 		out.Items = append(out.Items, item)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return out, databaseError("read Stremio requests", err)
+		return out, postgres.Wrap("read Stremio requests", err)
 	}
-	return out, databaseError("finish Stremio request list", tx.Commit(ctx))
+	return out, postgres.Wrap("finish Stremio request list", tx.Commit(ctx))
 }
 
 func (s *Store) StremioRequest(ctx context.Context, id int64) (model.StremioRequest, error) {
@@ -227,7 +229,7 @@ func (s *Store) StremioRequest(ctx context.Context, id int64) (model.StremioRequ
 	if errors.Is(err, pgx.ErrNoRows) {
 		return item, model.ErrNotFound
 	}
-	return item, databaseError("read Stremio request", err)
+	return item, postgres.Wrap("read Stremio request", err)
 }
 
 func (s *Store) StremioStatistics(ctx context.Context) (model.StremioStatistics, error) {
@@ -244,5 +246,5 @@ func (s *Store) StremioStatistics(ctx context.Context) (model.StremioStatistics,
 		&out.PublicRequests, &out.StreamRequests, &out.ManifestRequests,
 		&out.Results, &out.AverageMS, &out.Since,
 	)
-	return out, databaseError("read Stremio statistics", err)
+	return out, postgres.Wrap("read Stremio statistics", err)
 }

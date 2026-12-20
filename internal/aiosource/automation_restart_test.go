@@ -47,7 +47,7 @@ func TestInterruptedAutomaticUpdateRetainsClockAndResumesAfterRestart(t *testing
 		t.Fatalf("shutdown lost committed progress or retry: %+v %v", status, err)
 	}
 	retry := *status.SyncRetryAt
-	restarted, err := New(ctx, s.DB, s.Vault, s.sources)
+	restarted, err := newRunningService(ctx, s.DB, s.Vault, s.sources)
 	if err != nil {
 		t.Fatal(err)
 	}

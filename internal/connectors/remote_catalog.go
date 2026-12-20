@@ -129,7 +129,9 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 	}
 	response, err := c.client.Do(ctx, Request{Method: http.MethodGet, Query: query, DisableRedirects: true, Headers: headers})
 	restarted := false
-	if (err == nil || FailureCode(err) == "http") && response.StatusCode == http.StatusGone && state.Cursor != "" {
+	// A peer that continually expires its cursors must not keep this attempt
+	// downloading the first pages forever. A later Resume can try again.
+	if !c.catalogRestarted && (err == nil || FailureCode(err) == "http") && response.StatusCode == http.StatusGone && state.Cursor != "" {
 		var expired struct {
 			Code string `json:"code"`
 		}
@@ -140,6 +142,7 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 			query.Del("cursor")
 			response, err = c.client.Do(ctx, Request{Method: http.MethodGet, Query: query, DisableRedirects: true, Headers: headers})
 			state.Mode, state.Cursor, state.Checkpoint = "", "", ""
+			state.Generation++
 			restarted = true
 		}
 	}
@@ -243,9 +246,18 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 	page.Done = envelope.Checkpoint != ""
 	page.ResetStaging = state.Mode == "" && envelope.Mode == "full"
 	if restarted {
+		c.catalogRestarted = true
 		page.Metadata["catalog_snapshot_restarted"] = true
 	}
-	page.Next, err = json.Marshal(model.CatalogCursor{Version: 1, Protocol: envelope.Version, Entities: envelope.Entities, CacheGeneration: state.CacheGeneration, InstanceID: envelope.InstanceID, Mode: envelope.Mode, Cursor: envelope.NextCursor, Checkpoint: envelope.Checkpoint, Done: page.Done, BaseEndpoint: state.BaseEndpoint, BaseCheckpoint: state.BaseCheckpoint})
+	// A replacement snapshot can legitimately start with the same IDs. Keep
+	// repeat detection active across every page and Resume in this generation.
+	if state.Generation > 0 {
+		page.Metadata["fingerprint_scope"] = "catalog:" + strconv.FormatUint(state.Generation, 10)
+	}
+	state.Protocol, state.Entities = envelope.Version, envelope.Entities
+	state.InstanceID, state.Mode = envelope.InstanceID, envelope.Mode
+	state.Cursor, state.Checkpoint, state.Done = envelope.NextCursor, envelope.Checkpoint, page.Done
+	page.Next, err = json.Marshal(state)
 	if err != nil {
 		return fail("could not encode catalogue continuation")
 	}

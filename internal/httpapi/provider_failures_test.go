@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 func TestProviderFailuresReachPlaybackResponsesLogsAndHistoryWithoutSecrets(t *testing.T) {
@@ -94,7 +94,7 @@ func TestProviderFailuresReachPlaybackResponsesLogsAndHistoryWithoutSecrets(t *t
 				if err := f.db.SaveSharedAvailability(f.ctx, tc.service, model.AIOAvailability{Generation: generation, Hash: hash, Cached: true, CheckedAt: time.Now(), Files: []model.AIOFile{{Path: "Example.Movie.2021.mp4", Size: 100}}}); err != nil {
 					t.Fatal(err)
 				}
-				var streams []aiosource.Stream
+				var streams []stremio.Stream
 				var err error
 				if origin == "public" {
 					access, _ := f.db.PublicAccess(f.ctx)

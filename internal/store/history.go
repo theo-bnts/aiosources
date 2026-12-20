@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 const publicationChangeColumns = "id::text,COALESCE(run_id,''),kind,occurred_at,before_fields,after_fields,origin,before_origin"
@@ -34,13 +35,13 @@ func scanPublicationChange(row scanner, occurrence bool) (model.OccurrenceChange
 	}
 	var err error
 	if len(before) > 0 {
-		item.Before, err = decodeObject(before)
+		item.Before, err = postgres.DecodeObject(before)
 		if err != nil {
 			return item, err
 		}
 	}
 	if len(after) > 0 {
-		item.After, err = decodeObject(after)
+		item.After, err = postgres.DecodeObject(after)
 		if err != nil {
 			return item, err
 		}
@@ -85,7 +86,7 @@ func readOccurrenceState(ctx context.Context, tx pgx.Tx, id string) (occurrenceS
      FROM aiosources.torrent_history_baselines AS baseline WHERE occurrence_id=$1)
 ) AS states ORDER BY priority LIMIT 1`, id).Scan(&state.ProviderID, &state.SourceID, &origin, &state.Hash)
 	if err != nil {
-		return state, databaseError("read occurrence identity", err)
+		return state, postgres.Wrap("read occurrence identity", err)
 	}
 	if err := json.Unmarshal(origin, &state.Origin); err != nil {
 		return state, model.ErrInvalid
@@ -94,16 +95,16 @@ func readOccurrenceState(ctx context.Context, tx pgx.Tx, id string) (occurrenceS
 }
 
 func (s *Store) TorrentHistory(ctx context.Context, id string, options model.ListOptions) (model.OccurrenceHistory, error) {
-	options = pageOptions(options)
+	options = postgres.PageOptions(options)
 	result := model.OccurrenceHistory{OccurrenceID: id, Items: []model.PublicationChange{}, Limit: options.Limit, Offset: options.Offset}
 	if !ValidOccurrenceID(id) {
 		return result, model.ErrNotFound
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return result, databaseError("begin occurrence history", err)
+		return result, postgres.Wrap("begin occurrence history", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	state, err := readOccurrenceState(ctx, tx, id)
 	if err != nil {
 		return result, err
@@ -113,23 +114,23 @@ func (s *Store) TorrentHistory(ctx context.Context, id string, options model.Lis
 	result.Origin = state.Origin
 	current, currentErr := scanTorrent(tx.QueryRow(ctx, "SELECT "+torrentColumns+" FROM aiosources.torrents WHERE occurrence_id=$1", id))
 	if currentErr != nil && !errors.Is(currentErr, pgx.ErrNoRows) {
-		return result, databaseError("read current occurrence", currentErr)
+		return result, postgres.Wrap("read current occurrence", currentErr)
 	}
 	if currentErr == nil {
 		result.Current = &current
 	}
 	if err := tx.QueryRow(ctx, "SELECT history_since FROM aiosources.torrent_history_metadata WHERE singleton").Scan(&result.HistorySince); err != nil {
-		return result, databaseError("read history coverage", err)
+		return result, postgres.Wrap("read history coverage", err)
 	}
 	var baseline model.HistoryBaseline
 	var fields, origin []byte
 	err = tx.QueryRow(ctx, "SELECT fields,origin,deleted,recorded_at FROM aiosources.torrent_history_baselines WHERE occurrence_id=$1", id).Scan(&fields, &origin, &baseline.Deleted, &baseline.RecordedAt)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return result, databaseError("read history baseline", err)
+		return result, postgres.Wrap("read history baseline", err)
 	}
 	if err == nil {
 		if len(fields) > 0 {
-			baseline.Fields, err = decodeObject(fields)
+			baseline.Fields, err = postgres.DecodeObject(fields)
 			if err != nil {
 				return result, err
 			}
@@ -140,96 +141,96 @@ func (s *Store) TorrentHistory(ctx context.Context, id string, options model.Lis
 		result.Baseline = &baseline
 	}
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM aiosources.torrent_history WHERE occurrence_id=$1", id).Scan(&result.Total); err != nil {
-		return result, databaseError("count occurrence changes", err)
+		return result, postgres.Wrap("count occurrence changes", err)
 	}
 	rows, err := tx.Query(ctx, "SELECT "+publicationChangeColumns+" FROM aiosources.torrent_history WHERE occurrence_id=$1 ORDER BY id DESC LIMIT $2 OFFSET $3", id, options.Limit, options.Offset)
 	if err != nil {
-		return result, databaseError("list occurrence changes", err)
+		return result, postgres.Wrap("list occurrence changes", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		item, err := scanPublicationChange(rows, false)
 		if err != nil {
-			return result, databaseError("read occurrence change", err)
+			return result, postgres.Wrap("read occurrence change", err)
 		}
 		result.Items = append(result.Items, item.PublicationChange)
 	}
 	if err := rows.Err(); err != nil {
-		return result, databaseError("list occurrence changes", err)
+		return result, postgres.Wrap("list occurrence changes", err)
 	}
-	return result, databaseError("finish occurrence history", tx.Commit(ctx))
+	return result, postgres.Wrap("finish occurrence history", tx.Commit(ctx))
 }
 
 func (s *Store) RelatedTorrents(ctx context.Context, id string, options model.ListOptions) (model.List[model.Torrent], error) {
-	options = pageOptions(options)
+	options = postgres.PageOptions(options)
 	result := model.List[model.Torrent]{Items: []model.Torrent{}, Limit: options.Limit, Offset: options.Offset}
 	if !ValidOccurrenceID(id) {
 		return result, model.ErrNotFound
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return result, databaseError("begin related occurrences", err)
+		return result, postgres.Wrap("begin related occurrences", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	state, err := readOccurrenceState(ctx, tx, id)
 	if err != nil {
 		return result, err
 	}
 	if state.Hash == nil {
-		return result, databaseError("finish related occurrences", tx.Commit(ctx))
+		return result, postgres.Wrap("finish related occurrences", tx.Commit(ctx))
 	}
 	const filter = " FROM aiosources.torrents WHERE search_info_hash=$1 AND occurrence_id<>$2"
 	if err := tx.QueryRow(ctx, "SELECT count(*)"+filter, *state.Hash, id).Scan(&result.Total); err != nil {
-		return result, databaseError("count related occurrences", err)
+		return result, postgres.Wrap("count related occurrences", err)
 	}
 	rows, err := tx.Query(ctx, "SELECT "+torrentColumns+filter+" ORDER BY provider_id,source_id LIMIT $3 OFFSET $4", *state.Hash, id, options.Limit, options.Offset)
 	if err != nil {
-		return result, databaseError("list related occurrences", err)
+		return result, postgres.Wrap("list related occurrences", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		item, err := scanTorrent(rows)
 		if err != nil {
-			return result, databaseError("read related occurrence", err)
+			return result, postgres.Wrap("read related occurrence", err)
 		}
 		result.Items = append(result.Items, item)
 	}
 	if err := rows.Err(); err != nil {
-		return result, databaseError("list related occurrences", err)
+		return result, postgres.Wrap("list related occurrences", err)
 	}
-	return result, databaseError("finish related occurrences", tx.Commit(ctx))
+	return result, postgres.Wrap("finish related occurrences", tx.Commit(ctx))
 }
 
 func (s *Store) RunChanges(ctx context.Context, id string, options model.ListOptions) (model.RunChanges, error) {
-	options = pageOptions(options)
+	options = postgres.PageOptions(options)
 	result := model.RunChanges{Items: []model.OccurrenceChange{}, Limit: options.Limit, Offset: options.Offset}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return result, databaseError("begin run changes", err)
+		return result, postgres.Wrap("begin run changes", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if err := tx.QueryRow(ctx, `SELECT metadata.history_since,COALESCE(run.started_at,run.created_at)>=metadata.history_since
 FROM aiosources.runs AS run CROSS JOIN aiosources.torrent_history_metadata AS metadata WHERE run.id=$1 AND metadata.singleton`, id).Scan(&result.HistorySince, &result.HistoryComplete); err != nil {
-		return result, databaseError("read run history coverage", err)
+		return result, postgres.Wrap("read run history coverage", err)
 	}
 	if err := tx.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE kind='added'),count(*) FILTER (WHERE kind='updated'),count(*) FILTER (WHERE kind='deleted')
 FROM aiosources.torrent_history WHERE run_id=$1`, id).Scan(&result.Total, &result.Counts.Added, &result.Counts.Updated, &result.Counts.Deleted); err != nil {
-		return result, databaseError("count run changes", err)
+		return result, postgres.Wrap("count run changes", err)
 	}
 	rows, err := tx.Query(ctx, "SELECT "+publicationChangeColumns+",occurrence_id,provider_id,source_id FROM aiosources.torrent_history WHERE run_id=$1 ORDER BY id DESC LIMIT $2 OFFSET $3", id, options.Limit, options.Offset)
 	if err != nil {
-		return result, databaseError("list run changes", err)
+		return result, postgres.Wrap("list run changes", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		item, err := scanPublicationChange(rows, true)
 		if err != nil {
-			return result, databaseError("read run change", err)
+			return result, postgres.Wrap("read run change", err)
 		}
 		result.Items = append(result.Items, item)
 	}
 	if err := rows.Err(); err != nil {
-		return result, databaseError("list run changes", err)
+		return result, postgres.Wrap("list run changes", err)
 	}
-	return result, databaseError("finish run changes", tx.Commit(ctx))
+	return result, postgres.Wrap("finish run changes", tx.Commit(ctx))
 }

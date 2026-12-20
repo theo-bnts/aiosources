@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 type metadataError struct {
@@ -36,7 +37,7 @@ func metadataHTTPError(status int) *metadataError {
 	code := "http"
 	var cause error
 	if status == 401 || status == 403 {
-		code, cause = "authentication", ErrAuth
+		code, cause = "authentication", outbound.ErrAuth
 	}
 	return &metadataError{code: code, status: status, cause: cause}
 }
@@ -67,13 +68,13 @@ func metadataDiagnostic(operation string, err error) model.ServiceDiagnostic {
 		d.FailureCode = "interrupted"
 	case errors.As(err, &remote):
 		d.FailureCode, d.StatusCode = remote.code, remote.status
-	case errors.Is(err, ErrAuth):
+	case errors.Is(err, outbound.ErrAuth):
 		d.FailureCode = "authentication"
 	case errors.Is(err, errMetadataStorage), operation == "storage", operation == "identification":
 		d.FailureCode = "storage"
 	case errors.Is(err, context.DeadlineExceeded):
 		d.FailureCode = "timeout"
-	case errors.Is(err, ErrInvalidResponse):
+	case errors.Is(err, outbound.ErrInvalidResponse):
 		d.FailureCode = "parse"
 	default:
 		d.FailureCode = "unknown"

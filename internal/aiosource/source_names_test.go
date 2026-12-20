@@ -10,6 +10,8 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/providers"
+	"github.com/theo-bnts/aiosources/internal/release"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 func TestStreamsUseCurrentSourceNamesWithoutChangingPlaybackIdentity(t *testing.T) {
@@ -60,7 +62,7 @@ func TestStreamsUseCurrentSourceNamesWithoutChangingPlaybackIdentity(t *testing.
 				if err != nil {
 					t.Fatal(err)
 				}
-				resource, _ := ParseID("tt1234567", "movie")
+				resource, _ := release.ParseID("tt1234567", "movie")
 				generation, err := s.DB.AIOCacheGeneration(ctx)
 				if err != nil {
 					t.Fatal(err)
@@ -70,7 +72,7 @@ func TestStreamsUseCurrentSourceNamesWithoutChangingPlaybackIdentity(t *testing.
 					if err := s.DB.SaveAIOAvailability(ctx, service, account, model.AIOAvailability{Generation: generation, Hash: hash, Cached: true, CheckedAt: now}); err != nil {
 						t.Fatal(err)
 					}
-					if err := s.DB.SaveAIOResource(ctx, model.AIOResource{Generation: generation, Service: service, Account: account, Key: streamResourceKey(resource, rows), Hashes: []string{hash}, CheckedAt: now, LastAttempt: now}); err != nil {
+					if err := s.DB.SaveAIOResource(ctx, model.AIOResource{Generation: generation, Service: service, Account: account, Key: stremio.ResourceKey(resource, rows), Hashes: []string{hash}, CheckedAt: now, LastAttempt: now}); err != nil {
 						t.Fatal(err)
 					}
 				}

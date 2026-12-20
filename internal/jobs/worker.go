@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/connectors"
+	"github.com/theo-bnts/aiosources/internal/diagnostics"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -27,7 +28,7 @@ func sourceFailureMessage(page model.Page) string {
 		return coverageFailureMessage
 	}
 	if reason, ok := page.Metadata["failure_reason"].(string); ok {
-		if message := connectors.FailureReasonMessage(reason); message != "" {
+		if message := diagnostics.FailureReasonMessage(reason); message != "" {
 			return message + "; checkpoint unchanged; review run events for details"
 		}
 	}
@@ -38,9 +39,15 @@ func sourceFailureMessage(page model.Page) string {
 		return "ID recovery discovery returned no source IDs"
 	case "noncanonical_id":
 		return "ID recovery discovery returned an invalid numeric source ID"
-	default:
-		return "Source response could not be processed"
 	}
+	if code, _ := page.Metadata["failure_code"].(string); code != "unknown" && diagnostics.ValidFailureCode(code) {
+		message := diagnostics.FailureMessage(code)
+		if status, ok := page.Metadata["http_status"].(int); ok && status >= 100 && status <= 599 {
+			message += fmt.Sprintf(" (HTTP %d)", status)
+		}
+		return message + ". The last checkpoint is unchanged."
+	}
+	return "Source response could not be processed"
 }
 
 func (m *Manager) worker() {
@@ -238,13 +245,17 @@ func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunS
 		}
 		attempt.applyResponseMetadata(&page)
 		if fetchErr != nil || page.Error != "" || ctx.Err() != nil {
+			code := connectors.FailureCode(fetchErr)
+			if metadataCode, ok := page.Metadata["failure_code"].(string); code == "unknown" && ok && diagnostics.ValidFailureCode(metadataCode) {
+				code = metadataCode
+			}
+			if page.Metadata == nil {
+				page.Metadata = make(map[string]any)
+			}
+			page.Metadata["failure_code"] = code
 			failure := sourceFailureMessage(page)
 			if ctx.Err() != nil {
 				failure = "Source request was interrupted"
-			}
-			code := connectors.FailureCode(fetchErr)
-			if metadataCode, ok := page.Metadata["failure_code"].(string); code == "unknown" && ok && connectors.ValidFailureCode(metadataCode) {
-				code = metadataCode
 			}
 			if err := m.archiveFailure(ctx, attempt.run, page, failure, code); err != nil {
 				return stopReason(ctx, err)
@@ -382,7 +393,7 @@ func (m *Manager) waitRateLimit(ctx context.Context, id string, until, deadline 
 }
 
 func (m *Manager) archiveFailure(ctx context.Context, run model.Run, page model.Page, message, code string) error {
-	if !connectors.ValidFailureCode(code) {
+	if !diagnostics.ValidFailureCode(code) {
 		code = "unknown"
 	}
 	if page.Metadata == nil {
@@ -405,7 +416,7 @@ func (m *Manager) archiveFailure(ctx context.Context, run model.Run, page model.
 	}
 	if len(page.Body) == 0 && len(page.Items) == 0 {
 		data := map[string]any{"failure_code": code}
-		connectors.CopyFailureDiagnostics(data, page.Metadata)
+		diagnostics.CopyFailureDiagnostics(data, page.Metadata)
 		if incomplete, _ := page.Metadata["coverage_incomplete"].(bool); incomplete {
 			data["coverage_incomplete"] = true
 			// These maps contain connector-produced counts only, not upstream
@@ -427,7 +438,7 @@ func (m *Manager) archiveFailure(ctx context.Context, run model.Run, page model.
 			}
 			return m.event(ctx, run.ID, "source_error", message, data)
 		}
-		if data["failure_reason"] != nil {
+		if data["failure_reason"] != nil || code != "unknown" {
 			return m.event(ctx, run.ID, "source_error", sourceFailureMessage(page), data)
 		}
 		return m.event(ctx, run.ID, "source_error", "Source request failed before a response could be retained", data)
@@ -469,6 +480,8 @@ func stopReason(ctx context.Context, err error) (model.RunStatus, string, model.
 		return model.StatusPaused, "Collection manually paused; resume from the last committed checkpoint", model.PauseManual
 	case errors.Is(err, errQuotaPaused):
 		return model.StatusPaused, "Source quota wait exceeds the configured threshold; resume to honor the remaining cooldown", model.PauseQuota
+	case errors.Is(err, errSyncRetries):
+		return model.StatusPaused, err.Error(), model.PauseBudget
 	case errors.Is(err, errDuration):
 		return model.StatusPaused, "Attempt duration budget reached; resume to continue the traversal", model.PauseBudget
 	case errors.Is(err, errNoProgress):

@@ -11,15 +11,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/buildinfo"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/music"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 const (
 	musicBrainzExportBase           = "https://data.metabrainz.org/pub/musicbrainz/data/fullexport"
 	musicBrainzReplicationBase      = "https://metabrainz.org/api/musicbrainz"
-	musicBrainzAgent                = "AIOSources/" + Version + " (+https://github.com/theo-bnts/aiosources)"
+	musicBrainzAgent                = "AIOSources/" + buildinfo.Release + " (+https://github.com/theo-bnts/aiosources)"
 	musicReplicationMaxLag          = 7 * 24 * time.Hour
 	musicReplicationMaxPacketsInRun = 168
 	musicSchemaMessage              = "MusicBrainz updated its database schema. Update AIOSources to resume updates."
@@ -44,11 +46,7 @@ type musicError struct {
 
 func (e *musicError) Error() string { return e.message }
 
-func (s *Service) MusicState() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.musicRunning
-}
+func (s *Service) MusicState() bool { return s.jobRunning(jobMusic) }
 
 func (s *Service) StartMusic(ctx context.Context, trigger string) error {
 	if trigger != "manual" && trigger != "automatic" {
@@ -63,38 +61,10 @@ func (s *Service) StartMusic(ctx context.Context, trigger string) error {
 			return err
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return model.ErrConflict
-	}
-	if s.musicRunning || s.maintenanceActiveLocked() {
-		return model.ErrBusy
-	}
-	runCtx, cancel := context.WithCancel(s.ctx)
-	done := make(chan struct{})
-	s.musicRunning, s.musicCancel, s.musicDone = true, cancel, done
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		defer cancel()
-		_ = s.SyncMusic(runCtx, trigger)
-		s.mu.Lock()
-		s.musicRunning, s.musicCancel, s.musicDone = false, nil, nil
-		close(done)
-		s.mu.Unlock()
-		s.wakeAutomation()
-	}()
-	return nil
+	return s.startJob(jobMusic, func(ctx context.Context) error { return s.SyncMusic(ctx, trigger) })
 }
 
-func (s *Service) StopMusic() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.musicCancel != nil {
-		s.musicCancel()
-	}
-}
+func (s *Service) StopMusic() { s.stopJob(jobMusic) }
 
 func (s *Service) SyncMusic(ctx context.Context, trigger string) (syncErr error) {
 	if trigger != "manual" && trigger != "automatic" {
@@ -330,7 +300,7 @@ func (s *Service) streamMusicArchive(ctx context.Context, h *operationHistory, c
 	defer requestCancel()
 	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return music.DumpHeader{}, ErrInvalidResponse
+		return music.DumpHeader{}, outbound.ErrInvalidResponse
 	}
 	req.Header.Set("User-Agent", musicBrainzAgent)
 	// Streaming multi-gigabyte dumps relies on an idle read timer rather than a
@@ -478,7 +448,7 @@ func (s *Service) fetchReplicationPacket(ctx context.Context, h *operationHistor
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 		if err != nil {
-			return music.ReplicationPacket{}, 0, 0, ErrInvalidResponse
+			return music.ReplicationPacket{}, 0, 0, outbound.ErrInvalidResponse
 		}
 		req.Header.Set("User-Agent", musicBrainzAgent)
 		client, err := s.prepareOutgoingClient(ctx, s.MusicHTTP, "metadata_seconds", false)
@@ -504,7 +474,7 @@ func (s *Service) fetchReplicationPacket(ctx context.Context, h *operationHistor
 			if wait > time.Minute || attempt >= attempts-1 {
 				return music.ReplicationPacket{}, res.StatusCode, wait, nil
 			}
-			if err := sleepContext(ctx, wait); err != nil {
+			if err := outbound.Wait(ctx, wait); err != nil {
 				return music.ReplicationPacket{}, 0, 0, err
 			}
 			continue
@@ -529,7 +499,7 @@ func (s *Service) musicGETBytes(ctx context.Context, h *operationHistory, callNa
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, 0, 0, ErrInvalidResponse
+		return nil, 0, 0, outbound.ErrInvalidResponse
 	}
 	req.Header.Set("User-Agent", musicBrainzAgent)
 	client, err := s.prepareOutgoingClient(ctx, s.MusicHTTP, "metadata_seconds", false)
@@ -559,7 +529,7 @@ func (s *Service) musicGETBytes(ctx context.Context, h *operationHistory, callNa
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxBytes+1))
 	if err != nil || int64(len(data)) > maxBytes {
-		return nil, res.StatusCode, 0, ErrInvalidResponse
+		return nil, res.StatusCode, 0, outbound.ErrInvalidResponse
 	}
 	return data, res.StatusCode, 0, nil
 }

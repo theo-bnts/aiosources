@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // CatalogQuotaError is safe to expose: it contains no credential or share data.
@@ -75,16 +77,16 @@ func (s *Store) beginShareRequest(ctx context.Context, shareID, password, format
 		return nil, ErrCatalogAuthentication
 	}
 	if err != nil {
-		return nil, databaseError("verify catalogue credentials", err)
+		return nil, postgres.Wrap("verify catalogue credentials", err)
 	}
 	if subtle.ConstantTimeCompare(hash, candidate[:]) != 1 || !enabled || !unexpired {
 		return nil, ErrCatalogAuthentication
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return nil, databaseError("begin catalogue admission", err)
+		return nil, postgres.Wrap("begin catalogue admission", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	var revision int64
 	var requests, concurrent int
 	var preferencesJSON []byte
@@ -96,7 +98,7 @@ func (s *Store) beginShareRequest(ctx context.Context, shareID, password, format
 		return nil, ErrCatalogAuthentication
 	}
 	if err != nil {
-		return nil, databaseError("authorize catalogue admission", err)
+		return nil, postgres.Wrap("authorize catalogue admission", err)
 	}
 	if subtle.ConstantTimeCompare(hash, candidate[:]) != 1 || !enabled || !unexpired {
 		return nil, ErrCatalogAuthentication
@@ -120,7 +122,7 @@ func (s *Store) beginShareRequest(ctx context.Context, shareID, password, format
 SELECT count(*) FILTER (WHERE requested_at>$2),count(*) FILTER (WHERE lease_until>$3),min(requested_at) FILTER (WHERE requested_at>$2),min(lease_until) FILTER (WHERE lease_until>$3)
 FROM aiosources.share_requests WHERE share_id=$1 AND id NOT IN (SELECT id FROM expired)`, shareID, now.Add(-time.Minute), now).Scan(&recent, &active, &firstRequest, &firstLease)
 		if err != nil {
-			return nil, databaseError("read catalogue admission", err)
+			return nil, postgres.Wrap("read catalogue admission", err)
 		}
 		requestLimited := requests > 0 && recent >= requests
 		concurrencyLimited := concurrent > 0 && active >= concurrent
@@ -135,7 +137,7 @@ FROM aiosources.share_requests WHERE share_id=$1 AND id NOT IN (SELECT id FROM e
 			return nil, &CatalogQuotaError{RetryAfter: retry, Concurrent: concurrencyLimited}
 		}
 	}
-	id, err := newRunID()
+	id, err := postgres.NewID()
 	if err != nil {
 		return nil, err
 	}
@@ -144,15 +146,15 @@ FROM aiosources.share_requests WHERE share_id=$1 AND id NOT IN (SELECT id FROM e
  INSERT INTO aiosources.share_requests(id,share_id,requested_at,lease_until) VALUES($1,$2,$3,$4) RETURNING share_id
 )
 UPDATE aiosources.shares SET last_access_at=clock_timestamp() WHERE id=(SELECT share_id FROM ins)`, id, shareID, now, now.Add(timeout+5*time.Second)); err != nil {
-			return nil, databaseError("reserve Stremio download", err)
+			return nil, postgres.Wrap("reserve Stremio download", err)
 		}
 	} else {
 		if _, err := tx.Exec(ctx, `INSERT INTO aiosources.share_requests(id,share_id,requested_at,lease_until) VALUES($1,$2,$3,$4)`, id, shareID, now, now.Add(timeout+5*time.Second)); err != nil {
-			return nil, databaseError("reserve catalogue download", err)
+			return nil, postgres.Wrap("reserve catalogue download", err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return nil, databaseError("commit catalogue admission", err)
+		return nil, postgres.Wrap("commit catalogue admission", err)
 	}
 	return &CatalogDownload{store: s, id: id, shareID: shareID, revision: revision, format: format, deadline: deadline}, nil
 }
@@ -166,7 +168,7 @@ func (d *CatalogDownload) Validate(ctx context.Context) error {
 	var allowed bool
 	err := d.store.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.shares s JOIN aiosources.share_requests r ON r.share_id=s.id WHERE s.id=$1 AND s.enabled AND s.revision=$2 AND (s.expires_at IS NULL OR s.expires_at>clock_timestamp()) AND r.id=$3 AND r.lease_until>clock_timestamp())`, d.shareID, d.revision, d.id).Scan(&allowed)
 	if err != nil {
-		return databaseError("validate catalogue delivery", err)
+		return postgres.Wrap("validate catalogue delivery", err)
 	}
 	if !allowed {
 		return ErrCatalogAuthentication
@@ -179,7 +181,7 @@ func (d *CatalogDownload) Close() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		_, err := d.store.pool.Exec(ctx, `UPDATE aiosources.share_requests SET lease_until=NULL WHERE id=$1 AND share_id=$2`, d.id, d.shareID)
-		d.closeErr = databaseError("release catalogue download", err)
+		d.closeErr = postgres.Wrap("release catalogue download", err)
 	})
 	return d.closeErr
 }

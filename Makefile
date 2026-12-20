@@ -1,9 +1,9 @@
 GO ?= go
 NPM ?= npm
 VERSION ?= 2.7.0
-GOVULNCHECK_VERSION := v1.1.4
+GOVULNCHECK_VERSION := v1.11.0
 GITLEAKS_VERSION := v8.30.1
-TRIVY_IMAGE := aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969
+TRIVY_IMAGE := aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
 .PHONY: build web dev check e2e security compose-check image-check image-security release-check performance-check performance-if-configured
 
@@ -21,24 +21,20 @@ check: web
 	$(NPM) --prefix web run format:check
 	$(NPM) --prefix web test
 	$(GO) test -race ./...
-	$(GO) -C torznab test -race ./...
 	$(GO) vet ./...
-	$(GO) -C torznab vet ./...
-	python3 -m unittest discover -s tools -p 'test_*.py'
-	python3 -m unittest discover -s tools/performance -p 'test_*.py'
 	$(MAKE) performance-if-configured
 
 # Private data and reports stay local. A configured baseline makes the normal
 # local check include this gate; CI never imports or uploads an instance dump.
 performance-if-configured:
-	@if [ -z "$$CI" ] && python3 tools/performance/run.py configured; then \
+	@if [ -z "$$CI" ] && [ -f .aiosources/performance/baseline.json ]; then \
 		$(MAKE) performance-check; \
 	fi
 
 performance-check:
 	$(NPM) --prefix web run build
 	$(GO) build -tags production -ldflags "-X main.version=$(VERSION)" -o bin/aiosources-performance ./cmd/aiosources
-	python3 tools/performance/run.py check --binary bin/aiosources-performance
+	$(GO) run ./cmd/performance check --binary bin/aiosources-performance
 
 # Uses a prebuilt production binary and a mandatory disposable PostgreSQL DSN.
 # Keep browser execution separate from the existing database-optional checks.
@@ -49,7 +45,6 @@ e2e:
 security: web
 	$(GO) run github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION) git --redact --log-opts="--all" .
 	$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) -tags production ./...
-	$(GO) -C torznab run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 	$(NPM) --prefix web audit
 
 # Explicit files and an empty env file never load a developer's private overrides.

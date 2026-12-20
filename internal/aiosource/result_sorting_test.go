@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 func TestResultSortingDirectionsMissingDatesAndLanguage(t *testing.T) {
@@ -72,11 +74,11 @@ func TestResultSortingDirectionsMissingDatesAndLanguage(t *testing.T) {
 
 func TestStreamPriorityAndLimitKeepHistoryInExactResponseOrder(t *testing.T) {
 	ranks := []resultRank{{cached: 1, language: 3, size: 100}, {cached: 2, language: 0, size: 200}, {cached: 2, language: 3, size: 50}, {cached: 2, language: 3, size: 150}}
-	streams := []Stream{}
+	streams := []stremio.Stream{}
 	history := []model.StremioResult{}
 	for i := range ranks {
 		name := fmt.Sprint(i)
-		streams = append(streams, Stream{Name: name})
+		streams = append(streams, stremio.Stream{Name: name})
 		history = append(history, model.StremioResult{Name: name})
 	}
 	p := model.StreamPreferences{ResultPreferences: model.ResultPreferences{Sorting: []model.ResultSort{{Field: "cached", Direction: "desc"}, {Field: "language", Direction: "desc"}, {Field: "size", Direction: "desc"}}, MaxResults: 3}}
@@ -166,7 +168,7 @@ func TestLimitedAvailabilityReusesLocalCacheAndStopsBeforeRemainingHashes(t *tes
 			if err != nil {
 				t.Fatal(err)
 			}
-			states, err := s.limitedAvailability(ctx, c, "movie:limited", hashes, plan, 2, Resource{Type: "movie"}, nil)
+			states, err := s.limitedAvailability(ctx, c, "movie:limited", hashes, plan, 2, release.Resource{Type: "movie"}, nil)
 			if err != nil || !states["torbox"][hashes[0]].Cached || !states["torbox"][hashes[1]].Cached {
 				t.Fatal(states, err)
 			}
@@ -270,7 +272,7 @@ func TestLimitedAvailabilityTimeoutAndQuotaKeepKnownResultsAndLeaveOthersUnknown
 				}
 				request, cancel := context.WithTimeout(ctx, 2*time.Second)
 				defer cancel()
-				states, err := s.limitedAvailability(request, c, "movie:bounded-error", hashes, plan, 2, Resource{Type: "movie"}, nil)
+				states, err := s.limitedAvailability(request, c, "movie:bounded-error", hashes, plan, 2, release.Resource{Type: "movie"}, nil)
 				if err != nil || request.Err() != nil || calls.Load() != 1 || len(states["torbox"]) != 1 || !states["torbox"][hashes[0]].Cached {
 					t.Fatal("failed check erased known data, fabricated a miss or ignored its budget", err, calls.Load(), states)
 				}
@@ -324,7 +326,7 @@ func TestLimitedAllDebridRetainsNegativeRetryClockAndNeverDeletesExistingItems(t
 		if err != nil {
 			t.Fatal(err)
 		}
-		states, err := s.limitedAvailability(ctx, c, "movie:retry-clock", []string{freshHash, hash}, plan, 1, Resource{Type: "movie"}, nil)
+		states, err := s.limitedAvailability(ctx, c, "movie:retry-clock", []string{freshHash, hash}, plan, 1, release.Resource{Type: "movie"}, nil)
 		if err != nil || !states["alldebrid"][hash].Cached || len(states["alldebrid"][hash].Files) != 1 || calls.Load() != 2 {
 			t.Fatal("negative retry stopped updating, or fresh positive was queried again", attempt, states, calls.Load(), err)
 		}
@@ -405,7 +407,7 @@ func TestStremioStreamsApplyInstanceDefaultMaxCachedAndAllowOverrides(t *testing
 				CachedOnly:        tc.cachedOnly,
 				ResultPreferences: model.ResultPreferences{MaxCached: tc.override},
 			}
-			var streams []Stream
+			var streams []stremio.Stream
 			if tc.public {
 				visitor := &PublicInstallation{Services: map[string]string{"torbox": "synthetic-visitor-key"}, Preferences: prefs}
 				streams, err = s.PublicStreams(ctx, "http://local", "synthetic-capability", "movie", "tt1234567", visitor)

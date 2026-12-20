@@ -1,6 +1,6 @@
 import { test, expect, selectMultiple } from './fixtures'
 import { openDisclosure } from './disclosures'
-import { debridProviders } from '../src/lib/debrid'
+import { debridProviders } from '../src/features/debrid/lib/providers'
 import type { Page, Route } from '@playwright/test'
 
 async function enablePublicConnections(page: Page, origin: string) {

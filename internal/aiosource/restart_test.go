@@ -35,7 +35,7 @@ func TestRestartWorkerProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(ctx, db, v, nil)
+	s, err := newRunningService(ctx, db, v, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

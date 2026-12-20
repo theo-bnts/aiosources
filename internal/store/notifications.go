@@ -9,7 +9,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/auditlog"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 var ErrDuplicateReleaseAlert = errors.New("an alert already exists for this target")
@@ -30,18 +33,18 @@ func scanNotificationChannel(row scanner) (model.NotificationChannel, error) {
 func (s *Store) NotificationChannels(ctx context.Context) ([]model.NotificationChannel, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+notificationChannelColumns+` FROM aiosources.notification_channels c ORDER BY c.is_default DESC,lower(c.name),c.id`)
 	if err != nil {
-		return nil, databaseError("list notification channels", err)
+		return nil, postgres.Wrap("list notification channels", err)
 	}
 	defer rows.Close()
 	out := []model.NotificationChannel{}
 	for rows.Next() {
 		ch, err := scanNotificationChannel(rows)
 		if err != nil {
-			return nil, databaseError("read notification channel", err)
+			return nil, postgres.Wrap("read notification channel", err)
 		}
 		out = append(out, ch)
 	}
-	return out, databaseError("list notification channels", rows.Err())
+	return out, postgres.Wrap("list notification channels", rows.Err())
 }
 
 func (s *Store) NotificationChannel(ctx context.Context, id string) (model.NotificationChannel, error) {
@@ -49,24 +52,24 @@ func (s *Store) NotificationChannel(ctx context.Context, id string) (model.Notif
 		return model.NotificationChannel{}, model.ErrNotFound
 	}
 	ch, err := scanNotificationChannel(s.pool.QueryRow(ctx, `SELECT `+notificationChannelColumns+` FROM aiosources.notification_channels c WHERE c.id=$1`, id))
-	return ch, databaseError("read notification channel", err)
+	return ch, postgres.Wrap("read notification channel", err)
 }
 
 func (s *Store) TrustedNotificationChannels(ctx context.Context) ([]model.NotificationChannelSummary, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id,name,type,is_default FROM aiosources.notification_channels WHERE enabled AND allow_trusted ORDER BY is_default DESC,lower(name),id`)
 	if err != nil {
-		return nil, databaseError("list trusted notification channels", err)
+		return nil, postgres.Wrap("list trusted notification channels", err)
 	}
 	defer rows.Close()
 	out := []model.NotificationChannelSummary{}
 	for rows.Next() {
 		var item model.NotificationChannelSummary
 		if err := rows.Scan(&item.ID, &item.Name, &item.Type, &item.IsDefault); err != nil {
-			return nil, databaseError("read trusted notification channel", err)
+			return nil, postgres.Wrap("read trusted notification channel", err)
 		}
 		out = append(out, item)
 	}
-	return out, databaseError("list trusted notification channels", rows.Err())
+	return out, postgres.Wrap("list trusted notification channels", rows.Err())
 }
 
 func (s *Store) SaveNotificationChannel(ctx context.Context, value model.NotificationChannel) (model.NotificationChannel, error) {
@@ -82,13 +85,13 @@ func (s *Store) SaveNotificationChannel(ctx context.Context, value model.Notific
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return model.NotificationChannel{}, databaseError("begin notification channel update", err)
+		return model.NotificationChannel{}, postgres.Wrap("begin notification channel update", err)
 	}
-	defer rollback(tx)
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, providerLockKey("notifications.channels")); err != nil {
-		return model.NotificationChannel{}, databaseError("lock notification channels", err)
+	defer postgres.Rollback(tx)
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, postgres.ProviderLockKey("notifications.channels")); err != nil {
+		return model.NotificationChannel{}, postgres.Wrap("lock notification channels", err)
 	}
-	if err = lockSecretReferences(ctx, tx, value.SecretReferences(), model.ErrInvalid, "lock notification channel secret"); err != nil {
+	if err = postgres.LockSecretReferences(ctx, tx, value.SecretReferences(), model.ErrInvalid, "lock notification channel secret"); err != nil {
 		return model.NotificationChannel{}, err
 	}
 	creating := value.ID == ""
@@ -98,7 +101,7 @@ func (s *Store) SaveNotificationChannel(ctx context.Context, value model.Notific
 		}
 		var count int
 		if err = tx.QueryRow(ctx, `SELECT count(*) FROM aiosources.notification_channels`).Scan(&count); err != nil {
-			return model.NotificationChannel{}, databaseError("count notification channels", err)
+			return model.NotificationChannel{}, postgres.Wrap("count notification channels", err)
 		}
 		if count >= model.MaxNotificationChannels {
 			return model.NotificationChannel{}, model.ErrConfigurationLimit
@@ -107,7 +110,7 @@ func (s *Store) SaveNotificationChannel(ctx context.Context, value model.Notific
 		if count == 0 && value.Enabled {
 			value.IsDefault = true
 		}
-		value.ID, err = newRunID()
+		value.ID, err = postgres.NewID()
 		if err != nil {
 			return model.NotificationChannel{}, err
 		}
@@ -116,7 +119,7 @@ func (s *Store) SaveNotificationChannel(ctx context.Context, value model.Notific
 	}
 	if value.IsDefault {
 		if _, err = tx.Exec(ctx, `UPDATE aiosources.notification_channels SET is_default=false WHERE is_default AND id<>$1`, value.ID); err != nil {
-			return model.NotificationChannel{}, databaseError("clear default notification channel", err)
+			return model.NotificationChannel{}, postgres.Wrap("clear default notification channel", err)
 		}
 	}
 	var saved model.NotificationChannel
@@ -136,12 +139,12 @@ func (s *Store) SaveNotificationChannel(ctx context.Context, value model.Notific
 		}
 	}
 	if err != nil {
-		return model.NotificationChannel{}, databaseError("save notification channel", err)
+		return model.NotificationChannel{}, postgres.Wrap("save notification channel", err)
 	}
-	if err = recordActivityTx(ctx, tx, "info", "notifications.channel_saved", "", "", "", map[string]any{"channel_id": saved.ID, "name": saved.Name, "type": saved.Type, "enabled": saved.Enabled}); err != nil {
+	if err = auditlog.RecordTx(ctx, tx, "info", "notifications.channel_saved", "", "", "", map[string]any{"channel_id": saved.ID, "name": saved.Name, "type": saved.Type, "enabled": saved.Enabled}); err != nil {
 		return model.NotificationChannel{}, err
 	}
-	return saved, databaseError("commit notification channel", tx.Commit(ctx))
+	return saved, postgres.Wrap("commit notification channel", tx.Commit(ctx))
 }
 
 func (s *Store) DeleteNotificationChannel(ctx context.Context, id string, revision int64) error {
@@ -150,11 +153,11 @@ func (s *Store) DeleteNotificationChannel(ctx context.Context, id string, revisi
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return databaseError("begin notification channel deletion", err)
+		return postgres.Wrap("begin notification channel deletion", err)
 	}
-	defer rollback(tx)
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, providerLockKey("notifications.channels")); err != nil {
-		return databaseError("lock notification channels", err)
+	defer postgres.Rollback(tx)
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, postgres.ProviderLockKey("notifications.channels")); err != nil {
+		return postgres.Wrap("lock notification channels", err)
 	}
 	var name string
 	var wasDefault bool
@@ -163,17 +166,17 @@ func (s *Store) DeleteNotificationChannel(ctx context.Context, id string, revisi
 		return model.ErrConflict
 	}
 	if err != nil {
-		return databaseError("delete notification channel", err)
+		return postgres.Wrap("delete notification channel", err)
 	}
 	if wasDefault {
 		if _, err = tx.Exec(ctx, `UPDATE aiosources.notification_channels SET is_default=true WHERE id=(SELECT id FROM aiosources.notification_channels WHERE enabled ORDER BY created_at,id LIMIT 1)`); err != nil {
-			return databaseError("reassign default notification channel", err)
+			return postgres.Wrap("reassign default notification channel", err)
 		}
 	}
-	if err = recordActivityTx(ctx, tx, "info", "notifications.channel_deleted", "", "", "", map[string]any{"channel_id": id, "name": name}); err != nil {
+	if err = auditlog.RecordTx(ctx, tx, "info", "notifications.channel_deleted", "", "", "", map[string]any{"channel_id": id, "name": name}); err != nil {
 		return err
 	}
-	return databaseError("commit notification channel deletion", tx.Commit(ctx))
+	return postgres.Wrap("commit notification channel deletion", tx.Commit(ctx))
 }
 
 func releaseAlertColumns(locale string) string {
@@ -240,18 +243,18 @@ func (s *Store) ListReleaseAlerts(ctx context.Context, ownerType, ownerID, local
 		rows, err = s.pool.Query(ctx, base+` WHERE a.owner_type=$2 AND a.owner_id=$3 ORDER BY a.created_at DESC,a.id`, locale, ownerType, ownerID)
 	}
 	if err != nil {
-		return nil, databaseError("list release alerts", err)
+		return nil, postgres.Wrap("list release alerts", err)
 	}
 	defer rows.Close()
 	out := []model.ReleaseAlert{}
 	for rows.Next() {
 		item, err := scanReleaseAlert(rows)
 		if err != nil {
-			return nil, databaseError("read release alert", err)
+			return nil, postgres.Wrap("read release alert", err)
 		}
 		out = append(out, item)
 	}
-	return out, databaseError("list release alerts", rows.Err())
+	return out, postgres.Wrap("list release alerts", rows.Err())
 }
 
 func (s *Store) ReleaseAlert(ctx context.Context, id, locale string) (model.ReleaseAlert, error) {
@@ -267,7 +270,7 @@ func (s *Store) ReleaseAlert(ctx context.Context, id, locale string) (model.Rele
  JOIN aiosources.notification_channels c ON c.id=a.channel_id
  LEFT JOIN aiosources.trusted_users u ON a.owner_type='trusted' AND u.id=a.owner_id
  WHERE a.id=$1`, id, locale))
-	return item, databaseError("read release alert", err)
+	return item, postgres.Wrap("read release alert", err)
 }
 
 func (s *Store) CreateReleaseAlert(ctx context.Context, ownerType, ownerID, mediaType string, input model.ReleaseAlertInput, locale string) (model.ReleaseAlert, error) {
@@ -289,7 +292,7 @@ func (s *Store) CreateReleaseAlert(ctx context.Context, ownerType, ownerID, medi
 			return model.ReleaseAlert{}, model.ErrInvalid
 		}
 	}
-	id, err := newRunID()
+	id, err := postgres.NewID()
 	if err != nil {
 		return model.ReleaseAlert{}, err
 	}
@@ -303,15 +306,15 @@ func (s *Store) CreateReleaseAlert(ctx context.Context, ownerType, ownerID, medi
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return model.ReleaseAlert{}, databaseError("begin release alert creation", err)
+		return model.ReleaseAlert{}, postgres.Wrap("begin release alert creation", err)
 	}
-	defer rollback(tx)
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, providerLockKey("alerts:"+ownerType+":"+ownerID)); err != nil {
-		return model.ReleaseAlert{}, databaseError("lock release alerts", err)
+	defer postgres.Rollback(tx)
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, postgres.ProviderLockKey("alerts:"+ownerType+":"+ownerID)); err != nil {
+		return model.ReleaseAlert{}, postgres.Wrap("lock release alerts", err)
 	}
 	var count int
 	if err = tx.QueryRow(ctx, `SELECT count(*) FROM aiosources.release_alerts WHERE owner_type=$1 AND owner_id=$2`, ownerType, ownerID).Scan(&count); err != nil {
-		return model.ReleaseAlert{}, databaseError("count release alerts", err)
+		return model.ReleaseAlert{}, postgres.Wrap("count release alerts", err)
 	}
 	if count >= limit {
 		return model.ReleaseAlert{}, model.ErrConfigurationLimit
@@ -322,7 +325,7 @@ func (s *Store) CreateReleaseAlert(ctx context.Context, ownerType, ownerID, medi
 		return model.ReleaseAlert{}, model.ErrNotFound
 	}
 	if err != nil {
-		return model.ReleaseAlert{}, databaseError("verify notification channel", err)
+		return model.ReleaseAlert{}, postgres.Wrap("verify notification channel", err)
 	}
 	if !enabled || (ownerType == model.AlertOwnerTrusted && !allowTrusted) {
 		return model.ReleaseAlert{}, model.ErrInvalid
@@ -335,10 +338,10 @@ func (s *Store) CreateReleaseAlert(ctx context.Context, ownerType, ownerID, medi
 		return model.ReleaseAlert{}, ErrDuplicateReleaseAlert
 	}
 	if err != nil {
-		return model.ReleaseAlert{}, databaseError("insert release alert", err)
+		return model.ReleaseAlert{}, postgres.Wrap("insert release alert", err)
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return model.ReleaseAlert{}, databaseError("commit release alert", err)
+		return model.ReleaseAlert{}, postgres.Wrap("commit release alert", err)
 	}
 	return s.ReleaseAlert(ctx, id, locale)
 }
@@ -356,9 +359,9 @@ func (s *Store) UpdateReleaseAlert(ctx context.Context, id, ownerType, ownerID s
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return model.ReleaseAlert{}, databaseError("begin release alert update", err)
+		return model.ReleaseAlert{}, postgres.Wrap("begin release alert update", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	var existingOwnerType, existingOwnerID string
 	var revision int64
 	err = tx.QueryRow(ctx, `SELECT owner_type,owner_id,revision FROM aiosources.release_alerts WHERE id=$1 FOR UPDATE`, id).Scan(&existingOwnerType, &existingOwnerID, &revision)
@@ -366,7 +369,7 @@ func (s *Store) UpdateReleaseAlert(ctx context.Context, id, ownerType, ownerID s
 		return model.ReleaseAlert{}, model.ErrNotFound
 	}
 	if err != nil {
-		return model.ReleaseAlert{}, databaseError("lock release alert", err)
+		return model.ReleaseAlert{}, postgres.Wrap("lock release alert", err)
 	}
 	if ownerType == model.AlertOwnerTrusted && (existingOwnerType != model.AlertOwnerTrusted || existingOwnerID != ownerID) {
 		return model.ReleaseAlert{}, model.ErrNotFound
@@ -380,7 +383,7 @@ func (s *Store) UpdateReleaseAlert(ctx context.Context, id, ownerType, ownerID s
 		return model.ReleaseAlert{}, model.ErrNotFound
 	}
 	if err != nil {
-		return model.ReleaseAlert{}, databaseError("verify notification channel", err)
+		return model.ReleaseAlert{}, postgres.Wrap("verify notification channel", err)
 	}
 	if !enabled || (existingOwnerType == model.AlertOwnerTrusted && !allowTrusted) {
 		return model.ReleaseAlert{}, model.ErrInvalid
@@ -389,10 +392,10 @@ func (s *Store) UpdateReleaseAlert(ctx context.Context, id, ownerType, ownerID s
  SET channel_id=$2,filters=$3,status='watching',attempts=0,next_attempt=now(),last_error='',revision=revision+1,updated_at=now()
  WHERE id=$1`, id, input.ChannelID, filtersJSON)
 	if err != nil {
-		return model.ReleaseAlert{}, databaseError("update release alert", err)
+		return model.ReleaseAlert{}, postgres.Wrap("update release alert", err)
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return model.ReleaseAlert{}, databaseError("commit release alert update", err)
+		return model.ReleaseAlert{}, postgres.Wrap("commit release alert update", err)
 	}
 	return s.ReleaseAlert(ctx, id, locale)
 }
@@ -409,7 +412,7 @@ func (s *Store) DeleteReleaseAlert(ctx context.Context, id, ownerType, ownerID s
 		tag, err = s.pool.Exec(ctx, `DELETE FROM aiosources.release_alerts WHERE id=$1 AND revision=$2`, id, revision)
 	}
 	if err != nil {
-		return databaseError("delete release alert", err)
+		return postgres.Wrap("delete release alert", err)
 	}
 	if tag.RowsAffected() != 1 {
 		var exists bool
@@ -420,7 +423,7 @@ func (s *Store) DeleteReleaseAlert(ctx context.Context, id, ownerType, ownerID s
 			checkErr = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.release_alerts WHERE id=$1)`, id).Scan(&exists)
 		}
 		if checkErr != nil {
-			return databaseError("verify release alert existence", checkErr)
+			return postgres.Wrap("verify release alert existence", checkErr)
 		}
 		if !exists {
 			return model.ErrNotFound
@@ -450,52 +453,52 @@ func (s *Store) DueReleaseAlerts(ctx context.Context, now time.Time, limit int) 
  ORDER BY a.next_attempt,a.created_at,a.id
  LIMIT $2`, now, limit)
 	if err != nil {
-		return nil, databaseError("list due release alerts", err)
+		return nil, postgres.Wrap("list due release alerts", err)
 	}
 	defer rows.Close()
 	out := []model.ReleaseAlert{}
 	for rows.Next() {
 		item, err := scanReleaseAlert(rows)
 		if err != nil {
-			return nil, databaseError("read due release alert", err)
+			return nil, postgres.Wrap("read due release alert", err)
 		}
 		out = append(out, item)
 	}
-	return out, databaseError("list due release alerts", rows.Err())
+	return out, postgres.Wrap("list due release alerts", rows.Err())
 }
 
 func (s *Store) NextReleaseAlertRetry(ctx context.Context) (*time.Time, error) {
 	var next *time.Time
 	err := s.pool.QueryRow(ctx, `SELECT min(next_attempt) FROM aiosources.release_alerts WHERE status='retrying'`).Scan(&next)
-	return next, databaseError("read next release alert retry", err)
+	return next, postgres.Wrap("read next release alert retry", err)
 }
 
 func (s *Store) CompleteReleaseAlert(ctx context.Context, id string, revision int64, details map[string]any) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return false, databaseError("begin release alert completion", err)
+		return false, postgres.Wrap("begin release alert completion", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	tag, err := tx.Exec(ctx, `DELETE FROM aiosources.release_alerts WHERE id=$1 AND revision=$2`, id, revision)
 	if err != nil {
-		return false, databaseError("delete delivered release alert", err)
+		return false, postgres.Wrap("delete delivered release alert", err)
 	}
 	if tag.RowsAffected() != 1 {
 		return false, nil
 	}
-	if err = recordActivityTx(ctx, tx, "info", "notifications.alert_sent", "", "", "", details); err != nil {
+	if err = auditlog.RecordTx(ctx, tx, "info", "notifications.alert_sent", "", "", "", details); err != nil {
 		return false, err
 	}
-	return true, databaseError("commit release alert completion", tx.Commit(ctx))
+	return true, postgres.Wrap("commit release alert completion", tx.Commit(ctx))
 }
 
 func (s *Store) DeferReleaseAlert(ctx context.Context, id string, revision int64, nextAttempt time.Time, failure string, logDetails map[string]any) error {
 	failure = truncateUTF8(strings.TrimSpace(failure), 500)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return databaseError("begin release alert retry update", err)
+		return postgres.Wrap("begin release alert retry update", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if failure != "" {
 		_, err = tx.Exec(ctx, `UPDATE aiosources.release_alerts
  SET status='retrying',attempts=attempts+1,next_attempt=$3,last_error=$4,updated_at=now()
@@ -506,14 +509,14 @@ func (s *Store) DeferReleaseAlert(ctx context.Context, id string, revision int64
  WHERE id=$1 AND revision=$2`, id, revision, nextAttempt)
 	}
 	if err != nil {
-		return databaseError("update release alert schedule", err)
+		return postgres.Wrap("update release alert schedule", err)
 	}
 	if failure != "" && logDetails != nil {
-		if err = recordActivityTx(ctx, tx, "warn", "notifications.alert_failed", "", "", "", logDetails); err != nil {
+		if err = auditlog.RecordTx(ctx, tx, "warn", "notifications.alert_failed", "", "", "", logDetails); err != nil {
 			return err
 		}
 	}
-	return databaseError("commit release alert schedule", tx.Commit(ctx))
+	return postgres.Wrap("commit release alert schedule", tx.Commit(ctx))
 }
 
 // WakeReleaseAlertsForWorks resets next_attempt for watching alerts targeting
@@ -534,5 +537,5 @@ SELECT EXISTS(SELECT 1 FROM woke) OR EXISTS(
  SELECT 1 FROM aiosources.release_alerts
  WHERE work_id=ANY($1::bigint[]) AND status='watching' AND next_attempt<=now()
 )`, workIDs).Scan(&hasAlerts)
-	return hasAlerts, databaseError("wake release alerts", err)
+	return hasAlerts, postgres.Wrap("wake release alerts", err)
 }

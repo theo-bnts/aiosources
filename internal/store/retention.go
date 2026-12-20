@@ -11,8 +11,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/theo-bnts/aiosources/internal/connectors"
+
+	"github.com/theo-bnts/aiosources/internal/diagnostics"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // Native updates replace supplied attribute values but retain absent keys.
@@ -58,19 +60,19 @@ func (s *Store) SavePage(ctx context.Context, expected model.Run, page model.Pag
 	defer lease.mu.Unlock()
 	tx, err := lease.conn.Begin(ctx)
 	if err != nil {
-		return model.Run{}, databaseError("begin page retention", err)
+		return model.Run{}, postgres.Wrap("begin page retention", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	run, err := scanRun(tx.QueryRow(ctx, "SELECT "+runColumns+" FROM aiosources.runs WHERE id=$1 FOR UPDATE", expected.ID))
 	if err != nil {
-		return model.Run{}, databaseError("read page checkpoint", err)
+		return model.Run{}, postgres.Wrap("read page checkpoint", err)
 	}
 	remote := remoteCatalog(run.Config)
 	if run.Status != model.StatusRunning || run.Pages != expected.Pages || run.Records != expected.Records || run.Errors != expected.Errors || !bytes.Equal(run.Cursor, expected.Cursor) {
 		return model.Run{}, model.ErrConflict
 	}
 	if _, err := tx.Exec(ctx, "SELECT set_config('aiosources.publication_run_id',$1,true)", run.ID); err != nil {
-		return model.Run{}, databaseError("set page publication context", err)
+		return model.Run{}, postgres.Wrap("set page publication context", err)
 	}
 
 	primaryCount := 0
@@ -105,7 +107,7 @@ func (s *Store) SavePage(ctx context.Context, expected model.Run, page model.Pag
 		page.Metadata["coverage_refresh_scopes"] = page.RefreshScopes
 		page.Metadata["coverage_refresh_applied"] = page.Error == ""
 	}
-	metadata, err := jsonObject(page.Metadata)
+	metadata, err := postgres.JSONObject(page.Metadata)
 	if err != nil {
 		return model.Run{}, errors.New("cannot encode response metadata")
 	}
@@ -125,7 +127,7 @@ func (s *Store) SavePage(ctx context.Context, expected model.Run, page model.Pag
 	resetStaging := page.Error == "" && (run.Mode == model.ModeFull || remote) && page.ResetStaging
 	if err := tx.QueryRow(ctx, `INSERT INTO aiosources.pages(run_id,provider_id,page_index,body,content_type,fingerprint,position,metadata,error,done,reset_staging,require_unique_ids,payload_retained)
 VALUES($1,$2,$3,''::bytea,$4,$5,$6,$7,$8,$9,$10,$11,FALSE) RETURNING id`, run.ID, run.ProviderID, pageIndex, page.ContentType, pageFingerprint, page.Position, metadata, page.Error, page.Error == "" && page.Done, resetStaging, page.RequireUniqueIDs).Scan(&pageID); err != nil {
-		return model.Run{}, databaseError("save response observation", err)
+		return model.Run{}, postgres.Wrap("save response observation", err)
 	}
 
 	outcome, err := retainPageRecords(ctx, tx, run, pageID, pageIndex, page, remote, primaryCount)
@@ -154,7 +156,7 @@ VALUES($1,$2,$3,''::bytea,$4,$5,$6,$7,$8,$9,$10,$11,FALSE) RETURNING id`, run.ID
 		}
 		if !remote && run.Mode == model.ModeIncremental && primaryCount > 0 {
 			if _, err := tx.Exec(ctx, "DELETE FROM aiosources.remote_checkpoints WHERE provider_id=$1", run.ProviderID); err != nil {
-				return model.Run{}, databaseError("invalidate replaced catalogue checkpoint", err)
+				return model.Run{}, postgres.Wrap("invalidate replaced catalogue checkpoint", err)
 			}
 		}
 		if page.KnownPageStreak != nil {
@@ -168,7 +170,7 @@ VALUES($1,$2,$3,''::bytea,$4,$5,$6,$7,$8,$9,$10,$11,FALSE) RETURNING id`, run.ID
 		if page.Metadata["traversal_phase"] == "options_list" && len(outcome.recordIDs) > 0 {
 			if _, err := tx.Exec(ctx, `INSERT INTO aiosources.run_filter_records(page_id,source_id)
 SELECT $1,source_id FROM unnest($2::text[]) AS accepted(source_id) ON CONFLICT DO NOTHING`, pageID, outcome.recordIDs); err != nil {
-				return model.Run{}, databaseError("retain filter coverage evidence", err)
+				return model.Run{}, postgres.Wrap("retain filter coverage evidence", err)
 			}
 		}
 	}
@@ -178,16 +180,16 @@ cursor=$5,traversal_done=CASE WHEN $6 THEN $7 ELSE traversal_done END,distinct_r
 requests_without_new_ids=$9,progress_warning_sent=$10,pause_reason=$11,known_page_streak=$12,rejected_primary=rejected_primary OR $13
 WHERE id=$1 RETURNING `+runColumns, run.ID, pages, primaryCount, outcome.errorCount, cursor, page.Error == "", page.Done, run.DistinctRecords, run.RequestsWithoutNewIDs, run.ProgressWarningSent, run.PauseReason, run.KnownPageStreak, page.Error == "" && outcome.rejectedPrimary))
 	if err != nil {
-		return model.Run{}, databaseError("save collection checkpoint", err)
+		return model.Run{}, postgres.Wrap("save collection checkpoint", err)
 	}
 	if err := recordPageEvent(ctx, tx, run, page, pageID, pageIndex, pages, primaryCount, outcome.errorCount); err != nil {
 		return model.Run{}, err
 	}
-	if err := notify(ctx, tx); err != nil {
-		return model.Run{}, databaseError("notify retained page", err)
+	if err := postgres.Notify(ctx, tx); err != nil {
+		return model.Run{}, postgres.Wrap("notify retained page", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return model.Run{}, databaseError("commit retained page", err)
+		return model.Run{}, postgres.Wrap("commit retained page", err)
 	}
 	if stalled {
 		return run, model.ErrStalled
@@ -202,7 +204,7 @@ func checkPageStalled(ctx context.Context, tx pgx.Tx, run model.Run, page model.
 	stalled := false
 	if primaryCount > 0 && fingerprint != "" {
 		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM aiosources.pages WHERE run_id=$1 AND fingerprint=$2)", run.ID, fingerprint).Scan(&stalled); err != nil {
-			return false, databaseError("check page progress", err)
+			return false, postgres.Wrap("check page progress", err)
 		}
 	}
 	if stalled || !(run.Mode == model.ModeFull || remote) || !page.RequireUniqueIDs {
@@ -224,7 +226,7 @@ func checkPageStalled(ctx context.Context, tx pgx.Tx, run model.Run, page model.
 	// staging is irrelevant, but duplicate IDs in the new page still fail.
 	if !page.ResetStaging && len(ids) > 0 {
 		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM aiosources.staged_torrents WHERE run_id=$1 AND source_id=ANY($2::text[]))", run.ID, ids).Scan(&stalled); err != nil {
-			return false, databaseError("check staged identities", err)
+			return false, postgres.Wrap("check staged identities", err)
 		}
 	}
 	return stalled, nil
@@ -253,7 +255,7 @@ func retainPageRecords(ctx context.Context, tx pgx.Tx, run model.Run, pageID int
 		if !record.Auxiliary && record.SourceID == "" && record.Error == "" {
 			record.Error = "Record has no stable source identity"
 		}
-		fields, err := jsonObject(record.Fields)
+		fields, err := postgres.JSONObject(record.Fields)
 		if err != nil {
 			// Invalid interpretation remains an error observation, without
 			// persisting either the original payload or invalid fields.
@@ -296,7 +298,7 @@ func retainPageRecords(ctx context.Context, tx pgx.Tx, run model.Run, pageID int
 		}
 		record.Fields = run.StoredFields(record.Fields)
 		if remote {
-			fields, err = jsonObject(record.Fields)
+			fields, err = postgres.JSONObject(record.Fields)
 			if err != nil {
 				return outcome, err
 			}
@@ -328,7 +330,7 @@ OR previous.fields IS DISTINCT FROM (`+mergedFields+`)`, run.ProviderID, record.
 			return outcome, model.ErrInvalid
 		}
 		if err != nil {
-			return outcome, databaseError("retain canonical record", err)
+			return outcome, postgres.Wrap("retain canonical record", err)
 		}
 	}
 	return outcome, nil
@@ -344,7 +346,7 @@ func persistOrValidateRawRecord(ctx context.Context, tx pgx.Tx, run model.Run, s
 	}
 	itemTx, err := tx.Begin(ctx)
 	if err != nil {
-		return nil, databaseError("begin record retention", err)
+		return nil, postgres.Wrap("begin record retention", err)
 	}
 	var rawID *int64
 	if retainObservation {
@@ -358,9 +360,9 @@ func persistOrValidateRawRecord(ctx context.Context, tx pgx.Tx, run model.Run, s
 		err = itemTx.QueryRow(ctx, `SELECT jsonb_typeof($1::jsonb),length($2::text),length($3::text)`, fields, record.SourceID, contentType).Scan(&kind, &sourceLength, &typeLength)
 	}
 	if err != nil {
-		rollback(itemTx)
+		postgres.Rollback(itemTx)
 		if !recordRepresentationError(err) {
-			return nil, databaseError("save record observation", err)
+			return nil, postgres.Wrap("save record observation", err)
 		}
 		if !validPostgresText(record.SourceID) {
 			record.SourceID = ""
@@ -370,12 +372,12 @@ func persistOrValidateRawRecord(ctx context.Context, tx pgx.Tx, run model.Run, s
 		}
 		record.Error = "Record interpretation cannot be represented in database fields"
 		if err := tx.QueryRow(ctx, insertRawRecordSQL, run.ID, run.ProviderID, record.SourceID, pageID, pageIndex, contentType, []byte("{}"), record.Error, record.Ignored, record.Auxiliary, run.Mode == model.ModePreview).Scan(&rawID); err != nil {
-			return nil, databaseError("retain uninterpretable record", err)
+			return nil, postgres.Wrap("retain uninterpretable record", err)
 		}
 		return rawID, nil
 	}
 	if err := itemTx.Commit(ctx); err != nil {
-		return nil, databaseError("finish record retention", err)
+		return nil, postgres.Wrap("finish record retention", err)
 	}
 	return rawID, nil
 }
@@ -394,7 +396,7 @@ func markIncompletePage(ctx context.Context, tx pgx.Tx, run model.Run, pageID in
 	}
 	page.Done = false
 	if _, err := tx.Exec(ctx, "UPDATE aiosources.pages SET error=$2,done=FALSE,fingerprint=NULL,reset_staging=FALSE,metadata=jsonb_set(metadata,'{coverage_refresh_applied}','false'::jsonb,FALSE) WHERE id=$1", pageID, page.Error); err != nil {
-		return nil, databaseError("mark incomplete catalogue page", err)
+		return nil, postgres.Wrap("mark incomplete catalogue page", err)
 	}
 	return cursor, nil
 }
@@ -405,7 +407,7 @@ func applyPageStagingAndCoverage(ctx context.Context, tx pgx.Tx, run *model.Run,
 	}
 	if resetStaging {
 		if _, err := tx.Exec(ctx, "DELETE FROM aiosources.staged_torrents WHERE run_id=$1", run.ID); err != nil {
-			return databaseError("reset collection staging", err)
+			return postgres.Wrap("reset collection staging", err)
 		}
 	}
 	if err := refreshCoverage(ctx, tx, run.ID, page.RefreshScopes, resetStaging); err != nil {
@@ -413,7 +415,7 @@ func applyPageStagingAndCoverage(ctx context.Context, tx pgx.Tx, run *model.Run,
 	}
 	if len(page.RefreshScopes) > 0 {
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM aiosources.run_record_identities WHERE run_id=$1", run.ID).Scan(&run.DistinctRecords); err != nil {
-			return databaseError("count refreshed identities", err)
+			return postgres.Wrap("count refreshed identities", err)
 		}
 	}
 	if len(outcome.stagedUpdates) > 0 {
@@ -431,7 +433,7 @@ fields=CASE WHEN aiosources.torrent_hash(previous.fields->'info_hash') IS DISTIN
 THEN EXCLUDED.fields ELSE `+nativeFieldMerge+` END,raw_id=EXCLUDED.raw_id,last_seen_at=NOW()`, run.ID, run.ProviderID, update.sourceID, update.fields, update.rawID)
 			}
 		}
-		if err := execBatch(ctx, tx, &stagedBatch, "stage canonical record"); err != nil {
+		if err := postgres.ExecBatch(ctx, tx, &stagedBatch, "stage canonical record"); err != nil {
 			return err
 		}
 	}
@@ -442,7 +444,7 @@ THEN EXCLUDED.fields ELSE `+nativeFieldMerge+` END,raw_id=EXCLUDED.raw_id,last_s
 	}
 	if resetStaging {
 		if _, err := tx.Exec(ctx, "DELETE FROM aiosources.run_record_identities WHERE run_id=$1", run.ID); err != nil {
-			return databaseError("reset collection identities", err)
+			return postgres.Wrap("reset collection identities", err)
 		}
 		run.DistinctRecords = 0
 	}
@@ -455,7 +457,7 @@ THEN EXCLUDED.fields ELSE `+nativeFieldMerge+` END,raw_id=EXCLUDED.raw_id,last_s
     RETURNING 1
 )
 SELECT count(*) FROM inserted`, run.ID, outcome.recordIDs).Scan(&added); err != nil {
-			return databaseError("retain collection identities", err)
+			return postgres.Wrap("retain collection identities", err)
 		}
 		run.DistinctRecords += added
 	}
@@ -470,14 +472,14 @@ SELECT count(*) FROM inserted`, run.ID, outcome.recordIDs).Scan(&added); err != 
 	}
 	if len(outside) > 0 {
 		if _, err := tx.Exec(ctx, "DELETE FROM aiosources.staged_torrents WHERE run_id=$1 AND source_id=ANY($2::text[])", run.ID, outside); err != nil {
-			return databaseError("retire out-of-scope staging", err)
+			return postgres.Wrap("retire out-of-scope staging", err)
 		}
 		var retired int64
 		if err := tx.QueryRow(ctx, `WITH removed AS (
 DELETE FROM aiosources.run_record_identities WHERE run_id=$1 AND source_id=ANY($2::text[]) RETURNING 1
 )
 SELECT count(*) FROM removed`, run.ID, outside).Scan(&retired); err != nil {
-			return databaseError("retire out-of-scope identities", err)
+			return postgres.Wrap("retire out-of-scope identities", err)
 		}
 		run.DistinctRecords -= retired
 	}
@@ -495,7 +497,7 @@ func updateNoProgressLedger(ctx context.Context, tx pgx.Tx, run *model.Run, page
 	progressResponse := page.Body != nil && !auxiliaryResponse && !(primaryCount == 0 && len(page.Items) > 0)
 	if resetStaging {
 		if _, err := tx.Exec(ctx, "DELETE FROM aiosources.run_progress_identities WHERE run_id=$1", run.ID); err != nil {
-			return databaseError("reset useful-progress generation", err)
+			return postgres.Wrap("reset useful-progress generation", err)
 		}
 		run.RequestsWithoutNewIDs, run.ProgressWarningSent = 0, false
 	}
@@ -506,7 +508,7 @@ INSERT INTO aiosources.run_progress_identities(run_id,source_id)
 SELECT $1,source_id FROM unnest($2::text[]) AS observed(source_id)
 ON CONFLICT (run_id,source_id) DO NOTHING RETURNING 1)
 SELECT count(*) FROM inserted`, run.ID, recordIDs).Scan(&added); err != nil {
-			return databaseError("retain useful-progress identities", err)
+			return postgres.Wrap("retain useful-progress identities", err)
 		}
 	}
 	if added > 0 {
@@ -517,7 +519,7 @@ SELECT count(*) FROM inserted`, run.ID, recordIDs).Scan(&added); err != nil {
 	if progressResponse && run.RequestsWithoutNewIDs >= int64(policy.NoProgressRequests) {
 		if !run.ProgressWarningSent {
 			if err := lifecycleEvent(ctx, tx, run.ID, "no_progress", "Collection has reached its useful-progress threshold without a new source identity"); err != nil {
-				return databaseError("record useful-progress warning", err)
+				return postgres.Wrap("record useful-progress warning", err)
 			}
 			run.ProgressWarningSent = true
 		}
@@ -554,26 +556,24 @@ func recordPageEvent(ctx context.Context, tx pgx.Tx, run model.Run, page model.P
 	}
 	if page.Error != "" {
 		code, _ := page.Metadata["failure_code"].(string)
-		switch code {
-		case "authentication", "certificate", "network", "timeout", "http", "parse", "stalled", "configuration":
-		default:
+		if !diagnostics.ValidFailureCode(code) {
 			code = "unknown"
 		}
 		eventValues["failure_code"] = code
 		// Event page is the observation index, not the source's logical page.
 		// Keep it stable while carrying safe source pagination diagnostics.
-		connectors.CopyFailureDiagnostics(eventValues, page.Metadata)
+		diagnostics.CopyFailureDiagnostics(eventValues, page.Metadata)
 		eventValues["page"] = pageIndex
 		if reason, ok := eventValues["failure_reason"].(string); ok {
-			eventMessage = connectors.FailureReasonMessage(reason) + "; checkpoint unchanged"
+			eventMessage = diagnostics.FailureReasonMessage(reason) + "; checkpoint unchanged"
 		}
 	}
-	eventData, err := jsonObject(eventValues)
+	eventData, err := postgres.JSONObject(eventValues)
 	if err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, "INSERT INTO aiosources.events(run_id,kind,message,data) VALUES($1,$2,$3,$4)", run.ID, eventKind, eventMessage, eventData); err != nil {
-		return databaseError("record retained page event", err)
+		return postgres.Wrap("record retained page event", err)
 	}
 	return nil
 }
@@ -590,18 +590,18 @@ func (s *Store) Known(ctx context.Context, providerID string, ids []string, befo
 WHERE record.provider_id=$1 AND record.source_id=ANY($2::text[]) AND record.first_seen_at<$3
 AND record.collection_verified_at>=record.first_seen_at AND record.collection_verified_at<$3`, providerID, ids, before)
 	if err != nil {
-		return nil, databaseError("read known identities", err)
+		return nil, postgres.Wrap("read known identities", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, databaseError("read known identity", err)
+			return nil, postgres.Wrap("read known identity", err)
 		}
 		known[id] = true
 	}
 	if err := rows.Err(); err != nil {
-		return nil, databaseError("read known identities", err)
+		return nil, postgres.Wrap("read known identities", err)
 	}
 	return known, nil
 }

@@ -7,34 +7,40 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
+
+const optionalStorageEstimateTimeout = 5 * time.Second
 
 // MeasureHealth reads relation sizes without traversing observations or holding
 // collection leases. A failed measurement never substitutes zero for old data.
 func (s *Store) MeasureHealth(ctx context.Context, disk model.HealthDisk) (*model.SystemHealth, error) {
-	tx, err := s.workerPool().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	pool := s.workerPool()
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return nil, databaseError("begin storage measurement", err)
+		return nil, postgres.Wrap("begin storage measurement", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	report := &model.SystemHealth{Status: "healthy", Disk: disk}
 	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&report.CheckedAt); err != nil {
-		return nil, databaseError("read storage measurement time", err)
+		return nil, postgres.Wrap("read storage measurement time", err)
 	}
 	report.NextCheckAt = report.CheckedAt.Add(time.Minute)
 	report.Database.Categories = []model.HealthStorageCategory{{Key: "sources"}, {Key: "metadata"}, {Key: "debrid"}, {Key: "stremio"}, {Key: "sharing"}, {Key: "access"}, {Key: "logs"}, {Key: "other"}}
 	if err := tx.QueryRow(ctx, `SELECT pg_database_size(current_database())`).Scan(&report.Database.TotalBytes); err != nil {
-		return nil, databaseError("measure database storage", err)
+		return nil, postgres.Wrap("measure database storage", err)
 	}
 	rows, err := tx.Query(ctx, `SELECT CASE
-WHEN n.nspname='aiosources' AND (`+sourceStorageRelations+` OR c.relname='run_catalog_entities') THEN 'sources'
-WHEN n.nspname='aiosources' AND c.relname IN (`+catalogInformationRelations+`,`+catalogQueueRelations+`,`+identificationRelations+`,'aio_state') THEN 'metadata'
-WHEN n.nspname='aiosources' AND c.relname IN ('aio_availability','aio_shared_availability','aio_tracker_seeders','aio_resources','aio_preparations','aio_cleanup','aio_incidents') THEN 'debrid'
-WHEN n.nspname='aiosources' AND c.relname='stremio_requests' THEN 'stremio'
-WHEN n.nspname='aiosources' AND (c.relname IN ('catalog_journal','catalog_baselines','catalog_identity','catalog_retention','catalog_tracking','catalog_entity_changes','remote_checkpoints','shares','public_catalog_policy') OR c.relname LIKE 'share_%') THEN 'sharing'
-WHEN n.nspname='aiosources' AND c.relname IN ('activity_logs','operation_runs','operation_events','operation_downloads') THEN 'logs'
-WHEN n.nspname='aiosources' AND (c.relname IN ('aio_public_access','secrets','security_settings','security_attempts','trusted_users','trusted_sessions') OR c.relname LIKE 'admin_%') THEN 'access'
+WHEN `+sourceStorageRelations+` OR c.relname='run_catalog_entities' THEN 'sources'
+WHEN c.relname IN (`+catalogInformationRelations+`,`+catalogQueueRelations+`,`+identificationRelations+`,'aio_state') THEN 'metadata'
+WHEN c.relname IN ('aio_availability','aio_shared_availability','aio_tracker_seeders','aio_resources','aio_preparations','aio_cleanup','aio_incidents') THEN 'debrid'
+WHEN c.relname='stremio_requests' THEN 'stremio'
+WHEN c.relname IN ('catalog_journal','catalog_baselines','catalog_identity','catalog_retention','catalog_tracking','catalog_entity_changes','remote_checkpoints','shares','public_catalog_policy') OR c.relname LIKE 'share_%' THEN 'sharing'
+WHEN c.relname IN ('activity_logs','operation_runs','operation_events','operation_downloads') THEN 'logs'
+WHEN c.relname IN ('aio_public_access','secrets','security_settings','security_attempts','trusted_users','trusted_sessions') OR c.relname LIKE 'admin_%' THEN 'access'
 ELSE 'other' END AS category,
 CASE
  WHEN c.relname IN ('torrents','source_torrent_counts','torrent_episode_keys') THEN 'published'
@@ -52,16 +58,16 @@ CASE
  ELSE 'state' END AS purpose,
 COALESCE(SUM(pg_table_size(c.oid)),0)::bigint,COALESCE(SUM(pg_indexes_size(c.oid)),0)::bigint
 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-WHERE c.relkind IN ('r','m') AND n.nspname !~ '^pg_' AND n.nspname<>'information_schema' GROUP BY category,purpose`)
+WHERE n.nspname='aiosources' AND c.relkind IN ('r','m') GROUP BY category,purpose`)
 	if err != nil {
-		return nil, databaseError("measure database relations", err)
+		return nil, postgres.Wrap("measure database relations", err)
 	}
 	for rows.Next() {
 		var categoryKey string
 		var part model.HealthStorageCategory
 		if err := rows.Scan(&categoryKey, &part.Key, &part.TableBytes, &part.IndexBytes); err != nil {
 			rows.Close()
-			return nil, databaseError("read relation measurement", err)
+			return nil, postgres.Wrap("read relation measurement", err)
 		}
 		part.Bytes = part.TableBytes + part.IndexBytes
 		for i := range report.Database.Categories {
@@ -78,7 +84,7 @@ WHERE c.relkind IN ('r','m') AND n.nspname !~ '^pg_' AND n.nspname<>'information
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return nil, databaseError("read relation measurements", err)
+		return nil, postgres.Wrap("read relation measurements", err)
 	}
 	slices.SortFunc(report.Database.Categories, func(a, b model.HealthStorageCategory) int {
 		if order := cmp.Compare(b.Bytes, a.Bytes); order != 0 {
@@ -99,40 +105,57 @@ WHERE c.relkind IN ('r','m') AND n.nspname !~ '^pg_' AND n.nspname<>'information
 	// the raw measurements; a negative remainder is explicitly visible, not faked.
 	report.Database.Available = true
 	report.Database.MeasuredAt = &report.CheckedAt
-	// Source estimates are optional. A statistics permission or planner failure
-	// must not hide the independently measured database and filesystem sizes.
-	if estimateTx, err := tx.Begin(ctx); err == nil {
-		if estimates, err := sourceStorageEstimates(ctx, estimateTx); err == nil {
-			if err := estimateTx.Commit(ctx); err == nil {
-				report.SourceStorage = estimates
-			}
-		} else {
-			rollback(estimateTx)
-		}
-	}
-	if estimateTx, err := tx.Begin(ctx); err == nil {
-		if estimates, err := metadataStorageEstimates(ctx, estimateTx); err == nil {
-			if err := estimateTx.Commit(ctx); err == nil {
-				report.MetadataStorage = estimates
-			}
-		} else {
-			rollback(estimateTx)
-		}
-	}
-	if estimateTx, err := tx.Begin(ctx); err == nil {
-		imports, total, cancelled, err := importStorageEstimates(ctx, estimateTx)
-		if err == nil {
-			if err := estimateTx.Commit(ctx); err == nil {
-				report.RetainedImports, report.RetainedImportCount, report.CancelledImportCount = imports, total, cancelled
-				report.ImportStorageAvailable = true
-			}
-		} else {
-			rollback(estimateTx)
-		}
-	}
-
 	if err := tx.Commit(ctx); err != nil {
-		return nil, databaseError("finish storage measurement", err)
+		return nil, postgres.Wrap("finish storage measurement", err)
 	}
+	// Source estimates are optional. A statistics permission, lock wait, or
+	// timeout must not hide the independently measured database and disk sizes.
+	runOptionalStorageEstimate(ctx, pool, optionalStorageEstimateTimeout, func(estimateCtx context.Context, estimateTx pgx.Tx) (func(), error) {
+		estimates, err := sourceStorageEstimates(estimateCtx, estimateTx)
+		if err != nil {
+			return nil, err
+		}
+		return func() { report.SourceStorage = estimates }, nil
+	})
+	runOptionalStorageEstimate(ctx, pool, optionalStorageEstimateTimeout, func(estimateCtx context.Context, estimateTx pgx.Tx) (func(), error) {
+		estimates, err := metadataStorageEstimates(estimateCtx, estimateTx)
+		if err != nil {
+			return nil, err
+		}
+		return func() { report.MetadataStorage = estimates }, nil
+	})
+	runOptionalStorageEstimate(ctx, pool, optionalStorageEstimateTimeout, func(estimateCtx context.Context, estimateTx pgx.Tx) (func(), error) {
+		imports, total, cancelled, err := importStorageEstimates(estimateCtx, estimateTx)
+		if err != nil {
+			return nil, err
+		}
+		return func() {
+			report.RetainedImports, report.RetainedImportCount, report.CancelledImportCount = imports, total, cancelled
+			report.ImportStorageAvailable = true
+		}, nil
+	})
 	return report, nil
+}
+
+func runOptionalStorageEstimate(ctx context.Context, pool *pgxpool.Pool, timeout time.Duration, fn func(context.Context, pgx.Tx) (func(), error)) {
+	if ctx.Err() != nil {
+		return
+	}
+	estimateCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	tx, err := pool.BeginTx(estimateCtx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return
+	}
+	defer postgres.Rollback(tx)
+	if _, err := tx.Exec(estimateCtx, `SET LOCAL lock_timeout='2s'`); err != nil {
+		return
+	}
+	apply, err := fn(estimateCtx, tx)
+	if err != nil {
+		return
+	}
+	if err := tx.Commit(estimateCtx); err == nil && apply != nil {
+		apply()
+	}
 }

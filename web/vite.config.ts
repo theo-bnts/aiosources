@@ -143,8 +143,9 @@ export default defineConfig({
               // do not fan out across 25+ micro-requests.
               name: 'app-shared',
               test: (id: string) =>
-                /[\\/]src[\\/](components[\\/]ui|lib)[\\/]/.test(id) &&
-                !/[\\/](code-editor|settings-catalog)/.test(id),
+                /[\\/]src[\\/](components[\\/]ui|(?:features[\\/][^\\/]+[\\/])?lib|app[\\/]navigation)[\\/]/.test(
+                  id,
+                ) && !/[\\/](code-editor|settings-catalog)/.test(id),
               minShareCount: 2,
               priority: 10,
             },

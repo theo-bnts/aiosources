@@ -21,6 +21,10 @@ func TestSourceFailureMessagesRemainSafeAndReadable(t *testing.T) {
 		want     string
 	}{
 		{"unknown response", map[string]any{"failure_reason": "credential-secret"}, "Source response could not be processed"},
+		{"unknown code", map[string]any{"failure_code": "credential-secret"}, "Source response could not be processed"},
+		{"timeout", map[string]any{"failure_code": "timeout"}, "Source request timed out. The last checkpoint is unchanged."},
+		{"http status", map[string]any{"failure_code": "authentication", "http_status": 403}, "Source authentication was rejected (HTTP 403). The last checkpoint is unchanged."},
+		{"unsafe status", map[string]any{"failure_code": "parse", "http_status": "credential-secret"}, "Source response could not be parsed. The last checkpoint is unchanged."},
 		{"known reason", map[string]any{"failure_reason": "position_mismatch"}, "Source returned a different pagination position than requested; checkpoint unchanged; review run events for details"},
 		{"coverage", map[string]any{"coverage_incomplete": true}, coverageFailureMessage},
 	} {

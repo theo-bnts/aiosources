@@ -6,8 +6,10 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/music"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -91,12 +93,12 @@ func (h *operationHistory) finish(ctx context.Context, err error) {
 		case "download":
 			h.run.Error = "The download could not be prepared. Check the debrid service and try again."
 		}
-		var remote *ProviderError
+		var remote *debrid.Error
 		if h.run.Kind == "cache" || h.run.Kind == "cleanup" || h.run.Kind == "download" {
 			switch {
 			case errors.As(err, &remote):
 				h.run.Error += " " + remote.Error()
-			case errors.Is(err, ErrInvalidResponse):
+			case errors.Is(err, outbound.ErrInvalidResponse):
 				h.run.Error += " " + model.ProviderFailureMessage("invalid_response")
 			default:
 				h.run.Error += operationStorageDetail(err)
@@ -122,4 +124,10 @@ func operationStorageDetail(err error) string {
 		return " Stored data changed while the operation was running."
 	}
 	return ""
+}
+
+func (h *operationHistory) RecordCall(ctx context.Context, call model.ProviderCall) {
+	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer cancel()
+	_ = h.service.DB.RecordProviderCall(save, h.run.ID, call.Phase, call.HTTPStatus, call.DurationMS, call.ErrorCode)
 }

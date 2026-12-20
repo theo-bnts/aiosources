@@ -9,7 +9,7 @@ import {
   MAX_SEARCH_RAIL_LIMIT,
   mergeCatalogPages,
   nextSearchRailLimit,
-} from '../src/lib/catalog-search-results.ts'
+} from '../src/features/catalog/lib/catalog-search-results.ts'
 import {
   catalogCardSubtitle,
   catalogCardSummary,
@@ -21,8 +21,8 @@ import {
   MAX_CATALOG_CARD_RATIO,
   MIN_CATALOG_CARD_RATIO,
   resolveCatalogCardRatio,
-} from '../src/lib/catalog-cards.ts'
-import type { CatalogTitle } from '../src/lib/catalog-search-types.ts'
+} from '../src/features/catalog/lib/catalog-cards.ts'
+import type { CatalogTitle } from '../src/features/catalog/lib/catalog-search-types.ts'
 
 function title(id: number, type: CatalogTitle['type'], year: number): CatalogTitle {
   return {

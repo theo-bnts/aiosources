@@ -7,8 +7,8 @@ import {
   musicSyncLabel,
   softwareRecoveryMessage,
   softwareSyncLabel,
-} from '../src/lib/information-sync.ts'
-import type { BookStatus, MusicStatus, SoftwareStatus } from '../src/lib/aiosource-types.ts'
+} from '../src/features/metadata/lib/information-sync.ts'
+import type { BookStatus, MusicStatus, SoftwareStatus } from '../src/features/metadata/lib/types.ts'
 
 const following: BookStatus = {
   snapshot_at: '2026-01-01T00:00:00Z',

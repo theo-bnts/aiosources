@@ -11,7 +11,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 func TestAllDebridDemoResponsesCannotValidateAServiceAccount(t *testing.T) {
@@ -20,7 +22,7 @@ func TestAllDebridDemoResponsesCannotValidateAServiceAccount(t *testing.T) {
 			p := providerTest(t, func(w http.ResponseWriter, _ *http.Request) {
 				fmt.Fprintf(w, `{"status":"success","demo":%s,"data":{"user":{"isPremium":true}}}`, flag)
 			})
-			if err := p.ValidateKey(context.Background(), "alldebrid", "synthetic-key"); !errors.Is(err, ErrAuth) {
+			if err := p.ValidateKey(context.Background(), "alldebrid", "synthetic-key"); !errors.Is(err, outbound.ErrAuth) {
 				t.Fatalf("demo response authenticated an account: %v", err)
 			}
 		})
@@ -56,7 +58,7 @@ func TestPublicInstallationRejectsDemoKeysAndPreviouslyIssuedDemoLinks(t *testin
 	for _, key := range []string{"staticDemoApikeyPrem", "staticDemoApikeyTria", "staticDemoApikeyFree"} {
 		t.Run(key, func(t *testing.T) {
 			keys := map[string]string{"alldebrid": key}
-			if token, err := s.CreatePublicInstallation(ctx, "https://public.example", keys, nil); token != "" || (!errors.Is(err, ErrAuth) && !errors.Is(err, model.ErrInvalid)) {
+			if token, err := s.CreatePublicInstallation(ctx, "https://public.example", keys, nil); token != "" || (!errors.Is(err, outbound.ErrAuth) && !errors.Is(err, model.ErrInvalid)) {
 				t.Errorf("demonstration key created an installation: %v", err)
 			}
 			// Reproduce a link issued by the old validator. The guard must also
@@ -66,7 +68,7 @@ func TestPublicInstallationRejectsDemoKeysAndPreviouslyIssuedDemoLinks(t *testin
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = s.OpenPublicInstallation(ctx, "https://public.example", base64.RawURLEncoding.EncodeToString(sealed)); !errors.Is(err, ErrAuth) {
+			if _, err = s.OpenPublicInstallation(ctx, "https://public.example", base64.RawURLEncoding.EncodeToString(sealed)); !errors.Is(err, outbound.ErrAuth) {
 				t.Fatalf("previously issued demonstration link remains valid: %v", err)
 			}
 		})
@@ -84,7 +86,7 @@ func TestPublicKeyValidationNeverFollowsProviderRedirects(t *testing.T) {
 		http.Redirect(w, r, sink.URL, http.StatusTemporaryRedirect)
 	}))
 	defer upstream.Close()
-	p := NewProviderHTTP()
+	p := debrid.New()
 	p.ADBase, p.TBBase = upstream.URL, upstream.URL
 	for _, service := range []string{"alldebrid", "torbox"} {
 		if err := p.ValidateKey(context.Background(), service, "synthetic-visitor-key"); err == nil {

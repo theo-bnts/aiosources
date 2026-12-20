@@ -5,13 +5,14 @@ import (
 	"strings"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 // Remembered personal credentials are scoped to one live account generation.
 // They cannot be replayed as a public credential or by another trusted account.
 func (s *Service) ResolveTrustedCredential(ctx context.Context, grant model.TrustedGrant, audience string, changes PublicCredentialChanges) (*PublicInstallation, error) {
 	if changes.Credential != "" && strings.TrimSpace(audience) == "" {
-		return nil, ErrAuth
+		return nil, outbound.ErrAuth
 	}
 	user, err := s.DB.TrustedUser(ctx, grant)
 	if err != nil {
@@ -25,7 +26,7 @@ func (s *Service) ResolveTrustedCredential(ctx context.Context, grant model.Trus
 			return nil, e
 		}
 		if value.UserID != grant.UserID || value.Generation != grant.Generation {
-			return nil, ErrAuth
+			return nil, outbound.ErrAuth
 		}
 		visitor.Services = value.Services
 		visitor.Announces, err = s.retainedPersonalAnnounces(ctx, model.PublicAccess{CredentialPolicy: user.CredentialPolicy}, value.Announces)

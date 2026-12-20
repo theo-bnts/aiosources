@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseProviderJSON, rebaseProviderJSON } from '../src/lib/provider-json.ts'
+import { parseProviderJSON, rebaseProviderJSON } from '../src/features/sources/lib/provider-json.ts'
 
 test('source edits merge with concurrent settings without rounding numbers or rewriting custom cron', () => {
   const base =

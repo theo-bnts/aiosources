@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 func (s *server) publicOriginAllowed() bool {
@@ -72,7 +74,7 @@ func (s *server) registerPublicInstance(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/public/credentials", s.publicInstallHandler(false))
 	manifestHandler := s.protectPublicStremioDiscovery(func(w http.ResponseWriter, r *http.Request) {
 		s.options.AIOSource.RecordAddonRequest("public", "manifest", "", "", time.Now(), nil)
-		writeJSON(w, http.StatusOK, aiosource.PublicManifest())
+		writeJSON(w, http.StatusOK, stremio.PublicManifest())
 	})
 	configureHandler := s.protectPublicStremioDiscovery(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/public/connections/stremio", http.StatusSeeOther)
@@ -99,7 +101,7 @@ func publicStremioAccessError(w http.ResponseWriter, err error) {
 		respondError(w, err)
 		return
 	}
-	if errors.Is(err, aiosource.ErrAuth) {
+	if errors.Is(err, outbound.ErrAuth) {
 		writeError(w, http.StatusUnauthorized, "Invalid public installation")
 		return
 	}
@@ -265,7 +267,7 @@ func (s *server) publicInstallHandler(stremio bool) http.HandlerFunc {
 			err = s.options.AIOSource.CheckPublicConfigurationSize(ctx, "stremio", configuration)
 		}
 		if err != nil {
-			var providerErr *aiosource.ProviderError
+			var providerErr *debrid.Error
 			switch {
 			case errors.Is(err, model.ErrNotFound):
 				writeError(w, http.StatusNotFound, "Public access is disabled")
@@ -339,7 +341,7 @@ func (s *server) protectPublicStremio(manifest bool, next func(http.ResponseWrit
 func (s *server) registerVisitorStremioRoutes(mux *http.ServeMux, cfg visitorStremioConfig) {
 	mux.HandleFunc("GET "+cfg.prefix+"/{configuration}/manifest.json", cfg.protect(true, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) {
 		s.options.AIOSource.RecordAddonRequest(cfg.historyOrigin, "manifest", "", "", time.Now(), nil)
-		writeJSON(w, http.StatusOK, aiosource.InstallationManifest(visitor.Preferences))
+		writeJSON(w, http.StatusOK, stremio.InstallationManifest(visitor.Preferences))
 	}))
 	mux.HandleFunc("GET "+cfg.prefix+"/{configuration}/configure", cfg.protect(true, func(w http.ResponseWriter, r *http.Request, _ *aiosource.PublicInstallation) {
 		http.Redirect(w, r, cfg.configureTarget, http.StatusSeeOther)
@@ -369,7 +371,7 @@ func (s *server) registerVisitorStremioRoutes(mux *http.ServeMux, cfg visitorStr
 			if serveStremioPlaybackError(w, r, err, visitor.Preferences.HideErrors) {
 				return
 			}
-			if errors.Is(err, aiosource.ErrPending) {
+			if errors.Is(err, debrid.ErrPending) {
 				w.Header().Set("Retry-After", "10")
 				writeError(w, http.StatusTooEarly, "Playback is being prepared. Try again shortly.")
 				return
@@ -455,7 +457,7 @@ func (s *server) populateCatalogPolicyConfig(ctx context.Context, info map[strin
 }
 
 func publicCredentialError(w http.ResponseWriter, err error) {
-	if errors.Is(err, aiosource.ErrAuth) {
+	if errors.Is(err, outbound.ErrAuth) {
 		writeError(w, http.StatusUnauthorized, "Your saved credentials are no longer available. Enter them again.")
 	} else if errors.Is(err, model.ErrInvalid) {
 		writeError(w, http.StatusBadRequest, "Check the service keys and complete announce URLs for the permitted private sources.")

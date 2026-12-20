@@ -2,14 +2,16 @@ package aiosource
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/url"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 const publicInstallationPurpose = "public-installation-v1"
@@ -175,7 +177,7 @@ func (s *Service) visitorAnnounces(ctx context.Context, c model.AIOConfig, visit
 			return nil, nil
 		}
 		if !access.Enabled || access.Generation != visitor.Generation {
-			return nil, ErrAuth
+			return nil, outbound.ErrAuth
 		}
 	} else {
 		access, err = s.visitorCredentialAccess(ctx, visitor)
@@ -198,7 +200,7 @@ func (s *Service) visitorAnnounces(ctx context.Context, c model.AIOConfig, visit
 		return announces, nil
 	}
 	if !validPublicAnnounces(visitor.Announces) {
-		return nil, ErrAuth
+		return nil, outbound.ErrAuth
 	}
 	if len(visitor.Announces) == 0 {
 		return nil, nil
@@ -215,7 +217,7 @@ func validPublicKeys(keys map[string]string) bool {
 		for _, p := range PublicProviders {
 			supported = supported || service == p.ID
 		}
-		if !supported || len(key) < 8 || len(key) > 512 || (service == "alldebrid" && allDebridDemoKey(key)) {
+		if !supported || len(key) < 8 || len(key) > 512 || (service == "alldebrid" && debrid.AllDebridDemoKey(key)) {
 			return false
 		}
 		for _, c := range key {
@@ -299,7 +301,7 @@ func (s *Service) CheckPublicStremio(ctx context.Context, visitor *PublicInstall
 	}
 	if visitor == nil || !access.Enabled || !access.StremioEnabled || visitor.Generation != access.Generation ||
 		visitor.StremioGeneration != access.StremioGeneration && !(visitor.StremioGeneration == 0 && access.StremioGeneration == 1) {
-		return ErrAuth
+		return outbound.ErrAuth
 	}
 	return nil
 }
@@ -348,38 +350,38 @@ func (s *Service) OpenPublicInstallation(ctx context.Context, audience, value st
 
 func (s *Service) openPublicCredential(ctx context.Context, audience, value string, requireServices bool) (*PublicInstallation, error) {
 	if strings.TrimSpace(audience) == "" || len(value) < 32 || len(value) > MaxPublicInstallationSize {
-		return nil, ErrAuth
+		return nil, outbound.ErrAuth
 	}
 	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if !access.Enabled {
-		return nil, ErrAuth
+		return nil, outbound.ErrAuth
 	}
 	credential, preferences, err := InstallationPreferences(value)
 	if err != nil {
-		return nil, ErrAuth
+		return nil, outbound.ErrAuth
 	}
 	var out PublicInstallation
 	if s.openVaultJSON(publicInstallationPurpose, credential, &out) != nil || out.Version != 1 || out.Generation != access.Generation || out.Audience != audience || (requireServices && !access.UseInstanceDebrid || len(out.Services) > 0) && !validPublicKeys(out.Services) || !validPublicAnnounces(out.Announces) {
 		clear(out.Services)
 		clear(out.Announces)
-		return nil, ErrAuth
+		return nil, outbound.ErrAuth
 	}
 	out.Preferences = preferences
 	return &out, nil
 }
-func (s *Service) PublicStreams(ctx context.Context, base, configuration, mediaType, id string, visitor *PublicInstallation) ([]Stream, error) {
+func (s *Service) PublicStreams(ctx context.Context, base, configuration, mediaType, id string, visitor *PublicInstallation) ([]stremio.Stream, error) {
 	if visitor == nil {
-		return nil, ErrAuth
+		return nil, outbound.ErrAuth
 	}
 	if !validPublicKeys(visitor.Services) {
 		access, err := s.visitorCredentialAccess(ctx, visitor)
 		// A live instance-credential grant remains valid while no service is
 		// configured. Return an empty result rather than invalidating its URL.
 		if err != nil || !access.UseInstanceDebrid || len(visitor.Services) != 0 {
-			return nil, ErrAuth
+			return nil, outbound.ErrAuth
 		}
 	}
 	return s.streams(ctx, base, configuration, mediaType, id, visitor)
@@ -395,7 +397,7 @@ func (s *Service) sealPublicSource(provider, source string) (string, error) {
 }
 func (s *Service) PublicPlaybackSource(ctx context.Context, value, service, mediaType, id string, visitor *PublicInstallation) (string, error) {
 	if visitor == nil || visitor.Services[service] == "" || len(value) > 4096 || strings.Contains(value, "~") {
-		return "", ErrAuth
+		return "", outbound.ErrAuth
 	}
 	var source publicSource
 	if err := s.openVaultJSON("public-playback-v1", value, &source); err != nil {
@@ -443,7 +445,7 @@ func (s *Service) publicAvailabilityWithErrors(ctx context.Context, c model.AIOC
 			checkErr = result.err
 			continue
 		}
-		if code := stremioServiceErrorCode(result.probeErr); code != "" {
+		if code := stremio.ServiceErrorCode(result.probeErr); code != "" {
 			serviceErrors[result.service] = code
 		} else if key := visitor.Services[result.service]; key != "" {
 			if code := s.serviceNotice(result.service, key); code != "" {
@@ -523,43 +525,6 @@ func (s *Service) publicServiceAvailabilityWithError(ctx context.Context, c mode
 	return states, probeErr, nil
 }
 
-func (p *ProviderHTTP) ValidateKey(ctx context.Context, service, key string) error {
-	path := "user/me?settings=false"
-	if service == "alldebrid" {
-		path = "v4/user"
-	} else if service != "torbox" {
-		return p.validateExtendedKey(ctx, service, key)
-	}
-	data, err := p.request(ctx, service, key, "GET", path, nil, "")
-	if err != nil {
-		return err
-	}
-	defer clear(data)
-	if service == "alldebrid" {
-		var payload struct {
-			User *struct {
-				Premium bool `json:"isPremium"`
-			} `json:"user"`
-		}
-		if json.Unmarshal(data, &payload) != nil || payload.User == nil {
-			return ErrInvalidResponse
-		}
-		if !payload.User.Premium {
-			return newProviderError("subscription", "")
-		}
-	} else {
-		var payload struct {
-			ID *json.Number `json:"id"`
-		}
-		if json.Unmarshal(data, &payload) != nil || payload.ID == nil {
-			return ErrInvalidResponse
-		}
-		if id, err := payload.ID.Int64(); err != nil || id < 0 {
-			return ErrInvalidResponse
-		}
-	}
-	return nil
-}
 func (s *Service) RecordAddonRequest(origin, kind, mediaType, id string, started time.Time, err error) {
 	item := newStremioHistory(mediaType, id)
 	item.Origin = origin
@@ -576,11 +541,9 @@ func (s *Service) TracePlayback(ctx context.Context, origin, service, mediaType,
 	if model.IsDebridService(service) {
 		item.Service = service
 	}
-	h := &playbackCalls{}
-	link, err := resolve(context.WithValue(ctx, providerHistoryKey{}, h))
-	h.mu.Lock()
-	item.Calls = append([]model.ProviderCall{}, h.calls...)
-	h.mu.Unlock()
+	h := &debrid.CallLog{}
+	link, err := resolve(debrid.WithRecorder(ctx, h))
+	item.Calls = h.Calls()
 	s.finishAddonRequest(item, started, err)
 	return link, err
 }
@@ -594,7 +557,7 @@ func (s *Service) finishAddonRequest(item model.StremioRequest, started time.Tim
 	}
 	if err != nil {
 		item.Outcome = "failed"
-		if errors.Is(err, ErrPending) {
+		if errors.Is(err, debrid.ErrPending) {
 			item.Outcome = "pending"
 		}
 		if errors.Is(err, model.ErrInvalid) {
@@ -617,7 +580,7 @@ func publicMagnet(rec model.AIORecord, announce string) string {
 	return magnet
 }
 
-func createdADMagnet(hash string, item adMagnet, inventory []adMagnet) bool {
+func createdADMagnet(hash string, item debrid.ADMagnet, inventory []debrid.ADMagnet) bool {
 	if item.ID <= 0 || !strings.EqualFold(item.Hash, hash) {
 		return false
 	}
@@ -629,7 +592,7 @@ func createdADMagnet(hash string, item adMagnet, inventory []adMagnet) bool {
 	return true
 }
 
-func (s *Service) cleanupCachedOnlyMagnet(ctx context.Context, key, hash string, item adMagnet, inventory []adMagnet, administrator bool) error {
+func (s *Service) cleanupCachedOnlyMagnet(ctx context.Context, key, hash string, item debrid.ADMagnet, inventory []debrid.ADMagnet, administrator bool) error {
 	if !createdADMagnet(hash, item, inventory) {
 		return nil
 	}
@@ -641,7 +604,7 @@ func (s *Service) cleanupCachedOnlyMagnet(ctx context.Context, key, hash string,
 	if administrator {
 		if err := s.DB.AddAIOCleanup(cleanup, model.AIOCleanup{Account: fingerprint(key), Hash: hash, ID: item.ID}); err == nil {
 			if err = s.cleanupHash(cleanup, key, hash, false); err != nil {
-				s.recordPlaybackFailure("alldebrid", &playbackError{stage: "cleanup", cause: err})
+				s.recordPlaybackFailure("alldebrid", &debrid.PlaybackError{Stage: "cleanup", Cause: err})
 			}
 			return err
 		}
@@ -649,7 +612,7 @@ func (s *Service) cleanupCachedOnlyMagnet(ctx context.Context, key, hash string,
 		// identity is confirmed, as for an ephemeral visitor request.
 	}
 	if err := s.Providers.ADDelete(cleanup, key, item.ID); err != nil {
-		s.recordPlaybackFailure("alldebrid", &playbackError{stage: "cleanup", cause: err})
+		s.recordPlaybackFailure("alldebrid", &debrid.PlaybackError{Stage: "cleanup", Cause: err})
 		return err
 	}
 	return nil

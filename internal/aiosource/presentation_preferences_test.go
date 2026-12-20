@@ -2,9 +2,12 @@ package aiosource
 
 import (
 	"encoding/json"
-	"github.com/theo-bnts/aiosources/internal/model"
 	"strings"
 	"testing"
+
+	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 func TestLanguagePreferencesUseAudioEvidenceAndCanBeDisabled(t *testing.T) {
@@ -44,9 +47,9 @@ func TestLanguagePreferencesUseAudioEvidenceAndCanBeDisabled(t *testing.T) {
 
 func TestFormatterPreservesStructuredMetadataAndOmitsMissingFields(t *testing.T) {
 	r := model.AIORecord{Title: "Example.Film.2024.2160p.WEB-DL.H265.HDR10.DV.TrueHD.Atmos.7.1.EXTENDED.MULTI", Size: 10_000_000_000, DurationSeconds: 7200, Languages: []string{"fr"}}
-	base := baseStream(r, Resource{Type: "movie"}, "Example source")
+	base := stremio.BaseStream(r, release.Resource{Type: "movie"}, "Example source")
 	yes := true
-	out := playbackStream(base, r, "alldebrid", &yes, &model.AIOFile{Path: r.Title + ".mkv", Size: 9_000_000_000}, "https://files.example/video")
+	out := stremio.PlaybackStream(base, r, "alldebrid", &yes, &model.AIOFile{Path: r.Title + ".mkv", Size: 9_000_000_000}, "https://files.example/video")
 	for _, value := range []string{"2160P", "WEB-DL", "H265", "HDR10", "DV", "TRUEHD", "ATMOS", "7.1", "EXTENDED", "Mbps", "Example source"} {
 		if !strings.Contains(out.Title+out.Name, value) {
 			t.Fatal("display metadata missing", value, out.Title)
@@ -55,7 +58,7 @@ func TestFormatterPreservesStructuredMetadataAndOmitsMissingFields(t *testing.T)
 	if !strings.Contains(out.Name, "Cached") || !strings.Contains(out.Name, "French") || out.Hints.Size != 9_000_000_000 || out.Hints.Service != "alldebrid" || out.Hints.FolderName != r.Title {
 		t.Fatal(out)
 	}
-	empty := baseStream(model.AIORecord{Title: "Example"}, Resource{Type: "movie"}, "")
+	empty := stremio.BaseStream(model.AIORecord{Title: "Example"}, release.Resource{Type: "movie"}, "")
 	if strings.Contains(empty.Title, "Unknown") || strings.Contains(empty.Title, "📦") || strings.Contains(empty.Name, "🌐") {
 		t.Fatal("invented absent data", empty)
 	}
@@ -144,7 +147,7 @@ func TestNativePresentationUsesWhitelistedFieldsWithoutSubtitleURLs(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := baseStream(rec, Resource{Type: "movie"}, "Example source")
+	out := stremio.BaseStream(rec, release.Resource{Type: "movie"}, "Example source")
 	for _, field := range []string{"2160P", "HEVC", "REPACK", "TRUEHD", "7.1", "HDR10+", "French / English subtitles", "ExampleGroup"} {
 		if !strings.Contains(out.Title+out.Name, field) {
 			t.Fatal("missing native presentation", field, out.Title)

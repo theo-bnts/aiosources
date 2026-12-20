@@ -185,7 +185,7 @@ func TestHTTPJSONIndexedNextLinks(t *testing.T) {
 			var checkpoint json.RawMessage
 			if test.start > 1 {
 				var err error
-				checkpoint, err = json.Marshal(jsonCursor{Version: 1, Page: test.start, Offset: test.start - 1, URL: server.URL + "/api/torrents/filter?" + continuation(test.start, 2).Encode()})
+				checkpoint, err = json.Marshal(jsonCursor{Version: 1, Page: int64(test.start), Offset: int64(test.start - 1), URL: server.URL + "/api/torrents/filter?" + continuation(test.start, 2).Encode()})
 				if err != nil {
 					t.Fatal(err)
 				}

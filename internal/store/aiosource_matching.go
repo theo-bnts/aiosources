@@ -6,10 +6,10 @@ import (
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/theo-bnts/aiosources/internal/model"
-)
 
-type AIOCandidateSearch func(model.AIOCandidateFilter) ([]model.AIOWork, bool, error)
+	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+)
 
 const aioCandidateLimit = 100
 
@@ -53,24 +53,24 @@ func searchAIOCandidates(ctx context.Context, tx pgx.Tx, filter model.AIOCandida
 	}
 	rows, err := tx.Query(ctx, aioCandidatesQuery, filter.Title, filter.TMDB, filter.IMDb, filter.TVDB, filter.Type, filter.Year, filter.Seasons, filter.Episode, filter.ExactOnly, filter.Titles)
 	if err != nil {
-		return nil, false, databaseError("find metadata candidates", err)
+		return nil, false, postgres.Wrap("find metadata candidates", err)
 	}
 	defer rows.Close()
 	out := []model.AIOWork{}
 	for rows.Next() {
 		w, err := scanAIOWork(rows)
 		if err != nil {
-			return nil, false, databaseError("read metadata candidate", err)
+			return nil, false, postgres.Wrap("read metadata candidate", err)
 		}
 		out = append(out, w)
 	}
-	return out, len(out) > aioCandidateLimit, databaseError("find metadata candidates", rows.Err())
+	return out, len(out) > aioCandidateLimit, postgres.Wrap("find metadata candidates", rows.Err())
 }
 
 // Matching keeps a small, shared metadata snapshot through discovery and
 // publication. Workers partition their picks, and SKIP LOCKED handles source
 // edits without holding an HTTP request or losing a queued observation.
-func (s *Store) MatchAIOBatch(ctx context.Context, picks []model.AIORecord, decide func(model.AIORecord, AIOCandidateSearch) (model.AIOMatchResult, error)) ([]model.AIOMatchResult, error) {
+func (s *Store) MatchAIOBatch(ctx context.Context, picks []model.AIORecord, decide func(model.AIORecord, model.CandidateSearch) (model.AIOMatchResult, error)) ([]model.AIOMatchResult, error) {
 	if len(picks) == 0 {
 		return nil, nil
 	}
@@ -79,12 +79,12 @@ func (s *Store) MatchAIOBatch(ctx context.Context, picks []model.AIORecord, deci
 	}
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return nil, databaseError("begin correspondence batch", err)
+		return nil, postgres.Wrap("begin correspondence batch", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	var generation int64
 	if err = tx.QueryRow(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`).Scan(&generation); err != nil {
-		return nil, databaseError("lock candidate generation", err)
+		return nil, postgres.Wrap("lock candidate generation", err)
 	}
 	var policy model.MatchingPolicy
 	var booksPending, musicPending, softwarePending bool
@@ -98,7 +98,7 @@ func (s *Store) MatchAIOBatch(ctx context.Context, picks []model.AIORecord, deci
 		return nil, err
 	}
 	if err = tx.QueryRow(ctx, `SELECT (values->>'minimum_similarity')::int,(values->>'ambiguity_margin')::int FROM aiosources.runtime_settings WHERE section='matching'`).Scan(&policy.MinimumSimilarity, &policy.AmbiguityMargin); err != nil {
-		return nil, databaseError("read identification policy", err)
+		return nil, postgres.Wrap("read identification policy", err)
 	}
 	if !policy.Valid() {
 		return nil, model.ErrInvalid
@@ -123,7 +123,7 @@ LEFT JOIN aiosources.aio_release_groups prev_rg ON prev_rg.id=prev_rgm.group_id
 WHERE (t.provider_id,t.source_id) IN(SELECT * FROM unnest($1::text[],$2::text[]))
 ORDER BY t.provider_id,t.source_id FOR UPDATE OF t SKIP LOCKED`, providers, ids)
 	if err != nil {
-		return nil, databaseError("lock queued correspondences", err)
+		return nil, postgres.Wrap("lock queued correspondences", err)
 	}
 	records := []model.AIORecord{}
 	reviews := []*model.AIOMatchReview{}
@@ -162,7 +162,7 @@ ORDER BY t.provider_id,t.source_id FOR UPDATE OF t SKIP LOCKED`, providers, ids)
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return nil, databaseError("read locked correspondences", err)
+		return nil, postgres.Wrap("read locked correspondences", err)
 	}
 	// Repeated releases often ask for the same candidates. Reuse only within
 	// this small batch's metadata fence, never across commits or generations.
@@ -227,20 +227,20 @@ ORDER BY t.provider_id,t.source_id FOR UPDATE OF t SKIP LOCKED`, providers, ids)
 		verified := make(map[int64]workCheck, len(workIDs))
 		checkRows, err := tx.Query(ctx, `SELECT id,revision,adult FROM aiosources.aio_works WHERE id=ANY($1::bigint[])`, workIDs)
 		if err != nil {
-			return nil, databaseError("verify chosen candidates", err)
+			return nil, postgres.Wrap("verify chosen candidates", err)
 		}
 		for checkRows.Next() {
 			var id, rev int64
 			var adult bool
 			if err := checkRows.Scan(&id, &rev, &adult); err != nil {
 				checkRows.Close()
-				return nil, databaseError("verify chosen candidates", err)
+				return nil, postgres.Wrap("verify chosen candidates", err)
 			}
 			verified[id] = workCheck{revision: rev, adult: adult}
 		}
 		if err := checkRows.Err(); err != nil {
 			checkRows.Close()
-			return nil, databaseError("verify chosen candidates", err)
+			return nil, postgres.Wrap("verify chosen candidates", err)
 		}
 		checkRows.Close()
 		for _, result := range results {
@@ -278,16 +278,16 @@ fingerprint=EXCLUDED.fingerprint,work_id=EXCLUDED.work_id,revision=EXCLUDED.revi
 		return nil, err
 	}
 	if err = tx.SendBatch(ctx, batch).Close(); err != nil {
-		return nil, databaseError("save correspondence batch", err)
+		return nil, postgres.Wrap("save correspondence batch", err)
 	}
 	if err = enqueueReleaseCorrespondencesTx(ctx, tx, affectedWorks, affectedHashes); err != nil {
 		return nil, err
 	}
 	if err = requestAIOSeasons(ctx, tx, seasons); err != nil {
-		return nil, databaseError("queue required season information", err)
+		return nil, postgres.Wrap("queue required season information", err)
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return nil, databaseError("publish correspondence batch", err)
+		return nil, postgres.Wrap("publish correspondence batch", err)
 	}
 	return results, nil
 }

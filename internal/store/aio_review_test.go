@@ -50,7 +50,7 @@ func TestManualIdentificationSurvivesMetadataUpdatesButRequiresReviewOfChangedSo
 	if err = db.SaveAIOWork(ctx, work, []string{"example film", "example alternative"}); err != nil {
 		t.Fatal(err)
 	}
-	decide := func(record model.AIORecord, _ AIOCandidateSearch) (model.AIOMatchResult, error) {
+	decide := func(record model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {
 		return model.AIOMatchResult{Record: record, Status: "unmatched", Reason: "automatic test"}, nil
 	}
 	picks, err := db.AIOMatchBatch(ctx, 10)
@@ -126,7 +126,7 @@ func TestReviewedMetadataDeletionAndRestorationRemainSafe(t *testing.T) {
 	if err = db.DeleteAIOWork(ctx, "tv", "201"); err != nil {
 		t.Fatal(err)
 	}
-	decide := func(record model.AIORecord, _ AIOCandidateSearch) (model.AIOMatchResult, error) {
+	decide := func(record model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {
 		t.Fatal("active review reached automatic matcher")
 		return model.AIOMatchResult{}, nil
 	}

@@ -27,11 +27,12 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/providers"
 	"github.com/theo-bnts/aiosources/internal/store"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 	"github.com/theo-bnts/aiosources/internal/vault"
 	webui "github.com/theo-bnts/aiosources/web"
 )
 
-var version = aiosource.Version
+var version = stremio.Version
 
 type config struct {
 	dataDir      string
@@ -386,11 +387,14 @@ func serve(ctx context.Context, c config, db *store.Store, registry *providers.R
 		}
 	}()
 	finishStage := startupStage(true, "application services")
-	addon, err = aiosource.New(ctx, db, secretVault, registry)
+	addon, err = aiosource.New(db, secretVault, registry)
 	if err != nil {
 		return err
 	}
 	addon.SetPublicURL(c.publicURL)
+	if err = addon.Start(ctx); err != nil {
+		return err
+	}
 	finishStage()
 	finishStage = startupStage(true, "sign-in protection")
 	handler, err := httpapi.New(httpapi.Options{
@@ -443,6 +447,7 @@ func serve(ctx context.Context, c config, db *store.Store, registry *providers.R
 	select {
 	case <-ctx.Done():
 	case <-manager.Done():
+	case <-addon.Done():
 	case <-monitor.Done():
 		servingError = monitor.Err()
 	case servingError = <-result:

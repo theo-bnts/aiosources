@@ -25,6 +25,7 @@ var (
 	errPaused        = errors.New("collection manual pause requested")
 	errQuotaPaused   = errors.New("collection quota wait exceeds the pause threshold")
 	errDuration      = errors.New("collection attempt duration budget reached")
+	errSyncRetries   = errors.New("The next scheduled sync will retry from the saved checkpoint")
 	errQuotaRetries  = errors.New("source rate limit reached; automatic retry budget exhausted")
 	errNoProgress    = errors.New("collection useful-progress threshold reached")
 	errShutdown      = errors.New("collection manager is shutting down")

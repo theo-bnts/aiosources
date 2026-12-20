@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { sourceSettingsPath, isSourceSettingsPath } from '../src/lib/source-navigation.ts'
+import {
+  sourceSettingsPath,
+  isSourceSettingsPath,
+} from '../src/app/navigation/source-navigation.ts'
 
 test('source identifiers cannot collide with navigation pages, including case variants', () => {
   for (const id of ['new', 'settings', 'NEW', 'Settings', 'nEw', 'sEtTiNgS']) {

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 type publicDeadlineRecorder struct {
@@ -107,12 +107,12 @@ func TestPublicRoutesResolveCachedPlaybackEndToEndWithoutSavingVisitorData(t *te
 	}
 	manifest := f.request("GET", "/public/stremio/"+configuration+"~en~unknown/manifest.json", "", false, "")
 	var identity struct{ ID, Logo, Version string }
-	if manifest.Code != http.StatusOK || json.Unmarshal(manifest.Body.Bytes(), &identity) != nil || identity.Logo != aiosource.LogoURL || identity.Version != aiosource.Version || identity.ID != "org.aiosource.v2" {
+	if manifest.Code != http.StatusOK || json.Unmarshal(manifest.Body.Bytes(), &identity) != nil || identity.Logo != stremio.LogoURL || identity.Version != stremio.Version || identity.ID != "org.aiosource.v2" {
 		t.Fatal("public installation lost the addon logo, version or identity", manifest.Code)
 	}
 	response := f.request("GET", "/public/stremio/"+configuration+"~en~unknown/stream/movie/tt1234567.json", "", false, "")
 	var payload struct {
-		Streams []aiosource.Stream `json:"streams"`
+		Streams []stremio.Stream `json:"streams"`
 	}
 	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &payload) != nil || len(payload.Streams) != 1 || payload.Streams[0].InfoHash != "" || len(payload.Streams[0].Sources) != 0 || payload.Streams[0].Hints.Indexer != "source" {
 		t.Fatal("cached public stream unavailable or exposes torrent credentials", response.Code)

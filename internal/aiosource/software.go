@@ -11,7 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/buildinfo"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/software"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
@@ -25,7 +27,7 @@ const (
 	softwareWinGetCacheBase     = "https://cdn.winget.microsoft.com/cache"
 	softwareHomebrewURL         = "https://formulae.brew.sh/api/cask.json"
 	softwareCaskFlowIconsURL    = "https://raw.githubusercontent.com/alielsokary/CaskFlow/icons/icons.json"
-	softwareAgent               = "AIOSources/" + Version + " (+https://github.com/theo-bnts/aiosources)"
+	softwareAgent               = "AIOSources/" + buildinfo.Release + " (+https://github.com/theo-bnts/aiosources)"
 	softwareNVDPaceNoKey        = 6200 * time.Millisecond // NIST limit: 5 requests per 30s without API key
 	softwareNVDPaceWithKey      = 650 * time.Millisecond  // NIST limit: 50 requests per 30s with API key
 	softwareNVDPageSize         = 2000
@@ -89,7 +91,7 @@ func recordCatalogProviderCall(ctx, requestCtx context.Context, h *operationHist
 	if h == nil {
 		return
 	}
-	h.recordCall(ctx, model.ProviderCall{
+	h.RecordCall(ctx, model.ProviderCall{
 		Phase:      phase,
 		HTTPStatus: status,
 		DurationMS: time.Since(started).Milliseconds(),
@@ -97,11 +99,7 @@ func recordCatalogProviderCall(ctx, requestCtx context.Context, h *operationHist
 	})
 }
 
-func (s *Service) SoftwareState() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.softwareRunning
-}
+func (s *Service) SoftwareState() bool { return s.jobRunning(jobSoftware) }
 
 func (s *Service) StartSoftware(ctx context.Context, trigger string) error {
 	if trigger != "manual" && trigger != "automatic" {
@@ -116,38 +114,10 @@ func (s *Service) StartSoftware(ctx context.Context, trigger string) error {
 			return err
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return model.ErrConflict
-	}
-	if s.softwareRunning || s.maintenanceActiveLocked() {
-		return model.ErrBusy
-	}
-	runCtx, cancel := context.WithCancel(s.ctx)
-	done := make(chan struct{})
-	s.softwareRunning, s.softwareCancel, s.softwareDone = true, cancel, done
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		defer cancel()
-		_ = s.SyncSoftware(runCtx, trigger)
-		s.mu.Lock()
-		s.softwareRunning, s.softwareCancel, s.softwareDone = false, nil, nil
-		close(done)
-		s.mu.Unlock()
-		s.wakeAutomation()
-	}()
-	return nil
+	return s.startJob(jobSoftware, func(ctx context.Context) error { return s.SyncSoftware(ctx, trigger) })
 }
 
-func (s *Service) StopSoftware() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.softwareCancel != nil {
-		s.softwareCancel()
-	}
-}
+func (s *Service) StopSoftware() { s.stopJob(jobSoftware) }
 
 func (s *Service) softwareNVDMetaEndpoint() string {
 	if s.SoftwareNVDMetaURL != "" {
@@ -515,7 +485,7 @@ func (s *Service) fetchNVDMeta(ctx context.Context, h *operationHistory) (softwa
 	endpoint := s.softwareNVDMetaEndpoint()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return software.NVDMeta{}, ErrInvalidResponse
+		return software.NVDMeta{}, outbound.ErrInvalidResponse
 	}
 	req.Header.Set("User-Agent", softwareAgent)
 	client, err := s.prepareOutgoingClient(ctx, s.SoftwareHTTP, "metadata_seconds", false)
@@ -567,7 +537,7 @@ func (s *Service) streamSoftwareNVDDump(ctx context.Context, h *operationHistory
 	defer requestCancel()
 	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return software.NVDDumpStats{}, ErrInvalidResponse
+		return software.NVDDumpStats{}, outbound.ErrInvalidResponse
 	}
 	req.Header.Set("User-Agent", softwareAgent)
 	streamClient := client
@@ -653,7 +623,7 @@ func (s *Service) syncSoftwareNVDIncremental(ctx context.Context, h *operationHi
 			return false, err
 		}
 		if pages > 0 {
-			if err := sleepContext(ctx, pace); err != nil {
+			if err := outbound.Wait(ctx, pace); err != nil {
 				return false, err
 			}
 		}
@@ -669,7 +639,7 @@ func (s *Service) syncSoftwareNVDIncremental(ctx context.Context, h *operationHi
 		endpoint := s.softwareNVDAPIEndpoint() + "?" + params.Encode()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 		if err != nil {
-			return false, ErrInvalidResponse
+			return false, outbound.ErrInvalidResponse
 		}
 		req.Header.Set("User-Agent", softwareAgent)
 		if apiKey != "" {
@@ -783,7 +753,7 @@ func (s *Service) syncSoftwareArchive(ctx context.Context, h *operationHistory, 
 	defer requestCancel()
 	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, spec.endpoint, nil)
 	if err != nil {
-		return false, ErrInvalidResponse
+		return false, outbound.ErrInvalidResponse
 	}
 	req.Header.Set("User-Agent", softwareAgent)
 	if spec.hasEntries && spec.etag != "" && !state.NeedsFullImport {

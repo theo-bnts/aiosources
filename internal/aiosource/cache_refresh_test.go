@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 func waitForAllFlights(t *testing.T, s *Service) {
@@ -320,7 +321,7 @@ func TestProactiveHalfTTLRefreshLimitedAvailabilityRespectsTarget(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	states, err := s.limitedAvailability(ctx, c, "movie:target", hashes, plan, 2, Resource{Type: "movie"}, nil)
+	states, err := s.limitedAvailability(ctx, c, "movie:target", hashes, plan, 2, release.Resource{Type: "movie"}, nil)
 	if err != nil || !states["torbox"][hashes[0]].Cached || !states["torbox"][hashes[1]].Cached {
 		t.Fatalf("expected immediate cached hits, got %+v err=%v", states, err)
 	}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -30,11 +31,11 @@ func TestPrivateInstallationPoliciesSupportSavedSourceSetsAndBlockPlaybackBypass
 		t.Fatal("manually constructed playback bypassed the language policy", err)
 	}
 	for _, malformed := range []string{"s1.", "s1." + grant.Share.ID, token + "~fr~all", token + ".suffix", "s1." + grant.Share.ID + ".bad"} {
-		if err = service.ValidateToken(ctx, malformed); !errors.Is(err, ErrAuth) {
+		if err = service.ValidateToken(ctx, malformed); !errors.Is(err, outbound.ErrAuth) {
 			t.Fatal("malformed named installation accepted", err)
 		}
 	}
-	if _, _, err := PrivateConnectionKey(strings.Repeat("A", 43)); !errors.Is(err, ErrAuth) {
+	if _, _, err := PrivateConnectionKey(strings.Repeat("A", 43)); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatal("retired global installation token accepted")
 	}
 }

@@ -6,7 +6,7 @@ import {
   formatMetadataFiltersSummary,
   parseMetadataCategories,
   suggestedProviderCategories,
-} from '../src/lib/metadata-filters.ts'
+} from '../src/features/metadata/lib/metadata-filters.ts'
 import type { Provider } from '../src/lib/types.ts'
 
 test('parseMetadataCategories splits, trims, deduplicates ignoring case, and validates bounds', () => {

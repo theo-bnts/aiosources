@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 type catalogProjectionTarget struct {
@@ -81,11 +83,11 @@ func replaceChangedCatalogTitles(ctx context.Context, tx pgx.Tx, target catalogP
 }
 
 func (s *Store) recordInformationActivity(ctx context.Context, level, kind, message, title, service, op string, processed int64) error {
-	id, err := newRunID()
+	id, err := postgres.NewID()
 	if err != nil {
 		return err
 	}
 	_, err = s.workerPool().Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,title,service,data) VALUES($1,$2,$3,$4,$5,$6,jsonb_build_object('records',$7::bigint))`,
 		"activity-"+id, level, kind, message, title, service, processed)
-	return databaseError(op, err)
+	return postgres.Wrap(op, err)
 }

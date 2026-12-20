@@ -9,6 +9,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -117,7 +118,7 @@ func (s *server) publicCatalogFeed(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			configuration, e := aiosource.EncodePublicCatalogOptions(connection.Catalog)
 			if e != nil || configuration != r.PathValue("configuration") {
-				err = aiosource.ErrAuth
+				err = outbound.ErrAuth
 			} else {
 				grant = model.PublicCatalogGrant{PublicCatalogOptions: connection.Catalog, Trusted: &model.TrustedGrant{UserID: connection.UserID, Generation: connection.Generation}}
 			}
@@ -126,7 +127,7 @@ func (s *server) publicCatalogFeed(w http.ResponseWriter, r *http.Request) {
 		grant, err = s.options.AIOSource.OpenPublicCatalog(ctx, s.auth.origin, r.PathValue("configuration"), password)
 	}
 	if err != nil {
-		if errors.Is(err, aiosource.ErrAuth) || errors.Is(err, model.ErrNotFound) {
+		if errors.Is(err, outbound.ErrAuth) || errors.Is(err, model.ErrNotFound) {
 			catalogFeedError(w, store.ErrCatalogAuthentication)
 		} else {
 			respondError(w, err)

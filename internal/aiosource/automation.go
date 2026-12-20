@@ -80,7 +80,6 @@ func (s *Service) wakeAutomation() {
 // Keep local admission separate from provider cleanup: a slow debrid request
 // must not hold up a saved information setting or newly imported torrents.
 func (s *Service) automation() {
-	defer s.wg.Done()
 	timer := time.NewTimer(s.runAutomation())
 	defer timer.Stop()
 	for {
@@ -160,7 +159,7 @@ func (s *Service) runAutomation() time.Duration {
 	now := time.Now()
 	p := AutomationPlan(c, status, syncing, matching, now)
 	if p.Updates == "due" {
-		_ = s.startJob(true, func(ctx context.Context) error { return s.syncMetadata(ctx, c, true) })
+		_ = s.startJob(jobVideo, func(ctx context.Context) error { return s.syncMetadata(ctx, c, true) })
 	}
 	if p.Identification == "pending" {
 		_ = s.startMatch("automatic")

@@ -4,7 +4,7 @@ import {
   changesSettingsEditor,
   settingsEditorDestination,
   settingsEditorNavigationKey,
-} from '../src/lib/settings-editor.ts'
+} from '../src/features/settings/lib/settings-editor.ts'
 
 const current = {
   pathname: '/administration/network/outgoing/proxies',

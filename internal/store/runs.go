@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 const runColumns = `id,provider_id,provider_name,mode,status,cancel_requested,max_pages,pages,records,errors,revision,cursor,config,created_at,started_at,finished_at,error,traversal_done,trigger,distinct_records,pause_requested,policy,pause_reason,requests_without_new_ids,progress_warning_sent,known_page_streak,COALESCE(metadata_parent_run_id,''),initial_full,storage_mode,storage_options,metadata_filters`
@@ -69,11 +70,11 @@ func (s *Store) createRun(ctx context.Context, run model.Run, resolveInitial boo
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return model.Run{}, databaseError("begin collection", err)
+		return model.Run{}, postgres.Wrap("begin collection", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if err := lockProviderQueue(ctx, tx, run.ProviderID); err != nil {
-		return model.Run{}, databaseError("lock collection queue", err)
+		return model.Run{}, postgres.Wrap("lock collection queue", err)
 	}
 	if resolveInitial {
 		run.Mode, run.InitialFull, err = initialCollectionMode(ctx, tx, run.Config, run.Mode)
@@ -87,11 +88,11 @@ func (s *Store) createRun(ctx context.Context, run model.Run, resolveInitial boo
 	if err != nil {
 		return model.Run{}, err
 	}
-	if err := notify(ctx, tx); err != nil {
-		return model.Run{}, databaseError("notify collection", err)
+	if err := postgres.Notify(ctx, tx); err != nil {
+		return model.Run{}, postgres.Wrap("notify collection", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return model.Run{}, databaseError("commit collection", err)
+		return model.Run{}, postgres.Wrap("commit collection", err)
 	}
 	return created, nil
 }
@@ -143,7 +144,7 @@ func insertNewRunTx(ctx context.Context, tx pgx.Tx, run model.Run, captureRetrie
 			return model.Run{}, err
 		}
 	}
-	id, err := newRunID()
+	id, err := postgres.NewID()
 	if err != nil {
 		return model.Run{}, err
 	}
@@ -170,14 +171,14 @@ VALUES($1,$2,$3,$4,'queued',$5,$6,$7,$8,$9,$10,
 		id, run.ProviderID, run.ProviderName, run.Mode, run.MaxPages, run.Revision,
 		config, run.Trigger, policy, run.InitialFull, metadataFilters))
 	if err != nil {
-		return model.Run{}, databaseError("create collection", err)
+		return model.Run{}, postgres.Wrap("create collection", err)
 	}
 	message := "Collection queued"
 	if run.Trigger == model.TriggerScheduled {
 		message = "Scheduled collection queued"
 	}
 	if err := lifecycleEvent(ctx, tx, id, "queued", message); err != nil {
-		return model.Run{}, databaseError("record collection event", err)
+		return model.Run{}, postgres.Wrap("record collection event", err)
 	}
 	if err := initialFullEvent(ctx, tx, created); err != nil {
 		return model.Run{}, err
@@ -190,12 +191,12 @@ func captureSourceRetryPolicy(ctx context.Context, tx pgx.Tx, run *model.Run) er
 	policy.SourceRetries = model.DefaultSourceRetryPolicy()
 	var exists bool
 	if err := tx.QueryRow(ctx, `SELECT to_regclass('aiosources.runtime_settings') IS NOT NULL`).Scan(&exists); err != nil {
-		return databaseError("locate source retry settings", err)
+		return postgres.Wrap("locate source retry settings", err)
 	}
 	if exists {
 		err := tx.QueryRow(ctx, `SELECT (values->>'retries')::int,(values->>'initial_seconds')::int,(values->>'maximum_seconds')::int FROM aiosources.runtime_settings WHERE section='source_retries'`).Scan(&policy.SourceRetries.Retries, &policy.SourceRetries.InitialSeconds, &policy.SourceRetries.MaximumSeconds)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return databaseError("capture source retry settings", err)
+			return postgres.Wrap("capture source retry settings", err)
 		}
 	}
 	if !policy.SourceRetries.Valid() {
@@ -208,11 +209,11 @@ func captureSourceRetryPolicy(ctx context.Context, tx pgx.Tx, run *model.Run) er
 func (s *Store) GetRun(ctx context.Context, id string) (model.Run, error) {
 	run, err := scanRun(s.pool.QueryRow(ctx, "SELECT "+runColumns+" FROM aiosources.runs WHERE id=$1", id))
 	if err != nil {
-		return run, databaseError("read collection", err)
+		return run, postgres.Wrap("read collection", err)
 	}
 	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.staged_torrents WHERE run_id=$1)
 OR EXISTS(SELECT 1 FROM aiosources.run_catalog_entities WHERE run_id=$1)`, id).Scan(&run.HasPreparedData); err != nil {
-		return run, databaseError("check collection prepared data", err)
+		return run, postgres.Wrap("check collection prepared data", err)
 	}
 	return run, nil
 }
@@ -220,7 +221,7 @@ OR EXISTS(SELECT 1 FROM aiosources.run_catalog_entities WHERE run_id=$1)`, id).S
 func (s *Store) HasActiveRun(ctx context.Context, providerID string) (bool, error) {
 	var active bool
 	err := s.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM aiosources.runs WHERE provider_id=$1 AND status IN ('queued','running'))", providerID).Scan(&active)
-	return active, databaseError("check active provider collection", err)
+	return active, postgres.Wrap("check active provider collection", err)
 }
 
 func (s *Store) LatestRuns(ctx context.Context, providerIDs []string) (map[string]model.Run, error) {
@@ -230,33 +231,33 @@ func (s *Store) LatestRuns(ctx context.Context, providerIDs []string) (map[strin
 	}
 	rows, err := s.pool.Query(ctx, "SELECT DISTINCT ON (provider_id) "+runColumns+" FROM aiosources.runs WHERE provider_id=ANY($1::text[]) ORDER BY provider_id,created_at DESC,id DESC", providerIDs)
 	if err != nil {
-		return nil, databaseError("list latest provider collections", err)
+		return nil, postgres.Wrap("list latest provider collections", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		run, err := scanRun(rows)
 		if err != nil {
-			return nil, databaseError("read latest provider collection", err)
+			return nil, postgres.Wrap("read latest provider collection", err)
 		}
 		result[run.ProviderID] = run
 	}
 	if err := rows.Err(); err != nil {
-		return nil, databaseError("list latest provider collections", err)
+		return nil, postgres.Wrap("list latest provider collections", err)
 	}
 	return result, nil
 }
 
 func (s *Store) ListRuns(ctx context.Context, opts model.ListOptions) (model.List[model.Run], error) {
-	opts = pageOptions(opts)
+	opts = postgres.PageOptions(opts)
 	result := model.List[model.Run]{Items: []model.Run{}, Limit: opts.Limit, Offset: opts.Offset}
 	if opts.SourceKind != "" && opts.SourceKind != "source" && opts.SourceKind != "remote" {
 		return result, model.ErrInvalid
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return result, databaseError("begin collection listing", err)
+		return result, postgres.Wrap("begin collection listing", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	filter := ` FROM aiosources.runs WHERE ($1='' OR provider_id=ANY(string_to_array($1,','))) AND ($2='' OR status=ANY(string_to_array($2,','))) AND ($3='' OR id=$3)`
 	if opts.SourceKind == "remote" {
 		filter += " AND remote_catalog"
@@ -264,25 +265,25 @@ func (s *Store) ListRuns(ctx context.Context, opts model.ListOptions) (model.Lis
 		filter += " AND NOT remote_catalog"
 	}
 	if err := tx.QueryRow(ctx, "SELECT count(*)"+filter, opts.ProviderID, opts.Status, opts.RunID).Scan(&result.Total); err != nil {
-		return result, databaseError("count collections", err)
+		return result, postgres.Wrap("count collections", err)
 	}
 	rows, err := tx.Query(ctx, "SELECT "+runColumns+filter+" ORDER BY created_at DESC,id DESC LIMIT $4 OFFSET $5", opts.ProviderID, opts.Status, opts.RunID, opts.Limit, opts.Offset)
 	if err != nil {
-		return result, databaseError("list collections", err)
+		return result, postgres.Wrap("list collections", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		run, err := scanRun(rows)
 		if err != nil {
-			return result, databaseError("read collection", err)
+			return result, postgres.Wrap("read collection", err)
 		}
 		result.Items = append(result.Items, run)
 	}
 	if err := rows.Err(); err != nil {
-		return result, databaseError("list collections", err)
+		return result, postgres.Wrap("list collections", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return result, databaseError("finish collection listing", err)
+		return result, postgres.Wrap("finish collection listing", err)
 	}
 	return result, nil
 }
@@ -302,7 +303,7 @@ func (s *Store) ClaimNext(ctx context.Context) (*model.Run, error) {
 	conn, err := s.collectionPool.Acquire(ctx)
 	if err != nil {
 		<-s.claimSlots
-		return nil, databaseError("acquire collection session", err)
+		return nil, postgres.Wrap("acquire collection session", err)
 	}
 	retained := false
 	var heldKey *int64
@@ -320,25 +321,25 @@ func (s *Store) ClaimNext(ctx context.Context) (*model.Run, error) {
 	for {
 		tx, err := conn.Begin(ctx)
 		if err != nil {
-			return nil, databaseError("begin collection claim", err)
+			return nil, postgres.Wrap("begin collection claim", err)
 		}
 		if err := lockSourceData(ctx, tx); err != nil {
-			rollback(tx)
+			postgres.Rollback(tx)
 			return nil, err
 		}
 		// Serialize admission with other claimers and settings updates. A lower
 		// limit holds queued work; it never interrupts already running attempts.
 		var limit, running int
 		if err := tx.QueryRow(ctx, "SELECT COALESCE(workers,$1) FROM aiosources.collection_settings WHERE singleton FOR UPDATE", model.DefaultCollectionWorkers).Scan(&limit); err != nil {
-			rollback(tx)
-			return nil, databaseError("lock collection capacity", err)
+			postgres.Rollback(tx)
+			return nil, postgres.Wrap("lock collection capacity", err)
 		}
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM aiosources.runs WHERE status='running'").Scan(&running); err != nil {
-			rollback(tx)
-			return nil, databaseError("read active collection count", err)
+			postgres.Rollback(tx)
+			return nil, postgres.Wrap("read active collection count", err)
 		}
 		if running >= limit {
-			rollback(tx)
+			postgres.Rollback(tx)
 			return nil, nil
 		}
 		var candidateID, providerID string
@@ -349,19 +350,19 @@ AND (trigger<>'scheduled' OR NOT EXISTS (
     AND (held.pause_requested OR held.pause_reason IN ('manual','quota','no_progress'))))
 ORDER BY created_at,id LIMIT 1`, excluded).Scan(&candidateID, &providerID)
 		if errors.Is(err, pgx.ErrNoRows) {
-			rollback(tx)
+			postgres.Rollback(tx)
 			return nil, nil
 		}
 		if err != nil {
-			rollback(tx)
-			return nil, databaseError("select queued collection", err)
+			postgres.Rollback(tx)
+			return nil, postgres.Wrap("select queued collection", err)
 		}
 		// Match enqueue/resume/pause/scheduler ordering: provider queue before
 		// run row. Re-read after this lock so an accepted older hold cannot be
 		// bypassed by a scheduled candidate selected from an earlier snapshot.
 		if err := lockProviderQueue(ctx, tx, providerID); err != nil {
-			rollback(tx)
-			return nil, databaseError("lock collection queue", err)
+			postgres.Rollback(tx)
+			return nil, postgres.Wrap("lock collection queue", err)
 		}
 		run, err := scanRun(tx.QueryRow(ctx, "SELECT "+runColumns+` FROM aiosources.runs AS candidate
 WHERE id=$1 AND status='queued' AND NOT pause_requested
@@ -371,44 +372,44 @@ AND (trigger<>'scheduled' OR NOT EXISTS (
 FOR UPDATE SKIP LOCKED`, candidateID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			excluded = append(excluded, candidateID)
-			rollback(tx)
+			postgres.Rollback(tx)
 			continue
 		}
 		if err != nil {
-			rollback(tx)
-			return nil, databaseError("lock queued collection", err)
+			postgres.Rollback(tx)
+			return nil, postgres.Wrap("lock queued collection", err)
 		}
-		key := providerLockKey(run.ProviderID)
+		key := postgres.ProviderLockKey(run.ProviderID)
 		var locked bool
 		if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", key).Scan(&locked); err != nil {
-			rollback(tx)
+			postgres.Rollback(tx)
 			// The server may have acquired the session lock before the response
 			// was interrupted. Destroy this uncertain session rather than pool it.
 			heldKey = &key
-			return nil, databaseError("lock collection provider", err)
+			return nil, postgres.Wrap("lock collection provider", err)
 		}
 		if !locked {
 			excluded = append(excluded, run.ID)
-			rollback(tx)
+			postgres.Rollback(tx)
 			continue
 		}
 		heldKey = &key
 		if err := initializeRemoteCursor(ctx, tx, run); err != nil {
-			rollback(tx)
+			postgres.Rollback(tx)
 			return nil, err
 		}
 		run, err = scanRun(tx.QueryRow(ctx, "UPDATE aiosources.runs SET status='running',started_at=COALESCE(started_at,NOW()) WHERE id=$1 RETURNING "+runColumns, run.ID))
 		if err != nil {
-			rollback(tx)
-			return nil, databaseError("claim collection", err)
+			postgres.Rollback(tx)
+			return nil, postgres.Wrap("claim collection", err)
 		}
-		if err := notify(ctx, tx); err != nil {
-			rollback(tx)
-			return nil, databaseError("notify collection claim", err)
+		if err := postgres.Notify(ctx, tx); err != nil {
+			postgres.Rollback(tx)
+			return nil, postgres.Wrap("notify collection claim", err)
 		}
 		if err := tx.Commit(ctx); err != nil {
-			rollback(tx)
-			return nil, databaseError("commit collection claim", err)
+			postgres.Rollback(tx)
+			return nil, postgres.Wrap("commit collection claim", err)
 		}
 		s.mu.Lock()
 		if s.closed {
@@ -429,21 +430,21 @@ func (s *Store) RecoverInterrupted(ctx context.Context, eligibleProviders map[st
 	// the provider lock may transition an orphaned running row.
 	rows, err := s.pool.Query(ctx, "SELECT id FROM aiosources.runs WHERE status='running' OR (status='paused' AND pause_reason='interrupted') ORDER BY created_at,id")
 	if err != nil {
-		return databaseError("list interrupted collections", err)
+		return postgres.Wrap("list interrupted collections", err)
 	}
 	ids := []string{}
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			rows.Close()
-			return databaseError("read interrupted collection", err)
+			return postgres.Wrap("read interrupted collection", err)
 		}
 		ids = append(ids, id)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return databaseError("list interrupted collections", err)
+		return postgres.Wrap("list interrupted collections", err)
 	}
 	for _, id := range ids {
 		if err := s.recoverRun(ctx, id, eligibleProviders); err != nil {
@@ -456,48 +457,48 @@ func (s *Store) RecoverInterrupted(ctx context.Context, eligibleProviders map[st
 func (s *Store) recoverRun(ctx context.Context, id string, eligibleProviders map[string]bool) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return databaseError("begin collection recovery", err)
+		return postgres.Wrap("begin collection recovery", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	var providerID string
 	if err := tx.QueryRow(ctx, "SELECT provider_id FROM aiosources.runs WHERE id=$1", id).Scan(&providerID); err != nil {
-		return databaseError("read recovery provider", err)
+		return postgres.Wrap("read recovery provider", err)
 	}
 	// Recognize another process's live worker before waiting for its queue
 	// transaction. Full publication may hold that queue for a long time, but
 	// recovery has no work to do while the session lease is still owned.
 	var locked bool
-	if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", providerLockKey(providerID)).Scan(&locked); err != nil {
-		return databaseError("lock collection recovery", err)
+	if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", postgres.ProviderLockKey(providerID)).Scan(&locked); err != nil {
+		return postgres.Wrap("lock collection recovery", err)
 	}
 	if !locked {
 		return nil
 	}
 	if err := lockProviderQueue(ctx, tx, providerID); err != nil {
-		return databaseError("lock recovery queue", err)
+		return postgres.Wrap("lock recovery queue", err)
 	}
 	run, err := scanRun(tx.QueryRow(ctx, "SELECT "+runColumns+" FROM aiosources.runs WHERE id=$1 AND (status='running' OR (status='paused' AND pause_reason='interrupted')) FOR UPDATE SKIP LOCKED", id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
-		return databaseError("read collection recovery", err)
+		return postgres.Wrap("read collection recovery", err)
 	}
 	if _, recovered, err := recoverRunTx(ctx, tx, run, eligibleProviders[providerID]); err != nil || !recovered {
 		return err
 	}
-	if err := notify(ctx, tx); err != nil {
-		return databaseError("notify recovery", err)
+	if err := postgres.Notify(ctx, tx); err != nil {
+		return postgres.Wrap("notify recovery", err)
 	}
-	return databaseError("commit collection recovery", tx.Commit(ctx))
+	return postgres.Wrap("commit collection recovery", tx.Commit(ctx))
 }
 
 // The caller owns the queue and run row locks. Check the provider lease here
 // too: scheduled recovery calls this directly, without the startup preflight.
 func recoverRunTx(ctx context.Context, tx pgx.Tx, run model.Run, eligible bool) (model.Run, bool, error) {
 	var locked bool
-	if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", providerLockKey(run.ProviderID)).Scan(&locked); err != nil {
-		return run, false, databaseError("lock collection recovery", err)
+	if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", postgres.ProviderLockKey(run.ProviderID)).Scan(&locked); err != nil {
+		return run, false, postgres.Wrap("lock collection recovery", err)
 	}
 	if !locked {
 		return run, false, nil
@@ -510,7 +511,7 @@ func recoverRunTx(ctx context.Context, tx pgx.Tx, run model.Run, eligible bool) 
 	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT data->>'failure_code' IN ('authentication','certificate','configuration')
 FROM aiosources.events WHERE run_id=$1 AND kind IN ('page_error','source_error','page_saved')
 ORDER BY id DESC LIMIT 1),FALSE)`, run.ID).Scan(&unsafeFailure); err != nil {
-		return run, false, databaseError("read recovery safety", err)
+		return run, false, postgres.Wrap("read recovery safety", err)
 	}
 	if run.RequiresManualResume() {
 		reason = run.PauseReason
@@ -524,7 +525,7 @@ ORDER BY id DESC LIMIT 1),FALSE)`, run.ID).Scan(&unsafeFailure); err != nil {
 	} else if eligible {
 		var resume bool
 		if err := tx.QueryRow(ctx, "SELECT auto_resume_interrupted FROM aiosources.collection_settings WHERE singleton").Scan(&resume); err != nil {
-			return run, false, databaseError("read automatic recovery", err)
+			return run, false, postgres.Wrap("read automatic recovery", err)
 		}
 		if !resume {
 			eligible = false
@@ -534,7 +535,7 @@ ORDER BY id DESC LIMIT 1),FALSE)`, run.ID).Scan(&unsafeFailure); err != nil {
 		status, reason = model.StatusQueued, ""
 		var active bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM aiosources.runs WHERE provider_id=$1 AND id<>$2 AND status IN ('queued','running'))", run.ProviderID, run.ID).Scan(&active); err != nil {
-			return run, false, databaseError("check recovery queue", err)
+			return run, false, postgres.Wrap("check recovery queue", err)
 		}
 		if active {
 			return run, false, nil
@@ -550,10 +551,10 @@ ORDER BY id DESC LIMIT 1),FALSE)`, run.ID).Scan(&unsafeFailure); err != nil {
 	}
 	recovered, err := scanRun(tx.QueryRow(ctx, "UPDATE aiosources.runs SET status=$2,cancel_requested=FALSE,pause_requested=(pause_requested AND $2='paused'),pause_reason=$4,finished_at=CASE WHEN $2='queued' THEN NULL ELSE NOW() END,error=CASE WHEN $2='queued' THEN '' ELSE $3 END WHERE id=$1 RETURNING "+runColumns, run.ID, status, message, reason))
 	if err != nil {
-		return run, false, databaseError("recover collection", err)
+		return run, false, postgres.Wrap("recover collection", err)
 	}
 	if err := lifecycleEvent(ctx, tx, run.ID, string(status), message); err != nil {
-		return run, false, databaseError("record recovery event", err)
+		return run, false, postgres.Wrap("record recovery event", err)
 	}
 	return recovered, true, nil
 }
@@ -563,14 +564,14 @@ ORDER BY id DESC LIMIT 1),FALSE)`, run.ID).Scan(&unsafeFailure); err != nil {
 func lockRunInQueue(ctx context.Context, tx pgx.Tx, id, op string) (model.Run, error) {
 	var providerID string
 	if err := tx.QueryRow(ctx, "SELECT provider_id FROM aiosources.runs WHERE id=$1", id).Scan(&providerID); err != nil {
-		return model.Run{}, databaseError("read collection provider", err)
+		return model.Run{}, postgres.Wrap("read collection provider", err)
 	}
 	if err := lockProviderQueue(ctx, tx, providerID); err != nil {
-		return model.Run{}, databaseError("lock collection queue", err)
+		return model.Run{}, postgres.Wrap("lock collection queue", err)
 	}
 	run, err := scanRun(tx.QueryRow(ctx, "SELECT "+runColumns+" FROM aiosources.runs WHERE id=$1 FOR UPDATE", id))
 	if err != nil {
-		return model.Run{}, databaseError(op, err)
+		return model.Run{}, postgres.Wrap(op, err)
 	}
 	return run, nil
 }
@@ -578,9 +579,9 @@ func lockRunInQueue(ctx context.Context, tx pgx.Tx, id, op string) (model.Run, e
 func (s *Store) ResumeRun(ctx context.Context, id string) (model.Run, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return model.Run{}, databaseError("begin collection resume", err)
+		return model.Run{}, postgres.Wrap("begin collection resume", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	run, err := lockRunInQueue(ctx, tx, id, "read collection resume")
 	if err != nil {
 		return model.Run{}, err
@@ -597,22 +598,22 @@ requests_without_new_ids=CASE WHEN pause_reason='no_progress' THEN 0 ELSE reques
 progress_warning_sent=CASE WHEN pause_reason='no_progress' THEN FALSE ELSE progress_warning_sent END,
 pause_reason='',finished_at=NULL,error='' WHERE id=$1 RETURNING `+runColumns, id))
 	if err != nil {
-		return model.Run{}, databaseError("resume collection", err)
+		return model.Run{}, postgres.Wrap("resume collection", err)
 	}
 	var eventID string
 	if err := tx.QueryRow(ctx, "INSERT INTO aiosources.events(run_id,kind,message,data) VALUES($1,'resumed','Collection queued for resume',jsonb_build_object('from_status',$2::text)) RETURNING id::text", id, previousStatus).Scan(&eventID); err != nil {
-		return model.Run{}, databaseError("record resume event", err)
+		return model.Run{}, postgres.Wrap("record resume event", err)
 	}
 	if previousStatus == model.StatusFailed {
 		if _, err := tx.Exec(ctx, "UPDATE aiosources.runs SET coverage_attempt=$2 WHERE id=$1", id, eventID); err != nil {
-			return model.Run{}, databaseError("retain coverage attempt", err)
+			return model.Run{}, postgres.Wrap("retain coverage attempt", err)
 		}
 	}
-	if err := notify(ctx, tx); err != nil {
-		return model.Run{}, databaseError("notify resume", err)
+	if err := postgres.Notify(ctx, tx); err != nil {
+		return model.Run{}, postgres.Wrap("notify resume", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return model.Run{}, databaseError("commit collection resume", err)
+		return model.Run{}, postgres.Wrap("commit collection resume", err)
 	}
 	return run, nil
 }
@@ -622,7 +623,7 @@ pause_reason='',finished_at=NULL,error='' WHERE id=$1 RETURNING `+runColumns, id
 func (s *Store) CoverageAttempt(ctx context.Context, id string) (string, error) {
 	var attempt string
 	err := s.pool.QueryRow(ctx, `SELECT coverage_attempt FROM aiosources.runs WHERE id=$1`, id).Scan(&attempt)
-	return attempt, databaseError("read collection coverage attempt", err)
+	return attempt, postgres.Wrap("read collection coverage attempt", err)
 }
 
 // RequestPause shares the finalization row lock: whichever transaction commits
@@ -631,9 +632,9 @@ func (s *Store) CoverageAttempt(ctx context.Context, id string) (string, error) 
 func (s *Store) RequestPause(ctx context.Context, id string) (model.Run, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return model.Run{}, databaseError("begin collection pause", err)
+		return model.Run{}, postgres.Wrap("begin collection pause", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	run, err := lockRunInQueue(ctx, tx, id, "read collection pause")
 	if err != nil {
 		return model.Run{}, err
@@ -655,16 +656,16 @@ func (s *Store) RequestPause(ctx context.Context, id string) (model.Run, error) 
 	}
 	run, err = scanRun(tx.QueryRow(ctx, statement+runColumns, id))
 	if err != nil {
-		return model.Run{}, databaseError("pause collection", err)
+		return model.Run{}, postgres.Wrap("pause collection", err)
 	}
 	if err := lifecycleEvent(ctx, tx, id, kind, message); err != nil {
-		return model.Run{}, databaseError("record pause event", err)
+		return model.Run{}, postgres.Wrap("record pause event", err)
 	}
-	if err := notify(ctx, tx); err != nil {
-		return model.Run{}, databaseError("notify pause", err)
+	if err := postgres.Notify(ctx, tx); err != nil {
+		return model.Run{}, postgres.Wrap("notify pause", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return model.Run{}, databaseError("commit collection pause", err)
+		return model.Run{}, postgres.Wrap("commit collection pause", err)
 	}
 	return run, nil
 }
@@ -672,9 +673,9 @@ func (s *Store) RequestPause(ctx context.Context, id string) (model.Run, error) 
 func (s *Store) RequestCancel(ctx context.Context, id string) (model.Run, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return model.Run{}, databaseError("begin collection cancellation", err)
+		return model.Run{}, postgres.Wrap("begin collection cancellation", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	run, err := lockRunInQueue(ctx, tx, id, "read collection cancellation")
 	if err != nil {
 		return model.Run{}, err
@@ -698,16 +699,16 @@ func (s *Store) RequestCancel(ctx context.Context, id string) (model.Run, error)
 	}
 	run, err = scanRun(tx.QueryRow(ctx, statement+runColumns, id))
 	if err != nil {
-		return model.Run{}, databaseError("cancel collection", err)
+		return model.Run{}, postgres.Wrap("cancel collection", err)
 	}
 	if err := lifecycleEvent(ctx, tx, id, kind, message); err != nil {
-		return model.Run{}, databaseError("record cancellation event", err)
+		return model.Run{}, postgres.Wrap("record cancellation event", err)
 	}
-	if err := notify(ctx, tx); err != nil {
-		return model.Run{}, databaseError("notify cancellation", err)
+	if err := postgres.Notify(ctx, tx); err != nil {
+		return model.Run{}, postgres.Wrap("notify cancellation", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return model.Run{}, databaseError("commit cancellation", err)
+		return model.Run{}, postgres.Wrap("commit cancellation", err)
 	}
 	return run, nil
 }
@@ -727,9 +728,9 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 	}
 	tx, err := lease.conn.Begin(ctx)
 	if err != nil {
-		return model.Run{}, databaseError("begin collection finish", err)
+		return model.Run{}, postgres.Wrap("begin collection finish", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	// Finalization may enqueue Metadata. Keep the same queue-before-row order
 	// as claim, pause, resume and scheduling, using the already-owned session.
 	run, err := lockRunInQueue(ctx, tx, id, "read collection finish")
@@ -766,19 +767,19 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 		// or publishing imported metadata, preventing deadlocks with source
 		// deletion and data resets.
 		if _, err := tx.Exec(ctx, "LOCK TABLE aiosources.torrents IN ROW EXCLUSIVE MODE"); err != nil {
-			return model.Run{}, databaseError("lock remote publication", err)
+			return model.Run{}, postgres.Wrap("lock remote publication", err)
 		}
 		if err := lockCatalogPublication(ctx, tx, "lock remote publication"); err != nil {
 			return model.Run{}, err
 		}
 		if run.Config.CatalogEntities.Metadata {
 			if _, err := tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-				return model.Run{}, databaseError("lock remote metadata state", err)
+				return model.Run{}, postgres.Wrap("lock remote metadata state", err)
 			}
 		}
 		var native bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM aiosources.torrents WHERE provider_id=$1 AND origin IS NULL)", run.ProviderID).Scan(&native); err != nil {
-			return model.Run{}, databaseError("check remote destination ownership", err)
+			return model.Run{}, postgres.Wrap("check remote destination ownership", err)
 		}
 		if native {
 			status, errorMessage = model.StatusFailed, "Remote destination contains local records; use a new source identifier"
@@ -794,11 +795,11 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 	}
 	var finishedAt time.Time
 	if err := tx.QueryRow(ctx, "SELECT NOW()").Scan(&finishedAt); err != nil {
-		return model.Run{}, databaseError("capture collection finish time", err)
+		return model.Run{}, postgres.Wrap("capture collection finish time", err)
 	}
 	if status == model.StatusSucceeded && run.Mode != model.ModePreview {
 		if _, err := tx.Exec(ctx, "SELECT set_config('aiosources.publication_run_id',$1,true)", run.ID); err != nil {
-			return model.Run{}, databaseError("set final publication context", err)
+			return model.Run{}, postgres.Wrap("set final publication context", err)
 		}
 		if err := publishStaged(ctx, tx, run, finishedAt); err != nil {
 			return model.Run{}, err
@@ -806,10 +807,10 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 	}
 	run, err = scanRun(tx.QueryRow(ctx, "UPDATE aiosources.runs SET status=$2,cancel_requested=FALSE,pause_requested=(pause_requested AND $2 IN ('paused','failed')),pause_reason=$4,finished_at=$5,error=$3 WHERE id=$1 RETURNING "+runColumns, id, status, errorMessage, reason, finishedAt))
 	if err != nil {
-		return model.Run{}, databaseError("finish collection", err)
+		return model.Run{}, postgres.Wrap("finish collection", err)
 	}
 	if err := lifecycleEvent(ctx, tx, id, string(status), "Collection "+string(status)); err != nil {
-		return model.Run{}, databaseError("record completion event", err)
+		return model.Run{}, postgres.Wrap("record completion event", err)
 	}
 	if run.Status == model.StatusSucceeded && (run.Mode == model.ModeFull || run.Mode == model.ModeIncremental) {
 		if err := retainCollectionBaseline(ctx, tx, run); err != nil {
@@ -826,11 +827,11 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 			return model.Run{}, err
 		}
 	}
-	if err := notify(ctx, tx); err != nil {
-		return model.Run{}, databaseError("notify completion", err)
+	if err := postgres.Notify(ctx, tx); err != nil {
+		return model.Run{}, postgres.Wrap("notify completion", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return model.Run{}, databaseError("commit collection finish", err)
+		return model.Run{}, postgres.Wrap("commit collection finish", err)
 	}
 	return run, nil
 }
@@ -842,23 +843,23 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 func cleanupSucceededRunWorkState(ctx context.Context, tx pgx.Tx, run model.Run) error {
 	for _, table := range []string{"run_progress_identities", "run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates"} {
 		if _, err := tx.Exec(ctx, "DELETE FROM aiosources."+table+" WHERE run_id=$1", run.ID); err != nil {
-			return databaseError("release completed run work state", err)
+			return postgres.Wrap("release completed run work state", err)
 		}
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_filter_records
 WHERE page_id IN (SELECT id FROM aiosources.pages WHERE run_id=$1)`, run.ID); err != nil {
-		return databaseError("release completed run filter state", err)
+		return postgres.Wrap("release completed run filter state", err)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_record_identities
 WHERE run_id=$1 AND NOT EXISTS(
 	SELECT 1 FROM aiosources.runs child
 	WHERE child.metadata_parent_run_id=$1 AND child.status<>'succeeded'
 )`, run.ID); err != nil {
-		return databaseError("release completed run identities", err)
+		return postgres.Wrap("release completed run identities", err)
 	}
 	if run.Mode == model.ModeMetadata && run.MetadataParentRunID != "" {
 		if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_record_identities WHERE run_id=$1`, run.MetadataParentRunID); err != nil {
-			return databaseError("release metadata parent identities", err)
+			return postgres.Wrap("release metadata parent identities", err)
 		}
 	}
 	return nil
@@ -870,9 +871,9 @@ WHERE run_id=$1 AND NOT EXISTS(
 func (s *Store) DiscardRunPreparation(ctx context.Context, id string) (model.Run, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return model.Run{}, databaseError("begin discard prepared data", err)
+		return model.Run{}, postgres.Wrap("begin discard prepared data", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if err := lockSourceData(ctx, tx); err != nil {
 		return model.Run{}, err
 	}
@@ -885,39 +886,39 @@ func (s *Store) DiscardRunPreparation(ctx context.Context, id string) (model.Run
 	}
 	for _, table := range []string{"staged_torrents", "run_catalog_entities", "run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates", "run_progress_identities"} {
 		if _, err := tx.Exec(ctx, "DELETE FROM aiosources."+table+" WHERE run_id=$1", id); err != nil {
-			return model.Run{}, databaseError("discard prepared run state", err)
+			return model.Run{}, postgres.Wrap("discard prepared run state", err)
 		}
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_filter_records
 WHERE page_id IN (SELECT id FROM aiosources.pages WHERE run_id=$1)`, id); err != nil {
-		return model.Run{}, databaseError("discard prepared filter state", err)
+		return model.Run{}, postgres.Wrap("discard prepared filter state", err)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_record_identities
 WHERE run_id=$1 AND NOT EXISTS(
 	SELECT 1 FROM aiosources.runs child
 	WHERE child.metadata_parent_run_id=$1 AND child.status<>'succeeded'
 )`, id); err != nil {
-		return model.Run{}, databaseError("discard prepared run identities", err)
+		return model.Run{}, postgres.Wrap("discard prepared run identities", err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE aiosources.pages SET fingerprint=NULL WHERE run_id=$1 AND fingerprint IS NOT NULL`, id); err != nil {
-		return model.Run{}, databaseError("clear discarded page fingerprints", err)
+		return model.Run{}, postgres.Wrap("clear discarded page fingerprints", err)
 	}
 	run, err = scanRun(tx.QueryRow(ctx, `UPDATE aiosources.runs
 SET status='cancelled',cancel_requested=FALSE,pause_requested=FALSE,pause_reason='',
 cursor=NULL,traversal_done=FALSE,finished_at=COALESCE(finished_at,NOW()),error=''
 WHERE id=$1 RETURNING `+runColumns, id))
 	if err != nil {
-		return model.Run{}, databaseError("update discarded collection", err)
+		return model.Run{}, postgres.Wrap("update discarded collection", err)
 	}
 	run.HasPreparedData = false
 	if err := lifecycleEvent(ctx, tx, id, "preparation_discarded", "Prepared import data discarded"); err != nil {
-		return model.Run{}, databaseError("record discard event", err)
+		return model.Run{}, postgres.Wrap("record discard event", err)
 	}
-	if err := notify(ctx, tx); err != nil {
-		return model.Run{}, databaseError("notify discard", err)
+	if err := postgres.Notify(ctx, tx); err != nil {
+		return model.Run{}, postgres.Wrap("notify discard", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return model.Run{}, databaseError("commit discard prepared data", err)
+		return model.Run{}, postgres.Wrap("commit discard prepared data", err)
 	}
 	return run, nil
 }
@@ -937,7 +938,7 @@ FROM (SELECT metadata FROM aiosources.pages WHERE run_id=$1 ORDER BY id DESC LIM
 		return time.Time{}, nil
 	}
 	if err != nil {
-		return time.Time{}, databaseError("read collection cooldown", err)
+		return time.Time{}, postgres.Wrap("read collection cooldown", err)
 	}
 	if value == "" {
 		return time.Time{}, nil

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -84,7 +85,7 @@ func TestCatalogDownloadUsesExistingProvidersAndSanitizedHistory(t *testing.T) {
 			}
 			pending.Store(true)
 			result, err = s.CatalogDownload(ctx, page.Items[0].ID, input)
-			if !errors.Is(err, ErrPending) || result.Status != "pending" || result.URL != "" {
+			if !errors.Is(err, debrid.ErrPending) || result.Status != "pending" || result.URL != "" {
 				t.Fatalf("pending response: %+v %v", result, err)
 			}
 			history, err := s.DB.ListOperations(ctx, model.OperationFilter{Group: "debrid"})
@@ -290,11 +291,11 @@ func TestCatalogUncachedPreparationAndReadinessPreserveOwnedDownloads(t *testing
 				t.Fatal(err)
 			}
 			input := model.CatalogDownloadInput{Fingerprint: rows[0].Fingerprint, OccurrenceID: rows[0].OccurrenceID, Service: service, AllowUncached: true}
-			if result, err := s.CatalogDownload(ctx, page.Items[0].ID, input); !errors.Is(err, ErrPending) || result.Status != "pending" {
+			if result, err := s.CatalogDownload(ctx, page.Items[0].ID, input); !errors.Is(err, debrid.ErrPending) || result.Status != "pending" {
 				t.Fatalf("uncached preparation: %+v %v", result, err)
 			}
 			input.AllowUncached = false
-			if _, err := s.CatalogDownload(ctx, page.Items[0].ID, input); !errors.Is(err, ErrPending) {
+			if _, err := s.CatalogDownload(ctx, page.Items[0].ID, input); !errors.Is(err, debrid.ErrPending) {
 				t.Fatal("readiness lost pending download", err)
 			}
 			ready.Store(true)
@@ -355,7 +356,7 @@ func TestCachedOnlyAdministratorCleanupCanBeRetriedAfterFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = s.CatalogDownload(ctx, page.Items[0].ID, model.CatalogDownloadInput{Fingerprint: rows[0].Fingerprint, OccurrenceID: rows[0].OccurrenceID, Service: "alldebrid"})
-	if !errors.Is(err, ErrPending) {
+	if !errors.Is(err, debrid.ErrPending) {
 		t.Fatal("non-cached torrent was incorrectly returned", err)
 	}
 	jobs, err := s.DB.AIOCleanup(ctx, fingerprint(key))

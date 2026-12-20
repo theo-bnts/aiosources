@@ -533,3 +533,31 @@ func TestTransientCallbackFailuresAbortWithoutReplayingResponse(t *testing.T) {
 		})
 	}
 }
+
+func TestOnlyLiveCollectionReadsCanRetryRequestTimeouts(t *testing.T) {
+	transport := &connectorTransport{client: &Client{transientFailure: func(context.Context, Response, time.Time, int, bool) error {
+		return nil
+	}}}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	expired, stop := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer stop()
+	for _, tc := range []struct {
+		ctx          context.Context
+		method, want string
+	}{
+		{t.Context(), http.MethodGet, "timeout"},
+		{t.Context(), http.MethodHead, "timeout"},
+		{t.Context(), http.MethodPost, ""},
+		{cancelled, http.MethodGet, ""},
+		{expired, http.MethodGet, ""},
+	} {
+		if got := transport.readFailure(tc.ctx, tc.method, context.DeadlineExceeded); got != tc.want {
+			t.Errorf("%s (parent error %v): got %q, want %q", tc.method, tc.ctx.Err(), got, tc.want)
+		}
+	}
+	transport.publicOrigin = &url.URL{}
+	if transport.readFailure(t.Context(), http.MethodGet, context.DeadlineExceeded) != "" {
+		t.Error("public redirect was eligible for a collection retry")
+	}
+}

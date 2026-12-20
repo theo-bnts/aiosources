@@ -35,7 +35,7 @@ async function expectBounded(control: Locator, truncated = false) {
     )
     .toBe(true)
   if (truncated) {
-    const text = control.locator('span').first()
+    const text = control.locator('span[title]')
     await expect(text).toHaveAttribute('title', libraries.map((source) => source.name).join(', '))
     expect(
       await text.evaluate(

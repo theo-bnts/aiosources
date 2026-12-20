@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // ScopeCounts returns only committed observations in this run, never live rows
@@ -12,19 +14,19 @@ func (s *Store) ScopeCounts(ctx context.Context, runID string) (map[string]int64
 	counts := make(map[string]int64)
 	rows, err := s.pool.Query(ctx, "SELECT scope_id,observed_count FROM aiosources.run_scope_counts WHERE run_id=$1", runID)
 	if err != nil {
-		return nil, databaseError("read scope coverage", err)
+		return nil, postgres.Wrap("read scope coverage", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var scope string
 		var count int64
 		if err := rows.Scan(&scope, &count); err != nil {
-			return nil, databaseError("read scope count", err)
+			return nil, postgres.Wrap("read scope count", err)
 		}
 		counts[scope] = count
 	}
 	if err := rows.Err(); err != nil {
-		return nil, databaseError("read scope coverage", err)
+		return nil, postgres.Wrap("read scope coverage", err)
 	}
 	return counts, nil
 }
@@ -40,18 +42,18 @@ func (s *Store) ObservedIDs(ctx context.Context, runID string, ids []string) (ma
 WHERE m.run_id=$1 AND m.source_id=ANY($2::text[])
 AND NOT EXISTS (SELECT 1 FROM aiosources.run_scope_refresh_candidates c WHERE c.run_id=m.run_id AND c.source_id=m.source_id)`, runID, ids)
 	if err != nil {
-		return nil, databaseError("read observed identities", err)
+		return nil, postgres.Wrap("read observed identities", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, databaseError("read observed identity", err)
+			return nil, postgres.Wrap("read observed identity", err)
 		}
 		observed[id] = true
 	}
 	if err := rows.Err(); err != nil {
-		return nil, databaseError("read observed identities", err)
+		return nil, postgres.Wrap("read observed identities", err)
 	}
 	return observed, nil
 }
@@ -80,7 +82,7 @@ SELECT COALESCE(count(*)>0 AND count(total)=count(*) AND min(total)=max(total)
         WHERE NOT EXISTS (SELECT 1 FROM aiosources.run_scope_refresh_candidates c WHERE c.run_id=$1 AND c.source_id=r.source_id)
     ),false)
 FROM selected_pages`, runID, scopeID, fingerprints).Scan(&complete)
-	return complete, databaseError("read filter coverage", err)
+	return complete, postgres.Wrap("read filter coverage", err)
 }
 
 // NextRefreshID selects only invalidated canonical numeric IDs in the scanned
@@ -96,7 +98,7 @@ SELECT CASE WHEN source_id ~ '^[1-9][0-9]{0,18}$' THEN source_id::numeric END AS
 FROM aiosources.run_scope_refresh_candidates WHERE run_id=$1
 ) candidates WHERE id>$2::numeric AND id<=$3::numeric`, runID, after, through).Scan(&id)
 	if err != nil {
-		return 0, databaseError("read scope refresh identity", err)
+		return 0, postgres.Wrap("read scope refresh identity", err)
 	}
 	return id, nil
 }
@@ -108,7 +110,7 @@ func refreshCoverage(ctx context.Context, tx pgx.Tx, runID string, scopes []stri
 	if reset {
 		for _, table := range []string{"run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates"} {
 			if _, err := tx.Exec(ctx, "DELETE FROM aiosources."+table+" WHERE run_id=$1", runID); err != nil {
-				return databaseError("reset scope coverage", err)
+				return postgres.Wrap("reset scope coverage", err)
 			}
 		}
 		return nil
@@ -119,13 +121,13 @@ func refreshCoverage(ctx context.Context, tx pgx.Tx, runID string, scopes []stri
 	if _, err := tx.Exec(ctx, `INSERT INTO aiosources.run_scope_refresh_candidates(run_id,source_id)
 SELECT DISTINCT run_id,source_id FROM aiosources.run_scope_memberships WHERE run_id=$1 AND scope_id=ANY($2::text[])
 ON CONFLICT DO NOTHING`, runID, scopes); err != nil {
-		return databaseError("retain scope refresh candidates", err)
+		return postgres.Wrap("retain scope refresh candidates", err)
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM aiosources.run_scope_memberships WHERE run_id=$1 AND scope_id=ANY($2::text[])", runID, scopes); err != nil {
-		return databaseError("refresh scope memberships", err)
+		return postgres.Wrap("refresh scope memberships", err)
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM aiosources.run_scope_counts WHERE run_id=$1 AND scope_id=ANY($2::text[])", runID, scopes); err != nil {
-		return databaseError("refresh scope counts", err)
+		return postgres.Wrap("refresh scope counts", err)
 	}
 	// Keep a simultaneous match in another scope, but never publish a row
 	// supported only by the retired generation. Original raw rows are untouched.
@@ -133,7 +135,7 @@ ON CONFLICT DO NOTHING`, runID, scopes); err != nil {
 		if _, err := tx.Exec(ctx, `DELETE FROM aiosources.`+table+` r
 WHERE r.run_id=$1 AND EXISTS (SELECT 1 FROM aiosources.run_scope_refresh_candidates c WHERE c.run_id=r.run_id AND c.source_id=r.source_id)
 AND NOT EXISTS (SELECT 1 FROM aiosources.run_scope_memberships m WHERE m.run_id=r.run_id AND m.source_id=r.source_id)`, runID); err != nil {
-			return databaseError("retire scoped derived identities", err)
+			return postgres.Wrap("retire scoped derived identities", err)
 		}
 	}
 	return nil
@@ -158,7 +160,7 @@ DELETE FROM aiosources.run_scope_memberships WHERE run_id=$1 AND source_id=ANY($
 ), deltas AS (SELECT scope_id,count(*) AS n FROM removed GROUP BY scope_id)
 UPDATE aiosources.run_scope_counts c SET observed_count=c.observed_count-d.n
 FROM deltas d WHERE c.run_id=$1 AND c.scope_id=d.scope_id`, runID, identities); err != nil {
-		return databaseError("replace latest scope memberships", err)
+		return postgres.Wrap("replace latest scope memberships", err)
 	}
 	if _, err := tx.Exec(ctx, `WITH inserted AS (
 INSERT INTO aiosources.run_scope_memberships(run_id,scope_id,source_id)
@@ -169,11 +171,11 @@ INSERT INTO aiosources.run_scope_counts(run_id,scope_id,observed_count)
 SELECT $1,scope_id,count(*) FROM inserted GROUP BY scope_id
 ON CONFLICT (run_id,scope_id) DO UPDATE SET
 observed_count=aiosources.run_scope_counts.observed_count+EXCLUDED.observed_count`, runID, scopes, ids); err != nil {
-		return databaseError("retain latest scope coverage", err)
+		return postgres.Wrap("retain latest scope coverage", err)
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM aiosources.run_scope_counts WHERE run_id=$1 AND observed_count=0", runID); err != nil {
-		return databaseError("remove empty scope counts", err)
+		return postgres.Wrap("remove empty scope counts", err)
 	}
 	_, err := tx.Exec(ctx, "DELETE FROM aiosources.run_scope_refresh_candidates WHERE run_id=$1 AND source_id=ANY($2::text[])", runID, identities)
-	return databaseError("complete refreshed observations", err)
+	return postgres.Wrap("complete refreshed observations", err)
 }

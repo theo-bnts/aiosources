@@ -4,18 +4,32 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/jackc/pgx/v5"
-	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/store"
-	"github.com/theo-bnts/aiosources/internal/testutil"
-	"github.com/theo-bnts/aiosources/internal/vault"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/providers"
+	"github.com/theo-bnts/aiosources/internal/store"
+	"github.com/theo-bnts/aiosources/internal/testutil"
+	"github.com/theo-bnts/aiosources/internal/vault"
 )
+
+func newRunningService(ctx context.Context, db *store.Store, v *vault.Vault, sources *providers.Registry) (*Service, error) {
+	s, err := New(db, v, sources)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Start(ctx); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
 
 func waitForMatching(t *testing.T, ctx context.Context, s *Service) {
 	t.Helper()
@@ -59,7 +73,7 @@ func testService(t testing.TB) (context.Context, *Service, *pgx.Conn) {
 	if err := db.SetAIOConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(ctx, db, v, nil)
+	s, err := newRunningService(ctx, db, v, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

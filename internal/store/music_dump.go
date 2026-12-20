@@ -5,16 +5,18 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/music"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func (s *Store) SaveMusicDumpBatch(ctx context.Context, generation int64, b music.DumpTableBatch) error {
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return databaseError("begin music dump batch", err)
+		return postgres.Wrap("begin music dump batch", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 
 	batch := &pgx.Batch{}
 	for _, r := range b.Lookups {
@@ -109,13 +111,13 @@ func (s *Store) SaveMusicDumpBatch(ctx context.Context, generation int64, b musi
 			r.ReleaseGroupID, r.ReleaseID, generation)
 	}
 
-	if err = execBatch(ctx, tx, batch, "save music dump batch"); err != nil {
+	if err = postgres.ExecBatch(ctx, tx, batch, "save music dump batch"); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.mb_state SET position=position+$1,imported=imported+$2,skipped=skipped+$3 WHERE singleton`, b.Read, b.Len(), b.Skipped); err != nil {
-		return databaseError("advance music dump progress", err)
+		return postgres.Wrap("advance music dump progress", err)
 	}
-	return databaseError("commit music dump batch", tx.Commit(ctx))
+	return postgres.Wrap("commit music dump batch", tx.Commit(ctx))
 }
 
 // PruneUnlinkedMusicURLs removes entity_url links whose url_id is not a kept
@@ -133,7 +135,7 @@ func (s *Store) pruneUnlinkedMusicURLs(ctx context.Context) error {
  LIMIT $1
 )`, batchSize)
 		if err != nil {
-			return databaseError("prune non-external music urls", err)
+			return postgres.Wrap("prune non-external music urls", err)
 		}
 		if tag.RowsAffected() < batchSize {
 			return nil
@@ -153,7 +155,7 @@ func (s *Store) pruneMusicDumpRows(ctx context.Context, generation int64, includ
 		pruneTables = append(pruneTables, "mb_cover_art", "mb_rg_cover_art")
 	} else {
 		if _, err := pool.Exec(ctx, `TRUNCATE aiosources.mb_cover_art,aiosources.mb_rg_cover_art`); err != nil {
-			return databaseError("clear music cover art", err)
+			return postgres.Wrap("clear music cover art", err)
 		}
 	}
 	const pruneBatch = 20000
@@ -164,7 +166,7 @@ func (s *Store) pruneMusicDumpRows(ctx context.Context, generation int64, includ
 			}
 			tag, err := pool.Exec(ctx, `DELETE FROM aiosources.`+table+` WHERE ctid IN (SELECT ctid FROM aiosources.`+table+` WHERE mb_seen<$1 LIMIT $2)`, generation, pruneBatch)
 			if err != nil {
-				return databaseError("prune "+table, err)
+				return postgres.Wrap("prune "+table, err)
 			}
 			if tag.RowsAffected() < pruneBatch {
 				break
@@ -183,7 +185,7 @@ func (s *Store) FinishMusicDump(ctx context.Context, generation int64, header mu
 
 	var wasComplete bool
 	if err := pool.QueryRow(ctx, `SELECT complete FROM aiosources.mb_state WHERE singleton`).Scan(&wasComplete); err != nil {
-		return databaseError("read music completion state", err)
+		return postgres.Wrap("read music completion state", err)
 	}
 	_, err := pool.Exec(ctx, `WITH backfill AS (
  INSERT INTO aiosources.settings(key,value) VALUES('musicbrainz.matching.v1','1') ON CONFLICT DO NOTHING RETURNING 1
@@ -198,7 +200,7 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
   OR t.fields->>'title' ~* '\m(FLAC|ALAC|LOSSLESS|MP3|320\s?kbps|24bit|16bit|SACD|DSD|WEB-FLAC)\M'
 	 ) ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, wasComplete)
 	if err != nil {
-		return databaseError("queue music torrents for matching", err)
+		return postgres.Wrap("queue music torrents for matching", err)
 	}
 
 	changesThrough := snapshotAt
@@ -229,7 +231,7 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
  error=''
  WHERE singleton AND selection=$6 AND generation=$7`, snapshot, snapshotAt, header.ReplicationSequence, header.SchemaSequence, changesThrough, sel.Key(), generation)
 	if err != nil {
-		return databaseError("complete music catalog import", err)
+		return postgres.Wrap("complete music catalog import", err)
 	}
 	if tag.RowsAffected() != 1 {
 		return model.ErrConflict

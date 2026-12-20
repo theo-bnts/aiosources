@@ -8,26 +8,28 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 func TestStreamInteroperability(t *testing.T) {
 	published := time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
 	record := model.AIORecord{Provider: "example-id", Title: "Example.Movie.2021.1080p.WEB-DL.H264", Hash: strings.Repeat("a", 40), Size: 5000000000, Languages: []string{"fra", "eng"}, PublishedAt: &published, DurationSeconds: 5400}
-	resource := Resource{Kind: "imdb", ID: "tt1234567", Type: "movie"}
+	resource := release.Resource{Kind: "imdb", ID: "tt1234567", Type: "movie"}
 	for _, service := range append([]string{"direct"}, model.DebridServices()...) {
 		for _, cache := range []string{"cached", "download", "unknown"} {
 			if service == "direct" && cache != "unknown" {
 				continue
 			}
 			t.Run(service+"/"+cache, func(t *testing.T) {
-				stream := baseStream(record, resource, "Example Library")
+				stream := stremio.BaseStream(record, resource, "Example Library")
 				if service != "direct" {
 					var cached *bool
 					if cache != "unknown" {
 						value := cache == "cached"
 						cached = &value
 					}
-					stream = playbackStream(stream, record, service, cached, &model.AIOFile{Path: "Example.Movie.2021.1080p.WEB-DL.H264.mp4", Size: 4000000000}, "https://playback.example.invalid/movie")
+					stream = stremio.PlaybackStream(stream, record, service, cached, &model.AIOFile{Path: "Example.Movie.2021.1080p.WEB-DL.H264.mp4", Size: 4000000000}, "https://playback.example.invalid/movie")
 				}
 				data, err := json.Marshal(stream)
 				if err != nil {
@@ -79,10 +81,10 @@ func TestStreamPresentationSeparatesSourceAndLanguageNamesFromServiceAliases(t *
 	// evidence and arbitrary source names must not change the stream's service.
 	record := model.AIORecord{Title: "Example.Movie.2021.mkv", Hash: strings.Repeat("a", 40), Languages: []string{"en", "sr"}}
 	for _, service := range []string{"direct", "deepbrid"} {
-		stream := baseStream(record, Resource{Type: "movie"}, "AD")
+		stream := stremio.BaseStream(record, release.Resource{Type: "movie"}, "AD")
 		if service == "deepbrid" {
 			cached := true
-			stream = playbackStream(stream, record, service, &cached, nil, "https://playback.example.invalid/movie")
+			stream = stremio.PlaybackStream(stream, record, service, &cached, nil, "https://playback.example.invalid/movie")
 		}
 		if stream.Hints.Indexer != "AD" || !strings.Contains(stream.Title, "🧭 AD") || !strings.Contains(stream.Name, "English / Serbian") || strings.Contains(stream.Name, "· AD") {
 			t.Fatal("source or audio metadata was lost or used as a service label")
@@ -97,7 +99,7 @@ func TestStreamPresentationSeparatesSourceAndLanguageNamesFromServiceAliases(t *
 
 func TestPlaybackMetadataSeparatesSeasonPacksAndWebReadiness(t *testing.T) {
 	record := model.AIORecord{Title: "Example.Series.S01.1080p.WEB-DL", Hash: strings.Repeat("a", 40), Size: 10000000000, DurationSeconds: 20000}
-	stream := baseStream(record, Resource{Type: "series"}, "Example Library")
+	stream := stremio.BaseStream(record, release.Resource{Type: "series"}, "Example Library")
 	for _, fixture := range []struct {
 		origin, path string
 		webReady     bool
@@ -106,7 +108,7 @@ func TestPlaybackMetadataSeparatesSeasonPacksAndWebReadiness(t *testing.T) {
 		{"https://playback.example.invalid/episode", "Example.Series.S01E02.mkv", false},
 		{"http://playback.example.invalid/episode", "Example.Series.S01E02.mp4", false},
 	} {
-		result := playbackStream(stream, record, "torbox", nil, &model.AIOFile{Path: fixture.path, Size: 1000000000}, fixture.origin)
+		result := stremio.PlaybackStream(stream, record, "torbox", nil, &model.AIOFile{Path: fixture.path, Size: 1000000000}, fixture.origin)
 		if result.Hints.NotWebReady == fixture.webReady || result.Hints.Size != 1000000000 || result.Hints.FolderSize != record.Size || result.Hints.FolderName != record.Title || result.Hints.Duration != 0 {
 			t.Fatalf("incorrect episode metadata: %+v", result.Hints)
 		}
@@ -116,7 +118,7 @@ func TestPlaybackMetadataSeparatesSeasonPacksAndWebReadiness(t *testing.T) {
 		}
 		t.Log("AIO_PACK=" + string(data))
 	}
-	if result := playbackStream(stream, record, "torbox", nil, nil, "https://playback.example.invalid/episode"); !result.Hints.NotWebReady {
+	if result := stremio.PlaybackStream(stream, record, "torbox", nil, nil, "https://playback.example.invalid/episode"); !result.Hints.NotWebReady {
 		t.Fatal("an unknown file was claimed to be web-ready")
 	}
 }
@@ -135,7 +137,7 @@ func TestPublishedStreamMetadataUsesOrdinaryAndTorznabLanguageFields(t *testing.
 	if !slices.Equal(record.Languages, []string{"fra", "eng", "deu"}) || record.PublishedAt == nil || record.PublishedAt.Format(time.RFC3339) != "2026-10-09T12:00:00Z" || record.DurationSeconds != 5400.25 {
 		t.Fatalf("published metadata was dropped: %+v", record)
 	}
-	stream := baseStream(record, Resource{Type: "movie"}, "Example Library")
+	stream := stremio.BaseStream(record, release.Resource{Type: "movie"}, "Example Library")
 	encoded, _ := json.Marshal(stream)
 	if strings.Contains(string(encoded), "not-for-publication") || !strings.Contains(stream.Name, "🇩🇪") {
 		t.Fatal("private attributes exposed or audio metadata lost")

@@ -10,6 +10,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -297,7 +298,7 @@ func (s *server) trustedCatalogHandler(feature string, budget time.Duration, act
 		if !metadataOnly {
 			credential, _, valid := optionalBearerCredential(r)
 			if !valid {
-				publicCredentialError(w, aiosource.ErrAuth)
+				publicCredentialError(w, outbound.ErrAuth)
 				return
 			}
 			personal, e := s.options.AIOSource.ResolveTrustedCredential(ctx, grant, s.connectionOrigin(), aiosource.PublicCredentialChanges{Credential: credential})

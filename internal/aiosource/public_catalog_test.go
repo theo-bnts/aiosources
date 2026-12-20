@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 func TestPublicCatalogPrivateAnnouncementsAreOptionalPersonalAndRevocable(t *testing.T) {
@@ -126,7 +128,7 @@ func TestPublicCatalogPrivateAnnouncementsAreOptionalPersonalAndRevocable(t *tes
 	if err = s.DB.SetPublicAccess(ctx, access); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.PublicCatalogSearch(ctx, visitor, model.ListOptions{Query: "Example"}, model.CatalogSearchFilters{}); !errors.Is(err, ErrAuth) {
+	if _, err = s.PublicCatalogSearch(ctx, visitor, model.ListOptions{Query: "Example"}, model.CatalogSearchFilters{}); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatal("Disabled public Search remained accessible", err)
 	}
 }
@@ -212,7 +214,7 @@ func TestPublicCatalogDownloadContinuationCannotCrossVisitorAccounts(t *testing.
 		t.Fatal(err)
 	}
 	pending, err := s.PublicCatalogDownload(ctx, visitor, work, model.CatalogDownloadInput{DownloadToken: releases.Items[0].DownloadToken, Service: "torbox"})
-	if !errors.Is(err, ErrPending) || pending.PreparationID == "" {
+	if !errors.Is(err, debrid.ErrPending) || pending.PreparationID == "" {
 		t.Fatal("Expected a client-carried preparation", err)
 	}
 	before := calls

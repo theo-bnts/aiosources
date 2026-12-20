@@ -325,5 +325,5 @@ export interface Session {
   authenticated: boolean
   csrf_token?: string
   role?: 'trusted'
-  user?: import('./trusted-users').TrustedUser
+  user?: import('@/features/access/lib/trusted-users').TrustedUser
 }

@@ -3,19 +3,21 @@ package store
 import (
 	"context"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // Provider-requested waits survive abrupt restarts as well as ordinary errors.
 func (s *Store) RetainAIOMetadataCooldown(ctx context.Context, until time.Time) error {
 	_, err := s.workerPool().Exec(ctx, `UPDATE aiosources.aio_state SET provider_retry_at=GREATEST(provider_retry_at,$1),sync_retry_at=GREATEST(sync_retry_at,$1)`, until)
-	return databaseError("retain information provider cooldown", err)
+	return postgres.Wrap("retain information provider cooldown", err)
 }
 
 // A lost provider change window requires fresh details, not erasing the local
 // catalog. Persist the refresh boundary before starting a new discovery window.
 func (s *Store) BeginAIOMetadataRecovery(ctx context.Context, at time.Time) error {
 	_, err := s.workerPool().Exec(ctx, `UPDATE aiosources.aio_state SET recovery_started_at=$1,changes_through=$2`, at, at.Add(-24*time.Hour))
-	return databaseError("begin information recovery", err)
+	return postgres.Wrap("begin information recovery", err)
 }
 
 // The existing freshness index bounds each refill. Already queued work retains
@@ -31,7 +33,7 @@ func (s *Store) QueueAIOMetadataRecovery(ctx context.Context) error {
  AND w.media_type IN ('movie','tv')
  AND NOT EXISTS(SELECT 1 FROM aiosources.aio_metadata_jobs j WHERE j.media_type=w.media_type AND j.tmdb_id=w.tmdb_id)
  ORDER BY w.updated_at,w.media_type,w.tmdb_id LIMIT $1 ON CONFLICT DO NOTHING`, limit)
-	return databaseError("queue information recovery", err)
+	return postgres.Wrap("queue information recovery", err)
 }
 
 // Discovery and application have different checkpoints. Deferred details must
@@ -54,5 +56,5 @@ func (s *Store) AIOCompletedSync(ctx context.Context, next time.Time) error {
  sync_retry_at=GREATEST(CASE WHEN provider_retry_at>now() THEN provider_retry_at END,CASE WHEN p.complete THEN NULL ELSE LEAST(p.retry,$1) END),
  provider_retry_at=CASE WHEN provider_retry_at>now() THEN provider_retry_at END,
  sync_failures=0,sync_error='' FROM progress p`, next)
-	return databaseError("finish metadata synchronization", err)
+	return postgres.Wrap("finish metadata synchronization", err)
 }

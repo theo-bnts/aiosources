@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 const (
@@ -42,7 +44,7 @@ eligible AS (
 INSERT INTO aiosources.aio_release_correspondence_queue(scope,scope_key)
 SELECT 'work',work_id::text FROM eligible ORDER BY work_id::text
 ON CONFLICT(scope,scope_key) DO UPDATE SET version=aiosources.aio_release_correspondence_queue.version+1`, cleanWorks); err != nil {
-			return databaseError("queue work correspondences", err)
+			return postgres.Wrap("queue work correspondences", err)
 		}
 	}
 
@@ -66,7 +68,7 @@ eligible AS (
 INSERT INTO aiosources.aio_release_correspondence_queue(scope,scope_key)
 SELECT 'hash',info_hash FROM eligible ORDER BY info_hash
 ON CONFLICT(scope,scope_key) DO UPDATE SET version=aiosources.aio_release_correspondence_queue.version+1`, cleanHashes); err != nil {
-			return databaseError("queue hash correspondences", err)
+			return postgres.Wrap("queue hash correspondences", err)
 		}
 	}
 	return nil
@@ -75,9 +77,9 @@ ON CONFLICT(scope,scope_key) DO UPDATE SET version=aiosources.aio_release_corres
 func (s *Store) QueueAllReleaseCorrespondences(ctx context.Context) error {
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return databaseError("begin correspondence queue refresh", err)
+		return postgres.Wrap("begin correspondence queue refresh", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	// The batch writers lock work scopes first and then hash scopes, in key
 	// order. A full refresh must use that order across all three inputs too.
 	if _, err = tx.Exec(ctx, `WITH scopes(scope,scope_key) AS (
@@ -98,9 +100,9 @@ HAVING count(DISTINCT t.provider_id) >= 2
 INSERT INTO aiosources.aio_release_correspondence_queue(scope,scope_key)
 SELECT scope,scope_key FROM scopes ORDER BY scope DESC,scope_key
 ON CONFLICT(scope,scope_key) DO UPDATE SET version=aiosources.aio_release_correspondence_queue.version+1`); err != nil {
-		return databaseError("refresh correspondence queue", err)
+		return postgres.Wrap("refresh correspondence queue", err)
 	}
-	return databaseError("commit correspondence queue refresh", tx.Commit(ctx))
+	return postgres.Wrap("commit correspondence queue refresh", tx.Commit(ctx))
 }
 
 func (s *Store) ClaimCorrespondenceScopes(ctx context.Context, limit int) ([]model.CorrespondenceScope, error) {
@@ -111,18 +113,18 @@ func (s *Store) ClaimCorrespondenceScopes(ctx context.Context, limit int) ([]mod
 	// so work-scoped groups claim their members before hash-only fallback groups run.
 	rows, err := s.workerPool().Query(ctx, `SELECT scope,scope_key,version FROM aiosources.aio_release_correspondence_queue ORDER BY scope DESC,scope_key LIMIT $1`, limit)
 	if err != nil {
-		return nil, databaseError("read correspondence queue", err)
+		return nil, postgres.Wrap("read correspondence queue", err)
 	}
 	defer rows.Close()
 	out := []model.CorrespondenceScope{}
 	for rows.Next() {
 		var item model.CorrespondenceScope
 		if err = rows.Scan(&item.Scope, &item.ScopeKey, &item.Version); err != nil {
-			return nil, databaseError("scan correspondence queue", err)
+			return nil, postgres.Wrap("scan correspondence queue", err)
 		}
 		out = append(out, item)
 	}
-	return out, databaseError("read correspondence queue", rows.Err())
+	return out, postgres.Wrap("read correspondence queue", rows.Err())
 }
 
 func (s *Store) ProcessCorrespondenceBatch(ctx context.Context, scopes []model.CorrespondenceScope, build CorrespondenceBuilder) (groupsCount, membersCount, enrichedCount int, err error) {
@@ -134,11 +136,11 @@ func (s *Store) ProcessCorrespondenceBatch(ctx context.Context, scopes []model.C
 	}
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return 0, 0, 0, databaseError("begin correspondence batch", err)
+		return 0, 0, 0, postgres.Wrap("begin correspondence batch", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`); err != nil {
-		return 0, 0, 0, databaseError("lock correspondence generation", err)
+		return 0, 0, 0, postgres.Wrap("lock correspondence generation", err)
 	}
 	for _, item := range scopes {
 		g, m, e, err := recomputeCorrespondenceScopeTx(ctx, tx, item.Scope, item.ScopeKey, build)
@@ -149,11 +151,11 @@ func (s *Store) ProcessCorrespondenceBatch(ctx context.Context, scopes []model.C
 		membersCount += m
 		enrichedCount += e
 		if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_release_correspondence_queue WHERE scope=$1 AND scope_key=$2 AND version=$3`, item.Scope, item.ScopeKey, item.Version); err != nil {
-			return 0, 0, 0, databaseError("acknowledge correspondence scope", err)
+			return 0, 0, 0, postgres.Wrap("acknowledge correspondence scope", err)
 		}
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return 0, 0, 0, databaseError("publish correspondence batch", err)
+		return 0, 0, 0, postgres.Wrap("publish correspondence batch", err)
 	}
 	return groupsCount, membersCount, enrichedCount, nil
 }
@@ -176,7 +178,7 @@ JOIN aiosources.torrents t USING(provider_id,source_id)
 WHERE m.work_id=$1 AND w.media_type IN ('movie','tv') AND `+aioPublishedMatch+`
 ORDER BY t.provider_id,t.source_id`, wid)
 		if err != nil {
-			return 0, 0, 0, databaseError("load work correspondence candidates", err)
+			return 0, 0, 0, postgres.Wrap("load work correspondence candidates", err)
 		}
 		for rows.Next() {
 			rec, scanErr := scanAIORecord(rows)
@@ -189,7 +191,7 @@ ORDER BY t.provider_id,t.source_id`, wid)
 		err = rows.Err()
 		rows.Close()
 		if err != nil {
-			return 0, 0, 0, databaseError("read work correspondence candidates", err)
+			return 0, 0, 0, postgres.Wrap("read work correspondence candidates", err)
 		}
 	case "hash":
 		if len(scopeKey) != 40 {
@@ -204,7 +206,7 @@ WHERE t.search_info_hash=$1
 AND (existing_g.scope IS NULL OR existing_g.scope='hash')
 ORDER BY t.provider_id,t.source_id`, scopeKey)
 		if err != nil {
-			return 0, 0, 0, databaseError("load hash correspondence candidates", err)
+			return 0, 0, 0, postgres.Wrap("load hash correspondence candidates", err)
 		}
 		seenWorks := map[int64]bool{}
 		for rows.Next() {
@@ -222,7 +224,7 @@ ORDER BY t.provider_id,t.source_id`, scopeKey)
 		err = rows.Err()
 		rows.Close()
 		if err != nil {
-			return 0, 0, 0, databaseError("read hash correspondence candidates", err)
+			return 0, 0, 0, postgres.Wrap("read hash correspondence candidates", err)
 		}
 		// Never merge torrents that point to two different published works.
 		if len(seenWorks) > 1 {
@@ -253,13 +255,13 @@ ORDER BY t.provider_id,t.source_id`, scopeKey)
 FROM aiosources.aio_release_correspondence_exclusions
 WHERE (provider_id,source_id) IN (SELECT * FROM unnest($1::text[],$2::text[]))`, providers, sourceIDs)
 		if err != nil {
-			return 0, 0, 0, databaseError("load correspondence exclusions", err)
+			return 0, 0, 0, postgres.Wrap("load correspondence exclusions", err)
 		}
 		for exRows.Next() {
 			var p, sid, key string
 			if scanErr := exRows.Scan(&p, &sid, &key); scanErr != nil {
 				exRows.Close()
-				return 0, 0, 0, databaseError("scan correspondence exclusion", scanErr)
+				return 0, 0, 0, postgres.Wrap("scan correspondence exclusion", scanErr)
 			}
 			if exclusions[key] == nil {
 				exclusions[key] = map[string]bool{}
@@ -269,7 +271,7 @@ WHERE (provider_id,source_id) IN (SELECT * FROM unnest($1::text[],$2::text[]))`,
 		err = exRows.Err()
 		exRows.Close()
 		if err != nil {
-			return 0, 0, 0, databaseError("read correspondence exclusions", err)
+			return 0, 0, 0, postgres.Wrap("read correspondence exclusions", err)
 		}
 	}
 
@@ -277,7 +279,7 @@ WHERE (provider_id,source_id) IN (SELECT * FROM unnest($1::text[],$2::text[]))`,
 
 	// Remove previous groups owned by this (scope, scope_key).
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_release_groups WHERE scope=$1 AND scope_key=$2`, scope, scopeKey); err != nil {
-		return 0, 0, 0, databaseError("clear previous correspondence groups", err)
+		return 0, 0, 0, postgres.Wrap("clear previous correspondence groups", err)
 	}
 
 	for _, g := range computed {
@@ -303,13 +305,13 @@ WHERE (provider_id,source_id) IN (SELECT * FROM unnest($1::text[],$2::text[]))`,
 INSERT INTO aiosources.aio_release_correspondence_queue(scope,scope_key)
 SELECT DISTINCT scope,scope_key FROM displaced
 ON CONFLICT(scope,scope_key) DO UPDATE SET version=aiosources.aio_release_correspondence_queue.version+1`, mProviders, mSources); err != nil {
-				return 0, 0, 0, databaseError("rebalance displaced hash correspondence", err)
+				return 0, 0, 0, postgres.Wrap("rebalance displaced hash correspondence", err)
 			}
 		}
 
 		// Delete any stale conflicting match_key before inserting.
 		if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_release_groups WHERE match_key=$1`, g.MatchKey); err != nil {
-			return 0, 0, 0, databaseError("clear conflicting correspondence key", err)
+			return 0, 0, 0, postgres.Wrap("clear conflicting correspondence key", err)
 		}
 
 		var groupID int64
@@ -322,7 +324,7 @@ RETURNING id`,
 			g.CanonicalSize, g.CanonicalTitle, g.MemberCount, g.ProviderCount, g.EnrichedCount,
 			g.PropagatedAudio, g.PropagatedSubtitles,
 		).Scan(&groupID); err != nil {
-			return 0, 0, 0, databaseError("save correspondence group", err)
+			return 0, 0, 0, postgres.Wrap("save correspondence group", err)
 		}
 
 		insertedMembers := 0
@@ -335,13 +337,13 @@ ON CONFLICT(provider_id,source_id) DO NOTHING`,
 				m.OwnAudio, m.OwnSubtitles, m.ContributedAudio, m.ContributedSubtitles,
 			)
 			if execErr != nil {
-				return 0, 0, 0, databaseError("save correspondence member", execErr)
+				return 0, 0, 0, postgres.Wrap("save correspondence member", execErr)
 			}
 			insertedMembers += int(tag.RowsAffected())
 		}
 		if insertedMembers < 2 {
 			if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_release_groups WHERE id=$1`, groupID); err != nil {
-				return 0, 0, 0, databaseError("prune incomplete correspondence group", err)
+				return 0, 0, 0, postgres.Wrap("prune incomplete correspondence group", err)
 			}
 			continue
 		}
@@ -370,7 +372,7 @@ AND r.active AND r.override_episode AND r.media_type=w.media_type AND r.tmdb_id=
 AND r.evidence_fingerprint=md5(aiosources.aio_review_evidence(t.fields)::text)
 AND `+aioPublishedMatch, providers, ids)
 	if err != nil {
-		return databaseError("read reviewed episode overrides", err)
+		return postgres.Wrap("read reviewed episode overrides", err)
 	}
 	defer rows.Close()
 	type override struct {
@@ -381,12 +383,12 @@ AND `+aioPublishedMatch, providers, ids)
 		var p, sid string
 		var o override
 		if err = rows.Scan(&p, &sid, &o.season, &o.episode); err != nil {
-			return databaseError("read reviewed episode override", err)
+			return postgres.Wrap("read reviewed episode override", err)
 		}
 		overrides[p+"\x00"+sid] = o
 	}
 	if err = rows.Err(); err != nil {
-		return databaseError("read reviewed episode overrides", err)
+		return postgres.Wrap("read reviewed episode overrides", err)
 	}
 	for i := range records {
 		if o, ok := overrides[records[i].Provider+"\x00"+records[i].SourceID]; ok {
@@ -397,7 +399,7 @@ AND `+aioPublishedMatch, providers, ids)
 }
 
 func (s *Store) ListReleaseCorrespondences(ctx context.Context, opts model.ReleaseCorrespondenceOptions) (model.List[model.ReleaseCorrespondenceGroup], error) {
-	opts.ListOptions = pageOptions(opts.ListOptions)
+	opts.ListOptions = postgres.PageOptions(opts.ListOptions)
 	result := model.List[model.ReleaseCorrespondenceGroup]{
 		Items:  []model.ReleaseCorrespondenceGroup{},
 		Limit:  opts.Limit,
@@ -462,9 +464,9 @@ func (s *Store) ListReleaseCorrespondences(ctx context.Context, opts model.Relea
 
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return result, databaseError("begin correspondence list", err)
+		return result, postgres.Wrap("begin correspondence list", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 
 	const order = " ORDER BY enriched_count DESC,updated_at DESC,id DESC"
 	if q != "" {
@@ -481,10 +483,10 @@ func (s *Store) ListReleaseCorrespondences(ctx context.Context, opts model.Relea
 		err = tx.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_release_groups g`+where, args...).Scan(&result.Total)
 	}
 	if err != nil {
-		return result, databaseError("count correspondences", err)
+		return result, postgres.Wrap("count correspondences", err)
 	}
 	if result.Total <= int64(opts.Offset) {
-		return result, databaseError("finish correspondence list", tx.Commit(ctx))
+		return result, postgres.Wrap("finish correspondence list", tx.Commit(ctx))
 	}
 
 	localeArg := bind(locale)
@@ -503,7 +505,7 @@ ORDER BY g.enriched_count DESC,g.updated_at DESC,g.id DESC` + page
 
 	rows, err := tx.Query(ctx, listSQL, args...)
 	if err != nil {
-		return result, databaseError("list correspondences", err)
+		return result, postgres.Wrap("list correspondences", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -514,14 +516,14 @@ ORDER BY g.enriched_count DESC,g.updated_at DESC,g.id DESC` + page
 			&item.CanonicalSize, &item.CanonicalTitle, &item.MemberCount, &item.ProviderCount, &item.EnrichedCount,
 			&item.Providers, &item.PropagatedAudio, &item.PropagatedSubtitles, &item.UpdatedAt,
 		); err != nil {
-			return result, databaseError("read correspondence group", err)
+			return result, postgres.Wrap("read correspondence group", err)
 		}
 		result.Items = append(result.Items, item)
 	}
 	if err = rows.Err(); err != nil {
-		return result, databaseError("list correspondences", err)
+		return result, postgres.Wrap("list correspondences", err)
 	}
-	return result, databaseError("finish correspondence list", tx.Commit(ctx))
+	return result, postgres.Wrap("finish correspondence list", tx.Commit(ctx))
 }
 
 func (s *Store) ReleaseCorrespondenceDetail(ctx context.Context, groupID int64, locale string) (model.ReleaseCorrespondenceDetail, error) {
@@ -534,9 +536,9 @@ func (s *Store) ReleaseCorrespondenceDetail(ctx context.Context, groupID int64, 
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return detail, databaseError("begin correspondence detail", err)
+		return detail, postgres.Wrap("begin correspondence detail", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 
 	workLabel := `CASE WHEN w.id IS NULL THEN '' ELSE ` + catalogTitleLabel("$2", "NULL") + ` END`
 	err = tx.QueryRow(ctx, `SELECT g.id,g.scope,g.scope_key,g.work_id,COALESCE(w.media_type,''),`+workLabel+`,
@@ -559,7 +561,7 @@ WHERE g.id=$1`, groupID, locale).Scan(
 		return detail, model.ErrNotFound
 	}
 	if err != nil {
-		return detail, databaseError("read correspondence detail", err)
+		return detail, postgres.Wrap("read correspondence detail", err)
 	}
 
 	detail.Members = []model.ReleaseCorrespondenceMember{}
@@ -572,7 +574,7 @@ JOIN aiosources.torrents t USING(provider_id,source_id)
 WHERE m.group_id=$1
 ORDER BY m.provider_id,m.source_id`, groupID)
 	if err != nil {
-		return detail, databaseError("read correspondence members", err)
+		return detail, postgres.Wrap("read correspondence members", err)
 	}
 	for rows.Next() {
 		var m model.ReleaseCorrespondenceMember
@@ -582,14 +584,14 @@ ORDER BY m.provider_id,m.source_id`, groupID)
 			&m.OwnAudio, &m.OwnSubtitles, &m.ContributedAudio, &m.ContributedSubtitles,
 		); err != nil {
 			rows.Close()
-			return detail, databaseError("scan correspondence member", err)
+			return detail, postgres.Wrap("scan correspondence member", err)
 		}
 		detail.Members = append(detail.Members, m)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return detail, databaseError("read correspondence members", err)
+		return detail, postgres.Wrap("read correspondence members", err)
 	}
 
 	detail.Exclusions = []model.ReleaseCorrespondenceExclusion{}
@@ -599,22 +601,22 @@ JOIN aiosources.torrents t USING(provider_id,source_id)
 WHERE e.match_key=$1
 ORDER BY e.created_at DESC,e.provider_id,e.source_id`, detail.Group.MatchKey)
 	if err != nil {
-		return detail, databaseError("read correspondence exclusions", err)
+		return detail, postgres.Wrap("read correspondence exclusions", err)
 	}
 	for exRows.Next() {
 		var ex model.ReleaseCorrespondenceExclusion
 		if err = exRows.Scan(&ex.OccurrenceID, &ex.ProviderID, &ex.SourceID, &ex.Title, &ex.MatchKey, &ex.Reason, &ex.CreatedAt); err != nil {
 			exRows.Close()
-			return detail, databaseError("scan correspondence exclusion", err)
+			return detail, postgres.Wrap("scan correspondence exclusion", err)
 		}
 		detail.Exclusions = append(detail.Exclusions, ex)
 	}
 	err = exRows.Err()
 	exRows.Close()
 	if err != nil {
-		return detail, databaseError("read correspondence exclusions", err)
+		return detail, postgres.Wrap("read correspondence exclusions", err)
 	}
-	return detail, databaseError("finish correspondence detail", tx.Commit(ctx))
+	return detail, postgres.Wrap("finish correspondence detail", tx.Commit(ctx))
 }
 
 func (s *Store) UnlinkReleaseCorrespondenceMember(ctx context.Context, groupID int64, occurrenceID string, build CorrespondenceBuilder) (int64, error) {
@@ -623,11 +625,11 @@ func (s *Store) UnlinkReleaseCorrespondenceMember(ctx context.Context, groupID i
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return 0, databaseError("begin unlink correspondence", err)
+		return 0, postgres.Wrap("begin unlink correspondence", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`); err != nil {
-		return 0, databaseError("lock unlink correspondence", err)
+		return 0, postgres.Wrap("lock unlink correspondence", err)
 	}
 	var scope, scopeKey, matchKey, providerID, sourceID, fingerprint string
 	err = tx.QueryRow(ctx, `SELECT g.scope,g.scope_key,g.match_key,m.provider_id,m.source_id,t.fields_fingerprint
@@ -639,12 +641,12 @@ WHERE g.id=$1 AND t.occurrence_id=$2 FOR UPDATE OF g,t`, groupID, occurrenceID).
 		return 0, model.ErrNotFound
 	}
 	if err != nil {
-		return 0, databaseError("load correspondence member for unlink", err)
+		return 0, postgres.Wrap("load correspondence member for unlink", err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_release_correspondence_exclusions(provider_id,source_id,match_key,fingerprint,reason)
 VALUES($1,$2,$3,$4,'manually unlinked')
 ON CONFLICT(provider_id,source_id,match_key) DO UPDATE SET fingerprint=EXCLUDED.fingerprint,reason=EXCLUDED.reason,created_at=now()`, providerID, sourceID, matchKey, fingerprint); err != nil {
-		return 0, databaseError("save correspondence exclusion", err)
+		return 0, postgres.Wrap("save correspondence exclusion", err)
 	}
 	if _, _, _, err = recomputeCorrespondenceScopeTx(ctx, tx, scope, scopeKey, build); err != nil {
 		return 0, err
@@ -653,13 +655,13 @@ ON CONFLICT(provider_id,source_id,match_key) DO UPDATE SET fingerprint=EXCLUDED.
 	if err = tx.QueryRow(ctx, `SELECT id FROM aiosources.aio_release_groups WHERE match_key=$1`, matchKey).Scan(&nextGroupID); errors.Is(err, pgx.ErrNoRows) {
 		nextGroupID = 0
 	} else if err != nil {
-		return 0, databaseError("read updated correspondence group", err)
+		return 0, postgres.Wrap("read updated correspondence group", err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,service,data)
 VALUES('correspondence-unlink-'||gen_random_uuid()::text,'info','metadata.correspondence_unlinked','Release unlinked from cross-source correspondence.',$2,'',jsonb_build_object('match_key',$3::text,'occurrence_id',$1::text))`, occurrenceID, providerID, matchKey); err != nil {
-		return 0, databaseError("record correspondence unlink", err)
+		return 0, postgres.Wrap("record correspondence unlink", err)
 	}
-	return nextGroupID, databaseError("commit correspondence unlink", tx.Commit(ctx))
+	return nextGroupID, postgres.Wrap("commit correspondence unlink", tx.Commit(ctx))
 }
 
 func (s *Store) RestoreReleaseCorrespondenceExclusion(ctx context.Context, groupID int64, occurrenceID string, build CorrespondenceBuilder) (int64, error) {
@@ -668,11 +670,11 @@ func (s *Store) RestoreReleaseCorrespondenceExclusion(ctx context.Context, group
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return 0, databaseError("begin restore correspondence", err)
+		return 0, postgres.Wrap("begin restore correspondence", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`); err != nil {
-		return 0, databaseError("lock restore correspondence", err)
+		return 0, postgres.Wrap("lock restore correspondence", err)
 	}
 	var scope, scopeKey, matchKey, providerID, sourceID string
 	err = tx.QueryRow(ctx, `SELECT g.scope,g.scope_key,g.match_key,e.provider_id,e.source_id
@@ -684,10 +686,10 @@ WHERE g.id=$1 AND t.occurrence_id=$2 FOR UPDATE OF g,e`, groupID, occurrenceID).
 		return 0, model.ErrNotFound
 	}
 	if err != nil {
-		return 0, databaseError("load correspondence exclusion", err)
+		return 0, postgres.Wrap("load correspondence exclusion", err)
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_release_correspondence_exclusions WHERE provider_id=$1 AND source_id=$2 AND match_key=$3`, providerID, sourceID, matchKey); err != nil {
-		return 0, databaseError("delete correspondence exclusion", err)
+		return 0, postgres.Wrap("delete correspondence exclusion", err)
 	}
 	if _, _, _, err = recomputeCorrespondenceScopeTx(ctx, tx, scope, scopeKey, build); err != nil {
 		return 0, err
@@ -696,11 +698,11 @@ WHERE g.id=$1 AND t.occurrence_id=$2 FOR UPDATE OF g,e`, groupID, occurrenceID).
 	if err = tx.QueryRow(ctx, `SELECT id FROM aiosources.aio_release_groups WHERE match_key=$1`, matchKey).Scan(&nextGroupID); errors.Is(err, pgx.ErrNoRows) {
 		nextGroupID = 0
 	} else if err != nil {
-		return 0, databaseError("read restored correspondence group", err)
+		return 0, postgres.Wrap("read restored correspondence group", err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,service,data)
 VALUES('correspondence-restore-'||gen_random_uuid()::text,'info','metadata.correspondence_restored','Release returned to automatic cross-source correspondence.',$2,'',jsonb_build_object('match_key',$3::text,'occurrence_id',$1::text))`, occurrenceID, providerID, matchKey); err != nil {
-		return 0, databaseError("record correspondence restore", err)
+		return 0, postgres.Wrap("record correspondence restore", err)
 	}
-	return nextGroupID, databaseError("commit correspondence restore", tx.Commit(ctx))
+	return nextGroupID, postgres.Wrap("commit correspondence restore", tx.Commit(ctx))
 }

@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 type availabilityPlan struct {
@@ -73,12 +75,12 @@ func (s *Service) readPlannedAvailability(ctx context.Context, c model.AIOConfig
 // A cache target limits new work, not the truth of previously saved evidence.
 // Batches never contain more hashes than the remaining target. They are joined
 // before another starts; no speculative job continues checking the rest later.
-func (s *Service) limitedAvailability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, p *availabilityPlan, target int, r Resource, allowNoFiles map[string]bool) (map[string]map[string]model.AIOAvailability, error) {
+func (s *Service) limitedAvailability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, p *availabilityPlan, target int, r release.Resource, allowNoFiles map[string]bool) (map[string]map[string]model.AIOAvailability, error) {
 	states, _, err := s.limitedAvailabilityWithErrors(ctx, c, resource, hashes, p, target, r, allowNoFiles)
 	return states, err
 }
 
-func (s *Service) limitedAvailabilityWithErrors(ctx context.Context, c model.AIOConfig, resource string, hashes []string, p *availabilityPlan, target int, r Resource, allowNoFiles map[string]bool) (map[string]map[string]model.AIOAvailability, map[string]string, error) {
+func (s *Service) limitedAvailabilityWithErrors(ctx context.Context, c model.AIOConfig, resource string, hashes []string, p *availabilityPlan, target int, r release.Resource, allowNoFiles map[string]bool) (map[string]map[string]model.AIOAvailability, map[string]string, error) {
 	unique := []string{}
 	seen := map[string]bool{}
 	for _, hash := range hashes {
@@ -92,7 +94,7 @@ func (s *Service) limitedAvailabilityWithErrors(ctx context.Context, c model.AIO
 		for _, states := range p.states {
 			for _, hash := range unique {
 				if a, ok := states[hash]; ok && a.Cached {
-					if _, file := SelectFile(a.Files, r); file || ((r.Type == "book" || r.Type == "game" || r.Type == "software" || r.Type == "music") && len(resourceDownloadFiles(a.Files, r)) > 0) || (r.Episode == nil && len(a.Files) == 0 && allowNoFiles[hash]) {
+					if _, file := release.SelectFile(a.Files, r); file || ((r.Type == "book" || r.Type == "game" || r.Type == "software" || r.Type == "music") && len(release.DownloadFiles(a.Files, r)) > 0) || (r.Episode == nil && len(a.Files) == 0 && allowNoFiles[hash]) {
 						n++
 					}
 				}
@@ -150,7 +152,7 @@ func (s *Service) limitedAvailabilityWithErrors(ctx context.Context, c model.AIO
 			}
 			if err != nil {
 				stopped[service] = true
-				if code := stremioServiceErrorCode(err); code != "" {
+				if code := stremio.ServiceErrorCode(err); code != "" {
 					serviceErrors[service] = code
 				}
 			}

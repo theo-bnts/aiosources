@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func TestInformationStatisticsDoNotWaitForTorrentDecisions(t *testing.T) {
@@ -22,7 +24,7 @@ UPDATE aiosources.aio_state SET last_sync='2026-01-02',applied_through='2026-01-
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(lock)
+	defer postgres.Rollback(lock)
 	if _, err = lock.Exec(ctx, `LOCK TABLE aiosources.torrents,aiosources.aio_matches,aiosources.aio_match_queue IN ACCESS EXCLUSIVE MODE`); err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 func TestPrivateSourceWithoutAnnounceRequiresVerifiedCachedStreams(t *testing.T) {
@@ -76,7 +78,7 @@ func TestPrivateSourceWithoutAnnounceRequiresVerifiedCachedStreams(t *testing.T)
 			token := testPrivateToken(t, ctx, s)
 			setTestInstallationPreferences(t, ctx, s, token, model.StreamPreferences{Mode: "all", CachedOnly: tc.cachedOnly})
 			streams, err := s.Streams(ctx, "https://addon.example", token, "movie", "tt1234567")
-			var errorCards, playable []Stream
+			var errorCards, playable []stremio.Stream
 			for _, stream := range streams {
 				if strings.HasPrefix(stream.URL, "https://addon.example/stremio/errors/") {
 					errorCards = append(errorCards, stream)
@@ -169,7 +171,7 @@ func TestPrivateCachedOnlyPlaybackNeverFallsBackToAdministratorAnnounce(t *testi
 			})
 			preferences := model.StreamPreferences{Mode: "all", CachedOnly: true}
 			link, err := s.PlaybackWithPreferences(ctx, service, "source", "one", "movie", "tt1234567", preferences)
-			if !(errors.Is(err, ErrPending) || providerFailureCode(err) == "not_cached") || link != "" || adds.Load() != 1 {
+			if !(errors.Is(err, debrid.ErrPending) || debrid.FailureCode(err) == "not_cached") || link != "" || adds.Load() != 1 {
 				t.Fatal("cache miss failed to preserve cached-only policy", err, adds.Load())
 			}
 		})

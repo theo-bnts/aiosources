@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // Availability is a small, expiring view, not a historical journal. Refresh it
@@ -25,7 +27,7 @@ AND a.checked_at<=$2 AND a.checked_at>now()-make_interval(mins=>$3)
 AND EXISTS(SELECT 1 FROM aiosources.torrents t WHERE t.search_info_hash=a.hash AND ($4 OR t.provider_id=ANY($5::text[])))
 ORDER BY a.service,a.hash LIMIT $6`, state.AuxIdentity, state.CacheBefore, config.CacheMinutes, share.Scope == "all", share.SourceIDs, limit+1)
 	if err != nil {
-		return false, databaseError("read shared cache view", err)
+		return false, postgres.Wrap("read shared cache view", err)
 	}
 	type entry struct {
 		obs   model.CatalogCacheObservation
@@ -36,14 +38,14 @@ ORDER BY a.service,a.hash LIMIT $6`, state.AuxIdentity, state.CacheBefore, confi
 		var item entry
 		if err = rows.Scan(&item.obs.Service, &item.obs.Hash, &item.obs.CheckedAt, &item.files); err != nil {
 			rows.Close()
-			return false, databaseError("read shared cache view", err)
+			return false, postgres.Wrap("read shared cache view", err)
 		}
 		items = append(items, item)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return false, databaseError("read shared cache view", err)
+		return false, postgres.Wrap("read shared cache view", err)
 	}
 	more := len(items) > limit
 	if more {

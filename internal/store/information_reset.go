@@ -5,10 +5,13 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/books"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/music"
 	"github.com/theo-bnts/aiosources/internal/software"
+	"github.com/theo-bnts/aiosources/internal/store/internal/operations"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // Capture relationships before deleting metadata. Availability belongs to a
@@ -39,9 +42,9 @@ func (s *Store) resetInformation(ctx context.Context, scope string) error {
 	}
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return databaseError("begin information reset", err)
+		return postgres.Wrap("begin information reset", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	// Retention takes this fence before catalog publication and metadata locks.
 	if err = lockHistoryCleanup(ctx, tx, "lock information reset"); err != nil {
 		return err
@@ -53,7 +56,7 @@ CREATE TEMP TABLE reset_information_records(provider_id TEXT,source_id TEXT,occu
 CREATE TEMP TABLE reset_information_candidates(provider_id TEXT,source_id TEXT,PRIMARY KEY(provider_id,source_id)) ON COMMIT DROP;
 CREATE TEMP TABLE reset_information_hashes(hash TEXT PRIMARY KEY) ON COMMIT DROP;
 CREATE TEMP TABLE reset_information_operations(id TEXT PRIMARY KEY) ON COMMIT DROP;`); err != nil {
-		return databaseError("lock information reset", err)
+		return postgres.Wrap("lock information reset", err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO reset_information_records
 SELECT t.provider_id,t.source_id,t.occurrence_id,t.search_info_hash
@@ -61,7 +64,7 @@ FROM aiosources.torrents t LEFT JOIN aiosources.aio_matches m USING(provider_id,
 LEFT JOIN aiosources.aio_works w ON w.id=m.work_id LEFT JOIN aiosources.aio_match_reviews r USING(provider_id,source_id)
 WHERE w.media_type=ANY($1::text[]) OR (r.active AND r.media_type=ANY($1::text[]));
 `, types); err != nil {
-		return databaseError("select related identifications", err)
+		return postgres.Wrap("select related identifications", err)
 	}
 	// Include undecided automatic results and explicit exclusions, even if no
 	// work remains attached. Reuse the identification classifier; do not infer a
@@ -74,7 +77,7 @@ SELECT t.provider_id,t.source_id FROM (
 UNION SELECT provider_id,source_id FROM aiosources.aio_match_reviews WHERE media_type=''
 UNION SELECT provider_id,source_id FROM aiosources.aio_matches WHERE work_id IS NULL
 ON CONFLICT DO NOTHING`); err != nil {
-		return databaseError("select related cache observations", err)
+		return postgres.Wrap("select related cache observations", err)
 	}
 	// Typed decisions were handled above. Only unresolved source records need
 	// bibliographic parsing; do not reread every already identified video when
@@ -83,22 +86,22 @@ ON CONFLICT DO NOTHING`); err != nil {
  EXISTS(SELECT 1 FROM aiosources.aio_matches m JOIN aiosources.aio_works w ON w.id=m.work_id WHERE m.provider_id=c.provider_id AND m.source_id=c.source_id)
  OR EXISTS(SELECT 1 FROM aiosources.aio_match_reviews r WHERE r.provider_id=c.provider_id AND r.source_id=c.source_id AND r.active AND r.media_type<>'');
  ANALYZE reset_information_candidates;`); err != nil {
-		return databaseError("prepare unresolved information records", err)
+		return postgres.Wrap("prepare unresolved information records", err)
 	}
 	if err = selectResetInformationRecords(ctx, tx, types); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(ctx, `ANALYZE reset_information_records;`); err != nil {
-		return databaseError("analyze related cache records", err)
+		return postgres.Wrap("analyze related cache records", err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO reset_information_hashes
 SELECT hash FROM reset_information_records WHERE hash IS NOT NULL
 UNION SELECT unnest(hashes) FROM aiosources.aio_resources WHERE split_part(resource,':',1)=ANY($1::text[])
 ON CONFLICT DO NOTHING`, resources); err != nil {
-		return databaseError("select related cache hashes", err)
+		return postgres.Wrap("select related cache hashes", err)
 	}
 	if _, err = tx.Exec(ctx, `ANALYZE reset_information_hashes;`); err != nil {
-		return databaseError("analyze related cache hashes", err)
+		return postgres.Wrap("analyze related cache hashes", err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO reset_information_operations
 SELECT r.id FROM aiosources.operation_runs r WHERE (r.kind='metadata' AND r.service=ANY($1::text[]))
@@ -107,7 +110,7 @@ OR EXISTS(SELECT 1 FROM aiosources.operation_downloads d WHERE d.run_id=r.id AND
  EXISTS(SELECT 1 FROM aiosources.aio_works w WHERE w.id=d.work_id AND w.media_type=ANY($3::text[]))
  OR d.input->>'occurrence_id' IN(SELECT occurrence_id FROM reset_information_records)))
 OR ($4 AND r.kind='matching')`, services, resources, types, scope == "metadata"); err != nil {
-		return databaseError("select related operation history", err)
+		return postgres.Wrap("select related operation history", err)
 	}
 	// A live preparation owns its operation's advisory lock. Refuse the entire
 	// reset before deleting anything, rather than lose its continuation or events.
@@ -115,23 +118,23 @@ OR ($4 AND r.kind='matching')`, services, resources, types, scope == "metadata")
 JOIN reset_information_operations selected ON selected.id=r.id
 WHERE r.kind IN ('cache','download') ORDER BY r.lock_key`)
 	if err != nil {
-		return databaseError("read related operation locks", err)
+		return postgres.Wrap("read related operation locks", err)
 	}
 	keys := []int64{}
 	for rows.Next() {
 		var key int64
 		if err = rows.Scan(&key); err != nil {
 			rows.Close()
-			return databaseError("read related operation locks", err)
+			return postgres.Wrap("read related operation locks", err)
 		}
 		keys = append(keys, key)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return databaseError("read related operation locks", err)
+		return postgres.Wrap("read related operation locks", err)
 	}
-	if err = tryLockOperationKeys(ctx, tx, keys, "lock related operation"); err != nil {
+	if err = operations.TryLockKeys(ctx, tx, keys, "lock related operation"); err != nil {
 		return err
 	}
 	queries := []struct {
@@ -158,13 +161,13 @@ WHERE r.kind IN ('cache','download') ORDER BY r.lock_key`)
 	// never orphan temporary objects or delete files from a debrid account.
 	for _, query := range queries {
 		if _, err = tx.Exec(ctx, query.sql, query.args...); err != nil {
-			return databaseError("remove related information data", err)
+			return postgres.Wrap("remove related information data", err)
 		}
 	}
 	if scope == "books" || scope == "metadata" {
 		if _, err = tx.Exec(ctx, `TRUNCATE aiosources.ol_authors,aiosources.ol_editions,aiosources.ol_redirects;
 UPDATE aiosources.ol_import_state SET snapshot='',etag='',position=0,imported=0,works=0,editions=0,authors=0,skipped=0,last_sync=NULL,checked_at=NULL,retry_at=NULL,error='',complete=FALSE WHERE singleton;`+resetBookChangesSQL); err != nil {
-			return databaseError("reset book information", err)
+			return postgres.Wrap("reset book information", err)
 		}
 	}
 	if scope == "videos" || scope == "metadata" {
@@ -173,24 +176,24 @@ DELETE FROM aiosources.catalog_entity_changes WHERE kind='metadata';
 UPDATE aiosources.aio_state SET last_sync=NULL,changes_through=NULL,inventory_date='',
 sync_retry_at=CASE WHEN provider_retry_at>now() THEN provider_retry_at END,
 sync_failures=0,sync_error='',recovery_started_at=NULL,applied_through=NULL;`); err != nil {
-			return databaseError("reset video information", err)
+			return postgres.Wrap("reset video information", err)
 		}
 	}
 	if scope == "games" || scope == "metadata" {
 		if _, err = tx.Exec(ctx, `UPDATE aiosources.igdb_state SET complete=FALSE,works=0,main_games=0,dlc=0,expansions=0,processed=0,total=0,phase='initial',after_id=0,generation=generation+1,started_at=NULL,last_sync=NULL,changes_through=NULL,last_reconciliation=NULL,retry_at=NULL,error='' WHERE singleton`); err != nil {
-			return databaseError("reset game information", err)
+			return postgres.Wrap("reset game information", err)
 		}
 	}
 	if scope == "software" || scope == "metadata" {
 		if _, err = tx.Exec(ctx, `TRUNCATE aiosources.sw_source_entries,aiosources.sw_icons,aiosources.sw_catalog,aiosources.sw_aliases,aiosources.sw_external_ids;
 UPDATE aiosources.sw_sync_state SET complete=FALSE,works=0,nvd_entries=0,winget_entries=0,homebrew_entries=0,icons=0,icons_indexed=0,winget_icons_indexed=0,caskflow_icons_indexed=0,imported=0,position=0,filtered=0,skipped=0,phase='idle',generation=generation+1,nvd_snapshot='',nvd_snapshot_sha256='',nvd_snapshot_at=NULL,nvd_changes_through=NULL,winget_etag='',winget_synced_at=NULL,homebrew_etag='',homebrew_synced_at=NULL,icons_etag='',icons_synced_at=NULL,winget_icons_etag='',winget_icons_synced_at=NULL,caskflow_icons_etag='',caskflow_icons_synced_at=NULL,last_import=NULL,last_sync=NULL,needs_full_import=FALSE,recovery_reason='',retry_at=NULL,checked_at=NULL,error='' WHERE singleton`); err != nil {
-			return databaseError("reset software information", err)
+			return postgres.Wrap("reset software information", err)
 		}
 	}
 	if scope == "music" || scope == "metadata" {
 		if _, err = tx.Exec(ctx, `TRUNCATE aiosources.mb_lookups,aiosources.mb_artists,aiosources.mb_aliases,aiosources.mb_artist_credits,aiosources.mb_artist_credit_names,aiosources.mb_labels,aiosources.mb_release_groups,aiosources.mb_release_group_secondary_types,aiosources.mb_releases,aiosources.mb_release_years,aiosources.mb_release_labels,aiosources.mb_mediums,aiosources.mb_urls,aiosources.mb_entity_urls,aiosources.mb_redirects,aiosources.mb_cover_art,aiosources.mb_rg_cover_art;
 UPDATE aiosources.mb_state SET complete=FALSE,works=0,releases=0,artists=0,labels=0,covers=0,imported=0,position=0,filtered=0,skipped=0,phase='idle',snapshot='',snapshot_at=NULL,replication_sequence=0,schema_sequence=0,generation=generation+1,last_import=NULL,last_sync=NULL,changes_through=NULL,last_packet_at=NULL,needs_export=FALSE,recovery_reason='',schema_unsupported=FALSE,retry_at=NULL,checked_at=NULL,error='' WHERE singleton`); err != nil {
-			return databaseError("reset music information", err)
+			return postgres.Wrap("reset music information", err)
 		}
 	}
 	if scope == "metadata" {
@@ -199,17 +202,17 @@ DELETE FROM aiosources.aio_matches;DELETE FROM aiosources.aio_match_reviews;
 INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.torrents
 ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1;
 UPDATE aiosources.aio_state SET last_match=NULL;`); err != nil {
-			return databaseError("reset identification", err)
+			return postgres.Wrap("reset identification", err)
 		}
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_trending_snapshots;DELETE FROM aiosources.aio_trending_state;UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1,cache_generation=cache_generation+1;UPDATE aiosources.aio_cache_state SET cache_generation=cache_generation+1 WHERE singleton;`); err != nil {
-		return databaseError("advance information generation", err)
+		return postgres.Wrap("advance information generation", err)
 	}
-	if err = notify(ctx, tx); err != nil {
-		return databaseError("notify information reset", err)
+	if err = postgres.Notify(ctx, tx); err != nil {
+		return postgres.Wrap("notify information reset", err)
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return databaseError("commit information reset", err)
+		return postgres.Wrap("commit information reset", err)
 	}
 	s.invalidateDecisionCounts()
 	return nil
@@ -226,12 +229,12 @@ SELECT `+aioRecordColumns+`,COALESCE(CASE WHEN r.active THEN NULLIF(r.media_type
 FROM reset_information_candidates c JOIN aiosources.torrents t USING(provider_id,source_id)
 LEFT JOIN aiosources.aio_match_reviews r USING(provider_id,source_id) LEFT JOIN aiosources.aio_matches m USING(provider_id,source_id)
 LEFT JOIN aiosources.aio_works w ON w.id=m.work_id`); err != nil {
-		return databaseError("prepare related cache records", err)
+		return postgres.Wrap("prepare related cache records", err)
 	}
 	for {
 		rows, err := tx.Query(ctx, `FETCH FORWARD 1000 FROM reset_information_cursor`)
 		if err != nil {
-			return databaseError("read related cache records", err)
+			return postgres.Wrap("read related cache records", err)
 		}
 		providers, sources := []string{}, []string{}
 		count := 0
@@ -241,7 +244,7 @@ LEFT JOIN aiosources.aio_works w ON w.id=m.work_id`); err != nil {
 			record, err := scanAIORecord(rows, &kind, &decision)
 			if err != nil {
 				rows.Close()
-				return databaseError("read related cache records", err)
+				return postgres.Wrap("read related cache records", err)
 			}
 			count++
 			if kind == "" {
@@ -264,18 +267,18 @@ LEFT JOIN aiosources.aio_works w ON w.id=m.work_id`); err != nil {
 		err = rows.Err()
 		rows.Close()
 		if err != nil {
-			return databaseError("read related cache records", err)
+			return postgres.Wrap("read related cache records", err)
 		}
 		if len(providers) > 0 {
 			if _, err = tx.Exec(ctx, `INSERT INTO reset_information_records
 SELECT t.provider_id,t.source_id,t.occurrence_id,t.search_info_hash FROM aiosources.torrents t
 WHERE (provider_id,source_id) IN(SELECT * FROM unnest($1::text[],$2::text[])) ON CONFLICT DO NOTHING`, providers, sources); err != nil {
-				return databaseError("select related cache records", err)
+				return postgres.Wrap("select related cache records", err)
 			}
 		}
 		if count < 1000 {
 			_, err = tx.Exec(ctx, `CLOSE reset_information_cursor`)
-			return databaseError("close related cache records", err)
+			return postgres.Wrap("close related cache records", err)
 		}
 	}
 }

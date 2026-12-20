@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // CatalogPageRequest is read-only traversal state; neither fields nor providers
@@ -142,22 +143,63 @@ func projectCatalogFieldsFromMap(source map[string]any, allowed []string) map[st
 	return result
 }
 
+// Scan live candidates in cursor order. Order both branches so PostgreSQL
+// can merge the two indexes and stop as soon as LIMIT is satisfied. OFFSET 0
+// keeps the checks above the merge and the anti-lookup local to each candidate.
+// Reject superseded revisions with one index probe before resolving all copies
+// of a frequently updated origin. Only the candidate and newer versions can
+// win. A tombstone removes its own copy, never another provider's live copy.
+const catalogFullPageSQL = `
+SELECT candidate.origin,candidate.fields,candidate.deleted,candidate.sequence,candidate.provider_id,candidate.source_id
+FROM (
+    (SELECT origin,fields,deleted,sequence,provider_id,source_id FROM aiosources.catalog_journal
+     WHERE sequence>$4 AND sequence<=$1 AND NOT deleted AND ($2 OR provider_id=ANY($3::text[]))
+     ORDER BY sequence)
+    UNION ALL
+    (SELECT origin,fields,deleted,sequence,provider_id,source_id FROM aiosources.catalog_baselines
+     WHERE sequence>$4 AND sequence<=$1 AND NOT deleted AND ($2 OR provider_id=ANY($3::text[]))
+     ORDER BY sequence)
+    ORDER BY sequence OFFSET 0
+) candidate
+WHERE NOT EXISTS (
+    SELECT 1 FROM aiosources.catalog_journal newer
+    WHERE newer.provider_id=candidate.provider_id AND newer.source_id=candidate.source_id
+      AND newer.origin=candidate.origin AND newer.sequence>candidate.sequence AND newer.sequence<=$1
+    OFFSET 0
+)
+AND candidate.sequence = (
+    SELECT sequence FROM (
+        SELECT DISTINCT ON (provider_id,source_id) deleted,sequence
+        FROM (
+            SELECT provider_id,source_id,deleted,sequence FROM aiosources.catalog_journal
+            WHERE origin=candidate.origin AND sequence BETWEEN candidate.sequence AND $1 AND ($2 OR provider_id=ANY($3::text[]))
+            UNION ALL
+            SELECT provider_id,source_id,deleted,sequence FROM aiosources.catalog_baselines
+            WHERE origin=candidate.origin AND sequence BETWEEN candidate.sequence AND $1 AND ($2 OR provider_id=ANY($3::text[]))
+        ) states
+        ORDER BY provider_id,source_id,sequence DESC
+    ) copies
+    WHERE NOT deleted ORDER BY sequence DESC LIMIT 1
+)
+ORDER BY candidate.sequence
+LIMIT $5`
+
 // Latest local copies are resolved at the immutable high-water mark. Picking a
 // live authorized copy before a tombstone prevents deleting an origin that is
 // still present through another permitted provider. The delta includes each
 // touched original identity exactly once, including an old identity on change.
-const catalogPageSQL = `
+const catalogIncrementalPageSQL = `
 WITH touched AS MATERIALIZED (
     SELECT DISTINCT origin FROM aiosources.catalog_journal
-    WHERE $4='incremental' AND sequence>$5 AND sequence<=$1 AND ($2 OR provider_id=ANY($3::text[]))
+    WHERE sequence>$6 AND sequence<=$1 AND ($2 OR provider_id=ANY($3::text[]))
 ), states AS (
     SELECT provider_id,source_id,origin,fields,deleted,sequence FROM aiosources.catalog_journal
     WHERE sequence<=$1 AND ($2 OR provider_id=ANY($3::text[]))
-      AND ($4<>'incremental' OR origin IN (SELECT origin FROM touched))
+      AND origin IN (SELECT origin FROM touched)
     UNION ALL
     SELECT provider_id,source_id,origin,fields,deleted,sequence FROM aiosources.catalog_baselines
     WHERE sequence<=$1 AND ($2 OR provider_id=ANY($3::text[]))
-      AND ($4<>'incremental' OR origin IN (SELECT origin FROM touched))
+      AND origin IN (SELECT origin FROM touched)
 ), copies AS (
     SELECT DISTINCT ON (provider_id,source_id,origin) provider_id,source_id,origin,fields,deleted,sequence
     FROM states
@@ -167,10 +209,9 @@ WITH touched AS MATERIALIZED (
     FROM copies ORDER BY origin,deleted ASC,sequence DESC
 )
 SELECT origin,fields,deleted,sequence,provider_id,source_id FROM chosen
-WHERE (($4='full' AND NOT deleted) OR $4='incremental')
-AND sequence > $6
+WHERE sequence > $4
 ORDER BY sequence
-LIMIT $7`
+LIMIT $5`
 
 func (s *Store) CatalogPage(ctx context.Context, shareID, password string, request CatalogPageRequest) (model.CatalogEnvelope, error) {
 	download, err := s.BeginCatalogDownload(ctx, shareID, password)
@@ -194,9 +235,9 @@ func (d *CatalogDownload) Page(ctx context.Context, request CatalogPageRequest) 
 	}
 	tx, err := d.store.pool.Begin(ctx)
 	if err != nil {
-		return result, databaseError("begin catalogue export", err)
+		return result, postgres.Wrap("begin catalogue export", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	var share model.Share
 	var entities []byte
 	// Recheck current policy for every page, including authenticated old cursors.
@@ -206,7 +247,7 @@ func (d *CatalogDownload) Page(ctx context.Context, request CatalogPageRequest) 
 		return result, ErrCatalogAuthentication
 	}
 	if err != nil {
-		return result, databaseError("authorize catalogue export", err)
+		return result, postgres.Wrap("authorize catalogue export", err)
 	}
 	if err = json.Unmarshal(entities, &share.CatalogEntities); err != nil {
 		return result, err
@@ -217,10 +258,10 @@ func (d *CatalogDownload) Page(ctx context.Context, request CatalogPageRequest) 
 	}
 	more := result.NextCursor != ""
 	if _, err := tx.Exec(ctx, `UPDATE aiosources.shares SET last_access_at=clock_timestamp(),last_sync_at=CASE WHEN $2 THEN clock_timestamp() ELSE last_sync_at END WHERE id=$1`, shareID, !more && !request.Head); err != nil {
-		return result, databaseError("record catalogue access", err)
+		return result, postgres.Wrap("record catalogue access", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return result, databaseError("finish catalogue export", err)
+		return result, postgres.Wrap("finish catalogue export", err)
 	}
 	if err := d.Validate(ctx); err != nil {
 		return model.CatalogEnvelope{}, err
@@ -252,7 +293,7 @@ func catalogExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareI
  JOIN aiosources.catalog_retention r ON r.singleton
  JOIN aiosources.catalog_tracking t ON t.singleton
  WHERE i.singleton FOR SHARE OF r`).Scan(&result.InstanceID, &signingKey, &floor, &initialized, &entitySeedPending); err != nil {
-		return result, databaseError("read catalogue export state", err)
+		return result, postgres.Wrap("read catalogue export state", err)
 	}
 	if !initialized || (result.Entities.Metadata && entitySeedPending) {
 		return result, ErrCatalogPreparing
@@ -294,7 +335,7 @@ func catalogExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareI
 			}
 		}
 		if err := tx.QueryRow(ctx, "SELECT GREATEST(COALESCE(MAX(sequence),0),$1::bigint) FROM aiosources.catalog_journal", floor).Scan(&state.High); err != nil {
-			return result, databaseError("capture catalogue publication boundary", err)
+			return result, postgres.Wrap("capture catalogue publication boundary", err)
 		}
 		if !state.Entities.Empty() {
 			if err = tx.QueryRow(ctx, `SELECT GREATEST(pg_snapshot_xmin(pg_current_snapshot())::text::bigint-1,0),GREATEST(pg_snapshot_xmax(pg_current_snapshot())::text::bigint-1,0)`).Scan(&state.AuxHigh, &state.AuxUpper); err != nil {
@@ -339,9 +380,15 @@ func catalogExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareI
 		if state.Entities.HasTorrentDetails() {
 			limit = min(limit, 100)
 		}
-		rows, err := tx.Query(ctx, catalogPageSQL, state.High, share.Scope == "all", share.SourceIDs, state.Mode, state.Low, state.After, limit+1)
+		query := catalogFullPageSQL
+		args := []any{state.High, share.Scope == "all", share.SourceIDs, state.After, limit + 1}
+		if state.Mode == "incremental" {
+			query = catalogIncrementalPageSQL
+			args = append(args, state.Low)
+		}
+		rows, err := tx.Query(ctx, query, args...)
 		if err != nil {
-			return result, databaseError("read catalogue page", err)
+			return result, postgres.Wrap("read catalogue page", err)
 		}
 		var keys []catalogLocalKey
 		pageBytes := 0
@@ -356,7 +403,7 @@ func catalogExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareI
 			previousAfter := state.After
 			if err := rows.Scan(&origin, &fields, &item.Deleted, &state.After, &key.provider, &key.source); err != nil {
 				rows.Close()
-				return result, databaseError("read catalogue item", err)
+				return result, postgres.Wrap("read catalogue item", err)
 			}
 			if err := json.Unmarshal(origin, &item.Origin); err != nil {
 				rows.Close()
@@ -390,7 +437,7 @@ func catalogExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareI
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return result, databaseError("read catalogue page", err)
+			return result, postgres.Wrap("read catalogue page", err)
 		}
 		if state.Entities.HasTorrentDetails() {
 			if err = enrichCatalogItems(ctx, tx, share, state.Entities, result.Items, keys); err != nil {

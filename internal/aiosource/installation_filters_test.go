@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 func TestSavedInstallationFiltersAreIndependentAndRejectURLOverrides(t *testing.T) {
@@ -29,7 +30,7 @@ func TestSavedInstallationFiltersAreIndependentAndRejectURLOverrides(t *testing.
 		if err != nil || len(streams) != 1 || streams[0].InfoHash != map[string]string{"alpha": strings.Repeat("a", 40), "beta": strings.Repeat("b", 40)}[source] {
 			t.Fatal("connections contaminated each other", source, len(streams), err)
 		}
-		if manifest, err := s.PrivateManifest(ctx, link); err != nil || manifest["id"] == Manifest()["id"] {
+		if manifest, err := s.PrivateManifest(ctx, link); err != nil || manifest["id"] == stremio.Manifest()["id"] {
 			t.Fatal("independent configuration kept the base manifest identity")
 		}
 	}

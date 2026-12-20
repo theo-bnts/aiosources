@@ -6,8 +6,8 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 func TestCorrespondencesHTTPAPI(t *testing.T) {
@@ -63,7 +63,7 @@ FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.id=$1`, workID); err
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := f.db.ProcessCorrespondenceBatch(f.ctx, scopes, aiosource.BuildReleaseCorrespondences); err != nil {
+	if _, _, _, err := f.db.ProcessCorrespondenceBatch(f.ctx, scopes, release.BuildCorrespondences); err != nil {
 		t.Fatal(err)
 	}
 

@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/theo-bnts/aiosources/internal/diagnostics"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -548,11 +549,11 @@ func failPage(page model.Page, err error, reasons ...string) (model.Page, error)
 	failure := safeFailure(err, "parse")
 	page.Error = failure.Error()
 	page.Metadata["failure_code"] = FailureCode(failure)
-	if len(reasons) > 0 && FailureReasonMessage(reasons[0]) != "" {
+	if len(reasons) > 0 && diagnostics.FailureReasonMessage(reasons[0]) != "" {
 		page.Metadata["failure_reason"] = reasons[0]
-		page.Error = FailureReasonMessage(reasons[0])
+		page.Error = diagnostics.FailureReasonMessage(reasons[0])
 	}
-	SanitizeFailureDiagnostics(page.Metadata)
+	diagnostics.SanitizeFailureDiagnostics(page.Metadata)
 	page.Done = false
 	return page, failure
 }

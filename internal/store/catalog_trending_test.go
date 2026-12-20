@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func TestCatalogTrendingRanksCategoriesByPeriodAndRespectsPublicationRules(t *testing.T) {
@@ -508,7 +510,7 @@ func TestCatalogTrendingUsesIndexOnlyScanOnTrendingIndex(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, `DELETE FROM aiosources.aio_match_queue WHERE provider_id='perf'`); err != nil {
 		t.Fatal(err)
 	}
-	// Two freeze passes ensure PostgreSQL 18 clears committed FK FOR KEY SHARE
+	// Two freeze passes ensure PostgreSQL 19 clears committed FK FOR KEY SHARE
 	// xmax locks on the first pass and marks the visibility map all-visible on
 	// the second so Index Only Scan cost reflects a steady-state table.
 	for _, stmt := range []string{
@@ -780,7 +782,7 @@ func TestCatalogTrendingSnapshotsSingleflightStaleRefreshAndHardenedBookData(t *
 	}
 
 	// Verify PostgreSQL SQLSTATE 57014 maps cleanly to context.DeadlineExceeded.
-	if got := databaseError("compute trending snapshot", &pgconn.PgError{Code: "57014"}); !errors.Is(got, context.DeadlineExceeded) {
+	if got := postgres.Wrap("compute trending snapshot", &pgconn.PgError{Code: "57014"}); !errors.Is(got, context.DeadlineExceeded) {
 		t.Fatalf("expected SQLSTATE 57014 -> DeadlineExceeded, got %v", got)
 	}
 

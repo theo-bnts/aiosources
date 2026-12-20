@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 func TestPublicSharingCredentialsAreStatelessScopedAndIndependentlyRevocable(t *testing.T) {
@@ -36,14 +37,14 @@ func TestPublicSharingCredentialsAreStatelessScopedAndIndependentlyRevocable(t *
 		{audience, configuration, password + "!"},
 		{audience, configuration, configuration},
 	} {
-		if _, err = s.OpenPublicCatalog(ctx, sample.audience, sample.configuration, sample.password); !errors.Is(err, ErrAuth) {
+		if _, err = s.OpenPublicCatalog(ctx, sample.audience, sample.configuration, sample.password); !errors.Is(err, outbound.ErrAuth) {
 			t.Fatal("credential binding bypassed", err)
 		}
 	}
-	if _, err = s.OpenPublicInstallation(ctx, audience, password); !errors.Is(err, ErrAuth) {
+	if _, err = s.OpenPublicInstallation(ctx, audience, password); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatal("catalog password accepted as a playback credential", err)
 	}
-	if _, err = s.OpenPublicTorznab(ctx, audience, password); !errors.Is(err, ErrAuth) {
+	if _, err = s.OpenPublicTorznab(ctx, audience, password); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatal("catalog password accepted as a Torznab credential", err)
 	}
 	var rows int
@@ -70,7 +71,7 @@ func TestPublicSharingCredentialsAreStatelessScopedAndIndependentlyRevocable(t *
 	if err = s.DB.SetPublicAccess(ctx, access); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.OpenPublicCatalog(ctx, audience, configuration, password); !errors.Is(err, ErrAuth) {
+	if _, err = s.OpenPublicCatalog(ctx, audience, configuration, password); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatal("re-enabling restored an old password", err)
 	}
 }

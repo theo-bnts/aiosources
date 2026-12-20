@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 func TestOperationHistoryMatchingResultsAndDebridRetry(t *testing.T) {
@@ -35,7 +36,7 @@ func TestOperationHistoryMatchingResultsAndDebridRetry(t *testing.T) {
 	s.Providers.TBBase = server.URL
 	c, _ := s.DB.AIOConfig(ctx)
 	hashes := []string{strings.Repeat("a", 40), strings.Repeat("b", 40)}
-	if err = s.checkResource(ctx, "torbox", "synthetic-key-must-not-be-recorded", "movie:tt1234567", hashes, c); !errors.Is(err, ErrAuth) {
+	if err = s.checkResource(ctx, "torbox", "synthetic-key-must-not-be-recorded", "movie:tt1234567", hashes, c); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatalf("expected provider failure %v", err)
 	}
 	failed, err := s.DB.ListOperations(ctx, model.OperationFilter{Kind: "cache"})
@@ -76,7 +77,7 @@ func TestOperationHistoryMetadataFailureAndCancellationAreSafe(t *testing.T) {
 	defer server.Close()
 	s.TMDBBase = server.URL
 	s.MetadataHTTP = server.Client()
-	if err := s.Sync(ctx, c); !errors.Is(err, ErrAuth) {
+	if err := s.Sync(ctx, c); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatalf("expected TMDB authentication failure %v", err)
 	}
 	runs, err := s.DB.ListOperations(ctx, model.OperationFilter{Kind: "metadata"})

@@ -131,6 +131,10 @@ type AIORecord struct {
 
 // Eligibility belongs in candidate discovery, before the bounded safety cap.
 // Otherwise impossible homonyms can hide the one year-compatible work.
+// CandidateSearch looks up candidates in the current publication snapshot.
+// The boolean reports whether more candidates exist than could be returned.
+type CandidateSearch func(AIOCandidateFilter) ([]AIOWork, bool, error)
+
 type AIOCandidateFilter struct {
 	MusicBrainz                   string
 	DiscogsID                     string

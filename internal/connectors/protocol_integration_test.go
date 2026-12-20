@@ -516,7 +516,7 @@ func TestTorznabRawFragmentsAndCategoryContinuation(t *testing.T) {
 	var searches atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("apikey") != "fixture-secret-value" {
-			t.Error("SDK request bypassed primary authentication")
+			t.Error("Torznab client request bypassed primary authentication")
 		}
 		if r.URL.Query().Get("t") == "caps" {
 			_, _ = io.WriteString(w, protocolCaps)
@@ -599,7 +599,7 @@ func TestTorznabContradictoryResponseRetainsOriginalItems(t *testing.T) {
 			switch tc.name {
 			case "wrong_offset":
 				if page.Metadata["failure_reason"] != "position_mismatch" || page.Metadata["expected_position"] != 1 || page.Metadata["actual_position"] != 0 {
-					t.Fatalf("SDK offset rejection lost numeric context: %+v", page.Metadata)
+					t.Fatalf("Torznab client offset rejection lost numeric context: %+v", page.Metadata)
 				}
 			case "empty_before_total":
 				if page.Metadata["failure_reason"] != "empty_before_total" || page.Metadata["expected_total"] != 4 || page.Metadata["actual_position"] != 1 {
@@ -607,7 +607,7 @@ func TestTorznabContradictoryResponseRetainsOriginalItems(t *testing.T) {
 				}
 			case "over_total":
 				if page.Metadata["failure_reason"] != "records_exceed_total" || page.Metadata["expected_total"] != 1 || page.Metadata["actual_position"] != 2 {
-					t.Fatalf("SDK total bound rejection lost numeric context: %+v", page.Metadata)
+					t.Fatalf("Torznab client total bound rejection lost numeric context: %+v", page.Metadata)
 				}
 			}
 			fragments := []string{protocolCaps}
@@ -641,10 +641,13 @@ func TestProtocolChangedAdvertisedTotalFailsWithoutAdvancing(t *testing.T) {
 				previousTotal := 3
 				var cursor json.RawMessage
 				fragments := []string{item}
+				var wantExpected, wantActual any = previousTotal, returnedTotal
 				if adapter == "http_json" {
+					previousTotal64 := int64(previousTotal)
+					wantExpected, wantActual = previousTotal64, int64(returnedTotal)
 					p.HTTP.ItemsPath = "/items"
 					p.Pagination = model.Pagination{Type: "offset", TotalPath: "/total"}
-					cursor = protocolCursor(t, jsonCursor{Version: 1, Offset: 1, Total: &previousTotal})
+					cursor = protocolCursor(t, jsonCursor{Version: 1, Offset: 1, Total: &previousTotal64})
 				} else {
 					cursor = protocolCursor(t, torznabCursor{Version: 1, Scopes: [][]int{{}}, Offset: 1, Total: &previousTotal})
 					fragments = []string{protocolCaps, item}
@@ -653,7 +656,7 @@ func TestProtocolChangedAdvertisedTotalFailsWithoutAdvancing(t *testing.T) {
 				if !errors.Is(err, model.ErrStalled) || page.Error == "" || page.Done || !bytes.Equal(page.Next, cursor) {
 					t.Fatalf("changed advertised total accepted or progressed: %#v, %v", page, err)
 				}
-				if page.Metadata["failure_reason"] != "total_changed" || page.Metadata["expected_total"] != previousTotal || page.Metadata["actual_total"] != returnedTotal || page.Metadata["http_status"] != http.StatusOK {
+				if page.Metadata["failure_reason"] != "total_changed" || page.Metadata["expected_total"] != wantExpected || page.Metadata["actual_total"] != wantActual || page.Metadata["http_status"] != http.StatusOK {
 					t.Fatalf("total rejection lost safe HTTP 200 diagnostics: %+v", page.Metadata)
 				}
 				protocolRaw(t, page, body, fragments...)

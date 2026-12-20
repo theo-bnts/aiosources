@@ -4,7 +4,7 @@ import {
   torznabPreferenceKey,
   torznabPreferenceError,
   torznabCachePreferences,
-} from '../src/lib/torznab-preferences.ts'
+} from '../src/features/connections/lib/torznab-preferences.ts'
 
 test('reverting saved cache filters restores the same defaults as URL options', () => {
   assert.deepEqual(

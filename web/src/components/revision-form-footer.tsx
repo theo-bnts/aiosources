@@ -60,9 +60,9 @@ export function RevisionFormFooter({
       )}
       {!(hideErrorOnConflict && conflict) && <ErrorNotice error={error} />}
       <div className="toolbar">
-        <Button type="submit" disabled={!dirty || invalid || conflict || busy}>
+        <Button type="submit" disabled={!dirty || invalid || conflict || busy} loading={saving}>
           <FloppyDiskIcon aria-hidden="true" />
-          {saving ? 'Saving…' : 'Save'}
+          Save
         </Button>
         {extraActions}
         {(showStatusAlways || dirty || saving || saved) && (

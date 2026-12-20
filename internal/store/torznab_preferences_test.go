@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
@@ -50,7 +52,7 @@ func TestTorznabCachedRequestsDoNotNeedAnExtraPoolConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(blockTx)
+	defer postgres.Rollback(blockTx)
 	if _, err = blockTx.Exec(ctx, `SELECT id FROM aiosources.shares WHERE id=$1 FOR UPDATE`, grant.Share.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 // Capacities may shrink while work is active. Existing work finishes; queued
@@ -89,16 +90,12 @@ func responseWorkContext(ctx context.Context, budget time.Duration) (context.Con
 	return context.WithTimeout(ctx, budget)
 }
 
-func noRedirect(*http.Request, []*http.Request) error {
-	return http.ErrUseLastResponse
-}
-
 func (s *Service) prepareOutgoingClient(ctx context.Context, base *http.Client, timeoutKey string, preserveCustomTimeout bool) (http.Client, error) {
 	var client http.Client
 	if base != nil {
 		client = *base
 	}
-	client.CheckRedirect = noRedirect
+	client.CheckRedirect = outbound.NoRedirect
 	if !preserveCustomTimeout || client.Timeout == 0 {
 		timeout, err := s.outgoingTimeout(ctx, timeoutKey)
 		if err != nil {

@@ -19,16 +19,17 @@ import (
 )
 
 type Service struct {
-	db       *store.Store
-	stateDir string
-	mu       sync.RWMutex
-	started  bool
-	closed   bool
-	cancel   context.CancelFunc
-	done     chan struct{}
-	refresh  chan struct{}
-	err      error
-	report   *model.SystemHealth
+	db          *store.Store
+	stateDir    string
+	mu          sync.RWMutex
+	started     bool
+	closed      bool
+	cancel      context.CancelFunc
+	done        chan struct{}
+	refresh     chan struct{}
+	err         error
+	lastFailure string
+	report      *model.SystemHealth
 }
 
 func New(db *store.Store, stateDir string) (*Service, error) {
@@ -98,6 +99,18 @@ func (s *Service) run(ctx context.Context) {
 	}
 }
 
+func measurementFailureDetail(err error) string {
+	var dbErr *store.DatabaseError
+	switch {
+	case errors.As(err, &dbErr):
+		return dbErr.Error()
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timed out"
+	default:
+		return fmt.Sprintf("%T", err)
+	}
+}
+
 func (s *Service) measure(ctx context.Context) {
 	if s.db.Restoring() {
 		return
@@ -107,9 +120,10 @@ func (s *Service) measure(ctx context.Context) {
 	disk := localDisk(s.stateDir)
 	report, err := s.db.MeasureHealth(ctx, disk)
 	if err != nil {
-		if errors.Is(ctx.Err(), context.Canceled) {
+		if errors.Is(ctx.Err(), context.Canceled) || s.db.Restoring() {
 			return
 		}
+		detail := measurementFailureDetail(err)
 		s.mu.RLock()
 		previous := s.report
 		s.mu.RUnlock()
@@ -128,10 +142,24 @@ func (s *Service) measure(ctx context.Context) {
 		report.Status = "unavailable"
 		report.Database.Available = false
 		report.Disk = disk
+		s.mu.Lock()
+		previousFailure := s.lastFailure
+		s.lastFailure = detail
+		s.report = report
+		s.mu.Unlock()
+		if detail != previousFailure {
+			slog.Warn("Database storage measurement failed", "error", detail)
+		}
+		return
 	}
 	s.mu.Lock()
+	recovered := s.lastFailure != ""
+	s.lastFailure = ""
 	s.report = report
 	s.mu.Unlock()
+	if recovered {
+		slog.Info("Database storage measurement recovered")
+	}
 }
 
 func localDisk(path string) model.HealthDisk {

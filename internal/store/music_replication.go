@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/music"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 type musicReplicationDelta struct {
@@ -51,9 +53,9 @@ func newMusicReplicationState(gen int64) *musicReplicationState {
 func (s *Store) ApplyMusicReplicationPacket(ctx context.Context, packet music.ReplicationPacket, sel music.ImportSelection) (int, error) {
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return 0, databaseError("begin music replication packet", err)
+		return 0, postgres.Wrap("begin music replication packet", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 
 	var currentSeq, gen int64
 	var needsExport bool
@@ -70,7 +72,7 @@ func (s *Store) ApplyMusicReplicationPacket(ctx context.Context, packet music.Re
 	repl := newMusicReplicationState(gen)
 	for _, ch := range packet.Changes {
 		if err = repl.applyChange(ctx, tx, ch); err != nil {
-			return 0, databaseError("apply music replication change", err)
+			return 0, postgres.Wrap("apply music replication change", err)
 		}
 	}
 
@@ -136,9 +138,9 @@ func (s *Store) ApplyMusicReplicationPacket(ctx context.Context, packet music.Re
  error=''
  WHERE singleton`, packet.ReplicationSequence, packet.SchemaSequence, ts, repl.delta.works, repl.delta.releases, repl.delta.artists, repl.delta.labels, repl.delta.covers)
 	if err != nil {
-		return 0, databaseError("advance music replication cursor", err)
+		return 0, postgres.Wrap("advance music replication cursor", err)
 	}
-	return len(rgList), databaseError("commit music replication packet", tx.Commit(ctx))
+	return len(rgList), postgres.Wrap("commit music replication packet", tx.Commit(ctx))
 }
 
 func (r *musicReplicationState) expandAffected(ctx context.Context, tx pgx.Tx) error {

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/andybalholm/cascadia"
+
+	"github.com/theo-bnts/aiosources/internal/diagnostics"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -40,7 +42,7 @@ func compileHTMLField(config model.HTMLField) (htmlField, error) {
 			return field, err
 		}
 	}
-	if config.Attribute != "" && (!safeField.MatchString(config.Attribute) || strings.ContainsAny(config.Attribute, ".")) {
+	if config.Attribute != "" && (!diagnostics.ValidField(config.Attribute) || strings.ContainsAny(config.Attribute, ".")) {
 		return field, errors.New("HTML attribute names must be safe names such as href, datetime or data-id")
 	}
 	if config.Pattern != "" {
@@ -132,7 +134,7 @@ func validateHTML(p model.Provider) error {
 			return errors.New("HTML mappings require 1–64 fields")
 		}
 		for name, config := range fields {
-			if !safeField.MatchString(name) {
+			if !diagnostics.ValidField(name) {
 				return errors.New("HTML field names must be safe identifiers")
 			}
 			if _, err := compileHTMLField(config); err != nil {
@@ -234,7 +236,7 @@ func validateHTML(p model.Provider) error {
 		parameter = p.Pagination.OffsetParam
 	}
 	for _, name := range []string{parameter, p.Pagination.SizeParam} {
-		if name != "" && (!safeField.MatchString(name) || sensitiveName(name) || p.Auth.Name != "" && strings.EqualFold(name, p.Auth.Name)) {
+		if name != "" && (!diagnostics.ValidField(name) || sensitiveName(name) || p.Auth.Name != "" && strings.EqualFold(name, p.Auth.Name)) {
 			return errors.New("HTML pagination parameter names must be safe non-credential names")
 		}
 	}

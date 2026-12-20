@@ -18,7 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
@@ -51,7 +51,7 @@ func (s *server) writeCatalogDownload(w http.ResponseWriter, r *http.Request, it
 	if actor.Role == "" {
 		actor = model.NetworkActor{Role: model.NetworkAudienceAdmin}
 	}
-	if errors.Is(err, aiosource.ErrPending) {
+	if errors.Is(err, debrid.ErrPending) {
 		if len(item.Files) > 1 {
 			item.ArchiveAvailable, item.ArchiveReason = s.archiveSupport(r.Context(), actor, item.Service, len(item.Files))
 		}
@@ -71,7 +71,7 @@ func (s *server) writeCatalogDownload(w http.ResponseWriter, r *http.Request, it
 		if !model.IsDebridService(item.Service) {
 			clear(item.ArchiveEntries)
 			item.ArchiveEntries = nil
-			respondError(w, aiosource.ErrInvalidResponse)
+			respondError(w, outbound.ErrInvalidResponse)
 			return
 		}
 		if s.downloadDeliveryMode(r.Context(), actor, item.Service) == "direct" {
@@ -113,7 +113,7 @@ func (s *server) writeCatalogDownload(w http.ResponseWriter, r *http.Request, it
 	}
 	if item.URL != "" {
 		if !validCatalogFileURL(item.URL) {
-			respondError(w, aiosource.ErrInvalidResponse)
+			respondError(w, outbound.ErrInvalidResponse)
 			return
 		}
 		expires, e := s.downloadTicketExpiry(r.Context())
@@ -400,7 +400,7 @@ func (s *server) deliverCatalogFile(w http.ResponseWriter, r *http.Request, tick
 func (s *server) openFileResponse(ctx context.Context, w http.ResponseWriter, r *http.Request, link string) *http.Response {
 	request, err := http.NewRequestWithContext(ctx, r.Method, link, nil)
 	if err != nil {
-		respondError(w, aiosource.ErrInvalidResponse)
+		respondError(w, outbound.ErrInvalidResponse)
 		return nil
 	}
 	request.Header.Set("Accept-Encoding", "identity")
@@ -417,7 +417,7 @@ func (s *server) openFileResponse(ctx context.Context, w http.ResponseWriter, r 
 			respondError(w, ctx.Err())
 			return nil
 		}
-		respondError(w, aiosource.ErrInvalidResponse)
+		respondError(w, outbound.ErrInvalidResponse)
 		return nil
 	}
 	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
@@ -431,7 +431,7 @@ func (s *server) openFileResponse(ctx context.Context, w http.ResponseWriter, r 
 			respondError(w, model.ErrNotFound)
 			return nil
 		}
-		respondError(w, aiosource.ErrInvalidResponse)
+		respondError(w, outbound.ErrInvalidResponse)
 		return nil
 	}
 	return response

@@ -14,24 +14,26 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/theo-bnts/aiosources/internal/diagnostics"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 type httpJSONConnector struct {
-	provider        model.Provider
-	client          *Client
-	localInstanceID string
-	localCategories map[int64]struct{}
-	preserveQuery   bool
-	incremental     bool
+	provider         model.Provider
+	client           *Client
+	localInstanceID  string
+	localCategories  map[int64]struct{}
+	preserveQuery    bool
+	incremental      bool
+	catalogRestarted bool
 }
 type jsonCursor struct {
 	Version int    `json:"version"`
-	Page    int    `json:"page"`
-	Offset  int    `json:"offset"`
+	Page    int64  `json:"page"`
+	Offset  int64  `json:"offset"`
 	Cursor  string `json:"cursor,omitempty"`
 	URL     string `json:"url,omitempty"`
-	Total   *int   `json:"total,omitempty"`
+	Total   *int64 `json:"total,omitempty"`
 	Done    bool   `json:"done,omitempty"`
 }
 
@@ -183,7 +185,7 @@ func validateHTTPJSON(p model.Provider) error {
 		parameter = pagination.CursorParam
 	}
 	for _, name := range []string{parameter, pagination.SizeParam} {
-		if name != "" && (!safeField.MatchString(name) || sensitiveName(name)) {
+		if name != "" && (!diagnostics.ValidField(name) || sensitiveName(name)) {
 			return errors.New("pagination parameter names must be safe non-credential names")
 		}
 		if name != "" && p.Auth.Name != "" && strings.EqualFold(name, p.Auth.Name) {
@@ -252,9 +254,9 @@ func (c *httpJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMessag
 		return c.fetchCatalog(ctx, checkpoint)
 	}
 	p := c.provider
-	state := jsonCursor{Version: 1, Page: p.Pagination.Start}
+	state := jsonCursor{Version: 1, Page: int64(p.Pagination.Start)}
 	if p.Pagination.Type == "offset" {
-		state.Offset = p.Pagination.Start
+		state.Offset = int64(p.Pagination.Start)
 	}
 	if p.Pagination.Type == "cursor" && p.Pagination.Start > 0 {
 		state.Cursor = strconv.Itoa(p.Pagination.Start)
@@ -279,7 +281,7 @@ func (c *httpJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMessag
 		return model.Page{}, err
 	}
 	response, err := c.client.Do(ctx, request)
-	page := model.Page{Body: response.Body, ContentType: response.Header.Get("Content-Type"), Next: checkpoint, Position: strconv.Itoa(state.Offset), Metadata: map[string]any{"pagination": p.Pagination.Type, "page": state.Page, "offset": state.Offset}}
+	page := model.Page{Body: response.Body, ContentType: response.Header.Get("Content-Type"), Next: checkpoint, Position: strconv.FormatInt(state.Offset, 10), Metadata: map[string]any{"pagination": p.Pagination.Type, "page": state.Page, "offset": state.Offset}}
 	if response.StatusCode != 0 {
 		page.Metadata["http_status"] = response.StatusCode
 	}
@@ -363,10 +365,10 @@ func (c *httpJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMessag
 		}
 		next.Total = &total
 	}
-	if len(items) > math.MaxInt-state.Offset {
+	if int64(len(items)) > math.MaxInt64-state.Offset {
 		return fail(errors.New("pagination offset overflow"), "pagination_overflow")
 	}
-	next.Offset = state.Offset + len(items)
+	next.Offset = state.Offset + int64(len(items))
 	if next.Total != nil {
 		page.Metadata["total"] = *next.Total
 		if next.Offset > *next.Total {
@@ -418,7 +420,7 @@ func (c *httpJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMessag
 						return fail(errors.New("next position must be a nonnegative integer"), "invalid_continuation")
 					}
 					if p.Pagination.Type == "page" {
-						if state.Page == math.MaxInt {
+						if state.Page == math.MaxInt64 {
 							return fail(fmt.Errorf("%w: pagination page overflow", model.ErrStalled), "pagination_overflow")
 						}
 						if position != state.Page+1 {
@@ -455,7 +457,7 @@ func (c *httpJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMessag
 	if !page.Done && !explicitNext {
 		next.URL = ""
 		if p.Pagination.Type == "page" {
-			if state.Page == math.MaxInt {
+			if state.Page == math.MaxInt64 {
 				return fail(errors.New("pagination page overflow"), "pagination_overflow")
 			}
 			next.Page = state.Page + 1
@@ -464,7 +466,7 @@ func (c *httpJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMessag
 	// A URL continuation still advances the logical page, which is checked
 	// against current_path on the following response.
 	if !page.Done && next.URL != "" && p.Pagination.Type == "page" {
-		if state.Page == math.MaxInt {
+		if state.Page == math.MaxInt64 {
 			return fail(errors.New("pagination page overflow"), "pagination_overflow")
 		}
 		next.Page = state.Page + 1
@@ -589,12 +591,12 @@ func rawRequiredPointer(raw json.RawMessage, pointer string) (any, error) {
 	}
 	return value, nil
 }
-func boundedCount(value any) (int, error) {
+func boundedCount(value any) (int64, error) {
 	n, err := integerValue(value)
-	if err != nil || n < 0 || n > int64(math.MaxInt) {
+	if err != nil || n < 0 {
 		return 0, errors.New("invalid nonnegative count")
 	}
-	return int(n), nil
+	return n, nil
 }
 func httpJSONTemplate() string {
 	return `{

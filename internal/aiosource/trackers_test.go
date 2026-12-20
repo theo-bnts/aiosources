@@ -177,7 +177,7 @@ func TestLegacyAnnounceMigrationIsAtomicAndRunsAtStartup(t *testing.T) {
 	if err := s.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	restarted, err := New(ctx, s.DB, s.Vault, s.sources)
+	restarted, err := newRunningService(ctx, s.DB, s.Vault, s.sources)
 	if err != nil {
 		t.Fatal(err)
 	}

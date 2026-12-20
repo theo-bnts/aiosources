@@ -30,7 +30,7 @@ func TestMatchingPolicyRechecksAutomaticResultsAndKeepsManualReviews(t *testing.
 		t.Fatal(err)
 	}
 	rows, _ := db.AIOMatchBatch(ctx, 10)
-	if _, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, _ AIOCandidateSearch) (model.AIOMatchResult, error) {
+	if _, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {
 		return model.AIOMatchResult{Record: r, Status: "matched", Reason: "test correspondence", Work: &w}, nil
 	}); err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestMatchingPolicyIsFencedWithPublicationAndBypassesStaleRuntimeSnapshots(t
 	}()
 	finished := make(chan error, 1)
 	go func() {
-		_, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, _ AIOCandidateSearch) (model.AIOMatchResult, error) {
+		_, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {
 			close(entered)
 			<-release
 			return model.AIOMatchResult{Record: r, Status: "unmatched", Reason: "test"}, nil
@@ -114,7 +114,7 @@ func TestMatchingPolicyIsFencedWithPublicationAndBypassesStaleRuntimeSnapshots(t
 		t.Fatal(err)
 	}
 	rows, _ = db.AIOMatchBatch(ctx, 10)
-	if _, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, _ AIOCandidateSearch) (model.AIOMatchResult, error) {
+	if _, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {
 		if r.MatchingPolicy.MinimumSimilarity != 100 {
 			t.Error("decision used an old policy")
 		}

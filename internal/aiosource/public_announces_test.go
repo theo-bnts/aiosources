@@ -16,7 +16,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/providers"
 	"github.com/theo-bnts/aiosources/internal/vault"
 )
@@ -191,7 +194,7 @@ func TestVisitorAnnouncesAreOptInScopedEncryptedAndNeverStored(t *testing.T) {
 	if _, err := restarted.OpenPublicInstallation(ctx, "https://public.example", configuration); err != nil {
 		t.Fatal("restart discarded stateless visitor configuration", err)
 	}
-	if _, err := s.OpenPublicInstallation(ctx, "https://other.example", configuration); !errors.Is(err, ErrAuth) {
+	if _, err := s.OpenPublicInstallation(ctx, "https://other.example", configuration); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatal("announcement link accepted on a different origin")
 	}
 	longAnnounce := "https://announce.example.invalid/announce?key=" + strings.Repeat("p", 2450)
@@ -202,7 +205,7 @@ func TestVisitorAnnouncesAreOptInScopedEncryptedAndNeverStored(t *testing.T) {
 	if decoded, err := s.OpenPublicInstallation(ctx, "https://public.example", longLink); err != nil || decoded.Announces["private-one"] != longAnnounce {
 		t.Fatal("valid larger encrypted link cannot be used", err)
 	}
-	if _, err := s.OpenPublicInstallation(ctx, "https://public.example", strings.Repeat("a", MaxPublicInstallationSize+1)); !errors.Is(err, ErrAuth) {
+	if _, err := s.OpenPublicInstallation(ctx, "https://public.example", strings.Repeat("a", MaxPublicInstallationSize+1)); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatal("oversized encrypted configuration was accepted")
 	}
 	assertNoVisitorData(t, ctx, conn, key, announce, "visitor-passkey", configuration)
@@ -321,7 +324,7 @@ func TestVisitorUncachedPlaybackUsesOnlyOwnAnnounceAndLivePermission(t *testing.
 					return s.PublicPlaybackSource(ctx, locator, service, "movie", "tt1234567", visitor)
 				})
 			}
-			if _, err := play(); !errors.Is(err, ErrPending) || adds.Load() != 1 || deletes.Load() != 0 {
+			if _, err := play(); !errors.Is(err, debrid.ErrPending) || adds.Load() != 1 || deletes.Load() != 0 {
 				t.Fatal("intentional visitor download was not started or was deleted", err)
 			}
 			visitor.Preferences.CachedOnly = false
@@ -428,7 +431,7 @@ func TestVisitorAnnounceSeasonPacksNeverInventCachedEpisodeAvailability(t *testi
 	if err != nil || len(streams) != 0 {
 		t.Fatal("own announce bypassed an explicit missing-episode file list", err)
 	}
-	if _, err := s.PublicPlayback(ctx, "alldebrid", "private-one", "pack", "series", "tt1234567:2:5", visitor); !errors.Is(err, ErrPending) {
+	if _, err := s.PublicPlayback(ctx, "alldebrid", "private-one", "pack", "series", "tt1234567:2:5", visitor); !errors.Is(err, debrid.ErrPending) {
 		t.Fatal("old playback link bypassed the current missing-episode file list", err)
 	}
 	streams, err = s.PublicStreams(ctx, "https://public.example", "encrypted", "series", "tt1234567:2:4", visitor)

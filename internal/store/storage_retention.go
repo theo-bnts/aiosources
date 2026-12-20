@@ -6,11 +6,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func (s *Store) StorageRetentionCached(ctx context.Context) (model.StorageRetentionSettings, error) {
-	value, err := s.retentionCache.get(ctx, time.Second, s.StorageRetention)
+	value, err := s.retentionCache.Get(ctx, time.Second, s.StorageRetention)
 	if err != nil {
 		return model.StorageRetentionSettings{}, err
 	}
@@ -27,7 +29,7 @@ func (s *Store) StorageRetention(ctx context.Context) (model.StorageRetentionSet
 	if err == nil && !result.Valid() {
 		return result, model.ErrInvalid
 	}
-	return result, databaseError("read retention overrides", err)
+	return result, postgres.Wrap("read retention overrides", err)
 }
 func (s *Store) UpdateStorageRetention(ctx context.Context, value model.StorageRetentionSettings) error {
 	if !value.Valid() {
@@ -39,12 +41,12 @@ func (s *Store) UpdateStorageRetention(ctx context.Context, value model.StorageR
 	}
 	result, err := s.pool.Exec(ctx, `UPDATE aiosources.storage_retention_settings SET days=$1,revision=revision+1,request_limit=$3,request_results=$4 WHERE singleton AND revision=$2`, encoded, value.Revision, value.RequestLimit, value.RequestResults)
 	if err != nil {
-		return databaseError("save retention overrides", err)
+		return postgres.Wrap("save retention overrides", err)
 	}
 	if result.RowsAffected() == 0 {
 		return model.ErrConflict
 	}
-	s.retentionCache.invalidate()
+	s.retentionCache.Invalidate()
 	return nil
 }
 func storageRetentionCutoffs(ctx context.Context, tx pgx.Tx) (map[string]time.Time, error) {

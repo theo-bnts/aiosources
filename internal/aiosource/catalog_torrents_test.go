@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 func TestDirectCatalogResultsShareFormatterWithoutPrivatePayloads(t *testing.T) {
@@ -28,19 +30,19 @@ func TestDirectCatalogResultsShareFormatterWithoutPrivatePayloads(t *testing.T) 
 
 func TestDirectTorrentFilesRequireExplicitChoiceAndDoNotChangeVideoSelection(t *testing.T) {
 	files := []model.AIOFile{{Path: "Example.epub", Size: 10}, {Path: "Example.pdf", Size: 20}, {Path: "Example.mkv", Size: 30}}
-	r := Resource{Type: "torrent"}
-	if _, ok := SelectFile(files, r); ok {
+	r := release.Resource{Type: "torrent"}
+	if _, ok := release.SelectFile(files, r); ok {
 		t.Fatal("direct search silently chose one of several files")
 	}
-	choice, ok := fileSelectionError(files, r).(*bookFileChoice)
+	choice, ok := debrid.FileSelectionError(files, r).(*debrid.FileChoice)
 	if !ok || len(choice.Files) != 3 {
 		t.Fatal("file choices missing")
 	}
 	r.File = "Example.pdf"
-	if file, ok := SelectFile(files, r); !ok || file.Path != r.File {
+	if file, ok := release.SelectFile(files, r); !ok || file.Path != r.File {
 		t.Fatal("explicit file lost")
 	}
-	if file, ok := SelectFile(files, Resource{Type: "movie"}); !ok || file.Path != "Example.mkv" {
+	if file, ok := release.SelectFile(files, release.Resource{Type: "movie"}); !ok || file.Path != "Example.mkv" {
 		t.Fatal("movie selection changed")
 	}
 }
@@ -58,7 +60,7 @@ func TestDirectPublicFilePredicateMatchesDownloadSelection(t *testing.T) {
 		if err := conn.QueryRow(ctx, `SELECT aiosources.catalog_has_download_file($1::jsonb)`, encoded).Scan(&allowed); err != nil {
 			t.Fatal(err)
 		}
-		if allowed != (len(resourceDownloadFiles(files, Resource{Type: "torrent"})) > 0) {
+		if allowed != (len(release.DownloadFiles(files, release.Resource{Type: "torrent"})) > 0) {
 			t.Fatalf("SQL visibility differs from download eligibility: %+v", files)
 		}
 	}

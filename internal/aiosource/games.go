@@ -13,7 +13,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/buildinfo"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 type igdbToken struct {
@@ -59,7 +62,7 @@ const igdbFields = "id,name,updated_at,first_release_date,parent_game,version_pa
 func decodeGame(d igdbGame) (model.AIOWork, error) {
 	w := model.AIOWork{Type: "game", IGDB: strconv.FormatInt(d.ID, 10), DisplayTitle: strings.TrimSpace(d.Name), Titles: []string{}, Years: []int{}, LocalizedTitles: map[string]string{}, LocalizedPosters: map[string]string{}}
 	if d.ID <= 0 || d.ID > 1<<53-1 || w.DisplayTitle == "" || len(w.DisplayTitle) > 1000 || d.Updated <= 0 {
-		return w, ErrInvalidResponse
+		return w, outbound.ErrInvalidResponse
 	}
 	w.Game = model.GameInformation{Platforms: d.Platforms, Kind: d.Kind.Type, Edition: d.VersionTitle}
 	if d.VersionParent > 0 {
@@ -69,7 +72,7 @@ func decodeGame(d igdbGame) (model.AIOWork, error) {
 	}
 	for _, p := range w.Game.Platforms {
 		if p.ID <= 0 || p.Name == "" || len(p.Name) > 200 || len(p.Slug) > 160 {
-			return w, ErrInvalidResponse
+			return w, outbound.ErrInvalidResponse
 		}
 	}
 	slices.SortFunc(w.Game.Platforms, func(a, b model.GamePlatform) int {
@@ -92,7 +95,7 @@ func decodeGame(d igdbGame) (model.AIOWork, error) {
 		}
 	}
 	add(w.DisplayTitle)
-	if d.VersionTitle != "" && !strings.Contains(Normalize(w.DisplayTitle), Normalize(d.VersionTitle)) {
+	if d.VersionTitle != "" && !strings.Contains(release.Normalize(w.DisplayTitle), release.Normalize(d.VersionTitle)) {
 		add(w.DisplayTitle + " " + d.VersionTitle)
 	}
 	for _, alias := range d.Aliases {
@@ -104,7 +107,7 @@ func decodeGame(d igdbGame) (model.AIOWork, error) {
 		// unambiguous language regions may override a browser's title/cover.
 		lang := igdbRegionLanguages[strings.ToLower(local.Region.Identifier)]
 		if lang != "" {
-			if Normalize(local.Name) != "" {
+			if release.Normalize(local.Name) != "" {
 				w.LocalizedTitles[lang] = local.Name
 			}
 			if model.CoverURL("game", local.Cover.Image, 0) != "" {
@@ -142,7 +145,8 @@ func (s *Service) igdbClientID(ctx context.Context, c model.AIOConfig) (string, 
 	return value, nil
 }
 
-func (s *Service) GameState() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.gamesRunning }
+func (s *Service) GameState() bool { return s.jobRunning(jobGames) }
+
 func (s *Service) StartGames(ctx context.Context, trigger string) error {
 	if trigger != "manual" && trigger != "automatic" {
 		return model.ErrInvalid
@@ -163,37 +167,10 @@ func (s *Service) StartGames(ctx context.Context, trigger string) error {
 		return model.ErrInvalid
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return model.ErrConflict
-	}
-	if s.gamesRunning || s.maintenanceActiveLocked() {
-		return model.ErrBusy
-	}
-	ctx, cancel := context.WithCancel(s.ctx)
-	done := make(chan struct{})
-	s.gamesRunning, s.gamesCancel, s.gamesDone = true, cancel, done
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		defer cancel()
-		_ = s.SyncGames(ctx, trigger)
-		s.mu.Lock()
-		s.gamesRunning, s.gamesCancel, s.gamesDone = false, nil, nil
-		close(done)
-		s.mu.Unlock()
-		s.wakeAutomation()
-	}()
-	return nil
+	return s.startJob(jobGames, func(ctx context.Context) error { return s.SyncGames(ctx, trigger) })
 }
-func (s *Service) StopGames() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.gamesCancel != nil {
-		s.gamesCancel()
-	}
-}
+
+func (s *Service) StopGames() { s.stopJob(jobGames) }
 
 func NextGameUpdate(state model.GameStatus, minutes int, now time.Time) time.Time {
 	next := now
@@ -272,7 +249,7 @@ func (s *Service) SyncGames(ctx context.Context, trigger string) (syncErr error)
 			return err
 		}
 		if count.Count < 0 || state.Works > 100 && count.Count < state.Works*95/100 {
-			return ErrInvalidResponse
+			return outbound.ErrInvalidResponse
 		}
 		if err = s.DB.SetGameTotal(ctx, count.Count); err != nil {
 			return err
@@ -300,7 +277,7 @@ func (s *Service) SyncGames(ctx context.Context, trigger string) (syncErr error)
 			return err
 		}
 		if page == nil || len(page) > 500 {
-			return ErrInvalidResponse
+			return outbound.ErrInvalidResponse
 		}
 		if len(page) == 0 {
 			if state.Phase != "changes" && state.Total > 0 && state.Processed < state.Total*95/100 {
@@ -318,7 +295,7 @@ func (s *Service) SyncGames(ctx context.Context, trigger string) (syncErr error)
 		after := state.After
 		for i, d := range page {
 			if d.ID <= after {
-				return ErrInvalidResponse
+				return outbound.ErrInvalidResponse
 			}
 			after = d.ID
 			works[i], err = decodeGame(d)
@@ -371,10 +348,10 @@ func (s *Service) igdbAccessToken(ctx context.Context, c model.AIOConfig, h *ope
 	body := url.Values{"client_id": {clientID}, "client_secret": {key}, "grant_type": {"client_credentials"}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.IGDBTokenURL, strings.NewReader(body.Encode()))
 	if err != nil {
-		return "", "", ErrInvalidResponse
+		return "", "", outbound.ErrInvalidResponse
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("User-Agent", "AIOSources/"+Version)
+	req.Header.Set("User-Agent", "AIOSources/"+buildinfo.Release)
 	client, err := s.prepareOutgoingClient(ctx, s.GameHTTP, "metadata_seconds", false)
 	if err != nil {
 		return "", "", err
@@ -414,7 +391,7 @@ func (s *Service) igdbAccessToken(ctx context.Context, c model.AIOConfig, h *ope
 		return "", "", ctx.Err()
 	}
 	if err != nil || len(data) > 65536 || json.Unmarshal(data, &token) != nil || token.Token == "" || len(token.Token) > 4096 || token.Expires <= 60 || !strings.EqualFold(token.Type, "bearer") {
-		return "", "", ErrInvalidResponse
+		return "", "", outbound.ErrInvalidResponse
 	}
 	s.gameToken = igdbToken{value: token.Token, client: clientFP, credential: secretFP, expires: time.Now().Add(time.Duration(min(token.Expires, 86400)) * time.Second)}
 	return token.Token, clientID, nil
@@ -441,13 +418,13 @@ func (s *Service) igdbPOST(ctx context.Context, c model.AIOConfig, h *operationH
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.IGDBBase+"/"+path, strings.NewReader(query))
 		if err != nil {
-			return ErrInvalidResponse
+			return outbound.ErrInvalidResponse
 		}
 		req.Header.Set("Client-ID", clientID)
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("Content-Type", "text/plain")
-		req.Header.Set("User-Agent", "AIOSources/"+Version)
+		req.Header.Set("User-Agent", "AIOSources/"+buildinfo.Release)
 		started := time.Now()
 		res, err := client.Do(req)
 		status := 0
@@ -479,7 +456,7 @@ func (s *Service) igdbPOST(ctx context.Context, c model.AIOConfig, h *operationH
 				_ = s.DB.GameUpdateFailure(ctx, "IGDB is temporarily unavailable or rate limited. Saved progress is preserved.", time.Now().Add(max(wait, 5*time.Minute)))
 				return &igdbError{message: "IGDB is temporarily unavailable or rate limited. Saved progress is preserved."}
 			}
-			if err := sleepContext(ctx, wait); err != nil {
+			if err := outbound.Wait(ctx, wait); err != nil {
 				return err
 			}
 			continue
@@ -494,9 +471,9 @@ func (s *Service) igdbPOST(ctx context.Context, c model.AIOConfig, h *operationH
 			return ctx.Err()
 		}
 		if err != nil || len(data) > 8<<20 || json.Unmarshal(data, out) != nil {
-			return ErrInvalidResponse
+			return outbound.ErrInvalidResponse
 		}
 		return nil
 	}
-	return ErrInvalidResponse
+	return outbound.ErrInvalidResponse
 }

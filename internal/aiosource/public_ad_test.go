@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 func TestPublicADOwnershipFailuresAndCancellationNeverBorrowAdministratorKey(t *testing.T) {
@@ -126,7 +128,7 @@ func TestPublicADCacheIsReusedAcrossVisitorsAdministratorsAndLimitedRequests(t *
 		t.Fatal(err)
 	}
 	defer clear(plan.keys)
-	states, err := s.limitedAvailability(ctx, c, "example", []string{hash}, plan, 1, Resource{Type: "movie"}, nil)
+	states, err := s.limitedAvailability(ctx, c, "example", []string{hash}, plan, 1, release.Resource{Type: "movie"}, nil)
 	if err != nil || !states["alldebrid"][hash].Cached || calls.Load() != 4 {
 		t.Fatal("limited visitor check did not use its own key without an admin key", err, calls.Load())
 	}

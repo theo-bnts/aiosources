@@ -2,7 +2,10 @@ import { PencilSimpleIcon, XIcon } from '@phosphor-icons/react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useBlocker } from 'react-router-dom'
 import { useSessionExpired } from '@/lib/session-events'
-import { changesSettingsEditor, isSettingsEditorEntity } from '@/lib/settings-editor'
+import {
+  changesSettingsEditor,
+  isSettingsEditorEntity,
+} from '@/features/settings/lib/settings-editor'
 import { GuardContext, type UnsavedEntry } from '@/lib/unsaved-changes'
 import {
   AlertDialog,

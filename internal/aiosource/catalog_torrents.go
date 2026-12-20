@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -67,7 +68,7 @@ func (s *Service) CatalogTorrents(ctx context.Context, opts model.ListOptions, f
 				empty, _, _ = newCatalogReleaseList(opts)
 				return empty, nil
 			}
-			return s.catalogReleasePage(ctx, 0, Resource{Type: "torrent", Kind: "torrent", ID: Normalize(opts.Query)}, candidates, opts, visitor, sourceNames, true, config, filters)
+			return s.catalogReleasePage(ctx, 0, release.Resource{Type: "torrent", Kind: "torrent", ID: release.Normalize(opts.Query)}, candidates, opts, visitor, sourceNames, true, config, filters)
 		}
 		seederAcc, accErr := s.resolveSeederAccess(ctx, config, visitor, nil)
 		if accErr != nil {
@@ -85,22 +86,22 @@ func (s *Service) CatalogTorrents(ctx context.Context, opts model.ListOptions, f
 	pageOpts := opts
 	pageOpts.Limit = page.Limit
 	pageOpts.Offset = 0
-	result, err := s.catalogReleasePage(ctx, 0, Resource{Type: "torrent", Kind: "torrent", ID: Normalize(opts.Query)}, page.Items, pageOpts, visitor, sourceNames, false, config, filters)
+	result, err := s.catalogReleasePage(ctx, 0, release.Resource{Type: "torrent", Kind: "torrent", ID: release.Normalize(opts.Query)}, page.Items, pageOpts, visitor, sourceNames, false, config, filters)
 	result.Limit, result.Offset, result.Total = page.Limit, page.Offset, page.Total
 	return result, err
 }
 
-func (s *Service) catalogDownloadContext(ctx context.Context, workID int64, input model.CatalogDownloadInput) (model.CatalogTitle, Resource, string, []store.CatalogRecord, error) {
+func (s *Service) catalogDownloadContext(ctx context.Context, workID int64, input model.CatalogDownloadInput) (model.CatalogTitle, release.Resource, string, []store.CatalogRecord, error) {
 	if workID == 0 {
 		if input.Season != nil || input.Episode != nil || len(input.File) > 4096 || (input.AllFiles && input.File != "") {
-			return model.CatalogTitle{}, Resource{}, "", nil, model.ErrInvalid
+			return model.CatalogTitle{}, release.Resource{}, "", nil, model.ErrInvalid
 		}
 		row, err := s.DB.CatalogTorrent(ctx, input.OccurrenceID)
-		return model.CatalogTitle{Type: "torrent"}, Resource{Type: "torrent", Kind: "torrent", ID: input.OccurrenceID, File: input.File, AllFiles: input.AllFiles}, input.OccurrenceID, []store.CatalogRecord{row}, err
+		return model.CatalogTitle{Type: "torrent"}, release.Resource{Type: "torrent", Kind: "torrent", ID: input.OccurrenceID, File: input.File, AllFiles: input.AllFiles}, input.OccurrenceID, []store.CatalogRecord{row}, err
 	}
 	title, err := s.DB.CatalogTitle(ctx, workID)
 	if err != nil {
-		return title, Resource{}, "", nil, err
+		return title, release.Resource{}, "", nil, err
 	}
 	r, id, err := catalogResource(title, input.CatalogSelection)
 	if err != nil {
@@ -110,6 +111,6 @@ func (s *Service) catalogDownloadContext(ctx context.Context, workID int64, inpu
 	return title, r, id, rows, err
 }
 
-func directCatalogResource(r Resource) bool {
+func directCatalogResource(r release.Resource) bool {
 	return r.Type == "torrent" && r.Kind == "torrent" && strings.TrimSpace(r.ID) != ""
 }

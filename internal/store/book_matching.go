@@ -6,8 +6,10 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/books"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func matchedBookKind(record model.AIORecord, work *model.AIOWork) string {
@@ -81,7 +83,7 @@ func discoverBookCandidates(ctx context.Context, tx pgx.Tx, f model.AIOCandidate
 	titles, parts, words := bookCandidateTitles(f)
 	rows, err := tx.Query(ctx, bookCandidateEvidenceSQL, f.Title, f.ISBN, f.OpenLibrary, f.ExactOnly, titles, parts, words)
 	if err != nil {
-		return nil, false, databaseError("find book candidate evidence", err)
+		return nil, false, postgres.Wrap("find book candidate evidence", err)
 	}
 	ids := []int64{}
 	for rows.Next() {
@@ -91,7 +93,7 @@ func discoverBookCandidates(ctx context.Context, tx pgx.Tx, f model.AIOCandidate
 		var authors []string
 		if err = rows.Scan(&id, &title, &reference, &part, &authors); err != nil {
 			rows.Close()
-			return nil, false, databaseError("read book candidate evidence", err)
+			return nil, false, postgres.Wrap("read book candidate evidence", err)
 		}
 		if slices.Contains(ids, id) {
 			continue
@@ -125,7 +127,7 @@ func discoverBookCandidates(ctx context.Context, tx pgx.Tx, f model.AIOCandidate
 		}
 	}
 	rows.Close()
-	return ids, len(ids) > aioCandidateLimit, databaseError("find book candidate evidence", rows.Err())
+	return ids, len(ids) > aioCandidateLimit, postgres.Wrap("find book candidate evidence", rows.Err())
 }
 
 func searchBookCandidates(ctx context.Context, tx pgx.Tx, f model.AIOCandidateFilter) ([]model.AIOWork, bool, error) {
@@ -135,7 +137,7 @@ func searchBookCandidates(ctx context.Context, tx pgx.Tx, f model.AIOCandidateFi
 	}
 	rows, err := tx.Query(ctx, `SELECT `+aioWorkColumns+` FROM aiosources.aio_works w WHERE w.id=ANY($1::bigint[]) ORDER BY w.id`, ids)
 	if err != nil {
-		return nil, false, databaseError("find book candidates", err)
+		return nil, false, postgres.Wrap("find book candidates", err)
 	}
 	out := []model.AIOWork{}
 	for rows.Next() {
@@ -148,7 +150,7 @@ func searchBookCandidates(ctx context.Context, tx pgx.Tx, f model.AIOCandidateFi
 	}
 	rows.Close()
 	if rows.Err() != nil {
-		return nil, false, databaseError("find book candidates", rows.Err())
+		return nil, false, postgres.Wrap("find book candidates", rows.Err())
 	}
 	titles, parts, _ := bookCandidateTitles(f)
 	titles = append(titles, parts...)
@@ -176,7 +178,7 @@ CROSS JOIN LATERAL (
  FROM editions e ORDER BY (e.normalized=ANY($2::text[])) DESC,e.id LIMIT 101
 ) ed`, olIDs, titles, f.Title, f.Year)
 		if err != nil {
-			return nil, false, databaseError("find book edition evidence", err)
+			return nil, false, postgres.Wrap("find book edition evidence", err)
 		}
 		for aliases.Next() {
 			var idx int

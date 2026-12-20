@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 var searchTimestamp = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$`)
@@ -155,7 +156,7 @@ func torrentSearchOptions(options model.ListOptions) (model.ListOptions, error) 
 	normalized := filters.ListOptions()
 	normalized.Limit = options.Limit
 	normalized.Offset = options.Offset
-	return pageOptions(normalized), nil
+	return postgres.PageOptions(normalized), nil
 }
 
 // Each fragment is server-defined. Only values become positional parameters;
@@ -238,5 +239,5 @@ func countSimpleTorrents(ctx context.Context, reader rowQuerier, providers []str
 	} else {
 		err = reader.QueryRow(ctx, `SELECT COALESCE(sum(imported),0)::bigint FROM aiosources.source_torrent_counts WHERE provider_id=ANY($1::text[])`, providers).Scan(&total)
 	}
-	return total, databaseError("count torrents", err)
+	return total, postgres.Wrap("count torrents", err)
 }

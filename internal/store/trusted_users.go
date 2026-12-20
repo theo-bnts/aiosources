@@ -10,7 +10,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/auditlog"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 const trustedUserColumns = "id,email,enabled,permissions,revision,generation,created_at,updated_at"
@@ -51,24 +54,24 @@ func (s *Store) AllowTrustedAccountAttempt(ctx context.Context, accountHash stri
 	}
 	var attempts int
 	err = s.pool.QueryRow(ctx, recordSecurityAttemptSQL, "trusted-account-"+accountHash).Scan(&attempts)
-	return attempts <= limit, databaseError("limit trusted account authentication", err)
+	return attempts <= limit, postgres.Wrap("limit trusted account authentication", err)
 }
 
 func (s *Store) TrustedUsers(ctx context.Context) ([]model.TrustedUser, error) {
 	rows, err := s.pool.Query(ctx, "SELECT "+trustedUserColumns+" FROM aiosources.trusted_users ORDER BY email,id")
 	if err != nil {
-		return nil, databaseError("list trusted users", err)
+		return nil, postgres.Wrap("list trusted users", err)
 	}
 	defer rows.Close()
 	items := []model.TrustedUser{}
 	for rows.Next() {
 		value, err := scanTrustedUser(rows)
 		if err != nil {
-			return nil, databaseError("list trusted users", err)
+			return nil, postgres.Wrap("list trusted users", err)
 		}
 		items = append(items, value)
 	}
-	return items, databaseError("list trusted users", rows.Err())
+	return items, postgres.Wrap("list trusted users", rows.Err())
 }
 
 func (s *Store) TrustedUser(ctx context.Context, grant model.TrustedGrant) (model.TrustedUser, error) {
@@ -76,7 +79,7 @@ func (s *Store) TrustedUser(ctx context.Context, grant model.TrustedGrant) (mode
 	if errors.Is(err, pgx.ErrNoRows) {
 		return value, ErrAuthentication
 	}
-	return value, databaseError("authorize trusted user", err)
+	return value, postgres.Wrap("authorize trusted user", err)
 }
 
 func (s *Store) TrustedLogin(ctx context.Context, email string) (model.TrustedUser, string, error) {
@@ -85,7 +88,7 @@ func (s *Store) TrustedLogin(ctx context.Context, email string) (model.TrustedUs
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.TrustedUser{}, "", ErrAuthentication
 	}
-	return value, passwordHash, databaseError("read trusted login", err)
+	return value, passwordHash, postgres.Wrap("read trusted login", err)
 }
 
 func (s *Store) SaveTrustedUser(ctx context.Context, value model.TrustedUser, passwordHash string) (model.TrustedUser, error) {
@@ -102,14 +105,14 @@ func (s *Store) SaveTrustedUser(ctx context.Context, value model.TrustedUser, pa
 		if err == nil {
 			needsCatalogLock = (curEnabled && curCatalog) || (value.Enabled && value.CatalogEnabled)
 		} else if !errors.Is(err, pgx.ErrNoRows) {
-			return model.TrustedUser{}, databaseError("read trusted user catalog policy", err)
+			return model.TrustedUser{}, postgres.Wrap("read trusted user catalog policy", err)
 		}
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return model.TrustedUser{}, databaseError("begin trusted user update", err)
+		return model.TrustedUser{}, postgres.Wrap("begin trusted user update", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if needsCatalogLock {
 		if err = lockCatalogPolicy(ctx, tx, "lock trusted catalog policy"); err != nil {
 			return model.TrustedUser{}, err
@@ -119,7 +122,7 @@ func (s *Store) SaveTrustedUser(ctx context.Context, value model.TrustedUser, pa
 		if value.Revision != 0 || passwordHash == "" {
 			return model.TrustedUser{}, model.ErrInvalid
 		}
-		value.ID, err = newRunID()
+		value.ID, err = postgres.NewID()
 		if err != nil {
 			return model.TrustedUser{}, err
 		}
@@ -137,29 +140,29 @@ func (s *Store) SaveTrustedUser(ctx context.Context, value model.TrustedUser, pa
 		return model.TrustedUser{}, model.ErrConflict
 	}
 	if err != nil {
-		return model.TrustedUser{}, databaseError("save trusted user", err)
+		return model.TrustedUser{}, postgres.Wrap("save trusted user", err)
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.trusted_sessions WHERE user_id=$1`, value.ID); err != nil {
-		return model.TrustedUser{}, databaseError("revoke trusted user sessions", err)
+		return model.TrustedUser{}, postgres.Wrap("revoke trusted user sessions", err)
 	}
-	if err = recordAccessActivityTx(ctx, tx, "security.trusted_user_changed", value.ID); err != nil {
+	if err = auditlog.RecordAccessTx(ctx, tx, "security.trusted_user_changed", value.ID); err != nil {
 		return model.TrustedUser{}, err
 	}
-	return value, databaseError("commit trusted user", tx.Commit(ctx))
+	return value, postgres.Wrap("commit trusted user", tx.Commit(ctx))
 }
 
 func (s *Store) DeleteTrustedUser(ctx context.Context, id string, revision int64) error {
 	var curEnabled, curCatalog bool
 	err := s.pool.QueryRow(ctx, `SELECT enabled, COALESCE((permissions->>'catalog_enabled')::boolean, false) FROM aiosources.trusted_users WHERE id=$1`, id).Scan(&curEnabled, &curCatalog)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return databaseError("read trusted user catalog policy", err)
+		return postgres.Wrap("read trusted user catalog policy", err)
 	}
 	needsCatalogLock := curEnabled && curCatalog
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return databaseError("begin trusted user deletion", err)
+		return postgres.Wrap("begin trusted user deletion", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if needsCatalogLock {
 		if err = lockCatalogPolicy(ctx, tx, "lock trusted catalog policy"); err != nil {
 			return err
@@ -172,28 +175,27 @@ func (s *Store) DeleteTrustedUser(ctx context.Context, id string, revision int64
 		tag, err = tx.Exec(ctx, `DELETE FROM aiosources.trusted_users WHERE id=$1 AND revision=$2 AND NOT (enabled AND COALESCE((permissions->>'catalog_enabled')::boolean,false))`, id, revision)
 	}
 	if err != nil {
-		return databaseError("delete trusted user", err)
+		return postgres.Wrap("delete trusted user", err)
 	}
 	if tag.RowsAffected() != 1 {
 		return model.ErrConflict
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.release_alerts WHERE owner_type='trusted' AND owner_id=$1`, id); err != nil {
-		return databaseError("delete trusted user alerts", err)
+		return postgres.Wrap("delete trusted user alerts", err)
 	}
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.network_settings SET user_routing=user_routing-$1,revision=revision+1 WHERE singleton AND user_routing ? $1`, id); err != nil {
-		return databaseError("prune trusted user network routing", err)
+		return postgres.Wrap("prune trusted user network routing", err)
 	}
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.virustotal_settings SET user_overrides=user_overrides-$1,revision=revision+1 WHERE singleton AND user_overrides ? $1`, id); err != nil {
-		return databaseError("prune trusted user VirusTotal override", err)
+		return postgres.Wrap("prune trusted user VirusTotal override", err)
 	}
-	if err = recordAccessActivityTx(ctx, tx, "security.trusted_user_deleted", id); err != nil {
+	if err = auditlog.RecordAccessTx(ctx, tx, "security.trusted_user_deleted", id); err != nil {
 		return err
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return databaseError("commit trusted user deletion", err)
+		return postgres.Wrap("commit trusted user deletion", err)
 	}
-	s.networkCache.invalidate()
-	s.virustotalCache.invalidate()
+	s.Connections.Invalidate()
 	return nil
 }
 
@@ -208,19 +210,19 @@ func (s *Store) CreateTrustedSession(ctx context.Context, grant model.TrustedGra
 	if len(tokenHash) != 32 || lifetime <= 0 || lifetime > 365*24*time.Hour || !replaced.valid() {
 		return "", time.Time{}, model.ErrInvalid
 	}
-	id, err := newRunID()
+	id, err := postgres.NewID()
 	if err != nil {
 		return "", time.Time{}, err
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return "", time.Time{}, databaseError("begin trusted session", err)
+		return "", time.Time{}, postgres.Wrap("begin trusted session", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	// Keep the administrator → account → session lock order when switching roles.
 	if len(replaced.Administrator) == 32 {
 		if _, err = tx.Exec(ctx, `SELECT singleton FROM aiosources.admin_security WHERE singleton FOR UPDATE`); err != nil {
-			return "", time.Time{}, databaseError("lock replaced administrator session", err)
+			return "", time.Time{}, postgres.Wrap("lock replaced administrator session", err)
 		}
 	}
 	// Serialize sign-ins for this account, including same-browser replacement,
@@ -231,24 +233,24 @@ func (s *Store) CreateTrustedSession(ctx context.Context, grant model.TrustedGra
 		return "", time.Time{}, ErrAuthentication
 	}
 	if err != nil {
-		return "", time.Time{}, databaseError("lock trusted account session", err)
+		return "", time.Time{}, postgres.Wrap("lock trusted account session", err)
 	}
 	// Keep global expiry cleanup bounded and skip rows another login or account
 	// update holds. Inactive accounts must not retain obsolete sessions forever.
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.trusted_sessions WHERE token_hash IN (
  SELECT token_hash FROM aiosources.trusted_sessions WHERE expires_at<=now()
  ORDER BY expires_at,id LIMIT 1000 FOR UPDATE SKIP LOCKED)`); err != nil {
-		return "", time.Time{}, databaseError("expire trusted sessions", err)
+		return "", time.Time{}, postgres.Wrap("expire trusted sessions", err)
 	}
 	if err = replaceSessionsTx(ctx, tx, replaced); err != nil {
 		return "", time.Time{}, err
 	}
 	var count, limit int
 	if err = tx.QueryRow(ctx, `SELECT count(*) FROM aiosources.trusted_sessions WHERE user_id=$1 AND expires_at>now()`, grant.UserID).Scan(&count); err != nil {
-		return "", time.Time{}, databaseError("count trusted sessions", err)
+		return "", time.Time{}, postgres.Wrap("count trusted sessions", err)
 	}
 	if err = tx.QueryRow(ctx, `SELECT (values->>'session_limit')::int FROM aiosources.runtime_settings WHERE section='trusted_security'`).Scan(&limit); err != nil {
-		return "", time.Time{}, databaseError("read trusted session limit", err)
+		return "", time.Time{}, postgres.Wrap("read trusted session limit", err)
 	}
 	if count >= limit {
 		return "", time.Time{}, ErrSecurityLimit
@@ -256,9 +258,9 @@ func (s *Store) CreateTrustedSession(ctx context.Context, grant model.TrustedGra
 	expires := time.Now().Add(lifetime)
 	_, err = tx.Exec(ctx, `INSERT INTO aiosources.trusted_sessions(id,token_hash,user_id,generation,expires_at) VALUES($1,$2,$3,$4,$5)`, id, tokenHash, grant.UserID, grant.Generation, expires)
 	if err != nil {
-		return "", time.Time{}, databaseError("create trusted session", err)
+		return "", time.Time{}, postgres.Wrap("create trusted session", err)
 	}
-	return id, expires, databaseError("commit trusted session", tx.Commit(ctx))
+	return id, expires, postgres.Wrap("commit trusted session", tx.Commit(ctx))
 }
 
 func (s *Store) TrustedSession(ctx context.Context, tokenHash []byte) (model.TrustedUser, string, time.Time, error) {
@@ -271,10 +273,10 @@ func (s *Store) TrustedSession(ctx context.Context, tokenHash []byte) (model.Tru
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.TrustedUser{}, "", expires, ErrAuthentication
 	}
-	return user, id, expires, databaseError("read trusted session", err)
+	return user, id, expires, postgres.Wrap("read trusted session", err)
 }
 
 func (s *Store) RevokeTrustedSession(ctx context.Context, id string) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM aiosources.trusted_sessions WHERE id=$1`, id)
-	return databaseError("revoke trusted session", err)
+	return postgres.Wrap("revoke trusted session", err)
 }

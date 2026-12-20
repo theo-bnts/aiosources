@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func setStorageMode(t *testing.T, ctx context.Context, db *Store, mode model.StorageMode) {
@@ -388,7 +389,7 @@ func TestSharingPolicyEditsCannotDeadlockAConcurrentSourceReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(publication)
+	defer postgres.Rollback(publication)
 	if _, err := publication.Exec(ctx, `SELECT pg_advisory_xact_lock(1768843109,3)`); err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +437,7 @@ func TestSourceResetAndAnAdmittedCatalogExportCompleteWithoutALockCycle(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(metadata)
+	defer postgres.Rollback(metadata)
 	if _, err := metadata.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
 		t.Fatal(err)
 	}
@@ -476,7 +477,7 @@ func TestSourceResetWaitsForHistoryCleanupBeforeTakingPublication(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(retention)
+	defer postgres.Rollback(retention)
 	// Model the cleanup's early table locks before it later takes publication.
 	if _, err := retention.Exec(ctx, `SELECT pg_advisory_xact_lock(1768843109,4);
  LOCK TABLE aiosources.raw_records IN ROW EXCLUSIVE MODE`); err != nil {

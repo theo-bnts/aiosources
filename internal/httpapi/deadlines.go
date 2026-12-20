@@ -33,6 +33,19 @@ func withDeliveryDeadline(parent context.Context, controller *http.ResponseContr
 	return ctx, cancel, nil
 }
 
+var statisticsDeliveryTimeout = 45 * time.Second
+
+// Keep heavy statistics reads inside proxy and server write timeouts so slow
+// cold scans return a clean 503 while allowing the shared scan to finish.
+func withStatisticsDeadline(w http.ResponseWriter, r *http.Request) (context.Context, context.CancelFunc, bool) {
+	ctx, cancel, err := withDeliveryDeadline(r.Context(), http.NewResponseController(w), time.Now().Add(statisticsDeliveryTimeout))
+	if err != nil {
+		respondError(w, err)
+		return nil, nil, false
+	}
+	return ctx, cancel, true
+}
+
 // Bound each write, including its flush. An idle HTTP/2 stream can be reset
 // if the previous write deadline expires while waiting for the next update.
 func writeStreamChunk(w http.ResponseWriter, payload []byte, timeout time.Duration) error {

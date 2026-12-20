@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func DefaultAIOConfig() model.AIOConfig {
@@ -45,7 +47,7 @@ func DefaultAIOConfig() model.AIOConfig {
 	}
 }
 func (s *Store) AIOConfigCached(ctx context.Context) (model.AIOConfig, error) {
-	value, err := s.aioConfigCache.get(ctx, time.Second, s.AIOConfig)
+	value, err := s.aioConfigCache.Get(ctx, time.Second, s.AIOConfig)
 	if err != nil {
 		return model.AIOConfig{}, err
 	}
@@ -70,7 +72,7 @@ func readAIOConfig(ctx context.Context, reader rowQuerier) (model.AIOConfig, err
 		return c, nil
 	}
 	if err != nil {
-		return c, databaseError("read application setting", err)
+		return c, postgres.Wrap("read application setting", err)
 	}
 	if err = json.Unmarshal([]byte(v), &c); err != nil {
 		return c, errors.New("invalid AIOSources configuration")
@@ -110,11 +112,11 @@ func (s *Store) SetAIOConfigAndSecrets(ctx context.Context, c model.AIOConfig, e
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return databaseError("begin AIOSources configuration", err)
+		return postgres.Wrap("begin AIOSources configuration", err)
 	}
-	defer rollback(tx)
-	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", providerLockKey("aiosource.config.v2")); err != nil {
-		return databaseError("lock AIOSources configuration", err)
+	defer postgres.Rollback(tx)
+	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", postgres.ProviderLockKey("aiosource.config.v2")); err != nil {
+		return postgres.Wrap("lock AIOSources configuration", err)
 	}
 	old, err := readAIOConfig(ctx, tx)
 	if err != nil {
@@ -140,18 +142,18 @@ func (s *Store) SetAIOConfigAndSecrets(ctx context.Context, c model.AIOConfig, e
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO aiosources.secrets(name,ciphertext) VALUES($1,$2) ON CONFLICT DO NOTHING`, name, ciphertext)
 		if err != nil {
-			return databaseError("create migrated announce secret", err)
+			return postgres.Wrap("create migrated announce secret", err)
 		}
 		if tag.RowsAffected() != 1 {
 			return model.ErrConflict
 		}
 	}
-	if err = lockSecretReferences(ctx, tx, refs, nil, "lock configured secret"); err != nil {
+	if err = postgres.LockSecretReferences(ctx, tx, refs, nil, "lock configured secret"); err != nil {
 		return err
 	}
 	tag, err := tx.Exec(ctx, `INSERT INTO aiosources.settings(key,value) SELECT 'aiosource.config.v2',$1 WHERE $2::bigint=1 OR EXISTS(SELECT 1 FROM aiosources.settings WHERE key='aiosource.config.v2') ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value WHERE (aiosources.settings.value::jsonb->>'revision')::bigint=$2`, string(b), expected)
 	if err != nil {
-		return databaseError("save AIOSources configuration", err)
+		return postgres.Wrap("save AIOSources configuration", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return model.ErrConflict
@@ -172,9 +174,9 @@ func (s *Store) SetAIOConfigAndSecrets(ctx context.Context, c model.AIOConfig, e
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return databaseError("commit AIOSources configuration", err)
+		return postgres.Wrap("commit AIOSources configuration", err)
 	}
-	s.aioConfigCache.invalidate()
+	s.aioConfigCache.Invalidate()
 	return nil
 }
 
@@ -219,13 +221,13 @@ func aioUpdateStatusTargets(v *model.AIOStatus) []any {
 func (s *Store) VideoSchedule(ctx context.Context) (model.AIOStatus, error) {
 	var v model.AIOStatus
 	err := s.pool.QueryRow(ctx, `SELECT `+videoScheduleColumns+` FROM aiosources.aio_state`).Scan(videoScheduleTargets(&v)...)
-	return v, databaseError("read video update schedule", err)
+	return v, postgres.Wrap("read video update schedule", err)
 }
 
 func (s *Store) VideoCounts(ctx context.Context) (model.AIOStatus, error) {
 	var v model.AIOStatus
 	err := s.pool.QueryRow(ctx, videoBreakdownQuery).Scan(&v.VideoWorks, &v.VideoMovies)
-	return v, databaseError("count video catalog entries", err)
+	return v, postgres.Wrap("count video catalog entries", err)
 }
 
 // IdentificationSummary uses the same queue existence checks as the scheduler.
@@ -239,7 +241,7 @@ func (s *Store) IdentificationSummary(ctx context.Context) (model.AIOStatus, err
  FROM aiosources.aio_state CROSS JOIN (`+correspondenceCountsQuery+`) c`).Scan(
 		&v.LastMatch, &v.Works, &v.MatchingPending, &v.CorrespondencesPending,
 		&v.CorrespondenceGroups, &v.CorrespondenceMembers, &v.CorrespondenceEnriched)
-	return v, databaseError("read identification summary", err)
+	return v, postgres.Wrap("read identification summary", err)
 }
 
 func (s *Store) IdentificationCoverage(ctx context.Context) (model.AIOStatus, error) {
@@ -263,7 +265,7 @@ func (s *Store) AIOStatus(ctx context.Context) (model.AIOStatus, error) {
 	}
 	targets := append([]any{&v.Works, &v.VideoWorks, &v.CorrespondencesPending, &v.CorrespondenceGroups, &v.CorrespondenceMembers, &v.CorrespondenceEnriched}, aioUpdateStatusTargets(&v)...)
 	err = s.pool.QueryRow(ctx, aioStatusMetaQuery).Scan(targets...)
-	return v, databaseError("read AIOSources status", err)
+	return v, postgres.Wrap("read AIOSources status", err)
 }
 
 // Information pages need exact metadata counts and checkpoints, without deriving
@@ -275,12 +277,12 @@ func (s *Store) AIOInformationStatus(ctx context.Context) (model.AIOStatus, erro
 	err := s.pool.QueryRow(ctx, `WITH video_counts AS (`+videoBreakdownQuery+`)
 SELECT video_counts.total+(SELECT works FROM aiosources.ol_import_state WHERE singleton)+(SELECT works FROM aiosources.igdb_state WHERE singleton)+(SELECT works FROM aiosources.sw_sync_state WHERE singleton)+(SELECT works FROM aiosources.mb_state WHERE singleton),video_counts.total,video_counts.movies,`+aioUpdateStatusColumns+`
 FROM aiosources.aio_state CROSS JOIN video_counts`).Scan(targets...)
-	return v, databaseError("read information statistics", err)
+	return v, postgres.Wrap("read information statistics", err)
 }
 func (s *Store) ResetAIOMapping(ctx context.Context) error {
 	_, err := s.workerPool().Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE;DELETE FROM aiosources.aio_release_groups;DELETE FROM aiosources.aio_release_correspondence_queue;DELETE FROM aiosources.aio_matches;DELETE FROM aiosources.aio_match_queue;INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.torrents;UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1,last_match=NULL`)
 	if err != nil {
-		return databaseError("reset correspondence", err)
+		return postgres.Wrap("reset correspondence", err)
 	}
 	s.invalidateDecisionCounts()
 	return nil
@@ -295,7 +297,7 @@ func (s *Store) AIOLock(ctx context.Context, name string) (func(), bool, error) 
 	if err != nil {
 		return nil, false, err
 	}
-	key := providerLockKey("aiosource:" + name)
+	key := postgres.ProviderLockKey("aiosource:" + name)
 	var locked bool
 	if err = conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", key).Scan(&locked); err != nil || !locked {
 		closeConnection(conn)
@@ -314,11 +316,11 @@ func (s *Store) AIOLock(ctx context.Context, name string) (func(), bool, error) 
 	}, true, nil
 }
 func (s *Store) Ping(ctx context.Context) error {
-	return databaseError("check database", s.pool.Ping(ctx))
+	return postgres.Wrap("check database", s.pool.Ping(ctx))
 }
 
 func (s *Store) AIOCandidateGeneration(ctx context.Context) (int64, error) {
 	var n int64
 	err := s.workerPool().QueryRow(ctx, `SELECT metadata_generation FROM aiosources.aio_state`).Scan(&n)
-	return n, databaseError("read candidate generation", err)
+	return n, postgres.Wrap("read candidate generation", err)
 }

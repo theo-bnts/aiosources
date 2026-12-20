@@ -333,7 +333,7 @@ func (s *server) storeArchiveBundle(owner string, item *model.CatalogDownload, v
 	var sealedKey []byte
 	if visitor && needsUnlock {
 		if visitorKey == "" || s.options.Vault == nil {
-			return "", aiosource.ErrAuth
+			return "", outbound.ErrAuth
 		}
 		rawKey := []byte(visitorKey)
 		var err error
@@ -594,7 +594,7 @@ func (s *server) deliverCatalogArchive(w http.ResponseWriter, r *http.Request, t
 		targetURL := entry.Link
 		if entry.NeedsUnlock {
 			if s.options.AIOSource == nil {
-				return nil, aiosource.ErrInvalidResponse
+				return nil, outbound.ErrInvalidResponse
 			}
 			var key string
 			if bundle.Visitor {
@@ -625,12 +625,12 @@ func (s *server) deliverCatalogArchive(w http.ResponseWriter, r *http.Request, t
 			targetURL = unlocked
 		}
 		if !validCatalogFileURL(targetURL) {
-			return nil, aiosource.ErrInvalidResponse
+			return nil, outbound.ErrInvalidResponse
 		}
 		reqCtx := outbound.WithTarget(ctx, "download:"+bundle.Service)
 		request, err := http.NewRequestWithContext(reqCtx, http.MethodGet, targetURL, nil)
 		if err != nil {
-			return nil, aiosource.ErrInvalidResponse
+			return nil, outbound.ErrInvalidResponse
 		}
 		request.Header.Set("Accept-Encoding", "identity")
 		response, err := s.fileClient.Do(request)
@@ -638,14 +638,14 @@ func (s *server) deliverCatalogArchive(w http.ResponseWriter, r *http.Request, t
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return nil, aiosource.ErrInvalidResponse
+			return nil, outbound.ErrInvalidResponse
 		}
 		if response.StatusCode != http.StatusOK {
 			_ = response.Body.Close()
 			if response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusGone {
 				return nil, model.ErrNotFound
 			}
-			return nil, aiosource.ErrInvalidResponse
+			return nil, outbound.ErrInvalidResponse
 		}
 		return response, nil
 	}

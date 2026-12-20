@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 var bookSnapshotTables = []struct {
@@ -29,7 +30,7 @@ func (s *Store) PruneBookSnapshot(ctx context.Context) (bool, int64, error) {
 	if err != nil {
 		return false, 0, err
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	// Every chunk commits its resume boundary. Bound both lock acquisition and
 	// execution on PostgreSQL itself so an interrupted client cannot leave a
 	// cleanup statement holding shared metadata state for hours.
@@ -136,7 +137,7 @@ func (s *Store) PruneBookSnapshot(ctx context.Context) (bool, int64, error) {
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET prune_table=$1,prune_after=$2 WHERE singleton`, index, last); err != nil {
 		return false, 0, err
 	}
-	return index >= len(bookSnapshotTables), inspected, databaseError("reconcile book snapshot", tx.Commit(ctx))
+	return index >= len(bookSnapshotTables), inspected, postgres.Wrap("reconcile book snapshot", tx.Commit(ctx))
 }
 
 // Resolve aliases once per bounded batch. A correlated EXISTS can choose an

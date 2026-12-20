@@ -7,19 +7,21 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/auditlog"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // Admission and control changes share this lock. A data reset owns it
 // exclusively, so no scheduled import or Resume can race the reset boundary.
 func lockSourceData(ctx context.Context, tx pgx.Tx) error {
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared($1,$2)`, migrationLockNamespace, sourceDataLockID)
-	return databaseError("lock source data admission", err)
+	return postgres.Wrap("lock source data admission", err)
 }
 
 func lockSourceDataExclusive(ctx context.Context, tx pgx.Tx, operation string) error {
 	var locked bool
 	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1,$2)`, migrationLockNamespace, sourceDataLockID).Scan(&locked); err != nil {
-		return databaseError(operation, err)
+		return postgres.Wrap(operation, err)
 	}
 	if !locked {
 		return model.ErrBusy
@@ -31,12 +33,12 @@ func lockSourceDataExclusive(ctx context.Context, tx pgx.Tx, operation string) e
 
 func lockHistoryCleanup(ctx context.Context, tx pgx.Tx, operation string) error {
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, historyCleanupLockID)
-	return databaseError(operation, err)
+	return postgres.Wrap(operation, err)
 }
 
 func lockCatalogPublication(ctx context.Context, tx pgx.Tx, operation string) error {
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, catalogPublicationLockID)
-	return databaseError(operation, err)
+	return postgres.Wrap(operation, err)
 }
 
 func (s *Store) StorageOverview(ctx context.Context) (model.StorageOverview, error) {
@@ -51,7 +53,7 @@ func (s *Store) StorageOverview(ctx context.Context) (model.StorageOverview, err
 			result.Settings.Options.AdditionalFields = []string{}
 		}
 	}
-	return result, databaseError("read storage settings", err)
+	return result, postgres.Wrap("read storage settings", err)
 }
 
 func (s *Store) UpdateStorageSettings(ctx context.Context, settings model.StorageSettings) error {
@@ -80,44 +82,44 @@ func (s *Store) UpdateStorageSettings(ctx context.Context, settings model.Storag
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return databaseError("begin data selection", err)
+		return postgres.Wrap("begin data selection", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if err = lockSourceData(ctx, tx); err != nil {
 		return err
 	}
 	var historyChanged bool
 	if err = tx.QueryRow(ctx, `SELECT (options->>'publication_history')::boolean<>$1 FROM aiosources.storage_settings WHERE singleton`, opts.PublicationHistory).Scan(&historyChanged); err != nil {
-		return databaseError("read previous history selection", err)
+		return postgres.Wrap("read previous history selection", err)
 	}
 	if historyChanged {
 		// Changing publication_history advances torrent_history_metadata, so
 		// fence in-flight torrent publications in global lock order (5 -> 3).
 		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, catalogPublicationLockID); err != nil {
-			return databaseError("lock data selection", err)
+			return postgres.Wrap("lock data selection", err)
 		}
 	}
 	if err = tx.QueryRow(ctx, `SELECT (options->>'publication_history')::boolean<>$1 FROM aiosources.storage_settings WHERE singleton FOR UPDATE`, opts.PublicationHistory).Scan(&historyChanged); err != nil {
-		return databaseError("read previous history selection", err)
+		return postgres.Wrap("read previous history selection", err)
 	}
 	if historyChanged {
 		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, catalogPublicationLockID); err != nil {
-			return databaseError("lock data selection", err)
+			return postgres.Wrap("lock data selection", err)
 		}
 	}
 	result, err := tx.Exec(ctx, `UPDATE aiosources.storage_settings SET mode=$1,options=$3,revision=revision+1 WHERE singleton AND revision=$2`, mode, settings.Revision, encoded)
 	if err != nil {
-		return databaseError("save storage settings", err)
+		return postgres.Wrap("save storage settings", err)
 	}
 	if result.RowsAffected() == 0 {
 		return model.ErrConflict
 	}
 	if historyChanged {
 		if _, err = tx.Exec(ctx, `SELECT set_config('aiosources.history_retention','on',true); UPDATE aiosources.torrent_history_metadata SET history_since=clock_timestamp()`); err != nil {
-			return databaseError("advance publication history boundary", err)
+			return postgres.Wrap("advance publication history boundary", err)
 		}
 	}
-	return databaseError("commit data selection", tx.Commit(ctx))
+	return postgres.Wrap("commit data selection", tx.Commit(ctx))
 }
 
 // ResetSourceData retains definitions (managed outside this database), secrets,
@@ -130,22 +132,22 @@ func (s *Store) ResetSourceData(ctx context.Context, revision int64) error {
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return databaseError("begin source data reset", err)
+		return postgres.Wrap("begin source data reset", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if err := lockSourceDataExclusive(ctx, tx, "lock source data reset"); err != nil {
 		return err
 	}
 	var saved int64
 	if err := tx.QueryRow(ctx, `SELECT revision FROM aiosources.storage_settings WHERE singleton FOR UPDATE`).Scan(&saved); err != nil {
-		return databaseError("lock storage settings", err)
+		return postgres.Wrap("lock storage settings", err)
 	}
 	if saved != revision {
 		return model.ErrConflict
 	}
 	var running bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.runs WHERE status='running')`).Scan(&running); err != nil {
-		return databaseError("check source reset safety", err)
+		return postgres.Wrap("check source reset safety", err)
 	}
 	if running {
 		return model.ErrBusy
@@ -180,13 +182,13 @@ func (s *Store) ResetSourceData(ctx context.Context, revision int64) error {
  UPDATE aiosources.shares SET revision=revision+1,updated_at=now();
  UPDATE aiosources.public_catalog_policy SET revision=revision+1 WHERE singleton;
  SELECT set_config('aiosources.storage_reset','off',TRUE);`); err != nil {
-		return databaseError("reset source data", err)
+		return postgres.Wrap("reset source data", err)
 	}
-	if err := recordActivityTx(ctx, tx, "info", "storage.sources_reset", "", "", "", nil); err != nil {
+	if err := auditlog.RecordTx(ctx, tx, "info", "storage.sources_reset", "", "", "", nil); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return databaseError("commit source data reset", err)
+		return postgres.Wrap("commit source data reset", err)
 	}
 	s.invalidateDecisionCounts()
 	return nil

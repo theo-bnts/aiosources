@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func TestGameCandidatesUseIndexesWithReusablePlansAndApplyYearBeforeTheLimit(t *testing.T) {
@@ -24,7 +25,7 @@ func TestGameCandidatesUseIndexesWithReusablePlansAndApplyYearBeforeTheLimit(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SET LOCAL plan_cache_mode=force_generic_plan`); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,7 @@ UPDATE aiosources.igdb_state SET works=4 WHERE singleton`); err != nil {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(lock)
+	defer postgres.Rollback(lock)
 	if _, err = lock.Exec(ctx, "LOCK TABLE aiosources.aio_works IN ACCESS EXCLUSIVE MODE"); err != nil {
 		t.Fatal(err)
 	}

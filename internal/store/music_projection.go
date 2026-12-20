@@ -6,8 +6,10 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/music"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 type projectedReleaseGroup struct {
@@ -162,7 +164,7 @@ type sqlQueryer interface {
 func readProjectedMusicChunk(ctx context.Context, q sqlQueryer, includeCovers bool, rgIDs []int) ([]projectedReleaseGroup, error) {
 	rows, err := q.Query(ctx, projectMusicChunkSQL+` WHERE rg.id=ANY($2::int[]) ORDER BY rg.id`, includeCovers, rgIDs)
 	if err != nil {
-		return nil, databaseError("read music projection rows", err)
+		return nil, postgres.Wrap("read music projection rows", err)
 	}
 	ordered := make([]projectedReleaseGroup, 0, len(rgIDs))
 	for rows.Next() {
@@ -199,7 +201,7 @@ func (s *Store) ProjectMusicCatalog(ctx context.Context, generation int64, sel m
 		}
 		rows, err := s.workerPool().Query(ctx, `SELECT id FROM aiosources.mb_release_groups WHERE id>$1 ORDER BY id LIMIT 500`, after)
 		if err != nil {
-			return worksCount, filteredCount, coversCount, databaseError("scan music release groups", err)
+			return worksCount, filteredCount, coversCount, postgres.Wrap("scan music release groups", err)
 		}
 		chunk := make([]int, 0, 500)
 		for rows.Next() {
@@ -231,12 +233,12 @@ func (s *Store) ProjectMusicCatalog(ctx context.Context, generation int64, sel m
 		}
 		w, f, c, _, _, err := writeProjectedMusicTx(ctx, tx, generation, sel, ordered, false)
 		if err != nil {
-			rollback(tx)
+			postgres.Rollback(tx)
 			return worksCount, filteredCount, coversCount, err
 		}
 		if f > 0 {
 			if _, err = tx.Exec(ctx, `UPDATE aiosources.mb_state SET filtered=filtered+$1 WHERE singleton`, f); err != nil {
-				rollback(tx)
+				postgres.Rollback(tx)
 				return worksCount, filteredCount, coversCount, err
 			}
 		}
@@ -356,7 +358,7 @@ func writeProjectedMusicTx(ctx context.Context, tx pgx.Tx, generation int64, sel
   revision=aiosources.aio_works.revision+CASE WHEN EXCLUDED.musicbrainz_id=ANY($3::text[]) THEN 1 ELSE 0 END,updated_at=now()
  RETURNING id,musicbrainz_id`, body, generation, changed)
 		if err != nil {
-			return 0, 0, 0, 0, 0, databaseError("publish music information", err)
+			return 0, 0, 0, 0, 0, postgres.Wrap("publish music information", err)
 		}
 		byGID := map[string]int64{}
 		for retRows.Next() {

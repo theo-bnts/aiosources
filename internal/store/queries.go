@@ -1,7 +1,6 @@
 package store
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,20 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
-
-func decodeObject(data []byte) (map[string]any, error) {
-	value := make(map[string]any)
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	if err := decoder.Decode(&value); err != nil {
-		return nil, errors.New("stored structured fields are invalid")
-	}
-	if value == nil {
-		value = make(map[string]any)
-	}
-	return value, nil
-}
 
 const rawColumns = `record.id,record.run_id,record.provider_id,record.source_id,record.page_index,record.content_type,
 COALESCE(payload.fields,record.fields),record.error,record.ignored,record.auxiliary,record.created_at,record.page_id,record.payload_retained`
@@ -44,12 +31,12 @@ func scanRaw(row scanner, includeBytes bool) (model.RawRecord, error) {
 		return record, err
 	}
 	var err error
-	record.Fields, err = decodeObject(fields)
+	record.Fields, err = postgres.DecodeObject(fields)
 	return record, err
 }
 
 func (s *Store) ListRaw(ctx context.Context, opts model.ListOptions) (model.RawListing, error) {
-	opts = pageOptions(opts)
+	opts = postgres.PageOptions(opts)
 	result := model.RawListing{List: model.List[model.RawRecord]{Items: []model.RawRecord{}, Limit: opts.Limit, Offset: opts.Offset}}
 	if !model.ValidSelection(opts.Status, func(value string) bool {
 		return value == "accepted" || value == "error" || value == "ignored" || value == "enrichment"
@@ -58,13 +45,13 @@ func (s *Store) ListRaw(ctx context.Context, opts model.ListOptions) (model.RawL
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return result, databaseError("begin raw record listing", err)
+		return result, postgres.Wrap("begin raw record listing", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	selection, args := rawSelection(opts)
 	const processing = `CASE WHEN record.error<>'' THEN 'error' WHEN record.auxiliary THEN 'enrichment' WHEN record.ignored THEN 'ignored' ELSE 'accepted' END`
 	if err := tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE `+processing+`='accepted'),count(*) FILTER(WHERE `+processing+`='error'),count(*) FILTER(WHERE `+processing+`='ignored'),count(*) FILTER(WHERE `+processing+`='enrichment') FROM (`+selection+`) AS record`, args...).Scan(&result.Counts.Accepted, &result.Counts.Errors, &result.Counts.Ignored, &result.Counts.Enrichment); err != nil {
-		return result, databaseError("count raw records", err)
+		return result, postgres.Wrap("count raw records", err)
 	}
 	for status, count := range map[string]int64{"accepted": result.Counts.Accepted, "error": result.Counts.Errors, "ignored": result.Counts.Ignored, "enrichment": result.Counts.Enrichment} {
 		if opts.Status == "" || slices.Contains(model.SelectionValues(opts.Status), status) {
@@ -82,21 +69,21 @@ func (s *Store) ListRaw(ctx context.Context, opts model.ListOptions) (model.RawL
 	// every observation to its payload before searching and counting.
 	rows, err := tx.Query(ctx, "SELECT "+rawColumns+rawSource+" JOIN ("+page+") AS selected ON selected.id=record.id ORDER BY record.id DESC", args...)
 	if err != nil {
-		return result, databaseError("list raw records", err)
+		return result, postgres.Wrap("list raw records", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		record, err := scanRaw(rows, false)
 		if err != nil {
-			return result, databaseError("read raw record metadata", err)
+			return result, postgres.Wrap("read raw record metadata", err)
 		}
 		result.Items = append(result.Items, record)
 	}
 	if err := rows.Err(); err != nil {
-		return result, databaseError("list raw records", err)
+		return result, postgres.Wrap("list raw records", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return result, databaseError("finish raw record listing", err)
+		return result, postgres.Wrap("finish raw record listing", err)
 	}
 	return result, nil
 }
@@ -140,7 +127,7 @@ func rawSelection(opts model.ListOptions) (string, []any) {
 
 func (s *Store) Raw(ctx context.Context, id int64) (model.RawRecord, error) {
 	record, err := scanRaw(s.pool.QueryRow(ctx, "SELECT "+rawColumns+",COALESCE(payload.raw,record.raw)"+rawSource+" WHERE record.id=$1", id), true)
-	return record, databaseError("read raw record", err)
+	return record, postgres.Wrap("read raw record", err)
 }
 
 func (s *Store) RawPage(ctx context.Context, id int64) ([]byte, string, error) {
@@ -149,7 +136,7 @@ func (s *Store) RawPage(ctx context.Context, id int64) ([]byte, string, error) {
 	err := s.pool.QueryRow(ctx, `SELECT COALESCE(payload.body,page.body),page.content_type
 FROM aiosources.pages AS page LEFT JOIN aiosources.pages AS payload ON payload.id=page.payload_id
 WHERE page.id=$1 AND page.payload_retained`, id).Scan(&body, &contentType)
-	return body, contentType, databaseError("read response page", err)
+	return body, contentType, postgres.Wrap("read response page", err)
 }
 
 const torrentColumns = `provider_id,source_id,fields,raw_id,first_seen_at,last_seen_at,historical,origin,occurrence_id`
@@ -168,7 +155,7 @@ func scanTorrent(row scanner, extra ...any) (model.Torrent, error) {
 		}
 	}
 	var err error
-	torrent.Fields, err = decodeObject(fields)
+	torrent.Fields, err = postgres.DecodeObject(fields)
 	return torrent, err
 }
 
@@ -181,9 +168,9 @@ func (s *Store) ListTorrents(ctx context.Context, opts model.ListOptions) (model
 	result := model.List[model.Torrent]{Items: []model.Torrent{}, Limit: opts.Limit, Offset: opts.Offset}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return result, databaseError("begin torrent listing", err)
+		return result, postgres.Wrap("begin torrent listing", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	filter, order, filterArgs, args := torrentSearchSQL(opts)
 	if opts.Query != "" {
 		limitParameter := "$" + strconv.Itoa(len(args)+1)
@@ -194,27 +181,27 @@ func (s *Store) ListTorrents(ctx context.Context, opts model.ListOptions) (model
 		pageSQL := "SELECT " + torrentColumns + ",page.total FROM (SELECT count(*) OVER() AS total,provider_id,source_id" + filter + order + " LIMIT " + limitParameter + " OFFSET " + offsetParameter + ") page JOIN aiosources.torrents USING(provider_id,source_id)" + order
 		rows, err := tx.Query(ctx, pageSQL, pageArgs...)
 		if err != nil {
-			return result, databaseError("list torrents", err)
+			return result, postgres.Wrap("list torrents", err)
 		}
 		defer rows.Close()
 		for rows.Next() {
 			torrent, err := scanTorrent(rows, &result.Total)
 			if err != nil {
-				return result, databaseError("read torrent", err)
+				return result, postgres.Wrap("read torrent", err)
 			}
 			result.Items = append(result.Items, torrent)
 		}
 		if err := rows.Err(); err != nil {
-			return result, databaseError("list torrents", err)
+			return result, postgres.Wrap("list torrents", err)
 		}
 		rows.Close()
 		if len(result.Items) == 0 && opts.Offset > 0 {
 			if err := tx.QueryRow(ctx, "SELECT count(*)"+filter, filterArgs...).Scan(&result.Total); err != nil {
-				return result, databaseError("count torrents", err)
+				return result, postgres.Wrap("count torrents", err)
 			}
 		}
 		if err := tx.Commit(ctx); err != nil {
-			return result, databaseError("finish torrent listing", err)
+			return result, postgres.Wrap("finish torrent listing", err)
 		}
 		return result, nil
 	}
@@ -224,11 +211,11 @@ func (s *Store) ListTorrents(ctx context.Context, opts model.ListOptions) (model
 			return result, err
 		}
 	} else if err := tx.QueryRow(ctx, "SELECT count(*)"+filter, filterArgs...).Scan(&result.Total); err != nil {
-		return result, databaseError("count torrents", err)
+		return result, postgres.Wrap("count torrents", err)
 	}
 	if result.Total <= int64(opts.Offset) {
 		if err := tx.Commit(ctx); err != nil {
-			return result, databaseError("finish torrent listing", err)
+			return result, postgres.Wrap("finish torrent listing", err)
 		}
 		return result, nil
 	}
@@ -246,7 +233,7 @@ func (s *Store) ListTorrents(ctx context.Context, opts model.ListOptions) (model
 		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_index
  WHERE indexrelid=to_regclass('aiosources.torrents_size') AND indisvalid)`).Scan(&useSizeIndex)
 		if err != nil {
-			return result, databaseError("check torrent size index", err)
+			return result, postgres.Wrap("check torrent size index", err)
 		}
 	}
 	if useSizeIndex {
@@ -263,7 +250,7 @@ func (s *Store) ListTorrents(ctx context.Context, opts model.ListOptions) (model
 			return result, err
 		}
 		if len(result.Items) == opts.Limit || int64(opts.Offset+len(result.Items)) == result.Total {
-			return result, databaseError("finish torrent listing", tx.Commit(ctx))
+			return result, postgres.Wrap("finish torrent listing", tx.Commit(ctx))
 		}
 	}
 	selection := filter + order + page
@@ -276,25 +263,25 @@ func (s *Store) ListTorrents(ctx context.Context, opts model.ListOptions) (model
 	if err != nil {
 		return result, err
 	}
-	return result, databaseError("finish torrent listing", tx.Commit(ctx))
+	return result, postgres.Wrap("finish torrent listing", tx.Commit(ctx))
 }
 
 func readTorrentPage(ctx context.Context, tx pgx.Tx, selection string, args []any) ([]model.Torrent, error) {
 	rows, err := tx.Query(ctx, "SELECT "+torrentColumns+selection, args...)
 	if err != nil {
-		return nil, databaseError("list torrents", err)
+		return nil, postgres.Wrap("list torrents", err)
 	}
 	items := []model.Torrent{}
 	defer rows.Close()
 	for rows.Next() {
 		torrent, err := scanTorrent(rows)
 		if err != nil {
-			return nil, databaseError("read torrent", err)
+			return nil, postgres.Wrap("read torrent", err)
 		}
 		items = append(items, torrent)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, databaseError("list torrents", err)
+		return nil, postgres.Wrap("list torrents", err)
 	}
 	return items, nil
 }

@@ -11,11 +11,11 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/books"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/music"
 	"github.com/theo-bnts/aiosources/internal/providers"
+	"github.com/theo-bnts/aiosources/internal/release"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -436,7 +436,7 @@ func torznabResults(result model.List[model.TorznabRecord], names map[string]str
 		if rec.Category == 5000 {
 			season, episode := rec.Season, rec.Episode
 			if !rec.ReviewedEpisode {
-				parsed := aiosource.ParseRelease(rec.Title)
+				parsed := release.Parse(rec.Title)
 				if !parsed.InvalidNumbering {
 					if season == nil && len(parsed.Seasons) == 1 {
 						season = &parsed.Seasons[0]
@@ -453,7 +453,7 @@ func torznabResults(result model.List[model.TorznabRecord], names map[string]str
 				attr("episode", strconv.Itoa(*episode))
 			}
 		}
-		for _, language := range aiosource.ReleaseLanguageCodes(rec.AIORecord) {
+		for _, language := range release.LanguageCodes(rec.AIORecord) {
 			attr("language", language)
 		}
 		attr("indexer", names[rec.Provider])

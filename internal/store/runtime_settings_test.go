@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func TestTimeoutDefaultsUpgrade(t *testing.T) {
@@ -213,7 +214,7 @@ func TestRuntimePolicyWaitingReadsRespectTheirOwnCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err := tx.Exec(ctx, `LOCK TABLE aiosources.runtime_settings IN ACCESS EXCLUSIVE MODE`); err != nil {
 		t.Fatal(err)
 	}

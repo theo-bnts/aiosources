@@ -1,6 +1,6 @@
 import { test, expect, selectMultiple } from './fixtures'
 import { openDisclosure } from './disclosures'
-import type { SharePassword } from '../src/lib/catalog-types'
+import type { SharePassword } from '../src/features/connections/lib/catalog-types'
 
 test('Torznab saves cache and media filters with its access key and removes duplicate client setup', async ({
   page,
@@ -186,13 +186,21 @@ test('saved Stremio access updates the same manifest and can be independently re
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('stremio-access-mobile.png'), fullPage: true })
   await card.getByRole('button', { name: 'Delete', exact: true }).click()
+  // The modal hides the card from role queries while the deletion is pending.
+  const deleted = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`/api/stremio/connections/${saved.items[0].id}`) &&
+      response.request().method() === 'DELETE',
+  )
   await page
     .getByRole('alertdialog')
     .getByRole('button', { name: 'Delete access', exact: true })
     .click()
-  await expect(card).toHaveCount(0)
+  expect((await deleted).status()).toBe(204)
   expect((await page.request.get(manifest)).status()).toBe(401)
   expect((await page.request.get(otherManifest)).status()).toBe(200)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(card).toHaveCount(0)
   const storage = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
   expect(storage.includes('s1.')).toBe(false)
 })

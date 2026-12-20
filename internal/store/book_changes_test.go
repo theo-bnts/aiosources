@@ -7,6 +7,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/books"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func TestBookResetClearsOnlyBookChangesAndKeepsVideoAndSources(t *testing.T) {
@@ -48,7 +49,7 @@ func TestBookIdentifierLookupUsesItsIndexAndIgnoresMalformedObjects(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SET LOCAL enable_seqscan=off`); err != nil {
 		t.Fatal(err)
 	}

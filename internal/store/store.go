@@ -3,13 +3,8 @@ package store
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"reflect"
 	"strings"
@@ -19,50 +14,58 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/auditlog"
+	"github.com/theo-bnts/aiosources/internal/store/internal/availability"
+	"github.com/theo-bnts/aiosources/internal/store/internal/operations"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/settings"
 )
 
-const (
-	notificationChannel = "aiosources_run_changes"
-	providerLeaseDomain = "aiosources.provider.v1\x00"
-)
+// DatabaseError preserves the public error type for callers of the store.
+type DatabaseError = postgres.DatabaseError
 
+// Store owns the connection pools and composes repositories. Repositories
+// borrow the pools and never open or close their own database connections.
 type Store struct {
-	runtime            runtimeSettingsCache
-	aioConfigCache     ttlCache[model.AIOConfig]
-	publicCache        ttlCache[model.PublicAccess]
-	networkCache       ttlCache[model.NetworkSettings]
-	virustotalCache    ttlCache[model.VirusTotalSettings]
-	retentionCache     ttlCache[model.StorageRetentionSettings]
-	pool               *pgxpool.Pool
-	backgroundPool     *pgxpool.Pool
-	collectionPool     *pgxpool.Pool
-	connEnv            []string
-	databaseName       string
-	restoring          atomic.Bool
-	mu                 sync.Mutex
-	leases             map[string]*runLease
-	claimSlots         chan struct{}
-	closed             bool
-	background         context.Context
-	cancel             context.CancelFunc
-	refreshCtx         context.Context
-	refreshCancel      context.CancelFunc
-	refreshWG          sync.WaitGroup
-	listeners          sync.WaitGroup
-	trendingMu         sync.Mutex
-	trendingFlights    map[string]*trendingFlight
-	decisionMu         sync.Mutex
-	decisionCache      *decisionCountsSnapshot
-	decisionFlight     *decisionCountFlight
-	decisionGen        uint64
-	decisionEpochCount int64
-	torznabCountMu     sync.Mutex
-	torznabCounts      map[string]torznabCountEntry
-	torznabCountGen    uint64
+	*auditlog.Log
+	*availability.Cache
+	*operations.Journal
+	*settings.Connections
+
+	runtime             runtimeSettingsCache
+	aioConfigCache      postgres.Snapshot[model.AIOConfig]
+	publicCache         postgres.Snapshot[model.PublicAccess]
+	retentionCache      postgres.Snapshot[model.StorageRetentionSettings]
+	pool                *pgxpool.Pool
+	backgroundPool      *pgxpool.Pool
+	collectionPool      *pgxpool.Pool
+	connEnv             []string
+	databaseName        string
+	restoring           atomic.Bool
+	mu                  sync.Mutex
+	leases              map[string]*runLease
+	claimSlots          chan struct{}
+	closed              bool
+	background          context.Context
+	cancel              context.CancelFunc
+	refreshCtx          context.Context
+	refreshCancel       context.CancelFunc
+	refreshWG           sync.WaitGroup
+	listeners           sync.WaitGroup
+	trendingMu          sync.Mutex
+	trendingFlights     map[string]*trendingFlight
+	decisionMu          sync.Mutex
+	decisionCache       *decisionCountsSnapshot
+	decisionFlight      *decisionCountFlight
+	decisionRunningDone chan struct{}
+	decisionGen         uint64
+	decisionEpochCount  int64
+	torznabCountMu      sync.Mutex
+	torznabCounts       map[string]torznabCountEntry
+	torznabCountGen     uint64
 }
 
 func (s *Store) workerPool() *pgxpool.Pool {
@@ -98,7 +101,8 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 	// Short queries retain their own budget, independently of collection leases
 	// and long-running background metadata/matching workers. Give default
 	// deployments enough API/Stremio headroom while honoring explicit URL bounds.
-	if !hasExplicitPoolMaxConns(databaseURL) && config.MaxConns < 16 {
+	explicitPoolMax := hasExplicitPoolMaxConns(databaseURL)
+	if !explicitPoolMax && config.MaxConns < 16 {
 		config.MaxConns = 16
 	}
 	if config.MaxConns < 4 {
@@ -125,22 +129,24 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
-		return nil, databaseError("open database", err)
+		return nil, postgres.Wrap("open database", err)
 	}
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
-		return nil, databaseError("connect database", err)
+		return nil, postgres.Wrap("connect database", err)
 	}
 	// Isolate background metadata imports, identification batches, retention and
 	// storage measurements so lock waits in workers can never starve sessions,
 	// Stremio, Torznab or administration reads.
 	backgroundConfig := config.Copy()
-	backgroundConfig.MaxConns = 16
+	if !explicitPoolMax || backgroundConfig.MaxConns > 16 {
+		backgroundConfig.MaxConns = 16
+	}
 	backgroundConfig.MinConns, backgroundConfig.MinIdleConns = 0, 0
 	backgroundPool, err := pgxpool.NewWithConfig(ctx, backgroundConfig)
 	if err != nil {
 		pool.Close()
-		return nil, databaseError("open background database pool", err)
+		return nil, postgres.Wrap("open background database pool", err)
 	}
 	// A run retains its session advisory lock until it finishes. Keeping these
 	// sessions separate supports the entire saved 1-32 range even on small
@@ -153,11 +159,15 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 	if err != nil {
 		backgroundPool.Close()
 		pool.Close()
-		return nil, databaseError("open collection sessions", err)
+		return nil, postgres.Wrap("open collection sessions", err)
 	}
 	background, cancel := context.WithCancel(context.Background())
 	return &Store{
-		pool: pool, backgroundPool: backgroundPool, collectionPool: collectionPool,
+		Log:         auditlog.New(pool),
+		Cache:       availability.New(pool, backgroundPool),
+		Journal:     operations.New(pool, backgroundPool),
+		Connections: settings.New(pool),
+		pool:        pool, backgroundPool: backgroundPool, collectionPool: collectionPool,
 		connEnv: buildPostgresEnv(databaseURL, config.ConnConfig), databaseName: config.ConnConfig.Database,
 		leases: make(map[string]*runLease), claimSlots: make(chan struct{}, model.MaxCollectionWorkers),
 		background: background, cancel: cancel,
@@ -214,11 +224,11 @@ func (s *Store) drainBackgroundRefreshes() {
 func beginBackgroundReadTx(ctx context.Context, pool *pgxpool.Pool, op string) (pgx.Tx, error) {
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return nil, databaseError("begin "+op, err)
+		return nil, postgres.Wrap("begin "+op, err)
 	}
 	if _, err := tx.Exec(ctx, `SELECT set_config('max_parallel_workers_per_gather','0',true), set_config('statement_timeout','180s',true)`); err != nil {
-		rollback(tx)
-		return nil, databaseError("configure "+op, err)
+		postgres.Rollback(tx)
+		return nil, postgres.Wrap("configure "+op, err)
 	}
 	return tx, nil
 }
@@ -235,22 +245,6 @@ func truncateUTF8(s string, maxBytes int) string {
 		s = s[:len(s)-size]
 	}
 	return s
-}
-
-// execBatch sends a pgx.Batch on tx, drains every queued Exec result, closes
-// the batch cleanly, and wraps any error through databaseError.
-func execBatch(ctx context.Context, tx pgx.Tx, batch *pgx.Batch, op string) error {
-	if batch.Len() == 0 {
-		return nil
-	}
-	results := tx.SendBatch(ctx, batch)
-	for range batch.Len() {
-		if _, err := results.Exec(); err != nil {
-			_ = results.Close()
-			return databaseError(op, err)
-		}
-	}
-	return databaseError(op, results.Close())
 }
 
 // ResetPools discards pooled connections and in-memory query caches so
@@ -274,11 +268,10 @@ func (s *Store) ResetPools() {
 
 func (s *Store) invalidateConfigCaches() {
 	s.invalidateRuntimeSettings()
-	s.aioConfigCache.invalidate()
-	s.publicCache.invalidate()
-	s.networkCache.invalidate()
-	s.virustotalCache.invalidate()
-	s.retentionCache.invalidate()
+	s.aioConfigCache.Invalidate()
+	s.publicCache.Invalidate()
+	s.Connections.Invalidate()
+	s.retentionCache.Invalidate()
 }
 
 func (s *Store) Close() {
@@ -325,13 +318,13 @@ func (s *Store) SubscribeChanges(ctx context.Context) (<-chan struct{}, func(), 
 	if err != nil {
 		cleanup()
 		s.listeners.Done()
-		return nil, nil, databaseError("subscribe to database changes", err)
+		return nil, nil, postgres.Wrap("subscribe to database changes", err)
 	}
-	if _, err := conn.Exec(listenCtx, "LISTEN "+notificationChannel); err != nil {
+	if _, err := conn.Exec(listenCtx, "LISTEN "+postgres.NotificationChannel); err != nil {
 		closeConnection(conn)
 		cleanup()
 		s.listeners.Done()
-		return nil, nil, databaseError("subscribe to database changes", err)
+		return nil, nil, postgres.Wrap("subscribe to database changes", err)
 	}
 	changes := make(chan struct{}, 1)
 	changes <- struct{}{}
@@ -365,11 +358,6 @@ func closeConnection(conn *pgx.Conn) {
 	}
 }
 
-func providerLockKey(providerID string) int64 {
-	sum := sha256.Sum256([]byte(providerLeaseDomain + providerID))
-	return int64(binary.BigEndian.Uint64(sum[:8]))
-}
-
 func releaseConnection(conn *pgxpool.Conn, key int64) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -401,7 +389,7 @@ func (s *Store) releaseLease(id string, lease *runLease) {
 	// after both the advisory lock and the local claim slot are available.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, _ = s.pool.Exec(ctx, "SELECT pg_notify($1, '')", notificationChannel)
+	_, _ = s.pool.Exec(ctx, "SELECT pg_notify($1, '')", postgres.NotificationChannel)
 }
 
 func (s *Store) ownedLease(id string) (*runLease, error) {
@@ -417,101 +405,6 @@ func (s *Store) ownedLease(id string) (*runLease, error) {
 		return nil, model.ErrConflict
 	}
 	return lease, nil
-}
-
-func newRunID() (string, error) {
-	var value [16]byte
-	if _, err := rand.Read(value[:]); err != nil {
-		return "", errors.New("cannot generate collection identity")
-	}
-	value[6] = value[6]&0x0f | 0x40
-	value[8] = value[8]&0x3f | 0x80
-	raw := hex.EncodeToString(value[:])
-	return raw[:8] + "-" + raw[8:12] + "-" + raw[12:16] + "-" + raw[16:20] + "-" + raw[20:], nil
-}
-
-// DatabaseError carries the statement label and SQLSTATE without the driver
-// message, which can contain connection credentials or record data.
-type DatabaseError struct {
-	operation string
-	sqlState  string
-}
-
-func (e *DatabaseError) Error() string {
-	if e.sqlState != "" {
-		return fmt.Sprintf("%s failed (SQLSTATE %s)", e.operation, e.sqlState)
-	}
-	return e.operation + " failed"
-}
-
-func (e *DatabaseError) SQLState() string { return e.sqlState }
-
-func databaseError(operation string, err error) error {
-	if err == nil {
-		return nil
-	}
-	if errors.Is(err, pgx.ErrNoRows) {
-		return model.ErrNotFound
-	}
-	if errors.Is(err, context.Canceled) {
-		return context.Canceled
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return context.DeadlineExceeded
-	}
-	var sqlState string
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
-		if pgErr.Code == "57014" {
-			return context.DeadlineExceeded
-		}
-		if pgErr.Code == "23505" {
-			if pgErr.ConstraintName == "runs_one_active_provider" {
-				return model.ErrBusy
-			}
-			return model.ErrConflict
-		}
-		sqlState = pgErr.Code
-	}
-	return &DatabaseError{operation: operation, sqlState: sqlState}
-}
-
-func rollback(tx pgx.Tx) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = tx.Rollback(ctx)
-}
-
-func notify(ctx context.Context, tx pgx.Tx) error {
-	_, err := tx.Exec(ctx, "SELECT pg_notify($1, '')", notificationChannel)
-	return err
-}
-
-func pageOptions(opts model.ListOptions) model.ListOptions {
-	if opts.Limit <= 0 {
-		opts.Limit = 50
-	}
-	if opts.Limit > 500 {
-		opts.Limit = 500
-	}
-	if opts.Offset < 0 {
-		opts.Offset = 0
-	}
-	if opts.Offset > 1000000 {
-		opts.Offset = 1000000
-	}
-	return opts
-}
-
-func jsonObject(value map[string]any) ([]byte, error) {
-	if value == nil {
-		return []byte("{}"), nil
-	}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return nil, errors.New("cannot encode structured fields")
-	}
-	return encoded, nil
 }
 
 func canonicalFields(value map[string]any) ([]byte, error) {
@@ -530,7 +423,7 @@ func canonicalFields(value map[string]any) ([]byte, error) {
 		}
 		fields[key] = item
 	}
-	return jsonObject(fields)
+	return postgres.JSONObject(fields)
 }
 
 func jsonCursor(cursor json.RawMessage) (any, error) {

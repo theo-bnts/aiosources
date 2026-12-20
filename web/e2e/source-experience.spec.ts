@@ -123,7 +123,10 @@ test('Stremio statistics and request details show actual results and preserve fi
   await page.getByRole('link', { name: 'imdb:tt1234567', exact: true }).click()
   await expect(page.getByText('Example result', { exact: true })).toBeVisible()
   await expect(page.locator('main')).toContainText('Invalid or missing info hash')
-  await expect(page.getByText('Cached', { exact: true })).toHaveAttribute('data-variant', 'success')
+  await expect(page.locator('[data-slot="badge"]', { hasText: /^Cached$/ })).toHaveAttribute(
+    'data-variant',
+    'success',
+  )
   await page.reload()
   await page.getByRole('link', { name: 'Stremio history', exact: true }).click()
   await expect(page).toHaveURL(history)

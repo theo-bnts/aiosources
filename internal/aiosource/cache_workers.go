@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -57,7 +58,7 @@ func (s *Service) checkADResource(ctx context.Context, key string, hashes []stri
 				}
 				history.run.Errors++
 				failure = result.err
-				if stopProviderChecks(failure) {
+				if debrid.StopChecks(failure) {
 					return failure
 				}
 				continue

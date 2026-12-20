@@ -10,7 +10,10 @@ import (
 	"sort"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/auditlog"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func NormalizePublicCatalogOptions(value model.PublicCatalogOptions) model.PublicCatalogOptions {
@@ -63,7 +66,7 @@ const publicCatalogPolicyColumns = "p.revision,p.source_ids,p.fields,p.catalog_e
 
 func (s *Store) PublicCatalogPolicy(ctx context.Context) (model.PublicCatalogPolicy, error) {
 	value, err := scanPublicCatalogPolicy(s.pool.QueryRow(ctx, `SELECT `+publicCatalogPolicyColumns+` FROM aiosources.public_catalog_policy p WHERE singleton`))
-	return value, databaseError("read public catalog policy", err)
+	return value, postgres.Wrap("read public catalog policy", err)
 }
 func (s *Store) SetPublicCatalogPolicy(ctx context.Context, value model.PublicCatalogPolicy) error {
 	if value.Revision < 1 || !validPublicCatalogOptions(value.PublicCatalogOptions, 1000, 128<<10) {
@@ -78,23 +81,23 @@ func (s *Store) SetPublicCatalogPolicy(ctx context.Context, value model.PublicCa
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return databaseError("begin public catalog policy", err)
+		return postgres.Wrap("begin public catalog policy", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if err = lockCatalogPolicy(ctx, tx, "lock public catalog policy"); err != nil {
 		return err
 	}
 	tag, err := tx.Exec(ctx, `UPDATE aiosources.public_catalog_policy SET revision=revision+1,source_ids=$1,fields=$2,catalog_entities=$3 WHERE singleton AND revision=$4`, value.Sources, value.Fields, catalogEntitiesJSON(value.CatalogEntities), value.Revision)
 	if err != nil {
-		return databaseError("save public catalog policy", err)
+		return postgres.Wrap("save public catalog policy", err)
 	}
 	if tag.RowsAffected() != 1 {
 		return model.ErrConflict
 	}
-	if err = recordAccessActivityTx(ctx, tx, "security.public_catalog_permissions_changed", "public"); err != nil {
+	if err = auditlog.RecordAccessTx(ctx, tx, "security.public_catalog_permissions_changed", "public"); err != nil {
 		return err
 	}
-	return databaseError("commit public catalog policy", tx.Commit(ctx))
+	return postgres.Wrap("commit public catalog policy", tx.Commit(ctx))
 }
 
 // Selection can only narrow the current administrator ceiling. An empty
@@ -147,9 +150,9 @@ func publicCatalogScopeID(options model.PublicCatalogOptions) string {
 func (s *Store) PublicCatalogPage(ctx context.Context, grant model.PublicCatalogGrant, request CatalogPageRequest) (model.CatalogEnvelope, int64, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return model.CatalogEnvelope{}, 0, databaseError("begin public catalog export", err)
+		return model.CatalogEnvelope{}, 0, postgres.Wrap("begin public catalog export", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	// Lock the access gate before its policy, matching revocation. One joined
 	// locking SELECT does not guarantee this order when both rows change.
 	var enabled, catalogEnabled bool
@@ -172,14 +175,14 @@ func (s *Store) PublicCatalogPage(ctx context.Context, grant model.PublicCatalog
 		return model.CatalogEnvelope{}, 0, ErrCatalogAuthentication
 	}
 	if err != nil {
-		return model.CatalogEnvelope{}, 0, databaseError("authorize public catalog export", err)
+		return model.CatalogEnvelope{}, 0, postgres.Wrap("authorize public catalog export", err)
 	}
 	if !enabled || !catalogEnabled || (grant.Trusted == nil && (grant.Generation != generation || grant.CatalogGeneration != catalogGeneration)) {
 		return model.CatalogEnvelope{}, 0, ErrCatalogAuthentication
 	}
 	policy, err := scanPublicCatalogPolicy(tx.QueryRow(ctx, `SELECT `+publicCatalogPolicyColumns+` FROM aiosources.public_catalog_policy p WHERE singleton FOR SHARE`))
 	if err != nil {
-		return model.CatalogEnvelope{}, 0, databaseError("read public catalog export policy", err)
+		return model.CatalogEnvelope{}, 0, postgres.Wrap("read public catalog export policy", err)
 	}
 	share, err := ResolvePublicCatalogShare(policy, grant.PublicCatalogOptions)
 	if err != nil {
@@ -190,7 +193,7 @@ func (s *Store) PublicCatalogPage(ctx context.Context, grant model.PublicCatalog
 		return model.CatalogEnvelope{}, 0, err
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return model.CatalogEnvelope{}, 0, databaseError("finish public catalog export", err)
+		return model.CatalogEnvelope{}, 0, postgres.Wrap("finish public catalog export", err)
 	}
 	if err = s.ValidatePublicCatalog(ctx, grant, policy.Revision); err != nil {
 		return model.CatalogEnvelope{}, 0, err
@@ -206,7 +209,7 @@ func (s *Store) ValidatePublicCatalog(ctx context.Context, grant model.PublicCat
 		err = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.aio_public_access a CROSS JOIN aiosources.public_catalog_policy p WHERE a.singleton AND p.singleton AND a.enabled AND a.catalog_enabled AND a.generation=$1 AND a.catalog_generation=$2 AND p.revision=$3)`, grant.Generation, grant.CatalogGeneration, revision).Scan(&valid)
 	}
 	if err != nil {
-		return databaseError("validate public catalog delivery", err)
+		return postgres.Wrap("validate public catalog delivery", err)
 	}
 	if !valid {
 		return ErrCatalogAuthentication

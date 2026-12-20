@@ -5,7 +5,10 @@ import {
   selectionLabels,
   toggleSelectionGroup,
 } from '../src/lib/multi-select-values.ts'
-import { catalogMediaTypes, stremioMediaTypes } from '../src/lib/connection-options.ts'
+import {
+  catalogMediaTypes,
+  stremioMediaTypes,
+} from '../src/features/connections/lib/connection-options.ts'
 
 test('media families combine with individual types and preserve other choices', () => {
   const videos = catalogMediaTypes.filter((option) => option.group === 'Videos')

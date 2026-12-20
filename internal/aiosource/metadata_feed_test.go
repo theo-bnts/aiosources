@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 func TestTMDBChangePagesCannotSilentlySkipOrRepeatHistory(t *testing.T) {
@@ -49,7 +51,7 @@ func TestTMDBChangePagesCannotSilentlySkipOrRepeatHistory(t *testing.T) {
 				if err != nil || state.ChangesThrough == nil || !state.ChangesThrough.Equal(end) {
 					t.Fatal("valid pagination was not acknowledged", state, err)
 				}
-			} else if !errors.Is(err, ErrInvalidResponse) || state.ChangesThrough != nil {
+			} else if !errors.Is(err, outbound.ErrInvalidResponse) || state.ChangesThrough != nil {
 				t.Fatal("unverifiable change pages advanced freshness", state, err)
 			}
 		})
@@ -86,7 +88,7 @@ func TestTMDBFeedFailureStillAppliesOneRetainedBatchWithoutAdvancingFreshness(t 
 	}))
 	defer server.Close()
 	s.TMDBBase, s.MetadataHTTP = server.URL, server.Client()
-	if err := s.Sync(ctx, c); !errors.Is(err, ErrInvalidResponse) {
+	if err := s.Sync(ctx, c); !errors.Is(err, outbound.ErrInvalidResponse) {
 		t.Fatal("a failed feed was reported as successful", err)
 	}
 	var title string
@@ -137,7 +139,7 @@ func TestTMDBLiveDayTotalPagesShiftQueuesAllIDsWithoutAdvancingCheckpoint(t *tes
 		{
 			name:           "collapse_to_zero",
 			start:          day2.Add(8 * time.Hour),
-			wantErr:        ErrInvalidResponse,
+			wantErr:        outbound.ErrInvalidResponse,
 			wantCheckpoint: nil,
 			wantIDs:        []string{},
 			wantMaxPage:    2,
@@ -309,7 +311,7 @@ func TestTMDBClosedDayMovingTotalStillFailsAndPreservesPriorDays(t *testing.T) {
 			s.TMDBBase, s.MetadataHTTP = server.URL, server.Client()
 
 			err := s.changes(ctx, "synthetic", day1.Add(10*time.Hour), day3.Add(10*time.Hour))
-			if !errors.Is(err, ErrInvalidResponse) {
+			if !errors.Is(err, outbound.ErrInvalidResponse) {
 				t.Fatalf("closed day moving total was accepted: %v", err)
 			}
 			if day3Requested.Load() {
@@ -380,7 +382,7 @@ func TestTMDBClosedDayRetriesInconsistentChangePages(t *testing.T) {
 				t.Fatalf("expected %d retry requests, got %d", tc.pages, retryRequests.Load())
 			}
 			if tc.pages == 2 {
-				if !errors.Is(err, ErrInvalidResponse) || state.ChangesThrough != nil || len(queued) != 0 {
+				if !errors.Is(err, outbound.ErrInvalidResponse) || state.ChangesThrough != nil || len(queued) != 0 {
 					t.Fatalf("an older snapshot advanced the checkpoint: %v, %v, %v", err, state.ChangesThrough, queued)
 				}
 				return
@@ -430,7 +432,7 @@ func TestTMDBFeedFailureDrainsMultipleBatchesWithoutAdvancingFreshness(t *testin
 	}))
 	defer server.Close()
 	s.TMDBBase, s.MetadataHTTP = server.URL, server.Client()
-	if err := s.Sync(ctx, c); !errors.Is(err, ErrInvalidResponse) {
+	if err := s.Sync(ctx, c); !errors.Is(err, outbound.ErrInvalidResponse) {
 		t.Fatalf("expected ErrInvalidResponse, got %v", err)
 	}
 	var saved, pending int

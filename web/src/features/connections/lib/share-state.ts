@@ -1,0 +1,65 @@
+import { useListFilters } from '@/components/list-filters'
+import { catalogShareState } from '@/features/catalog/lib/catalog-display'
+import { useQuery } from '@tanstack/react-query'
+import { api, AUTO_REFRESH_INTERVAL } from '@/lib/api'
+import type {
+  CatalogShare,
+  CatalogShares,
+  ConnectionFormat,
+} from '@/features/connections/lib/catalog-types'
+
+export function shareBody(share: CatalogShare) {
+  return {
+    format: share.format,
+    catalog_entities: share.catalog_entities,
+    media_types: share.media_types,
+    stream_preferences: share.stream_preferences,
+    torznab_preferences: share.torznab_preferences,
+    name: share.name,
+    enabled: share.enabled,
+    scope: share.scope,
+    source_ids: share.source_ids,
+    fields: share.fields,
+    revision: share.revision,
+    expires_at: share.expires_at,
+    requests_per_minute: share.requests_per_minute,
+    max_concurrent_downloads: share.max_concurrent_downloads,
+  }
+}
+
+export function shareExpired(share: CatalogShare) {
+  return catalogShareState(share) === 'expired'
+}
+
+export const accessStates = [
+  { value: 'enabled', label: 'Enabled' },
+  { value: 'disabled', label: 'Disabled' },
+  { value: 'expired', label: 'Expired' },
+]
+
+export function matchesShareFilters(
+  share: CatalogShare,
+  filters: ReturnType<typeof useListFilters>,
+) {
+  return (
+    filters.matchesItem(share.id, share.name, share.id) &&
+    filters.matchesState(catalogShareState(share))
+  )
+}
+
+export function connectionEndpoint(format: ConnectionFormat) {
+  return format === 'stremio'
+    ? '/stremio/connections'
+    : format === 'torznab'
+      ? '/torznab/endpoints'
+      : '/shares'
+}
+
+export function useShares(format: ConnectionFormat) {
+  const endpoint = connectionEndpoint(format)
+  return useQuery({
+    queryKey: ['shares', format],
+    queryFn: ({ signal }) => api<CatalogShares>(endpoint, { signal }),
+    refetchInterval: AUTO_REFRESH_INTERVAL,
+  })
+}

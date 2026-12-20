@@ -12,7 +12,7 @@ jobs:
         suite: [go, browser]
     services:
       postgres:
-        image: postgres:18
+        image: postgres:19
         env:
           POSTGRES_USER: aiosources
           POSTGRES_PASSWORD: aiosources
@@ -35,9 +35,7 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            torznab/go.sum
+          cache-dependency-path: go.sum
       - name: Set up Node.js
         if: matrix.suite == 'browser'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -47,16 +45,14 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Tests with race detection
         if: matrix.suite == 'go'
-        run: |
-          go test -race -count=1 ./...
-          go -C torznab test -race -count=1 ./...
+        run: go test -race -count=1 ./...
       - name: Build embedded application
         if: matrix.suite == 'browser'
         run: CGO_ENABLED=0 make build
       - name: Browser regressions
         if: matrix.suite == 'browser'
         env:
-          BROWSER_IMAGE: mcr.microsoft.com/playwright:v1.63.0-resolute@sha256:b022639ae9197f864040f92eef7b57c6d4b47db2190f77c909d8a5d902dd4b7e
+          BROWSER_IMAGE: mcr.microsoft.com/playwright:v1.66.1-resolute@sha256:07fc423d482c7c7f6d901f2f0ed3b1c8d091210f10d413a4ea03d8d3a24ec8d7
         run: |
           set -euo pipefail
           playwright_version="$(node -p "require('./web/node_modules/@playwright/test/package.json').version")"

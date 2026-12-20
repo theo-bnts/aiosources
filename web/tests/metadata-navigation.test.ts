@@ -4,8 +4,8 @@ import {
   legacyMetadataHistory,
   metadataHistoryPath,
   metadataOperationSection,
-} from '../src/lib/metadata-navigation.ts'
-import { settingByID, settingURL } from '../src/lib/settings-catalog.ts'
+} from '../src/app/navigation/metadata-navigation.ts'
+import { settingByID, settingURL } from '../src/features/settings/lib/settings-catalog.ts'
 
 test('metadata histories separate video, book and shared identification operations', () => {
   assert.equal(metadataOperationSection('metadata', 'tmdb'), 'videos')

@@ -6,8 +6,10 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/music"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func matchedMusicKind(record model.AIORecord, work *model.AIOWork) string {
@@ -64,7 +66,7 @@ func searchMusicCandidates(ctx context.Context, tx pgx.Tx, f model.AIOCandidateF
 	}
 	rows, err := tx.Query(ctx, musicCandidateIDsSQL, f.Title, f.MusicBrainz, f.DiscogsID, f.WikidataID, f.Barcode, f.CatalogNumber, titles, f.ExactOnly, f.Year)
 	if err != nil {
-		return nil, false, databaseError("find music candidates", err)
+		return nil, false, postgres.Wrap("find music candidates", err)
 	}
 	defer rows.Close()
 	out := []model.AIOWork{}
@@ -75,7 +77,7 @@ func searchMusicCandidates(ctx context.Context, tx pgx.Tx, f model.AIOCandidateF
 		scanned++
 		w, e := scanAIOWork(rows)
 		if e != nil {
-			return nil, false, databaseError("read music candidate", e)
+			return nil, false, postgres.Wrap("read music candidate", e)
 		}
 		if f.MusicArtist != "" {
 			sig := music.ArtistSignature(f.MusicArtist)
@@ -103,7 +105,7 @@ func searchMusicCandidates(ctx context.Context, tx pgx.Tx, f model.AIOCandidateF
 		w.Music.YearVerified = f.Year != nil && slices.Contains(w.Years, *f.Year)
 		out = append(out, w)
 	}
-	return out, scanned > aioCandidateLimit, databaseError("find music candidates", rows.Err())
+	return out, scanned > aioCandidateLimit, postgres.Wrap("find music candidates", rows.Err())
 }
 
 // Scope catalog music search to works present in the local source catalog,

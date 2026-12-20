@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 type runtimeSettingsCache struct {
@@ -25,7 +26,7 @@ func (s *Store) RuntimeSection(ctx context.Context, section string) (model.Runti
 	var encoded []byte
 	err := s.pool.QueryRow(ctx, `SELECT revision,values FROM aiosources.runtime_settings WHERE section=$1`, section).Scan(&value.Revision, &encoded)
 	if err != nil {
-		return value, databaseError("read runtime settings", err)
+		return value, postgres.Wrap("read runtime settings", err)
 	}
 	if err := json.Unmarshal(encoded, &value.Values); err != nil || !value.Valid(section) {
 		return value, model.ErrInvalid
@@ -43,23 +44,23 @@ func (s *Store) UpdateRuntimeSection(ctx context.Context, section string, input 
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return databaseError("begin runtime settings update", err)
+		return postgres.Wrap("begin runtime settings update", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	matchingChanged := false
 	if section == "matching" {
 		// Fence publication before changing the decision policy. Existing manual
 		// reviews remain authoritative; automatic results are queued afresh.
 		if _, err := tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-			return databaseError("lock identification policy", err)
+			return postgres.Wrap("lock identification policy", err)
 		}
 		if err := tx.QueryRow(ctx, `SELECT values<>$1::jsonb FROM aiosources.runtime_settings WHERE section='matching'`, encoded).Scan(&matchingChanged); err != nil {
-			return databaseError("read previous identification policy", err)
+			return postgres.Wrap("read previous identification policy", err)
 		}
 	}
 	result, err := tx.Exec(ctx, `UPDATE aiosources.runtime_settings SET values=$2,revision=revision+1 WHERE section=$1 AND revision=$3`, section, encoded, input.Revision)
 	if err != nil {
-		return databaseError("save runtime settings", err)
+		return postgres.Wrap("save runtime settings", err)
 	}
 	if result.RowsAffected() != 1 {
 		return model.ErrConflict
@@ -74,14 +75,14 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
  SELECT 1 FROM aiosources.aio_match_reviews r WHERE r.provider_id=t.provider_id AND r.source_id=t.source_id AND r.active)
  ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1;
 UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1,last_match=NULL;`); err != nil {
-			return databaseError("queue identification policy review", err)
+			return postgres.Wrap("queue identification policy review", err)
 		}
 	}
-	if err := notify(ctx, tx); err != nil {
+	if err := postgres.Notify(ctx, tx); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return databaseError("commit runtime settings", err)
+		return postgres.Wrap("commit runtime settings", err)
 	}
 	s.invalidateRuntimeSettings()
 	return nil
@@ -139,7 +140,7 @@ func (s *Store) RuntimeValue(ctx context.Context, section, key string) (int, err
 func (s *Store) loadRuntimeSettings(ctx context.Context) (map[string]model.RuntimeSection, error) {
 	rows, err := s.pool.Query(ctx, `SELECT section,revision,values FROM aiosources.runtime_settings`)
 	if err != nil {
-		return nil, databaseError("load runtime policy", err)
+		return nil, postgres.Wrap("load runtime policy", err)
 	}
 	defer rows.Close()
 	sections := map[string]model.RuntimeSection{}
@@ -148,7 +149,7 @@ func (s *Store) loadRuntimeSettings(ctx context.Context) (map[string]model.Runti
 		var value model.RuntimeSection
 		var encoded []byte
 		if err := rows.Scan(&name, &value.Revision, &encoded); err != nil {
-			return nil, databaseError("read runtime policy", err)
+			return nil, postgres.Wrap("read runtime policy", err)
 		}
 		if err := json.Unmarshal(encoded, &value.Values); err != nil || !value.Valid(name) {
 			return nil, model.ErrInvalid
@@ -156,7 +157,7 @@ func (s *Store) loadRuntimeSettings(ctx context.Context) (map[string]model.Runti
 		sections[name] = value
 	}
 	if err := rows.Err(); err != nil {
-		return nil, databaseError("load runtime policy", err)
+		return nil, postgres.Wrap("load runtime policy", err)
 	}
 	if len(sections) != len(model.RuntimeSections()) {
 		return nil, model.ErrInvalid

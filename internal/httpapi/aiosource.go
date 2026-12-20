@@ -3,14 +3,16 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"github.com/theo-bnts/aiosources/internal/aiosource"
-	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/outbound"
-	"github.com/theo-bnts/aiosources/internal/store"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/debrid"
+	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 func (s *server) registerAIOSource(mux *http.ServeMux) {
@@ -126,7 +128,12 @@ func (s *server) aioMatches(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Unknown identification result")
 		return
 	}
-	result, err := s.options.Store.ListAIOMatchDiagnostics(r.Context(), opts)
+	ctx, cancel, ok := withStatisticsDeadline(w, r)
+	if !ok {
+		return
+	}
+	defer cancel()
+	result, err := s.options.Store.ListAIOMatchDiagnostics(ctx, opts)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -172,7 +179,7 @@ func (s *server) authorizeAddon(w http.ResponseWriter, r *http.Request) bool {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	if err := s.options.AIOSource.ValidateToken(ctx, r.PathValue("token")); err != nil {
-		if errors.Is(err, aiosource.ErrAuth) {
+		if errors.Is(err, outbound.ErrAuth) {
 			writeError(w, http.StatusUnauthorized, "Invalid installation token")
 		} else {
 			w.Header().Set("Retry-After", "1")
@@ -184,7 +191,12 @@ func (s *server) authorizeAddon(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (s *server) identificationCoverage(w http.ResponseWriter, r *http.Request) {
-	v, err := s.options.Store.IdentificationCoverage(r.Context())
+	ctx, cancel, ok := withStatisticsDeadline(w, r)
+	if !ok {
+		return
+	}
+	defer cancel()
+	v, err := s.options.Store.IdentificationCoverage(ctx)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -374,15 +386,23 @@ func (s *server) aioStatus(w http.ResponseWriter, r *http.Request) {
 	controls := r.URL.Path == "/api/aiosource/controls"
 	information := r.URL.Path == "/api/aiosource/information"
 	schedule := r.URL.Path == "/api/aiosource/information/schedule"
+	reqCtx := r.Context()
 	var state model.AIOStatus
 	if controls {
-		state, err = s.options.Store.AIOControlStatus(r.Context())
+		state, err = s.options.Store.AIOControlStatus(reqCtx)
 	} else if schedule {
-		state, err = s.options.Store.VideoSchedule(r.Context())
+		state, err = s.options.Store.VideoSchedule(reqCtx)
 	} else if information {
-		state, err = s.options.Store.AIOInformationStatus(r.Context())
+		state, err = s.options.Store.AIOInformationStatus(reqCtx)
 	} else {
-		state, err = s.options.Store.AIOStatus(r.Context())
+		var cancel context.CancelFunc
+		var ok bool
+		reqCtx, cancel, ok = withStatisticsDeadline(w, r)
+		if !ok {
+			return
+		}
+		defer cancel()
+		state, err = s.options.Store.AIOStatus(reqCtx)
 	}
 	if err != nil {
 		respondError(w, err)
@@ -417,22 +437,22 @@ func (s *server) aioStatus(w http.ResponseWriter, r *http.Request) {
 		// deliberately not been calculated by the information-only read.
 		automationProjection = map[string]any{"updates": automation.Updates, "next_update": automation.NextUpdate}
 	}
-	books, err := s.readBookStatus(r.Context(), c)
+	books, err := s.readBookStatus(reqCtx, c)
 	if err != nil {
 		respondError(w, err)
 		return
 	}
-	games, err := s.readGameStatus(r.Context(), c)
+	games, err := s.readGameStatus(reqCtx, c)
 	if err != nil {
 		respondError(w, err)
 		return
 	}
-	softwareStatus, err := s.readSoftwareStatus(r.Context(), c)
+	softwareStatus, err := s.readSoftwareStatus(reqCtx, c)
 	if err != nil {
 		respondError(w, err)
 		return
 	}
-	musicStatus, err := s.readMusicStatus(r.Context(), c)
+	musicStatus, err := s.readMusicStatus(reqCtx, c)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -610,7 +630,7 @@ func (s *server) aioPlayback(w http.ResponseWriter, r *http.Request) {
 		if serveStremioPlaybackError(w, r, err, preferences.HideErrors) {
 			return
 		}
-		if errors.Is(err, aiosource.ErrPending) {
+		if errors.Is(err, debrid.ErrPending) {
 			w.Header().Set("Retry-After", "10")
 			writeError(w, http.StatusTooEarly, "Torrent is not ready yet. Try again shortly.")
 			return

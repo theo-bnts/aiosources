@@ -6,6 +6,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // Called under the provider queue lock, before inserting a new run. Existing
@@ -24,7 +25,7 @@ WHERE provider_id=$1 AND endpoint=$2 AND checkpoint<>'')`
 		args = append(args, provider.URL)
 	}
 	if err := tx.QueryRow(ctx, query, args...).Scan(&initialized); err != nil {
-		return "", false, databaseError("read initial collection state", err)
+		return "", false, postgres.Wrap("read initial collection state", err)
 	}
 	if initialized {
 		return requested, false, nil
@@ -36,7 +37,7 @@ func initialFullEvent(ctx context.Context, tx pgx.Tx, run model.Run) error {
 	if !run.InitialFull {
 		return nil
 	}
-	return databaseError("record initial collection", lifecycleEvent(ctx, tx, run.ID, "initial_full",
+	return postgres.Wrap("record initial collection", lifecycleEvent(ctx, tx, run.ID, "initial_full",
 		"Incremental request starts with Full because this source has no successful collection baseline"))
 }
 
@@ -48,12 +49,12 @@ func retainCollectionBaseline(ctx context.Context, tx pgx.Tx, run model.Run) err
 			if _, err := tx.Exec(ctx, `INSERT INTO aiosources.collection_state(provider_id,initialized_at,last_full_succeeded_at)
 VALUES($1,$2,$2) ON CONFLICT (provider_id) DO UPDATE SET
 last_full_succeeded_at=GREATEST(COALESCE(aiosources.collection_state.last_full_succeeded_at,EXCLUDED.last_full_succeeded_at),EXCLUDED.last_full_succeeded_at)`, run.ProviderID, run.FinishedAt); err != nil {
-				return databaseError("retain collection initialization", err)
+				return postgres.Wrap("retain collection initialization", err)
 			}
 		} else {
 			if _, err := tx.Exec(ctx, `INSERT INTO aiosources.collection_state(provider_id,initialized_at)
 VALUES($1,$2) ON CONFLICT DO NOTHING`, run.ProviderID, run.FinishedAt); err != nil {
-				return databaseError("retain collection initialization", err)
+				return postgres.Wrap("retain collection initialization", err)
 			}
 		}
 	}
@@ -62,5 +63,5 @@ FROM aiosources.runs r JOIN aiosources.run_record_identities accepted ON accepte
 WHERE r.id=$1 AND (r.mode='full' OR NOT r.rejected_primary)
 AND t.provider_id=r.provider_id AND t.source_id=accepted.source_id AND t.first_seen_at<=r.finished_at
 AND (t.collection_verified_at IS NULL OR t.collection_verified_at<t.first_seen_at)`, run.ID)
-	return databaseError("retain accepted collection baseline", err)
+	return postgres.Wrap("retain accepted collection baseline", err)
 }

@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { test, expect } from './fixtures'
+import { test, expect, saveSettings } from './fixtures'
 import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 
 test('public shared catalogs follow administrator permissions without saving visitor access', async ({
@@ -35,8 +35,7 @@ test('public shared catalogs follow administrator permissions without saving vis
   for (const field of ['Size', 'Info hash', 'Publication date', 'Category', 'Categories'])
     await page.getByRole('menuitemcheckbox', { name: field, exact: true }).uncheck()
   await page.keyboard.press('Escape')
-  await policy.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(policy.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(policy, '/api/public-catalog')
   await expect(access).toBeHidden()
   const configured = await (await page.request.get('/api/public-catalog')).json()
   expect(configured.policy.fields).toEqual(['title'])
@@ -152,8 +151,7 @@ test('public catalog permissions preserve drafts while reviewing a concurrent ad
   await expect(policy.getByRole('button', { name: 'Published fields', exact: true })).toHaveText(
     'Title',
   )
-  await policy.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(policy.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(policy, '/api/public-catalog')
   const saved = await (await page.request.get('/api/public-catalog')).json()
   expect(saved.policy.fields).toEqual(['title'])
   expect(saved.policy.catalog_entities.languages ?? false).toBe(false)
@@ -188,8 +186,7 @@ test('public sharing data choices clear stale output and follow live ceilings', 
     await policy
       .getByRole('switch', { name: 'Audio and subtitle languages', exact: true })
       .uncheck()
-    await policy.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(policy.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    await saveSettings(policy, '/api/public-catalog')
     await expect(visitor.getByLabel('Catalog URL', { exact: true })).toHaveCount(0)
     await openDisclosure(visitor, 'Shared data')
     await expect(

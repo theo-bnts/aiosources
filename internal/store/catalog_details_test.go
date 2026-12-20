@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 var detailedCatalogEntities = model.CatalogEntities{Identifiers: true, Languages: true, Technical: true, Files: true}
@@ -178,7 +179,7 @@ func TestCatalogDetailsLateCommitAndBaseVersionChangesAreNotSkipped(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(writer)
+	defer postgres.Rollback(writer)
 	if _, err = writer.Exec(ctx, `UPDATE aiosources.torrents SET fields=fields||'{"language":"en"}' WHERE provider_id='source'`); err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +250,7 @@ func TestCatalogDetailsKeepAcknowledgementWhenOtherDataChoicesChange(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(writer)
+	defer postgres.Rollback(writer)
 	if _, err = writer.Exec(ctx, `SELECT pg_current_xact_id()`); err != nil {
 		t.Fatal(err)
 	}

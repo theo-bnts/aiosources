@@ -12,12 +12,13 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/books"
+	"github.com/theo-bnts/aiosources/internal/buildinfo"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 const openLibraryExport = "https://openlibrary.org/data/ol_dump_latest.txt.gz"
-const openLibraryAgent = "AIOSources/" + Version + " (+https://github.com/theo-bnts/aiosources)"
+const openLibraryAgent = "AIOSources/" + buildinfo.Release + " (+https://github.com/theo-bnts/aiosources)"
 
 func trustedBookExport(r *http.Request, via []*http.Request) error {
 	host := r.URL.Hostname()
@@ -28,46 +29,16 @@ func trustedBookExport(r *http.Request, via []*http.Request) error {
 	return nil
 }
 
-func (s *Service) BookState() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.booksRunning }
+func (s *Service) BookState() bool { return s.jobRunning(jobBooks) }
+
 func (s *Service) StartBooks(trigger string) error {
 	if trigger != "manual" && trigger != "automatic" {
 		return model.ErrInvalid
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return model.ErrConflict
-	}
-	if s.booksRunning || s.maintenanceActiveLocked() {
-		return model.ErrBusy
-	}
-	ctx, cancel := context.WithCancel(s.ctx)
-	done := make(chan struct{})
-	s.booksRunning = true
-	s.booksCancel = cancel
-	s.booksDone = done
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		defer cancel()
-		_ = s.SyncBooks(ctx, trigger)
-		s.mu.Lock()
-		s.booksRunning = false
-		s.booksCancel = nil
-		s.booksDone = nil
-		close(done)
-		s.mu.Unlock()
-		s.wakeAutomation()
-	}()
-	return nil
+	return s.startJob(jobBooks, func(ctx context.Context) error { return s.SyncBooks(ctx, trigger) })
 }
-func (s *Service) StopBooks() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.booksCancel != nil {
-		s.booksCancel()
-	}
-}
+
+func (s *Service) StopBooks() { s.stopJob(jobBooks) }
 
 // Bulk export access is intentionally independent of TMDB credentials and API
 // quotas. Only compact bibliographic data is retained, never full dump JSON.

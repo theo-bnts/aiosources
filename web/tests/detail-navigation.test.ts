@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { detailBackLink, listViewState } from '../src/lib/detail-navigation.ts'
+import { detailBackLink, listViewState } from '../src/app/navigation/detail-navigation.ts'
 
 test('trusted Search return links preserve the user workspace and applied filters', () => {
   const list = listViewState({

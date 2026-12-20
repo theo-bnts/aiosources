@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 type savedCacheTransport struct{ calls atomic.Int64 }
@@ -63,7 +64,7 @@ func TestSavedCacheStreamsNeverContactAnyProviderAndKeepUnknownsAndPrivateSafety
 		for _, cachedOnly := range []bool{false, true} {
 			p := model.StreamPreferences{Mode: "all", SkipCacheCheck: true, CachedOnly: cachedOnly}
 			setTestInstallationPreferences(t, ctx, s, token, p)
-			var streams []Stream
+			var streams []stremio.Stream
 			var err error
 			if public {
 				keys := map[string]string{}
@@ -118,7 +119,7 @@ func TestSavedCachePreferenceAloneSurvivesPublicURLAndManifestIdentity(t *testin
 	if err != nil || !decoded.SkipCacheCheck {
 		t.Fatal("saved-only preference failed to decode", err)
 	}
-	if InstallationManifest(p)["id"] == InstallationManifest(model.StreamPreferences{Mode: "all"})["id"] {
+	if stremio.InstallationManifest(p)["id"] == stremio.InstallationManifest(model.StreamPreferences{Mode: "all"})["id"] {
 		t.Fatal("independent manifests collided")
 	}
 }

@@ -4,18 +4,36 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 func sharingDatabase(t testing.TB) (context.Context, *Store) {
 	t.Helper()
+	return sharingDatabaseWithPool(t, 0)
+}
+
+func sharingDatabaseWithPool(t testing.TB, maxConns int) (context.Context, *Store) {
+	t.Helper()
 	ctx, endpoint := testutil.NewDatabase(t)
+	if maxConns > 0 {
+		u, err := url.Parse(endpoint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		options := u.Query()
+		options.Set("pool_max_conns", strconv.Itoa(maxConns))
+		u.RawQuery = options.Encode()
+		endpoint = u.String()
+	}
 	db, err := Open(ctx, endpoint)
 	if err != nil {
 		t.Fatal(err)
@@ -232,7 +250,7 @@ func TestCatalogPublicationLockRollbackAndObservationOnlyUpdates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(first)
+	defer postgres.Rollback(first)
 	if _, err := first.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('one','a','{"title":"first"}')`); err != nil {
 		t.Fatal(err)
 	}
@@ -264,10 +282,10 @@ func TestCatalogPublicationLockRollbackAndObservationOnlyUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := rolledBack.Exec(ctx, `DELETE FROM aiosources.torrents`); err != nil {
-		rollback(rolledBack)
+		postgres.Rollback(rolledBack)
 		t.Fatal(err)
 	}
-	rollback(rolledBack)
+	postgres.Rollback(rolledBack)
 	unchanged := sharingPage(t, ctx, db, grant, CatalogPageRequest{Checkpoint: committed.Checkpoint})
 	if len(unchanged.Items) != 0 || unchanged.Checkpoint != committed.Checkpoint {
 		t.Fatalf("observations or rollback changed publication: %+v", unchanged)
@@ -368,5 +386,35 @@ func TestCatalogV1TokensUpgradeCleanlyToV2(t *testing.T) {
 	}
 	if _, err := db.CatalogPage(ctx, grant.Share.ID, grant.Password, CatalogPageRequest{Cursor: v1Cursor}); !errors.Is(err, ErrCatalogExpired) {
 		t.Fatalf("expected v1 mid-run cursor to expire cleanly, got %v", err)
+	}
+}
+
+func TestFullCatalogPagesResolveOnlyAuthorizedLiveCopies(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	all := sharingGrant(t, ctx, db)
+	selected := sharingGrant(t, ctx, db, "a")
+	origin := &model.CatalogOrigin{InstanceID: "original", ProviderID: "source", SourceID: "same"}
+	publishSharingRow(t, ctx, db, "a", "1", `{"title":"old"}`, origin)
+	publishSharingRow(t, ctx, db, "a", "1", `{"title":"allowed"}`, origin)
+	publishSharingRow(t, ctx, db, "a", "2", `{"title":"middle"}`, nil)
+	publishSharingRow(t, ctx, db, "b", "3", `{"title":"other copy"}`, origin)
+	first := sharingPage(t, ctx, db, all, CatalogPageRequest{Limit: 1})
+	if len(first.Items) != 1 || first.Items[0].Fields["title"] != "middle" || first.NextCursor == "" {
+		t.Fatalf("superseded versions consumed the page: %+v", first)
+	}
+	scoped := sharingPage(t, ctx, db, selected, CatalogPageRequest{Limit: 1})
+	if len(scoped.Items) != 1 || scoped.Items[0].Fields["title"] != "allowed" {
+		t.Fatalf("unauthorized provider changed the winner: %+v", scoped)
+	}
+	if _, err := db.pool.Exec(ctx, "DELETE FROM aiosources.torrents WHERE provider_id='b'"); err != nil {
+		t.Fatal(err)
+	}
+	last := sharingPage(t, ctx, db, all, CatalogPageRequest{Cursor: first.NextCursor})
+	if len(last.Items) != 1 || last.Items[0].Fields["title"] != "other copy" || last.Checkpoint == "" {
+		t.Fatalf("a later deletion changed the snapshot: %+v", last)
+	}
+	current := sharingPage(t, ctx, db, all, CatalogPageRequest{})
+	if len(current.Items) != 2 || current.Items[0].Fields["title"] != "allowed" || current.Items[1].Fields["title"] != "middle" {
+		t.Fatalf("a tombstone hid another provider's live copy: %+v", current)
 	}
 }

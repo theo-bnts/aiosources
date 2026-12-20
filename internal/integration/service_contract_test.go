@@ -5,10 +5,12 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/health"
 	"github.com/theo-bnts/aiosources/internal/jobs"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/providers"
+	"github.com/theo-bnts/aiosources/internal/vault"
 )
 
 type backgroundService interface {
@@ -18,7 +20,7 @@ type backgroundService interface {
 }
 
 func TestBackgroundServiceLifecycleContract(t *testing.T) {
-	for _, name := range []string{"collections", "health"} {
+	for _, name := range []string{"collections", "health", "catalog"} {
 		for _, mode := range []string{"closed before start", "cancelled start", "running"} {
 			t.Run(name+"/"+mode, func(t *testing.T) {
 				ctx, _, db := lifecycleDatabase(t)
@@ -31,9 +33,14 @@ func TestBackgroundServiceLifecycleContract(t *testing.T) {
 				switch name {
 				case "collections":
 					service = jobs.New(db, registry, nil, 1)
+				case "catalog":
+					v, e := vault.New(ctx, db, make([]byte, 32))
+					if e != nil {
+						t.Fatal(e)
+					}
+					service, err = aiosource.New(db, v, registry)
 				case "health":
 					service, err = health.New(db, t.TempDir())
-
 				}
 				if err != nil {
 					t.Fatal(err)

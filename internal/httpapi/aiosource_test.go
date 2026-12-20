@@ -3,14 +3,6 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"github.com/jackc/pgx/v5"
-	"github.com/theo-bnts/aiosources/internal/aiosource"
-	"github.com/theo-bnts/aiosources/internal/jobs"
-	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/providers"
-	"github.com/theo-bnts/aiosources/internal/store"
-	"github.com/theo-bnts/aiosources/internal/testutil"
-	"github.com/theo-bnts/aiosources/internal/vault"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,6 +10,17 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/jobs"
+	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/providers"
+	"github.com/theo-bnts/aiosources/internal/store"
+	"github.com/theo-bnts/aiosources/internal/stremio"
+	"github.com/theo-bnts/aiosources/internal/testutil"
+	"github.com/theo-bnts/aiosources/internal/vault"
 )
 
 func addonAPI(t testing.TB) (sharingAPIFixture, *aiosource.Service, *pgx.Conn) {
@@ -45,11 +48,14 @@ func addonAPI(t testing.TB) (sharingAPIFixture, *aiosource.Service, *pgx.Conn) {
 	if err := db.SetAIOConfig(ctx, config); err != nil {
 		t.Fatal(err)
 	}
-	addon, err := aiosource.New(ctx, db, v, registry)
+	addon, err := aiosource.New(db, v, registry)
 	if err != nil {
 		t.Fatal(err)
 	}
 	addon.PublicTrackers = nil
+	if err = addon.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -215,7 +221,7 @@ func TestStremioAuthenticationCORSAndInstallation(t *testing.T) {
 		Version   string
 		Resources []any
 	}
-	if json.Unmarshal(manifest.Body.Bytes(), &m) != nil || !strings.HasPrefix(m.ID, "org.aiosource.v2.connection.") || len(m.Resources) != 1 || m.Logo != aiosource.LogoURL || m.Version != aiosource.Version {
+	if json.Unmarshal(manifest.Body.Bytes(), &m) != nil || !strings.HasPrefix(m.ID, "org.aiosource.v2.connection.") || len(m.Resources) != 1 || m.Logo != stremio.LogoURL || m.Version != stremio.Version {
 		t.Fatal("invalid manifest")
 	}
 	if response := f.request("GET", "/stremio/invalid/manifest.json", "", false, ""); response.Code != 401 {
@@ -370,7 +376,7 @@ func TestStremioLocalStreamAndDeferredProviderPlayback(t *testing.T) {
 			addon.Providers.Client = server.Client()
 			token, _ := testPrivateInstallation(t, f.ctx, addon)
 			response := f.request("GET", "/stremio/"+token+"/stream/series/tt7654321:1:2.json", "", false, "")
-			var streams struct{ Streams []aiosource.Stream }
+			var streams struct{ Streams []stremio.Stream }
 			if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &streams) != nil || len(streams.Streams) != 1 {
 				t.Fatalf("streams %d %s", response.Code, response.Body.String())
 			}

@@ -4,7 +4,9 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // ANALYZE distributions attribute allocated preparation/resume-state space to
@@ -29,7 +31,7 @@ func importStorageEstimates(ctx context.Context, tx pgx.Tx) ([]model.ImportStora
 SELECT *,count(*) OVER(),count(*) FILTER(WHERE status='cancelled') OVER()
  FROM retained ORDER BY bytes DESC NULLS LAST,created_at,id LIMIT 20`)
 	if err != nil {
-		return nil, 0, 0, databaseError("estimate retained imports", err)
+		return nil, 0, 0, postgres.Wrap("estimate retained imports", err)
 	}
 	defer rows.Close()
 	items := []model.ImportStorageEstimate{}
@@ -37,9 +39,9 @@ SELECT *,count(*) OVER(),count(*) FILTER(WHERE status='cancelled') OVER()
 	for rows.Next() {
 		var item model.ImportStorageEstimate
 		if err := rows.Scan(&item.RunID, &item.ProviderID, &item.ProviderName, &item.Status, &item.CreatedAt, &item.Bytes, &total, &cancelled); err != nil {
-			return nil, 0, 0, databaseError("read retained import estimate", err)
+			return nil, 0, 0, postgres.Wrap("read retained import estimate", err)
 		}
 		items = append(items, item)
 	}
-	return items, total, cancelled, databaseError("estimate retained imports", rows.Err())
+	return items, total, cancelled, postgres.Wrap("estimate retained imports", rows.Err())
 }

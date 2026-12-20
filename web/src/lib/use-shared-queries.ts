@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, AUTO_REFRESH_INTERVAL, LIVE_REFRESH_INTERVAL } from '@/lib/api'
 import { QUERY_KEYS } from '@/lib/query-keys'
-import type { Controls } from '@/lib/aiosource-types'
+import type { Controls } from '@/features/metadata/lib/types'
 import type { NotificationChannel } from '@/lib/notification-types'
 import type { Items, ProviderSummary, SecretInfo } from '@/lib/types'
 

@@ -12,19 +12,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Test release metadata and performance tools
-        run: |
-          python3 -m unittest discover -s tools -p 'test_*.py'
-          python3 -m unittest discover -s tools/performance -p 'test_*.py'
       - name: Validate Compose files
         run: make compose-check
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            torznab/go.sum
+          cache-dependency-path: go.sum
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -36,12 +30,10 @@ jobs:
       - name: Typecheck
         run: npm --prefix web run typecheck
       - name: Go analysis
-        run: |
-          go vet ./...
-          go -C torznab vet ./...
+        run: go vet ./...
       - name: Check Go formatting
         run: |
-          unformatted=$(gofmt -l cmd internal torznab web/*.go)
+          unformatted=$(gofmt -l cmd internal tools web/*.go)
           if [[ -n "$unformatted" ]]; then
             printf 'Run gofmt on these files\n%s\n' "$unformatted"
             exit 1

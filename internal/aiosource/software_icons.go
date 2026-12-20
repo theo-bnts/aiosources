@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/software"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
@@ -33,7 +34,7 @@ func (s *Service) syncSoftwareCaskFlowIcons(ctx context.Context, h *operationHis
 	endpoint := s.softwareCaskFlowIconsEndpoint()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return false, ErrInvalidResponse
+		return false, outbound.ErrInvalidResponse
 	}
 	req.Header.Set("User-Agent", softwareAgent)
 	if state.CaskFlowIconsSyncedAt != nil && state.CaskFlowIconsETag != "" && !state.NeedsFullImport {
@@ -166,7 +167,7 @@ func (s *Service) downloadWinGetIconIndex(ctx context.Context, h *operationHisto
 	defer requestCancel()
 	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, s.softwareWinGetIndexEndpoint(), nil)
 	if err != nil {
-		return nil, 0, "", false, ErrInvalidResponse
+		return nil, 0, "", false, outbound.ErrInvalidResponse
 	}
 	req.Header.Set("User-Agent", softwareAgent)
 	if state.WinGetIconsSyncedAt != nil && state.WinGetIconsETag != "" && !state.NeedsFullImport {
@@ -273,7 +274,7 @@ func (s *Service) scanWinGetManifestIcons(
 ) (bool, error) {
 	baseURL, err := url.Parse(s.softwareWinGetCacheBaseEndpoint())
 	if err != nil || baseURL.Scheme == "" || baseURL.Host == "" {
-		return false, ErrInvalidResponse
+		return false, outbound.ErrInvalidResponse
 	}
 	client, err := s.prepareOutgoingClient(ctx, s.SoftwareHTTP, "metadata_seconds", false)
 	if err != nil {
@@ -467,7 +468,7 @@ func fetchWinGetManifestIcon(ctx context.Context, client *http.Client, endpoint 
 				return "", false, nil
 			}
 			if attempt == 0 {
-				if sleepContext(ctx, softwareWinGetRetryBackoff) != nil {
+				if outbound.Wait(ctx, softwareWinGetRetryBackoff) != nil {
 					return "", false, nil
 				}
 				continue
@@ -488,7 +489,7 @@ func fetchWinGetManifestIcon(ctx context.Context, client *http.Client, endpoint 
 			drainAndClose(res.Body)
 			if attempt == 0 {
 				wait := min(metadataRetryAfter(retryAfterHeader, softwareWinGetRetryBackoff, time.Now()), softwareWinGetMaxRetryWait)
-				if sleepContext(ctx, wait) != nil {
+				if outbound.Wait(ctx, wait) != nil {
 					return "", false, nil
 				}
 				continue
@@ -515,7 +516,7 @@ func fetchWinGetManifestIcon(ctx context.Context, client *http.Client, endpoint 
 				return "", false, nil
 			}
 			if attempt == 0 {
-				if sleepContext(ctx, softwareWinGetRetryBackoff) != nil {
+				if outbound.Wait(ctx, softwareWinGetRetryBackoff) != nil {
 					return "", false, nil
 				}
 				continue

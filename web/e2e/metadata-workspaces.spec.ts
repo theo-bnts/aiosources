@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test'
 import type { TestServer } from './server'
 import { expectBarColors } from './chart-colors'
 import { openDisclosure } from './disclosures'
-import { test, expect } from './fixtures'
+import { test, expect, statisticValue } from './fixtures'
 
 async function seedInformation(page: Page, server: TestServer) {
   const session = await (await page.request.get('/api/session')).json()
@@ -81,9 +81,7 @@ test('video and book workspaces keep separate counts and histories under one Met
         }
         await expect(bar.getByText('Editions')).toBeVisible()
       } else {
-        await expect(
-          overview.getByText('Catalog entries', { exact: true }).locator('..').locator('dd'),
-        ).toHaveText('2')
+        await expect(statisticValue(overview, /^Catalog entries$/)).toHaveText('2')
         const bar = overview.getByRole('group', { name: 'Video catalog by type' })
         await expectBarColors(bar, 'blue', 'lavender')
         await expect(bar.getByRole('img', { name: 'Movies: 1 (50%)' })).toBeVisible()
@@ -208,7 +206,7 @@ test.describe('Calendar dates in metadata statistics', () => {
     server,
   }) => {
     await seedInformation(page, server)
-    const exportDate = page.getByText('Export date', { exact: true }).locator('..').locator('dd')
+    const exportDate = statisticValue(page, /^Export date$/)
     await page.goto('/metadata/videos')
     await expect(exportDate).toHaveText('1 janv. 2026')
     await page.goto('/metadata/books')
@@ -323,9 +321,7 @@ test('book reset stays visible across pages without tying its lifetime to the br
           (await (await page.request.get('/api/aiosource/controls')).json()).maintenance?.status,
       )
       .toBe('succeeded')
-    await expect(
-      page.getByText('Stored records', { exact: true }).locator('..').locator('dd'),
-    ).toHaveText('0')
+    await expect(statisticValue(page, /^Stored records$/)).toHaveText('0')
     await expect(page.getByRole('group', { name: 'Stored Open Library records' })).toHaveCount(0)
   } finally {
     await db.query('ROLLBACK')

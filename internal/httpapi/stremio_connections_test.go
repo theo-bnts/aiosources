@@ -10,8 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 func createStremioAccess(t *testing.T, f sharingAPIFixture, input model.ShareInput) model.ShareCredential {
@@ -145,7 +146,7 @@ func TestStremioDeliveryRechecksConcurrentRevocationAndClosesItsLease(t *testing
 		t.Fatal("request lease leaked", active, err)
 	}
 	w = httptest.NewRecorder()
-	respondError(w, aiosource.ErrAuth)
+	respondError(w, outbound.ErrAuth)
 	if w.Code != 401 {
 		t.Fatal("authorization changes during a request are reported as server failures")
 	}
@@ -187,7 +188,7 @@ func TestStremioConnectionsSaveIndependentSettingsAndPreserveLegacyLinks(t *test
 		t.Helper()
 		w := f.request("GET", path+"/stream/movie/tt1234567.json", "", false, "")
 		var result struct {
-			Streams []aiosource.Stream `json:"streams"`
+			Streams []stremio.Stream `json:"streams"`
 		}
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Streams) != want {
 			t.Fatal("saved filters not applied", w.Code, len(result.Streams), want)

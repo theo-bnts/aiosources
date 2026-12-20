@@ -1,6 +1,6 @@
 import { openDisclosure } from './disclosures'
 import type { Page } from '@playwright/test'
-import type { CollectionSettings } from '../src/lib/collection-types'
+import type { CollectionSettings } from '../src/features/sources/lib/collection-types'
 import { test, expect } from './fixtures'
 
 async function savedSettings(page: Page): Promise<CollectionSettings> {

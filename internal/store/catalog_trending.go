@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 const trendingCategoryCase = `CASE
@@ -127,7 +129,7 @@ func (s *Store) startTrendingRefresh(period string) (*trendingFlight, error) {
 func (s *Store) RefreshStaleCatalogTrending(ctx context.Context) error {
 	var hasMatches bool
 	if err := s.workerPool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.aio_matches WHERE status='matched' AND work_id IS NOT NULL)`).Scan(&hasMatches); err != nil {
-		return databaseError("check trending matches", err)
+		return postgres.Wrap("check trending matches", err)
 	}
 	if !hasMatches {
 		return nil
@@ -170,7 +172,7 @@ func (s *Store) trendingSnapshotStatus(ctx context.Context, period string) (time
 		return time.Time{}, false, nil
 	}
 	if err != nil {
-		return time.Time{}, false, databaseError("read trending snapshot status", err)
+		return time.Time{}, false, postgres.Wrap("read trending snapshot status", err)
 	}
 	return computedAt, hasItems, nil
 }
@@ -187,7 +189,7 @@ func (s *Store) computeAndStoreTrending(ctx context.Context, period string) erro
 	if err != nil {
 		return err
 	}
-	defer rollback(readTx)
+	defer postgres.Rollback(readTx)
 
 	query := `WITH matched_rows AS (
  SELECT m.work_id,m.revision,
@@ -259,7 +261,7 @@ ORDER BY category,rn`
 
 	rows, err := readTx.Query(ctx, query, days, model.MaxTrendingLimit)
 	if err != nil {
-		return databaseError("compute trending snapshot", err)
+		return postgres.Wrap("compute trending snapshot", err)
 	}
 	entries := make([]trendingSnapshotRow, 0, len(model.TrendingCategories)*model.DefaultTrendingLimit)
 	for rows.Next() {
@@ -276,29 +278,29 @@ ORDER BY category,rn`
 			&entry.scoreUnit,
 		); err != nil {
 			rows.Close()
-			return databaseError("read trending snapshot row", err)
+			return postgres.Wrap("read trending snapshot row", err)
 		}
 		entries = append(entries, entry)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return databaseError("compute trending snapshot", err)
+		return postgres.Wrap("compute trending snapshot", err)
 	}
 	rows.Close()
 	if err := readTx.Commit(ctx); err != nil {
-		return databaseError("finish trending snapshot read", err)
+		return postgres.Wrap("finish trending snapshot read", err)
 	}
 
 	writeTx, err := pool.Begin(ctx)
 	if err != nil {
-		return databaseError("begin trending snapshot save", err)
+		return postgres.Wrap("begin trending snapshot save", err)
 	}
-	defer rollback(writeTx)
+	defer postgres.Rollback(writeTx)
 	if _, err := writeTx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, trendingSnapshotLockID); err != nil {
-		return databaseError("lock trending snapshot", err)
+		return postgres.Wrap("lock trending snapshot", err)
 	}
 	if _, err := writeTx.Exec(ctx, `DELETE FROM aiosources.aio_trending_snapshots WHERE period=$1`, period); err != nil {
-		return databaseError("clear trending snapshot", err)
+		return postgres.Wrap("clear trending snapshot", err)
 	}
 	if len(entries) > 0 {
 		categories := make([]string, len(entries))
@@ -330,7 +332,7 @@ FROM unnest($2::text[],$3::int4[],$4::int8[],$5::int8[],$6::int8[],$7::int8[],$8
 JOIN aiosources.aio_works w ON w.id=u.work_id AND w.revision=u.revision AND NOT w.adult`,
 			period, categories, ranks, workIDs, revisions, torrents, episodes, seasons, scores, scoreUnits,
 		); err != nil {
-			return databaseError("save trending snapshot", err)
+			return postgres.Wrap("save trending snapshot", err)
 		}
 	}
 	elapsed := time.Since(started).Milliseconds()
@@ -345,9 +347,9 @@ JOIN aiosources.aio_works w ON w.id=u.work_id AND w.revision=u.revision AND NOT 
  ON CONFLICT(period) DO UPDATE SET computed_at=EXCLUDED.computed_at,duration_ms=EXCLUDED.duration_ms`,
 		period, int32(elapsed),
 	); err != nil {
-		return databaseError("save trending snapshot state", err)
+		return postgres.Wrap("save trending snapshot state", err)
 	}
-	return databaseError("commit trending snapshot", writeTx.Commit(ctx))
+	return postgres.Wrap("commit trending snapshot", writeTx.Commit(ctx))
 }
 
 // CatalogTrending ranks identified works in each catalog category by published
@@ -427,7 +429,7 @@ ORDER BY s.category,s.rank`
 
 	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
-		return result, databaseError("list trending catalog titles", err)
+		return result, postgres.Wrap("list trending catalog titles", err)
 	}
 	defer rows.Close()
 
@@ -454,7 +456,7 @@ ORDER BY s.category,s.rank`
 			&musicData,
 			&softwareData,
 		); err != nil {
-			return result, databaseError("read trending catalog title", err)
+			return result, postgres.Wrap("read trending catalog title", err)
 		}
 		if item.Type == "tv" {
 			item.TorrentsPerEpisode, item.TorrentsPerSeason = roundTVActivityRate(scoreUnit, score, item.Episodes, item.Seasons)
@@ -468,7 +470,7 @@ ORDER BY s.category,s.rank`
 		if item.Type == "music" && len(musicData) > 0 && string(musicData) != "null" {
 			var info model.MusicInformation
 			if err := json.Unmarshal(musicData, &info); err != nil {
-				return result, databaseError("decode trending music metadata", err)
+				return result, postgres.Wrap("decode trending music metadata", err)
 			}
 			item.Artists = info.Artists
 			if len(item.Artists) == 0 && info.ArtistCredit != "" {
@@ -479,7 +481,7 @@ ORDER BY s.category,s.rank`
 		if item.Type == "software" && len(softwareData) > 0 && string(softwareData) != "null" {
 			var info model.SoftwareInformation
 			if err := json.Unmarshal(softwareData, &info); err != nil {
-				return result, databaseError("decode trending software metadata", err)
+				return result, postgres.Wrap("decode trending software metadata", err)
 			}
 			item.Vendor = info.Vendor
 		}
@@ -488,5 +490,5 @@ ORDER BY s.category,s.rank`
 			result.Categories[idx].Items = append(result.Categories[idx].Items, item)
 		}
 	}
-	return result, databaseError("list trending catalog titles", rows.Err())
+	return result, postgres.Wrap("list trending catalog titles", rows.Err())
 }
