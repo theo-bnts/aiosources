@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 type metadataRoundTrip func(*http.Request) (*http.Response, error)
@@ -238,14 +240,14 @@ func TestTVDecodeRejectsIncompleteSeasonResponseBeforePublication(t *testing.T) 
 		t.Fatal(err)
 	}
 	work.EpisodeYears["1:2"] = 2020
-	if err := s.DB.SaveAIOWork(ctx, work, []string{Normalize(work.Titles[0])}); err != nil {
+	if err := s.DB.SaveAIOWork(ctx, work, []string{release.Normalize(work.Titles[0])}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DB.RequestAIOSeason(ctx, "202", 1); err != nil {
 		t.Fatal(err)
 	}
 	jobs, _ := s.DB.AIOMetadataJobs(ctx)
-	if _, err := s.loadDetails(ctx, "synthetic", jobs[0]); !errors.Is(err, ErrInvalidResponse) {
+	if _, err := s.loadDetails(ctx, "synthetic", jobs[0]); !errors.Is(err, outbound.ErrInvalidResponse) {
 		t.Fatal("incomplete season was accepted", err)
 	}
 	works, _, err := s.DB.AIOCandidates(ctx, "example serial", "202", "", "")

@@ -6,7 +6,9 @@ import (
 	"strings"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 // Named private installations deliberately have no URL settings. Their current
@@ -14,18 +16,18 @@ import (
 func PrivateConnectionKey(value string) (id, key string, err error) {
 	parts := strings.Split(value, ".")
 	if len(parts) != 3 || parts[0] != "s1" || len(parts[1]) != 36 || len(parts[2]) != 43 || strings.Contains(value, "~") {
-		return "", "", ErrAuth
+		return "", "", outbound.ErrAuth
 	}
 	return parts[1], parts[2], nil
 }
 func (s *Service) privateConnection(ctx context.Context, token string) (model.Share, error) {
 	id, key, err := PrivateConnectionKey(token)
 	if err != nil {
-		return model.Share{}, ErrAuth
+		return model.Share{}, outbound.ErrAuth
 	}
 	connection, err := s.DB.StremioConnection(ctx, id, key)
 	if errors.Is(err, store.ErrCatalogAuthentication) {
-		return model.Share{}, ErrAuth
+		return model.Share{}, outbound.ErrAuth
 	}
 	return connection, err
 }
@@ -53,7 +55,7 @@ func (s *Service) PrivateManifest(ctx context.Context, token string) (map[string
 	// Clients may retain the manifest. Advertise the stable supported types;
 	// the current saved media filter is enforced on every stream/play request.
 	// Changing it therefore does not require reinstalling the addon.
-	manifest := Manifest()
+	manifest := stremio.Manifest()
 	manifest["id"] = "org.aiosource.v2.connection." + strings.ReplaceAll(c.ID, "-", "")
 	manifest["name"] = "AIOSources · " + c.Name
 	return manifest, nil

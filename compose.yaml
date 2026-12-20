@@ -2,7 +2,7 @@ name: aiosources
 
 services:
   postgres:
-    image: postgres:18.6@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+    image: postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-aiosources}
       POSTGRES_USER: ${POSTGRES_USER:-aiosources}

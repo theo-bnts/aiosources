@@ -13,7 +13,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 const (
@@ -37,6 +39,7 @@ GROUP BY t.provider_id, w.media_type`
 var (
 	decisionCountsCacheMinRows    int64 = 50_000
 	decisionCountsParallelMinRows int64 = 100_000
+	decisionCountsDetachGrace           = 60 * time.Second
 )
 
 type decisionCountRow struct {
@@ -181,6 +184,7 @@ func (s *decisionCountsSnapshot) recomputeTotals() {
 type decisionCountFlight struct {
 	done    chan struct{}
 	cancel  context.CancelFunc
+	grace   *time.Timer
 	waiters int
 	snap    decisionCountsSnapshot
 	err     error
@@ -196,6 +200,10 @@ func (s *Store) invalidateDecisionCounts() {
 	s.decisionGen++
 	s.decisionCache = nil
 	if s.decisionFlight != nil {
+		if s.decisionFlight.grace != nil {
+			s.decisionFlight.grace.Stop()
+			s.decisionFlight.grace = nil
+		}
 		s.decisionFlight.cancel()
 		s.decisionFlight = nil
 	}
@@ -288,8 +296,27 @@ func (s *Store) decisionCounts(ctx context.Context) (decisionCountsSnapshot, err
 		s.decisionMu.Lock()
 		flight.waiters--
 		if flight.waiters == 0 && s.decisionFlight == flight {
-			s.decisionFlight = nil
-			flight.cancel()
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) && decisionCountsDetachGrace > 0 {
+				if flight.grace != nil {
+					flight.grace.Stop()
+				}
+				f := flight
+				flight.grace = time.AfterFunc(decisionCountsDetachGrace, func() {
+					s.decisionMu.Lock()
+					if s.decisionFlight == f && f.waiters == 0 {
+						s.decisionFlight = nil
+						f.cancel()
+					}
+					s.decisionMu.Unlock()
+				})
+			} else {
+				if flight.grace != nil {
+					flight.grace.Stop()
+					flight.grace = nil
+				}
+				s.decisionFlight = nil
+				flight.cancel()
+			}
 		}
 		s.decisionMu.Unlock()
 		return decisionCountsSnapshot{}, ctx.Err()
@@ -302,6 +329,10 @@ func (s *Store) startDecisionCountsRefresh() (*decisionCountFlight, error) {
 	if s.decisionFlight != nil {
 		existing := s.decisionFlight
 		existing.waiters++
+		if existing.grace != nil {
+			existing.grace.Stop()
+			existing.grace = nil
+		}
 		s.decisionMu.Unlock()
 		s.mu.Unlock()
 		return existing, nil
@@ -314,6 +345,10 @@ func (s *Store) startDecisionCountsRefresh() (*decisionCountFlight, error) {
 	}
 	refreshCtx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	flight := &decisionCountFlight{done: make(chan struct{}), cancel: cancel, waiters: 1}
+	prevDone := s.decisionRunningDone
+	if prevDone == nil {
+		s.decisionRunningDone = flight.done
+	}
 	gen := s.decisionGen
 	s.decisionFlight = flight
 	s.decisionMu.Unlock()
@@ -323,6 +358,13 @@ func (s *Store) startDecisionCountsRefresh() (*decisionCountFlight, error) {
 		defer release()
 		defer func() {
 			s.decisionMu.Lock()
+			if flight.grace != nil {
+				flight.grace.Stop()
+				flight.grace = nil
+			}
+			if s.decisionRunningDone == flight.done {
+				s.decisionRunningDone = nil
+			}
 			if s.decisionFlight == flight {
 				s.decisionFlight = nil
 			}
@@ -330,6 +372,22 @@ func (s *Store) startDecisionCountsRefresh() (*decisionCountFlight, error) {
 			close(flight.done)
 		}()
 		defer cancel()
+		if prevDone != nil {
+			select {
+			case <-prevDone:
+			case <-refreshCtx.Done():
+				flight.err = refreshCtx.Err()
+				return
+			}
+			s.decisionMu.Lock()
+			if refreshCtx.Err() != nil {
+				s.decisionMu.Unlock()
+				flight.err = refreshCtx.Err()
+				return
+			}
+			s.decisionRunningDone = flight.done
+			s.decisionMu.Unlock()
+		}
 		snap, err := s.computeDecisionCounts(refreshCtx)
 		flight.snap = snap
 		flight.err = err
@@ -361,21 +419,21 @@ func validPostgresSnapshotID(id string) bool {
 func beginRepeatableDecisionTx(ctx context.Context, pool *pgxpool.Pool, snapshotID, op string) (pgx.Tx, error) {
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return nil, databaseError("begin "+op, err)
+		return nil, postgres.Wrap("begin "+op, err)
 	}
 	if snapshotID != "" {
 		if !validPostgresSnapshotID(snapshotID) {
-			rollback(tx)
-			return nil, databaseError("configure "+op, errors.New("invalid snapshot identifier"))
+			postgres.Rollback(tx)
+			return nil, postgres.Wrap("configure "+op, errors.New("invalid snapshot identifier"))
 		}
 		if _, err := tx.Exec(ctx, "SET TRANSACTION SNAPSHOT '"+snapshotID+"'"); err != nil {
-			rollback(tx)
-			return nil, databaseError("attach snapshot for "+op, err)
+			postgres.Rollback(tx)
+			return nil, postgres.Wrap("attach snapshot for "+op, err)
 		}
 	}
 	if _, err := tx.Exec(ctx, `SET LOCAL max_parallel_workers_per_gather = 0; SET LOCAL plan_cache_mode = force_generic_plan; SET LOCAL statement_timeout = '180s'`); err != nil {
-		rollback(tx)
-		return nil, databaseError("configure "+op, err)
+		postgres.Rollback(tx)
+		return nil, postgres.Wrap("configure "+op, err)
 	}
 	return tx, nil
 }
@@ -416,21 +474,21 @@ WHERE bucket < $1
 ORDER BY bucket, provider_id DESC, source_id DESC`, pct, where)
 	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
-		return nil, databaseError("sample identification decision ranges", err)
+		return nil, postgres.Wrap("sample identification decision ranges", err)
 	}
 	defer rows.Close()
 	bounds := make([]decisionKeyBound, 0, slicesCount-1)
 	for rows.Next() {
 		var b decisionKeyBound
 		if err := rows.Scan(&b.providerID, &b.sourceID); err != nil {
-			return nil, databaseError("read identification decision range boundary", err)
+			return nil, postgres.Wrap("read identification decision range boundary", err)
 		}
 		if len(bounds) == 0 || bounds[len(bounds)-1] != b {
 			bounds = append(bounds, b)
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, databaseError("sample identification decision ranges", err)
+		return nil, postgres.Wrap("sample identification decision ranges", err)
 	}
 	return bounds, nil
 }
@@ -493,14 +551,14 @@ func scanDecisionRows(ctx context.Context, tx pgx.Tx, query string, args ...any)
 	queryArgs = append(queryArgs, args...)
 	rows, err := tx.Query(ctx, query, queryArgs...)
 	if err != nil {
-		return part, databaseError("count identification decisions", err)
+		return part, postgres.Wrap("count identification decisions", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var providerID, mediaType string
 		var pending, matched, ambiguous, unmatched int64
 		if err := rows.Scan(&providerID, &mediaType, &pending, &matched, &ambiguous, &unmatched); err != nil {
-			return part, databaseError("read identification decision counts", err)
+			return part, postgres.Wrap("read identification decision counts", err)
 		}
 		if pending > 0 {
 			part.record(providerID, "pending", mediaType, pending)
@@ -516,7 +574,7 @@ func scanDecisionRows(ctx context.Context, tx pgx.Tx, query string, args ...any)
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return part, databaseError("count identification decisions", err)
+		return part, postgres.Wrap("count identification decisions", err)
 	}
 	return part, nil
 }
@@ -536,7 +594,7 @@ WHERE d.txid < pg_snapshot_xmin(pg_current_snapshot())
 func readImportedCountsByProvider(ctx context.Context, tx pgx.Tx) (map[string]int64, int64, error) {
 	rows, err := tx.Query(ctx, `SELECT provider_id, imported FROM aiosources.source_torrent_counts WHERE imported > 0`)
 	if err != nil {
-		return nil, 0, databaseError("count published torrents for decisions", err)
+		return nil, 0, postgres.Wrap("count published torrents for decisions", err)
 	}
 	defer rows.Close()
 	byProvider := map[string]int64{}
@@ -545,13 +603,13 @@ func readImportedCountsByProvider(ctx context.Context, tx pgx.Tx) (map[string]in
 		var pid string
 		var imported int64
 		if err := rows.Scan(&pid, &imported); err != nil {
-			return nil, 0, databaseError("read published torrent counts for decisions", err)
+			return nil, 0, postgres.Wrap("read published torrent counts for decisions", err)
 		}
 		byProvider[pid] = imported
 		total += imported
 	}
 	if err := rows.Err(); err != nil {
-		return nil, 0, databaseError("count published torrents for decisions", err)
+		return nil, 0, postgres.Wrap("count published torrents for decisions", err)
 	}
 	return byProvider, total, nil
 }
@@ -588,11 +646,14 @@ func dirtyDecisionProviders(epochs, prevEpochs map[string]decisionEpochWatermark
 func (s *Store) scanDecisionScope(ctx context.Context, pool *pgxpool.Pool, tx pgx.Tx, providers []string, scopeTorrents int64) (decisionCountsSnapshot, error) {
 	snap := newDecisionCountsSnapshot()
 	slicesCount := decisionCountSlices(scopeTorrents, int(pool.Config().MaxConns))
+	if freeSlots := int(pool.Config().MaxConns) - int(pool.Stat().AcquiredConns()); freeSlots < slicesCount-1 {
+		slicesCount = max(1, 1+freeSlots)
+	}
 	var bounds []decisionKeyBound
 	if slicesCount >= 2 {
 		var snapshotID string
 		if err := tx.QueryRow(ctx, `SELECT pg_export_snapshot()`).Scan(&snapshotID); err != nil {
-			return decisionCountsSnapshot{}, databaseError("export decision counts snapshot", err)
+			return decisionCountsSnapshot{}, postgres.Wrap("export decision counts snapshot", err)
 		}
 		var err error
 		bounds, err = decisionSliceBounds(ctx, tx, slicesCount, scopeTorrents, providers)
@@ -625,7 +686,7 @@ func (s *Store) scanDecisionScope(ctx context.Context, pool *pgxpool.Pool, tx pg
 						sliceCancel()
 						return
 					}
-					defer rollback(workerTx)
+					defer postgres.Rollback(workerTx)
 					sql, args := decisionRangeQuery(providers, lower, upper)
 					part, err := scanDecisionRows(sliceCtx, workerTx, sql, args...)
 					if err != nil {
@@ -634,7 +695,7 @@ func (s *Store) scanDecisionScope(ctx context.Context, pool *pgxpool.Pool, tx pg
 						return
 					}
 					if err := workerTx.Commit(sliceCtx); err != nil {
-						errs[idx] = databaseError("finish decision counts slice", err)
+						errs[idx] = postgres.Wrap("finish decision counts slice", err)
 						sliceCancel()
 						return
 					}
@@ -700,7 +761,7 @@ func (s *Store) computeDecisionCounts(ctx context.Context) (decisionCountsSnapsh
 	if err != nil {
 		return decisionCountsSnapshot{}, err
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 
 	s.decisionMu.Lock()
 	if s.decisionGen != gen {
@@ -710,7 +771,7 @@ func (s *Store) computeDecisionCounts(ctx context.Context) (decisionCountsSnapsh
 
 	epochs, fp, epochCount, err := readDecisionEpochs(ctx, tx)
 	if err != nil {
-		return decisionCountsSnapshot{}, databaseError("read decision epoch", err)
+		return decisionCountsSnapshot{}, postgres.Wrap("read decision epoch", err)
 	}
 
 	importedByProvider, totalTorrents, err := readImportedCountsByProvider(ctx, tx)
@@ -773,7 +834,7 @@ func (s *Store) computeDecisionCounts(ctx context.Context) (decisionCountsSnapsh
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return decisionCountsSnapshot{}, databaseError("finish decision counts", err)
+		return decisionCountsSnapshot{}, postgres.Wrap("finish decision counts", err)
 	}
 	s.decisionMu.Lock()
 	s.decisionEpochCount = epochCount

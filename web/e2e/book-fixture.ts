@@ -1,7 +1,7 @@
 import { openDisclosure } from './disclosures'
 import type { Page } from '@playwright/test'
 import pg from 'pg'
-import { expect } from './fixtures'
+import { expect, saveSettings, statisticValue } from './fixtures'
 import type { TestServer } from './server'
 
 const pixel = Buffer.from(
@@ -93,16 +93,10 @@ export async function exerciseBookSynchronizationControls(page: Page, server: Te
     await db.end()
   }
   await page.goto('/metadata/books')
-  await expect(page.getByText('Synchronization', { exact: true }).locator('..')).toContainText(
-    'Waiting for a newer export',
-  )
-  await expect(page.getByText('Information pending', { exact: true }).locator('..')).toContainText(
-    '1',
-  )
+  await expect(statisticValue(page, /^Synchronization$/)).toHaveText('Waiting for a newer export')
+  await expect(statisticValue(page, /^Information pending$/)).toHaveText('1')
   await expect(page.getByText('Changes applied through', { exact: true })).toBeVisible()
-  await expect(page.getByText('Export date', { exact: true }).locator('..')).toContainText(
-    'Jan 1, 2026',
-  )
+  await expect(statisticValue(page, /^Export date$/)).toHaveText('Jan 1, 2026')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   )
@@ -111,11 +105,10 @@ export async function exerciseBookSynchronizationControls(page: Page, server: Te
   const interval = page.getByLabel('Book information update interval (minutes)', { exact: true })
   await expect(interval).toHaveValue('15')
   await interval.fill('5')
-  const save = page
-    .getByRole('form', { name: 'Books automatic updates', exact: true })
-    .getByRole('button', { name: 'Save', exact: true })
-  await save.click()
-  await expect(save).toBeDisabled()
+  await saveSettings(
+    page.getByRole('form', { name: 'Books automatic updates', exact: true }),
+    '/api/aiosource/config',
+  )
   await page.reload()
   await expect(interval).toHaveValue('5')
   await page
@@ -140,7 +133,7 @@ export async function exerciseBookSearch(page: Page, server: TestServer) {
   await expect(page.getByRole('link', { name: 'The Amber Orchard', exact: true })).toBeVisible()
   await expect(page.locator('main img')).toHaveAttribute(
     'src',
-    /^https:\/\/covers.openlibrary.org\/b\/id\/12345/,
+    /^https:\/\/covers\.openlibrary\.org\/b\/id\/12345/,
   )
   await page.getByRole('link', { name: 'The Amber Orchard', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/browse/search/${book}`))

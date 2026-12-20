@@ -69,6 +69,7 @@ type CatalogEnvelope struct {
 // CatalogCursor is immutable run continuation state, separate from the last
 // successfully published cross-run checkpoint.
 type CatalogCursor struct {
+	Generation      uint64          `json:"generation,omitempty"` // Separates page fingerprints after a snapshot expires.
 	Protocol        int             `json:"protocol,omitempty"`
 	Entities        CatalogEntities `json:"entities,omitzero"`
 	CacheGeneration int64           `json:"cache_generation,omitempty"`

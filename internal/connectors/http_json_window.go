@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/diagnostics"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -258,7 +259,7 @@ func validateWindowJSON(p model.Provider) error {
 		fields := make(map[string]bool, len(t.EnrichFields))
 		for _, field := range t.EnrichFields {
 			_, mapped := t.IDRecovery.Mapping.Fields[field]
-			if !safeField.MatchString(field) || fields[field] || !mapped {
+			if !diagnostics.ValidField(field) || fields[field] || !mapped {
 				return errors.New("enrich_fields must name unique safe fields present in the detail mapping")
 			}
 			fields[field] = true
@@ -275,7 +276,7 @@ func windowMapping(mapping model.Mapping) error {
 		return err
 	}
 	for name, path := range mapping.Fields {
-		if !safeField.MatchString(name) {
+		if !diagnostics.ValidField(name) {
 			return errors.New("mapping field names must be safe identifiers")
 		}
 		if _, err := pointerTokens(path); err != nil {
@@ -286,7 +287,7 @@ func windowMapping(mapping model.Mapping) error {
 }
 
 func windowParameter(p model.Provider, name string) error {
-	if !safeField.MatchString(name) || sensitiveName(name) || (p.Auth.Name != "" && strings.EqualFold(name, p.Auth.Name)) {
+	if !diagnostics.ValidField(name) || sensitiveName(name) || (p.Auth.Name != "" && strings.EqualFold(name, p.Auth.Name)) {
 		return errors.New("traversal query parameters must be safe non-credential names")
 	}
 	for _, reserved := range []string{p.Pagination.PageParam, p.Pagination.SizeParam, p.Pagination.OffsetParam, p.Pagination.CursorParam} {
@@ -1102,7 +1103,7 @@ func (c *windowJSONConnector) list(page *model.Page, state *windowCursor, body [
 			return err
 		}
 		current, err := boundedCount(value)
-		if err != nil || current != state.Page {
+		if err != nil || current != int64(state.Page) {
 			return fmt.Errorf("%w: returned position differs from requested page", model.ErrStalled)
 		}
 	}

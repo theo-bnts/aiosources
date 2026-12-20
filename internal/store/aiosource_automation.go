@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // Polling automation needs only indexed existence checks, not catalog-wide counts.
@@ -17,7 +18,7 @@ func (s *Store) AIOAutomationStatus(ctx context.Context) (model.AIOStatus, error
  EXISTS(SELECT 1 FROM aiosources.aio_metadata_jobs WHERE next_attempt<=now()),
  last_sync,changes_through,inventory_date,sync_retry_at,sync_failures,sync_error,last_match,recovery_started_at,applied_through,provider_retry_at FROM aiosources.aio_state`).Scan(
 		&v.Works, &v.MatchingPending, &v.CorrespondencesPending, &v.MetadataDue, &v.LastSync, &v.ChangesThrough, &v.InventoryDate, &v.SyncRetryAt, &v.SyncFailures, &v.SyncError, &v.LastMatch, &v.RecoveryStartedAt, &v.AppliedThrough, &v.ProviderRetryAt)
-	return v, databaseError("read metadata automation", err)
+	return v, postgres.Wrap("read metadata automation", err)
 }
 
 // Settings and debrid activity do not need catalog-wide identification counts.
@@ -33,7 +34,7 @@ func (s *Store) AIOControlStatus(ctx context.Context) (model.AIOStatus, error) {
 func (s *Store) DebridCleanupCounts(ctx context.Context) (int64, int64, error) {
 	var pending, failed int64
 	err := s.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE NOT failed),count(*) FILTER (WHERE failed) FROM aiosources.aio_cleanup`).Scan(&pending, &failed)
-	return pending, failed, databaseError("read metadata controls", err)
+	return pending, failed, postgres.Wrap("read metadata controls", err)
 }
 
 // The metadata worker owns its advisory lock before advancing this durable retry
@@ -44,11 +45,11 @@ func (s *Store) AIOBeginSync(ctx context.Context) (int, error) {
  sync_failures=CASE WHEN provider_retry_at>now() THEN sync_failures ELSE LEAST(sync_failures+1,30) END,
  sync_retry_at=CASE WHEN provider_retry_at>now() THEN provider_retry_at ELSE now()+INTERVAL '1 minute' END
  RETURNING sync_failures`).Scan(&attempts)
-	return attempts, databaseError("start information update", err)
+	return attempts, postgres.Wrap("start information update", err)
 }
 
 func (s *Store) AIOFailedSync(ctx context.Context, retry time.Time, message string) error {
 	_, err := s.workerPool().Exec(ctx, `UPDATE aiosources.aio_state SET
  sync_retry_at=CASE WHEN provider_retry_at>now() THEN provider_retry_at ELSE $1 END,sync_error=$2`, retry, message)
-	return databaseError("retain information update retry", err)
+	return postgres.Wrap("retain information update retry", err)
 }

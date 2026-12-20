@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 const aioRecordColumns = `t.provider_id,t.source_id,t.fields,t.fields_fingerprint`
@@ -48,7 +50,7 @@ func scanAIORecordQueue(row scanner, queue bool, extra ...any) (model.AIORecord,
 	if err := row.Scan(dest...); err != nil {
 		return r, err
 	}
-	f, err := decodeObject(b)
+	f, err := postgres.DecodeObject(b)
 	if err != nil {
 		return r, err
 	}
@@ -218,7 +220,7 @@ func stringValue(v any) string {
 func (s *Store) AIOMatchBatch(ctx context.Context, limit int) ([]model.AIORecord, error) {
 	rows, err := s.workerPool().Query(ctx, `SELECT `+aioRecordColumns+`,q.version FROM aiosources.aio_match_queue q JOIN aiosources.torrents t USING(provider_id,source_id) ORDER BY q.provider_id,q.source_id LIMIT $1`, limit)
 	if err != nil {
-		return nil, databaseError("read matching queue", err)
+		return nil, postgres.Wrap("read matching queue", err)
 	}
 	defer rows.Close()
 	out := []model.AIORecord{}
@@ -229,17 +231,17 @@ func (s *Store) AIOMatchBatch(ctx context.Context, limit int) ([]model.AIORecord
 		}
 		out = append(out, v)
 	}
-	return out, databaseError("read matching queue", rows.Err())
+	return out, postgres.Wrap("read matching queue", rows.Err())
 }
 func (s *Store) SaveAIOMatch(ctx context.Context, r model.AIORecord, status, reason string, work *model.AIOWork) error {
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
 		return err
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	var generation int64
 	if err = tx.QueryRow(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`).Scan(&generation); err != nil {
-		return databaseError("verify candidate generation", err)
+		return postgres.Wrap("verify candidate generation", err)
 	}
 	if generation != r.CandidateGeneration {
 		return nil
@@ -248,7 +250,7 @@ func (s *Store) SaveAIOMatch(ctx context.Context, r model.AIORecord, status, rea
 	if err = tx.QueryRow(ctx, `SELECT fields_fingerprint FROM aiosources.torrents WHERE provider_id=$1 AND source_id=$2 FOR SHARE`, r.Provider, r.SourceID).Scan(&current); errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	} else if err != nil {
-		return databaseError("lock matched torrent", err)
+		return postgres.Wrap("lock matched torrent", err)
 	}
 	if current != r.Fingerprint {
 		return nil
@@ -263,7 +265,7 @@ func (s *Store) SaveAIOMatch(ctx context.Context, r model.AIORecord, status, rea
 	if work != nil {
 		var actual int64
 		if err = tx.QueryRow(ctx, `SELECT revision FROM aiosources.aio_works WHERE id=$1 FOR SHARE`, work.ID).Scan(&actual); err != nil {
-			return databaseError("verify metadata revision", err)
+			return postgres.Wrap("verify metadata revision", err)
 		}
 		if actual != work.Revision {
 			return nil
@@ -276,14 +278,14 @@ func (s *Store) SaveAIOMatch(ctx context.Context, r model.AIORecord, status, rea
 	}
 	var prevWorkID *int64
 	if err = tx.QueryRow(ctx, `SELECT work_id FROM aiosources.aio_matches WHERE provider_id=$1 AND source_id=$2`, r.Provider, r.SourceID).Scan(&prevWorkID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return databaseError("read previous correspondence", err)
+		return postgres.Wrap("read previous correspondence", err)
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason,normalized,book_kind,music_kind,software_kind,media_hint) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(provider_id,source_id) DO UPDATE SET fingerprint=EXCLUDED.fingerprint,work_id=EXCLUDED.work_id,revision=EXCLUDED.revision,status=EXCLUDED.status,reason=EXCLUDED.reason,normalized=EXCLUDED.normalized,book_kind=EXCLUDED.book_kind,music_kind=EXCLUDED.music_kind,software_kind=EXCLUDED.software_kind,media_hint=EXCLUDED.media_hint,updated_at=now()`, r.Provider, r.SourceID, r.Fingerprint, id, rev, status, reason, r.Normalized, matchedBookKind(r, work), matchedMusicKind(r, work), matchedSoftwareKind(r, work), matchedMediaType(r, work))
 	if err != nil {
-		return databaseError("save correspondence", err)
+		return postgres.Wrap("save correspondence", err)
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_match_queue WHERE provider_id=$1 AND source_id=$2 AND version=$3`, r.Provider, r.SourceID, r.QueueVersion); err != nil {
-		return databaseError("finish matching queue", err)
+		return postgres.Wrap("finish matching queue", err)
 	}
 	affectedWorks := []int64{}
 	if prevWorkID != nil && *prevWorkID > 0 {
@@ -295,7 +297,7 @@ func (s *Store) SaveAIOMatch(ctx context.Context, r model.AIORecord, status, rea
 	if err = enqueueReleaseCorrespondencesTx(ctx, tx, affectedWorks, []string{r.Hash}); err != nil {
 		return err
 	}
-	return databaseError("publish correspondence", tx.Commit(ctx))
+	return postgres.Wrap("publish correspondence", tx.Commit(ctx))
 }
 
 const aioOriginalLanguageExpr = `COALESCE((SELECT w.original_language FROM aiosources.aio_matches m JOIN aiosources.aio_works w ON w.id=m.work_id WHERE m.provider_id=t.provider_id AND m.source_id=t.source_id AND ` + aioPublishedMatch + `),'')`
@@ -363,12 +365,12 @@ func (s *Store) AIOTorrentMatchesResource(ctx context.Context, provider, sourceI
 	}
 	var exists bool
 	err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.torrents t JOIN aiosources.aio_matches m USING(provider_id,source_id) JOIN aiosources.aio_works w ON w.id=m.work_id WHERE t.provider_id=$1 AND t.source_id=$2 AND `+aioPublishedMatch+` AND w.media_type=$4`+nonEmpty+` AND w.`+column+`=$3)`, provider, sourceID, id, typ).Scan(&exists)
-	return exists, databaseError("verify published stream", err)
+	return exists, postgres.Wrap("verify published stream", err)
 }
 
 func collectAIORecords(rows pgx.Rows, err error, publishedIDs bool) ([]model.AIORecord, error) {
 	if err != nil {
-		return nil, databaseError("search local streams", err)
+		return nil, postgres.Wrap("search local streams", err)
 	}
 	defer rows.Close()
 	out := []model.AIORecord{}
@@ -393,7 +395,7 @@ func collectAIORecords(rows pgx.Rows, err error, publishedIDs bool) ([]model.AIO
 		}
 		out = append(out, v)
 	}
-	return out, databaseError("search local streams", rows.Err())
+	return out, postgres.Wrap("search local streams", rows.Err())
 }
 func (s *Store) AIOTorrent(ctx context.Context, provider, id string) (model.AIORecord, error) {
 	var propAudio, propSubs []string
@@ -406,7 +408,7 @@ func (s *Store) AIOTorrent(ctx context.Context, provider, id string) (model.AIOR
 		err = s.applyAIOEpisodeReviews(ctx, records)
 		v = records[0]
 	}
-	return v, databaseError("read playback torrent", err)
+	return v, postgres.Wrap("read playback torrent", err)
 }
 func (s *Store) AIOResources(ctx context.Context, service, account string, after time.Time) ([]model.AIOResource, error) {
 	rows, err := s.workerPool().Query(ctx, `SELECT resource,hashes,checked_at,last_attempt,retry FROM aiosources.aio_resources WHERE service=$1 AND account=$2 AND checked_at>$3 AND EXISTS(SELECT 1 FROM unnest(hashes) h WHERE NOT EXISTS(SELECT 1 FROM aiosources.aio_availability a WHERE a.service=$1 AND a.account=$2 AND a.hash=h AND a.cached AND a.checked_at>$3 AND a.checked_at<=now())) ORDER BY last_attempt LIMIT 64`, service, account, after)

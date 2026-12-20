@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/vault"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,6 +12,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/debrid"
+	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/release"
+	"github.com/theo-bnts/aiosources/internal/vault"
 )
 
 func TestPublicAllDebridPlaybackUsesGuestAccountAndHandlesCacheRace(t *testing.T) {
@@ -107,12 +111,12 @@ func TestPublicAllDebridPlaybackUsesGuestAccountAndHandlesCacheRace(t *testing.T
 		}
 	}
 	incomplete.Store(true)
-	if _, err = s.TracePlayback(ctx, "public", "alldebrid", "movie", "tt1234567", resolve); !errors.Is(err, ErrInvalidResponse) || deletes.Load() != 1 {
+	if _, err = s.TracePlayback(ctx, "public", "alldebrid", "movie", "tt1234567", resolve); !errors.Is(err, outbound.ErrInvalidResponse) || deletes.Load() != 1 {
 		t.Fatal("incomplete response abandoned a confirmed new entry", err)
 	}
 	incomplete.Store(false)
 	ready.Store(false)
-	if _, err = s.TracePlayback(ctx, "public", "alldebrid", "movie", "tt1234567", resolve); !errors.Is(err, ErrPending) || deletes.Load() != 2 {
+	if _, err = s.TracePlayback(ctx, "public", "alldebrid", "movie", "tt1234567", resolve); !errors.Is(err, debrid.ErrPending) || deletes.Load() != 2 {
 		t.Fatal("expired cache did not clean its newly created entry", err)
 	}
 	states, _ := s.DB.SharedAvailability(ctx, "alldebrid", []string{hash}, time.Now().Add(-time.Hour))
@@ -121,10 +125,10 @@ func TestPublicAllDebridPlaybackUsesGuestAccountAndHandlesCacheRace(t *testing.T
 	}
 	cache()
 	existing.Store(true)
-	if _, err = s.TracePlayback(ctx, "public", "alldebrid", "movie", "tt1234567", resolve); !errors.Is(err, ErrPending) || adds.Load() != 3 || deletes.Load() != 2 {
+	if _, err = s.TracePlayback(ctx, "public", "alldebrid", "movie", "tt1234567", resolve); !errors.Is(err, debrid.ErrPending) || adds.Load() != 3 || deletes.Load() != 2 {
 		t.Fatal("existing user download was changed", err)
 	}
-	if _, err = s.PublicStreams(ctx, "https://public.example", "opaque", "movie", "tt1234567", &PublicInstallation{Services: map[string]string{"unknown": "visitor-key"}}); !errors.Is(err, ErrAuth) {
+	if _, err = s.PublicStreams(ctx, "https://public.example", "opaque", "movie", "tt1234567", &PublicInstallation{Services: map[string]string{"unknown": "visitor-key"}}); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatal("unsupported installation fell back to private direct playback")
 	}
 }
@@ -286,14 +290,14 @@ func TestPublicInstallationIsStatelessScopedAndRevocable(t *testing.T) {
 	if err != nil || installation.Services["torbox"] != key {
 		t.Fatal("installation cannot be opened")
 	}
-	if _, err = s.OpenPublicInstallation(ctx, "https://another.example", token); !errors.Is(err, ErrAuth) {
+	if _, err = s.OpenPublicInstallation(ctx, "https://another.example", token); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatal("wrong audience accepted")
 	}
 	tampered := "A" + token[1:]
 	if token[0] == 'A' {
 		tampered = "B" + token[1:]
 	}
-	if _, err = s.OpenPublicInstallation(ctx, "https://public.example", tampered); !errors.Is(err, ErrAuth) {
+	if _, err = s.OpenPublicInstallation(ctx, "https://public.example", tampered); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatal("tampering accepted")
 	}
 	otherVault, err := vault.New(ctx, s.DB, make([]byte, 32))
@@ -330,7 +334,7 @@ func TestPublicInstallationIsStatelessScopedAndRevocable(t *testing.T) {
 	if err = s.DB.SetPublicAccess(ctx, access); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.OpenPublicInstallation(ctx, "https://public.example", token); !errors.Is(err, ErrAuth) {
+	if _, err = s.OpenPublicInstallation(ctx, "https://public.example", token); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatal("old URL reactivated")
 	}
 }
@@ -423,7 +427,7 @@ func TestPublicSharedCachePrivatePlaybackAndIndependentProviders(t *testing.T) {
 	if err = s.DB.ResetAIOCache(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.PublicPlayback(ctx, "torbox", "one", "1", "movie", "tt1234567", visitor); !errors.Is(err, ErrPending) {
+	if _, err = s.PublicPlayback(ctx, "torbox", "one", "1", "movie", "tt1234567", visitor); !errors.Is(err, debrid.ErrPending) {
 		t.Fatal("uncached private playback accepted", err)
 	}
 	if created.Load() != 1 {
@@ -495,19 +499,19 @@ func TestPublicCacheFailureStaysUnknownAndDoesNotSaveCredentials(t *testing.T) {
 
 func TestPublicSeasonPackRequiresTheRequestedEpisode(t *testing.T) {
 	files := []model.AIOFile{{Path: "Example.S02E03.mp4", Size: 100}, {Path: "Example.S02E04.mp4", Size: 200}}
-	requested, err := ParseID("tt1234567:2:4", "series")
+	requested, err := release.ParseID("tt1234567:2:4", "series")
 	if err != nil {
 		t.Fatal(err)
 	}
-	file, ok := SelectFile(files, requested)
+	file, ok := release.SelectFile(files, requested)
 	if !ok || file.Path != "Example.S02E04.mp4" {
 		t.Fatal("wrong episode selected")
 	}
-	missing, _ := ParseID("tt1234567:2:5", "series")
-	if _, ok = SelectFile(files, missing); ok {
+	missing, _ := release.ParseID("tt1234567:2:5", "series")
+	if _, ok = release.SelectFile(files, missing); ok {
 		t.Fatal("missing episode declared cached")
 	}
-	if _, ok = SelectFile(nil, requested); ok {
+	if _, ok = release.SelectFile(nil, requested); ok {
 		t.Fatal("missing file list declared cached")
 	}
 }

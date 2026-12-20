@@ -5,11 +5,12 @@ import (
 	"strings"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 func (s *Service) ReviewCandidates(ctx context.Context, query, kind string, filters ...model.CatalogSearchFilters) ([]model.AIOWork, error) {
 	query = strings.TrimSpace(query)
-	return s.DB.AIOReviewCandidates(ctx, query, Normalize(query), kind, filters...)
+	return s.DB.AIOReviewCandidates(ctx, query, release.Normalize(query), kind, filters...)
 }
 
 func (s *Service) SaveReview(ctx context.Context, occurrence string, input model.AIOReviewInput) error {

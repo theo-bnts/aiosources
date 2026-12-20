@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 func TestTMDBProviderCooldownSurvivesRestartAndManualRetry(t *testing.T) {
@@ -49,7 +51,7 @@ func TestTMDBProviderCooldownSurvivesRestartAndManualRetry(t *testing.T) {
 				if err := s.Close(ctx); err != nil {
 					t.Fatal(err)
 				}
-				restarted, err := New(ctx, s.DB, s.Vault, s.sources)
+				restarted, err := newRunningService(ctx, s.DB, s.Vault, s.sources)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -71,7 +73,7 @@ func TestTMDBProviderCooldownSurvivesRestartAndManualRetry(t *testing.T) {
 					t.Fatal(err)
 				}
 				blocked.Store(false)
-				if err := restarted.Sync(ctx, c); !errors.Is(err, ErrAuth) || calls.Load() != 2 {
+				if err := restarted.Sync(ctx, c); !errors.Is(err, outbound.ErrAuth) || calls.Load() != 2 {
 					t.Fatal("the expired cooldown did not release requests", err, calls.Load())
 				}
 			})

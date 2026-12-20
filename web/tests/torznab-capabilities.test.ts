@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { parseProviderJSON } from '../src/lib/provider-json.ts'
+import { parseProviderJSON } from '../src/features/sources/lib/provider-json.ts'
 import {
   applyTorznabCategories,
   applyTorznabCapabilityField,
@@ -16,7 +16,7 @@ import {
   torznabConnectionKey,
   torznabSearchModeOptionLabels,
   type TorznabCapabilitiesResult,
-} from '../src/lib/torznab-capabilities.ts'
+} from '../src/features/sources/lib/torznab-capabilities.ts'
 
 const sampleCaps: TorznabCapabilitiesResult = {
   endpoint: 'https://tracker.example/api',

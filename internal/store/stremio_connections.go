@@ -7,7 +7,9 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // StremioConnection returns settings only after verifying the independent key.
@@ -25,7 +27,7 @@ func (s *Store) StremioConnection(ctx context.Context, id, key string) (model.Sh
 		return zero, ErrCatalogAuthentication
 	}
 	if err != nil {
-		return zero, databaseError("verify Stremio access", err)
+		return zero, postgres.Wrap("verify Stremio access", err)
 	}
 	candidate := sharingPasswordHash(id, key)
 	if !value.Enabled || !unexpired || subtle.ConstantTimeCompare(hash, candidate[:]) != 1 {
@@ -49,7 +51,7 @@ SET lease_until=clock_timestamp()+interval '90 seconds'
 FROM aiosources.shares s WHERE s.id=r.share_id AND s.id=$1 AND s.enabled AND s.revision=$2
 AND (s.expires_at IS NULL OR s.expires_at>clock_timestamp()) AND r.id=$3 AND r.lease_until>clock_timestamp()`, d.shareID, d.revision, d.id)
 	if err != nil {
-		return databaseError("renew Stremio playback", err)
+		return postgres.Wrap("renew Stremio playback", err)
 	}
 	if result.RowsAffected() == 0 {
 		return ErrCatalogAuthentication

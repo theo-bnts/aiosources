@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -59,7 +60,7 @@ func privateConnectionError(w http.ResponseWriter, err error) {
 	if errors.As(err, &quota) {
 		w.Header().Set("Retry-After", strconv.Itoa(quota.RetryAfter))
 		writeError(w, http.StatusTooManyRequests, "Request limit reached. Try again shortly.")
-	} else if errors.Is(err, store.ErrCatalogAuthentication) || errors.Is(err, aiosource.ErrAuth) {
+	} else if errors.Is(err, store.ErrCatalogAuthentication) || errors.Is(err, outbound.ErrAuth) {
 		writeError(w, http.StatusUnauthorized, "Invalid installation token")
 	} else {
 		w.Header().Set("Retry-After", "1")

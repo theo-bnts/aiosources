@@ -5,7 +5,7 @@ import {
   buildCatalogDownloadRequest,
   resolveCatalogArchiveState,
   totalCatalogFileSize,
-} from '../src/lib/catalog-download.ts'
+} from '../src/features/catalog/lib/catalog-download.ts'
 
 test('totalCatalogFileSize sums positive finite file sizes only', () => {
   assert.equal(totalCatalogFileSize([]), 0)

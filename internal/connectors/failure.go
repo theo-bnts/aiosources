@@ -9,9 +9,9 @@ import (
 	"errors"
 	"net"
 
-	sdk "github.com/theo-bnts/aiosources/torznab"
-
+	"github.com/theo-bnts/aiosources/internal/diagnostics"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/torznab"
 )
 
 // FailureError carries a finite safe category, never an upstream message, URL,
@@ -19,26 +19,7 @@ import (
 type FailureError struct{ code string }
 
 func (e *FailureError) Error() string {
-	switch e.code {
-	case "authentication":
-		return "Source authentication was rejected"
-	case "certificate":
-		return "Source certificate verification failed"
-	case "network":
-		return "Source network request failed"
-	case "timeout":
-		return "Source request timed out"
-	case "http":
-		return "Source returned an unsuccessful HTTP response"
-	case "parse":
-		return "Source response could not be parsed"
-	case "stalled":
-		return "Source pagination did not advance"
-	case "configuration":
-		return "Source configuration is invalid"
-	default:
-		return "Source operation failed"
-	}
+	return diagnostics.FailureMessage(e.code)
 }
 
 func (e *FailureError) Is(target error) bool {
@@ -47,21 +28,13 @@ func (e *FailureError) Is(target error) bool {
 		(e.code == "timeout" && target == context.DeadlineExceeded)
 }
 
-func ValidFailureCode(code string) bool {
-	switch code {
-	case "authentication", "certificate", "network", "timeout", "http", "parse", "stalled", "configuration", "unknown":
-		return true
-	}
-	return false
-}
-
 func FailureCode(err error) string {
 	var failure *FailureError
-	if errors.As(err, &failure) && ValidFailureCode(failure.code) {
+	if errors.As(err, &failure) && diagnostics.ValidFailureCode(failure.code) {
 		return failure.code
 	}
-	var httpError *sdk.HTTPError
-	var apiError *sdk.APIError
+	var httpError *torznab.HTTPError
+	var apiError *torznab.APIError
 	if errors.As(err, &apiError) && apiError.Code >= 100 && apiError.Code <= 102 {
 		return "authentication"
 	}
@@ -115,7 +88,7 @@ func safeFailure(err error, fallback string) error {
 		return context.Canceled
 	}
 	code := FailureCode(err)
-	if code == "unknown" && ValidFailureCode(fallback) {
+	if code == "unknown" && diagnostics.ValidFailureCode(fallback) {
 		code = fallback
 	}
 	return &FailureError{code: code}

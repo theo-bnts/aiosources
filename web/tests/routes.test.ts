@@ -6,7 +6,7 @@ import {
   runDetailPath,
   rawRecordPath,
   rawPagePath,
-} from '../src/lib/routes.ts'
+} from '../src/app/navigation/routes.ts'
 
 function collectStrings(node: unknown, prefix = ''): [string, string][] {
   if (typeof node === 'string') return [[prefix, node]]

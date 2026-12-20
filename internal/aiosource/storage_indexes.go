@@ -7,7 +7,6 @@ import (
 )
 
 func (s *Service) storageIndexes() {
-	defer s.wg.Done()
 	timer := time.NewTimer(time.Second)
 	defer timer.Stop()
 	failed := false

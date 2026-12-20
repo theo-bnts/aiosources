@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 const correspondenceBatchSize = 50
@@ -27,7 +28,7 @@ func (s *Service) drainCorrespondences(ctx context.Context, history *operationHi
 			var groups, enriched int
 			err := retryIdentificationTransaction(ctx, func() error {
 				var err error
-				groups, _, enriched, err = s.DB.ProcessCorrespondenceBatch(ctx, chunk, BuildReleaseCorrespondences)
+				groups, _, enriched, err = s.DB.ProcessCorrespondenceBatch(ctx, chunk, release.BuildCorrespondences)
 				return err
 			})
 			if err != nil {
@@ -62,9 +63,9 @@ func (s *Service) StartCorrespondenceRecompute(ctx context.Context) error {
 }
 
 func (s *Service) UnlinkCorrespondenceMember(ctx context.Context, groupID int64, occurrenceID string) (int64, error) {
-	return s.DB.UnlinkReleaseCorrespondenceMember(ctx, groupID, occurrenceID, BuildReleaseCorrespondences)
+	return s.DB.UnlinkReleaseCorrespondenceMember(ctx, groupID, occurrenceID, release.BuildCorrespondences)
 }
 
 func (s *Service) RestoreCorrespondenceExclusion(ctx context.Context, groupID int64, occurrenceID string) (int64, error) {
-	return s.DB.RestoreReleaseCorrespondenceExclusion(ctx, groupID, occurrenceID, BuildReleaseCorrespondences)
+	return s.DB.RestoreReleaseCorrespondenceExclusion(ctx, groupID, occurrenceID, release.BuildCorrespondences)
 }

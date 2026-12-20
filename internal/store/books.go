@@ -9,8 +9,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/theo-bnts/aiosources/internal/books"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func (s *Store) RecordBookInformationActivity(ctx context.Context, updateErr error, processed, errorsCount int64) error {
@@ -50,7 +52,7 @@ func (s *Store) openLibraryStatus(ctx context.Context, pool *pgxpool.Pool) (mode
  i.generation,i.snapshot_at,i.data_complete,i.last_sync,c.changes_through,(SELECT count FROM aiosources.ol_change_job_counts WHERE singleton),NOT c.bootstrap_complete,c.needs_dump_after IS NOT NULL,
  i.selection,i.export_phase,i.phase_snapshot,i.phase_etag,i.phase_position,i.filtered
  FROM aiosources.ol_import_state i CROSS JOIN aiosources.ol_changes_state c WHERE i.singleton AND c.singleton`).Scan(&out.Snapshot, &out.Position, &out.Imported, &out.Works, &out.Editions, &out.Authors, &out.LastSync, &out.Error, &out.Complete, &out.Skipped, &out.Generation, &out.SnapshotAt, &out.DataComplete, &out.LastImport, &out.ChangesThrough, &out.Pending, &out.CatchingUp, &out.NeedsExport, &out.Selection, &out.ExportPhase, &out.PhaseSnapshot, &out.PhaseETag, &out.PhasePosition, &out.Filtered)
-	return out, databaseError("read book information progress", err)
+	return out, postgres.Wrap("read book information progress", err)
 }
 
 func (s *Store) OpenLibraryCheckpoint(ctx context.Context) (string, string, int64, error) {
@@ -82,7 +84,7 @@ func (s *Store) NextOpenLibraryUpdate(ctx context.Context, minutes int) (time.Ti
  CASE WHEN NOT c.bootstrap_complete AND c.needs_dump_after IS NULL THEN GREATEST(now(),c.retry_at) END,
  CASE WHEN c.needs_dump_after IS NOT NULL THEN COALESCE(c.dump_checked_at+interval '1 day',now()) END
  )) FROM aiosources.ol_import_state i CROSS JOIN aiosources.ol_changes_state c WHERE i.singleton AND c.singleton`, minutes).Scan(&next)
-	return next, databaseError("read book update schedule", err)
+	return next, postgres.Wrap("read book update schedule", err)
 }
 
 func (s *Store) BeginOpenLibrary(ctx context.Context, snapshot, etag string) (int64, error) {
@@ -100,7 +102,7 @@ func (s *Store) BeginOpenLibrary(ctx context.Context, snapshot, etag string) (in
  data_complete=CASE WHEN snapshot=$1 AND etag=$2 THEN data_complete ELSE FALSE END,
  prune_table=CASE WHEN snapshot=$1 AND etag=$2 THEN prune_table ELSE 0 END,prune_after=CASE WHEN snapshot=$1 AND etag=$2 THEN prune_after ELSE '' END,
  snapshot_at=$3,complete=FALSE,snapshot=$1,etag=$2,error='' WHERE singleton RETURNING position`, snapshot, etag, snapshotAt).Scan(&position)
-	return position, databaseError("begin book information import", err)
+	return position, postgres.Wrap("begin book information import", err)
 }
 
 // A batch and its checkpoint commit together. Replaying an export after a
@@ -128,7 +130,7 @@ func (s *Store) saveOpenLibraryBatch(ctx context.Context, snapshot string, expec
 	if err != nil {
 		return err
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
 		return err
 	}
@@ -196,7 +198,7 @@ func (s *Store) saveOpenLibraryBatch(ctx context.Context, snapshot string, expec
 			}
 		}
 	}
-	return databaseError("commit book information batch", tx.Commit(ctx))
+	return postgres.Wrap("commit book information batch", tx.Commit(ctx))
 }
 
 func openLibraryTableKey(table string) string {
@@ -353,7 +355,7 @@ func saveOpenLibraryRecords(ctx context.Context, tx pgx.Tx, records []books.Reco
 		}
 	}
 	if err = tx.SendBatch(ctx, batch).Close(); err != nil {
-		return delta, 0, 0, databaseError("save book information batch", err)
+		return delta, 0, 0, postgres.Wrap("save book information batch", err)
 	}
 	after, err := counts()
 	if err != nil {
@@ -375,23 +377,23 @@ func (s *Store) FinishOpenLibrary(ctx context.Context) error {
 SELECT t.provider_id,t.source_id FROM aiosources.torrents t LEFT JOIN aiosources.aio_matches m USING(provider_id,source_id) LEFT JOIN aiosources.aio_works w ON w.id=m.work_id
 WHERE w.media_type='book' OR COALESCE(t.fields->>'media_type',t.fields->>'type','') IN ('book','ebook','audiobook') OR COALESCE(t.fields->'categories',t.fields->'category','null')::text ~ '\m(70[0-9]{2}|3030)\M' OR COALESCE(t.fields->>'category_name','') ~* '\m(books?|livres?|ebooks?|comics?|mangas?)\M' OR t.fields ?| ARRAY['isbn','isbn_10','isbn_13','author','authors'] OR t.fields->>'title' ~* '\m(epub|pdf|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|aaxc?|audiobook|ebook|livre audio)\M'
 ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`); err != nil {
-		return databaseError("finish book information import", err)
+		return postgres.Wrap("finish book information import", err)
 	}
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return databaseError("finish book information import", err)
+		return postgres.Wrap("finish book information import", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-		return databaseError("finish book information import", err)
+		return postgres.Wrap("finish book information import", err)
 	}
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
-		return databaseError("finish book information import", err)
+		return postgres.Wrap("finish book information import", err)
 	}
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET complete=TRUE,last_sync=now(),checked_at=now(),retry_at=NULL,error='',selection_rebuild=FALSE WHERE singleton`); err != nil {
-		return databaseError("finish book information import", err)
+		return postgres.Wrap("finish book information import", err)
 	}
-	return databaseError("finish book information import", tx.Commit(ctx))
+	return postgres.Wrap("finish book information import", tx.Commit(ctx))
 }
 
 func (s *Store) FailOpenLibrary(ctx context.Context, message string, retryAt time.Time) error {

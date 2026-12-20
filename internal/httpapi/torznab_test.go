@@ -9,9 +9,10 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store"
-	"github.com/theo-bnts/aiosources/torznab"
+	"github.com/theo-bnts/aiosources/internal/torznab"
 )
 
 func TestTorznabAgeFiltersShareTheSameClock(t *testing.T) {
@@ -61,14 +62,14 @@ func TestTorznabAuthenticationCapabilitiesAndClientRoundTrip(t *testing.T) {
 	defer server.Close()
 	client, err := torznab.Open(f.ctx, torznab.Config{URL: server.URL + path, APIKey: grant.Password, DisableRetries: true})
 	if err != nil {
-		t.Fatal("SDK rejected endpoint capabilities", err)
+		t.Fatal("Torznab client rejected endpoint capabilities", err)
 	}
 	page, err := client.Search(f.ctx, torznab.Query{Text: "Example Film", Categories: []int{8000}, Limit: 1})
 	if err != nil || len(page.Items) != 1 || page.Total == nil || *page.Total != 1 {
-		t.Fatal("SDK rejected RSS result", page, err)
+		t.Fatal("Torznab client rejected RSS result", page, err)
 	}
 	if page.Items[0].InfoHash != strings.Repeat("a", 40) || page.Items[0].MagnetURL == "" || !strings.HasPrefix(page.Items[0].GUID, "urn:aiosources:") || strings.Contains(page.Items[0].Link, "private.invalid") {
-		t.Fatal("SDK lost safe release metadata")
+		t.Fatal("Torznab client lost safe release metadata")
 	}
 	if language := page.Items[0].Attributes["language"]; len(language) != 1 || language[0] != "fr" {
 		t.Fatal("normalized native audio language was lost")

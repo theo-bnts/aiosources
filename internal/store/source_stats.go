@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // SourceTorrentStats combines shared per-source identification counts with
@@ -40,32 +41,37 @@ func (s *Store) SourceTorrentStats(ctx context.Context, providers []string) (mod
  FROM aiosources.runs
  WHERE mode<>'preview' AND (mode='full' OR remote_catalog)
  ORDER BY provider_id,(status IN ('queued','running')) DESC,created_at DESC,id DESC
-), progress AS (
- SELECT r.provider_id,r.id,count(*)::bigint AS torrents,
- count(*) FILTER(WHERE EXISTS(SELECT 1 FROM aiosources.torrents published
-  WHERE published.provider_id=r.provider_id AND published.source_id=t.source_id))::bigint AS updates FROM latest_import r
+), candidate_imports AS (
+ SELECT r.provider_id,r.id
+ FROM latest_import r
  LEFT JOIN aiosources.collection_state cs ON NOT r.remote_catalog AND cs.provider_id=r.provider_id
  LEFT JOIN aiosources.remote_checkpoints rc ON r.remote_catalog AND rc.provider_id=r.provider_id AND rc.endpoint=r.endpoint
- JOIN aiosources.staged_torrents t ON t.run_id=r.id
- WHERE r.status IN ('queued','running','paused','failed') AND NOT t.deleted
+ WHERE r.status IN ('queued','running','paused','failed')
  AND (
   r.status IN ('queued','running')
   OR r.finished_at IS NULL
   OR (NOT r.remote_catalog AND (COALESCE(cs.last_full_succeeded_at,cs.initialized_at) IS NULL OR r.finished_at>=COALESCE(cs.last_full_succeeded_at,cs.initialized_at)))
   OR (r.remote_catalog AND (rc.last_synced_at IS NULL OR r.finished_at>=rc.last_synced_at))
  )
+), progress AS (
+ SELECT r.provider_id,r.id,count(*)::bigint AS torrents,
+ count(*) FILTER(WHERE EXISTS(SELECT 1 FROM aiosources.torrents published
+  WHERE published.provider_id=r.provider_id AND published.source_id=t.source_id))::bigint AS updates
+ FROM candidate_imports r
+ JOIN aiosources.staged_torrents t ON t.run_id=r.id
+ WHERE NOT t.deleted
  GROUP BY r.provider_id,r.id
 )
 SELECT provider_id,id,torrents,torrents-updates,updates FROM progress`)
 	if err != nil {
-		return result, databaseError("count source pending imports", err)
+		return result, postgres.Wrap("count source pending imports", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var providerID, runID string
 		var torrents, newTorrents, updates int64
 		if err := rows.Scan(&providerID, &runID, &torrents, &newTorrents, &updates); err != nil {
-			return result, databaseError("read source pending imports", err)
+			return result, postgres.Wrap("read source pending imports", err)
 		}
 		result.Totals.AwaitingImport += torrents
 		pendingByProvider[providerID] = &model.SourcePendingImport{
@@ -76,7 +82,7 @@ SELECT provider_id,id,torrents,torrents-updates,updates FROM progress`)
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return result, databaseError("count source pending imports", err)
+		return result, postgres.Wrap("count source pending imports", err)
 	}
 
 	result.Totals.Imported = counts.totals.total
@@ -101,7 +107,7 @@ SELECT provider_id,id,torrents,torrents-updates,updates FROM progress`)
 func (s *Store) FileCounts(ctx context.Context) (map[string]int64, int64, error) {
 	rows, err := s.pool.Query(ctx, `SELECT provider_id, imported FROM aiosources.source_torrent_counts WHERE imported > 0`)
 	if err != nil {
-		return nil, 0, databaseError("count published files", err)
+		return nil, 0, postgres.Wrap("count published files", err)
 	}
 	defer rows.Close()
 	byProvider := make(map[string]int64)
@@ -110,13 +116,13 @@ func (s *Store) FileCounts(ctx context.Context) (map[string]int64, int64, error)
 		var id string
 		var n int64
 		if err := rows.Scan(&id, &n); err != nil {
-			return nil, 0, databaseError("read published file counts", err)
+			return nil, 0, postgres.Wrap("read published file counts", err)
 		}
 		byProvider[id] = n
 		total += n
 	}
 	if err := rows.Err(); err != nil {
-		return nil, 0, databaseError("count published files", err)
+		return nil, 0, postgres.Wrap("count published files", err)
 	}
 	return byProvider, total, nil
 }

@@ -4,9 +4,12 @@ import { useState } from 'react'
 
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, queryClient, setCSRF } from '@/lib/api'
-import { routes } from '@/lib/routes'
+import { routes } from '@/app/navigation/routes'
 import type { Session } from '@/lib/types'
-import { clearPublicCredentials, useRequestController } from '@/components/public-connection-fields'
+import {
+  clearPublicCredentials,
+  useRequestController,
+} from '@/features/connections/components/public-connection-fields'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -145,9 +148,9 @@ function LoginForm({ trusted }: { trusted: boolean }) {
         />
       </div>
       <ErrorNotice error={error} />
-      <Button className="w-full" disabled={pending} type="submit">
+      <Button className="w-full" loading={pending} type="submit">
         <SignInIcon aria-hidden="true" />
-        {pending ? 'Signing in…' : 'Sign in'}
+        Sign in
       </Button>
     </form>
   )

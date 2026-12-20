@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/books"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store"
@@ -285,7 +286,7 @@ func TestBookPendingRevisionsSurviveAnInterruptedUpdate(t *testing.T) {
 	if _, err := conn.Exec(ctx, `UPDATE aiosources.ol_change_jobs SET next_attempt=now()`); err != nil {
 		t.Fatal(err)
 	}
-	restarted, err := New(ctx, s.DB, s.Vault, nil)
+	restarted, err := newRunningService(ctx, s.DB, s.Vault, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -548,7 +549,7 @@ func TestBookProviderCooldownSurvivesRestartAndProtectsTheDump(t *testing.T) {
 	if state.RetryAt == nil || time.Until(*state.RetryAt) < 59*time.Minute {
 		t.Fatal("provider Retry-After was lost", state)
 	}
-	restarted, err := New(ctx, s.DB, s.Vault, nil)
+	restarted, err := newRunningService(ctx, s.DB, s.Vault, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

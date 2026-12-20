@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func TestRecoveryDoesNotWaitForLiveCollectionQueue(t *testing.T) {
@@ -22,7 +23,7 @@ func TestRecoveryDoesNotWaitForLiveCollectionQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(queue)
+	defer postgres.Rollback(queue)
 	if err := lockProviderQueue(ctx, queue, run.ProviderID); err != nil {
 		t.Fatal(err)
 	}

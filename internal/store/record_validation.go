@@ -6,7 +6,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func recordRepresentationError(err error) bool {
@@ -24,7 +26,7 @@ func validateCompactRecords(ctx context.Context, tx pgx.Tx, items []model.Record
 	}
 	fields, ids, types := make([]string, 0, len(items)), make([]string, 0, len(items)), make([]string, 0, len(items))
 	for _, record := range items {
-		encoded, err := jsonObject(record.Fields)
+		encoded, err := postgres.JSONObject(record.Fields)
 		if err != nil {
 			return false, nil
 		}
@@ -36,9 +38,9 @@ func validateCompactRecords(ctx context.Context, tx pgx.Tx, items []model.Record
 	}
 	check, err := tx.Begin(ctx)
 	if err != nil {
-		return false, databaseError("begin page validation", err)
+		return false, postgres.Wrap("begin page validation", err)
 	}
-	defer rollback(check)
+	defer postgres.Rollback(check)
 	var count int64
 	var idLength, typeLength int64
 	err = check.QueryRow(ctx, `SELECT count(jsonb_typeof(fields::jsonb)),sum(length(source_id)),sum(length(content_type))
@@ -47,7 +49,7 @@ func validateCompactRecords(ctx context.Context, tx pgx.Tx, items []model.Record
 		return false, nil
 	}
 	if err != nil {
-		return false, databaseError("validate compact page", err)
+		return false, postgres.Wrap("validate compact page", err)
 	}
-	return true, databaseError("finish page validation", check.Commit(ctx))
+	return true, postgres.Wrap("finish page validation", check.Commit(ctx))
 }

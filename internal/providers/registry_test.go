@@ -621,3 +621,28 @@ func TestAuthHeaderRejectsCookieTransportHeaders(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateURLChecksLiteralIPPolicy(t *testing.T) {
+	r := openRegistry(t, t.TempDir())
+	for _, blocked := range []string{
+		"http://169.254.169.254/api",
+		"http://100.100.100.200/api",
+		"http://[::]/api",
+		"http://224.0.0.1/api",
+	} {
+		raw := strings.Replace(definition("blocked-ip"), "https://archive.invalid/api", blocked, 1)
+		if result := r.Validate(raw); result.Valid {
+			t.Errorf("registry validation accepted blocked destination %q", blocked)
+		}
+	}
+	for _, allowed := range []string{
+		"http://127.0.0.1:9117/api",
+		"http://192.168.1.10:9117/api",
+		"https://indexer.example/api",
+	} {
+		raw := strings.Replace(definition("allowed-ip"), "https://archive.invalid/api", allowed, 1)
+		if result := r.Validate(raw); !result.Valid {
+			t.Errorf("registry validation rejected allowed destination %q: %v", allowed, result.Issues)
+		}
+	}
+}

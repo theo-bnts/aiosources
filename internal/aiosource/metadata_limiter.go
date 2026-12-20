@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 // One admission queue and server cooldown cover details, seasons and changes.
@@ -53,7 +55,7 @@ func (l *metadataRequestLimiter) wait(ctx context.Context) error {
 			return nil
 		}
 		l.mu.Unlock()
-		if err := sleepContext(ctx, time.Until(due)); err != nil {
+		if err := outbound.Wait(ctx, time.Until(due)); err != nil {
 			return err
 		}
 	}
@@ -76,4 +78,11 @@ func metadataRetryAfter(value string, fallback time.Duration, now time.Time) tim
 		return date.Sub(now)
 	}
 	return fallback
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }

@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // For broad words it is cheaper to resolve editions for available works
@@ -20,7 +22,7 @@ func useLocalBookScope(ctx context.Context, tx pgx.Tx, normalized string, media 
 	var broad bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.ol_editions
  WHERE normalized LIKE $1 ESCAPE '\' OFFSET 4096)`, pattern).Scan(&broad)
-	return broad, databaseError("check catalog edition scope", err)
+	return broad, postgres.Wrap("check catalog edition scope", err)
 }
 
 // Search only discovers works represented in the local source catalog. Resolve

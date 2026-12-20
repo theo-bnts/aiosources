@@ -9,7 +9,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/availability"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 type CatalogTorrentPolicy struct {
@@ -63,7 +66,7 @@ func buildCatalogTorrentQuery(opts model.ListOptions, policy CatalogTorrentPolic
 		}
 	}
 	for provider, scope := range policy.SeederScopes {
-		if provider == "" || !validTrackerSeederScope(scope) {
+		if provider == "" || !availability.ValidTrackerScope(scope) {
 			return nil, model.ErrInvalid
 		}
 	}
@@ -98,24 +101,24 @@ func (s *Store) CatalogTorrentSeederCandidates(ctx context.Context, opts model.L
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return nil, 0, false, databaseError("begin direct torrent candidate search", err)
+		return nil, 0, false, postgres.Wrap("begin direct torrent candidate search", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	var total int64
 	if err = tx.QueryRow(ctx, "SELECT count(*)"+b.filter, b.args...).Scan(&total); err != nil {
-		return nil, 0, false, databaseError("count direct torrent candidates", err)
+		return nil, 0, false, postgres.Wrap("count direct torrent candidates", err)
 	}
 	if total == 0 {
-		return []CatalogRecord{}, 0, true, databaseError("finish direct torrent candidate search", tx.Commit(ctx))
+		return []CatalogRecord{}, 0, true, postgres.Wrap("finish direct torrent candidate search", tx.Commit(ctx))
 	}
 	if total > int64(maxCandidates) {
-		return nil, total, false, databaseError("finish direct torrent candidate search", tx.Commit(ctx))
+		return nil, total, false, postgres.Wrap("finish direct torrent candidate search", tx.Commit(ctx))
 	}
 	columns := `t.provider_id,t.source_id,(SELECT COALESCE(jsonb_object_agg(key,value),'{}'::jsonb) FROM jsonb_each(t.fields) WHERE key=ANY(` + b.bind(model.CompactTorrentFields()) + `::text[]) AND pg_column_size(value)<=16384),t.fields_fingerprint,` + aioPropagatedColumns + `,` + aioOriginalLanguageExpr + `,t.occurrence_id`
 	candSQL := `SELECT ` + columns + ` FROM (SELECT t.provider_id,t.source_id` + b.filter + ` ORDER BY t.provider_id,t.source_id) page JOIN aiosources.torrents AS t USING(provider_id,source_id)` + aioPropagatedJoin + ` ORDER BY t.provider_id,t.source_id`
 	rows, err := tx.Query(ctx, candSQL, b.args...)
 	if err != nil {
-		return nil, 0, false, databaseError("read direct torrent candidates", err)
+		return nil, 0, false, postgres.Wrap("read direct torrent candidates", err)
 	}
 	items := make([]CatalogRecord, 0, total)
 	for rows.Next() {
@@ -124,7 +127,7 @@ func (s *Store) CatalogTorrentSeederCandidates(ctx context.Context, opts model.L
 		record, e := scanAIORecord(rows, &propAudio, &propSubs, &origLang, &occurrence)
 		if e != nil {
 			rows.Close()
-			return nil, 0, false, databaseError("read direct torrent candidate", e)
+			return nil, 0, false, postgres.Wrap("read direct torrent candidate", e)
 		}
 		record.PropagatedLanguages, record.PropagatedSubtitleLanguages = propAudio, propSubs
 		record.OriginalLanguage = origLang
@@ -133,9 +136,9 @@ func (s *Store) CatalogTorrentSeederCandidates(ctx context.Context, opts model.L
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return nil, 0, false, databaseError("read direct torrent candidates", err)
+		return nil, 0, false, postgres.Wrap("read direct torrent candidates", err)
 	}
-	return items, total, true, databaseError("finish direct torrent candidate search", tx.Commit(ctx))
+	return items, total, true, postgres.Wrap("finish direct torrent candidate search", tx.Commit(ctx))
 }
 
 // Direct Search reads published torrents without requiring a metadata match.
@@ -199,9 +202,9 @@ func (s *Store) CatalogTorrentRecords(ctx context.Context, opts model.ListOption
 	order = append(order, "t.provider_id", "t.source_id")
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return result, databaseError("begin direct torrent search", err)
+		return result, postgres.Wrap("begin direct torrent search", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	// Bound display evidence independently of source-specific retained extras.
 	// The original fingerprint still guards the complete current source record.
 	columns := `t.provider_id,t.source_id,(SELECT COALESCE(jsonb_object_agg(key,value),'{}'::jsonb) FROM jsonb_each(t.fields) WHERE key=ANY(` + b.bind(model.CompactTorrentFields()) + `::text[]) AND pg_column_size(value)<=16384),t.fields_fingerprint,` + aioPropagatedColumns + `,` + aioOriginalLanguageExpr + `,t.occurrence_id`
@@ -210,7 +213,7 @@ func (s *Store) CatalogTorrentRecords(ctx context.Context, opts model.ListOption
 	pageSQL := `SELECT ` + columns + `,page.total FROM (SELECT count(*) OVER() AS total,t.provider_id,t.source_id` + b.filter + ` ORDER BY ` + orderClause + ` LIMIT ` + limit + ` OFFSET ` + offset + `) page JOIN aiosources.torrents AS t USING(provider_id,source_id)` + aioPropagatedJoin + ` ORDER BY ` + orderClause
 	rows, err := tx.Query(ctx, pageSQL, b.args...)
 	if err != nil {
-		return result, databaseError("search direct torrents", err)
+		return result, postgres.Wrap("search direct torrents", err)
 	}
 	for rows.Next() {
 		var propAudio, propSubs []string
@@ -218,7 +221,7 @@ func (s *Store) CatalogTorrentRecords(ctx context.Context, opts model.ListOption
 		record, e := scanAIORecord(rows, &propAudio, &propSubs, &origLang, &occurrence, &result.Total)
 		if e != nil {
 			rows.Close()
-			return result, databaseError("read direct torrent", e)
+			return result, postgres.Wrap("read direct torrent", e)
 		}
 		record.PropagatedLanguages, record.PropagatedSubtitleLanguages = propAudio, propSubs
 		record.OriginalLanguage = origLang
@@ -227,14 +230,14 @@ func (s *Store) CatalogTorrentRecords(ctx context.Context, opts model.ListOption
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return result, databaseError("read direct torrents", err)
+		return result, postgres.Wrap("read direct torrents", err)
 	}
 	if len(result.Items) == 0 && opts.Offset > 0 {
 		if err = tx.QueryRow(ctx, "SELECT count(*)"+b.filter, countArgs...).Scan(&result.Total); err != nil {
-			return result, databaseError("count direct torrents", err)
+			return result, postgres.Wrap("count direct torrents", err)
 		}
 	}
-	return result, databaseError("finish direct torrent search", tx.Commit(ctx))
+	return result, postgres.Wrap("finish direct torrent search", tx.Commit(ctx))
 }
 
 func (s *Store) CatalogTorrent(ctx context.Context, occurrence string) (CatalogRecord, error) {
@@ -248,7 +251,7 @@ func (s *Store) CatalogTorrent(ctx context.Context, occurrence string) (CatalogR
 	r.PropagatedLanguages, r.PropagatedSubtitleLanguages = propAudio, propSubs
 	r.OriginalLanguage = origLang
 	result.AIORecord = r
-	return result, databaseError("read direct torrent", err)
+	return result, postgres.Wrap("read direct torrent", err)
 }
 
 func (s *Store) CatalogSourceTorrent(ctx context.Context, provider, source string) (CatalogRecord, error) {
@@ -259,5 +262,5 @@ func (s *Store) CatalogSourceTorrent(ctx context.Context, provider, source strin
 	r.PropagatedLanguages, r.PropagatedSubtitleLanguages = propAudio, propSubs
 	r.OriginalLanguage = origLang
 	result.AIORecord = r
-	return result, databaseError("read direct torrent", err)
+	return result, postgres.Wrap("read direct torrent", err)
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 const (
@@ -16,7 +18,7 @@ const (
 func (s *Store) CatalogTrackingPending(ctx context.Context) (bool, error) {
 	var pending bool
 	err := s.workerPool().QueryRow(ctx, `SELECT enabled AND (NOT initialized OR entity_seed_pending) FROM aiosources.catalog_tracking WHERE singleton`).Scan(&pending)
-	return pending, databaseError("check catalog tracking readiness", err)
+	return pending, postgres.Wrap("check catalog tracking readiness", err)
 }
 
 // SeedCatalogTrackingBatch advances asynchronous catalog baseline or metadata
@@ -28,7 +30,7 @@ func (s *Store) SeedCatalogTrackingBatch(ctx context.Context, limit int) (bool, 
 	}
 	var enabled, initialized, entityPending bool
 	if err := s.workerPool().QueryRow(ctx, `SELECT enabled, initialized, entity_seed_pending FROM aiosources.catalog_tracking WHERE singleton`).Scan(&enabled, &initialized, &entityPending); err != nil {
-		return false, databaseError("read catalog tracking state", err)
+		return false, postgres.Wrap("read catalog tracking state", err)
 	}
 	if !enabled || (initialized && !entityPending) {
 		return false, nil
@@ -42,27 +44,27 @@ func (s *Store) SeedCatalogTrackingBatch(ctx context.Context, limit int) (bool, 
 func (s *Store) seedCatalogBaselineChunk(ctx context.Context, limit int) (bool, error) {
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return false, databaseError("begin catalog baseline seed", err)
+		return false, postgres.Wrap("begin catalog baseline seed", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared($1, $2)`, migrationLockNamespace, catalogPublicationLockID); err != nil {
-		return false, databaseError("lock catalog baseline seed", err)
+		return false, postgres.Wrap("lock catalog baseline seed", err)
 	}
 	var enabled, initialized, entityPending bool
 	var nextSeq, floorSeq int64
 	var lastProvider, lastSource string
 	if err = tx.QueryRow(ctx, `SELECT enabled, initialized, seed_next_seq, seed_floor, seed_provider, seed_source, entity_seed_pending
 FROM aiosources.catalog_tracking WHERE singleton FOR UPDATE`).Scan(&enabled, &initialized, &nextSeq, &floorSeq, &lastProvider, &lastSource, &entityPending); err != nil {
-		return false, databaseError("lock catalog tracking row", err)
+		return false, postgres.Wrap("lock catalog tracking row", err)
 	}
 	if !enabled || initialized {
-		return enabled && entityPending, databaseError("finish catalog baseline seed", tx.Commit(ctx))
+		return enabled && entityPending, postgres.Wrap("finish catalog baseline seed", tx.Commit(ctx))
 	}
 	// Guard against sequence space exhaustion if tens of millions of rows were
 	// inserted while seeding was in progress: reserve a fresh wider window.
 	if nextSeq+int64(limit) >= floorSeq {
 		if err = tx.Rollback(ctx); err != nil {
-			return false, databaseError("rollback exhausted catalog baseline seed", err)
+			return false, postgres.Wrap("rollback exhausted catalog baseline seed", err)
 		}
 		return true, s.restartCatalogBaselineSeed(ctx)
 	}
@@ -92,7 +94,7 @@ SELECT count(*)::bigint,
        COALESCE((SELECT source_id FROM chunk ORDER BY rn DESC LIMIT 1), $2)
 FROM chunk`, lastProvider, lastSource, limit, nextSeq).Scan(&inserted, &nextProvider, &nextSource)
 	if err != nil {
-		return false, databaseError("seed catalog baseline chunk", err)
+		return false, postgres.Wrap("seed catalog baseline chunk", err)
 	}
 
 	done := inserted < int64(limit)
@@ -106,10 +108,10 @@ SET seed_next_seq = $1, seed_provider = $2, seed_source = $3
 WHERE singleton`, nextSeq+inserted, nextProvider, nextSource)
 	}
 	if err != nil {
-		return false, databaseError("advance catalog baseline seed", err)
+		return false, postgres.Wrap("advance catalog baseline seed", err)
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return false, databaseError("commit catalog baseline seed", err)
+		return false, postgres.Wrap("commit catalog baseline seed", err)
 	}
 	return !done || entityPending, nil
 }
@@ -117,11 +119,11 @@ WHERE singleton`, nextSeq+inserted, nextProvider, nextSource)
 func (s *Store) restartCatalogBaselineSeed(ctx context.Context) error {
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return databaseError("begin catalog baseline resize", err)
+		return postgres.Wrap("begin catalog baseline resize", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, $2)`, migrationLockNamespace, catalogPublicationLockID); err != nil {
-		return databaseError("lock catalog baseline resize", err)
+		return postgres.Wrap("lock catalog baseline resize", err)
 	}
 	if _, err = tx.Exec(ctx, `DO $$
 DECLARE
@@ -145,39 +147,39 @@ BEGIN
  WHERE singleton;
 END;
 $$`); err != nil {
-		return databaseError("resize catalog baseline window", err)
+		return postgres.Wrap("resize catalog baseline window", err)
 	}
-	return databaseError("commit catalog baseline resize", tx.Commit(ctx))
+	return postgres.Wrap("commit catalog baseline resize", tx.Commit(ctx))
 }
 
 func (s *Store) seedCatalogEntityChunk(ctx context.Context, limit int) (bool, error) {
 	tx, err := s.workerPool().BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
-		return false, databaseError("begin catalog entity seed", err)
+		return false, postgres.Wrap("begin catalog entity seed", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared($1, $2), pg_advisory_xact_lock_shared($1, $3), pg_advisory_xact_lock($1, $4)`,
 		migrationLockNamespace, catalogPublicationLockID, catalogPolicyLockID, catalogEntityIndexLockID); err != nil {
-		return false, databaseError("lock catalog entity seed", err)
+		return false, postgres.Wrap("lock catalog entity seed", err)
 	}
 	var enabled, pending bool
 	var lastWorkID int64
 	if err = tx.QueryRow(ctx, `SELECT enabled, entity_seed_pending, entity_seed_work_id
 FROM aiosources.catalog_tracking WHERE singleton FOR UPDATE`).Scan(&enabled, &pending, &lastWorkID); err != nil {
-		return false, databaseError("lock catalog entity tracking row", err)
+		return false, postgres.Wrap("lock catalog entity tracking row", err)
 	}
 	if !enabled || !pending {
-		return false, databaseError("finish catalog entity seed", tx.Commit(ctx))
+		return false, postgres.Wrap("finish catalog entity seed", tx.Commit(ctx))
 	}
 	var active bool
 	if err = tx.QueryRow(ctx, `SELECT aiosources.catalog_export_active('metadata')`).Scan(&active); err != nil {
-		return false, databaseError("check metadata catalog export activity", err)
+		return false, postgres.Wrap("check metadata catalog export activity", err)
 	}
 	if !active {
 		if _, err = tx.Exec(ctx, `UPDATE aiosources.catalog_tracking SET entity_seed_pending = FALSE, entity_seed_work_id = 0 WHERE singleton`); err != nil {
-			return false, databaseError("clear inactive catalog entity seed", err)
+			return false, postgres.Wrap("clear inactive catalog entity seed", err)
 		}
-		return false, databaseError("commit inactive catalog entity seed", tx.Commit(ctx))
+		return false, postgres.Wrap("commit inactive catalog entity seed", tx.Commit(ctx))
 	}
 
 	var scanned int64
@@ -220,7 +222,7 @@ FROM aiosources.catalog_tracking WHERE singleton FOR UPDATE`).Scan(&enabled, &pe
 )
 SELECT count(*)::bigint, COALESCE(max(id), $1) FROM work_chunk`, lastWorkID, limit).Scan(&scanned, &nextWorkID)
 	if err != nil {
-		return false, databaseError("seed catalog entity chunk", err)
+		return false, postgres.Wrap("seed catalog entity chunk", err)
 	}
 	done := scanned < int64(limit)
 	if done {
@@ -229,10 +231,10 @@ SELECT count(*)::bigint, COALESCE(max(id), $1) FROM work_chunk`, lastWorkID, lim
 		_, err = tx.Exec(ctx, `UPDATE aiosources.catalog_tracking SET entity_seed_work_id = $1 WHERE singleton`, nextWorkID)
 	}
 	if err != nil {
-		return false, databaseError("advance catalog entity seed", err)
+		return false, postgres.Wrap("advance catalog entity seed", err)
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return false, databaseError("commit catalog entity seed", err)
+		return false, postgres.Wrap("commit catalog entity seed", err)
 	}
 	return !done, nil
 }

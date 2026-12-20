@@ -76,8 +76,8 @@ func TestSavedOutgoingTimeoutsReachActualProviderAndMetadataRequests(t *testing.
 			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 		}
 	}
-	s.Providers.Client.Transport = check(20*time.Second, `{"success":true,"data":{}}`)
-	if _, err := s.Providers.request(ctx, "torbox", "synthetic-service-key", http.MethodGet, "torrents/mylist", nil, ""); err != nil {
+	s.Providers.Client.Transport = check(20*time.Second, `{"success":true,"data":{"id":1,"user":{"isPremium":true}}}`)
+	if err := s.Providers.ValidateKey(ctx, "torbox", "synthetic-service-key"); err != nil {
 		t.Fatal(err)
 	}
 	s.MetadataHTTP.Transport = check(17*time.Second, `{}`)

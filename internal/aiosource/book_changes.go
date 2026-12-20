@@ -204,7 +204,7 @@ func (s *Service) bookGET(ctx context.Context, h *operationHistory, path, step s
 		if err == nil || !errors.Is(err, errBookRequest) || (status != 0 && status < 500) || attempt+1 >= policy["request_attempts"] {
 			return body, status, location, err
 		}
-		if err := sleepContext(ctx, time.Duration(policy["request_retry_seconds"]*(1<<attempt))*time.Second); err != nil {
+		if err := outbound.Wait(ctx, time.Duration(policy["request_retry_seconds"]*(1<<attempt))*time.Second); err != nil {
 			return nil, status, "", err
 		}
 	}
@@ -277,7 +277,7 @@ func (s *Service) bookGETOnce(ctx context.Context, h *operationHistory, path, st
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, (8<<20)+1))
 	if len(body) > 8<<20 {
-		err = ErrInvalidResponse
+		err = outbound.ErrInvalidResponse
 	}
 	if err != nil {
 		return nil, status, "", errBookRequest

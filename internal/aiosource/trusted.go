@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -46,7 +47,7 @@ func (s *Service) CreateTrustedConnectionWithCredentials(ctx context.Context, gr
 		return "", trustedAccessError(err)
 	}
 	if feature != "credentials" && !user.Allows(feature) {
-		return "", ErrAuth
+		return "", outbound.ErrAuth
 	}
 	if audience == "" || !ValidStreamPreferences(prefs) || !ValidPublicTorznabOptions(tz) || !store.ValidPublicCatalogOptions(catalog) {
 		return "", model.ErrInvalid
@@ -71,7 +72,7 @@ func (s *Service) CreateTrustedConnectionWithCredentials(ctx context.Context, gr
 	}
 	if personal != nil {
 		if personal.Trusted == nil || *personal.Trusted != grant || personal.Audience != audience {
-			return "", ErrAuth
+			return "", outbound.ErrAuth
 		}
 		if err := s.personalCredentials(ctx, model.PublicAccess{CredentialPolicy: user.CredentialPolicy}, personal); err != nil {
 			return "", err
@@ -107,7 +108,7 @@ func (s *Service) CreateTrustedConnectionWithCredentials(ctx context.Context, gr
 func (s *Service) OpenTrustedConnection(ctx context.Context, audience, feature, token string) (TrustedConnection, error) {
 	var value TrustedConnection
 	if strings.TrimSpace(audience) == "" || len(token) < 32 || len(token) > MaxPublicInstallationSize {
-		return value, ErrAuth
+		return value, outbound.ErrAuth
 	}
 	var prefs model.StreamPreferences
 	var tz model.PublicTorznabOptions
@@ -119,17 +120,17 @@ func (s *Service) OpenTrustedConnection(ctx context.Context, audience, feature, 
 		token, tz, err = PublicTorznabOptions(token)
 	}
 	if err != nil {
-		return value, ErrAuth
+		return value, outbound.ErrAuth
 	}
 	if s.openVaultJSON(trustedConnectionPurpose, token, &value) != nil || value.Version != 1 || value.Feature != feature || value.Audience != audience {
-		return value, ErrAuth
+		return value, outbound.ErrAuth
 	}
 	user, err := s.DB.TrustedUser(ctx, model.TrustedGrant{UserID: value.UserID, Generation: value.Generation})
 	if err != nil {
 		return value, trustedAccessError(err)
 	}
 	if feature != "credentials" && !user.Allows(feature) {
-		return value, ErrAuth
+		return value, outbound.ErrAuth
 	}
 	if override {
 		if feature == "stremio" {
@@ -150,7 +151,7 @@ func (s *Service) TrustedVisitorWithCredentials(ctx context.Context, grant model
 		return nil, trustedAccessError(err)
 	}
 	if !user.Allows(feature) {
-		return nil, ErrAuth
+		return nil, outbound.ErrAuth
 	}
 	if !ValidStreamPreferences(prefs) {
 		return nil, model.ErrInvalid
@@ -168,7 +169,7 @@ func (s *Service) TrustedVisitorWithCredentials(ctx context.Context, grant model
 	if !user.UseInstanceDebrid && (feature == "search" || feature == "trending" || feature == "browse" || feature == "stremio") && !validPublicKeys(visitor.Services) {
 		clear(visitor.Services)
 		clear(visitor.Announces)
-		return nil, ErrAuth
+		return nil, outbound.ErrAuth
 	}
 	return visitor, nil
 }
@@ -180,7 +181,7 @@ func (s *Service) visitorAccess(ctx context.Context, visitor *PublicInstallation
 			return model.PublicAccess{}, trustedAccessError(err)
 		}
 		if feature != "credentials" && !user.Allows(feature) {
-			return model.PublicAccess{}, ErrAuth
+			return model.PublicAccess{}, outbound.ErrAuth
 		}
 		return model.PublicAccess{CredentialPolicy: user.CredentialPolicy, Enabled: true, TrendingEnabled: user.TrendingEnabled, SearchEnabled: user.SearchEnabled, SeedersEnabled: user.SeedersEnabled, StremioEnabled: user.StremioEnabled, TorznabEnabled: user.TorznabEnabled, CatalogEnabled: user.CatalogEnabled, Generation: user.Generation}, nil
 	}
@@ -219,7 +220,7 @@ func (s *Service) TrustedPrivateSources(ctx context.Context, grant model.Trusted
 // failures must leave a valid browser session intact.
 func trustedAccessError(err error) error {
 	if errors.Is(err, store.ErrAuthentication) {
-		return ErrAuth
+		return outbound.ErrAuth
 	}
 	return err
 }

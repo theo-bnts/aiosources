@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -123,7 +124,7 @@ func (s *Service) launchAgingRefresh(service, key, resource string, aging []stri
 		scope = "account:" + fingerprint(key)
 	}
 	s.mu.Lock()
-	if s.closed || s.maintenanceActiveLocked() {
+	if !s.runningLocked() || s.maintenanceActiveLocked() {
 		s.mu.Unlock()
 		return
 	}
@@ -256,7 +257,7 @@ func (s *Service) refreshAccountAvailability(ctx context.Context, service, key, 
 		return err
 	}
 	defer func() { history.finish(ctx, checkResult) }()
-	ctx = withProviderHistory(ctx, history)
+	ctx = debrid.WithRecorder(ctx, history)
 	history.checkpoint(ctx, "availability")
 
 	var checkErr error

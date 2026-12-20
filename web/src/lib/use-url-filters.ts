@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { useViewSearchParams } from '@/lib/detail-navigation'
+import { useViewSearchParams } from '@/app/navigation/detail-navigation'
 
 export function useURLFilters(options: { offsetKey?: string; preventScrollReset?: boolean } = {}) {
   const { offsetKey = 'offset', preventScrollReset = false } = options

@@ -3,13 +3,15 @@ package store
 import (
 	"context"
 	"crypto/sha256"
-	_ "embed"
+	"embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // Keep the advisory lock namespace and object IDs stable across releases.
@@ -36,60 +38,45 @@ const (
 const applicationSchema = "aiosources"
 const minimumSchemaVersion = 112 // The first AIOSources 2.6.0 release.
 
-//go:embed schema.sql
-var initialSchema string
-
 var errUpgradeRequired = errors.New("AIOSources 2.6 or later is required before upgrading to 2.7. Upgrade this installation to the latest 2.6 build first, then retry. Your existing data has not been changed")
 
-var migrations = []struct {
+type migration struct {
 	version int
 	sql     string
-}{
-	{113, performanceSchema},
-	{114, trackerSeedersSchema},
-	{115, collectionStateSchema},
-	{116, stremioDefaultsSchema},
-	{117, softwareIconsSchema},
-	{118, virustotalAndScopedRoutingSchema},
-	{119, aioMetadataChangesSchema},
-	{120, `
-ALTER TABLE aiosources.aio_public_access ADD COLUMN seeders_enabled boolean NOT NULL DEFAULT true;
-UPDATE aiosources.trusted_users SET permissions = permissions || '{"seeders_enabled":true}'::jsonb
- WHERE NOT (permissions ? 'seeders_enabled');
-`},
-	{121, gameCountsSchema},
-	{122, timeoutDefaultsSchema},
-	{123, decisionLookupSchema},
-	{124, catalogReadSchema},
-	{125, statsCountsSchema},
-	{126, statsCountsV2Schema},
-	// Public visitors must opt in to tracker seeder checks. Trusted accounts
-	// keep their permission and the instance automatic-check setting.
-	{127, `
-ALTER TABLE aiosources.aio_public_access ALTER COLUMN seeders_enabled SET DEFAULT false;
-UPDATE aiosources.aio_public_access SET seeders_enabled=false WHERE singleton AND seeders_enabled;
-`},
-	// Revisit only automatic misses affected by source encoding, identifier
-	// formats, release labels or initial imports. Discovery and eligibility
-	// stay in the normal worker. Keep existing decisions and queue versions.
-	{128, `
-INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
-SELECT m.provider_id,m.source_id
-FROM aiosources.aio_matches m JOIN aiosources.torrents t USING(provider_id,source_id)
-CROSS JOIN LATERAL (SELECT coalesce(t.fields->>'title',t.fields->>'name','') AS title) src
-WHERE m.status='unmatched'
-  AND NOT EXISTS (SELECT 1 FROM aiosources.aio_match_reviews r
-    WHERE r.provider_id=m.provider_id AND r.source_id=m.source_id AND r.active)
-  AND (m.reason IN ('source ID conflict','music information not ready','software information not ready','book information not ready')
-    OR src.title ~ '[ÃÂâ]'
-    OR (m.media_hint='' AND lower(coalesce(t.fields->>'media_type',t.fields->>'type')) IN ('music','audio','album','mp3','flac','lossless'))
-    OR (m.media_hint='music' AND (src.title ~ '[._](19|20)[0-9]{2}[._]|[[:space:]][–—-][[:space:]]'
-      OR t.fields ?| ARRAY['media_type','type','artist']))
-    OR (m.media_hint='game' AND src.title ~* '(chd|cso|rvz|wbfs)$|\[win ')
-    OR (m.media_hint='software' AND src.title ~ '^\s*[\[(]')
-    OR (m.media_hint='book' AND (m.book_kind='audiobook' OR src.title ~* '(18|19|20|21)[0-9]{2}[ ._]+epub|k(bps|b/s)')))
-ON CONFLICT DO NOTHING;
-`},
+}
+
+//go:embed migrations/*.sql
+var migrationFiles embed.FS
+
+var initialSchema, migrations = loadMigrations()
+
+// ReadDir sorts by filename. Four-digit prefixes enforce a continuous history
+// and keep duplicate or missing versions from reaching a database. The exact
+// bytes, including whitespace, form the checksum stored by previous releases.
+func loadMigrations() (string, []migration) {
+	entries, err := migrationFiles.ReadDir("migrations")
+	if err != nil {
+		panic(err)
+	}
+	if len(entries) < 2 {
+		panic("incomplete embedded schema history")
+	}
+	history := make([]migration, len(entries))
+	for i, entry := range entries {
+		version := minimumSchemaVersion + i
+		if !strings.HasPrefix(entry.Name(), fmt.Sprintf("%04d_", version)) {
+			panic(fmt.Sprintf("expected migration %04d, found %s", version, entry.Name()))
+		}
+		data, err := migrationFiles.ReadFile("migrations/" + entry.Name())
+		if err != nil {
+			panic(err)
+		}
+		if len(data) == 0 {
+			panic("empty migration " + entry.Name())
+		}
+		history[i] = migration{version: version, sql: string(data)}
+	}
+	return history[0].sql, history[1:]
 }
 
 func schemaChecksum(sql string) string {
@@ -123,11 +110,11 @@ func (s *Store) migrateVersion(ctx context.Context, version int, recoverRestore 
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return databaseError("begin schema migration", err)
+		return postgres.Wrap("begin schema migration", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1,$2)", migrationLockNamespace, migrationLockID); err != nil {
-		return databaseError("lock schema migration", err)
+		return postgres.Wrap("lock schema migration", err)
 	}
 	if recoverRestore {
 		if err = recoverInterruptedDatabaseRestore(ctx, tx); err != nil {
@@ -138,18 +125,18 @@ func (s *Store) migrateVersion(ctx context.Context, version int, recoverRestore 
 	if err = tx.QueryRow(ctx, `SELECT to_regclass('aiosources.schema_migrations') IS NOT NULL,
  EXISTS(SELECT 1 FROM pg_class WHERE relnamespace=to_regnamespace('aiosources')),
  to_regclass('public.torrents') IS NOT NULL`).Scan(&metadata, &occupied, &firstGeneration); err != nil {
-		return databaseError("inspect application schema", err)
+		return postgres.Wrap("inspect application schema", err)
 	}
 	if !metadata && (occupied || firstGeneration) {
 		return errUpgradeRequired
 	}
 	if _, err = tx.Exec(ctx, `CREATE SCHEMA IF NOT EXISTS aiosources;
 CREATE TABLE IF NOT EXISTS aiosources.schema_migrations(version INTEGER PRIMARY KEY,checksum TEXT NOT NULL,applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
-		return databaseError("initialize schema migration", err)
+		return postgres.Wrap("initialize schema migration", err)
 	}
 	var installed int
 	if err = tx.QueryRow(ctx, `SELECT COALESCE(max(version),0) FROM aiosources.schema_migrations`).Scan(&installed); err != nil {
-		return databaseError("read installed schema version", err)
+		return postgres.Wrap("read installed schema version", err)
 	}
 	if installed > LatestSchemaVersion() {
 		return errors.New("the database was upgraded by a newer application version")
@@ -159,10 +146,10 @@ CREATE TABLE IF NOT EXISTS aiosources.schema_migrations(version INTEGER PRIMARY 
 	}
 	if !metadata {
 		if _, err = tx.Exec(ctx, initialSchema); err != nil {
-			return databaseError("initialize application database", err)
+			return postgres.Wrap("initialize application database", err)
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO aiosources.schema_migrations(version,checksum) VALUES($1,$2)`, minimumSchemaVersion, schemaChecksum(initialSchema)); err != nil {
-			return databaseError("record schema baseline", err)
+			return postgres.Wrap("record schema baseline", err)
 		}
 		installed = minimumSchemaVersion
 	} else if err = consolidateSchemaBaseline(ctx, tx); err != nil {
@@ -182,20 +169,20 @@ CREATE TABLE IF NOT EXISTS aiosources.schema_migrations(version INTEGER PRIMARY 
 			continue
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
-			return databaseError("read schema migration", err)
+			return postgres.Wrap("read schema migration", err)
 		}
 		if m.version <= installed {
 			return errors.New("application schema migration history is incomplete")
 		}
 		if _, err = tx.Exec(ctx, m.sql); err != nil {
-			return databaseError("apply schema migration", err)
+			return postgres.Wrap("apply schema migration", err)
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO aiosources.schema_migrations(version,checksum) VALUES($1,$2)`, m.version, checksum); err != nil {
-			return databaseError("record schema migration", err)
+			return postgres.Wrap("record schema migration", err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return databaseError("commit schema migration", err)
+		return postgres.Wrap("commit schema migration", err)
 	}
 	s.invalidateConfigCaches()
 	return nil
@@ -206,7 +193,7 @@ CREATE TABLE IF NOT EXISTS aiosources.schema_migrations(version INTEGER PRIMARY 
 func consolidateSchemaBaseline(ctx context.Context, tx pgx.Tx) error {
 	rows, err := tx.Query(ctx, `SELECT version,checksum FROM aiosources.schema_migrations WHERE version<=$1 ORDER BY version`, minimumSchemaVersion)
 	if err != nil {
-		return databaseError("read schema baseline", err)
+		return postgres.Wrap("read schema baseline", err)
 	}
 	defer rows.Close()
 	const previousBaselineVersion = 89
@@ -218,7 +205,7 @@ func consolidateSchemaBaseline(ctx context.Context, tx pgx.Tx) error {
 		var version int
 		var checksum string
 		if err = rows.Scan(&version, &checksum); err != nil {
-			return databaseError("read schema baseline", err)
+			return postgres.Wrap("read schema baseline", err)
 		}
 		count++
 		if version != previousBaselineVersion+count-1 && count != 1 {
@@ -230,7 +217,7 @@ func consolidateSchemaBaseline(ctx context.Context, tx pgx.Tx) error {
 		fmt.Fprintf(&history, "%d:%s\n", version, checksum)
 	}
 	if err = rows.Err(); err != nil {
-		return databaseError("read schema baseline", err)
+		return postgres.Wrap("read schema baseline", err)
 	}
 	rows.Close()
 	if baseline && count == 1 {
@@ -241,10 +228,10 @@ func consolidateSchemaBaseline(ctx context.Context, tx pgx.Tx) error {
 		return errors.New("application schema baseline checksum mismatch")
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.schema_migrations WHERE version<$1`, minimumSchemaVersion); err != nil {
-		return databaseError("consolidate schema baseline", err)
+		return postgres.Wrap("consolidate schema baseline", err)
 	}
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.schema_migrations SET checksum=$2 WHERE version=$1`, minimumSchemaVersion, schemaChecksum(initialSchema)); err != nil {
-		return databaseError("record schema baseline", err)
+		return postgres.Wrap("record schema baseline", err)
 	}
 	return nil
 }

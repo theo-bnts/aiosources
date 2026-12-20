@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -70,7 +71,7 @@ func TestGameDownloadChoosesArchivesWithoutPrivateAnnouncements(t *testing.T) {
 		t.Fatal("game archives were treated as videos", err)
 	}
 	result, err := s.CatalogDownload(ctx, work, model.CatalogDownloadInput{OccurrenceID: rows.Items[0].OccurrenceID, Fingerprint: rows.Items[0].Fingerprint, Service: "torbox"})
-	if !errors.Is(err, ErrPending) || len(result.Files) != 2 || requests.Load() != 0 {
+	if !errors.Is(err, debrid.ErrPending) || len(result.Files) != 2 || requests.Load() != 0 {
 		t.Fatal("game download skipped local file choice", err)
 	}
 	selected, err := s.CheckOperationDownload(ctx, result.OperationID, "Synthetic.Game.part2.rar")

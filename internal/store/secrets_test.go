@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func waitForSecretLock(t *testing.T, ctx context.Context, db *Store, blocker int32) {
@@ -42,7 +43,7 @@ func TestDeleteSecretSeesAdmissionCommittedWhileWaiting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	var pid int32
 	if err := tx.QueryRow(ctx, `SELECT pg_backend_pid() FROM aiosources.secrets WHERE name='credential' FOR KEY SHARE`).Scan(&pid); err != nil {
 		t.Fatal(err)
@@ -75,7 +76,7 @@ func TestCollectionAdmissionWaitsForSecretDeletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	var pid int32
 	if err := tx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
 		t.Fatal(err)

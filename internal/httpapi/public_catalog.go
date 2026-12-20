@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/release"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -79,7 +81,7 @@ func (s *server) publicCatalogHandler(feature string, budget time.Duration, acti
 			visitor, err = s.options.AIOSource.OpenPublicInstallation(ctx, s.auth.origin, token)
 		}
 		if err != nil {
-			if errors.Is(err, aiosource.ErrAuth) {
+			if errors.Is(err, outbound.ErrAuth) {
 				writeError(w, http.StatusUnauthorized, "Your saved service configuration is no longer available. Enter your keys again.")
 			} else {
 				respondError(w, err)
@@ -112,12 +114,12 @@ func (s *server) publicCatalogHandler(feature string, budget time.Duration, acti
 }
 
 func writeVisitorCatalogResult(w http.ResponseWriter, result any, err error) {
-	if err != nil && !errors.Is(err, aiosource.ErrPending) {
+	if err != nil && !errors.Is(err, debrid.ErrPending) {
 		respondError(w, err)
 		return
 	}
 	status := http.StatusOK
-	if errors.Is(err, aiosource.ErrPending) {
+	if errors.Is(err, debrid.ErrPending) {
 		status = http.StatusAccepted
 		w.Header().Set("Retry-After", "15")
 	}
@@ -135,7 +137,7 @@ func (s *server) registerVisitorCatalog(mux *http.ServeMux, prefix string, handl
 		if !ok {
 			return nil, nil
 		}
-		if len([]rune(aiosource.Normalize(opts.Query))) < 2 || selection.Season != nil || selection.Episode != nil || selection.File != "" {
+		if len([]rune(release.Normalize(opts.Query))) < 2 || selection.Season != nil || selection.Episode != nil || selection.File != "" {
 			return nil, model.ErrInvalid
 		}
 		result, err := s.options.AIOSource.CatalogTorrents(r.Context(), opts, filters, visitor)
@@ -166,7 +168,7 @@ func (s *server) registerVisitorCatalog(mux *http.ServeMux, prefix string, handl
 		if len(r.URL.Query().Get("q")) > 500 {
 			return nil, model.ErrInvalid
 		}
-		return s.options.AIOSource.PublicCatalogTitle(r.Context(), visitor, id, catalogLanguage(r), aiosource.Normalize(r.URL.Query().Get("q")))
+		return s.options.AIOSource.PublicCatalogTitle(r.Context(), visitor, id, catalogLanguage(r), release.Normalize(r.URL.Query().Get("q")))
 	}))
 	mux.HandleFunc("GET "+prefix+"/catalog/{id}/releases", handler("browse", 20*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) (any, error) {
 		id, ok := catalogID(w, r)
@@ -264,19 +266,19 @@ func (s *server) registerVisitorCatalog(mux *http.ServeMux, prefix string, handl
 			}
 		}
 		result, err := s.options.AIOSource.PublicCatalogDownload(r.Context(), visitor, id, input)
-		if err != nil && !errors.Is(err, aiosource.ErrPending) {
+		if err != nil && !errors.Is(err, debrid.ErrPending) {
 			clear(result.ArchiveEntries)
 			result.ArchiveEntries = nil
 			return nil, err
 		}
-		if errors.Is(err, aiosource.ErrPending) && len(result.Files) > 1 {
+		if errors.Is(err, debrid.ErrPending) && len(result.Files) > 1 {
 			result.ArchiveAvailable, result.ArchiveReason = s.archiveSupport(r.Context(), actor, result.Service, len(result.Files))
 		}
 		if len(result.ArchiveEntries) > 0 {
 			if !model.IsDebridService(result.Service) {
 				clear(result.ArchiveEntries)
 				result.ArchiveEntries = nil
-				return nil, aiosource.ErrInvalidResponse
+				return nil, outbound.ErrInvalidResponse
 			}
 			if s.downloadDeliveryMode(r.Context(), actor, result.Service) == "direct" {
 				clear(result.ArchiveEntries)
@@ -297,7 +299,7 @@ func (s *server) registerVisitorCatalog(mux *http.ServeMux, prefix string, handl
 				if !ok || ts.ID == "" {
 					clear(result.ArchiveEntries)
 					result.ArchiveEntries = nil
-					return nil, aiosource.ErrAuth
+					return nil, outbound.ErrAuth
 				}
 				audience = s.trustedSearchAudience()
 				sessionID = ts.ID
@@ -329,7 +331,7 @@ func (s *server) registerVisitorCatalog(mux *http.ServeMux, prefix string, handl
 		}
 		if result.URL != "" {
 			if !validCatalogFileURL(result.URL) {
-				return nil, aiosource.ErrInvalidResponse
+				return nil, outbound.ErrInvalidResponse
 			}
 			expires, e := s.downloadTicketExpiry(r.Context())
 			if e != nil {
@@ -340,7 +342,7 @@ func (s *server) registerVisitorCatalog(mux *http.ServeMux, prefix string, handl
 			if visitor.Trusted != nil {
 				ts, ok := r.Context().Value(trustedSessionKey{}).(trustedSession)
 				if !ok || ts.ID == "" {
-					return nil, aiosource.ErrAuth
+					return nil, outbound.ErrAuth
 				}
 				audience = s.trustedSearchAudience()
 				sessionID = ts.ID

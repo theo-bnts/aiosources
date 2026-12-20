@@ -4,7 +4,7 @@ import test from 'node:test'
 import {
   PRIMARY_ADMIN_ROUTE_CHUNKS,
   resolveRouteChunkKey,
-} from '../src/lib/route-prefetch-paths.ts'
+} from '../src/app/navigation/route-prefetch-paths.ts'
 
 test('resolveRouteChunkKey maps canonical and legacy admin/visitor routes, tabs, and detail paths', () => {
   const cases: [string, string | null][] = [

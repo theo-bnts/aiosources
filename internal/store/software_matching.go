@@ -6,8 +6,10 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/software"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func matchedSoftwareKind(record model.AIORecord, work *model.AIOWork) string {
@@ -60,21 +62,21 @@ func searchSoftwareCandidates(ctx context.Context, tx pgx.Tx, f model.AIOCandida
 	}
 	rows, err := tx.Query(ctx, softwareCandidateIDsSQL, f.Title, f.SoftwareKey, f.WinGetID, f.HomebrewCask, f.NVDCPE, titles, f.ExactOnly)
 	if err != nil {
-		return nil, false, databaseError("find software candidates", err)
+		return nil, false, postgres.Wrap("find software candidates", err)
 	}
 	defer rows.Close()
 	out := []model.AIOWork{}
 	for rows.Next() {
 		w, e := scanAIOWork(rows)
 		if e != nil {
-			return nil, false, databaseError("read software candidate", e)
+			return nil, false, postgres.Wrap("read software candidate", e)
 		}
 		out = append(out, w)
 		if len(out) > aioCandidateLimit {
 			break
 		}
 	}
-	return out, len(out) > aioCandidateLimit, databaseError("find software candidates", rows.Err())
+	return out, len(out) > aioCandidateLimit, postgres.Wrap("find software candidates", rows.Err())
 }
 
 // Scope catalog software search to works present in the local source catalog

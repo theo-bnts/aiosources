@@ -3,9 +3,10 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 import { Slot } from 'radix-ui'
 import { Spinner } from '@/components/ui/spinner'
+import { wrapTextNodes } from '@/lib/safe-text-children'
 
 const buttonVariants = cva(
-  "inline-flex min-h-(--control-height) shrink-0 items-center justify-center gap-2 rounded-2xl text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,opacity] outline-none focus-visible:ring-[2px] focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50 aria-invalid:ring-destructive/30 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "relative inline-flex min-h-(--control-height) shrink-0 items-center justify-center gap-2 rounded-2xl text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,opacity] outline-none focus-visible:ring-[2px] focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50 aria-invalid:ring-destructive/30 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -20,10 +21,11 @@ const buttonVariants = cva(
         link: 'text-primary underline-offset-4 hover:underline',
       },
       size: {
-        default: 'h-(--control-height) px-4 py-2 has-[>svg]:px-3',
-        xs: 'h-(--control-height) gap-1 px-2 has-[>svg]:px-1.5',
-        sm: 'h-(--control-height) gap-1.5 px-3 has-[>svg]:px-2.5',
-        lg: 'h-(--control-height) px-6 has-[>svg]:px-4',
+        default:
+          'h-(--control-height) px-4 py-2 has-[>svg]:px-3 has-[>[data-slot=button-content]>svg]:px-3',
+        xs: 'h-(--control-height) gap-1 px-2 has-[>svg]:px-1.5 has-[>[data-slot=button-content]>svg]:px-1.5',
+        sm: 'h-(--control-height) gap-1.5 px-3 has-[>svg]:px-2.5 has-[>[data-slot=button-content]>svg]:px-2.5',
+        lg: 'h-(--control-height) px-6 has-[>svg]:px-4 has-[>[data-slot=button-content]>svg]:px-4',
         icon: 'size-(--control-height)',
         'icon-xs': 'size-(--control-height)',
         'icon-sm': 'size-(--control-height)',
@@ -50,26 +52,50 @@ function Button({
     asChild?: boolean
     loading?: boolean
   }) {
-  const Comp = asChild ? Slot.Root : 'button'
+  if (asChild) {
+    return (
+      <Slot.Root
+        data-slot="button"
+        data-variant={variant}
+        data-size={size}
+        className={cn(buttonVariants({ variant, size, className }))}
+        {...props}
+      >
+        {children}
+      </Slot.Root>
+    )
+  }
 
   return (
-    <Comp
+    <button
       data-slot="button"
       data-variant={variant}
       data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={cn(
+        buttonVariants({ variant, size, className }),
+        loading && 'min-w-(--control-height)',
+      )}
       {...props}
       {...(loading && { disabled: true, 'aria-busy': true })}
     >
-      {loading ? (
-        <>
+      <span
+        data-slot="button-content"
+        className={cn(
+          'inline-flex min-w-0 w-full items-center [justify-content:inherit] [gap:inherit]',
+          loading && 'opacity-0',
+        )}
+      >
+        {wrapTextNodes(children)}
+      </span>
+      {loading && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 inline-flex items-center justify-center"
+        >
           <Spinner />
-          <span className="sr-only">{children}</span>
-        </>
-      ) : (
-        children
+        </span>
       )}
-    </Comp>
+    </button>
   )
 }
 

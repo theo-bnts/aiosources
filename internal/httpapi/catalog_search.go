@@ -12,6 +12,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 func catalogID(w http.ResponseWriter, r *http.Request) (int64, bool) {
@@ -31,7 +32,7 @@ func (s *server) catalogTorrents(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if len([]rune(aiosource.Normalize(opts.Query))) < 2 || selection.Season != nil || selection.Episode != nil || selection.File != "" {
+	if len([]rune(release.Normalize(opts.Query))) < 2 || selection.Season != nil || selection.Episode != nil || selection.File != "" {
 		respondError(w, model.ErrInvalid)
 		return
 	}
@@ -49,7 +50,7 @@ func catalogSearchInput(w http.ResponseWriter, r *http.Request) (model.ListOptio
 	if !ok {
 		return opts, filters, false
 	}
-	if len([]rune(aiosource.Normalize(opts.Query))) < 2 {
+	if len([]rune(release.Normalize(opts.Query))) < 2 {
 		writeError(w, http.StatusUnprocessableEntity, "Enter at least two letters or digits to search.")
 		return opts, filters, false
 	}
@@ -141,7 +142,7 @@ func (s *server) catalogTitle(w http.ResponseWriter, r *http.Request) {
 		respondError(w, model.ErrInvalid)
 		return
 	}
-	item, err := s.options.AIOSource.CatalogTitle(r.Context(), id, catalogLanguage(r), aiosource.Normalize(r.URL.Query().Get("q")))
+	item, err := s.options.AIOSource.CatalogTitle(r.Context(), id, catalogLanguage(r), release.Normalize(r.URL.Query().Get("q")))
 	if err != nil {
 		respondError(w, err)
 		return

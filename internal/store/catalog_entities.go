@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func catalogEntitiesJSON(value model.CatalogEntities) []byte {
@@ -16,7 +18,7 @@ func catalogEntitiesJSON(value model.CatalogEntities) []byte {
 
 func lockCatalogEntityWrites(ctx context.Context, tx pgx.Tx) error {
 	_, err := tx.Exec(ctx, `SELECT aiosources.lock_catalog_entity_writes()`)
-	return databaseError("lock shared data publication", err)
+	return postgres.Wrap("lock shared data publication", err)
 }
 
 // lockCatalogPolicy serializes catalog export policy changes after native
@@ -24,7 +26,7 @@ func lockCatalogEntityWrites(ctx context.Context, tx pgx.Tx) error {
 func lockCatalogPolicy(ctx context.Context, tx pgx.Tx, operation string) error {
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2), pg_advisory_xact_lock($1,$3)`,
 		migrationLockNamespace, catalogPublicationLockID, catalogPolicyLockID)
-	return databaseError(operation, err)
+	return postgres.Wrap(operation, err)
 }
 
 func seedCatalogEntities(ctx context.Context, tx pgx.Tx, share model.Share) error {
@@ -32,21 +34,21 @@ func seedCatalogEntities(ctx context.Context, tx pgx.Tx, share model.Share) erro
 		return nil
 	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, catalogEntityIndexLockID); err != nil {
-		return databaseError("lock shared metadata initialization", err)
+		return postgres.Wrap("lock shared metadata initialization", err)
 	}
 	var sample int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM aiosources.aio_works WHERE media_type IN ('movie','tv') LIMIT 2501) s`).Scan(&sample); err != nil {
-		return databaseError("estimate shared metadata initialization", err)
+		return postgres.Wrap("estimate shared metadata initialization", err)
 	}
 	if sample > 2500 {
 		_, err := tx.Exec(ctx, `UPDATE aiosources.catalog_tracking SET entity_seed_pending=TRUE,entity_seed_work_id=0 WHERE singleton`)
-		return databaseError("schedule shared metadata initialization", err)
+		return postgres.Wrap("schedule shared metadata initialization", err)
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO aiosources.catalog_entity_changes(kind,identity,changed_tx)
 SELECT 'metadata',w.media_type||':'||w.tmdb_id,pg_current_xact_id()::text::bigint FROM aiosources.aio_works w
 WHERE w.catalog_import_source='' AND w.media_type IN ('movie','tv') AND EXISTS(SELECT 1 FROM aiosources.aio_matches m JOIN aiosources.torrents t USING(provider_id,source_id)
 WHERE m.work_id=w.id AND `+aioPublishedMatch+` AND ($1 OR t.provider_id=ANY($2::text[]))) ON CONFLICT DO NOTHING`, share.Scope == "all", share.SourceIDs)
-	return databaseError("initialize shared metadata", err)
+	return postgres.Wrap("initialize shared metadata", err)
 }
 
 // Metadata updates have their own delta, including when no torrent
@@ -61,7 +63,7 @@ AND (c.kind='metadata' AND $5 AND EXISTS(SELECT 1 FROM aiosources.aio_works w
  SELECT 1 FROM aiosources.aio_matches m JOIN aiosources.torrents t USING(provider_id,source_id) WHERE m.work_id=w.id AND `+aioPublishedMatch+` AND ($6 OR t.provider_id=ANY($7::text[])))))
 ORDER BY c.changed_tx,c.kind||':'||c.identity LIMIT $8`, state.AuxLow, state.AuxUpper, state.AuxAfter, state.AuxIdentity, state.Entities.Metadata, share.Scope == "all", share.SourceIDs, limit+1)
 	if err != nil {
-		return false, databaseError("read shared data changes", err)
+		return false, postgres.Wrap("read shared data changes", err)
 	}
 	type entry struct {
 		kind, key string
@@ -72,14 +74,14 @@ ORDER BY c.changed_tx,c.kind||':'||c.identity LIMIT $8`, state.AuxLow, state.Aux
 		var e entry
 		if err = rows.Scan(&e.kind, &e.key, &e.tx); err != nil {
 			rows.Close()
-			return false, databaseError("read shared metadata supplement", err)
+			return false, postgres.Wrap("read shared metadata supplement", err)
 		}
 		entries = append(entries, e)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return false, databaseError("read shared metadata supplement", err)
+		return false, postgres.Wrap("read shared metadata supplement", err)
 	}
 	more := len(entries) > limit
 	if more {
@@ -95,20 +97,20 @@ ORDER BY c.changed_tx,c.kind||':'||c.identity LIMIT $8`, state.AuxLow, state.Aux
 	if len(metaKeys) > 0 {
 		workRows, err := tx.Query(ctx, `SELECT `+aioWorkColumns+`,w.updated_at FROM aiosources.aio_works w WHERE (w.media_type||':'||w.tmdb_id)=ANY($1::text[]) AND w.catalog_import_source=''`, metaKeys)
 		if err != nil {
-			return false, databaseError("read shared metadata works", err)
+			return false, postgres.Wrap("read shared metadata works", err)
 		}
 		for workRows.Next() {
 			var updated time.Time
 			w, scanErr := scanAIOWork(workRows, &updated)
 			if scanErr != nil {
 				workRows.Close()
-				return false, databaseError("read shared metadata work", scanErr)
+				return false, postgres.Wrap("read shared metadata work", scanErr)
 			}
 			worksByKey[w.Type+":"+w.TMDB] = model.CatalogWork(w, updated)
 		}
 		if err = workRows.Err(); err != nil {
 			workRows.Close()
-			return false, databaseError("read shared metadata works", err)
+			return false, postgres.Wrap("read shared metadata works", err)
 		}
 		workRows.Close()
 	}

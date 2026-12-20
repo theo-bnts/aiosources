@@ -1,0 +1,2 @@
+# The migration ledger stores a checksum of the exact embedded SQL bytes.
+internal/store/migrations/*.sql text eol=lf

@@ -43,7 +43,7 @@ import {
   type VirusTotalReport,
   type VirusTotalScan,
   type VirusTotalScanStatus,
-} from '@/lib/virustotal-types'
+} from '@/features/administration/lib/virustotal-types'
 import { chartColors } from '@/lib/charts'
 import {
   ChartTooltip,
@@ -737,17 +737,10 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                         <Button
                           type="button"
                           variant="outline"
-                          disabled={starting}
+                          loading={starting}
                           onClick={() => void handleDownloadAndScan(modal.options, true)}
                         >
-                          {starting ? (
-                            <CircleNotchIcon
-                              aria-hidden="true"
-                              className="motion-safe:animate-spin"
-                            />
-                          ) : (
-                            <ArrowClockwiseIcon aria-hidden="true" />
-                          )}
+                          <ArrowClockwiseIcon aria-hidden="true" />
                           Download &amp; rescan
                         </Button>
                       )}
@@ -782,18 +775,11 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                       </Button>
                       <Button
                         type="button"
-                        disabled={starting}
+                        loading={starting}
                         onClick={() => void handleDownloadAndScan(modal.options, false)}
                       >
-                        {starting ? (
-                          <CircleNotchIcon
-                            aria-hidden="true"
-                            className="motion-safe:animate-spin"
-                          />
-                        ) : (
-                          <ShieldCheckIcon aria-hidden="true" />
-                        )}
-                        {starting ? 'Starting…' : 'Download & scan'}
+                        <ShieldCheckIcon aria-hidden="true" />
+                        Download &amp; scan
                       </Button>
                     </>
                   ) : (

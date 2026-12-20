@@ -7,7 +7,6 @@ import (
 )
 
 func (s *Service) retainHistory() {
-	defer s.wg.Done()
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	failed := false

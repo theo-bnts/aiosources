@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"reflect"
 	"regexp"
@@ -16,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/scheduling"
 )
 
@@ -447,6 +449,9 @@ func validateURL(raw string) error {
 	}
 	if u.User != nil || u.Fragment != "" {
 		return fmt.Errorf("userinfo and fragments are forbidden")
+	}
+	if ip := net.ParseIP(u.Hostname()); ip != nil && !outbound.AllowPeerIP(ip) {
+		return fmt.Errorf("destination address is not permitted")
 	}
 	if port := u.Port(); port != "" {
 		number, err := strconv.Atoi(port)

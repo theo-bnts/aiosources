@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { newSecretReference, sourceCredentialPurpose } from '../src/lib/secret-reference.ts'
+import {
+  newSecretReference,
+  sourceCredentialPurpose,
+} from '../src/features/administration/lib/secret-reference.ts'
 
 test('new credential names retain the service and purpose with a collision-resistant suffix', () => {
   for (const [prefix, expected] of [

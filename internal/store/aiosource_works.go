@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func (s *Store) SaveAIOWork(ctx context.Context, w model.AIOWork, normalized []string) error {
@@ -67,9 +69,9 @@ ORDER BY w.id LIMIT 101`
 func (s *Store) AIOCandidates(ctx context.Context, title, tmdb, imdb, tvdb string) ([]model.AIOWork, bool, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return nil, false, databaseError("find metadata candidates", err)
+		return nil, false, postgres.Wrap("find metadata candidates", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT set_config('pg_trgm.similarity_threshold','0.5',true)`); err != nil {
 		return nil, false, err
 	}
@@ -77,7 +79,7 @@ func (s *Store) AIOCandidates(ctx context.Context, title, tmdb, imdb, tvdb strin
 	if err != nil {
 		return nil, false, err
 	}
-	return out, overflow, databaseError("read metadata candidates", tx.Commit(ctx))
+	return out, overflow, postgres.Wrap("read metadata candidates", tx.Commit(ctx))
 }
 
 func (s *Store) QueueAIOMetadata(ctx context.Context, typ string, ids []string, refresh bool) error {
@@ -86,7 +88,7 @@ func (s *Store) QueueAIOMetadata(ctx context.Context, typ string, ids []string, 
 		q = `INSERT INTO aiosources.aio_metadata_jobs(media_type,tmdb_id) SELECT $1,id FROM(SELECT DISTINCT unnest($2::text[]) id) i ON CONFLICT(media_type,tmdb_id) DO UPDATE SET version=aiosources.aio_metadata_jobs.version+1,next_attempt=now()`
 	}
 	_, err := s.workerPool().Exec(ctx, q, typ, ids)
-	return databaseError("queue metadata", err)
+	return postgres.Wrap("queue metadata", err)
 }
 
 // Replaying a day queues only newly observed IDs or their one closing refresh.
@@ -101,7 +103,7 @@ func (s *Store) QueueAIOMetadataChanges(ctx context.Context, typ string, day, th
  INSERT INTO aiosources.aio_metadata_jobs AS j(media_type,tmdb_id)
  SELECT media_type,tmdb_id FROM discovered ORDER BY media_type,tmdb_id
  ON CONFLICT(media_type,tmdb_id) DO UPDATE SET version=j.version+1`, day, typ, through, closed, ids)
-	return databaseError("queue metadata changes", err)
+	return postgres.Wrap("queue metadata changes", err)
 }
 
 func (s *Store) QueueAIOInventory(ctx context.Context, typ string, ids []string, date string) error {
@@ -109,14 +111,14 @@ func (s *Store) QueueAIOInventory(ctx context.Context, typ string, ids []string,
 	if err != nil {
 		return err
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_inventory(media_type,tmdb_id,export_date) SELECT $1,id,$3 FROM(SELECT DISTINCT unnest($2::text[]) id) i ON CONFLICT(media_type,tmdb_id) DO UPDATE SET export_date=EXCLUDED.export_date WHERE aiosources.aio_inventory.export_date IS DISTINCT FROM EXCLUDED.export_date`, typ, ids, date); err != nil {
-		return databaseError("store inventory", err)
+		return postgres.Wrap("store inventory", err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_metadata_jobs(media_type,tmdb_id) SELECT $1,id FROM(SELECT DISTINCT unnest($2::text[]) id) i WHERE NOT EXISTS(SELECT 1 FROM aiosources.aio_works w WHERE w.media_type=$1 AND w.tmdb_id=i.id) ON CONFLICT DO NOTHING`, typ, ids); err != nil {
-		return databaseError("queue inventory", err)
+		return postgres.Wrap("queue inventory", err)
 	}
-	return databaseError("commit inventory page", tx.Commit(ctx))
+	return postgres.Wrap("commit inventory page", tx.Commit(ctx))
 }
 func (s *Store) ReconcileAIOInventory(ctx context.Context, date string) error {
 	for {
@@ -124,7 +126,7 @@ func (s *Store) ReconcileAIOInventory(ctx context.Context, date string) error {
 		// refreshed since its UTC day began; a subsequent export can reconcile them.
 		rows, err := s.workerPool().Query(ctx, `SELECT media_type,tmdb_id FROM aiosources.aio_works w WHERE w.media_type IN ('movie','tv') AND w.updated_at < ($1::text::date::timestamp AT TIME ZONE 'UTC') AND NOT EXISTS(SELECT 1 FROM aiosources.aio_inventory i WHERE i.media_type=w.media_type AND i.tmdb_id=w.tmdb_id AND i.export_date=$1) LIMIT 100`, date)
 		if err != nil {
-			return databaseError("reconcile metadata inventory", err)
+			return postgres.Wrap("reconcile metadata inventory", err)
 		}
 		jobs := []AIOJob{}
 		for rows.Next() {
@@ -150,7 +152,7 @@ func (s *Store) ReconcileAIOInventory(ctx context.Context, date string) error {
 		}
 	}
 	_, err := s.workerPool().Exec(ctx, `DELETE FROM aiosources.aio_inventory WHERE export_date<>$1`, date)
-	return databaseError("finish inventory reconciliation", err)
+	return postgres.Wrap("finish inventory reconciliation", err)
 }
 
 type AIOJob struct {
@@ -190,7 +192,7 @@ func (s *Store) FinishAIOMetadata(ctx context.Context, j AIOJob, success bool) e
 		}
 		_, err = s.workerPool().Exec(ctx, `UPDATE aiosources.aio_metadata_jobs SET attempts=attempts+1,next_attempt=now()+make_interval(secs=>LEAST($5::int,$4::int*power(2,LEAST(attempts,20)))::int) WHERE media_type=$1 AND tmdb_id=$2 AND version=$3`, j.Type, j.ID, j.Version, policy["detail_retry_seconds"], policy["detail_retry_max_seconds"])
 	}
-	return databaseError("finish metadata job", err)
+	return postgres.Wrap("finish metadata job", err)
 }
 func (s *Store) DeleteAIOWork(ctx context.Context, typ, id string) error {
 	return s.deleteAIOWork(ctx, typ, id, nil)
@@ -207,9 +209,9 @@ func (s *Store) deleteAIOWork(ctx context.Context, typ, id string, job *AIOJob) 
 	if err != nil {
 		return err
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-		return databaseError("lock metadata removal", err)
+		return postgres.Wrap("lock metadata removal", err)
 	}
 	var workID int64
 	if err = tx.QueryRow(ctx, `SELECT id FROM aiosources.aio_works WHERE media_type=$1 AND tmdb_id=$2 FOR UPDATE`, typ, id).Scan(&workID); errors.Is(err, pgx.ErrNoRows) {
@@ -219,9 +221,9 @@ func (s *Store) deleteAIOWork(ctx context.Context, typ, id string, job *AIOJob) 
 		if err = finishAIOJobs(ctx, tx, []AIOJob{*job}); err != nil {
 			return err
 		}
-		return databaseError("acknowledge missing metadata", tx.Commit(ctx))
+		return postgres.Wrap("acknowledge missing metadata", tx.Commit(ctx))
 	} else if err != nil {
-		return databaseError("lock removed metadata", err)
+		return postgres.Wrap("lock removed metadata", err)
 	}
 	var aliases []string
 	if err = tx.QueryRow(ctx, `SELECT ARRAY(SELECT normalized FROM aiosources.aio_titles WHERE work_id=$1)`, workID).Scan(&aliases); err != nil {
@@ -237,18 +239,18 @@ func (s *Store) deleteAIOWork(ctx context.Context, typ, id string, job *AIOJob) 
 		return err
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_works WHERE id=$1`, workID); err != nil {
-		return databaseError("remove deleted metadata", err)
+		return postgres.Wrap("remove deleted metadata", err)
 	}
 	if job != nil {
 		if err = finishAIOJobs(ctx, tx, []AIOJob{*job}); err != nil {
 			return err
 		}
 	}
-	return databaseError("publish metadata removal", tx.Commit(ctx))
+	return postgres.Wrap("publish metadata removal", tx.Commit(ctx))
 }
 func (s *Store) AIOInventoryDate(ctx context.Context, date string) error {
 	_, err := s.workerPool().Exec(ctx, `UPDATE aiosources.aio_state SET inventory_date=$1`, date)
-	return databaseError("save inventory checkpoint", err)
+	return postgres.Wrap("save inventory checkpoint", err)
 }
 func (s *Store) AIOChangesThrough(ctx context.Context, at time.Time) error {
 	// An older day can be retired once the discovery checkpoint has passed it.
@@ -257,7 +259,7 @@ func (s *Store) AIOChangesThrough(ctx context.Context, at time.Time) error {
 )
  DELETE FROM aiosources.aio_metadata_changes c USING checkpoint
  WHERE c.change_date<(checkpoint.changes_through AT TIME ZONE 'UTC')::date`, at)
-	return databaseError("save change checkpoint", err)
+	return postgres.Wrap("save change checkpoint", err)
 }
 func (s *Store) AIORequestedSeasons(ctx context.Context, tmdb, imdb, tvdb string) ([]int, error) {
 	rows, err := s.workerPool().Query(ctx, `SELECT season FROM aiosources.aio_season_requests WHERE tmdb_id=$1
@@ -286,7 +288,7 @@ func (s *Store) RequestAIOSeason(ctx context.Context, tmdb string, season int) e
 	if err != nil {
 		return err
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	tag, err := tx.Exec(ctx, `INSERT INTO aiosources.aio_season_requests(tmdb_id,season) VALUES($1,$2) ON CONFLICT DO NOTHING`, tmdb, season)
 	if err != nil {
 		return err

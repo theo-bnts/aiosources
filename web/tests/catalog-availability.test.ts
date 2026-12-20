@@ -11,8 +11,8 @@ import {
   parseNDJSONChunk,
   patchReleasePageAvailability,
   patchReleasePageSeeders,
-} from '../src/lib/catalog-availability.ts'
-import type { CatalogRelease } from '../src/lib/catalog-search-types.ts'
+} from '../src/features/catalog/lib/catalog-availability.ts'
+import type { CatalogRelease } from '../src/features/catalog/lib/catalog-search-types.ts'
 
 const sampleReleases: CatalogRelease[] = [
   {

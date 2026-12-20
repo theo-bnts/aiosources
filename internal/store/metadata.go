@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // MetadataCandidates walks published native identities, not listing pages or
@@ -28,18 +29,18 @@ func (s *Store) MetadataCandidates(ctx context.Context, run model.Run, after str
 	query, args := metadataCandidatesQuery(run, after, limit, categories, statuses)
 	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
-		return nil, databaseError("read metadata candidates", err)
+		return nil, postgres.Wrap("read metadata candidates", err)
 	}
 	defer rows.Close()
 	candidates := make([]model.MetadataCandidate, 0, limit)
 	for rows.Next() {
 		var candidate model.MetadataCandidate
 		if err := rows.Scan(&candidate.SourceID, &candidate.InfoHash); err != nil {
-			return nil, databaseError("read metadata candidate", err)
+			return nil, postgres.Wrap("read metadata candidate", err)
 		}
 		candidates = append(candidates, candidate)
 	}
-	return candidates, databaseError("read metadata candidates", rows.Err())
+	return candidates, postgres.Wrap("read metadata candidates", rows.Err())
 }
 
 func metadataCandidatesQuery(run model.Run, after string, limit int, categories, statuses []string) (string, []any) {
@@ -112,7 +113,7 @@ func queueMetadataAfterDiscovery(ctx context.Context, tx pgx.Tx, parent model.Ru
 	if err := lockProviderSecrets(ctx, tx, parent.Config); err != nil {
 		return err
 	}
-	id, err := newRunID()
+	id, err := postgres.NewID()
 	if err != nil {
 		return err
 	}
@@ -132,12 +133,12 @@ ON CONFLICT (metadata_parent_run_id) DO NOTHING RETURNING id`, id, parent.ID, pa
 		return nil
 	}
 	if err != nil {
-		return databaseError("queue discovery metadata", err)
+		return postgres.Wrap("queue discovery metadata", err)
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO aiosources.events(run_id,kind,message,data) VALUES
 ($1,'metadata_queued','Metadata queued for new torrents',jsonb_build_object('metadata_run_id',$2::text)),
 ($2,'queued','Metadata queued automatically for new torrents from successful discovery',jsonb_build_object('metadata_parent_run_id',$1::text))`, parent.ID, id)
-	return databaseError("record discovery metadata events", err)
+	return postgres.Wrap("record discovery metadata events", err)
 }
 
 type metadataUpdate struct {
@@ -162,5 +163,5 @@ fields=previous.fields
 raw_id=$4,last_seen_at=NOW(),historical=FALSE
 WHERE provider_id=$1 AND source_id=$2 AND origin IS NULL AND first_seen_at<=$5
 AND search_info_hash=aiosources.torrent_hash($3::jsonb->'info_hash')`, run.ProviderID, update.sourceID, update.fields, update.rawID, run.CreatedAt)
-	return databaseError("fill missing native metadata", err)
+	return postgres.Wrap("fill missing native metadata", err)
 }

@@ -19,13 +19,15 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/release"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 func (s *Service) metadataGET(ctx context.Context, key, path string, out any) (bool, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", s.TMDBBase+"/"+path, nil)
 	if err != nil {
-		return false, ErrInvalidResponse
+		return false, outbound.ErrInvalidResponse
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	policy, err := s.DB.RuntimeValues(ctx, "metadata_retries")
@@ -71,7 +73,7 @@ func (s *Service) metadataGET(ctx context.Context, key, path string, out any) (b
 			if attempt == attempts-1 {
 				break
 			}
-			if err := sleepContext(ctx, delay); err != nil {
+			if err := outbound.Wait(ctx, delay); err != nil {
 				return false, err
 			}
 			continue
@@ -86,10 +88,10 @@ func (s *Service) metadataGET(ctx context.Context, key, path string, out any) (b
 			return false, metadataTransportError(ctx, err)
 		}
 		if len(b) > 8<<20 {
-			return false, ErrInvalidResponse
+			return false, outbound.ErrInvalidResponse
 		}
 		if json.Unmarshal(b, out) != nil {
-			return false, ErrInvalidResponse
+			return false, outbound.ErrInvalidResponse
 		}
 		return true, nil
 	}
@@ -174,7 +176,7 @@ func decodeWork(typ, id string, b []byte) (model.AIOWork, error) {
 	var d tmdbDetails
 	w := model.AIOWork{Type: typ, TMDB: id, SeasonYears: map[int]int{}, EpisodeYears: map[string]int{}, Years: []int{}}
 	if json.Unmarshal(b, &d) != nil || itoa64(d.ID) != id || d.Adult == nil || d.External == nil || d.Alternatives == nil || d.Translations == nil || d.Translations.Items == nil {
-		return w, ErrInvalidResponse
+		return w, outbound.ErrInvalidResponse
 	}
 	w.Adult = *d.Adult
 	w.PosterPath = d.Poster
@@ -205,17 +207,17 @@ func decodeWork(typ, id string, b []byte) (model.AIOWork, error) {
 		date = d.AirDate
 		original = d.OriginalName
 		if d.Seasons == nil || d.Alternatives.Results == nil {
-			return w, ErrInvalidResponse
+			return w, outbound.ErrInvalidResponse
 		}
 	} else if d.Releases == nil || d.Releases.Results == nil || d.Alternatives.Titles == nil {
-		return w, ErrInvalidResponse
+		return w, outbound.ErrInvalidResponse
 	}
 	if strings.TrimSpace(primary) == "" {
-		return w, ErrInvalidResponse
+		return w, outbound.ErrInvalidResponse
 	}
 	w.LocalizedTitles = map[string]string{"en": primary}
-	w.OriginalLanguage = normalizeWorkOriginalLanguage(d.OriginalLanguage)
-	if lang := NormalizeLanguage(d.OriginalLanguage); lang != "" && Normalize(original) != "" {
+	w.OriginalLanguage = release.NormalizeOriginalLanguage(d.OriginalLanguage)
+	if lang := NormalizeLanguage(d.OriginalLanguage); lang != "" && release.Normalize(original) != "" {
 		w.LocalizedTitles[lang] = original
 	}
 	titles := []string{primary, original}
@@ -232,14 +234,14 @@ func decodeWork(typ, id string, b []byte) (model.AIOWork, error) {
 			if typ == "tv" {
 				title = a.Data.Name
 			}
-			if Normalize(title) != "" {
+			if release.Normalize(title) != "" {
 				w.LocalizedTitles[lang] = title
 			}
 		}
 	}
 	seen := map[string]bool{}
 	for _, t := range titles {
-		if t != "" && !seen[t] && Normalize(t) != "" {
+		if t != "" && !seen[t] && release.Normalize(t) != "" {
 			seen[t] = true
 			w.Titles = append(w.Titles, t)
 		}
@@ -250,7 +252,7 @@ func decodeWork(typ, id string, b []byte) (model.AIOWork, error) {
 	if typ == "movie" {
 		for _, country := range d.Releases.Results {
 			for _, release := range country.Dates {
-				if y := yearOf(release.Date); y > 0 && !contains(w.Years, y) {
+				if y := yearOf(release.Date); y > 0 && !slices.Contains(w.Years, y) {
 					w.Years = append(w.Years, y)
 				}
 			}
@@ -261,7 +263,7 @@ func decodeWork(typ, id string, b []byte) (model.AIOWork, error) {
 		w.IMDb = model.CanonicalIMDb(d.IMDb)
 	}
 	if w.IMDb != "" && !regexpIMDb.MatchString(w.IMDb) {
-		return w, ErrInvalidResponse
+		return w, outbound.ErrInvalidResponse
 	}
 	if d.External.TVDB != nil && *d.External.TVDB > 0 {
 		w.TVDB = itoa64(*d.External.TVDB)
@@ -269,7 +271,7 @@ func decodeWork(typ, id string, b []byte) (model.AIOWork, error) {
 	knownSeasons := map[int]bool{}
 	for _, season := range d.Seasons {
 		if season.Number == nil || *season.Number < 0 || *season.Number > 2147483647 || knownSeasons[*season.Number] {
-			return w, ErrInvalidResponse
+			return w, outbound.ErrInvalidResponse
 		}
 		knownSeasons[*season.Number] = true
 		if y := yearOf(season.Date); y > 0 {
@@ -285,7 +287,7 @@ func validTMDBID(id string) bool {
 
 func (s *Service) loadDetails(ctx context.Context, key string, j store.AIOJob) (*store.AIOMetadataPublication, error) {
 	if (j.Type != "movie" && j.Type != "tv") || !validTMDBID(j.ID) {
-		return nil, ErrInvalidResponse
+		return nil, outbound.ErrInvalidResponse
 	}
 	appendFields := "external_ids,alternative_titles,translations,images"
 	if j.Type == "movie" {
@@ -331,14 +333,14 @@ func (s *Service) loadDetails(ctx context.Context, key string, j store.AIOJob) (
 	}
 	normalized := make([]string, len(work.Titles))
 	for i, t := range work.Titles {
-		normalized[i] = Normalize(t)
+		normalized[i] = release.Normalize(t)
 	}
 	return &store.AIOMetadataPublication{Work: work, Normalized: normalized, Job: &j}, nil
 }
 
 func (s *Service) loadSeasons(ctx context.Context, key string, work *model.AIOWork, seasons []int) error {
 	if !validTMDBID(work.TMDB) {
-		return ErrInvalidResponse
+		return outbound.ErrInvalidResponse
 	}
 	for start := 0; start < len(seasons); start += 20 {
 		chunk := seasons[start:min(start+20, len(seasons))]
@@ -350,7 +352,7 @@ func (s *Service) loadSeasons(ctx context.Context, key string, work *model.AIOWo
 				return err
 			}
 			if !found {
-				return ErrInvalidResponse
+				return outbound.ErrInvalidResponse
 			}
 			responses[chunk[0]] = data
 		} else {
@@ -366,12 +368,12 @@ func (s *Service) loadSeasons(ctx context.Context, key string, work *model.AIOWo
 			}
 			var id int64
 			if !found || json.Unmarshal(data["id"], &id) != nil || itoa64(id) != work.TMDB {
-				return ErrInvalidResponse
+				return outbound.ErrInvalidResponse
 			}
 			for i, season := range chunk {
 				var detail tmdbSeasonDetails
 				if json.Unmarshal(data[fields[i]], &detail) != nil {
-					return ErrInvalidResponse
+					return outbound.ErrInvalidResponse
 				}
 				responses[season] = detail
 			}
@@ -379,17 +381,17 @@ func (s *Service) loadSeasons(ctx context.Context, key string, work *model.AIOWo
 		for _, season := range chunk {
 			data := responses[season]
 			if data.Number == nil || *data.Number != season || data.Episodes == nil {
-				return ErrInvalidResponse
+				return outbound.ErrInvalidResponse
 			}
 			if y := yearOf(data.Date); y > 0 {
 				work.SeasonYears[season] = y
 			}
 			for _, episode := range data.Episodes {
 				if episode.Season == nil || *episode.Season != season || episode.Episode == nil || *episode.Episode < 0 {
-					return ErrInvalidResponse
+					return outbound.ErrInvalidResponse
 				}
 				if y := yearOf(episode.Date); y > 0 {
-					work.EpisodeYears[strconvPair(season, *episode.Episode)] = y
+					work.EpisodeYears[model.EpisodeKey(season, *episode.Episode)] = y
 				}
 			}
 		}
@@ -456,14 +458,14 @@ func (s *Service) inventory(ctx context.Context, typ, date string) error {
 	}
 	res.Body.Close()
 	if size > 512<<20 {
-		return ErrInvalidResponse
+		return outbound.ErrInvalidResponse
 	}
 	if _, err = file.Seek(0, io.SeekStart); err != nil {
 		return errMetadataStorage
 	}
 	reader, err := gzip.NewReader(file)
 	if err != nil {
-		return ErrInvalidResponse
+		return outbound.ErrInvalidResponse
 	}
 	defer reader.Close()
 	decompressed := &io.LimitedReader{R: reader, N: (2 << 30) + 1}
@@ -479,7 +481,7 @@ func (s *Service) inventory(ctx context.Context, typ, date string) error {
 			ID int64 `json:"id"`
 		}
 		if json.Unmarshal(scan.Bytes(), &row) != nil || row.ID <= 0 {
-			return ErrInvalidResponse
+			return outbound.ErrInvalidResponse
 		}
 		batch = append(batch, itoa64(row.ID))
 		count++
@@ -491,10 +493,10 @@ func (s *Service) inventory(ctx context.Context, typ, date string) error {
 		}
 	}
 	if err = scan.Err(); err != nil {
-		return ErrInvalidResponse
+		return outbound.ErrInvalidResponse
 	}
 	if count == 0 || decompressed.N == 0 {
-		return ErrInvalidResponse
+		return outbound.ErrInvalidResponse
 	}
 	return metadataStorageError(s.DB.QueueAIOInventory(ctx, typ, batch, date))
 }
@@ -509,7 +511,7 @@ func feedFailureDrainWindow(syncMinutes int) time.Duration {
 
 func isBlockingMetadataError(ctx context.Context, err error) bool {
 	var provider *metadataError
-	return ctx.Err() != nil || errors.Is(err, ErrAuth) || errors.Is(err, errMetadataStorage) || errors.As(err, &provider) && provider.retryAt.After(time.Now())
+	return ctx.Err() != nil || errors.Is(err, outbound.ErrAuth) || errors.Is(err, errMetadataStorage) || errors.As(err, &provider) && provider.retryAt.After(time.Now())
 }
 
 func (s *Service) queueMetadataIDs(ctx context.Context, typ string, day, through time.Time, closed bool, ids []string) error {
@@ -533,7 +535,7 @@ type tmdbChangeDayResult struct {
 	maxPages   int
 }
 
-var errTMDBChangePageCount = fmt.Errorf("TMDB change page count shifted: %w", ErrInvalidResponse)
+var errTMDBChangePageCount = fmt.Errorf("TMDB change page count shifted: %w", outbound.ErrInvalidResponse)
 
 func (s *Service) changeDay(ctx context.Context, key, typ, day string, liveDay bool) (tmdbChangeDayResult, error) {
 	result, err := s.readChangeDay(ctx, key, typ, day, liveDay, "%d")
@@ -547,7 +549,7 @@ func (s *Service) changeDay(ctx context.Context, key, typ, day string, liveDay b
 		"first_total_pages", result.firstPages, "min_total_pages", result.minPages, "max_total_pages", result.maxPages)
 	retry, err := s.readChangeDay(ctx, key, typ, day, liveDay, "%05d")
 	if err == nil && retry.maxPages < result.maxPages {
-		return tmdbChangeDayResult{}, ErrInvalidResponse
+		return tmdbChangeDayResult{}, outbound.ErrInvalidResponse
 	}
 	return retry, err
 }
@@ -570,7 +572,7 @@ func (s *Service) readChangeDay(ctx context.Context, key, typ, day string, liveD
 			return tmdbChangeDayResult{}, err
 		}
 		if !found || out.Page != page || out.Pages == nil || *out.Pages < 0 || *out.Pages > 10000 || out.Results == nil {
-			return tmdbChangeDayResult{}, ErrInvalidResponse
+			return tmdbChangeDayResult{}, outbound.ErrInvalidResponse
 		}
 		pages := *out.Pages
 		if result.firstPages == -1 {
@@ -582,7 +584,7 @@ func (s *Service) readChangeDay(ctx context.Context, key, typ, day string, liveD
 			// with different total_pages; collect all valid IDs without advancing
 			// the freshness checkpoint until a consistent pass completes.
 			if pages == 0 {
-				return tmdbChangeDayResult{}, ErrInvalidResponse
+				return tmdbChangeDayResult{}, outbound.ErrInvalidResponse
 			}
 			result.consistent = false
 			result.minPages = min(result.minPages, pages)
@@ -593,23 +595,23 @@ func (s *Service) readChangeDay(ctx context.Context, key, typ, day string, liveD
 		}
 		if pages == 0 {
 			if len(out.Results) != 0 {
-				return tmdbChangeDayResult{}, ErrInvalidResponse
+				return tmdbChangeDayResult{}, outbound.ErrInvalidResponse
 			}
 			break
 		}
 		if page > pages {
 			if len(out.Results) != 0 {
-				return tmdbChangeDayResult{}, ErrInvalidResponse
+				return tmdbChangeDayResult{}, outbound.ErrInvalidResponse
 			}
 			break
 		}
 		if pages > 1 && len(out.Results) == 0 {
-			return tmdbChangeDayResult{}, ErrInvalidResponse
+			return tmdbChangeDayResult{}, outbound.ErrInvalidResponse
 		}
 		pageIDs := make([]string, 0, len(out.Results))
 		for _, r := range out.Results {
 			if r.ID <= 0 {
-				return tmdbChangeDayResult{}, ErrInvalidResponse
+				return tmdbChangeDayResult{}, outbound.ErrInvalidResponse
 			}
 			id := itoa64(r.ID)
 			pageIDs = append(pageIDs, id)
@@ -622,7 +624,7 @@ func (s *Service) readChangeDay(ctx context.Context, key, typ, day string, liveD
 			slices.Sort(pageIDs)
 			fingerprint := sha256.Sum256([]byte(strings.Join(pageIDs, ",")))
 			if seenPages[fingerprint] {
-				return tmdbChangeDayResult{}, ErrInvalidResponse
+				return tmdbChangeDayResult{}, outbound.ErrInvalidResponse
 			}
 			seenPages[fingerprint] = true
 		}
@@ -764,7 +766,7 @@ func (s *Service) syncMetadata(ctx context.Context, c model.AIOConfig, automatic
 		return err
 	}
 	if key == "" {
-		return ErrAuth
+		return outbound.ErrAuth
 	}
 	defer func() {
 		code := metadataDiagnostic(stage, syncErr).FailureCode
@@ -887,7 +889,7 @@ func (s *Service) syncMetadata(ctx context.Context, c model.AIOConfig, automatic
 				if feedErr != nil {
 					return feedErr
 				}
-				return ErrInvalidResponse
+				return outbound.ErrInvalidResponse
 			}
 			lastChangesCheck = end
 			nextThrough, err := s.syncChanges(ctx, key, changesThrough, end)

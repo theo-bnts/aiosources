@@ -8,7 +8,9 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 type AIOMetadataPublication struct {
@@ -94,13 +96,13 @@ func (s *Store) SaveAIOMetadataBatch(ctx context.Context, inputs []AIOMetadataPu
 	}
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return databaseError("begin metadata publication", err)
+		return postgres.Wrap("begin metadata publication", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if err = saveAIOMetadataBatch(ctx, tx, inputs, ""); err != nil {
 		return err
 	}
-	return databaseError("publish metadata batch", tx.Commit(ctx))
+	return postgres.Wrap("publish metadata batch", tx.Commit(ctx))
 }
 
 func saveAIOMetadataBatch(ctx context.Context, tx pgx.Tx, inputs []AIOMetadataPublication, importSource string) error {
@@ -142,11 +144,11 @@ func saveAIOMetadataBatch(ctx context.Context, tx pgx.Tx, inputs []AIOMetadataPu
 	}
 	var err error
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-		return databaseError("lock metadata publication", err)
+		return postgres.Wrap("lock metadata publication", err)
 	}
 	rows, err := tx.Query(ctx, `SELECT `+aioWorkColumns+`,ARRAY(SELECT normalized FROM aiosources.aio_titles WHERE work_id=w.id) FROM aiosources.aio_works w WHERE (w.media_type,w.tmdb_id) IN(SELECT * FROM unnest($1::text[],$2::text[]))`, types, tmdbIDs)
 	if err != nil {
-		return databaseError("read prior metadata", err)
+		return postgres.Wrap("read prior metadata", err)
 	}
 	previous := map[string]string{}
 	previousAliases := map[string][]string{}
@@ -155,7 +157,7 @@ func saveAIOMetadataBatch(ctx context.Context, tx pgx.Tx, inputs []AIOMetadataPu
 		w, err := scanAIOWork(rows, &aliases)
 		if err != nil {
 			rows.Close()
-			return databaseError("read prior metadata", err)
+			return postgres.Wrap("read prior metadata", err)
 		}
 		key := aioWorkIdentity(w)
 		previous[key], previousAliases[key] = aioWorkSignature(w, aliases), aliases
@@ -163,7 +165,7 @@ func saveAIOMetadataBatch(ctx context.Context, tx pgx.Tx, inputs []AIOMetadataPu
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return databaseError("read prior metadata", err)
+		return postgres.Wrap("read prior metadata", err)
 	}
 	changedKeys := []string{}
 	changed := map[string]bool{}
@@ -202,7 +204,7 @@ display_title=EXCLUDED.display_title,localized_titles=EXCLUDED.localized_titles,
 revision=aiosources.aio_works.revision+CASE WHEN (EXCLUDED.media_type||':'||EXCLUDED.tmdb_id)=ANY($2::text[]) THEN 1 ELSE 0 END,updated_at=now()
 RETURNING id,media_type,tmdb_id`, body, changedKeys, importSource)
 	if err != nil {
-		return databaseError("save metadata batch", err)
+		return postgres.Wrap("save metadata batch", err)
 	}
 	byKey := map[string]int64{}
 	for rows.Next() {
@@ -210,14 +212,14 @@ RETURNING id,media_type,tmdb_id`, body, changedKeys, importSource)
 		var typ, tmdb string
 		if err := rows.Scan(&id, &typ, &tmdb); err != nil {
 			rows.Close()
-			return databaseError("read metadata identity", err)
+			return postgres.Wrap("read metadata identity", err)
 		}
 		byKey[typ+":"+tmdb] = id
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return databaseError("read metadata identities", err)
+		return postgres.Wrap("read metadata identities", err)
 	}
 	changedIDs := []int64{}
 	for _, key := range changedKeys {
@@ -226,7 +228,7 @@ RETURNING id,media_type,tmdb_id`, body, changedKeys, importSource)
 	for _, table := range []string{"aio_titles", "aio_seasons", "aio_episodes"} {
 		if len(changedIDs) > 0 {
 			if _, err = tx.Exec(ctx, "DELETE FROM aiosources."+table+" WHERE work_id=ANY($1::bigint[])", changedIDs); err != nil {
-				return databaseError("replace metadata details", err)
+				return postgres.Wrap("replace metadata details", err)
 			}
 		}
 	}
@@ -261,7 +263,7 @@ RETURNING id,media_type,tmdb_id`, body, changedKeys, importSource)
 			return model.ErrInvalid
 		}
 		if _, err = tx.Exec(ctx, "INSERT INTO aiosources."+detail.table+" SELECT * FROM jsonb_populate_recordset(NULL::aiosources."+detail.table+",$1::jsonb) ON CONFLICT DO NOTHING", encoded); err != nil {
-			return databaseError("save metadata details", err)
+			return postgres.Wrap("save metadata details", err)
 		}
 	}
 	if len(changedKeys) > 0 {
@@ -273,10 +275,10 @@ RETURNING id,media_type,tmdb_id`, body, changedKeys, importSource)
 			}
 		}
 		if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
-			return databaseError("advance metadata generation", err)
+			return postgres.Wrap("advance metadata generation", err)
 		}
 		if err = queueAIOManyAliases(ctx, tx, changedIDs, aliases); err != nil {
-			return databaseError("queue affected correspondences", err)
+			return postgres.Wrap("queue affected correspondences", err)
 		}
 	}
 	jobs := []AIOJob{}
@@ -286,7 +288,7 @@ RETURNING id,media_type,tmdb_id`, body, changedKeys, importSource)
 		}
 	}
 	if err = finishAIOJobs(ctx, tx, jobs); err != nil {
-		return databaseError("acknowledge metadata batch", err)
+		return postgres.Wrap("acknowledge metadata batch", err)
 	}
 	return nil
 }
@@ -327,5 +329,5 @@ func (s *Store) QueueAIORefresh(ctx context.Context) error {
 SELECT media_type,tmdb_id FROM aiosources.aio_works w WHERE media_type IN ('movie','tv') AND updated_at<now()-interval '30 days'
 AND NOT EXISTS(SELECT 1 FROM aiosources.aio_metadata_jobs j WHERE j.media_type=w.media_type AND j.tmdb_id=w.tmdb_id)
 ORDER BY updated_at,media_type,tmdb_id LIMIT 100 ON CONFLICT DO NOTHING`)
-	return databaseError("queue metadata freshness audit", err)
+	return postgres.Wrap("queue metadata freshness audit", err)
 }

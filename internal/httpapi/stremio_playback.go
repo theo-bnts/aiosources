@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 // Only authenticated playback handlers supply a resolved debrid link here.
@@ -31,7 +31,7 @@ func (s *server) deliverStremioPlayback(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if !model.IsStremioTarget(target) || !validCatalogFileURL(link) {
-		respondError(w, aiosource.ErrInvalidResponse)
+		respondError(w, outbound.ErrInvalidResponse)
 		return
 	}
 	select {
@@ -126,7 +126,7 @@ func (s *server) stremioErrorVideo(w http.ResponseWriter, r *http.Request, video
 		stremioNotFound(w, r)
 		return
 	}
-	data, ok := aiosource.StremioErrorVideo(slug)
+	data, ok := stremio.ErrorVideo(slug)
 	if !ok {
 		stremioNotFound(w, r)
 		return
@@ -135,11 +135,11 @@ func (s *server) stremioErrorVideo(w http.ResponseWriter, r *http.Request, video
 }
 
 func serveStremioPlaybackError(w http.ResponseWriter, r *http.Request, err error, hideErrors bool) bool {
-	code, slug, retryAfter, ok := aiosource.StremioPlaybackErrorInfo(err)
+	code, slug, retryAfter, ok := stremio.PlaybackErrorInfo(err)
 	if !ok || hideErrors || requestWantsJSON(r) {
 		return false
 	}
-	data, found := aiosource.StremioErrorVideo(slug)
+	data, found := stremio.ErrorVideo(slug)
 	if !found {
 		return false
 	}

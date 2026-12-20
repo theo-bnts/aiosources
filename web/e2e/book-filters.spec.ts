@@ -1,7 +1,7 @@
 import { openDisclosure } from './disclosures'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { test, expect } from './fixtures'
+import { test, expect, saveSettings } from './fixtures'
 
 test('book catalog filters keep their defaults, save one coherent scope and fit mobile', async ({
   page,
@@ -24,8 +24,7 @@ test('book catalog filters keep their defaults, save one coherent scope and fit 
   await selection.click()
   await page.getByRole('menuitemcheckbox', { name: 'French', exact: true }).click()
   await page.keyboard.press('Escape')
-  await form.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(form, '/api/aiosource/config')
   expect((await (await page.request.get('/api/aiosource/controls')).json()).config).toMatchObject({
     openlibrary_relevant_only: true,
     openlibrary_languages: ['en', 'fr'],
@@ -49,8 +48,7 @@ test('book catalog filters keep their defaults, save one coherent scope and fit 
   }
   await languages.uncheck()
   await relevance.uncheck()
-  await form.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(form, '/api/aiosource/config')
   expect((await (await page.request.get('/api/aiosource/controls')).json()).config).toMatchObject({
     openlibrary_relevant_only: false,
     openlibrary_languages: [],

@@ -46,7 +46,12 @@ func (s *Service) beginBackgroundTick() (func(), bool) {
 func (s *Service) DatabaseMaintenanceBusy() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.maintenanceActiveLocked() || s.syncRunning || s.matchRunning || s.booksRunning || s.gamesRunning || s.softwareRunning || s.musicRunning
+	for _, job := range s.jobs {
+		if job.running() {
+			return true
+		}
+	}
+	return s.maintenanceActiveLocked()
 }
 
 // PauseForDatabaseMaintenance blocks new metadata, matching, debrid cache and
@@ -54,30 +59,12 @@ func (s *Service) DatabaseMaintenanceBusy() bool {
 // them to release PostgreSQL connections before a full schema restore runs.
 func (s *Service) PauseForDatabaseMaintenance(ctx context.Context) (func(ctx context.Context, restored bool), error) {
 	s.mu.Lock()
-	if s.closed || s.maintenanceActiveLocked() {
+	if !s.runningLocked() || s.maintenanceActiveLocked() {
 		s.mu.Unlock()
 		return nil, model.ErrBusy
 	}
 	s.dbMaintenance = true
-	var waiting []<-chan struct{}
-	for _, worker := range []struct {
-		cancel context.CancelFunc
-		done   <-chan struct{}
-	}{
-		{s.syncCancel, s.syncDone},
-		{s.matchCancel, s.matchDone},
-		{s.booksCancel, s.booksDone},
-		{s.gamesCancel, s.gamesDone},
-		{s.softwareCancel, s.softwareDone},
-		{s.musicCancel, s.musicDone},
-	} {
-		if worker.cancel != nil {
-			worker.cancel()
-		}
-		if worker.done != nil {
-			waiting = append(waiting, worker.done)
-		}
-	}
+	waiting := s.stopJobsLocked()
 	for _, f := range s.flights {
 		f.cancel()
 	}
@@ -135,7 +122,7 @@ func (s *Service) reserveReset(scope string) ([]<-chan struct{}, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || s.maintenanceActiveLocked() {
+	if !s.runningLocked() || s.maintenanceActiveLocked() {
 		return nil, model.ErrBusy
 	}
 	// Reserve maintenance before cancelling workers so automation cannot take
@@ -144,24 +131,7 @@ func (s *Service) reserveReset(scope string) ([]<-chan struct{}, error) {
 	s.reset = ResetState{Scope: scope, Status: "running", Phase: "resetting"}
 	var waiting []<-chan struct{}
 	if scope != "cache" {
-		for _, worker := range []struct {
-			cancel context.CancelFunc
-			done   <-chan struct{}
-		}{
-			{s.syncCancel, s.syncDone},
-			{s.matchCancel, s.matchDone},
-			{s.booksCancel, s.booksDone},
-			{s.gamesCancel, s.gamesDone},
-			{s.softwareCancel, s.softwareDone},
-			{s.musicCancel, s.musicDone},
-		} {
-			if worker.cancel != nil {
-				worker.cancel()
-			}
-			if worker.done != nil {
-				waiting = append(waiting, worker.done)
-			}
-		}
+		waiting = s.stopJobsLocked()
 	}
 	if len(waiting) > 0 {
 		s.reset.Phase = "stopping"

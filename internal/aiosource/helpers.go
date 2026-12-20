@@ -1,7 +1,6 @@
 package aiosource
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -10,13 +9,12 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
-func itoa64(n int64) string       { return strconv.FormatInt(n, 10) }
-func strconvPair(a, b int) string { return strconv.Itoa(a) + ":" + strconv.Itoa(b) }
+func itoa64(n int64) string { return strconv.FormatInt(n, 10) }
+
 func fingerprint(s string) string { v := sha256.Sum256([]byte(s)); return hex.EncodeToString(v[:]) }
 
 // drainAndClose discards up to 4 KiB of unread error response body before
@@ -28,8 +26,6 @@ func drainAndClose(body io.ReadCloser) {
 	_, _ = io.Copy(io.Discard, io.LimitReader(body, 4096))
 	_ = body.Close()
 }
-
-var hashRE = regexp.MustCompile(`^[a-fA-F0-9]{40}$`)
 
 var regexpIMDb = regexp.MustCompile(`^tt[0-9]+$`)
 
@@ -63,15 +59,4 @@ func (s *Service) openVaultJSON(purpose, token string, out any) error {
 		return model.ErrInvalid
 	}
 	return nil
-}
-
-func sleepContext(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return ctx.Err()
-	}
 }

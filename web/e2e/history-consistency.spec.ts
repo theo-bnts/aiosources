@@ -149,10 +149,9 @@ test('operation errors remain in their history and manual controls without appea
     name: 'View update history',
     exact: true,
   })
-  await expect(activity.getByText('Update needs attention', { exact: true })).toHaveAttribute(
-    'data-variant',
-    'warning',
-  )
+  await expect(
+    activity.locator('[data-slot="badge"]', { hasText: /^Update needs attention$/ }),
+  ).toHaveAttribute('data-variant', 'warning')
   await activity.click()
   await expect(page).toHaveURL(/\/metadata\/catalogs\/videos\/history$/)
   await expect(page.getByRole('row').filter({ hasText: 'Interrupted' })).toContainText(message)

@@ -53,11 +53,12 @@ export function CopyButton({
         type="button"
         variant={variant}
         aria-label={label}
-        disabled={copying || !value}
+        disabled={!value}
+        loading={copying}
         onClick={() => void copy()}
       >
         {feedback === 'copied' ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
-        {copying ? 'Copying…' : feedback === 'copied' ? 'Copied' : label}
+        {feedback === 'copied' ? 'Copied' : label}
       </Button>
       {feedback === 'copied' && (
         <p className="help" role="status">

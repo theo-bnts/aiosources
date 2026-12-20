@@ -4,13 +4,14 @@ import (
 	"context"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 // Public checks belong to the visitor's request. Only provider-wide evidence
 // may be saved; credentials, account inventory and cleanup jobs stay ephemeral.
 func (s *Service) checkPublicAD(ctx context.Context, key string, hashes []string) ([]model.AIOAvailability, error) {
-	if err := validCheckHashes(hashes); err != nil {
+	if err := debrid.ValidCheckHashes(hashes); err != nil {
 		return nil, err
 	}
 	items := []model.AIOAvailability{}
@@ -22,7 +23,7 @@ func (s *Service) checkPublicAD(ctx context.Context, key string, hashes []string
 			return err
 		})
 		if !item.CheckedAt.IsZero() {
-			emitObservedAvailability(ctx, item)
+			debrid.EmitAvailability(ctx, item)
 			items = append(items, item)
 		}
 		if err != nil {
@@ -38,10 +39,10 @@ func (s *Service) publicADObservation(ctx context.Context, key, hash string) (re
 		return result, err
 	}
 	result.Hash = hash
-	var item adMagnet
-	if existing := existingAD(inventory, hash); existing != nil {
+	var item debrid.ADMagnet
+	if existing := debrid.ExistingAD(inventory, hash); existing != nil {
 		item = *existing
-		ready := *item.Status == adReadyStatus
+		ready := *item.Status == debrid.ADReadyStatus
 		item.Ready = &ready
 	} else {
 		// A bare hash never borrows a source's announce or download URL.

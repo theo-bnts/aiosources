@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
@@ -46,7 +47,7 @@ func TestActivityAtomicLogsAndFiltering(t *testing.T) {
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM aiosources.activity_logs WHERE kind='run.succeeded' AND run_id=$1", run.ID).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("log absent inside event transaction: %d %v", count, err)
 	}
-	rollback(tx)
+	postgres.Rollback(tx)
 	if err := db.pool.QueryRow(ctx, "SELECT count(*) FROM aiosources.activity_logs WHERE kind='run.succeeded' AND run_id=$1", run.ID).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("rolled back event leaked a log: %d %v", count, err)
 	}

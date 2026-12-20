@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -167,10 +168,10 @@ func TestResetStopsAndJoinsActiveInformationWorkers(t *testing.T) {
 			finish := func() { finishOnce.Do(func() { close(finished) }) }
 			defer finish()
 			ready, cancelled := make(chan error, 2), make(chan struct{}, 2)
-			for _, syncJob := range []bool{true, false} {
-				if err := s.startJob(syncJob, func(work context.Context) error {
+			for _, kind := range []jobKind{jobVideo, jobMatching} {
+				if err := s.startJob(kind, func(work context.Context) error {
 					name := "matcher"
-					if syncJob {
+					if kind == jobVideo {
 						name = "metadata"
 					}
 					release, locked, err := s.DB.AIOLock(work, name)
@@ -260,7 +261,7 @@ func TestCancelledResetWaitPreservesDataAndReleasesAdmission(t *testing.T) {
 	var finishOnce sync.Once
 	finish := func() { finishOnce.Do(func() { close(finished) }) }
 	defer finish()
-	if err := s.startJob(false, func(work context.Context) error {
+	if err := s.startJob(jobMatching, func(work context.Context) error {
 		<-work.Done()
 		close(stopping)
 		<-finished
@@ -302,8 +303,8 @@ func TestCancelledResetWaitPreservesDataAndReleasesAdmission(t *testing.T) {
 func TestCacheResetDoesNotStopInformationOrIdentification(t *testing.T) {
 	ctx, s, _ := testService(t)
 	ready := make(chan context.Context, 2)
-	for _, syncJob := range []bool{true, false} {
-		if err := s.startJob(syncJob, func(work context.Context) error {
+	for _, kind := range []jobKind{jobVideo, jobMatching} {
+		if err := s.startJob(kind, func(work context.Context) error {
 			ready <- work
 			<-work.Done()
 			return work.Err()

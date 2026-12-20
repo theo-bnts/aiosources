@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 func newStremioHistory(mediaType, id string) model.StremioRequest {
@@ -13,7 +14,7 @@ func newStremioHistory(mediaType, id string) model.StremioRequest {
 	if mediaType != "movie" && mediaType != "series" && mediaType != "anime" {
 		item.MediaType = "invalid"
 	}
-	if r, err := ParseID(id, mediaType); err == nil {
+	if r, err := release.ParseID(id, mediaType); err == nil {
 		item.Resource = r.Kind + ":" + r.ID
 		if r.Season != nil {
 			item.Resource += ":" + itoa64(int64(*r.Season))

@@ -144,6 +144,17 @@ func BenchmarkAdministrationPaths(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	// This fixture runs without the background seeder. Finish the initial
+	// snapshot before timing reads of an already published catalog.
+	for {
+		more, err := db.SeedCatalogTrackingBatch(ctx, 0)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if !more {
+			break
+		}
+	}
 	download, err := db.BeginCatalogDownload(ctx, grant.Share.ID, grant.Password)
 	if err != nil {
 		b.Fatal(err)

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -178,7 +179,7 @@ func TestExtendedDownloadsResumeAndReportDeletionWithoutRecreating(t *testing.T)
 			}
 			row := releases.Items[0]
 			pending, err := s.CatalogDownload(ctx, work, model.CatalogDownloadInput{OccurrenceID: row.OccurrenceID, Fingerprint: row.Fingerprint, Service: service, AllowUncached: true})
-			if !errors.Is(err, ErrPending) || pending.Status != "pending" || pending.PreparationID == "" || adds.Load() != 1 {
+			if !errors.Is(err, debrid.ErrPending) || pending.Status != "pending" || pending.PreparationID == "" || adds.Load() != 1 {
 				t.Fatalf("preparation not retained: %+v %v", pending, err)
 			}
 			saved, err := s.DB.OperationDownload(ctx, pending.OperationID)
@@ -192,7 +193,7 @@ func TestExtendedDownloadsResumeAndReportDeletionWithoutRecreating(t *testing.T)
 			}
 			deleted.Store(true)
 			_, err = s.CheckOperationDownload(ctx, pending.OperationID)
-			if providerFailureCode(err) != "not_found" || adds.Load() != 1 {
+			if debrid.FailureCode(err) != "not_found" || adds.Load() != 1 {
 				t.Fatalf("deleted transfer was retried or misclassified: %v", err)
 			}
 			if service == "realdebrid" || service == "deepbrid" {
@@ -260,7 +261,7 @@ func TestExtendedPublicPlaybackNeverUsesAdministratorAnnouncesOrPersistsVisitorS
 			if err != nil || len(empty) != 0 || adds.Load() != 0 {
 				t.Fatal("uncached private torrent offered without a visitor announce", err)
 			}
-			if _, err := s.PublicPlayback(ctx, service, "private-source", "one", "movie", "tt1234567", visitor); !errors.Is(err, ErrPending) {
+			if _, err := s.PublicPlayback(ctx, service, "private-source", "one", "movie", "tt1234567", visitor); !errors.Is(err, debrid.ErrPending) {
 				t.Fatal("unverified private playback passed", err)
 			}
 			encoded, _ := json.Marshal(streams)

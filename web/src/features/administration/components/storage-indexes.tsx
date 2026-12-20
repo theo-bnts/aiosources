@@ -1,0 +1,184 @@
+import { useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { api, AUTO_REFRESH_INTERVAL, isRevisionConflict } from '@/lib/api'
+import { bytes } from '@/lib/format'
+import { QUERY_KEYS } from '@/lib/query-keys'
+import { useRevisionSave } from '@/lib/use-revision-mutation'
+import { useUnsavedChanges } from '@/lib/unsaved-changes'
+import { ErrorNotice, Loading } from '@/components/common'
+import { RevisionFormFooter } from '@/components/revision-form-footer'
+import { Disclosure } from '@/components/ui/disclosure'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+
+type Impact = 'low' | 'medium' | 'high'
+export function storageImpactHelp(
+  help: ReactNode | undefined,
+  storage: Impact,
+  performance: Impact,
+  benefit = false,
+): ReactNode {
+  const line = `Storage: ${storage[0].toUpperCase() + storage.slice(1)} · Performance ${benefit ? 'benefit' : 'cost'}: ${performance[0].toUpperCase() + performance.slice(1)}.`
+  if (!help) return line
+  return (
+    <>
+      <p>{help}</p>
+      <p>{line}</p>
+    </>
+  )
+}
+
+const indexes = [
+  [
+    'torrents_fulltext',
+    'Whole-word torrent search',
+    'high',
+    'high',
+    'Speeds up quoted phrases and whole-word searches. Disabling it saves index space but can make these searches much slower.',
+  ],
+  [
+    'torrents_fragments',
+    'Partial torrent search',
+    'high',
+    'high',
+    'Speeds up title fragments and partial info hashes. Disabling it preserves search results but can require a full catalog scan.',
+  ],
+  ['torrents_categories', 'Torrent category filters', 'low', 'high', undefined],
+  ['torrents_size', 'Torrent size filters and sorting', 'medium', 'high', undefined],
+  ['torrents_published_at', 'Torrent date filters and sorting', 'medium', 'high', undefined],
+  [
+    'raw_records_fragments',
+    'Processed record search',
+    'low',
+    'low',
+    'Speeds up searches within a run’s retained processed records. Its benefit depends on the diagnostic volume retained.',
+  ],
+] as const
+
+type Settings = {
+  revision: number
+  values: Record<string, boolean>
+  status: { name: string; enabled: boolean; ready: boolean; bytes: number; error?: string }[]
+}
+
+export function StorageIndexesPanel() {
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState<Settings | null>(null)
+  const queryKey = QUERY_KEYS.storageIndexes
+  const query = useQuery({
+    queryKey,
+    enabled: open,
+    queryFn: ({ signal }) => api<Settings>('/settings/storage/indexes', { signal }),
+    refetchInterval: open ? AUTO_REFRESH_INTERVAL : false,
+  })
+  const save = useRevisionSave<Settings, Pick<Settings, 'revision' | 'values'>>({
+    queryKey,
+    path: '/settings/storage/indexes',
+    revisionOf: (current) => current.revision,
+    onCommitted: () => setDraft(null),
+  })
+  const value = draft ?? query.data
+  const dirty =
+    draft !== null && indexes.some(([key]) => draft.values[key] !== query.data?.values[key])
+  const conflict = Boolean(
+    draft !== null && isRevisionConflict(draft.revision, query.data?.revision, save.error),
+  )
+  useUnsavedChanges(dirty, 'search indexes', save.isPending)
+  return (
+    <Disclosure
+      title="Search indexes"
+      open={open}
+      onOpenChange={setOpen}
+      help={
+        <>
+          <p>
+            Optional accelerators only. Required identity, recovery, matching and synchronization
+            indexes remain protected.
+          </p>
+          <p>
+            Changes are applied in the background without resetting or reimporting torrents.
+            Rebuilding an index can take time and temporarily needs extra disk space. PostgreSQL
+            continues serving reads and imports.
+          </p>
+          <p>
+            Storage is the space used by the index; performance is its search-speed benefit. Levels
+            are indicative and based on local catalog measurements. Actual allocated space appears
+            for each index.
+          </p>
+        </>
+      }
+    >
+      <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+      {query.isPending
+        ? open && <Loading label="Loading search indexes" />
+        : value && (
+            <form
+              aria-label="Search indexes"
+              className="space-y-5"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (dirty && !conflict)
+                  save.mutate({ revision: value.revision, values: value.values })
+              }}
+            >
+              <div className="space-y-5">
+                {indexes.map(([key, label, storage, performance, help]) => {
+                  const status = query.data?.status.find((item) => item.name === key)
+                  return (
+                    <div key={key} className="switch-row items-start">
+                      <div className="min-w-0 space-y-1">
+                        <Label
+                          htmlFor={`storage-index-${key}`}
+                          help={storageImpactHelp(help, storage, performance, true)}
+                        >
+                          {label}
+                        </Label>
+                        <p className="help">
+                          {`${bytes(status?.bytes ?? 0)}${status && !status.ready ? ' · Change pending' : ''}`}
+                        </p>
+                        {status?.error && (
+                          <p className="notice notice-warning notice-compact mt-1" role="status">
+                            {status.error}
+                          </p>
+                        )}
+                      </div>
+                      <Switch
+                        id={`storage-index-${key}`}
+                        checked={value.values[key]}
+                        disabled={save.isPending}
+                        onCheckedChange={(checked) => {
+                          const saved = query.data
+                          const nextValues = { ...value.values, [key]: checked }
+                          if (
+                            saved &&
+                            value.revision === saved.revision &&
+                            indexes.every(([k]) => nextValues[k] === saved.values[k])
+                          ) {
+                            setDraft(null)
+                          } else {
+                            setDraft({ ...value, values: nextValues })
+                          }
+                          save.reset()
+                        }}
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+              <RevisionFormFooter
+                conflict={conflict}
+                conflictMessage="Search indexes changed elsewhere."
+                onReload={() => {
+                  setDraft(null)
+                  save.reset()
+                }}
+                error={save.error}
+                dirty={dirty}
+                saving={save.isPending}
+                saved={save.isSuccess}
+              />
+            </form>
+          )}
+    </Disclosure>
+  )
+}

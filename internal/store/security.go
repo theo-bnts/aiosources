@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
-	"regexp"
 	"time"
 	"unicode/utf8"
 
@@ -12,6 +11,8 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/auditlog"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 var ErrAuthentication = errors.New("authentication failed")
@@ -31,12 +32,12 @@ func (r SessionReplacements) valid() bool {
 func replaceSessionsTx(ctx context.Context, tx pgx.Tx, replaced SessionReplacements) error {
 	if len(replaced.Administrator) == 32 {
 		if _, err := tx.Exec(ctx, `DELETE FROM aiosources.admin_sessions WHERE token_hash=$1`, replaced.Administrator); err != nil {
-			return databaseError("replace administrator session", err)
+			return postgres.Wrap("replace administrator session", err)
 		}
 	}
 	if len(replaced.Trusted) == 32 {
 		if _, err := tx.Exec(ctx, `DELETE FROM aiosources.trusted_sessions WHERE token_hash=$1`, replaced.Trusted); err != nil {
-			return databaseError("replace trusted session", err)
+			return postgres.Wrap("replace trusted session", err)
 		}
 	}
 	return nil
@@ -71,7 +72,7 @@ func (s *Store) AdminSessionSnapshot(ctx context.Context, id string) (AdminSessi
 	if errors.Is(err, pgx.ErrNoRows) {
 		return record, ErrAuthentication
 	}
-	return record, databaseError("snapshot administrator session", err)
+	return record, postgres.Wrap("snapshot administrator session", err)
 }
 
 // SyncRestoredAdminAuth aligns the restored database with the running server's
@@ -83,22 +84,22 @@ func (s *Store) SyncRestoredAdminAuth(ctx context.Context, passwordHash []byte, 
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return databaseError("begin restored authentication sync", err)
+		return postgres.Wrap("begin restored authentication sync", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.admin_security SET password_hash=$1 WHERE singleton`, passwordHash); err != nil {
-		return databaseError("sync administrator verifier", err)
+		return postgres.Wrap("sync administrator verifier", err)
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.admin_sessions`); err != nil {
-		return databaseError("clear restored administrator sessions", err)
+		return postgres.Wrap("clear restored administrator sessions", err)
 	}
 	if active != nil && active.ID != "" && len(active.TokenHash) == 32 && active.ExpiresAt.After(time.Now()) {
 		if _, err = tx.Exec(ctx, `INSERT INTO aiosources.admin_sessions(id,token_hash,user_agent,created_at,last_seen_at,expires_at)
  VALUES($1,$2,$3,$4,$5,$6)`, active.ID, active.TokenHash, active.UserAgent, active.CreatedAt, active.LastSeenAt, active.ExpiresAt); err != nil {
-			return databaseError("preserve calling administrator session", err)
+			return postgres.Wrap("preserve calling administrator session", err)
 		}
 	}
-	return databaseError("commit restored authentication sync", tx.Commit(ctx))
+	return postgres.Wrap("commit restored authentication sync", tx.Commit(ctx))
 }
 
 // InitializeAdminPassword keeps bcrypt's random salt stable across restarts.
@@ -106,29 +107,29 @@ func (s *Store) SyncRestoredAdminAuth(ctx context.Context, passwordHash []byte, 
 func (s *Store) InitializeAdminPassword(ctx context.Context, password string, candidate []byte) ([]byte, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return nil, databaseError("initialize authentication", err)
+		return nil, postgres.Wrap("initialize authentication", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	var stored []byte
 	if err = tx.QueryRow(ctx, `SELECT password_hash FROM aiosources.admin_security WHERE singleton FOR UPDATE`).Scan(&stored); err != nil {
-		return nil, databaseError("read authentication verifier", err)
+		return nil, postgres.Wrap("read authentication verifier", err)
 	}
 	if stored == nil || bcrypt.CompareHashAndPassword(stored, []byte(password)) != nil {
 		if _, err = tx.Exec(ctx, `UPDATE aiosources.admin_security SET password_hash=$1 WHERE singleton`, candidate); err != nil {
-			return nil, databaseError("update authentication verifier", err)
+			return nil, postgres.Wrap("update authentication verifier", err)
 		}
 		if _, err = tx.Exec(ctx, `DELETE FROM aiosources.admin_sessions`); err != nil {
-			return nil, databaseError("invalidate authentication sessions", err)
+			return nil, postgres.Wrap("invalidate authentication sessions", err)
 		}
 		if stored != nil {
-			if err = recordAccessActivityTx(ctx, tx, "security.sessions_revoked", "administrator"); err != nil {
+			if err = auditlog.RecordAccessTx(ctx, tx, "security.sessions_revoked", "administrator"); err != nil {
 				return nil, err
 			}
 		}
 		stored = candidate
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return nil, databaseError("initialize authentication", err)
+		return nil, postgres.Wrap("initialize authentication", err)
 	}
 	return stored, nil
 }
@@ -141,18 +142,18 @@ func (s *Store) CreateAdminSession(ctx context.Context, passwordHash []byte, nex
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return databaseError("begin sign-in", err)
+		return postgres.Wrap("begin sign-in", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	var configuredHash []byte
 	if err = tx.QueryRow(ctx, `SELECT password_hash FROM aiosources.admin_security WHERE singleton FOR UPDATE`).Scan(&configuredHash); err != nil {
-		return databaseError("read authentication verifier", err)
+		return postgres.Wrap("read authentication verifier", err)
 	}
 	if subtle.ConstantTimeCompare(configuredHash, passwordHash) != 1 {
 		return ErrAuthentication
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.admin_sessions WHERE expires_at<=now()`); err != nil {
-		return databaseError("expire sessions", err)
+		return postgres.Wrap("expire sessions", err)
 	}
 	if next != nil {
 		if err = replaceSessionsTx(ctx, tx, next.Replaces); err != nil {
@@ -160,11 +161,11 @@ func (s *Store) CreateAdminSession(ctx context.Context, passwordHash []byte, nex
 		}
 		var count int
 		if err = tx.QueryRow(ctx, `SELECT count(*) FROM aiosources.admin_sessions`).Scan(&count); err != nil {
-			return databaseError("count sessions", err)
+			return postgres.Wrap("count sessions", err)
 		}
 		var limit int
 		if err := tx.QueryRow(ctx, `SELECT (values->>'session_limit')::int FROM aiosources.runtime_settings WHERE section='security'`).Scan(&limit); err != nil {
-			return databaseError("read session limit", err)
+			return postgres.Wrap("read session limit", err)
 		}
 		if count >= limit {
 			return ErrSecurityLimit
@@ -176,10 +177,10 @@ func (s *Store) CreateAdminSession(ctx context.Context, passwordHash []byte, nex
 			userAgent = truncateUTF8(userAgent, 100)
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO aiosources.admin_sessions(id,token_hash,user_agent,expires_at) VALUES($1,$2,$3,$4)`, next.ID, next.TokenHash, userAgent, next.ExpiresAt); err != nil {
-			return databaseError("create session", err)
+			return postgres.Wrap("create session", err)
 		}
 	}
-	return databaseError("commit security operation", tx.Commit(ctx))
+	return postgres.Wrap("commit security operation", tx.Commit(ctx))
 }
 
 func (s *Store) AdminSession(ctx context.Context, tokenHash []byte, passwordHash []byte) (model.AdminSession, error) {
@@ -195,38 +196,38 @@ func (s *Store) AdminSession(ctx context.Context, tokenHash []byte, passwordHash
 	if errors.Is(err, pgx.ErrNoRows) {
 		return value, ErrAuthentication
 	}
-	return value, databaseError("read session", err)
+	return value, postgres.Wrap("read session", err)
 }
 
 func (s *Store) ListAdminSessions(ctx context.Context, currentID string) ([]model.AdminSession, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id,user_agent,created_at,last_seen_at,expires_at,id=$1 FROM aiosources.admin_sessions WHERE expires_at>now() ORDER BY (id=$1) DESC,last_seen_at DESC,created_at DESC,id DESC`, currentID)
 	if err != nil {
-		return nil, databaseError("list sessions", err)
+		return nil, postgres.Wrap("list sessions", err)
 	}
 	defer rows.Close()
 	values := make([]model.AdminSession, 0)
 	for rows.Next() {
 		var value model.AdminSession
 		if err = rows.Scan(&value.ID, &value.UserAgent, &value.CreatedAt, &value.LastSeenAt, &value.ExpiresAt, &value.Current); err != nil {
-			return nil, databaseError("read sessions", err)
+			return nil, postgres.Wrap("read sessions", err)
 		}
 		values = append(values, value)
 	}
-	return values, databaseError("list sessions", rows.Err())
+	return values, postgres.Wrap("list sessions", rows.Err())
 }
 
 func (s *Store) RevokeAdminSessions(ctx context.Context, currentID, targetID string, others bool) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return databaseError("begin session revocation", err)
+		return postgres.Wrap("begin session revocation", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT singleton FROM aiosources.admin_security WHERE singleton FOR UPDATE`); err != nil {
-		return databaseError("lock security state", err)
+		return postgres.Wrap("lock security state", err)
 	}
 	var valid bool
 	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.admin_sessions WHERE id=$1 AND expires_at>now())`, currentID).Scan(&valid); err != nil {
-		return databaseError("verify session", err)
+		return postgres.Wrap("verify session", err)
 	}
 	if !valid {
 		return ErrAuthentication
@@ -244,12 +245,12 @@ func (s *Store) RevokeAdminSessions(ctx context.Context, currentID, targetID str
 		}
 	}
 	if err != nil {
-		return databaseError("revoke sessions", err)
+		return postgres.Wrap("revoke sessions", err)
 	}
-	if err = recordAccessActivityTx(ctx, tx, action, targetID); err != nil {
+	if err = auditlog.RecordAccessTx(ctx, tx, action, targetID); err != nil {
 		return err
 	}
-	return databaseError("commit session revocation", tx.Commit(ctx))
+	return postgres.Wrap("commit session revocation", tx.Commit(ctx))
 }
 
 // AllowSecurityAttempt applies a durable per-client and global administrator
@@ -273,9 +274,9 @@ func (s *Store) allowSignInAttempt(ctx context.Context, clientHash, section, glo
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return false, databaseError("begin authentication limit", err)
+		return false, postgres.Wrap("begin authentication limit", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	allowed := true
 	for _, bucket := range []struct {
 		key   string
@@ -284,7 +285,7 @@ func (s *Store) allowSignInAttempt(ctx context.Context, clientHash, section, glo
 		var count int
 		err = tx.QueryRow(ctx, recordSecurityAttemptSQL, bucket.key).Scan(&count)
 		if err != nil {
-			return false, databaseError("apply authentication limit", err)
+			return false, postgres.Wrap("apply authentication limit", err)
 		}
 		if count > bucket.limit {
 			allowed = false
@@ -292,41 +293,10 @@ func (s *Store) allowSignInAttempt(ctx context.Context, clientHash, section, glo
 		}
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.security_attempts WHERE window_start<now()-interval '10 minutes'`); err != nil {
-		return false, databaseError("expire authentication limits", err)
+		return false, postgres.Wrap("expire authentication limits", err)
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return false, databaseError("commit authentication limit", err)
+		return false, postgres.Wrap("commit authentication limit", err)
 	}
 	return allowed, nil
-}
-
-var securityTarget = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-
-func isAccessActivityKind(action string) bool {
-	switch action {
-	case "security.trusted_user_changed", "security.trusted_user_deleted", "security.public_credentials_changed",
-		"security.public_catalog_enabled", "security.public_catalog_disabled", "security.public_catalog_permissions_changed",
-		"security.public_stremio_enabled", "security.public_stremio_disabled", "security.public_trending_enabled",
-		"security.public_seeders_enabled", "security.public_seeders_disabled",
-		"security.public_trending_disabled", "security.public_search_enabled",
-		"security.public_search_disabled", "security.session_revoked", "security.sessions_revoked",
-		"security.public_torznab_enabled", "security.public_torznab_disabled", "security.public_access_enabled",
-		"security.public_access_disabled", "share.created", "share.permissions_changed", "share.rotated", "share.revoked",
-		"stremio.created", "stremio.permissions_changed", "stremio.rotated", "stremio.revoked",
-		"torznab.created", "torznab.permissions_changed", "torznab.rotated", "torznab.revoked":
-		return true
-	default:
-		return false
-	}
-}
-
-func validAccessActivity(action, targetID string) bool {
-	return securityTarget.MatchString(targetID) && isAccessActivityKind(action)
-}
-
-func recordAccessActivityTx(ctx context.Context, tx pgx.Tx, kind, subjectID string) error {
-	if !validAccessActivity(kind, subjectID) {
-		return model.ErrInvalid
-	}
-	return recordActivityTx(ctx, tx, "info", kind, "", "", "", nil)
 }

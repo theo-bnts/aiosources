@@ -11,8 +11,8 @@ import {
   resolveRouteFor,
   routeLabel,
   summarizeServiceDownloads,
-} from '../src/lib/network-routing.ts'
-import type { NetworkSettings } from '../src/lib/network-types.ts'
+} from '../src/features/administration/lib/network-routing.ts'
+import type { NetworkSettings } from '../src/features/administration/lib/network-types.ts'
 
 const services = ['alldebrid', 'debridlink', 'deepbrid', 'premiumize', 'realdebrid', 'torbox']
 

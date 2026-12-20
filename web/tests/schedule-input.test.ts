@@ -6,7 +6,7 @@ import {
   timingMode,
   frequencyLabel,
   intervalLabel,
-} from '../src/lib/schedule-input.ts'
+} from '../src/features/sources/lib/schedule-input.ts'
 
 test('daily time input translates to the server five-field Cron without a browser timezone conversion', () => {
   assert.equal(dailyCron('02:30'), '30 2 * * *')

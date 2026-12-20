@@ -235,10 +235,13 @@ func TestParseBackupTOCAndBuildPostgresEnv(t *testing.T) {
 		t.Fatalf("expected foreign TOC rejection, got table=%v data=%v", hasTable, hasData)
 	}
 
-	env := buildPostgresEnv("postgresql://user:secret@db.internal:5433/aios?sslmode=require&pool_max_conns=32", nil)
+	env := buildPostgresEnv("postgresql://user:secret@db.internal:5433/aios?sslmode=require&sslcertmode=allow&pool_max_conns=32", nil)
 	joined := strings.Join(env, "\n")
 	if !strings.Contains(joined, "PGSSLMODE=require") {
 		t.Fatalf("expected PGSSLMODE=require in %v", env)
+	}
+	if !strings.Contains(joined, "PGSSLCERTMODE=allow") {
+		t.Fatalf("expected PGSSLCERTMODE=allow in %v", env)
 	}
 	if strings.Contains(joined, "pool_max_conns") {
 		t.Fatalf("pgx pool params must not be passed to libpq: %v", env)

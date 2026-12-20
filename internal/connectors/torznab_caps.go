@@ -11,9 +11,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/theo-bnts/aiosources/internal/model"
-	sdk "github.com/theo-bnts/aiosources/torznab"
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/torznab"
 )
 
 // TorznabCapabilityError carries a safe, credential-free error classification
@@ -32,12 +33,12 @@ const (
 	torznabMaxSuggestedIDLen   = 64
 )
 
-var canonicalTorznabModes = []sdk.SearchMode{
-	sdk.ModeSearch,
-	sdk.ModeTV,
-	sdk.ModeMovie,
-	sdk.ModeMusic,
-	sdk.ModeBook,
+var canonicalTorznabModes = []torznab.SearchMode{
+	torznab.ModeSearch,
+	torznab.ModeTV,
+	torznab.ModeMovie,
+	torznab.ModeMusic,
+	torznab.ModeBook,
 }
 
 // InspectTorznabCapabilities queries a Torznab source's t=caps endpoint using
@@ -159,7 +160,7 @@ func InspectTorznabCapabilities(ctx context.Context, p model.Provider, env Envir
 	}
 	target.RawQuery = parameters.Encode()
 
-	sdkClient, err := sdk.Open(ctx, sdk.Config{
+	indexer, err := torznab.Open(ctx, torznab.Config{
 		URL:                       target.String(),
 		HTTPClient:                client.HTTPClient(),
 		PageSize:                  100,
@@ -171,8 +172,8 @@ func InspectTorznabCapabilities(ctx context.Context, p model.Provider, env Envir
 		return model.TorznabCapabilitiesResult{}, classifyTorznabCapabilityError(err)
 	}
 
-	caps := sdkClient.Capabilities()
-	endpoint := resolveDiscoveredEndpoint(originalURL, sdkClient.Endpoint())
+	caps := indexer.Capabilities()
+	endpoint := resolveDiscoveredEndpoint(originalURL, indexer.Endpoint())
 	title := sanitizeCapabilityText(caps.Title, 200)
 	suggestedID := suggestTorznabSourceID(title, endpoint)
 	limits := model.TorznabLimits{
@@ -181,7 +182,7 @@ func InspectTorznabCapabilities(ctx context.Context, p model.Provider, env Envir
 	}
 	searches, recommendedMode := normalizeTorznabSearches(caps.Searches)
 	categories := convertTorznabCategories(caps.Categories)
-	rateLimit := convertTorznabRateLimit(sdkClient.RateLimit())
+	rateLimit := convertTorznabRateLimit(indexer.RateLimit())
 
 	return model.TorznabCapabilitiesResult{
 		Endpoint:            endpoint,
@@ -264,7 +265,7 @@ func classifyTorznabCapabilityError(err error) error {
 			Message: "The Torznab server timed out before returning capabilities.",
 		}
 	}
-	var apiErr *sdk.APIError
+	var apiErr *torznab.APIError
 	if errors.As(err, &apiErr) && apiErr.Code >= 100 && apiErr.Code <= 102 {
 		return &TorznabCapabilityError{
 			Status:  http.StatusBadGateway,
@@ -272,7 +273,7 @@ func classifyTorznabCapabilityError(err error) error {
 			Message: "The Torznab server rejected the configured credentials. Check Authentication settings and Secrets.",
 		}
 	}
-	var httpErr *sdk.HTTPError
+	var httpErr *torznab.HTTPError
 	if errors.As(err, &httpErr) && (httpErr.StatusCode == http.StatusUnauthorized || httpErr.StatusCode == http.StatusForbidden) {
 		return &TorznabCapabilityError{
 			Status:  http.StatusBadGateway,
@@ -280,7 +281,7 @@ func classifyTorznabCapabilityError(err error) error {
 			Message: "The Torznab server rejected the configured credentials. Check Authentication settings and Secrets.",
 		}
 	}
-	if errors.Is(err, sdk.ErrRateLimited) || errors.Is(err, errQuota) || (errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusTooManyRequests) {
+	if errors.Is(err, torznab.ErrRateLimited) || errors.Is(err, errQuota) || (errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusTooManyRequests) {
 		return &TorznabCapabilityError{
 			Status:  http.StatusBadGateway,
 			Code:    "rate_limited",
@@ -315,7 +316,7 @@ func classifyTorznabCapabilityError(err error) error {
 			Message: fmt.Sprintf("The Torznab server returned HTTP %d while fetching capabilities.", httpErr.StatusCode),
 		}
 	}
-	if errors.Is(err, sdk.ErrNotFound) {
+	if errors.Is(err, torznab.ErrNotFound) {
 		return &TorznabCapabilityError{
 			Status:  http.StatusUnprocessableEntity,
 			Code:    "not_found",
@@ -455,7 +456,7 @@ func recommendedTorznabPageSize(limits model.TorznabLimits) int {
 	return chosen
 }
 
-func normalizeTorznabSearches(searches map[sdk.SearchMode]sdk.SearchCapability) ([]model.TorznabSearchModeCapability, string) {
+func normalizeTorznabSearches(searches map[torznab.SearchMode]torznab.SearchCapability) ([]model.TorznabSearchModeCapability, string) {
 	items := make([]model.TorznabSearchModeCapability, 0, len(searches))
 	recommended := ""
 	for _, mode := range canonicalTorznabModes {
@@ -475,7 +476,7 @@ func normalizeTorznabSearches(searches map[sdk.SearchMode]sdk.SearchCapability) 
 			SupportedParams: params,
 		})
 		if capability.Available {
-			if mode == sdk.ModeSearch || recommended == "" {
+			if mode == torznab.ModeSearch || recommended == "" {
 				recommended = string(mode)
 			}
 		}
@@ -483,12 +484,12 @@ func normalizeTorznabSearches(searches map[sdk.SearchMode]sdk.SearchCapability) 
 	return items, recommended
 }
 
-func convertTorznabCategories(categories []sdk.Category) []model.TorznabCategoryCapability {
+func convertTorznabCategories(categories []torznab.Category) []model.TorznabCategoryCapability {
 	seen := make(map[int]int)
 	return convertTorznabCategoryLevel(categories, seen)
 }
 
-func convertTorznabCategoryLevel(categories []sdk.Category, seen map[int]int) []model.TorznabCategoryCapability {
+func convertTorznabCategoryLevel(categories []torznab.Category, seen map[int]int) []model.TorznabCategoryCapability {
 	result := make([]model.TorznabCategoryCapability, 0, len(categories))
 	indexByID := make(map[int]int, len(categories))
 	for _, category := range categories {
@@ -525,7 +526,7 @@ func convertTorznabCategoryLevel(categories []sdk.Category, seen map[int]int) []
 	return result
 }
 
-func convertTorznabRateLimit(rate sdk.RateLimit) *model.TorznabRateLimitHint {
+func convertTorznabRateLimit(rate torznab.RateLimit) *model.TorznabRateLimitHint {
 	if rate.Limit == nil && rate.Remaining == nil && rate.ResetAt == nil {
 		return nil
 	}

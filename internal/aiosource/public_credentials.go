@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 // Only authenticated ciphertext and non-secret field identifiers are returned.
@@ -28,7 +29,7 @@ type PublicCredentialChanges struct {
 // are never read. Withdrawn source permissions also retire remembered announces.
 func (s *Service) ResolvePublicCredential(ctx context.Context, audience string, changes PublicCredentialChanges) (*PublicInstallation, error) {
 	if strings.TrimSpace(audience) == "" {
-		return nil, ErrAuth
+		return nil, outbound.ErrAuth
 	}
 	access, err := s.DB.PublicAccess(ctx)
 	if err != nil {
@@ -109,7 +110,7 @@ func (s *Service) PublicBrowserCredential(ctx context.Context, audience string, 
 	}
 	result.InstanceServices = access.UseInstanceDebrid
 	if installation == nil || !access.Enabled || access.Generation != installation.Generation || audience == "" || installation.Audience != audience {
-		return result, ErrAuth
+		return result, outbound.ErrAuth
 	}
 	if err := s.personalCredentials(ctx, access, installation); err != nil {
 		return result, err

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 func TestStremioHistoryRecordsActualSelectionWithoutCredentialOrPlaybackURLs(t *testing.T) {
@@ -53,16 +54,16 @@ func TestStremioHistoryRecordsActualSelectionWithoutCredentialOrPlaybackURLs(t *
 
 func TestReviewedEpisodeOverridesOnlyListingEvidence(t *testing.T) {
 	season, episode := 3, 4
-	resource, _ := ParseID("tt1234567:3:4", "series")
+	resource, _ := release.ParseID("tt1234567:3:4", "series")
 	record := model.AIORecord{Title: "Example.S01E02", Season: &season, Episode: &episode, ReviewedEpisode: true}
-	if !MatchesEpisode(record, ParseRelease(record.Title), resource) {
+	if !release.MatchesEpisode(record, release.Parse(record.Title), resource) {
 		t.Fatal("reviewed numbering not applied")
 	}
-	other, _ := ParseID("tt1234567:3:5", "series")
-	if MatchesEpisode(record, ParseRelease(record.Title), other) {
+	other, _ := release.ParseID("tt1234567:3:5", "series")
+	if release.MatchesEpisode(record, release.Parse(record.Title), other) {
 		t.Fatal("review publishes a different episode")
 	}
-	if _, ok := SelectFile([]model.AIOFile{{Path: "Example.S01E02.mkv"}}, resource); ok {
+	if _, ok := release.SelectFile([]model.AIOFile{{Path: "Example.S01E02.mkv"}}, resource); ok {
 		t.Fatal("review bypassed final file verification")
 	}
 }

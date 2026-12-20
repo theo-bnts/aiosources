@@ -8,7 +8,7 @@ backups/
 compose.override.yaml
 bin/
 providers/
-torznab/providers/
+internal/torznab/providers/
 web/node_modules/
 web/dist/
 web/*.tsbuildinfo

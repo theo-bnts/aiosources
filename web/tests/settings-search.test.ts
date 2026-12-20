@@ -9,8 +9,8 @@ import {
   settingsCatalog,
   settingsHash,
   visibleSettings,
-} from '../src/lib/settings-catalog.ts'
-import { runtimeSections } from '../src/lib/runtime-settings-definitions.ts'
+} from '../src/features/settings/lib/settings-catalog.ts'
+import { runtimeSections } from '../src/features/settings/lib/runtime-settings-definitions.ts'
 
 test('each setting has a unique, resolvable destination and every operational field is covered', () => {
   assert.equal(new Set(settingsCatalog.map((setting) => setting.id)).size, settingsCatalog.length)

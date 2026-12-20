@@ -5,7 +5,9 @@ import (
 	"errors"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -22,7 +24,7 @@ func (s *Service) PublicCatalogAccess(ctx context.Context, visitor *PublicInstal
 		return access, err
 	}
 	if visitor == nil || !access.UseInstanceDebrid && !validPublicKeys(visitor.Services) || !access.Enabled || !access.Allows(feature) || access.Generation != visitor.Generation {
-		return access, ErrAuth
+		return access, outbound.ErrAuth
 	}
 	return access, nil
 }
@@ -189,7 +191,7 @@ func (s *Service) PublicCatalogDownload(ctx context.Context, visitor *PublicInst
 	input.Fingerprint = source.Fingerprint
 	input.AllowUncached = input.AllowUncached && !visitor.Preferences.CachedOnly
 	result, downloadErr = s.catalogDownload(ctx, workID, input, operation, account, visitor)
-	if errors.Is(downloadErr, ErrPending) {
+	if errors.Is(downloadErr, debrid.ErrPending) {
 		result.PreparationID, err = s.sealVaultJSON("public-catalog-preparation-v1", publicCatalogPreparation{TrustedID: trustedVisitorID(visitor), WorkID: workID, Source: source, Selection: input.CatalogSelection, Service: input.Service, OperationID: result.OperationID, PreparedID: result.PreparationID, Account: fingerprint(visitor.Services[input.Service]), Audience: visitor.Audience, Generation: visitor.Generation, Expires: time.Now().Add(7 * 24 * time.Hour).Unix()})
 		if err != nil {
 			return model.CatalogDownload{}, err

@@ -46,6 +46,7 @@ type Client struct {
 	relativeQuotaReset                                bool
 	returnEveryResponse                               bool
 	expectJSON                                        bool
+	expectCatalog                                     bool
 	maxQuotaRetries                                   int
 	sourceRetries                                     model.SourceRetryPolicy
 	rateLimited                                       func(context.Context, Response, time.Time, bool) error
@@ -93,6 +94,7 @@ func NewClient(ctx context.Context, p model.Provider, env Environment) (*Client,
 	c := &Client{origin: origin, jar: jar, headers: make(http.Header), secretHeaders: make(http.Header), interval: interval, gate: make(chan struct{}, 1), quotas: make(map[string]clientQuota), closeContext: closeContext, cancel: cancel}
 	c.timeout = timeout
 	c.expectJSON = p.IsJSON()
+	c.expectCatalog = p.IsRemoteCatalog()
 	c.relativeQuotaReset = p.RateLimitReset == "relative"
 	c.rateLimited = env.RateLimited
 	c.transientFailure = env.TransientFailure
@@ -457,7 +459,7 @@ func (c *Client) do(ctx context.Context, input Request, target *url.URL, client 
 	return result, nil
 }
 
-// RoundTrip owns pacing and authentication so SDK-issued requests cannot bypass
+// RoundTrip owns pacing and authentication so Torznab requests cannot bypass
 // either. It buffers a bounded response once and returns any read error after
 // those bytes, allowing the caller to archive partial response data honestly.
 func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, error) {
@@ -659,6 +661,11 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 		readFailure := ""
 		if response.StatusCode >= 200 && response.StatusCode < 300 && readErr != nil {
 			readFailure = t.readFailure(ctx, request.Method, readErr)
+		} else if readErr == nil && c.expectCatalog && t.publicOrigin == nil && c.transientFailure != nil &&
+			request.Method == http.MethodGet && response.StatusCode == http.StatusOK && len(data) == 0 && ctx.Err() == nil {
+			// Even an empty catalog needs an envelope and a checkpoint. Only
+			// retry a missing body, never malformed records or protocol errors.
+			readFailure = "parse"
 		}
 		transient := (request.Method == http.MethodGet || request.Method == http.MethodHead) &&
 			((readErr == nil && (transientHTTPStatus(response.StatusCode) || unexpectedHTML)) || readFailure != "")
@@ -712,13 +719,13 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 }
 
 func (t *connectorTransport) readFailure(ctx context.Context, method string, err error) string {
-	// The collection worker retains each failed read before proceeding from
-	// the same checkpoint. Keep the configured timeout as the request boundary.
+	// A per-request deadline can expire while the collection is still live.
+	// Never replay a cancelled collection or an unarchived read.
 	if t.publicOrigin != nil || t.client.transientFailure == nil || ctx.Err() != nil || (method != http.MethodGet && method != http.MethodHead) {
 		return ""
 	}
-	if FailureCode(err) == "network" {
-		return "network"
+	if code := FailureCode(err); code == "network" || code == "timeout" {
+		return code
 	}
 	return ""
 }
@@ -775,16 +782,22 @@ type transientHTTPFailure struct {
 }
 
 func (e *transientHTTPFailure) Error() string {
-	if e.failure.code == "network" {
-		return fmt.Sprintf("%s after %d attempts", e.failure.Error(), e.attempt)
+	attempts := "1 attempt"
+	if e.attempt != 1 {
+		attempts = fmt.Sprintf("%d attempts", e.attempt)
 	}
-	if e.invalidDocument {
-		return fmt.Sprintf("Source HTML detail page was unavailable after %d attempts", e.attempt)
+	switch {
+	case e.failure.code == "network" || e.failure.code == "timeout":
+		return e.failure.Error() + " after " + attempts
+	case e.invalidDocument:
+		return "Source HTML detail page was unavailable after " + attempts
+	case e.unexpectedHTML:
+		return "source returned HTML instead of JSON after a rate limit (" + attempts + ")"
+	case e.failure.code == "parse":
+		return "Remote catalog returned an empty response after " + attempts
+	default:
+		return fmt.Sprintf("source returned HTTP %d after %s", e.status, attempts)
 	}
-	if e.unexpectedHTML {
-		return fmt.Sprintf("source returned HTML instead of JSON after a rate limit (%d attempts)", e.attempt)
-	}
-	return fmt.Sprintf("source returned HTTP %d after %d attempts", e.status, e.attempt)
 }
 
 // Parsed HTML has one additional transient failure: an HTTP 200 intermediary

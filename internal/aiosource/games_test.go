@@ -141,7 +141,7 @@ func TestGamesResumeCommittedBatchesAfterAServiceRestart(t *testing.T) {
 	if err = s.Close(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	restarted, err := New(ctx, s.DB, s.Vault, nil)
+	restarted, err := newRunningService(ctx, s.DB, s.Vault, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +325,7 @@ func TestLegacyIGDBClientIDMigratesToEncryptedSecret(t *testing.T) {
 	if err := s.Close(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	restarted, err := New(ctx, s.DB, s.Vault, nil)
+	restarted, err := newRunningService(ctx, s.DB, s.Vault, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -91,8 +91,8 @@ test('credits use bundled assets and licenses without changing the current view 
   expect(notices.status()).toBe(200)
   expect(notices.headers()['content-type']).toContain('text/plain')
   const text = await notices.text()
-  expect(text).not.toContain('moodiness')
   for (const required of [
+    'Copyright (c) 2026 moodiness and contributors',
     'Copyright (c) 2026 Théo Bontemps',
     'Go standard library',
     '@fontsource-variable/geist',

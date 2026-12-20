@@ -1,15 +1,13 @@
-FROM --platform=$BUILDPLATFORM node:22-alpine AS panel
+FROM --platform=$BUILDPLATFORM node:26-alpine AS panel
 WORKDIR /build/web
 COPY web/package.json web/package-lock.json ./
-COPY web/vendor/picomatch/ ./vendor/picomatch/
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
 
-FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS backend
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS backend
 WORKDIR /build
 COPY go.mod go.sum ./
-COPY torznab/ ./torznab/
 RUN go mod download
 COPY internal/ ./internal/
 COPY cmd/ ./cmd/
@@ -23,8 +21,8 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -tags productio
     && chmod 700 /runtime/data /runtime/data/providers \
     && chmod 1777 /runtime/tmp
 
-FROM alpine:3.23 AS pgtools
-RUN apk add --no-cache postgresql18-client \
+FROM alpine:3.25 AS pgtools
+RUN apk add --no-cache postgresql19-client \
     && mkdir -p /pgtools-root/usr/bin /pgtools-root/lib /pgtools-root/usr/lib \
     && cp -L "$(command -v pg_dump)" /pgtools-root/usr/bin/pg_dump \
     && cp -L "$(command -v pg_restore)" /pgtools-root/usr/bin/pg_restore \

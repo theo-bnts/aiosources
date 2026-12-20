@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/torznab"
+	"github.com/theo-bnts/aiosources/internal/torznab"
 )
 
 func TestBooksTorznabUsesStandardSearchAndNeverLeaksAdministratorCredentials(t *testing.T) {
@@ -56,7 +56,7 @@ func TestBooksTorznabUsesStandardSearchAndNeverLeaksAdministratorCredentials(t *
 	}
 	page, err := client.Search(f.ctx, torznab.Query{Mode: torznab.ModeBook, Categories: []int{7000}, Params: url.Values{"title": {"The Amber Orchard"}, "author": {"Morgan Vale"}, "isbn": {"0000000426"}, "year": {"2025"}}})
 	if err != nil || len(page.Items) != 1 {
-		t.Fatalf("SDK book search failed: %+v %v", page, err)
+		t.Fatalf("Torznab client book search failed: %+v %v", page, err)
 	}
 	item := page.Items[0]
 	if len(item.Attributes["author"]) != 1 || item.Attributes["author"][0] != "Morgan Vale" || item.Attributes["isbn"][0] != "9780000000422" {

@@ -7,7 +7,9 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // Dedicated per-catalog metadata relations grouped by catalog type. Shared
@@ -50,7 +52,7 @@ WHERE n.nspname='aiosources' AND c.relkind IN ('r','m') AND c.relname IN (
  `+catalogInformationRelations+`,`+catalogQueueRelations+`
 ) GROUP BY kind`)
 	if err != nil {
-		return nil, databaseError("measure metadata catalog storage", err)
+		return nil, postgres.Wrap("measure metadata catalog storage", err)
 	}
 	var sharedTable, sharedIndex int64
 	for rows.Next() {
@@ -58,7 +60,7 @@ WHERE n.nspname='aiosources' AND c.relkind IN ('r','m') AND c.relname IN (
 		var tableBytes, indexBytes int64
 		if err := rows.Scan(&kind, &tableBytes, &indexBytes); err != nil {
 			rows.Close()
-			return nil, databaseError("read metadata catalog storage", err)
+			return nil, postgres.Wrap("read metadata catalog storage", err)
 		}
 		if kind == "shared" {
 			sharedTable += tableBytes
@@ -74,7 +76,7 @@ WHERE n.nspname='aiosources' AND c.relkind IN ('r','m') AND c.relname IN (
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return nil, databaseError("read metadata catalog storage", err)
+		return nil, postgres.Wrap("read metadata catalog storage", err)
 	}
 
 	// Apportion shared aio_works and aio_titles allocation across metadata types
@@ -121,7 +123,7 @@ GROUP BY kind`)
 					}
 				}
 			} else {
-				rollback(statsTx)
+				postgres.Rollback(statsTx)
 			}
 		}
 	}

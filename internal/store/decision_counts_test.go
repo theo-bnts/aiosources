@@ -10,7 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func TestDecisionCountSelectionsMatchSQLUnion(t *testing.T) {
@@ -340,7 +343,7 @@ func TestStatisticsIndependentReadsAndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(lock)
+	defer postgres.Rollback(lock)
 	if _, err = lock.Exec(ctx, `LOCK TABLE aiosources.aio_matches,aiosources.staged_torrents IN ACCESS EXCLUSIVE MODE`); err != nil {
 		t.Fatal(err)
 	}
@@ -529,7 +532,7 @@ DELETE FROM aiosources.aio_match_queue WHERE right(source_id,1) <> '8';`); err !
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	var planCacheMode string
 	if err := tx.QueryRow(ctx, `SHOW plan_cache_mode`).Scan(&planCacheMode); err != nil {
 		t.Fatal(err)
@@ -565,7 +568,7 @@ DELETE FROM aiosources.aio_match_queue WHERE right(source_id,1) <> '8';`); err !
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(lock)
+	defer postgres.Rollback(lock)
 	if _, err := lock.Exec(ctx, `LOCK TABLE aiosources.aio_matches IN ACCESS EXCLUSIVE MODE`); err != nil {
 		t.Fatal(err)
 	}
@@ -845,5 +848,177 @@ func TestDirtyDecisionProvidersUpgradedAndChangedCases(t *testing.T) {
 	want := []string{"changed", "first", "missing"}
 	if got := dirtyDecisionProviders(curEpochs, prevEpochs, prevProviders); !slices.Equal(got, want) {
 		t.Fatalf("dirtyDecisionProviders() = %v, want %v", got, want)
+	}
+}
+
+func TestDecisionCountsPreservesFlightAcrossCallerTimeoutAndExpiresWhenAbandoned(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	publishSharingRow(t, ctx, db, "alpha", "one", `{"title":"Grace Test"}`, nil)
+
+	lock, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer postgres.Rollback(lock)
+	if _, err := lock.Exec(ctx, `LOCK TABLE aiosources.aio_matches IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+
+	prevGrace := decisionCountsDetachGrace
+	decisionCountsDetachGrace = 2 * time.Second
+	defer func() { decisionCountsDetachGrace = prevGrace }()
+
+	firstCtx, firstCancel := context.WithTimeout(ctx, 150*time.Millisecond)
+	defer firstCancel()
+	if _, err := db.IdentificationCoverage(firstCtx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected deadline exceeded on locked read, got %v", err)
+	}
+	db.decisionMu.Lock()
+	flight := db.decisionFlight
+	db.decisionMu.Unlock()
+	if flight == nil {
+		t.Fatal("caller deadline canceled shared flight instead of keeping grace window")
+	}
+
+	if err := lock.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	status, err := db.IdentificationCoverage(ctx)
+	if err != nil || status.MatchingPending != 1 {
+		t.Fatalf("retry during grace window did not complete shared flight: %+v %v", status, err)
+	}
+
+	db.invalidateDecisionCounts()
+	lock2, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer postgres.Rollback(lock2)
+	if _, err := lock2.Exec(ctx, `LOCK TABLE aiosources.aio_matches IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	decisionCountsDetachGrace = 100 * time.Millisecond
+	abandonedCtx, abandonedCancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer abandonedCancel()
+	if _, err := db.IdentificationCoverage(abandonedCtx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected deadline exceeded on abandoned read, got %v", err)
+	}
+	db.decisionMu.Lock()
+	abandonedFlight := db.decisionFlight
+	db.decisionMu.Unlock()
+	if abandonedFlight == nil {
+		t.Fatal("expected abandoned flight to enter grace window")
+	}
+	select {
+	case <-abandonedFlight.done:
+		if abandonedFlight.err == nil {
+			t.Fatal("expected abandoned flight to stop with error after grace window")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("abandoned flight did not terminate after grace window expired")
+	}
+}
+
+func TestDecisionCountSlicesClampsToAvailablePoolSlots(t *testing.T) {
+	prevMin := decisionCountsParallelMinRows
+	decisionCountsParallelMinRows = 50
+	defer func() { decisionCountsParallelMinRows = prevMin }()
+
+	ctx, db := sharingDatabase(t)
+	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields)
+SELECT 'alpha','row-'||n::text,jsonb_build_object('title','Release '||n) FROM generate_series(1,120) n`); err != nil {
+		t.Fatal(err)
+	}
+
+	pool := db.workerPool()
+	holdCount := int(pool.Config().MaxConns) - 1
+	held := make([]*pgxpool.Conn, 0, holdCount)
+	defer func() {
+		for _, conn := range held {
+			conn.Release()
+		}
+	}()
+	for range holdCount {
+		conn, err := pool.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, conn)
+	}
+
+	deadline, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	snap, err := db.computeDecisionCounts(deadline)
+	if err != nil || snap.totals.total != 120 {
+		t.Fatalf("computeDecisionCounts stalled or lost rows with 1 free pool slot: %+v %v", snap.totals, err)
+	}
+}
+
+func TestDecisionCountsSerializesRapidDoubleCancellation(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	publishSharingRow(t, ctx, db, "alpha", "one", `{"title":"Double Cancel"}`, nil)
+
+	blocker := make(chan struct{})
+	flight1 := &decisionCountFlight{
+		done:   blocker,
+		cancel: func() {},
+	}
+	db.decisionMu.Lock()
+	db.decisionRunningDone = flight1.done
+	db.decisionMu.Unlock()
+
+	f2Ctx, f2Cancel := context.WithCancel(ctx)
+	f2Done := make(chan error, 1)
+	go func() {
+		_, err := db.IdentificationCoverage(f2Ctx)
+		f2Done <- err
+	}()
+	for {
+		db.decisionMu.Lock()
+		started := db.decisionFlight != nil && db.decisionFlight.waiters == 1
+		db.decisionMu.Unlock()
+		if started {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	db.decisionMu.Lock()
+	f2 := db.decisionFlight
+	db.decisionMu.Unlock()
+	f2Cancel()
+	if err := <-f2Done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected flight 2 canceled, got %v", err)
+	}
+	<-f2.done
+
+	db.decisionMu.Lock()
+	running := db.decisionRunningDone
+	db.decisionMu.Unlock()
+	if running != blocker {
+		t.Fatal("canceled waiting flight 2 cleared decisionRunningDone before flight 1 finished")
+	}
+
+	f3Done := make(chan error, 1)
+	go func() {
+		status, err := db.IdentificationCoverage(ctx)
+		if err == nil && status.MatchingPending != 1 {
+			err = errors.New("unexpected pending count")
+		}
+		f3Done <- err
+	}()
+	select {
+	case err := <-f3Done:
+		t.Fatalf("flight 3 did not wait for flight 1 to finish: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	close(blocker)
+	select {
+	case err := <-f3Done:
+		if err != nil {
+			t.Fatalf("flight 3 failed after flight 1 completed: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("flight 3 did not proceed after flight 1 completed")
 	}
 }

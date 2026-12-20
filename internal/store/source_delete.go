@@ -4,6 +4,9 @@ import (
 	"context"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/auditlog"
+	"github.com/theo-bnts/aiosources/internal/store/internal/operations"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // DeleteSourceData removes one definition's publication and recovery data while
@@ -16,9 +19,9 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return databaseError("begin source deletion", err)
+		return postgres.Wrap("begin source deletion", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if err = lockSourceDataExclusive(ctx, tx, "lock source deletion"); err != nil {
 		return err
 	}
@@ -27,7 +30,7 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 	}
 	var active bool
 	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.runs WHERE provider_id=$1 AND status IN ('queued','running'))`, providerID).Scan(&active); err != nil {
-		return databaseError("check source deletion safety", err)
+		return postgres.Wrap("check source deletion safety", err)
 	}
 	if active {
 		return model.ErrBusy
@@ -36,7 +39,7 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 	const downloads = `SELECT d.run_id FROM aiosources.operation_downloads d JOIN aiosources.torrents t ON t.occurrence_id=d.input->>'occurrence_id' WHERE t.provider_id=$1`
 	rows, err := tx.Query(ctx, `SELECT lock_key,status FROM aiosources.operation_runs WHERE id IN (`+downloads+`) ORDER BY lock_key,id`, providerID)
 	if err != nil {
-		return databaseError("read source download preparations", err)
+		return postgres.Wrap("read source download preparations", err)
 	}
 	var keys []int64
 	for rows.Next() {
@@ -44,7 +47,7 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 		var status string
 		if err = rows.Scan(&key, &status); err != nil {
 			rows.Close()
-			return databaseError("read source download preparation", err)
+			return postgres.Wrap("read source download preparation", err)
 		}
 		if status == "running" {
 			rows.Close()
@@ -55,9 +58,9 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return databaseError("read source download preparations", err)
+		return postgres.Wrap("read source download preparations", err)
 	}
-	if err = tryLockOperationKeys(ctx, tx, keys, "lock source download preparation"); err != nil {
+	if err = operations.TryLockKeys(ctx, tx, keys, "lock source download preparation"); err != nil {
 		return err
 	}
 
@@ -72,17 +75,17 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
  SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE;
  SELECT set_config('aiosources.history_retention','on',TRUE);
  SELECT set_config('aiosources.storage_reset','on',TRUE);`); err != nil {
-		return databaseError("lock source publication", err)
+		return postgres.Wrap("lock source publication", err)
 	}
 
 	// Removing the final explicit source revokes public catalog access before
 	// clearing its selection. Empty must never become an unrestricted grant.
 	tag, err := tx.Exec(ctx, `UPDATE aiosources.aio_public_access SET revision=revision+1,catalog_enabled=FALSE,catalog_generation=catalog_generation+1 WHERE singleton AND catalog_enabled AND EXISTS(SELECT 1 FROM aiosources.public_catalog_policy WHERE singleton AND source_ids=ARRAY[$1]::text[])`, providerID)
 	if err != nil {
-		return databaseError("revoke removed public catalog source", err)
+		return postgres.Wrap("revoke removed public catalog source", err)
 	}
 	if tag.RowsAffected() > 0 {
-		if err = recordAccessActivityTx(ctx, tx, "security.public_catalog_disabled", "public"); err != nil {
+		if err = auditlog.RecordAccessTx(ctx, tx, "security.public_catalog_disabled", "public"); err != nil {
 			return err
 		}
 	}
@@ -131,12 +134,12 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 	)
 	for _, query := range queries {
 		if _, err = tx.Exec(ctx, query, providerID); err != nil {
-			return databaseError("remove source data", err)
+			return postgres.Wrap("remove source data", err)
 		}
 	}
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1;
  SELECT set_config('aiosources.storage_reset','off',TRUE);`); err != nil {
-		return databaseError("invalidate source identification", err)
+		return postgres.Wrap("invalidate source identification", err)
 	}
 	if remove != nil {
 		if err = remove(); err != nil {
@@ -144,7 +147,7 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 		}
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return databaseError("commit source deletion", err)
+		return postgres.Wrap("commit source deletion", err)
 	}
 	s.invalidateConfigCaches()
 	s.invalidateDecisionCounts()

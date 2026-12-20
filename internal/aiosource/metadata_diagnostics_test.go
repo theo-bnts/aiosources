@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 func TestInventoryImportDoesNotConsumeHTTPRequestTimeout(t *testing.T) {
@@ -217,7 +218,7 @@ func TestInventoryFailuresRemoveTemporaryFilesAndRetainCheckpoint(t *testing.T) 
 	s.ExportBase, s.MetadataHTTP = server.URL, server.Client()
 	temp := t.TempDir()
 	t.Setenv("TMPDIR", temp)
-	if err := s.inventory(ctx, "movie", "2026-10-01"); !errors.Is(err, ErrInvalidResponse) {
+	if err := s.inventory(ctx, "movie", "2026-10-01"); !errors.Is(err, outbound.ErrInvalidResponse) {
 		t.Fatalf("corrupt inventory was accepted: %v", err)
 	}
 	files, err := filepath.Glob(filepath.Join(temp, "aiosources-tmdb-*"))

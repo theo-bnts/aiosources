@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func TestSavePageKeepsObservationsWithoutPayloadDuplication(t *testing.T) {
@@ -86,7 +87,7 @@ COALESCE((SELECT sum(octet_length(body)) FROM aiosources.pages WHERE run_id=$1),
 				if err := db.pool.QueryRow(ctx, "SELECT fields FROM aiosources.staged_torrents WHERE run_id=$1 AND source_id='10'", run.ID).Scan(&fields); err != nil {
 					t.Fatal(err)
 				}
-				parsed, err := decodeObject(fields)
+				parsed, err := postgres.DecodeObject(fields)
 				if err != nil || !reflect.DeepEqual(parsed, record.Fields) {
 					t.Fatalf("compact audit discarded real staged values: %+v %v", parsed, err)
 				}

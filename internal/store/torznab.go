@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/books"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // Torznab reads the current publication, not synchronization history. A single
@@ -28,9 +30,9 @@ func (d *CatalogDownload) Torznab(ctx context.Context, q model.TorznabQuery, epi
 	policy := TorznabVisibility{}
 	tx, err := d.store.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return result, databaseError("begin Torznab query", err)
+		return result, postgres.Wrap("begin Torznab query", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	var scope string
 	var sources, media []string
 	var encodedPreferences []byte
@@ -39,7 +41,7 @@ func (d *CatalogDownload) Torznab(ctx context.Context, q model.TorznabQuery, epi
 		return result, ErrCatalogAuthentication
 	}
 	if err != nil {
-		return result, databaseError("authorize Torznab query", err)
+		return result, postgres.Wrap("authorize Torznab query", err)
 	}
 	var preferences model.TorznabPreferences
 	if json.Unmarshal(encodedPreferences, &preferences) != nil || !preferences.Valid() {
@@ -58,7 +60,7 @@ func (d *CatalogDownload) Torznab(ctx context.Context, q model.TorznabQuery, epi
 		return result, err
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return result, databaseError("finish Torznab query", err)
+		return result, postgres.Wrap("finish Torznab query", err)
 	}
 	// Write access time after releasing the repeatable-read snapshot. Updating
 	// its grant inside that snapshot makes concurrent searches fail with 40001.
@@ -67,7 +69,7 @@ func (d *CatalogDownload) Torznab(ctx context.Context, q model.TorznabQuery, epi
 WHERE id=$1 AND format='torznab' AND enabled AND revision=$2 AND (expires_at IS NULL OR expires_at>clock_timestamp())
 AND EXISTS(SELECT 1 FROM aiosources.share_requests r WHERE r.share_id=s.id AND r.id=$3 AND lease_until>clock_timestamp())`, d.shareID, d.revision, d.id)
 	if err != nil {
-		return result, databaseError("record Torznab access", err)
+		return result, postgres.Wrap("record Torznab access", err)
 	}
 	if tag.RowsAffected() != 1 {
 		return result, ErrCatalogAuthentication
@@ -91,9 +93,9 @@ func (s *Store) PublicTorznabCatalog(ctx context.Context, q model.TorznabQuery, 
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return result, databaseError("begin public Torznab query", err)
+		return result, postgres.Wrap("begin public Torznab query", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	scope := "all"
 	if len(sources) > 0 {
 		scope = "selected"
@@ -102,7 +104,7 @@ func (s *Store) PublicTorznabCatalog(ctx context.Context, q model.TorznabQuery, 
 	if err != nil {
 		return result, err
 	}
-	return result, databaseError("finish public Torznab query", tx.Commit(ctx))
+	return result, postgres.Wrap("finish public Torznab query", tx.Commit(ctx))
 }
 
 type torznabCountEntry struct {
@@ -440,7 +442,7 @@ func (s *Store) torznabRows(ctx context.Context, tx pgx.Tx, q model.TorznabQuery
 					fmt.Sprintf(" LIMIT $%d) visible", len(countArgs))
 			}
 			if err = tx.QueryRow(ctx, countSQL, countArgs...).Scan(&result.Total); err != nil {
-				return result, databaseError("count Torznab results", err)
+				return result, postgres.Wrap("count Torznab results", err)
 			}
 			s.storeTorznabCount(countKey, gen, result.Total, time.Since(countStarted))
 		}
@@ -469,7 +471,7 @@ func (s *Store) torznabRows(ctx context.Context, tx pgx.Tx, q model.TorznabQuery
 func scanTorznabPage(ctx context.Context, tx pgx.Tx, query string, args []any, q model.TorznabQuery, filtered bool, episodeMatch func(model.AIORecord) bool, result model.List[model.TorznabRecord]) (model.List[model.TorznabRecord], error) {
 	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
-		return result, databaseError("search Torznab catalog", err)
+		return result, postgres.Wrap("search Torznab catalog", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -498,7 +500,7 @@ func scanTorznabPage(ctx context.Context, tx pgx.Tx, query string, args []any, q
 		result.Items = append(result.Items, item)
 	}
 	if err := rows.Err(); err != nil {
-		return result, databaseError("read Torznab results", err)
+		return result, postgres.Wrap("read Torznab results", err)
 	}
 	if q.MaxResults > 0 {
 		result.Total = min(result.Total, int64(q.MaxResults))

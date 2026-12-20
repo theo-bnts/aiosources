@@ -2,10 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   defaultLanguagePreferences,
+  normalizeLanguageCode,
+  normalizeLanguageMode,
   preferenceManifest,
   preferenceManifestError,
   resolvedLanguage,
 } from '../src/lib/language-preferences.ts'
+import { buildStremioInstallURL } from '../src/features/connections/lib/connection-options.ts'
 
 test('installation preferences use the browser locale and replace prior choices without touching credentials', () => {
   Object.defineProperty(globalThis, 'navigator', {
@@ -96,4 +99,57 @@ test('hiding Stremio error messages encodes in versioned URLs while visible erro
     Buffer.from(hidden.split('~v1~')[1].split('/')[0], 'base64url').toString(),
   )
   assert.equal(decoded.hide_errors, true)
+})
+
+test('language normalization rejects invalid codes and modes before building manifest links', () => {
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { languages: ['fr-FR'], language: 'en-US' },
+  })
+  assert.equal(normalizeLanguageCode(' FR '), 'fr')
+  assert.equal(normalizeLanguageCode('eng'), 'eng')
+  assert.equal(normalizeLanguageCode('fr-CA'), '')
+  assert.equal(normalizeLanguageCode('../x'), '')
+  assert.equal(normalizeLanguageMode('preferred'), 'preferred')
+  assert.equal(normalizeLanguageMode('multi'), 'multi')
+  assert.equal(normalizeLanguageMode('unknown'), 'unknown')
+  assert.equal(normalizeLanguageMode('invalid'), 'all')
+  assert.equal(
+    preferenceManifest('/stremio/opaque-token/manifest.json', {
+      language: 'bad/lang',
+      mode: 'bogus' as 'all',
+    }),
+    '/stremio/opaque-token~fr~all/manifest.json',
+  )
+  const withOptions = preferenceManifest(
+    '/stremio/opaque-token/manifest.json',
+    { language: 'de/../../x', mode: 'bogus' as 'all' },
+    { cached_only: true },
+  )
+  const decoded = JSON.parse(
+    Buffer.from(withOptions.split('~v1~')[1].split('/')[0], 'base64url').toString(),
+  )
+  assert.equal(decoded.language, 'fr')
+  assert.equal(decoded.mode, 'all')
+})
+
+test('Stremio install URLs only accept absolute HTTP(S) manifests without userinfo', () => {
+  assert.equal(
+    buildStremioInstallURL('https://example.com:8443/public/stremio/tok~v1~abc/manifest.json?x=1'),
+    'stremio://example.com:8443/public/stremio/tok~v1~abc/manifest.json?x=1',
+  )
+  assert.equal(
+    buildStremioInstallURL('http://127.0.0.1:8080/stremio/tok~fr~all/manifest.json'),
+    'stremio://127.0.0.1:8080/stremio/tok~fr~all/manifest.json',
+  )
+  for (const invalid of [
+    '',
+    '/stremio/tok/manifest.json',
+    'javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'https://user:pass@example.com/stremio/tok/manifest.json',
+    'https://[::1',
+  ]) {
+    assert.equal(buildStremioInstallURL(invalid), '', invalid)
+  }
 })

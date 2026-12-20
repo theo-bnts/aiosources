@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func stageCatalogEntities(ctx context.Context, tx pgx.Tx, run model.Run, supplement model.CatalogSupplement, reset bool) error {
@@ -27,7 +29,7 @@ func stageCatalogEntities(ctx context.Context, tx pgx.Tx, run model.Run, supplem
 ON CONFLICT(run_id,kind,identity) DO UPDATE SET data=EXCLUDED.data
 WHERE CASE WHEN EXCLUDED.kind='torrent' THEN TRUE WHEN EXCLUDED.kind='metadata' THEN (EXCLUDED.data->>'updated_at')::timestamptz>=(aiosources.run_catalog_entities.data->>'updated_at')::timestamptz
 ELSE (EXCLUDED.data->>'checked_at')::timestamptz>=(aiosources.run_catalog_entities.data->>'checked_at')::timestamptz END`, run.ID, kind, key, body)
-		return databaseError("stage shared data", err)
+		return postgres.Wrap("stage shared data", err)
 	}
 	for _, m := range supplement.Metadata {
 		if err := put("metadata", m.Type+":"+m.TMDB, m); err != nil {
@@ -126,7 +128,7 @@ AND EXISTS(SELECT 1 FROM aiosources.torrents t WHERE t.provider_id=$2 AND t.sear
 ON CONFLICT(service,hash) DO UPDATE SET cached=TRUE,checked_at=EXCLUDED.checked_at,files=EXCLUDED.files,catalog_import_source=EXCLUDED.catalog_import_source
 WHERE previous.checked_at<EXCLUDED.checked_at AND (previous.catalog_import_source<>'' OR previous.checked_at<now()-make_interval(mins=>CASE WHEN previous.cached THEN $4 ELSE LEAST($4,15) END))`, run.ID, run.ProviderID, state.CacheGeneration, config.CacheMinutes)
 		if err != nil {
-			return databaseError("publish shared cache observations", err)
+			return postgres.Wrap("publish shared cache observations", err)
 		}
 		cacheCount = tag.RowsAffected()
 	}
@@ -137,5 +139,5 @@ WHERE previous.checked_at<EXCLUDED.checked_at AND (previous.catalog_import_sourc
 		}
 	}
 	_, err := tx.Exec(ctx, `DELETE FROM aiosources.run_catalog_entities WHERE run_id=$1`, run.ID)
-	return databaseError("release shared data staging", err)
+	return postgres.Wrap("release shared data staging", err)
 }

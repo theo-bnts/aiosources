@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -16,6 +17,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/andybalholm/cascadia"
+	"golang.org/x/net/html"
+
+	"github.com/theo-bnts/aiosources/internal/diagnostics"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -112,7 +117,7 @@ func TestHTMLRejectsUnconfirmedOrUnsafeResponsesWithoutAdvancing(t *testing.T) {
 			t.Cleanup(server.Close)
 			checkpoint := json.RawMessage(`{"version":1,"page":3,"offset":0,"count":2}`)
 			page, err := protocolOpen(t, htmlProvider(server.URL), model.ModeFull, Environment{}).Fetch(t.Context(), checkpoint)
-			if err == nil || page.Done || string(page.Next) != string(checkpoint) || page.Metadata["failure_reason"] != test.reason || page.Error != FailureReasonMessage(test.reason) || requests.Load() != 1 {
+			if err == nil || page.Done || string(page.Next) != string(checkpoint) || page.Metadata["failure_reason"] != test.reason || page.Error != diagnostics.FailureReasonMessage(test.reason) || requests.Load() != 1 {
 				t.Fatalf("HTML failure advanced or lost safe diagnostics: reason=%v error=%v done=%v requests=%d", page.Metadata["failure_reason"], err, page.Done, requests.Load())
 			}
 		})
@@ -424,6 +429,56 @@ func TestHTMLTorrentV2HybridAndLargeIntegerMetadataKeepExactIdentities(t *testin
 			if hash != hex.EncodeToString(want[:]) {
 				t.Fatal("v2-only metainfo did not retain its exact SHA-256 identity")
 			}
+		}
+	}
+}
+
+func TestPaginationCountsValidateNonnegativeInt64Range(t *testing.T) {
+	for _, tc := range []struct {
+		input any
+		want  int64
+	}{
+		{int64(9007199254740993), 9007199254740993},
+		{int64(math.MaxInt64), math.MaxInt64},
+	} {
+		if n, err := boundedCount(tc.input); err != nil || n != tc.want {
+			t.Fatalf("boundedCount(%v) = %d, %v; want %d", tc.input, n, err, tc.want)
+		}
+	}
+	for _, value := range []any{int64(-1), json.Number("9223372036854775808")} {
+		if _, err := boundedCount(value); err == nil {
+			t.Fatalf("boundedCount accepted out-of-range value %v", value)
+		}
+	}
+
+	client, err := NewClient(t.Context(), htmlProvider("https://archive.invalid/list"), Environment{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	c := &htmlConnector{client: client}
+	field := htmlField{selector: cascadia.MustCompile(".count")}
+	parseCheck := func(text string) (int64, error) {
+		doc, err := html.Parse(strings.NewReader(`<span class="count">` + text + `</span>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.check(field, doc)
+	}
+	for _, tc := range []struct {
+		text string
+		want int64
+	}{
+		{"9007199254740993", 9007199254740993},
+		{"9223372036854775807", math.MaxInt64},
+	} {
+		if n, err := parseCheck(tc.text); err != nil || n != tc.want {
+			t.Fatalf("htmlConnector.check(%q) = %d, %v; want %d", tc.text, n, err, tc.want)
+		}
+	}
+	for _, text := range []string{"-1", "9223372036854775808"} {
+		if _, err := parseCheck(text); err == nil {
+			t.Fatalf("htmlConnector.check accepted out-of-range value %q", text)
 		}
 	}
 }

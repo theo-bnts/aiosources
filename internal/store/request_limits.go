@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // The two-int namespace is disjoint from provider worker locks (one bigint)
@@ -22,21 +23,21 @@ const providerRequestLockNamespace int32 = 1768843110
 func (s *Store) ReserveProviderRequest(ctx context.Context, providerID string, limits model.RequestLimits) (time.Time, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
-		return time.Time{}, databaseError("begin provider request reservation", err)
+		return time.Time{}, postgres.Wrap("begin provider request reservation", err)
 	}
-	defer rollback(tx)
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1, $2)", providerRequestLockNamespace, int32(providerLockKey(providerID))); err != nil {
-		return time.Time{}, databaseError("lock provider request reservation", err)
+	defer postgres.Rollback(tx)
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1, $2)", providerRequestLockNamespace, int32(postgres.ProviderLockKey(providerID))); err != nil {
+		return time.Time{}, postgres.Wrap("lock provider request reservation", err)
 	}
 	// Read the database wall clock after acquiring the lock, not the transaction
 	// start time, which may precede another caller's committed admission.
 	var now time.Time
 	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
-		return time.Time{}, databaseError("read provider request clock", err)
+		return time.Time{}, postgres.Wrap("read provider request clock", err)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.provider_requests
 WHERE provider_id=$1 AND admitted_at <= $2::timestamptz - INTERVAL '24 hours'`, providerID, now); err != nil {
-		return time.Time{}, databaseError("prune provider request history", err)
+		return time.Time{}, postgres.Wrap("prune provider request history", err)
 	}
 	// Each index scan stops at the Nth most recent admission inside its window.
 	// When a limit is lowered, the oldest admission is not necessarily the one
@@ -56,15 +57,15 @@ CROSS JOIN LATERAL (
     LIMIT 1 OFFSET GREATEST(quota.request_limit - 1, 0)
 ) AS request
 WHERE quota.request_limit > 0`, providerID, now, limits.PerMinute, limits.PerHour, limits.PerDay).Scan(&retryAt); err != nil {
-		return time.Time{}, databaseError("check provider request limits", err)
+		return time.Time{}, postgres.Wrap("check provider request limits", err)
 	}
 	if retryAt == nil {
 		if _, err := tx.Exec(ctx, "INSERT INTO aiosources.provider_requests(provider_id,admitted_at) VALUES($1,$2)", providerID, now); err != nil {
-			return time.Time{}, databaseError("reserve provider request", err)
+			return time.Time{}, postgres.Wrap("reserve provider request", err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return time.Time{}, databaseError("commit provider request reservation", err)
+		return time.Time{}, postgres.Wrap("commit provider request reservation", err)
 	}
 	if retryAt != nil {
 		return *retryAt, nil

@@ -14,13 +14,13 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
-	sdk "github.com/theo-bnts/aiosources/torznab"
+	"github.com/theo-bnts/aiosources/internal/torznab"
 )
 
 type torznabConnector struct {
 	provider        model.Provider
 	client          *Client
-	sdk             *sdk.Client
+	indexer         *torznab.Client
 	scopes          [][]int
 	queries         []string
 	capsRaw         []byte
@@ -100,8 +100,8 @@ func validateTorznab(p model.Provider) error {
 	if err != nil {
 		return err
 	}
-	switch sdk.SearchMode(mode) {
-	case sdk.ModeSearch, sdk.ModeTV, sdk.ModeMovie, sdk.ModeMusic, sdk.ModeBook:
+	switch torznab.SearchMode(mode) {
+	case torznab.ModeSearch, torznab.ModeTV, torznab.ModeMovie, torznab.ModeMusic, torznab.ModeBook:
 	default:
 		return errors.New("unsupported Torznab search_mode")
 	}
@@ -204,7 +204,7 @@ func newTorznab(ctx context.Context, p model.Provider, mode model.RunMode, env E
 func (c *torznabConnector) Close() error { return c.client.Close() }
 
 func (c *torznabConnector) open(ctx context.Context) error {
-	if c.sdk != nil {
+	if c.indexer != nil {
 		return nil
 	}
 	c.client.mu.Lock()
@@ -222,7 +222,7 @@ func (c *torznabConnector) open(ctx context.Context) error {
 	target.RawQuery = parameters.Encode()
 	unit, _ := publishedAtUnit(c.provider)
 	replaceControls, _ := c.provider.Options["replace_invalid_xml_controls"].(bool)
-	client, err := sdk.Open(ctx, sdk.Config{URL: target.String(), HTTPClient: c.client.HTTPClient(), PageSize: c.provider.PageSize, RequestInterval: time.Nanosecond, DisableRetries: true, PublishedAtUnit: unit, AdvisoryTotals: c.advisoryTotals, ReplaceInvalidXMLControls: replaceControls})
+	client, err := torznab.Open(ctx, torznab.Config{URL: target.String(), HTTPClient: c.client.HTTPClient(), PageSize: c.provider.PageSize, RequestInterval: time.Nanosecond, DisableRetries: true, PublishedAtUnit: unit, AdvisoryTotals: c.advisoryTotals, ReplaceInvalidXMLControls: replaceControls})
 	if err != nil {
 		return err
 	}
@@ -242,8 +242,8 @@ func (c *torznabConnector) open(ctx context.Context) error {
 		}
 	case "advertised":
 		seen := make(map[int]bool)
-		var add func([]sdk.Category)
-		add = func(categories []sdk.Category) {
+		var add func([]torznab.Category)
+		add = func(categories []torznab.Category) {
 			for _, category := range categories {
 				// Parent and child searches can expose different provider views.
 				// Persist the full negotiated scope list in continuation state.
@@ -259,7 +259,7 @@ func (c *torznabConnector) open(ctx context.Context) error {
 			return errors.New("Torznab did not advertise categories for category-scoped collection")
 		}
 	}
-	c.sdk = client
+	c.indexer = client
 	if c.checkpoint != nil {
 		response := c.client.lastResponse()
 		page := model.Page{Body: response.Body, ContentType: response.Header.Get("Content-Type"),
@@ -311,8 +311,8 @@ func (c *torznabConnector) Fetch(ctx context.Context, checkpoint json.RawMessage
 		}
 		params[name] = values
 	}
-	query := sdk.Query{Mode: sdk.SearchMode(mode), Text: c.queries[state.QueryIndex], Categories: state.Scopes[state.Scope], Offset: state.Offset, Limit: c.provider.PageSize, Params: params}
-	raw, err := c.sdk.SearchRaw(ctx, query)
+	query := torznab.Query{Mode: torznab.SearchMode(mode), Text: c.queries[state.QueryIndex], Categories: state.Scopes[state.Scope], Offset: state.Offset, Limit: c.provider.PageSize, Params: params}
+	raw, err := c.indexer.SearchRaw(ctx, query)
 	fingerprintScope := strconv.Itoa(state.Scope)
 	if len(c.queries) > 1 {
 		fingerprintScope = strconv.Itoa(state.QueryIndex) + ":" + fingerprintScope
@@ -336,16 +336,16 @@ func (c *torznabConnector) Fetch(ctx context.Context, checkpoint json.RawMessage
 		page.Items = append(page.Items, record)
 	}
 	if missingIdentity {
-		digest := sdk.PageFingerprint(raw.Page.Items)
+		digest := torznab.PageFingerprint(raw.Page.Items)
 		page.FallbackFingerprint = hex.EncodeToString(digest[:])
 	}
 	fail := func(err error, reasons ...string) (model.Page, error) {
 		return failPage(page, err, reasons...)
 	}
 	if err != nil {
-		// The SDK returns parsed numeric context with its typed pagination
+		// The Torznab client returns parsed numeric context with its typed pagination
 		// sentinel. Do not classify by parsing its error text or raw XML.
-		if errors.Is(err, sdk.ErrPaginationStalled) {
+		if errors.Is(err, torznab.ErrPaginationStalled) {
 			if raw.Page.Offset != state.Offset {
 				page.Metadata["expected_position"], page.Metadata["actual_position"] = state.Offset, raw.Page.Offset
 				return fail(err, "position_mismatch")
@@ -449,7 +449,7 @@ func (c *torznabConnector) Fetch(ctx context.Context, checkpoint json.RawMessage
 	return page, nil
 }
 
-func (c *torznabConnector) record(source sdk.RawItem) model.Record {
+func (c *torznabConnector) record(source torznab.RawItem) model.Record {
 	item := source.Item
 	fields := make(map[string]any)
 	for _, pair := range []struct{ name, value string }{{"guid", item.GUID}, {"title", item.Title}, {"link", item.Link}, {"comments", item.Comments}, {"info_hash", item.InfoHash}, {"magnet_url", item.MagnetURL}} {

@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -73,15 +72,7 @@ func TestAIOMetadataBatchNoOpAndVersionedPublication(t *testing.T) {
 }
 
 func TestAIOMatchingAndMetadataPublicationShareSmallPoolSafely(t *testing.T) {
-	ctx, db := sharingDatabase(t)
-	config := db.pool.Config()
-	db.pool.Close()
-	config.MaxConns, config.MinConns = 4, 0
-	pool, err := pgxpool.NewWithConfig(ctx, config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.pool = pool
+	ctx, db := sharingDatabaseWithPool(t, 4)
 	if db.AIOMatchWorkers() != 1 {
 		t.Fatal("small pool did not reserve publication capacity")
 	}
@@ -100,7 +91,7 @@ SELECT 'source',n::text,jsonb_build_object('title','Example.Film.2021') FROM gen
 	for start := 0; start < len(rows); start += 10 {
 		picks := rows[start : start+10]
 		group.Go(func() {
-			_, err := db.MatchAIOBatch(work, picks, func(r model.AIORecord, find AIOCandidateSearch) (model.AIOMatchResult, error) {
+			_, err := db.MatchAIOBatch(work, picks, func(r model.AIORecord, find model.CandidateSearch) (model.AIOMatchResult, error) {
 				works, _, err := find(model.AIOCandidateFilter{Title: "example film", Type: "movie"})
 				if err != nil || len(works) != 1 {
 					return model.AIOMatchResult{}, model.ErrConflict
@@ -166,7 +157,7 @@ func TestAIOMatchBatchSeasonRequestsAreAtomicAndRejectStaleWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, _ := db.AIOMatchBatch(ctx, 100)
-	decide := func(r model.AIORecord, find AIOCandidateSearch) (model.AIOMatchResult, error) {
+	decide := func(r model.AIORecord, find model.CandidateSearch) (model.AIOMatchResult, error) {
 		return model.AIOMatchResult{Record: r, Status: "unmatched", Reason: "pending episode year", Seasons: []model.AIOSeasonRequest{{TMDB: "202", Season: 1}}}, nil
 	}
 	if _, err := db.pool.Exec(ctx, `ALTER TABLE aiosources.aio_metadata_jobs ADD CONSTRAINT synthetic_request_failure CHECK(false)`); err != nil {
@@ -185,7 +176,7 @@ func TestAIOMatchBatchSeasonRequestsAreAtomicAndRejectStaleWork(t *testing.T) {
 	works, _, _ := db.AIOCandidates(ctx, "example series", "", "", "")
 	stale := works[0]
 	stale.Revision++
-	if _, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, _ AIOCandidateSearch) (model.AIOMatchResult, error) {
+	if _, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {
 		return model.AIOMatchResult{Record: r, Status: "matched", Work: &stale}, nil
 	}); !errors.Is(err, model.ErrConflict) {
 		t.Fatal("stale metadata was published", err)
@@ -216,7 +207,7 @@ INSERT INTO aiosources.aio_titles(work_id,title,normalized) SELECT id,'Example S
 	rows, _ := db.AIOMatchBatch(ctx, 100)
 	year, episode := 2021, 2
 	filter := model.AIOCandidateFilter{Title: "example serial", Type: "tv", Year: &year, Seasons: []int{1}, Episode: &episode}
-	results, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, find AIOCandidateSearch) (model.AIOMatchResult, error) {
+	results, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, find model.CandidateSearch) (model.AIOMatchResult, error) {
 		works, overflow, err := find(filter)
 		if err != nil || overflow || len(works) != 1 || works[0].TMDB != "301" {
 			t.Fatalf("impossible homonyms hid the valid episode candidate: %+v overflow=%v %v", works, overflow, err)
@@ -233,7 +224,7 @@ INSERT INTO aiosources.aio_titles(work_id,title,normalized) SELECT id,'Example S
 INSERT INTO aiosources.aio_match_queue(provider_id,source_id) VALUES('source','1')`); err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, find AIOCandidateSearch) (model.AIOMatchResult, error) {
+	_, err = db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, find model.CandidateSearch) (model.AIOMatchResult, error) {
 		works, overflow, err := find(filter)
 		if err != nil || !overflow || len(works) != 101 {
 			t.Fatalf("real candidate overflow was suppressed: count=%d %v %v", len(works), overflow, err)

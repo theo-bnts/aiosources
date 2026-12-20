@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -102,7 +103,7 @@ func (s *Service) processMetadataJobs(ctx context.Context, key string, jobs []st
 					}
 					return result.err
 				}
-				if errors.Is(result.err, ErrAuth) || errors.Is(result.err, errMetadataStorage) {
+				if errors.Is(result.err, outbound.ErrAuth) || errors.Is(result.err, errMetadataStorage) {
 					return result.err
 				}
 				if err := ctx.Err(); err != nil {
@@ -117,7 +118,7 @@ func (s *Service) processMetadataJobs(ctx context.Context, key string, jobs []st
 				if progress.firstDeferred == nil {
 					progress.firstDeferred = result.err
 				}
-				if !errors.Is(result.err, ErrInvalidResponse) {
+				if !errors.Is(result.err, outbound.ErrInvalidResponse) {
 					progress.unavailable++
 				}
 				// Preserve the queue during an outage rather than issuing a

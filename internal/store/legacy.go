@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // ImportLegacy copies normalized public.torrents rows without touching the
@@ -11,15 +13,15 @@ import (
 func (s *Store) ImportLegacy(ctx context.Context) (int64, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return 0, databaseError("begin historical import", err)
+		return 0, postgres.Wrap("begin historical import", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1,$2)", migrationLockNamespace, legacyImportLockID); err != nil {
-		return 0, databaseError("lock historical import", err)
+		return 0, postgres.Wrap("lock historical import", err)
 	}
 	var exists bool
 	if err := tx.QueryRow(ctx, "SELECT to_regclass('public.torrents') IS NOT NULL").Scan(&exists); err != nil {
-		return 0, databaseError("inspect historical table", err)
+		return 0, postgres.Wrap("inspect historical table", err)
 	}
 	if !exists {
 		return 0, nil
@@ -27,7 +29,7 @@ func (s *Store) ImportLegacy(ctx context.Context) (int64, error) {
 	// Serializing writes for the short bulk-copy transaction prevents import
 	// from interleaving with a full publication. Readers remain unblocked.
 	if _, err := tx.Exec(ctx, "LOCK TABLE aiosources.torrents IN SHARE ROW EXCLUSIVE MODE"); err != nil {
-		return 0, databaseError("lock historical destination", err)
+		return 0, postgres.Wrap("lock historical destination", err)
 	}
 	var imported int64
 	err = tx.QueryRow(ctx, `WITH legacy AS MATERIALIZED (
@@ -60,10 +62,10 @@ func (s *Store) ImportLegacy(ctx context.Context) (int64, error) {
 )
 SELECT count(*) FROM inserted`).Scan(&imported)
 	if err != nil {
-		return 0, databaseError("import historical normalized rows", err)
+		return 0, postgres.Wrap("import historical normalized rows", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return 0, databaseError("commit historical import", err)
+		return 0, postgres.Wrap("commit historical import", err)
 	}
 	return imported, nil
 }

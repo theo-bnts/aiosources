@@ -126,3 +126,31 @@ func TestSlowFeedsReturnHTTPErrorBeforeWriteDeadline(t *testing.T) {
 		t.Fatal("Torznab timeout was lost from activity history", err)
 	}
 }
+
+func TestWithStatisticsDeadlineSetsWriteDeadlineAndReturns503OnExpiry(t *testing.T) {
+	rec := &publicDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	req := httptest.NewRequest(http.MethodGet, "/api/source-torrent-stats", nil)
+	ctx, cancel, ok := withStatisticsDeadline(rec, req)
+	if !ok {
+		t.Fatal("expected withStatisticsDeadline to succeed for active request")
+	}
+	defer cancel()
+	if rec.deadline.IsZero() {
+		t.Fatal("expected withStatisticsDeadline to set a write deadline")
+	}
+	work, hasDeadline := ctx.Deadline()
+	if !hasDeadline || !work.Before(rec.deadline) {
+		t.Fatalf("expected work deadline before write deadline: work=%v write=%v", work, rec.deadline)
+	}
+
+	expiredRec := &publicDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	expiredCtx, stop := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer stop()
+	expiredReq := httptest.NewRequest(http.MethodGet, "/api/source-torrent-stats", nil).WithContext(expiredCtx)
+	if _, _, ok := withStatisticsDeadline(expiredRec, expiredReq); ok {
+		t.Fatal("expected expired request context to fail withStatisticsDeadline")
+	}
+	if expiredRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected HTTP 503 for expired statistics deadline, got %d", expiredRec.Code)
+	}
+}

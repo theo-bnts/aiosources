@@ -1,6 +1,6 @@
 import { downloadBlob } from './browser-download.ts'
 import { refreshInterval } from './browser-preferences.ts'
-import { parseNDJSONChunk } from './catalog-availability.ts'
+import { parseNDJSONChunk } from '../features/catalog/lib/catalog-availability.ts'
 import { ALL_DATA_QUERY_KEYS, liveInvalidationKeys } from './query-keys.ts'
 import { QueryClient } from '@tanstack/react-query'
 

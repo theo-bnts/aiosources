@@ -15,6 +15,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/auditlog"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 var ErrCatalogAuthentication = errors.New("catalogue authentication required")
@@ -154,7 +156,7 @@ func sharingPasswordHash(id, password string) [32]byte {
 func (s *Store) CatalogInstanceID(ctx context.Context) (string, error) {
 	var id string
 	err := s.pool.QueryRow(ctx, "SELECT instance_id FROM aiosources.catalog_identity WHERE singleton").Scan(&id)
-	return id, databaseError("read catalogue installation identity", err)
+	return id, postgres.Wrap("read catalogue installation identity", err)
 }
 
 func (s *Store) Shares(ctx context.Context) ([]model.Share, error) {
@@ -167,23 +169,23 @@ func (s *Store) SharesByFormat(ctx context.Context, format string) ([]model.Shar
 	}
 	rows, err := s.pool.Query(ctx, "SELECT "+shareColumns+" FROM aiosources.shares WHERE format=$1 ORDER BY created_at,id", format)
 	if err != nil {
-		return nil, databaseError("list shares", err)
+		return nil, postgres.Wrap("list shares", err)
 	}
 	defer rows.Close()
 	items := []model.Share{}
 	for rows.Next() {
 		item, err := scanShare(rows)
 		if err != nil {
-			return nil, databaseError("read share", err)
+			return nil, postgres.Wrap("read share", err)
 		}
 		items = append(items, item)
 	}
-	return items, databaseError("list shares", rows.Err())
+	return items, postgres.Wrap("list shares", rows.Err())
 }
 
 func (s *Store) Share(ctx context.Context, id string) (model.Share, error) {
 	item, err := scanShare(s.pool.QueryRow(ctx, "SELECT "+shareColumns+" FROM aiosources.shares WHERE id=$1", id))
-	return item, databaseError("read share", err)
+	return item, postgres.Wrap("read share", err)
 }
 
 func (s *Store) CreateShare(ctx context.Context, input model.ShareInput) (model.ShareCredential, error) {
@@ -194,7 +196,7 @@ func (s *Store) CreateShare(ctx context.Context, input model.ShareInput) (model.
 	if input.Revision != 0 {
 		return result, model.ErrInvalid
 	}
-	id, err := newRunID()
+	id, err := postgres.NewID()
 	if err != nil {
 		return result, err
 	}
@@ -220,9 +222,9 @@ func (s *Store) CreateShare(ctx context.Context, input model.ShareInput) (model.
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return result, databaseError("begin share creation", err)
+		return result, postgres.Wrap("begin share creation", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if shareFormat(input.Format) == "catalog" {
 		if err = lockCatalogPolicy(ctx, tx, "lock share publication policy"); err != nil {
 			return model.ShareCredential{}, err
@@ -230,16 +232,16 @@ func (s *Store) CreateShare(ctx context.Context, input model.ShareInput) (model.
 	}
 	result.Share, err = scanShare(tx.QueryRow(ctx, `INSERT INTO aiosources.shares(id,name,enabled,scope,source_ids,fields,password_hash,expires_at,requests_per_minute,max_concurrent_downloads,format,media_types,stream_preferences,torznab_preferences,catalog_entities) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,COALESCE($14::jsonb,'{}'::jsonb),$15::jsonb) RETURNING `+shareColumns, id, input.Name, input.Enabled, input.Scope, input.SourceIDs, input.Fields, hash, input.ExpiresAt, requests, concurrent, shareFormat(input.Format), input.MediaTypes, sharePreferencesJSON(input), torznabPreferencesJSON(input), catalogEntitiesJSON(input.CatalogEntities)))
 	if err != nil {
-		return model.ShareCredential{}, databaseError("create share", err)
+		return model.ShareCredential{}, postgres.Wrap("create share", err)
 	}
 	if err := seedCatalogEntities(ctx, tx, result.Share); err != nil {
 		return model.ShareCredential{}, err
 	}
-	if err := recordAccessActivityTx(ctx, tx, shareActivity(input.Format, "created"), id); err != nil {
+	if err := auditlog.RecordAccessTx(ctx, tx, shareActivity(input.Format, "created"), id); err != nil {
 		return model.ShareCredential{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return model.ShareCredential{}, databaseError("commit share creation", err)
+		return model.ShareCredential{}, postgres.Wrap("commit share creation", err)
 	}
 	result.Password = password
 	return result, nil
@@ -255,7 +257,7 @@ func lockShareRevision(ctx context.Context, tx pgx.Tx, id string, expected int64
 		return model.ErrNotFound
 	}
 	if err != nil {
-		return databaseError("read share format", err)
+		return postgres.Wrap("read share format", err)
 	}
 	if format == "catalog" {
 		// Policy triggers and source resets use publication before recipient rows.
@@ -266,7 +268,7 @@ func lockShareRevision(ctx context.Context, tx pgx.Tx, id string, expected int64
 	}
 	var revision int64
 	if err := tx.QueryRow(ctx, "SELECT revision FROM aiosources.shares WHERE id=$1 FOR UPDATE", id).Scan(&revision); err != nil {
-		return databaseError("lock share", err)
+		return postgres.Wrap("lock share", err)
 	}
 	if revision != expected {
 		return model.ErrConflict
@@ -283,9 +285,9 @@ func (s *Store) UpdateShare(ctx context.Context, id string, input model.ShareInp
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return model.Share{}, databaseError("begin share update", err)
+		return model.Share{}, postgres.Wrap("begin share update", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if err := lockShareRevision(ctx, tx, id, input.Revision); err != nil {
 		return model.Share{}, err
 	}
@@ -297,24 +299,24 @@ func (s *Store) UpdateShare(ctx context.Context, id string, input model.ShareInp
 	}
 	item, err := scanShare(tx.QueryRow(ctx, `UPDATE aiosources.shares SET name=$2,enabled=$3,scope=$4,source_ids=$5,fields=$6,expires_at=$7,requests_per_minute=$8,max_concurrent_downloads=$9,revision=revision+1,updated_at=NOW(),media_types=$11,stream_preferences=$12,torznab_preferences=COALESCE($13::jsonb,torznab_preferences),catalog_entities=$14::jsonb WHERE id=$1 AND format=$10 RETURNING `+shareColumns, id, input.Name, input.Enabled, input.Scope, input.SourceIDs, input.Fields, input.ExpiresAt, *input.RequestsPerMinute, *input.MaxConcurrentDownloads, shareFormat(input.Format), input.MediaTypes, sharePreferencesJSON(input), torznabPreferencesJSON(input), catalogEntitiesJSON(input.CatalogEntities)))
 	if err != nil {
-		return item, databaseError("update share", err)
+		return item, postgres.Wrap("update share", err)
 	}
 	if err := seedCatalogEntities(ctx, tx, item); err != nil {
 		return model.Share{}, err
 	}
-	if err := recordAccessActivityTx(ctx, tx, shareActivity(input.Format, "permissions_changed"), id); err != nil {
+	if err := auditlog.RecordAccessTx(ctx, tx, shareActivity(input.Format, "permissions_changed"), id); err != nil {
 		return model.Share{}, err
 	}
-	return item, databaseError("commit share update", tx.Commit(ctx))
+	return item, postgres.Wrap("commit share update", tx.Commit(ctx))
 }
 
 func (s *Store) RotateShare(ctx context.Context, id string, revision int64) (model.ShareCredential, error) {
 	var result model.ShareCredential
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return result, databaseError("begin sharing password rotation", err)
+		return result, postgres.Wrap("begin sharing password rotation", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if err := lockShareRevision(ctx, tx, id, revision); err != nil {
 		return result, err
 	}
@@ -324,13 +326,13 @@ func (s *Store) RotateShare(ctx context.Context, id string, revision int64) (mod
 	}
 	result.Share, err = scanShare(tx.QueryRow(ctx, `UPDATE aiosources.shares SET password_hash=$2,revision=revision+1,updated_at=NOW() WHERE id=$1 RETURNING `+shareColumns, id, hash))
 	if err != nil {
-		return model.ShareCredential{}, databaseError("rotate sharing password", err)
+		return model.ShareCredential{}, postgres.Wrap("rotate sharing password", err)
 	}
-	if err := recordAccessActivityTx(ctx, tx, shareActivity(result.Share.Format, "rotated"), id); err != nil {
+	if err := auditlog.RecordAccessTx(ctx, tx, shareActivity(result.Share.Format, "rotated"), id); err != nil {
 		return model.ShareCredential{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return model.ShareCredential{}, databaseError("commit sharing password rotation", err)
+		return model.ShareCredential{}, postgres.Wrap("commit sharing password rotation", err)
 	}
 	result.Password = password
 	return result, nil
@@ -339,23 +341,23 @@ func (s *Store) RotateShare(ctx context.Context, id string, revision int64) (mod
 func (s *Store) DeleteShare(ctx context.Context, id string, revision int64) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return databaseError("begin share revocation", err)
+		return postgres.Wrap("begin share revocation", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if err := lockShareRevision(ctx, tx, id, revision); err != nil {
 		return err
 	}
 	var format string
 	if err := tx.QueryRow(ctx, "SELECT format FROM aiosources.shares WHERE id=$1", id).Scan(&format); err != nil {
-		return databaseError("read access format", err)
+		return postgres.Wrap("read access format", err)
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM aiosources.shares WHERE id=$1", id); err != nil {
-		return databaseError("revoke share", err)
+		return postgres.Wrap("revoke share", err)
 	}
-	if err := recordAccessActivityTx(ctx, tx, shareActivity(format, "revoked"), id); err != nil {
+	if err := auditlog.RecordAccessTx(ctx, tx, shareActivity(format, "revoked"), id); err != nil {
 		return err
 	}
-	return databaseError("commit share revocation", tx.Commit(ctx))
+	return postgres.Wrap("commit share revocation", tx.Commit(ctx))
 }
 
 func shareActivity(format, action string) string {

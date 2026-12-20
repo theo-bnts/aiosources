@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 var allCatalogEntities = model.CatalogEntities{Metadata: true, Availability: true}
@@ -266,7 +267,7 @@ func TestCatalogEntitiesLateCommitCannotFallBehindCheckpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_shared_availability SET checked_at=now(),files='[{"path":"Later.mkv","size":123}]' WHERE service='torbox' AND hash=$1`, catalogTestHash); err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +379,7 @@ func TestCatalogEntitiesEnablingShareIncludesEarlierInFlightMetadata(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if err = lockCatalogEntityWrites(ctx, tx); err != nil {
 		t.Fatal(err)
 	}

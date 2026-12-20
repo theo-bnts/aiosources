@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func remoteCatalog(p model.Provider) bool {
@@ -25,7 +26,7 @@ func (s *Store) RemoteCheckpoint(ctx context.Context, providerID, endpoint strin
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
-	return checkpoint, databaseError("read remote catalogue checkpoint", err)
+	return checkpoint, postgres.Wrap("read remote catalogue checkpoint", err)
 }
 
 // Initial state is captured once, under the provider lease and the run row lock.
@@ -36,11 +37,11 @@ func initializeRemoteCursor(ctx context.Context, tx pgx.Tx, run model.Run) error
 	}
 	state := model.CatalogCursor{Version: 1}
 	if err := tx.QueryRow(ctx, `SELECT cache_generation FROM aiosources.aio_cache_state WHERE singleton`).Scan(&state.CacheGeneration); err != nil {
-		return databaseError("read catalogue cache generation", err)
+		return postgres.Wrap("read catalogue cache generation", err)
 	}
 	err := tx.QueryRow(ctx, "SELECT endpoint,checkpoint FROM aiosources.remote_checkpoints WHERE provider_id=$1", run.ProviderID).Scan(&state.BaseEndpoint, &state.BaseCheckpoint)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return databaseError("read catalogue publication baseline", err)
+		return postgres.Wrap("read catalogue publication baseline", err)
 	}
 	if run.Mode == model.ModeIncremental && state.BaseEndpoint == run.Config.URL {
 		state.Checkpoint = state.BaseCheckpoint
@@ -50,7 +51,7 @@ func initializeRemoteCursor(ctx context.Context, tx pgx.Tx, run model.Run) error
 		return errors.New("cannot encode initial catalogue checkpoint")
 	}
 	_, err = tx.Exec(ctx, "UPDATE aiosources.runs SET cursor=$2 WHERE id=$1", run.ID, cursor)
-	return databaseError("initialize catalogue continuation", err)
+	return postgres.Wrap("initialize catalogue continuation", err)
 }
 
 func remoteBaselineMatches(ctx context.Context, tx pgx.Tx, run model.Run) (bool, error) {
@@ -61,7 +62,7 @@ func remoteBaselineMatches(ctx context.Context, tx pgx.Tx, run model.Run) (bool,
 	var endpoint, checkpoint string
 	err := tx.QueryRow(ctx, "SELECT endpoint,checkpoint FROM aiosources.remote_checkpoints WHERE provider_id=$1 FOR UPDATE", run.ProviderID).Scan(&endpoint, &checkpoint)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return false, databaseError("check catalogue publication baseline", err)
+		return false, postgres.Wrap("check catalogue publication baseline", err)
 	}
 	return endpoint == state.BaseEndpoint && checkpoint == state.BaseCheckpoint, nil
 }
@@ -81,7 +82,7 @@ func (s *Store) RemoteStates(ctx context.Context, providerIDs []string) (map[str
 	}
 	rows, err := s.pool.Query(ctx, "SELECT provider_id,endpoint,checkpoint,last_synced_at,catalog_entities FROM aiosources.remote_checkpoints WHERE provider_id=ANY($1::text[])", providerIDs)
 	if err != nil {
-		return nil, databaseError("list remote catalogue checkpoints", err)
+		return nil, postgres.Wrap("list remote catalogue checkpoints", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -89,14 +90,14 @@ func (s *Store) RemoteStates(ctx context.Context, providerIDs []string) (map[str
 		var state RemoteState
 		var data []byte
 		if err := rows.Scan(&id, &state.Endpoint, &state.Checkpoint, &state.LastSyncedAt, &data); err != nil {
-			return nil, databaseError("read remote catalogue state", err)
+			return nil, postgres.Wrap("read remote catalogue state", err)
 		}
 		if err := json.Unmarshal(data, &state.Entities); err != nil {
-			return nil, databaseError("read remote catalogue state", err)
+			return nil, postgres.Wrap("read remote catalogue state", err)
 		}
 		result[id] = state
 	}
-	return result, databaseError("list remote catalogue checkpoints", rows.Err())
+	return result, postgres.Wrap("list remote catalogue checkpoints", rows.Err())
 }
 
 func publishStaged(ctx context.Context, tx pgx.Tx, run model.Run, finishedAt time.Time) error {
@@ -170,17 +171,17 @@ first_seen_at=LEAST(previous.first_seen_at,EXCLUDED.first_seen_at),last_seen_at=
 WHERE previous.historical OR previous.origin IS DISTINCT FROM EXCLUDED.origin OR previous.raw_id IS DISTINCT FROM EXCLUDED.raw_id
 OR previous.first_seen_at>EXCLUDED.first_seen_at OR previous.fields IS DISTINCT FROM (`+fields+`)
 OR previous.collection_verified_at IS DISTINCT FROM (`+verifiedUpdate+`)`, args...); err != nil {
-		return databaseError("publish staged catalogue", err)
+		return postgres.Wrap("publish staged catalogue", err)
 	}
 	if mode == model.ModeFull {
 		if _, err := tx.Exec(ctx, `DELETE FROM aiosources.torrents AS live WHERE provider_id=$1 AND NOT EXISTS
 (SELECT 1 FROM aiosources.staged_torrents AS staged WHERE staged.run_id=$2 AND staged.source_id=live.source_id AND NOT staged.deleted)`, run.ProviderID, run.ID); err != nil {
-			return databaseError("remove missing catalogue records", err)
+			return postgres.Wrap("remove missing catalogue records", err)
 		}
 	} else {
 		if _, err := tx.Exec(ctx, `DELETE FROM aiosources.torrents AS live USING aiosources.staged_torrents AS staged
 WHERE staged.run_id=$1 AND staged.deleted AND live.provider_id=$2 AND live.source_id=staged.source_id`, run.ID, run.ProviderID); err != nil {
-			return databaseError("publish catalogue deletions", err)
+			return postgres.Wrap("publish catalogue deletions", err)
 		}
 	}
 	if remote {
@@ -189,16 +190,16 @@ WHERE staged.run_id=$1 AND staged.deleted AND live.provider_id=$2 AND live.sourc
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO aiosources.remote_checkpoints(provider_id,endpoint,checkpoint,catalog_entities)
 VALUES($1,$2,$3,$4) ON CONFLICT(provider_id) DO UPDATE SET endpoint=EXCLUDED.endpoint,checkpoint=EXCLUDED.checkpoint,last_synced_at=NOW(),catalog_entities=EXCLUDED.catalog_entities`, run.ProviderID, run.Config.URL, state.Checkpoint, catalogEntitiesJSON(state.Entities)); err != nil {
-			return databaseError("publish remote catalogue checkpoint", err)
+			return postgres.Wrap("publish remote catalogue checkpoint", err)
 		}
 	}
 	if !remote {
 		if _, err := tx.Exec(ctx, "DELETE FROM aiosources.remote_checkpoints WHERE provider_id=$1", run.ProviderID); err != nil {
-			return databaseError("invalidate replaced catalogue checkpoint", err)
+			return postgres.Wrap("invalidate replaced catalogue checkpoint", err)
 		}
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM aiosources.staged_torrents WHERE run_id=$1", run.ID); err != nil {
-		return databaseError("release published staging", err)
+		return postgres.Wrap("release published staging", err)
 	}
 	return nil
 }

@@ -16,7 +16,12 @@ func (s *server) sourceTorrentStats(w http.ResponseWriter, r *http.Request) {
 	for index, source := range sources {
 		ids[index] = source.ID
 	}
-	items, err := s.options.Store.SourceTorrentStats(r.Context(), ids)
+	ctx, cancel, ok := withStatisticsDeadline(w, r)
+	if !ok {
+		return
+	}
+	defer cancel()
+	items, err := s.options.Store.SourceTorrentStats(ctx, ids)
 	if err != nil {
 		respondError(w, err)
 		return

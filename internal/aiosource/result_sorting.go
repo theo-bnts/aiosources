@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 // Precompute text and language keys once, rather than parsing releases inside
@@ -27,7 +29,7 @@ func recordRank(rec model.AIORecord, source, language string) resultRank {
 	if language == "" {
 		return r
 	}
-	languages := ReleaseLanguageCodes(rec)
+	languages := release.LanguageCodes(rec)
 	if len(languages) == 0 {
 		r.language = 1
 	}
@@ -115,7 +117,7 @@ func rankCache(hash string, availability map[string]map[string]model.AIOAvailabi
 	return 1
 }
 
-func sortStreamResults(streams []Stream, history []model.StremioResult, ranks []resultRank, p model.StreamPreferences) ([]Stream, []model.StremioResult) {
+func sortStreamResults(streams []stremio.Stream, history []model.StremioResult, ranks []resultRank, p model.StreamPreferences) ([]stremio.Stream, []model.StremioResult) {
 	indices := make([]int, len(streams))
 	for i := range indices {
 		indices[i] = i
@@ -124,7 +126,7 @@ func sortStreamResults(streams []Stream, history []model.StremioResult, ranks []
 	if limit := p.ResultLimit(p.CachedOnly); limit > 0 && len(indices) > limit {
 		indices = indices[:limit]
 	}
-	out := make([]Stream, 0, len(indices))
+	out := make([]stremio.Stream, 0, len(indices))
 	results := make([]model.StremioResult, 0, len(indices))
 	for _, i := range indices {
 		out = append(out, streams[i])

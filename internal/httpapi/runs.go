@@ -3,7 +3,7 @@ package httpapi
 import (
 	"net/http"
 
-	"github.com/theo-bnts/aiosources/internal/connectors"
+	"github.com/theo-bnts/aiosources/internal/diagnostics"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -94,7 +94,7 @@ func (s *server) runEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i := range result.Items {
-		connectors.SanitizeFailureDiagnostics(result.Items[i].Data)
+		diagnostics.SanitizeFailureDiagnostics(result.Items[i].Data)
 	}
 	writeJSON(w, http.StatusOK, normalizedList(result))
 }

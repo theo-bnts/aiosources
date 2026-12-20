@@ -10,6 +10,8 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/release"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -77,24 +79,24 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 		torznabError(w, 401, 100, invalidConfigMsg)
 		return
 	}
-	var release func()
+	var releaseSlot func()
 	var retry int
 	var admissionErr error
 	if trusted {
-		release, retry, admissionErr = s.reserveTrusted()
+		releaseSlot, retry, admissionErr = s.reserveTrusted()
 	} else {
-		release, retry, admissionErr = s.public.reserve(r, publicAddon)
+		releaseSlot, retry, admissionErr = s.public.reserve(r, publicAddon)
 	}
 	if admissionErr != nil {
 		torznabError(w, 503, 910, "Public access settings are unavailable")
 		return
 	}
-	if release == nil {
+	if releaseSlot == nil {
 		w.Header().Set("Retry-After", strconv.Itoa(retry))
 		torznabError(w, 429, 500, "Request limit reached")
 		return
 	}
-	defer release()
+	defer releaseSlot()
 	budget, budgetErr := s.options.Store.ConnectionTimeout(r.Context(), "torznab")
 	if budgetErr != nil {
 		torznabError(w, http.StatusServiceUnavailable, 910, "Connection settings are unavailable")
@@ -129,7 +131,7 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 		if torznabTimeout(w, err) {
 			return
 		}
-		if errors.Is(err, aiosource.ErrAuth) || errors.Is(err, store.ErrAuthentication) || errors.Is(err, store.ErrCatalogAuthentication) {
+		if errors.Is(err, outbound.ErrAuth) || errors.Is(err, store.ErrAuthentication) || errors.Is(err, store.ErrCatalogAuthentication) {
 			torznabError(w, 401, 100, invalidConfigMsg)
 		} else {
 			torznabError(w, 503, 910, "Search unavailable")
@@ -162,7 +164,7 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 	} else {
 		policy, announces, e := s.options.AIOSource.PublicTorznabPolicy(ctx, visitor)
 		if e != nil {
-			if errors.Is(e, aiosource.ErrAuth) {
+			if errors.Is(e, outbound.ErrAuth) {
 				torznabError(w, 401, 100, invalidConfigMsg)
 				return
 			}
@@ -176,7 +178,7 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 			list, e = s.options.AIOSource.TrustedSources(ctx, *visitor.Trusted)
 		}
 		if e != nil {
-			if errors.Is(e, aiosource.ErrAuth) {
+			if errors.Is(e, outbound.ErrAuth) {
 				torznabError(w, 401, 100, invalidConfigMsg)
 				return
 			}
@@ -187,7 +189,7 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 			names[source.ID] = source.Name
 		}
 		q.SourceNames = names
-		result, e := s.options.Store.PublicTorznabCatalog(ctx, q, visitor.Options.Sources, visitor.Options.MediaTypes, policy, func(rec model.AIORecord) bool { return aiosource.MatchesTorznabEpisode(rec, q.Season, q.Episode) })
+		result, e := s.options.Store.PublicTorznabCatalog(ctx, q, visitor.Options.Sources, visitor.Options.MediaTypes, policy, func(rec model.AIORecord) bool { return release.MatchesTorznabEpisode(rec, q.Season, q.Episode) })
 		if e != nil {
 			kind := "torznab.public_failed"
 			if trusted {
@@ -217,7 +219,7 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 			if torznabTimeout(w, err) {
 				return false
 			}
-			if errors.Is(err, aiosource.ErrAuth) || errors.Is(err, store.ErrAuthentication) || errors.Is(err, store.ErrCatalogAuthentication) {
+			if errors.Is(err, outbound.ErrAuth) || errors.Is(err, store.ErrAuthentication) || errors.Is(err, store.ErrCatalogAuthentication) {
 				torznabError(w, 401, 100, invalidConfigMsg)
 			} else {
 				torznabError(w, 503, 910, "Search unavailable")

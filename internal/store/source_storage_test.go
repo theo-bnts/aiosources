@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func TestSourceStorageEstimatesIncludePreparedDataWithoutReadingSourceRows(t *testing.T) {
@@ -33,7 +34,7 @@ func TestSourceStorageEstimatesIncludePreparedDataWithoutReadingSourceRows(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	readCounts := func() []int64 {
 		t.Helper()
 		var counts []int64

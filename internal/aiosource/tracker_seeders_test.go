@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/trackers"
+	"github.com/theo-bnts/aiosources/internal/trackers/trackertest"
 )
 
 func configureLoopbackTrackerClient(s *Service) {
 	allowAll := func(netip.Addr) bool { return true }
 	s.trackerAllowIP = allowAll
-	s.TrackerHTTP = newTrackerHTTPClient(s.Network, allowAll)
+	s.TrackerHTTP = trackers.NewHTTPClient(s.Network, allowAll)
 }
 
 func TestCatalogSeedersDeferStreamCacheAndDistinguishZeroFromUnknown(t *testing.T) {
@@ -61,9 +63,9 @@ func TestCatalogSeedersDeferStreamCacheAndDistinguishZeroFromUnknown(t *testing.
 	trackerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		scrapeCalls.Add(1)
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(bencodeScrapeResponse(map[string]struct{ complete, incomplete, downloaded int }{
-			hashMany: {complete: 37, incomplete: 4, downloaded: 120},
-			hashZero: {complete: 0, incomplete: 1, downloaded: 5},
+		_, _ = w.Write(trackertest.ScrapeResponse(map[string]trackertest.HTTPCounts{
+			hashMany: {Complete: 37, Incomplete: 4, Downloaded: 120},
+			hashZero: {Complete: 0, Incomplete: 1, Downloaded: 5},
 			// hashOmitted intentionally omitted -> must resolve to unknown, not 0.
 		}))
 	}))
@@ -238,14 +240,14 @@ func TestCatalogReleasesAndDirectTorrentsSortGloballyBySeedersBeyondPageLimit(t 
 		{"d", "Sorted.Seeder.Film.2026.D", strings.Repeat("d", 40), 200, 85},
 		{"e", "Sorted.Seeder.Film.2026.E", strings.Repeat("e", 40), 100, 150},
 	}
-	scrapeMap := map[string]struct{ complete, incomplete, downloaded int }{}
+	scrapeMap := map[string]trackertest.HTTPCounts{}
 	for _, r := range rows {
 		if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('pub',$1,jsonb_build_object('title',$2::text,'info_hash',$3::text,'size',$4::bigint,'imdb_id','tt2020002'))`,
 			r.id, r.title, r.hash, r.size); err != nil {
 			t.Fatal(err)
 		}
 		if r.seeders >= 0 {
-			scrapeMap[r.hash] = struct{ complete, incomplete, downloaded int }{complete: r.seeders, incomplete: 1, downloaded: 10}
+			scrapeMap[r.hash] = trackertest.HTTPCounts{Complete: r.seeders, Incomplete: 1, Downloaded: 10}
 		}
 	}
 	if err := s.Match(ctx); err != nil {
@@ -258,7 +260,7 @@ func TestCatalogReleasesAndDirectTorrentsSortGloballyBySeedersBeyondPageLimit(t 
 	}
 	trackerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(bencodeScrapeResponse(scrapeMap))
+		_, _ = w.Write(trackertest.ScrapeResponse(scrapeMap))
 	}))
 	defer trackerSrv.Close()
 	s.PublicTrackers = []string{trackerSrv.URL + "/announce"}
@@ -356,13 +358,13 @@ func TestPrivateTrackerSeederPasskeyIsolation(t *testing.T) {
 		switch r.URL.Path {
 		case "/admin-passkey-secret/scrape":
 			adminScrapes.Add(1)
-			_, _ = w.Write(bencodeScrapeResponse(map[string]struct{ complete, incomplete, downloaded int }{
-				hashPrivate: {complete: 99, incomplete: 2, downloaded: 500},
+			_, _ = w.Write(trackertest.ScrapeResponse(map[string]trackertest.HTTPCounts{
+				hashPrivate: {Complete: 99, Incomplete: 2, Downloaded: 500},
 			}))
 		case "/visitor-own-passkey/scrape":
 			visitorScrapes.Add(1)
-			_, _ = w.Write(bencodeScrapeResponse(map[string]struct{ complete, incomplete, downloaded int }{
-				hashPrivate: {complete: 44, incomplete: 1, downloaded: 200},
+			_, _ = w.Write(trackertest.ScrapeResponse(map[string]trackertest.HTTPCounts{
+				hashPrivate: {Complete: 44, Incomplete: 1, Downloaded: 200},
 			}))
 		default:
 			http.NotFound(w, r)
@@ -371,8 +373,8 @@ func TestPrivateTrackerSeederPasskeyIsolation(t *testing.T) {
 	defer privateTracker.Close()
 
 	publicTracker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(bencodeScrapeResponse(map[string]struct{ complete, incomplete, downloaded int }{
-			hashPublic: {complete: 15, incomplete: 3, downloaded: 80},
+		_, _ = w.Write(trackertest.ScrapeResponse(map[string]trackertest.HTTPCounts{
+			hashPublic: {Complete: 15, Incomplete: 3, Downloaded: 80},
 		}))
 	}))
 	defer publicTracker.Close()
@@ -605,9 +607,9 @@ func TestUDPSeedersIntegrationWithCatalogReleases(t *testing.T) {
 	if err := s.SaveConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	udpAnnounce := startMockUDPTracker(t, map[string]struct{ seeders, completed, leechers int32 }{
-		hashA: {seeders: 5, completed: 50, leechers: 1},
-		hashB: {seeders: 120, completed: 900, leechers: 18},
+	udpAnnounce := trackertest.StartUDP(t, map[string]trackertest.UDPCounts{
+		hashA: {Seeders: 5, Completed: 50, Leechers: 1},
+		hashB: {Seeders: 120, Completed: 900, Leechers: 18},
 	})
 	s.PublicTrackers = []string{udpAnnounce}
 
@@ -680,16 +682,16 @@ func TestPrivateTrackerUnsupportedCooldownAndSingleHashFallback(t *testing.T) {
 				singleBatchCalls.Add(1)
 				// Simulate a PHP tracker that overwrites $_GET['info_hash'] with only the last hash.
 				last := fmt.Sprintf("%x", []byte(hashes[len(hashes)-1]))
-				_, _ = w.Write(bencodeScrapeResponse(map[string]struct{ complete, incomplete, downloaded int }{
-					last: {complete: 30, incomplete: 1, downloaded: 100},
+				_, _ = w.Write(trackertest.ScrapeResponse(map[string]trackertest.HTTPCounts{
+					last: {Complete: 30, Incomplete: 1, Downloaded: 100},
 				}))
 				return
 			}
 			singleOneCalls.Add(1)
 			got := fmt.Sprintf("%x", []byte(hashes[0]))
 			counts := map[string]int{h3: 11, h4: 22, h5: 30}
-			_, _ = w.Write(bencodeScrapeResponse(map[string]struct{ complete, incomplete, downloaded int }{
-				got: {complete: counts[got], incomplete: 1, downloaded: 10},
+			_, _ = w.Write(trackertest.ScrapeResponse(map[string]trackertest.HTTPCounts{
+				got: {Complete: counts[got], Incomplete: 1, Downloaded: 10},
 			}))
 		default:
 			nonBEPCalls.Add(1)

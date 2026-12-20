@@ -18,7 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // ErrNVDChecksumMismatch reports that a streamed nvdcpe-2.0.tar.gz archive did

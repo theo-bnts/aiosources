@@ -12,7 +12,7 @@ import {
   trendingPeriodLabel,
   trendingPeriods,
   trendingPrimaryYear,
-} from '../src/lib/catalog-trending.ts'
+} from '../src/features/catalog/lib/catalog-trending.ts'
 
 test('trending period parsing validates supported periods and falls back to week', () => {
   assert.equal(defaultTrendingPeriod, 'week')

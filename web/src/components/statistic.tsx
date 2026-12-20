@@ -70,7 +70,7 @@ function StatisticBody({
             </span>
           </>
         ) : (
-          label
+          <span className="min-w-0">{label}</span>
         )}
       </dt>
       <dd
@@ -95,10 +95,7 @@ function StatisticBody({
           valueNode
         )}
         {detail && !loadingLabel && (
-          <>
-            {' '}
-            <span className="text-sm font-normal text-muted-foreground">{detail}</span>
-          </>
+          <span className="text-sm font-normal text-muted-foreground">{detail}</span>
         )}
       </dd>
       {footer && <div className="mt-2.5">{footer}</div>}

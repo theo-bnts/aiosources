@@ -25,7 +25,7 @@ import { Link } from 'react-router-dom'
 import { ApiError } from '@/lib/api'
 import { RequestNotices } from '@/lib/request-notices'
 import { messageText, number, statusLabels } from '@/lib/format'
-import { useDetailBackLink, type BackLink } from '@/lib/detail-navigation'
+import { useDetailBackLink, type BackLink } from '@/app/navigation/detail-navigation'
 import type { Run } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { PageActions, PageActionsTarget } from '@/components/page-actions'
@@ -239,8 +239,7 @@ export function ResultCount({
     .replace(/s$/, '')
   const content = (
     <p className="help" role="status" data-result-count>
-      {shown !== undefined && <>Showing {number(shown)} of </>}
-      {number(total)} {total === 1 ? singular : label}
+      {`${shown !== undefined ? `Showing ${number(shown)} of ` : ''}${number(total)} ${total === 1 ? singular : label}`}
     </p>
   )
   return help ? (
@@ -482,9 +481,9 @@ export function ConfirmAction({
             <ArrowLeftIcon aria-hidden="true" />
             Back
           </AlertDialogCancel>
-          <Button variant={selected.variant} disabled={pending} onClick={() => void confirm()}>
+          <Button variant={selected.variant} loading={pending} onClick={() => void confirm()}>
             <CheckIcon aria-hidden="true" />
-            {pending ? 'Processing…' : selected.label}
+            {selected.label}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

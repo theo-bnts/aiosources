@@ -4,7 +4,9 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 // Keep source attribution aligned with the Storage page. Shared metadata and
@@ -45,16 +47,16 @@ func sourceStorageEstimates(ctx context.Context, tx pgx.Tx) ([]model.SourceStora
 SELECT provider_id,sum(bytes)::bigint FROM attributed
 WHERE provider_id IS NOT NULL AND provider_id<>'' GROUP BY provider_id ORDER BY provider_id`)
 	if err != nil {
-		return nil, databaseError("estimate source storage", err)
+		return nil, postgres.Wrap("estimate source storage", err)
 	}
 	defer rows.Close()
 	items := []model.SourceStorageEstimate{}
 	for rows.Next() {
 		var item model.SourceStorageEstimate
 		if err := rows.Scan(&item.ProviderID, &item.Bytes); err != nil {
-			return nil, databaseError("read source storage estimate", err)
+			return nil, postgres.Wrap("read source storage estimate", err)
 		}
 		items = append(items, item)
 	}
-	return items, databaseError("estimate source storage", rows.Err())
+	return items, postgres.Wrap("estimate source storage", rows.Err())
 }

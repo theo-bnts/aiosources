@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/matching"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -14,27 +14,7 @@ func (s *server) aioReviewDetail(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	parsed := aiosource.ParseRelease(detail.Record.Title)
-	detail.SuggestedQuery, detail.SuggestedYear = parsed.Title, parsed.Year
-	if title, year, book := aiosource.BookSuggestion(detail.Record); book {
-		detail.SuggestedQuery, detail.SuggestedYear = title, year
-		detail.BookEvidence = detail.Record.BookHints
-	} else if game := aiosource.ParseGameRelease(detail.Record); game.Game {
-		detail.SuggestedQuery, detail.SuggestedYear = game.Title, game.Year
-	} else if app := aiosource.ParseSoftwareRelease(detail.Record); app.Kind != "" {
-		detail.SuggestedQuery = app.Title
-		detail.SuggestedYear = nil
-		detail.SoftwareEvidence = detail.Record.SoftwareHints
-	} else if track := aiosource.ParseMusicRelease(detail.Record); track.Kind != "" {
-		detail.SuggestedQuery = track.Title
-		if track.Year > 0 {
-			y := track.Year
-			detail.SuggestedYear = &y
-		} else {
-			detail.SuggestedYear = nil
-		}
-		detail.MusicEvidence = detail.Record.MusicHints
-	}
+	matching.SuggestReview(&detail)
 	writeJSON(w, http.StatusOK, detail)
 }
 func (s *server) aioReviewCandidates(w http.ResponseWriter, r *http.Request) {

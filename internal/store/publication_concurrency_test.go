@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func TestSourceDeletionDefersUntilRemoteMetadataPublicationFinishes(t *testing.T) {
@@ -26,7 +27,7 @@ func TestSourceDeletionDefersUntilRemoteMetadataPublicationFinishes(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(gate)
+	defer postgres.Rollback(gate)
 	var gatePID int
 	if err = gate.QueryRow(ctx, `SELECT pg_backend_pid() FROM aiosources.aio_state FOR UPDATE`).Scan(&gatePID); err != nil {
 		t.Fatal(err)

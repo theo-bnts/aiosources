@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 func TestOriginalLanguageTMDBSyncAndVOSTFRStreamFilteringAndPlayback(t *testing.T) {
@@ -178,13 +179,13 @@ func TestOriginalLanguageTMDBSyncAndVOSTFRStreamFilteringAndPlayback(t *testing.
 		t.Fatalf("CatalogRecords: len=%d err=%v", len(catRecords), err)
 	}
 	for _, rec := range catRecords {
-		if rec.SourceID == "ja-vostfr" && !slices.Equal(ReleaseLanguageCodes(rec.AIORecord), []string{"ja"}) {
-			t.Fatalf("CatalogRecords missing inferred ja audio: %v", ReleaseLanguageCodes(rec.AIORecord))
+		if rec.SourceID == "ja-vostfr" && !slices.Equal(release.LanguageCodes(rec.AIORecord), []string{"ja"}) {
+			t.Fatalf("CatalogRecords missing inferred ja audio: %v", release.LanguageCodes(rec.AIORecord))
 		}
 	}
 	directRec, err := s.DB.CatalogSourceTorrent(ctx, "src", "ja-vostfr")
-	if err != nil || !slices.Equal(ReleaseLanguageCodes(directRec.AIORecord), []string{"ja"}) {
-		t.Fatalf("CatalogSourceTorrent missing inferred ja audio: %v (err=%v)", ReleaseLanguageCodes(directRec.AIORecord), err)
+	if err != nil || !slices.Equal(release.LanguageCodes(directRec.AIORecord), []string{"ja"}) {
+		t.Fatalf("CatalogSourceTorrent missing inferred ja audio: %v (err=%v)", release.LanguageCodes(directRec.AIORecord), err)
 	}
 
 	// Verify CatalogWork / Work round-trip preserves original_language for shared catalogs.

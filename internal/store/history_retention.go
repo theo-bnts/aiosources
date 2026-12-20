@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 type runWorkTable struct {
@@ -60,18 +62,18 @@ SELECT run_id FROM entity_runs`
 func distinctPreparedRunIDs(ctx context.Context, tx pgx.Tx) ([]string, error) {
 	rows, err := tx.Query(ctx, distinctPreparedRunIDsSQL())
 	if err != nil {
-		return nil, databaseError("list prepared collections", err)
+		return nil, postgres.Wrap("list prepared collections", err)
 	}
 	defer rows.Close()
 	ids := []string{}
 	for rows.Next() {
 		var id string
 		if err = rows.Scan(&id); err != nil {
-			return nil, databaseError("read prepared collections", err)
+			return nil, postgres.Wrap("read prepared collections", err)
 		}
 		ids = append(ids, id)
 	}
-	return ids, databaseError("read prepared collections", rows.Err())
+	return ids, postgres.Wrap("read prepared collections", rows.Err())
 }
 
 func deleteRunWorkBatchForIDsSQL(table runWorkTable) string {
@@ -140,23 +142,23 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
 	}
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return 0, databaseError("begin history cleanup", err)
+		return 0, postgres.Wrap("begin history cleanup", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	var locked bool
 	if err = tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1,$2)`, migrationLockNamespace, historyCleanupLockID).Scan(&locked); err != nil {
-		return 0, databaseError("lock history cleanup", err)
+		return 0, postgres.Wrap("lock history cleanup", err)
 	}
 	if !locked {
 		return 0, nil
 	}
 	cutoffs, err := storageRetentionCutoffs(ctx, tx)
 	if err != nil {
-		return 0, databaseError("read history cutoff", err)
+		return 0, postgres.Wrap("read history cutoff", err)
 	}
 	cutoff := cutoffs["diagnostics"]
 	if _, err = tx.Exec(ctx, `SELECT set_config('aiosources.history_retention','on',true)`); err != nil {
-		return 0, databaseError("authorize history cleanup", err)
+		return 0, postgres.Wrap("authorize history cleanup", err)
 	}
 	preparedIDs, err := distinctPreparedRunIDs(ctx, tx)
 	if err != nil {
@@ -173,21 +175,21 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
  AND NOT EXISTS(SELECT 1 FROM aiosources.runs child WHERE child.metadata_parent_run_id=r.id)
  ORDER BY r.finished_at,r.id LIMIT 64 FOR UPDATE OF r SKIP LOCKED`, cutoff, preparedIDs)
 	if err != nil {
-		return 0, databaseError("select expired collections", err)
+		return 0, postgres.Wrap("select expired collections", err)
 	}
 	ids := []string{}
 	for rows.Next() {
 		var id string
 		if err = rows.Scan(&id); err != nil {
 			rows.Close()
-			return 0, databaseError("read expired collections", err)
+			return 0, postgres.Wrap("read expired collections", err)
 		}
 		ids = append(ids, id)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return 0, databaseError("read expired collections", err)
+		return 0, postgres.Wrap("read expired collections", err)
 	}
 	// Expired failed/cancelled imports that have been superseded by a newer
 	// successful Full/checkpoint or a newer Full attempt no longer need to keep
@@ -197,20 +199,20 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
 	if len(preparedIDs) > 0 {
 		supersededRows, err := tx.Query(ctx, supersededPreparedRunsSQL, cutoff, preparedIDs)
 		if err != nil {
-			return 0, databaseError("select superseded prepared collections", err)
+			return 0, postgres.Wrap("select superseded prepared collections", err)
 		}
 		for supersededRows.Next() {
 			var id string
 			if err = supersededRows.Scan(&id); err != nil {
 				supersededRows.Close()
-				return 0, databaseError("read superseded prepared collections", err)
+				return 0, postgres.Wrap("read superseded prepared collections", err)
 			}
 			supersededIDs = append(supersededIDs, id)
 		}
 		err = supersededRows.Err()
 		supersededRows.Close()
 		if err != nil {
-			return 0, databaseError("read superseded prepared collections", err)
+			return 0, postgres.Wrap("read superseded prepared collections", err)
 		}
 	}
 	var removed int64
@@ -225,7 +227,7 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
 		if err == nil {
 			removed += result.RowsAffected()
 		}
-		return databaseError("expire history batch", err)
+		return postgres.Wrap("expire history batch", err)
 	}
 	if len(supersededIDs) > 0 {
 		for _, table := range preparedRunWorkTables {
@@ -251,7 +253,7 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
 		if result, e := tx.Exec(ctx, `UPDATE aiosources.`+table+` SET payload_id=NULL,payload_retained=FALSE
  WHERE id IN (SELECT r.id FROM aiosources.`+table+` r JOIN aiosources.`+table+` payload ON payload.id=r.payload_id
  WHERE payload.created_at<$1 ORDER BY r.id LIMIT $2)`, cutoff, batchSize); e != nil {
-			return 0, databaseError("expire archive references", e)
+			return 0, postgres.Wrap("expire archive references", e)
 		} else {
 			removed += result.RowsAffected()
 		}
@@ -268,7 +270,7 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
 		if result, e := tx.Exec(ctx, `UPDATE aiosources.pages SET body=''::bytea,payload_id=NULL,payload_retained=FALSE
  WHERE id IN (SELECT id FROM aiosources.pages WHERE created_at<$1
  AND (payload_retained OR octet_length(body)>0) ORDER BY created_at,id LIMIT $2)`, cutoff, batchSize); e != nil {
-			return 0, databaseError("expire response payloads", e)
+			return 0, postgres.Wrap("expire response payloads", e)
 		} else {
 			removed += result.RowsAffected()
 		}
@@ -325,7 +327,7 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
 	}
 	if removed > before {
 		if _, err = tx.Exec(ctx, `UPDATE aiosources.torrent_history_metadata SET history_since=GREATEST(history_since,$1) WHERE singleton AND history_since<$1`, cutoffs["changes"]); err != nil {
-			return 0, databaseError("advance retained history boundary", err)
+			return 0, postgres.Wrap("advance retained history boundary", err)
 		}
 	}
 	if len(ids) > 0 {
@@ -366,7 +368,7 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return 0, databaseError("commit diagnostic history cleanup", err)
+		return 0, postgres.Wrap("commit diagnostic history cleanup", err)
 	}
 	if budgetExceeded() {
 		return removed, nil
@@ -378,38 +380,38 @@ func (s *Store) PruneHistory(ctx context.Context) (int64, error) {
 func (s *Store) pruneSharedHistory(ctx context.Context, cutoff time.Time, batchSize int) (int64, error) {
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
-		return 0, databaseError("begin shared history cleanup", err)
+		return 0, postgres.Wrap("begin shared history cleanup", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	// Use the same lock order as catalog policy writers. Defer this part on
 	// contention so active publications cannot delay diagnostic retention.
 	for _, key := range []int32{catalogPublicationLockID, catalogEntityIndexLockID} {
 		var locked bool
 		if err = tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1,$2)`, migrationLockNamespace, key).Scan(&locked); err != nil {
-			return 0, databaseError("lock shared history cleanup", err)
+			return 0, postgres.Wrap("lock shared history cleanup", err)
 		}
 		if !locked {
 			return 0, nil
 		}
 	}
 	if _, err = tx.Exec(ctx, `SELECT set_config('aiosources.history_retention','on',true)`); err != nil {
-		return 0, databaseError("authorize shared history cleanup", err)
+		return 0, postgres.Wrap("authorize shared history cleanup", err)
 	}
 	// Keep the last state of each copy at the new boundary and all changes
 	// above it. Readers whose checkpoint has expired still restart with Full.
 	if _, err = tx.Exec(ctx, `SELECT aiosources.sync_catalog_tracking()`); err != nil {
-		return 0, databaseError("reconcile catalog storage", err)
+		return 0, postgres.Wrap("reconcile catalog storage", err)
 	}
 	if _, err = tx.Exec(ctx, `SELECT aiosources.prune_catalog_entity_index()`); err != nil {
-		return 0, databaseError("release inactive shared data index", err)
+		return 0, postgres.Wrap("release inactive shared data index", err)
 	}
 	var initialized bool
 	if err = tx.QueryRow(ctx, `SELECT initialized FROM aiosources.catalog_tracking WHERE singleton`).Scan(&initialized); err != nil {
-		return 0, databaseError("check catalog baseline readiness", err)
+		return 0, postgres.Wrap("check catalog baseline readiness", err)
 	}
 	if !initialized {
 		if err = tx.Commit(ctx); err != nil {
-			return 0, databaseError("commit deferred shared history cleanup", err)
+			return 0, postgres.Wrap("commit deferred shared history cleanup", err)
 		}
 		return 0, nil
 	}
@@ -432,10 +434,10 @@ func (s *Store) pruneSharedHistory(ctx context.Context, cutoff time.Time, batchS
 )
 DELETE FROM aiosources.catalog_journal WHERE sequence IN (SELECT sequence FROM expired)`, cutoff, batchSize)
 	if err != nil {
-		return 0, databaseError("expire shared history batch", err)
+		return 0, postgres.Wrap("expire shared history batch", err)
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return 0, databaseError("commit shared history cleanup", err)
+		return 0, postgres.Wrap("commit shared history cleanup", err)
 	}
 	return result.RowsAffected(), nil
 }

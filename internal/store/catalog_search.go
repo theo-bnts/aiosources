@@ -8,10 +8,12 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/books"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/music"
 	"github.com/theo-bnts/aiosources/internal/software"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 const aioPublishedMatch = `m.status='matched' AND m.fingerprint=t.fields_fingerprint AND m.revision=w.revision
@@ -240,7 +242,7 @@ func normalizeCatalogIdentity(raw string, includeBarcode bool) string {
 }
 
 func (s *Store) CatalogTitles(ctx context.Context, opts model.ListOptions, normalized string, filters model.CatalogSearchFilters) (model.List[model.CatalogTitle], error) {
-	opts = pageOptions(opts)
+	opts = postgres.PageOptions(opts)
 	result := model.List[model.CatalogTitle]{Items: []model.CatalogTitle{}, Limit: opts.Limit, Offset: opts.Offset}
 	if !validSearchText(opts.Query, 500) || len([]rune(normalized)) < 2 || !model.ValidSelection(filters.Type, validBookQueryType) || (filters.Year != 0 && (filters.Year < 1000 || filters.Year > 9999)) {
 		return result, model.ErrInvalid
@@ -264,9 +266,9 @@ func (s *Store) CatalogTitles(ctx context.Context, opts model.ListOptions, norma
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return result, databaseError("begin catalog search", err)
+		return result, postgres.Wrap("begin catalog search", err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	var candidates catalogTitleCandidates
 	if filters.IncludeUnavailable {
 		candidates = allCatalogCandidates(identity, normalized, media)
@@ -379,14 +381,14 @@ SELECT page.total,page.precision,page.relevance,page.sort_year,` + columns + `
 	}
 	rows, err := tx.Query(ctx, pageSQL, args...)
 	if err != nil {
-		return result, databaseError("search catalog titles", err)
+		return result, postgres.Wrap("search catalog titles", err)
 	}
 	for rows.Next() {
 		rank := &model.CatalogSearchRanking{}
 		title, e := scanCatalogTitle(rows, &result.Total, &rank.Precision, &rank.Relevance, &rank.Year)
 		if e != nil {
 			rows.Close()
-			return result, databaseError("read catalog title", e)
+			return result, postgres.Wrap("read catalog title", e)
 		}
 		title.Ranking = rank
 		result.Items = append(result.Items, title)
@@ -394,16 +396,16 @@ SELECT page.total,page.precision,page.relevance,page.sort_year,` + columns + `
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return result, databaseError("search catalog titles", err)
+		return result, postgres.Wrap("search catalog titles", err)
 	}
 	// An empty first page has an exact total of zero. Only an out-of-range
 	// later page needs a separate count so pagination can recover correctly.
 	if len(result.Items) == 0 && opts.Offset > 0 {
 		if err = tx.QueryRow(ctx, candidates.scope+`SELECT count(*)`+filter, countArgs...).Scan(&result.Total); err != nil {
-			return result, databaseError("count catalog titles", err)
+			return result, postgres.Wrap("count catalog titles", err)
 		}
 	}
-	return result, databaseError("finish catalog search", tx.Commit(ctx))
+	return result, postgres.Wrap("finish catalog search", tx.Commit(ctx))
 }
 
 // Both searches return ranked candidate IDs. The shared pagination path
@@ -565,7 +567,7 @@ func (s *Store) catalogTitleByID(ctx context.Context, id int64, requireReleases 
 		releaseClause = ` AND COALESCE(CASE WHEN w.media_type='tv' THEN pub_tv.releases ELSE pub_other.releases END,0)>0`
 	}
 	title, err := scanCatalogTitle(s.pool.QueryRow(ctx, `SELECT `+catalogTitleColumns("$2", alias, false)+` FROM aiosources.aio_works w`+bookEditionLateral("$2")+catalogReleaseSummary+` WHERE w.id=$1 AND NOT w.adult`+releaseClause, args...))
-	return title, databaseError("read catalog title", err)
+	return title, postgres.Wrap("read catalog title", err)
 }
 
 type CatalogRecord struct {
@@ -576,7 +578,7 @@ type CatalogRecord struct {
 func (s *Store) CatalogRecords(ctx context.Context, id int64) ([]CatalogRecord, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+aioRecordColumns+`,`+aioPropagatedColumns+`,w.original_language,t.occurrence_id,w.imdb_id,COALESCE(w.tmdb_id,''),w.tvdb_id FROM aiosources.aio_works w JOIN aiosources.aio_matches m ON m.work_id=w.id JOIN aiosources.torrents t USING(provider_id,source_id)`+aioPropagatedJoin+` WHERE w.id=$1 AND `+aioPublishedMatch+` ORDER BY COALESCE(t.search_published_at,t.first_seen_at) DESC,t.provider_id,t.source_id`, id)
 	if err != nil {
-		return nil, databaseError("find catalog releases", err)
+		return nil, postgres.Wrap("find catalog releases", err)
 	}
 	out := []CatalogRecord{}
 	records := []model.AIORecord{}
@@ -586,7 +588,7 @@ func (s *Store) CatalogRecords(ctx context.Context, id int64) ([]CatalogRecord, 
 		record, e := scanAIORecord(rows, &propAudio, &propSubs, &origLang, &occurrence, &imdb, &tmdb, &tvdb)
 		if e != nil {
 			rows.Close()
-			return nil, databaseError("read catalog release", e)
+			return nil, postgres.Wrap("read catalog release", e)
 		}
 		record.PropagatedLanguages, record.PropagatedSubtitleLanguages = propAudio, propSubs
 		record.OriginalLanguage = origLang
@@ -597,7 +599,7 @@ func (s *Store) CatalogRecords(ctx context.Context, id int64) ([]CatalogRecord, 
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return nil, databaseError("find catalog releases", err)
+		return nil, postgres.Wrap("find catalog releases", err)
 	}
 	if err = s.applyAIOEpisodeReviews(ctx, records); err != nil {
 		return nil, err

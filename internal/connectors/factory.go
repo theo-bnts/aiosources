@@ -5,19 +5,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/scheduling"
 	"golang.org/x/net/http/httpguts"
+
+	"github.com/theo-bnts/aiosources/internal/diagnostics"
+	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/scheduling"
 )
 
 var safeIdentifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
-var safeField = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]{0,127}$`)
 
 func providerDefaults(p model.Provider) model.Provider {
 	if p.IsJSON() {
@@ -181,6 +184,9 @@ func validateCommon(p model.Provider) error {
 	if err != nil || !validHTTPURL(u) {
 		return errors.New("provider URL must be absolute HTTP(S) without userinfo or fragment")
 	}
+	if ip := net.ParseIP(u.Hostname()); ip != nil && !outbound.AllowPeerIP(ip) {
+		return errors.New("provider URL destination is not permitted")
+	}
 	query, err := url.ParseQuery(u.RawQuery)
 	if err != nil {
 		return errors.New("invalid provider URL query")
@@ -230,7 +236,7 @@ func validateCommon(p model.Provider) error {
 		return err
 	}
 	for name, path := range p.Mapping.Fields {
-		if !safeField.MatchString(name) {
+		if !diagnostics.ValidField(name) {
 			return errors.New("mapping field names must be safe identifiers")
 		}
 		if _, err := pointerTokens(path); err != nil {
@@ -238,7 +244,7 @@ func validateCommon(p model.Provider) error {
 		}
 	}
 	for _, name := range p.Output.Fields {
-		if !safeField.MatchString(name) {
+		if !diagnostics.ValidField(name) {
 			return errors.New("output field names must be safe identifiers")
 		}
 	}

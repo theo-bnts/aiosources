@@ -25,12 +25,12 @@ func TestSeriesMatchingPublicationAndPackScopes(t *testing.T) {
 		source, title, imdb, status string
 		season, episode             *int
 	}{
-		{"native-episode", "Example.Serial.2021.1080p", "", "matched", matchingNumber(2), matchingNumber(3)},
-		{"native-pack", "Example.Serial.2020.1080p", "", "matched", matchingNumber(2), nil},
+		{"native-episode", "Example.Serial.2021.1080p", "", "matched", new(2), new(3)},
+		{"native-pack", "Example.Serial.2020.1080p", "", "matched", new(2), nil},
 		{"split-year-pack", "Example.Serial.S02.2021.1080p", "", "matched", nil, nil},
-		{"identified-pack", "Example.Serial.S01-S03.COMPLETE", "tt1234567", "matched", matchingNumber(1), nil},
+		{"identified-pack", "Example.Serial.S01-S03.COMPLETE", "tt1234567", "matched", new(1), nil},
 		{"ambiguous-pack", "Example.Serial.S01.COMPLETE", "", "ambiguous", nil, nil},
-		{"wrong-season", "Example.Serial.S02E03.2021", "", "unmatched", matchingNumber(1), matchingNumber(3)},
+		{"wrong-season", "Example.Serial.S02E03.2021", "", "unmatched", new(1), new(3)},
 		{"wrong-episode-year", "Example.Serial.S02E01.2021", "tt1234567", "unmatched", nil, nil},
 	} {
 		fields := map[string]any{"title": tc.title, "info_hash": fmt.Sprintf("%040x", i+1)}

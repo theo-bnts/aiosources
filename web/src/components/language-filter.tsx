@@ -4,6 +4,7 @@ import { Switch } from '@/components/ui/switch'
 import {
   browserLanguage,
   languageChoices,
+  normalizeLanguageMode,
   type LanguagePreferences,
 } from '@/lib/language-preferences'
 
@@ -48,7 +49,13 @@ export function LanguageFilter({
               className="native-select w-full"
               value={value.language}
               disabled={value.mode === 'all' && !sorting}
-              onChange={(e) => onChange({ ...value, language: e.target.value })}
+              onChange={(e) => {
+                const nextLanguage =
+                  e.target.value === ''
+                    ? ''
+                    : (languages.find((code) => code === e.target.value) ?? '')
+                onChange({ ...value, language: nextLanguage })
+              }}
             >
               <option value="">Browser language ({languageNames.of(browserLanguage())})</option>
               {languages.map((code) => (
@@ -66,7 +73,8 @@ export function LanguageFilter({
               disabled={value.mode === 'all'}
               value={activeMode}
               onChange={(e) => {
-                const nextMode = e.target.value as Exclude<LanguagePreferences['mode'], 'all'>
+                const nextMode = normalizeLanguageMode(e.target.value)
+                if (nextMode === 'all') return
                 setLastMode(nextMode)
                 onChange({ ...value, mode: nextMode })
               }}
@@ -100,7 +108,11 @@ export function LanguageFilter({
           className="native-select max-w-full"
           value={value.language}
           disabled={value.mode === 'all' && !sorting}
-          onChange={(e) => onChange({ ...value, language: e.target.value })}
+          onChange={(e) => {
+            const nextLanguage =
+              e.target.value === '' ? '' : (languages.find((code) => code === e.target.value) ?? '')
+            onChange({ ...value, language: nextLanguage })
+          }}
         >
           <option value="">Browser language ({languageNames.of(browserLanguage())})</option>
           {languages.map((code) => (
@@ -118,7 +130,8 @@ export function LanguageFilter({
           disabled={value.mode === 'all'}
           value={activeMode}
           onChange={(e) => {
-            const nextMode = e.target.value as Exclude<LanguagePreferences['mode'], 'all'>
+            const nextMode = normalizeLanguageMode(e.target.value)
+            if (nextMode === 'all') return
             setLastMode(nextMode)
             onChange({ ...value, mode: nextMode })
           }}

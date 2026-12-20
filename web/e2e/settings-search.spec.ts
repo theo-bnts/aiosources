@@ -2,8 +2,8 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { test, expect, createStremioAccess } from './fixtures'
-import { runtimeSections } from '../src/lib/runtime-settings-definitions'
-import { settingsCatalog, settingsHash } from '../src/lib/settings-catalog'
+import { runtimeSections } from '../src/features/settings/lib/runtime-settings-definitions'
+import { settingsCatalog, settingsHash } from '../src/features/settings/lib/settings-catalog'
 import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 
 async function expectHeaderControlsSeparated(page: Page, name: string) {
@@ -110,12 +110,14 @@ test('general settings keep resolvable destinations including disabled controls 
     if (await target.count()) {
       await expect(target).toBeVisible()
       await expect
-        .poll(() =>
-          target.evaluate(
-            (element) =>
-              element === document.activeElement ||
-              element.parentElement?.contains(document.activeElement),
-          ),
+        .poll(
+          () =>
+            target.evaluate(
+              (element) =>
+                element === document.activeElement ||
+                element.parentElement?.contains(document.activeElement),
+            ),
+          { message: `Expected focus on the setting ${setting.id} or its wrapper` },
         )
         .toBe(true)
     } else await expect(button).toBeFocused()

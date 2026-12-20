@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 type catalogLocalKey struct{ provider, source string }
@@ -28,7 +30,7 @@ func enrichCatalogItems(ctx context.Context, tx pgx.Tx, share model.Share, permi
 	rows, err := tx.Query(ctx, `SELECT t.provider_id,t.source_id,t.fields,aiosources.catalog_origin(t.origin,t.provider_id,t.source_id)
 FROM aiosources.torrents t JOIN unnest($1::text[],$2::text[]) k(provider_id,source_id) USING(provider_id,source_id)`, providers, sources)
 	if err != nil {
-		return databaseError("read shared torrent information", err)
+		return postgres.Wrap("read shared torrent information", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -55,7 +57,7 @@ FROM aiosources.torrents t JOIN unnest($1::text[],$2::text[]) k(provider_id,sour
 		}
 		item.Details = model.ProjectCatalogDetails(fields, permissions)
 	}
-	return databaseError("read shared torrent information", rows.Err())
+	return postgres.Wrap("read shared torrent information", rows.Err())
 }
 
 // Uses a bounded keyset over changed live rows; no raw source IDs or URLs are
@@ -67,7 +69,7 @@ FROM aiosources.torrents t WHERE t.catalog_details_tx>$1 AND t.catalog_details_t
 AND (t.catalog_details_tx,t.occurrence_id)>($3,$4) AND ($5 OR t.provider_id=ANY($6::text[]))
 ORDER BY t.catalog_details_tx,t.occurrence_id LIMIT $7`, state.DetailsLow, state.AuxUpper, state.AuxAfter, state.AuxIdentity, share.Scope == "all", share.SourceIDs, limit+1)
 	if err != nil {
-		return false, databaseError("read shared torrent changes", err)
+		return false, postgres.Wrap("read shared torrent changes", err)
 	}
 	defer rows.Close()
 	indices := map[string]int{}
@@ -98,7 +100,7 @@ ORDER BY t.catalog_details_tx,t.occurrence_id LIMIT $7`, state.DetailsLow, state
 			result.Supplement.Torrents = append(result.Supplement.Torrents, entry)
 		}
 	}
-	return false, databaseError("read shared torrent changes", rows.Err())
+	return false, postgres.Wrap("read shared torrent changes", rows.Err())
 }
 
 func publishCatalogTorrentDetails(ctx context.Context, tx pgx.Tx, run model.Run) error {
@@ -146,7 +148,7 @@ func applyCatalogTorrentDetails(ctx context.Context, tx pgx.Tx, provider string,
 	rows, err := tx.Query(ctx, `SELECT source_id,fields,origin FROM aiosources.torrents
 WHERE provider_id=$1 AND source_id=ANY($2::text[]) ORDER BY source_id FOR UPDATE`, provider, ids)
 	if err != nil {
-		return databaseError("read shared torrent versions", err)
+		return postgres.Wrap("read shared torrent versions", err)
 	}
 	defer rows.Close()
 	batch := &pgx.Batch{}
@@ -187,7 +189,7 @@ WHERE provider_id=$1 AND source_id=ANY($2::text[]) ORDER BY source_id FOR UPDATE
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return databaseError("read shared torrent information", err)
+		return postgres.Wrap("read shared torrent information", err)
 	}
-	return execBatch(ctx, tx, batch, "publish shared torrent information")
+	return postgres.ExecBatch(ctx, tx, batch, "publish shared torrent information")
 }

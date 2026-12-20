@@ -10,8 +10,9 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -34,7 +35,7 @@ func writeError(w http.ResponseWriter, status int, message string) {
 }
 
 func respondError(w http.ResponseWriter, err error) {
-	var provider *aiosource.ProviderError
+	var provider *debrid.Error
 	if errors.As(err, &provider) {
 		if provider.RetryAfter > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(provider.RetryAfter))
@@ -43,18 +44,18 @@ func respondError(w http.ResponseWriter, err error) {
 		return
 	}
 	switch {
-	case errors.Is(err, aiosource.ErrAuth):
+	case errors.Is(err, outbound.ErrAuth):
 		writeError(w, http.StatusUnauthorized, "Invalid installation token")
 	case errors.Is(err, store.ErrAuthentication):
 		writeError(w, http.StatusUnauthorized, "Authentication required")
 	case errors.Is(err, store.ErrCatalogAuthentication):
 		writeError(w, http.StatusUnprocessableEntity, "Selected catalog data is no longer available")
-	case errors.Is(err, aiosource.ErrInvalidResponse):
+	case errors.Is(err, outbound.ErrInvalidResponse):
 		writeJSON(w, http.StatusBadGateway, map[string]string{
 			"error": model.ProviderFailureMessage("invalid_response"),
 			"code":  "invalid_response",
 		})
-	case errors.Is(err, aiosource.ErrNoMatchingFile):
+	case errors.Is(err, debrid.ErrNoMatchingFile):
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
 			"error": "No unique matching video was found.",
 			"code":  "no_matching_file",
@@ -65,7 +66,7 @@ func respondError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "An operation is already queued or running. Wait for it to finish.")
 	case errors.Is(err, model.ErrConflict):
 		writeError(w, http.StatusConflict, "The state has changed. Reload before trying again.")
-	case errors.Is(err, aiosource.ErrArchiveTooManyFiles):
+	case errors.Is(err, debrid.ErrArchiveTooManyFiles):
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
 			"error": archiveTooManyFilesReason(),
 			"code":  "archive_too_many_files",

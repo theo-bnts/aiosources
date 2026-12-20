@@ -8,6 +8,7 @@ import (
 	"io"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
@@ -94,22 +95,22 @@ func (s *Service) CreatePublicCatalog(ctx context.Context, audience string, opti
 func (s *Service) OpenPublicCatalog(ctx context.Context, audience, configuration, password string) (model.PublicCatalogGrant, error) {
 	var grant model.PublicCatalogGrant
 	if len(password) < 32 || len(password) > MaxPublicCatalogSize {
-		return grant, ErrAuth
+		return grant, outbound.ErrAuth
 	}
 	options, err := DecodePublicCatalogOptions(configuration)
 	if err != nil {
-		return grant, ErrAuth
+		return grant, outbound.ErrAuth
 	}
 	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return grant, err
 	}
 	if !publicCatalogAvailable(access) {
-		return grant, ErrAuth
+		return grant, outbound.ErrAuth
 	}
 	var value publicCatalogInstallation
 	if s.openVaultJSON(publicCatalogPurpose, password, &value) != nil || value.Version != 1 || value.Audience != audience || value.Generation != access.Generation || value.CatalogGeneration != access.CatalogGeneration || value.Options != fingerprint(configuration) {
-		return grant, ErrAuth
+		return grant, outbound.ErrAuth
 	}
 	grant = model.PublicCatalogGrant{PublicCatalogOptions: options, Generation: value.Generation, CatalogGeneration: value.CatalogGeneration}
 	return grant, nil

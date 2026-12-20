@@ -15,9 +15,11 @@ import (
 	"strings"
 
 	"github.com/andybalholm/cascadia"
-	"github.com/theo-bnts/aiosources/internal/model"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/charset"
+
+	"github.com/theo-bnts/aiosources/internal/diagnostics"
+	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 var baseHrefSelector = cascadia.MustCompile("base[href]")
@@ -42,11 +44,11 @@ type htmlConnector struct {
 
 type htmlCursor struct {
 	Version int    `json:"version"`
-	Page    int    `json:"page"`
-	Offset  int    `json:"offset"`
-	Count   int    `json:"count"`
+	Page    int64  `json:"page"`
+	Offset  int64  `json:"offset"`
+	Count   int64  `json:"count"`
 	URL     string `json:"url,omitempty"`
-	Total   *int   `json:"total,omitempty"`
+	Total   *int64 `json:"total,omitempty"`
 	Done    bool   `json:"done,omitempty"`
 }
 
@@ -140,12 +142,12 @@ func (operation *htmlFetch) request(ctx context.Context, request Request, phase 
 }
 
 func (c *htmlConnector) Fetch(ctx context.Context, checkpoint json.RawMessage) (page model.Page, resultErr error) {
-	state := htmlCursor{Version: 1, Page: c.provider.Pagination.Start}
+	state := htmlCursor{Version: 1, Page: int64(c.provider.Pagination.Start)}
 	if c.provider.Pagination.Type == "next" && state.Page == 0 {
 		state.Page = 1
 	}
 	if c.provider.Pagination.Type == "offset" {
-		state.Offset = c.provider.Pagination.Start
+		state.Offset = int64(c.provider.Pagination.Start)
 		state.Count = state.Offset
 	}
 	page.Next = checkpoint
@@ -166,11 +168,11 @@ func (c *htmlConnector) Fetch(ctx context.Context, checkpoint json.RawMessage) (
 			failure := safeFailure(resultErr, "parse")
 			page.Error, resultErr = failure.Error(), failure
 			page.Metadata["failure_code"] = FailureCode(failure)
-			if reason, ok := page.Metadata["failure_reason"].(string); ok && FailureReasonMessage(reason) != "" {
-				page.Error = FailureReasonMessage(reason)
+			if reason, ok := page.Metadata["failure_reason"].(string); ok && diagnostics.FailureReasonMessage(reason) != "" {
+				page.Error = diagnostics.FailureReasonMessage(reason)
 			}
 			page.Next, page.Done = checkpoint, false
-			SanitizeFailureDiagnostics(page.Metadata)
+			diagnostics.SanitizeFailureDiagnostics(page.Metadata)
 		}
 	}()
 	fail := func(reason string) (model.Page, error) {
@@ -192,7 +194,7 @@ func (c *htmlConnector) Fetch(ctx context.Context, checkpoint json.RawMessage) (
 		page.Done = true
 		return page, nil
 	}
-	page.Position = strconv.Itoa(state.Page) + ":" + strconv.Itoa(state.Offset)
+	page.Position = strconv.FormatInt(state.Page, 10) + ":" + strconv.FormatInt(state.Offset, 10)
 	page.Metadata["page"], page.Metadata["offset"] = state.Page, state.Offset
 	request, err := c.request(state)
 	if err != nil {
@@ -249,13 +251,13 @@ func (c *htmlConnector) Fetch(ctx context.Context, checkpoint json.RawMessage) (
 		}
 		next.Total = &total
 	}
-	if len(rows) > math.MaxInt-state.Count || len(rows) > math.MaxInt-state.Offset || state.Page == math.MaxInt {
+	if int64(len(rows)) > math.MaxInt64-state.Count || int64(len(rows)) > math.MaxInt64-state.Offset || state.Page == math.MaxInt64 {
 		return fail("pagination_overflow")
 	}
-	next.Count += len(rows)
+	next.Count += int64(len(rows))
 	next.Page++
 	if c.provider.Pagination.Type == "offset" {
-		next.Offset += len(rows)
+		next.Offset += int64(len(rows))
 	}
 	var nextLink string
 	if c.next != nil {
@@ -514,16 +516,16 @@ func (operation *htmlFetch) fields(ctx context.Context, root *html.Node, base *u
 	return nil
 }
 
-func (c *htmlConnector) check(field htmlField, root *html.Node) (int, error) {
+func (c *htmlConnector) check(field htmlField, root *html.Node) (int64, error) {
 	values, err := field.read(root)
 	if err != nil || len(values) != 1 || c.containsSecret(values[0]) {
 		return 0, errors.New("HTML pagination check is missing")
 	}
 	count, err := htmlNumber(values[0])
-	if err != nil || count > int64(math.MaxInt) {
+	if err != nil || count < 0 {
 		return 0, errors.New("HTML pagination check exceeds the supported range")
 	}
-	return int(count), nil
+	return count, nil
 }
 
 func (c *htmlConnector) document(ctx context.Context, response Response, requestURL string) (*html.Node, *url.URL, error) {
@@ -627,9 +629,9 @@ func (c *htmlConnector) request(state htmlCursor) (Request, error) {
 	}
 	switch p.Pagination.Type {
 	case "page":
-		parameters.Set(p.Pagination.PageParam, strconv.Itoa(state.Page))
+		parameters.Set(p.Pagination.PageParam, strconv.FormatInt(state.Page, 10))
 	case "offset":
-		parameters.Set(p.Pagination.OffsetParam, strconv.Itoa(state.Offset))
+		parameters.Set(p.Pagination.OffsetParam, strconv.FormatInt(state.Offset, 10))
 	}
 	if p.Pagination.SizeParam != "" && p.Pagination.Type != "none" {
 		parameters.Set(p.Pagination.SizeParam, strconv.Itoa(p.PageSize))

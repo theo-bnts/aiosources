@@ -1,5 +1,5 @@
 import { test as base, expect, type Page, type Locator } from '@playwright/test'
-import type { SharePassword } from '../src/lib/catalog-types'
+import type { SharePassword } from '../src/features/connections/lib/catalog-types'
 import { startServer, type TestServer } from './server'
 
 export const test = base.extend<{ server: TestServer; collectionSource: boolean }>({
@@ -67,6 +67,24 @@ export const test = base.extend<{ server: TestServer; collectionSource: boolean 
 })
 
 export { expect } from '@playwright/test'
+
+export function statisticValue(scope: Page | Locator, label: RegExp) {
+  return scope.locator('dt', { hasText: label }).locator('..').locator('dd')
+}
+
+export async function saveSettings(form: Locator, endpoint: string) {
+  const save = form.getByRole('button', { name: 'Save', exact: true })
+  // The button is already disabled while the write is still in flight.
+  const saved = form
+    .page()
+    .waitForResponse(
+      (response) => response.url().endsWith(endpoint) && response.request().method() === 'PUT',
+    )
+  await save.click()
+  expect((await saved).status()).toBe(204)
+  await expect(save).not.toHaveAttribute('aria-busy', 'true')
+  await expect(save).toBeDisabled()
+}
 
 export async function createStremioAccess(page: Page, name = 'Test installation') {
   const session = await (await page.request.get('/api/session')).json()

@@ -10,7 +10,9 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/notifications"
+	"github.com/theo-bnts/aiosources/internal/release"
 	"github.com/theo-bnts/aiosources/internal/store"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 var ErrAlertAlreadyAvailable = errors.New("source releases are already available for this target")
@@ -64,7 +66,6 @@ func (s *Service) SetNotificationOptions(opts notifications.Options) {
 }
 
 func (s *Service) releaseAlerts() {
-	defer s.wg.Done()
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
 	for {
@@ -223,9 +224,9 @@ func (s *Service) CreateReleaseAlert(ctx context.Context, ownerType, ownerID str
 		return model.ReleaseAlert{}, err
 	}
 	if work.Type == "tv" {
-		res := Resource{Type: "series", Season: input.Season, Episode: input.Episode}
+		res := release.Resource{Type: "series", Season: input.Season, Episode: input.Episode}
 		for _, row := range rows {
-			if MatchesEpisode(row.AIORecord, ParseRelease(row.Title), res) {
+			if release.MatchesEpisode(row.AIORecord, release.Parse(row.Title), res) {
 				return model.ReleaseAlert{}, ErrAlertAlreadyAvailable
 			}
 		}
@@ -345,7 +346,7 @@ func (s *Service) evaluateReleaseAlert(ctx context.Context, alert model.ReleaseA
 	prefs := model.StreamPreferences{Language: alert.Filters.Language, Mode: alert.Filters.LanguageMode}
 	candidates := make([]store.CatalogRecord, 0, len(rows))
 	for _, rec := range rows {
-		if !MatchesEpisode(rec.AIORecord, ParseRelease(rec.Title), resource) {
+		if !release.MatchesEpisode(rec.AIORecord, release.Parse(rec.Title), resource) {
 			continue
 		}
 		if allowedSources != nil && !allowedSources[rec.Provider] {
@@ -381,7 +382,7 @@ func (s *Service) evaluateReleaseAlert(ctx context.Context, alert model.ReleaseA
 		hashes := make([]string, 0, len(candidates))
 		records := make([]model.AIORecord, 0, len(candidates))
 		for _, rec := range candidates {
-			if hashRE.MatchString(rec.Hash) {
+			if model.ValidInfoHash(rec.Hash) {
 				hashes = append(hashes, rec.Hash)
 			}
 			records = append(records, rec.AIORecord)
@@ -391,14 +392,14 @@ func (s *Service) evaluateReleaseAlert(ctx context.Context, alert model.ReleaseA
 		if len(hashes) == 0 {
 			return s.DB.DeferReleaseAlert(ctx, alert.ID, alert.Revision, time.Now().Add(10*time.Minute), "", nil)
 		}
-		resKey := "alert:" + streamResourceKey(resource, records) + ":" + fingerprint(strings.Join(hashes, ","))
+		resKey := "alert:" + stremio.ResourceKey(resource, records) + ":" + fingerprint(strings.Join(hashes, ","))
 		availability, err := s.availability(ctx, cfg, resKey, hashes, "automatic")
 		if err != nil {
 			return s.DB.DeferReleaseAlert(ctx, alert.ID, alert.Revision, time.Now().Add(5*time.Minute), "", nil)
 		}
 		cachedCandidates := make([]store.CatalogRecord, 0, len(candidates))
 		for _, rec := range candidates {
-			if !hashRE.MatchString(rec.Hash) {
+			if !model.ValidInfoHash(rec.Hash) {
 				continue
 			}
 			cached := false
@@ -408,11 +409,11 @@ func (s *Service) evaluateReleaseAlert(ctx context.Context, alert model.ReleaseA
 					continue
 				}
 				if obs, ok := states[rec.Hash]; ok && obs.Cached {
-					if _, found := SelectFile(obs.Files, resource); found || len(obs.Files) == 0 {
+					if _, found := release.SelectFile(obs.Files, resource); found || len(obs.Files) == 0 {
 						cached = true
 						break
 					}
-					if (resource.Type == "book" || resource.Type == "game" || resource.Type == "software" || resource.Type == "music") && len(resourceDownloadFiles(obs.Files, resource)) > 0 {
+					if (resource.Type == "book" || resource.Type == "game" || resource.Type == "software" || resource.Type == "music") && len(release.DownloadFiles(obs.Files, resource)) > 0 {
 						cached = true
 						break
 					}
@@ -439,8 +440,8 @@ func (s *Service) evaluateReleaseAlert(ctx context.Context, alert model.ReleaseA
 	})
 	best := candidates[0]
 	languages := []string{}
-	for _, lang := range streamLanguages(best.AIORecord) {
-		languages = append(languages, strings.ToUpper(lang.code))
+	for _, lang := range release.Languages(best.AIORecord) {
+		languages = append(languages, strings.ToUpper(lang.Code))
 	}
 	sourceName := names[best.Provider]
 	if sourceName == "" {

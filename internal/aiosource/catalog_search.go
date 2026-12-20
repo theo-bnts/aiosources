@@ -11,12 +11,16 @@ import (
 	"sync"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/release"
 	"github.com/theo-bnts/aiosources/internal/store"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 func (s *Service) CatalogSearch(ctx context.Context, opts model.ListOptions, filters model.CatalogSearchFilters) (model.List[model.CatalogTitle], error) {
-	return s.DB.CatalogTitles(ctx, opts, Normalize(opts.Query), filters)
+	return s.DB.CatalogTitles(ctx, opts, release.Normalize(opts.Query), filters)
 }
 
 func (s *Service) CatalogTrending(ctx context.Context, opts model.CatalogTrendingOptions) (model.CatalogTrending, error) {
@@ -36,12 +40,12 @@ func (s *Service) CatalogTitle(ctx context.Context, workID int64, locales ...str
 	}
 	bySeason := map[int]int{}
 	for _, row := range rows {
-		parsed := ParseRelease(row.Title)
+		parsed := release.Parse(row.Title)
 		if parsed.InvalidNumbering && !row.ReviewedEpisode {
 			continue
 		}
 		seasons := parsed.Seasons
-		if row.Season != nil && (row.ReviewedEpisode || !parsed.Pack || len(parsed.Seasons) < 2 || !contains(parsed.Seasons, *row.Season)) {
+		if row.Season != nil && (row.ReviewedEpisode || !parsed.Pack || len(parsed.Seasons) < 2 || !slices.Contains(parsed.Seasons, *row.Season)) {
 			seasons = []int{*row.Season}
 		}
 		episode := 1
@@ -55,7 +59,7 @@ func (s *Service) CatalogTitle(ctx context.Context, workID int64, locales ...str
 			if season < 0 || season > 999 || episode < 1 || episode > 9999 {
 				continue
 			}
-			if !MatchesEpisode(row.AIORecord, parsed, Resource{Type: "series", Season: &season, Episode: &episode}) {
+			if !release.MatchesEpisode(row.AIORecord, parsed, release.Resource{Type: "series", Season: &season, Episode: &episode}) {
 				continue
 			}
 			if previous, ok := bySeason[season]; !ok || episode < previous {
@@ -79,65 +83,65 @@ func (s *Service) CatalogTitle(ctx context.Context, workID int64, locales ...str
 	return title, nil
 }
 
-func catalogResource(title model.CatalogTitle, selection model.CatalogSelection) (Resource, string, error) {
+func catalogResource(title model.CatalogTitle, selection model.CatalogSelection) (release.Resource, string, error) {
 	if selection.AllFiles && selection.File != "" {
-		return Resource{}, "", model.ErrInvalid
+		return release.Resource{}, "", model.ErrInvalid
 	}
 	if title.Type == "game" {
 		if selection.Season != nil || selection.Episode != nil || len(selection.File) > 4096 {
-			return Resource{}, "", model.ErrInvalid
+			return release.Resource{}, "", model.ErrInvalid
 		}
 		id := "igdb:" + title.IGDB
-		r, err := ParseID(id, "game")
+		r, err := release.ParseID(id, "game")
 		r.File = selection.File
 		r.AllFiles = selection.AllFiles
 		return r, id, err
 	}
 	if title.Type == "software" {
 		if selection.Season != nil || selection.Episode != nil || len(selection.File) > 4096 {
-			return Resource{}, "", model.ErrInvalid
+			return release.Resource{}, "", model.ErrInvalid
 		}
 		id := "software:" + title.SoftwareKey
-		r, err := ParseID(id, "software")
+		r, err := release.ParseID(id, "software")
 		r.File = selection.File
 		r.AllFiles = selection.AllFiles
 		return r, id, err
 	}
 	if title.Type == "book" {
 		if selection.Season != nil || selection.Episode != nil || len(selection.File) > 4096 {
-			return Resource{}, "", model.ErrInvalid
+			return release.Resource{}, "", model.ErrInvalid
 		}
 		id := "openlibrary:" + title.OpenLibrary
-		r, err := ParseID(id, "book")
+		r, err := release.ParseID(id, "book")
 		r.File = selection.File
 		r.AllFiles = selection.AllFiles
 		return r, id, err
 	}
 	if title.Type == "music" {
 		if selection.Season != nil || selection.Episode != nil || len(selection.File) > 4096 {
-			return Resource{}, "", model.ErrInvalid
+			return release.Resource{}, "", model.ErrInvalid
 		}
 		id := "musicbrainz:" + title.MusicBrainz
-		r, err := ParseID(id, "music")
+		r, err := release.ParseID(id, "music")
 		r.File = selection.File
 		r.AllFiles = selection.AllFiles
 		return r, id, err
 	}
 	if selection.File != "" || selection.AllFiles {
-		return Resource{}, "", model.ErrInvalid
+		return release.Resource{}, "", model.ErrInvalid
 	}
 	typ := "movie"
 	id := "tmdb:" + title.TMDB
 	if title.Type == "tv" {
 		typ = "series"
 		if selection.Season == nil || selection.Episode == nil || *selection.Season < 0 || *selection.Season > 999 || *selection.Episode < 1 || *selection.Episode > 9999 {
-			return Resource{}, "", model.ErrInvalid
+			return release.Resource{}, "", model.ErrInvalid
 		}
 		id += ":" + strconv.Itoa(*selection.Season) + ":" + strconv.Itoa(*selection.Episode)
 	} else if selection.Season != nil || selection.Episode != nil {
-		return Resource{}, "", model.ErrInvalid
+		return release.Resource{}, "", model.ErrInvalid
 	}
-	r, err := ParseID(id, typ)
+	r, err := release.ParseID(id, typ)
 	if err != nil {
 		return r, "", model.ErrInvalid
 	}
@@ -182,13 +186,15 @@ func (s *Service) catalogReleases(ctx context.Context, workID int64, selection m
 	if err != nil {
 		return result, err
 	}
-	rows = slices.DeleteFunc(rows, func(rec store.CatalogRecord) bool { return !MatchesEpisode(rec.AIORecord, ParseRelease(rec.Title), r) })
+	rows = slices.DeleteFunc(rows, func(rec store.CatalogRecord) bool {
+		return !release.MatchesEpisode(rec.AIORecord, release.Parse(rec.Title), r)
+	})
 	if visitor != nil {
 		if !AllowsInstallation(visitor.Preferences, "", "", r.Type) {
 			return result, nil
 		}
 		rows = slices.DeleteFunc(rows, func(rec store.CatalogRecord) bool {
-			return !hashRE.MatchString(rec.Hash) || !AllowsInstallation(visitor.Preferences, rec.Provider, "", r.Type)
+			return !model.ValidInfoHash(rec.Hash) || !AllowsInstallation(visitor.Preferences, rec.Provider, "", r.Type)
 		})
 	}
 	return s.catalogReleasePage(ctx, workID, r, rows, opts, visitor, nil, true, config, filters)
@@ -221,7 +227,7 @@ func (s *Service) catalogSearchConfig(ctx context.Context, visitor *PublicInstal
 
 // Metadata-backed and direct torrent searches share formatting, availability,
 // private-source safeguards and download actions.
-func (s *Service) catalogReleasePage(ctx context.Context, workID int64, r Resource, rows []store.CatalogRecord, opts model.ListOptions, visitor *PublicInstallation, names map[string]string, sortInMemory bool, c model.AIOConfig, filters model.CatalogReleaseFilters) (model.List[model.CatalogRelease], error) {
+func (s *Service) catalogReleasePage(ctx context.Context, workID int64, r release.Resource, rows []store.CatalogRecord, opts model.ListOptions, visitor *PublicInstallation, names map[string]string, sortInMemory bool, c model.AIOConfig, filters model.CatalogReleaseFilters) (model.List[model.CatalogRelease], error) {
 	result, limit, offset := newCatalogReleaseList(opts)
 	prefs := filters.StreamPreferences
 	rows = slices.DeleteFunc(rows, func(rec store.CatalogRecord) bool { return !AllowsLanguage(rec.AIORecord, prefs) })
@@ -292,13 +298,13 @@ func (s *Service) catalogReleasePage(ctx context.Context, workID int64, r Resour
 		hashes := make([]string, 0, len(target))
 		records := make([]model.AIORecord, 0, len(target))
 		for _, row := range target {
-			if hashRE.MatchString(row.Hash) {
+			if model.ValidInfoHash(row.Hash) {
 				hashes = append(hashes, row.Hash)
 			}
 			records = append(records, row.AIORecord)
 		}
 		slices.Sort(hashes)
-		resource := "catalog:" + streamResourceKey(r, records) + ":" + fingerprint(strings.Join(hashes, ","))
+		resource := "catalog:" + stremio.ResourceKey(r, records) + ":" + fingerprint(strings.Join(hashes, ","))
 		if visitor == nil {
 			return s.availability(ctx, c, resource, hashes, "manual")
 		}
@@ -432,13 +438,13 @@ func (s *Service) catalogReleasePage(ctx context.Context, workID int64, r Resour
 		pageHashes := make([]string, 0, len(page))
 		pageRecords := make([]model.AIORecord, 0, len(page))
 		for _, row := range page {
-			if hashRE.MatchString(row.Hash) {
+			if model.ValidInfoHash(row.Hash) {
 				pageHashes = append(pageHashes, row.Hash)
 			}
 			pageRecords = append(pageRecords, row.AIORecord)
 		}
 		if len(pageHashes) > 0 {
-			s.scheduleAgingCacheRefresh(ctx, c, "catalog:"+streamResourceKey(r, pageRecords), pageHashes, availability, filteredVisitor, 0, "manual")
+			s.scheduleAgingCacheRefresh(ctx, c, "catalog:"+stremio.ResourceKey(r, pageRecords), pageHashes, availability, filteredVisitor, 0, "manual")
 		}
 	}
 
@@ -446,8 +452,8 @@ func (s *Service) catalogReleasePage(ctx context.Context, workID int64, r Resour
 	for _, row := range page {
 		rowByOccurrence[row.OccurrenceID] = row
 		languages := []string{}
-		for _, language := range streamLanguages(row.AIORecord) {
-			languages = append(languages, strings.ToUpper(language.code))
+		for _, language := range release.Languages(row.AIORecord) {
+			languages = append(languages, strings.ToUpper(language.Code))
 		}
 		item := model.CatalogRelease{Fingerprint: row.Fingerprint, OccurrenceID: row.OccurrenceID, Provider: row.Provider, Title: row.Title, Size: max(0, row.Size), PublishedAt: row.PublishedAt, Languages: languages, Services: []model.CatalogAvailability{}}
 		for _, service := range model.DebridServices() {
@@ -485,7 +491,7 @@ func (s *Service) catalogReleasePage(ctx context.Context, workID int64, r Resour
 		}
 		presentation := row.AIORecord
 		presentation.IdentificationType = r.Type
-		item.Presentation = formatReleasePresentation(presentation, releaseBehavior(row.AIORecord, item.ProviderName))
+		item.Presentation = stremio.FormatRelease(presentation, stremio.ReleaseBehavior(row.AIORecord, item.ProviderName))
 		rank := ranks[row.OccurrenceID]
 		rank.cached = 0
 		for _, service := range item.Services {
@@ -581,7 +587,7 @@ func (s *Service) catalogDownload(ctx context.Context, workID int64, input model
 			break
 		}
 	}
-	if selected == nil || !hashRE.MatchString(selected.Hash) || !MatchesEpisode(selected.AIORecord, ParseRelease(selected.Title), r) {
+	if selected == nil || !model.ValidInfoHash(selected.Hash) || !release.MatchesEpisode(selected.AIORecord, release.Parse(selected.Title), r) {
 		return result, model.ErrNotFound
 	}
 	if input.Fingerprint != selected.Fingerprint {
@@ -598,19 +604,19 @@ func (s *Service) catalogDownload(ctx context.Context, workID int64, input model
 			return result, err
 		}
 		if visitor.Services[input.Service] == "" || !AllowsInstallation(visitor.Preferences, selected.Provider, input.Service, r.Type) {
-			return result, ErrAuth
+			return result, outbound.ErrAuth
 		}
 		lock = "public-" + lock + ":" + fingerprint(visitor.Services[input.Service])
 		trigger = "public"
 	}
-	release, locked, err := s.DB.AIOLock(ctx, lock)
+	unlock, locked, err := s.DB.AIOLock(ctx, lock)
 	if err != nil {
 		return result, err
 	}
 	if !locked {
 		return result, model.ErrBusy
 	}
-	defer release()
+	defer unlock()
 	var h *operationHistory
 	if operationID != "" {
 		run, e := s.DB.ResumeDownloadOperation(ctx, operationID)
@@ -625,7 +631,7 @@ func (s *Service) catalogDownload(ctx context.Context, workID int64, input model
 	result.OperationID = h.run.ID
 	result.Service = input.Service
 	defer func() {
-		if errors.Is(downloadErr, ErrPending) {
+		if errors.Is(downloadErr, debrid.ErrPending) {
 			h.run.Processed = 1
 			h.run.Phase = "waiting"
 			h.finish(ctx, nil)
@@ -657,7 +663,7 @@ func (s *Service) catalogDownload(ctx context.Context, workID int64, input model
 		}
 	}
 	h.checkpoint(ctx, "download")
-	var archive preparedArchive
+	var archive debrid.Archive
 	policy := playbackPolicy{SelectionFile: input.File, AllFiles: input.AllFiles, CachedOnly: !input.AllowUncached, Fingerprint: input.Fingerprint, Account: fingerprint(key), PreparationID: input.PreparationID, PreparedID: &result.PreparationID, Archive: &archive}
 	if workID == 0 {
 		policy.RawOccurrence = selected.OccurrenceID
@@ -666,24 +672,24 @@ func (s *Service) catalogDownload(ctx context.Context, workID int64, input model
 		policy.Preferences = &visitor.Preferences
 	}
 	var knownFiles []model.AIOFile
-	if isMultiFileResourceType(title.Type) && input.PreparationID == "" && !input.AllowUncached {
+	if debrid.IsMultiFileResource(title.Type) && input.PreparationID == "" && !input.AllowUncached {
 		observed, e := s.DB.SharedAvailability(ctx, input.Service, []string{selected.Hash}, time.Now().Add(-time.Duration(config.CacheMinutes)*time.Minute))
 		if e != nil {
 			return result, e
 		}
 		if len(observed) == 1 && observed[0].Cached {
-			knownFiles = resourceDownloadFiles(observed[0].Files, r)
+			knownFiles = release.DownloadFiles(observed[0].Files, r)
 			if input.File == "" && !input.AllFiles && len(knownFiles) > 1 {
 				result.Files = knownFiles
 				result.Status = "pending"
-				return result, ErrPending
+				return result, debrid.ErrPending
 			}
 			if input.AllFiles && input.Service != "torbox" && len(knownFiles) > model.MaxCatalogArchiveFiles {
-				return result, ErrArchiveTooManyFiles
+				return result, debrid.ErrArchiveTooManyFiles
 			}
 		}
 	}
-	result.URL, downloadErr = s.playbackWithPolicy(withProviderHistory(ctx, h), input.Service, selected.Provider, selected.SourceID, r.Type, id, visitor, policy)
+	result.URL, downloadErr = s.playbackWithPolicy(debrid.WithRecorder(ctx, h), input.Service, selected.Provider, selected.SourceID, r.Type, id, visitor, policy)
 	if visitor == nil && result.PreparationID != "" {
 		continuation.Input.PreparationID = result.PreparationID
 		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -694,9 +700,9 @@ func (s *Service) catalogDownload(ctx context.Context, workID int64, input model
 		}
 	}
 	result.Status = "ready"
-	if errors.Is(downloadErr, ErrPending) {
+	if errors.Is(downloadErr, debrid.ErrPending) {
 		result.Status = "pending"
-		var choice *bookFileChoice
+		var choice *debrid.FileChoice
 		if errors.As(downloadErr, &choice) {
 			result.Files = choice.Files
 		}

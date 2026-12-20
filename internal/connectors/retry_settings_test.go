@@ -14,7 +14,7 @@ import (
 )
 
 func TestSavedSourceRetryPolicyControlsAttemptsAndPreservesEveryFailure(t *testing.T) {
-	for _, retries := range []int{0, 1, 2} {
+	for retries, want := range []string{"after 1 attempt", "after 2 attempts", "after 3 attempts"} {
 		t.Run(fmt.Sprint(retries), func(t *testing.T) {
 			var calls, observations atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +40,7 @@ func TestSavedSourceRetryPolicyControlsAttemptsAndPreservesEveryFailure(t *testi
 			defer client.Close()
 			client.returnEveryResponse = true
 			_, err = client.Do(t.Context(), Request{})
-			if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("after %d attempts", retries+1)) || calls.Load() != int32(retries+1) || observations.Load() != calls.Load() {
+			if err == nil || !strings.HasSuffix(err.Error(), want) || calls.Load() != int32(retries+1) || observations.Load() != calls.Load() {
 				t.Fatal("saved source retry count ignored", calls.Load(), observations.Load(), err)
 			}
 		})

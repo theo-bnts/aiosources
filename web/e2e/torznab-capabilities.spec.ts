@@ -3,6 +3,15 @@ import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 import { closeListener, listen } from './server'
 
+function escapeXmlAttribute(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;')
+}
+
 async function startMockTorznabServer(expectedKey: string): Promise<{
   origin: string
   capsRequests: () => number
@@ -25,7 +34,7 @@ async function startMockTorznabServer(expectedKey: string): Promise<{
     if (expectedKey && url.searchParams.get('apikey') !== expectedKey) {
       response.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8' })
       response.end(
-        `<error code="100" description="Invalid apikey ${url.searchParams.get('apikey') ?? ''}"/>`,
+        `<error code="100" description="Invalid apikey ${escapeXmlAttribute(url.searchParams.get('apikey') ?? '')}"/>`,
       )
       return
     }

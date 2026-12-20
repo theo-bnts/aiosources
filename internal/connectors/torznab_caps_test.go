@@ -248,3 +248,27 @@ func TestInspectTorznabCapabilitiesErrorsDoNotLeakSecrets(t *testing.T) {
 		t.Fatalf("expected configuration error for non-torznab, got %v", err)
 	}
 }
+
+func TestValidateCommonChecksLiteralIPPolicy(t *testing.T) {
+	for _, blocked := range []string{
+		"http://169.254.169.254/api",
+		"http://100.100.100.200/api",
+		"http://[::]/api",
+		"http://224.0.0.1/api",
+	} {
+		p := protocolProvider("torznab", blocked)
+		if err := Validate(p); err == nil {
+			t.Errorf("expected blocked destination %q to be rejected", blocked)
+		}
+	}
+	for _, allowed := range []string{
+		"http://127.0.0.1:9117/api",
+		"http://192.168.1.10:9117/api",
+		"https://indexer.example/api",
+	} {
+		p := protocolProvider("torznab", allowed)
+		if err := Validate(p); err != nil {
+			t.Errorf("expected allowed destination %q to pass, got %v", allowed, err)
+		}
+	}
+}

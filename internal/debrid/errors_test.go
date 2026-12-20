@@ -1,0 +1,151 @@
+package debrid
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/theo-bnts/aiosources/internal/outbound"
+)
+
+func TestProviderFailuresKeepSafeCategoriesAndNeverRetainPayloads(t *testing.T) {
+	for _, tc := range []struct {
+		service, apiCode, category string
+		status                     int
+	}{
+		{"alldebrid", "MAGNET_TOO_MANY", "account_limit", 200},
+		{"alldebrid", "MAGNET_TOO_MANY_ACTIVE", "account_limit", 429},
+		{"alldebrid", "MAGNET_MUST_BE_PREMIUM", "subscription", 200},
+		{"alldebrid", "MAGNET_TOO_LARGE", "file_too_large", 200},
+		{"alldebrid", "MAGNET_INVALID_URI", "invalid_torrent", 200},
+		{"alldebrid", "MAGNET_INVALID_ID", "not_found", 200},
+		{"alldebrid", "MAINTENANCE", "provider_unavailable", 503},
+		{"alldebrid", "AUTH_BAD_APIKEY", "authentication", 200},
+		{"alldebrid", "AUTH_BAD_APIKEY", "rate_limit", 429},
+		{"torbox", "ACTIVE_LIMIT", "account_limit", 400},
+		{"torbox", "MONTHLY_LIMIT", "account_limit", 400},
+		{"torbox", "COOLDOWN_LIMIT", "rate_limit", 400},
+		{"torbox", "COOLDOWN_LIMIT", "rate_limit", 200},
+		{"torbox", "PLAN_RESTRICTED_FEATURE", "subscription", 403},
+		{"torbox", "DOWNLOAD_TOO_LARGE", "file_too_large", 400},
+		{"torbox", "BOZO_TORRENT", "invalid_torrent", 400},
+		{"torbox", "ITEM_NOT_FOUND", "not_found", 400},
+		{"torbox", "ITEM_NOT_FOUND", "not_found", 200},
+		{"torbox", "DOWNLOAD_NOT_CACHED", "not_cached", 400},
+		{"torbox", "DOWNLOAD_NOT_CACHED", "not_cached", 200},
+		{"torbox", "BAD_TOKEN", "authentication", 403},
+		{"torbox", "DATABASE_ERROR", "provider_unavailable", 500},
+		{"torbox", "DOWNLOAD_SERVER_ERROR", "provider_unavailable", 200},
+		{"torbox", "synthetic-private-key https://private.example/announce", "provider_error", 400},
+	} {
+		t.Run(tc.service+"/"+tc.apiCode, func(t *testing.T) {
+			const private = "synthetic-private-key https://private.example/announce"
+			p := providerTest(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", "120")
+				w.WriteHeader(tc.status)
+				if tc.service == "alldebrid" {
+					fmt.Fprintf(w, `{"status":"error","error":{"code":%q,"message":%q},"data":null}`, tc.apiCode, private)
+				} else {
+					fmt.Fprintf(w, `{"success":false,"error":%q,"detail":%q,"data":null}`, tc.apiCode, private)
+				}
+			})
+			history := &CallLog{}
+			ctx := context.WithValue(context.Background(), providerHistoryKey{}, history)
+			_, err := p.request(ctx, tc.service, "synthetic-provider-key", "POST", "v4/magnet/upload", nil, "")
+			var failure *Error
+			if !errors.As(err, &failure) || failure.Code != tc.category || (errors.Is(err, outbound.ErrAuth) != (tc.category == "authentication")) {
+				t.Fatalf("incorrect provider failure: %v", err)
+			}
+			if strings.Contains(err.Error(), "synthetic-private") || strings.Contains(err.Error(), "private.example") {
+				t.Fatal("provider error retained credential-bearing text")
+			}
+			if (tc.category == "rate_limit" || tc.category == "provider_unavailable") && failure.RetryAfter != 120 {
+				t.Fatalf("provider retry header lost: %d", failure.RetryAfter)
+			}
+			if len(history.calls) != 1 || history.calls[0].ErrorCode != tc.category || history.calls[0].HTTPStatus != tc.status || !history.calls[0].Valid() {
+				t.Fatalf("actual failed call not classified: %+v", history.calls)
+			}
+		})
+	}
+}
+
+func TestAllDebridItemAndNestedErrorsRemainDiagnosable(t *testing.T) {
+	for _, data := range []string{
+		`{"error":{"code":"MAGNET_TOO_MANY","message":"synthetic-private-key"}}`,
+		`{"magnets":[{"error":{"code":"MAGNET_TOO_MANY","message":"synthetic-private-key"}}]}`,
+	} {
+		p := providerTest(t, func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprintf(w, `{"status":"success","data":%s}`, data)
+		})
+		history := &CallLog{}
+		ctx := context.WithValue(context.Background(), providerHistoryKey{}, history)
+		magnet, err := p.ADAdd(ctx, "synthetic-key", strings.Repeat("a", 40), strings.Repeat("a", 40))
+		var failure *Error
+		if !errors.As(err, &failure) || failure.Code != "account_limit" || magnet.ID != 0 || len(history.calls) != 1 || history.calls[0].ErrorCode != "account_limit" {
+			t.Fatal("item error became a parse error or a successful call", err, history.calls)
+		}
+	}
+}
+
+func TestAllDebridInventoryAndValidationDiagnostics(t *testing.T) {
+	hash := strings.Repeat("a", 40)
+	p := New()
+	p.Client = &http.Client{Transport: testRoundTrip(func(r *http.Request) (*http.Response, error) {
+		var body string
+		switch r.URL.Path {
+		case "/v4.1/magnet/status":
+			body = fmt.Sprintf(`{"status":"success","data":{"magnets":[{"id":7,"hash":%q,"statusCode":15},{"id":8,"hash":%q,"statusCode":1}]}}`, hash, hash)
+		case "/v4/magnet/upload":
+			body = fmt.Sprintf(`{"status":"success","data":{"magnets":[{"id":9,"hash":%q}]}}`, hash)
+		default:
+			t.Fatalf("unexpected endpoint %s", r.URL.Path)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	history := &CallLog{}
+	ctx := context.WithValue(t.Context(), providerHistoryKey{}, history)
+	inventory, err := p.ADInventory(ctx, "synthetic-key")
+	if selected := ExistingAD(inventory, hash); err != nil || len(inventory) != 2 || selected == nil || selected.ID != 8 {
+		t.Fatalf("active inventory entry must take priority over a failed transfer: %v %v", inventory, err)
+	}
+	added, err := p.ADAdd(ctx, "synthetic-key", hash, hash)
+	if !errors.Is(err, outbound.ErrInvalidResponse) || added.ID != 9 {
+		t.Fatalf("a malformed readiness response must retain the verified transfer ID: %v %v", added, err)
+	}
+	if len(history.calls) != 2 || history.calls[0].ErrorCode != "" || history.calls[1].HTTPStatus != http.StatusOK || history.calls[1].ErrorCode != "invalid_response" || !history.calls[1].Valid() {
+		t.Fatalf("invalid HTTP 200 should appear as a failed provider call: %+v", history.calls)
+	}
+}
+
+func TestProviderHTTPFailuresAndRetryHeadersDoNotDependOnValidJSON(t *testing.T) {
+	for _, status := range []int{401, 403, 429, 500, 503} {
+		p := providerTest(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "999999")
+			w.WriteHeader(status)
+			fmt.Fprint(w, "<html>synthetic-private-provider-key</html>")
+		})
+		_, err := p.request(context.Background(), "torbox", "synthetic-key", "GET", "test", nil, "")
+		var failure *Error
+		if !errors.As(err, &failure) || strings.Contains(err.Error(), "synthetic-private") {
+			t.Fatal("HTTP error required valid JSON or retained its body", err)
+		}
+		if status == 429 && (failure.Code != "rate_limit" || failure.RetryAfter != 3600) {
+			t.Fatal("rate limit lost or unbounded", failure)
+		}
+	}
+	for _, value := range []string{"", "0", "-1", "999999", "invalid", time.Now().Add(time.Minute).UTC().Format(http.TimeFormat)} {
+		err := NewError("rate_limit", value)
+		if err.RetryAfter < 1 || err.RetryAfter > 3600 {
+			t.Fatal("unbounded retry header", err.RetryAfter)
+		}
+	}
+}
+
+type testRoundTrip func(*http.Request) (*http.Response, error)
+
+func (f testRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

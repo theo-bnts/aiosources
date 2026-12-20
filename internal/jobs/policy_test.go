@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -301,6 +302,15 @@ func TestRequestTimeoutInheritanceIsFrozenAtCreation(t *testing.T) {
 			_, _ = w.Write([]byte(`{"items":[{"id":"native","title":"Release"}],"total":1}`))
 		}
 	}, func(p *model.Provider) { p.RequestTimeout = "1s" })
+	// Isolate the per-attempt timeout and verify the explicit zero-retry policy.
+	settings, err := db.RuntimeSection(ctx, "source_retries")
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.Values["retries"] = 0
+	if err := db.UpdateRuntimeSection(ctx, "source_retries", settings); err != nil {
+		t.Fatal(err)
+	}
 	old, err := manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: model.ModeFull})
 	if err != nil {
 		t.Fatal(err)
@@ -311,7 +321,10 @@ func TestRequestTimeoutInheritanceIsFrozenAtCreation(t *testing.T) {
 	}
 	provider.RequestTimeout = "3s"
 	saveScheduledProvider(t, manager.registry, provider, doc.Revision)
-	collectScheduledAttempt(t, ctx, manager, db, old.ID, model.StatusFailed)
+	failed := collectScheduledAttempt(t, ctx, manager, db, old.ID, model.StatusFailed)
+	if !strings.Contains(failed.Error, "timed out") || failed.Errors != 1 {
+		t.Fatalf("missing timeout diagnosis: %+v", failed)
+	}
 	fresh, err := manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: model.ModeFull})
 	if err != nil {
 		t.Fatal(err)
@@ -605,4 +618,42 @@ func TestJSONIncrementalOrderingAndBaselineSurviveResume(t *testing.T) {
 			t.Fatalf("native identity %d was omitted by the ordering boundary", id)
 		}
 	}
+}
+
+func TestTimeoutAfterCheckpointRetriesOnlyTheFailedPage(t *testing.T) {
+	var first, second atomic.Int32
+	ctx, db, manager, provider := policyManager(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("offset") {
+		case "0":
+			first.Add(1)
+			_, _ = fmt.Fprint(w, `{"items":[{"id":"a","title":"First"}],"total":2}`)
+		case "1":
+			if second.Add(1) == 1 {
+				<-r.Context().Done()
+				return
+			}
+			_, _ = fmt.Fprint(w, `{"items":[{"id":"b","title":"Last"}],"total":2}`)
+		default:
+			t.Error("unexpected offset")
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}, func(p *model.Provider) { p.RequestTimeout = "250ms" })
+	run, err := manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: model.ModeFull})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := collectScheduledAttempt(t, ctx, manager, db, run.ID, model.StatusSucceeded)
+	if first.Load() != 1 || second.Load() != 2 || saved.Pages != 2 || saved.Errors != 1 || saved.DistinctRecords != 2 {
+		t.Fatalf("timeout lost progress or retry evidence: requests=%d/%d run=%+v", first.Load(), second.Load(), saved)
+	}
+	events, err := db.Events(ctx, run.ID, model.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events.Items {
+		if event.Kind == "page_error" && event.Data["failure_code"] == "timeout" {
+			return
+		}
+	}
+	t.Fatal("no timeout event recorded")
 }

@@ -73,20 +73,36 @@ export function languageChoices(selected: string[] = []) {
     .map((value) => ({ value, label: languageDisplayName(value) }))
     .sort((a, b) => a.label.localeCompare(b.label))
 }
+export function normalizeLanguageMode(value: string): LanguagePreferences['mode'] {
+  switch (value) {
+    case 'preferred':
+    case 'multi':
+    case 'unknown':
+      return value
+    default:
+      return 'all'
+  }
+}
+
+export function normalizeLanguageCode(value: string): string {
+  const normalized = value.trim().toLowerCase()
+  return /^[a-z]{2,3}$/.test(normalized) ? normalized : ''
+}
+
 export function resolvedLanguage(value: LanguagePreferences) {
-  return value.language || browserLanguage()
+  return normalizeLanguageCode(value.language) || normalizeLanguageCode(browserLanguage()) || 'en'
 }
 export function useLanguagePreferences() {
   const [value, setValue] = useState<LanguagePreferences>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(key) || 'null')
-      if (
-        saved &&
-        ['all', 'preferred', 'multi', 'unknown'].includes(saved.mode) &&
-        typeof saved.language === 'string' &&
-        /^[a-z]{0,3}$/.test(saved.language)
-      )
-        return saved
+      if (saved && typeof saved.mode === 'string' && typeof saved.language === 'string') {
+        const mode = normalizeLanguageMode(saved.mode)
+        const language = saved.language === '' ? '' : normalizeLanguageCode(saved.language)
+        if (mode === saved.mode && (saved.language === '' || language !== '')) {
+          return { language, mode }
+        }
+      }
     } catch {
       /* Preferences are optional; blocked storage does not prevent use. */
     }
@@ -140,6 +156,8 @@ export function preferenceManifest(
   value: LanguagePreferences,
   options?: InstallationOptions,
 ) {
+  const language = resolvedLanguage(value)
+  const mode = normalizeLanguageMode(value.mode)
   const base = path.replace(/~[^/]+(?=\/manifest\.json$)/, '')
   if (
     options &&
@@ -152,11 +170,8 @@ export function preferenceManifest(
       options.max_cached ||
       Object.keys(resultPreferences(options)).length)
   ) {
-    const preferences = { language: resolvedLanguage(value), mode: value.mode, ...options }
+    const preferences = { language, mode, ...options }
     return base.replace(/\/manifest\.json$/, `~v1~${encodeBase64URL(preferences)}/manifest.json`)
   }
-  return base.replace(
-    /(?:~[^/~]+~[^/~]+)?\/manifest\.json$/,
-    `~${resolvedLanguage(value)}~${value.mode}/manifest.json`,
-  )
+  return base.replace(/(?:~[^/~]+~[^/~]+)?\/manifest\.json$/, `~${language}~${mode}/manifest.json`)
 }

@@ -81,7 +81,7 @@ type Response struct {
 	// A successful HTML detail response omitted its configured page container.
 	// This is eligible for bounded read retries, never for accepting an empty page.
 	InvalidDocument bool
-	// Safe retryable network category, including partial responses.
+	// Retryable network, timeout or missing catalog body (parse) diagnostic.
 	ReadFailure string
 }
 

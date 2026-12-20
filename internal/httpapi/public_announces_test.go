@@ -11,6 +11,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/aiosource"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 func TestPublicConfigurationSharesTheBoundedAdmissionWithoutUsingRequestQuota(t *testing.T) {
@@ -123,7 +124,7 @@ func TestPublicAnnounceSetupAcceptsUsableLinksWithinTheBoundedRequestBudget(t *t
 	if response.Code != http.StatusBadRequest || providerCalls.Load() != 3 || strings.Contains(response.Body.String(), strings.Repeat("x", 64)) {
 		t.Fatal("oversized setup was processed or echoed instead of rejected safely", response.Code)
 	}
-	if _, err := addon.OpenPublicInstallation(f.ctx, "https://addon.example", strings.Repeat("x", 9000)); err != aiosource.ErrAuth {
+	if _, err := addon.OpenPublicInstallation(f.ctx, "https://addon.example", strings.Repeat("x", 9000)); err != outbound.ErrAuth {
 		t.Fatal("oversized encrypted link accepted", err)
 	}
 }

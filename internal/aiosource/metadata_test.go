@@ -5,13 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/theo-bnts/aiosources/internal/model"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 const movieDetail = `{"id":101,"adult":false,"title":"Example Movie","original_title":"Example Movie","release_date":"2021-01-01","external_ids":{"imdb_id":"tt1234567"},"alternative_titles":{"titles":[{"title":"Film Exemple"}]},"translations":{"translations":[{"data":{"title":"Exemple Film"}}]},"release_dates":{"results":[{"release_dates":[{"release_date":"2022-01-01T00:00:00Z"}]}]}}`
@@ -19,7 +22,7 @@ const tvDetail = `{"id":202,"adult":false,"name":"Example Serial","original_name
 
 func TestTMDBTypedValidation(t *testing.T) {
 	w, err := decodeWork("movie", "101", []byte(movieDetail))
-	if err != nil || w.IMDb != "tt1234567" || len(w.Titles) != 3 || !contains(w.Years, 2022) {
+	if err != nil || w.IMDb != "tt1234567" || len(w.Titles) != 3 || !slices.Contains(w.Years, 2022) {
 		t.Fatalf("%+v %v", w, err)
 	}
 	for _, bad := range []string{`{}`, strings.Replace(movieDetail, `"id":101`, `"id":999`, 1), strings.Replace(movieDetail, `"external_ids":{"imdb_id":"tt1234567"}`, `"external_ids":null`, 1), strings.Replace(movieDetail, `"title":"Example Movie"`, `"title":""`, 1)} {
@@ -97,7 +100,7 @@ func TestTMDBSymbolOnlyTitleDoesNotBlockInformationUpdate(t *testing.T) {
 		t.Fatalf("existing IMDb/Stremio mapping was affected: %+v %v", out, err)
 	}
 	for _, title := range []string{".", "…", "✦", "Following Movie"} {
-		candidates, overflow, err := s.DB.AIOCandidates(ctx, Normalize(title), "", "", "")
+		candidates, overflow, err := s.DB.AIOCandidates(ctx, release.Normalize(title), "", "", "")
 		if err != nil || overflow {
 			t.Fatalf("candidate search failed: %v %v", overflow, err)
 		}
@@ -291,7 +294,7 @@ func TestFourteenDayGapRecoversWithoutErasingDataAndResumesAfterRestart(t *testi
 	if err := s.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	restarted, err := New(ctx, s.DB, s.Vault, s.sources)
+	restarted, err := newRunningService(ctx, s.DB, s.Vault, s.sources)
 	if err != nil {
 		t.Fatal(err)
 	}

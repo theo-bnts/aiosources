@@ -2,28 +2,14 @@ package aiosource
 
 import (
 	"context"
-	"strings"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
-type availabilityObserverKey struct{}
-
 type publicAvailabilityStreamKey struct{}
-
-func withAvailabilityObserver(ctx context.Context, observer func(model.AIOAvailability)) context.Context {
-	if observer == nil {
-		return ctx
-	}
-	return context.WithValue(ctx, availabilityObserverKey{}, observer)
-}
-
-func emitObservedAvailability(ctx context.Context, item model.AIOAvailability) {
-	if observer, ok := ctx.Value(availabilityObserverKey{}).(func(model.AIOAvailability)); ok && observer != nil {
-		observer(item)
-	}
-}
 
 func withPublicAvailabilityStream(ctx context.Context, emit func(model.AIOAvailability)) context.Context {
 	if emit == nil {
@@ -35,20 +21,6 @@ func withPublicAvailabilityStream(ctx context.Context, emit func(model.AIOAvaila
 func publicAvailabilityStream(ctx context.Context) func(model.AIOAvailability) {
 	emit, _ := ctx.Value(publicAvailabilityStreamKey{}).(func(model.AIOAvailability))
 	return emit
-}
-
-func validProviderFiles(files []model.AIOFile) bool {
-	if len(files) > 10000 {
-		return false
-	}
-	paths := make(map[string]bool, len(files))
-	for _, file := range files {
-		if file.Path == "" || len(file.Path) > 4096 || strings.ContainsAny(file.Path, "\x00\r\n") || file.Size < 0 || paths[file.Path] {
-			return false
-		}
-		paths[file.Path] = true
-	}
-	return true
 }
 
 func (s *Service) checkProviderAvailability(ctx context.Context, service, key string, hashes []string, public bool) ([]model.AIOAvailability, error) {
@@ -76,15 +48,15 @@ func (s *Service) checkProviderAvailability(ctx context.Context, service, key st
 			if id == "" {
 				continue
 			}
-			files, err := s.Providers.dbFiles(ctx, key, id)
+			files, err := s.Providers.DBFiles(ctx, key, id)
 			if err != nil {
-				if stopProviderChecks(err) {
+				if debrid.StopChecks(err) {
 					return items, err
 				}
 				continue
 			}
 			item := model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: time.Now(), Files: files}
-			emitObservedAvailability(ctx, item)
+			debrid.EmitAvailability(ctx, item)
 			items = append(items, item)
 		}
 		return items, nil
@@ -96,12 +68,12 @@ func (s *Service) checkProviderAvailability(ctx context.Context, service, key st
 				var observed []model.AIOAvailability
 				var err error
 				if public {
-					observed, err = s.Providers.dlPublicCheck(ctx, key, hash)
+					observed, err = s.Providers.DLPublicCheck(ctx, key, hash)
 				} else {
 					observed, err = s.Providers.DLCheck(ctx, key, []string{hash})
 				}
 				for _, item := range observed {
-					emitObservedAvailability(ctx, item)
+					debrid.EmitAvailability(ctx, item)
 				}
 				items = append(items, observed...)
 				return err
@@ -113,23 +85,6 @@ func (s *Service) checkProviderAvailability(ctx context.Context, service, key st
 		return items, nil
 	}
 	return s.Providers.Check(ctx, service, key, hashes)
-}
-
-func (p *ProviderHTTP) Check(ctx context.Context, service, key string, hashes []string) ([]model.AIOAvailability, error) {
-	switch service {
-	case "torbox":
-		return p.TBCheck(ctx, key, hashes)
-	case "premiumize":
-		return p.PMCheck(ctx, key, hashes)
-	case "realdebrid":
-		return p.RDCheck(ctx, key, hashes)
-	case "debridlink":
-		return p.DLCheck(ctx, key, hashes)
-	case "deepbrid":
-		return []model.AIOAvailability{}, nil
-	default:
-		return nil, model.ErrInvalid
-	}
 }
 
 func (s *Service) checkPublicService(ctx context.Context, service, key, resource string, hashes []string) (observed []model.AIOAvailability, checkErr error) {
@@ -169,7 +124,7 @@ func (s *Service) checkPublicServiceSince(ctx context.Context, service, key, res
 		if locked {
 			break
 		}
-		if err := sleepContext(ctx, 50*time.Millisecond); err != nil {
+		if err := outbound.Wait(ctx, 50*time.Millisecond); err != nil {
 			return nil, err
 		}
 	}
@@ -204,7 +159,7 @@ func (s *Service) checkPublicServiceSince(ctx context.Context, service, key, res
 		return nil, err
 	}
 	defer func() { h.finish(ctx, checkErr) }()
-	ctx = withProviderHistory(ctx, h)
+	ctx = debrid.WithRecorder(ctx, h)
 	h.checkpoint(ctx, "availability")
 	generation, err := s.DB.AIOCacheGeneration(ctx)
 	if err != nil {
@@ -217,7 +172,7 @@ func (s *Service) checkPublicServiceSince(ctx context.Context, service, key, res
 		reset := false
 		batchCtx := ctx
 		if streamEmit != nil {
-			batchCtx = withAvailabilityObserver(ctx, func(item model.AIOAvailability) {
+			batchCtx = debrid.WithAvailabilityObserver(ctx, func(item model.AIOAvailability) {
 				if reset || streamErr != nil || handled[item.Hash] {
 					return
 				}

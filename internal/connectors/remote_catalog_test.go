@@ -2,6 +2,7 @@ package connectors
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"reflect"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 )
@@ -202,5 +204,104 @@ func TestRemoteCatalogReturnsRetryableResponseBeforeRetrying(t *testing.T) {
 	resumed, err := connector.Fetch(t.Context(), nil)
 	if err != nil || !resumed.Done || len(resumed.Next) == 0 {
 		t.Fatalf("explicit retry did not complete: %+v %v", resumed, err)
+	}
+}
+
+func TestCatalogRetriesOnlyTransientReadsAtSameCursor(t *testing.T) {
+	for _, scenario := range []string{"timeout", "partial timeout", "empty", "malformed", "forbidden"} {
+		t.Run(scenario, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("cursor") != "page-two" || r.URL.Query().Has("checkpoint") {
+					t.Error("retry changed the saved cursor")
+				}
+				if calls.Add(1) == 1 {
+					w.Header().Set("Retry-After", "0")
+					switch scenario {
+					case "timeout", "partial timeout":
+						if scenario == "partial timeout" {
+							_, _ = w.Write([]byte("{"))
+							w.(http.Flusher).Flush()
+						}
+						<-r.Context().Done()
+					case "empty":
+						w.WriteHeader(http.StatusOK)
+					case "malformed":
+						_, _ = w.Write([]byte("{"))
+					case "forbidden":
+						w.WriteHeader(http.StatusForbidden)
+					}
+					return
+				}
+				_ = json.NewEncoder(w).Encode(model.CatalogEnvelope{Version: 1, InstanceID: "owner", Mode: "full", Items: []model.CatalogItem{}, Checkpoint: "done"})
+			}))
+			defer server.Close()
+			c := trustedCatalog(t, server)
+			c.client.timeout = 250 * time.Millisecond
+			c.client.sourceRetries = model.SourceRetryPolicy{Retries: 1, InitialSeconds: 1, MaximumSeconds: 1}
+			observations := 0
+			c.client.transientFailure = func(_ context.Context, response Response, retryAt time.Time, attempt int, retry bool) error {
+				observations++
+				want := "timeout"
+				if scenario == "empty" {
+					want = "parse"
+				}
+				if !retry || attempt != 1 || retryAt.IsZero() || FailureCode(response.TransientError(attempt)) != want {
+					t.Errorf("unexpected retry: %+v, attempt=%d retry=%t", response, attempt, retry)
+				}
+				return nil
+			}
+			cursor := protocolCursor(t, model.CatalogCursor{Version: 1, Mode: "full", InstanceID: "owner", Cursor: "page-two"})
+			page, err := c.Fetch(t.Context(), cursor)
+			if scenario == "malformed" || scenario == "forbidden" {
+				if err == nil || observations != 0 || calls.Load() != 1 || !bytes.Equal(page.Next, cursor) {
+					t.Fatalf("permanent failure was retried or advanced: %+v %v", page, err)
+				}
+			} else if err != nil || !page.Done || observations != 1 || calls.Load() != 2 {
+				t.Fatalf("failed to retry transient catalog read: calls=%d observations=%d err=%v", calls.Load(), observations, err)
+			}
+		})
+	}
+}
+
+func TestCatalogRestartSeparatesRepeatedPagesAcrossResume(t *testing.T) {
+	var starts atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cursor := r.URL.Query().Get("cursor")
+		if cursor == "last" {
+			w.WriteHeader(http.StatusGone)
+			_ = json.NewEncoder(w).Encode(map[string]string{"code": model.CatalogSnapshotExpiredCode})
+			return
+		}
+		next := "last"
+		if cursor == "" {
+			starts.Add(1)
+			next = "second"
+		}
+		origin := model.CatalogOrigin{InstanceID: "owner", ProviderID: "source", SourceID: "record-" + next}
+		item := model.CatalogItem{ID: model.CatalogItemID(origin), Origin: origin}
+		_ = json.NewEncoder(w).Encode(model.CatalogEnvelope{Version: 1, InstanceID: "owner", Mode: "full", Items: []model.CatalogItem{item}, NextCursor: next})
+	}))
+	defer server.Close()
+	c := trustedCatalog(t, server)
+	first, err := c.Fetch(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := c.Fetch(t.Context(), first.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restart, err := c.Fetch(t.Context(), second.Next)
+	scope := restart.Metadata["fingerprint_scope"]
+	if err != nil || !restart.ResetStaging || scope == first.Metadata["fingerprint_scope"] || restart.Items[0].SourceID != first.Items[0].SourceID {
+		t.Fatalf("new snapshot reused the previous page identity scope: %+v %v", restart, err)
+	}
+	resumed, err := trustedCatalog(t, server).Fetch(t.Context(), restart.Next)
+	if err != nil || resumed.ResetStaging || resumed.Metadata["fingerprint_scope"] != scope || resumed.Items[0].SourceID != second.Items[0].SourceID {
+		t.Fatalf("resume lost the new snapshot scope: %+v %v", resumed, err)
+	}
+	if page, err := c.Fetch(t.Context(), resumed.Next); err == nil || page.ResetStaging || starts.Load() != 2 {
+		t.Fatalf("perpetual expiration caused a restart loop: %+v %v", page, err)
 	}
 }

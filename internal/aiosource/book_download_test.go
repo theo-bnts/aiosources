@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/books"
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -122,7 +124,7 @@ func TestBookDownloadSelectsFormatWithoutLeakingAnnouncements(t *testing.T) {
 				}
 				row := rows.Items[0]
 				result, err := s.CatalogDownload(ctx, work, model.CatalogDownloadInput{OccurrenceID: row.OccurrenceID, Fingerprint: row.Fingerprint, Service: service})
-				if !errors.Is(err, ErrPending) || len(result.Files) != 2 || requests.Load() != 0 {
+				if !errors.Is(err, debrid.ErrPending) || len(result.Files) != 2 || requests.Load() != 0 {
 					t.Fatalf("local file choice made a provider request: %+v %v", result, err)
 				}
 				selected, err := s.CheckOperationDownload(ctx, result.OperationID, "The Amber Orchard.epub")
@@ -217,7 +219,7 @@ func TestPublicBooksKeepCachedOnlyAndSourcePrivacy(t *testing.T) {
 					t.Fatal("source privacy or private uncached access changed")
 				}
 				pending, e := s.PublicCatalogDownload(ctx, visitor, item.work, model.CatalogDownloadInput{DownloadToken: row.DownloadToken, Service: "torbox"})
-				if !errors.Is(e, ErrPending) || len(pending.Files) != 2 || pending.PreparationID == "" {
+				if !errors.Is(e, debrid.ErrPending) || len(pending.Files) != 2 || pending.PreparationID == "" {
 					t.Fatalf("public book choice: %+v %v", pending, e)
 				}
 				selected, e := s.PublicCatalogDownload(ctx, visitor, item.work, model.CatalogDownloadInput{PreparationID: pending.PreparationID, CatalogSelection: model.CatalogSelection{File: "The Amber Orchard.epub"}})
@@ -266,7 +268,7 @@ func TestBookPreparationsResumeAcrossEveryExtendedProvider(t *testing.T) {
 				}
 				row := rows.Items[0]
 				pending, err := s.CatalogDownload(ctx, work, model.CatalogDownloadInput{OccurrenceID: row.OccurrenceID, Fingerprint: row.Fingerprint, Service: service, AllowUncached: true})
-				if !errors.Is(err, ErrPending) || pending.PreparationID == "" || adds.Load() != 1 {
+				if !errors.Is(err, debrid.ErrPending) || pending.PreparationID == "" || adds.Load() != 1 {
 					t.Fatalf("book preparation not saved: %+v %v", pending, err)
 				}
 				ready.Store(true)
@@ -276,7 +278,7 @@ func TestBookPreparationsResumeAcrossEveryExtendedProvider(t *testing.T) {
 				}
 				deleted.Store(true)
 				_, err = s.CheckOperationDownload(ctx, pending.OperationID)
-				if providerFailureCode(err) != "not_found" || adds.Load() != 1 {
+				if debrid.FailureCode(err) != "not_found" || adds.Load() != 1 {
 					t.Fatalf("deleted book was recreated: %v", err)
 				}
 			})

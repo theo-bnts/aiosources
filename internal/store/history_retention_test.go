@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 const historyBatchSize = 5000
@@ -20,7 +21,7 @@ func ageCollectionHistory(t *testing.T, ctx context.Context, db *Store, id strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT set_config('aiosources.history_retention','on',true)`); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestDiagnosticRetentionCommitsWhileCatalogPublicationIsBusy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(publisher)
+	defer postgres.Rollback(publisher)
 	if _, err = publisher.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, catalogPublicationLockID); err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +282,7 @@ func TestHistoryRetentionCompactsCatalogWithoutChangingRecentSnapshots(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT set_config('aiosources.history_retention','on',true); UPDATE aiosources.catalog_journal SET recorded_at=now()-interval '8 days'`); err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +334,7 @@ FROM generate_series(1,$1::integer) version CROSS JOIN LATERAL (
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT set_config('aiosources.history_retention','on',true);
 UPDATE aiosources.catalog_journal SET recorded_at=now()-interval '8 days'`); err != nil {
 		t.Fatal(err)
@@ -472,7 +473,7 @@ func TestHistoryRetentionRollsBackWhenDiagnosticRowIsBusy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(reader)
+	defer postgres.Rollback(reader)
 	if _, err = reader.Exec(ctx, `SELECT id FROM aiosources.raw_records WHERE run_id=$1 FOR UPDATE`, run.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -485,7 +486,7 @@ func TestHistoryRetentionRollsBackWhenDiagnosticRowIsBusy(t *testing.T) {
 	if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.raw_records WHERE run_id=$1`, run.ID).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("interrupted cleanup partially committed: %d %v", count, err)
 	}
-	rollback(reader)
+	postgres.Rollback(reader)
 	drainHistory(t, ctx, db)
 	if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.raw_records WHERE run_id=$1`, run.ID).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("cleanup did not retry safely: %d %v", count, err)

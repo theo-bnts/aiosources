@@ -1,0 +1,93 @@
+package aiosource
+
+import (
+	"context"
+	"errors"
+
+	"github.com/theo-bnts/aiosources/internal/model"
+)
+
+type jobKind uint8
+
+const (
+	jobVideo jobKind = iota
+	jobMatching
+	jobBooks
+	jobGames
+	jobSoftware
+	jobMusic
+	jobCount
+)
+
+// A slot remains occupied through cancellation, until its final checkpoint
+// and database lock release. All accesses are protected by Service.mu.
+type activeJob struct {
+	cancel context.CancelFunc
+	done   <-chan struct{}
+}
+
+func (j activeJob) running() bool { return j.done != nil }
+func (j activeJob) stop() {
+	if j.cancel != nil {
+		j.cancel()
+	}
+}
+
+func (s *Service) jobRunning(kind jobKind) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.jobs[kind].running()
+}
+
+func (s *Service) stopJob(kind jobKind) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.jobs[kind].stop()
+}
+
+// Reserve maintenance before calling this and wait outside the mutex.
+func (s *Service) stopJobsLocked() []<-chan struct{} {
+	var waiting []<-chan struct{}
+	for _, job := range s.jobs {
+		if job.running() {
+			job.stop()
+			waiting = append(waiting, job.done)
+		}
+	}
+	return waiting
+}
+
+func (s *Service) startJob(kind jobKind, run func(context.Context) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.runningLocked() {
+		return model.ErrConflict
+	}
+	if s.maintenanceActiveLocked() || s.jobs[kind].running() {
+		return model.ErrBusy
+	}
+	ctx, cancel := context.WithCancel(s.ctx)
+	done := make(chan struct{})
+	s.jobs[kind] = activeJob{cancel: cancel, done: done}
+	s.wg.Go(func() {
+		err := run(ctx)
+		cancel()
+		s.mu.Lock()
+		s.jobs[kind] = activeJob{}
+		// Only identification owns lastError. Import failures are persisted separately.
+		if kind == jobMatching {
+			if err == nil {
+				s.lastError = ""
+			} else if !errors.Is(err, context.Canceled) && !errors.Is(err, model.ErrBusy) {
+				s.lastError = "The operation failed. Check credentials, network and database status."
+			}
+		}
+		close(done)
+		s.mu.Unlock()
+		// Video and matching retries follow their own backoff after a failure.
+		if err == nil || (kind != jobVideo && kind != jobMatching) {
+			s.wakeAutomation()
+		}
+	})
+	return nil
+}

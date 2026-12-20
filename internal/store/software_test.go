@@ -7,6 +7,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/software"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func TestSoftwareSelectionKeyChangesOnlyOnMeaningfulFilterChanges(t *testing.T) {
@@ -164,7 +165,7 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollback(tx)
+	defer postgres.Rollback(tx)
 	works, overflow, err := searchAIOCandidates(ctx, tx, model.AIOCandidateFilter{
 		Type:      "software",
 		Title:     "vlc media player",

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -17,11 +18,11 @@ func TestAllDebridChecksOverlapAndNeverDeleteExistingMagnets(t *testing.T) {
 	ctx, s, _ := testService(t)
 	hashes := []string{}
 	status := 4
-	magnets := []adMagnet{}
+	magnets := []debrid.ADMagnet{}
 	for i, character := range []string{"a", "b", "c", "d"} {
 		hash := strings.Repeat(character, 40)
 		hashes = append(hashes, hash)
-		magnets = append(magnets, adMagnet{ID: int64(i + 1), Hash: hash, Status: &status})
+		magnets = append(magnets, debrid.ADMagnet{ID: int64(i + 1), Hash: hash, Status: &status})
 	}
 	inventory, _ := json.Marshal(map[string]any{"status": "success", "data": map[string]any{"magnets": magnets}})
 	var active, peak atomic.Int32

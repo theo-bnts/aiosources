@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/connectors"
+	"github.com/theo-bnts/aiosources/internal/diagnostics"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -127,7 +128,7 @@ func (a *collectionAttempt) onRateLimited(ctx context.Context, response connecto
 func (a *collectionAttempt) onTransientFailure(ctx context.Context, response connectors.Response, retryAt time.Time, attempt int, retry bool) error {
 	message, failureCode := fmt.Sprintf("Source returned HTTP %d on attempt %d", response.StatusCode, attempt), "http"
 	if response.ReadFailure != "" {
-		message, failureCode = fmt.Sprintf("Source request could not be read on attempt %d", attempt), response.ReadFailure
+		message, failureCode = fmt.Sprintf("%s on attempt %d", diagnostics.FailureMessage(response.ReadFailure), attempt), response.ReadFailure
 	}
 	if response.UnexpectedHTML {
 		message, failureCode = "Source returned HTML instead of JSON after a rate limit", "parse"
@@ -156,14 +157,23 @@ func (a *collectionAttempt) onTransientFailure(ctx context.Context, response con
 	if err := a.saveResponseBoundary(ctx, page); err != nil {
 		return err
 	}
-	if err := a.m.checkAttempt(ctx, a.run.ID, a.deadline); err != nil {
-		return err
-	}
-	if !retry {
+	// A scheduled full mirror can take thousands of pages. Once its read
+	// retries run out, reuse the existing budget continuation on the next
+	// tick. Manual imports and an explicit zero-retry policy stay manual.
+	retries := a.policy.SourceRetries.Effective().Retries
+	continueSync := !retry && retries > 0 && attempt > retries && !retryAt.IsZero() &&
+		a.run.Trigger == model.TriggerScheduled && a.run.Config.IsRemoteCatalog() && a.run.Pages > 0
+	if !retry && !continueSync {
+		if err := a.m.checkAttempt(ctx, a.run.ID, a.deadline); err != nil {
+			return err
+		}
 		return fmt.Errorf("%w; checkpoint unchanged; resume to retry", response.TransientError(attempt))
 	}
 	if err := a.checkQuotaBoundary(ctx, retryAt); err != nil {
 		return err
+	}
+	if continueSync {
+		return fmt.Errorf("%w. %w", response.TransientError(attempt), errSyncRetries)
 	}
 	return a.m.waitRateLimit(ctx, a.run.ID, retryAt, a.deadline)
 }

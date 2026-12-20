@@ -9,7 +9,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 type optionalStorageIndex struct {
@@ -48,7 +50,7 @@ func (s *Store) storageIndexes(ctx context.Context, pool *pgxpool.Pool) (model.S
 	var result model.StorageIndexSettings
 	var encoded, failures []byte
 	if err := pool.QueryRow(ctx, `SELECT revision,values,errors FROM aiosources.storage_index_settings WHERE singleton`).Scan(&result.Revision, &encoded, &failures); err != nil {
-		return result, databaseError("read optional index settings", err)
+		return result, postgres.Wrap("read optional index settings", err)
 	}
 	if json.Unmarshal(encoded, &result.Values) != nil || !validStorageIndexes(result) {
 		return result, model.ErrInvalid
@@ -68,21 +70,21 @@ func (s *Store) storageIndexes(ctx context.Context, pool *pgxpool.Pool) (model.S
  LEFT JOIN pg_class c ON c.relname=configured.name AND c.relnamespace='aiosources'::regnamespace
  LEFT JOIN pg_index i ON i.indexrelid=c.oid ORDER BY configured.position`, names)
 	if err != nil {
-		return result, databaseError("measure optional indexes", err)
+		return result, postgres.Wrap("measure optional indexes", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var index model.StorageIndexStatus
 		var present, valid bool
 		if err := rows.Scan(&index.Name, &present, &valid, &index.Bytes); err != nil {
-			return result, databaseError("read optional index measurement", err)
+			return result, postgres.Wrap("read optional index measurement", err)
 		}
 		index.Enabled = result.Values[index.Name]
 		index.Error = problems[index.Name]
 		index.Ready = (index.Enabled && valid) || (!index.Enabled && !present)
 		result.Status = append(result.Status, index)
 	}
-	return result, databaseError("measure optional indexes", rows.Err())
+	return result, postgres.Wrap("measure optional indexes", rows.Err())
 }
 
 func (s *Store) UpdateStorageIndexes(ctx context.Context, input model.StorageIndexSettings) error {
@@ -95,7 +97,7 @@ func (s *Store) UpdateStorageIndexes(ctx context.Context, input model.StorageInd
 	}
 	result, err := s.pool.Exec(ctx, `UPDATE aiosources.storage_index_settings SET values=$1,errors='{}'::jsonb,revision=revision+1 WHERE singleton AND revision=$2`, encoded, input.Revision)
 	if err != nil {
-		return databaseError("save optional index settings", err)
+		return postgres.Wrap("save optional index settings", err)
 	}
 	if result.RowsAffected() == 0 {
 		return model.ErrConflict
@@ -141,12 +143,12 @@ func (s *Store) reconcileOneStorageIndex(ctx context.Context, spec optionalStora
 	config.RuntimeParams["application_name"] = "aiosources-storage-indexes"
 	conn, err := pgx.ConnectConfig(ctx, config)
 	if err != nil {
-		return false, databaseError("connect for optional index", err)
+		return false, postgres.Wrap("connect for optional index", err)
 	}
 	defer closeConnection(conn)
 	var admitted bool
 	if err = conn.QueryRow(ctx, `SELECT pg_try_advisory_lock_shared($1,$2)`, migrationLockNamespace, sourceDataLockID).Scan(&admitted); err != nil || !admitted {
-		return false, databaseError("lock optional index maintenance", err)
+		return false, postgres.Wrap("lock optional index maintenance", err)
 	}
 	defer func() {
 		unlock, stop := context.WithTimeout(context.Background(), 5*time.Second)
@@ -154,20 +156,20 @@ func (s *Store) reconcileOneStorageIndex(ctx context.Context, spec optionalStora
 		_, _ = conn.Exec(unlock, `SELECT pg_advisory_unlock_shared($1,$2)`, migrationLockNamespace, sourceDataLockID)
 	}()
 	if _, err = conn.Exec(ctx, `SET lock_timeout='2s'`); err != nil {
-		return false, databaseError("configure optional index lock timeout", err)
+		return false, postgres.Wrap("configure optional index lock timeout", err)
 	}
 	// An interrupted concurrent build may leave an invalid index. Dropping
 	// it first makes the next build recoverable rather than silently skipped.
 	name := pgx.Identifier{"aiosources", spec.name}.Sanitize()
 	if _, err = conn.Exec(ctx, `DROP INDEX CONCURRENTLY IF EXISTS `+name); err != nil {
 		s.storageIndexResult(ctx, spec.name, err)
-		return false, databaseError("remove optional index", err)
+		return false, postgres.Wrap("remove optional index", err)
 	}
 	if enabled {
 		_, err = conn.Exec(ctx, `CREATE INDEX CONCURRENTLY `+pgx.Identifier{spec.name}.Sanitize()+` `+spec.definition)
 		if err != nil {
 			s.storageIndexResult(ctx, spec.name, err)
-			return false, databaseError("build optional index", err)
+			return false, postgres.Wrap("build optional index", err)
 		}
 	}
 	s.storageIndexResult(ctx, spec.name, nil)

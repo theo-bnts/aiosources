@@ -116,7 +116,7 @@ func TestIdentificationAdmissionAndRestartKeepPendingWork(t *testing.T) {
 	if err != nil || before.Matched != 1 || before.MatchingPending != 1 || before.LastMatch == nil {
 		t.Fatalf("notification skipped cadence or lost work: %+v %v", before, err)
 	}
-	restarted, err := New(ctx, s.DB, s.Vault, s.sources)
+	restarted, err := newRunningService(ctx, s.DB, s.Vault, s.sources)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestAutomaticInformationThenMatchingAndRestartCadence(t *testing.T) {
 	}
 	// No custom endpoint is needed: the persisted completion must prevent any
 	// TMDB call when the actual constructor restarts the automatic service.
-	restarted, err := New(ctx, s.DB, s.Vault, s.sources)
+	restarted, err := newRunningService(ctx, s.DB, s.Vault, s.sources)
 	if err != nil {
 		t.Fatal(err)
 	}

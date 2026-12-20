@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 const (
@@ -93,6 +94,7 @@ func buildPostgresEnv(databaseURL string, cfg *pgx.ConnConfig) []string {
 		"sslrootcert":     "PGSSLROOTCERT",
 		"sslcert":         "PGSSLCERT",
 		"sslkey":          "PGSSLKEY",
+		"sslcertmode":     "PGSSLCERTMODE",
 		"sslnegotiation":  "PGSSLNEGOTIATION",
 		"channel_binding": "PGCHANNELBINDING",
 	}
@@ -152,7 +154,7 @@ func commandEnv(dbEnv []string, tempDir string) []string {
 func (s *Store) serverMajorVersion(ctx context.Context) (int, error) {
 	var raw string
 	if err := s.pool.QueryRow(ctx, `SHOW server_version_num`).Scan(&raw); err != nil {
-		return 0, databaseError("read PostgreSQL server version", err)
+		return 0, postgres.Wrap("read PostgreSQL server version", err)
 	}
 	num, err := strconv.Atoi(strings.TrimSpace(raw))
 	if err != nil || num < 10000 {
@@ -466,14 +468,14 @@ func recoverInterruptedDatabaseRestore(ctx context.Context, tx pgx.Tx) error {
 	if err := tx.QueryRow(ctx, `SELECT to_regclass('aiosources_restore_prev.schema_migrations') IS NOT NULL,
  to_regclass('aiosources.schema_migrations') IS NOT NULL,
  to_regclass('aiosources_restore_prev._restore_in_progress') IS NOT NULL`).Scan(&backupMigrations, &currentMigrations, &restoreInProgress); err != nil {
-		return databaseError("inspect interrupted database restore", err)
+		return postgres.Wrap("inspect interrupted database restore", err)
 	}
 	if !backupMigrations || (!restoreInProgress && currentMigrations) {
 		return nil
 	}
 	var owned bool
 	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1,$2)`, migrationLockNamespace, databaseRestoreLockID).Scan(&owned); err != nil {
-		return databaseError("lock interrupted database restore recovery", err)
+		return postgres.Wrap("lock interrupted database restore recovery", err)
 	}
 	if !owned {
 		return model.ErrBusy
@@ -481,7 +483,7 @@ func recoverInterruptedDatabaseRestore(ctx context.Context, tx pgx.Tx) error {
 	if _, err := tx.Exec(ctx, `DROP SCHEMA IF EXISTS aiosources CASCADE;
 DROP TABLE IF EXISTS `+restoreBackupSchema+`._restore_in_progress;
 ALTER SCHEMA `+restoreBackupSchema+` RENAME TO aiosources`); err != nil {
-		return databaseError("recover interrupted database restore", err)
+		return postgres.Wrap("recover interrupted database restore", err)
 	}
 	slog.Warn("Recovered previous AIOSources database schema after an interrupted restore")
 	return nil
@@ -527,13 +529,13 @@ func (s *Store) RestoreDatabase(ctx context.Context, archivePath, tempDir string
 	adminConfig.RuntimeParams["application_name"] = "aiosources-database-restore"
 	adminConn, err := pgx.ConnectConfig(ctx, adminConfig)
 	if err != nil {
-		return databaseError("connect for database restore", err)
+		return postgres.Wrap("connect for database restore", err)
 	}
 	defer closeConnection(adminConn)
 
 	var restoreOwned bool
 	if err := adminConn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1,$2)`, migrationLockNamespace, databaseRestoreLockID).Scan(&restoreOwned); err != nil {
-		return databaseError("acquire database restore lock", err)
+		return postgres.Wrap("acquire database restore lock", err)
 	}
 	if !restoreOwned {
 		return model.ErrBusy
@@ -543,7 +545,7 @@ func (s *Store) RestoreDatabase(ctx context.Context, archivePath, tempDir string
 	var runningRuns, indexing bool
 	if err := adminConn.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.runs WHERE status='running'),
  EXISTS(SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE l.locktype='advisory' AND l.classid=$1 AND l.objid=$2 AND l.granted AND a.datname=current_database() AND a.application_name='aiosources-storage-indexes')`, migrationLockNamespace, sourceDataLockID).Scan(&runningRuns, &indexing); err != nil {
-		return databaseError("check restore preconditions", err)
+		return postgres.Wrap("check restore preconditions", err)
 	}
 	if runningRuns || indexing {
 		return model.ErrBusy
@@ -553,11 +555,11 @@ func (s *Store) RestoreDatabase(ctx context.Context, archivePath, tempDir string
 	// requiring superuser privileges when it already exists.
 	var hasTrgm bool
 	if err := adminConn.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_extension WHERE extname='pg_trgm')`).Scan(&hasTrgm); err != nil {
-		return databaseError("check pg_trgm extension", err)
+		return postgres.Wrap("check pg_trgm extension", err)
 	}
 	if !hasTrgm {
 		if _, err := adminConn.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public`); err != nil {
-			return databaseError("install pg_trgm extension", err)
+			return postgres.Wrap("install pg_trgm extension", err)
 		}
 	}
 
@@ -600,26 +602,26 @@ ALTER SCHEMA `+restoreBackupSchema+` RENAME TO aiosources`); err != nil {
 
 	tx, err := adminConn.Begin(ctx)
 	if err != nil {
-		return databaseError("begin schema swap", err)
+		return postgres.Wrap("begin schema swap", err)
 	}
 	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout='15s'`); err != nil {
-		rollback(tx)
-		return databaseError("configure schema swap timeout", err)
+		postgres.Rollback(tx)
+		return postgres.Wrap("configure schema swap timeout", err)
 	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, migrationLockID); err != nil {
-		rollback(tx)
-		return databaseError("lock schema for restore", err)
+		postgres.Rollback(tx)
+		return postgres.Wrap("lock schema for restore", err)
 	}
 	if _, err := tx.Exec(ctx, `DROP SCHEMA IF EXISTS `+restoreBackupSchema+` CASCADE;
 ALTER SCHEMA aiosources RENAME TO `+restoreBackupSchema+`;
 CREATE TABLE `+restoreBackupSchema+`._restore_in_progress();
 CREATE SCHEMA aiosources;
 COMMENT ON SCHEMA aiosources IS 'AIOSources application data'`); err != nil {
-		rollback(tx)
-		return databaseError("prepare target schema for restore", err)
+		postgres.Rollback(tx)
+		return postgres.Wrap("prepare target schema for restore", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return databaseError("commit schema swap", err)
+		return postgres.Wrap("commit schema swap", err)
 	}
 	swapped = true
 
