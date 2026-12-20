@@ -1,3 +1,5 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
+import { useProviders } from '@/lib/use-shared-queries'
 import {
   ArrowCounterClockwiseIcon,
   EyeIcon,
@@ -26,7 +28,7 @@ import {
 import { OccurrenceLink } from '@/app/navigation/occurrence-navigation'
 import { api, AUTO_REFRESH_INTERVAL, params, queryClient, refreshData } from '@/lib/api'
 import { useMediaQuery } from '@/lib/use-media-query'
-import { useSourceNames } from '@/features/sources/lib/source-names'
+import { useSourceNames } from '@/lib/source-names'
 import { browserLanguage, languageDisplayName } from '@/lib/language-preferences'
 import type {
   CorrespondenceConfidence,
@@ -34,9 +36,9 @@ import type {
   ReleaseCorrespondenceDetail,
   ReleaseCorrespondenceGroup,
 } from '@/features/metadata/lib/types'
-import type { Items, Page, ProviderSummary } from '@/lib/types'
+import type { Page } from '@/lib/types'
 import { useURLPagination } from '@/lib/pagination'
-import { useViewSearchParams } from '@/app/navigation/detail-navigation'
+import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { bytes, number, useDate } from '@/lib/format'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -140,13 +142,10 @@ export function ReleaseCorrespondences() {
   const { limit, offset } = pagination
 
   const isDesktop = useMediaQuery('(min-width: 768px)')
-  const providers = useQuery({
-    queryKey: ['providers'],
-    queryFn: ({ signal }) => api<Items<ProviderSummary>>('/providers', { signal }),
-  })
+  const providers = useProviders()
   const groups = useQuery({
     queryKey: [
-      'release-correspondences',
+      ...QUERY_KEYS.releaseCorrespondences,
       { rule, provider, enrichedOnly, q, language, limit, offset },
     ],
     queryFn: ({ signal }) =>
@@ -471,7 +470,7 @@ function CorrespondenceDetailDialog({
   const language = browserLanguage()
 
   const detail = useQuery({
-    queryKey: ['release-correspondence-detail', groupId, language],
+    queryKey: [...QUERY_KEYS.releaseCorrespondenceDetail, groupId, language],
     queryFn: ({ signal }) =>
       api<ReleaseCorrespondenceDetail>(
         `/aiosource/correspondences/${groupId}?${params({ language })}`,
@@ -483,7 +482,7 @@ function CorrespondenceDetailDialog({
   })
 
   async function applyUpdatedGroup(nextGroupId: number) {
-    await queryClient.invalidateQueries({ queryKey: ['release-correspondences'] })
+    await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.releaseCorrespondences })
     void refreshData()
     if (nextGroupId <= 0) {
       onClose()

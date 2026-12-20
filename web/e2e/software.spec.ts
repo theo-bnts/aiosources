@@ -1,5 +1,5 @@
 import pg from 'pg'
-import { test, expect } from './fixtures'
+import { test, expect, saveSettings } from './fixtures'
 import { openDisclosure } from './disclosures'
 
 test('Software uses independent settings blocks, catalog filters and responsive navigation', async ({
@@ -37,16 +37,14 @@ test('Software uses independent settings blocks, catalog filters and responsive 
   })
   await expect(iconsSwitch).toBeChecked()
   await iconsSwitch.uncheck()
-  await catalog.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(catalog.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(catalog, '/api/aiosource/config')
 
   await openDisclosure(page, 'Automatic updates')
   const updates = page.getByRole('form', { name: 'Software automatic updates', exact: true })
   await updates
     .getByLabel('Software information update interval (minutes)', { exact: true })
     .fill('180')
-  await updates.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(updates.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(updates, '/api/aiosource/config')
 
   await page.reload()
   await openDisclosure(page, 'Catalog filters')
@@ -88,8 +86,7 @@ test('Optional NVD API key uses Secrets and never appears in configuration respo
   )
   await expect(storedNotice).toBeVisible()
   const main = page.getByRole('form', { name: 'Software configuration', exact: true })
-  await main.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(main.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(main, '/api/aiosource/config')
   await expect(storedNotice).toHaveCount(0)
 
   const response = await page.request.get('/api/aiosource/controls')

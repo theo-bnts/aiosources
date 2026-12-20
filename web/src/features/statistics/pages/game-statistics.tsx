@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useQuery } from '@tanstack/react-query'
 import { api, LIVE_REFRESH_INTERVAL, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
 import { chartColors } from '@/lib/charts'
@@ -13,7 +14,7 @@ import { nextUpdateText, CatalogBreakdown } from '@/features/statistics/componen
 export function GameStatisticsPage() {
   const date = useDate()
   const query = useQuery({
-    queryKey: ['aiosource', 'information', 'games'],
+    queryKey: QUERY_KEYS.aiosourceGames,
     gcTime: 0,
     queryFn: ({ signal }) => api<GameInformation>('/aiosource/information/games', { signal }),
     refetchInterval: (current) =>

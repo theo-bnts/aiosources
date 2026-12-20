@@ -1,8 +1,11 @@
 package store
 
 import (
-	"github.com/theo-bnts/aiosources/internal/model"
 	"testing"
+
+	"github.com/theo-bnts/aiosources/internal/store/internal/metadata"
+
+	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 func TestFilteredBookReconciliationKeepsEditionEvidenceAliasesAndItsResumeBoundary(t *testing.T) {
@@ -24,7 +27,7 @@ func TestFilteredBookReconciliationKeepsEditionEvidenceAliasesAndItsResumeBounda
 	}
 	// Compare the batched membership proof with the original predicate on a
 	// small fixture, including aliases, shared editions and missing editions.
-	rows, err := db.pool.Query(ctx, `SELECT b.openlibrary_id,b.excluded,NOT EXISTS(SELECT 1 FROM aiosources.ol_editions e WHERE e.work_keys && aiosources.ol_aliases(b.openlibrary_id)) AS expected FROM (`+bookSnapshotWorkBatchSQL+`) b(openlibrary_id,revision,seen,modified,excluded)`, "")
+	rows, err := db.pool.Query(ctx, `SELECT b.openlibrary_id,b.excluded,NOT EXISTS(SELECT 1 FROM aiosources.ol_editions e WHERE e.work_keys && aiosources.ol_aliases(b.openlibrary_id)) AS expected FROM (`+metadata.BookSnapshotWorkBatchSQL+`) b(openlibrary_id,revision,seen,modified,excluded)`, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useQuery } from '@tanstack/react-query'
 import { api, AUTO_REFRESH_INTERVAL, LIVE_REFRESH_INTERVAL } from '@/lib/api'
 import type { DebridControls } from '@/features/metadata/lib/types'
@@ -6,7 +7,7 @@ import { DebridStatistics } from '@/features/debrid/components/debrid-statistics
 
 export function DebridStatisticsPage() {
   const query = useQuery({
-    queryKey: ['aiosource', 'debrid-controls'],
+    queryKey: QUERY_KEYS.debridControls,
     gcTime: 0,
     queryFn: ({ signal }) => api<DebridControls>('/debrid/controls', { signal }),
     refetchInterval: (current) =>

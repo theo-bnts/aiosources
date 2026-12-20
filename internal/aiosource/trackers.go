@@ -32,7 +32,7 @@ func validateAnnounce(value string) error {
 	return nil
 }
 
-func (s *Service) trackerAnnounce(ctx context.Context, t model.AIOTracker) (string, error) {
+func (s *installations) trackerAnnounce(ctx context.Context, t model.AIOTracker) (string, error) {
 	// Keep the selected secret for a later reactivation, but do not resolve or
 	// attach an inactive private-source credential to public torrent requests.
 	if !t.Private || t.AnnounceSecret == "" {

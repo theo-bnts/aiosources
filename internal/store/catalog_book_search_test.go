@@ -7,7 +7,9 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/catalog"
 )
 
 func TestCatalogBookScopePreservesEditionAuthorAndRedirectCandidates(t *testing.T) {
@@ -63,11 +65,11 @@ SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched',
 		}
 		matching := strings.Join(terms, " AND ")
 		project := func(candidates string) string {
-			return catalogBookScope + `SELECT id,max(precision),max(relevance) FROM (` + strings.TrimPrefix(candidates, " UNION ALL ") + `) candidates(id,precision,relevance)
+			return catalog.BookScope + `SELECT id,max(precision),max(relevance) FROM (` + strings.TrimPrefix(candidates, " UNION ALL ") + `) candidates(id,precision,relevance)
  WHERE id IN (SELECT id FROM catalog_book_ids) GROUP BY id ORDER BY id`
 		}
-		want := read(project(bookCatalogCandidates("$1", "$2", matching, anchor)), args)
-		got := read(project(catalogBookCandidates("$1", "$2", matching, anchor)), args)
+		want := read(project(catalog.BookCatalogCandidates("$1", "$2", matching, anchor)), args)
+		got := read(project(catalog.BookCandidates("$1", "$2", matching, anchor)), args)
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("catalog scope changed candidates or ranking for %q: got %v, want %v", query, got, want)
 		}

@@ -16,7 +16,7 @@ type serviceNotice struct {
 	expires time.Time
 }
 
-func (s *Service) updateServiceNotice(service, key string, err error) {
+func (s *debridCache) updateServiceNotice(service, key string, err error) {
 	if s == nil || service == "" || key == "" {
 		return
 	}
@@ -29,7 +29,7 @@ func (s *Service) updateServiceNotice(service, key string, err error) {
 	}
 }
 
-func (s *Service) recordServiceNotice(service, key, code string) {
+func (s *debridCache) recordServiceNotice(service, key, code string) {
 	if s == nil || service == "" || key == "" || (code != "authentication" && code != "subscription") {
 		return
 	}
@@ -62,7 +62,7 @@ func (s *Service) recordServiceNotice(service, key, code string) {
 	}
 }
 
-func (s *Service) clearServiceNotice(service, key string) {
+func (s *debridCache) clearServiceNotice(service, key string) {
 	if s == nil || service == "" || key == "" {
 		return
 	}
@@ -72,7 +72,7 @@ func (s *Service) clearServiceNotice(service, key string) {
 	s.mu.Unlock()
 }
 
-func (s *Service) serviceNotice(service, key string) string {
+func (s *debridCache) serviceNotice(service, key string) string {
 	if s == nil || service == "" || key == "" {
 		return ""
 	}

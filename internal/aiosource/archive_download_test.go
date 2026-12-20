@@ -34,12 +34,12 @@ func TestArchiveFilenameSanitization(t *testing.T) {
 		{"Le Verger Ambré", "Le Verger Ambré.zip"},
 	}
 	for _, tc := range cases {
-		if got := archiveFilename(tc.input); got != tc.want {
-			t.Errorf("archiveFilename(%q) = %q, want %q", tc.input, got, tc.want)
+		if got := ArchiveFilename(tc.input); got != tc.want {
+			t.Errorf("ArchiveFilename(%q) = %q, want %q", tc.input, got, tc.want)
 		}
 	}
 	long := strings.Repeat("é", 180)
-	got := archiveFilename(long)
+	got := ArchiveFilename(long)
 	if !strings.HasSuffix(got, ".zip") || len(got) > 204 || !utf8.ValidString(got) {
 		t.Fatalf("long archive filename invalid: len=%d valid=%t name=%q", len(got), utf8.ValidString(got), got)
 	}

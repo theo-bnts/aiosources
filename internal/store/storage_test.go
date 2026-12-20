@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/catalog"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
@@ -70,7 +71,7 @@ func TestStorageSavingPreservesMatchingAndPlaybackDataWithMuchSmallerRecords(t *
 				t.Fatalf("%s storage changed partial search or combined filters: %+v %v", mode, results, err)
 			}
 		}
-		record, err := scanAIORecord(db.pool.QueryRow(ctx, `SELECT `+aioRecordColumns+` FROM aiosources.torrents t WHERE provider_id=$1`, provider.ID))
+		record, err := catalog.ScanRecord(db.pool.QueryRow(ctx, `SELECT `+catalog.RecordColumns+` FROM aiosources.torrents t WHERE provider_id=$1`, provider.ID))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -354,6 +355,12 @@ func TestSourceResetRollsBackDataAndSharingStateIfTheTransactionFails(t *testing
 	if delta.Mode != "incremental" || len(delta.Items) != 0 {
 		t.Fatalf("failed reset changed sharing boundaries: %+v", delta)
 	}
+}
+
+func waitForBlockedTransaction(t *testing.T, ctx context.Context, db *Store, blocker int32) {
+	t.Helper()
+	waitForStorageLock(t, ctx, db, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+ WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))`, blocker)
 }
 
 func waitForStorageLock(t *testing.T, ctx context.Context, db *Store, query string, args ...any) {

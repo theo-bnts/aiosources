@@ -11,6 +11,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/statistics"
 )
 
 const optionalStorageEstimateTimeout = 5 * time.Second
@@ -34,8 +35,8 @@ func (s *Store) MeasureHealth(ctx context.Context, disk model.HealthDisk) (*mode
 		return nil, postgres.Wrap("measure database storage", err)
 	}
 	rows, err := tx.Query(ctx, `SELECT CASE
-WHEN `+sourceStorageRelations+` OR c.relname='run_catalog_entities' THEN 'sources'
-WHEN c.relname IN (`+catalogInformationRelations+`,`+catalogQueueRelations+`,`+identificationRelations+`,'aio_state') THEN 'metadata'
+WHEN `+statistics.SourceStorageRelations+` OR c.relname='run_catalog_entities' THEN 'sources'
+WHEN c.relname IN (`+statistics.CatalogInformationRelations+`,`+statistics.CatalogQueueRelations+`,`+statistics.IdentificationRelations+`,'aio_state') THEN 'metadata'
 WHEN c.relname IN ('aio_availability','aio_shared_availability','aio_tracker_seeders','aio_resources','aio_preparations','aio_cleanup','aio_incidents') THEN 'debrid'
 WHEN c.relname='stremio_requests' THEN 'stremio'
 WHEN c.relname IN ('catalog_journal','catalog_baselines','catalog_identity','catalog_retention','catalog_tracking','catalog_entity_changes','remote_checkpoints','shares','public_catalog_policy') OR c.relname LIKE 'share_%' THEN 'sharing'
@@ -46,9 +47,9 @@ CASE
  WHEN c.relname IN ('torrents','source_torrent_counts','torrent_episode_keys') THEN 'published'
  WHEN c.relname='staged_torrents' OR c.relname LIKE 'run\_%' ESCAPE '\' THEN 'imports'
  WHEN c.relname IN ('raw_records','pages','events','torrent_history','torrent_history_baselines','torrent_history_metadata') THEN 'source-history'
- WHEN c.relname IN (`+catalogInformationRelations+`) THEN 'information'
- WHEN c.relname IN (`+identificationRelations+`) THEN 'identification'
- WHEN c.relname IN (`+catalogQueueRelations+`) THEN 'information-queue'
+ WHEN c.relname IN (`+statistics.CatalogInformationRelations+`) THEN 'information'
+ WHEN c.relname IN (`+statistics.IdentificationRelations+`) THEN 'identification'
+ WHEN c.relname IN (`+statistics.CatalogQueueRelations+`) THEN 'information-queue'
  WHEN c.relname IN ('aio_availability','aio_shared_availability','aio_tracker_seeders','aio_resources') THEN 'availability'
  WHEN c.relname IN ('aio_cleanup','aio_incidents','aio_preparations') THEN 'debrid-operations'
  WHEN c.relname IN ('catalog_journal','catalog_baselines','catalog_entity_changes') THEN 'shared-snapshots'
@@ -111,21 +112,21 @@ WHERE n.nspname='aiosources' AND c.relkind IN ('r','m') GROUP BY category,purpos
 	// Source estimates are optional. A statistics permission, lock wait, or
 	// timeout must not hide the independently measured database and disk sizes.
 	runOptionalStorageEstimate(ctx, pool, optionalStorageEstimateTimeout, func(estimateCtx context.Context, estimateTx pgx.Tx) (func(), error) {
-		estimates, err := sourceStorageEstimates(estimateCtx, estimateTx)
+		estimates, err := statistics.SourceStorageEstimates(estimateCtx, estimateTx)
 		if err != nil {
 			return nil, err
 		}
 		return func() { report.SourceStorage = estimates }, nil
 	})
 	runOptionalStorageEstimate(ctx, pool, optionalStorageEstimateTimeout, func(estimateCtx context.Context, estimateTx pgx.Tx) (func(), error) {
-		estimates, err := metadataStorageEstimates(estimateCtx, estimateTx)
+		estimates, err := statistics.MetadataStorageEstimates(estimateCtx, estimateTx)
 		if err != nil {
 			return nil, err
 		}
 		return func() { report.MetadataStorage = estimates }, nil
 	})
 	runOptionalStorageEstimate(ctx, pool, optionalStorageEstimateTimeout, func(estimateCtx context.Context, estimateTx pgx.Tx) (func(), error) {
-		imports, total, cancelled, err := importStorageEstimates(estimateCtx, estimateTx)
+		imports, total, cancelled, err := statistics.ImportStorageEstimates(estimateCtx, estimateTx)
 		if err != nil {
 			return nil, err
 		}

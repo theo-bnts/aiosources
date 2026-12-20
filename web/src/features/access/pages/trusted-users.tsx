@@ -1,15 +1,17 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
+import { useTrustedUsers } from '@/lib/use-shared-queries'
 import { FloppyDiskIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 
 import { api, queryClient } from '@/lib/api'
-import type { TrustedUser } from '@/features/access/lib/trusted-users'
+import type { TrustedUser } from '@/lib/types'
 import { trustedPermissionControls } from '@/features/access/lib/trusted-users'
 import {
   useSaveVirusTotal,
   useVirusTotalSettings,
 } from '@/features/administration/lib/virustotal-settings'
-import type { VirusTotalSettings } from '@/features/administration/lib/virustotal-types'
+import type { VirusTotalSettings } from '@/lib/virustotal-types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -24,7 +26,7 @@ import {
 } from '@/components/ui/dialog'
 import { ConfirmAction, Empty, ErrorNotice, Loading, ResultCount } from '@/components/common'
 import { PageActions } from '@/components/page-actions'
-import { AccessPermissions } from '@/features/connections/components/access-permissions'
+import { AccessPermissions } from '@/features/access/components/access-permissions'
 import { CredentialPolicyControls } from '@/features/connections/components/credential-policy-controls'
 import {
   clearPublicCredentials,
@@ -77,13 +79,10 @@ function summarizeUserPermissions(user: TrustedUser, allowAntivirus: boolean): s
 }
 
 export default function TrustedUsersPage() {
-  const query = useQuery({
-    queryKey: ['trusted-users'],
-    queryFn: ({ signal }) => api<{ items: TrustedUser[] }>('/trusted-users', { signal }),
-  })
+  const query = useTrustedUsers()
   const vtQuery = useVirusTotalSettings()
   const [editing, setEditing] = useState<TrustedUser | null>(null)
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['trusted-users'] })
+  const refresh = () => queryClient.invalidateQueries({ queryKey: QUERY_KEYS.trustedUsers })
   const toggle = useMutation({
     mutationFn: ({ user, enabled }: { user: TrustedUser; enabled: boolean }) =>
       api(`/trusted-users/${encodeURIComponent(user.id)}`, {

@@ -19,7 +19,7 @@ func TestPublicConfigurationSharesTheBoundedAdmissionWithoutUsingRequestQuota(t 
 	s := &server{options: Options{Store: fixture.db}, auth: fixture.auth,
 		public: &publicAdmission{inflight: 50}}
 	mux := http.NewServeMux()
-	s.registerPublicInstance(mux)
+	s.registerPublicInstanceRoutes(mux)
 	request := func() *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", "/api/public/config", nil).WithContext(fixture.ctx)
 		w := httptest.NewRecorder()

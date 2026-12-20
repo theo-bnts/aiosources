@@ -3,49 +3,21 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"sync"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/books"
+	"github.com/theo-bnts/aiosources/internal/music"
+	"github.com/theo-bnts/aiosources/internal/software"
+	"github.com/theo-bnts/aiosources/internal/store/internal/metadata"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/settings"
 )
 
-func DefaultAIOConfig() model.AIOConfig {
-	return model.AIOConfig{
-		Revision:                 1,
-		IGDBMinutes:              15,
-		IGDBRequestsPerSecond:    3,
-		IGDBReconcileDays:        7,
-		SoftwareMinutes:          360,
-		SoftwareIncludeNVD:       true,
-		SoftwareExcludePlugins:   true,
-		SoftwareIncludeOS:        false,
-		SoftwareIncludeIcons:     true,
-		SoftwarePlatforms:        []string{"windows", "macos", "linux", "android", "ios"},
-		OpenLibraryMinutes:       15,
-		OpenLibraryRelevantOnly:  true,
-		OpenLibraryLanguages:     []string{},
-		MusicBrainzMinutes:       60,
-		MusicBrainzOfficialOnly:  true,
-		MusicBrainzExcludeSpoken: true,
-		MusicBrainzIncludeCovers: true,
-		MusicBrainzTypes:         []string{"album", "ep", "single"},
-		MusicBrainzLanguages:     []string{},
-		AutoSync:                 true,
-		AutoMatch:                true,
-		AutoSeeders:              true,
-		AutoCache:                true,
-		SyncMinutes:              15,
-		MatchSeconds:             30,
-		TMDBRequestsPerSecond:    35,
-		CacheMinutes:             4320,
-		ResponseSeconds:          20,
-		Trackers:                 map[string]model.AIOTracker{},
-	}
-}
 func (s *Store) AIOConfigCached(ctx context.Context) (model.AIOConfig, error) {
 	value, err := s.aioConfigCache.Get(ctx, time.Second, s.AIOConfig)
 	if err != nil {
@@ -55,45 +27,9 @@ func (s *Store) AIOConfigCached(ctx context.Context) (model.AIOConfig, error) {
 }
 
 func (s *Store) AIOConfig(ctx context.Context) (model.AIOConfig, error) {
-	return readAIOConfig(ctx, s.pool)
+	return settings.ReadAIOConfig(ctx, s.pool)
 }
 
-type rowQuerier interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}
-
-// A query already holding a transaction must read configuration through that
-// transaction instead of waiting for another connection from the same pool.
-func readAIOConfig(ctx context.Context, reader rowQuerier) (model.AIOConfig, error) {
-	c := DefaultAIOConfig()
-	var v string
-	err := reader.QueryRow(ctx, "SELECT value FROM aiosources.settings WHERE key=$1", "aiosource.config.v2").Scan(&v)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return c, nil
-	}
-	if err != nil {
-		return c, postgres.Wrap("read application setting", err)
-	}
-	if err = json.Unmarshal([]byte(v), &c); err != nil {
-		return c, errors.New("invalid AIOSources configuration")
-	}
-	if c.Trackers == nil {
-		c.Trackers = map[string]model.AIOTracker{}
-	}
-	if c.OpenLibraryLanguages == nil {
-		c.OpenLibraryLanguages = []string{}
-	}
-	if len(c.MusicBrainzTypes) == 0 {
-		c.MusicBrainzTypes = []string{"album", "ep", "single"}
-	}
-	if c.MusicBrainzLanguages == nil {
-		c.MusicBrainzLanguages = []string{}
-	}
-	if len(c.SoftwarePlatforms) == 0 {
-		c.SoftwarePlatforms = []string{"windows", "macos", "linux", "android", "ios"}
-	}
-	return c, nil
-}
 func (s *Store) SetAIOConfig(ctx context.Context, c model.AIOConfig) error {
 	return s.SetAIOConfigAndSecrets(ctx, c, nil)
 }
@@ -118,7 +54,7 @@ func (s *Store) SetAIOConfigAndSecrets(ctx context.Context, c model.AIOConfig, e
 	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", postgres.ProviderLockKey("aiosource.config.v2")); err != nil {
 		return postgres.Wrap("lock AIOSources configuration", err)
 	}
-	old, err := readAIOConfig(ctx, tx)
+	old, err := settings.ReadAIOConfig(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -158,18 +94,18 @@ func (s *Store) SetAIOConfigAndSecrets(ctx context.Context, c model.AIOConfig, e
 	if tag.RowsAffected() == 0 {
 		return model.ErrConflict
 	}
-	if BookSelectionKey(old) != BookSelectionKey(c) {
-		if err = prepareBookImport(ctx, tx, c); err != nil {
+	if books.SelectionFromConfig(old).Key() != books.SelectionFromConfig(c).Key() {
+		if err = metadata.PrepareBookImportTx(ctx, tx, c); err != nil {
 			return err
 		}
 	}
-	if MusicSelectionKey(old) != MusicSelectionKey(c) {
-		if err = prepareMusicImport(ctx, tx, c); err != nil {
+	if music.SelectionFromConfig(old).Key() != music.SelectionFromConfig(c).Key() {
+		if err = metadata.PrepareMusicImportTx(ctx, tx, c); err != nil {
 			return err
 		}
 	}
-	if SoftwareSelectionKey(old) != SoftwareSelectionKey(c) {
-		if err = prepareSoftwareImport(ctx, tx, c, !old.SoftwareIncludeNVD && c.SoftwareIncludeNVD); err != nil {
+	if software.SelectionFromConfig(old).Key() != software.SelectionFromConfig(c).Key() {
+		if err = metadata.PrepareSoftwareImportTx(ctx, tx, c, !old.SoftwareIncludeNVD && c.SoftwareIncludeNVD); err != nil {
 			return err
 		}
 	}

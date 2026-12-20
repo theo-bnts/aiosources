@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/theo-bnts/aiosources/internal/store/internal/catalog"
 )
 
 func TestEditionWorkLookupsPreserveAliasPathsAndDeduplicateKeys(t *testing.T) {
@@ -38,7 +40,7 @@ INSERT INTO aiosources.ol_editions(id,work_keys,title,normalized) VALUES
 	projection := `SELECT e.id,w.openlibrary_id FROM aiosources.ol_editions e `
 	order := ` ORDER BY e.id,w.openlibrary_id`
 	want := read(projection + `JOIN aiosources.aio_works w ON w.media_type='book' AND e.work_keys && aiosources.ol_aliases(w.openlibrary_id)` + order)
-	got := read(projection + bookEditionWorks + order)
+	got := read(projection + catalog.BookEditionWorks + order)
 	if len(want) == 0 || !reflect.DeepEqual(want, got) {
 		t.Fatalf("indexed edition lookups changed redirect membership: got %v, want %v", got, want)
 	}
@@ -51,11 +53,11 @@ UPDATE aiosources.aio_works SET years='{}' WHERE media_type='book'`); err != nil
 	oldCover := `(SELECT e.cover FROM aiosources.ol_editions e WHERE w.media_type='book' AND e.work_keys && aiosources.ol_aliases(w.openlibrary_id) AND e.cover>0 ORDER BY e.id LIMIT 1)`
 	oldYears := `CASE WHEN w.media_type='book' AND cardinality(w.years)=0 THEN ARRAY(SELECT min(year) FROM aiosources.ol_editions e WHERE e.work_keys && aiosources.ol_aliases(w.openlibrary_id) AND year>0 HAVING min(year) IS NOT NULL) ELSE w.years END`
 	want = read(`SELECT w.id,` + oldTitle + `,` + oldCover + `,` + oldYears + ` FROM aiosources.aio_works w ORDER BY w.id`)
-	got = read(`SELECT w.id,` + bookEditionTitle("'fr'") + `,` + bookEditionCover + `,` + bookWorkYears + ` FROM aiosources.aio_works w ORDER BY w.id`)
+	got = read(`SELECT w.id,` + catalog.BookEditionTitle("'fr'") + `,` + catalog.BookEditionCover + `,` + catalog.BookWorkYears + ` FROM aiosources.aio_works w ORDER BY w.id`)
 	if !reflect.DeepEqual(want, got) {
 		t.Fatal("edition lookup optimization changed title, cover, date or redirect resolution")
 	}
-	gotLateral := read(`SELECT w.id,be.local_title,be.cover,` + bookEditionWorkYears + ` FROM aiosources.aio_works w` + bookEditionLateral("'fr'") + ` ORDER BY w.id`)
+	gotLateral := read(`SELECT w.id,be.local_title,be.cover,` + catalog.BookEditionWorkYears + ` FROM aiosources.aio_works w` + catalog.BookEditionLateral("'fr'") + ` ORDER BY w.id`)
 	if !reflect.DeepEqual(want, gotLateral) {
 		t.Fatalf("single-LATERAL edition projection diverged: got %v, want %v", gotLateral, want)
 	}

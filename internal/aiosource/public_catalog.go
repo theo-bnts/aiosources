@@ -11,13 +11,9 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
-func (s *Service) PublicSearchAccess(ctx context.Context, visitor *PublicInstallation) (model.PublicAccess, error) {
-	return s.PublicCatalogAccess(ctx, visitor, "search")
-}
-
-func (s *Service) PublicCatalogAccess(ctx context.Context, visitor *PublicInstallation, feature string) (model.PublicAccess, error) {
+func (s *catalogService) PublicCatalogAccess(ctx context.Context, visitor *PublicInstallation, feature string) (model.PublicAccess, error) {
 	if visitor != nil && visitor.Trusted != nil {
-		return s.visitorAccess(ctx, visitor, feature)
+		return s.access.visitorAccess(ctx, visitor, feature)
 	}
 	access, err := s.DB.PublicAccess(ctx)
 	if err != nil {
@@ -31,7 +27,7 @@ func (s *Service) PublicCatalogAccess(ctx context.Context, visitor *PublicInstal
 
 // Only the identified metadata DTO crosses this boundary. Raw observations,
 // source definitions, native identities and credentials never accompany titles.
-func (s *Service) PublicCatalogSearch(ctx context.Context, visitor *PublicInstallation, opts model.ListOptions, filters model.CatalogSearchFilters) (model.List[model.CatalogTitle], error) {
+func (s *catalogService) PublicCatalogSearch(ctx context.Context, visitor *PublicInstallation, opts model.ListOptions, filters model.CatalogSearchFilters) (model.List[model.CatalogTitle], error) {
 	_, err := s.PublicCatalogAccess(ctx, visitor, "search")
 	if err != nil {
 		return model.List[model.CatalogTitle]{}, err
@@ -47,7 +43,7 @@ func (s *Service) PublicCatalogSearch(ctx context.Context, visitor *PublicInstal
 	return result, err
 }
 
-func (s *Service) PublicCatalogTrending(ctx context.Context, visitor *PublicInstallation, opts model.CatalogTrendingOptions) (model.CatalogTrending, error) {
+func (s *catalogService) PublicCatalogTrending(ctx context.Context, visitor *PublicInstallation, opts model.CatalogTrendingOptions) (model.CatalogTrending, error) {
 	_, err := s.PublicCatalogAccess(ctx, visitor, "trending")
 	if err != nil {
 		return model.CatalogTrending{}, err
@@ -55,7 +51,7 @@ func (s *Service) PublicCatalogTrending(ctx context.Context, visitor *PublicInst
 	return s.CatalogTrending(ctx, opts)
 }
 
-func (s *Service) PublicCatalogTitle(ctx context.Context, visitor *PublicInstallation, workID int64, locales ...string) (model.CatalogTitle, error) {
+func (s *catalogService) PublicCatalogTitle(ctx context.Context, visitor *PublicInstallation, workID int64, locales ...string) (model.CatalogTitle, error) {
 	_, err := s.PublicCatalogAccess(ctx, visitor, "browse")
 	if err != nil {
 		return model.CatalogTitle{}, err
@@ -64,7 +60,7 @@ func (s *Service) PublicCatalogTitle(ctx context.Context, visitor *PublicInstall
 	return title, err
 }
 
-func (s *Service) PublicCatalogReleases(ctx context.Context, visitor *PublicInstallation, workID int64, selection model.CatalogSelection, opts model.ListOptions, filters model.CatalogReleaseFilters) (model.List[model.CatalogRelease], error) {
+func (s *catalogService) PublicCatalogReleases(ctx context.Context, visitor *PublicInstallation, workID int64, selection model.CatalogSelection, opts model.ListOptions, filters model.CatalogReleaseFilters) (model.List[model.CatalogRelease], error) {
 	return s.catalogReleases(ctx, workID, selection, opts, visitor, filters)
 }
 
@@ -75,7 +71,7 @@ type publicCatalogSource struct {
 	Fingerprint string `json:"fingerprint"`
 }
 
-func (s *Service) sealPublicCatalogSource(workID int64, row store.CatalogRecord) (string, error) {
+func (s *catalogService) sealPublicCatalogSource(workID int64, row store.CatalogRecord) (string, error) {
 	return s.sealVaultJSON("public-catalog-source-v1", publicCatalogSource{WorkID: workID, Provider: row.Provider, SourceID: row.SourceID, Fingerprint: row.Fingerprint})
 }
 
@@ -95,7 +91,7 @@ type publicCatalogPreparation struct {
 	Expires     int64                  `json:"expires"`
 }
 
-func (s *Service) openPublicCatalogValue(purpose, token string, result any) error {
+func (s *catalogService) openPublicCatalogValue(purpose, token string, result any) error {
 	if len(token) > 16384 || s.openVaultJSON(purpose, token, result) != nil {
 		return model.ErrNotFound
 	}
@@ -105,7 +101,7 @@ func (s *Service) openPublicCatalogValue(purpose, token string, result any) erro
 // PublicCatalogPreparationService returns the debrid service bound to a sealed
 // visitor preparation token so callers can fail closed on routing constraints
 // before contacting a provider.
-func (s *Service) PublicCatalogPreparationService(visitor *PublicInstallation, token string) (string, bool) {
+func (s *catalogService) PublicCatalogPreparationService(visitor *PublicInstallation, token string) (string, bool) {
 	if visitor == nil || token == "" {
 		return "", false
 	}
@@ -119,7 +115,7 @@ func (s *Service) PublicCatalogPreparationService(visitor *PublicInstallation, t
 	return preparation.Service, true
 }
 
-func (s *Service) PublicCatalogDownload(ctx context.Context, visitor *PublicInstallation, workID int64, input model.CatalogDownloadInput) (result model.CatalogDownload, downloadErr error) {
+func (s *catalogService) PublicCatalogDownload(ctx context.Context, visitor *PublicInstallation, workID int64, input model.CatalogDownloadInput) (result model.CatalogDownload, downloadErr error) {
 	feature := "browse"
 	if workID == 0 {
 		feature = "search"

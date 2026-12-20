@@ -13,7 +13,7 @@ func TestMagnetRetainsV1ExactTopicAndEscapesDisplayNames(t *testing.T) {
 	for _, title := range []string{"", "Example Movie 2021", "A+B & 100% ? # = : /", "Été 日本語"} {
 		t.Run(title, func(t *testing.T) {
 			hash := strings.Repeat("A", 40)
-			s := &Service{}
+			s := newService()
 			magnet, sources, err := s.magnet(context.Background(), model.AIORecord{Hash: hash, Title: title}, model.AIOConfig{})
 			if err != nil {
 				t.Fatal(err)

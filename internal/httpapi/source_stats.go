@@ -6,6 +6,11 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
+func (s *server) registerSourceStatisticsRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/files/statistics", s.auth.protect(s.fileStatistics))
+	mux.HandleFunc("GET /api/source-torrent-stats", s.auth.protect(s.sourceTorrentStats))
+}
+
 func (s *server) sourceTorrentStats(w http.ResponseWriter, r *http.Request) {
 	sources, err := s.options.Providers.List()
 	if err != nil {

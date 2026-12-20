@@ -1,5 +1,7 @@
+import { DetailPageHeader } from '@/app/navigation/detail-page-header'
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { ArrowRightIcon, GearSixIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
-import { serviceNames } from '@/features/debrid/lib/providers'
+import { serviceNames } from '@/lib/debrid-providers'
 import { FilterSelect } from '@/components/filter-select'
 import {
   ResultCount,
@@ -8,7 +10,6 @@ import {
   ErrorNotice,
   Loading,
   ListEmpty,
-  PageHeader,
   Pager,
 } from '@/components/common'
 import { useRef, useState } from 'react'
@@ -18,16 +19,17 @@ import { cn } from '@/lib/utils'
 
 import { api, params, AUTO_REFRESH_INTERVAL } from '@/lib/api'
 import { categoricalPalette, chartColors } from '@/lib/charts'
-import { useSourceNames } from '@/features/sources/lib/source-names'
+import { useSourceNames } from '@/lib/source-names'
 import { number, bytes, percentage, useDate } from '@/lib/format'
 import { useURLPagination } from '@/lib/pagination'
-import { useListViewState, useViewSearchParams } from '@/app/navigation/detail-navigation'
+import { useListViewState } from '@/app/navigation/detail-navigation'
+import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { routes, stremioRequestPath } from '@/app/navigation/routes'
 import { filesExplorerPath } from '@/app/navigation/source-navigation'
 import { resetListView } from '@/lib/list-view'
 import type { Page } from '@/lib/types'
 import type { StremioRequest, StremioStatistics } from '@/features/connections/lib/stremio-types'
-import { providerSteps, providerErrors } from '@/features/activity/lib/provider-call'
+import { providerSteps, providerErrors } from '@/lib/provider-call'
 import {
   ChartTooltip,
   InlineBar,
@@ -93,7 +95,7 @@ export function StremioStatisticsPage() {
   const navigate = useNavigate()
   const [activeOutcome, setActiveOutcome] = useState<string | null>(null)
   const query = useQuery({
-    queryKey: ['stremio-statistics'],
+    queryKey: QUERY_KEYS.stremioStatistics,
     gcTime: 0,
     queryFn: ({ signal }) => api<StremioStatistics>('/stremio/statistics', { signal }),
     refetchInterval: AUTO_REFRESH_INTERVAL,
@@ -305,7 +307,7 @@ export function StremioHistoryPage() {
   const pagination = useURLPagination()
   const { limit, offset } = pagination
   const query = useQuery({
-    queryKey: ['stremio-requests', { q, status, origin, kind, limit, offset }],
+    queryKey: [...QUERY_KEYS.stremioRequests, { q, status, origin, kind, limit, offset }],
     queryFn: ({ signal }) =>
       api<Page<StremioRequest>>(
         `/stremio/requests?${params({ q, status, origin, kind, limit, offset })}`,
@@ -504,7 +506,7 @@ export function StremioRequestPage() {
     date = useDate()
   const [activeExclusion, setActiveExclusion] = useState<string | null>(null)
   const query = useQuery({
-    queryKey: ['stremio-request', id],
+    queryKey: QUERY_KEYS.stremioRequest(id),
     queryFn: ({ signal }) =>
       api<StremioRequest>(`/stremio/requests/${encodeURIComponent(id)}`, { signal }),
     refetchInterval: (query) =>
@@ -553,7 +555,7 @@ export function StremioRequestPage() {
       : 0
   return (
     <div className="page">
-      <PageHeader
+      <DetailPageHeader
         title={item ? `Request #${item.id}` : 'Request details'}
         description={
           item

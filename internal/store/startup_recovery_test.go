@@ -9,6 +9,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/runs"
 )
 
 func TestRecoveryDoesNotWaitForLiveCollectionQueue(t *testing.T) {
@@ -24,7 +25,7 @@ func TestRecoveryDoesNotWaitForLiveCollectionQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer postgres.Rollback(queue)
-	if err := lockProviderQueue(ctx, queue, run.ProviderID); err != nil {
+	if err := runs.LockProviderQueue(ctx, queue, run.ProviderID); err != nil {
 		t.Fatal(err)
 	}
 	peer, err := Open(ctx, endpoint)

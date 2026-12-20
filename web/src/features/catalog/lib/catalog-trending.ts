@@ -7,7 +7,7 @@ import {
   catalogPrimaryYear,
   type CatalogCardKind,
   type CatalogCategoryID,
-} from './catalog-cards.ts'
+} from '../../../lib/catalog-cards.ts'
 
 export type TrendingPeriod = 'day' | 'week' | 'month' | 'quarter' | 'year'
 

@@ -1,13 +1,11 @@
+import { useCollectionOverview } from '@/features/sources/lib/use-collection-overview'
+import { useProviders } from '@/lib/use-shared-queries'
 import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { api, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
 import { chartColors } from '@/lib/charts'
 import { useListViewState } from '@/app/navigation/detail-navigation'
 import { routes } from '@/app/navigation/routes'
 import { sourceSettingsPath } from '@/app/navigation/source-navigation'
-import type { Items, ProviderSummary } from '@/lib/types'
-import type { CollectionOverview } from '@/features/sources/lib/collection-types'
 import { ProgressMeter, SegmentedBar, TooltipMetric } from '@/components/charts'
 import { Empty, ErrorNotice, PageHeader } from '@/components/common'
 import { Spinner } from '@/components/ui/spinner'
@@ -30,15 +28,8 @@ export function SourceStatisticsPage() {
   const listState = useListViewState()
   const [activeActivity, setActiveActivity] = useState<string | null>(null)
   const [activeCardStatus, setActiveCardStatus] = useState<string | null>(null)
-  const providers = useQuery({
-    queryKey: ['providers'],
-    queryFn: ({ signal }) => api<Items<ProviderSummary>>('/providers', { signal }),
-  })
-  const overview = useQuery({
-    queryKey: ['collection-settings'],
-    queryFn: ({ signal }) => api<CollectionOverview>('/settings/collections', { signal }),
-    refetchInterval: COLLECTION_REFRESH_INTERVAL,
-  })
+  const providers = useProviders()
+  const overview = useCollectionOverview({ refresh: true })
   const items = useMemo(
     () =>
       (providers.data?.items ?? [])

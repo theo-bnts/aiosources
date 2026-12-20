@@ -18,32 +18,6 @@ func ValidTrackerScope(scope string) bool {
 	return scope == "public" || privateSeederScopeRE.MatchString(scope)
 }
 
-// TrackerSeeders reads cached tracker scrape observations for one scope.
-func (s *Cache) TrackerSeeders(ctx context.Context, scope string, hashes []string, after time.Time) ([]model.TrackerSeeder, error) {
-	if !ValidTrackerScope(scope) || after.IsZero() {
-		return nil, model.ErrInvalid
-	}
-	if len(hashes) == 0 {
-		return []model.TrackerSeeder{}, nil
-	}
-	rows, err := s.pool.Query(ctx, `SELECT scope,hash,seeders,leechers,checked_at
- FROM aiosources.aio_tracker_seeders
- WHERE scope=$1 AND hash=ANY($2) AND checked_at>$3 AND checked_at<=now()`, scope, hashes, after)
-	if err != nil {
-		return nil, postgres.Wrap("read tracker seeders", err)
-	}
-	defer rows.Close()
-	out := make([]model.TrackerSeeder, 0, len(hashes))
-	for rows.Next() {
-		var item model.TrackerSeeder
-		if err := rows.Scan(&item.Scope, &item.Hash, &item.Seeders, &item.Leechers, &item.CheckedAt); err != nil {
-			return nil, postgres.Wrap("read tracker seeders", err)
-		}
-		out = append(out, item)
-	}
-	return out, postgres.Wrap("read tracker seeders", rows.Err())
-}
-
 // TrackerSeedersByScope reads cached observations for several authorized scopes
 // in a single query. Callers must supply only scopes permitted for the viewer.
 func (s *Cache) TrackerSeedersByScope(ctx context.Context, scopeHashes map[string][]string, after time.Time) (map[string]map[string]model.TrackerSeeder, error) {

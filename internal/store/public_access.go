@@ -39,7 +39,7 @@ func (s *Store) SetPublicAccess(ctx context.Context, value model.PublicAccess) e
 	if catalogPolicyChange {
 		// Match named catalog policy changes: publication and metadata fences precede
 		// the policy row, including when enabling or revoking public catalog access.
-		if err = lockCatalogPolicy(ctx, tx, "lock public catalog publication policy"); err != nil {
+		if err = postgres.LockCatalogPolicy(ctx, tx, "lock public catalog publication policy"); err != nil {
 			return err
 		}
 	}

@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useQuery } from '@tanstack/react-query'
 import { api, LIVE_REFRESH_INTERVAL, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
 import { routes } from '@/app/navigation/routes'
@@ -16,7 +17,7 @@ import {
 export function BookStatisticsPage() {
   const date = useDate()
   const query = useQuery({
-    queryKey: ['aiosource', 'information', 'books'],
+    queryKey: QUERY_KEYS.aiosourceBooks,
     gcTime: 0,
     queryFn: ({ signal }) => api<BookInformation>('/aiosource/information/books', { signal }),
     refetchInterval: (current) =>

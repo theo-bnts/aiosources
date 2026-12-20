@@ -7,7 +7,11 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
-func (s *Service) StartSync(ctx context.Context) error {
+type identifier struct {
+	*serviceRuntime
+}
+
+func (s *videoSync) StartSync(ctx context.Context) error {
 	c, err := s.DB.AIOConfig(ctx)
 	if err != nil {
 		return err
@@ -21,9 +25,9 @@ func (s *Service) StartSync(ctx context.Context) error {
 	return s.startJob(jobVideo, func(ctx context.Context) error { return s.Sync(ctx, c) })
 }
 
-func (s *Service) StartMatch() error { return s.startMatch("manual") }
+func (s *identifier) StartMatch() error { return s.startMatch("manual") }
 
-func (s *Service) startMatch(trigger string) error {
+func (s *identifier) startMatch(trigger string) error {
 	return s.startJob(jobMatching, func(ctx context.Context) error { return s.match(ctx, trigger) })
 }
 
@@ -38,11 +42,11 @@ func (s *Service) Stop(syncJob, matchJob bool) {
 	}
 }
 
-func (s *Service) Match(ctx context.Context) error {
+func (s *identifier) Match(ctx context.Context) error {
 	return s.match(ctx, "manual")
 }
 
-func (s *Service) match(ctx context.Context, trigger string) (matchErr error) {
+func (s *identifier) match(ctx context.Context, trigger string) (matchErr error) {
 	release, locked, err := s.DB.AIOLock(ctx, "matcher")
 	if err != nil {
 		return err

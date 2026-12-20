@@ -1,3 +1,4 @@
+import { parseNDJSONChunk } from '../src/lib/ndjson.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -8,7 +9,6 @@ import {
   findCheckingAvailabilityItems,
   mergeAvailabilityOverrides,
   mergeSeederOverrides,
-  parseNDJSONChunk,
   patchReleasePageAvailability,
   patchReleasePageSeeders,
 } from '../src/features/catalog/lib/catalog-availability.ts'

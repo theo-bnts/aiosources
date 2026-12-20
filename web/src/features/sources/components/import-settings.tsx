@@ -1,7 +1,9 @@
+import { useCollectionOverview } from '@/features/sources/lib/use-collection-overview'
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { ArrowClockwiseIcon, PencilSimpleIcon, FloppyDiskIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { importNumberFields as numberFields } from '@/features/sources/lib/import-settings-definitions'
+import { useMutation } from '@tanstack/react-query'
+import { importNumberFields as numberFields } from '@/features/settings/lib/import-settings-definitions'
 import { Switch } from '@/components/ui/switch'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { api, ApiError, commitRevisionQueryData, isRevisionConflict, queryClient } from '@/lib/api'
@@ -91,12 +93,8 @@ export function ImportSettingsSections({ legacyBookmark }: { legacyBookmark: boo
     if (next) setVisitedScopes((current) => ({ ...current, [scope]: true }))
   }
 
-  const queryKey = ['collection-settings']
-  const overview = useQuery({
-    queryKey,
-    enabled: anyOpen,
-    queryFn: ({ signal }) => api<CollectionOverview>('/settings/collections', { signal }),
-  })
+  const queryKey = QUERY_KEYS.collectionSettings
+  const overview = useCollectionOverview({ enabled: anyOpen })
   const [drafts, setDrafts] = useState<Partial<Record<Scope, Draft>>>({})
   const [feedback, setFeedback] = useState<
     Partial<Record<Scope, { error?: unknown; saved?: boolean }>>

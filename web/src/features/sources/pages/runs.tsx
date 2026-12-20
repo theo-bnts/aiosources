@@ -1,3 +1,6 @@
+import { DetailPageHeader } from '@/app/navigation/detail-page-header'
+import { QUERY_KEYS } from '@/lib/query-keys'
+import { useProviders } from '@/lib/use-shared-queries'
 import { InfoTip } from '@/components/ui/info-tip'
 import {
   ArrowRightIcon,
@@ -38,8 +41,8 @@ import {
   AUTO_REFRESH_INTERVAL,
   COLLECTION_REFRESH_INTERVAL,
 } from '@/lib/api'
-import { useSourceNames } from '@/features/sources/lib/source-names'
-import type { Items, Page, ProviderSummary, Run, RunEvent } from '@/lib/types'
+import { useSourceNames } from '@/lib/source-names'
+import type { Page, Run, RunEvent } from '@/lib/types'
 import { messageText, useDate, runModeLabel, number, percentage, statusLabels } from '@/lib/format'
 import { chartColors } from '@/lib/charts'
 import { ProgressMeter, TooltipMetric } from '@/components/charts'
@@ -48,7 +51,8 @@ import {
   formatMetadataFiltersSummary,
 } from '@/features/metadata/lib/metadata-filters'
 import { useURLPagination } from '@/lib/pagination'
-import { useListViewState, useViewSearchParams } from '@/app/navigation/detail-navigation'
+import { useListViewState } from '@/app/navigation/detail-navigation'
+import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { Button } from '@/components/ui/button'
 import { Disclosure } from '@/components/ui/disclosure'
 import { Badge } from '@/components/ui/badge'
@@ -147,7 +151,7 @@ export function RunsPage({ remote = false }: { remote?: boolean }) {
   const pagination = useURLPagination()
   const { limit, offset } = pagination
   const runs = useQuery({
-    queryKey: ['runs', remote, provider, status, offset, limit],
+    queryKey: [...QUERY_KEYS.runs, remote, provider, status, offset, limit],
     queryFn: ({ signal }) =>
       api<Page<Run>>(
         `/runs?${params({ source_kind: remote ? 'remote' : 'source', provider, status, offset, limit })}`,
@@ -156,10 +160,7 @@ export function RunsPage({ remote = false }: { remote?: boolean }) {
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[1] === remote ? previousData : undefined,
   })
-  const providers = useQuery({
-    queryKey: ['providers'],
-    queryFn: ({ signal }) => api<Items<ProviderSummary>>('/providers', { signal }),
-  })
+  const providers = useProviders()
   const sources = providers.data?.items
     ?.filter((item) => Boolean(item.remote_catalog) === remote)
     .sort(compareListNames)
@@ -377,7 +378,7 @@ function EventsView({ runId }: { runId: string }) {
   const { limit: pageSize, offset, setOffset } = pagination
   const page = offset / pageSize
   const events = useQuery({
-    queryKey: ['events', runId, 'page', offset, pageSize],
+    queryKey: [...QUERY_KEYS.events, runId, 'page', offset, pageSize],
     queryFn: ({ signal }) =>
       api<Page<RunEvent>>(
         `/runs/${encodeURIComponent(runId)}/events?${params({ limit: pageSize, offset })}`,
@@ -526,9 +527,9 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
     onSuccess: async (updated, { runId, sequence }) => {
       if (sequence === actionSequence.current) {
         // Discard pre-action polling responses before publishing the acknowledged state.
-        await queryClient.cancelQueries({ queryKey: ['run', runId], exact: true })
+        await queryClient.cancelQueries({ queryKey: QUERY_KEYS.run(runId), exact: true })
         if (sequence === actionSequence.current) {
-          queryClient.setQueryData(['run', runId], updated)
+          queryClient.setQueryData(QUERY_KEYS.run(runId), updated)
         }
       }
       await refreshData()
@@ -550,7 +551,7 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
     : 'events'
   const listState = useListViewState()
   const runQuery = useQuery({
-    queryKey: ['run', id],
+    queryKey: QUERY_KEYS.run(id),
     queryFn: ({ signal }) => api<Run>(`/runs/${encodeURIComponent(id)}`, { signal }),
     refetchInterval: (query) =>
       query.state.data?.status === 'running' || query.state.data?.status === 'queued'
@@ -571,7 +572,7 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
       ? { ...observedRun, pause_requested: true }
       : observedRun
   const changes = useQuery({
-    queryKey: ['run-changes', id, changesOffset, limit],
+    queryKey: [...QUERY_KEYS.runChanges, id, changesOffset, limit],
     queryFn: ({ signal }) =>
       api<RunChanges>(
         `/runs/${encodeURIComponent(id)}/changes?${params({ limit, offset: changesOffset })}`,
@@ -591,7 +592,7 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
   if (!run)
     return (
       <div className="page">
-        <PageHeader title="Run details" back={{ to: historyPath, label: 'History' }} />
+        <DetailPageHeader title="Run details" back={{ to: historyPath, label: 'History' }} />
         <ErrorNotice error={runQuery.error} retry={() => void runQuery.refetch()} />
       </div>
     )
@@ -605,7 +606,7 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
     )
   return (
     <div className="page">
-      <PageHeader
+      <DetailPageHeader
         title={sourceName(run.provider_id, run.provider_name)}
         description={`Run ${run.id}`}
         back={{ to: historyPath, label: 'History' }}

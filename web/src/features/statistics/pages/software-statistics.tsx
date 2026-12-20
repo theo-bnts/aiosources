@@ -1,6 +1,8 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useQuery } from '@tanstack/react-query'
 import { api, LIVE_REFRESH_INTERVAL, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
-import { chartColors, softwareSourceColors } from '@/lib/charts'
+import { chartColors } from '@/lib/charts'
+import { softwareSourceColors } from '@/lib/chart-categories'
 import { routes } from '@/app/navigation/routes'
 import type { SoftwareInformationStatus } from '@/features/metadata/lib/types'
 import { ProgressMeter, SegmentedBar, TooltipMetric } from '@/components/charts'
@@ -18,7 +20,7 @@ import {
 export function SoftwareStatisticsPage() {
   const date = useDate()
   const query = useQuery({
-    queryKey: ['aiosource', 'information', 'software'],
+    queryKey: QUERY_KEYS.aiosourceSoftware,
     gcTime: 0,
     queryFn: ({ signal }) =>
       api<SoftwareInformationStatus>('/aiosource/information/software', { signal }),

@@ -2,9 +2,17 @@ package httpapi
 
 import (
 	"errors"
-	"github.com/theo-bnts/aiosources/internal/model"
 	"net/http"
+
+	"github.com/theo-bnts/aiosources/internal/model"
 )
+
+func (s *server) registerOperationRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/operations/{id}/download", s.auth.protect(s.operationDownload))
+	mux.HandleFunc("GET /api/operations", s.auth.protect(s.operationHistory))
+	mux.HandleFunc("GET /api/operations/{id}", s.auth.protect(s.operationDetail))
+	mux.HandleFunc("GET /api/operations/{id}/events", s.auth.protect(s.operationEvents))
+}
 
 func (s *server) operationHistory(w http.ResponseWriter, r *http.Request) {
 	opts, ok := listOptions(w, r)

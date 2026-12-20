@@ -2,9 +2,6 @@ package aiosource
 
 import (
 	"context"
-	"net/http"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -68,14 +65,8 @@ func (l *metadataRequestLimiter) cooldown(delay time.Duration) {
 }
 
 func metadataRetryAfter(value string, fallback time.Duration, now time.Time) time.Duration {
-	value = strings.TrimSpace(value)
-	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil && seconds > 0 {
-		if seconds <= int64((1<<63-1)/time.Second) {
-			return time.Duration(seconds) * time.Second
-		}
-	}
-	if date, err := http.ParseTime(value); err == nil && date.After(now) {
-		return date.Sub(now)
+	if delay, ok := outbound.RetryAfter(value, now); ok && delay > 0 {
+		return delay
 	}
 	return fallback
 }

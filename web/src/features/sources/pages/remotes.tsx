@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import {
   ArrowClockwiseIcon,
   CloudArrowDownIcon,
@@ -13,7 +14,7 @@ import { ImportLastRun } from '@/features/sources/components/import-last-run'
 import {
   CatalogDataControls,
   catalogEntitiesSummary,
-} from '@/features/catalog/components/catalog-data-controls'
+} from '@/features/connections/components/catalog-data-controls'
 import { useSettingsEditor } from '@/app/navigation/settings-navigation'
 import { toggleProvider } from '@/features/sources/lib/provider-state'
 import { SecretPicker } from '@/features/administration/components/secret-picker'
@@ -90,7 +91,7 @@ function safeConfigurationError(error: unknown) {
 
 function useRemotes() {
   return useQuery({
-    queryKey: ['remotes'],
+    queryKey: QUERY_KEYS.remotes,
     queryFn: ({ signal }) => api<Items<RemoteCatalog>>('/remotes', { signal }),
     refetchInterval: AUTO_REFRESH_INTERVAL,
   })
@@ -557,7 +558,7 @@ function RemoteDocument({
   onSaved: () => void
 }) {
   const document = useQuery({
-    queryKey: ['remote-document', remote?.id],
+    queryKey: QUERY_KEYS.remoteDocument(remote?.id),
     queryFn: ({ signal }) =>
       api<ProviderDocument>(`/providers/${encodeURIComponent(remote!.id)}`, { signal }),
     enabled: Boolean(remote),

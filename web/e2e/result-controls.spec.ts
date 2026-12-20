@@ -1,5 +1,5 @@
 import { openDisclosure } from './disclosures'
-import { test, expect } from './fixtures'
+import { test, expect, saveSettings } from './fixtures'
 
 test('Stremio saves independent sorting priorities, optional limits and a timeout, keeping the disabled limit', async ({
   page,
@@ -171,14 +171,12 @@ test('source execution saves each group independently, while torrent sorting kee
   await form.getByLabel('Simultaneous imports', { exact: true }).fill('7')
   await page.getByLabel('Automatic retries after HTTP 429', { exact: true }).fill('4')
   await expect(form.getByRole('button', { name: 'Save', exact: true })).toHaveCount(1)
-  await form.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(form, '/api/settings/collections', 200)
   expect(
     (await (await page.request.get('/api/settings/collections')).json()).settings.max_quota_retries,
   ).toBe(3)
   const quota = page.getByRole('form', { name: 'Quota handling', exact: true })
-  await quota.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(quota.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(quota, '/api/settings/collections', 200)
   await page.goto('/torrents')
   await openDisclosure(page, 'Sorting')
   await page.getByLabel('Sort by', { exact: true }).selectOption('size_desc')

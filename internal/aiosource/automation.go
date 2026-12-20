@@ -70,7 +70,7 @@ func MetadataRecoveryRequired(status model.AIOStatus, now time.Time) bool {
 	return status.RecoveryStartedAt != nil || status.ChangesThrough != nil && now.Sub(*status.ChangesThrough) > 14*24*time.Hour
 }
 
-func (s *Service) wakeAutomation() {
+func (s *serviceRuntime) wakeAutomation() {
 	select {
 	case s.automationWake <- struct{}{}:
 	default:
@@ -117,44 +117,25 @@ func (s *Service) runAutomation() time.Duration {
 	if c.AutoMatch && c.MatchSeconds > 0 {
 		poll = min(poll, time.Duration(c.MatchSeconds)*time.Second)
 	}
-	if c.OpenLibraryEnabled && !s.BookState() {
-		if next, e := s.DB.NextOpenLibraryUpdate(s.ctx, c.OpenLibraryMinutes); e == nil {
-			if !next.After(time.Now()) {
-				_ = s.StartBooks("automatic")
-			} else {
-				poll = min(poll, time.Until(next))
-			}
+	admit := func(next *time.Time, err error, start func() error) {
+		if err != nil || next == nil {
+			return
+		}
+		if delay := time.Until(*next); delay > 0 {
+			poll = min(poll, delay)
+		} else {
+			_ = start()
 		}
 	}
-	if c.IGDBEnabled && !s.GameState() {
-		if games, e := s.DB.GameStatus(s.ctx); e == nil {
-			now := time.Now()
-			next := NextGameUpdate(games, c.IGDBMinutes, now)
-			if !next.After(now) {
-				_ = s.StartGames(s.ctx, "automatic")
-			} else {
-				poll = min(poll, time.Until(next))
-			}
-		}
-	}
-	if c.SoftwareEnabled && !s.SoftwareState() {
-		if next, e := s.DB.NextSoftwareUpdate(s.ctx, c.SoftwareMinutes); e == nil {
-			if !next.After(time.Now()) {
-				_ = s.StartSoftware(s.ctx, "automatic")
-			} else {
-				poll = min(poll, time.Until(next))
-			}
-		}
-	}
-	if c.MusicBrainzEnabled && !s.MusicState() {
-		if next, e := s.DB.NextMusicUpdate(s.ctx, c.MusicBrainzMinutes, c.MusicBrainzSecret != ""); e == nil {
-			if !next.After(time.Now()) {
-				_ = s.StartMusic(s.ctx, "automatic")
-			} else {
-				poll = min(poll, time.Until(next))
-			}
-		}
-	}
+	next, err := s.nextBookUpdate(s.ctx, c, s.BookState())
+	admit(next, err, func() error { return s.StartBooks("automatic") })
+	next, err = s.nextGameUpdate(s.ctx, c, s.GameState(), nil)
+	admit(next, err, func() error { return s.StartGames(s.ctx, "automatic") })
+	next, err = s.nextSoftwareUpdate(s.ctx, c, s.SoftwareState())
+	admit(next, err, func() error { return s.StartSoftware(s.ctx, "automatic") })
+	next, err = s.nextMusicUpdate(s.ctx, c, s.MusicState())
+	admit(next, err, func() error { return s.StartMusic(s.ctx, "automatic") })
+
 	syncing, matching, _ := s.State()
 	now := time.Now()
 	p := AutomationPlan(c, status, syncing, matching, now)

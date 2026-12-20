@@ -9,7 +9,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
-func (s *Service) recordPlaybackFailure(service string, err error) {
+func (s *serviceRuntime) recordPlaybackFailure(service string, err error) {
 	if err == nil || errors.Is(err, debrid.ErrPending) || errors.Is(err, debrid.ErrArchiveTooManyFiles) || errors.Is(err, context.Canceled) {
 		return
 	}

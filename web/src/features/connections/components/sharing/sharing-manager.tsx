@@ -5,13 +5,13 @@ import {
   ShareNetworkIcon,
   TrashIcon,
 } from '@phosphor-icons/react'
-import { catalogEntitiesSummary } from '@/features/catalog/components/catalog-data-controls'
+import { catalogEntitiesSummary } from '@/features/connections/components/catalog-data-controls'
 import { useSettingsEditor } from '@/app/navigation/settings-navigation'
 import { Switch } from '@/components/ui/switch'
 import { ResultCount, ConfirmAction, Empty, ErrorNotice, Loading } from '@/components/common'
 import { ListFilters, useListFilters } from '@/components/list-filters'
 import { compareListNames } from '@/lib/list-view'
-import { catalogFieldsSummary, connectionSummary } from '@/features/catalog/lib/catalog-display'
+import { catalogFieldsSummary, connectionSummary } from '@/features/connections/lib/catalog-display'
 import { useNotification } from '@/lib/notifications'
 import { useRef, useState } from 'react'
 import { api, refreshData } from '@/lib/api'

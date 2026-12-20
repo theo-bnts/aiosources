@@ -10,6 +10,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/sharing"
 )
 
 // StremioConnection returns settings only after verifying the independent key.
@@ -22,14 +23,14 @@ func (s *Store) StremioConnection(ctx context.Context, id, key string) (model.Sh
 	}
 	var hash []byte
 	var unexpired bool
-	value, err := scanShare(s.pool.QueryRow(ctx, "SELECT "+shareColumns+`,password_hash,expires_at IS NULL OR expires_at>clock_timestamp() FROM aiosources.shares WHERE id=$1 AND format='stremio'`, id), &hash, &unexpired)
+	value, err := sharing.ScanShare(s.pool.QueryRow(ctx, "SELECT "+sharing.ShareColumns+`,password_hash,expires_at IS NULL OR expires_at>clock_timestamp() FROM aiosources.shares WHERE id=$1 AND format='stremio'`, id), &hash, &unexpired)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return zero, ErrCatalogAuthentication
 	}
 	if err != nil {
 		return zero, postgres.Wrap("verify Stremio access", err)
 	}
-	candidate := sharingPasswordHash(id, key)
+	candidate := sharing.SharingPasswordHash(id, key)
 	if !value.Enabled || !unexpired || subtle.ConstantTimeCompare(hash, candidate[:]) != 1 {
 		return zero, ErrCatalogAuthentication
 	}

@@ -1,3 +1,5 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
+import { useProviders } from '@/lib/use-shared-queries'
 import { MagnifyingGlassIcon, ListChecksIcon, PlugsConnectedIcon } from '@phosphor-icons/react'
 import { Link } from 'react-router-dom'
 import { routes } from '@/app/navigation/routes'
@@ -18,11 +20,11 @@ import { cn } from '@/lib/utils'
 import { OccurrenceLink } from '@/app/navigation/occurrence-navigation'
 import { api, AUTO_REFRESH_INTERVAL, params } from '@/lib/api'
 import { useMediaQuery } from '@/lib/use-media-query'
-import { useSourceNames } from '@/features/sources/lib/source-names'
+import { useSourceNames } from '@/lib/source-names'
 import type { MatchDiagnostic } from '@/features/metadata/lib/types'
-import type { Items, Page, ProviderSummary } from '@/lib/types'
+import type { Page } from '@/lib/types'
 import { useURLPagination } from '@/lib/pagination'
-import { useViewSearchParams } from '@/app/navigation/detail-navigation'
+import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { useDate } from '@/lib/format'
 import { identificationResults } from '@/features/metadata/lib/identification'
 import { Input } from '@/components/ui/input'
@@ -93,12 +95,9 @@ export function MatchingDiagnostics() {
   const pagination = useURLPagination({ limitKey: 'match_limit', offsetKey: 'match_offset' })
   const { limit, offset } = pagination
   const date = useDate()
-  const providers = useQuery({
-    queryKey: ['providers'],
-    queryFn: ({ signal }) => api<Items<ProviderSummary>>('/providers', { signal }),
-  })
+  const providers = useProviders()
   const records = useQuery({
-    queryKey: ['matching-diagnostics', { status, provider, q, limit, offset }],
+    queryKey: [...QUERY_KEYS.matchingDiagnostics, { status, provider, q, limit, offset }],
     queryFn: ({ signal }) =>
       api<Page<MatchDiagnostic>>(
         `/aiosource/matches?${params({ status: status === 'all' ? '' : status, provider, q, limit, offset })}`,

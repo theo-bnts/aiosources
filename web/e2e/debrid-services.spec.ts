@@ -1,6 +1,6 @@
-import { test, expect, selectMultiple } from './fixtures'
+import { test, expect, selectMultiple, saveSettings } from './fixtures'
 import { openDisclosure } from './disclosures'
-import { debridProviders } from '../src/features/debrid/lib/providers'
+import { debridProviders } from '../src/lib/debrid-providers'
 import type { Page, Route } from '@playwright/test'
 
 async function enablePublicConnections(page: Page, origin: string) {
@@ -56,14 +56,12 @@ test('six configured services stay alphabetic in settings, statistics, Stremio, 
   await openDisclosure(page, 'Cache availability')
   await expect(rechecks).toBeChecked()
   await rechecks.uncheck()
-  await availability.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(availability.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(availability, '/api/aiosource/config')
   await page.reload()
   await openDisclosure(page, 'Cache availability')
   await expect(rechecks).not.toBeChecked()
   await rechecks.check()
-  await availability.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(availability.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(availability, '/api/aiosource/config')
   await expect(form.locator('label').filter({ hasText: /API key$/ })).toHaveText(
     debridProviders.map((p) => `${p.name} API key`),
   )

@@ -53,7 +53,7 @@ func (s *server) listRemotes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(ids) == 0 {
-		writeJSON(w, http.StatusOK, map[string]any{"items": items})
+		writeItems(w, items)
 		return
 	}
 	clocks, err := s.options.Jobs.CatalogSynchronizations(r.Context())
@@ -85,5 +85,5 @@ func (s *server) listRemotes(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeItems(w, items)
 }

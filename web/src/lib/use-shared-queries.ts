@@ -1,15 +1,22 @@
 import { useQuery } from '@tanstack/react-query'
-import { api, AUTO_REFRESH_INTERVAL, LIVE_REFRESH_INTERVAL } from '@/lib/api'
+import { api, AUTO_REFRESH_INTERVAL } from '@/lib/api'
 import { QUERY_KEYS } from '@/lib/query-keys'
-import type { Controls } from '@/features/metadata/lib/types'
-import type { NotificationChannel } from '@/lib/notification-types'
-import type { Items, ProviderSummary, SecretInfo } from '@/lib/types'
+import type { NotificationChannel, NotificationChannelSummary } from '@/lib/notification-types'
+import type { Items, ProviderSummary, SecretInfo, TrustedUser } from '@/lib/types'
+
+export function fetchProviders(signal: AbortSignal) {
+  return api<Items<ProviderSummary>>('/providers', { signal })
+}
+
+export function fetchSecrets(signal?: AbortSignal) {
+  return api<Items<SecretInfo>>('/secrets', { signal })
+}
 
 export function useProviders(enabled = true) {
   return useQuery({
     queryKey: QUERY_KEYS.providers,
     enabled,
-    queryFn: ({ signal }) => api<Items<ProviderSummary>>('/providers', { signal }),
+    queryFn: ({ signal }) => fetchProviders(signal),
   })
 }
 
@@ -17,28 +24,30 @@ export function useSecrets(enabled = true) {
   return useQuery({
     queryKey: QUERY_KEYS.secrets,
     enabled,
-    queryFn: ({ signal }) => api<Items<SecretInfo>>('/secrets', { signal }),
+    queryFn: ({ signal }) => fetchSecrets(signal),
   })
 }
 
-export function useAiosourceControls(enabled = true) {
+export function useNotificationChannels<Trusted extends boolean = false>({
+  trusted,
+  enabled = true,
+  refresh = false,
+}: { trusted?: Trusted; enabled?: boolean; refresh?: boolean } = {}) {
   return useQuery({
-    queryKey: QUERY_KEYS.aiosourceControls,
+    queryKey: trusted ? QUERY_KEYS.trustedNotificationChannels : QUERY_KEYS.notificationChannels,
     enabled,
-    queryFn: ({ signal }) => api<Controls>('/aiosource/controls', { signal }),
-    refetchInterval: (current) =>
-      current.state.data?.syncing ||
-      current.state.data?.matching ||
-      current.state.data?.maintenance?.status === 'running'
-        ? LIVE_REFRESH_INTERVAL()
-        : AUTO_REFRESH_INTERVAL(),
+    queryFn: ({ signal }) =>
+      api<Items<Trusted extends true ? NotificationChannelSummary : NotificationChannel>>(
+        trusted ? '/trusted/notifications/channels' : '/notifications/channels',
+        { signal },
+      ),
+    ...(refresh ? { refetchInterval: AUTO_REFRESH_INTERVAL } : {}),
   })
 }
 
-export function useNotificationChannels(enabled = true) {
+export function useTrustedUsers() {
   return useQuery({
-    queryKey: QUERY_KEYS.notificationChannels,
-    enabled,
-    queryFn: ({ signal }) => api<Items<NotificationChannel>>('/notifications/channels', { signal }),
+    queryKey: QUERY_KEYS.trustedUsers,
+    queryFn: ({ signal }) => api<{ items: TrustedUser[] }>('/trusted-users', { signal }),
   })
 }

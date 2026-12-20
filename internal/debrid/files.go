@@ -81,3 +81,30 @@ func SelectArchiveEntries(files []model.AIOFile, r release.Resource, needsUnlock
 	}
 	return entries, total, nil
 }
+
+// Direct-link providers can return a single ready URL or a bundle without
+// a separate unlock step. Each provider validates its inventory first.
+func selectDirectPlayback(files []model.AIOFile, r release.Resource) (Playback, error) {
+	var result Playback
+	if r.AllFiles && IsMultiFileResource(r.Type) {
+		entries, total, err := SelectArchiveEntries(files, r, false)
+		if err != nil {
+			return result, err
+		}
+		if len(entries) > 1 {
+			result.ArchiveEntries, result.ArchiveSize, result.Files = entries, total, files
+			return result, nil
+		}
+		if entries[0].Link == "" {
+			return result, outbound.ErrInvalidResponse
+		}
+		result.URL, result.Files = entries[0].Link, files
+		return result, nil
+	}
+	file, ok := release.SelectFile(files, r)
+	if !ok {
+		return result, FileSelectionError(files, r)
+	}
+	result.URL, result.Files = file.Link, files
+	return result, nil
+}

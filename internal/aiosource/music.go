@@ -15,8 +15,15 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/music"
 	"github.com/theo-bnts/aiosources/internal/outbound"
-	"github.com/theo-bnts/aiosources/internal/store"
 )
+
+type musicSync struct {
+	*serviceRuntime
+	MusicHTTP            *http.Client
+	MusicExportBase      string
+	MusicReplicationBase string
+	musicRate            metadataRequestLimiter
+}
 
 const (
 	musicBrainzExportBase           = "https://data.metabrainz.org/pub/musicbrainz/data/fullexport"
@@ -46,9 +53,9 @@ type musicError struct {
 
 func (e *musicError) Error() string { return e.message }
 
-func (s *Service) MusicState() bool { return s.jobRunning(jobMusic) }
+func (s *musicSync) MusicState() bool { return s.jobRunning(jobMusic) }
 
-func (s *Service) StartMusic(ctx context.Context, trigger string) error {
+func (s *musicSync) StartMusic(ctx context.Context, trigger string) error {
 	if trigger != "manual" && trigger != "automatic" {
 		return model.ErrInvalid
 	}
@@ -64,9 +71,9 @@ func (s *Service) StartMusic(ctx context.Context, trigger string) error {
 	return s.startJob(jobMusic, func(ctx context.Context) error { return s.SyncMusic(ctx, trigger) })
 }
 
-func (s *Service) StopMusic() { s.stopJob(jobMusic) }
+func (s *musicSync) StopMusic() { s.stopJob(jobMusic) }
 
-func (s *Service) SyncMusic(ctx context.Context, trigger string) (syncErr error) {
+func (s *musicSync) SyncMusic(ctx context.Context, trigger string) (syncErr error) {
 	if trigger != "manual" && trigger != "automatic" {
 		return model.ErrInvalid
 	}
@@ -138,7 +145,7 @@ func (s *Service) SyncMusic(ctx context.Context, trigger string) (syncErr error)
 	}()
 
 	// Case 1: Initial import, changed catalog filters, or pending export recovery.
-	if !state.Complete || state.NeedsExport || (state.Selection != "" && state.Selection != store.MusicSelectionKey(c)) {
+	if !state.Complete || state.NeedsExport || (state.Selection != "" && state.Selection != music.SelectionFromConfig(c).Key()) {
 		return s.syncMusicExport(ctx, h, c, state, state.RecoveryReason)
 	}
 
@@ -168,21 +175,21 @@ func (s *Service) SyncMusic(ctx context.Context, trigger string) (syncErr error)
 	return s.importMusicSnapshot(ctx, h, c, latest, "")
 }
 
-func (s *Service) musicExportBaseURL() string {
+func (s *musicSync) musicExportBaseURL() string {
 	if s.MusicExportBase != "" {
 		return strings.TrimRight(s.MusicExportBase, "/")
 	}
 	return musicBrainzExportBase
 }
 
-func (s *Service) musicReplicationBaseURL() string {
+func (s *musicSync) musicReplicationBaseURL() string {
 	if s.MusicReplicationBase != "" {
 		return strings.TrimRight(s.MusicReplicationBase, "/")
 	}
 	return musicBrainzReplicationBase
 }
 
-func (s *Service) fetchLatestMusicSnapshot(ctx context.Context, h *operationHistory) (string, error) {
+func (s *musicSync) fetchLatestMusicSnapshot(ctx context.Context, h *operationHistory) (string, error) {
 	endpoint := s.musicExportBaseURL() + "/LATEST"
 	body, status, retryAfter, err := s.musicGETBytes(ctx, h, "music_snapshot", endpoint, 256)
 	if err != nil {
@@ -201,7 +208,7 @@ func (s *Service) fetchLatestMusicSnapshot(ctx context.Context, h *operationHist
 	return snapshot, nil
 }
 
-func (s *Service) syncMusicExport(ctx context.Context, h *operationHistory, c model.AIOConfig, state model.MusicStatus, recoveryReason string) error {
+func (s *musicSync) syncMusicExport(ctx context.Context, h *operationHistory, c model.AIOConfig, state model.MusicStatus, recoveryReason string) error {
 	h.checkpoint(ctx, "music_snapshot")
 	snapshot, err := s.fetchLatestMusicSnapshot(ctx, h)
 	if err != nil {
@@ -222,12 +229,12 @@ func musicNeedsNewerExport(published, latest string, recoveringContinuity bool) 
 	return published != "" && (latest < published || (recoveringContinuity && latest == published))
 }
 
-func (s *Service) importMusicSnapshot(ctx context.Context, h *operationHistory, c model.AIOConfig, snapshot, recoveryReason string) error {
+func (s *musicSync) importMusicSnapshot(ctx context.Context, h *operationHistory, c model.AIOConfig, snapshot, recoveryReason string) error {
 	var snapshotAt *time.Time
 	if at, ok := music.ExportDate(snapshot); ok {
 		snapshotAt = &at
 	}
-	sel := store.MusicSelection(c)
+	sel := music.SelectionFromConfig(c)
 	gen, err := s.DB.BeginMusicDump(ctx, sel, recoveryReason)
 	if err != nil {
 		return err
@@ -284,7 +291,7 @@ func (s *Service) importMusicSnapshot(ctx context.Context, h *operationHistory, 
 	return nil
 }
 
-func (s *Service) streamMusicArchive(ctx context.Context, h *operationHistory, callName, endpoint string, watched map[string]bool, gen int64) (music.DumpHeader, error) {
+func (s *musicSync) streamMusicArchive(ctx context.Context, h *operationHistory, callName, endpoint string, watched map[string]bool, gen int64) (music.DumpHeader, error) {
 	if err := s.musicRate.wait(ctx); err != nil {
 		return music.DumpHeader{}, err
 	}
@@ -361,12 +368,12 @@ func (s *Service) streamMusicArchive(ctx context.Context, h *operationHistory, c
 	return header, nil
 }
 
-func (s *Service) syncMusicReplication(ctx context.Context, h *operationHistory, c model.AIOConfig, state model.MusicStatus, token string) error {
+func (s *musicSync) syncMusicReplication(ctx context.Context, h *operationHistory, c model.AIOConfig, state model.MusicStatus, token string) error {
 	if err := s.DB.SetMusicPhase(ctx, "replication"); err != nil {
 		return err
 	}
 	h.checkpoint(ctx, "music_replication")
-	sel := store.MusicSelection(c)
+	sel := music.SelectionFromConfig(c)
 	seq := state.ReplicationSequence
 	applied := 0
 
@@ -436,7 +443,7 @@ func (s *Service) syncMusicReplication(ctx context.Context, h *operationHistory,
 	}
 }
 
-func (s *Service) fetchReplicationPacket(ctx context.Context, h *operationHistory, endpoint string, includeCovers bool) (music.ReplicationPacket, int, time.Duration, error) {
+func (s *musicSync) fetchReplicationPacket(ctx context.Context, h *operationHistory, endpoint string, includeCovers bool) (music.ReplicationPacket, int, time.Duration, error) {
 	policy, err := s.DB.RuntimeValues(ctx, "metadata_retries")
 	if err != nil {
 		return music.ReplicationPacket{}, 0, 0, err
@@ -493,7 +500,7 @@ func (s *Service) fetchReplicationPacket(ctx context.Context, h *operationHistor
 	return music.ReplicationPacket{}, http.StatusServiceUnavailable, 5 * time.Minute, nil
 }
 
-func (s *Service) musicGETBytes(ctx context.Context, h *operationHistory, callName, endpoint string, maxBytes int64) ([]byte, int, time.Duration, error) {
+func (s *musicSync) musicGETBytes(ctx context.Context, h *operationHistory, callName, endpoint string, maxBytes int64) ([]byte, int, time.Duration, error) {
 	if err := s.musicRate.wait(ctx); err != nil {
 		return nil, 0, 0, err
 	}

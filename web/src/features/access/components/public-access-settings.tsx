@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { ArrowSquareOutIcon, FloppyDiskIcon, PencilSimpleIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -21,7 +22,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { ErrorNotice, Loading } from '@/components/common'
-import { AccessPermissions } from '@/features/connections/components/access-permissions'
+import { AccessPermissions } from '@/features/access/components/access-permissions'
 import { CredentialPolicyControls } from '@/features/connections/components/credential-policy-controls'
 
 export type PublicAccess = {
@@ -64,9 +65,19 @@ function summarizePublicPermissions(access: PublicAccess, allowAntivirus: boolea
   return names.join(' · ') || 'No features enabled'
 }
 
+async function savePublicAccess(value: PublicAccess) {
+  await api('/public-access', { method: 'PUT', body: JSON.stringify(value) })
+  queryClient.setQueryData(QUERY_KEYS.publicAccess, { ...value, revision: value.revision + 1 })
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.publicAccess }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.publicConfig }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.publicCatalogPolicy }),
+  ])
+}
+
 export function PublicAccessCard() {
   const query = useQuery({
-    queryKey: ['public-access'],
+    queryKey: QUERY_KEYS.publicAccess,
     queryFn: ({ signal }) => api<PublicAccess>('/public-access', { signal }),
     refetchInterval: LIVE_REFRESH_INTERVAL,
   })
@@ -95,25 +106,7 @@ export function PublicAccessCard() {
     setEditing(true)
   }, [needsDialog, query.data, location.key, location.hash])
 
-  const toggle = useMutation({
-    mutationFn: ({ current, enabled }: { current: PublicAccess; enabled: boolean }) =>
-      api('/public-access', {
-        method: 'PUT',
-        body: JSON.stringify({ ...current, enabled }),
-      }),
-    onSuccess: async (_res, { current, enabled }) => {
-      queryClient.setQueryData(['public-access'], {
-        ...current,
-        enabled,
-        revision: current.revision + 1,
-      })
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['public-access'] }),
-        queryClient.invalidateQueries({ queryKey: ['public-config'] }),
-        queryClient.invalidateQueries({ queryKey: ['public-catalog-policy'] }),
-      ])
-    },
-  })
+  const toggle = useMutation({ mutationFn: savePublicAccess })
 
   const current = query.data
   const allowAntivirus = Boolean(vtQuery.data?.settings.allow_public)
@@ -135,7 +128,7 @@ export function PublicAccessCard() {
                   aria-label="Enable public access"
                   checked={current.enabled}
                   disabled={toggle.isPending}
-                  onCheckedChange={(enabled) => toggle.mutate({ current, enabled })}
+                  onCheckedChange={(enabled) => toggle.mutate({ ...current, enabled })}
                 />
               </div>
               <p className="help">{summarizePublicPermissions(current, allowAntivirus)}</p>
@@ -199,8 +192,8 @@ function PublicAccessEditor({
     setError(undefined)
     try {
       const latest = await api<PublicAccess>('/public-access')
-      await queryClient.cancelQueries({ queryKey: ['public-access'] })
-      queryClient.setQueryData(['public-access'], latest)
+      await queryClient.cancelQueries({ queryKey: QUERY_KEYS.publicAccess })
+      queryClient.setQueryData(QUERY_KEYS.publicAccess, latest)
       setValue((prev) => ({
         ...latest,
         enabled: prev.enabled !== base.enabled ? prev.enabled : latest.enabled,
@@ -248,18 +241,7 @@ function PublicAccessEditor({
     setPending(true)
     setError(undefined)
     try {
-      if (coreChanged) {
-        await api('/public-access', {
-          method: 'PUT',
-          body: JSON.stringify(value),
-        })
-        queryClient.setQueryData(['public-access'], { ...value, revision: value.revision + 1 })
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ['public-access'] }),
-          queryClient.invalidateQueries({ queryKey: ['public-config'] }),
-          queryClient.invalidateQueries({ queryKey: ['public-catalog-policy'] }),
-        ])
-      }
+      if (coreChanged) await savePublicAccess(value)
       if (vtChanged && vtQuery.data) {
         await saveVT.mutateAsync({ ...vtQuery.data.settings, allow_public: currentAntivirus })
       }

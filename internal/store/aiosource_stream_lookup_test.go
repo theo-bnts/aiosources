@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/theo-bnts/aiosources/internal/store/internal/catalog"
 )
 
 func TestNativeMALLookupUsesTheSameAssertionsAsTheRecordDecoder(t *testing.T) {
@@ -27,7 +29,7 @@ func TestNativeMALLookupUsesTheSameAssertionsAsTheRecordDecoder(t *testing.T) {
 		`{"mal_id":[null,"21"]}`, `{"mal_id":["00021","21"]}`,
 	} {
 		t.Run(fields, func(t *testing.T) {
-			native, err := scanAIORecord(aioFakeRow{fields})
+			native, err := catalog.ScanRecord(aioFakeRow{fields})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -60,8 +62,8 @@ ANALYZE aiosources.torrents;`); err != nil {
 	}
 	b.Run("previous", func(b *testing.B) {
 		for b.Loop() {
-			rows, err := db.pool.Query(ctx, `SELECT `+aioRecordColumns+`,ARRAY[]::text[],ARRAY[]::text[],''::text FROM aiosources.torrents t WHERE regexp_replace(COALESCE(t.fields->>'mal_id',t.fields#>>'{external_ids,mal}',t.fields#>>'{external_ids,mal_id}',t.fields#>>'{attributes,malid,0}'),'^0+','')=$1 ORDER BY t.provider_id,t.source_id`, "21")
-			out, err := collectAIORecords(rows, err, false)
+			rows, err := db.pool.Query(ctx, `SELECT `+catalog.RecordColumns+`,ARRAY[]::text[],ARRAY[]::text[],''::text FROM aiosources.torrents t WHERE regexp_replace(COALESCE(t.fields->>'mal_id',t.fields#>>'{external_ids,mal}',t.fields#>>'{external_ids,mal_id}',t.fields#>>'{attributes,malid,0}'),'^0+','')=$1 ORDER BY t.provider_id,t.source_id`, "21")
+			out, err := catalog.CollectRecords(rows, err, false)
 			if err != nil || len(out) != 1 {
 				b.Fatal("previous lookup fixture", out, err)
 			}

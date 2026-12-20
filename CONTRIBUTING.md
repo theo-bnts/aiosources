@@ -12,6 +12,8 @@ Report vulnerabilities through the [private security process](SECURITY.md), not 
 
 ## Project layout
 
+The [architecture guide](docs/ARCHITECTURE.md) describes the service lifecycle, storage repositories and frontend dependency rules.
+
 - **Backend** — `cmd/` contains the Go commands. Packages in `internal/` handle application logic, integrations, the HTTP API and storage.
 - **Frontend** — Under `web/src/`, `app/` handles navigation and layout, `features/` groups code by feature, and `components/` and `lib/` contain shared code.
 - **Tests** — Go tests sit alongside the code they cover. Web unit tests live in `web/tests/` and browser tests in `web/e2e/`.
@@ -26,7 +28,7 @@ For browser tests, install Playwright Chromium and run `make build` followed by 
 
 - **Database schema** — Add a numbered SQL file to `internal/store/migrations/`. Leave existing migrations unchanged.
 - **Shared definitions** — If you change Go values used in the [generated TypeScript](web/src/lib/contracts.generated.ts), run `go generate ./tools/gencontracts` and commit the updated file.
-- **Dependencies** — After changing production dependencies or the Go builder, run `make build` followed by `go run ./cmd/gennotices` and review the updated notices.
+- **Dependencies** — After changing production dependencies or the Go builder, run `make generate` and review the updated contracts and notices. This includes `make build` followed by `go run ./cmd/gennotices`.
 
 ## Publishing a stable release
 

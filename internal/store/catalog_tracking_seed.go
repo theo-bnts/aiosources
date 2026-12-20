@@ -5,6 +5,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/theo-bnts/aiosources/internal/store/internal/catalog"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
@@ -47,7 +48,7 @@ func (s *Store) seedCatalogBaselineChunk(ctx context.Context, limit int) (bool, 
 		return false, postgres.Wrap("begin catalog baseline seed", err)
 	}
 	defer postgres.Rollback(tx)
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared($1, $2)`, migrationLockNamespace, catalogPublicationLockID); err != nil {
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared($1, $2)`, postgres.MigrationLockNamespace, postgres.CatalogPublicationLockID); err != nil {
 		return false, postgres.Wrap("lock catalog baseline seed", err)
 	}
 	var enabled, initialized, entityPending bool
@@ -122,7 +123,7 @@ func (s *Store) restartCatalogBaselineSeed(ctx context.Context) error {
 		return postgres.Wrap("begin catalog baseline resize", err)
 	}
 	defer postgres.Rollback(tx)
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, $2)`, migrationLockNamespace, catalogPublicationLockID); err != nil {
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, $2)`, postgres.MigrationLockNamespace, postgres.CatalogPublicationLockID); err != nil {
 		return postgres.Wrap("lock catalog baseline resize", err)
 	}
 	if _, err = tx.Exec(ctx, `DO $$
@@ -159,7 +160,7 @@ func (s *Store) seedCatalogEntityChunk(ctx context.Context, limit int) (bool, er
 	}
 	defer postgres.Rollback(tx)
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared($1, $2), pg_advisory_xact_lock_shared($1, $3), pg_advisory_xact_lock($1, $4)`,
-		migrationLockNamespace, catalogPublicationLockID, catalogPolicyLockID, catalogEntityIndexLockID); err != nil {
+		postgres.MigrationLockNamespace, postgres.CatalogPublicationLockID, postgres.CatalogPolicyLockID, postgres.CatalogEntityIndexLockID); err != nil {
 		return false, postgres.Wrap("lock catalog entity seed", err)
 	}
 	var enabled, pending bool
@@ -212,7 +213,7 @@ FROM aiosources.catalog_tracking WHERE singleton FOR UPDATE`).Scan(&enabled, &pe
    AND EXISTS(
     SELECT 1 FROM aiosources.aio_matches m
     JOIN aiosources.torrents t USING(provider_id, source_id)
-    WHERE m.work_id = w.id AND `+aioPublishedMatch+`
+    WHERE m.work_id = w.id AND `+catalog.PublishedMatch+`
       AND (
        EXISTS(SELECT 1 FROM allowed_public p WHERE cardinality(p.source_ids) = 0 OR t.provider_id = ANY(p.source_ids))
        OR EXISTS(SELECT 1 FROM allowed_shares s WHERE s.scope = 'all' OR t.provider_id = ANY(s.source_ids))

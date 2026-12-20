@@ -14,6 +14,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/sharing"
 )
 
 // CatalogQuotaError is safe to expose: it contains no credential or share data.
@@ -69,7 +70,7 @@ func (s *Store) beginShareRequest(ctx context.Context, shareID, password, format
 	}
 	var hash []byte
 	var enabled, unexpired bool
-	candidate := sharingPasswordHash(shareID, password)
+	candidate := sharing.SharingPasswordHash(shareID, password)
 	// Unauthenticated requests must never queue for a recipient's row lock.
 	// A normal MVCC read can reject them while an active download holds it.
 	err = s.pool.QueryRow(ctx, `SELECT password_hash,enabled,expires_at IS NULL OR expires_at>clock_timestamp() FROM aiosources.shares WHERE id=$1 AND format=$2`, shareID, format).Scan(&hash, &enabled, &unexpired)

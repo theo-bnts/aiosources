@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"maps"
@@ -209,7 +210,7 @@ func frontend() (map[string]string, error) {
 	return dirs, nil
 }
 
-func generate() error {
+func generate(check bool) error {
 	var s snapshots
 	if err := readJSON("licenses/upstream.json", &s); err != nil {
 		return err
@@ -275,6 +276,16 @@ func generate() error {
 		out.WriteString(strings.TrimRightFunc(line, unicode.IsSpace))
 		out.WriteByte('\n')
 	}
+	if check {
+		current, err := os.ReadFile(destination)
+		if err != nil {
+			return err
+		}
+		if string(current) != out.String() {
+			return errors.New("third-party notices are out of date. Run make generate")
+		}
+		return nil
+	}
 	if err := os.WriteFile(destination, []byte(out.String()), 0644); err != nil {
 		return err
 	}
@@ -283,7 +294,9 @@ func generate() error {
 }
 
 func main() {
-	if err := generate(); err != nil {
+	check := flag.Bool("check", false, "verify bundled notices without overwriting them")
+	flag.Parse()
+	if err := generate(*check); err != nil {
 		log.Fatal(err)
 	}
 }

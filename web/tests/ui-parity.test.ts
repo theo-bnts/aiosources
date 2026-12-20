@@ -5,7 +5,7 @@ import {
   catalogFieldsSummary,
   catalogShareState,
   connectionSummary,
-} from '../src/features/catalog/lib/catalog-display.ts'
+} from '../src/features/connections/lib/catalog-display.ts'
 import type { CatalogShare } from '../src/features/connections/lib/catalog-types.ts'
 
 test('directory matching and natural name order are shared without modifying their records', () => {

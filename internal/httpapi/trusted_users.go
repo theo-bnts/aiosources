@@ -14,7 +14,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
-func (s *server) registerTrustedUsers(mux *http.ServeMux) {
+func (s *server) registerTrustedUsersRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/trusted/login", s.trustedLogin)
 	mux.HandleFunc("POST /api/trusted/logout", s.auth.protectTrusted("", s.trustedLogout))
 	mux.HandleFunc("GET /api/trusted-users", s.auth.protect(func(w http.ResponseWriter, r *http.Request) {
@@ -23,7 +23,7 @@ func (s *server) registerTrustedUsers(mux *http.ServeMux) {
 			respondError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"items": items})
+		writeItems(w, items)
 	}))
 	save := s.auth.protect(func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
@@ -115,9 +115,9 @@ func (s *server) registerTrustedUsers(mux *http.ServeMux) {
 				s.trustedConnection(w, r)
 			}))
 		}
-		s.registerVisitorCatalog(mux, "/api/trusted", s.trustedCatalogHandler)
-		s.registerTrustedAlerts(mux)
-		s.registerTrustedStremio(mux)
+		s.registerVisitorCatalogRoutes(mux, "/api/trusted", s.trustedCatalogHandler)
+		s.registerTrustedAlertsRoutes(mux)
+		s.registerTrustedStremioRoutes(mux)
 		mux.HandleFunc("/trusted/torznab/api", s.publicTorznabFeed)
 		mux.HandleFunc("/trusted/catalogs/{configuration}", s.publicCatalogFeed)
 	}

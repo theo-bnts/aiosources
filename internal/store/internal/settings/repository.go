@@ -1,4 +1,4 @@
-// Package settings persists network and scanning settings and their read caches.
+// Package settings persists application configuration and caches runtime policies.
 package settings
 
 import (

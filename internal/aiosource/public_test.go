@@ -304,7 +304,7 @@ func TestPublicInstallationIsStatelessScopedAndRevocable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restarted := &Service{DB: s.DB, Vault: otherVault}
+	restarted := &installations{serviceRuntime: &serviceRuntime{DB: s.DB, Vault: otherVault}}
 	if _, err = restarted.OpenPublicInstallation(ctx, "https://public.example", token); err != nil {
 		t.Fatal("restart invalidates durable encryption")
 	}

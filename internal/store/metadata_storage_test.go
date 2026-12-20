@@ -7,6 +7,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/statistics"
 )
 
 func TestMetadataStorageEstimatesBreakDownEveryTypeWithoutScanningRows(t *testing.T) {
@@ -72,7 +73,7 @@ func TestMetadataStorageEstimatesBreakDownEveryTypeWithoutScanningRows(t *testin
 	}
 
 	before := readCounts()
-	estimates, err := metadataStorageEstimates(ctx, tx)
+	estimates, err := statistics.MetadataStorageEstimates(ctx, tx)
 	if err != nil {
 		t.Fatal(err)
 	}

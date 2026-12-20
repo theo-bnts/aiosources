@@ -9,6 +9,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/runs"
 )
 
 // MetadataCandidates walks published native identities, not listing pages or
@@ -110,7 +111,7 @@ ORDER BY record.source_id LIMIT $5`, statusParam), args
 // locks. Copy the stored snapshot, not current defaults, and commit the child
 // and both lifecycle events atomically with the successful parent.
 func queueMetadataAfterDiscovery(ctx context.Context, tx pgx.Tx, parent model.Run) error {
-	if err := lockProviderSecrets(ctx, tx, parent.Config); err != nil {
+	if err := runs.LockProviderSecrets(ctx, tx, parent.Config); err != nil {
 		return err
 	}
 	id, err := postgres.NewID()

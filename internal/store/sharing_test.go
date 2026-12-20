@@ -13,6 +13,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/sharing"
 	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
@@ -80,17 +81,6 @@ func sharingPage(t *testing.T, ctx context.Context, db *Store, grant model.Share
 		t.Fatal(err)
 	}
 	return page
-}
-
-func TestCatalogProjectionPreservesSafeValuesAndRejectsPrivateStructures(t *testing.T) {
-	fields, err := projectCatalogFields([]byte(`{"title":"Unmodified title","size":9007199254740993,"seeders":null,"category":["a",2,false,null],"categories":[{"url":"private"}],"published_at":{"secret":"private"},"info_hash":"exact-hash","download_url":"private","raw_id":24,"magnet":"private"}`), append(CatalogFields(), "download_url", "raw_id", "magnet"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]any{"title": "Unmodified title", "size": json.Number("9007199254740993"), "category": []any{"a", json.Number("2"), false, nil}, "info_hash": "exact-hash"}
-	if !reflect.DeepEqual(fields, want) {
-		t.Fatalf("unsafe or modified projection: %#v", fields)
-	}
 }
 
 func TestCatalogSnapshotRetriesAndMutationDelta(t *testing.T) {
@@ -350,7 +340,7 @@ func TestCatalogV1TokensUpgradeCleanlyToV2(t *testing.T) {
 	if err := db.pool.QueryRow(ctx, `SELECT instance_id,signing_key FROM aiosources.catalog_identity WHERE singleton`).Scan(&instanceID, &signingKey); err != nil {
 		t.Fatal(err)
 	}
-	v1Checkpoint, err := signCatalogToken(signingKey, catalogToken{
+	v1Checkpoint, err := sharing.SignToken(signingKey, sharing.Token{
 		Version:    1,
 		InstanceID: instanceID,
 		ShareID:    grant.Share.ID,
@@ -365,12 +355,12 @@ func TestCatalogV1TokensUpgradeCleanlyToV2(t *testing.T) {
 	if upgraded.Mode != "full" || len(upgraded.Items) != 1 || upgraded.Checkpoint == "" {
 		t.Fatalf("expected v1 checkpoint to trigger authoritative full v2 sync, got %+v", upgraded)
 	}
-	parsed, err := parseCatalogToken(signingKey, upgraded.Checkpoint)
-	if err != nil || parsed.Version != catalogTokenVersion {
-		t.Fatalf("expected v%d checkpoint, got %+v err=%v", catalogTokenVersion, parsed, err)
+	parsed, err := sharing.ParseToken(signingKey, upgraded.Checkpoint)
+	if err != nil || parsed.Version != sharing.TokenVersion {
+		t.Fatalf("expected v%d checkpoint, got %+v err=%v", sharing.TokenVersion, parsed, err)
 	}
 
-	v1Cursor, err := signCatalogToken(signingKey, catalogToken{
+	v1Cursor, err := sharing.SignToken(signingKey, sharing.Token{
 		Version:    1,
 		InstanceID: instanceID,
 		ShareID:    grant.Share.ID,

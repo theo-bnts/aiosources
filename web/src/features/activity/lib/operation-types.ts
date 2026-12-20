@@ -1,4 +1,4 @@
-import type { DebridService } from '@/features/debrid/lib/providers'
+import type { DebridService } from '@/lib/debrid-providers'
 import type { CatalogSelection } from '@/features/catalog/lib/catalog-search-types'
 export type OperationStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted'
 export type OperationKind = 'metadata' | 'matching' | 'cache' | 'cleanup' | 'download'

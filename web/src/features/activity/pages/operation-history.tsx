@@ -1,4 +1,6 @@
-import { debridProviders, serviceNames } from '@/features/debrid/lib/providers'
+import { DetailPageHeader } from '@/app/navigation/detail-page-header'
+import { QUERY_KEYS } from '@/lib/query-keys'
+import { debridProviders, serviceNames } from '@/lib/debrid-providers'
 import { FilterSelect } from '@/components/filter-select'
 import {
   ResultCount,
@@ -6,7 +8,6 @@ import {
   ListEmpty,
   ErrorNotice,
   Loading,
-  PageHeader,
   Pager,
   RunStatusBadge,
 } from '@/components/common'
@@ -16,19 +17,21 @@ import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
 import { ArrowRightIcon, GearSixIcon } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { api, AUTO_REFRESH_INTERVAL, params, LIVE_REFRESH_INTERVAL } from '@/lib/api'
-import { chartColors, identificationColors } from '@/lib/charts'
+import { chartColors } from '@/lib/charts'
+import { identificationColors } from '@/lib/chart-categories'
 import { messageText, number, percentage, statusLabels, useDate } from '@/lib/format'
 import { SegmentedBar, TooltipMetric, type ChartSegment } from '@/components/charts'
 import { useURLPagination } from '@/lib/pagination'
 import { resetListView } from '@/lib/list-view'
-import { useListViewState, useViewSearchParams } from '@/app/navigation/detail-navigation'
+import { useListViewState } from '@/app/navigation/detail-navigation'
+import { useViewSearchParams } from '@/lib/use-view-search-params'
 import type { Page } from '@/lib/types'
 import type {
   OperationRun,
   OperationEvent,
   OperationStatus,
 } from '@/features/activity/lib/operation-types'
-import { providerSteps, providerErrors } from '@/features/activity/lib/provider-call'
+import { providerSteps, providerErrors } from '@/lib/provider-call'
 import { DownloadAction } from '@/features/catalog/components/catalog-download'
 import {
   metadataHistoryPath,
@@ -196,7 +199,7 @@ export function OperationHistoryPage({
   const filtered = Boolean(status || (!metadataSection && (kind || service)))
   const date = useDate()
   const query = useQuery({
-    queryKey: ['operation-history', section, kind, service, status, offset, limit],
+    queryKey: [...QUERY_KEYS.operationHistory, section, kind, service, status, offset, limit],
     queryFn: ({ signal }) =>
       api<Page<OperationRun>>(
         `/operations?${params({ group: section, kind, service, status, offset, limit })}`,
@@ -412,7 +415,7 @@ export function OperationDetailPage({
   const { limit, offset } = pagination
   const date = useDate()
   const run = useQuery({
-    queryKey: ['operation', id],
+    queryKey: QUERY_KEYS.operation(id),
     enabled: Boolean(id),
     queryFn: ({ signal }) =>
       api<OperationRun>(`/operations/${encodeURIComponent(id!)}`, { signal }),
@@ -425,7 +428,7 @@ export function OperationDetailPage({
       : routes.debrid.history
     : currentHistoryPath
   const events = useQuery({
-    queryKey: ['operation-events', id, offset, limit],
+    queryKey: [...QUERY_KEYS.operationEvents(id), offset, limit],
     queryFn: ({ signal }) =>
       api<Page<OperationEvent>>(
         `/operations/${encodeURIComponent(id!)}/events?${params({ offset, limit })}`,
@@ -514,7 +517,7 @@ export function OperationDetailPage({
     )
   return (
     <div className="page">
-      <PageHeader
+      <DetailPageHeader
         title={result ? kinds[result.kind] : 'Operation'}
         back={{ to: backHistoryPath, label: 'History' }}
       />

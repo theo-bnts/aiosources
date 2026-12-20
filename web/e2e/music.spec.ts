@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures'
+import { test, expect, saveSettings } from './fixtures'
 import { openDisclosure } from './disclosures'
 
 test('Music uses independent settings blocks, catalog filters and responsive navigation', async ({
@@ -27,16 +27,14 @@ test('Music uses independent settings blocks, catalog filters and responsive nav
   })
   await expect(coversSwitch).toBeChecked()
   await coversSwitch.uncheck()
-  await catalog.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(catalog.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(catalog, '/api/aiosource/config')
 
   await openDisclosure(page, 'Automatic updates')
   const updates = page.getByRole('form', { name: 'Music automatic updates', exact: true })
   await updates
     .getByLabel('Music information update interval (minutes)', { exact: true })
     .fill('120')
-  await updates.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(updates.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(updates, '/api/aiosource/config')
 
   await page.reload()
   await openDisclosure(page, 'Catalog filters')
@@ -75,8 +73,7 @@ test('Optional MetaBrainz Live Data Feed token uses Secrets and never appears in
   await editor.getByRole('button', { name: 'Store and select', exact: true }).click()
   await expect(editor).toHaveCount(0)
   const main = page.getByRole('form', { name: 'Music configuration', exact: true })
-  await main.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(main.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(main, '/api/aiosource/config')
 
   const response = await page.request.get('/api/aiosource/controls')
   const body = await response.text()

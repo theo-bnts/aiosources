@@ -1,7 +1,8 @@
+import { catalogQueryKey } from '@/lib/query-keys'
 import { useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
 import { params } from '@/lib/api'
-import { catalogAPI, catalogQueryKey, usePublicSearch } from '@/features/access/lib/public-search'
+import { catalogAPI, usePublicSearch } from '@/features/catalog/lib/public-search'
 import {
   catalogSearchCategories,
   DEFAULT_SEARCH_RAIL_LIMIT,

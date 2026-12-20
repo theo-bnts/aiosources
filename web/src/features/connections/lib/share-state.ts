@@ -1,5 +1,6 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useListFilters } from '@/components/list-filters'
-import { catalogShareState } from '@/features/catalog/lib/catalog-display'
+import { catalogShareState } from '@/features/connections/lib/catalog-display'
 import { useQuery } from '@tanstack/react-query'
 import { api, AUTO_REFRESH_INTERVAL } from '@/lib/api'
 import type {
@@ -58,7 +59,7 @@ export function connectionEndpoint(format: ConnectionFormat) {
 export function useShares(format: ConnectionFormat) {
   const endpoint = connectionEndpoint(format)
   return useQuery({
-    queryKey: ['shares', format],
+    queryKey: [...QUERY_KEYS.shares, format],
     queryFn: ({ signal }) => api<CatalogShares>(endpoint, { signal }),
     refetchInterval: AUTO_REFRESH_INTERVAL,
   })

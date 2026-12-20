@@ -8,10 +8,8 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/theo-bnts/aiosources/internal/aiosource"
-	"github.com/theo-bnts/aiosources/internal/connectors"
 	"github.com/theo-bnts/aiosources/internal/health"
 	"github.com/theo-bnts/aiosources/internal/jobs"
 	"github.com/theo-bnts/aiosources/internal/outbound"
@@ -86,52 +84,13 @@ func New(options Options) (http.Handler, error) {
 	s.fileClient.Transport = network.Transport("downloads", s.fileClient.Transport.(*http.Transport))
 	s.virustotal = virustotal.NewManager(options.Store, options.Vault.Resolve, network.Transport("security:virustotal", outbound.HTTPTransport()))
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		defer cancel()
-		if err := options.Store.Ping(ctx); err != nil {
-			writeError(w, http.StatusServiceUnavailable, "Database unavailable")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
-	mux.HandleFunc("GET /api/session", auth.sessionHandler)
-	mux.HandleFunc("POST /api/login", auth.loginHandler)
-	mux.HandleFunc("POST /api/logout", auth.protect(auth.logoutHandler))
-	mux.HandleFunc("GET /api/health", auth.protect(s.health))
-	mux.HandleFunc("GET /api/providers", auth.protect(s.listProviders))
-	mux.HandleFunc("GET /api/files/statistics", auth.protect(s.fileStatistics))
-	mux.HandleFunc("GET /api/source-torrent-stats", auth.protect(s.sourceTorrentStats))
-	mux.HandleFunc("GET /api/schedules", auth.protect(s.listSchedules))
-	mux.HandleFunc("GET /api/provider-schema", auth.protect(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, providers.JSONSchema())
-	}))
-	mux.HandleFunc("GET /api/providers/{id}", auth.protect(s.getProvider))
-	mux.HandleFunc("PUT /api/providers/{id}", auth.protect(s.saveProvider))
-	mux.HandleFunc("DELETE /api/providers/{id}", auth.protect(s.deleteProvider))
-	mux.HandleFunc("POST /api/providers/validate", auth.protect(s.validateProvider))
-	mux.HandleFunc("POST /api/providers/torznab-capabilities", auth.protect(s.inspectTorznabCapabilities))
-	mux.HandleFunc("GET /api/adapters", auth.protect(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"items": connectors.Adapters()})
-	}))
-	mux.HandleFunc("GET /api/secrets", auth.protect(s.listSecrets))
-	mux.HandleFunc("PUT /api/secrets/{name}", auth.protect(s.putSecret))
-	mux.HandleFunc("DELETE /api/secrets/{name}", auth.protect(s.deleteSecret))
-	mux.HandleFunc("GET /api/runs", auth.protect(s.listRuns))
-	mux.HandleFunc("POST /api/runs", auth.protect(s.startRun))
-	mux.HandleFunc("GET /api/runs/{id}", auth.protect(s.getRun))
-	mux.HandleFunc("POST /api/runs/{id}/pause", auth.protect(s.pauseRun))
-	mux.HandleFunc("POST /api/runs/{id}/cancel", auth.protect(s.cancelRun))
-	mux.HandleFunc("POST /api/runs/{id}/resume", auth.protect(s.resumeRun))
-	mux.HandleFunc("POST /api/runs/{id}/discard-preparation", auth.protect(s.discardRunPreparation))
-	mux.HandleFunc("GET /api/runs/{id}/events", auth.protect(s.runEvents))
-	mux.HandleFunc("GET /api/events", auth.protect(s.events))
-	mux.HandleFunc("GET /api/raw", auth.protect(s.listRaw))
-	mux.HandleFunc("GET /api/raw/{id}", auth.protect(s.rawDetail))
-	mux.HandleFunc("GET /api/raw/{id}/download", auth.protect(s.rawDownload))
-	mux.HandleFunc("GET /api/pages/{id}/download", auth.protect(s.pageDownload))
-	mux.HandleFunc("GET /api/torrents", auth.protect(s.torrents))
-	s.registerAIOSource(mux)
+	s.registerSessionRoutes(mux)
+	s.registerProviderRoutes(mux)
+	s.registerSourceStatisticsRoutes(mux)
+	s.registerSecretRoutes(mux)
+	s.registerRunRoutes(mux)
+	s.registerRawRoutes(mux)
+	s.registerAIOSourceRoutes(mux)
 	s.registerActivityRoutes(mux)
 	s.registerSharingRoutes(mux)
 	s.registerRemoteRoutes(mux)
@@ -144,7 +103,7 @@ func New(options Options) (http.Handler, error) {
 	s.registerNetworkRoutes(mux)
 	s.registerVirusTotalRoutes(mux)
 	s.registerNotificationRoutes(mux)
-	s.registerTrustedUsers(mux)
+	s.registerTrustedUsersRoutes(mux)
 	mux.HandleFunc("/api/", auth.protect(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "API route not found")
 	}))

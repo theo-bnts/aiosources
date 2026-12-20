@@ -10,46 +10,13 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
-func TestSoftwareSelectionKeyChangesOnlyOnMeaningfulFilterChanges(t *testing.T) {
-	base := model.AIOConfig{
-		SoftwareIncludeNVD:     true,
-		SoftwareExcludePlugins: true,
-		SoftwareIncludeOS:      false,
-		SoftwareIncludeIcons:   true,
-		SoftwarePlatforms:      []string{"windows", "macos", "linux", "android", "ios"},
-	}
-	reordered := base
-	reordered.SoftwarePlatforms = []string{"iOS", "LINUX", "windows", "Android", "macOS"}
-	if SoftwareSelectionKey(base) != SoftwareSelectionKey(reordered) {
-		t.Fatalf("reordered platforms produced different keys: %q vs %q", SoftwareSelectionKey(base), SoftwareSelectionKey(reordered))
-	}
-
-	noIcons := base
-	noIcons.SoftwareIncludeIcons = false
-	if SoftwareSelectionKey(base) == SoftwareSelectionKey(noIcons) {
-		t.Fatal("toggling icons index kept the same selection key")
-	}
-
-	withOS := base
-	withOS.SoftwareIncludeOS = true
-	if SoftwareSelectionKey(base) == SoftwareSelectionKey(withOS) {
-		t.Fatal("toggling operating systems kept the same selection key")
-	}
-
-	noNVD := base
-	noNVD.SoftwareIncludeNVD = false
-	if SoftwareSelectionKey(base) == SoftwareSelectionKey(noNVD) {
-		t.Fatal("toggling NVD CPE catalog kept the same selection key")
-	}
-}
-
 func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	cfg, err := db.AIOConfig(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sel := SoftwareSelection(cfg)
+	sel := software.SelectionFromConfig(cfg)
 	if _, err = db.pool.Exec(ctx, `UPDATE aiosources.sw_sync_state SET selection='legacy-selection',complete=TRUE WHERE singleton`); err != nil {
 		t.Fatal(err)
 	}

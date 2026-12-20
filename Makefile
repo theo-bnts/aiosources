@@ -5,7 +5,7 @@ GOVULNCHECK_VERSION := v1.11.0
 GITLEAKS_VERSION := v8.30.1
 TRIVY_IMAGE := aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
-.PHONY: build web dev check e2e security compose-check image-check image-security release-check performance-check performance-if-configured
+.PHONY: build web generate dev check e2e security compose-check image-check image-security release-check performance-check performance-if-configured
 
 web:
 	$(NPM) --prefix web ci --no-audit --no-fund
@@ -13,6 +13,15 @@ web:
 
 build: web
 	$(GO) build -tags production -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/aiosources ./cmd/aiosources
+ifeq ($(GITHUB_ACTIONS),true)
+	$(GO) run ./cmd/gennotices -check
+endif
+
+# Notices need the production dependency manifest from the web build.
+generate:
+	$(GO) generate ./tools/gencontracts
+	$(MAKE) build
+	$(GO) run ./cmd/gennotices
 
 dev: web
 	$(GO) run ./cmd/aiosources serve

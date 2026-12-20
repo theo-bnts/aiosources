@@ -33,7 +33,7 @@ func retryIdentificationTransaction(ctx context.Context, transaction func() erro
 	}
 }
 
-func (s *Service) drainMatching(ctx context.Context, history *operationHistory) error {
+func (s *identifier) drainMatching(ctx context.Context, history *operationHistory) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return err

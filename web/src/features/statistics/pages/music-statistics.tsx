@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useQuery } from '@tanstack/react-query'
 import { api, LIVE_REFRESH_INTERVAL, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
 import { chartColors } from '@/lib/charts'
@@ -18,7 +19,7 @@ import {
 export function MusicStatisticsPage() {
   const date = useDate()
   const query = useQuery({
-    queryKey: ['aiosource', 'information', 'music'],
+    queryKey: QUERY_KEYS.aiosourceMusic,
     gcTime: 0,
     queryFn: ({ signal }) =>
       api<MusicInformationStatus>('/aiosource/information/music', { signal }),

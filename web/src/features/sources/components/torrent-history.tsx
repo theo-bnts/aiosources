@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import {
   ArrowRightIcon,
   ClockCounterClockwiseIcon,
@@ -11,7 +12,7 @@ import { Link, useLocation } from 'react-router-dom'
 
 import { api, params } from '@/lib/api'
 import { chartColors } from '@/lib/charts'
-import { useSourceNames } from '@/features/sources/lib/source-names'
+import { useSourceNames } from '@/lib/source-names'
 import type { CatalogOrigin, Page, Torrent } from '@/lib/types'
 import type {
   OccurrenceHistory,
@@ -27,7 +28,8 @@ import {
 } from '@/features/sources/lib/search-json'
 import { bytes, number, percentage, useDate } from '@/lib/format'
 import { useURLPagination } from '@/lib/pagination'
-import { useListViewState, useViewSearchParams } from '@/app/navigation/detail-navigation'
+import { useListViewState } from '@/app/navigation/detail-navigation'
+import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { rawRecordPath, routes, runDetailPath } from '@/app/navigation/routes'
 import { SegmentedBar, TooltipMetric } from '@/components/charts'
 import { Badge } from '@/components/ui/badge'
@@ -351,7 +353,7 @@ export function OccurrenceDialog({
   const relatedOffset = relatedPage.offset
   const requestedTab = search.get('occurrence_tab')
   const history = useQuery({
-    queryKey: ['torrent-history', id, historyOffset, historyPage.limit],
+    queryKey: [...QUERY_KEYS.torrentHistory, id, historyOffset, historyPage.limit],
     queryFn: ({ signal }) =>
       api<OccurrenceHistory>(
         `/torrents/${encodeURIComponent(id)}/history?${params({ limit: historyPage.limit, offset: historyOffset })}`,
@@ -376,7 +378,7 @@ export function OccurrenceDialog({
         ? 'fields'
         : 'history'
   const related = useQuery({
-    queryKey: ['torrent-related', id, relatedOffset, relatedPage.limit],
+    queryKey: [...QUERY_KEYS.torrentRelated, id, relatedOffset, relatedPage.limit],
     queryFn: ({ signal }) =>
       api<Page<Torrent>>(
         `/torrents/${encodeURIComponent(id)}/related?${params({ limit: relatedPage.limit, offset: relatedOffset })}`,

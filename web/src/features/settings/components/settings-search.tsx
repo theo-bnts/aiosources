@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -25,7 +26,7 @@ import {
   type SettingsEntity,
   type SettingsVisibility,
 } from '@/features/settings/lib/settings-catalog'
-import type { ProviderSummary } from '@/lib/types'
+import { fetchProviders } from '@/lib/use-shared-queries'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -53,7 +54,7 @@ const entityNames: Record<SettingsEntity, [string, string]> = {
 }
 async function loadEntities(entity: SettingsEntity, signal: AbortSignal): Promise<Entity[]> {
   if (['source', 'tracker', 'source-route'].includes(entity)) {
-    const result = await api<{ items: ProviderSummary[] }>('/providers', { signal })
+    const result = await fetchProviders(signal)
     return (result.items ?? []).filter((source) => !source.remote_catalog || entity !== 'source')
   }
   if (entity === 'proxy') {
@@ -171,7 +172,7 @@ export function SettingsSearch({
   )
   const matches = useMemo(() => (open ? searchSettings(index, query) : []), [open, index, query])
   const entities = useQuery({
-    queryKey: ['settings-search-entities', selected?.entity],
+    queryKey: [...QUERY_KEYS.settingsSearchEntities, selected?.entity],
     enabled: open && visibility.admin && Boolean(selected?.entity),
     queryFn: ({ signal }) => loadEntities(selected!.entity!, signal),
     staleTime: 0,

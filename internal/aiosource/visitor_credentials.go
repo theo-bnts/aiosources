@@ -39,7 +39,7 @@ func browserCredentialSummary(visitor *PublicInstallation, instanceServices bool
 	return result
 }
 
-func (s *Service) validateServiceKeys(ctx context.Context, services map[string]string) error {
+func (s *installations) validateServiceKeys(ctx context.Context, services map[string]string) error {
 	for _, provider := range PublicProviders {
 		if key := services[provider.ID]; key != "" {
 			if err := s.Providers.ValidateKey(ctx, provider.ID, key); err != nil {
@@ -50,7 +50,7 @@ func (s *Service) validateServiceKeys(ctx context.Context, services map[string]s
 	return nil
 }
 
-func (s *Service) filterPersonalAnnounces(c model.AIOConfig, announces map[string]string) map[string]string {
+func (s *installations) filterPersonalAnnounces(c model.AIOConfig, announces map[string]string) map[string]string {
 	retained := map[string]string{}
 	if len(announces) == 0 {
 		return retained
@@ -71,7 +71,7 @@ func (s *Service) filterPersonalAnnounces(c model.AIOConfig, announces map[strin
 
 // Resolve authorization separately from credentials: an authenticated user is
 // not implicitly entitled to instance keys, and a public visitor may be.
-func (s *Service) visitorCredentialAccess(ctx context.Context, visitor *PublicInstallation) (model.PublicAccess, error) {
+func (s *installations) visitorCredentialAccess(ctx context.Context, visitor *PublicInstallation) (model.PublicAccess, error) {
 	if visitor == nil {
 		return model.PublicAccess{}, outbound.ErrAuth
 	}
@@ -94,7 +94,7 @@ func (s *Service) visitorCredentialAccess(ctx context.Context, visitor *PublicIn
 
 // Instance values exist only in request memory. Never call this before sealing
 // a visitor configuration, which must contain personal credentials only.
-func (s *Service) resolveVisitorServices(ctx context.Context, visitor *PublicInstallation, policy model.CredentialPolicy) error {
+func (s *installations) resolveVisitorServices(ctx context.Context, visitor *PublicInstallation, policy model.CredentialPolicy) error {
 	if !policy.UseInstanceDebrid {
 		return nil
 	}
@@ -118,7 +118,7 @@ func (s *Service) resolveVisitorServices(ctx context.Context, visitor *PublicIns
 	return nil
 }
 
-func (s *Service) personalCredentials(ctx context.Context, access model.PublicAccess, visitor *PublicInstallation) error {
+func (s *installations) personalCredentials(ctx context.Context, access model.PublicAccess, visitor *PublicInstallation) error {
 	if access.UseInstanceDebrid {
 		clear(visitor.Services)
 	}
@@ -133,7 +133,7 @@ func (s *Service) personalCredentials(ctx context.Context, access model.PublicAc
 
 // Retain only personal announces still permitted by live source definitions.
 // This never resolves an instance secret, even when instance credentials are enabled.
-func (s *Service) retainedPersonalAnnounces(ctx context.Context, access model.PublicAccess, announces map[string]string) (map[string]string, error) {
+func (s *installations) retainedPersonalAnnounces(ctx context.Context, access model.PublicAccess, announces map[string]string) (map[string]string, error) {
 	if access.UseInstanceAnnounces || len(announces) == 0 {
 		return map[string]string{}, nil
 	}
@@ -144,7 +144,7 @@ func (s *Service) retainedPersonalAnnounces(ctx context.Context, access model.Pu
 	return s.filterPersonalAnnounces(config, announces), nil
 }
 
-func (s *Service) PublicInstanceCatalog(ctx context.Context, audience, feature string) (*PublicInstallation, error) {
+func (s *installations) PublicInstanceCatalog(ctx context.Context, audience, feature string) (*PublicInstallation, error) {
 	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return nil, err

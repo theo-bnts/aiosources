@@ -1,5 +1,5 @@
 import { InfoTip } from '@/components/ui/info-tip'
-import { useViewSearchParams } from '@/app/navigation/detail-navigation'
+import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { resetListView } from '@/lib/list-view'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'

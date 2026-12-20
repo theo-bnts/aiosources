@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures'
+import { test, expect, saveSettings } from './fixtures'
 import { openDisclosure } from './disclosures'
 
 async function configuration(page: import('@playwright/test').Page) {
@@ -19,8 +19,7 @@ test('main and optional information settings save independently even while other
   await openDisclosure(page, 'Request limits')
   await requests.getByLabel('TMDB requests per second', { exact: true }).fill('20')
   await page.locator('summary', { hasText: /^Request limits$/ }).click()
-  await main.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(main.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(main, '/api/aiosource/config')
   expect(await configuration(page)).toMatchObject({
     auto_sync: false,
     sync_minutes: original.sync_minutes,
@@ -29,8 +28,7 @@ test('main and optional information settings save independently even while other
   await expect(
     updates.getByLabel('Information update interval (minutes)', { exact: true }),
   ).toHaveValue('45')
-  await updates.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(updates.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(updates, '/api/aiosource/config')
   expect(await configuration(page)).toMatchObject({
     auto_sync: false,
     sync_minutes: 45,
@@ -38,8 +36,7 @@ test('main and optional information settings save independently even while other
   })
   await openDisclosure(page, 'Request limits')
   await expect(requests.getByLabel('TMDB requests per second', { exact: true })).toHaveValue('20')
-  await requests.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(requests.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(requests, '/api/aiosource/config')
   expect(await configuration(page)).toMatchObject({
     auto_sync: false,
     sync_minutes: 45,
@@ -58,8 +55,7 @@ test('book catalog filters and the main automation switch never publish one anot
   await main.getByRole('switch').setChecked(!original.openlibrary_enabled)
   await openDisclosure(page, 'Catalog filters')
   await filters.getByRole('switch', { name: 'Relevant editions only', exact: true }).uncheck()
-  await filters.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(filters.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(filters, '/api/aiosource/config')
   expect(await configuration(page)).toMatchObject({
     openlibrary_enabled: original.openlibrary_enabled,
     openlibrary_relevant_only: false,
@@ -88,15 +84,13 @@ test('import settings retain folded drafts and scope validation and saves to eac
   await expect(quota.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await page.locator('summary', { hasText: /^Quota handling$/ }).click()
   await expect(quota).toBeHidden()
-  await concurrency.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(concurrency.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(concurrency, '/api/settings/collections', 200)
   expect(await read()).toMatchObject({
     workers: 7,
     max_quota_retries: original.max_quota_retries,
     auto_resume_interrupted: true,
   })
-  await recovery.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(recovery.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(recovery, '/api/settings/collections', 200)
   expect(await read()).toMatchObject({
     workers: 7,
     max_quota_retries: original.max_quota_retries,
@@ -107,8 +101,7 @@ test('import settings retain folded drafts and scope validation and saves to eac
     '11',
   )
   await quota.getByLabel('Automatic retries after HTTP 429', { exact: true }).fill('4')
-  await quota.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(quota.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(quota, '/api/settings/collections', 200)
   expect(await read()).toMatchObject({
     workers: 7,
     max_quota_retries: 4,

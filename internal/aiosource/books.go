@@ -17,6 +17,14 @@ import (
 	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
+type bookSync struct {
+	*serviceRuntime
+	BookHTTP      *http.Client
+	BookExportURL string
+	BookAPIURL    string
+	bookRate      metadataRequestLimiter
+}
+
 const openLibraryExport = "https://openlibrary.org/data/ol_dump_latest.txt.gz"
 const openLibraryAgent = "AIOSources/" + buildinfo.Release + " (+https://github.com/theo-bnts/aiosources)"
 
@@ -29,20 +37,20 @@ func trustedBookExport(r *http.Request, via []*http.Request) error {
 	return nil
 }
 
-func (s *Service) BookState() bool { return s.jobRunning(jobBooks) }
+func (s *bookSync) BookState() bool { return s.jobRunning(jobBooks) }
 
-func (s *Service) StartBooks(trigger string) error {
+func (s *bookSync) StartBooks(trigger string) error {
 	if trigger != "manual" && trigger != "automatic" {
 		return model.ErrInvalid
 	}
 	return s.startJob(jobBooks, func(ctx context.Context) error { return s.SyncBooks(ctx, trigger) })
 }
 
-func (s *Service) StopBooks() { s.stopJob(jobBooks) }
+func (s *bookSync) StopBooks() { s.stopJob(jobBooks) }
 
 // Bulk export access is intentionally independent of TMDB credentials and API
 // quotas. Only compact bibliographic data is retained, never full dump JSON.
-func (s *Service) syncBookExport(ctx context.Context, h *operationHistory) error {
+func (s *bookSync) syncBookExport(ctx context.Context, h *operationHistory) error {
 	c, err := s.DB.AIOConfig(ctx)
 	if err != nil {
 		return err
@@ -54,7 +62,7 @@ func (s *Service) syncBookExport(ctx context.Context, h *operationHistory) error
 	if current.DataComplete && !current.Complete {
 		return s.finishBookExport(ctx, h)
 	}
-	selection := books.ImportSelection{RelevantOnly: c.OpenLibraryRelevantOnly, Languages: c.OpenLibraryLanguages}
+	selection := books.SelectionFromConfig(c)
 	if current.ExportPhase <= 1 || current.Complete {
 		selection, err = s.DB.BookImportSelection(ctx, c)
 		if err != nil {
@@ -107,7 +115,7 @@ func bookPartEndpoint(snapshot string, phase int) string {
 	return snapshot
 }
 
-func (s *Service) syncBookExportPart(ctx context.Context, h *operationHistory, selection books.ImportSelection, phase int) error {
+func (s *bookSync) syncBookExportPart(ctx context.Context, h *operationHistory, selection books.ImportSelection, phase int) error {
 	status, err := s.DB.OpenLibraryStatus(ctx)
 	if err != nil {
 		return err
@@ -439,7 +447,7 @@ func (s *Service) syncBookExportPart(ctx context.Context, h *operationHistory, s
 	return s.finishBookExport(ctx, h)
 }
 
-func (s *Service) finishBookExport(ctx context.Context, h *operationHistory) error {
+func (s *bookSync) finishBookExport(ctx context.Context, h *operationHistory) error {
 	state, err := s.DB.OpenLibraryStatus(ctx)
 	if err != nil {
 		return err

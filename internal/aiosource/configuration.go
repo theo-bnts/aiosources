@@ -10,7 +10,6 @@ import (
 	"github.com/theo-bnts/aiosources/internal/music"
 	"github.com/theo-bnts/aiosources/internal/providers"
 	"github.com/theo-bnts/aiosources/internal/software"
-	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 var secretRefRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
@@ -40,7 +39,7 @@ func (s *Service) SaveConfig(ctx context.Context, c model.AIOConfig) error {
 	if err != nil {
 		return err
 	}
-	if store.BookSelectionKey(current) != store.BookSelectionKey(c) {
+	if books.SelectionFromConfig(current).Key() != books.SelectionFromConfig(c).Key() {
 		release, locked, err := s.DB.AIOLock(ctx, "openlibrary")
 		if err != nil {
 			return err
@@ -50,7 +49,7 @@ func (s *Service) SaveConfig(ctx context.Context, c model.AIOConfig) error {
 		}
 		defer release()
 	}
-	if store.SoftwareSelectionKey(current) != store.SoftwareSelectionKey(c) {
+	if software.SelectionFromConfig(current).Key() != software.SelectionFromConfig(c).Key() {
 		release, locked, err := s.DB.AIOLock(ctx, "software")
 		if err != nil {
 			return err
@@ -60,7 +59,7 @@ func (s *Service) SaveConfig(ctx context.Context, c model.AIOConfig) error {
 		}
 		defer release()
 	}
-	if store.MusicSelectionKey(current) != store.MusicSelectionKey(c) {
+	if music.SelectionFromConfig(current).Key() != music.SelectionFromConfig(c).Key() {
 		release, locked, err := s.DB.AIOLock(ctx, "musicbrainz")
 		if err != nil {
 			return err
@@ -131,7 +130,7 @@ func (s *Service) SaveConfig(ctx context.Context, c model.AIOConfig) error {
 	return nil
 }
 
-func (s *Service) key(ctx context.Context, name string) (string, error) {
+func (s *serviceRuntime) key(ctx context.Context, name string) (string, error) {
 	if name == "" {
 		return "", nil
 	}

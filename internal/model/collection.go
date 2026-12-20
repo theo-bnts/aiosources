@@ -3,6 +3,9 @@ package model
 const (
 	DefaultCollectionWorkers = 5
 	MaxCollectionWorkers     = 32
+	MaxQuotaRetries          = 10
+	MaxQuotaWaitSeconds      = 86400
+	MaxNoProgressRequests    = 100000
 	DefaultPreviewPages      = 3
 	DefaultRequestTimeout    = "30s"
 )
@@ -34,10 +37,10 @@ type CollectionPolicy struct {
 }
 
 func (p CollectionPolicy) Valid() bool {
-	return p.MaxQuotaRetries >= 0 && p.MaxQuotaRetries <= 10 &&
+	return p.MaxQuotaRetries >= 0 && p.MaxQuotaRetries <= MaxQuotaRetries &&
 		p.SourceRetries.Valid() &&
-		p.MaxQuotaWaitSeconds >= 0 && p.MaxQuotaWaitSeconds <= 86400 &&
-		p.NoProgressRequests >= 0 && p.NoProgressRequests <= 100000 &&
+		p.MaxQuotaWaitSeconds >= 0 && p.MaxQuotaWaitSeconds <= MaxQuotaWaitSeconds &&
+		p.NoProgressRequests >= 0 && p.NoProgressRequests <= MaxNoProgressRequests &&
 		(p.NoProgressAction == "warn" || p.NoProgressAction == "pause") &&
 		p.MaxDurationSeconds >= 0 && p.MaxDurationSeconds <= 604800
 }

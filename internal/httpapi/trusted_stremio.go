@@ -9,7 +9,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
-func (s *server) registerTrustedStremio(mux *http.ServeMux) {
+func (s *server) registerTrustedStremioRoutes(mux *http.ServeMux) {
 	protect := func(manifest bool, action func(http.ResponseWriter, *http.Request, *aiosource.PublicInstallation)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Access-Control-Allow-Origin", "*")

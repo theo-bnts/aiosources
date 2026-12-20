@@ -2,7 +2,7 @@ import { useState } from 'react'
 import {
   forgetPublicCredential,
   usePublicCredential,
-} from '@/features/access/lib/public-credentials'
+} from '@/features/connections/lib/public-credentials'
 import {
   hasVisitorPersonalAnnounces,
   hasVisitorPersonalDebrid,

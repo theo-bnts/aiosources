@@ -1,4 +1,4 @@
-import { serviceNames } from '@/features/debrid/lib/providers'
+import { serviceNames } from '@/lib/debrid-providers'
 import type { InstallationOptions } from '@/lib/language-preferences'
 import {
   ConnectionFilterFields,

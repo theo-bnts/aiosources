@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { TrashIcon } from '@phosphor-icons/react'
 import { RuntimeSettingsPanel } from '@/features/settings/components/runtime-settings'
 import { SettingsSections } from '@/features/settings/components/settings-sections'
@@ -43,13 +44,13 @@ export function StorageSettingsPanel() {
     if (location.hash === '#maintenance') setMaintenanceOpen(true)
   }, [location.hash])
   const query = useQuery({
-    queryKey: ['storage-settings'],
+    queryKey: QUERY_KEYS.storageSettings,
     queryFn: ({ signal }) => api<StorageOverview>('/settings/storage', { signal }),
     refetchInterval: AUTO_REFRESH_INTERVAL,
   })
   const [draft, setDraft] = useState<StorageSettings | null>(null)
   const save = useRevisionSave<StorageOverview, StorageSettings>({
-    queryKey: ['storage-settings'],
+    queryKey: QUERY_KEYS.storageSettings,
     path: '/settings/storage',
     revisionOf: (value) => value.settings.revision,
     onCommitted: () => setDraft(null),

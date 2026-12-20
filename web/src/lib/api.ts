@@ -1,7 +1,7 @@
 import { downloadBlob } from './browser-download.ts'
 import { refreshInterval } from './browser-preferences.ts'
-import { parseNDJSONChunk } from '../features/catalog/lib/catalog-availability.ts'
-import { ALL_DATA_QUERY_KEYS, liveInvalidationKeys } from './query-keys.ts'
+import { parseNDJSONChunk } from './ndjson.ts'
+import { QUERY_KEYS, ALL_DATA_QUERY_KEYS, liveInvalidationKeys } from './query-keys.ts'
 import { QueryClient } from '@tanstack/react-query'
 
 export class ApiError extends Error {
@@ -77,7 +77,7 @@ export const queryClient = new QueryClient({
 let sessionCheck: Promise<void> | undefined
 function checkSessionExpiry() {
   if (sessionCheck) return sessionCheck
-  const previous = queryClient.getQueryData(['session'])
+  const previous = queryClient.getQueryData(QUERY_KEYS.session)
   const previousCSRF = csrfToken
   sessionCheck = (async () => {
     try {
@@ -93,7 +93,7 @@ function checkSessionExpiry() {
         typeof value === 'object' &&
         'authenticated' in value &&
         value.authenticated === false &&
-        queryClient.getQueryData(['session']) === previous &&
+        queryClient.getQueryData(QUERY_KEYS.session) === previous &&
         csrfToken === previousCSRF
       ) {
         expireSession()
@@ -156,7 +156,7 @@ function buildApiError(
     void checkSessionExpiry()
   }
   if (status === 403 && !path.startsWith('/public/')) {
-    void queryClient.invalidateQueries({ queryKey: ['session'] })
+    void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.session })
   }
   const fallback =
     status === 403
@@ -389,15 +389,15 @@ async function invalidateData(cancelRefetch: boolean, kinds?: Iterable<string>) 
             // An open identification review holds explicit conflict-resolution state
             // keyed by source fingerprint; live background events must not silently
             // replace it before the administrator chooses to load the latest data.
-            if (!cancelRefetch && key === 'identification-review') return false
+            if (!cancelRefetch && key === QUERY_KEYS.identificationReview[0]) return false
             const heavy =
-              key === 'source-torrent-stats' ||
-              key === 'debrid-statistics' ||
-              key === 'catalog-trending' ||
-              (key === 'aiosource' &&
+              key === QUERY_KEYS.sourceTorrentStats[0] ||
+              key === QUERY_KEYS.debridStatistics[0] ||
+              key === QUERY_KEYS.catalogTrending[0] ||
+              (key === QUERY_KEYS.aiosource[0] &&
                 (query.queryKey.length === 1 ||
-                  query.queryKey[1] === 'information' ||
-                  query.queryKey[1] === 'identification'))
+                  query.queryKey[1] === QUERY_KEYS.aiosourceInformation[1] ||
+                  query.queryKey[1] === QUERY_KEYS.aiosourceIdentification[1]))
             // Progress events must not turn a slower statistics read into a five-second scan.
             // Explicit writes still refresh immediately; settings and controls stay live.
             return (

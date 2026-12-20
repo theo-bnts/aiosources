@@ -13,7 +13,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
-func (s *server) registerPublicSharing(mux *http.ServeMux) {
+func (s *server) registerPublicSharingRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/public-catalog", s.auth.protect(func(w http.ResponseWriter, r *http.Request) {
 		policy, err := s.options.Store.PublicCatalogPolicy(r.Context())
 		if err != nil {

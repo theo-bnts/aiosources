@@ -8,6 +8,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/catalog"
+	"github.com/theo-bnts/aiosources/internal/store/internal/metadata"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
@@ -22,7 +24,7 @@ const AIOMaxMatchBatchSize = 100
 const gameCandidatesQuery = `WITH candidate_ids AS (
  SELECT id FROM aiosources.aio_works WHERE igdb_id<>'' AND igdb_id=$1 AND $1<>''
  UNION SELECT work_id FROM aiosources.aio_titles WHERE $1='' AND normalized=$2 AND normalized<>''
-) SELECT ` + aioWorkColumns + ` FROM candidate_ids c CROSS JOIN LATERAL (SELECT * FROM aiosources.aio_works WHERE id=c.id OFFSET 0) w
+) SELECT ` + metadata.WorkColumns + ` FROM candidate_ids c CROSS JOIN LATERAL (SELECT * FROM aiosources.aio_works WHERE id=c.id OFFSET 0) w
 WHERE w.media_type='game' AND NOT w.adult AND ($3::int IS NULL OR $3=ANY(w.years)) ORDER BY w.id LIMIT 101`
 
 func searchAIOCandidates(ctx context.Context, tx pgx.Tx, filter model.AIOCandidateFilter) ([]model.AIOWork, bool, error) {
@@ -34,7 +36,7 @@ func searchAIOCandidates(ctx context.Context, tx pgx.Tx, filter model.AIOCandida
 		defer rows.Close()
 		out := []model.AIOWork{}
 		for rows.Next() {
-			w, e := scanAIOWork(rows)
+			w, e := metadata.ScanWork(rows)
 			if e != nil {
 				return nil, false, e
 			}
@@ -58,7 +60,7 @@ func searchAIOCandidates(ctx context.Context, tx pgx.Tx, filter model.AIOCandida
 	defer rows.Close()
 	out := []model.AIOWork{}
 	for rows.Next() {
-		w, err := scanAIOWork(rows)
+		w, err := metadata.ScanWork(rows)
 		if err != nil {
 			return nil, false, postgres.Wrap("read metadata candidate", err)
 		}
@@ -110,7 +112,7 @@ func (s *Store) MatchAIOBatch(ctx context.Context, picks []model.AIORecord, deci
 	for _, pick := range picks {
 		providers, ids = append(providers, pick.Provider), append(ids, pick.SourceID)
 	}
-	rows, err := tx.Query(ctx, `SELECT `+aioRecordColumns+`,q.version,
+	rows, err := tx.Query(ctx, `SELECT `+catalog.RecordColumns+`,q.version,
  r.active IS TRUE,COALESCE(r.revision,0),COALESCE(r.fingerprint,''),COALESCE(r.media_type,''),COALESCE(r.tmdb_id,''),r.season,r.episode,
  COALESCE(r.override_episode,FALSE),COALESCE(r.updated_at,t.last_seen_at),COALESCE(r.openlibrary_id,''),COALESCE(r.igdb_id,''),COALESCE(r.musicbrainz_id,''),COALESCE(r.software_key,''),
  CASE WHEN r.active THEN r.evidence_fingerprint<>md5(aiosources.aio_review_evidence(t.fields)::text) ELSE FALSE END,
@@ -133,7 +135,7 @@ ORDER BY t.provider_id,t.source_id FOR UPDATE OF t SKIP LOCKED`, providers, ids)
 		var review model.AIOMatchReview
 		var prevWork *int64
 		var prevScope, prevScopeKey string
-		r, err := scanAIORecordQueue(rows, true, &review.Active, &review.Revision, &review.Fingerprint, &review.Type, &review.TMDB, &review.Season, &review.Episode, &review.OverrideEpisode, &review.UpdatedAt, &review.OpenLibrary, &review.IGDB, &review.MusicBrainz, &review.SoftwareKey, &review.SourceChanged, &prevWork, &prevScope, &prevScopeKey)
+		r, err := catalog.ScanRecordQueue(rows, true, &review.Active, &review.Revision, &review.Fingerprint, &review.Type, &review.TMDB, &review.Season, &review.Episode, &review.OverrideEpisode, &review.UpdatedAt, &review.OpenLibrary, &review.IGDB, &review.MusicBrainz, &review.SoftwareKey, &review.SourceChanged, &prevWork, &prevScope, &prevScopeKey)
 		if err != nil {
 			rows.Close()
 			return nil, err
@@ -274,7 +276,7 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(provider_id,source_id
 fingerprint=EXCLUDED.fingerprint,work_id=EXCLUDED.work_id,revision=EXCLUDED.revision,status=EXCLUDED.status,reason=EXCLUDED.reason,normalized=EXCLUDED.normalized,book_kind=EXCLUDED.book_kind,music_kind=EXCLUDED.music_kind,software_kind=EXCLUDED.software_kind,media_hint=EXCLUDED.media_hint,updated_at=now()`, r.Provider, r.SourceID, r.Fingerprint, workID, revision, result.Status, result.Reason, r.Normalized, matchedBookKind(r, result.Work), matchedMusicKind(r, result.Work), matchedSoftwareKind(r, result.Work), matchedMediaType(r, result.Work))
 		batch.Queue(`DELETE FROM aiosources.aio_match_queue WHERE provider_id=$1 AND source_id=$2 AND version=$3`, r.Provider, r.SourceID, r.QueueVersion)
 	}
-	if err = lockCatalogEntityWrites(ctx, tx); err != nil {
+	if err = postgres.LockCatalogEntityWrites(ctx, tx); err != nil {
 		return nil, err
 	}
 	if err = tx.SendBatch(ctx, batch).Close(); err != nil {
@@ -320,4 +322,11 @@ ON CONFLICT DO NOTHING RETURNING tmdb_id)
 INSERT INTO aiosources.aio_metadata_jobs(media_type,tmdb_id) SELECT DISTINCT 'tv',tmdb_id FROM inserted ORDER BY tmdb_id
 ON CONFLICT(media_type,tmdb_id) DO UPDATE SET version=aiosources.aio_metadata_jobs.version+1,next_attempt=now()`, ids, seasons)
 	return err
+}
+
+func matchedMediaType(r model.AIORecord, w *model.AIOWork) string {
+	if w != nil {
+		return w.Type
+	}
+	return r.IdentificationType
 }

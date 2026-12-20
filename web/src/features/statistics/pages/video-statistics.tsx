@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useQuery } from '@tanstack/react-query'
 import { api, LIVE_REFRESH_INTERVAL, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
 import { routes } from '@/app/navigation/routes'
@@ -15,7 +16,7 @@ import {
 export function VideoStatisticsPage() {
   const date = useDate()
   const query = useQuery({
-    queryKey: ['aiosource', 'information', 'schedule'],
+    queryKey: QUERY_KEYS.aiosourceSchedule,
     gcTime: 0,
     queryFn: ({ signal }) => api<VideoSchedule>('/aiosource/information/schedule', { signal }),
     // A reset or active sync can finish between ordinary statistics refreshes. Follow it
@@ -36,7 +37,7 @@ export function VideoStatisticsPage() {
     status?.status.sync_error || status?.recovery_required || status?.status.recovery_started_at,
   )
   const counts = useQuery({
-    queryKey: ['aiosource', 'information', 'videos'],
+    queryKey: QUERY_KEYS.aiosourceVideos,
     queryFn: ({ signal }) =>
       api<{ movies: number; series: number }>('/aiosource/information/videos', { signal }),
     gcTime: 0,

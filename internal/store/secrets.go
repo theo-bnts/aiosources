@@ -3,10 +3,9 @@ package store
 import (
 	"context"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/runs"
 )
 
 func (s *Store) PutSecret(ctx context.Context, name string, ciphertext []byte) error {
@@ -73,14 +72,6 @@ func (s *Store) HasEncryptedMaterial(ctx context.Context) (bool, error) {
 	return exists, postgres.Wrap("inspect encrypted material", err)
 }
 
-func lockProviderSecrets(ctx context.Context, tx pgx.Tx, provider model.Provider) error {
-	names, err := provider.SecretReferences()
-	if err != nil {
-		return err
-	}
-	return postgres.LockSecretReferences(ctx, tx, names, model.ErrInvalid, "lock collection secret")
-}
-
 func (s *Store) DeleteSecret(ctx context.Context, name string) error {
 	return s.deleteSecret(ctx, name, nil)
 }
@@ -109,7 +100,7 @@ func (s *Store) deleteSecret(ctx context.Context, name string, expected *int64) 
 	// separate statement sees admissions that committed while the lock waited.
 	var referenced bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (
-SELECT 1 FROM aiosources.runs WHERE (status IN ('queued','running','paused') OR `+retryableScheduledFailureSQL+`) AND (
+SELECT 1 FROM aiosources.runs WHERE (status IN ('queued','running','paused') OR `+runs.RetryableScheduledFailureSQL+`) AND (
 $1 IN (config#>>'{auth,secret_ref}',config#>>'{auth,username_ref}',config#>>'{auth,password_ref}')
 OR EXISTS (SELECT 1 FROM jsonb_each_text(CASE WHEN jsonb_typeof(config#>'{http,secret_headers}')='object'
 THEN config#>'{http,secret_headers}' ELSE '{}'::jsonb END) AS headers WHERE headers.value=$1)))

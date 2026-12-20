@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures'
+import { test, expect, saveSettings } from './fixtures'
 import { openDisclosure } from './disclosures'
 
 test('Games uses independent settings blocks and the same navigation on desktop and mobile', async ({
@@ -23,13 +23,11 @@ test('Games uses independent settings blocks and the same navigation on desktop 
   await openDisclosure(page, 'Automatic updates')
   const updates = page.getByRole('form', { name: 'Games automatic updates', exact: true })
   await updates.getByLabel('Game information update interval (minutes)', { exact: true }).fill('30')
-  await main.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(main.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(main, '/api/aiosource/config')
   expect(
     (await (await page.request.get('/api/aiosource/controls')).json()).config.igdb_minutes,
   ).toBe(15)
-  await updates.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(updates.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(updates, '/api/aiosource/config')
   await page.reload()
   await expect(page.getByLabel('Twitch client ID', { exact: true })).toHaveValue(clientRef)
   await expect(

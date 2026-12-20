@@ -5,7 +5,7 @@ import {
   ListMagnifyingGlassIcon,
 } from '@phosphor-icons/react'
 import { Route } from 'react-router-dom'
-import { WorkspaceLayout } from '@/components/workspace-layout'
+import { WorkspaceLayout } from '@/app/navigation/workspace-layout'
 import { routes } from '@/app/navigation/routes'
 import { filesExplorerPath, filesPath } from '@/app/navigation/source-navigation'
 import {

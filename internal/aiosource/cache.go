@@ -14,6 +14,22 @@ import (
 	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
+type debridCache struct {
+	*serviceRuntime
+	flights             map[string]*flight
+	refreshActive       map[string]bool
+	refreshCooldown     map[string]time.Time
+	probes              map[string]*adProbe
+	hashLocks           map[string]chan struct{}
+	visitorPreparations map[string]visitorPreparation
+	serviceNotices      map[string]serviceNotice
+	slots               capacityGate
+	cleanupSlots        capacityGate
+	cleanupDispatch     capacityGate
+	// Public probes have their own capacity, preserving room for administrator work.
+	publicProbes map[string]*capacityGate
+}
+
 type flightContextKey struct{}
 
 func withFlight(ctx context.Context, f *flight) context.Context {
@@ -38,17 +54,17 @@ func flightIdentity(service, account, resource string, hashes []string) string {
 	return service + ":" + account + ":" + resource + ":" + fingerprint(strings.Join(hashes, ","))
 }
 
-func (s *Service) hasActiveFlight(service, account, resource string, hashes []string) bool {
+func (s *debridCache) hasActiveFlight(service, account, resource string, hashes []string) bool {
 	identity := flightIdentity(service, account, resource, hashes)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.flights[identity] != nil
 }
 
-func (s *Service) cacheFlight(service, key, resource string, hashes []string, c model.AIOConfig) (*flight, error) {
+func (s *debridCache) cacheFlight(service, key, resource string, hashes []string, c model.AIOConfig) (*flight, error) {
 	return s.cacheFlightTriggered(service, key, resource, hashes, c, "playback", false)
 }
-func (s *Service) cacheFlightTriggered(service, key, resource string, hashes []string, c model.AIOConfig, trigger string, warm bool) (*flight, error) {
+func (s *debridCache) cacheFlightTriggered(service, key, resource string, hashes []string, c model.AIOConfig, trigger string, warm bool) (*flight, error) {
 	account := fingerprint(key)
 	identity := flightIdentity(service, account, resource, hashes)
 	s.mu.Lock()
@@ -114,10 +130,10 @@ func RetryDelay(attempt int) time.Duration {
 func freshResource(v model.AIOResource, hashes []string, now time.Time, ttl time.Duration) bool {
 	return slices.Equal(v.Hashes, hashes) && !now.Before(v.CheckedAt) && now.Sub(v.CheckedAt) < ttl
 }
-func (s *Service) checkResource(ctx context.Context, service, key, resource string, hashes []string, c model.AIOConfig) error {
+func (s *debridCache) checkResource(ctx context.Context, service, key, resource string, hashes []string, c model.AIOConfig) error {
 	return s.checkResourceTriggered(ctx, service, key, resource, hashes, c, "playback")
 }
-func (s *Service) checkResourceTriggered(ctx context.Context, service, key, resource string, hashes []string, c model.AIOConfig, trigger string) (checkResult error) {
+func (s *debridCache) checkResourceTriggered(ctx context.Context, service, key, resource string, hashes []string, c model.AIOConfig, trigger string) (checkResult error) {
 	if trigger == "automatic" {
 		current, err := s.DB.AIOConfig(ctx)
 		if err != nil {
@@ -293,7 +309,7 @@ func (s *Service) checkResourceTriggered(ctx context.Context, service, key, reso
 	s.updateServiceNotice(service, key, checkErr)
 	return checkErr
 }
-func (s *Service) withHash(ctx context.Context, account, hash string, work func() error) error {
+func (s *debridCache) withHash(ctx context.Context, account, hash string, work func() error) error {
 	lockKey := "magnet:" + account + ":" + hash
 	// Serialize same-process callers in memory first so concurrent requests for
 	// the same hash never hammer PostgreSQL with 100ms advisory-lock polls.
@@ -337,237 +353,15 @@ func (s *Service) withHash(ctx context.Context, account, hash string, work func(
 	}
 }
 
-type adProbe struct {
-	done   chan struct{}
-	result model.AIOAvailability
-	err    error
-}
-
-func (s *Service) adCheck(ctx context.Context, key, hash string) (model.AIOAvailability, error) {
-	identity := fingerprint(key) + ":" + hash
-	s.mu.Lock()
-	if p := s.probes[identity]; p != nil {
-		s.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			return model.AIOAvailability{}, ctx.Err()
-		case <-p.done:
-			return p.result, p.err
-		}
-	}
-	p := &adProbe{done: make(chan struct{})}
-	s.probes[identity] = p
-	s.mu.Unlock()
-	p.result, p.err = s.adCheckOwned(ctx, key, hash)
-	s.mu.Lock()
-	delete(s.probes, identity)
-	close(p.done)
-	s.mu.Unlock()
-	return p.result, p.err
-}
-func (s *Service) adCheckOwned(ctx context.Context, key, hash string) (model.AIOAvailability, error) {
-	account := fingerprint(key)
-	result := model.AIOAvailability{Hash: hash}
-	err := s.withHash(ctx, account, hash, func() error {
-		if err := s.cleanupHash(ctx, key, hash, false); err != nil {
-			return err
-		}
-		inventory, err := s.Providers.ADInventory(ctx, key)
-		if err != nil {
-			return err
-		}
-		existing := debrid.ExistingAD(inventory, hash)
-		var id int64
-		owned := false
-		if existing != nil {
-			id = existing.ID
-			result.Cached = *existing.Status == debrid.ADReadyStatus
-		} else {
-			added, e := s.Providers.ADAdd(ctx, key, hash, hash)
-			id = added.ID
-			if id > 0 {
-				owned = true
-				for _, m := range inventory {
-					if m.ID == id {
-						owned = false
-					}
-				}
-			}
-			if owned {
-				persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-				err = s.DB.AddAIOCleanup(persistCtx, model.AIOCleanup{Account: account, Hash: hash, ID: id})
-				cancel()
-				if err != nil {
-					// Ownership is already confirmed. If durable storage fails, compensate
-					// directly rather than abandoning a provider-side download.
-					cleanupCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
-					deletion := s.Providers.ADDelete(cleanupCtx, key, id)
-					stop()
-					if deletion != nil {
-						s.observe("cleanup", deletion)
-					}
-					return err
-				}
-			}
-			if owned {
-				defer s.enqueueCleanup(ctx, key, hash)
-			}
-			if e != nil {
-				return e
-			}
-			result.Cached = *added.Ready
-		}
-		result.CheckedAt = time.Now()
-		if result.Cached {
-			if files, e := s.Providers.ADFiles(ctx, key, id); e == nil {
-				result.Files = files
-				result.Shareable = owned && len(files) > 0
-			}
-		}
-		return nil
-	})
-	return result, err
-}
-func (s *Service) enqueueCleanup(parent context.Context, key, hash string) {
-	lifetime, running := s.runningContext()
-	if !running {
-		return
-	}
-	limit, policyErr := s.DB.RuntimeValue(lifetime, "debrid", "cleanup_jobs")
-	if policyErr != nil {
-		return
-	}
-
-	s.mu.Lock()
-	if !s.runningLocked() {
-		s.mu.Unlock()
-		return
-	}
-	// Ownership is already durable. Leave excess jobs for recovery instead of
-	// opening an unbounded number of database locks or provider requests.
-	if !s.cleanupDispatch.try(limit) {
-		s.mu.Unlock()
-		return
-	}
-	s.wg.Add(1)
-	s.mu.Unlock()
-	go func() {
-		defer s.wg.Done()
-		defer s.cleanupDispatch.release()
-		ctx, cancel := context.WithTimeout(lifetime, 60*time.Second)
-		defer cancel()
-		// Keep the safe operation reference, without inheriting the caller's
-		// cancellation into cleanup whose ownership is already durable.
-		ctx = debrid.InheritRecorder(ctx, parent)
-		_ = s.withHash(ctx, fingerprint(key), hash, func() error { return s.cleanupHash(ctx, key, hash, false) })
-	}()
-}
-func (s *Service) cleanupHash(ctx context.Context, key, hash string, retry bool) error {
-	jobs, err := s.DB.AIOCleanup(ctx, fingerprint(key))
-	if err != nil {
-		return err
-	}
-	for _, j := range jobs {
-		if j.Hash != hash {
-			continue
-		}
-		if j.Failed && !retry {
-			return errors.New("temporary magnet cleanup requires attention")
-		}
-		// All ordinary deletion paths share this permit. Dispatch permits are
-		// separate: a queued job waiting for a hash must not prevent its owner
-		// from finishing a prior cleanup while holding that same hash lock.
-		if err := s.acquireCapacity(ctx, &s.cleanupSlots, "cleanup_jobs", true); err != nil {
-			return err
-		}
-		err = s.Providers.ADDelete(ctx, key, j.ID)
-		s.cleanupSlots.release()
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		saved := s.DB.FinishAIOCleanup(persist, j, err == nil)
-		cancel()
-		if saved != nil {
-			return saved
-		}
-		if err != nil {
-			s.observe("cleanup", err)
-			return err
-		}
-	}
-	return nil
-}
-func (s *Service) RecoverCleanup(ctx context.Context, key string, retry bool) (cleanupResult error) {
-	jobs, err := s.DB.AIOCleanup(ctx, fingerprint(key))
-	if err != nil || len(jobs) == 0 {
-		return err
-	}
-	lock := "cleanup:" + fingerprint(key)
-	release, locked, err := s.DB.AIOLock(ctx, lock)
-	if err != nil || !locked {
-		return err
-	}
-	defer release()
-	// An overlapping cleanup may have completed while this caller waited.
-	jobs, err = s.DB.AIOCleanup(ctx, fingerprint(key))
-	if err != nil || len(jobs) == 0 {
-		return err
-	}
-	trigger := "automatic"
-	if retry {
-		trigger = "manual"
-	}
-	history, err := s.beginOperation(ctx, "cleanup", "alldebrid", trigger, "", lock)
-	if err != nil {
-		return err
-	}
-	defer func() { history.finish(ctx, cleanupResult) }()
-	ctx = debrid.WithRecorder(ctx, history)
-	history.checkpoint(ctx, "cleanup")
-	inventory, err := s.Providers.ADInventory(ctx, key)
-	if err != nil {
-		return err
-	}
-	existing := map[int64]bool{}
-	for _, m := range inventory {
-		existing[m.ID] = true
-	}
-	for _, j := range jobs {
-		if !existing[j.ID] {
-			if err = s.DB.FinishAIOCleanup(ctx, j, true); err != nil {
-				return err
-			}
-			history.run.Processed++
-			history.run.Results["cleaned"]++
-			continue
-		}
-		if j.Failed && !retry {
-			continue
-		}
-		err = s.withHash(ctx, j.Account, j.Hash, func() error { return s.cleanupHash(ctx, key, j.Hash, retry) })
-		if err != nil {
-			return err
-		}
-		history.run.Processed++
-		history.run.Results["cleaned"]++
-		history.checkpoint(ctx, "cleanup")
-	}
-	remaining, err := s.DB.AIOCleanup(ctx, fingerprint(key))
-	if err == nil && len(remaining) == 0 {
-		s.observe("cleanup", nil)
-	}
-	return err
-}
-func (s *Service) Availability(ctx context.Context, c model.AIOConfig, resource string, hashes []string) (map[string]map[string]model.AIOAvailability, error) {
+func (s *debridCache) Availability(ctx context.Context, c model.AIOConfig, resource string, hashes []string) (map[string]map[string]model.AIOAvailability, error) {
 	out, _, err := s.availabilityWithErrors(ctx, c, resource, hashes, "playback")
 	return out, err
 }
-func (s *Service) availability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, trigger string) (map[string]map[string]model.AIOAvailability, error) {
+func (s *debridCache) availability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, trigger string) (map[string]map[string]model.AIOAvailability, error) {
 	out, _, err := s.availabilityWithErrors(ctx, c, resource, hashes, trigger)
 	return out, err
 }
-func (s *Service) availabilityWithErrors(ctx context.Context, c model.AIOConfig, resource string, hashes []string, trigger string) (map[string]map[string]model.AIOAvailability, map[string]string, error) {
+func (s *debridCache) availabilityWithErrors(ctx context.Context, c model.AIOConfig, resource string, hashes []string, trigger string) (map[string]map[string]model.AIOAvailability, map[string]string, error) {
 	sort.Strings(hashes)
 	hashes = uniqueStrings(hashes)
 	out := map[string]map[string]model.AIOAvailability{}

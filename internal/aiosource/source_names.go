@@ -2,7 +2,7 @@ package aiosource
 
 import "strings"
 
-func (s *Service) sourceNames() map[string]string {
+func (s *serviceRuntime) sourceNames() map[string]string {
 	names := map[string]string{}
 	if s.sources != nil {
 		if sources, err := s.sources.List(); err == nil {

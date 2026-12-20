@@ -1,7 +1,7 @@
-import { debridProviders } from '../../../debrid/lib/providers.ts'
+import { debridProviders } from '../../../../lib/debrid-providers.ts'
 import { routes } from '../../../../app/navigation/routes.ts'
 import { runtimeSections, type RuntimeSection } from '../runtime-settings-definitions.ts'
-import { importNumberFields } from '../../../sources/lib/import-settings-definitions.ts'
+import { importNumberFields } from '../import-settings-definitions.ts'
 import { addSettings, type Setting } from './types.ts'
 
 export function buildAppSettings(): Setting[] {

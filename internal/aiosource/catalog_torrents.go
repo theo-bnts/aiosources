@@ -11,7 +11,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
-func (s *Service) CatalogTorrents(ctx context.Context, opts model.ListOptions, filters model.CatalogReleaseFilters, visitor *PublicInstallation) (model.List[model.CatalogRelease], error) {
+func (s *catalogService) CatalogTorrents(ctx context.Context, opts model.ListOptions, filters model.CatalogReleaseFilters, visitor *PublicInstallation) (model.List[model.CatalogRelease], error) {
 	empty := model.List[model.CatalogRelease]{Items: []model.CatalogRelease{}, Limit: opts.Limit, Offset: opts.Offset}
 	config, err := s.catalogSearchConfig(ctx, visitor, "search", &filters)
 	if err != nil {
@@ -38,7 +38,7 @@ func (s *Service) CatalogTorrents(ctx context.Context, opts model.ListOptions, f
 		if len(policy.Services) == 0 {
 			return empty, nil
 		}
-		announces, e := s.visitorAnnounces(ctx, config, visitor)
+		announces, e := s.access.visitorAnnounces(ctx, config, visitor)
 		if e != nil {
 			return empty, e
 		}
@@ -70,7 +70,7 @@ func (s *Service) CatalogTorrents(ctx context.Context, opts model.ListOptions, f
 			}
 			return s.catalogReleasePage(ctx, 0, release.Resource{Type: "torrent", Kind: "torrent", ID: release.Normalize(opts.Query)}, candidates, opts, visitor, sourceNames, true, config, filters)
 		}
-		seederAcc, accErr := s.resolveSeederAccess(ctx, config, visitor, nil)
+		seederAcc, accErr := s.trackers.resolveSeederAccess(ctx, config, visitor, nil)
 		if accErr != nil {
 			return empty, accErr
 		}
@@ -91,7 +91,7 @@ func (s *Service) CatalogTorrents(ctx context.Context, opts model.ListOptions, f
 	return result, err
 }
 
-func (s *Service) catalogDownloadContext(ctx context.Context, workID int64, input model.CatalogDownloadInput) (model.CatalogTitle, release.Resource, string, []store.CatalogRecord, error) {
+func (s *catalogService) catalogDownloadContext(ctx context.Context, workID int64, input model.CatalogDownloadInput) (model.CatalogTitle, release.Resource, string, []store.CatalogRecord, error) {
 	if workID == 0 {
 		if input.Season != nil || input.Episode != nil || len(input.File) > 4096 || (input.AllFiles && input.File != "") {
 			return model.CatalogTitle{}, release.Resource{}, "", nil, model.ErrInvalid

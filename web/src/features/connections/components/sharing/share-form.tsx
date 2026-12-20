@@ -4,10 +4,10 @@ import { catalogEntitiesKey, type CatalogEntities } from '@/features/connections
 import {
   CatalogDataControls,
   CatalogPublishedFields,
-} from '@/features/catalog/components/catalog-data-controls'
+} from '@/features/connections/components/catalog-data-controls'
 import { ResultSorting } from '@/components/result-controls'
 import { DateTimeInput, useDateTimeZoneLabel } from '@/components/date-time-input'
-import { SourceFilter } from '@/features/sources/components/source-filter'
+import { SourceFilter } from '@/components/source-filter'
 import { Disclosure } from '@/components/ui/disclosure'
 import { TorznabFilters } from '@/features/connections/components/torznab-filters'
 import {

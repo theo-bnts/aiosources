@@ -7,6 +7,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/auditlog"
 	"github.com/theo-bnts/aiosources/internal/store/internal/operations"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/runs"
 )
 
 // DeleteSourceData removes one definition's publication and recovery data while
@@ -22,10 +23,10 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 		return postgres.Wrap("begin source deletion", err)
 	}
 	defer postgres.Rollback(tx)
-	if err = lockSourceDataExclusive(ctx, tx, "lock source deletion"); err != nil {
+	if err = postgres.LockSourceDataExclusive(ctx, tx, "lock source deletion"); err != nil {
 		return err
 	}
-	if err = lockProviderQueue(ctx, tx, providerID); err != nil {
+	if err = runs.LockProviderQueue(ctx, tx, providerID); err != nil {
 		return err
 	}
 	var active bool
@@ -66,7 +67,7 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 
 	// Match global lock order (migrations.go):
 	// catalogPublicationLockID (3) -> catalogPolicyLockID (9) -> recipient rows -> aio_state.
-	if err = lockCatalogPolicy(ctx, tx, "lock source publication"); err != nil {
+	if err = postgres.LockCatalogPolicy(ctx, tx, "lock source publication"); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(ctx, `SELECT revision FROM aiosources.aio_public_access WHERE singleton FOR UPDATE;

@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures'
+import { test, expect, saveSettings } from './fixtures'
 import type { SecretInfo } from '../src/lib/types'
 
 test('inline key replacement preserves the reference and handles conflicts and lost responses', async ({
@@ -13,8 +13,7 @@ test('inline key replacement preserves the reference and handles conflicts and l
   await editor.getByRole('button', { name: 'Store and select', exact: true }).click()
   await expect(editor).toBeHidden()
   const reference = await form.getByLabel('AllDebrid API key', { exact: true }).inputValue()
-  await form.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(form, '/api/aiosource/config')
   const original = (await (await page.request.get('/api/aiosource/controls')).json()).config
   const metadata = async () => {
     const response = await page.request.get('/api/secrets')

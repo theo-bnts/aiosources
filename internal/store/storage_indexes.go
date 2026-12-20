@@ -147,13 +147,13 @@ func (s *Store) reconcileOneStorageIndex(ctx context.Context, spec optionalStora
 	}
 	defer closeConnection(conn)
 	var admitted bool
-	if err = conn.QueryRow(ctx, `SELECT pg_try_advisory_lock_shared($1,$2)`, migrationLockNamespace, sourceDataLockID).Scan(&admitted); err != nil || !admitted {
+	if err = conn.QueryRow(ctx, `SELECT pg_try_advisory_lock_shared($1,$2)`, postgres.MigrationLockNamespace, postgres.SourceDataLockID).Scan(&admitted); err != nil || !admitted {
 		return false, postgres.Wrap("lock optional index maintenance", err)
 	}
 	defer func() {
 		unlock, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
-		_, _ = conn.Exec(unlock, `SELECT pg_advisory_unlock_shared($1,$2)`, migrationLockNamespace, sourceDataLockID)
+		_, _ = conn.Exec(unlock, `SELECT pg_advisory_unlock_shared($1,$2)`, postgres.MigrationLockNamespace, postgres.SourceDataLockID)
 	}()
 	if _, err = conn.Exec(ctx, `SET lock_timeout='2s'`); err != nil {
 		return false, postgres.Wrap("configure optional index lock timeout", err)

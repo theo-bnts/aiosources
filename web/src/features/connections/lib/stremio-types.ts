@@ -1,4 +1,4 @@
-import type { DebridService } from '@/features/debrid/lib/providers'
+import type { DebridService } from '@/lib/debrid-providers'
 export type StremioResult = {
   name: string
   provider: string

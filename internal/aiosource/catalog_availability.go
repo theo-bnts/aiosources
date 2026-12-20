@@ -84,7 +84,7 @@ func evaluateCatalogAvailability(
 	return state, true
 }
 
-func (s *Service) savedCatalogAvailability(
+func (s *catalogService) savedCatalogAvailability(
 	ctx context.Context,
 	c model.AIOConfig,
 	r release.Resource,
@@ -179,7 +179,7 @@ func (s *Service) savedCatalogAvailability(
 				}
 			}
 			resource := catalogAvailabilityResource(r, records, missing)
-			if !s.hasActiveFlight(service, account, resource, missing) {
+			if !s.cache.hasActiveFlight(service, account, resource, missing) {
 				v, found, err := s.DB.AIOResource(ctx, service, account, resource)
 				if err != nil {
 					return nil, nil, err
@@ -236,7 +236,7 @@ func (s *Service) savedCatalogAvailability(
 			}
 			pending := make([]string, 0, len(missing))
 			for _, hash := range missing {
-				item := s.visitorPreparation(provider.ID, key, hash)
+				item := s.cache.visitorPreparation(provider.ID, key, hash)
 				if len(item.Files) > 0 && item.Generation == generation {
 					states[hash] = model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: now, Files: item.Files}
 				} else if item.ID != "" {
@@ -258,7 +258,7 @@ func (s *Service) savedCatalogAvailability(
 }
 
 type CatalogAvailabilityStream struct {
-	service          *Service
+	service          *catalogService
 	resource         release.Resource
 	rows             []store.CatalogRecord
 	skipAvailability map[string]bool
@@ -279,7 +279,7 @@ func (st *CatalogAvailabilityStream) Close() {
 	st.seederAccess.close()
 }
 
-func (s *Service) PrepareCatalogAvailability(
+func (s *catalogService) PrepareCatalogAvailability(
 	ctx context.Context,
 	workID int64,
 	input model.CatalogAvailabilityInput,
@@ -429,13 +429,13 @@ func (s *Service) PrepareCatalogAvailability(
 	if visitor != nil {
 		filtered := visitor.withAllowedServices(visitor.Preferences, r.Type)
 		services = filtered.Services
-		announces, err = s.visitorAnnounces(ctx, config, visitor)
+		announces, err = s.access.visitorAnnounces(ctx, config, visitor)
 		if err != nil {
 			clear(services)
 			return nil, err
 		}
 	}
-	seederAcc, err := s.catalogSeederAccess(ctx, config, visitor, rows, filters.SkipSeeders)
+	seederAcc, err := s.trackers.catalogSeederAccess(ctx, config, visitor, rows, filters.SkipSeeders)
 	if err != nil {
 		clear(services)
 		clear(announces)
@@ -558,7 +558,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, _ = s.resolveCatalogSeeders(workCtx, c, st.rows, st.seederAccess, 0, emitSeeders)
+			_, _ = s.trackers.resolveCatalogSeeders(workCtx, c, st.rows, st.seederAccess, 0, emitSeeders)
 		}()
 	}
 
@@ -613,7 +613,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 					missing = append(missing, hash)
 				}
 				emit(initial)
-				s.scheduleServiceAgingRefresh(service, key, catalogAvailabilityResource(r, records, hashes), hashes, states, c, false, 0, "manual")
+				s.cache.scheduleServiceAgingRefresh(service, key, catalogAvailabilityResource(r, records, hashes), hashes, states, c, false, 0, "manual")
 				if len(missing) == 0 {
 					return
 				}
@@ -646,7 +646,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 				resourceState, found, err := s.DB.AIOResource(ctx, service, account, resource)
 				if err == nil {
 					warm := found && freshResource(resourceState, missing, time.Now(), ttl)
-					f, flightErr := s.cacheFlightTriggered(service, key, resource, missing, c, "manual", warm)
+					f, flightErr := s.cache.cacheFlightTriggered(service, key, resource, missing, c, "manual", warm)
 					if flightErr == nil {
 						ch, unsubscribe := f.subscribe()
 						defer unsubscribe()
@@ -726,7 +726,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 					}
 				}
 				emit(initial)
-				s.scheduleServiceAgingRefresh(service, key, catalogAvailabilityResource(r, records, hashes), hashes, states, c, true, 0, "manual")
+				s.cache.scheduleServiceAgingRefresh(service, key, catalogAvailabilityResource(r, records, hashes), hashes, states, c, true, 0, "manual")
 				if len(missing) == 0 {
 					return
 				}
@@ -738,7 +738,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 					pending := make([]string, 0, len(missing))
 					immediate := make([]model.CatalogReleaseAvailability, 0)
 					for _, hash := range missing {
-						item := s.visitorPreparation(service, key, hash)
+						item := s.cache.visitorPreparation(service, key, hash)
 						if len(item.Files) > 0 && item.Generation == generation {
 							resolved[hash] = true
 							obs := model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: time.Now(), Files: item.Files}
@@ -761,7 +761,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 					resolved[item.Hash] = true
 					emit(buildUpdates(service, item.Hash, item, true))
 				})
-				observed, _ := s.checkPublicService(streamCtx, service, key, resource, missing)
+				observed, _ := s.cache.checkPublicService(streamCtx, service, key, resource, missing)
 				if ctx.Err() != nil {
 					return
 				}

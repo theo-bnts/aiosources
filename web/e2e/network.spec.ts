@@ -1,7 +1,7 @@
 import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 import type { Page } from '@playwright/test'
 import type { NetworkSettings } from '../src/features/administration/lib/network-types'
-import { test, expect } from './fixtures'
+import { test, expect, saveSettings } from './fixtures'
 
 test('Public permissions share one optional section, while Network expands into Incoming and Outgoing', async ({
   page,
@@ -185,16 +185,14 @@ test('proxy profiles use Secrets and route services independently without activa
   await visitor.selectOption('direct')
   await sourcesForm.getByLabel('Sample connection', { exact: true }).selectOption('direct')
   // Saving Debrid persists only Debrid and leaves the unsaved Sources draft intact.
-  await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(debridForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(debridForm, '/api/settings/network', 200)
   const afterDebrid = await settings(page)
   expect(afterDebrid.overrides['debrid:alldebrid']).toBe(initial.proxies[0].id)
   expect(afterDebrid.overrides['stremio:alldebrid']).toBe(initial.proxies[0].id)
   expect(afterDebrid.role_routing?.public?.['stremio:alldebrid']).toBe('direct')
   expect(afterDebrid.overrides['source:sample']).toBeUndefined()
   await expect(sourcesForm.getByLabel('Sample connection', { exact: true })).toHaveValue('direct')
-  await sourcesForm.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(sourcesForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(sourcesForm, '/api/settings/network', 200)
   await page.reload()
   await openDisclosure(page, 'Debrid')
   await openDisclosure(page, 'Sources')
@@ -214,8 +212,7 @@ test('proxy profiles use Secrets and route services independently without activa
   await openDisclosure(page, 'Debrid')
   await debridForm.getByLabel('AllDebrid API for Admin', { exact: true }).selectOption('')
   await playback.selectOption('')
-  await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(debridForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(debridForm, '/api/settings/network', 200)
   await page.getByRole('tab', { name: 'Proxies', exact: true }).click()
   await card.getByRole('button', { name: 'Delete', exact: true }).click()
   await page
@@ -323,8 +320,7 @@ test('MediaFlow uses an encrypted secret reference and only appears in debrid AP
   await debridForm
     .getByLabel('AllDebrid API for Admin (mobile)', { exact: true })
     .selectOption(proxy.id)
-  await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(debridForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(debridForm, '/api/settings/network', 200)
   await page.reload()
   await openDisclosure(page, 'Debrid')
   await expect(
@@ -346,8 +342,7 @@ test('incoming proxy trust and public quotas use coherent forms and apply to bot
   await expect(page.getByLabel('Header format', { exact: true })).toHaveValue('single')
   await page.getByLabel('Trusted proxy addresses', { exact: true }).fill('127.0.0.1\n::1')
   await page.getByRole('switch', { name: 'Trust an incoming proxy header', exact: true }).click()
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(page, '/api/settings/network', 200)
   expect((await settings(page)).incoming).toEqual({
     enabled: true,
     ip_header: 'CF-Connecting-IP',
@@ -378,8 +373,7 @@ test('incoming proxy trust and public quotas use coherent forms and apply to bot
     await expect(form.getByLabel(label, { exact: true })).toHaveValue(value)
   await form.getByLabel('Public requests per minute', { exact: true }).fill('2')
   await form.getByLabel('Simultaneous public requests', { exact: true }).fill('7')
-  await form.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(form, '/api/settings/network', 200)
   const saved = await settings(page)
   expect(saved.public_limits).toEqual({
     setup_per_minute: 12,
@@ -457,8 +451,7 @@ test('incoming settings preserve unsaved edits and stay within a mobile viewport
   await expect(guard).toBeVisible()
   await guard.getByRole('button', { name: 'Keep editing', exact: true }).click()
   await expect(page.getByLabel('IP address header', { exact: true })).toHaveValue('X-Real-IP')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(page, '/api/settings/network', 200)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await openSection('Limits')
   await openDisclosure(page, 'Public request limits')
@@ -468,8 +461,7 @@ test('incoming settings preserve unsaved edits and stay within a mobile viewport
   await expect(guard).toBeVisible()
   await guard.getByRole('button', { name: 'Keep editing', exact: true }).click()
   await expect(page.getByLabel('Public requests per minute', { exact: true })).toHaveValue('80')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(page, '/api/settings/network', 200)
   await openSection('Incoming')
   await expect(page.getByLabel('IP address header', { exact: true })).toHaveValue('X-Real-IP')
   expect((await settings(page)).public_limits.requests_per_minute).toBe(80)
@@ -525,12 +517,10 @@ test('each public request limit can be switched off while active limits and inco
   const limit = page.getByRole('switch', { name: 'Public requests per minute limit', exact: true })
   const requests = page.getByLabel('Public requests per minute', { exact: true })
   await requests.fill('1')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(page, '/api/settings/network', 200)
   await limit.click()
   await expect(requests).toBeDisabled()
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(page, '/api/settings/network', 200)
   expect((await settings(page)).public_limits).toEqual({
     setup_per_minute: 12,
     requests_per_minute: 0,
@@ -551,16 +541,14 @@ test('each public request limit can be switched off while active limits and inco
   await expect(guard).toBeVisible()
   await guard.getByRole('button', { name: 'Keep editing', exact: true }).click()
   await requests.fill('1')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(page, '/api/settings/network', 200)
   expect((await page.request.get('/public/stremio/invalid/manifest.json')).status()).toBe(401)
   expect((await page.request.get('/public/stremio/invalid/manifest.json')).status()).toBe(429)
   await page.getByRole('switch', { name: 'Link creations per minute limit', exact: true }).click()
   await page
     .getByRole('switch', { name: 'Simultaneous public requests limit', exact: true })
     .click()
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(page, '/api/settings/network', 200)
   expect((await settings(page)).public_limits).toEqual({
     setup_per_minute: 0,
     requests_per_minute: 1,

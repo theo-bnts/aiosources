@@ -15,6 +15,17 @@ import (
 	"github.com/theo-bnts/aiosources/internal/release"
 )
 
+func (s *server) registerCatalogRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/catalog-downloads/{token}", s.auth.protect(s.catalogFile))
+	mux.HandleFunc("GET /api/catalog/search", s.auth.protect(s.catalogSearch))
+	mux.HandleFunc("GET /api/catalog/trending", s.auth.protect(s.catalogTrending))
+	mux.HandleFunc("GET /api/catalog/torrents", s.auth.protect(s.catalogTorrents))
+	mux.HandleFunc("GET /api/catalog/{id}", s.auth.protect(s.catalogTitle))
+	mux.HandleFunc("GET /api/catalog/{id}/releases", s.auth.protect(s.catalogReleases))
+	mux.HandleFunc("POST /api/catalog/{id}/availability", s.auth.protect(s.catalogAvailability))
+	mux.HandleFunc("POST /api/catalog/{id}/download", s.auth.protect(s.catalogDownload))
+}
+
 func catalogID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	if r.PathValue("id") == "torrents" {
 		return 0, true

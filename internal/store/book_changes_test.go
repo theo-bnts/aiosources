@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/store/internal/metadata"
+
 	"github.com/theo-bnts/aiosources/internal/books"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
@@ -54,7 +56,7 @@ func TestBookIdentifierLookupUsesItsIndexAndIgnoresMalformedObjects(t *testing.T
 		t.Fatal(err)
 	}
 	var plan string
-	if err = tx.QueryRow(ctx, `EXPLAIN(FORMAT JSON) SELECT provider_id,source_id FROM aiosources.torrents WHERE (`+nativeBookAssertionPredicate+`) AND aiosources.aio_native_book_candidates(fields) && ARRAY['isbn:978100000041']`).Scan(&plan); err != nil || !strings.Contains(plan, "aio_torrents_native_books") {
+	if err = tx.QueryRow(ctx, `EXPLAIN(FORMAT JSON) SELECT provider_id,source_id FROM aiosources.torrents WHERE (`+metadata.NativeBookAssertionPredicate+`) AND aiosources.aio_native_book_candidates(fields) && ARRAY['isbn:978100000041']`).Scan(&plan); err != nil || !strings.Contains(plan, "aio_torrents_native_books") {
 		t.Fatal("incremental book discovery would scan every source row", plan, err)
 	}
 }

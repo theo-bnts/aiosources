@@ -43,16 +43,3 @@ func WithTx(ctx context.Context, pool *pgxpool.Pool, op string, fn func(pgx.Tx) 
 	}
 	return Wrap("commit "+op, tx.Commit(ctx))
 }
-
-// WithReadTx runs fn inside a read-only transaction on pool.
-func WithReadTx(ctx context.Context, pool *pgxpool.Pool, op string, fn func(pgx.Tx) error) error {
-	tx, err := pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
-	if err != nil {
-		return Wrap("begin "+op, err)
-	}
-	defer Rollback(tx)
-	if err := fn(tx); err != nil {
-		return err
-	}
-	return Wrap("finish "+op, tx.Commit(ctx))
-}

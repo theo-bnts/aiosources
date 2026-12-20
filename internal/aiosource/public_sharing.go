@@ -64,7 +64,7 @@ func DecodePublicCatalogOptions(value string) (model.PublicCatalogOptions, error
 // The endpoint carries non-secret data choices; its separately sealed password
 // contains only audience, revocation counters and their integrity binding.
 // No account key, announce URL or saved visitor row is involved.
-func (s *Service) CreatePublicCatalog(ctx context.Context, audience string, options model.PublicCatalogOptions) (configuration, password string, err error) {
+func (s *installations) CreatePublicCatalog(ctx context.Context, audience string, options model.PublicCatalogOptions) (configuration, password string, err error) {
 	access, err := s.DB.PublicAccess(ctx)
 	if err != nil {
 		return "", "", err
@@ -92,7 +92,7 @@ func (s *Service) CreatePublicCatalog(ctx context.Context, audience string, opti
 	}
 	return configuration, password, nil
 }
-func (s *Service) OpenPublicCatalog(ctx context.Context, audience, configuration, password string) (model.PublicCatalogGrant, error) {
+func (s *installations) OpenPublicCatalog(ctx context.Context, audience, configuration, password string) (model.PublicCatalogGrant, error) {
 	var grant model.PublicCatalogGrant
 	if len(password) < 32 || len(password) > MaxPublicCatalogSize {
 		return grant, outbound.ErrAuth

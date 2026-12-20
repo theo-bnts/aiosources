@@ -160,7 +160,7 @@ func TestPublicRoutesResolveCachedPlaybackEndToEndWithoutSavingVisitorData(t *te
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/html"}}, Body: io.NopCloser(strings.NewReader("movie"))}, nil
 	})}
 	mux := http.NewServeMux()
-	s.registerPublicInstance(mux)
+	s.registerPublicInstanceRoutes(mux)
 	f.handler = mux
 	path := strings.TrimPrefix(payload.Streams[0].URL, "https://addon.example")
 	if w := f.request("OPTIONS", path, "", false, ""); w.Code != 204 || !strings.Contains(w.Header().Get("Access-Control-Allow-Headers"), "If-Range") {

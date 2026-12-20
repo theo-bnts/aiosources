@@ -72,7 +72,7 @@ func collectAgingHashes(orderedHashes []string, states map[string]model.AIOAvail
 	return aging
 }
 
-func (s *Service) scheduleAgingCacheRefresh(ctx context.Context, c model.AIOConfig, resource string, orderedHashes []string, availability map[string]map[string]model.AIOAvailability, visitor *PublicInstallation, maxCached int, trigger string) {
+func (s *debridCache) scheduleAgingCacheRefresh(ctx context.Context, c model.AIOConfig, resource string, orderedHashes []string, availability map[string]map[string]model.AIOAvailability, visitor *PublicInstallation, maxCached int, trigger string) {
 	if len(orderedHashes) == 0 || len(availability) == 0 || c.CacheMinutes <= 0 {
 		return
 	}
@@ -104,7 +104,7 @@ func (s *Service) scheduleAgingCacheRefresh(ctx context.Context, c model.AIOConf
 	}
 }
 
-func (s *Service) scheduleServiceAgingRefresh(service, key, resource string, orderedHashes []string, states map[string]model.AIOAvailability, c model.AIOConfig, public bool, maxCached int, trigger string) {
+func (s *debridCache) scheduleServiceAgingRefresh(service, key, resource string, orderedHashes []string, states map[string]model.AIOAvailability, c model.AIOConfig, public bool, maxCached int, trigger string) {
 	if key == "" || !canProactivelyRefresh(service, public) || c.CacheMinutes <= 0 {
 		return
 	}
@@ -116,7 +116,7 @@ func (s *Service) scheduleServiceAgingRefresh(service, key, resource string, ord
 	s.launchAgingRefresh(service, key, resource, aging, c, public, trigger)
 }
 
-func (s *Service) launchAgingRefresh(service, key, resource string, aging []string, c model.AIOConfig, public bool, trigger string) {
+func (s *debridCache) launchAgingRefresh(service, key, resource string, aging []string, c model.AIOConfig, public bool, trigger string) {
 	ttl := time.Duration(c.CacheMinutes) * time.Minute
 	now := time.Now()
 	scope := "shared"
@@ -208,7 +208,7 @@ func (s *Service) launchAgingRefresh(service, key, resource string, aging []stri
 	}()
 }
 
-func (s *Service) refreshAccountAvailability(ctx context.Context, service, key, resource string, hashes []string, c model.AIOConfig, trigger string) (checkResult error) {
+func (s *debridCache) refreshAccountAvailability(ctx context.Context, service, key, resource string, hashes []string, c model.AIOConfig, trigger string) (checkResult error) {
 	if err := s.acquireCapacity(ctx, &s.slots, "cache_jobs", true); err != nil {
 		return err
 	}
@@ -317,7 +317,7 @@ func (s *Service) refreshAccountAvailability(ctx context.Context, service, key, 
 	return checkErr
 }
 
-func (s *Service) touchAgingResource(ctx context.Context, service, account, resource string, generation int64, now time.Time, ttl time.Duration) {
+func (s *debridCache) touchAgingResource(ctx context.Context, service, account, resource string, generation int64, now time.Time, ttl time.Duration) {
 	v, found, err := s.DB.AIOResource(ctx, service, account, resource)
 	if err != nil || !found || now.Before(v.CheckedAt) || now.Sub(v.CheckedAt) < ttl/2 {
 		return

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -15,9 +17,19 @@ import (
 	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
+type alertService struct {
+	*serviceRuntime
+	cache            *debridCache
+	access           *installations
+	publicURL        string
+	NotificationHTTP *http.Client
+	notificationOpts notifications.Options
+	alertsMu         sync.Mutex
+}
+
 var ErrAlertAlreadyAvailable = errors.New("source releases are already available for this target")
 
-func (s *Service) wakeAlerts() {
+func (s *serviceRuntime) wakeAlerts() {
 	if s.alertWake == nil {
 		return
 	}
@@ -27,7 +39,7 @@ func (s *Service) wakeAlerts() {
 	}
 }
 
-func (s *Service) wakeAlertsForWorks(ctx context.Context, workIDs []int64) {
+func (s *serviceRuntime) wakeAlertsForWorks(ctx context.Context, workIDs []int64) {
 	if len(workIDs) == 0 {
 		return
 	}
@@ -41,13 +53,13 @@ func (s *Service) wakeAlertsForWorks(ctx context.Context, workIDs []int64) {
 	}
 }
 
-func (s *Service) SetPublicURL(raw string) {
+func (s *alertService) SetPublicURL(raw string) {
 	s.mu.Lock()
 	s.publicURL = strings.TrimSpace(raw)
 	s.mu.Unlock()
 }
 
-func (s *Service) SetPublicURLIfEmpty(raw string) {
+func (s *alertService) SetPublicURLIfEmpty(raw string) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return
@@ -59,13 +71,13 @@ func (s *Service) SetPublicURLIfEmpty(raw string) {
 	s.mu.Unlock()
 }
 
-func (s *Service) SetNotificationOptions(opts notifications.Options) {
+func (s *alertService) SetNotificationOptions(opts notifications.Options) {
 	s.mu.Lock()
 	s.notificationOpts = opts
 	s.mu.Unlock()
 }
 
-func (s *Service) releaseAlerts() {
+func (s *alertService) releaseAlerts() {
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
 	for {
@@ -85,7 +97,7 @@ func (s *Service) releaseAlerts() {
 	}
 }
 
-func (s *Service) runReleaseAlertsTick() time.Duration {
+func (s *alertService) runReleaseAlertsTick() time.Duration {
 	poll := time.Minute
 	release, ok := s.beginBackgroundTick()
 	if !ok {
@@ -103,15 +115,15 @@ func (s *Service) runReleaseAlertsTick() time.Duration {
 	return max(poll, time.Second)
 }
 
-func (s *Service) NotificationChannels(ctx context.Context) ([]model.NotificationChannel, error) {
+func (s *alertService) NotificationChannels(ctx context.Context) ([]model.NotificationChannel, error) {
 	return s.DB.NotificationChannels(ctx)
 }
 
-func (s *Service) TrustedNotificationChannels(ctx context.Context) ([]model.NotificationChannelSummary, error) {
+func (s *alertService) TrustedNotificationChannels(ctx context.Context) ([]model.NotificationChannelSummary, error) {
 	return s.DB.TrustedNotificationChannels(ctx)
 }
 
-func (s *Service) SaveNotificationChannel(ctx context.Context, value model.NotificationChannel) (model.NotificationChannel, error) {
+func (s *alertService) SaveNotificationChannel(ctx context.Context, value model.NotificationChannel) (model.NotificationChannel, error) {
 	if err := value.NormalizeAndValidate(); err != nil {
 		return model.NotificationChannel{}, err
 	}
@@ -125,11 +137,11 @@ func (s *Service) SaveNotificationChannel(ctx context.Context, value model.Notif
 	return saved, nil
 }
 
-func (s *Service) DeleteNotificationChannel(ctx context.Context, id string, revision int64) error {
+func (s *alertService) DeleteNotificationChannel(ctx context.Context, id string, revision int64) error {
 	return s.DB.DeleteNotificationChannel(ctx, id, revision)
 }
 
-func (s *Service) resolveChannelSecrets(ctx context.Context, channel model.NotificationChannel) (notifications.Secrets, error) {
+func (s *alertService) resolveChannelSecrets(ctx context.Context, channel model.NotificationChannel) (notifications.Secrets, error) {
 	var out notifications.Secrets
 	if channel.SecretRef != "" {
 		v, err := s.Vault.Resolve(ctx, channel.SecretRef)
@@ -148,7 +160,7 @@ func (s *Service) resolveChannelSecrets(ctx context.Context, channel model.Notif
 	return out, nil
 }
 
-func (s *Service) notificationOptions() notifications.Options {
+func (s *alertService) notificationOptions() notifications.Options {
 	s.mu.Lock()
 	opts := s.notificationOpts
 	s.mu.Unlock()
@@ -158,7 +170,7 @@ func (s *Service) notificationOptions() notifications.Options {
 	return opts
 }
 
-func (s *Service) TestNotificationChannel(ctx context.Context, id string) error {
+func (s *alertService) TestNotificationChannel(ctx context.Context, id string) error {
 	channel, err := s.DB.NotificationChannel(ctx, id)
 	if err != nil {
 		return err
@@ -170,11 +182,11 @@ func (s *Service) TestNotificationChannel(ctx context.Context, id string) error 
 	return notifications.Send(ctx, s.notificationOptions(), channel, secrets, notifications.TestMessage())
 }
 
-func (s *Service) ReleaseAlerts(ctx context.Context, ownerType, ownerID, locale string) ([]model.ReleaseAlert, error) {
+func (s *alertService) ReleaseAlerts(ctx context.Context, ownerType, ownerID, locale string) ([]model.ReleaseAlert, error) {
 	return s.DB.ListReleaseAlerts(ctx, ownerType, ownerID, locale)
 }
 
-func (s *Service) validateAlertFilters(ctx context.Context, filters *model.ReleaseAlertFilters, grant *model.TrustedGrant) error {
+func (s *alertService) validateAlertFilters(ctx context.Context, filters *model.ReleaseAlertFilters, grant *model.TrustedGrant) error {
 	if err := filters.NormalizeAndValidate(); err != nil {
 		return err
 	}
@@ -185,7 +197,7 @@ func (s *Service) validateAlertFilters(ctx context.Context, filters *model.Relea
 		}
 	}
 	if grant != nil && len(filters.Providers) > 0 {
-		sources, err := s.TrustedSources(ctx, *grant)
+		sources, err := s.access.TrustedSources(ctx, *grant)
 		if err != nil {
 			return err
 		}
@@ -202,7 +214,7 @@ func (s *Service) validateAlertFilters(ctx context.Context, filters *model.Relea
 	return nil
 }
 
-func (s *Service) CreateReleaseAlert(ctx context.Context, ownerType, ownerID string, grant *model.TrustedGrant, input model.ReleaseAlertInput, locale string) (model.ReleaseAlert, error) {
+func (s *alertService) CreateReleaseAlert(ctx context.Context, ownerType, ownerID string, grant *model.TrustedGrant, input model.ReleaseAlertInput, locale string) (model.ReleaseAlert, error) {
 	if err := s.validateAlertFilters(ctx, &input.Filters, grant); err != nil {
 		return model.ReleaseAlert{}, err
 	}
@@ -236,7 +248,7 @@ func (s *Service) CreateReleaseAlert(ctx context.Context, ownerType, ownerID str
 	return s.DB.CreateReleaseAlert(ctx, ownerType, ownerID, work.Type, input, locale)
 }
 
-func (s *Service) UpdateReleaseAlert(ctx context.Context, id, ownerType, ownerID string, grant *model.TrustedGrant, input model.ReleaseAlertInput, locale string) (model.ReleaseAlert, error) {
+func (s *alertService) UpdateReleaseAlert(ctx context.Context, id, ownerType, ownerID string, grant *model.TrustedGrant, input model.ReleaseAlertInput, locale string) (model.ReleaseAlert, error) {
 	if err := s.validateAlertFilters(ctx, &input.Filters, grant); err != nil {
 		return model.ReleaseAlert{}, err
 	}
@@ -248,11 +260,11 @@ func (s *Service) UpdateReleaseAlert(ctx context.Context, id, ownerType, ownerID
 	return updated, nil
 }
 
-func (s *Service) DeleteReleaseAlert(ctx context.Context, id, ownerType, ownerID string, revision int64) error {
+func (s *alertService) DeleteReleaseAlert(ctx context.Context, id, ownerType, ownerID string, revision int64) error {
 	return s.DB.DeleteReleaseAlert(ctx, id, ownerType, ownerID, revision)
 }
 
-func (s *Service) ProcessReleaseAlerts(ctx context.Context) error {
+func (s *alertService) ProcessReleaseAlerts(ctx context.Context) error {
 	s.alertsMu.Lock()
 	defer s.alertsMu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -294,7 +306,7 @@ func (s *Service) ProcessReleaseAlerts(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) evaluateReleaseAlert(ctx context.Context, alert model.ReleaseAlert, names map[string]string, trustedByID map[string]model.TrustedUser) error {
+func (s *alertService) evaluateReleaseAlert(ctx context.Context, alert model.ReleaseAlert, names map[string]string, trustedByID map[string]model.TrustedUser) error {
 	channel, err := s.DB.NotificationChannel(ctx, alert.ChannelID)
 	if err != nil {
 		return err
@@ -311,7 +323,7 @@ func (s *Service) evaluateReleaseAlert(ctx context.Context, alert model.ReleaseA
 		if !ok || !owner.Enabled || !owner.AlertsEnabled {
 			return s.DB.DeferReleaseAlert(ctx, alert.ID, alert.Revision, time.Now().Add(10*time.Minute), "", nil)
 		}
-		sources, err := s.TrustedSources(ctx, model.TrustedGrant{UserID: owner.ID, Generation: owner.Generation})
+		sources, err := s.access.TrustedSources(ctx, model.TrustedGrant{UserID: owner.ID, Generation: owner.Generation})
 		if err != nil {
 			return err
 		}
@@ -393,7 +405,7 @@ func (s *Service) evaluateReleaseAlert(ctx context.Context, alert model.ReleaseA
 			return s.DB.DeferReleaseAlert(ctx, alert.ID, alert.Revision, time.Now().Add(10*time.Minute), "", nil)
 		}
 		resKey := "alert:" + stremio.ResourceKey(resource, records) + ":" + fingerprint(strings.Join(hashes, ","))
-		availability, err := s.availability(ctx, cfg, resKey, hashes, "automatic")
+		availability, err := s.cache.availability(ctx, cfg, resKey, hashes, "automatic")
 		if err != nil {
 			return s.DB.DeferReleaseAlert(ctx, alert.ID, alert.Revision, time.Now().Add(5*time.Minute), "", nil)
 		}
@@ -493,7 +505,7 @@ func (s *Service) evaluateReleaseAlert(ctx context.Context, alert model.ReleaseA
 	return err
 }
 
-func (s *Service) alertItemURL(alert model.ReleaseAlert) string {
+func (s *alertService) alertItemURL(alert model.ReleaseAlert) string {
 	s.mu.Lock()
 	raw := s.publicURL
 	s.mu.Unlock()

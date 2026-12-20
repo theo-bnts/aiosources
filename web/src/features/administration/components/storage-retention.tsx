@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, isRevisionConflict } from '@/lib/api'
@@ -62,14 +63,14 @@ export function StorageRetentionPanel() {
   const [draft, setDraft] = useState<{ revision: number; values: Record<string, string> } | null>(
     null,
   )
-  const queryKey = ['storage-retention']
+  const queryKey = QUERY_KEYS.storageRetention
   const query = useQuery({
     queryKey,
     enabled: open,
     queryFn: ({ signal }) => api<Settings>('/settings/storage/retention', { signal }),
   })
   const historyQuery = useQuery({
-    queryKey: ['runtime-settings', 'history'],
+    queryKey: [...QUERY_KEYS.runtimeSettings, 'history'],
     enabled: open,
     queryFn: ({ signal }) =>
       api<{ revision: number; values: Record<string, number> }>('/settings/runtime/history', {

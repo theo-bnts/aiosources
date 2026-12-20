@@ -1,7 +1,8 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useState } from 'react'
 import { InfoTip } from '@/components/ui/info-tip'
 import { chartColors } from '@/lib/charts'
-import { debridProviders } from '@/features/debrid/lib/providers'
+import { debridProviders } from '@/lib/debrid-providers'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
@@ -327,7 +328,7 @@ export function DebridStatistics({
   const [activeShared, setActiveShared] = useState<string | null>(null)
   const [activeProviderStatus, setActiveProviderStatus] = useState<string | null>(null)
   const query = useQuery({
-    queryKey: ['debrid-statistics'],
+    queryKey: QUERY_KEYS.debridStatistics,
     gcTime: 0,
     queryFn: ({ signal }) => api<{ items: CacheStats[] }>('/debrid/statistics', { signal }),
     refetchInterval: COLLECTION_REFRESH_INTERVAL,

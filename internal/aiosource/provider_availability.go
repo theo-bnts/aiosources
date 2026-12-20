@@ -23,7 +23,7 @@ func publicAvailabilityStream(ctx context.Context) func(model.AIOAvailability) {
 	return emit
 }
 
-func (s *Service) checkProviderAvailability(ctx context.Context, service, key string, hashes []string, public bool) ([]model.AIOAvailability, error) {
+func (s *debridCache) checkProviderAvailability(ctx context.Context, service, key string, hashes []string, public bool) ([]model.AIOAvailability, error) {
 	if service == "alldebrid" && public {
 		return s.checkPublicAD(ctx, key, hashes)
 	}
@@ -87,11 +87,11 @@ func (s *Service) checkProviderAvailability(ctx context.Context, service, key st
 	return s.Providers.Check(ctx, service, key, hashes)
 }
 
-func (s *Service) checkPublicService(ctx context.Context, service, key, resource string, hashes []string) (observed []model.AIOAvailability, checkErr error) {
+func (s *debridCache) checkPublicService(ctx context.Context, service, key, resource string, hashes []string) (observed []model.AIOAvailability, checkErr error) {
 	return s.checkPublicServiceSince(ctx, service, key, resource, hashes, time.Time{})
 }
 
-func (s *Service) checkPublicServiceSince(ctx context.Context, service, key, resource string, hashes []string, freshAfter time.Time) (observed []model.AIOAvailability, checkErr error) {
+func (s *debridCache) checkPublicServiceSince(ctx context.Context, service, key, resource string, hashes []string, freshAfter time.Time) (observed []model.AIOAvailability, checkErr error) {
 	if !model.IsDebridService(service) {
 		return nil, model.ErrInvalid
 	}

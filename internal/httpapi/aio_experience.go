@@ -32,7 +32,7 @@ func (s *server) aioReviewCandidates(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeItems(w, items)
 }
 func (s *server) aioReviewSave(w http.ResponseWriter, r *http.Request) {
 	var input model.AIOReviewInput

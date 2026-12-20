@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/catalog"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
@@ -60,7 +61,7 @@ func decisionCountForStatus(snap decisionCountsSnapshot, providers []string, sta
 
 func (s *Store) ListAIOMatchDiagnostics(ctx context.Context, opts model.ListOptions) (model.List[model.AIOMatchDiagnostic], error) {
 	status := opts.Status
-	opts, err := torrentSearchOptions(opts)
+	opts, err := catalog.TorrentSearchOptions(opts)
 	opts.Status = status
 	result := model.List[model.AIOMatchDiagnostic]{Items: []model.AIOMatchDiagnostic{}, Limit: opts.Limit, Offset: opts.Offset}
 	if err != nil {
@@ -71,7 +72,7 @@ func (s *Store) ListAIOMatchDiagnostics(ctx context.Context, opts model.ListOpti
 	}) {
 		return result, model.ErrInvalid
 	}
-	simpleTorrentFilter := isSimpleTorrentFilter(opts)
+	simpleTorrentFilter := catalog.IsSimpleTorrentFilter(opts)
 	if simpleTorrentFilter && opts.Status != "" && opts.Status != "ambiguous" && !s.hasFreshDecisionCounts(ctx) {
 		if _, err = s.decisionCounts(ctx); err != nil {
 			return result, err
@@ -88,12 +89,12 @@ func (s *Store) ListAIOMatchDiagnostics(ctx context.Context, opts model.ListOpti
 			return result, postgres.Wrap("configure identification diagnostics parallelism", err)
 		}
 	}
-	sourceFilter, _, args, _ := torrentSearchSQL(opts)
+	sourceFilter, _, args, _ := catalog.TorrentSearchSQL(opts)
 	selectedKeys := `SELECT provider_id,source_id,fields_fingerprint` + sourceFilter
 	cachedTotal := int64(-1)
 	if simpleTorrentFilter {
 		if opts.Status == "" {
-			cachedTotal, err = countSimpleTorrents(ctx, tx, opts.Providers)
+			cachedTotal, err = catalog.CountSimpleTorrents(ctx, tx, opts.Providers)
 			if err != nil {
 				return result, err
 			}

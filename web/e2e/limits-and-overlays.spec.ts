@@ -1,5 +1,5 @@
 import pg from 'pg'
-import { test, expect } from './fixtures'
+import { test, expect, saveSettings } from './fixtures'
 import { openDisclosure } from './disclosures'
 
 async function headers(page: import('@playwright/test').Page) {
@@ -44,15 +44,13 @@ test('access limits have independent saves, supported defaults and compatible bo
   await openDisclosure(page, 'Trusted user limits')
   const trusted = page.getByRole('form', { name: 'Trusted user limits', exact: true })
   await trusted.getByLabel('Maximum active sessions per trusted user', { exact: true }).fill('4')
-  await admin.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(admin.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(admin, '/api/settings/runtime/security', 200)
   await expect(trusted.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
   expect(
     (await (await page.request.get('/api/settings/runtime/trusted_security')).json()).values
       .session_limit,
   ).toBe(10)
-  await trusted.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(trusted.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(trusted, '/api/settings/runtime/trusted_security', 200)
   await page.goto('/public-access/limits')
   await expect(page).toHaveURL(/\/administration\/security\/limits#public-request-limits$/)
   await expect(page.getByLabel('Public requests per minute', { exact: true })).toBeVisible()

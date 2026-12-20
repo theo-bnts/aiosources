@@ -11,6 +11,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/retention"
 )
 
 const historyBatchSize = 5000
@@ -67,7 +68,7 @@ func TestDiagnosticRetentionCommitsWhileCatalogPublicationIsBusy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer postgres.Rollback(publisher)
-	if _, err = publisher.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, migrationLockNamespace, catalogPublicationLockID); err != nil {
+	if _, err = publisher.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, postgres.MigrationLockNamespace, postgres.CatalogPublicationLockID); err != nil {
 		t.Fatal(err)
 	}
 	pass, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -726,14 +727,14 @@ FROM generate_series(1,4000) i;`); err != nil {
 		t.Fatal(err)
 	}
 
-	if plan := explainText(t, ctx, db, distinctPreparedRunIDsSQL()); strings.Contains(plan, "Seq Scan on staged_torrents") {
+	if plan := explainText(t, ctx, db, retention.DistinctPreparedRunIDsSQL()); strings.Contains(plan, "Seq Scan on staged_torrents") {
 		t.Fatalf("distinctPreparedRunIDs fell back to Seq Scan on staged_torrents:\n%s", plan)
 	}
-	scopeTable := runWorkTable{name: "run_scope_memberships", orderBy: "w.source_id"}
-	if plan := explainText(t, ctx, db, deleteLegacySucceededWorkBatchSQL(scopeTable, ""), historyBatchSize); strings.Contains(plan, "Seq Scan on run_scope_memberships") {
+	scopeTable := retention.WorkTable{Name: "run_scope_memberships", OrderBy: "w.source_id"}
+	if plan := explainText(t, ctx, db, retention.DeleteLegacySucceededWorkBatchSQL(scopeTable, ""), historyBatchSize); strings.Contains(plan, "Seq Scan on run_scope_memberships") {
 		t.Fatalf("legacy succeeded drain fell back to Seq Scan on run_scope_memberships:\n%s", plan)
 	}
-	if plan := explainText(t, ctx, db, deleteRunWorkBatchForIDsSQL(scopeTable), []string{"failed-0001"}, historyBatchSize); strings.Contains(plan, "Seq Scan on run_scope_memberships") {
+	if plan := explainText(t, ctx, db, retention.DeleteRunWorkBatchForIDsSQL(scopeTable), []string{"failed-0001"}, historyBatchSize); strings.Contains(plan, "Seq Scan on run_scope_memberships") {
 		t.Fatalf("expired work-state drain fell back to Seq Scan on run_scope_memberships:\n%s", plan)
 	}
 

@@ -27,7 +27,7 @@ type PublicCredentialChanges struct {
 
 // Merge only the visitor's encrypted configuration. Administrator credentials
 // are never read. Withdrawn source permissions also retire remembered announces.
-func (s *Service) ResolvePublicCredential(ctx context.Context, audience string, changes PublicCredentialChanges) (*PublicInstallation, error) {
+func (s *installations) ResolvePublicCredential(ctx context.Context, audience string, changes PublicCredentialChanges) (*PublicInstallation, error) {
 	if strings.TrimSpace(audience) == "" {
 		return nil, outbound.ErrAuth
 	}
@@ -102,7 +102,7 @@ func applyCredentialChanges(saved *PublicInstallation, changes PublicCredentialC
 
 // Browser credentials can remember announces without a service key. Search and
 // Stremio additionally require personal keys or an explicit instance-account grant.
-func (s *Service) PublicBrowserCredential(ctx context.Context, audience string, installation *PublicInstallation) (PublicBrowserCredential, error) {
+func (s *installations) PublicBrowserCredential(ctx context.Context, audience string, installation *PublicInstallation) (PublicBrowserCredential, error) {
 	result := PublicBrowserCredential{Services: []string{}, Announces: []string{}}
 	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {

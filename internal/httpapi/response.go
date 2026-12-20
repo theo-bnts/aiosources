@@ -30,6 +30,12 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	_, _ = w.Write(jsonNewline)
 }
 
+func writeItems[T any](w http.ResponseWriter, items []T) {
+	writeJSON(w, http.StatusOK, struct {
+		Items []T `json:"items"`
+	}{items})
+}
+
 func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})
 }

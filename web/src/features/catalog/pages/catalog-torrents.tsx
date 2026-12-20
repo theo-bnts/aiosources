@@ -1,3 +1,5 @@
+import { catalogQueryKey } from '@/lib/query-keys'
+import { useProviders } from '@/lib/use-shared-queries'
 import { useMemo, useRef } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -8,25 +10,24 @@ import {
   TrendUpIcon,
 } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
-import { api, params } from '@/lib/api'
+import { params } from '@/lib/api'
 import {
   catalogAPI,
-  catalogQueryKey,
   catalogSearchPath,
   catalogTrendingPath,
   usePublicSearch,
-} from '@/features/access/lib/public-search'
+} from '@/features/catalog/lib/public-search'
 import { routes } from '@/app/navigation/routes'
-import { useViewSearchParams } from '@/app/navigation/detail-navigation'
+import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { useURLPagination } from '@/lib/pagination'
 import { browserLanguage } from '@/lib/language-preferences'
 import { readResponseSeconds, readResultSorting } from '@/lib/result-preferences'
 import { useCatalogAvailabilityStream } from '@/features/catalog/lib/use-catalog-availability'
 import type { CatalogRelease } from '@/features/catalog/lib/catalog-search-types'
-import type { Items, Page, ProviderSummary } from '@/lib/types'
+import type { Page } from '@/lib/types'
 import { useCatalogSorting } from '@/features/catalog/components/catalog-sorting'
 import { CatalogReleaseList } from '@/features/catalog/components/catalog-release-list'
-import { SourceMultiSelect } from '@/features/sources/components/source-multi-select'
+import { SourceMultiSelect } from '@/components/source-multi-select'
 import { ResultSorting, ResponseTimeout } from '@/components/result-controls'
 import {
   ClearFiltersButton,
@@ -56,11 +57,7 @@ export function CatalogTorrentsPage() {
     (rule) => rule.field !== 'language' && (discloseSources || rule.field !== 'source'),
   )
   const responseSeconds = readResponseSeconds(search.get('response_seconds'))
-  const sources = useQuery({
-    queryKey: ['providers'],
-    enabled: !visitor,
-    queryFn: ({ signal }) => api<Items<ProviderSummary>>('/providers', { signal }),
-  })
+  const sources = useProviders(!visitor)
   const sourceOptions = visitor
     ? (visitor.info.sources ?? []).map((source) => ({ value: source.id, label: source.name }))
     : (sources.data?.items ?? []).map((source) => ({ value: source.id, label: source.name }))

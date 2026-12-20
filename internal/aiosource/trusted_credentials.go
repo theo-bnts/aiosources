@@ -10,7 +10,7 @@ import (
 
 // Remembered personal credentials are scoped to one live account generation.
 // They cannot be replayed as a public credential or by another trusted account.
-func (s *Service) ResolveTrustedCredential(ctx context.Context, grant model.TrustedGrant, audience string, changes PublicCredentialChanges) (*PublicInstallation, error) {
+func (s *installations) ResolveTrustedCredential(ctx context.Context, grant model.TrustedGrant, audience string, changes PublicCredentialChanges) (*PublicInstallation, error) {
 	if changes.Credential != "" && strings.TrimSpace(audience) == "" {
 		return nil, outbound.ErrAuth
 	}
@@ -47,7 +47,7 @@ func (s *Service) ResolveTrustedCredential(ctx context.Context, grant model.Trus
 	return visitor, nil
 }
 
-func (s *Service) TrustedBrowserCredential(ctx context.Context, grant model.TrustedGrant, audience string, visitor *PublicInstallation) (PublicBrowserCredential, error) {
+func (s *installations) TrustedBrowserCredential(ctx context.Context, grant model.TrustedGrant, audience string, visitor *PublicInstallation) (PublicBrowserCredential, error) {
 	user, err := s.DB.TrustedUser(ctx, grant)
 	if err != nil {
 		return PublicBrowserCredential{Services: []string{}, Announces: []string{}}, trustedAccessError(err)
@@ -58,7 +58,7 @@ func (s *Service) TrustedBrowserCredential(ctx context.Context, grant model.Trus
 	return result, err
 }
 
-func (s *Service) ValidatePersonalServices(ctx context.Context, visitor *PublicInstallation, required bool) error {
+func (s *installations) ValidatePersonalServices(ctx context.Context, visitor *PublicInstallation, required bool) error {
 	access, err := s.visitorCredentialAccess(ctx, visitor)
 	if err != nil {
 		return err

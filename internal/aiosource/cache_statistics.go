@@ -2,11 +2,12 @@ package aiosource
 
 import (
 	"context"
-	"github.com/theo-bnts/aiosources/internal/model"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/model"
 )
 
-func (s *Service) CacheStatistics(ctx context.Context) ([]model.SharedCacheStats, error) {
+func (s *debridCache) CacheStatistics(ctx context.Context) ([]model.SharedCacheStats, error) {
 	config, err := s.DB.AIOConfig(ctx)
 	if err != nil {
 		return nil, err

@@ -1,17 +1,12 @@
+import { saveSource, readSource } from './source-fixture'
 import { openDisclosure } from './disclosures'
 import type { Page } from '@playwright/test'
-import { test, expect, addRemotePassword } from './fixtures'
+import { test, expect, addRemotePassword, saveSettings } from './fixtures'
 
 async function configuration(page: Page) {
   const response = await page.request.get('/api/aiosource')
   expect(response.status()).toBe(200)
   return (await response.json()).config
-}
-
-async function source(page: Page, id: string) {
-  const response = await page.request.get(`/api/providers/${id}`)
-  expect(response.status()).toBe(200)
-  return response.json()
 }
 
 async function createSource(
@@ -40,10 +35,7 @@ async function createSource(
   })
   await page.getByRole('button', { name: 'Replace editor content', exact: true }).click()
   await page.getByRole('button', { name: 'Visual stages', exact: true }).click()
-  if (save) {
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(page).toHaveURL(new RegExp(`/sources/indexers/torrents/settings/${id}$`))
-  }
+  if (save) await saveSource(page, id)
   return JSON.stringify({
     version: 1,
     id,
@@ -102,15 +94,13 @@ test('inline credentials stay encrypted, retry one owned reference and require a
   await expect(page.getByRole('button', { name: 'Replace TorBox key', exact: true })).toBeEnabled()
   expect((await (await page.request.get('/api/secrets')).json()).items).toHaveLength(2)
   expect(await configuration(page)).toEqual(original)
-  await form.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(form, '/api/aiosource/config')
   const saved = await configuration(page)
   expect(saved.alldebrid_secret).toBe(ad)
   expect(saved.torbox_secret).toMatch(/^torbox_api_key_[a-f0-9]{32}$/)
   expect(saved.cache_minutes).toBe(original.cache_minutes)
   const availability = page.getByRole('form', { name: 'Cache availability', exact: true })
-  await availability.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(availability.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(availability, '/api/aiosource/config')
   expect((await configuration(page)).cache_minutes).toBe(1500)
   expect(JSON.stringify(await (await page.request.get('/api/secrets')).json())).not.toContain(
     'synthetic-',
@@ -125,8 +115,7 @@ test('inline credentials stay encrypted, retry one owned reference and require a
   ).toBeDisabled()
   expect((await configuration(page)).tmdb_secret).toBe('')
   const metadata = page.getByRole('form', { name: 'Videos configuration', exact: true })
-  await metadata.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(metadata.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(metadata, '/api/aiosource/config')
   expect((await configuration(page)).tmdb_secret).toMatch(/^tmdb_api_token_[a-f0-9]{32}$/)
   await expect(
     page.getByRole('button', { name: 'Update film & series information', exact: true }),
@@ -176,8 +165,7 @@ test('full announce URLs added inline keep playback and debrid drafts independen
   const reference = await page.getByLabel('Announce URL secret', { exact: true }).inputValue()
   expect((await configuration(page)).revision).toBe(original.revision)
   const playback = page.getByRole('form', { name: 'Private source playback', exact: true })
-  await playback.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(playback.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await saveSettings(playback, '/api/aiosource/config')
   const saved = await configuration(page)
   expect(saved.trackers['inline-private'].announce_secret).toBe(reference)
   expect(saved.cache_minutes).toBe(original.cache_minutes)
@@ -190,7 +178,7 @@ test('source credentials are added inline without saving their surrounding edito
   server,
 }) => {
   await createSource(page, server.sourceURL, 'inline-auth')
-  const original = await source(page, 'inline-auth')
+  const original = await readSource(page, 'inline-auth')
   await page.getByRole('tab', { name: /^Connection/ }).click()
   await page.getByLabel('Authentication type', { exact: true }).selectOption('bearer')
   await storeCredential(page, 'Add secret', 'Credential value', 'synthetic-source-token')
@@ -200,10 +188,10 @@ test('source credentials are added inline without saving their surrounding edito
   )
   await expect(storedNotice).toBeVisible()
   const reference = await page.getByLabel('Secret reference', { exact: true }).inputValue()
-  expect((await source(page, 'inline-auth')).revision).toBe(original.revision)
+  expect((await readSource(page, 'inline-auth')).revision).toBe(original.revision)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect
-    .poll(async () => (await source(page, 'inline-auth')).provider.auth.secret_ref)
+    .poll(async () => (await readSource(page, 'inline-auth')).provider.auth.secret_ref)
     .toBe(reference)
   await expect(storedNotice).toHaveCount(0)
   expect(JSON.stringify(await (await page.request.get('/api/secrets')).json())).not.toContain(
@@ -329,9 +317,8 @@ test('source schedules preserve daily times, exact custom expressions and bounde
   await expect(page.getByLabel('Timezone', { exact: true })).toHaveValue('Europe/Paris')
   await page.getByText('Collection policy', { exact: true }).click()
   await page.getByLabel('Page budget per tick', { exact: true }).fill('12')
-  await save.click()
-  await expect(save).toBeDisabled()
-  let saved = (await source(page, 'simple-schedule')).provider.schedule
+  await saveSource(page, 'simple-schedule')
+  let saved = (await readSource(page, 'simple-schedule')).provider.schedule
   expect(saved).toMatchObject({
     cron: '30 2 * * *',
     timezone: 'Europe/Paris',
@@ -346,15 +333,13 @@ test('source schedules preserve daily times, exact custom expressions and bounde
   await page.getByLabel('Timing', { exact: true }).selectOption('cron')
   const custom = '  15  5 * * 1-5  '
   await page.getByLabel('Cron expression', { exact: true }).fill(custom)
-  await save.click()
-  await expect(save).toBeDisabled()
+  await saveSource(page, 'simple-schedule')
   await page.reload()
   await expect(page.getByLabel('Cron expression', { exact: true })).toHaveValue(custom)
   await page.getByText('Collection policy', { exact: true }).click()
   await page.getByLabel('Page budget per tick', { exact: true }).fill('13')
-  await save.click()
-  await expect(save).toBeDisabled()
-  saved = (await source(page, 'simple-schedule')).provider.schedule
+  await saveSource(page, 'simple-schedule')
+  saved = (await readSource(page, 'simple-schedule')).provider.schedule
   expect(saved.cron).toBe(custom)
   expect(saved.max_pages).toBe(13)
   expect(saved.full_every).toBe('336h')
@@ -365,7 +350,7 @@ test('source schedules preserve daily times, exact custom expressions and bounde
   await expect(save).toBeDisabled()
   page.once('dialog', (dialog) => void dialog.accept())
   await page.reload()
-  expect((await source(page, 'simple-schedule')).provider.schedule).toEqual(saved)
+  expect((await readSource(page, 'simple-schedule')).provider.schedule).toEqual(saved)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
@@ -383,7 +368,7 @@ test('source schedule conflicts merge untouched controls while preserving local 
       known_pages: 3,
     },
   })
-  const original = await source(page, 'schedule-conflict')
+  const original = await readSource(page, 'schedule-conflict')
   await page.goto('/providers/schedule-conflict#schedules')
   await page.getByText('Collection policy', { exact: true }).click()
   await page.getByLabel('Page budget per tick', { exact: true }).fill('12')
@@ -408,9 +393,8 @@ test('source schedule conflicts merge untouched controls while preserving local 
   await expect(page.getByLabel('Timezone', { exact: true })).toHaveValue('America/New_York')
   await expect(page.getByLabel('Known-page boundary', { exact: true })).toHaveValue('9')
   await expect(page.getByLabel('Page budget per tick', { exact: true })).toHaveValue('12')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-  expect((await source(page, 'schedule-conflict')).provider.schedule).toMatchObject({
+  await saveSource(page, 'schedule-conflict')
+  expect((await readSource(page, 'schedule-conflict')).provider.schedule).toMatchObject({
     timezone: 'America/New_York',
     known_pages: 9,
     max_pages: 12,
@@ -463,7 +447,7 @@ test('remote catalogs belong to Sources and use simple intervals with safe concu
   await dialog.getByLabel('Synchronization interval (minutes)', { exact: true }).fill('45')
   await dialog.getByRole('button', { name: 'Create remote catalog', exact: true }).click()
   await expect(dialog).toBeHidden()
-  const created = await source(page, 'interval-remote')
+  const created = await readSource(page, 'interval-remote')
   expect(created.provider.catalog_sync).toEqual({ enabled: true, interval_minutes: 45 })
   expect(JSON.parse(created.json).schedule).toBeUndefined()
   await expect(page.getByText('Every 45 minutes', { exact: true })).toBeVisible()
@@ -507,7 +491,7 @@ test('remote catalogs belong to Sources and use simple intervals with safe concu
   ).toHaveValue('90')
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(dialog).toBeHidden()
-  const renamed = await source(page, 'interval-remote')
+  const renamed = await readSource(page, 'interval-remote')
   expect(renamed.provider.name).toBe('Synthetic renamed remote')
   expect(renamed.provider.catalog_sync).toEqual({ enabled: true, interval_minutes: 90 })
   expect(renamed.provider.page_size).toBe(200)
@@ -525,9 +509,9 @@ test('remote catalogs belong to Sources and use simple intervals with safe concu
   await page.getByLabel('Request interval', { exact: true }).selectOption('2s')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect
-    .poll(async () => (await source(page, 'interval-remote')).provider.request_interval)
+    .poll(async () => (await readSource(page, 'interval-remote')).provider.request_interval)
     .toBe('2s')
-  expect((await source(page, 'interval-remote')).provider.catalog_sync).toEqual(
+  expect((await readSource(page, 'interval-remote')).provider.catalog_sync).toEqual(
     renamed.provider.catalog_sync,
   )
 })
@@ -548,7 +532,7 @@ test('legacy remote schedules convert to intervals without changing credentials 
   await dialog.getByRole('switch', { name: 'Connection enabled', exact: true }).uncheck()
   await dialog.getByRole('button', { name: 'Create remote catalog', exact: true }).click()
   await expect(dialog).toBeHidden()
-  const initial = await source(page, 'legacy-remote')
+  const initial = await readSource(page, 'legacy-remote')
   const legacy = JSON.parse(initial.json)
   delete legacy.catalog_sync
   legacy.schedule = {
@@ -576,7 +560,7 @@ test('legacy remote schedules convert to intervals without changing credentials 
   await dialog.getByLabel('Display name', { exact: true }).fill('Converted remote')
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(dialog).toBeHidden()
-  const saved = await source(page, 'legacy-remote')
+  const saved = await readSource(page, 'legacy-remote')
   expect(saved.provider.catalog_sync).toEqual({ enabled: false, interval_minutes: 1440 })
   expect(JSON.parse(saved.json).schedule).toBeUndefined()
   expect(saved.provider.auth.secret_ref).toBe(initial.provider.auth.secret_ref)

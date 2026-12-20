@@ -20,7 +20,7 @@ const trustedUserColumns = "id,email,enabled,permissions,revision,generation,cre
 
 var ErrTrustedEmailConflict = errors.New("trusted account email already exists")
 
-func scanTrustedUser(row scanner, extra ...any) (model.TrustedUser, error) {
+func scanTrustedUser(row pgx.Row, extra ...any) (model.TrustedUser, error) {
 	var value model.TrustedUser
 	var permissions []byte
 	dest := append([]any{&value.ID, &value.Email, &value.Enabled, &permissions, &value.Revision, &value.Generation, &value.CreatedAt, &value.UpdatedAt}, extra...)
@@ -114,7 +114,7 @@ func (s *Store) SaveTrustedUser(ctx context.Context, value model.TrustedUser, pa
 	}
 	defer postgres.Rollback(tx)
 	if needsCatalogLock {
-		if err = lockCatalogPolicy(ctx, tx, "lock trusted catalog policy"); err != nil {
+		if err = postgres.LockCatalogPolicy(ctx, tx, "lock trusted catalog policy"); err != nil {
 			return model.TrustedUser{}, err
 		}
 	}
@@ -164,7 +164,7 @@ func (s *Store) DeleteTrustedUser(ctx context.Context, id string, revision int64
 	}
 	defer postgres.Rollback(tx)
 	if needsCatalogLock {
-		if err = lockCatalogPolicy(ctx, tx, "lock trusted catalog policy"); err != nil {
+		if err = postgres.LockCatalogPolicy(ctx, tx, "lock trusted catalog policy"); err != nil {
 			return err
 		}
 	}

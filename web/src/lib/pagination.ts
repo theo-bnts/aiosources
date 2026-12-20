@@ -1,5 +1,5 @@
 import { useBrowserPreferences } from './browser-preferences.ts'
-import { useViewSearchParams } from '@/app/navigation/detail-navigation'
+import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { resetListView } from './list-view'
 
 export const pageSize = 50

@@ -12,9 +12,9 @@ import {
 import {
   CatalogDataControls,
   CatalogPublishedFields,
-} from '@/features/catalog/components/catalog-data-controls'
+} from '@/features/connections/components/catalog-data-controls'
 import { ConnectionSummaryPreview } from '@/features/connections/components/connection-summary'
-import { SourceFilter } from '@/features/sources/components/source-filter'
+import { SourceFilter } from '@/components/source-filter'
 import { Disclosure } from '@/components/ui/disclosure'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'

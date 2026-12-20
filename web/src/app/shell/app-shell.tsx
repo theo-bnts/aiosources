@@ -39,7 +39,7 @@ import {
   hasVisitorDebridTab,
   hasVisitorPersonalAnnounces,
   hasVisitorPersonalDebrid,
-} from '@/features/access/lib/public-types'
+} from '@/features/connections/lib/public-types'
 import { AppNavigation } from '@/app/shell/app-navigation'
 import { useShellNavigation } from './use-shell-navigation'
 

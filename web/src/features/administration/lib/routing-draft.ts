@@ -1,4 +1,4 @@
-import { debridProviders } from '@/features/debrid/lib/providers'
+import { debridProviders } from '@/lib/debrid-providers'
 import type { NetworkAudience, NetworkSettings } from '@/features/administration/lib/network-types'
 import { adminOverrideFor } from '@/features/administration/lib/network-routing'
 

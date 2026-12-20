@@ -25,10 +25,6 @@ export type MatrixCellScope =
   | { kind: 'trusted-user'; userID: string }
   | { kind: 'public' }
 
-export function isDownloadTarget(target: string): boolean {
-  return target === 'downloads' || target.startsWith('download:')
-}
-
 export function routeLabel(
   route: string,
   proxies: readonly NetworkProxy[],

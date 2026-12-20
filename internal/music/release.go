@@ -287,6 +287,21 @@ type ImportSelection struct {
 	Languages     []string
 }
 
+func SelectionFromConfig(c model.AIOConfig) ImportSelection {
+	types, ok := ImportTypes(c.MusicBrainzTypes)
+	if !ok {
+		types = DefaultPrimaryTypes
+	}
+	langs, _ := ImportLanguages(c.MusicBrainzLanguages)
+	return ImportSelection{
+		OfficialOnly:  c.MusicBrainzOfficialOnly,
+		ExcludeSpoken: c.MusicBrainzExcludeSpoken,
+		IncludeCovers: c.MusicBrainzIncludeCovers,
+		Types:         types,
+		Languages:     langs,
+	}
+}
+
 // Key builds a stable fingerprint of the active catalog filter configuration.
 func (s ImportSelection) Key() string {
 	types, ok := ImportTypes(s.Types)

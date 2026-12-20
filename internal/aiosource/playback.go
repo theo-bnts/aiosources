@@ -13,18 +13,24 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
-func (s *Service) Playback(ctx context.Context, service, provider, sourceID, mediaType, id string) (string, error) {
+type playbackService struct {
+	*serviceRuntime
+	cache  *debridCache
+	access *installations
+}
+
+func (s *playbackService) Playback(ctx context.Context, service, provider, sourceID, mediaType, id string) (string, error) {
 	return s.playback(ctx, service, provider, sourceID, mediaType, id, nil)
 }
 
-func (s *Service) PlaybackWithPreferences(ctx context.Context, service, provider, sourceID, mediaType, id string, p model.StreamPreferences) (string, error) {
+func (s *playbackService) PlaybackWithPreferences(ctx context.Context, service, provider, sourceID, mediaType, id string, p model.StreamPreferences) (string, error) {
 	if !model.ValidPlaybackPreferences(p) || !AllowsInstallation(p, provider, service, mediaType) {
 		return "", model.ErrInvalid
 	}
 	return s.playbackWithPolicy(ctx, service, provider, sourceID, mediaType, id, nil, playbackPolicy{CachedOnly: p.CachedOnly, Preferences: &p})
 }
 
-func (s *Service) PublicPlayback(ctx context.Context, service, provider, sourceID, mediaType, id string, visitor *PublicInstallation) (string, error) {
+func (s *playbackService) PublicPlayback(ctx context.Context, service, provider, sourceID, mediaType, id string, visitor *PublicInstallation) (string, error) {
 	if visitor == nil || !validPublicKeys(visitor.Services) || visitor.Services[service] == "" {
 		return "", outbound.ErrAuth
 	}
@@ -34,7 +40,7 @@ func (s *Service) PublicPlayback(ctx context.Context, service, provider, sourceI
 	return s.playbackWithPolicy(ctx, service, provider, sourceID, mediaType, id, visitor, playbackPolicy{CachedOnly: visitor.Preferences.CachedOnly, Preferences: &visitor.Preferences})
 }
 
-func (s *Service) playback(ctx context.Context, service, provider, sourceID, mediaType, id string, visitor *PublicInstallation) (string, error) {
+func (s *playbackService) playback(ctx context.Context, service, provider, sourceID, mediaType, id string, visitor *PublicInstallation) (string, error) {
 	return s.playbackWithPolicy(ctx, service, provider, sourceID, mediaType, id, visitor, playbackPolicy{})
 }
 
@@ -51,7 +57,7 @@ type playbackPolicy struct {
 	Archive       *debrid.Archive
 }
 
-func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sourceID, mediaType, id string, visitor *PublicInstallation, policy playbackPolicy) (string, error) {
+func (s *playbackService) playbackWithPolicy(ctx context.Context, service, provider, sourceID, mediaType, id string, visitor *PublicInstallation, policy playbackPolicy) (string, error) {
 	if !model.IsDebridService(service) {
 		return "", model.ErrInvalid
 	}
@@ -145,7 +151,7 @@ func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sou
 		}
 		tracker, configured := c.Trackers[rec.Provider]
 		private := !configured || tracker.Private
-		announces, e := s.visitorAnnounces(life, c, visitor)
+		announces, e := s.access.visitorAnnounces(life, c, visitor)
 		if e != nil {
 			return "", e
 		}
@@ -154,7 +160,7 @@ func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sou
 		if private {
 			items, e := s.DB.SharedAvailability(life, service, []string{rec.Hash}, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
 			if e == nil && len(items) == 0 && (service == "realdebrid" || service == "deepbrid") {
-				states, checkErr := s.publicServiceAvailability(life, c, "playback:"+rec.Hash, []string{rec.Hash}, service, key)
+				states, checkErr := s.cache.publicServiceAvailability(life, c, "playback:"+rec.Hash, []string{rec.Hash}, service, key)
 				e = checkErr
 				if state, known := states[rec.Hash]; known {
 					items = append(items, state)
@@ -217,9 +223,9 @@ func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sou
 		}
 	} else {
 		stage := "cleanup"
-		err = s.withHash(life, fingerprint(key), rec.Hash, func() error {
+		err = s.cache.withHash(life, fingerprint(key), rec.Hash, func() error {
 			if visitor == nil {
-				if err := s.cleanupHash(life, key, rec.Hash, false); err != nil {
+				if err := s.cache.cleanupHash(life, key, rec.Hash, false); err != nil {
 					return err
 				}
 			}
@@ -257,7 +263,7 @@ func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sou
 				item, err = s.Providers.ADAdd(life, key, rec.Hash, magnet)
 				if err != nil {
 					if cachedOnly {
-						s.cleanupCachedOnlyMagnet(life, key, rec.Hash, item, inventory, visitor == nil)
+						s.cache.cleanupCachedOnlyMagnet(life, key, rec.Hash, item, inventory, visitor == nil)
 					}
 					return err
 				}
@@ -267,7 +273,7 @@ func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sou
 			}
 			if item.Ready == nil || !*item.Ready {
 				if cachedOnly && existing == nil && item.ID > 0 {
-					s.cleanupCachedOnlyMagnet(life, key, rec.Hash, item, inventory, visitor == nil)
+					s.cache.cleanupCachedOnlyMagnet(life, key, rec.Hash, item, inventory, visitor == nil)
 					if !observed.CheckedAt.IsZero() {
 						_ = s.DB.ForgetSharedAvailability(life, service, rec.Hash, observed.CheckedAt)
 					}
@@ -332,7 +338,7 @@ func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sou
 		}
 	}
 	s.recordPlaybackFailure(service, err)
-	s.updateServiceNotice(service, key, err)
+	s.cache.updateServiceNotice(service, key, err)
 	if visitor == nil && !errors.Is(err, debrid.ErrPending) && !errors.Is(err, debrid.ErrArchiveTooManyFiles) && !errors.Is(err, context.Canceled) {
 		s.observe(service, err)
 	}
@@ -341,7 +347,7 @@ func (s *Service) playbackWithPolicy(ctx context.Context, service, provider, sou
 
 // AdminServiceKey resolves the administrator's current API key for a debrid
 // service and verifies it still matches the account that prepared a download.
-func (s *Service) AdminServiceKey(ctx context.Context, service, expectedAccount string) (string, error) {
+func (s *playbackService) AdminServiceKey(ctx context.Context, service, expectedAccount string) (string, error) {
 	if !model.IsDebridService(service) {
 		return "", model.ErrInvalid
 	}
@@ -365,7 +371,7 @@ func (s *Service) AdminServiceKey(ctx context.Context, service, expectedAccount 
 
 // UnlockArchiveEntry lazily unlocks a single provider file link while streaming
 // a multi-file archive so links stay fresh and preparation stays bounded.
-func (s *Service) UnlockArchiveEntry(ctx context.Context, service, key, link string) (string, error) {
+func (s *playbackService) UnlockArchiveEntry(ctx context.Context, service, key, link string) (string, error) {
 	if _, err := debrid.HTTPSLink(link); err != nil {
 		return "", err
 	}

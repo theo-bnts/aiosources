@@ -14,12 +14,12 @@ import (
 )
 
 type operationHistory struct {
-	service  *Service
+	service  *serviceRuntime
 	run      model.OperationRun
 	reported bool
 }
 
-func (s *Service) beginOperation(ctx context.Context, kind, service, trigger, resource, lock string) (*operationHistory, error) {
+func (s *serviceRuntime) beginOperation(ctx context.Context, kind, service, trigger, resource, lock string) (*operationHistory, error) {
 	run, err := s.DB.BeginOperation(ctx, model.OperationRun{Kind: kind, Service: service, Trigger: trigger, Resource: resource}, lock)
 	if err != nil {
 		return nil, err

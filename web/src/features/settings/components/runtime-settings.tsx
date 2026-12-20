@@ -1,3 +1,4 @@
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { useState } from 'react'
 import {
   runtimeSections,
@@ -28,7 +29,7 @@ export function RuntimeSettingsPanel({
   const definition = runtimeSections[section]
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<Draft | null>(null)
-  const queryKey = ['runtime-settings', section]
+  const queryKey = [...QUERY_KEYS.runtimeSettings, section]
   const path = `/settings/runtime/${section}`
   const query = useQuery({
     queryKey,

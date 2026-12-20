@@ -18,7 +18,7 @@ type availabilityPlan struct {
 
 // Loading known observations never starts provider work. All selected hashes
 // participate, so a result limit can prioritize already-known cache hits.
-func (s *Service) planAvailability(ctx context.Context, c model.AIOConfig, hashes []string, visitor *PublicInstallation) (*availabilityPlan, error) {
+func (s *debridCache) planAvailability(ctx context.Context, c model.AIOConfig, hashes []string, visitor *PublicInstallation) (*availabilityPlan, error) {
 	p := &availabilityPlan{states: map[string]map[string]model.AIOAvailability{}, keys: map[string]string{}, public: visitor != nil}
 	for _, service := range model.DebridServices() {
 		key := ""
@@ -43,7 +43,7 @@ func (s *Service) planAvailability(ctx context.Context, c model.AIOConfig, hashe
 	return p, nil
 }
 
-func (s *Service) readPlannedAvailability(ctx context.Context, c model.AIOConfig, p *availabilityPlan, service string, hashes []string) error {
+func (s *debridCache) readPlannedAvailability(ctx context.Context, c model.AIOConfig, p *availabilityPlan, service string, hashes []string) error {
 	after := time.Now().Add(-time.Duration(c.CacheMinutes) * time.Minute)
 	items, err := s.DB.SharedAvailability(ctx, service, hashes, after)
 	if err != nil {
@@ -75,12 +75,12 @@ func (s *Service) readPlannedAvailability(ctx context.Context, c model.AIOConfig
 // A cache target limits new work, not the truth of previously saved evidence.
 // Batches never contain more hashes than the remaining target. They are joined
 // before another starts; no speculative job continues checking the rest later.
-func (s *Service) limitedAvailability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, p *availabilityPlan, target int, r release.Resource, allowNoFiles map[string]bool) (map[string]map[string]model.AIOAvailability, error) {
+func (s *debridCache) limitedAvailability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, p *availabilityPlan, target int, r release.Resource, allowNoFiles map[string]bool) (map[string]map[string]model.AIOAvailability, error) {
 	states, _, err := s.limitedAvailabilityWithErrors(ctx, c, resource, hashes, p, target, r, allowNoFiles)
 	return states, err
 }
 
-func (s *Service) limitedAvailabilityWithErrors(ctx context.Context, c model.AIOConfig, resource string, hashes []string, p *availabilityPlan, target int, r release.Resource, allowNoFiles map[string]bool) (map[string]map[string]model.AIOAvailability, map[string]string, error) {
+func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model.AIOConfig, resource string, hashes []string, p *availabilityPlan, target int, r release.Resource, allowNoFiles map[string]bool) (map[string]map[string]model.AIOAvailability, map[string]string, error) {
 	unique := []string{}
 	seen := map[string]bool{}
 	for _, hash := range hashes {

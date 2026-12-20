@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/outbound"
+
 	"golang.org/x/net/html"
 	"golang.org/x/net/publicsuffix"
 )
@@ -661,7 +663,7 @@ func headerRateLimit(header http.Header, now time.Time) (RateLimit, time.Duratio
 		reset := time.Unix(*epoch, 0)
 		rate.ResetAt = &reset
 	}
-	delay, valid := retryAfterDuration(header.Get("Retry-After"), now)
+	delay, valid := outbound.RetryAfter(header.Get("Retry-After"), now)
 	if valid {
 		rate.RetryAfter = delay
 	}
@@ -676,26 +678,4 @@ func headerNonnegativeInteger(header http.Header, names ...string) *int64 {
 		}
 	}
 	return nil
-}
-
-func retryAfterDuration(value string, now time.Time) (time.Duration, bool) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return 0, false
-	}
-	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil {
-		if seconds < 0 || seconds > int64((1<<63-1)/time.Second) {
-			return 0, false
-		}
-		return time.Duration(seconds) * time.Second, true
-	}
-	when, err := http.ParseTime(value)
-	if err != nil {
-		return 0, false
-	}
-	delay := when.Sub(now)
-	if delay < 0 {
-		delay = 0
-	}
-	return delay, true
 }

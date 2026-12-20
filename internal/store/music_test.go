@@ -1,7 +1,6 @@
 package store
 
 import (
-	"slices"
 	"testing"
 	"time"
 
@@ -9,41 +8,6 @@ import (
 	"github.com/theo-bnts/aiosources/internal/music"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
-
-func TestProjectedCatalogTitlesUseTheStoredAliasIdentity(t *testing.T) {
-	got := projectedCatalogTitles("Neon Horizon", []string{"NEON-HORIZON", "Horizon néon", "horizon neon", "..."})
-	if !slices.Equal(got, []string{"Neon Horizon", "Horizon néon"}) {
-		t.Fatalf("unexpected projected titles: %v", got)
-	}
-}
-
-func TestMusicSelectionKeyChangesOnlyOnMeaningfulFilterChanges(t *testing.T) {
-	base := model.AIOConfig{
-		MusicBrainzOfficialOnly:  true,
-		MusicBrainzExcludeSpoken: true,
-		MusicBrainzIncludeCovers: true,
-		MusicBrainzTypes:         []string{"album", "ep", "single"},
-		MusicBrainzLanguages:     []string{"en", "fr"},
-	}
-	reordered := base
-	reordered.MusicBrainzTypes = []string{"Single", "ALBUM", "ep"}
-	reordered.MusicBrainzLanguages = []string{"FR", "eng"}
-	if MusicSelectionKey(base) != MusicSelectionKey(reordered) {
-		t.Fatalf("reordered filters produced different keys: %q vs %q", MusicSelectionKey(base), MusicSelectionKey(reordered))
-	}
-
-	noCovers := base
-	noCovers.MusicBrainzIncludeCovers = false
-	if MusicSelectionKey(base) == MusicSelectionKey(noCovers) {
-		t.Fatal("toggling cover import kept the same selection key")
-	}
-
-	withSpoken := base
-	withSpoken.MusicBrainzExcludeSpoken = false
-	if MusicSelectionKey(base) == MusicSelectionKey(withSpoken) {
-		t.Fatal("toggling spokenword exclusion kept the same selection key")
-	}
-}
 
 func TestMusicArtistFilterCannotHideCandidateOverflow(t *testing.T) {
 	ctx, db := sharingDatabase(t)
@@ -76,7 +40,7 @@ func TestMusicDumpProjectionReplicationAndCandidateSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sel := MusicSelection(cfg)
+	sel := music.SelectionFromConfig(cfg)
 	now := time.Now().UTC()
 	gen, err := db.BeginMusicDump(ctx, sel, "")
 	if err != nil {
