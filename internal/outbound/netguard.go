@@ -1,8 +1,11 @@
 package outbound
 
 import (
+	"context"
+	"errors"
 	"net"
 	"net/netip"
+	"time"
 )
 
 var (
@@ -67,6 +70,76 @@ func AllowPeerIP(ip net.IP) bool {
 		}
 	}
 	return true
+}
+
+// ErrDestinationBlocked indicates a literal or resolved IP destination is
+// forbidden by outbound network policy (cloud metadata, link-local,
+// multicast, unspecified, or reserved translation addresses).
+var ErrDestinationBlocked = errors.New("destination address is not permitted")
+
+// DialPeer resolves address, verifies every resolved IP with AllowPeerIP,
+// and dials only a validated IP directly.
+func DialPeer(ctx context.Context, network, address string) (net.Conn, error) {
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	return DialPeerWith(ctx, network, address, dialer.DialContext)
+}
+
+// DialPeerWith resolves address, verifies every resolved IP with AllowPeerIP,
+// and passes only validated IP literals to dial so DNS rebinding cannot bypass
+// the destination policy.
+func DialPeerWith(ctx context.Context, network, address string, dial DialFunc) (net.Conn, error) {
+	return dialPeerResolved(ctx, network, address, net.DefaultResolver.LookupIPAddr, dial)
+}
+
+func dialPeerResolved(
+	ctx context.Context,
+	network, address string,
+	lookup func(context.Context, string) ([]net.IPAddr, error),
+	dial DialFunc,
+) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, errors.New("invalid destination address")
+	}
+	if parsed, err := netip.ParseAddr(host); err == nil {
+		if parsed.Zone() != "" || !AllowPeerIP(parsed.AsSlice()) {
+			return nil, ErrDestinationBlocked
+		}
+		return dial(ctx, network, net.JoinHostPort(parsed.Unmap().String(), port))
+	}
+	addresses, err := lookup(ctx, host)
+	if err != nil || len(addresses) == 0 {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("destination could not be resolved")
+	}
+	validated := make([]string, 0, len(addresses))
+	for _, addr := range addresses {
+		parsed, ok := netip.AddrFromSlice(addr.IP)
+		if addr.Zone != "" || !ok || !AllowPeerIP(addr.IP) {
+			return nil, ErrDestinationBlocked
+		}
+		validated = append(validated, parsed.Unmap().String())
+	}
+	var lastErr error
+	for _, ip := range validated {
+		conn, err := dial(ctx, network, net.JoinHostPort(ip, port))
+		if err == nil {
+			return conn, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		lastErr = err
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, errors.New("destination connection failed")
 }
 
 // AllowPublicIP strictly requires a globally routable unicast IP, rejecting

@@ -118,10 +118,9 @@ func NewClient(ctx context.Context, p model.Provider, env Environment) (*Client,
 		}
 		c.maxQuotaRetries = *env.MaxQuotaRetries
 	}
-	c.transport = &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext, ForceAttemptHTTP2: true, MaxIdleConns: 8, MaxIdleConnsPerHost: 4, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: timeout, ExpectContinueTimeout: time.Second, MaxResponseHeaderBytes: 1 << 20}
-	direct := c.transport.DialContext
+	c.transport = &http.Transport{Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, MaxIdleConns: 8, MaxIdleConnsPerHost: 4, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: timeout, ExpectContinueTimeout: time.Second, MaxResponseHeaderBytes: 1 << 20}
 	c.transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		return outbound.Dial(ctx, network, address, direct)
+		return outbound.Dial(ctx, network, address, outbound.DialPeer)
 	}
 	if env.Network != nil {
 		c.routing = env.Network.Transport("source:"+p.ID, c.transport)
@@ -950,6 +949,9 @@ func safeHTTPError(ctx context.Context, err error) error {
 	}
 	if errors.Is(err, errQuota) {
 		return errQuota
+	}
+	if errors.Is(err, outbound.ErrDestinationBlocked) {
+		return outbound.ErrDestinationBlocked
 	}
 	if errors.Is(err, errResponseLimit) {
 		return errResponseLimit
