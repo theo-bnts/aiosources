@@ -1,14 +1,14 @@
 import { openDisclosure } from './disclosures'
 import type { Page } from '@playwright/test'
 import { findNodeAtLocation, parseTree } from 'jsonc-parser'
+import type { ProviderDocument } from '../src/lib/types'
 import { test, expect } from './fixtures'
+import { readSource, saveSource } from './source-fixture'
 
 const hugeInteger = '900719925474099312345678901234567890'
 const longDecimal = '0.123456789012345678901234567890123456789'
 const exponent = '1.230000000000000000000000000000001e+123'
 const editedDecimal = '0.987654321098765432109876543210987654321'
-
-type SourceDocument = { json: string; revision: string }
 
 function sourceJSON(id: string, url: string) {
   // Deliberately write numeric tokens as text: JSON.stringify on JS numbers would
@@ -81,31 +81,6 @@ async function exportSource(page: Page): Promise<string> {
     await download.delete()
     if (visual) await page.getByRole('button', { name: 'Visual stages', exact: true }).click()
   }
-}
-
-async function saveSource(
-  page: Page,
-  id: string,
-  status = 200,
-): Promise<SourceDocument | undefined> {
-  const response = page.waitForResponse(
-    (value) =>
-      value.request().method() === 'PUT' &&
-      new URL(value.url()).pathname === `/api/providers/${id}`,
-  )
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  const saved = await response
-  expect(saved.status()).toBe(status)
-  if (status !== 200) return
-  await expect(page).toHaveURL(new RegExp(`/sources/indexers/torrents/settings/${id}$`))
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-  return (await saved.json()) as SourceDocument
-}
-
-async function readSource(page: Page, id: string): Promise<SourceDocument> {
-  const response = await page.request.get(`/api/providers/${id}`)
-  expect(response.status()).toBe(200)
-  return (await response.json()) as SourceDocument
 }
 
 async function pasteJSON(page: Page, label: string, text: string) {
@@ -306,7 +281,7 @@ test('a stale revision retains the local draft until explicit comparison and res
     data: { json: remoteJSON, revision: original.revision },
   })
   expect(update.status()).toBe(200)
-  const remote = (await update.json()) as SourceDocument
+  const remote = (await update.json()) as ProviderDocument
   expect(remote.revision).not.toBe(original.revision)
 
   await saveSource(page, id, 409)

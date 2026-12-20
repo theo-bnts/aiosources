@@ -2,6 +2,7 @@ import { createServer as createHTTPServer, type Server } from 'node:http'
 import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 import { closeListener, listen } from './server'
+import { readSource, saveSource } from './source-fixture'
 
 function escapeXmlAttribute(value: string): string {
   return value
@@ -193,9 +194,8 @@ test('new Torznab source fills fields from cached capabilities and uses consiste
     expect(mock.capsRequests()).toBe(1)
 
     // Save and verify persisted JSON.
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(page).toHaveURL(/\/sources\/indexers\/torrents\/settings\/cinema_archive$/)
-    const saved = await (await page.request.get('/api/providers/cinema_archive')).json()
+    await saveSource(page, 'cinema_archive')
+    const saved = await readSource(page, 'cinema_archive')
     const definition = JSON.parse(saved.json)
     expect(definition.name).toBe('Cinema Archive')
     expect(definition.id).toBe('cinema_archive')
@@ -334,9 +334,8 @@ test('existing Torznab source loads categories cleanly and overrides individual 
       expect(issues).toEqual([])
     }
 
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-    const updated = await (await page.request.get('/api/providers/my_existing_tracker')).json()
+    await saveSource(page, 'my_existing_tracker')
+    const updated = await readSource(page, 'my_existing_tracker')
     const updatedDef = JSON.parse(updated.json)
     expect(updatedDef.id).toBe('my_existing_tracker')
     expect(updatedDef.name).toBe('Cinema Archive')
