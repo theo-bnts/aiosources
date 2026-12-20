@@ -28,7 +28,7 @@ func validateRemoteCatalog(p model.Provider) error {
 	if err != nil || !validHTTPURL(u) || u.Scheme != "https" || len(p.URL) > 8192 || strings.TrimSpace(p.URL) != p.URL || u.RawQuery != "" || u.ForceQuery || strings.ContainsAny(u.Host, "\\%") {
 		return errors.New("remote catalogue URL must be HTTPS without credentials, query parameters or fragments")
 	}
-	if ip := net.ParseIP(u.Hostname()); ip != nil && !catalogAddressAllowed(ip) {
+	if ip := net.ParseIP(u.Hostname()); ip != nil && !outbound.AllowPeerIP(ip) {
 		return errors.New("remote catalogue destination is not permitted")
 	}
 	if p.Auth.Type != "bearer" || !safeIdentifier.MatchString(p.Auth.SecretRef) {
@@ -49,35 +49,11 @@ func validateRemoteCatalog(p model.Provider) error {
 // Private LAN and loopback HTTPS are intentional. DNS is checked again for every
 // connection and only the validated IP is dialed, including through a selected
 // proxy. Certificate verification still uses the original URL hostname.
-func catalogAddressAllowed(ip net.IP) bool {
-	return outbound.AllowPeerIP(ip)
-}
-
 func catalogDial(ctx context.Context, network, address string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(address)
-	if err != nil {
-		return nil, errors.New("invalid catalogue destination")
-	}
-	addresses, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-	if err != nil || len(addresses) == 0 {
-		return nil, errors.New("catalogue destination could not be resolved")
-	}
-	for _, address := range addresses {
-		if address.Zone != "" || !catalogAddressAllowed(address.IP) {
-			return nil, errors.New("catalogue destination address is not permitted")
-		}
-	}
 	dialer := net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
-	for _, address := range addresses {
-		connection, err := outbound.Dial(ctx, network, net.JoinHostPort(address.IP.String(), port), dialer.DialContext)
-		if err == nil {
-			return connection, nil
-		}
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-	}
-	return nil, errors.New("catalogue destination connection failed")
+	return outbound.DialPeerWith(ctx, network, address, func(ctx context.Context, network, validated string) (net.Conn, error) {
+		return outbound.Dial(ctx, network, validated, dialer.DialContext)
+	})
 }
 
 func catalogText(value string) bool {

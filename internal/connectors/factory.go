@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -184,7 +184,7 @@ func validateCommon(p model.Provider) error {
 	if err != nil || !validHTTPURL(u) {
 		return errors.New("provider URL must be absolute HTTP(S) without userinfo or fragment")
 	}
-	if ip := net.ParseIP(u.Hostname()); ip != nil && !outbound.AllowPeerIP(ip) {
+	if addr, err := netip.ParseAddr(u.Hostname()); err == nil && (addr.Zone() != "" || !outbound.AllowPeerIP(addr.AsSlice())) {
 		return errors.New("provider URL destination is not permitted")
 	}
 	query, err := url.ParseQuery(u.RawQuery)

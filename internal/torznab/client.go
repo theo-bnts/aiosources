@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/netip"
 	"net/url"
 	"path"
 	"sort"
@@ -26,6 +27,12 @@ const (
 	maxResponseBytes   = 16 << 20
 	maxHTTPRetries     = 3
 )
+
+var defaultPeerTransport = func() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = outbound.DialPeer
+	return transport
+}()
 
 // Client discovers and queries a single origin. Its methods may be used concurrently.
 type Client struct {
@@ -109,6 +116,7 @@ func Open(ctx context.Context, config Config) (*Client, error) {
 			var apiErr *APIError
 			var httpErr *HTTPError
 			if errors.Is(err, ErrRateLimited) ||
+				errors.Is(err, outbound.ErrDestinationBlocked) ||
 				(errors.As(err, &apiErr) && isAuthenticationError(apiErr)) ||
 				(errors.As(err, &httpErr) && (httpErr.StatusCode == 401 || httpErr.StatusCode == 403 || httpErr.StatusCode == 429 || httpErr.StatusCode == 503)) {
 				break
@@ -202,6 +210,9 @@ func validateConfig(config *Config) (*url.URL, error) {
 	if err != nil || !validHTTPURL(u) || strings.Contains(config.URL, "#") {
 		return nil, errors.New("torznab: an absolute HTTP(S) URL without userinfo or fragment is required")
 	}
+	if addr, err := netip.ParseAddr(u.Hostname()); err == nil && (addr.Zone() != "" || !outbound.AllowPeerIP(addr.AsSlice())) {
+		return nil, outbound.ErrDestinationBlocked
+	}
 	query, err := url.ParseQuery(u.RawQuery)
 	if err != nil {
 		return nil, errors.New("torznab: invalid endpoint query")
@@ -290,6 +301,9 @@ func (c *Client) makeHTTPClient() (*http.Client, error) {
 	client := &http.Client{Timeout: 30 * time.Second}
 	if c.config.HTTPClient != nil {
 		*client = *c.config.HTTPClient
+	}
+	if client.Transport == nil {
+		client.Transport = defaultPeerTransport
 	}
 	if client.Jar == nil {
 		jar, err := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})

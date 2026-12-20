@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"testing"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 func TestDiscoveryPreservesCertificateFailureWithoutDisclosure(t *testing.T) {
@@ -78,4 +80,19 @@ func TestFetchPreservesTruncatedHTTPFailureWithoutDisclosure(t *testing.T) {
 		t.Fatal("truncated response lost its HTTP status or transport cause")
 	}
 	transportAssertRedacted(t, err, server.URL, "private-endpoint", "private-key", "private-user", "private-password", "private-response-body")
+}
+
+func TestOpenRejectsBlockedLiteralIPs(t *testing.T) {
+	for _, blocked := range []string{
+		"http://169.254.169.254/api",
+		"http://[::ffff:169.254.169.254]/api",
+		"http://[fe80::1%25en0]/api",
+	} {
+		t.Run(blocked, func(t *testing.T) {
+			_, err := Open(context.Background(), Config{URL: blocked, RequestInterval: time.Nanosecond})
+			if !errors.Is(err, outbound.ErrDestinationBlocked) {
+				t.Fatalf("Open(%q) err = %v, want ErrDestinationBlocked", blocked, err)
+			}
+		})
+	}
 }

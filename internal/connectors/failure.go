@@ -11,6 +11,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/diagnostics"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/torznab"
 )
 
@@ -63,6 +64,9 @@ func FailureCode(err error) string {
 	}
 	if errors.Is(err, errResponseLimit) {
 		return "parse"
+	}
+	if errors.Is(err, outbound.ErrDestinationBlocked) {
+		return "configuration"
 	}
 	var network net.Error
 	if errors.As(err, &network) {

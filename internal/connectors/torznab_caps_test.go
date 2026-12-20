@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 func TestInspectTorznabCapabilitiesDiscoversEndpointAndMetadata(t *testing.T) {
@@ -252,6 +253,8 @@ func TestInspectTorznabCapabilitiesErrorsDoNotLeakSecrets(t *testing.T) {
 func TestValidateCommonChecksLiteralIPPolicy(t *testing.T) {
 	for _, blocked := range []string{
 		"http://169.254.169.254/api",
+		"http://[::ffff:169.254.169.254]/api",
+		"http://[fe80::1%25en0]/api",
 		"http://100.100.100.200/api",
 		"http://[::]/api",
 		"http://224.0.0.1/api",
@@ -270,5 +273,19 @@ func TestValidateCommonChecksLiteralIPPolicy(t *testing.T) {
 		if err := Validate(p); err != nil {
 			t.Errorf("expected allowed destination %q to pass, got %v", allowed, err)
 		}
+	}
+}
+
+func TestDestinationBlockedClassification(t *testing.T) {
+	if code := FailureCode(outbound.ErrDestinationBlocked); code != "configuration" {
+		t.Fatalf("FailureCode = %q, want %q", code, "configuration")
+	}
+	err := classifyTorznabCapabilityError(outbound.ErrDestinationBlocked)
+	var capErr *TorznabCapabilityError
+	if !errors.As(err, &capErr) {
+		t.Fatalf("expected TorznabCapabilityError, got %v", err)
+	}
+	if capErr.Status != http.StatusUnprocessableEntity || capErr.Code != "configuration" {
+		t.Fatalf("got status=%d code=%q, want status=%d code=configuration", capErr.Status, capErr.Code, http.StatusUnprocessableEntity)
 	}
 }

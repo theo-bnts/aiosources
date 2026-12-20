@@ -14,6 +14,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/torznab"
 )
 
@@ -256,6 +257,13 @@ func isReservedTorznabParam(name string) bool {
 func classifyTorznabCapabilityError(err error) error {
 	if errors.Is(err, context.Canceled) {
 		return context.Canceled
+	}
+	if errors.Is(err, outbound.ErrDestinationBlocked) {
+		return &TorznabCapabilityError{
+			Status:  http.StatusUnprocessableEntity,
+			Code:    "configuration",
+			Message: "Source destination address is not permitted.",
+		}
 	}
 	code := FailureCode(err)
 	if errors.Is(err, context.DeadlineExceeded) || code == "timeout" {
