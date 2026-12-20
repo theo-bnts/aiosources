@@ -2,6 +2,7 @@ import { openDisclosure } from './disclosures'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
+import { readSource, saveSource } from './source-fixture'
 
 async function newHTMLSource(page: Page, sourceURL: string, enabled = false) {
   await page.goto('/providers/new')
@@ -32,17 +33,6 @@ async function checkConfiguration(page: Page) {
   return (await (await response).json()) as { valid: boolean; issues: string[] }
 }
 
-async function saveHTMLSource(page: Page) {
-  const response = page.waitForResponse(
-    (value) =>
-      value.request().method() === 'PUT' &&
-      new URL(value.url()).pathname === '/api/providers/html_example',
-  )
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  expect((await response).status()).toBe(200)
-  await expect(page).toHaveURL(/\/sources\/indexers\/torrents\/settings\/html_example$/)
-}
-
 test('HTML uses the source stages, validates selectors without requests and keeps a mobile layout', async ({
   page,
   server,
@@ -69,8 +59,8 @@ test('HTML uses the source stages, validates selectors without requests and keep
   await page.getByLabel('Invalid-record policy', { exact: true }).selectOption('reject')
   expect((await checkConfiguration(page)).valid).toBe(true)
   expect(server.sourceRequests()).toBe(0)
-  await saveHTMLSource(page)
-  const saved = await (await page.request.get('/api/providers/html_example')).json()
+  await saveSource(page, 'html_example')
+  const saved = await readSource(page, 'html_example')
   expect(JSON.parse(saved.json).html.details.fields.info_hash.required).toBe(true)
   expect(JSON.parse(saved.json).http.listing_paths).toEqual(['/catalog/audio'])
   expect(JSON.parse(saved.json).html.invalid_record_policy).toBe('reject')
@@ -115,7 +105,7 @@ test('HTML uses the source stages, validates selectors without requests and keep
     .getByRole('button', { name: 'Clear settings', exact: true })
     .click()
   expect((await checkConfiguration(page)).valid).toBe(true)
-  const unchanged = await (await page.request.get('/api/providers/html_example')).json()
+  const unchanged = await readSource(page, 'html_example')
   expect(JSON.parse(unchanged.json).adapter).toBe('html')
   expect(JSON.parse(unchanged.json).html.details).toBeDefined()
 })
@@ -137,7 +127,7 @@ test.describe('HTML collection', () => {
     await page.getByLabel('Request interval', { exact: true }).selectOption('500ms')
     expect((await checkConfiguration(page)).valid).toBe(true)
     expect(server.sourceRequests()).toBe(0)
-    await saveHTMLSource(page)
+    await saveSource(page, 'html_example')
     for (const mode of ['preview', 'full']) {
       if (mode === 'full') await page.goto('/providers/html_example')
       await page.getByRole('button', { name: 'Run manual import', exact: true }).click()
