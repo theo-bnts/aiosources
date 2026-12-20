@@ -36,8 +36,7 @@ Save this as `compose.yaml`. Replace `XXX.XXX.XXX.XXX` with your server address,
 ```yaml
 services:
   aiosources_postgres:
-    image: postgres:18-alpine
-    command: postgres -c shared_buffers=16MB
+    image: postgres:19-alpine
     restart: unless-stopped
     environment:
       POSTGRES_DB: aiosources
@@ -73,7 +72,7 @@ networks:
   aiosources_postgres:
 ```
 
-Once the stack is running, open `http://YOUR_SERVER_IP:7000` and sign in with your administrator password. Keep both persistent volumes (`aiosources_postgres_data` and `aiosources_data`): they hold your database, source definitions, settings, and encryption key. If your host has spare RAM, raising PostgreSQL's `shared_buffers` (for example to `64MB` or `128MB`) can speed up concurrent queries.
+Once the stack is running, open `http://YOUR_SERVER_IP:7000` and sign in with your administrator password. Keep both persistent volumes (`aiosources_postgres_data` and `aiosources_data`): they hold your database, source definitions, settings, and encryption key. PostgreSQL 19 defaults (including `shared_buffers=128MB`, `io_method=worker`, `jit=off`, `default_toast_compression=lz4`, `max_locks_per_transaction=128`, and `log_lock_waits=on`) work out of the box and can be adjusted for larger or memory-constrained hosts. If upgrading from PostgreSQL 18, follow the upgrade instructions in [Deployment & maintenance](docs/DEPLOYMENT.md#upgrades--channels).
 
 See [Quick start](docs/QUICK_START.md) for the post-install workflow and [Deployment & maintenance](docs/DEPLOYMENT.md) for HTTPS, backups, and advanced settings.
 
