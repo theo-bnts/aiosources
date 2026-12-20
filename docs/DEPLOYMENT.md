@@ -34,9 +34,7 @@ Always back up **both** PostgreSQL and `DATA_DIR` (`vault.key` + `providers`) to
 Images are published under `:stable`, `:preview`, and the full 40-character commit SHA. To pin a build, use `ghcr.io/theo-bnts/aiosources:<full-commit-sha>` with the SHA copied from GitHub. Select the build ID in **About AIOSources** to open the corresponding commit. Only stable versions have a GitHub release. Back up before updating or downgrading, and update any replicas sharing a database together.
 
 - **Upgrading to 2.7:** Instances older than 2.6 must upgrade to the latest 2.6 build before moving to 2.7 (the database guard blocks unsupported skips). Fresh deployments start directly on 2.7.
-- **Upgrading PostgreSQL 18 to 19:** PostgreSQL 19 stores cluster files in `/var/lib/postgresql/19/docker` under the mounted `/var/lib/postgresql` volume (`pg_ctlcluster` convention), so changing the image tag on an existing PostgreSQL 18 volume will fail to start until data is migrated. Back up first and use one of two paths:
-  1. Export a backup via **Administration → Storage → Settings → Database backup** (`pg_dump -Fc` — the PostgreSQL 19 client tools bundled in the AIOSources image remain compatible with PostgreSQL 18 servers), start PostgreSQL 19 with a fresh volume, and import the backup (this rebuilds `pg_trgm`/full-text indexes cleanly and applies PostgreSQL 19 defaults such as LZ4 TOAST compression to restored data).
-  2. Run `pg_upgrade` (`--link` is supported inside the single `/var/lib/postgresql` mount) using PostgreSQL 18 and 19 binaries, then reindex `pg_trgm` / full-text indexes if the cluster uses a non-libc locale provider (ICU or `builtin`) whose character classification changed in PostgreSQL 19.
+- **PostgreSQL 18 to 19:** Changing the image tag alone will not upgrade an existing database. [Migrate your data](https://www.postgresql.org/docs/19/upgrading.html) with `pg_upgrade` or a dump and restore.
 - **Migrating from V1:** V1 volumes are incompatible with V2; keep a backup of V1 and deploy V2 with fresh volumes.
 
 ## Logs & troubleshooting
