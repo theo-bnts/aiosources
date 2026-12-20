@@ -27,6 +27,10 @@ Optional data groups start **disabled** and must be permitted by both the sender
 
 The initial sync downloads the permitted snapshot; subsequent scheduled imports fetch incremental updates (with a manual **Full resync** available). Existing local records stay searchable until a full resync succeeds.
 
+The receiver saves progress after each validated page. A timeout, an empty HTTP 200 response or a temporary gateway error triggers a retry of the same request within the import’s saved retry limit. If a scheduled sync has already saved pages and exhausts its retries, it pauses until the next scheduled sync. For a manual import or a retry limit of zero, use **Resume** in run details. **Keep paused** prevents scheduled continuation.
+
+If the host reports that a snapshot has expired, the receiver requests a fresh full snapshot once per attempt. It replaces the pending data only after validating the first new page. Previously published records remain available until the new sync completes.
+
 Receiving instances always run metadata identification **locally** against their own TMDB, IGDB, Software, MusicBrainz, and Open Library catalogs—remote manual matches are never imported, and local metadata takes priority when merging film/series records. Shared debrid cache observations carry no keys or personal links and expire normally.
 
 ## Revocation & responsibility

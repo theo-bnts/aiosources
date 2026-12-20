@@ -10,6 +10,22 @@ Bug reports, usability feedback, documentation improvements and reviewed fixes a
 
 Report vulnerabilities through the [private security process](SECURITY.md), not public issues. Community help on [Discord](https://discord.gg/BeWXEDsuQK) is in French only.
 
+## Finding the right place for a change
+
+- The root Go module includes the Torznab client and its example. `internal/connectors` adapts source protocols to collection jobs. The shared failure codes and safe event fields live in `internal/diagnostics`.
+- `internal/aiosource` coordinates imports, matching, cache refreshes and playback. `internal/release` parses titles and selects files. `internal/matching` evaluates candidates supplied by the caller. Protocol code lives in `internal/trackers`, `internal/debrid`, `internal/stremio` and `internal/torznab`.
+- The application creates background services with `New`, calls `Start` after configuration and waits for shutdown through `Close` or `Done`. Register catalog work with `startJob` so maintenance can cancel it and wait for its last checkpoint.
+- `internal/store` owns the database pools and transactions that span repositories. Its private packages handle activity, availability, operations, connection settings and common PostgreSQL operations. Append schema changes as `NNNN_description.sql` files in `internal/store/migrations`. Existing installations verify the exact bytes of earlier migrations.
+- Under `web/src`, `app` owns the session, shell, routes and navigation. Each directory in `features` groups related pages, components and supporting logic. Shared controls and utilities live in `components` and `lib`.
+
+After changing runtime limits, defaults or the debrid service catalog in `internal/model`, run `go generate ./tools/gencontracts` from the repository root. Commit the generated TypeScript with the model changes. Labels, help text and field order stay in the frontend.
+
+## Checking changes
+
+Run `make check` to build the web application and run formatting checks, web tests, Go tests with race detection and `go vet`. Set `TEST_DATABASE_URL` to a disposable PostgreSQL 19 instance with database creation privileges to include database integration tests. See [local performance checks](tools/performance/README.md) for the optional snapshot suite.
+
+After changing production dependencies or the Go builder, run `make build` and then `go run ./cmd/gennotices` from the repository root. Review the generated notices and any upstream license snapshots before committing them. The Docker workflows use `cmd/release` to resolve and verify image metadata.
+
 ## Publishing a stable release
 
 1. Wait for CI to pass on `main`. Test `ghcr.io/theo-bnts/aiosources:<full-commit-sha>` and keep that commit SHA. The `:preview` tag can move while you test.
