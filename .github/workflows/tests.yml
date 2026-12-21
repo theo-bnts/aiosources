@@ -72,5 +72,5 @@ jobs:
       - name: Compile both Linux architectures
         if: matrix.suite == 'browser'
         run: |
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags production -trimpath -o /tmp/aiosource-amd64 ./cmd/aiosources
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -tags production -trimpath -o /tmp/aiosource-arm64 ./cmd/aiosources
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags production -trimpath -o /tmp/aiosources-amd64 ./cmd/aiosources
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -tags production -trimpath -o /tmp/aiosources-arm64 ./cmd/aiosources
