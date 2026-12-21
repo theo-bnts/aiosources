@@ -55,10 +55,10 @@ func (s *server) getVirusTotalSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"settings": settings,
-		"quota":    quota,
-	})
+	writeJSON(w, http.StatusOK, struct {
+		Settings model.VirusTotalSettings    `json:"settings"`
+		Quota    model.VirusTotalQuotaStatus `json:"quota"`
+	}{settings, quota})
 }
 
 func (s *server) updateVirusTotalSettings(w http.ResponseWriter, r *http.Request) {
@@ -136,7 +136,9 @@ func (s *server) clearVirusTotalCache(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"removed": removed})
+	writeJSON(w, http.StatusOK, struct {
+		Removed int64 `json:"removed"`
+	}{removed})
 }
 
 func (s *server) downloadDeliveryMode(ctx context.Context, actor model.NetworkActor, service string) string {
@@ -202,6 +204,24 @@ func (s *server) evaluateTicketScan(ctx context.Context, actor model.NetworkActo
 	return s.evaluateArchiveScan(ctx, actor, ticket.MediaType, ticket.Size, direct)
 }
 
+type scanResponse struct {
+	Scan            model.VirusTotalScan `json:"scan"`
+	DownloadURL     string               `json:"download_url"`
+	URLValidSeconds int                  `json:"url_valid_seconds"`
+	StatusURL       string               `json:"status_url"`
+}
+
+func writeScanUnavailable(w http.ResponseWriter, eligibility model.VirusTotalEligibility) {
+	if eligibility.RetryAfterSeconds > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(eligibility.RetryAfterSeconds))
+	}
+	writeJSON(w, http.StatusConflict, struct {
+		Message     string                      `json:"error"`
+		Code        string                      `json:"code"`
+		Eligibility model.VirusTotalEligibility `json:"eligibility"`
+	}{eligibility.Reason, eligibility.Code, eligibility})
+}
+
 func (s *server) startCatalogFileScan(w http.ResponseWriter, r *http.Request) {
 	if s.virustotal == nil {
 		writeError(w, http.StatusServiceUnavailable, "VirusTotal scanning is unavailable")
@@ -231,14 +251,7 @@ func (s *server) startCatalogFileScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !eligibility.Available {
-		if eligibility.RetryAfterSeconds > 0 {
-			w.Header().Set("Retry-After", strconv.Itoa(eligibility.RetryAfterSeconds))
-		}
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"error":       eligibility.Reason,
-			"code":        eligibility.Code,
-			"eligibility": eligibility,
-		})
+		writeScanUnavailable(w, eligibility)
 		return
 	}
 	ownerKey := adminScanOwnerKey(sessionID)
@@ -262,11 +275,9 @@ func (s *server) startCatalogFileScan(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"scan":              scan,
-		"download_url":      downloadURL,
-		"url_valid_seconds": validSeconds,
-		"status_url":        "/api/security/scans/" + scan.ID,
+	writeJSON(w, http.StatusOK, scanResponse{
+		Scan: scan, DownloadURL: downloadURL, URLValidSeconds: validSeconds,
+		StatusURL: "/api/security/scans/" + scan.ID,
 	})
 }
 
@@ -275,9 +286,7 @@ func (s *server) listAdminScans(w http.ResponseWriter, r *http.Request) {
 		writeItems(w, []model.VirusTotalScan{})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"items": s.virustotal.ListForOwner(adminScanOwnerKey(currentSession(r).id)),
-	})
+	writeItems(w, s.virustotal.ListForOwner(adminScanOwnerKey(currentSession(r).id)))
 }
 
 func (s *server) getAdminScan(w http.ResponseWriter, r *http.Request) {
@@ -387,14 +396,7 @@ func (s *server) startPublicCatalogFileScan(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if !eligibility.Available {
-		if eligibility.RetryAfterSeconds > 0 {
-			w.Header().Set("Retry-After", strconv.Itoa(eligibility.RetryAfterSeconds))
-		}
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"error":       eligibility.Reason,
-			"code":        eligibility.Code,
-			"eligibility": eligibility,
-		})
+		writeScanUnavailable(w, eligibility)
 		return
 	}
 	scan, err := s.virustotal.CreatePending(ownerKey, ticket.Filename, ticket.ReleaseKey, ticket.Size, input.ForceRescan)
@@ -432,11 +434,9 @@ func (s *server) startPublicCatalogFileScan(w http.ResponseWriter, r *http.Reque
 		respondError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"scan":              scan,
-		"download_url":      downloadURL,
-		"url_valid_seconds": validSeconds,
-		"status_url":        statusURL,
+	writeJSON(w, http.StatusOK, scanResponse{
+		Scan: scan, DownloadURL: downloadURL, URLValidSeconds: validSeconds,
+		StatusURL: statusURL,
 	})
 }
 

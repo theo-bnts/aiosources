@@ -1,5 +1,6 @@
-export type NetworkAudience = 'admin' | 'trusted' | 'public'
+import type { NetworkAudience } from '../../../lib/contracts.generated.ts'
 
+export type { NetworkAudience }
 export type NetworkProxy = {
   id: string
   name: string

@@ -64,3 +64,10 @@ test('queries and direct cache reads and writes use the query key registry', () 
   const literalRoot = /(?:\bqueryKey\s*:|\b(?:get|set)QueryData(?:<[^\n]*?>)?\s*\()\s*\[\s*['"`]/
   for (const { file, code } of sources) assert.doesNotMatch(code, literalRoot, file)
 })
+
+test('web modules and API requests use the plural project name', () => {
+  for (const { file, code } of sources) {
+    assert.doesNotMatch(file, /aio[ _-]?source(?!s)/i)
+    assert.doesNotMatch(code, /aio[ _-]?source(?!s)/i, file)
+  }
+})

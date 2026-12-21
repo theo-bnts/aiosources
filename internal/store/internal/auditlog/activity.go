@@ -48,7 +48,7 @@ func (s *Log) Logs(ctx context.Context, options model.LogOptions) (model.List[mo
 	}
 	levels := options.Levels
 	if len(levels) == 0 {
-		levels = []string{"debug", "info", "warn", "error"}
+		levels = model.ActivityLevels()
 	}
 	args := []any{levels, options.ProviderID, options.RunID, options.Query, options.From, options.To, options.Service, options.Scopes}
 	where := ` WHERE level=ANY($1::text[]) AND ($2='' OR provider_id=ANY(string_to_array($2,','))) AND ($3='' OR run_id=$3)

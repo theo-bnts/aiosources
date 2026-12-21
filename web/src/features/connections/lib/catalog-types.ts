@@ -1,11 +1,13 @@
+import type { ConnectionFormat } from '../../../lib/contracts.generated.ts'
 import type { Run, CatalogSync, ScheduleSummary, CatalogEntities } from '@/lib/types'
 import type { InstallationOptions, LanguagePreferences } from '@/lib/language-preferences'
 import type { TorznabOptions } from './torznab-preferences'
 
+export type { ConnectionFormat }
+
 export type { CatalogEntities }
 export type TorznabPreferences = Omit<TorznabOptions, 'sources' | 'media'>
 
-export type ConnectionFormat = 'catalog' | 'torznab' | 'stremio'
 export type StremioPreferences = InstallationOptions & LanguagePreferences
 
 export const catalogEntityKeys = [

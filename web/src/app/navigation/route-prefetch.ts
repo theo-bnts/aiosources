@@ -96,6 +96,7 @@ function statisticsPage<
 const statisticsModule = createModuleLoader(() => import('@/features/statistics/pages/statistics'))
 const providersModule = createModuleLoader(() => import('@/features/sources/pages/providers'))
 const editorModule = createModuleLoader(() => import('@/features/sources/pages/provider-editor'))
+const runDetailModule = createModuleLoader(() => import('@/features/sources/pages/run-detail'))
 const runsModule = createModuleLoader(() => import('@/features/sources/pages/runs'))
 const filesStatisticsModule = createModuleLoader(
   () => import('@/features/sources/pages/files-statistics'),
@@ -119,6 +120,9 @@ const incomingNetworkModule = createModuleLoader(
   () => import('@/features/administration/pages/incoming-network'),
 )
 const sharingModule = createModuleLoader(() => import('@/features/connections/pages/sharing'))
+const remoteStatisticsModule = createModuleLoader(
+  () => import('@/features/sources/pages/remote-statistics'),
+)
 const remotesModule = createModuleLoader(() => import('@/features/sources/pages/remotes'))
 const trustedUsersModule = createModuleLoader(() => import('@/features/access/pages/trusted-users'))
 const torznabModule = createModuleLoader(() => import('@/features/connections/pages/torznab'))
@@ -126,6 +130,9 @@ const healthModule = createModuleLoader(() => import('@/features/administration/
 const securityModule = createModuleLoader(() => import('@/features/administration/pages/security'))
 const aiosourcesModule = createModuleLoader(
   () => import('@/features/metadata/pages/source-settings'),
+)
+const catalogTitleModule = createModuleLoader(
+  () => import('@/features/catalog/pages/catalog-title'),
 )
 const catalogSearchModule = createModuleLoader(
   () => import('@/features/catalog/pages/catalog-search'),
@@ -153,7 +160,10 @@ const routeLoaders: Record<RouteChunkKey, () => void> = {
     providersModule.preload()
     editorModule.preload()
   },
-  runs: runsModule.preload,
+  runs: () => {
+    runsModule.preload()
+    runDetailModule.preload()
+  },
   'files-statistics': filesStatisticsModule.preload,
   library: libraryModule.preload,
   'matching-diagnostics': matchingDiagnosticsModule.preload,
@@ -164,13 +174,19 @@ const routeLoaders: Record<RouteChunkKey, () => void> = {
   network: networkModule.preload,
   'incoming-network': incomingNetworkModule.preload,
   sharing: sharingModule.preload,
-  remotes: remotesModule.preload,
+  remotes: () => {
+    remotesModule.preload()
+    remoteStatisticsModule.preload()
+  },
   'trusted-users': trustedUsersModule.preload,
   torznab: torznabModule.preload,
   health: healthModule.preload,
   security: securityModule.preload,
   aiosources: aiosourcesModule.preload,
-  'catalog-search': catalogSearchModule.preload,
+  'catalog-search': () => {
+    catalogSearchModule.preload()
+    catalogTitleModule.preload()
+  },
   'catalog-trending': catalogTrendingModule.preload,
   'catalog-torrents': catalogTorrentsModule.preload,
   'operation-history': operationHistoryModule.preload,
@@ -187,7 +203,7 @@ export const AIOStatisticsPage = statisticsPage(statisticsModule, 'AIOStatistics
 export const ProvidersPage = preloadableComponent(providersModule, 'ProvidersPage')
 export const ProviderEditor = preloadableComponent(editorModule, 'ProviderEditor')
 export const RunsPage = preloadableComponent(runsModule, 'RunsPage')
-export const RunDetailPage = preloadableComponent(runsModule, 'RunDetailPage')
+export const RunDetailPage = preloadableComponent(runDetailModule, 'RunDetailPage')
 export const FilesStatisticsPage = statisticsPage(filesStatisticsModule, 'default')
 export const TorrentsPage = preloadableComponent(libraryModule, 'TorrentsPage')
 export const RawDetailPage = preloadableComponent(libraryModule, 'RawDetailPage')
@@ -217,7 +233,7 @@ export const SharedCatalogStatisticsPage = statisticsPage(
   'SharedCatalogStatisticsPage',
 )
 export const RemotesPage = preloadableComponent(remotesModule, 'default')
-export const RemoteStatisticsPage = statisticsPage(remotesModule, 'RemoteStatisticsPage')
+export const RemoteStatisticsPage = statisticsPage(remoteStatisticsModule, 'RemoteStatisticsPage')
 export const TrustedUsersPage = preloadableComponent(trustedUsersModule, 'default')
 export const TorznabPage = preloadableComponent(torznabModule, 'default')
 export const HealthPage = statisticsPage(healthModule, 'HealthPage')
@@ -235,7 +251,7 @@ export const SecurityLimitsPage = preloadableComponent(securityModule, 'Security
 export const SecuritySessionsPage = preloadableComponent(securityModule, 'SecuritySessionsPage')
 export const AIOSourcesPage = preloadableComponent(aiosourcesModule, 'default')
 export const CatalogSearchPage = preloadableComponent(catalogSearchModule, 'CatalogSearchPage')
-export const CatalogTitlePage = preloadableComponent(catalogSearchModule, 'CatalogTitlePage')
+export const CatalogTitlePage = preloadableComponent(catalogTitleModule, 'CatalogTitlePage')
 export const CatalogTrendingPage = preloadableComponent(
   catalogTrendingModule,
   'CatalogTrendingPage',

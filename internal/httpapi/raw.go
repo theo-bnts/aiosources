@@ -52,11 +52,18 @@ func (s *server) rawDetail(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	if !record.PayloadRetained {
-		writeJSON(w, http.StatusOK, map[string]any{"record": record, "raw": nil, "byte_length": nil, "valid_utf8": nil})
-		return
+	result := struct {
+		Record     model.RawRecord `json:"record"`
+		Raw        *string         `json:"raw"`
+		ByteLength *int            `json:"byte_length"`
+		ValidUTF8  *bool           `json:"valid_utf8"`
+	}{Record: record}
+	if record.PayloadRetained {
+		result.Raw = new(string(record.Raw))
+		result.ByteLength = new(len(record.Raw))
+		result.ValidUTF8 = new(utf8.Valid(record.Raw))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"record": record, "raw": string(record.Raw), "byte_length": len(record.Raw), "valid_utf8": utf8.Valid(record.Raw)})
+	writeJSON(w, http.StatusOK, result)
 }
 
 func download(w http.ResponseWriter, r *http.Request, data []byte, filename string) {

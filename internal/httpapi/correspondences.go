@@ -8,6 +8,10 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
+type correspondenceResponse struct {
+	GroupID int64 `json:"group_id"`
+}
+
 func (s *server) registerCorrespondenceRoutes(mux *http.ServeMux) {
 	s.handleAIOSources(mux, "GET", "/correspondences", s.aioCorrespondences)
 	s.handleAIOSources(mux, "GET", "/correspondences/{id}", s.aioCorrespondenceDetail)
@@ -82,7 +86,7 @@ func (s *server) aioCorrespondenceUnlink(w http.ResponseWriter, r *http.Request)
 		respondError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"group_id": nextGroupID})
+	writeJSON(w, http.StatusOK, correspondenceResponse{GroupID: nextGroupID})
 }
 
 func (s *server) aioCorrespondenceRestore(w http.ResponseWriter, r *http.Request) {
@@ -97,5 +101,5 @@ func (s *server) aioCorrespondenceRestore(w http.ResponseWriter, r *http.Request
 		respondError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"group_id": nextGroupID})
+	writeJSON(w, http.StatusOK, correspondenceResponse{GroupID: nextGroupID})
 }

@@ -36,8 +36,17 @@ func writeItems[T any](w http.ResponseWriter, items []T) {
 	}{items})
 }
 
+type errorResponse struct {
+	Message string `json:"error"`
+	Code    string `json:"code,omitempty"`
+}
+
+type statusResponse struct {
+	Status string `json:"status"`
+}
+
 func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, map[string]string{"error": message})
+	writeJSON(w, status, errorResponse{Message: message})
 }
 
 func respondError(w http.ResponseWriter, err error) {
@@ -46,7 +55,7 @@ func respondError(w http.ResponseWriter, err error) {
 		if provider.RetryAfter > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(provider.RetryAfter))
 		}
-		writeJSON(w, provider.HTTPStatus(), map[string]string{"error": provider.Error(), "code": provider.Code})
+		writeJSON(w, provider.HTTPStatus(), errorResponse{Message: provider.Error(), Code: provider.Code})
 		return
 	}
 	var validationErr *model.ValidationError
@@ -58,15 +67,9 @@ func respondError(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrCatalogAuthentication):
 		writeError(w, http.StatusUnprocessableEntity, "Selected catalog data is no longer available")
 	case errors.Is(err, outbound.ErrInvalidResponse):
-		writeJSON(w, http.StatusBadGateway, map[string]string{
-			"error": model.ProviderFailureMessage("invalid_response"),
-			"code":  "invalid_response",
-		})
+		writeJSON(w, http.StatusBadGateway, errorResponse{Message: model.ProviderFailureMessage("invalid_response"), Code: "invalid_response"})
 	case errors.Is(err, debrid.ErrNoMatchingFile):
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
-			"error": "No unique matching video was found.",
-			"code":  "no_matching_file",
-		})
+		writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Message: "No unique matching video was found.", Code: "no_matching_file"})
 	case errors.Is(err, model.ErrNotFound):
 		writeError(w, http.StatusNotFound, "Item not found")
 	case errors.Is(err, model.ErrBusy):
@@ -74,10 +77,7 @@ func respondError(w http.ResponseWriter, err error) {
 	case errors.Is(err, model.ErrConflict):
 		writeError(w, http.StatusConflict, "The state has changed. Reload before trying again.")
 	case errors.Is(err, debrid.ErrArchiveTooManyFiles):
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
-			"error": archiveTooManyFilesReason(),
-			"code":  "archive_too_many_files",
-		})
+		writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Message: archiveTooManyFilesReason(), Code: "archive_too_many_files"})
 	case errors.As(err, &validationErr):
 		writeError(w, http.StatusUnprocessableEntity, validationErr.Error())
 	case errors.Is(err, model.ErrInvalid):
@@ -160,5 +160,8 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "Database unavailable")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"database": "ok", "version": s.options.Version})
+	writeJSON(w, http.StatusOK, struct {
+		Database string `json:"database"`
+		Version  string `json:"version"`
+	}{"ok", s.options.Version})
 }

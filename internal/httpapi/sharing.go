@@ -143,7 +143,12 @@ func (s *server) listShares(w http.ResponseWriter, r *http.Request) {
 	case "stremio", "torznab":
 		publicURL = s.connectionOrigin()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "fields": store.CatalogFields(), "sources": sources, "public_url": publicURL})
+	writeJSON(w, http.StatusOK, struct {
+		Items     []model.Share   `json:"items"`
+		Fields    []string        `json:"fields"`
+		Sources   []sharingSource `json:"sources"`
+		PublicURL string          `json:"public_url"`
+	}{items, store.CatalogFields(), sources, publicURL})
 }
 
 func (s *server) validateShare(w http.ResponseWriter, r *http.Request, input model.ShareInput) bool {
@@ -405,7 +410,7 @@ func catalogFeedError(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrCatalogCursor):
 		writeError(w, http.StatusBadRequest, "Invalid or outdated catalogue continuation; restart the download")
 	case errors.Is(err, store.ErrCatalogExpired):
-		writeJSON(w, http.StatusGone, map[string]string{"code": model.CatalogSnapshotExpiredCode, "error": "Catalog snapshot expired; restart the download"})
+		writeJSON(w, http.StatusGone, errorResponse{Code: model.CatalogSnapshotExpiredCode, Message: "Catalog snapshot expired; restart the download"})
 	case errors.Is(err, store.ErrCatalogPreparing):
 		w.Header().Set("Retry-After", "5")
 		writeError(w, http.StatusServiceUnavailable, "Catalogue snapshot is still being prepared; retry shortly")

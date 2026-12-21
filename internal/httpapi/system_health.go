@@ -14,7 +14,7 @@ func (s *server) registerSystemHealthRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusServiceUnavailable, "Database unavailable")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		writeJSON(w, http.StatusOK, statusResponse{Status: "ok"})
 	})
 	mux.HandleFunc("GET /api/health", s.auth.protect(s.health))
 	mux.HandleFunc("GET /api/system-health", s.auth.protect(s.systemHealth))

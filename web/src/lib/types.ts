@@ -1,8 +1,12 @@
-import type { RunMode, RunStatus } from './contracts.generated.ts'
+import type {
+  RunMode,
+  RunStatus,
+  IdentificationStatus,
+  PauseReason,
+} from './contracts.generated.ts'
 
-export type { RunMode, RunStatus }
+export type { RunMode, RunStatus, IdentificationStatus, PauseReason }
 
-export type IdentificationStatus = 'matched' | 'ambiguous' | 'unmatched' | 'pending'
 export interface MetadataFilters {
   categories?: string[]
   identification_statuses?: IdentificationStatus[]
@@ -224,7 +228,6 @@ export interface CollectionPolicy {
   no_progress_action: 'warn' | 'pause'
   max_duration_seconds: number
 }
-export type PauseReason = '' | 'manual' | 'budget' | 'quota' | 'no_progress' | 'interrupted'
 export interface Run {
   remote_catalog?: boolean
   storage_mode: 'compact' | 'full'

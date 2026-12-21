@@ -269,3 +269,29 @@ func TestConnectionBudgetsKeepTheirAdmissionLeaseUntilDeliveryEnds(t *testing.T)
 		}
 	}
 }
+
+func TestAIOSourcesUpgradePreservesConfigurationAndIncidentHistory(t *testing.T) {
+	ctx, db := releasedDatabase(t, 112)
+	if err := db.migrateThrough(ctx, 130); err != nil {
+		t.Fatal(err)
+	}
+	const settings = `{"revision":7,"tmdb_secret":"test_ref","trackers":{},"extra":"preserved"}`
+	if _, err := db.pool.Exec(ctx, "INSERT INTO aiosources.settings(key,value) VALUES ('aiosource.config.v2', $1)", settings); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, "INSERT INTO aiosources.activity_logs(event_id,level,kind,message) VALUES ('test-incident','warn','aiosource.incident','Test incident')"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := db.Migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := db.Setting(ctx, "aiosources.config.v2"); err != nil || got != settings {
+			t.Fatal("configuration changed during migration", err)
+		}
+		var kind string
+		if err := db.pool.QueryRow(ctx, "SELECT kind FROM aiosources.activity_logs WHERE event_id='test-incident'").Scan(&kind); err != nil || kind != "aiosources.incident" {
+			t.Fatal("missing migrated incident", err)
+		}
+	}
+}

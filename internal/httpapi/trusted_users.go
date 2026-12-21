@@ -177,26 +177,39 @@ func (s *server) trustedConfig(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	providers := availablePublicProviders(config, !user.UseInstanceDebrid)
-	info := map[string]any{"enabled": true, "trusted": true, "credential_scope": "trusted:" + user.ID + ":" + strconv.FormatInt(user.Revision, 10), "use_instance_debrid": user.UseInstanceDebrid, "use_instance_announces": user.UseInstanceAnnounces, "providers": providers, "trending_enabled": user.TrendingEnabled, "search_enabled": user.SearchEnabled, "stremio_enabled": user.StremioEnabled, "torznab_enabled": user.TorznabEnabled, "catalog_enabled": user.Allows("catalog"), "alerts_enabled": user.AlertsEnabled}
-	info["seeders_enabled"] = user.Allows("browse") && user.SeedersEnabled
-	info["auto_seeders"] = user.Allows("browse") && user.SeedersEnabled && config.AutoSeeders
+	seeders := user.Allows("browse") && user.SeedersEnabled
+	info := visitorConfig{
+		Enabled:              true,
+		Trusted:              true,
+		CredentialScope:      "trusted:" + user.ID + ":" + strconv.FormatInt(user.Revision, 10),
+		UseInstanceDebrid:    user.UseInstanceDebrid,
+		UseInstanceAnnounces: user.UseInstanceAnnounces,
+		Providers:            availablePublicProviders(config, !user.UseInstanceDebrid),
+		TrendingEnabled:      user.TrendingEnabled,
+		SearchEnabled:        user.SearchEnabled,
+		StremioEnabled:       user.StremioEnabled,
+		TorznabEnabled:       user.TorznabEnabled,
+		CatalogEnabled:       user.Allows("catalog"),
+		AlertsEnabled:        &user.AlertsEnabled,
+		SeedersEnabled:       seeders,
+		AutoSeeders:          new(seeders && config.AutoSeeders),
+	}
 	sources, e := s.options.AIOSources.Access.TrustedSources(r.Context(), trustedGrant(r))
 	if e != nil {
 		respondError(w, e)
 		return
 	}
-	info["sources"] = sources
+	info.Sources = &sources
 	if !user.UseInstanceAnnounces {
 		private, e := s.options.AIOSources.Access.TrustedPrivateSources(r.Context(), trustedGrant(r))
 		if e != nil {
 			respondError(w, e)
 			return
 		}
-		info["private_sources"] = private
+		info.PrivateSources = &private
 	}
 	if user.CatalogEnabled {
-		if err := s.populateCatalogPolicyConfig(r.Context(), info, sources, true); err != nil {
+		if err := s.populateCatalogPolicyConfig(r.Context(), &info, sources); err != nil {
 			respondError(w, err)
 			return
 		}
@@ -260,20 +273,34 @@ func (s *server) trustedConnection(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	result := map[string]any{"credential": remembered.Credential, "services": remembered.Services, "announces": remembered.Announces, "instance_services": remembered.InstanceServices}
+	result := struct {
+		Credential       string   `json:"credential"`
+		Services         []string `json:"services"`
+		Announces        []string `json:"announces"`
+		InstanceServices bool     `json:"instance_services"`
+		ManifestURL      string   `json:"manifest_url,omitempty"`
+		URL              string   `json:"url,omitempty"`
+		APIKey           string   `json:"api_key,omitempty"`
+		Password         string   `json:"password,omitempty"`
+	}{
+		Credential:       remembered.Credential,
+		Services:         remembered.Services,
+		Announces:        remembered.Announces,
+		InstanceServices: remembered.InstanceServices,
+	}
 	switch feature {
 	case "search", "trending", "browse", "credentials":
 	case "stremio":
-		result["manifest_url"] = origin + "/trusted/stremio/" + token + "/manifest.json"
+		result.ManifestURL = origin + "/trusted/stremio/" + token + "/manifest.json"
 	case "torznab":
-		result["url"], result["api_key"] = origin+"/trusted/torznab/api", token
+		result.URL, result.APIKey = origin+"/trusted/torznab/api", token
 	case "catalog":
 		configuration, e := aiosources.EncodePublicCatalogOptions(input.Catalog)
 		if e != nil {
 			respondError(w, e)
 			return
 		}
-		result["url"], result["password"] = origin+"/trusted/catalogs/"+configuration, token
+		result.URL, result.Password = origin+"/trusted/catalogs/"+configuration, token
 	default:
 		writeError(w, http.StatusUnprocessableEntity, "Invalid connection type")
 		return

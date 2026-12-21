@@ -33,7 +33,10 @@ func (s *server) incomingNetworkStatus(w http.ResponseWriter, r *http.Request) {
 		respondError(w, model.ErrInvalid)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"connection_ip": inbound.Direct(r), "visitor_ip": resolver.ClientIP(r)})
+	writeJSON(w, http.StatusOK, struct {
+		ConnectionIP string `json:"connection_ip"`
+		VisitorIP    string `json:"visitor_ip"`
+	}{inbound.Direct(r), resolver.ClientIP(r)})
 }
 
 func (s *server) networkSettings(w http.ResponseWriter, r *http.Request) {
@@ -145,7 +148,11 @@ func (s *server) testNetworkProxy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, message)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"exit_ip": ip, "warp": warp, "duration_ms": time.Since(started).Milliseconds()})
+	writeJSON(w, http.StatusOK, struct {
+		ExitIP     string `json:"exit_ip"`
+		Warp       string `json:"warp"`
+		DurationMS int64  `json:"duration_ms"`
+	}{ip, warp, time.Since(started).Milliseconds()})
 }
 
 func networkProbe(ctx context.Context, client *http.Client, path string) (*http.Response, error) {

@@ -12,6 +12,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 // Both paths use the same authentication and CSRF checks. Existing clients
@@ -106,9 +107,7 @@ func (s *server) aioMatches(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !model.ValidSelection(opts.Status, func(value string) bool {
-		return value == "matched" || value == "ambiguous" || value == "unmatched" || value == "pending"
-	}) {
+	if !model.ValidSelection(opts.Status, model.IsIdentificationStatus) {
 		writeError(w, http.StatusBadRequest, "Unknown identification result")
 		return
 	}
@@ -315,6 +314,10 @@ func parseStremioStreamResourceID(r *http.Request) (string, bool) {
 	return strings.TrimSuffix(id, ".json"), true
 }
 
+type streamResponse struct {
+	Streams []stremio.Stream `json:"streams"`
+}
+
 func (s *server) aioStreams(w http.ResponseWriter, r *http.Request) {
 	resourceID, ok := parseStremioStreamResourceID(r)
 	if !ok {
@@ -330,7 +333,7 @@ func (s *server) aioStreams(w http.ResponseWriter, r *http.Request) {
 	if !validatePrivateConnection(w, r) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"streams": streams})
+	writeJSON(w, http.StatusOK, streamResponse{Streams: streams})
 }
 func (s *server) aioPlayback(w http.ResponseWriter, r *http.Request) {
 	preferences, err := s.options.AIOSources.Access.PrivatePreferences(r.Context(), r.PathValue("token"))

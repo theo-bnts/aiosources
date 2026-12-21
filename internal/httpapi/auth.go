@@ -181,26 +181,33 @@ func (a *authentication) cookie(w http.ResponseWriter, value string, expires tim
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: value, Path: "/", HttpOnly: true, Secure: a.secure, SameSite: http.SameSiteStrictMode, Expires: expires, MaxAge: maxAge})
 }
 
+type sessionResponse struct {
+	Authenticated bool               `json:"authenticated"`
+	Role          string             `json:"role,omitempty"`
+	CSRFToken     string             `json:"csrf_token,omitempty"`
+	User          *model.TrustedUser `json:"user,omitempty"`
+}
+
 func (a *authentication) sessionHandler(w http.ResponseWriter, r *http.Request) {
 	value, err := a.lookup(r)
 	if errors.Is(err, store.ErrAuthentication) {
 		trusted, trustedErr := a.lookupTrusted(r)
 		if trustedErr == nil {
-			writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "role": "trusted", "csrf_token": trusted.CSRF, "user": trusted.User})
+			writeJSON(w, http.StatusOK, sessionResponse{Authenticated: true, Role: "trusted", CSRFToken: trusted.CSRF, User: &trusted.User})
 			return
 		}
 		if !errors.Is(trustedErr, store.ErrAuthentication) {
 			writeError(w, http.StatusServiceUnavailable, "Authentication storage is unavailable")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
+		writeJSON(w, http.StatusOK, sessionResponse{})
 		return
 	}
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "Authentication storage is unavailable")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf_token": value.csrf})
+	writeJSON(w, http.StatusOK, sessionResponse{Authenticated: true, CSRFToken: value.csrf})
 }
 
 func (a *authentication) allowAttempt(r *http.Request) bool {
@@ -382,7 +389,7 @@ func (a *authentication) loginHandler(w http.ResponseWriter, r *http.Request) {
 	if _, err := r.Cookie(trustedSessionCookie); err == nil {
 		a.trustedCookie(w, "", time.Unix(1, 0), -1)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf_token": csrfForToken(token)})
+	writeJSON(w, http.StatusOK, sessionResponse{Authenticated: true, CSRFToken: csrfForToken(token)})
 }
 
 func requestSessionReplacements(r *http.Request) store.SessionReplacements {
