@@ -8,6 +8,7 @@ import (
 )
 
 const CatalogSnapshotExpiredCode = "catalog_snapshot_expired"
+const CatalogSelectionMismatchCode = "catalog_selection_mismatch"
 
 // CatalogOrigin preserves identity across imports without confusing it with the
 // local source that owns an imported copy.

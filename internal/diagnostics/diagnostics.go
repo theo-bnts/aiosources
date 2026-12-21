@@ -47,6 +47,10 @@ func FailureMessage(code string) string {
 // upstream error string as a reason, even when the response was HTTP 200.
 func FailureReasonMessage(reason string) string {
 	switch reason {
+	case "catalog_selection_mismatch":
+		return "No catalog data matches. Check Shared data and debrid services on both instances"
+	case "catalog_torrents_required":
+		return "The remote catalog uses an older protocol that requires torrent records. Ask the owner to update it"
 	case "invalid_position":
 		return "Source pagination position is missing or is not a nonnegative integer"
 	case "position_mismatch":

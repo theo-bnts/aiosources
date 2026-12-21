@@ -4,6 +4,8 @@ import {
   catalogEntitiesKey,
   catalogIncludesTorrents,
   hasAnyCatalogEntity,
+  mergeCatalogEntities,
+  newCatalogEntities,
   normalizeCatalogEntities,
   type CatalogEntities,
 } from '@/features/connections/lib/catalog-types'
@@ -78,14 +80,11 @@ export function ShareForm({
     connection && (value ?? fallback) === 0 ? '' : String(value ?? fallback)
   const [scope, setScope] = useState<CatalogShare['scope']>(share?.scope ?? defaultScope)
   const [sourceIDs, setSourceIDs] = useState(share?.source_ids ?? [])
-  const [fields, setFields] = useState(
-    !connection && !catalogIncludesTorrents(share?.catalog_entities)
-      ? data.fields
-      : (share?.fields ?? data.fields),
-  )
-  const [catalogEntities, setCatalogEntities] = useState<CatalogEntities>(
-    share?.catalog_entities ?? {},
-  )
+  const initialFields = original?.fields.length ? original.fields : data.fields
+  const [fields, setFields] = useState(initialFields)
+  const initialEntities =
+    original || connection ? (original?.catalog_entities ?? {}) : newCatalogEntities
+  const [catalogEntities, setCatalogEntities] = useState<CatalogEntities>(initialEntities)
   const torrentsEnabled = connection || catalogIncludesTorrents(catalogEntities)
   const dateZone = useDateTimeZoneLabel()
   const [expiresAt, setExpiresAt] = useState(share?.expires_at ?? '')
@@ -174,10 +173,16 @@ export function ShareForm({
         if (scope === original.scope) setScope(current.scope)
         if (JSON.stringify(sourceIDs) === JSON.stringify(original.source_ids))
           setSourceIDs(current.source_ids)
-        if ([...fields].sort().join(',') === [...original.fields].sort().join(','))
-          setFields(current.fields)
-        if (catalogEntitiesKey(catalogEntities) === catalogEntitiesKey(original.catalog_entities))
-          setCatalogEntities(current.catalog_entities ?? {})
+        if ([...fields].sort().join(',') === [...initialFields].sort().join(','))
+          setFields(current.fields.length ? current.fields : data.fields)
+        if (!connection)
+          setCatalogEntities(
+            mergeCatalogEntities(
+              catalogEntities,
+              original.catalog_entities,
+              current.catalog_entities,
+            ),
+          )
         if (expiresAt === (original.expires_at ?? '')) setExpiresAt(current.expires_at ?? '')
         const normalizeLimit = (val: string) => (connection && val.trim() === '0' ? '' : val)
         if (
@@ -223,11 +228,8 @@ export function ShareForm({
     name !== (original?.name ?? '') ||
     scope !== (original?.scope ?? defaultScope) ||
     JSON.stringify(sourceIDs) !== JSON.stringify(original?.source_ids ?? []) ||
-    (!connection &&
-      catalogEntitiesKey(catalogEntities) !== catalogEntitiesKey(original?.catalog_entities)) ||
-    (torrentsEnabled &&
-      [...fields].sort().join(',') !==
-        [...(original?.fields?.length ? original.fields : data.fields)].sort().join(',')) ||
+    (!connection && catalogEntitiesKey(catalogEntities) !== catalogEntitiesKey(initialEntities)) ||
+    (torrentsEnabled && [...fields].sort().join(',') !== [...initialFields].sort().join(',')) ||
     expiresAt !== (original?.expires_at ?? '') ||
     (connection && requestsPerMinute.trim() === '0' ? '' : requestsPerMinute) !==
       limitValue(original?.requests_per_minute, requestsDefault) ||
@@ -371,10 +373,7 @@ export function ShareForm({
           <CatalogDataControls
             id="share-data"
             value={catalogEntities}
-            onChange={(next) => {
-              setCatalogEntities(next)
-              if (catalogIncludesTorrents(next) && fields.length === 0) setFields(data.fields)
-            }}
+            onChange={setCatalogEntities}
             publishedFields={
               <CatalogPublishedFields
                 id="share-fields"

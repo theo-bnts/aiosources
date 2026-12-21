@@ -2,10 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { compareListLabels, compareListNames, matchesListQuery } from '../src/lib/list-view.ts'
 import {
+  catalogEntitiesKey,
   catalogEntitiesSummary,
   catalogFieldsSummary,
   catalogShareState,
   connectionSummary,
+  mergeCatalogEntities,
+  newCatalogEntities,
+  normalizeCatalogEntities,
 } from '../src/features/connections/lib/catalog-display.ts'
 import type { CatalogShare } from '../src/features/connections/lib/catalog-types.ts'
 
@@ -119,6 +123,10 @@ test('catalog field labels stay readable while unrecognized future fields remain
 })
 
 test('catalog entity summaries reflect modular torrent, metadata and debrid service selections', () => {
+  assert.equal(
+    catalogEntitiesSummary(newCatalogEntities),
+    'Torrents + details · Metadata · Debrid cache',
+  )
   assert.equal(catalogEntitiesSummary(undefined), 'Torrents')
   assert.equal(catalogEntitiesSummary({ languages: true }), 'Torrents + details')
   assert.equal(catalogEntitiesSummary({ torrents: false, availability: true }), 'Debrid cache')
@@ -135,6 +143,36 @@ test('catalog entity summaries reflect modular torrent, metadata and debrid serv
     'Metadata · Debrid cache',
   )
   assert.equal(catalogEntitiesSummary({ torrents: false }), 'No data selected')
+})
+
+test('inactive catalog options stay out of summaries, change tracking and saved permissions', () => {
+  const draft = {
+    ...newCatalogEntities,
+    torrents: false,
+    availability: false,
+    availability_services: ['torbox'],
+  }
+  const metadataOnly = { torrents: false, metadata: true }
+  assert.deepEqual(normalizeCatalogEntities(draft), metadataOnly)
+  assert.equal(catalogEntitiesKey(draft), catalogEntitiesKey(metadataOnly))
+  assert.equal(catalogEntitiesSummary(draft), 'Metadata')
+  assert.equal(draft.files, true)
+  assert.deepEqual(draft.availability_services, ['torbox'])
+})
+
+test('reviewing a catalog conflict preserves local edits and independent restrictions', () => {
+  const current = { ...newCatalogEntities, languages: false, availability_services: ['torbox'] }
+  const latest = { ...newCatalogEntities, files: false, metadata: false }
+  assert.deepEqual(mergeCatalogEntities(current, newCatalogEntities, latest), {
+    identifiers: true,
+    technical: true,
+    availability: true,
+    availability_services: ['torbox'],
+  })
+  assert.deepEqual(
+    mergeCatalogEntities(current, newCatalogEntities, { torrents: false, metadata: true }),
+    { torrents: false, metadata: true },
+  )
 })
 
 test('expired access has the same effective state in statistics and settings', () => {

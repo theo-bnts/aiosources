@@ -7,7 +7,10 @@ import {
   TrashIcon,
 } from '@phosphor-icons/react'
 import { ImportLastRun } from '@/features/sources/components/import-last-run'
-import { catalogEntitiesSummary } from '@/features/connections/components/catalog-data-controls'
+import {
+  catalogEntitiesSummary,
+  type RemoteCatalog,
+} from '@/features/connections/lib/catalog-types'
 import { useSettingsEditor } from '@/app/navigation/settings-navigation'
 import { toggleProvider } from '@/features/sources/lib/provider-state'
 import { useNotification } from '@/lib/notifications'
@@ -16,7 +19,6 @@ import { useMutation } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
 import { api, refreshData } from '@/lib/api'
-import type { RemoteCatalog } from '@/features/connections/lib/catalog-types'
 import { messageText } from '@/lib/format'
 import { useListViewState } from '@/app/navigation/detail-navigation'
 import { filesExplorerPath } from '@/app/navigation/source-navigation'

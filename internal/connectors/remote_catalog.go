@@ -80,6 +80,16 @@ func catalogFields(fields map[string]any) bool {
 	return true
 }
 
+func catalogErrorMatches(response Response, err error, status int, code string) bool {
+	if response.StatusCode != status || (err != nil && FailureCode(err) != "http") {
+		return false
+	}
+	var body struct {
+		Code string `json:"code"`
+	}
+	return decodeJSON(response.Body, &body) == nil && body.Code == code
+}
+
 func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.RawMessage) (model.Page, error) {
 	state := model.CatalogCursor{Version: 1}
 	if len(checkpoint) != 0 {
@@ -110,22 +120,20 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 	restarted := false
 	// A peer that continually expires its cursors must not keep this attempt
 	// downloading the first pages forever. A later Resume can try again.
-	if !c.catalogRestarted && (err == nil || FailureCode(err) == "http") && response.StatusCode == http.StatusGone && state.Cursor != "" {
-		var expired struct {
-			Code string `json:"code"`
-		}
-		if decodeJSON(response.Body, &expired) == nil && expired.Code == model.CatalogSnapshotExpiredCode {
-			// Expired snapshots cannot mix with their old staging. Request one new
-			// authoritative Full and reset staging only after validating its page.
-			// Keep the original endpoint/checkpoint fence and expected publisher.
-			query.Del("cursor")
-			response, err = c.client.Do(ctx, Request{Method: http.MethodGet, Query: query, DisableRedirects: true, Headers: headers})
-			state.Mode, state.Cursor, state.Checkpoint = "", "", ""
-			state.Generation++
-			restarted = true
-		}
+	if !c.catalogRestarted && state.Cursor != "" && catalogErrorMatches(response, err, http.StatusGone, model.CatalogSnapshotExpiredCode) {
+		// Expired snapshots cannot mix with their old staging. Request one new
+		// authoritative Full and reset staging only after validating its page.
+		// Keep the original endpoint/checkpoint fence and expected publisher.
+		query.Del("cursor")
+		response, err = c.client.Do(ctx, Request{Method: http.MethodGet, Query: query, DisableRedirects: true, Headers: headers})
+		state.Mode, state.Cursor, state.Checkpoint = "", "", ""
+		state.Generation++
+		restarted = true
 	}
 	page := model.Page{Body: response.Body, ContentType: "application/json", Next: checkpoint, RequireUniqueIDs: true, Metadata: map[string]any{"catalog_version": 1, "known_pages_managed": true}}
+	if catalogErrorMatches(response, err, http.StatusUnprocessableEntity, model.CatalogSelectionMismatchCode) {
+		return failPage(page, model.ErrInvalid, model.CatalogSelectionMismatchCode)
+	}
 	fail := func(message string) (model.Page, error) {
 		page.Error = message
 		page.Metadata["failure_code"] = "parse"
@@ -180,6 +188,8 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 		if (envelope.Version == 2 && (envelope.Entities.HasTorrentDetails() || len(page.CatalogSupplement.Torrents) > 0)) || len(envelope.Items)+len(page.CatalogSupplement.Metadata)+len(page.CatalogSupplement.Availability)+len(page.CatalogSupplement.Torrents) > c.provider.PageSize || !page.CatalogSupplement.Valid(envelope.Entities, time.Now()) {
 			return fail("Invalid shared catalog data")
 		}
+	} else if envelope.Version == 1 && !expected.IncludesTorrents() {
+		return failPage(page, model.ErrInvalid, "catalog_torrents_required")
 	} else if !envelope.Entities.Empty() || len(envelope.Supplement) > 0 {
 		return fail("Shared data requires a compatible catalog protocol")
 	}

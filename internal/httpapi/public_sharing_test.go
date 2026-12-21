@@ -233,6 +233,17 @@ func TestTrustedCatalogPolicyAndPublicCacheOnlyV4Feed(t *testing.T) {
 		t.Fatal("cache-only install failed", iw.Code, iw.Body.String())
 	}
 	endpoint, _ := url.Parse(connection.URL)
+	// A valid password with no common data is a selection problem. Keep the
+	// access challenge for invalid credentials even with the same selection.
+	mismatch := f.request("GET", endpoint.Path, "", false, connection.Password)
+	var failure errorResponse
+	if mismatch.Code != 422 || mismatch.Header().Get("WWW-Authenticate") != "" || json.Unmarshal(mismatch.Body.Bytes(), &failure) != nil || failure.Code != "catalog_selection_mismatch" {
+		t.Fatalf("torrent-only request to a cache-only share returned %d (%q)", mismatch.Code, failure.Code)
+	}
+	denied := f.request("GET", endpoint.Path, "", false, "invalid-password")
+	if denied.Code != 401 || denied.Header().Get("WWW-Authenticate") == "" || strings.Contains(denied.Body.String(), failure.Code) {
+		t.Fatalf("invalid credentials returned %d", denied.Code)
+	}
 	req := httptest.NewRequest("GET", endpoint.Path, nil).WithContext(f.ctx)
 	req.Header.Set("Authorization", "Bearer "+connection.Password)
 	req.Header.Set(model.CatalogEntitiesHeader, "no_torrents,availability")

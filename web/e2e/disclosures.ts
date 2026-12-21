@@ -4,11 +4,14 @@ import { expect, type Locator, type Page } from '@playwright/test'
 // also works for controlled disclosures and lazily loaded settings forms.
 export async function openDisclosure(page: Page | Locator, title: string) {
   const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const summary = page.locator('summary').filter({
-    hasText: new RegExp(
-      `^${escaped}\\s*(?:Configured|\\d+ overrides?(?:\\s*·\\s*\\d+ custom users?)?)?$`,
-    ),
-  })
+  const summary = page
+    .locator('summary')
+    .filter({
+      hasText: new RegExp(
+        `^${escaped}\\s*(?:Configured|\\d+ overrides?(?:\\s*·\\s*\\d+ custom users?)?)?$`,
+      ),
+    })
+    .or(page.locator(`details[data-settings-section=${JSON.stringify(title)}] > summary`))
   await expect(summary).toHaveCount(1)
   const parents = summary.locator('xpath=ancestor::details')
   for (let index = 0; index < (await parents.count()); index++) {

@@ -223,7 +223,7 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareID strin
 	requested := request.Entities.Normalize()
 	effective := requested.Intersect(share.CatalogEntities).Normalize()
 	if !effective.HasAny() {
-		return result, ErrCatalogAuthentication
+		return result, ErrCatalogSelection
 	}
 	if !requested.Empty() || !effective.Empty() {
 		result.Version = 2

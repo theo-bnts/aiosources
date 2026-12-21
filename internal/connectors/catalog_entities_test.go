@@ -5,11 +5,43 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 )
+
+func TestRemoteCatalogSelectionMismatchRequiresMatchingStatusAndCode(t *testing.T) {
+	for _, test := range []struct {
+		status     int
+		code, want string
+	}{
+		{422, "catalog_selection_mismatch", "configuration"},
+		{422, "unrelated", "http"},
+		{401, "catalog_selection_mismatch", "authentication"},
+	} {
+		t.Run(test.want, func(t *testing.T) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(test.status)
+				_ = json.NewEncoder(w).Encode(map[string]string{"code": test.code, "error": "private-upstream-message"})
+			}))
+			defer server.Close()
+			previous := protocolCursor(t, model.CatalogCursor{Version: 1, Checkpoint: "last-good"})
+			page, err := trustedCatalog(t, server).Fetch(t.Context(), previous)
+			if err == nil || FailureCode(err) != test.want || page.Done || !bytes.Equal(page.Next, previous) || strings.Contains(page.Error, "private-upstream-message") {
+				t.Fatal("catalog failure lost its category, advanced the checkpoint or exposed upstream text")
+			}
+			if got := page.Metadata["failure_reason"]; test.want == "configuration" {
+				if got != "catalog_selection_mismatch" || !strings.Contains(page.Error, "Shared data") {
+					t.Fatal("missing data selection guidance")
+				}
+			} else if got != nil {
+				t.Fatal("unrelated response was treated as a selection error")
+			}
+		})
+	}
+}
 
 func TestRemoteCatalogAdditionalDataNegotiationAndOldPeerFallback(t *testing.T) {
 	for _, version := range []int{1, 2} {
@@ -172,7 +204,8 @@ func TestRemoteCatalogV4CacheOnlyNegotiationAndValidation(t *testing.T) {
 		t.Fatalf("v4 cache-only import failed: %+v %v", page, err)
 	}
 
-	// Reject unrequested debrid service or unexpected torrent items in v4 cache-only mode.
+	// A legacy server can ignore the selection and send a valid torrent page.
+	origin := model.CatalogOrigin{InstanceID: "owner", ProviderID: "source", SourceID: "one"}
 	for _, test := range []struct {
 		name string
 		env  model.CatalogEnvelope
@@ -201,6 +234,16 @@ func TestRemoteCatalogV4CacheOnlyNegotiationAndValidation(t *testing.T) {
 			},
 		},
 		{
+			name: "legacy peer cannot honor a torrent opt-out",
+			env: model.CatalogEnvelope{
+				Version:    1,
+				InstanceID: "owner",
+				Mode:       "full",
+				Items:      []model.CatalogItem{{ID: model.CatalogItemID(origin), Origin: origin, Fields: map[string]any{"title": "Example"}}},
+				Checkpoint: "bad",
+			},
+		},
+		{
 			name: "v4 entities on v2 envelope",
 			env: model.CatalogEnvelope{
 				Version:    2,
@@ -223,6 +266,9 @@ func TestRemoteCatalogV4CacheOnlyNegotiationAndValidation(t *testing.T) {
 			page, err := c.Fetch(t.Context(), previous)
 			if err == nil || page.Done || !bytes.Equal(page.Next, previous) {
 				t.Fatalf("invalid v4 response accepted: %+v %v", page, err)
+			}
+			if test.env.Version == 1 && (len(page.Items) != 0 || page.Metadata["failure_reason"] != "catalog_torrents_required") {
+				t.Fatal("legacy fallback ignored the torrent selection")
 			}
 		})
 	}

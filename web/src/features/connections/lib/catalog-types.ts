@@ -10,21 +10,13 @@ export type TorznabPreferences = Omit<TorznabOptions, 'sources' | 'media'>
 
 export type StremioPreferences = InstallationOptions & LanguagePreferences
 
-export const catalogEntityKeys = [
-  'identifiers',
-  'languages',
-  'technical',
-  'files',
-  'metadata',
-  'availability',
-] as const satisfies readonly (keyof CatalogEntities)[]
-
 export {
   catalogEntitiesKey,
   catalogEntitiesSummary,
   catalogIncludesTorrents,
-  catalogTorrentDetailKeys,
   hasAnyCatalogEntity,
+  mergeCatalogEntities,
+  newCatalogEntities,
   normalizeCatalogEntities,
   shareableDebridServices,
 } from './catalog-display.ts'

@@ -404,6 +404,8 @@ func catalogFeedError(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrCatalogAuthentication):
 		w.Header().Set("WWW-Authenticate", `Bearer realm="catalogue"`)
 		writeError(w, http.StatusUnauthorized, "A valid sharing password is required")
+	case errors.Is(err, store.ErrCatalogSelection):
+		writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Code: model.CatalogSelectionMismatchCode, Message: "No requested data matches this catalog share"})
 	case errors.As(err, &quota):
 		w.Header().Set("Retry-After", strconv.Itoa(quota.RetryAfter))
 		writeError(w, http.StatusTooManyRequests, quota.Error())

@@ -55,11 +55,11 @@ export function CatalogDataControls({
 }) {
   const torrentsEnabled = catalogIncludesTorrents(value)
   const allowTorrents = !allowed || catalogIncludesTorrents(allowed)
-  const allowedServices = allowed?.availability_services?.length
-    ? shareableDebridServices.filter((service) =>
-        allowed.availability_services!.includes(service.id),
-      )
+  const serviceIDs = allowed?.availability_services
+  const allowedServices = serviceIDs?.length
+    ? shareableDebridServices.filter((service) => serviceIDs.includes(service.id))
     : shareableDebridServices
+  // Keep nested choices while editing. Normalization drops inactive data before saving.
   const control = (
     key: 'identifiers' | 'languages' | 'technical' | 'files' | 'metadata' | 'availability',
     label: string,
@@ -72,13 +72,7 @@ export function CatalogDataControls({
       <Switch
         id={`${id}-${key}`}
         checked={value[key] ?? false}
-        onCheckedChange={(checked) => {
-          if (key === 'availability' && !checked) {
-            onChange({ ...value, availability: false, availability_services: undefined })
-            return
-          }
-          onChange({ ...value, [key]: checked })
-        }}
+        onCheckedChange={(checked) => onChange({ ...value, [key]: checked })}
       />
     </div>
   )
@@ -108,7 +102,7 @@ export function CatalogDataControls({
               help={
                 receiving
                   ? 'Import torrent records into this remote catalog source.'
-                  : 'Include published torrent records. Disable to share only metadata or debrid cache.'
+                  : 'Include the selected fields and details for each torrent. Metadata and debrid cache are separate options when available.'
               }
             >
               Torrent records
@@ -117,18 +111,7 @@ export function CatalogDataControls({
               id={`${id}-torrents`}
               checked={torrentsEnabled}
               onCheckedChange={(checked) =>
-                onChange(
-                  checked
-                    ? { ...value, torrents: undefined }
-                    : {
-                        ...value,
-                        torrents: false,
-                        identifiers: false,
-                        languages: false,
-                        technical: false,
-                        files: false,
-                      },
-                )
+                onChange({ ...value, torrents: checked ? undefined : false })
               }
             />
           </div>
@@ -150,7 +133,7 @@ export function CatalogDataControls({
           {control(
             'metadata',
             'Film and series information',
-            'Titles, translations, identifiers and season information. Duplicates use the same TMDB identity; identification and reviews stay local.',
+            'Titles, translations, identifiers and season information. Records with the same TMDB ID are merged. Identification and reviews stay local.',
           )}
         </section>
       )}
@@ -160,7 +143,7 @@ export function CatalogDataControls({
           {control(
             'availability',
             'Debrid cache observations',
-            'Recent, shareable cache checks and file information. Personal libraries are excluded. Observations expire normally and playback still uses your own account.',
+            'Cache checks can include hashes, file paths and sizes even when torrent records are off. Without torrent records, only hashes already present on the receiving instance are used. Personal libraries and playback links are excluded.',
           )}
           {value.availability && (
             <div className="field">
@@ -177,7 +160,7 @@ export function CatalogDataControls({
                 onChange={(services) =>
                   onChange({
                     ...value,
-                    availability_services: services.length ? services : undefined,
+                    availability_services: services.length ? services : serviceIDs,
                   })
                 }
               />
@@ -190,10 +173,23 @@ export function CatalogDataControls({
   if (!collapsible) return sections
   return (
     <Disclosure
-      title="Shared data"
+      data-settings-section="Shared data"
+      helpLabel="Shared data"
+      title={
+        allowed ? (
+          'Shared data'
+        ) : (
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>Shared data</span>
+            <span className="text-xs font-normal text-muted-foreground">
+              {catalogEntitiesSummary(value)}
+            </span>
+          </span>
+        )
+      }
       help={
         receiving
-          ? 'Choices apply when the owner permits them. Local metadata and fresh local cache checks take priority. Received metadata and cache observations are not forwarded.'
+          ? 'Only data selected on both instances is received. Choose at least one type the owner shares. Local metadata and fresh cache checks take priority. Received metadata and cache observations are not forwarded.'
           : undefined
       }
     >
@@ -215,7 +211,16 @@ export function CatalogPublishedFields({
 }) {
   return (
     <div className="field">
-      <Label htmlFor={id}>Published fields</Label>
+      <Label
+        htmlFor={id}
+        help={
+          fields.includes('info_hash')
+            ? 'Include Info hash to match debrid cache observations to imported torrent records.'
+            : undefined
+        }
+      >
+        Published fields
+      </Label>
       <MultiSelect
         id={id}
         label="Published fields"
@@ -229,5 +234,3 @@ export function CatalogPublishedFields({
     </div>
   )
 }
-
-export { catalogEntitiesSummary }

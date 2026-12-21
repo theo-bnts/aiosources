@@ -13,6 +13,7 @@ import type { ProviderDocument, Validation } from '@/lib/types'
 import {
   mergeRemoteDraft,
   remoteDraft,
+  remoteDraftKey,
   remoteJSON,
   validateRemoteURL,
 } from '@/features/sources/lib/remote-config'
@@ -143,7 +144,7 @@ function RemoteForm({
   })
   const conflict = save.error instanceof ApiError && save.error.status === 409
   const busy = save.isPending || reload.isPending
-  const dirty = JSON.stringify(draft) !== JSON.stringify(remoteDraft(original))
+  const dirty = remoteDraftKey(draft) !== remoteDraftKey(remoteDraft(original))
   useUnsavedChanges(dirty, 'remote catalog', busy)
   return (
     <form
@@ -249,23 +250,8 @@ function RemoteForm({
         <CatalogDataControls
           id="remote-data"
           receiving
-          value={draft}
-          onChange={(value) => {
-            setLocalError(null)
-            setReloaded(false)
-            save.reset()
-            setDraft((current) => ({
-              ...current,
-              torrents: value.torrents !== false,
-              metadata: value.metadata ?? false,
-              availability: value.availability ?? false,
-              availability_services: value.availability_services ?? [],
-              identifiers: value.identifiers ?? false,
-              languages: value.languages ?? false,
-              technical: value.technical ?? false,
-              files: value.files ?? false,
-            }))
-          }}
+          value={draft.entities}
+          onChange={(value) => change('entities', value)}
         />
         <Disclosure
           data-settings-section="Automatic synchronization"
@@ -273,8 +259,8 @@ function RemoteForm({
           help={
             <>
               <p>
-                Connect to a shared catalog and choose which additional data to receive.
-                Identification and reviews stay local.
+                Connect to a shared catalog and choose which data to receive. Identification and
+                reviews stay local.
               </p>
               <p>
                 The first sync imports a snapshot. Later syncs request changes from the saved
@@ -356,7 +342,7 @@ function RemoteForm({
             Boolean(original && !dirty) ||
             !draft.name.trim() ||
             !draft.id.trim() ||
-            !hasAnyCatalogEntity(draft)
+            !hasAnyCatalogEntity(draft.entities)
           }
           loading={save.isPending}
         >
