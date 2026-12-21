@@ -124,7 +124,7 @@ const trustedUsersModule = createModuleLoader(() => import('@/features/access/pa
 const torznabModule = createModuleLoader(() => import('@/features/connections/pages/torznab'))
 const healthModule = createModuleLoader(() => import('@/features/administration/pages/health'))
 const securityModule = createModuleLoader(() => import('@/features/administration/pages/security'))
-const aiosourceModule = createModuleLoader(
+const aiosourcesModule = createModuleLoader(
   () => import('@/features/metadata/pages/source-settings'),
 )
 const catalogSearchModule = createModuleLoader(
@@ -169,7 +169,7 @@ const routeLoaders: Record<RouteChunkKey, () => void> = {
   torznab: torznabModule.preload,
   health: healthModule.preload,
   security: securityModule.preload,
-  aiosource: aiosourceModule.preload,
+  aiosources: aiosourcesModule.preload,
   'catalog-search': catalogSearchModule.preload,
   'catalog-trending': catalogTrendingModule.preload,
   'catalog-torrents': catalogTorrentsModule.preload,
@@ -233,7 +233,7 @@ export const SecurityAntivirusSettingsPage = preloadableComponent(
 )
 export const SecurityLimitsPage = preloadableComponent(securityModule, 'SecurityLimitsPage')
 export const SecuritySessionsPage = preloadableComponent(securityModule, 'SecuritySessionsPage')
-export const AIOSourcePage = preloadableComponent(aiosourceModule, 'default')
+export const AIOSourcesPage = preloadableComponent(aiosourcesModule, 'default')
 export const CatalogSearchPage = preloadableComponent(catalogSearchModule, 'CatalogSearchPage')
 export const CatalogTitlePage = preloadableComponent(catalogSearchModule, 'CatalogTitlePage')
 export const CatalogTrendingPage = preloadableComponent(

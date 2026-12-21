@@ -6,11 +6,13 @@ import {
   ApiError,
   ConnectionError,
   downloadBytes,
+  isRevisionConflict,
   rawPage,
   queryClient,
   refreshData,
   refreshLiveData,
   retryRead,
+  retryReadDelay,
   setCSRF,
   uploadBinary,
 } from '../src/lib/api.ts'
@@ -229,7 +231,7 @@ test('refresh covers mutable source data and diagnostics without invalidating im
     'source-torrent-stats',
     'remote-document',
     'raw-record',
-    'aiosource',
+    'aiosources',
     'matching-diagnostics',
     'operation-history',
     'operation',
@@ -263,14 +265,14 @@ test('frequent progress events honor statistics pacing while controls and explic
     controls = 0,
     debridControls = 0
   const sections = [
-    ['aiosource', 'information', 'schedule'],
-    ['aiosource', 'information', 'videos'],
-    ['aiosource', 'information', 'games'],
-    ['aiosource', 'information', 'software'],
-    ['aiosource', 'information', 'music'],
-    ['aiosource', 'information', 'books'],
-    ['aiosource', 'identification'],
-    ['aiosource', 'identification', 'coverage'],
+    ['aiosources', 'information', 'schedule'],
+    ['aiosources', 'information', 'videos'],
+    ['aiosources', 'information', 'games'],
+    ['aiosources', 'information', 'software'],
+    ['aiosources', 'information', 'music'],
+    ['aiosources', 'information', 'books'],
+    ['aiosources', 'identification'],
+    ['aiosources', 'identification', 'coverage'],
     ['source-torrent-stats', 'files'],
   ]
   const observers = [
@@ -284,27 +286,27 @@ test('frequent progress events honor statistics pacing while controls and explic
       })
     }),
     new QueryObserver(queryClient, {
-      queryKey: ['aiosource'],
+      queryKey: ['aiosources'],
       staleTime: Infinity,
       refetchInterval: false,
       queryFn: async () => ++statistics,
     }),
     new QueryObserver(queryClient, {
-      queryKey: ['aiosource', 'control'],
+      queryKey: ['aiosources', 'control'],
       staleTime: Infinity,
       refetchInterval: false,
       queryFn: async () => ++controls,
     }),
     new QueryObserver(queryClient, {
-      queryKey: ['aiosource', 'debrid-controls'],
+      queryKey: ['aiosources', 'debrid-controls'],
       staleTime: Infinity,
       refetchInterval: false,
       queryFn: async () => ++debridControls,
     }),
   ]
-  queryClient.setQueryData(['aiosource'], 0)
-  queryClient.setQueryData(['aiosource', 'control'], 0)
-  queryClient.setQueryData(['aiosource', 'debrid-controls'], 0)
+  queryClient.setQueryData(['aiosources'], 0)
+  queryClient.setQueryData(['aiosources', 'control'], 0)
+  queryClient.setQueryData(['aiosources', 'debrid-controls'], 0)
   const unsubscribes = observers.map((observer) => observer.subscribe(() => {}))
   try {
     for (let i = 0; i < 12; i++) {
@@ -357,4 +359,24 @@ test('ApiError captures Retry-After delays and keeps public 403 messages free of
     assert.equal(error.message, 'Access to this resource is not allowed.')
     return true
   })
+})
+
+test('retryReadDelay honors Retry-After capped at 60s and isRevisionConflict checks revision and 409', async () => {
+  assert.equal(retryReadDelay(0, new ApiError(429, 'limit', [], 'rate_limit', 12)), 12_000)
+  assert.equal(retryReadDelay(0, new ApiError(429, 'limit', [], 'rate_limit', 120)), 60_000)
+  assert.equal(retryReadDelay(0, new ApiError(503, 'down')), 1000)
+  assert.equal(retryReadDelay(1, new ApiError(503, 'down')), 2000)
+
+  const future = new Date(Date.now() + 15_000).toUTCString()
+  globalThis.fetch = async () =>
+    Response.json({ error: 'wait' }, { status: 429, headers: { 'Retry-After': future } })
+  await assert.rejects(api('/http-date-retry'), (error: unknown) => {
+    assert.ok(error instanceof ApiError)
+    assert.ok((error.retryAfter ?? 0) >= 10 && (error.retryAfter ?? 0) <= 20)
+    return true
+  })
+
+  assert.equal(isRevisionConflict(1, 2, undefined), true)
+  assert.equal(isRevisionConflict(2, 2, new ApiError(409, 'conflict')), true)
+  assert.equal(isRevisionConflict(2, 2, new ApiError(422, 'invalid')), false)
 })

@@ -83,7 +83,7 @@ func TestSoftwareSearchTorznabIsolationAndNoSecretLeak(t *testing.T) {
 	}
 
 	// Controls endpoint must never leak decrypted secret value.
-	ctrl := f.request("GET", "/api/aiosource/controls", "", true, "")
+	ctrl := f.request("GET", "/api/aiosources/controls", "", true, "")
 	if ctrl.Code != 200 || strings.Contains(ctrl.Body.String(), "super-secret-nvd-key-value") {
 		t.Fatalf("controls endpoint leaked secret or failed: code=%d", ctrl.Code)
 	}
@@ -118,7 +118,7 @@ func TestSoftwareSearchTorznabIsolationAndNoSecretLeak(t *testing.T) {
 	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('software-fixture','gm-1','{"title":"Cloud-Kite 2","info_hash":"dddddddddddddddddddddddddddddddddddddddd","categories":[4050],"size":4000000000}')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := addon.Match(f.ctx); err != nil {
+	if err := addon.Identification.Match(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -147,12 +147,12 @@ func TestSoftwareSearchTorznabIsolationAndNoSecretLeak(t *testing.T) {
 	if err := f.db.SetPublicAccess(f.ctx, access); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := addon.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{MediaTypes: []string{"movie", "tv", "game", "software", "music", "book", "ebook", "audiobook", "other"}}, nil); err != nil {
+	if _, err := addon.Access.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{MediaTypes: []string{"movie", "tv", "game", "software", "music", "book", "ebook", "audiobook", "other"}}, nil); err != nil {
 		t.Fatalf("all 9 supported media types rejected: %v", err)
 	}
 
 	// Stremio must reject software streams.
-	if _, err := addon.Streams(f.ctx, "https://addon.example", "", "software", "software:"+swKey); err == nil {
+	if _, err := addon.Player.Streams(f.ctx, "https://addon.example", "", "software", "software:"+swKey); err == nil {
 		t.Fatal("Stremio exposed software stream")
 	}
 }

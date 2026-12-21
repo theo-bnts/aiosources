@@ -142,10 +142,10 @@ test('occurrence windows retain identification filters, navigation, browser hist
   page,
   server,
 }) => {
-  const config = await (await page.request.get('/api/aiosource')).json()
+  const config = await (await page.request.get('/api/aiosources')).json()
   expect(
     (
-      await page.request.put('/api/aiosource/config', {
+      await page.request.put('/api/aiosources/config', {
         headers: await headers(page),
         data: { ...config.config, auto_match: false },
       })

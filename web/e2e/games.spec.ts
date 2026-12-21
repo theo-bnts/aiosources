@@ -23,11 +23,11 @@ test('Games uses independent settings blocks and the same navigation on desktop 
   await openDisclosure(page, 'Automatic updates')
   const updates = page.getByRole('form', { name: 'Games automatic updates', exact: true })
   await updates.getByLabel('Game information update interval (minutes)', { exact: true }).fill('30')
-  await saveSettings(main, '/api/aiosource/config')
+  await saveSettings(main, '/api/aiosources/config')
   expect(
-    (await (await page.request.get('/api/aiosource/controls')).json()).config.igdb_minutes,
+    (await (await page.request.get('/api/aiosources/controls')).json()).config.igdb_minutes,
   ).toBe(15)
-  await saveSettings(updates, '/api/aiosource/config')
+  await saveSettings(updates, '/api/aiosources/config')
   await page.reload()
   await expect(page.getByLabel('Twitch client ID', { exact: true })).toHaveValue(clientRef)
   await expect(
@@ -85,7 +85,7 @@ test('IGDB credentials use the shared secret editor and never appear in configur
   await expect(
     page.getByRole('button', { name: 'Replace Twitch client secret', exact: true }),
   ).toBeVisible()
-  const response = await page.request.get('/api/aiosource/controls')
+  const response = await page.request.get('/api/aiosources/controls')
   const body = await response.text()
   expect(body).not.toContain('synthetic-client')
   expect(body).not.toContain('synthetic-game-credential')

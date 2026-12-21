@@ -15,7 +15,7 @@ func torznabGrant(t *testing.T, ctx context.Context, db *Store, sources ...strin
 	if len(sources) > 0 {
 		scope = "selected"
 	}
-	v, err := db.CreateShare(ctx, model.ShareInput{Format: "torznab", Name: "External client", Enabled: true, Scope: scope, SourceIDs: sources, Fields: CatalogFields()})
+	v, err := db.Sharing.CreateShare(ctx, model.ShareInput{Format: "torznab", Name: "External client", Enabled: true, Scope: scope, SourceIDs: sources, Fields: CatalogFields()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,rev
 	if err := db.pool.QueryRow(ctx, `SELECT enabled,(SELECT count(*) FROM aiosources.catalog_journal) FROM aiosources.catalog_tracking`).Scan(&tracking, &journal); err != nil || tracking || journal != 0 {
 		t.Fatal("Torznab enabled synchronization retention", tracking, journal, err)
 	}
-	if catalog, err := db.Shares(ctx); err != nil || len(catalog) != 0 {
+	if catalog, err := db.Sharing.Shares(ctx); err != nil || len(catalog) != 0 {
 		t.Fatal("Torznab access leaked into catalog shares")
 	}
 	if _, err := db.BeginCatalogDownload(ctx, grant.Share.ID, grant.Password); !errors.Is(err, ErrCatalogAuthentication) {
@@ -91,7 +91,7 @@ INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,rev
 	if err != nil || v.Total != 2 {
 		t.Fatal("source filter widened permissions", v.Total, err)
 	}
-	rotated, err := db.RotateShare(ctx, selected.Share.ID, selected.Share.Revision)
+	rotated, err := db.Sharing.RotateShare(ctx, selected.Share.ID, selected.Share.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}

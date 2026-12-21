@@ -46,7 +46,7 @@ func BenchmarkSourceImport(b *testing.B) {
 					b.Fatal(err)
 				}
 				finished := collectScheduledAttempt(b, ctx, manager, db, run.ID, model.StatusSucceeded)
-				page, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID, Limit: 200})
+				page, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID, Limit: 200})
 				if err != nil || !finished.TraversalDone || page.Total != 200 || len(page.Items) != 200 || page.Items[0].Fields["info_hash"] == nil {
 					b.Fatal("Complete import lost publication or fields", err)
 				}

@@ -19,10 +19,10 @@ func TestFailedScheduledImportRetriesItsImmutableCheckpointOnlyWhenEnabled(t *te
 			source := scheduledSource(t)
 			source.Provider.Schedule.RetryFailed = enabled
 			start := time.Now().UTC()
-			if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+			if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 				t.Fatal(err)
 			}
-			if _, run, err := db.AttemptSchedule(ctx, source, start.Add(time.Minute), nil); err != nil || run == nil {
+			if _, run, err := db.Runs.AttemptSchedule(ctx, source, start.Add(time.Minute), nil); err != nil || run == nil {
 				t.Fatal("initial scheduled run", err)
 			}
 			claimed, err := db.ClaimNext(ctx)
@@ -37,7 +37,7 @@ func TestFailedScheduledImportRetriesItsImmutableCheckpointOnlyWhenEnabled(t *te
 			if _, err = db.FinishRun(ctx, saved.ID, model.StatusFailed, "Temporary upstream failure", ""); err != nil {
 				t.Fatal(err)
 			}
-			listed, err := db.ScheduleRuns(ctx, []string{source.ID})
+			listed, err := db.Runs.ScheduleRuns(ctx, []string{source.ID})
 			if err != nil || (len(listed[source.ID]) != 0) != enabled {
 				t.Fatal("failed retry eligibility is inconsistent", err)
 			}
@@ -45,7 +45,7 @@ func TestFailedScheduledImportRetriesItsImmutableCheckpointOnlyWhenEnabled(t *te
 			var wait sync.WaitGroup
 			for range 8 {
 				wait.Go(func() {
-					_, run, err := db.AttemptSchedule(ctx, source, start.Add(2*time.Minute), nil)
+					_, run, err := db.Runs.AttemptSchedule(ctx, source, start.Add(2*time.Minute), nil)
 					if err != nil {
 						t.Error(err)
 						return
@@ -67,7 +67,7 @@ func TestFailedScheduledImportRetriesItsImmutableCheckpointOnlyWhenEnabled(t *te
 				t.Fatal("simultaneous scheduled ticks did not queue exactly once", queued.Load())
 			}
 			if enabled {
-				attempt, err := db.CoverageAttempt(ctx, saved.ID)
+				attempt, err := db.Runs.CoverageAttempt(ctx, saved.ID)
 				if err != nil || attempt == "" {
 					t.Fatal("failed retry did not renew bounded reconciliation", err)
 				}
@@ -83,10 +83,10 @@ func TestFailedScheduledRetryKeepsRecoveryEvidenceAndHonorsHoldAndCancellation(t
 			source := scheduledSource(t)
 			source.Provider.Schedule.RetryFailed = true
 			start := time.Now().UTC()
-			if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+			if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 				t.Fatal(err)
 			}
-			if _, run, err := db.AttemptSchedule(ctx, source, start.Add(time.Minute), nil); err != nil || run == nil {
+			if _, run, err := db.Runs.AttemptSchedule(ctx, source, start.Add(time.Minute), nil); err != nil || run == nil {
 				t.Fatal(err)
 			}
 			run, err := db.ClaimNext(ctx)
@@ -106,7 +106,7 @@ func TestFailedScheduledRetryKeepsRecoveryEvidenceAndHonorsHoldAndCancellation(t
 			if _, err = db.pool.Exec(ctx, `UPDATE aiosources.runs SET finished_at=now()-interval '30 days' WHERE id=$1`, run.ID); err != nil {
 				t.Fatal(err)
 			}
-			if _, err = db.PruneHistory(ctx); err != nil {
+			if _, err = db.Retention.PruneHistory(ctx); err != nil {
 				t.Fatal(err)
 			}
 			var kept bool
@@ -114,19 +114,19 @@ func TestFailedScheduledRetryKeepsRecoveryEvidenceAndHonorsHoldAndCancellation(t
 				t.Fatal("cleanup discarded retry evidence", err)
 			}
 			if hold {
-				paused, err := db.RequestPause(ctx, run.ID)
+				paused, err := db.Runs.RequestPause(ctx, run.ID)
 				if err != nil || paused.Status != model.StatusPaused || !paused.PauseRequested {
 					t.Fatal("failed retry could not be held", err)
 				}
-				if _, queued, err := db.AttemptSchedule(ctx, source, start.Add(2*time.Minute), nil); err != nil || queued != nil {
+				if _, queued, err := db.Runs.AttemptSchedule(ctx, source, start.Add(2*time.Minute), nil); err != nil || queued != nil {
 					t.Fatal("schedule bypassed the manual hold", err)
 				}
 			}
-			cancelled, err := db.RequestCancel(ctx, run.ID)
+			cancelled, err := db.Runs.RequestCancel(ctx, run.ID)
 			if err != nil || cancelled.Status != model.StatusCancelled {
 				t.Fatal("failed retry could not be cancelled", err)
 			}
-			if _, queued, err := db.AttemptSchedule(ctx, source, start.Add(3*time.Minute), nil); err != nil || queued == nil || queued.ID == run.ID {
+			if _, queued, err := db.Runs.AttemptSchedule(ctx, source, start.Add(3*time.Minute), nil); err != nil || queued == nil || queued.ID == run.ID {
 				t.Fatal("cancellation did not release the old scheduled retry", err)
 			}
 		})

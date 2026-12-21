@@ -56,6 +56,13 @@ export function retryRead(count: number, error: unknown) {
   )
 }
 
+export function retryReadDelay(attempt: number, error: unknown): number {
+  if (error instanceof ApiError && error.retryAfter !== undefined) {
+    return Math.min(error.retryAfter * 1000, 60_000)
+  }
+  return Math.min(1000 * 2 ** attempt, 30_000)
+}
+
 export const AUTO_REFRESH_INTERVAL = () => refreshInterval('ordinary')
 export const LIVE_REFRESH_INTERVAL = () => refreshInterval('live')
 export const COLLECTION_REFRESH_INTERVAL = () => refreshInterval('statistics')
@@ -67,6 +74,7 @@ export const queryClient = new QueryClient({
       refetchInterval: AUTO_REFRESH_INTERVAL,
       refetchOnWindowFocus: true,
       retry: retryRead,
+      retryDelay: retryReadDelay,
     },
     mutations: { retry: false },
   },
@@ -394,10 +402,10 @@ async function invalidateData(cancelRefetch: boolean, kinds?: Iterable<string>) 
               key === QUERY_KEYS.sourceTorrentStats[0] ||
               key === QUERY_KEYS.debridStatistics[0] ||
               key === QUERY_KEYS.catalogTrending[0] ||
-              (key === QUERY_KEYS.aiosource[0] &&
+              (key === QUERY_KEYS.aiosources[0] &&
                 (query.queryKey.length === 1 ||
-                  query.queryKey[1] === QUERY_KEYS.aiosourceInformation[1] ||
-                  query.queryKey[1] === QUERY_KEYS.aiosourceIdentification[1]))
+                  query.queryKey[1] === QUERY_KEYS.aiosourcesInformation[1] ||
+                  query.queryKey[1] === QUERY_KEYS.aiosourcesIdentification[1]))
             // Progress events must not turn a slower statistics read into a five-second scan.
             // Explicit writes still refresh immediately; settings and controls stay live.
             return (

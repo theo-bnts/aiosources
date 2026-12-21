@@ -36,7 +36,7 @@ INSERT INTO aiosources.settings(key,value) VALUES ('other.setting','plain text')
 				t.Fatal(err)
 			}
 			prefs := model.TorznabPreferences{ResultPreferences: model.ResultPreferences{ResponseSeconds: 5}}
-			grant, err := db.CreateShare(ctx, model.ShareInput{Format: "torznab", Name: "Custom timeout", Enabled: true, Scope: "all", Fields: CatalogFields(), TorznabPreferences: &prefs})
+			grant, err := db.Sharing.CreateShare(ctx, model.ShareInput{Format: "torznab", Name: "Custom timeout", Enabled: true, Scope: "all", Fields: CatalogFields(), TorznabPreferences: &prefs})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -44,7 +44,7 @@ INSERT INTO aiosources.settings(key,value) VALUES ('other.setting','plain text')
 				if err := db.Migrate(ctx); err != nil {
 					t.Fatal(err)
 				}
-				policy, err := db.RuntimeSection(ctx, "connections")
+				policy, err := db.Runtime.RuntimeSection(ctx, "connections")
 				if err != nil || policy.Revision != 5 || !maps.Equal(policy.Values, map[string]int{"stremio_seconds": 25, "torznab_seconds": 42, "catalog_seconds": 25}) {
 					t.Fatal("unexpected connection settings", policy, err)
 				}
@@ -53,10 +53,10 @@ INSERT INTO aiosources.settings(key,value) VALUES ('other.setting','plain text')
 					t.Fatal("unexpected cache settings", c.ResponseSeconds, c.Revision, c.CacheMinutes, err)
 				}
 				var extra string
-				if err := db.pool.QueryRow(ctx, `SELECT value::jsonb->>'extra' FROM aiosources.settings WHERE key='aiosource.config.v2'`).Scan(&extra); err != nil || extra != "keep" {
+				if err := db.pool.QueryRow(ctx, `SELECT value::jsonb->>'extra' FROM aiosources.settings WHERE key='aiosources.config.v2'`).Scan(&extra); err != nil || extra != "keep" {
 					t.Fatal("lost unrelated configuration", err)
 				}
-				share, err := db.Share(ctx, grant.Share.ID)
+				share, err := db.Sharing.Share(ctx, grant.Share.ID)
 				if err != nil || share.TorznabPreferences == nil || share.TorznabPreferences.ResponseSeconds != 5 {
 					t.Fatal("changed explicit connection timeout", err)
 				}
@@ -76,7 +76,7 @@ func TestRuntimeSettingsPreserveSectionsRevisionsAndEffectiveValues(t *testing.T
 	}
 	defer peer.Close()
 	for _, section := range model.RuntimeSections() {
-		initial, err := db.RuntimeSection(ctx, section)
+		initial, err := db.Runtime.RuntimeSection(ctx, section)
 		if err != nil || !initial.Valid(section) {
 			t.Fatal(section, initial, err)
 		}
@@ -84,30 +84,30 @@ func TestRuntimeSettingsPreserveSectionsRevisionsAndEffectiveValues(t *testing.T
 			if initial.Values[key] != field.Default {
 				t.Fatal("changed default", section, key)
 			}
-			if value, err := peer.RuntimeValue(ctx, section, key); err != nil || value != field.Default {
+			if value, err := peer.Runtime.RuntimeValue(ctx, section, key); err != nil || value != field.Default {
 				t.Fatal("effective default", value, err)
 			}
 		}
 	}
-	historyBefore, _ := db.RuntimeSection(ctx, "history")
-	initial, _ := db.RuntimeSection(ctx, "connections")
+	historyBefore, _ := db.Runtime.RuntimeSection(ctx, "history")
+	initial, _ := db.Runtime.RuntimeSection(ctx, "connections")
 	initial.Values["torznab_seconds"] = 45
-	if err := db.UpdateRuntimeSection(ctx, "connections", initial); err != nil {
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "connections", initial); err != nil {
 		t.Fatal(err)
 	}
-	if value, err := db.ConnectionTimeout(ctx, "torznab"); err != nil || value != 45*time.Second {
+	if value, err := db.Runtime.ConnectionTimeout(ctx, "torznab"); err != nil || value != 45*time.Second {
 		t.Fatal("saved timeout not enforced", value, err)
 	}
-	if err := db.UpdateRuntimeSection(ctx, "connections", initial); !errors.Is(err, model.ErrConflict) {
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "connections", initial); !errors.Is(err, model.ErrConflict) {
 		t.Fatal("stale update accepted", err)
 	}
 	initial.Values["extra"] = 1
-	if err := db.UpdateRuntimeSection(ctx, "connections", initial); !errors.Is(err, model.ErrInvalid) {
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "connections", initial); !errors.Is(err, model.ErrInvalid) {
 		t.Fatal("unknown field accepted", err)
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		value, err := peer.ConnectionTimeout(ctx, "torznab")
+		value, err := peer.Runtime.ConnectionTimeout(ctx, "torznab")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +119,7 @@ func TestRuntimeSettingsPreserveSectionsRevisionsAndEffectiveValues(t *testing.T
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	current, _ := db.RuntimeSection(ctx, "history")
+	current, _ := db.Runtime.RuntimeSection(ctx, "history")
 	if current.Revision != historyBefore.Revision || current.Values["days"] != 7 {
 		t.Fatal("another section was overwritten", current)
 	}
@@ -154,22 +154,22 @@ func TestHistoryPolicyActuallyChangesDiagnosticExpiry(t *testing.T) {
 	}
 	mirrorFinish(t, ctx, db, run, model.StatusSucceeded)
 	ageCollectionHistory(t, ctx, db, run.ID)
-	policy, _ := db.RuntimeSection(ctx, "history")
+	policy, _ := db.Runtime.RuntimeSection(ctx, "history")
 	policy.Values["days"] = 30
-	if err := db.UpdateRuntimeSection(ctx, "history", policy); err != nil {
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "history", policy); err != nil {
 		t.Fatal(err)
 	}
 	drainHistory(t, ctx, db)
-	if _, err := db.GetRun(ctx, run.ID); err != nil {
+	if _, err := db.Runs.GetRun(ctx, run.ID); err != nil {
 		t.Fatal("history was removed before selected expiry", err)
 	}
-	policy, _ = db.RuntimeSection(ctx, "history")
+	policy, _ = db.Runtime.RuntimeSection(ctx, "history")
 	policy.Values["days"] = 1
-	if err := db.UpdateRuntimeSection(ctx, "history", policy); err != nil {
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "history", policy); err != nil {
 		t.Fatal(err)
 	}
 	drainHistory(t, ctx, db)
-	if _, err := db.GetRun(ctx, run.ID); !errors.Is(err, model.ErrNotFound) {
+	if _, err := db.Runs.GetRun(ctx, run.ID); !errors.Is(err, model.ErrNotFound) {
 		t.Fatal("configured expiry was not enforced", err)
 	}
 	if len(mirrorRows(t, ctx, db, provider.ID)) != 1 {
@@ -184,9 +184,9 @@ func TestAutomaticRecoveryOptOutPreservesManualResumeAndCheckpoint(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy, _ := db.CollectionSettings(ctx)
+	policy, _ := db.Runs.CollectionSettings(ctx)
 	policy.AutoResumeInterrupted = false
-	if err := db.UpdateCollectionSettings(ctx, policy); err != nil {
+	if err := db.Runs.UpdateCollectionSettings(ctx, policy); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -195,14 +195,14 @@ func TestAutomaticRecoveryOptOutPreservesManualResumeAndCheckpoint(t *testing.T)
 		t.Fatal(err)
 	}
 	defer restarted.Close()
-	if err := restarted.RecoverInterrupted(ctx, map[string]bool{run.ProviderID: true}); err != nil {
+	if err := restarted.Runs.RecoverInterrupted(ctx, map[string]bool{run.ProviderID: true}); err != nil {
 		t.Fatal(err)
 	}
-	paused, err := restarted.GetRun(ctx, run.ID)
+	paused, err := restarted.Runs.GetRun(ctx, run.ID)
 	if err != nil || paused.Status != model.StatusPaused || string(paused.Cursor) != string(run.Cursor) {
 		t.Fatal("checkpoint not held for manual recovery", err)
 	}
-	resumed, err := restarted.ResumeRun(ctx, run.ID)
+	resumed, err := restarted.Runs.ResumeRun(ctx, run.ID)
 	if err != nil || resumed.Status != model.StatusQueued || string(resumed.Cursor) != string(run.Cursor) {
 		t.Fatal("manual recovery was blocked", err)
 	}
@@ -219,11 +219,11 @@ func TestRuntimePolicyWaitingReadsRespectTheirOwnCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := make(chan error, 1)
-	go func() { _, err := db.RuntimeValue(ctx, "debrid", "cache_jobs"); result <- err }()
+	go func() { _, err := db.Runtime.RuntimeValue(ctx, "debrid", "cache_jobs"); result <- err }()
 	waitForBlockedTransaction(t, ctx, db, int32(tx.Conn().PgConn().PID()))
 	short, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
 	defer cancel()
-	if _, err := db.RuntimeValue(short, "debrid", "cache_jobs"); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := db.Runtime.RuntimeValue(short, "debrid", "cache_jobs"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("waiting read ignored its deadline", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -236,11 +236,11 @@ func TestRuntimePolicyWaitingReadsRespectTheirOwnCancellation(t *testing.T) {
 
 func TestConnectionBudgetsKeepTheirAdmissionLeaseUntilDeliveryEnds(t *testing.T) {
 	ctx, _, db := activityDatabase(t)
-	policy, _ := db.RuntimeSection(ctx, "connections")
+	policy, _ := db.Runtime.RuntimeSection(ctx, "connections")
 	for key := range policy.Values {
 		policy.Values[key] = 120
 	}
-	if err := db.UpdateRuntimeSection(ctx, "connections", policy); err != nil {
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "connections", policy); err != nil {
 		t.Fatal(err)
 	}
 	for format, begin := range map[string]func(context.Context, string, string) (*CatalogDownload, error){"catalog": db.BeginCatalogDownload, "torznab": db.BeginTorznabRequest, "stremio": db.BeginStremioRequest} {
@@ -248,7 +248,7 @@ func TestConnectionBudgetsKeepTheirAdmissionLeaseUntilDeliveryEnds(t *testing.T)
 		if format == "stremio" {
 			input.StreamPreferences = &model.StreamPreferences{Mode: "all"}
 		}
-		credential, err := db.CreateShare(ctx, input)
+		credential, err := db.Sharing.CreateShare(ctx, input)
 		if err != nil {
 			t.Fatal(format, err)
 		}

@@ -33,7 +33,7 @@ func (s *server) listRaw(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Unknown processing result")
 		return
 	}
-	result, err := s.options.Store.ListRaw(r.Context(), options)
+	result, err := s.options.Store.Catalog.ListRaw(r.Context(), options)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -47,7 +47,7 @@ func (s *server) rawDetail(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	record, err := s.options.Store.Raw(r.Context(), id)
+	record, err := s.options.Store.Catalog.Raw(r.Context(), id)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -71,7 +71,7 @@ func (s *server) rawDownload(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	record, err := s.options.Store.Raw(r.Context(), id)
+	record, err := s.options.Store.Catalog.Raw(r.Context(), id)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -88,7 +88,7 @@ func (s *server) pageDownload(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data, _, err := s.options.Store.RawPage(r.Context(), id)
+	data, _, err := s.options.Store.Catalog.RawPage(r.Context(), id)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -101,7 +101,7 @@ func (s *server) torrents(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	result, err := s.options.Store.ListTorrents(r.Context(), options)
+	result, err := s.options.Store.Catalog.ListTorrents(r.Context(), options)
 	if err != nil {
 		respondError(w, err)
 		return

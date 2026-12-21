@@ -166,7 +166,7 @@ func enableArchiveScanner(t *testing.T, s *server, public bool) <-chan []byte {
 	settings.Categories = []string{"software"}
 	settings.RequestsPerMinute = 60
 	settings.MaxFileMiB = 1
-	if err := s.options.Store.UpdateVirusTotalSettings(ctx, settings); err != nil {
+	if err := s.options.Store.Connections.UpdateVirusTotalSettings(ctx, settings); err != nil {
 		t.Fatal(err)
 	}
 	uploads := make(chan []byte, 8)
@@ -197,7 +197,7 @@ func enableArchiveScanner(t *testing.T, s *server, public bool) <-chan []byte {
 		}
 	}))
 	t.Cleanup(vt.Close)
-	s.virustotal = virustotal.NewManager(s.options.Store, s.options.Vault.Resolve, http.DefaultTransport)
+	s.virustotal = virustotal.NewManager(s.options.Store.Connections, s.options.Vault.Resolve, http.DefaultTransport)
 	s.virustotal.BaseURL = vt.URL
 	s.virustotal.InitialPollDelay = 10 * time.Millisecond
 	t.Cleanup(func() { _ = s.virustotal.Shutdown(context.Background()) })
@@ -268,7 +268,7 @@ func TestCatalogArchiveStreamsZipWithLazyUnlockAndSecurityGuards(t *testing.T) {
 	var cdnCalls atomic.Int32
 	var failSecond atomic.Bool
 	s := &server{
-		options: Options{Store: f.db, Vault: addon.Vault, AIOSource: addon},
+		options: Options{Store: f.db, Vault: addon.Vault, AIOSources: addon},
 		auth:    auth,
 		files:   make(chan struct{}, 2),
 		fileClient: &http.Client{Transport: catalogFileRoundTrip(func(r *http.Request) (*http.Response, error) {
@@ -476,7 +476,7 @@ func TestCatalogArchiveStreamsZipWithLazyUnlockAndSecurityGuards(t *testing.T) {
 
 	// Switching download route to client_direct refuses relaying the archive.
 	failSecond.Store(false)
-	netCfg, err := f.db.NetworkSettings(f.ctx)
+	netCfg, err := f.db.Connections.NetworkSettings(f.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,7 +484,7 @@ func TestCatalogArchiveStreamsZipWithLazyUnlockAndSecurityGuards(t *testing.T) {
 		netCfg.Overrides = map[string]string{}
 	}
 	netCfg.Overrides["download:alldebrid"] = model.NetworkClientDirect
-	if err := f.db.UpdateNetworkSettings(f.ctx, netCfg); err != nil {
+	if err := f.db.Connections.UpdateNetworkSettings(f.ctx, netCfg); err != nil {
 		t.Fatal(err)
 	}
 	if rec := f.request("POST", result.URL+"/scan", `{}`, true, ""); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "direct_download") {
@@ -526,7 +526,7 @@ func TestArchiveSupportHonorsRoutingAndTorBoxNativeZip(t *testing.T) {
 	}
 
 	// Enabling relay routing for public visitors enables AllDebrid archive streaming.
-	netCfg, err := f.db.NetworkSettings(f.ctx)
+	netCfg, err := f.db.Connections.NetworkSettings(f.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -534,7 +534,7 @@ func TestArchiveSupportHonorsRoutingAndTorBoxNativeZip(t *testing.T) {
 		netCfg.RoleRouting = map[string]map[string]string{}
 	}
 	netCfg.RoleRouting[model.NetworkAudiencePublic] = map[string]string{"download:alldebrid": model.NetworkSystem}
-	if err := f.db.UpdateNetworkSettings(f.ctx, netCfg); err != nil {
+	if err := f.db.Connections.UpdateNetworkSettings(f.ctx, netCfg); err != nil {
 		t.Fatal(err)
 	}
 	if ok, _ := s.archiveSupport(f.ctx, public, "alldebrid", 10); !ok {
@@ -560,14 +560,14 @@ func TestPublicVisitorArchiveDownloadRespectsRevocationAndSealsKey(t *testing.T)
 	if err := f.db.SetPublicAccess(f.ctx, access); err != nil {
 		t.Fatal(err)
 	}
-	netCfg, err := f.db.NetworkSettings(f.ctx)
+	netCfg, err := f.db.Connections.NetworkSettings(f.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	netCfg.RoleRouting = map[string]map[string]string{
 		model.NetworkAudiencePublic: {"download:alldebrid": model.NetworkSystem},
 	}
-	if err := f.db.UpdateNetworkSettings(f.ctx, netCfg); err != nil {
+	if err := f.db.Connections.UpdateNetworkSettings(f.ctx, netCfg); err != nil {
 		t.Fatal(err)
 	}
 	var unlockCount atomic.Int32
@@ -586,7 +586,7 @@ func TestPublicVisitorArchiveDownloadRespectsRevocationAndSealsKey(t *testing.T)
 	s := &server{
 		public:  &publicAdmission{},
 		auth:    auth,
-		options: Options{Store: f.db, AIOSource: addon, Vault: addon.Vault},
+		options: Options{Store: f.db, AIOSources: addon, Vault: addon.Vault},
 		files:   make(chan struct{}, 2),
 		fileClient: &http.Client{Transport: catalogFileRoundTrip(func(r *http.Request) (*http.Response, error) {
 			content := "body:" + strings.TrimPrefix(r.URL.Path, "/")

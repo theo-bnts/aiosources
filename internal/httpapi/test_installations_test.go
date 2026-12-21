@@ -4,14 +4,14 @@ import (
 	"context"
 	"testing"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
-func testPrivateInstallation(t testing.TB, ctx context.Context, s *aiosource.Service) (string, error) {
+func testPrivateInstallation(t testing.TB, ctx context.Context, s *aiosources.Service) (string, error) {
 	t.Helper()
-	grant, err := s.DB.CreateShare(ctx, model.ShareInput{Format: "stremio", Name: "Test installation", Enabled: true, Scope: "all", Fields: store.CatalogFields(), StreamPreferences: &model.StreamPreferences{Mode: "all"}})
+	grant, err := s.DB.Sharing.CreateShare(ctx, model.ShareInput{Format: "stremio", Name: "Test installation", Enabled: true, Scope: "all", Fields: store.CatalogFields(), StreamPreferences: &model.StreamPreferences{Mode: "all"}})
 	if err != nil {
 		t.Fatal(err)
 	}

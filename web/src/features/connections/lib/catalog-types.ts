@@ -17,9 +17,15 @@ export const catalogEntityKeys = [
   'availability',
 ] as const satisfies readonly (keyof CatalogEntities)[]
 
-export function catalogEntitiesKey(value?: CatalogEntities) {
-  return catalogEntityKeys.map((key) => Boolean(value?.[key])).join(',')
-}
+export {
+  catalogEntitiesKey,
+  catalogEntitiesSummary,
+  catalogIncludesTorrents,
+  catalogTorrentDetailKeys,
+  hasAnyCatalogEntity,
+  normalizeCatalogEntities,
+  shareableDebridServices,
+} from './catalog-display.ts'
 
 export interface CatalogShare {
   catalog_entities?: CatalogEntities

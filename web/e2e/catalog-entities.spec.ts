@@ -18,14 +18,16 @@ test('catalog share additional data is opt-in, persisted and safe on mobile', as
   await page.keyboard.press('Escape')
   await expect(
     dialog.getByRole('switch', { name: 'Debrid cache observations', exact: true }),
-  ).toBeDisabled()
+  ).toBeEnabled()
   await expect(
     dialog.getByRole('switch', { name: 'Debrid cache observations', exact: true }),
-  ).not.toBeChecked()
+  ).toBeChecked()
+  await dialog.getByRole('button', { name: 'Debrid services', exact: true }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'TorBox', exact: true }).check()
+  await page.keyboard.press('Escape')
   await dialog.getByRole('button', { name: 'Published fields', exact: true }).click()
   await page.getByRole('menuitemcheckbox', { name: 'Info hash', exact: true }).check()
   await page.keyboard.press('Escape')
-  await dialog.getByRole('switch', { name: 'Debrid cache observations', exact: true }).check()
   for (const name of [
     'Identifiers and episodes',
     'Audio and subtitle languages',
@@ -57,13 +59,14 @@ test('catalog share additional data is opt-in, persisted and safe on mobile', as
   expect(saved[0].catalog_entities).toEqual({
     metadata: true,
     availability: true,
+    availability_services: ['torbox'],
     identifiers: true,
     languages: true,
     technical: true,
     files: true,
   })
   await expect(
-    page.getByText('Torrents + details · Metadata · Debrid cache', { exact: true }),
+    page.getByText('Torrents + details · Metadata · Debrid cache (TorBox)', { exact: true }),
   ).toBeVisible()
   await page.getByRole('button', { name: 'Edit', exact: true }).click()
   await openDisclosure(dialog, 'Shared data')
@@ -152,4 +155,59 @@ test('catalog detail settings links open the same leaf controls on both sides', 
     await expect(editor.getByRole('switch', { name: label, exact: true })).toBeFocused()
     await page.keyboard.press('Escape')
   }
+})
+
+test('cache-only shares and remote catalogs can omit torrent records and filter debrid services', async ({
+  page,
+}) => {
+  await page.goto('/sharing/settings')
+  await page.getByRole('button', { name: 'Create share', exact: true }).click()
+  const shareDialog = page.getByRole('dialog')
+  await shareDialog.getByLabel('Recipient / share name', { exact: true }).fill('Cache only share')
+  await openDisclosure(shareDialog, 'Shared data')
+  await shareDialog.getByRole('switch', { name: 'Torrent records', exact: true }).uncheck()
+  await expect(
+    shareDialog.getByRole('button', { name: 'Published fields', exact: true }),
+  ).toHaveCount(0)
+  await expect(
+    shareDialog.getByRole('button', { name: 'Create share', exact: true }),
+  ).toBeDisabled()
+  await shareDialog.getByRole('switch', { name: 'Debrid cache observations', exact: true }).check()
+  await shareDialog.getByRole('button', { name: 'Debrid services', exact: true }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'AllDebrid', exact: true }).check()
+  await page.keyboard.press('Escape')
+  await shareDialog.getByRole('button', { name: 'Create share', exact: true }).click()
+  await page.getByRole('button', { name: 'I have saved the password', exact: true }).click()
+  const savedShares = (await (await page.request.get('/api/shares')).json()).items
+  expect(savedShares[0].fields).toEqual([])
+  expect(savedShares[0].catalog_entities).toEqual({
+    torrents: false,
+    availability: true,
+    availability_services: ['alldebrid'],
+  })
+  await expect(page.getByText('Debrid cache (AllDebrid)', { exact: true })).toBeVisible()
+
+  await page.goto('/remotes/settings')
+  await page.getByRole('button', { name: 'Add remote catalog', exact: true }).first().click()
+  const remoteDialog = page.getByRole('dialog', { name: 'Add remote catalog', exact: true })
+  await remoteDialog.getByLabel('Local source identifier', { exact: true }).fill('cache-remote')
+  await remoteDialog.getByLabel('Display name', { exact: true }).fill('Cache remote')
+  await remoteDialog
+    .getByLabel('HTTPS catalog URL', { exact: true })
+    .fill('https://catalog.example/api/catalogs/cache')
+  await addRemotePassword(page, 'synthetic-cache-password')
+  await openDisclosure(remoteDialog, 'Shared data')
+  await remoteDialog.getByRole('switch', { name: 'Torrent records', exact: true }).uncheck()
+  await remoteDialog.getByRole('switch', { name: 'Debrid cache observations', exact: true }).check()
+  await remoteDialog.getByRole('button', { name: 'Debrid services', exact: true }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'TorBox', exact: true }).check()
+  await page.keyboard.press('Escape')
+  await remoteDialog.getByRole('button', { name: 'Create remote catalog', exact: true }).click()
+  await expect(remoteDialog).toBeHidden()
+  const doc = await (await page.request.get('/api/providers/cache-remote')).json()
+  expect(doc.provider.catalog_entities).toEqual({
+    torrents: false,
+    availability: true,
+    availability_services: ['torbox'],
+  })
 })

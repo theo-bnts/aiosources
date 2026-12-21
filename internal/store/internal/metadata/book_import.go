@@ -12,7 +12,7 @@ import (
 
 // A scope change starts a new resumable snapshot. Existing information stays
 // available until the selected snapshot has been verified and reconciled.
-func (s *Importer) PrepareBookImport(ctx context.Context, c model.AIOConfig) error {
+func (s *Books) PrepareBookImport(ctx context.Context, c model.AIOConfig) error {
 	tx, err := s.worker.Begin(ctx)
 	if err != nil {
 		return err
@@ -59,7 +59,7 @@ func PrepareBookImportTx(ctx context.Context, tx pgx.Tx, c model.AIOConfig) erro
 	return err
 }
 
-func (s *Importer) BeginBookExportPart(ctx context.Context, phase int, snapshot, etag string) error {
+func (s *Books) BeginBookExportPart(ctx context.Context, phase int, snapshot, etag string) error {
 	at, ok := books.ExportDate(snapshot)
 	if !ok || phase < 1 || phase > 4 || len(snapshot) > 2048 || len(etag) > 512 {
 		return model.ErrInvalid
@@ -109,7 +109,7 @@ UPDATE aiosources.ol_import_state SET export_phase=1,position=0,phase_snapshot='
 	return tx.Commit(ctx)
 }
 
-func (s *Importer) SelectBookExportKeys(ctx context.Context, keys []string) (map[string]bool, error) {
+func (s *Books) SelectBookExportKeys(ctx context.Context, keys []string) (map[string]bool, error) {
 	return selectBookImportReferences(ctx, s.worker, keys)
 }
 
@@ -140,7 +140,7 @@ func selectBookImportReferences(ctx context.Context, q interface {
 	return selected, nil
 }
 
-func (s *Importer) FinishBookExportPart(ctx context.Context, phase int, position int64) error {
+func (s *Books) FinishBookExportPart(ctx context.Context, phase int, position int64) error {
 	tag, err := s.worker.Exec(ctx, `UPDATE aiosources.ol_import_state SET export_phase=export_phase+1,phase_snapshot='',phase_etag='',phase_position=0,data_complete=($1=4) WHERE singleton AND export_phase=$1 AND phase_position=$2`, phase, position)
 	if err != nil {
 		return err
@@ -153,7 +153,7 @@ func (s *Importer) FinishBookExportPart(ctx context.Context, phase int, position
 
 // References absent from the export are resolved by the same durable change
 // queue as later updates (including redirects), without per-book bulk requests.
-func (s *Importer) FinishBookImportReferences(ctx context.Context) error {
+func (s *Books) FinishBookImportReferences(ctx context.Context) error {
 	_, err := s.worker.Exec(ctx, `INSERT INTO aiosources.ol_change_jobs(id,revision,changed_at)
  SELECT r.id,0,COALESCE(i.snapshot_at,now()) FROM aiosources.ol_import_references r CROSS JOIN aiosources.ol_import_state i
  WHERE i.singleton AND NOT EXISTS(SELECT 1 FROM aiosources.aio_works WHERE openlibrary_id=r.id AND openlibrary_id<>'')

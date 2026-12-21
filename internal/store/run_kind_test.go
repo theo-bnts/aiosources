@@ -10,7 +10,7 @@ import (
 func TestRunHistoryKeepsSourceAndRemoteSnapshotsSeparate(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	for _, provider := range []model.Provider{{ID: "native", Adapter: "http_json"}, mirrorSource("remote-copy")} {
-		run, err := db.CreateRun(ctx, model.Run{ProviderID: provider.ID, Mode: model.ModeFull, Config: provider})
+		run, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: provider.ID, Mode: model.ModeFull, Config: provider})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -19,7 +19,7 @@ func TestRunHistoryKeepsSourceAndRemoteSnapshotsSeparate(t *testing.T) {
 		}
 	}
 	for _, kind := range []string{"", "source", "remote"} {
-		page, err := db.ListRuns(ctx, model.ListOptions{SourceKind: kind, Limit: 1})
+		page, err := db.Runs.ListRuns(ctx, model.ListOptions{SourceKind: kind, Limit: 1})
 		want := int64(1)
 		if kind == "" {
 			want = 2
@@ -31,11 +31,11 @@ func TestRunHistoryKeepsSourceAndRemoteSnapshotsSeparate(t *testing.T) {
 			t.Fatal("wrong history namespace")
 		}
 	}
-	wrong, err := db.ListRuns(ctx, model.ListOptions{SourceKind: "source", ProviderID: "remote-copy"})
+	wrong, err := db.Runs.ListRuns(ctx, model.ListOptions{SourceKind: "source", ProviderID: "remote-copy"})
 	if err != nil || wrong.Total != 0 {
 		t.Fatalf("source filter widened remote history: %+v %v", wrong, err)
 	}
-	if _, err = db.ListRuns(ctx, model.ListOptions{SourceKind: "invalid"}); !errors.Is(err, model.ErrInvalid) {
+	if _, err = db.Runs.ListRuns(ctx, model.ListOptions{SourceKind: "invalid"}); !errors.Is(err, model.ErrInvalid) {
 		t.Fatal("invalid namespace accepted", err)
 	}
 	overview, err := db.CollectionOverview(ctx)

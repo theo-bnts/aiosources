@@ -32,7 +32,7 @@ export function VisitorEntry({
   if (!info.data && (trusted || info.error))
     return (
       <main className="mx-auto max-w-lg px-6 py-24">
-        <ErrorNotice error={info.error} retry={() => void info.refetch()} />
+        <ErrorNotice error={info.error} retry={() => void info.refetch()} scope="blocking" />
       </main>
     )
   if (!trusted && !info.data?.enabled) return loginFallback

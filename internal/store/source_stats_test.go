@@ -58,7 +58,7 @@ func TestSourceTorrentStatsKeepFullProgressSeparateAcrossResumeAndPublication(t 
 	}
 	mirrorFinish(t, ctx, db, preview, model.StatusSucceeded)
 	assertProgress(2)
-	if _, err := db.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
 	resumed, err := db.ClaimNext(ctx)
@@ -105,7 +105,7 @@ func TestSourceTorrentStatsSupersedeRetainedFailedProgressAndExcludeRemoteDeleti
 	}
 	// Explicitly resuming an older retained attempt makes it the current import,
 	// without adding its overlapping records to the published catalogue.
-	if _, err := db.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
 	resumed, err := db.ClaimNext(ctx)
@@ -142,14 +142,14 @@ func TestSourceTorrentStatsSupersedeRetainedFailedProgressAndExcludeRemoteDeleti
 func TestFileCountsReflectPublishedChangesOnFirstRead(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	publishSharingRow(t, ctx, db, "alpha", "one", `{"title":"First"}`, nil)
-	items, total, err := db.FileCounts(ctx)
+	items, total, err := db.Statistics.FileCounts(ctx)
 	if err != nil || total != 1 || items["alpha"] != 1 {
 		t.Fatalf("initial file counts mismatch: %v, %d, %v", items, total, err)
 	}
 	// Upsert of existing row updates fields in place without double counting.
 	publishSharingRow(t, ctx, db, "alpha", "one", `{"title":"First Revised"}`, nil)
 	publishSharingRow(t, ctx, db, "beta", "two", `{"title":"Second"}`, nil)
-	items, total, err = db.FileCounts(ctx)
+	items, total, err = db.Statistics.FileCounts(ctx)
 	if err != nil || total != 2 || items["alpha"] != 1 || items["beta"] != 1 {
 		t.Fatalf("new publication or upsert absent from file counts: %v, %d, %v", items, total, err)
 	}
@@ -158,7 +158,7 @@ func TestFileCountsReflectPublishedChangesOnFirstRead(t *testing.T) {
 UPDATE aiosources.torrents SET provider_id='gamma' WHERE provider_id='beta' AND source_id='two'`); err != nil {
 		t.Fatal(err)
 	}
-	items, total, err = db.FileCounts(ctx)
+	items, total, err = db.Statistics.FileCounts(ctx)
 	if err != nil || total != 2 || items["alpha"] != 1 || items["gamma"] != 1 || items["beta"] != 0 {
 		t.Fatalf("moved row not reflected in file counts: %v, %d, %v", items, total, err)
 	}
@@ -169,14 +169,14 @@ UPDATE aiosources.torrents SET provider_id='gamma' WHERE provider_id='beta' AND 
 	if _, err = db.pool.Exec(ctx, `DELETE FROM aiosources.torrents WHERE provider_id='gamma'`); err != nil {
 		t.Fatal(err)
 	}
-	items, total, err = db.FileCounts(ctx)
+	items, total, err = db.Statistics.FileCounts(ctx)
 	if err != nil || total != 1 || items["alpha"] != 1 {
 		t.Fatalf("deleted row lingered in file counts: %v, %d, %v", items, total, err)
 	}
 	if err := db.ResetSourceData(ctx, 1); err != nil {
 		t.Fatalf("ResetSourceData: %v", err)
 	}
-	items, total, err = db.FileCounts(ctx)
+	items, total, err = db.Statistics.FileCounts(ctx)
 	if err != nil || total != 0 || len(items) != 0 {
 		t.Fatalf("truncate did not clear file counts: %v, %d, %v", items, total, err)
 	}

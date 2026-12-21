@@ -16,7 +16,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
-const accountPrefix = "synthetic.aiosource.BenchmarkProviderAccountValidation/"
+const accountPrefix = "synthetic.aiosources.BenchmarkProviderAccountValidation/"
 
 func requiredBenchmarks() []string {
 	names := []string{
@@ -28,16 +28,16 @@ func requiredBenchmarks() []string {
 		"synthetic.jobs.BenchmarkSourceImport/incremental",
 		"synthetic.store.BenchmarkCatalogReadPaths/title-search",
 		"synthetic.store.BenchmarkAdministrationPaths/catalog-export",
-		"synthetic.aiosource.BenchmarkMatchingDenseCatalog",
-		"synthetic.aiosource.BenchmarkMatchingVariedCatalog",
-		"synthetic.aiosource.BenchmarkMetadataRetrieval",
-		"synthetic.aiosource.BenchmarkMetadataInventoryReplay",
-		"synthetic.aiosource.BenchmarkGameInformation",
-		"synthetic.aiosource.BenchmarkGameMatching",
-		"synthetic.aiosource.BenchmarkBookImport",
-		"synthetic.aiosource.BenchmarkBookChanges",
-		"synthetic.aiosource.BenchmarkInformationReset/books",
-		"synthetic.aiosource.BenchmarkInformationReset/videos",
+		"synthetic.aiosources.BenchmarkMatchingDenseCatalog",
+		"synthetic.aiosources.BenchmarkMatchingVariedCatalog",
+		"synthetic.aiosources.BenchmarkMetadataRetrieval",
+		"synthetic.aiosources.BenchmarkMetadataInventoryReplay",
+		"synthetic.aiosources.BenchmarkGameInformation",
+		"synthetic.aiosources.BenchmarkGameMatching",
+		"synthetic.aiosources.BenchmarkBookImport",
+		"synthetic.aiosources.BenchmarkBookChanges",
+		"synthetic.aiosources.BenchmarkInformationReset/books",
+		"synthetic.aiosources.BenchmarkInformationReset/videos",
 	}
 	for _, suffix := range []string{"required-only", "additional-field", "all-fields", "successful-records", "record-field-copies", "published-history"} {
 		names = append(names, "synthetic.store.BenchmarkStorageChoices/"+suffix)
@@ -83,7 +83,7 @@ func parseBenchmarks(reader io.Reader) ([]*benchmark, error) {
 			// This benchmark moved into debrid. Its published identifier is
 			// part of existing baselines and must remain stable.
 			if pkg == "debrid" && strings.HasPrefix(match[1], "BenchmarkProviderAccountValidation/") {
-				id = "synthetic.aiosource." + match[1]
+				id = "synthetic.aiosources." + match[1]
 			}
 		}
 		// Background logging can split the name and the numeric result.
@@ -203,7 +203,7 @@ func (db *database) benchmarks(ctx context.Context, samples int) ([]measurement,
 	}{
 		{"synthetic-books", ".", "100x", 2 * time.Minute, []string{"./internal/books"}},
 		{"synthetic-accounts", "^BenchmarkProviderAccountValidation$", "100x", 2 * time.Minute, []string{"./internal/debrid"}},
-		{"synthetic", ".", "1x", 15 * time.Minute, []string{"./internal/connectors", "./internal/jobs", "./internal/store", "./internal/aiosource", "./internal/httpapi"}},
+		{"synthetic", ".", "1x", 15 * time.Minute, []string{"./internal/connectors", "./internal/jobs", "./internal/store", "./internal/aiosources", "./internal/httpapi"}},
 	} {
 		args := []string{"test", "-run=^$", "-bench=" + p.pattern, "-benchmem", "-count=" + strconv.Itoa(samples), "-timeout=10m", "-benchtime=" + p.iterations}
 		if err := db.invoke(ctx, p.name, p.timeout, env, goBin, append(args, p.packages...)...); err != nil {

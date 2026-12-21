@@ -8,10 +8,10 @@ test('manual review selects a local work, protects drafts, publishes it and supp
 }) => {
   const session = await (await page.request.get('/api/session')).json()
   const headers = { 'X-CSRF-Token': session.csrf_token, Origin: server.origin }
-  const status = await (await page.request.get('/api/aiosource')).json()
+  const status = await (await page.request.get('/api/aiosources')).json()
   expect(
     (
-      await page.request.put('/api/aiosource/config', {
+      await page.request.put('/api/aiosources/config', {
         headers,
         data: { ...status.config, auto_sync: false, auto_match: false },
       })
@@ -59,7 +59,7 @@ test('manual review selects a local work, protects drafts, publishes it and supp
   const saving = page.waitForResponse(
     (r) =>
       r.request().method() === 'PUT' &&
-      new URL(r.url()).pathname.startsWith('/api/aiosource/matches/'),
+      new URL(r.url()).pathname.startsWith('/api/aiosources/matches/'),
   )
   await dialog.getByRole('button', { name: 'Confirm identification', exact: true }).click()
   expect((await saving).status()).toBe(204)
@@ -83,7 +83,7 @@ test('manual review selects a local work, protects drafts, publishes it and supp
   const undoing = page.waitForResponse(
     (r) =>
       r.request().method() === 'PUT' &&
-      new URL(r.url()).pathname.startsWith('/api/aiosource/matches/'),
+      new URL(r.url()).pathname.startsWith('/api/aiosources/matches/'),
   )
   await page
     .getByRole('alertdialog')
@@ -93,7 +93,7 @@ test('manual review selects a local work, protects drafts, publishes it and supp
   expect(undoResponse.status()).toBe(204)
   expect(undoResponse.request().postDataJSON().automatic).toBe(true)
   await expect(dialog).toBeHidden()
-  const diagnostics = await (await page.request.get('/api/aiosource/matches')).json()
+  const diagnostics = await (await page.request.get('/api/aiosources/matches')).json()
   expect(diagnostics.items[0].status).toBe('pending')
   expect(JSON.stringify(diagnostics)).not.toContain('synthetic-private-value')
 })

@@ -67,7 +67,7 @@ func sharingGrant(t *testing.T, ctx context.Context, db *Store, sources ...strin
 	if len(sources) == 0 {
 		input.Scope = "all"
 	}
-	grant, err := db.CreateShare(ctx, input)
+	grant, err := db.Sharing.CreateShare(ctx, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestCatalogPermissionsRotationRevocationAndCursorIsolation(t *testing.T) {
 		}
 	}
 	input := model.ShareInput{Name: grant.Share.Name, Enabled: true, Scope: "selected", SourceIDs: []string{"one"}, Fields: []string{"title"}, Revision: grant.Share.Revision, RequestsPerMinute: &grant.Share.RequestsPerMinute, MaxConcurrentDownloads: &grant.Share.MaxConcurrentDownloads}
-	updated, err := db.UpdateShare(ctx, grant.Share.ID, input)
+	updated, err := db.Sharing.UpdateShare(ctx, grant.Share.ID, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestCatalogPermissionsRotationRevocationAndCursorIsolation(t *testing.T) {
 	if reset.Mode != "full" || len(reset.Items) != 1 || reset.Items[0].Origin.ProviderID != "one" {
 		t.Fatalf("permission narrowing was not authoritative: %+v", reset)
 	}
-	rotated, err := db.RotateShare(ctx, grant.Share.ID, updated.Revision)
+	rotated, err := db.Sharing.RotateShare(ctx, grant.Share.ID, updated.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestCatalogPermissionsRotationRevocationAndCursorIsolation(t *testing.T) {
 	}
 	sharingPage(t, ctx, db, rotated, CatalogPageRequest{})
 	input.Enabled, input.Revision = false, rotated.Share.Revision
-	disabled, err := db.UpdateShare(ctx, grant.Share.ID, input)
+	disabled, err := db.Sharing.UpdateShare(ctx, grant.Share.ID, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,14 +192,14 @@ func TestCatalogPermissionsRotationRevocationAndCursorIsolation(t *testing.T) {
 		t.Fatalf("disabled sharing remained accessible: %v", err)
 	}
 	input.Enabled, input.Revision = true, disabled.Revision
-	enabled, err := db.UpdateShare(ctx, grant.Share.ID, input)
+	enabled, err := db.Sharing.UpdateShare(ctx, grant.Share.ID, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.DeleteShare(ctx, grant.Share.ID, enabled.Revision-1); !errors.Is(err, model.ErrConflict) {
+	if err := db.Sharing.DeleteShare(ctx, grant.Share.ID, enabled.Revision-1); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("stale revision revoked new configuration: %v", err)
 	}
-	if err := db.DeleteShare(ctx, grant.Share.ID, enabled.Revision); err != nil {
+	if err := db.Sharing.DeleteShare(ctx, grant.Share.ID, enabled.Revision); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.CatalogPage(ctx, rotated.Share.ID, rotated.Password, CatalogPageRequest{}); !errors.Is(err, ErrCatalogAuthentication) {

@@ -33,7 +33,10 @@ import {
   useRequestController,
 } from '@/features/connections/components/public-connection-fields'
 import { PublicAccessCard } from '@/features/access/components/public-access-settings'
-import { PublicCatalogSettings } from '@/features/access/components/public-catalog-settings'
+import {
+  PublicCatalogSettings,
+  TrustedCatalogSettings,
+} from '@/features/access/components/public-catalog-settings'
 import { SettingsSections } from '@/features/settings/components/settings-sections'
 
 const emptyUser: TrustedUser = {
@@ -105,66 +108,69 @@ export default function TrustedUsersPage() {
       {query.isPending ? (
         <Loading label="Loading trusted users" />
       ) : (
-        <>
-          <ResultCount total={query.data?.items.length ?? 0} label="trusted users" />
-          {!query.data?.items.length ? (
-            <Empty
-              title="No trusted users"
-              description="Create an account to let someone use your catalog and debrid services without administration access."
-            />
-          ) : (
-            <div className="grid items-stretch gap-4 xl:grid-cols-2">
-              {query.data.items.map((user) => {
-                const allowAntivirus = isTrustedUserAntivirusAllowed(
-                  user.id,
-                  vtQuery.data?.settings,
-                )
-                return (
-                  <section className="section-card" key={user.id}>
-                    <div className="flex min-w-0 items-center justify-between gap-4">
-                      <h2 className="section-title min-w-0 break-all">{user.email}</h2>
-                      <Switch
-                        aria-label={`Enable ${user.email}`}
-                        checked={user.enabled}
-                        disabled={toggle.isPending}
-                        onCheckedChange={(enabled) => toggle.mutate({ user, enabled })}
-                      />
-                    </div>
-                    <p className="help">{summarizeUserPermissions(user, allowAntivirus)}</p>
-                    <div className="flex flex-wrap gap-2">
-                      <Button variant="outline" onClick={() => setEditing(user)}>
-                        <PencilSimpleIcon aria-hidden="true" />
-                        Edit
-                      </Button>
-                      <ConfirmAction
-                        title="Delete trusted user?"
-                        description="This permanently deletes the account and revokes its sessions and connection links. Instance credentials and catalog data are retained."
-                        label="Delete user"
-                        variant="destructive"
-                        action={async () => {
-                          await api(`/trusted-users/${encodeURIComponent(user.id)}`, {
-                            method: 'DELETE',
-                            body: JSON.stringify({ revision: user.revision }),
-                          })
-                          await refresh()
-                        }}
-                        trigger={
-                          <Button variant="destructive">
-                            <TrashIcon aria-hidden="true" />
-                            Delete
-                          </Button>
-                        }
-                      />
-                    </div>
-                  </section>
-                )
-              })}
-            </div>
-          )}
-        </>
+        query.data && (
+          <>
+            <ResultCount total={query.data.items.length} label="trusted users" />
+            {!query.data.items.length ? (
+              <Empty
+                title="No trusted users"
+                description="Create an account to let someone use your catalog and debrid services without administration access."
+              />
+            ) : (
+              <div className="grid items-stretch gap-4 xl:grid-cols-2">
+                {query.data.items.map((user) => {
+                  const allowAntivirus = isTrustedUserAntivirusAllowed(
+                    user.id,
+                    vtQuery.data?.settings,
+                  )
+                  return (
+                    <section className="section-card" key={user.id}>
+                      <div className="flex min-w-0 items-center justify-between gap-4">
+                        <h2 className="section-title min-w-0 break-all">{user.email}</h2>
+                        <Switch
+                          aria-label={`Enable ${user.email}`}
+                          checked={user.enabled}
+                          disabled={toggle.isPending}
+                          onCheckedChange={(enabled) => toggle.mutate({ user, enabled })}
+                        />
+                      </div>
+                      <p className="help">{summarizeUserPermissions(user, allowAntivirus)}</p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" onClick={() => setEditing(user)}>
+                          <PencilSimpleIcon aria-hidden="true" />
+                          Edit
+                        </Button>
+                        <ConfirmAction
+                          title="Delete trusted user?"
+                          description="This permanently deletes the account and revokes its sessions and connection links. Instance credentials and catalog data are retained."
+                          label="Delete user"
+                          variant="destructive"
+                          action={async () => {
+                            await api(`/trusted-users/${encodeURIComponent(user.id)}`, {
+                              method: 'DELETE',
+                              body: JSON.stringify({ revision: user.revision }),
+                            })
+                            await refresh()
+                          }}
+                          trigger={
+                            <Button variant="destructive">
+                              <TrashIcon aria-hidden="true" />
+                              Delete
+                            </Button>
+                          }
+                        />
+                      </div>
+                    </section>
+                  )
+                })}
+              </div>
+            )}
+          </>
+        )
       )}
       <SettingsSections>
         <PublicCatalogSettings />
+        <TrustedCatalogSettings />
       </SettingsSections>
       {editing && (
         <UserEditor
@@ -241,6 +247,8 @@ function UserEditor({
           },
         )
         savedUserID = result.id
+        setValue((prev) => ({ ...prev, id: result.id, revision: result.revision }))
+        await saved()
       }
       if (vtChanged && vtSettings && savedUserID) {
         const nextOverrides = { ...vtSettings.user_overrides }
@@ -252,7 +260,6 @@ function UserEditor({
         await saveVT.mutateAsync({ ...vtSettings, user_overrides: nextOverrides })
       }
       if (controller.signal.aborted) return
-      await saved()
       close()
     } catch (error) {
       if (!controller.signal.aborted) setError(error)

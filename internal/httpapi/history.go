@@ -23,7 +23,7 @@ func (s *server) torrentHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	result, err := s.options.Store.TorrentHistory(r.Context(), id, options)
+	result, err := s.options.Store.Catalog.TorrentHistory(r.Context(), id, options)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -49,7 +49,7 @@ func (s *server) relatedTorrents(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	result, err := s.options.Store.RelatedTorrents(r.Context(), id, options)
+	result, err := s.options.Store.Catalog.RelatedTorrents(r.Context(), id, options)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -71,7 +71,7 @@ func (s *server) runChanges(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	result, err := s.options.Store.RunChanges(r.Context(), id, options)
+	result, err := s.options.Store.Catalog.RunChanges(r.Context(), id, options)
 	if err != nil {
 		respondError(w, err)
 		return

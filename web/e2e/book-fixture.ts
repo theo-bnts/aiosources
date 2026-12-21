@@ -40,7 +40,7 @@ async function seedBooks(page: Page, server: TestServer) {
       })
     ).status(),
   ).toBe(204)
-  const status = await (await page.request.get('/api/aiosource')).json()
+  const status = await (await page.request.get('/api/aiosources')).json()
   Object.assign(status.config, {
     auto_sync: false,
     auto_match: false,
@@ -49,7 +49,7 @@ async function seedBooks(page: Page, server: TestServer) {
     trackers: { 'book-fixture': { private: true, announce_secret: '' } },
   })
   expect(
-    (await page.request.put('/api/aiosource/config', { headers, data: status.config })).status(),
+    (await page.request.put('/api/aiosources/config', { headers, data: status.config })).status(),
   ).toBe(204)
   const db = new pg.Client({ connectionString: server.databaseURL })
   await db.connect()
@@ -107,7 +107,7 @@ export async function exerciseBookSynchronizationControls(page: Page, server: Te
   await interval.fill('5')
   await saveSettings(
     page.getByRole('form', { name: 'Books automatic updates', exact: true }),
-    '/api/aiosource/config',
+    '/api/aiosources/config',
   )
   await page.reload()
   await expect(interval).toHaveValue('5')

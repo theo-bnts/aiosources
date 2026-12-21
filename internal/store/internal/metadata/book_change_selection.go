@@ -13,7 +13,7 @@ import (
 
 // Incremental updates obey the same selection as the initial export. Unknown
 // editions are inspected; unrelated work/author payloads are not retained.
-func (s *Importer) BookChangeRelevant(ctx context.Context, record books.Record) (bool, error) {
+func (s *Books) BookChangeRelevant(ctx context.Context, record books.Record) (bool, error) {
 	c, err := settings.ReadAIOConfig(ctx, s.pool)
 	if err != nil {
 		return false, err
@@ -58,7 +58,7 @@ func (s *Importer) BookChangeRelevant(ctx context.Context, record books.Record) 
 	return selected, err
 }
 
-func (s *Importer) ExcludeBookChange(ctx context.Context, job BookChangeJob, record books.Record) error {
+func (s *Books) ExcludeBookChange(ctx context.Context, job BookChangeJob, record books.Record) error {
 	if record.Key() != job.ID || record.Revision < job.Revision {
 		return model.ErrInvalid
 	}

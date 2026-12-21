@@ -18,7 +18,7 @@ const catalogTestHash = "0123456789abcdef0123456789abcdef01234567"
 
 func catalogEntityFixture(t *testing.T, ctx context.Context, db *Store) model.ShareCredential {
 	t.Helper()
-	if err := db.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt0000101", Titles: []string{"Example Film"}, DisplayTitle: "Example Film", Years: []int{2020}, LocalizedTitles: map[string]string{"fr": "Film exemple"}}, []string{"example film"}); err != nil {
+	if err := db.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt0000101", Titles: []string{"Example Film"}, DisplayTitle: "Example Film", Years: []int{2020}, LocalizedTitles: map[string]string{"fr": "Film exemple"}}, []string{"example film"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"one", "two"} {
@@ -28,10 +28,10 @@ func catalogEntityFixture(t *testing.T, ctx context.Context, db *Store) model.Sh
 SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched','verified' FROM aiosources.torrents t CROSS JOIN aiosources.aio_works w WHERE t.provider_id='allowed';DELETE FROM aiosources.aio_match_queue`); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{Generation: 1, Hash: catalogTestHash, Cached: true, CheckedAt: time.Now().Add(-time.Minute), Files: []model.AIOFile{{Path: "Example.mkv", Size: 123, ID: 555, Link: "https://private.invalid/download?key=must-not-travel"}}}); err != nil {
+	if err := db.Availability.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{Generation: 1, Hash: catalogTestHash, Cached: true, CheckedAt: time.Now().Add(-time.Minute), Files: []model.AIOFile{{Path: "Example.mkv", Size: 123, ID: 555, Link: "https://private.invalid/download?key=must-not-travel"}}}); err != nil {
 		t.Fatal(err)
 	}
-	grant, err := db.CreateShare(ctx, model.ShareInput{Name: "Example recipient", Enabled: true, Scope: "selected", SourceIDs: []string{"allowed"}, Fields: CatalogFields(), CatalogEntities: allCatalogEntities})
+	grant, err := db.Sharing.CreateShare(ctx, model.ShareInput{Name: "Example recipient", Enabled: true, Scope: "selected", SourceIDs: []string{"allowed"}, Fields: CatalogFields(), CatalogEntities: allCatalogEntities})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestCatalogEntitiesScopedVersionedAndIndependentlyUpdated(t *testing.T) {
 	}
 	checkpoint := pages[len(pages)-1].Checkpoint
 	// Cache changes arrive even when the torrent journal did not change.
-	if err := db.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{Generation: 1, Hash: catalogTestHash, Cached: true, CheckedAt: time.Now(), Files: []model.AIOFile{{Path: "Updated.mkv", Size: 123}}}); err != nil {
+	if err := db.Availability.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{Generation: 1, Hash: catalogTestHash, Cached: true, CheckedAt: time.Now(), Files: []model.AIOFile{{Path: "Updated.mkv", Size: 123}}}); err != nil {
 		t.Fatal(err)
 	}
 	delta := catalogEntityPages(t, ctx, db, grant, checkpoint)
@@ -132,7 +132,7 @@ func TestCatalogEntitiesScopedVersionedAndIndependentlyUpdated(t *testing.T) {
 		t.Fatalf("independent cache delta: records=%d cache=%d", records, cache)
 	}
 	// Neither an unrelated hash nor a work outside the authorized source leaks.
-	if err := db.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{Generation: 1, Hash: strings.Repeat("f", 40), Cached: true, CheckedAt: time.Now(), Files: []model.AIOFile{{Path: "Other.mkv", Size: 1}}}); err != nil {
+	if err := db.Availability.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{Generation: 1, Hash: strings.Repeat("f", 40), Cached: true, CheckedAt: time.Now(), Files: []model.AIOFile{{Path: "Other.mkv", Size: 1}}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range catalogEntityPages(t, ctx, db, grant, delta[len(delta)-1].Checkpoint) {
@@ -148,7 +148,7 @@ func TestCatalogEntitiesNewTorrentCanReusePreviouslyKnownCache(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	grant := catalogEntityFixture(t, ctx, db)
 	otherHash := strings.Repeat("b", 40)
-	if err := db.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{Generation: 1, Hash: otherHash, Cached: true, CheckedAt: time.Now().Add(-time.Minute), Files: []model.AIOFile{{Path: "Another.mkv", Size: 456}}}); err != nil {
+	if err := db.Availability.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{Generation: 1, Hash: otherHash, Cached: true, CheckedAt: time.Now().Add(-time.Minute), Files: []model.AIOFile{{Path: "Another.mkv", Size: 456}}}); err != nil {
 		t.Fatal(err)
 	}
 	first := catalogEntityPages(t, ctx, db, grant, "")
@@ -194,7 +194,7 @@ func TestCatalogEntitiesPublishAtomicallyDeduplicateAndPreserveLocalWork(t *test
 	if w, c := catalogEntityCounts(t, ctx, receiver); w != 1 || c != 1 {
 		t.Fatal("duplicate metadata or cache observations")
 	}
-	if err := receiver.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "101", Titles: []string{"Local authoritative title"}}, []string{"local authoritative title"}); err != nil {
+	if err := receiver.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "101", Titles: []string{"Local authoritative title"}}, []string{"local authoritative title"}); err != nil {
 		t.Fatal(err)
 	}
 	provider.ID = "remote"
@@ -229,7 +229,7 @@ func TestCatalogEntitiesCancellationAndCacheResetCannotPublishStaleData(t *testi
 			}
 			status := model.StatusCancelled
 			if reset {
-				if err := receiver.ResetAIOCache(ctx); err != nil {
+				if err := receiver.Availability.ResetAIOCache(ctx); err != nil {
 					t.Fatal(err)
 				}
 				status = model.StatusSucceeded
@@ -336,7 +336,7 @@ func TestCatalogEntitiesMetadataUpdatesAndRemoteDataAreNotForwarded(t *testing.T
 SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched','verified' FROM aiosources.torrents t CROSS JOIN aiosources.aio_works w;DELETE FROM aiosources.aio_match_queue`); err != nil {
 		t.Fatal(err)
 	}
-	outgoing, err := receiver.CreateShare(ctx, model.ShareInput{Name: "Another recipient", Scope: "all", Enabled: true, Fields: CatalogFields(), CatalogEntities: allCatalogEntities})
+	outgoing, err := receiver.Sharing.CreateShare(ctx, model.ShareInput{Name: "Another recipient", Scope: "all", Enabled: true, Fields: CatalogFields(), CatalogEntities: allCatalogEntities})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +352,7 @@ func TestCatalogEntitiesFreshLocalNegativeCacheWins(t *testing.T) {
 	grant := catalogEntityFixture(t, ctx, sender)
 	pages := catalogEntityPages(t, ctx, sender, grant, "")
 	ctx, receiver := sharingDatabase(t)
-	if err := receiver.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{Generation: 1, Hash: catalogTestHash, CheckedAt: time.Now().Add(-2 * time.Minute), Cached: false}); err != nil {
+	if err := receiver.Availability.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{Generation: 1, Hash: catalogTestHash, CheckedAt: time.Now().Add(-2 * time.Minute), Cached: false}); err != nil {
 		t.Fatal(err)
 	}
 	provider := mirrorSource("remote")
@@ -372,7 +372,7 @@ func TestCatalogEntitiesFreshLocalNegativeCacheWins(t *testing.T) {
 func TestCatalogEntitiesEnablingShareIncludesEarlierInFlightMetadata(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	old := catalogEntityFixture(t, ctx, db)
-	if err := db.DeleteShare(ctx, old.Share.ID, old.Share.Revision); err != nil {
+	if err := db.Sharing.DeleteShare(ctx, old.Share.ID, old.Share.Revision); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := db.pool.Begin(ctx)
@@ -394,7 +394,7 @@ func TestCatalogEntitiesEnablingShareIncludesEarlierInFlightMetadata(t *testing.
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		grant, err := db.CreateShare(deadline, model.ShareInput{Name: "New recipient", Scope: "all", Enabled: true, Fields: CatalogFields(), CatalogEntities: allCatalogEntities})
+		grant, err := db.Sharing.CreateShare(deadline, model.ShareInput{Name: "New recipient", Scope: "all", Enabled: true, Fields: CatalogFields(), CatalogEntities: allCatalogEntities})
 		done <- outcome{grant, err}
 	}()
 	select {
@@ -420,5 +420,135 @@ func TestCatalogEntitiesEnablingShareIncludesEarlierInFlightMetadata(t *testing.
 	}
 	if count != 1 {
 		t.Fatal("activation missed previously in-flight metadata")
+	}
+}
+
+func TestCatalogEntitiesCacheOnlyShareAndRemoteModeSwitch(t *testing.T) {
+	ctx, sender := sharingDatabase(t)
+	grant := catalogEntityFixture(t, ctx, sender)
+	if err := sender.Sharing.DeleteShare(ctx, grant.Share.ID, grant.Share.Revision); err != nil {
+		t.Fatal(err)
+	}
+	otherHash := strings.Repeat("c", 40)
+	if err := sender.Availability.SaveSharedAvailability(ctx, "alldebrid", model.AIOAvailability{
+		Generation: 1,
+		Hash:       otherHash,
+		Cached:     true,
+		CheckedAt:  time.Now().Add(-time.Minute),
+		Files:      []model.AIOFile{{Path: "Other.mkv", Size: 456}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cacheEntities := model.CatalogEntities{
+		Torrents:             model.CatalogTorrentsPtr(false),
+		Availability:         true,
+		AvailabilityServices: []string{"torbox"},
+	}
+	cacheShare, err := sender.Sharing.CreateShare(ctx, model.ShareInput{
+		Name:            "Cache only",
+		Enabled:         true,
+		Scope:           "all",
+		Fields:          []string{},
+		CatalogEntities: cacheEntities,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tracked bool
+	if err = sender.pool.QueryRow(ctx, `SELECT enabled FROM aiosources.catalog_tracking WHERE singleton`).Scan(&tracked); err != nil || tracked {
+		t.Fatal("cache-only share unnecessarily kept torrent journal active", tracked, err)
+	}
+	// Legacy client requesting torrents-only must be rejected.
+	if _, err = sender.CatalogPage(ctx, cacheShare.Share.ID, cacheShare.Password, CatalogPageRequest{}); !errors.Is(err, ErrCatalogAuthentication) {
+		t.Fatalf("legacy client admitted to cache-only share: %v", err)
+	}
+	// Disjoint service request must be rejected.
+	if _, err = sender.CatalogPage(ctx, cacheShare.Share.ID, cacheShare.Password, CatalogPageRequest{
+		Entities: model.CatalogEntities{Torrents: model.CatalogTorrentsPtr(false), Availability: true, AvailabilityServices: []string{"alldebrid"}},
+	}); !errors.Is(err, ErrCatalogAuthentication) {
+		t.Fatalf("disjoint debrid service admitted: %v", err)
+	}
+	// Valid v4 cache-only request exports only TorBox cache observations and zero torrents.
+	req := CatalogPageRequest{Limit: 10, Entities: cacheEntities}
+	page, err := sender.CatalogPage(ctx, cacheShare.Share.ID, cacheShare.Password, req)
+	if err != nil || page.Version != 4 || !page.Entities.Equal(cacheEntities) || len(page.Items) != 0 || len(page.Supplement.Availability) != 1 || page.Supplement.Availability[0].Service != "torbox" {
+		t.Fatalf("unexpected v4 cache-only page: %+v %v", page, err)
+	}
+	// Receiver has one matching local torrent from another source and receives zero remote torrent rows.
+	_, receiver := sharingDatabase(t)
+	publishSharingRow(t, ctx, receiver, "local-source", "local-1", `{"title":"Local Film","info_hash":"`+catalogTestHash+`"}`, nil)
+	provider := mirrorSource("cache-remote")
+	provider.CatalogEntities = cacheEntities
+	run := mirrorClaim(t, ctx, receiver, provider, model.ModeFull)
+	run = applyCatalogEntityPage(t, ctx, receiver, run, page)
+	finished := mirrorFinish(t, ctx, receiver, run, model.StatusSucceeded)
+	if finished.Status != model.StatusSucceeded {
+		t.Fatalf("cache-only import did not succeed: %+v", finished)
+	}
+	var remoteTorrents, cachedCount int
+	if err = receiver.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM aiosources.torrents WHERE provider_id='cache-remote'),(SELECT count(*) FROM aiosources.aio_shared_availability WHERE service='torbox' AND hash=$1)`, catalogTestHash).Scan(&remoteTorrents, &cachedCount); err != nil || remoteTorrents != 0 || cachedCount != 1 {
+		t.Fatalf("cache-only import mismatch: remoteTorrents=%d cached=%d err=%v", remoteTorrents, cachedCount, err)
+	}
+	// Switching a remote from full (torrents+availability) to cache-only forces a
+	// full replacement with zero items, removing old remote torrents while keeping
+	// cache observations matching local sources.
+	fullEntities := model.CatalogEntities{Availability: true}
+	fullShare, err := sender.Sharing.CreateShare(ctx, model.ShareInput{
+		Name:            "Full share",
+		Enabled:         true,
+		Scope:           "all",
+		Fields:          CatalogFields(),
+		CatalogEntities: fullEntities,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fullReq := CatalogPageRequest{Limit: 10, Entities: fullEntities}
+	var fullPages []model.CatalogEnvelope
+	for range 10 {
+		p, e := sender.CatalogPage(ctx, fullShare.Share.ID, fullShare.Password, fullReq)
+		if e != nil {
+			t.Fatal(e)
+		}
+		fullPages = append(fullPages, p)
+		if p.Checkpoint != "" {
+			break
+		}
+		fullReq.Cursor = p.NextCursor
+	}
+	fullCheckpoint := fullPages[len(fullPages)-1].Checkpoint
+	if fullCheckpoint == "" {
+		t.Fatal("full share traversal did not produce a checkpoint")
+	}
+	switchProvider := mirrorSource("switch-remote")
+	switchProvider.CatalogEntities = fullEntities
+	run = mirrorClaim(t, ctx, receiver, switchProvider, model.ModeFull)
+	for _, p := range fullPages {
+		run = applyCatalogEntityPage(t, ctx, receiver, run, p)
+	}
+	finished = mirrorFinish(t, ctx, receiver, run, model.StatusSucceeded)
+	if finished.Status != model.StatusSucceeded {
+		t.Fatalf("initial full remote sync did not succeed: %+v", finished)
+	}
+	if err = receiver.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.torrents WHERE provider_id='switch-remote'`).Scan(&remoteTorrents); err != nil || remoteTorrents != 2 {
+		t.Fatalf("expected 2 synced remote torrents before switch: count=%d err=%v", remoteTorrents, err)
+	}
+	switchPage, err := sender.CatalogPage(ctx, fullShare.Share.ID, fullShare.Password, CatalogPageRequest{
+		Limit:      10,
+		Checkpoint: fullCheckpoint,
+		Entities:   cacheEntities,
+	})
+	if err != nil || switchPage.Mode != "full" || switchPage.Version != 4 || len(switchPage.Items) != 0 || len(switchPage.Supplement.Availability) != 1 || switchPage.Supplement.Availability[0].Service != "torbox" {
+		t.Fatalf("unexpected mode-switch page: %+v %v", switchPage, err)
+	}
+	switchProvider.CatalogEntities = cacheEntities
+	run = mirrorClaim(t, ctx, receiver, switchProvider, model.ModeIncremental)
+	run = applyCatalogEntityPage(t, ctx, receiver, run, switchPage)
+	finished = mirrorFinish(t, ctx, receiver, run, model.StatusSucceeded)
+	if finished.Status != model.StatusSucceeded {
+		t.Fatalf("mode-switch sync did not succeed: %+v", finished)
+	}
+	if err = receiver.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM aiosources.torrents WHERE provider_id='switch-remote'),(SELECT count(*) FROM aiosources.aio_shared_availability WHERE service='torbox' AND hash=$1)`, catalogTestHash).Scan(&remoteTorrents, &cachedCount); err != nil || remoteTorrents != 0 || cachedCount != 1 {
+		t.Fatalf("mode switch retained stale remote torrents: remoteTorrents=%d cached=%d err=%v", remoteTorrents, cachedCount, err)
 	}
 }

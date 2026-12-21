@@ -2,7 +2,7 @@ import { Route } from 'react-router-dom'
 import { SearchWorkspace } from '@/features/catalog/components/search-workspace'
 import { routes } from '@/app/navigation/routes'
 import {
-  AIOSourcePage,
+  AIOSourcesPage,
   CatalogSearchPage,
   CatalogTitlePage,
   CatalogTorrentsPage,
@@ -16,7 +16,7 @@ export const browseRoutes = (
     <Route element={<SearchWorkspace />}>
       <Route path={routes.browse.search} element={<CatalogSearchPage />} />
       <Route path={routes.browse.searchTorrents} element={<CatalogTorrentsPage />} />
-      <Route path={routes.browse.searchSettings} element={<AIOSourcePage section="search" />} />
+      <Route path={routes.browse.searchSettings} element={<AIOSourcesPage section="search" />} />
     </Route>
     <Route path={`${routes.browse.search}/:id`} element={<CatalogTitlePage />} />
   </>

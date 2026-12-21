@@ -72,7 +72,9 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 	}
 	if _, err = tx.Exec(ctx, `SELECT revision FROM aiosources.aio_public_access WHERE singleton FOR UPDATE;
  SELECT revision FROM aiosources.public_catalog_policy WHERE singleton FOR UPDATE;
+ SELECT revision FROM aiosources.trusted_catalog_policy WHERE singleton FOR UPDATE;
  SELECT id FROM aiosources.shares ORDER BY id FOR UPDATE;
+ SELECT id FROM aiosources.trusted_users ORDER BY id FOR UPDATE;
  SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE;
  SELECT set_config('aiosources.history_retention','on',TRUE);
  SELECT set_config('aiosources.storage_reset','on',TRUE);`); err != nil {
@@ -90,8 +92,18 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 			return err
 		}
 	}
+	trustedTag, err := tx.Exec(ctx, `UPDATE aiosources.trusted_users SET revision=revision+1,generation=generation+1,updated_at=now(),permissions=jsonb_set(permissions,'{catalog_enabled}','false'::jsonb) WHERE enabled AND permissions->>'catalog_enabled'='true' AND EXISTS(SELECT 1 FROM aiosources.trusted_catalog_policy WHERE singleton AND source_ids=ARRAY[$1]::text[])`, providerID)
+	if err != nil {
+		return postgres.Wrap("revoke removed trusted catalog source", err)
+	}
+	if trustedTag.RowsAffected() > 0 {
+		if err = auditlog.RecordAccessTx(ctx, tx, "security.trusted_catalog_permissions_changed", "trusted"); err != nil {
+			return err
+		}
+	}
 	queries := []string{
 		`UPDATE aiosources.public_catalog_policy SET source_ids=array_remove(source_ids,$1),revision=revision+1 WHERE singleton AND $1=ANY(source_ids)`,
+		`UPDATE aiosources.trusted_catalog_policy SET source_ids=array_remove(source_ids,$1),revision=revision+1 WHERE singleton AND $1=ANY(source_ids)`,
 
 		`DELETE FROM aiosources.activity_logs WHERE run_id IN (` + downloads + `)`,
 		`DELETE FROM aiosources.operation_events WHERE run_id IN (` + downloads + `)`,
@@ -131,7 +143,7 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 		`DELETE FROM aiosources.collection_state WHERE provider_id=$1`,
 		`DELETE FROM aiosources.remote_checkpoints WHERE provider_id=$1`,
 		`DELETE FROM aiosources.legacy_imports WHERE provider_id=$1`,
-		`UPDATE aiosources.settings SET value=jsonb_set(jsonb_set(value::jsonb,'{trackers}',(value::jsonb->'trackers')-$1),'{revision}',to_jsonb((value::jsonb->>'revision')::bigint+1))::text WHERE key='aiosource.config.v2' AND (value::jsonb->'trackers') ? $1`,
+		`UPDATE aiosources.settings SET value=jsonb_set(jsonb_set(value::jsonb,'{trackers}',(value::jsonb->'trackers')-$1),'{revision}',to_jsonb((value::jsonb->>'revision')::bigint+1))::text WHERE key='aiosources.config.v2' AND (value::jsonb->'trackers') ? $1`,
 	)
 	for _, query := range queries {
 		if _, err = tx.Exec(ctx, query, providerID); err != nil {

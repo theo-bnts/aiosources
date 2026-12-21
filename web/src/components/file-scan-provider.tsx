@@ -131,11 +131,12 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
   const [modal, setModal] = useState<ActiveModal>(null)
   const [scans, setScans] = useState<Record<string, TrackedScan>>({})
   const [starting, setStarting] = useState(false)
-  const [startError, setStartError] = useState<string | null>(null)
+  const [startError, setStartError] = useState<unknown>(null)
   const [nowTick, setNowTick] = useState(() => Date.now())
 
   const notifiedRef = useRef<Set<string>>(new Set())
   const completedReportsRef = useRef<Map<string, VirusTotalReport>>(new Map())
+  const pollFailuresRef = useRef<Map<string, number>>(new Map())
   const pollerRef = useRef<ScanPollLoop | null>(null)
   const scansRef = useRef(scans)
   scansRef.current = scans
@@ -149,6 +150,7 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
     setStartError(null)
     notifiedRef.current.clear()
     completedReportsRef.current.clear()
+    pollFailuresRef.current.clear()
   })
 
   const openScan = useCallback((scanID: string) => {
@@ -275,6 +277,7 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                 cache: 'no-store',
               })
               if (cancelled) return
+              pollFailuresRef.current.delete(entry.scan.id)
               latestStatuses.set(entry.scan.id, latest.status)
               if (
                 entry.statusURL.startsWith('/api/security/') &&
@@ -309,6 +312,7 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
             } catch (error) {
               if (cancelled) return
               if (error instanceof ApiError && error.status === 404) {
+                pollFailuresRef.current.delete(entry.scan.id)
                 latestStatuses.set(entry.scan.id, 'failed')
                 const expired: VirusTotalScan = {
                   ...entry.scan,
@@ -332,7 +336,35 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                 })
                 notifyFinishedScan(expired)
               } else {
-                latestStatuses.set(entry.scan.id, entry.scan.status)
+                const failures = (pollFailuresRef.current.get(entry.scan.id) ?? 0) + 1
+                if (failures >= 15) {
+                  pollFailuresRef.current.delete(entry.scan.id)
+                  latestStatuses.set(entry.scan.id, 'failed')
+                  const unreachable: VirusTotalScan = {
+                    ...entry.scan,
+                    status: 'failed',
+                    message: 'Could not reach the server to check scan status.',
+                    completed_at: new Date().toISOString(),
+                  }
+                  const viewingThis =
+                    modalRef.current?.kind === 'scan' && modalRef.current.scanID === entry.scan.id
+                  setScans((prev) => {
+                    const existing = prev[entry.scan.id]
+                    if (!existing) return prev
+                    return {
+                      ...prev,
+                      [entry.scan.id]: {
+                        ...existing,
+                        scan: unreachable,
+                        dismissedPill: existing.dismissedPill || viewingThis,
+                      },
+                    }
+                  })
+                  notifyFinishedScan(unreachable)
+                } else {
+                  pollFailuresRef.current.set(entry.scan.id, failures)
+                  latestStatuses.set(entry.scan.id, entry.scan.status)
+                }
               }
             }
           }),
@@ -412,7 +444,7 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
         })
       }
     } catch (error) {
-      setStartError(error instanceof Error ? error.message : 'Could not start VirusTotal scan.')
+      setStartError(error)
     } finally {
       setStarting(false)
     }

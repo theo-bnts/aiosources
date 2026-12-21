@@ -12,7 +12,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
-func (s *Importer) MusicStatus(ctx context.Context) (model.MusicStatus, error) {
+func (s *Music) MusicStatus(ctx context.Context) (model.MusicStatus, error) {
 	var v model.MusicStatus
 	err := s.pool.QueryRow(ctx, `SELECT complete,works,releases,artists,labels,covers,imported,position,filtered,skipped,
  phase,selection,snapshot,snapshot_at,replication_sequence,schema_sequence,generation,last_import,last_sync,
@@ -26,7 +26,7 @@ func (s *Importer) MusicStatus(ctx context.Context) (model.MusicStatus, error) {
 	return v, postgres.Wrap("read music information status", err)
 }
 
-func (s *Importer) NextMusicUpdate(ctx context.Context, minutes int, live bool) (time.Time, error) {
+func (s *Music) NextMusicUpdate(ctx context.Context, minutes int, live bool) (time.Time, error) {
 	if minutes < 15 || minutes > 1440 {
 		return time.Time{}, model.ErrInvalid
 	}
@@ -42,7 +42,7 @@ func (s *Importer) NextMusicUpdate(ctx context.Context, minutes int, live bool) 
 	return next, postgres.Wrap("read music update schedule", err)
 }
 
-func (s *Importer) MusicDue(ctx context.Context, minutes int, live bool) (bool, error) {
+func (s *Music) MusicDue(ctx context.Context, minutes int, live bool) (bool, error) {
 	next, err := s.NextMusicUpdate(ctx, minutes, live)
 	if err != nil {
 		return false, err
@@ -57,12 +57,12 @@ func PrepareMusicImportTx(ctx context.Context, tx pgx.Tx, c model.AIOConfig) err
 	return postgres.Wrap("prepare music catalog filters", err)
 }
 
-func (s *Importer) TouchMusicCheck(ctx context.Context) error {
+func (s *Music) TouchMusicCheck(ctx context.Context) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.mb_state SET phase='idle',checked_at=now(),error='',retry_at=NULL WHERE singleton`)
 	return postgres.Wrap("record music check time", err)
 }
 
-func (s *Importer) BeginMusicDump(ctx context.Context, sel music.ImportSelection, recoveryReason string) (int64, error) {
+func (s *Music) BeginMusicDump(ctx context.Context, sel music.ImportSelection, recoveryReason string) (int64, error) {
 	var gen int64
 	phase := "dump"
 	if recoveryReason != "" {
@@ -76,23 +76,23 @@ func (s *Importer) BeginMusicDump(ctx context.Context, sel music.ImportSelection
 	return gen, postgres.Wrap("begin music catalog import", err)
 }
 
-func (s *Importer) SetMusicPhase(ctx context.Context, phase string) error {
+func (s *Music) SetMusicPhase(ctx context.Context, phase string) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.mb_state SET phase=$1 WHERE singleton`, phase)
 	return postgres.Wrap("update music import phase", err)
 }
 
-func (s *Importer) MarkMusicNeedsExport(ctx context.Context, reason, message string, schemaUnsupported bool, retryAt time.Time) error {
+func (s *Music) MarkMusicNeedsExport(ctx context.Context, reason, message string, schemaUnsupported bool, retryAt time.Time) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.mb_state SET phase='idle',needs_export=TRUE,recovery_reason=$1,schema_unsupported=$2,error=$3,retry_at=$4,checked_at=now() WHERE singleton`,
 		reason, schemaUnsupported, message, retryAt)
 	return postgres.Wrap("mark music recovery needed", err)
 }
 
-func (s *Importer) FailMusicUpdate(ctx context.Context, message string, retryAt time.Time) error {
+func (s *Music) FailMusicUpdate(ctx context.Context, message string, retryAt time.Time) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.mb_state SET phase='idle',error=$1,retry_at=GREATEST(COALESCE(retry_at,to_timestamp(0)),$2),checked_at=now() WHERE singleton`, message, retryAt)
 	return postgres.Wrap("retain music update retry", err)
 }
 
-func (s *Importer) RecordMusicInformationActivity(ctx context.Context, updateErr error, processed int64) error {
+func (s *Music) RecordMusicInformationActivity(ctx context.Context, updateErr error, processed int64) error {
 	level, kind, message := "info", "musicbrainz.sync_completed", "Music information is up to date."
 	if updateErr != nil {
 		level, kind, message = "error", "musicbrainz.sync_failed", "Music information update failed. Saved progress is preserved."

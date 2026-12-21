@@ -20,7 +20,7 @@ import (
 // catalogue has already been initialized, without making a source request.
 func seedCollectionBaseline(t *testing.T, ctx context.Context, db *store.Store, provider model.Provider) {
 	t.Helper()
-	queued, err := db.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeFull})
+	queued, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeFull})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestInitialFullTraversalContinuesThenUsesIncrementalQuery(t *testing.T) {
 				if _, err := manager.scheduleDue(ctx, start.Add(time.Minute)); err != nil {
 					t.Fatal(err)
 				}
-				latest, err := db.LatestRuns(ctx, []string{provider.ID})
+				latest, err := db.Runs.LatestRuns(ctx, []string{provider.ID})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -111,7 +111,7 @@ func TestInitialFullTraversalContinuesThenUsesIncrementalQuery(t *testing.T) {
 				if !finished.InitialFull || finished.ID != initial.ID || finished.Pages != attempt+1 {
 					t.Fatalf("continuation restarted initial Full: %+v", finished)
 				}
-				live, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
+				live, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
 				want := int64(0)
 				if status == model.StatusSucceeded {
 					want = 3
@@ -125,7 +125,7 @@ func TestInitialFullTraversalContinuesThenUsesIncrementalQuery(t *testing.T) {
 				if _, err := manager.scheduleDue(ctx, start.Add(4*time.Minute)); err != nil {
 					t.Fatal(err)
 				}
-				latest, err := db.LatestRuns(ctx, []string{provider.ID})
+				latest, err := db.Runs.LatestRuns(ctx, []string{provider.ID})
 				if err != nil {
 					t.Fatal(err)
 				}

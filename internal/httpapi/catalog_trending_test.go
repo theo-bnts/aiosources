@@ -20,7 +20,7 @@ func TestCatalogTrendingAdminPublicAndValidation(t *testing.T) {
 	}
 
 	// Seed a movie work and a multi-episode TV series with private fields that must never leak.
-	if err := f.db.SaveAIOWork(f.ctx, model.AIOWork{
+	if err := f.db.Metadata.Videos.SaveAIOWork(f.ctx, model.AIOWork{
 		Type:   "movie",
 		TMDB:   "4242",
 		IMDb:   "tt0004242",
@@ -29,7 +29,7 @@ func TestCatalogTrendingAdminPublicAndValidation(t *testing.T) {
 	}, []string{"trending film"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.SaveAIOWork(f.ctx, model.AIOWork{
+	if err := f.db.Metadata.Videos.SaveAIOWork(f.ctx, model.AIOWork{
 		Type:   "tv",
 		TMDB:   "4243",
 		IMDb:   "tt0004243",
@@ -46,7 +46,7 @@ func TestCatalogTrendingAdminPublicAndValidation(t *testing.T) {
  ('hidden-source','secret-tv-3','{"title":"Trending.Series.S01E03.1080p","info_hash":"3333333333333333333333333333333333333333","imdb_id":"tt0004243"}')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := addon.Match(f.ctx); err != nil {
+	if err := addon.Identification.Match(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 

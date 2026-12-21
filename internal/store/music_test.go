@@ -42,7 +42,7 @@ func TestMusicDumpProjectionReplicationAndCandidateSearch(t *testing.T) {
 	}
 	sel := music.SelectionFromConfig(cfg)
 	now := time.Now().UTC()
-	gen, err := db.BeginMusicDump(ctx, sel, "")
+	gen, err := db.Metadata.Music.BeginMusicDump(ctx, sel, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,13 +75,13 @@ func TestMusicDumpProjectionReplicationAndCandidateSearch(t *testing.T) {
 			{CoverArtID: 900, TypeID: 1},
 		},
 	}
-	if err = db.SaveMusicDumpBatch(ctx, gen, batch); err != nil {
+	if err = db.Metadata.Music.SaveMusicDumpBatch(ctx, gen, batch); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err = db.ProjectMusicCatalog(ctx, gen, sel, nil); err != nil {
+	if _, _, _, err = db.Metadata.Music.ProjectMusicCatalog(ctx, gen, sel, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.FinishMusicDump(ctx, gen, music.DumpHeader{SchemaSequence: 30, ReplicationSequence: 100, Timestamp: now}, "20261114-002230", &now, sel); err != nil {
+	if err = db.Metadata.Music.FinishMusicDump(ctx, gen, music.DumpHeader{SchemaSequence: 30, ReplicationSequence: 100, Timestamp: now}, "20261114-002230", &now, sel); err != nil {
 		t.Fatal(err)
 	}
 
@@ -121,10 +121,10 @@ func TestMusicDumpProjectionReplicationAndCandidateSearch(t *testing.T) {
 			},
 		},
 	}
-	if _, err = db.ApplyMusicReplicationPacket(ctx, packet, sel); err != nil {
+	if _, err = db.Metadata.Music.ApplyMusicReplicationPacket(ctx, packet, sel); err != nil {
 		t.Fatalf("replication apply failed: %v", err)
 	}
-	st, err := db.MusicStatus(ctx)
+	st, err := db.Metadata.Music.MusicStatus(ctx)
 	if err != nil || st.ReplicationSequence != 101 || st.Works != 1 {
 		t.Fatalf("unexpected music status after replication: %+v %v", st, err)
 	}
@@ -138,39 +138,39 @@ func TestMusicDumpProjectionReplicationAndCandidateSearch(t *testing.T) {
 	if _, err = db.pool.Exec(ctx, `UPDATE aiosources.mb_state SET selection='legacy-selection' WHERE singleton`); err != nil {
 		t.Fatal(err)
 	}
-	second, err := db.BeginMusicDump(ctx, sel, "")
+	second, err := db.Metadata.Music.BeginMusicDump(ctx, sel, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = db.FailMusicUpdate(ctx, "Download interrupted", now.Add(time.Minute)); err != nil {
+	if err = db.Metadata.Music.FailMusicUpdate(ctx, "Download interrupted", now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	st, err = db.MusicStatus(ctx)
+	st, err = db.Metadata.Music.MusicStatus(ctx)
 	if err != nil || !st.NeedsExport || st.Complete || st.Selection != sel.Key() || st.Snapshot != "20261114-002230" || st.ReplicationSequence != 101 {
 		t.Fatalf("interrupted dump changed the published checkpoint: %+v %v", st, err)
 	}
 	batch.CoverArts, batch.CoverArtTypes = nil, nil
-	if err = db.SaveMusicDumpBatch(ctx, second, batch); err != nil {
+	if err = db.Metadata.Music.SaveMusicDumpBatch(ctx, second, batch); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err = db.ProjectMusicCatalog(ctx, second, sel, nil); err != nil {
+	if _, _, _, err = db.Metadata.Music.ProjectMusicCatalog(ctx, second, sel, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.FinishMusicDump(ctx, second, music.DumpHeader{SchemaSequence: 30, ReplicationSequence: 102}, "20261118-002230", &now, sel); err != nil {
+	if err = db.Metadata.Music.FinishMusicDump(ctx, second, music.DumpHeader{SchemaSequence: 30, ReplicationSequence: 102}, "20261118-002230", &now, sel); err != nil {
 		t.Fatal(err)
 	}
-	st, err = db.MusicStatus(ctx)
+	st, err = db.Metadata.Music.MusicStatus(ctx)
 	if err != nil || st.NeedsExport || !st.Complete || st.Snapshot != "20261118-002230" || st.ReplicationSequence != 102 || st.Covers != 0 {
 		t.Fatalf("replacement dump kept stale staging data: %+v %v", st, err)
 	}
-	live, err := db.NextMusicUpdate(ctx, 60, true)
+	live, err := db.Metadata.Music.NextMusicUpdate(ctx, 60, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.pool.Exec(ctx, `UPDATE aiosources.mb_state SET replication_sequence=0 WHERE singleton`); err != nil {
 		t.Fatal(err)
 	}
-	export, err := db.NextMusicUpdate(ctx, 60, true)
+	export, err := db.Metadata.Music.NextMusicUpdate(ctx, 60, true)
 	if err != nil || export.Sub(live) != 5*time.Hour {
 		t.Fatalf("a token without a sequence should keep the full-export interval: %v %v %v", live, export, err)
 	}

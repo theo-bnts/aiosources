@@ -11,7 +11,7 @@ import (
 func TestLogsFilterTMDBAllDebridAndTorBoxServices(t *testing.T) {
 	f, _, _ := addonAPI(t)
 	for _, service := range []string{"tmdb", "alldebrid", "torbox"} {
-		if err := f.db.AIOIncident(f.ctx, service, true); err != nil {
+		if err := f.db.Availability.AIOIncident(f.ctx, service, true); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -29,12 +29,12 @@ func TestLogsFilterTMDBAllDebridAndTorBoxServices(t *testing.T) {
 
 func TestLogsReplaceNotificationsWithImportantEventsAndOptionalDebug(t *testing.T) {
 	f, _, _ := addonAPI(t)
-	run, err := f.db.CreateRun(f.ctx, model.Run{ProviderID: "synthetic", Config: model.Provider{ID: "synthetic"}, Mode: model.ModePreview})
+	run, err := f.db.Runs.CreateRun(f.ctx, model.Run{ProviderID: "synthetic", Config: model.Provider{ID: "synthetic"}, Mode: model.ModePreview})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, kind := range []string{"page_saved", "failed"} {
-		if _, err := f.db.AddEvent(f.ctx, run.ID, kind, "", nil); err != nil {
+		if _, err := f.db.Runs.AddEvent(f.ctx, run.ID, kind, "", nil); err != nil {
 			t.Fatal(err)
 		}
 	}

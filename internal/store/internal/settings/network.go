@@ -68,8 +68,8 @@ func (s *Connections) UpdateNetworkSettings(ctx context.Context, input model.Net
 	}
 	input.RoleRouting = cleanScopedRouting(input.RoleRouting)
 	input.UserRouting = cleanScopedRouting(input.UserRouting)
-	if input.Validate() != nil {
-		return model.ErrInvalid
+	if err := input.Validate(); err != nil {
+		return err
 	}
 	proxies, err := json.Marshal(input.Proxies)
 	if err != nil {

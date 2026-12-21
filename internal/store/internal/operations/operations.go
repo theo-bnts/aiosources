@@ -61,7 +61,7 @@ func (s *Journal) BeginOperation(ctx context.Context, run model.OperationRun, lo
 		return run, postgres.Wrap("begin operation history", err)
 	}
 	defer postgres.Rollback(tx)
-	key := postgres.ProviderLockKey("aiosource:" + lockName)
+	key := postgres.ProviderLockKey("aiosources:" + lockName)
 	_, err = tx.Exec(ctx, `WITH interrupted AS (
  UPDATE aiosources.operation_runs SET status='interrupted',finished_at=now(),updated_at=now(),error='The worker was interrupted. Saved data and pending work are preserved.'
  WHERE status='running' AND lock_key=$1 RETURNING id,processed,errors

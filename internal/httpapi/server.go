@@ -8,8 +8,9 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"strings"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/health"
 	"github.com/theo-bnts/aiosources/internal/jobs"
 	"github.com/theo-bnts/aiosources/internal/outbound"
@@ -20,7 +21,7 @@ import (
 )
 
 type Options struct {
-	AIOSource     *aiosource.Service
+	AIOSources    *aiosources.Service
 	Store         *store.Store
 	Providers     *providers.Registry
 	Jobs          *jobs.Manager
@@ -75,14 +76,14 @@ func New(options Options) (http.Handler, error) {
 		torznabCaps:    make(chan struct{}, 8),
 		streamAuth:     make(chan struct{}, 64),
 	}
-	if options.AIOSource != nil && options.PublicURL != "" {
-		options.AIOSource.SetPublicURLIfEmpty(options.PublicURL)
+	if options.AIOSources != nil && options.PublicURL != "" {
+		options.AIOSources.Alerts.SetPublicURLIfEmpty(options.PublicURL)
 	}
 	cleanupStaleDatabaseRestores(options.DataDir)
 	s.initRequestPolicy()
-	network := &outbound.Router{Settings: options.Store.NetworkSettingsCached, Secrets: options.Vault.Resolve}
+	network := &outbound.Router{Settings: options.Store.Connections.NetworkSettingsCached, Secrets: options.Vault.Resolve}
 	s.fileClient.Transport = network.Transport("downloads", s.fileClient.Transport.(*http.Transport))
-	s.virustotal = virustotal.NewManager(options.Store, options.Vault.Resolve, network.Transport("security:virustotal", outbound.HTTPTransport()))
+	s.virustotal = virustotal.NewManager(options.Store.Connections, options.Vault.Resolve, network.Transport("security:virustotal", outbound.HTTPTransport()))
 	mux := http.NewServeMux()
 	s.registerSessionRoutes(mux)
 	s.registerProviderRoutes(mux)
@@ -90,7 +91,7 @@ func New(options Options) (http.Handler, error) {
 	s.registerSecretRoutes(mux)
 	s.registerRunRoutes(mux)
 	s.registerRawRoutes(mux)
-	s.registerAIOSourceRoutes(mux)
+	s.registerAIOSourcesRoutes(mux)
 	s.registerActivityRoutes(mux)
 	s.registerSharingRoutes(mux)
 	s.registerRemoteRoutes(mux)
@@ -128,17 +129,52 @@ func (h *apiHandler) Shutdown(ctx context.Context) error {
 	return errors.Join(backupErr, vtErr)
 }
 
+type responseTracker struct {
+	http.ResponseWriter
+	wroteHeader bool
+}
+
+func (t *responseTracker) WriteHeader(status int) {
+	t.wroteHeader = true
+	t.ResponseWriter.WriteHeader(status)
+}
+
+func (t *responseTracker) Write(data []byte) (int, error) {
+	t.wroteHeader = true
+	return t.ResponseWriter.Write(data)
+}
+
+func (t *responseTracker) Flush() {
+	_ = http.NewResponseController(t.ResponseWriter).Flush()
+}
+
+func (t *responseTracker) Unwrap() http.ResponseWriter {
+	return t.ResponseWriter
+}
+
+func isTorznabPath(path string) bool {
+	return strings.HasPrefix(path, "/torznab/") || strings.HasPrefix(path, "/public/torznab/") || strings.HasPrefix(path, "/trusted/torznab/")
+}
+
 func recoverRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tracker := &responseTracker{ResponseWriter: w}
 		defer func() {
 			if value := recover(); value != nil {
 				if value == http.ErrAbortHandler {
 					panic(value)
 				}
-				slog.Error("Administration handler panic", "panic_type", fmt.Sprintf("%T", value))
+				slog.Error("Request handler panic", "panic_type", fmt.Sprintf("%T", value))
+				if tracker.wroteHeader {
+					panic(http.ErrAbortHandler)
+				}
+				if isTorznabPath(r.URL.Path) {
+					torznabError(w, http.StatusInternalServerError, 910, "Internal service error")
+					return
+				}
 				writeError(w, http.StatusInternalServerError, "Internal service error")
 			}
 		}()
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(tracker, r)
 	})
 }

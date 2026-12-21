@@ -636,9 +636,18 @@ COMMENT ON SCHEMA aiosources IS 'AIOSources application data'`); err != nil {
 
 	reportPhase("migrating")
 	if err := s.migrateRestoredSchema(ctx); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		if errors.Is(err, errUpgradeRequired) {
+			return &BackupError{
+				Sentinel: model.ErrInvalid,
+				Message:  "This backup was created by a newer AIOSources version and cannot be restored here. Update AIOSources first; the previous database has been restored.",
+			}
+		}
 		return &BackupError{
 			Sentinel: model.ErrInvalid,
-			Message:  "The backup schema is not compatible with this AIOSources version: " + err.Error() + ". The previous database has been restored.",
+			Message:  "The backup schema could not be migrated for this AIOSources version. The previous database has been restored.",
 		}
 	}
 
@@ -678,7 +687,7 @@ BEGIN
  END LOOP;
 END $$`)
 
-	_ = s.RecordActivity(commitCtx, "info", "storage.database_imported", "", "", "", nil)
+	_ = s.Activity.RecordActivity(commitCtx, "info", "storage.database_imported", "", "", "", nil)
 	return nil
 }
 

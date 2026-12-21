@@ -13,15 +13,18 @@ Catalog sharing requires an external HTTPS origin configured in `PUBLIC_URL`. Ho
 
 ## Shared vs. excluded data
 
-Optional data groups start **disabled** and must be permitted by both the sender and the receiver:
+Catalog sharing exposes three independent modules—**Torrents**, **Metadata**, and **Debrid cache observations**—and at least one must be enabled by both the sender and the receiver. Optional data groups start **disabled** (Torrents starts enabled for compatibility with existing shares and older instances):
 
 | Shared when enabled | Never shared |
 | --- | --- |
-| Published torrent fields (titles, hashes, sizes, categories, dates) | API keys, passwords, and Secrets |
-| Media identifiers, years, and season/episode tags | Private announce URLs or passkeys |
-| Audio/subtitle languages and video/audio quality tags | Personal debrid playback or download links |
-| Relative file trees, sizes, and positions | Source definitions (HTML/JSON/Torznab configs) |
-| Film/series metadata and recent reusable debrid cache observations | Administrator settings, user lists, and history |
+| Torrent records with selected published fields (titles, hashes, sizes, categories, dates) | API keys, passwords, and Secrets |
+| Media identifiers, years, and season/episode tags (with Torrents) | Private announce URLs or passkeys |
+| Audio/subtitle languages and video/audio quality tags (with Torrents) | Personal debrid playback or download links |
+| Relative file trees, sizes, and positions (with Torrents) | Source definitions (HTML/JSON/Torznab configs) |
+| Film/series TMDB metadata (independent of Torrents) | Administrator settings, user lists, and history |
+| Recent reusable debrid cache observations, optionally filtered by service (independent of Torrents) | Personal debrid account libraries |
+
+**Cache-only and metadata-only sharing:** When **Torrent records** is disabled, no torrent entries or details are exported, and the host does not need to maintain the torrent change journal for that share. When a receiving instance disables **Torrent records**, imported cache observations are kept only for hashes already present in the receiver's local sources.
 
 ## Sync & local identification
 
@@ -33,4 +36,4 @@ Receiving instances always run metadata identification **locally** against their
 
 ## Revocation & responsibility
 
-Disabling a share, revoking public catalog access, or rotating a share password immediately blocks future syncs, though it cannot remove copies a recipient already downloaded. Only share catalog data you are authorized to redistribute.
+Disabling a share, revoking public or trusted catalog access, rotating a share password, or narrowing a policy immediately blocks future syncs, though it cannot remove copies a recipient already downloaded. Only share catalog data you are authorized to redistribute.

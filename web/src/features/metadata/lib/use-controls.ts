@@ -3,11 +3,11 @@ import { api, AUTO_REFRESH_INTERVAL, LIVE_REFRESH_INTERVAL } from '@/lib/api'
 import { QUERY_KEYS } from '@/lib/query-keys'
 import type { Controls } from './types'
 
-export function useAiosourceControls({ enabled = true, live = false } = {}) {
+export function useAIOSourcesControls({ enabled = true, live = false } = {}) {
   return useQuery({
-    queryKey: QUERY_KEYS.aiosourceControls,
+    queryKey: QUERY_KEYS.aiosourcesControls,
     enabled,
-    queryFn: ({ signal }) => api<Controls>('/aiosource/controls', { signal }),
+    queryFn: ({ signal }) => api<Controls>('/aiosources/controls', { signal }),
     refetchInterval: (current) =>
       live ||
       current.state.data?.syncing ||

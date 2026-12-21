@@ -5,7 +5,7 @@ AIOSources ships as a single Go application with an embedded React client and a 
 ## Backend
 
 - `internal/httpapi` registers routes by domain. Handlers enforce authentication, CSRF, request limits and validation, then map service results to the existing HTTP contracts. Keep public, trusted and administrator responses separate.
-- `internal/aiosource` coordinates startup, cancellation, automation and maintenance. Workers own metadata imports, identification, installations, availability, playback, catalog queries, tracker observations and alerts. They share job admission and cancellation through `serviceRuntime`. Declare dependencies on other workers explicitly. Register catalog jobs with `startJob` so maintenance can drain them.
+- `internal/aiosources` coordinates startup, cancellation, automation and maintenance. Workers own metadata imports, identification, installations, availability, playback, catalog queries, tracker observations and alerts. They share job admission and cancellation through `serviceRuntime`. Declare dependencies on other workers explicitly. Register catalog jobs with `startJob` so maintenance can drain them.
 - The status endpoints and automation use the same scheduling decisions. A change to a retry deadline or an eligibility rule belongs in the shared decision or its persisted query.
 - `internal/model` holds shared data and validation. Protocol and media packages own provider-specific behavior. Use `internal/outbound` for common transport rules and `internal/diagnostics` for safe failure codes.
 

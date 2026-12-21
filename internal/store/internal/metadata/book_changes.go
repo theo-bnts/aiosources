@@ -30,7 +30,7 @@ type BookChangeJob struct {
 	Attempts          int
 }
 
-func (s *Importer) BookChangesState(ctx context.Context) (BookChangesState, error) {
+func (s *Books) BookChangesState(ctx context.Context) (BookChangesState, error) {
 	var v BookChangesState
 	err := s.worker.QueryRow(ctx, `SELECT anchor_id,anchor_at,tail_since,bootstrap_day,bootstrap_complete,changes_through,last_sync,checked_at,retry_at,needs_dump_after,dump_checked_at,error,tail_start_id,provider_retry_at FROM aiosources.ol_changes_state WHERE singleton`).Scan(&v.AnchorID, &v.AnchorAt, &v.TailSince, &v.BootstrapDay, &v.BootstrapComplete, &v.ChangesThrough, &v.LastSync, &v.CheckedAt, &v.RetryAt, &v.NeedsDumpAfter, &v.DumpCheckedAt, &v.Error, &v.TailID, &v.ProviderRetryAt)
 	return v, postgres.Wrap("read book change progress", err)
@@ -109,13 +109,13 @@ func queueOpenLibraryAliases(ctx context.Context, tx pgx.Tx, records []books.Rec
 
 // Queue pages durably before advancing the feed anchor. Replayed pages only
 // replace a job when they contain a newer revision of the same document.
-func (s *Importer) QueueBookChanges(ctx context.Context, keys []books.ChangeKey) error {
+func (s *Books) QueueBookChanges(ctx context.Context, keys []books.ChangeKey) error {
 	return s.queueBookChanges(ctx, keys, false)
 }
-func (s *Importer) QueueBookDependencies(ctx context.Context, keys []books.ChangeKey) error {
+func (s *Books) QueueBookDependencies(ctx context.Context, keys []books.ChangeKey) error {
 	return s.queueBookChanges(ctx, keys, true)
 }
-func (s *Importer) queueBookChanges(ctx context.Context, keys []books.ChangeKey, dependencies bool) error {
+func (s *Books) queueBookChanges(ctx context.Context, keys []books.ChangeKey, dependencies bool) error {
 	if len(keys) > 250 {
 		return model.ErrInvalid
 	}
@@ -169,7 +169,7 @@ func (s *Importer) queueBookChanges(ctx context.Context, keys []books.ChangeKey,
 	return postgres.Wrap("commit book change jobs", tx.Commit(ctx))
 }
 
-func (s *Importer) AdvanceBookAnchor(ctx context.Context, expected string, head books.Change) error {
+func (s *Books) AdvanceBookAnchor(ctx context.Context, expected string, head books.Change) error {
 	if head.ID == "" || head.At.IsZero() {
 		return model.ErrInvalid
 	}
@@ -180,12 +180,12 @@ func (s *Importer) AdvanceBookAnchor(ctx context.Context, expected string, head 
 	return postgres.Wrap("advance book change anchor", err)
 }
 
-func (s *Importer) RequireBookExport(ctx context.Context, after time.Time) error {
+func (s *Books) RequireBookExport(ctx context.Context, after time.Time) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.ol_changes_state SET needs_dump_after=GREATEST(needs_dump_after,$1),bootstrap_complete=FALSE,dump_checked_at=NULL WHERE singleton`, after)
 	return postgres.Wrap("mark book catalog recovery", err)
 }
 
-func (s *Importer) RestartBookAnchor(ctx context.Context, expected string, head books.Change) error {
+func (s *Books) RestartBookAnchor(ctx context.Context, expected string, head books.Change) error {
 	tag, err := s.worker.Exec(ctx, `UPDATE aiosources.ol_changes_state SET anchor_id=$2,anchor_at=$3,tail_since=$3,tail_start_id=$2,checked_at=now(),retry_at=NULL,error='',needs_dump_after=GREATEST(needs_dump_after,$3),bootstrap_complete=FALSE,dump_checked_at=NULL WHERE singleton AND anchor_id=$1`, expected, head.ID, head.At)
 	if err == nil && tag.RowsAffected() != 1 {
 		return model.ErrConflict
@@ -193,22 +193,22 @@ func (s *Importer) RestartBookAnchor(ctx context.Context, expected string, head 
 	return postgres.Wrap("recover book change continuity", err)
 }
 
-func (s *Importer) SetBookSnapshotDate(ctx context.Context, at time.Time) error {
+func (s *Books) SetBookSnapshotDate(ctx context.Context, at time.Time) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.ol_import_state SET snapshot_at=$1 WHERE singleton AND snapshot_at IS NULL`, at)
 	return err
 }
 
-func (s *Importer) BookFeedFailed(ctx context.Context, retry time.Time) error {
+func (s *Books) BookFeedFailed(ctx context.Context, retry time.Time) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.ol_changes_state SET retry_at=GREATEST(retry_at,$1),error='Book changes could not be retrieved. Saved progress is preserved.' WHERE singleton`, retry)
 	return err
 }
 
-func (s *Importer) BookExportChecked(ctx context.Context) error {
+func (s *Books) BookExportChecked(ctx context.Context) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.ol_changes_state SET dump_checked_at=now() WHERE singleton`)
 	return err
 }
 
-func (s *Importer) BeginBookCatchup(ctx context.Context, snapshot time.Time) error {
+func (s *Books) BeginBookCatchup(ctx context.Context, snapshot time.Time) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.ol_changes_state SET bootstrap_day=($1::timestamptz AT TIME ZONE 'UTC')::date,
  bootstrap_complete=(tail_since IS NOT NULL AND tail_since<=$1),
  needs_dump_after=CASE WHEN needs_dump_after<=$1 THEN NULL ELSE needs_dump_after END
@@ -216,7 +216,7 @@ func (s *Importer) BeginBookCatchup(ctx context.Context, snapshot time.Time) err
 	return err
 }
 
-func (s *Importer) AdvanceBookCatchup(ctx context.Context, expected, next time.Time) error {
+func (s *Books) AdvanceBookCatchup(ctx context.Context, expected, next time.Time) error {
 	tag, err := s.worker.Exec(ctx, `UPDATE aiosources.ol_changes_state SET bootstrap_day=($2::timestamptz AT TIME ZONE 'UTC')::date,
  bootstrap_complete=(tail_since IS NOT NULL AND ($2::timestamptz AT TIME ZONE 'UTC')::date>=(tail_since AT TIME ZONE 'UTC')::date+1)
  WHERE singleton AND bootstrap_day=($1::timestamptz AT TIME ZONE 'UTC')::date`, expected, next)
@@ -226,15 +226,15 @@ func (s *Importer) AdvanceBookCatchup(ctx context.Context, expected, next time.T
 	return err
 }
 
-func (s *Importer) BookChangeJobs(ctx context.Context, limit int) ([]BookChangeJob, error) {
+func (s *Books) BookChangeJobs(ctx context.Context, limit int) ([]BookChangeJob, error) {
 	return s.bookChangeJobs(ctx, limit, false)
 }
 
-func (s *Importer) OldestBookChangeJobs(ctx context.Context, limit int) ([]BookChangeJob, error) {
+func (s *Books) OldestBookChangeJobs(ctx context.Context, limit int) ([]BookChangeJob, error) {
 	return s.bookChangeJobs(ctx, limit, true)
 }
 
-func (s *Importer) bookChangeJobs(ctx context.Context, limit int, oldest bool) ([]BookChangeJob, error) {
+func (s *Books) bookChangeJobs(ctx context.Context, limit int, oldest bool) ([]BookChangeJob, error) {
 	if limit < 1 || limit > 250 {
 		return nil, model.ErrInvalid
 	}
@@ -258,7 +258,7 @@ func (s *Importer) bookChangeJobs(ctx context.Context, limit int, oldest bool) (
 	return jobs, rows.Err()
 }
 
-func (s *Importer) AcknowledgeKnownBookChange(ctx context.Context, job BookChangeJob) (bool, error) {
+func (s *Books) AcknowledgeKnownBookChange(ctx context.Context, job BookChangeJob) (bool, error) {
 	tag, err := s.worker.Exec(ctx, `DELETE FROM aiosources.ol_change_jobs WHERE id=$1 AND version=$2 AND EXISTS(
  SELECT 1 FROM aiosources.aio_works WHERE openlibrary_id=$1 AND openlibrary_id<>'' AND ol_revision>=$3
  UNION ALL SELECT 1 FROM aiosources.ol_editions WHERE id=$1 AND ol_revision>=$3
@@ -269,14 +269,14 @@ func (s *Importer) AcknowledgeKnownBookChange(ctx context.Context, job BookChang
 	return tag.RowsAffected() > 0, err
 }
 
-func (s *Importer) DeferBookChange(ctx context.Context, job BookChangeJob, delay time.Duration) error {
+func (s *Books) DeferBookChange(ctx context.Context, job BookChangeJob, delay time.Duration) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.ol_change_jobs SET attempts=attempts+1,next_attempt=now()+make_interval(secs=>$3) WHERE id=$1 AND version=$2`, job.ID, job.Version, delay.Seconds())
 	return err
 }
 
 // A changed record and its versioned job acknowledgement publish atomically.
 // The collector may concurrently replace the job with a newer revision.
-func (s *Importer) ApplyBookChange(ctx context.Context, job BookChangeJob, record books.Record) error {
+func (s *Books) ApplyBookChange(ctx context.Context, job BookChangeJob, record books.Record) error {
 	if record.Key() != job.ID || record.Revision < job.Revision || (record.Revision < 1 && (job.Revision != 0 || record.Deleted == "" || job.Attempts < 1)) {
 		return model.ErrInvalid
 	}
@@ -316,7 +316,7 @@ func (s *Importer) ApplyBookChange(ctx context.Context, job BookChangeJob, recor
 	return postgres.Wrap("publish book change", tx.Commit(ctx))
 }
 
-func (s *Importer) BookDependencies(ctx context.Context, record books.Record) ([]string, error) {
+func (s *Books) BookDependencies(ctx context.Context, record books.Record) ([]string, error) {
 	keys := bookRecordReferences(record)
 	tx, err := s.worker.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -338,7 +338,7 @@ func (s *Importer) BookDependencies(ctx context.Context, record books.Record) ([
 	return out, tx.Commit(ctx)
 }
 
-func (s *Importer) FinishBookChanges(ctx context.Context) error {
+func (s *Books) FinishBookChanges(ctx context.Context) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.ol_changes_state SET changes_through=anchor_at,last_sync=now()
  WHERE singleton AND bootstrap_complete AND needs_dump_after IS NULL AND error='' AND anchor_at IS NOT NULL
  AND NOT EXISTS(SELECT 1 FROM aiosources.ol_change_jobs);

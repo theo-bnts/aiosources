@@ -14,7 +14,7 @@ func TestDeleteSourceDataPurgesOwnedDataWithoutBroadeningAccess(t *testing.T) {
 	all := sharingGrant(t, ctx, db)
 	only := sharingGrant(t, ctx, db, "removed")
 	mixed := sharingGrant(t, ctx, db, "removed", "retained")
-	private, err := db.CreateShare(ctx, model.ShareInput{Name: "Private source selection", Format: "stremio", Enabled: true, Scope: "selected", SourceIDs: []string{"removed"}, Fields: CatalogFields(), StreamPreferences: &model.StreamPreferences{}})
+	private, err := db.Sharing.CreateShare(ctx, model.ShareInput{Name: "Private source selection", Format: "stremio", Enabled: true, Scope: "selected", SourceIDs: []string{"removed"}, Fields: CatalogFields(), StreamPreferences: &model.StreamPreferences{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestDeleteSourceDataPurgesOwnedDataWithoutBroadeningAccess(t *testing.T) {
 		if _, err = db.pool.Exec(ctx, `INSERT INTO aiosources.operation_events(run_id,phase,processed,errors) VALUES($1,'waiting',0,0)`, id+"-download"); err != nil {
 			t.Fatal(err)
 		}
-		if err = db.SaveOperationDownload(ctx, id+"-download", model.OperationDownload{WorkID: 1, Input: model.CatalogDownloadInput{OccurrenceID: occurrence, Service: "torbox"}, Account: "synthetic-account"}); err != nil {
+		if err = db.Operations.SaveOperationDownload(ctx, id+"-download", model.OperationDownload{WorkID: 1, Input: model.CatalogDownloadInput{OccurrenceID: occurrence, Service: "torbox"}, Account: "synthetic-account"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -123,17 +123,17 @@ func TestDeleteSourceDataPurgesOwnedDataWithoutBroadeningAccess(t *testing.T) {
 	if _, ok := config.Trackers["removed"]; ok || len(config.Trackers) != 1 || config.Revision != 3 {
 		t.Fatalf("tracker configuration not cleaned: %+v", config)
 	}
-	if _, err = db.Share(ctx, only.Share.ID); !errors.Is(err, model.ErrNotFound) {
+	if _, err = db.Sharing.Share(ctx, only.Share.ID); !errors.Is(err, model.ErrNotFound) {
 		t.Fatalf("source-only access remains: %v", err)
 	}
-	if _, err = db.Share(ctx, private.Share.ID); !errors.Is(err, model.ErrNotFound) {
+	if _, err = db.Sharing.Share(ctx, private.Share.ID); !errors.Is(err, model.ErrNotFound) {
 		t.Fatalf("private selection was broadened: %v", err)
 	}
 	var works int
 	if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_works`).Scan(&works); err != nil || works != 1 {
 		t.Fatalf("shared metadata changed: %d %v", works, err)
 	}
-	reduced, err := db.Share(ctx, mixed.Share.ID)
+	reduced, err := db.Sharing.Share(ctx, mixed.Share.ID)
 	if err != nil || !reflect.DeepEqual(reduced.SourceIDs, []string{"retained"}) || reduced.Scope != "selected" {
 		t.Fatalf("access broadened: %+v %v", reduced, err)
 	}
@@ -153,7 +153,7 @@ func TestDeleteSourceDataPurgesOwnedDataWithoutBroadeningAccess(t *testing.T) {
 func TestDeleteSourceDataRejectsActiveWorkAndRollsBackRemovalFailure(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	provider := model.Provider{ID: "guarded", Adapter: "http_json"}
-	queued, err := db.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeFull})
+	queued, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeFull})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,14 +162,14 @@ func TestDeleteSourceDataRejectsActiveWorkAndRollsBackRemovalFailure(t *testing.
 	if err = db.DeleteSourceData(ctx, provider.ID, remove); !errors.Is(err, model.ErrBusy) || called {
 		t.Fatalf("active import removed: %v", err)
 	}
-	if _, err = db.RequestCancel(ctx, queued.ID); err != nil {
+	if _, err = db.Runs.RequestCancel(ctx, queued.ID); err != nil {
 		t.Fatal(err)
 	}
 	failure := errors.New("synthetic definition removal failure")
 	if err = db.DeleteSourceData(ctx, provider.ID, func() error { return failure }); !errors.Is(err, failure) {
 		t.Fatalf("removal error lost: %v", err)
 	}
-	if _, err = db.GetRun(ctx, queued.ID); err != nil {
+	if _, err = db.Runs.GetRun(ctx, queued.ID); err != nil {
 		t.Fatalf("data removed despite rollback: %v", err)
 	}
 	cancelled, cancel := context.WithCancel(ctx)

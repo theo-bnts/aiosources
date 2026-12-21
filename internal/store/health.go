@@ -39,7 +39,7 @@ WHEN `+statistics.SourceStorageRelations+` OR c.relname='run_catalog_entities' T
 WHEN c.relname IN (`+statistics.CatalogInformationRelations+`,`+statistics.CatalogQueueRelations+`,`+statistics.IdentificationRelations+`,'aio_state') THEN 'metadata'
 WHEN c.relname IN ('aio_availability','aio_shared_availability','aio_tracker_seeders','aio_resources','aio_preparations','aio_cleanup','aio_incidents') THEN 'debrid'
 WHEN c.relname='stremio_requests' THEN 'stremio'
-WHEN c.relname IN ('catalog_journal','catalog_baselines','catalog_identity','catalog_retention','catalog_tracking','catalog_entity_changes','remote_checkpoints','shares','public_catalog_policy') OR c.relname LIKE 'share_%' THEN 'sharing'
+WHEN c.relname IN ('catalog_journal','catalog_baselines','catalog_identity','catalog_retention','catalog_tracking','catalog_entity_changes','remote_checkpoints','shares','public_catalog_policy','trusted_catalog_policy') OR c.relname LIKE 'share_%' THEN 'sharing'
 WHEN c.relname IN ('activity_logs','operation_runs','operation_events','operation_downloads') THEN 'logs'
 WHEN c.relname IN ('aio_public_access','secrets','security_settings','security_attempts','trusted_users','trusted_sessions') OR c.relname LIKE 'admin_%' THEN 'access'
 ELSE 'other' END AS category,

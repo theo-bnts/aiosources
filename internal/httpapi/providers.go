@@ -39,7 +39,7 @@ func (s *server) listProviders(w http.ResponseWriter, r *http.Request) {
 	for index := range items {
 		ids[index] = items[index].ID
 	}
-	latest, err := s.options.Store.LatestRuns(r.Context(), ids)
+	latest, err := s.options.Store.Runs.LatestRuns(r.Context(), ids)
 	if err != nil {
 		respondError(w, err)
 		return

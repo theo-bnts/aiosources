@@ -15,12 +15,12 @@ import (
 
 func updatePolicySettings(t *testing.T, ctx context.Context, db *Store, change func(*model.CollectionSettings)) model.CollectionSettings {
 	t.Helper()
-	settings, err := db.CollectionSettings(ctx)
+	settings, err := db.Runs.CollectionSettings(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	change(&settings)
-	if err := db.UpdateCollectionSettings(ctx, settings); err != nil {
+	if err := db.Runs.UpdateCollectionSettings(ctx, settings); err != nil {
 		t.Fatal(err)
 	}
 	return settings
@@ -33,7 +33,7 @@ func TestCollectionPolicySnapshotsSurviveSettingsChangesAndResume(t *testing.T) 
 	})
 	policySnapshot := original.Policy()
 	policySnapshot.MaxDurationSeconds = 123
-	created, err := db.CreateRun(ctx, model.Run{ProviderID: "snapshot", Config: model.Provider{ID: "snapshot", Adapter: "http_json", RequestTimeout: "71s"}, Mode: model.ModeFull, MaxPages: 9, Policy: &policySnapshot})
+	created, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: "snapshot", Config: model.Provider{ID: "snapshot", Adapter: "http_json", RequestTimeout: "71s"}, Mode: model.ModeFull, MaxPages: 9, Policy: &policySnapshot})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,25 +50,25 @@ func TestCollectionPolicySnapshotsSurviveSettingsChangesAndResume(t *testing.T) 
 		t.Fatal(err)
 	}
 	updatePolicySettings(t, ctx, db, func(s *model.CollectionSettings) { s.MaxQuotaRetries = 8 })
-	if err := db.UpdateCollectionSettings(ctx, original); !errors.Is(err, model.ErrConflict) {
+	if err := db.Runs.UpdateCollectionSettings(ctx, original); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("stale revision overwrote settings: %v", err)
 	}
-	resumed, err := db.ResumeRun(ctx, run.ID)
+	resumed, err := db.Runs.ResumeRun(ctx, run.ID)
 	if err != nil || resumed.EffectivePolicy().MaxQuotaRetries != 0 || resumed.Config.RequestTimeout != "71s" || resumed.EffectivePolicy().MaxDurationSeconds != 123 || !bytes.Equal(run.Cursor, resumed.Cursor) {
 		t.Fatalf("resume mutated the immutable snapshot: %+v %v", resumed, err)
 	}
 	policy := model.CollectionPolicy{MaxQuotaRetries: 1, NoProgressAction: "warn", MaxDurationSeconds: 9}
-	direct, err := db.CreateRun(ctx, model.Run{ProviderID: "explicit", Config: model.Provider{ID: "explicit", RequestTimeout: "17s"}, Mode: model.ModePreview, Policy: &policy})
+	direct, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: "explicit", Config: model.Provider{ID: "explicit", RequestTimeout: "17s"}, Mode: model.ModePreview, Policy: &policy})
 	if err != nil || direct.Policy == nil || *direct.Policy != policy || direct.Config.RequestTimeout != "17s" {
 		t.Fatalf("explicit direct snapshot changed: %+v %v", direct, err)
 	}
 	source := scheduledSource(t)
 	source.Provider.Schedule.MaxPages = 0
 	start := time.Now().UTC()
-	if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+	if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 		t.Fatal(err)
 	}
-	_, scheduled, err := db.AttemptSchedule(ctx, source, start.Add(time.Minute), nil)
+	_, scheduled, err := db.Runs.AttemptSchedule(ctx, source, start.Add(time.Minute), nil)
 	if err != nil || scheduled == nil || scheduled.MaxPages != 0 || scheduled.EffectivePolicy().MaxQuotaRetries != 8 || scheduled.Config.RequestTimeout != model.DefaultRequestTimeout {
 		t.Fatalf("scheduled explicit unlimited budget or new defaults lost: %+v %v", scheduled, err)
 	}
@@ -76,7 +76,7 @@ func TestCollectionPolicySnapshotsSurviveSettingsChangesAndResume(t *testing.T) 
 	if _, err := db.pool.Exec(ctx, "UPDATE aiosources.runs SET policy=NULL WHERE id=$1", direct.ID); err != nil {
 		t.Fatal(err)
 	}
-	legacy, err := db.GetRun(ctx, direct.ID)
+	legacy, err := db.Runs.GetRun(ctx, direct.ID)
 	if err != nil || legacy.Policy != nil || legacy.EffectivePolicy().MaxQuotaRetries != 3 || legacy.EffectivePolicy().NoProgressRequests != 0 || legacy.EffectivePolicy().MaxDurationSeconds != 0 {
 		t.Fatalf("legacy policy changed: %+v %v", legacy, err)
 	}
@@ -112,7 +112,7 @@ func TestUsefulProgressCountsNativeNoveltyNotCoverageRefresh(t *testing.T) {
 	if run.RequestsWithoutNewIDs != 3 || !run.ProgressWarningSent || run.PauseReason != "" {
 		t.Fatalf("warning streak lost: %+v", run)
 	}
-	logs, err := db.Logs(ctx, model.LogOptions{ListOptions: model.ListOptions{RunID: run.ID, Query: "run.no_progress", Limit: 20}, Levels: []string{"warn"}})
+	logs, err := db.Activity.Logs(ctx, model.LogOptions{ListOptions: model.ListOptions{RunID: run.ID, Query: "run.no_progress", Limit: 20}, Levels: []string{"warn"}})
 	if err != nil || logs.Total != 1 {
 		t.Fatalf("durable warning log missing: %+v %v", logs, err)
 	}
@@ -122,7 +122,7 @@ func TestUsefulProgressCountsNativeNoveltyNotCoverageRefresh(t *testing.T) {
 	}
 	save(model.Page{Body: []byte("repeat")})
 	save(model.Page{Body: []byte("repeat again")})
-	alerts, err := db.Logs(ctx, model.LogOptions{ListOptions: model.ListOptions{RunID: run.ID, Query: "run.no_progress", Limit: 20}})
+	alerts, err := db.Activity.Logs(ctx, model.LogOptions{ListOptions: model.ListOptions{RunID: run.ID, Query: "run.no_progress", Limit: 20}})
 	if err != nil || alerts.Total != 2 {
 		t.Fatalf("new warning streak not delivered: %+v %v", alerts, err)
 	}
@@ -153,7 +153,7 @@ func TestUsefulProgressPauseResumeRetainsIDsAndAllowsFinalResponse(t *testing.T)
 	if _, err := db.FinishRun(ctx, run.ID, model.StatusPaused, "", model.PauseNoProgress); err != nil {
 		t.Fatal(err)
 	}
-	resumed, err := db.ResumeRun(ctx, run.ID)
+	resumed, err := db.Runs.ResumeRun(ctx, run.ID)
 	if err != nil || resumed.RequestsWithoutNewIDs != 0 || resumed.ProgressWarningSent || resumed.PauseReason != "" {
 		t.Fatalf("explicit resume did not grant allowance: %+v %v", resumed, err)
 	}
@@ -193,17 +193,17 @@ func TestAutomaticRecoveryRequiresTechnicalInterruptionAndFreeLease(t *testing.T
 				t.Fatal(err)
 			}
 			if test.failure != "" {
-				if _, err := owner.AddEvent(ctx, run.ID, "source_error", "private detail", map[string]any{"failure_code": test.failure}); err != nil {
+				if _, err := owner.Runs.AddEvent(ctx, run.ID, "source_error", "private detail", map[string]any{"failure_code": test.failure}); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if test.manual {
-				if _, err := owner.RequestPause(ctx, run.ID); err != nil {
+				if _, err := owner.Runs.RequestPause(ctx, run.ID); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if test.cancel {
-				if _, err := owner.RequestCancel(ctx, run.ID); err != nil {
+				if _, err := owner.Runs.RequestCancel(ctx, run.ID); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -212,18 +212,18 @@ func TestAutomaticRecoveryRequiresTechnicalInterruptionAndFreeLease(t *testing.T
 				t.Fatal(err)
 			}
 			t.Cleanup(peer.Close)
-			if err := peer.RecoverInterrupted(ctx, map[string]bool{run.ProviderID: true}); err != nil {
+			if err := peer.Runs.RecoverInterrupted(ctx, map[string]bool{run.ProviderID: true}); err != nil {
 				t.Fatal(err)
 			}
-			live, err := peer.GetRun(ctx, run.ID)
+			live, err := peer.Runs.GetRun(ctx, run.ID)
 			if err != nil || live.Status != model.StatusRunning {
 				t.Fatalf("live lease stolen: %+v %v", live, err)
 			}
 			owner.Close()
-			if err := peer.RecoverInterrupted(ctx, map[string]bool{run.ProviderID: true}); err != nil {
+			if err := peer.Runs.RecoverInterrupted(ctx, map[string]bool{run.ProviderID: true}); err != nil {
 				t.Fatal(err)
 			}
-			recovered, err := peer.GetRun(ctx, run.ID)
+			recovered, err := peer.Runs.GetRun(ctx, run.ID)
 			if err != nil || recovered.Status != test.want || recovered.PauseReason != test.reason || !bytes.Equal(recovered.Cursor, run.Cursor) {
 				t.Fatalf("unsafe recovery: %+v %v", recovered, err)
 			}
@@ -235,10 +235,10 @@ func TestManualAndScheduledCollectionsCaptureTheSameSettings(t *testing.T) {
 	ctx, _, db := scheduleDatabase(t)
 	source := routineSource(t, "")
 	start := time.Now().UTC()
-	if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+	if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 		t.Fatal(err)
 	}
-	_, scheduled, err := db.AttemptSchedule(ctx, source, start.Add(time.Minute), nil)
+	_, scheduled, err := db.Runs.AttemptSchedule(ctx, source, start.Add(time.Minute), nil)
 	if err != nil || scheduled == nil {
 		t.Fatal("schedule was not admitted", err)
 	}
@@ -246,7 +246,7 @@ func TestManualAndScheduledCollectionsCaptureTheSameSettings(t *testing.T) {
 	// Admission determines the trigger, regardless of the caller's input.
 	config := source.Provider
 	config.ID = "manual-source"
-	manual, err := db.EnqueueRun(ctx, model.Run{
+	manual, err := db.Runs.EnqueueRun(ctx, model.Run{
 		ProviderID: config.ID, Config: config, Mode: source.Plan.Mode,
 		MaxPages: config.Schedule.MaxPages, Trigger: model.TriggerScheduled,
 	})

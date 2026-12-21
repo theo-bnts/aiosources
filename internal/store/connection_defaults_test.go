@@ -15,7 +15,7 @@ func TestPrivateConnectionsHaveNoImplicitPerAccessLimits(t *testing.T) {
 			if format == "stremio" {
 				input.StreamPreferences = &model.StreamPreferences{Mode: "all"}
 			}
-			grant, err := db.CreateShare(ctx, input)
+			grant, err := db.Sharing.CreateShare(ctx, input)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -48,7 +48,7 @@ func TestPrivateConnectionsHaveNoImplicitPerAccessLimits(t *testing.T) {
 			one, zero := 1, 0
 			input.RequestsPerMinute = &zero
 			input.MaxConcurrentDownloads = &one
-			updated, err := db.UpdateShare(ctx, grant.Share.ID, input)
+			updated, err := db.Sharing.UpdateShare(ctx, grant.Share.ID, input)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -65,7 +65,7 @@ func TestPrivateConnectionsHaveNoImplicitPerAccessLimits(t *testing.T) {
 			input.Revision = updated.Revision
 			input.RequestsPerMinute = &one
 			input.MaxConcurrentDownloads = &zero
-			if _, err = db.UpdateShare(ctx, grant.Share.ID, input); err != nil {
+			if _, err = db.Sharing.UpdateShare(ctx, grant.Share.ID, input); err != nil {
 				t.Fatal(err)
 			}
 			quota = nil

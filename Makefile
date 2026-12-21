@@ -19,7 +19,7 @@ endif
 
 # Notices need the production dependency manifest from the web build.
 generate:
-	$(GO) generate ./tools/gencontracts
+	$(GO) generate ./cmd/gencontracts
 	$(MAKE) build
 	$(GO) run ./cmd/gennotices
 

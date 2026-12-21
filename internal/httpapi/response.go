@@ -49,6 +49,7 @@ func respondError(w http.ResponseWriter, err error) {
 		writeJSON(w, provider.HTTPStatus(), map[string]string{"error": provider.Error(), "code": provider.Code})
 		return
 	}
+	var validationErr *model.ValidationError
 	switch {
 	case errors.Is(err, outbound.ErrAuth):
 		writeError(w, http.StatusUnauthorized, "Invalid installation token")
@@ -77,6 +78,8 @@ func respondError(w http.ResponseWriter, err error) {
 			"error": archiveTooManyFilesReason(),
 			"code":  "archive_too_many_files",
 		})
+	case errors.As(err, &validationErr):
+		writeError(w, http.StatusUnprocessableEntity, validationErr.Error())
 	case errors.Is(err, model.ErrInvalid):
 		writeError(w, http.StatusUnprocessableEntity, "Invalid configuration or operation")
 	case errors.Is(err, model.ErrConfigurationLimit):
@@ -154,7 +157,7 @@ func positiveID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 
 func (s *server) health(w http.ResponseWriter, r *http.Request) {
 	if err := s.options.Store.Ping(r.Context()); err != nil {
-		respondError(w, err)
+		writeError(w, http.StatusServiceUnavailable, "Database unavailable")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"database": "ok", "version": s.options.Version})

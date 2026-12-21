@@ -27,7 +27,7 @@ For browser tests, install Playwright Chromium and run `make build` followed by 
 ## Before committing
 
 - **Database schema** — Add a numbered SQL file to `internal/store/migrations/`. Leave existing migrations unchanged.
-- **Shared definitions** — If you change Go values used in the [generated TypeScript](web/src/lib/contracts.generated.ts), run `go generate ./tools/gencontracts` and commit the updated file.
+- **Shared definitions** — If you change Go values used in the [generated TypeScript](web/src/lib/contracts.generated.ts), run `go generate ./cmd/gencontracts` and commit the updated file.
 - **Dependencies** — After changing production dependencies or the Go builder, run `make generate` and review the updated contracts and notices. This includes `make build` followed by `go run ./cmd/gennotices`.
 
 ## Publishing a stable release

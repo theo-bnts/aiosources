@@ -7,11 +7,12 @@ import {
   Route,
   Link,
   Outlet,
+  useRouteError,
 } from 'react-router-dom'
 import { UnsavedChangesProvider } from '@/app/unsaved-changes-provider'
 import { SessionGate } from '@/app/session-gate'
 import { AppShell } from '@/app/shell/app-shell'
-import { Empty } from '@/components/common'
+import { Empty, ErrorNotice } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { routes } from '@/app/navigation/routes'
 import { PreserveRedirect } from '@/app/routes/legacy-redirects'
@@ -24,6 +25,26 @@ import { connectionRoutes } from './connections'
 import { administrationRoutes } from './administration'
 import { redirectRoutes } from './redirects'
 
+function RouteErrorFallback() {
+  const routeError = useRouteError()
+  return (
+    <div className="page">
+      <Empty
+        title="Unable to open this page"
+        description="Reload the page to try again."
+        action={
+          <div className="space-y-4">
+            {routeError instanceof Error && <ErrorNotice error={routeError} scope="blocking" />}
+            <Button variant="outline" onClick={() => window.location.reload()}>
+              Reload page
+            </Button>
+          </div>
+        }
+      />
+    </div>
+  )
+}
+
 export function createAppRouter() {
   return createBrowserRouter(
     createRoutesFromElements(
@@ -35,19 +56,7 @@ export function createAppRouter() {
             </SessionGate>
           </UnsavedChangesProvider>
         }
-        errorElement={
-          <div className="page">
-            <Empty
-              title="Unable to open this page"
-              description="Reload the page to try again."
-              action={
-                <Button variant="outline" onClick={() => window.location.reload()}>
-                  Reload page
-                </Button>
-              }
-            />
-          </div>
-        }
+        errorElement={<RouteErrorFallback />}
       >
         <Route
           element={

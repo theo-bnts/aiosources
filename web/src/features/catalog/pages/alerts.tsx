@@ -158,7 +158,8 @@ export function ActiveAlertsPage({
 
       {alertsQuery.isPending || (trusted && channelsQuery.isPending) ? (
         <Loading label="Loading release alerts" />
-      ) : noTrustedChannels && items.length === 0 ? (
+      ) : !alertsQuery.data || (trusted && !channelsQuery.data) ? null : noTrustedChannels &&
+        items.length === 0 ? (
         <Empty
           icon={BellIcon}
           title="No notification channels available"
@@ -293,95 +294,101 @@ export function NotificationChannelsPage() {
       {query.isPending ? (
         <Loading label="Loading notification channels" />
       ) : (
-        <>
-          <ResultCount total={items.length} label="notification channels" />
-          {items.length === 0 ? (
-            <Empty
-              icon={BellIcon}
-              title="No notification channels"
-              description="Configure a generic webhook or a Discord, Gotify, ntfy, Slack/Mattermost or Telegram channel to receive release alerts."
-            />
-          ) : (
-            <div className="grid items-stretch gap-4 xl:grid-cols-2">
-              {items.map((channel) => (
-                <section
-                  className="section-card flex flex-col justify-between gap-4"
-                  key={channel.id}
-                >
-                  <div className="space-y-2">
-                    <div className="flex min-w-0 items-center justify-between gap-3">
-                      <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <h2 className="section-title min-w-0 break-words">{channel.name}</h2>
-                        <Badge variant="outline">
-                          {notificationChannelTypeLabel(channel.type)}
-                        </Badge>
-                        {channel.is_default && <Badge variant="secondary">Default</Badge>}
+        query.data && (
+          <>
+            <ResultCount total={items.length} label="notification channels" />
+            {items.length === 0 ? (
+              <Empty
+                icon={BellIcon}
+                title="No notification channels"
+                description="Configure a generic webhook or a Discord, Gotify, ntfy, Slack/Mattermost or Telegram channel to receive release alerts."
+              />
+            ) : (
+              <div className="grid items-stretch gap-4 xl:grid-cols-2">
+                {items.map((channel) => (
+                  <section
+                    className="section-card flex flex-col justify-between gap-4"
+                    key={channel.id}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex min-w-0 items-center justify-between gap-3">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <h2 className="section-title min-w-0 break-words">{channel.name}</h2>
+                          <Badge variant="outline">
+                            {notificationChannelTypeLabel(channel.type)}
+                          </Badge>
+                          {channel.is_default && <Badge variant="secondary">Default</Badge>}
+                        </div>
+                        <Switch
+                          aria-label={`Enable ${channel.name}`}
+                          checked={channel.enabled}
+                          disabled={toggle.isPending}
+                          onCheckedChange={(enabled) => toggle.mutate({ channel, enabled })}
+                        />
                       </div>
-                      <Switch
-                        aria-label={`Enable ${channel.name}`}
-                        checked={channel.enabled}
-                        disabled={toggle.isPending}
-                        onCheckedChange={(enabled) => toggle.mutate({ channel, enabled })}
+                      <p className="help break-all">{channelSummaryLine(channel)}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {channel.allow_trusted
+                          ? 'Available to trusted users'
+                          : 'Administrator only'}
+                        {channel.active_alerts
+                          ? ` · ${channel.active_alerts} active ${channel.active_alerts === 1 ? 'alert' : 'alerts'}`
+                          : ''}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={testMutation.isPending}
+                        loading={
+                          testMutation.isPending && testMutation.variables?.id === channel.id
+                        }
+                        onClick={() => testMutation.mutate(channel)}
+                      >
+                        <PaperPlaneTiltIcon aria-hidden="true" />
+                        Send test
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={() => setEditing(channel)}>
+                        <PencilSimpleIcon aria-hidden="true" />
+                        Edit
+                      </Button>
+                      <ConfirmAction
+                        title="Delete notification channel?"
+                        description={
+                          channel.active_alerts
+                            ? `Deleting “${channel.name}” will also permanently remove ${channel.active_alerts} active ${channel.active_alerts === 1 ? 'alert' : 'alerts'} using this channel. Secrets in the vault are kept.`
+                            : `Delete “${channel.name}”? Stored secrets in the vault are kept.`
+                        }
+                        label="Delete channel"
+                        variant="destructive"
+                        action={async () => {
+                          await api<void>(
+                            `/notifications/channels/${encodeURIComponent(channel.id)}`,
+                            {
+                              method: 'DELETE',
+                              body: JSON.stringify({ revision: channel.revision }),
+                            },
+                          )
+                          await refresh()
+                          await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.alerts })
+                          notify('Notification channel deleted.')
+                        }}
+                        trigger={
+                          <Button variant="destructive" size="sm">
+                            <TrashIcon aria-hidden="true" />
+                            Delete
+                          </Button>
+                        }
                       />
                     </div>
-                    <p className="help break-all">{channelSummaryLine(channel)}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {channel.allow_trusted ? 'Available to trusted users' : 'Administrator only'}
-                      {channel.active_alerts
-                        ? ` · ${channel.active_alerts} active ${channel.active_alerts === 1 ? 'alert' : 'alerts'}`
-                        : ''}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={testMutation.isPending}
-                      loading={testMutation.isPending && testMutation.variables?.id === channel.id}
-                      onClick={() => testMutation.mutate(channel)}
-                    >
-                      <PaperPlaneTiltIcon aria-hidden="true" />
-                      Send test
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => setEditing(channel)}>
-                      <PencilSimpleIcon aria-hidden="true" />
-                      Edit
-                    </Button>
-                    <ConfirmAction
-                      title="Delete notification channel?"
-                      description={
-                        channel.active_alerts
-                          ? `Deleting “${channel.name}” will also permanently remove ${channel.active_alerts} active ${channel.active_alerts === 1 ? 'alert' : 'alerts'} using this channel. Secrets in the vault are kept.`
-                          : `Delete “${channel.name}”? Stored secrets in the vault are kept.`
-                      }
-                      label="Delete channel"
-                      variant="destructive"
-                      action={async () => {
-                        await api<void>(
-                          `/notifications/channels/${encodeURIComponent(channel.id)}`,
-                          {
-                            method: 'DELETE',
-                            body: JSON.stringify({ revision: channel.revision }),
-                          },
-                        )
-                        await refresh()
-                        await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.alerts })
-                        notify('Notification channel deleted.')
-                      }}
-                      trigger={
-                        <Button variant="destructive" size="sm">
-                          <TrashIcon aria-hidden="true" />
-                          Delete
-                        </Button>
-                      }
-                    />
-                  </div>
-                </section>
-              ))}
-            </div>
-          )}
-        </>
+                  </section>
+                ))}
+              </div>
+            )}
+          </>
+        )
       )}
 
       {editing && (

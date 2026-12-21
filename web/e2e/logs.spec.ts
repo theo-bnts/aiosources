@@ -11,7 +11,7 @@ test('logs preserve alert context, include debug on demand and filter services i
     for (const service of ['tmdb', 'alldebrid', 'torbox']) {
       await db.query(
         `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,service)
-         VALUES($1,'error','aiosource.incident',$2,$3)`,
+         VALUES($1,'error','aiosources.incident',$2,$3)`,
         [`fixture-${service}`, `Failure fixture: ${service}`, service],
       )
     }
@@ -21,7 +21,7 @@ test('logs preserve alert context, include debug on demand and filter services i
     )
     await db.query(
       `INSERT INTO aiosources.activity_logs(event_id,level,kind,title,message,data)
-       VALUES('fixture-alert','warn','aiosource.incident','Retained notification title','Information fixture: preserved context','{"retry":true}'),
+       VALUES('fixture-alert','warn','aiosources.incident','Retained notification title','Information fixture: preserved context','{"retry":true}'),
              ('fixture-debug','debug','run.page','','Detailed request fixture','{}')`,
     )
     await page.goto('/logs')

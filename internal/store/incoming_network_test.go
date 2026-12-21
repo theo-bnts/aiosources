@@ -10,7 +10,7 @@ import (
 
 func TestIncomingTrustAndPublicLimitsPreserveExistingConnectionsAndGenerations(t *testing.T) {
 	ctx, _, db := activityDatabase(t)
-	network, err := db.NetworkSettings(ctx)
+	network, err := db.Connections.NetworkSettings(ctx)
 	if err != nil || network.Incoming == nil || network.Incoming.Enabled || network.PublicLimits == nil || *network.PublicLimits != model.DefaultPublicLimits() {
 		t.Fatal("network defaults changed", err)
 	}
@@ -19,10 +19,10 @@ func TestIncomingTrustAndPublicLimitsPreserveExistingConnectionsAndGenerations(t
 		t.Fatal(err)
 	}
 	network.PublicLimits = &model.PublicLimits{SetupPerMinute: 3, RequestsPerMinute: 10, Concurrent: 2}
-	if err = db.UpdateNetworkSettings(ctx, network); err != nil {
+	if err = db.Connections.UpdateNetworkSettings(ctx, network); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.UpdateNetworkSettings(ctx, network); !errors.Is(err, model.ErrConflict) {
+	if err = db.Connections.UpdateNetworkSettings(ctx, network); !errors.Is(err, model.ErrConflict) {
 		t.Fatal("stale quota update was accepted", err)
 	}
 	after, _ := db.PublicAccess(ctx)
@@ -33,39 +33,39 @@ func TestIncomingTrustAndPublicLimitsPreserveExistingConnectionsAndGenerations(t
 	if err = db.SetPublicAccess(ctx, access); err != nil {
 		t.Fatal(err)
 	}
-	saved, _ := db.NetworkSettings(ctx)
+	saved, _ := db.Connections.NetworkSettings(ctx)
 	if *saved.PublicLimits != *network.PublicLimits {
 		t.Fatal("public access save overwrote network quotas")
 	}
 	for _, limits := range []model.PublicLimits{{SetupPerMinute: -1, RequestsPerMinute: 10, Concurrent: 2}, {SetupPerMinute: 1, RequestsPerMinute: 1, Concurrent: -1}, {SetupPerMinute: 1, RequestsPerMinute: 1, Concurrent: 1001}} {
 		invalid := saved
 		invalid.PublicLimits = &limits
-		if err := db.UpdateNetworkSettings(ctx, invalid); !errors.Is(err, model.ErrInvalid) {
+		if err := db.Connections.UpdateNetworkSettings(ctx, invalid); !errors.Is(err, model.ErrInvalid) {
 			t.Fatal("invalid limits were accepted", err)
 		}
 	}
 	// Omitted fields in an older outgoing-only client preserve incoming policies.
 	saved.Incoming = &model.IncomingNetwork{Enabled: true, IPHeader: "CF-Connecting-IP", Format: "single", TrustedProxies: []string{"10.0.0.2", "2001:db8::/32"}}
-	if err = db.UpdateNetworkSettings(ctx, saved); err != nil {
+	if err = db.Connections.UpdateNetworkSettings(ctx, saved); err != nil {
 		t.Fatal(err)
 	}
 	previous := saved.Incoming
-	saved, _ = db.NetworkSettings(ctx)
+	saved, _ = db.Connections.NetworkSettings(ctx)
 	saved.Incoming = nil
 	saved.PublicLimits = nil
-	if err = db.UpdateNetworkSettings(ctx, saved); err != nil {
+	if err = db.Connections.UpdateNetworkSettings(ctx, saved); err != nil {
 		t.Fatal(err)
 	}
-	saved, _ = db.NetworkSettings(ctx)
+	saved, _ = db.Connections.NetworkSettings(ctx)
 	if !reflect.DeepEqual(previous, saved.Incoming) || *saved.PublicLimits != *network.PublicLimits || saved.Default != network.Default {
 		t.Fatal("unrelated save changed incoming trust, quotas or outgoing routing")
 	}
 	saved.Incoming.Enabled = false
 	saved.Incoming.TrustedProxies = nil
-	if err = db.UpdateNetworkSettings(ctx, saved); err != nil {
+	if err = db.Connections.UpdateNetworkSettings(ctx, saved); err != nil {
 		t.Fatal(err)
 	}
-	saved, _ = db.NetworkSettings(ctx)
+	saved, _ = db.Connections.NetworkSettings(ctx)
 	if saved.Incoming.TrustedProxies == nil {
 		t.Fatal("disabled policy returned null instead of an address list")
 	}
@@ -78,10 +78,10 @@ func TestIncomingTrustAndPublicLimitsPreserveExistingConnectionsAndGenerations(t
 	limits := *saved.PublicLimits
 	limits.Concurrent++
 	failed.PublicLimits = &limits
-	if err = db.UpdateNetworkSettings(ctx, failed); err == nil {
+	if err = db.Connections.UpdateNetworkSettings(ctx, failed); err == nil {
 		t.Fatal("quota update committed without its network audit event")
 	}
-	afterFailure, _ := db.NetworkSettings(ctx)
+	afterFailure, _ := db.Connections.NetworkSettings(ctx)
 	if !reflect.DeepEqual(saved, afterFailure) {
 		t.Fatal("failed quota save changed the live policy")
 	}
@@ -99,16 +99,16 @@ func TestPublicLimitsCanBeDisabledIndividuallyWithoutChangingOtherNetworkSetting
 		{SetupPerMinute: 12, RequestsPerMinute: 120},
 		{},
 	} {
-		before, err := db.NetworkSettings(ctx)
+		before, err := db.Connections.NetworkSettings(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
 		updated := before
 		updated.PublicLimits = &limits
-		if err = db.UpdateNetworkSettings(ctx, updated); err != nil {
+		if err = db.Connections.UpdateNetworkSettings(ctx, updated); err != nil {
 			t.Fatal("disabled request limit could not be saved", err)
 		}
-		after, err := db.NetworkSettings(ctx)
+		after, err := db.Connections.NetworkSettings(ctx)
 		if err != nil || *after.PublicLimits != limits || !reflect.DeepEqual(after.Incoming, before.Incoming) || after.Default != before.Default {
 			t.Fatal("disabled limits were changed or affected unrelated network settings", err)
 		}

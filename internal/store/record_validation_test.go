@@ -35,7 +35,7 @@ func TestCompactPageValidationFallsBackWithoutAdvancingIncompleteFull(t *testing
 			if err != nil || run.Errors != 4 {
 				t.Fatalf("invalid records lost diagnostics: %+v %v", run, err)
 			}
-			observations, err := db.ListRaw(ctx, model.ListOptions{RunID: run.ID})
+			observations, err := db.Catalog.ListRaw(ctx, model.ListOptions{RunID: run.ID})
 			if err != nil || observations.Total != 4 {
 				t.Fatalf("compact validation archived successes or lost errors: %+v %v", observations, err)
 			}

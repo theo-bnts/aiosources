@@ -21,12 +21,31 @@ func catalogAvailabilityPage(ctx context.Context, tx pgx.Tx, share model.Share, 
 		return false, err
 	}
 	limit := min(state.Limit, 100)
-	rows, err := tx.Query(ctx, `SELECT a.service,a.hash,a.checked_at,a.files FROM aiosources.aio_shared_availability a
+	services := state.Entities.AvailabilityServices
+	if len(services) == 0 {
+		services = model.CatalogCacheServices()
+	}
+	query := `SELECT a.service,a.hash,a.checked_at,a.files FROM aiosources.aio_shared_availability a
 WHERE (a.service,a.hash)>(split_part($1,':',1),split_part($1,':',2))
-AND a.service IN ('alldebrid','debridlink','premiumize','torbox') AND a.catalog_import_source='' AND a.cached
-AND a.checked_at<=$2 AND a.checked_at>now()-make_interval(mins=>$3)
-AND EXISTS(SELECT 1 FROM aiosources.torrents t WHERE t.search_info_hash=a.hash AND ($4 OR t.provider_id=ANY($5::text[])))
-ORDER BY a.service,a.hash LIMIT $6`, state.AuxIdentity, state.CacheBefore, config.CacheMinutes, share.Scope == "all", share.SourceIDs, limit+1)
+AND a.service=ANY($4::text[]) AND a.catalog_import_source='' AND a.cached
+AND a.checked_at<=$2 AND a.checked_at>now()-make_interval(mins=>$3)`
+	args := []any{state.AuxIdentity, state.CacheBefore, config.CacheMinutes, services}
+	if share.Scope == "selected" {
+		query += `
+AND EXISTS(SELECT 1 FROM aiosources.torrents t WHERE t.search_info_hash=a.hash AND t.provider_id=ANY($5::text[]))
+ORDER BY a.service,a.hash LIMIT $6`
+		args = append(args, share.SourceIDs, limit+1)
+	} else if share.CatalogEntities.IncludesTorrents() {
+		query += `
+AND EXISTS(SELECT 1 FROM aiosources.torrents t WHERE t.search_info_hash=a.hash)
+ORDER BY a.service,a.hash LIMIT $5`
+		args = append(args, limit+1)
+	} else {
+		query += `
+ORDER BY a.service,a.hash LIMIT $5`
+		args = append(args, limit+1)
+	}
+	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
 		return false, postgres.Wrap("read shared cache view", err)
 	}

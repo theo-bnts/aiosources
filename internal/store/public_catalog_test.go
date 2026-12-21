@@ -111,7 +111,7 @@ func TestPublicCatalogGatesScopesContinuationsAndNoVisitorRows(t *testing.T) {
 func TestPublicSharingDataUsesExistingSafeProjectionsAndSeedsMetadata(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	fixture := catalogEntityFixture(t, ctx, db)
-	if err := db.DeleteShare(ctx, fixture.Share.ID, fixture.Share.Revision); err != nil {
+	if err := db.Sharing.DeleteShare(ctx, fixture.Share.ID, fixture.Share.Revision); err != nil {
 		t.Fatal(err)
 	}
 	// No named recipient remains to keep the metadata change index alive.
@@ -131,7 +131,7 @@ func TestPublicSharingDataUsesExistingSafeProjectionsAndSeedsMetadata(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		if page.Version != 3 || page.Entities != all || !page.Supplement.Valid(all, time.Now()) {
+		if page.Version != 3 || !page.Entities.Equal(all) || !page.Supplement.Valid(all, time.Now()) {
 			t.Fatal("public supplement contract changed")
 		}
 		metadata += len(page.Supplement.Metadata)
@@ -173,7 +173,7 @@ func TestPublicSharingDataUsesExistingSafeProjectionsAndSeedsMetadata(t *testing
 			t.Fatal("public import lost or duplicated supplemental data", works, cache)
 		}
 	}
-	reexport, err := receiver.CreateShare(receiverContext, model.ShareInput{Name: "Receiver catalog", Enabled: true, Scope: "all", Fields: CatalogFields()})
+	reexport, err := receiver.Sharing.CreateShare(receiverContext, model.ShareInput{Name: "Receiver catalog", Enabled: true, Scope: "all", Fields: CatalogFields()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestPublicCatalogOriginsMatchNamedCatalogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	named, err := db.CreateShare(ctx, model.ShareInput{Name: "Named catalog", Enabled: true, Scope: "all", Fields: CatalogFields()})
+	named, err := db.Sharing.CreateShare(ctx, model.ShareInput{Name: "Named catalog", Enabled: true, Scope: "all", Fields: CatalogFields()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,5 +320,77 @@ func TestPublicCatalogOriginsMatchNamedCatalogs(t *testing.T) {
 	private, err = db.CatalogPage(ctx, named.Share.ID, named.Password, CatalogPageRequest{})
 	if err != nil || len(private.Items) != 1 {
 		t.Fatal("disabling public sharing cleared a named catalog", err)
+	}
+}
+
+func TestPublicAndTrustedCatalogPoliciesAreIndependentAndCacheOnlySkipsJournal(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	publishSharingRow(t, ctx, db, "alpha", "one", `{"title":"Example Alpha","info_hash":"`+catalogTestHash+`"}`, nil)
+	if err := db.Availability.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{
+		Generation: 1, Hash: catalogTestHash, Cached: true, CheckedAt: time.Now(), Files: []model.AIOFile{{Path: "Alpha.mkv", Size: 100}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Availability.SaveSharedAvailability(ctx, "alldebrid", model.AIOAvailability{
+		Generation: 1, Hash: catalogTestHash, Cached: true, CheckedAt: time.Now(), Files: []model.AIOFile{{Path: "Alpha.mkv", Size: 100}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cacheOnly := model.CatalogEntities{Torrents: model.CatalogTorrentsPtr(false), Availability: true, AvailabilityServices: []string{"torbox"}}
+	pubPolicy, err := db.PublicCatalogPolicy(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubPolicy.Fields = nil
+	pubPolicy.CatalogEntities = cacheOnly
+	if err = db.SetPublicCatalogPolicy(ctx, pubPolicy); err != nil {
+		t.Fatal(err)
+	}
+	trustedPolicy, err := db.TrustedCatalogPolicy(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trustedPolicy.Sources = []string{"alpha"}
+	trustedPolicy.Fields = []string{"title"}
+	trustedPolicy.CatalogEntities = model.CatalogEntities{Metadata: true}
+	if err = db.SetTrustedCatalogPolicy(ctx, trustedPolicy); err != nil {
+		t.Fatal(err)
+	}
+	access, _ := db.PublicAccess(ctx)
+	access.Enabled, access.CatalogEnabled = true, true
+	if err = db.SetPublicAccess(ctx, access); err != nil {
+		t.Fatal(err)
+	}
+	var tracked bool
+	if err = db.pool.QueryRow(ctx, `SELECT enabled FROM aiosources.catalog_tracking WHERE singleton`).Scan(&tracked); err != nil || tracked {
+		t.Fatal("cache-only public policy should not track torrent journal", tracked, err)
+	}
+	access, _ = db.PublicAccess(ctx)
+	pubGrant := model.PublicCatalogGrant{Generation: access.Generation, CatalogGeneration: access.CatalogGeneration, PublicCatalogOptions: model.PublicCatalogOptions{CatalogEntities: cacheOnly}}
+	pubPage, _, err := db.PublicCatalogPage(ctx, pubGrant, CatalogPageRequest{Entities: cacheOnly})
+	if err != nil || pubPage.Version != 4 || len(pubPage.Items) != 0 || len(pubPage.Supplement.Availability) != 1 || pubPage.Supplement.Availability[0].Service != "torbox" {
+		t.Fatalf("public cache-only export failed: %+v %v", pubPage, err)
+	}
+	// Enable a trusted user and verify they use trusted_catalog_policy independently.
+	user, err := db.SaveTrustedUser(ctx, model.TrustedUser{Email: "trusted@example.invalid", Enabled: true, TrustedPermissions: model.TrustedPermissions{CatalogEnabled: true}}, "synthetic-hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trustedGrant := model.PublicCatalogGrant{Trusted: &model.TrustedGrant{UserID: user.ID, Generation: user.Generation}, PublicCatalogOptions: model.PublicCatalogOptions{Fields: []string{"title"}}}
+	trustedPage, _, err := db.PublicCatalogPage(ctx, trustedGrant, CatalogPageRequest{})
+	if err != nil || len(trustedPage.Items) != 1 || trustedPage.Items[0].Fields["title"] != "Example Alpha" {
+		t.Fatalf("trusted catalog export did not use trusted policy: %+v %v", trustedPage, err)
+	}
+	// Deleting the last explicitly selected source in trusted_catalog_policy revokes trusted catalog access without widening.
+	if err = db.DeleteSourceData(ctx, "alpha", nil); err != nil {
+		t.Fatal(err)
+	}
+	updatedUser, err := db.TrustedUser(ctx, model.TrustedGrant{UserID: user.ID, Generation: user.Generation + 1})
+	if err != nil || updatedUser.CatalogEnabled {
+		t.Fatalf("deleting last trusted catalog source did not revoke trusted catalog access: %+v %v", updatedUser, err)
+	}
+	updatedPub, _ := db.PublicAccess(ctx)
+	if !updatedPub.CatalogEnabled {
+		t.Fatal("deleting trusted policy source unexpectedly revoked public catalog access")
 	}
 }

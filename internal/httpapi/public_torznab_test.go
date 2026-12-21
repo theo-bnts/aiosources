@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -44,7 +44,7 @@ func TestPublicTorznabPrivacyURLScopesAndRevocation(t *testing.T) {
 	if err := f.db.SetPublicAccess(f.ctx, access); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := addon.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{}, nil); err == nil {
+	if _, err := addon.Access.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{}, nil); err == nil {
 		t.Fatal("Torznab was implicitly enabled")
 	}
 	access, _ = f.db.PublicAccess(f.ctx)
@@ -52,7 +52,7 @@ func TestPublicTorznabPrivacyURLScopesAndRevocation(t *testing.T) {
 	if err := f.db.SetPublicAccess(f.ctx, access); err != nil {
 		t.Fatal(err)
 	}
-	key, err := addon.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{}, nil)
+	key, err := addon.Access.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestPublicTorznabPrivacyURLScopesAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	own := "https://visitor.example.invalid/own-private-passkey/announce"
-	ownKey, err := addon.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{Sources: []string{"private-library"}}, map[string]string{"private-library": own})
+	ownKey, err := addon.Access.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{Sources: []string{"private-library"}}, map[string]string{"private-library": own})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestPublicTorznabPrivacyURLScopesAndRevocation(t *testing.T) {
 			t.Fatal("cached-only public Torznab included a personal announce", cached.Code)
 		}
 	}
-	cachedKey, err := aiosource.WithPublicTorznabOptions(strings.Split(ownKey, "~")[0], model.PublicTorznabOptions{Sources: []string{"private-library"}, Services: []string{"torbox"}, CachedOnly: true})
+	cachedKey, err := aiosources.WithPublicTorznabOptions(strings.Split(ownKey, "~")[0], model.PublicTorznabOptions{Sources: []string{"private-library"}, Services: []string{"torbox"}, CachedOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,22 +118,22 @@ func TestPublicTorznabPrivacyURLScopesAndRevocation(t *testing.T) {
 		t.Fatal("URL filter widened its configuration")
 	}
 	base := strings.Split(ownKey, "~")[0]
-	changed, e := aiosource.WithPublicTorznabOptions(base, model.PublicTorznabOptions{Sources: []string{"private-library"}, Services: []string{"torbox"}})
+	changed, e := aiosources.WithPublicTorznabOptions(base, model.PublicTorznabOptions{Sources: []string{"private-library"}, Services: []string{"torbox"}})
 	if e != nil || !strings.Contains(feed(changed, "").Body.String(), "tr="+url.QueryEscape(own)) {
 		t.Fatal("filter edits lost encrypted personal announces", e)
 	}
-	other, e := aiosource.WithPublicTorznabOptions(base, model.PublicTorznabOptions{Sources: []string{"other-private"}})
+	other, e := aiosources.WithPublicTorznabOptions(base, model.PublicTorznabOptions{Sources: []string{"other-private"}})
 	if e != nil || !strings.Contains(feed(other, "").Body.String(), `total="0"`) {
 		t.Fatal("changing filters attached an announce to another private source", e)
 	}
-	if _, err = addon.OpenPublicInstallation(f.ctx, "https://addon.example", ownKey); err == nil {
+	if _, err = addon.Access.OpenPublicInstallation(f.ctx, "https://addon.example", ownKey); err == nil {
 		t.Fatal("Torznab credential accepted as Stremio installation")
 	}
 	adminToken, _ := testPrivateInstallation(t, f.ctx, addon)
 	if feed(adminToken, "").Code != 401 {
 		t.Fatal("administrator token accepted as public Torznab")
 	}
-	if _, err = addon.OpenPublicTorznab(f.ctx, "https://other.example", ownKey); err == nil {
+	if _, err = addon.Access.OpenPublicTorznab(f.ctx, "https://other.example", ownKey); err == nil {
 		t.Fatal("configuration crossed origins")
 	}
 	if r := f.request("GET", "/api/providers", "", false, ownKey); r.Code != 401 {
@@ -172,7 +172,7 @@ func TestPublicTorznabPrivacyURLScopesAndRevocation(t *testing.T) {
 	if access.Generation != generation {
 		t.Fatal("Torznab toggle revoked Stremio installations")
 	}
-	fresh, err := addon.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{}, nil)
+	fresh, err := addon.Access.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,19 +220,19 @@ func TestPublicTorznabSetupOriginAndCredentialBoundaries(t *testing.T) {
 	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &output) != nil || output.URL != "https://addon.example/public/torznab/api" {
 		t.Fatal("invalid public setup", r.Code)
 	}
-	installation, err := addon.OpenPublicTorznab(f.ctx, "https://addon.example", output.Key)
+	installation, err := addon.Access.OpenPublicTorznab(f.ctx, "https://addon.example", output.Key)
 	if err != nil || !installation.Options.CachedOnly {
 		t.Fatal("URL lost its filters", err)
 	}
 	base := strings.Split(output.Key, "~")[0]
 	for _, options := range []string{`{"announces":{"hidden-source":"https://announce.example.invalid/injected"}}`, `{"services":["direct"]}`, `{"media":["unknown"]}`, `{"cached_only":"true"}`, `{} {}`} {
 		key := base + "~v1~" + base64.RawURLEncoding.EncodeToString([]byte(options))
-		if _, err = addon.OpenPublicTorznab(f.ctx, "https://addon.example", key); err == nil {
+		if _, err = addon.Access.OpenPublicTorznab(f.ctx, "https://addon.example", key); err == nil {
 			t.Fatal("malformed URL preferences accepted")
 		}
 	}
-	for _, key := range []string{output.Key + "~extra", base + "~v2~e30", base + "~v1~!", strings.Repeat("a", aiosource.MaxPublicTorznabSize+1)} {
-		if _, err = addon.OpenPublicTorznab(f.ctx, "https://addon.example", key); err == nil {
+	for _, key := range []string{output.Key + "~extra", base + "~v2~e30", base + "~v1~!", strings.Repeat("a", aiosources.MaxPublicTorznabSize+1)} {
+		if _, err = addon.Access.OpenPublicTorznab(f.ctx, "https://addon.example", key); err == nil {
 			t.Fatal("invalid or oversized public credential accepted")
 		}
 	}

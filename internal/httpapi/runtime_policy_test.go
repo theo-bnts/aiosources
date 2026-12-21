@@ -16,9 +16,9 @@ import (
 
 func TestAuthenticationPolicyControlsNewSessions(t *testing.T) {
 	f := newSecurityFixture(t)
-	policy, _ := f.db.RuntimeSection(f.ctx, "security")
+	policy, _ := f.db.Runtime.RuntimeSection(f.ctx, "security")
 	policy.Values["session_hours"], policy.Values["session_limit"] = 1, 1
-	if err := f.db.UpdateRuntimeSection(f.ctx, "security", policy); err != nil {
+	if err := f.db.Runtime.UpdateRuntimeSection(f.ctx, "security", policy); err != nil {
 		t.Fatal(err)
 	}
 	cookie := f.login(t, "")
@@ -41,9 +41,9 @@ func TestAuthenticationPolicyControlsNewSessions(t *testing.T) {
 func TestConfiguredSignInLimitIsEnforcedBeforePasswordWork(t *testing.T) {
 	f := newSecurityFixture(t)
 	f.auth.clientAddress = func(*http.Request) string { return "192.0.2.1" }
-	policy, _ := f.db.RuntimeSection(f.ctx, "security")
+	policy, _ := f.db.Runtime.RuntimeSection(f.ctx, "security")
 	policy.Values["login_per_minute"] = 1
-	if err := f.db.UpdateRuntimeSection(f.ctx, "security", policy); err != nil {
+	if err := f.db.Runtime.UpdateRuntimeSection(f.ctx, "security", policy); err != nil {
 		t.Fatal(err)
 	}
 	if response := f.request(http.MethodPost, "/api/login", map[string]string{"password": "incorrect-synthetic-password"}, nil); response.Code != http.StatusUnauthorized {
@@ -56,9 +56,9 @@ func TestConfiguredSignInLimitIsEnforcedBeforePasswordWork(t *testing.T) {
 
 func TestGlobalSignInLimitIsSharedBetweenAuthenticationInstances(t *testing.T) {
 	f := newSecurityFixture(t)
-	policy, _ := f.db.RuntimeSection(f.ctx, "security")
+	policy, _ := f.db.Runtime.RuntimeSection(f.ctx, "security")
 	policy.Values["login_per_minute"], policy.Values["login_global_per_minute"] = 1, 1
-	if err := f.db.UpdateRuntimeSection(f.ctx, "security", policy); err != nil {
+	if err := f.db.Runtime.UpdateRuntimeSection(f.ctx, "security", policy); err != nil {
 		t.Fatal(err)
 	}
 	other, err := newAuthentication("synthetic-test-password", "https://admin.example.test", f.db)
@@ -80,9 +80,9 @@ func TestGlobalSignInLimitIsSharedBetweenAuthenticationInstances(t *testing.T) {
 
 func TestDownloadPolicyKeepsIssuedLinksAndControlsActualTransferDeadline(t *testing.T) {
 	f, addon, _ := addonAPI(t)
-	policy, _ := f.db.RuntimeSection(f.ctx, "downloads")
+	policy, _ := f.db.Runtime.RuntimeSection(f.ctx, "downloads")
 	policy.Values["ticket_minutes"], policy.Values["duration_hours"] = 30, 1
-	if err := f.db.UpdateRuntimeSection(f.ctx, "downloads", policy); err != nil {
+	if err := f.db.Runtime.UpdateRuntimeSection(f.ctx, "downloads", policy); err != nil {
 		t.Fatal(err)
 	}
 	s := &server{options: Options{Store: f.db, Vault: addon.Vault}, files: make(chan struct{}, 1)}
@@ -117,9 +117,9 @@ func TestDownloadPolicyKeepsIssuedLinksAndControlsActualTransferDeadline(t *test
 	})}
 	// A smaller validity applies to newly issued links. It must not invalidate
 	// an authenticated, already-issued link whose fixed expiry is still valid.
-	policy, _ = f.db.RuntimeSection(f.ctx, "downloads")
+	policy, _ = f.db.Runtime.RuntimeSection(f.ctx, "downloads")
 	policy.Values["ticket_minutes"] = 1
-	if err := f.db.UpdateRuntimeSection(f.ctx, "downloads", policy); err != nil {
+	if err := f.db.Runtime.UpdateRuntimeSection(f.ctx, "downloads", policy); err != nil {
 		t.Fatal(err)
 	}
 	r.SetPathValue("token", strings.TrimPrefix(result.URL, "/api/catalog-downloads/"))
@@ -137,9 +137,9 @@ func TestSourceDefinitionLimitDoesNotInvalidateSavedDefinitions(t *testing.T) {
 	if response := f.request(http.MethodPut, "/api/providers/size-test", string(body), true, ""); response.Code != 200 {
 		t.Fatal("could not save initial source", response.Code)
 	}
-	policy, _ := f.db.RuntimeSection(f.ctx, "payloads")
+	policy, _ := f.db.Runtime.RuntimeSection(f.ctx, "payloads")
 	policy.Values["source_kib"] = 16
-	if err := f.db.UpdateRuntimeSection(f.ctx, "payloads", policy); err != nil {
+	if err := f.db.Runtime.UpdateRuntimeSection(f.ctx, "payloads", policy); err != nil {
 		t.Fatal(err)
 	}
 	if response := f.request(http.MethodGet, "/api/providers/size-test", "", true, ""); response.Code != 200 {

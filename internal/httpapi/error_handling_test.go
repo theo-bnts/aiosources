@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,7 +27,7 @@ func TestRespondErrorMappings(t *testing.T) {
 		wantRetry  string
 	}{
 		{
-			name:       "aiosource_auth",
+			name:       "aiosources_auth",
 			err:        outbound.ErrAuth,
 			wantStatus: http.StatusUnauthorized,
 			wantError:  "Invalid installation token",
@@ -65,6 +66,73 @@ func TestRespondErrorMappings(t *testing.T) {
 			wantError:  model.ProviderFailureMessage("rate_limit"),
 			wantRetry:  "45",
 		},
+		{
+			name:       "validation_error",
+			err:        model.NewValidationError("Custom safe validation message"),
+			wantStatus: http.StatusUnprocessableEntity,
+			wantError:  "Custom safe validation message",
+		},
+		{
+			name:       "not_found",
+			err:        model.ErrNotFound,
+			wantStatus: http.StatusNotFound,
+			wantError:  "Item not found",
+		},
+		{
+			name:       "busy",
+			err:        model.ErrBusy,
+			wantStatus: http.StatusConflict,
+			wantError:  "An operation is already queued or running. Wait for it to finish.",
+		},
+		{
+			name:       "conflict",
+			err:        model.ErrConflict,
+			wantStatus: http.StatusConflict,
+			wantError:  "The state has changed. Reload before trying again.",
+		},
+		{
+			name:       "invalid",
+			err:        model.ErrInvalid,
+			wantStatus: http.StatusUnprocessableEntity,
+			wantError:  "Invalid configuration or operation",
+		},
+		{
+			name:       "configuration_limit",
+			err:        model.ErrConfigurationLimit,
+			wantStatus: http.StatusUnprocessableEntity,
+			wantError:  "This configuration exceeds the instance's size limit. Reduce optional filters or announce URLs.",
+		},
+		{
+			name:       "archive_too_many_files",
+			err:        debrid.ErrArchiveTooManyFiles,
+			wantStatus: http.StatusUnprocessableEntity,
+			wantCode:   "archive_too_many_files",
+			wantError:  archiveTooManyFilesReason(),
+		},
+		{
+			name:       "canceled",
+			err:        context.Canceled,
+			wantStatus: http.StatusServiceUnavailable,
+			wantError:  "Operation interrupted or timed out",
+		},
+		{
+			name:       "deadline_exceeded",
+			err:        context.DeadlineExceeded,
+			wantStatus: http.StatusServiceUnavailable,
+			wantError:  "Operation interrupted or timed out",
+		},
+		{
+			name:       "database_error_redacted",
+			err:        &store.DatabaseError{},
+			wantStatus: http.StatusInternalServerError,
+			wantError:  "The operation failed. Check the service status.",
+		},
+		{
+			name:       "unknown_error_redacted",
+			err:        errors.New("raw-internal-secret"),
+			wantStatus: http.StatusInternalServerError,
+			wantError:  "The operation failed. Check the service status.",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -75,6 +143,9 @@ func TestRespondErrorMappings(t *testing.T) {
 			}
 			if tc.wantRetry != "" && w.Header().Get("Retry-After") != tc.wantRetry {
 				t.Fatalf("Retry-After=%q, want %q", w.Header().Get("Retry-After"), tc.wantRetry)
+			}
+			if strings.Contains(w.Body.String(), "private-dsn-secret") || strings.Contains(w.Body.String(), "42P01") || strings.Contains(w.Body.String(), "raw-internal-secret") {
+				t.Fatalf("response leaked internal error details: %s", w.Body.String())
 			}
 			var payload struct {
 				Error string `json:"error"`
@@ -234,4 +305,87 @@ func TestDatabaseMaintenanceGateTorznabXML(t *testing.T) {
 	if apiW.Code != http.StatusServiceUnavailable || apiW.Header().Get("Retry-After") != "5" || !strings.Contains(apiW.Header().Get("Content-Type"), "application/json") {
 		t.Fatalf("/api/sources during restore: code=%d headers=%v body=%s", apiW.Code, apiW.Header(), apiW.Body.String())
 	}
+}
+
+func TestRecoverRequests(t *testing.T) {
+	t.Run("pre_header_json_panic", func(t *testing.T) {
+		handler := recoverRequests(compressResponses(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			panic("boom")
+		})))
+		req := httptest.NewRequest(http.MethodGet, "/api/providers", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != http.StatusInternalServerError || !strings.Contains(w.Header().Get("Content-Type"), "application/json") || w.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("unexpected response: code=%d headers=%v body=%q", w.Code, w.Header(), w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), "boom") {
+			t.Fatalf("panic value leaked: %s", w.Body.String())
+		}
+	})
+
+	t.Run("pre_header_torznab_panic", func(t *testing.T) {
+		handler := recoverRequests(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			panic("boom")
+		}))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/public/torznab/api", nil))
+		if w.Code != http.StatusInternalServerError || !strings.Contains(w.Header().Get("Content-Type"), "xml") || !strings.Contains(w.Body.String(), `<error code="910"`) {
+			t.Fatalf("unexpected torznab panic response: code=%d headers=%v body=%q", w.Code, w.Header(), w.Body.String())
+		}
+	})
+
+	t.Run("post_header_buffered_panic_returns_clean_500", func(t *testing.T) {
+		handler := recoverRequests(compressResponses(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, `{"partial":`)
+			panic("mid-stream boom")
+		})))
+		req := httptest.NewRequest(http.MethodGet, "/api/providers", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "partial") || w.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("expected clean uncompressed 500 discarding buffered partial body: code=%d headers=%v body=%q", w.Code, w.Header(), w.Body.String())
+		}
+	})
+
+	t.Run("post_header_flushed_panic_aborts_without_corrupting_stream", func(t *testing.T) {
+		handler := recoverRequests(compressResponses(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, `{"partial":`)
+			_ = http.NewResponseController(w).Flush()
+			panic("mid-stream boom")
+		})))
+		req := httptest.NewRequest(http.MethodGet, "/api/providers", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		w := httptest.NewRecorder()
+		var recovered any
+		func() {
+			defer func() { recovered = recover() }()
+			handler.ServeHTTP(w, req)
+		}()
+		if recovered != http.ErrAbortHandler {
+			t.Fatalf("expected http.ErrAbortHandler, got %v", recovered)
+		}
+		if strings.Contains(w.Body.String(), "Internal service error") {
+			t.Fatalf("error JSON was appended after headers were written: %q", w.Body.String())
+		}
+	})
+
+	t.Run("abort_handler_passthrough", func(t *testing.T) {
+		handler := recoverRequests(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			panic(http.ErrAbortHandler)
+		}))
+		var recovered any
+		func() {
+			defer func() { recovered = recover() }()
+			handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/providers", nil))
+		}()
+		if recovered != http.ErrAbortHandler {
+			t.Fatalf("expected http.ErrAbortHandler passthrough, got %v", recovered)
+		}
+	})
 }

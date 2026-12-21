@@ -137,7 +137,7 @@ func TestSharingAPIAdminCSRFAndCredentialIsolation(t *testing.T) {
 	if response := fixture.request(http.MethodHead, feed, "", false, grant.Password); response.Code != http.StatusOK || response.Body.Len() != 0 {
 		t.Fatalf("HEAD response: %d %s", response.Code, response.Body.String())
 	}
-	shares, err := fixture.db.Shares(fixture.ctx)
+	shares, err := fixture.db.Sharing.Shares(fixture.ctx)
 	if err != nil || len(shares) != 1 || shares[0].LastSyncAt != nil {
 		t.Fatalf("HEAD claimed a completed download: %+v %v", shares, err)
 	}

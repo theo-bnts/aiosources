@@ -20,10 +20,10 @@ import {
 export function SoftwareStatisticsPage() {
   const date = useDate()
   const query = useQuery({
-    queryKey: QUERY_KEYS.aiosourceSoftware,
+    queryKey: QUERY_KEYS.aiosourcesSoftware,
     gcTime: 0,
     queryFn: ({ signal }) =>
-      api<SoftwareInformationStatus>('/aiosource/information/software', { signal }),
+      api<SoftwareInformationStatus>('/aiosources/information/software', { signal }),
     refetchInterval: (current) =>
       current.state.data?.maintenance?.status === 'running' || current.state.data?.software?.running
         ? LIVE_REFRESH_INTERVAL()

@@ -28,7 +28,7 @@ test('six configured services stay alphabetic in settings, statistics, Stremio, 
 }) => {
   const session = await (await page.request.get('/api/session')).json()
   const headers = { 'X-CSRF-Token': session.csrf_token, Origin: server.origin }
-  const current = await (await page.request.get('/api/aiosource/controls')).json()
+  const current = await (await page.request.get('/api/aiosources/controls')).json()
   const config = { ...current.config }
   for (const provider of debridProviders) {
     const reference = `test_${provider.id}`
@@ -43,7 +43,7 @@ test('six configured services stay alphabetic in settings, statistics, Stremio, 
     config[provider.secret] = reference
   }
   expect(
-    (await page.request.put('/api/aiosource/config', { headers, data: config })).status(),
+    (await page.request.put('/api/aiosources/config', { headers, data: config })).status(),
   ).toBe(204)
   await page.goto('/debrid/settings')
   const form = page.getByRole('form', { name: 'Debrid configuration', exact: true })
@@ -56,12 +56,12 @@ test('six configured services stay alphabetic in settings, statistics, Stremio, 
   await openDisclosure(page, 'Cache availability')
   await expect(rechecks).toBeChecked()
   await rechecks.uncheck()
-  await saveSettings(availability, '/api/aiosource/config')
+  await saveSettings(availability, '/api/aiosources/config')
   await page.reload()
   await openDisclosure(page, 'Cache availability')
   await expect(rechecks).not.toBeChecked()
   await rechecks.check()
-  await saveSettings(availability, '/api/aiosource/config')
+  await saveSettings(availability, '/api/aiosources/config')
   await expect(form.locator('label').filter({ hasText: /API key$/ })).toHaveText(
     debridProviders.map((p) => `${p.name} API key`),
   )

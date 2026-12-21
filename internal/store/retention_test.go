@@ -39,12 +39,12 @@ func TestSavePageKeepsObservationsWithoutPayloadDuplication(t *testing.T) {
 			if err != nil || !bytes.Equal(run.Cursor, checkpoint) || run.Pages != 1 || run.Records != 2 || run.Errors != 1 {
 				t.Fatalf("compact error observation changed checkpoint or counters: %+v %v", run, err)
 			}
-			raw, err := db.ListRaw(ctx, model.ListOptions{RunID: run.ID})
+			raw, err := db.Catalog.ListRaw(ctx, model.ListOptions{RunID: run.ID})
 			if err != nil || raw.Total != 2 {
 				t.Fatalf("compact audit lost observations: %+v %v", raw, err)
 			}
 			for _, observation := range raw.Items {
-				stored, err := db.Raw(ctx, observation.ID)
+				stored, err := db.Catalog.Raw(ctx, observation.ID)
 				if err != nil || stored.PayloadRetained || len(stored.Raw) != 0 || stored.SourceID != record.SourceID {
 					t.Fatalf("new record payload was retained: %+v %v", stored, err)
 				}
@@ -55,7 +55,7 @@ func TestSavePageKeepsObservationsWithoutPayloadDuplication(t *testing.T) {
 				} else if len(stored.Fields) != 0 {
 					t.Fatalf("non-preview observation duplicated interpreted fields: %+v", stored.Fields)
 				}
-				if body, _, err := db.RawPage(ctx, observation.PageID); !errors.Is(err, model.ErrNotFound) || len(body) != 0 {
+				if body, _, err := db.Catalog.RawPage(ctx, observation.PageID); !errors.Is(err, model.ErrNotFound) || len(body) != 0 {
 					t.Fatalf("new response was available as an archive: %q %v", body, err)
 				}
 			}
@@ -65,7 +65,7 @@ COALESCE((SELECT sum(octet_length(body)) FROM aiosources.pages WHERE run_id=$1),
 + COALESCE((SELECT sum(octet_length(raw)) FROM aiosources.raw_records WHERE run_id=$1),0)`, run.ID).Scan(&bytesStored); err != nil || bytesStored != 0 {
 				t.Fatalf("source payload bytes were persisted: %d %v", bytesStored, err)
 			}
-			events, err := db.Events(ctx, run.ID, model.ListOptions{})
+			events, err := db.Runs.Events(ctx, run.ID, model.ListOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -118,7 +118,7 @@ func TestCompactObservationsPreservePostgresInterpretationErrors(t *testing.T) {
 	if len(rows) != 1 || rows["valid"].SourceID != "valid" {
 		t.Fatalf("unrepresentable records entered canonical catalogue: %+v", rows)
 	}
-	observations, err := db.ListRaw(ctx, model.ListOptions{RunID: run.ID})
+	observations, err := db.Catalog.ListRaw(ctx, model.ListOptions{RunID: run.ID})
 	if err != nil || observations.Total != 4 {
 		t.Fatalf("invalid records lost their observations: %+v %v", observations, err)
 	}
@@ -198,7 +198,7 @@ func TestRejectedAtomicPagesPreserveStagingAndCoverage(t *testing.T) {
 				}
 				assertCoverage(t, ctx, db, run.ID, map[string]int64{"root": 2}, []string{original.SourceID, sibling.SourceID, invalid.SourceID}, map[string]bool{original.SourceID: true, sibling.SourceID: true})
 			}
-			observations, err := db.ListRaw(ctx, model.ListOptions{RunID: run.ID})
+			observations, err := db.Catalog.ListRaw(ctx, model.ListOptions{RunID: run.ID})
 			if err != nil || observations.Total != 8 || run.Errors != 3 {
 				t.Fatalf("rejected pages lost observations: total=%d errors=%d error=%v", observations.Total, run.Errors, err)
 			}

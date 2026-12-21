@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"slices"
 	"strings"
 	"time"
 
@@ -221,13 +220,20 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareID strin
 		return result, ErrCatalogCursor
 	}
 	var err error
-	if !request.Entities.Empty() {
+	requested := request.Entities.Normalize()
+	effective := requested.Intersect(share.CatalogEntities).Normalize()
+	if !effective.HasAny() {
+		return result, ErrCatalogAuthentication
+	}
+	if !requested.Empty() || !effective.Empty() {
 		result.Version = 2
-		if request.Entities.HasTorrentDetails() {
+		if requested.HasTorrentDetails() {
 			result.Version = 3
 		}
-		result.Entities = request.Entities.Intersect(share.CatalogEntities)
-		result.Entities.Availability = result.Entities.Availability && slices.Contains(share.Fields, "info_hash")
+		if requested.UsesV4() || effective.UsesV4() {
+			result.Version = 4
+		}
+		result.Entities = effective
 	}
 	var signingKey []byte
 	var floor int64
@@ -239,16 +245,16 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareID strin
  WHERE i.singleton FOR SHARE OF r`).Scan(&result.InstanceID, &signingKey, &floor, &initialized, &entitySeedPending); err != nil {
 		return result, postgres.Wrap("read catalogue export state", err)
 	}
-	if !initialized || (result.Entities.Metadata && entitySeedPending) {
+	if (effective.IncludesTorrents() && !initialized) || (effective.Metadata && entitySeedPending) {
 		return result, ErrCatalogPreparing
 	}
-	state := Token{Version: TokenVersion, InstanceID: result.InstanceID, ShareID: shareID, Revision: share.Revision, Kind: "page", Mode: "full", Limit: request.Limit, Requested: request.Entities, Entities: result.Entities}
+	state := Token{Version: TokenVersion, InstanceID: result.InstanceID, ShareID: shareID, Revision: share.Revision, Kind: "page", Mode: "full", Limit: request.Limit, Requested: requested, Entities: result.Entities}
 	if state.Limit == 0 {
 		state.Limit = 100
 	}
 	if request.Cursor != "" {
 		state, err = ParseToken(signingKey, request.Cursor)
-		if err != nil || state.Kind != "page" || state.InstanceID != result.InstanceID || state.ShareID != shareID || state.Revision != share.Revision || (state.Mode != "full" && state.Mode != "incremental") || state.Limit < 1 || state.Limit > 1000 || (request.Limit != 0 && request.Limit != state.Limit) || (state.Mode == "full" && state.Low != 0) || (state.Phase == "" && state.After < 1) || state.After > state.High || state.Requested != request.Entities || state.Entities != result.Entities || state.AuxHigh > state.AuxUpper {
+		if err != nil || state.Kind != "page" || state.InstanceID != result.InstanceID || state.ShareID != shareID || state.Revision != share.Revision || (state.Mode != "full" && state.Mode != "incremental") || state.Limit < 1 || state.Limit > 1000 || (request.Limit != 0 && request.Limit != state.Limit) || (state.Mode == "full" && state.Low != 0) || (state.Phase == "" && (!effective.IncludesTorrents() || state.After < 1)) || state.After > state.High || !state.Requested.Equal(requested) || !state.Entities.Equal(result.Entities) || state.AuxHigh > state.AuxUpper {
 			return result, ErrCatalogCursor
 		}
 		if state.Version != TokenVersion {
@@ -266,24 +272,27 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareID strin
 			if checkpoint.Revision == share.Revision && checkpoint.Version == TokenVersion {
 				state.Mode = "incremental"
 				state.Low = checkpoint.High
-				if checkpoint.Requested == state.Requested && checkpoint.Entities == state.Entities {
+				if checkpoint.Requested.Equal(state.Requested) && checkpoint.Entities.Equal(state.Entities) {
 					state.AuxLow = checkpoint.AuxHigh
 				}
-				// Detail permissions govern the exact local torrent mirror. Refresh
-				// it when these choices change so deselected facts cannot remain.
-				if checkpoint.Requested.TorrentDetails() != state.Requested.TorrentDetails() || checkpoint.Entities.TorrentDetails() != state.Entities.TorrentDetails() {
+				// Detail permissions and torrent inclusion govern the exact local
+				// torrent mirror. Refresh it when these choices change so deselected
+				// facts or removed records cannot remain.
+				if checkpoint.Entities.IncludesTorrents() != state.Entities.IncludesTorrents() || !checkpoint.Requested.TorrentDetails().Equal(state.Requested.TorrentDetails()) || !checkpoint.Entities.TorrentDetails().Equal(state.Entities.TorrentDetails()) {
 					state.Mode, state.Low, state.AuxLow = "full", 0, 0
 				} else if state.Entities.HasTorrentDetails() {
 					state.DetailsLow = checkpoint.AuxHigh
 				}
 			}
 		}
-		if err := tx.QueryRow(ctx, "SELECT GREATEST(COALESCE(MAX(sequence),0),$1::bigint) FROM aiosources.catalog_journal", floor).Scan(&state.High); err != nil {
-			return result, postgres.Wrap("capture catalogue publication boundary", err)
+		if effective.IncludesTorrents() {
+			if err := tx.QueryRow(ctx, "SELECT GREATEST(COALESCE(MAX(sequence),0),$1::bigint) FROM aiosources.catalog_journal", floor).Scan(&state.High); err != nil {
+				return result, postgres.Wrap("capture catalogue publication boundary", err)
+			}
 		}
-		if !state.Entities.Empty() {
+		if state.Entities.HasAuxiliary() {
 			if err = tx.QueryRow(ctx, `SELECT GREATEST(pg_snapshot_xmin(pg_current_snapshot())::text::bigint-1,0),GREATEST(pg_snapshot_xmax(pg_current_snapshot())::text::bigint-1,0)`).Scan(&state.AuxHigh, &state.AuxUpper); err != nil {
-				return result, err
+				return result, postgres.Wrap("capture catalogue snapshot boundary", err)
 			}
 			state.CacheBefore = time.Now().UTC()
 			if state.AuxLow > state.AuxHigh || state.DetailsLow > state.AuxHigh {
@@ -293,11 +302,14 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareID strin
 		if state.Low > state.High {
 			return result, ErrCatalogCursor
 		}
+		if !effective.IncludesTorrents() {
+			nextCatalogPhase(&state)
+		}
 	}
-	if request.Cursor != "" && state.High < floor {
+	if effective.IncludesTorrents() && request.Cursor != "" && state.High < floor {
 		return result, ErrCatalogExpired
 	}
-	if state.Mode == "incremental" && state.Low < floor {
+	if effective.IncludesTorrents() && state.Mode == "incremental" && state.Low < floor {
 		if request.Cursor != "" {
 			return result, ErrCatalogExpired
 		}

@@ -48,7 +48,7 @@ func NormalizeTrustedEmail(raw string) (string, error) {
 // Account throttling complements the existing per-client/global admission,
 // without charging the same login twice against the global CPU protection.
 func (s *Store) AllowTrustedAccountAttempt(ctx context.Context, accountHash string) (bool, error) {
-	limit, err := s.RuntimeValue(ctx, "trusted_security", "login_account_per_minute")
+	limit, err := s.Runtime.RuntimeValue(ctx, "trusted_security", "login_account_per_minute")
 	if err != nil {
 		return false, err
 	}

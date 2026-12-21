@@ -131,7 +131,7 @@ export function IdentificationReview({
     queryKey: [...QUERY_KEYS.identificationReview, item.occurrence_id, language],
     queryFn: ({ signal }) =>
       api<ReviewDetail>(
-        `/aiosource/matches/${encodeURIComponent(item.occurrence_id)}?${params({ language })}`,
+        `/aiosources/matches/${encodeURIComponent(item.occurrence_id)}?${params({ language })}`,
         { signal },
       ),
     refetchInterval: false,
@@ -212,16 +212,19 @@ function ReviewForm({
   const candidates = useQuery({
     queryKey: [...QUERY_KEYS.reviewCandidates, q, kind, year, language],
     queryFn: ({ signal }) =>
-      api<Items<ReviewWork>>(`/aiosource/candidates?${params({ q, type: kind, year, language })}`, {
-        signal,
-      }),
+      api<Items<ReviewWork>>(
+        `/aiosources/candidates?${params({ q, type: kind, year, language })}`,
+        {
+          signal,
+        },
+      ),
     enabled: canSearch && (!year || /^\d{4}$/.test(year)),
     refetchInterval: false,
     staleTime: 30_000,
   })
   const save = useMutation({
     mutationFn: (automatic: boolean) =>
-      api(`/aiosource/matches/${encodeURIComponent(occurrence)}`, {
+      api(`/aiosources/matches/${encodeURIComponent(occurrence)}`, {
         method: 'PUT',
         body: JSON.stringify({
           fingerprint: detail.record.fingerprint,
@@ -524,7 +527,19 @@ function ReviewForm({
                   Use automatic matching
                 </Button>
               }
-              action={() => save.mutateAsync(true)}
+              action={async () => {
+                await api(`/aiosources/matches/${encodeURIComponent(occurrence)}`, {
+                  method: 'PUT',
+                  body: JSON.stringify({
+                    fingerprint: detail.record.fingerprint,
+                    revision: detail.review?.revision ?? 0,
+                    automatic: true,
+                  }),
+                })
+                markSaved()
+                onClose()
+                await refreshData()
+              }}
             />
           )}
         </div>

@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, addRemotePassword, saveSettings } from './fixtures'
 
 async function configuration(page: Page) {
-  const response = await page.request.get('/api/aiosource')
+  const response = await page.request.get('/api/aiosources')
   expect(response.status()).toBe(200)
   return (await response.json()).config
 }
@@ -94,13 +94,13 @@ test('inline credentials stay encrypted, retry one owned reference and require a
   await expect(page.getByRole('button', { name: 'Replace TorBox key', exact: true })).toBeEnabled()
   expect((await (await page.request.get('/api/secrets')).json()).items).toHaveLength(2)
   expect(await configuration(page)).toEqual(original)
-  await saveSettings(form, '/api/aiosource/config')
+  await saveSettings(form, '/api/aiosources/config')
   const saved = await configuration(page)
   expect(saved.alldebrid_secret).toBe(ad)
   expect(saved.torbox_secret).toMatch(/^torbox_api_key_[a-f0-9]{32}$/)
   expect(saved.cache_minutes).toBe(original.cache_minutes)
   const availability = page.getByRole('form', { name: 'Cache availability', exact: true })
-  await saveSettings(availability, '/api/aiosource/config')
+  await saveSettings(availability, '/api/aiosources/config')
   expect((await configuration(page)).cache_minutes).toBe(1500)
   expect(JSON.stringify(await (await page.request.get('/api/secrets')).json())).not.toContain(
     'synthetic-',
@@ -115,7 +115,7 @@ test('inline credentials stay encrypted, retry one owned reference and require a
   ).toBeDisabled()
   expect((await configuration(page)).tmdb_secret).toBe('')
   const metadata = page.getByRole('form', { name: 'Videos configuration', exact: true })
-  await saveSettings(metadata, '/api/aiosource/config')
+  await saveSettings(metadata, '/api/aiosources/config')
   expect((await configuration(page)).tmdb_secret).toMatch(/^tmdb_api_token_[a-f0-9]{32}$/)
   await expect(
     page.getByRole('button', { name: 'Update film & series information', exact: true }),
@@ -165,7 +165,7 @@ test('full announce URLs added inline keep playback and debrid drafts independen
   const reference = await page.getByLabel('Announce URL secret', { exact: true }).inputValue()
   expect((await configuration(page)).revision).toBe(original.revision)
   const playback = page.getByRole('form', { name: 'Private source playback', exact: true })
-  await saveSettings(playback, '/api/aiosource/config')
+  await saveSettings(playback, '/api/aiosources/config')
   const saved = await configuration(page)
   expect(saved.trackers['inline-private'].announce_secret).toBe(reference)
   expect(saved.cache_minutes).toBe(original.cache_minutes)

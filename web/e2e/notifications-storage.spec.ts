@@ -107,7 +107,7 @@ test('manual action failures use notifications without replaying a rejected oper
     await db.end()
   }
   let writes = 0
-  await page.route('**/api/aiosource/match', (route) => {
+  await page.route('**/api/aiosources/match', (route) => {
     writes++
     return route.fulfill({
       status: 409,

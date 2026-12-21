@@ -47,7 +47,7 @@ func ageCollectionHistory(t *testing.T, ctx context.Context, db *Store, id strin
 func drainHistory(t *testing.T, ctx context.Context, db *Store) {
 	t.Helper()
 	for range 12 {
-		removed, err := db.PruneHistory(ctx)
+		removed, err := db.Retention.PruneHistory(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -73,7 +73,7 @@ func TestDiagnosticRetentionCommitsWhileCatalogPublicationIsBusy(t *testing.T) {
 	}
 	pass, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	removed, err := db.PruneHistory(pass)
+	removed, err := db.Retention.PruneHistory(pass)
 	if err != nil || removed != 1 {
 		t.Fatalf("catalog publication delayed diagnostic cleanup: %d %v", removed, err)
 	}
@@ -103,14 +103,14 @@ func TestHistoryRetentionPreservesPublishedDataAndCollectionBaseline(t *testing.
 	if !reflect.DeepEqual(before.Fields, after.Fields) || after.RawID != nil || after.SourceID != "published" {
 		t.Fatalf("history cleanup changed publication: before=%+v after=%+v", before, after)
 	}
-	if _, err = db.GetRun(ctx, run.ID); !errors.Is(err, model.ErrNotFound) {
+	if _, err = db.Runs.GetRun(ctx, run.ID); !errors.Is(err, model.ErrNotFound) {
 		t.Fatalf("expired run remains: %v", err)
 	}
 	known, err := db.Known(ctx, provider.ID, []string{"published"}, time.Now().Add(time.Second))
 	if err != nil || !known["published"] {
 		t.Fatalf("expiry lost a successful boundary: %v %v", known, err)
 	}
-	next, err := db.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental})
+	next, err := db.Runs.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental})
 	if err != nil || next.Mode != model.ModeIncremental || next.InitialFull {
 		t.Fatalf("expiry restarted initial Full: %+v %v", next, err)
 	}
@@ -155,7 +155,7 @@ func TestHistoryRetentionPreservesOldFullRecoveryAndCoverage(t *testing.T) {
 			if err = db.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM aiosources.staged_torrents WHERE run_id=$1 AND raw_id IS NULL),(SELECT count(*) FROM aiosources.raw_records WHERE run_id=$1)`, run.ID).Scan(&staged, &raw); err != nil || staged != 1 || raw != 0 {
 				t.Fatalf("staging or expired records changed: %d %d %v", staged, raw, err)
 			}
-			if complete, e := db.FilterComplete(ctx, run.ID, "root", []string{"root-filter"}); e != nil || !complete {
+			if complete, e := db.Runs.FilterComplete(ctx, run.ID, "root", []string{"root-filter"}); e != nil || !complete {
 				t.Fatalf("expiry lost filter evidence: %v %v", complete, e)
 			}
 			if status == model.StatusRunning {
@@ -169,7 +169,7 @@ func TestHistoryRetentionPreservesOldFullRecoveryAndCoverage(t *testing.T) {
 				t.Fatal(e)
 			}
 			defer reopened.Close()
-			if _, err = reopened.ResumeRun(ctx, run.ID); err != nil {
+			if _, err = reopened.Runs.ResumeRun(ctx, run.ID); err != nil {
 				t.Fatal(err)
 			}
 			resumed, e := reopened.ClaimNext(ctx)
@@ -183,7 +183,7 @@ func TestHistoryRetentionPreservesOldFullRecoveryAndCoverage(t *testing.T) {
 			if !errors.Is(err, model.ErrStalled) {
 				t.Fatalf("expiry lost duplicate-page detection: %v", err)
 			}
-			saved, e := reopened.GetRun(ctx, run.ID)
+			saved, e := reopened.Runs.GetRun(ctx, run.ID)
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -218,14 +218,14 @@ func TestHistoryRetentionIsBoundedAndCancellationRollsBack(t *testing.T) {
 	ageCollectionHistory(t, ctx, db, run.ID)
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err = db.PruneHistory(cancelled); !errors.Is(err, context.Canceled) {
+	if _, err = db.Retention.PruneHistory(cancelled); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled cleanup: %v", err)
 	}
 	var count int
 	if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.raw_records`).Scan(&count); err != nil || count != historyBatchSize+1 {
 		t.Fatalf("cancelled cleanup removed content: %d %v", count, err)
 	}
-	if _, err = db.PruneHistory(ctx); err != nil {
+	if _, err = db.Retention.PruneHistory(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.raw_records`).Scan(&count); err != nil || count != 1 {
@@ -257,16 +257,16 @@ func TestHistoryRetentionPreservesMetadataParentAndRetryGeneration(t *testing.T)
 	if _, err = db.FinishRun(ctx, child.ID, model.StatusFailed, "temporary failure", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.ResumeRun(ctx, child.ID); err != nil {
+	if _, err = db.Runs.ResumeRun(ctx, child.ID); err != nil {
 		t.Fatal(err)
 	}
-	attempt, err := db.CoverageAttempt(ctx, child.ID)
+	attempt, err := db.Runs.CoverageAttempt(ctx, child.ID)
 	if err != nil || attempt == "" {
 		t.Fatalf("missing retry generation: %q %v", attempt, err)
 	}
 	ageCollectionHistory(t, ctx, db, child.ID)
 	drainHistory(t, ctx, db)
-	if after, e := db.CoverageAttempt(ctx, child.ID); e != nil || after != attempt {
+	if after, e := db.Runs.CoverageAttempt(ctx, child.ID); e != nil || after != attempt {
 		t.Fatalf("event expiry lost retry generation: %q %q %v", attempt, after, e)
 	}
 }
@@ -345,7 +345,7 @@ UPDATE aiosources.catalog_journal SET recorded_at=now()-interval '8 days'`); err
 	}
 	publishSharingRow(t, ctx, db, "shared", "a", `{"title":"A current"}`, nil)
 	page := sharingPage(t, ctx, db, grant, CatalogPageRequest{Limit: 1})
-	if _, err = db.PruneHistory(ctx); err != nil {
+	if _, err = db.Retention.PruneHistory(ctx); err != nil {
 		t.Fatal(err)
 	}
 	var remaining int
@@ -368,15 +368,15 @@ UPDATE aiosources.catalog_journal SET recorded_at=now()-interval '8 days'`); err
 
 func TestHistoryRetentionExpiresOperationsLogsAndIdleStremioRequests(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	old, err := db.BeginOperation(ctx, model.OperationRun{Kind: "matching", Service: "local", Trigger: "manual"}, "matcher")
+	old, err := db.Operations.BeginOperation(ctx, model.OperationRun{Kind: "matching", Service: "local", Trigger: "manual"}, "matcher")
 	if err != nil {
 		t.Fatal(err)
 	}
 	old.Status = "succeeded"
-	if err = db.SaveOperation(ctx, old); err != nil {
+	if err = db.Operations.SaveOperation(ctx, old); err != nil {
 		t.Fatal(err)
 	}
-	active, err := db.BeginOperation(ctx, model.OperationRun{Kind: "metadata", Service: "tmdb", Trigger: "automatic"}, "metadata")
+	active, err := db.Operations.BeginOperation(ctx, model.OperationRun{Kind: "metadata", Service: "tmdb", Trigger: "automatic"}, "metadata")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,24 +385,24 @@ func TestHistoryRetentionExpiresOperationsLogsAndIdleStremioRequests(t *testing.
 			t.Fatal(err)
 		}
 	}
-	if err = db.RecordActivity(ctx, "info", "service.started", "", "", "", nil); err != nil {
+	if err = db.Activity.RecordActivity(ctx, "info", "service.started", "", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.pool.Exec(ctx, `UPDATE aiosources.operation_runs SET created_at=created_at-interval '8 days',updated_at=updated_at-interval '8 days',finished_at=finished_at-interval '8 days'; UPDATE aiosources.operation_events SET created_at=created_at-interval '8 days'; UPDATE aiosources.activity_logs SET created_at=created_at-interval '8 days'; INSERT INTO aiosources.stremio_requests(created_at,media_type,resource,duration_ms,outcome,matched,eligible,invalid_hash,wrong_episode,private_unavailable,file_unavailable,returned,truncated,results) VALUES(now()-interval '8 days','movie','imdb:tt123',1,'empty',0,0,0,0,0,0,0,false,'[]')`); err != nil {
 		t.Fatal(err)
 	}
 	drainHistory(t, ctx, db)
-	if _, err = db.Operation(ctx, old.ID); !errors.Is(err, model.ErrNotFound) {
+	if _, err = db.Operations.Operation(ctx, old.ID); !errors.Is(err, model.ErrNotFound) {
 		t.Fatalf("closed operation remains: %v", err)
 	}
-	if current, e := db.Operation(ctx, active.ID); e != nil || current.Status != "running" {
+	if current, e := db.Operations.Operation(ctx, active.ID); e != nil || current.Status != "running" {
 		t.Fatalf("cleanup expired active work: %+v %v", current, e)
 	}
-	logs, e := db.Logs(ctx, model.LogOptions{ListOptions: model.ListOptions{Limit: 50}})
+	logs, e := db.Activity.Logs(ctx, model.LogOptions{ListOptions: model.ListOptions{Limit: 50}})
 	if e != nil || logs.Total != 0 {
 		t.Fatalf("old logs remain: %+v %v", logs, e)
 	}
-	stats, e := db.StremioStatistics(ctx)
+	stats, e := db.Statistics.StremioStatistics(ctx)
 	if e != nil || stats.Requests != 1 {
 		t.Fatalf("idle requests were not purged: %+v %v", stats, e)
 	}
@@ -449,10 +449,10 @@ func TestHistoryRetentionDetachesRecentReferencesToExpiredArchives(t *testing.T)
 			t.Fatalf("recent %s lost its identity or retained an expired reference: %d %v", table, count, err)
 		}
 	}
-	if _, err = db.GetRun(ctx, recent.ID); err != nil {
+	if _, err = db.Runs.GetRun(ctx, recent.ID); err != nil {
 		t.Fatal("recent run expired", err)
 	}
-	if _, err = db.GetRun(ctx, old.ID); !errors.Is(err, model.ErrNotFound) {
+	if _, err = db.Runs.GetRun(ctx, old.ID); !errors.Is(err, model.ErrNotFound) {
 		t.Fatal("expired run remains", err)
 	}
 }
@@ -480,7 +480,7 @@ func TestHistoryRetentionRollsBackWhenDiagnosticRowIsBusy(t *testing.T) {
 	}
 	deadline, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer cancel()
-	if _, err = db.PruneHistory(deadline); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err = db.Retention.PruneHistory(deadline); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("blocked cleanup did not respect its deadline: %v", err)
 	}
 	var count int
@@ -591,7 +591,7 @@ func TestHistoryRetentionExpiresSupersededFailedFullStagingAndDiscardPreparation
 		t.Fatal(err)
 	}
 	mirrorFinish(t, ctx, db, failedOld, model.StatusFailed)
-	loadedFailed, err := db.GetRun(ctx, failedOld.ID)
+	loadedFailed, err := db.Runs.GetRun(ctx, failedOld.ID)
 	if err != nil || !loadedFailed.HasPreparedData {
 		t.Fatalf("expected failed full run to report HasPreparedData=true: %+v %v", loadedFailed, err)
 	}
@@ -620,7 +620,7 @@ func TestHistoryRetentionExpiresSupersededFailedFullStagingAndDiscardPreparation
 	if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.staged_torrents WHERE run_id=$1`, failedOld.ID).Scan(&stagedLeft); err != nil || stagedLeft != 0 {
 		t.Fatalf("superseded expired failed Full kept staged_torrents: %d %v", stagedLeft, err)
 	}
-	if _, err = db.GetRun(ctx, failedOld.ID); !errors.Is(err, model.ErrNotFound) {
+	if _, err = db.Runs.GetRun(ctx, failedOld.ID); !errors.Is(err, model.ErrNotFound) {
 		t.Fatalf("superseded expired failed Full run was not retired: %v", err)
 	}
 
@@ -637,7 +637,7 @@ func TestHistoryRetentionExpiresSupersededFailedFullStagingAndDiscardPreparation
 	if stats := sourceStats(t, ctx, db, provider.ID); stats.PendingImport == nil || stats.PendingImport.RunID != pausedNew.ID || stats.PendingImport.Torrents != 1 {
 		t.Fatalf("newer paused Full was hidden: %+v", stats.PendingImport)
 	}
-	discarded, err := db.DiscardRunPreparation(ctx, pausedNew.ID)
+	discarded, err := db.Runs.DiscardRunPreparation(ctx, pausedNew.ID)
 	if err != nil || discarded.Status != model.StatusCancelled || discarded.HasPreparedData {
 		t.Fatalf("DiscardRunPreparation failed: %+v %v", discarded, err)
 	}

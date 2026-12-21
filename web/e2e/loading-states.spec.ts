@@ -144,14 +144,14 @@ test('identification shows live correspondence and schedule while coverage waits
   const requests: string[] = []
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname
-    if (path.startsWith('/api/aiosource')) requests.push(path)
+    if (path.startsWith('/api/aiosources')) requests.push(path)
   })
   let release!: () => void
   const pending = new Promise<void>((resolve) => {
     release = resolve
   })
   let fail = true
-  const path = '/api/aiosource/identification/coverage'
+  const path = '/api/aiosources/identification/coverage'
   await page.route(`**${path}`, async (route) => {
     await pending
     if (fail)
@@ -175,7 +175,7 @@ test('identification shows live correspondence and schedule while coverage waits
     await page.getByRole('button', { name: 'Try again' }).click()
     await expect(coverage.locator('dd')).toHaveText(['0', '0', '0', '0'])
     expect(requests.filter((request) => request !== path)).toEqual([
-      '/api/aiosource/identification',
+      '/api/aiosources/identification',
     ])
   } finally {
     release()
@@ -189,7 +189,7 @@ test('video schedule and pending information remain visible while catalog totals
   const pending = new Promise<void>((resolve) => {
     release = resolve
   })
-  await page.route('**/api/aiosource/information/videos', async (route) => {
+  await page.route('**/api/aiosources/information/videos', async (route) => {
     await pending
     await route.continue()
   })
@@ -213,7 +213,7 @@ test('files only requests published counts and does not announce an empty catalo
   const requests: string[] = []
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname
-    if (['/api/files/statistics', '/api/source-torrent-stats', '/api/aiosource'].includes(path))
+    if (['/api/files/statistics', '/api/source-torrent-stats', '/api/aiosources'].includes(path))
       requests.push(path)
   })
   let release!: () => void
@@ -250,14 +250,14 @@ test('catalog statistics request only their own information endpoint and show sp
     const requests: string[] = []
     const onRequest = (request: { url(): string }) => {
       const p = new URL(request.url()).pathname
-      if (p.startsWith('/api/aiosource')) requests.push(p)
+      if (p.startsWith('/api/aiosources')) requests.push(p)
     }
     page.on('request', onRequest)
     let release!: () => void
     const pending = new Promise<void>((resolve) => {
       release = resolve
     })
-    const expectedPath = `/api/aiosource/information/${kind}`
+    const expectedPath = `/api/aiosources/information/${kind}`
     await page.route(`**${expectedPath}`, async (route) => {
       await pending
       await route.continue()

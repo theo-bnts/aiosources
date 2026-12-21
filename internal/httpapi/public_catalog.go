@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
@@ -15,7 +15,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
-type publicCatalogAction func(http.ResponseWriter, *http.Request, *aiosource.PublicInstallation) (any, error)
+type publicCatalogAction func(http.ResponseWriter, *http.Request, *aiosources.PublicInstallation) (any, error)
 
 func optionalBearerCredential(r *http.Request) (string, bool, bool) {
 	values := r.Header.Values("Authorization")
@@ -70,15 +70,15 @@ func (s *server) publicCatalogHandler(feature string, budget time.Duration, acti
 			return
 		}
 		token, present, valid := optionalBearerCredential(r)
-		var visitor *aiosource.PublicInstallation
+		var visitor *aiosources.PublicInstallation
 		if !present && access.UseInstanceDebrid {
-			visitor, err = s.options.AIOSource.PublicInstanceCatalog(ctx, s.auth.origin, feature)
+			visitor, err = s.options.AIOSources.Access.PublicInstanceCatalog(ctx, s.auth.origin, feature)
 		} else {
 			if !present || !valid {
 				writeError(w, http.StatusUnauthorized, publicCatalogCredentialMessage(feature))
 				return
 			}
-			visitor, err = s.options.AIOSource.OpenPublicInstallation(ctx, s.auth.origin, token)
+			visitor, err = s.options.AIOSources.Access.OpenPublicInstallation(ctx, s.auth.origin, token)
 		}
 		if err != nil {
 			if errors.Is(err, outbound.ErrAuth) {
@@ -132,7 +132,7 @@ func (s *server) registerPublicCatalogRoutes(mux *http.ServeMux) {
 }
 
 func (s *server) registerVisitorCatalogRoutes(mux *http.ServeMux, prefix string, handler func(string, time.Duration, publicCatalogAction) http.HandlerFunc) {
-	mux.HandleFunc("GET "+prefix+"/catalog/torrents", handler("search", 20*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) (any, error) {
+	mux.HandleFunc("GET "+prefix+"/catalog/torrents", handler("search", 20*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosources.PublicInstallation) (any, error) {
 		opts, selection, filters, ok := catalogReleaseInput(w, r)
 		if !ok {
 			return nil, nil
@@ -140,27 +140,27 @@ func (s *server) registerVisitorCatalogRoutes(mux *http.ServeMux, prefix string,
 		if len([]rune(release.Normalize(opts.Query))) < 2 || selection.Season != nil || selection.Episode != nil || selection.File != "" {
 			return nil, model.ErrInvalid
 		}
-		result, err := s.options.AIOSource.CatalogTorrents(r.Context(), opts, filters, visitor)
+		result, err := s.options.AIOSources.Catalog.CatalogTorrents(r.Context(), opts, filters, visitor)
 		if err == nil {
 			s.annotateReleaseArchiveSupport(r.Context(), visitorNetworkActor(visitor), result.Items)
 		}
 		return result, err
 	}))
-	mux.HandleFunc("GET "+prefix+"/catalog/search", handler("search", 10*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) (any, error) {
+	mux.HandleFunc("GET "+prefix+"/catalog/search", handler("search", 10*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosources.PublicInstallation) (any, error) {
 		opts, filters, ok := catalogSearchInput(w, r)
 		if !ok {
 			return nil, nil
 		}
-		return s.options.AIOSource.PublicCatalogSearch(r.Context(), visitor, opts, filters)
+		return s.options.AIOSources.Catalog.PublicCatalogSearch(r.Context(), visitor, opts, filters)
 	}))
-	mux.HandleFunc("GET "+prefix+"/catalog/trending", handler("trending", 30*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) (any, error) {
+	mux.HandleFunc("GET "+prefix+"/catalog/trending", handler("trending", 30*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosources.PublicInstallation) (any, error) {
 		opts, ok := catalogTrendingInput(w, r)
 		if !ok {
 			return nil, nil
 		}
-		return s.options.AIOSource.PublicCatalogTrending(r.Context(), visitor, opts)
+		return s.options.AIOSources.Catalog.PublicCatalogTrending(r.Context(), visitor, opts)
 	}))
-	mux.HandleFunc("GET "+prefix+"/catalog/{id}", handler("browse", 10*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) (any, error) {
+	mux.HandleFunc("GET "+prefix+"/catalog/{id}", handler("browse", 10*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosources.PublicInstallation) (any, error) {
 		id, ok := catalogID(w, r)
 		if !ok {
 			return nil, nil
@@ -168,9 +168,9 @@ func (s *server) registerVisitorCatalogRoutes(mux *http.ServeMux, prefix string,
 		if len(r.URL.Query().Get("q")) > 500 {
 			return nil, model.ErrInvalid
 		}
-		return s.options.AIOSource.PublicCatalogTitle(r.Context(), visitor, id, catalogLanguage(r), release.Normalize(r.URL.Query().Get("q")))
+		return s.options.AIOSources.Catalog.PublicCatalogTitle(r.Context(), visitor, id, catalogLanguage(r), release.Normalize(r.URL.Query().Get("q")))
 	}))
-	mux.HandleFunc("GET "+prefix+"/catalog/{id}/releases", handler("browse", 20*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) (any, error) {
+	mux.HandleFunc("GET "+prefix+"/catalog/{id}/releases", handler("browse", 20*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosources.PublicInstallation) (any, error) {
 		id, ok := catalogID(w, r)
 		if !ok {
 			return nil, nil
@@ -179,13 +179,13 @@ func (s *server) registerVisitorCatalogRoutes(mux *http.ServeMux, prefix string,
 		if !ok {
 			return nil, nil
 		}
-		result, err := s.options.AIOSource.PublicCatalogReleases(r.Context(), visitor, id, selection, opts, filters)
+		result, err := s.options.AIOSources.Catalog.PublicCatalogReleases(r.Context(), visitor, id, selection, opts, filters)
 		if err == nil {
 			s.annotateReleaseArchiveSupport(r.Context(), visitorNetworkActor(visitor), result.Items)
 		}
 		return result, err
 	}))
-	mux.HandleFunc("POST "+prefix+"/catalog/{id}/availability", handler("browse", 35*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) (any, error) {
+	mux.HandleFunc("POST "+prefix+"/catalog/{id}/availability", handler("browse", 35*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosources.PublicInstallation) (any, error) {
 		id, ok := catalogID(w, r)
 		if !ok {
 			return nil, nil
@@ -210,7 +210,7 @@ func (s *server) registerVisitorCatalogRoutes(mux *http.ServeMux, prefix string,
 		s.streamCatalogAvailability(w, r, id, visitor)
 		return nil, nil
 	}))
-	mux.HandleFunc("POST "+prefix+"/catalog/{id}/download", handler("browse", 65*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) (any, error) {
+	mux.HandleFunc("POST "+prefix+"/catalog/{id}/download", handler("browse", 65*time.Second, func(w http.ResponseWriter, r *http.Request, visitor *aiosources.PublicInstallation) (any, error) {
 		id, ok := catalogID(w, r)
 		if !ok {
 			return nil, nil
@@ -256,7 +256,7 @@ func (s *server) registerVisitorCatalogRoutes(mux *http.ServeMux, prefix string,
 		if input.AllFiles {
 			targetService := input.Service
 			if targetService == "" && input.PreparationID != "" {
-				if resolved, ok := s.options.AIOSource.PublicCatalogPreparationService(visitor, input.PreparationID); ok {
+				if resolved, ok := s.options.AIOSources.Catalog.PublicCatalogPreparationService(visitor, input.PreparationID); ok {
 					targetService = resolved
 				}
 			}
@@ -265,7 +265,7 @@ func (s *server) registerVisitorCatalogRoutes(mux *http.ServeMux, prefix string,
 				return nil, nil
 			}
 		}
-		result, err := s.options.AIOSource.PublicCatalogDownload(r.Context(), visitor, id, input)
+		result, err := s.options.AIOSources.Catalog.PublicCatalogDownload(r.Context(), visitor, id, input)
 		if err != nil && !errors.Is(err, debrid.ErrPending) {
 			clear(result.ArchiveEntries)
 			result.ArchiveEntries = nil

@@ -29,7 +29,7 @@ func TestPauseRouteRequiresAuthenticationAndPreservesCancellation(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := fixture.db.CreateRun(fixture.ctx, model.Run{ProviderID: "pause-api", Config: model.Provider{ID: "pause-api"}, Mode: model.ModeFull})
+	run, err := fixture.db.Runs.CreateRun(fixture.ctx, model.Run{ProviderID: "pause-api", Config: model.Provider{ID: "pause-api"}, Mode: model.ModeFull})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestPauseRouteRequiresAuthenticationAndPreservesCancellation(t *testing.T) 
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("pause accepted without CSRF: %d", response.Code)
 	}
-	untouched, err := fixture.db.GetRun(fixture.ctx, run.ID)
+	untouched, err := fixture.db.Runs.GetRun(fixture.ctx, run.ID)
 	if err != nil || untouched.Status != model.StatusQueued || untouched.PauseRequested {
 		t.Fatalf("untrusted request changed work: %+v %v", untouched, err)
 	}
@@ -80,7 +80,7 @@ func TestRunResponsesKeepContinuationPrivateAndResumable(t *testing.T) {
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &document) != nil {
 		t.Fatalf("create source: status %d", response.Code)
 	}
-	run, err := fixture.db.CreateRun(fixture.ctx, model.Run{ProviderID: document.Provider.ID, Config: document.Provider, Mode: model.ModePreview})
+	run, err := fixture.db.Runs.CreateRun(fixture.ctx, model.Run{ProviderID: document.Provider.ID, Config: document.Provider, Mode: model.ModePreview})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestRunResponsesKeepContinuationPrivateAndResumable(t *testing.T) {
 		if strings.Contains(response.Body.String(), private) {
 			t.Fatalf("%s exposed private continuation", action.path)
 		}
-		retained, err := fixture.db.GetRun(fixture.ctx, run.ID)
+		retained, err := fixture.db.Runs.GetRun(fixture.ctx, run.ID)
 		if err != nil || !bytes.Equal(retained.Cursor, saved.Cursor) || !reflect.DeepEqual(retained.Config, saved.Config) {
 			t.Fatalf("%s changed the durable continuation or source snapshot: %v", action.path, err)
 		}
@@ -151,7 +151,7 @@ func TestProviderDeletionRejectsActiveRunsAndPurgesPausedSnapshots(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := fixture.db.CreateRun(fixture.ctx, model.Run{ProviderID: document.Provider.ID, Config: document.Provider, Mode: model.ModePreview})
+	run, err := fixture.db.Runs.CreateRun(fixture.ctx, model.Run{ProviderID: document.Provider.ID, Config: document.Provider, Mode: model.ModePreview})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestProviderDeletionRejectsActiveRunsAndPurgesPausedSnapshots(t *testing.T)
 	if response := fixture.request(http.MethodGet, "/api/providers/fixture", "", true, ""); response.Code != http.StatusNotFound {
 		t.Fatalf("deleted definition remained accessible: status %d", response.Code)
 	}
-	if _, err := fixture.db.GetRun(fixture.ctx, run.ID); !errors.Is(err, model.ErrNotFound) {
+	if _, err := fixture.db.Runs.GetRun(fixture.ctx, run.ID); !errors.Is(err, model.ErrNotFound) {
 		t.Fatalf("source deletion retained its paused snapshot: %v", err)
 	}
 	if resumed := fixture.request(http.MethodPost, "/api/runs/"+run.ID+"/resume", "", true, ""); resumed.Code != http.StatusNotFound {
@@ -285,7 +285,7 @@ func TestStartMetadataRunWithFiltersAPI(t *testing.T) {
 func TestDiscardRunPreparationEndpointRequiresAuthAndReleasesStaging(t *testing.T) {
 	fixture := sharingAPI(t, "https://owner.example.test")
 	provider := model.Provider{ID: "discard-api", Name: "Discard API", Adapter: "http_json"}
-	run, err := fixture.db.EnqueueRun(fixture.ctx, model.Run{ProviderID: provider.ID, ProviderName: provider.Name, Mode: model.ModeFull, Config: provider})
+	run, err := fixture.db.Runs.EnqueueRun(fixture.ctx, model.Run{ProviderID: provider.ID, ProviderName: provider.Name, Mode: model.ModeFull, Config: provider})
 	if err != nil {
 		t.Fatal(err)
 	}

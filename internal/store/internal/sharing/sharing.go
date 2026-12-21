@@ -49,10 +49,10 @@ func catalogField(name string) bool {
 
 func ValidateShare(input model.ShareInput) error {
 	format := shareFormat(input.Format)
-	if input.CatalogEntities.Availability && !slices.Contains(input.Fields, "info_hash") {
+	if format != "catalog" && !input.CatalogEntities.Empty() {
 		return model.ErrInvalid
 	}
-	if format != "catalog" && !input.CatalogEntities.Empty() {
+	if format == "catalog" && !input.CatalogEntities.Valid() {
 		return model.ErrInvalid
 	}
 	if format != "catalog" && format != "torznab" && format != "stremio" {
@@ -90,7 +90,11 @@ func ValidateShare(input model.ShareInput) error {
 		(input.ExpiresAt != nil && (input.ExpiresAt.Year() < 1 || input.ExpiresAt.Year() > 9999)) {
 		return model.ErrInvalid
 	}
-	if len(input.Name) < 1 || len(input.Name) > 120 || strings.TrimSpace(input.Name) != input.Name || !utf8.ValidString(input.Name) || len(input.Fields) < 1 || len(input.Fields) > 8 || len(input.SourceIDs) > 1000 {
+	minFields := 1
+	if format == "catalog" && !input.CatalogEntities.IncludesTorrents() {
+		minFields = 0
+	}
+	if len(input.Name) < 1 || len(input.Name) > 120 || strings.TrimSpace(input.Name) != input.Name || !utf8.ValidString(input.Name) || len(input.Fields) < minFields || len(input.Fields) > 8 || len(input.SourceIDs) > 1000 {
 		return model.ErrInvalid
 	}
 	for _, r := range input.Name {
@@ -193,6 +197,10 @@ func (s *Grants) CreateShare(ctx context.Context, input model.ShareInput) (model
 	if err := ValidateShare(input); err != nil {
 		return result, err
 	}
+	input.CatalogEntities = input.CatalogEntities.Normalize()
+	if shareFormat(input.Format) == "catalog" && !input.CatalogEntities.IncludesTorrents() {
+		input.Fields = []string{}
+	}
 	if input.Revision != 0 {
 		return result, model.ErrInvalid
 	}
@@ -282,6 +290,10 @@ func (s *Grants) UpdateShare(ctx context.Context, id string, input model.ShareIn
 	}
 	if err := ValidateShare(input); err != nil {
 		return model.Share{}, err
+	}
+	input.CatalogEntities = input.CatalogEntities.Normalize()
+	if shareFormat(input.Format) == "catalog" && !input.CatalogEntities.IncludesTorrents() {
+		input.Fields = []string{}
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {

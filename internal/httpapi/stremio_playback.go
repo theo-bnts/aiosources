@@ -21,7 +21,7 @@ func (s *server) deliverStremioPlayback(w http.ResponseWriter, r *http.Request, 
 	setup := r.Context()
 	target := "stremio:" + r.PathValue("service")
 	actor := outbound.ActorFrom(setup)
-	settings, err := s.options.Store.NetworkSettingsCached(setup)
+	settings, err := s.options.Store.Connections.NetworkSettingsCached(setup)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -42,7 +42,7 @@ func (s *server) deliverStremioPlayback(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusTooManyRequests, "Server download capacity reached. Try again shortly.")
 		return
 	}
-	hours, err := s.options.Store.RuntimeValue(setup, "downloads", "duration_hours")
+	hours, err := s.options.Store.Runtime.RuntimeValue(setup, "downloads", "duration_hours")
 	if err != nil {
 		respondError(w, err)
 		return

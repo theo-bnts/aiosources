@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"path"
@@ -302,6 +303,11 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 		var pipeErr error
 		sumHex := ""
 		defer func() {
+			if value := recover(); value != nil {
+				slog.Error("VirusTotal worker panic", "worker", "pipe", "panic_type", fmt.Sprintf("%T", value))
+				pipeErr = errors.New("VirusTotal upload failed unexpectedly")
+				branch.kill(pipeErr)
+			}
 			shaCh <- sumHex
 			close(shaCh)
 			if pipeErr != nil {
@@ -367,6 +373,15 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 		defer m.wg.Done()
 		defer uploadCancel()
 		defer releaseSlot()
+		defer func() {
+			if value := recover(); value != nil {
+				slog.Error("VirusTotal worker panic", "worker", "upload", "panic_type", fmt.Sprintf("%T", value))
+				err := errors.New("VirusTotal upload failed unexpectedly")
+				branch.kill(err)
+				_ = pipeReader.CloseWithError(err)
+				m.finishScan(scanID, "failed", "upload_failed", "VirusTotal scan failed unexpectedly.", nil)
+			}
+		}()
 
 		req, err := http.NewRequestWithContext(uploadCtx, http.MethodPost, uploadURL, pipeReader)
 		if err != nil {
@@ -399,6 +414,12 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 || readErr != nil {
+			if resp.StatusCode >= 200 && resp.StatusCode < 300 && readErr != nil {
+				branch.kill(readErr)
+				_ = pipeReader.CloseWithError(readErr)
+				m.finishScan(scanID, "failed", "invalid_response", "Could not read the VirusTotal response.", nil)
+				return
+			}
 			branch.kill(fmt.Errorf("HTTP %d", resp.StatusCode))
 			_ = pipeReader.CloseWithError(fmt.Errorf("HTTP %d", resp.StatusCode))
 			code, msg := m.classifyHTTPError(uploadCtx, resp.StatusCode, resp.Header.Get("Retry-After"), body)

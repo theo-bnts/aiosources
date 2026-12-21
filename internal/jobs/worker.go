@@ -185,7 +185,7 @@ func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunS
 	if err != nil {
 		return stopReason(ctx, err)
 	}
-	retryAt, err := m.db.RunRetryAt(ctx, attempt.run.ID)
+	retryAt, err := m.db.Runs.RunRetryAt(ctx, attempt.run.ID)
 	if err != nil {
 		return stopReason(ctx, errPersistence)
 	}
@@ -328,7 +328,7 @@ func (m *Manager) checkControl(ctx context.Context, id string, pauseBoundary boo
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	run, err := m.db.GetRun(ctx, id)
+	run, err := m.db.Runs.GetRun(ctx, id)
 	if err != nil {
 		return errPersistence
 	}
@@ -451,7 +451,7 @@ func (m *Manager) archiveFailure(ctx context.Context, run model.Run, page model.
 }
 
 func (m *Manager) event(ctx context.Context, id, kind, message string, data map[string]any) error {
-	if _, err := m.db.AddEvent(ctx, id, kind, message, data); err != nil {
+	if _, err := m.db.Runs.AddEvent(ctx, id, kind, message, data); err != nil {
 		return errPersistence
 	}
 	m.Notify("run", id)

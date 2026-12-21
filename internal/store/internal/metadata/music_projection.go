@@ -189,7 +189,7 @@ func readProjectedMusicChunk(ctx context.Context, q sqlQueryer, includeCovers bo
 }
 
 // ProjectMusicCatalog materializes the validated snapshot into searchable works.
-func (s *Importer) ProjectMusicCatalog(ctx context.Context, generation int64, sel music.ImportSelection, onChunk func(int64)) (worksCount, filteredCount, coversCount int64, err error) {
+func (s *Music) ProjectMusicCatalog(ctx context.Context, generation int64, sel music.ImportSelection, onChunk func(int64)) (worksCount, filteredCount, coversCount int64, err error) {
 	if err = s.pruneMusicDumpRows(ctx, generation, sel.IncludeCovers); err != nil {
 		return 0, 0, 0, err
 	}

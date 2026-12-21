@@ -97,7 +97,7 @@ func TestMusicSearchAndTorznabRespectPublicVisibilityAndIdentifiers(t *testing.T
 	if r := f.request("POST", "/api/shares", `{"name":"Catalog recipient","scope":"all","enabled":true,"fields":["title","info_hash"],"catalog_entities":{"metadata":true}}`, true, ""); r.Code != 201 {
 		t.Fatal("catalog sharing could not coexist with music", r.Code)
 	}
-	if err := addon.Match(f.ctx); err != nil {
+	if err := addon.Identification.Match(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	r := f.request("GET", "/api/catalog/search?q=Neon%20Horizon&type=music", "", true, "")
@@ -126,7 +126,7 @@ func TestMusicSearchAndTorznabRespectPublicVisibilityAndIdentifiers(t *testing.T
 	if err := f.db.SetPublicAccess(f.ctx, access); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := addon.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{MediaTypes: []string{"movie", "tv", "game", "music", "book", "ebook", "audiobook", "other"}}, nil); err != nil {
+	if _, err := addon.Access.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{MediaTypes: []string{"movie", "tv", "game", "music", "book", "ebook", "audiobook", "other"}}, nil); err != nil {
 		t.Fatalf("an explicit selection of all supported media types was rejected: %v", err)
 	}
 }

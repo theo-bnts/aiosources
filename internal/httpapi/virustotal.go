@@ -13,6 +13,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
+	"github.com/theo-bnts/aiosources/internal/virustotal"
 )
 
 const publicScanReadPurpose = "public-virustotal-scan-v1"
@@ -41,7 +42,7 @@ func (s *server) registerVirusTotalRoutes(mux *http.ServeMux) {
 }
 
 func (s *server) getVirusTotalSettings(w http.ResponseWriter, r *http.Request) {
-	settings, err := s.options.Store.VirusTotalSettings(r.Context())
+	settings, err := s.options.Store.Connections.VirusTotalSettings(r.Context())
 	if err != nil {
 		respondError(w, err)
 		return
@@ -76,11 +77,7 @@ func (s *server) updateVirusTotalSettings(w http.ResponseWriter, r *http.Request
 	if input.Categories == nil {
 		input.Categories = []string{}
 	}
-	if err := input.Validate(); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := s.options.Store.UpdateVirusTotalSettings(r.Context(), input); err != nil {
+	if err := s.options.Store.Connections.UpdateVirusTotalSettings(r.Context(), input); err != nil {
 		respondError(w, err)
 		return
 	}
@@ -104,7 +101,7 @@ func (s *server) testVirusTotalKey(w http.ResponseWriter, r *http.Request) {
 	}
 	secretRef := strings.TrimSpace(input.APIKeySecret)
 	if secretRef == "" {
-		settings, err := s.options.Store.VirusTotalSettings(r.Context())
+		settings, err := s.options.Store.Connections.VirusTotalSettings(r.Context())
 		if err != nil {
 			respondError(w, err)
 			return
@@ -113,6 +110,20 @@ func (s *server) testVirusTotalKey(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := s.virustotal.TestAPIKey(r.Context(), secretRef)
 	if err != nil {
+		var rlErr *virustotal.RateLimitError
+		if errors.As(err, &rlErr) {
+			if rlErr.RetryAfter > 0 {
+				w.Header().Set("Retry-After", strconv.Itoa(rlErr.RetryAfter))
+			}
+			writeError(w, http.StatusTooManyRequests, rlErr.Message)
+			return
+		}
+		var validationErr *model.ValidationError
+		var dbErr *store.DatabaseError
+		if errors.As(err, &validationErr) || errors.As(err, &dbErr) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			respondError(w, err)
+			return
+		}
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
@@ -120,7 +131,7 @@ func (s *server) testVirusTotalKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) clearVirusTotalCache(w http.ResponseWriter, r *http.Request) {
-	removed, err := s.options.Store.ClearVirusTotalCache(r.Context())
+	removed, err := s.options.Store.Connections.ClearVirusTotalCache(r.Context())
 	if err != nil {
 		respondError(w, err)
 		return
@@ -132,7 +143,7 @@ func (s *server) downloadDeliveryMode(ctx context.Context, actor model.NetworkAc
 	if s.options.Store == nil || service == "" {
 		return "relay"
 	}
-	settings, err := s.options.Store.NetworkSettingsCached(ctx)
+	settings, err := s.options.Store.Connections.NetworkSettingsCached(ctx)
 	if err != nil {
 		return "relay"
 	}

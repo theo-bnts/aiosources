@@ -16,7 +16,7 @@ func BenchmarkCollectionPersistence(b *testing.B) {
 		b.Run(string(mode), func(b *testing.B) {
 			ctx, db := sharingDatabase(b)
 			p := model.Provider{ID: "synthetic", Name: "Synthetic source", Adapter: "http_json"}
-			created, err := db.CreateRun(ctx, model.Run{ProviderID: p.ID, Config: p, Mode: mode})
+			created, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: p.ID, Config: p, Mode: mode})
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -84,11 +84,11 @@ func BenchmarkCatalogReadPaths(b *testing.B) {
 				case "information-statistics":
 					_, err = db.AIOInformationStatus(ctx)
 				case "metadata-controls":
-					_, err = db.AIOControlStatus(ctx)
+					_, err = db.Metadata.Automation.AIOControlStatus(ctx)
 				case "file-statistics":
 					// Measure the first visit, even after the source statistics benchmark.
 					db.invalidateDecisionCounts()
-					_, _, err = db.FileCounts(ctx)
+					_, _, err = db.Statistics.FileCounts(ctx)
 				case "identification-summary":
 					_, err = db.IdentificationSummary(ctx)
 				case "identification-coverage":
@@ -105,17 +105,17 @@ func BenchmarkCatalogReadPaths(b *testing.B) {
 					}
 					_, err = db.ListAIOMatchDiagnostics(ctx, model.ListOptions{Status: status, Limit: 50})
 				case "search":
-					_, err = db.ListTorrents(ctx, model.ListOptions{Query: "Documentary.1234", Limit: 50})
+					_, err = db.Catalog.ListTorrents(ctx, model.ListOptions{Query: "Documentary.1234", Limit: 50})
 				case "direct-search":
-					_, err = db.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Documentary.1234", Limit: 50}, nil, CatalogTorrentPolicy{CacheAfter: time.Now().Add(-time.Hour), Services: []string{}})
+					_, err = db.Catalog.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Documentary.1234", Limit: 50}, nil, CatalogTorrentPolicy{CacheAfter: time.Now().Add(-time.Hour), Services: []string{}})
 				case "title-search":
-					_, err = db.CatalogTitles(ctx, model.ListOptions{Query: "Synthetic Documentary", Limit: 50}, "synthetic documentary", model.CatalogSearchFilters{})
+					_, err = db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "Synthetic Documentary", Limit: 50}, "synthetic documentary", model.CatalogSearchFilters{})
 				case "review-search":
 					_, err = db.AIOReviewCandidates(ctx, "Synthetic Documentary", "synthetic documentary", "")
 				case "stremio":
-					_, err = db.AIOStreams(ctx, "imdb", "tt10000001", "movie")
+					_, err = db.Catalog.AIOStreams(ctx, "imdb", "tt10000001", "movie")
 				case "shared-cache":
-					_, err = db.SharedAvailability(ctx, "torbox", []string{"c4ca4238a0b923820dcc509a6f75849b12345678"}, time.Now().Add(-time.Hour))
+					_, err = db.Availability.SharedAvailability(ctx, "torbox", []string{"c4ca4238a0b923820dcc509a6f75849b12345678"}, time.Now().Add(-time.Hour))
 				case "storage":
 					_, err = db.MeasureHealth(ctx, model.HealthDisk{})
 				}
@@ -140,7 +140,7 @@ func BenchmarkAdministrationPaths(b *testing.B) {
 		b.Fatal(err)
 	}
 	quota := 3600
-	grant, err := db.CreateShare(ctx, model.ShareInput{Name: "Synthetic share", Enabled: true, Scope: "all", Fields: CatalogFields(), RequestsPerMinute: &quota})
+	grant, err := db.Sharing.CreateShare(ctx, model.ShareInput{Name: "Synthetic share", Enabled: true, Scope: "all", Fields: CatalogFields(), RequestsPerMinute: &quota})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -165,13 +165,13 @@ func BenchmarkAdministrationPaths(b *testing.B) {
 			for b.Loop() {
 				switch name {
 				case "logs":
-					_, err = db.Logs(ctx, model.LogOptions{ListOptions: model.ListOptions{Limit: 50}})
+					_, err = db.Activity.Logs(ctx, model.LogOptions{ListOptions: model.ListOptions{Limit: 50}})
 				case "history":
-					_, err = db.Events(ctx, "synthetic-history", model.ListOptions{Limit: 50})
+					_, err = db.Runs.Events(ctx, "synthetic-history", model.ListOptions{Limit: 50})
 				case "catalog-export":
 					_, err = download.Page(ctx, CatalogPageRequest{Limit: 100})
 				case "history-cleanup-idle":
-					_, err = db.PruneHistory(ctx)
+					_, err = db.Retention.PruneHistory(ctx)
 				case "startup-migrations":
 					err = db.Migrate(ctx)
 				}
@@ -215,7 +215,7 @@ func BenchmarkStorageChoices(b *testing.B) {
 				b.Fatal(err)
 			}
 			p := model.Provider{ID: "synthetic-storage", Adapter: "http_json"}
-			created, err := db.CreateRun(ctx, model.Run{ProviderID: p.ID, Config: p, Mode: model.ModeIncremental})
+			created, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: p.ID, Config: p, Mode: model.ModeIncremental})
 			if err != nil {
 				b.Fatal(err)
 			}

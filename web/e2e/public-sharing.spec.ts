@@ -21,8 +21,8 @@ test('public shared catalogs follow administrator permissions without saving vis
   await access.getByRole('switch', { name: 'Allow Stremio connections', exact: true }).uncheck()
   await savePublicAccessEditor(access)
 
-  await openDisclosure(page, 'Shared catalog data')
-  const policy = page.getByRole('form', { name: 'Shared catalog data', exact: true })
+  await openDisclosure(page, 'Public shared catalog data')
+  const policy = page.getByRole('form', { name: 'Public shared catalog data', exact: true })
   for (const name of [
     'Film and series information',
     'Debrid cache observations',
@@ -123,8 +123,8 @@ test('public catalog permissions preserve drafts while reviewing a concurrent ad
   page,
 }) => {
   await page.goto('/public-access')
-  await openDisclosure(page, 'Shared catalog data')
-  const policy = page.getByRole('form', { name: 'Shared catalog data', exact: true })
+  await openDisclosure(page, 'Public shared catalog data')
+  const policy = page.getByRole('form', { name: 'Public shared catalog data', exact: true })
   await policy.getByRole('switch', { name: 'Audio and subtitle languages', exact: true }).uncheck()
   const latest = await (await page.request.get('/api/public-catalog')).json()
   const session = await (await page.request.get('/api/session')).json()
@@ -181,8 +181,8 @@ test('public sharing data choices clear stale output and follow live ceilings', 
     await expect(visitor.getByLabel('Catalog URL', { exact: true })).toHaveCount(0)
     await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
     await expect(visitor.getByLabel('Catalog URL', { exact: true })).toBeVisible()
-    await openDisclosure(page, 'Shared catalog data')
-    const policy = page.getByRole('form', { name: 'Shared catalog data', exact: true })
+    await openDisclosure(page, 'Public shared catalog data')
+    const policy = page.getByRole('form', { name: 'Public shared catalog data', exact: true })
     await policy
       .getByRole('switch', { name: 'Audio and subtitle languages', exact: true })
       .uncheck()
@@ -195,6 +195,68 @@ test('public sharing data choices clear stale output and follow live ceilings', 
     await expect(
       visitor.getByRole('button', { name: 'Create connection link', exact: true }),
     ).toBeEnabled()
+  } finally {
+    await context.close()
+  }
+})
+
+test('public catalog policy can be cache-only independently of trusted shared catalog data', async ({
+  page,
+  server,
+  browser,
+}) => {
+  await page.goto('/public-access')
+  const access = await openPublicAccessEditor(page)
+  await access.locator('summary').getByText('Permissions', { exact: true }).click()
+  await access.getByLabel('Enable public access', { exact: true }).check()
+  await access.getByLabel('Allow shared catalogs', { exact: true }).check()
+  await savePublicAccessEditor(access)
+
+  await openDisclosure(page, 'Public shared catalog data')
+  const pubPolicy = page.getByRole('form', { name: 'Public shared catalog data', exact: true })
+  await pubPolicy.getByRole('switch', { name: 'Torrent records', exact: true }).uncheck()
+  await pubPolicy
+    .getByRole('switch', { name: 'Film and series information', exact: true })
+    .uncheck()
+  await pubPolicy.getByRole('switch', { name: 'Debrid cache observations', exact: true }).check()
+  await pubPolicy.getByRole('button', { name: 'Debrid services', exact: true }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'TorBox', exact: true }).check()
+  await page.keyboard.press('Escape')
+  await saveSettings(pubPolicy, '/api/public-catalog')
+
+  await openDisclosure(page, 'Trusted shared catalog data')
+  const trustedPolicy = page.getByRole('form', { name: 'Trusted shared catalog data', exact: true })
+  await expect(
+    trustedPolicy.getByRole('switch', { name: 'Torrent records', exact: true }),
+  ).toBeChecked()
+
+  const context = await browser.newContext({ baseURL: server.origin })
+  const visitor = await context.newPage()
+  try {
+    await visitor.goto('/public/sharing')
+    await expect(visitor.locator('dl[aria-label="Connection summary"]')).toContainText(
+      'Debrid cache',
+    )
+    await openDisclosure(visitor, 'Shared data')
+    await expect(visitor.getByRole('heading', { name: 'Torrents', exact: true })).toHaveCount(0)
+    await expect(visitor.getByRole('heading', { name: 'Metadata', exact: true })).toHaveCount(0)
+    await expect(
+      visitor.getByRole('switch', { name: 'Debrid cache observations', exact: true }),
+    ).toBeChecked()
+    await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
+    const endpoint = await visitor.getByLabel('Catalog URL', { exact: true }).inputValue()
+    const password = await visitor.getByLabel('Sharing password', { exact: true }).inputValue()
+    const res = await context.request.get(endpoint, {
+      headers: {
+        Authorization: `Bearer ${password}`,
+        'X-AIOSources-Catalog-Entities': 'no_torrents,availability',
+        'X-AIOSources-Catalog-Availability-Services': 'torbox',
+      },
+    })
+    expect(res.status()).toBe(200)
+    const payload = await res.json()
+    expect(payload.version).toBe(4)
+    expect(payload.items).toEqual([])
   } finally {
     await context.close()
   }

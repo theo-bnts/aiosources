@@ -5,6 +5,9 @@ import { api, isRevisionConflict, LIVE_REFRESH_INTERVAL, queryClient } from '@/l
 import {
   catalogEntitiesKey,
   catalogEntityKeys,
+  catalogIncludesTorrents,
+  hasAnyCatalogEntity,
+  normalizeCatalogEntities,
   type CatalogEntities,
 } from '@/features/connections/lib/catalog-types'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
@@ -28,6 +31,27 @@ type CatalogSettings = {
   fields: string[]
   sources: { id: string; name: string }[]
 }
+type PolicyAudience = 'public' | 'trusted'
+
+const policyMeta = {
+  public: {
+    title: 'Public shared catalog data',
+    help: 'Applies to anonymous public catalog connections. Visitors can narrow these permissions. Credentials and announce URLs are never exported.',
+    endpoint: '/public-catalog',
+    idPrefix: 'public-catalog-allowed',
+    queryKey: QUERY_KEYS.publicCatalogPolicy,
+    configKey: QUERY_KEYS.publicConfig,
+  },
+  trusted: {
+    title: 'Trusted shared catalog data',
+    help: 'Applies to trusted-user catalog connections. Accounts can narrow these permissions. Credentials and announce URLs are never exported.',
+    endpoint: '/trusted-catalog',
+    idPrefix: 'trusted-catalog-allowed',
+    queryKey: QUERY_KEYS.trustedCatalogPolicy,
+    configKey: QUERY_KEYS.trustedConfig,
+  },
+} as const
+
 const selectionKey = (values?: string[]) => [...(values ?? [])].sort().join('\n')
 function changed(value: Policy, base: Policy) {
   return (
@@ -38,57 +62,103 @@ function changed(value: Policy, base: Policy) {
 }
 
 export function PublicCatalogSettings() {
+  return <CatalogPolicySettings audience="public" />
+}
+
+export function TrustedCatalogSettings() {
+  return <CatalogPolicySettings audience="trusted" />
+}
+
+function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
+  const meta = policyMeta[audience]
   const query = useQuery({
-    queryKey: QUERY_KEYS.publicCatalogPolicy,
-    queryFn: ({ signal }) => api<CatalogSettings>('/public-catalog', { signal }),
+    queryKey: meta.queryKey,
+    queryFn: ({ signal }) => api<CatalogSettings>(meta.endpoint, { signal }),
     refetchInterval: LIVE_REFRESH_INTERVAL,
   })
   const [draft, setDraft] = useState<{ base: Policy; value: Policy }>()
   const current = draft?.value ?? query.data?.policy
+  const torrentsEnabled = current ? catalogIncludesTorrents(current.catalog_entities) : true
+  const valid = Boolean(
+    current &&
+    hasAnyCatalogEntity(current.catalog_entities) &&
+    (!torrentsEnabled || current.fields.length > 0),
+  )
   const dirty = Boolean(draft && query.data && changed(draft.value, query.data.policy))
   const save = useMutation({
-    mutationFn: (value: Policy) =>
-      api('/public-catalog', { method: 'PUT', body: JSON.stringify(value) }),
-    onMutate: () => queryClient.cancelQueries({ queryKey: QUERY_KEYS.publicCatalogPolicy }),
+    mutationFn: (value: Policy) => {
+      const normalized = normalizeCatalogEntities(value.catalog_entities)
+      return api(meta.endpoint, {
+        method: 'PUT',
+        body: JSON.stringify({
+          ...value,
+          fields: catalogIncludesTorrents(normalized) ? value.fields : [],
+          catalog_entities: normalized,
+        }),
+      })
+    },
+    onMutate: () => queryClient.cancelQueries({ queryKey: meta.queryKey }),
     onSuccess: async (_result, submitted) => {
-      await queryClient.cancelQueries({ queryKey: QUERY_KEYS.publicCatalogPolicy })
-      queryClient.setQueryData<CatalogSettings>(QUERY_KEYS.publicCatalogPolicy, (current) =>
+      const normalized = normalizeCatalogEntities(submitted.catalog_entities)
+      const savedPolicy: Policy = {
+        ...submitted,
+        revision: submitted.revision + 1,
+        fields: catalogIncludesTorrents(normalized) ? submitted.fields : [],
+        catalog_entities: normalized,
+      }
+      await queryClient.cancelQueries({ queryKey: meta.queryKey })
+      queryClient.setQueryData<CatalogSettings>(meta.queryKey, (current) =>
         current && current.policy.revision > submitted.revision
           ? current
           : current
-            ? { ...current, policy: { ...submitted, revision: submitted.revision + 1 } }
+            ? { ...current, policy: savedPolicy }
             : current,
       )
       setDraft(undefined)
-      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.publicCatalogPolicy })
-      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.publicConfig })
+      await queryClient.invalidateQueries({ queryKey: meta.queryKey })
+      await queryClient.invalidateQueries({ queryKey: meta.configKey })
     },
     onError: () => {
-      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.publicCatalogPolicy })
+      void queryClient.invalidateQueries({ queryKey: meta.queryKey })
     },
   })
   const review = useMutation({
-    mutationFn: () => api<CatalogSettings>('/public-catalog'),
+    mutationFn: () => api<CatalogSettings>(meta.endpoint),
     onSuccess: async (latest) => {
-      await queryClient.cancelQueries({ queryKey: QUERY_KEYS.publicCatalogPolicy })
-      queryClient.setQueryData(QUERY_KEYS.publicCatalogPolicy, latest)
+      await queryClient.cancelQueries({ queryKey: meta.queryKey })
+      queryClient.setQueryData(meta.queryKey, latest)
       setDraft((draft) => {
         if (!draft) return undefined
-        const fields =
-          selectionKey(draft.value.fields) !== selectionKey(draft.base.fields)
+        const torrents =
+          catalogIncludesTorrents(draft.value.catalog_entities) !==
+          catalogIncludesTorrents(draft.base.catalog_entities)
+            ? catalogIncludesTorrents(draft.value.catalog_entities)
+            : catalogIncludesTorrents(latest.policy.catalog_entities)
+        const availability_services =
+          selectionKey(draft.value.catalog_entities.availability_services) !==
+          selectionKey(draft.base.catalog_entities.availability_services)
+            ? draft.value.catalog_entities.availability_services
+            : latest.policy.catalog_entities.availability_services
+        const catalog_entities = normalizeCatalogEntities({
+          ...Object.fromEntries(
+            catalogEntityKeys.map((field) => [
+              field,
+              Boolean(draft.value.catalog_entities[field]) !==
+              Boolean(draft.base.catalog_entities[field])
+                ? draft.value.catalog_entities[field]
+                : latest.policy.catalog_entities[field],
+            ]),
+          ),
+          ...(torrents ? {} : { torrents: false }),
+          availability_services,
+        })
+        const fields = !torrents
+          ? []
+          : selectionKey(draft.value.fields) !== selectionKey(draft.base.fields)
             ? draft.value.fields
-            : latest.policy.fields
-        const catalog_entities: CatalogEntities = Object.fromEntries(
-          catalogEntityKeys.map((field) => [
-            field,
-            Boolean(draft.value.catalog_entities[field]) !==
-            Boolean(draft.base.catalog_entities[field])
-              ? draft.value.catalog_entities[field]
-              : latest.policy.catalog_entities[field],
-          ]),
-        )
-        catalog_entities.availability =
-          Boolean(catalog_entities.availability) && fields.includes('info_hash')
+            : latest.policy.fields.length
+              ? latest.policy.fields
+              : latest.fields
         const value: Policy = {
           ...latest.policy,
           sources:
@@ -123,18 +193,15 @@ export function PublicCatalogSettings() {
   const conflict = Boolean(
     draft && isRevisionConflict(draft.value.revision, query.data?.policy.revision, save.error),
   )
-  useUnsavedChanges(dirty, 'Shared catalog data', save.isPending)
+  useUnsavedChanges(dirty, meta.title, save.isPending)
   return (
-    <Disclosure
-      title="Shared catalog data"
-      help="Applies to public and trusted-user catalog connections. Recipients can narrow these permissions. Credentials and announce URLs are never exported."
-    >
+    <Disclosure title={meta.title} help={meta.help}>
       <form
         className="space-y-5"
-        aria-label="Shared catalog data"
+        aria-label={meta.title}
         onSubmit={(event) => {
           event.preventDefault()
-          if (dirty && current && !conflict && !busy) save.mutate(current)
+          if (dirty && current && valid && !conflict && !busy) save.mutate(current)
         }}
       >
         <ErrorNotice error={query.error} retry={() => void query.refetch()} />
@@ -146,32 +213,30 @@ export function PublicCatalogSettings() {
             <>
               <fieldset disabled={busy} className="min-w-0 space-y-5">
                 <SourceFilter
-                  id="public-catalog-allowed-sources"
+                  id={`${meta.idPrefix}-sources`}
                   sources={query.data.sources}
                   value={current.sources ?? []}
                   onChange={(sources) => change({ sources })}
                 />
                 <CatalogDataControls
-                  id="public-catalog-allowed-data"
+                  id={`${meta.idPrefix}-data`}
                   collapsible={false}
                   value={current.catalog_entities}
-                  onChange={(catalog_entities) => change({ catalog_entities })}
-                  allowAvailability={current.fields.includes('info_hash')}
+                  onChange={(catalog_entities) => {
+                    const nextTorrents = catalogIncludesTorrents(catalog_entities)
+                    const nextFields = !nextTorrents
+                      ? []
+                      : current.fields.length
+                        ? current.fields
+                        : query.data!.fields
+                    change({ catalog_entities, fields: nextFields })
+                  }}
                   publishedFields={
                     <CatalogPublishedFields
-                      id="public-catalog-allowed-fields"
-                      value={current.fields}
+                      id={`${meta.idPrefix}-fields`}
+                      value={current.fields.length ? current.fields : query.data.fields}
                       fields={query.data.fields}
-                      onChange={(fields) =>
-                        change({
-                          fields,
-                          catalog_entities: {
-                            ...current.catalog_entities,
-                            availability:
-                              current.catalog_entities.availability && fields.includes('info_hash'),
-                          },
-                        })
-                      }
+                      onChange={(fields) => change({ fields })}
                     />
                   }
                 />
@@ -179,12 +244,12 @@ export function PublicCatalogSettings() {
               <ErrorNotice error={review.error} />
               <RevisionFormFooter
                 conflict={conflict}
-                conflictMessage="Shared catalog data was changed elsewhere. Review the latest settings before saving."
+                conflictMessage={`${meta.title} was changed elsewhere. Review the latest settings before saving.`}
                 reloadLabel="Load latest settings"
                 reloading={review.isPending}
                 onReload={() => review.mutate()}
                 error={save.error}
-                dirty={dirty}
+                dirty={dirty && valid}
                 saving={save.isPending}
                 saved={save.isSuccess}
                 busy={busy}

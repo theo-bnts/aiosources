@@ -14,11 +14,11 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
-func (s *Importer) GameStatus(ctx context.Context) (model.GameStatus, error) {
+func (s *Games) GameStatus(ctx context.Context) (model.GameStatus, error) {
 	return s.gameStatus(ctx, s.pool)
 }
 
-func (s *Importer) gameStatus(ctx context.Context, pool *pgxpool.Pool) (model.GameStatus, error) {
+func (s *Games) gameStatus(ctx context.Context, pool *pgxpool.Pool) (model.GameStatus, error) {
 	var v model.GameStatus
 	err := pool.QueryRow(ctx, `SELECT complete,works,main_games,dlc,expansions,processed,total,phase,
  after_id,generation,started_at,last_sync,changes_through,last_reconciliation,retry_at,error
@@ -32,7 +32,7 @@ func (s *Importer) gameStatus(ctx context.Context, pool *pgxpool.Pool) (model.Ga
 
 // A fixed time boundary and an ID cursor avoid both offset drift and a lossy
 // timestamp-only checkpoint when several hundred games change in one second.
-func (s *Importer) BeginGameUpdate(ctx context.Context, reconcileDays int) (model.GameStatus, error) {
+func (s *Games) BeginGameUpdate(ctx context.Context, reconcileDays int) (model.GameStatus, error) {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.igdb_state SET
  phase=CASE WHEN NOT complete THEN 'initial' WHEN last_reconciliation IS NULL OR last_reconciliation<now()-make_interval(days=>$1) THEN 'reconciliation' ELSE 'changes' END,
  started_at=date_trunc('second',clock_timestamp()-interval '2 minutes'),after_id=0,processed=0,generation=generation+1,error='',retry_at=NULL WHERE singleton AND started_at IS NULL`, reconcileDays)
@@ -44,7 +44,7 @@ func (s *Importer) BeginGameUpdate(ctx context.Context, reconcileDays int) (mode
 
 // Work publication, affected identifications and the provider cursor commit
 // together. Restarting never acknowledges data which did not reach PostgreSQL.
-func (s *Importer) PublishGames(ctx context.Context, state model.GameStatus, works []model.AIOWork, after int64) error {
+func (s *Games) PublishGames(ctx context.Context, state model.GameStatus, works []model.AIOWork, after int64) error {
 	if len(works) == 0 || len(works) > 100 || after <= state.After || state.StartedAt == nil {
 		return model.ErrInvalid
 	}
@@ -183,7 +183,7 @@ func gameSignature(w model.AIOWork) string {
 	return catalogWorkSignature(w, false, w.Game)
 }
 
-func (s *Importer) CompleteGameUpdate(ctx context.Context, state model.GameStatus) error {
+func (s *Games) CompleteGameUpdate(ctx context.Context, state model.GameStatus) error {
 	if state.StartedAt == nil {
 		return model.ErrInvalid
 	}
@@ -232,11 +232,11 @@ func (s *Importer) CompleteGameUpdate(ctx context.Context, state model.GameStatu
 	return postgres.Wrap("finish game information update", tx.Commit(ctx))
 }
 
-func (s *Importer) GameUpdateFailure(ctx context.Context, message string, retry time.Time) error {
+func (s *Games) GameUpdateFailure(ctx context.Context, message string, retry time.Time) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.igdb_state SET error=$1,retry_at=GREATEST(retry_at,$2) WHERE singleton`, message, retry)
 	return postgres.Wrap("retain game information retry", err)
 }
-func (s *Importer) SetGameTotal(ctx context.Context, total int64) error {
+func (s *Games) SetGameTotal(ctx context.Context, total int64) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.igdb_state SET total=$1 WHERE singleton`, total)
 	return err
 }

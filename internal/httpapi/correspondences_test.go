@@ -16,24 +16,24 @@ func TestCorrespondencesHTTPAPI(t *testing.T) {
 	for _, tc := range []struct {
 		method, path string
 	}{
-		{"GET", "/api/aiosource/correspondences"},
-		{"GET", "/api/aiosource/correspondences/1"},
-		{"DELETE", "/api/aiosource/correspondences/1/members/occ"},
-		{"POST", "/api/aiosource/correspondences/1/exclusions/occ/restore"},
-		{"POST", "/api/aiosource/recompute-correspondences"},
+		{"GET", "/api/aiosources/correspondences"},
+		{"GET", "/api/aiosources/correspondences/1"},
+		{"DELETE", "/api/aiosources/correspondences/1/members/occ"},
+		{"POST", "/api/aiosources/correspondences/1/exclusions/occ/restore"},
+		{"POST", "/api/aiosources/recompute-correspondences"},
 	} {
 		if res := f.request(tc.method, tc.path, "", false, ""); res.Code != 401 {
 			t.Fatalf("%s %s without auth: got %d, want 401", tc.method, tc.path, res.Code)
 		}
 	}
 
-	if res := f.request("GET", "/api/aiosource/correspondences?rule=bogus", "", true, ""); res.Code != 400 {
+	if res := f.request("GET", "/api/aiosources/correspondences?rule=bogus", "", true, ""); res.Code != 400 {
 		t.Fatalf("invalid rule filter: got %d, want 400", res.Code)
 	}
-	if res := f.request("GET", "/api/aiosource/correspondences?enriched=maybe", "", true, ""); res.Code != 400 {
+	if res := f.request("GET", "/api/aiosources/correspondences?enriched=maybe", "", true, ""); res.Code != 400 {
 		t.Fatalf("invalid enriched filter: got %d, want 400", res.Code)
 	}
-	if res := f.request("GET", "/api/aiosource/correspondences/not-a-number", "", true, ""); res.Code != 404 {
+	if res := f.request("GET", "/api/aiosources/correspondences/not-a-number", "", true, ""); res.Code != 404 {
 		t.Fatalf("invalid correspondence id: got %d, want 404", res.Code)
 	}
 
@@ -67,7 +67,7 @@ FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.id=$1`, workID); err
 		t.Fatal(err)
 	}
 
-	listRes := f.request("GET", "/api/aiosource/correspondences?enriched=true&rule=work_exact_size", "", true, "")
+	listRes := f.request("GET", "/api/aiosources/correspondences?enriched=true&rule=work_exact_size", "", true, "")
 	if listRes.Code != 200 {
 		t.Fatalf("list correspondences: %d %s", listRes.Code, listRes.Body.String())
 	}
@@ -83,7 +83,7 @@ FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.id=$1`, workID); err
 	}
 	groupID := page.Items[0].ID
 
-	detailRes := f.request("GET", fmt.Sprintf("/api/aiosource/correspondences/%d", groupID), "", true, "")
+	detailRes := f.request("GET", fmt.Sprintf("/api/aiosources/correspondences/%d", groupID), "", true, "")
 	if detailRes.Code != 200 {
 		t.Fatalf("detail correspondence: %d %s", detailRes.Code, detailRes.Body.String())
 	}
@@ -105,7 +105,7 @@ FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.id=$1`, workID); err
 		t.Fatal("missing src-a occurrence id")
 	}
 
-	unlinkRes := f.request("DELETE", fmt.Sprintf("/api/aiosource/correspondences/%d/members/%s", groupID, url.PathEscape(occA)), "", true, "")
+	unlinkRes := f.request("DELETE", fmt.Sprintf("/api/aiosources/correspondences/%d/members/%s", groupID, url.PathEscape(occA)), "", true, "")
 	if unlinkRes.Code != 200 {
 		t.Fatalf("unlink member: %d %s", unlinkRes.Code, unlinkRes.Body.String())
 	}
@@ -116,7 +116,7 @@ FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.id=$1`, workID); err
 		t.Fatalf("expected replacement group_id after unlinking 1 of 3 members, got %s (%v)", unlinkRes.Body.String(), err)
 	}
 
-	afterUnlink := f.request("GET", fmt.Sprintf("/api/aiosource/correspondences/%d", updated.GroupID), "", true, "")
+	afterUnlink := f.request("GET", fmt.Sprintf("/api/aiosources/correspondences/%d", updated.GroupID), "", true, "")
 	if afterUnlink.Code != 200 {
 		t.Fatalf("detail after unlink: %d %s", afterUnlink.Code, afterUnlink.Body.String())
 	}
@@ -128,14 +128,14 @@ FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.id=$1`, workID); err
 		t.Fatalf("expected 2 members and 1 exclusion for src-a, got members=%d exclusions=%d", len(detail2.Members), len(detail2.Exclusions))
 	}
 
-	restoreRes := f.request("POST", fmt.Sprintf("/api/aiosource/correspondences/%d/exclusions/%s/restore", updated.GroupID, url.PathEscape(occA)), "", true, "")
+	restoreRes := f.request("POST", fmt.Sprintf("/api/aiosources/correspondences/%d/exclusions/%s/restore", updated.GroupID, url.PathEscape(occA)), "", true, "")
 	if restoreRes.Code != 200 {
 		t.Fatalf("restore exclusion: %d %s", restoreRes.Code, restoreRes.Body.String())
 	}
 	if err := json.Unmarshal(restoreRes.Body.Bytes(), &updated); err != nil || updated.GroupID <= 0 {
 		t.Fatalf("expected restored group_id, got %s (%v)", restoreRes.Body.String(), err)
 	}
-	afterRestore := f.request("GET", fmt.Sprintf("/api/aiosource/correspondences/%d", updated.GroupID), "", true, "")
+	afterRestore := f.request("GET", fmt.Sprintf("/api/aiosources/correspondences/%d", updated.GroupID), "", true, "")
 	if afterRestore.Code != 200 {
 		t.Fatalf("detail after restore: %d %s", afterRestore.Code, afterRestore.Body.String())
 	}

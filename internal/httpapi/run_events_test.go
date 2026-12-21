@@ -26,21 +26,21 @@ func TestRunEventPagesShowRecentEventsAndKeepTotalsDuringCollection(t *testing.T
 	if err := db.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	run, err := db.CreateRun(ctx, model.Run{ProviderID: "paged", Config: model.Provider{ID: "paged"}, Mode: model.ModePreview})
+	run, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: "paged", Config: model.Provider{ID: "paged"}, Mode: model.ModePreview})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := db.CreateRun(ctx, model.Run{ProviderID: "other", Config: model.Provider{ID: "other"}, Mode: model.ModePreview})
+	other, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: "other", Config: model.Provider{ID: "other"}, Mode: model.ModePreview})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Each run starts with its queued event. Interleaving another run gives
 	// the requested run noncontiguous IDs without changing its own total.
 	for sequence := 1; sequence < 100; sequence++ {
-		if _, err := db.AddEvent(ctx, run.ID, "page_saved", fmt.Sprintf("event-%d", sequence), nil); err != nil {
+		if _, err := db.Runs.AddEvent(ctx, run.ID, "page_saved", fmt.Sprintf("event-%d", sequence), nil); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.AddEvent(ctx, other.ID, "page_saved", "another collection", nil); err != nil {
+		if _, err := db.Runs.AddEvent(ctx, other.ID, "page_saved", "another collection", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -77,7 +77,7 @@ func TestRunEventPagesShowRecentEventsAndKeepTotalsDuringCollection(t *testing.T
 	if pastEnd.Total != 100 || len(pastEnd.Items) != 0 {
 		t.Fatalf("an exact page boundary must retain its total without phantom rows: %+v", pastEnd)
 	}
-	if _, err := db.AddEvent(ctx, run.ID, "page_saved", "event-100", nil); err != nil {
+	if _, err := db.Runs.AddEvent(ctx, run.ID, "page_saved", "event-100", nil); err != nil {
 		t.Fatal(err)
 	}
 	last := readPage(100)
@@ -137,7 +137,7 @@ func TestRunEventsPublishOnlyFinitePaginationDiagnostics(t *testing.T) {
 	if err := db.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	run, err := db.CreateRun(ctx, model.Run{ProviderID: "diagnostics", Config: model.Provider{ID: "diagnostics"}, Mode: model.ModeFull})
+	run, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: "diagnostics", Config: model.Provider{ID: "diagnostics"}, Mode: model.ModeFull})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestRunEventsPublishOnlyFinitePaginationDiagnostics(t *testing.T) {
 		{"failure_reason": "total_changed", "expected_total": 3, "actual_total": 4, "http_status": 200, "offset": 1, "payload_retained": false},
 		{"failure_reason": "credential-secret", "expected_total": "credential-secret", "actual_total": json.Number("9007199254740993"), "expected_position": -1, "actual_position": 1.5, "http_status": 999, "offset": "credential-secret"},
 	} {
-		if _, err := db.AddEvent(ctx, run.ID, "page_error", "Response rejected", data); err != nil {
+		if _, err := db.Runs.AddEvent(ctx, run.ID, "page_error", "Response rejected", data); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -169,7 +169,7 @@ func TestRunEventsPublishOnlyFinitePaginationDiagnostics(t *testing.T) {
 		t.Fatalf("public diagnostic boundary lost safe values or leaked unsafe ones: %+v", result.Items)
 	}
 	// Filtering public diagnostics must not rewrite retained history.
-	stored, err := db.Events(ctx, run.ID, model.ListOptions{})
+	stored, err := db.Runs.Events(ctx, run.ID, model.ListOptions{})
 	if err != nil || stored.Items[0].Data["failure_reason"] != "credential-secret" {
 		t.Fatalf("public filtering mutated historical data: %+v %v", stored, err)
 	}

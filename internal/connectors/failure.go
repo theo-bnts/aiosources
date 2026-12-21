@@ -56,16 +56,16 @@ func FailureCode(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "timeout"
 	}
-	if errors.Is(err, model.ErrStalled) {
+	if errors.Is(err, model.ErrStalled) || errors.Is(err, torznab.ErrPaginationStalled) {
 		return "stalled"
 	}
-	if errors.Is(err, errQuota) {
+	if errors.Is(err, errQuota) || errors.Is(err, torznab.ErrRateLimited) {
 		return "http"
 	}
 	if errors.Is(err, errResponseLimit) {
 		return "parse"
 	}
-	if errors.Is(err, outbound.ErrDestinationBlocked) {
+	if errors.Is(err, outbound.ErrDestinationBlocked) || errors.Is(err, outbound.ErrSettings) {
 		return "configuration"
 	}
 	var network net.Error

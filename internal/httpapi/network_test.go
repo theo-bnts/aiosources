@@ -42,7 +42,7 @@ func TestNetworkAPIRequiresAdministrationAndProtectsConfiguration(t *testing.T) 
 	if response := f.request(http.MethodPost, "/api/settings/network/test", map[string]string{"id": "warp"}, cookie); response.Code != http.StatusBadGateway || strings.Contains(response.Body.String(), "127.0.0.1") {
 		t.Fatal("A failed proxy test exposed its address or tried another connection")
 	}
-	current, err := f.db.NetworkSettings(f.ctx)
+	current, err := f.db.Connections.NetworkSettings(f.ctx)
 	if err != nil || current.Proxies[0].Enabled || current.Default != model.NetworkSystem {
 		t.Fatal("Testing a disabled proxy changed live routing")
 	}

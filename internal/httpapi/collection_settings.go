@@ -42,7 +42,7 @@ func (s *server) updateCollectionSettings(w http.ResponseWriter, r *http.Request
 	if input.AutoResumeInterrupted != nil {
 		resume = *input.AutoResumeInterrupted
 	} else {
-		current, err := s.options.Store.CollectionSettings(r.Context())
+		current, err := s.options.Store.Runs.CollectionSettings(r.Context())
 		if err != nil {
 			respondError(w, err)
 			return
@@ -59,7 +59,7 @@ func (s *server) updateCollectionSettings(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "Collection settings contain an invalid value or revision")
 		return
 	}
-	if err := s.options.Store.UpdateCollectionSettings(r.Context(), settings); err != nil {
+	if err := s.options.Store.Runs.UpdateCollectionSettings(r.Context(), settings); err != nil {
 		respondError(w, err)
 		return
 	}

@@ -67,7 +67,7 @@ func TestPublicStremioRevocationIsIndependentOfSearchAndBrowserCredentials(t *te
 	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &payload) != nil || payload.ManifestURL != "" || payload.Credential == "" {
 		t.Fatal("Search cannot reuse credentials independently", response.Code)
 	}
-	searchProfile, err := addon.OpenPublicInstallation(f.ctx, "https://addon.example", payload.Credential)
+	searchProfile, err := addon.Access.OpenPublicInstallation(f.ctx, "https://addon.example", payload.Credential)
 	if err != nil {
 		t.Fatal("browser credentials were revoked", err)
 	}
@@ -206,7 +206,7 @@ func TestPublicStremioDiscoveryManifestAndConfigure(t *testing.T) {
 		t.Fatalf("invalid manifest JSON: %v", err)
 	}
 	const wantDescription = "Turn your online indexers into one self-hosted, offline-first local indexer for movies, series, games, software, music & books, with debrid and app connectors."
-	if manifest.ID != "org.aiosource.v2" || manifest.Name != "AIOSources" || manifest.Description != wantDescription ||
+	if manifest.ID != "org.aiosources.v2" || manifest.Name != "AIOSources" || manifest.Description != wantDescription ||
 		!manifest.BehaviorHints["configurable"] || !manifest.BehaviorHints["configurationRequired"] {
 		t.Fatalf("unexpected discovery manifest: %#v", manifest)
 	}

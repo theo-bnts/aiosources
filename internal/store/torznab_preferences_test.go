@@ -31,7 +31,7 @@ func TestTorznabCachedRequestsDoNotNeedAnExtraPoolConnection(t *testing.T) {
 	if err = db.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	grant, err := db.CreateShare(ctx, model.ShareInput{Format: "torznab", Name: "Cached client", Scope: "all", Enabled: true, Fields: CatalogFields(), TorznabPreferences: &model.TorznabPreferences{CachedOnly: true}})
+	grant, err := db.Sharing.CreateShare(ctx, model.ShareInput{Format: "torznab", Name: "Cached client", Scope: "all", Enabled: true, Fields: CatalogFields(), TorznabPreferences: &model.TorznabPreferences{CachedOnly: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,12 +83,12 @@ func TestTorznabSavedCachePolicyAppliesToExistingKeyAndCannotBeRelaxed(t *testin
 	for _, hash := range []string{"a", "b", "c"} {
 		publishSharingRow(t, ctx, db, "example", hash, `{"title":"Example release","info_hash":"`+strings.Repeat(hash, 40)+`"}`, nil)
 	}
-	generation, err := db.AIOCacheGeneration(ctx)
+	generation, err := db.Availability.AIOCacheGeneration(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, pair := range []struct{ service, hash string }{{"torbox", "a"}, {"alldebrid", "b"}} {
-		if err := db.SaveSharedAvailability(ctx, pair.service, model.AIOAvailability{Generation: generation, Hash: strings.Repeat(pair.hash, 40), Cached: true, CheckedAt: time.Now().Add(-time.Minute)}); err != nil {
+		if err := db.Availability.SaveSharedAvailability(ctx, pair.service, model.AIOAvailability{Generation: generation, Hash: strings.Repeat(pair.hash, 40), Cached: true, CheckedAt: time.Now().Add(-time.Minute)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -111,7 +111,7 @@ func TestTorznabSavedCachePolicyAppliesToExistingKeyAndCannotBeRelaxed(t *testin
 		t.Fatal("default access excluded uncached results", got)
 	}
 	input := model.ShareInput{Format: "torznab", Name: grant.Share.Name, Enabled: true, Scope: "all", Fields: CatalogFields(), Revision: grant.Share.Revision, RequestsPerMinute: &grant.Share.RequestsPerMinute, MaxConcurrentDownloads: &grant.Share.MaxConcurrentDownloads, TorznabPreferences: &model.TorznabPreferences{CachedOnly: true, Services: []string{"torbox"}}}
-	updated, err := db.UpdateShare(ctx, grant.Share.ID, input)
+	updated, err := db.Sharing.UpdateShare(ctx, grant.Share.ID, input)
 	if err != nil || updated.TorznabPreferences == nil || !updated.TorznabPreferences.CachedOnly {
 		t.Fatal("cache settings were not saved", err)
 	}
@@ -126,12 +126,12 @@ func TestTorznabSavedCachePolicyAppliesToExistingKeyAndCannotBeRelaxed(t *testin
 	// Omitted settings on an older management client must not silently widen an
 	// existing grant. An explicit empty object is the intentional reset to All.
 	input.Revision, input.TorznabPreferences = updated.Revision, nil
-	updated, err = db.UpdateShare(ctx, grant.Share.ID, input)
+	updated, err = db.Sharing.UpdateShare(ctx, grant.Share.ID, input)
 	if err != nil || read(model.TorznabQuery{}) != 1 {
 		t.Fatal("omitted preferences discarded a saved cache policy", err)
 	}
 	input.Revision, input.TorznabPreferences = updated.Revision, &model.TorznabPreferences{}
-	if _, err = db.UpdateShare(ctx, grant.Share.ID, input); err != nil || read(model.TorznabQuery{}) != 3 {
+	if _, err = db.Sharing.UpdateShare(ctx, grant.Share.ID, input); err != nil || read(model.TorznabQuery{}) != 3 {
 		t.Fatal("explicit reset to All did not restore uncached records", err)
 	}
 	for _, format := range []string{"catalog", "stremio"} {

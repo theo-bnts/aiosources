@@ -33,7 +33,7 @@ INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('game-fixtu
 	if r := f.request("POST", "/api/shares", `{"name":"Catalog recipient","scope":"all","enabled":true,"fields":["title","info_hash"],"catalog_entities":{"metadata":true}}`, true, ""); r.Code != 201 {
 		t.Fatal("catalog sharing could not coexist with games", r.Code)
 	}
-	if err = addon.Match(f.ctx); err != nil {
+	if err = addon.Identification.Match(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	r := f.request("GET", "/api/catalog/search?q=Synthetic%20Odyssey&type=game&language=fr", "", true, "")
@@ -61,10 +61,10 @@ INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('game-fixtu
 	if err = f.db.SetPublicAccess(f.ctx, access); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = addon.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{MediaTypes: []string{"movie", "tv", "book", "ebook", "audiobook", "game", "other"}}, nil); err != nil {
+	if _, err = addon.Access.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{MediaTypes: []string{"movie", "tv", "book", "ebook", "audiobook", "game", "other"}}, nil); err != nil {
 		t.Fatal("an explicit selection of all supported media was rejected", err)
 	}
-	key, err := addon.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{MediaTypes: []string{"game"}}, nil)
+	key, err := addon.Access.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{MediaTypes: []string{"game"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

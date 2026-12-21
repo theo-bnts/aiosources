@@ -195,10 +195,10 @@ test('matching counters open real filtered diagnostics, explain decisions and us
   server,
 }) => {
   const session = await (await page.request.get('/api/session')).json()
-  const current = await (await page.request.get('/api/aiosource')).json()
+  const current = await (await page.request.get('/api/aiosources')).json()
   expect(
     (
-      await page.request.put('/api/aiosource/config', {
+      await page.request.put('/api/aiosources/config', {
         headers: { 'X-CSRF-Token': session.csrf_token, Origin: server.origin },
         data: { ...current.config, auto_match: false },
       })
@@ -260,7 +260,7 @@ DELETE FROM aiosources.aio_match_queue WHERE source_id<>'pending';`)
   await expect(results).toContainText('tt1234567')
   await results.getByRole('link', { name: 'Identified release', exact: true }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
-  const diagnostic = await (await page.request.get('/api/aiosource/matches?status=matched')).text()
+  const diagnostic = await (await page.request.get('/api/aiosources/matches?status=matched')).text()
   expect(diagnostic).not.toContain('private-path')
   await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
   await page.goto('/metadata?match_status=matched')

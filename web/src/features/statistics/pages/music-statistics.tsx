@@ -19,10 +19,10 @@ import {
 export function MusicStatisticsPage() {
   const date = useDate()
   const query = useQuery({
-    queryKey: QUERY_KEYS.aiosourceMusic,
+    queryKey: QUERY_KEYS.aiosourcesMusic,
     gcTime: 0,
     queryFn: ({ signal }) =>
-      api<MusicInformationStatus>('/aiosource/information/music', { signal }),
+      api<MusicInformationStatus>('/aiosources/information/music', { signal }),
     refetchInterval: (current) =>
       current.state.data?.maintenance?.status === 'running' || current.state.data?.music?.running
         ? LIVE_REFRESH_INTERVAL()

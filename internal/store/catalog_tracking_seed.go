@@ -18,7 +18,7 @@ const (
 // background baseline or metadata entity seeding work remaining.
 func (s *Store) CatalogTrackingPending(ctx context.Context) (bool, error) {
 	var pending bool
-	err := s.workerPool().QueryRow(ctx, `SELECT enabled AND (NOT initialized OR entity_seed_pending) FROM aiosources.catalog_tracking WHERE singleton`).Scan(&pending)
+	err := s.workerPool().QueryRow(ctx, `SELECT (enabled AND NOT initialized) OR entity_seed_pending FROM aiosources.catalog_tracking WHERE singleton`).Scan(&pending)
 	return pending, postgres.Wrap("check catalog tracking readiness", err)
 }
 
@@ -33,13 +33,13 @@ func (s *Store) SeedCatalogTrackingBatch(ctx context.Context, limit int) (bool, 
 	if err := s.workerPool().QueryRow(ctx, `SELECT enabled, initialized, entity_seed_pending FROM aiosources.catalog_tracking WHERE singleton`).Scan(&enabled, &initialized, &entityPending); err != nil {
 		return false, postgres.Wrap("read catalog tracking state", err)
 	}
-	if !enabled || (initialized && !entityPending) {
-		return false, nil
-	}
-	if !initialized {
+	if enabled && !initialized {
 		return s.seedCatalogBaselineChunk(ctx, limit)
 	}
-	return s.seedCatalogEntityChunk(ctx, min(limit, defaultCatalogEntitySeedBatch))
+	if entityPending {
+		return s.seedCatalogEntityChunk(ctx, min(limit, defaultCatalogEntitySeedBatch))
+	}
+	return false, nil
 }
 
 func (s *Store) seedCatalogBaselineChunk(ctx context.Context, limit int) (bool, error) {
@@ -163,13 +163,13 @@ func (s *Store) seedCatalogEntityChunk(ctx context.Context, limit int) (bool, er
 		postgres.MigrationLockNamespace, postgres.CatalogPublicationLockID, postgres.CatalogPolicyLockID, postgres.CatalogEntityIndexLockID); err != nil {
 		return false, postgres.Wrap("lock catalog entity seed", err)
 	}
-	var enabled, pending bool
+	var pending bool
 	var lastWorkID int64
-	if err = tx.QueryRow(ctx, `SELECT enabled, entity_seed_pending, entity_seed_work_id
-FROM aiosources.catalog_tracking WHERE singleton FOR UPDATE`).Scan(&enabled, &pending, &lastWorkID); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT entity_seed_pending, entity_seed_work_id
+FROM aiosources.catalog_tracking WHERE singleton FOR UPDATE`).Scan(&pending, &lastWorkID); err != nil {
 		return false, postgres.Wrap("lock catalog entity tracking row", err)
 	}
-	if !enabled || !pending {
+	if !pending {
 		return false, postgres.Wrap("finish catalog entity seed", tx.Commit(ctx))
 	}
 	var active bool
@@ -195,10 +195,12 @@ FROM aiosources.catalog_tracking WHERE singleton FOR UPDATE`).Scan(&enabled, &pe
  SELECT p.source_ids
  FROM aiosources.public_catalog_policy p
  WHERE p.singleton AND p.catalog_entities->>'metadata' = 'true'
-   AND (
-    EXISTS(SELECT 1 FROM aiosources.aio_public_access a WHERE a.singleton AND a.enabled AND a.catalog_enabled)
-    OR EXISTS(SELECT 1 FROM aiosources.trusted_users u WHERE u.enabled AND u.permissions->>'catalog_enabled' = 'true')
-   )
+   AND EXISTS(SELECT 1 FROM aiosources.aio_public_access a WHERE a.singleton AND a.enabled AND a.catalog_enabled)
+), allowed_trusted AS (
+ SELECT p.source_ids
+ FROM aiosources.trusted_catalog_policy p
+ WHERE p.singleton AND p.catalog_entities->>'metadata' = 'true'
+   AND EXISTS(SELECT 1 FROM aiosources.trusted_users u WHERE u.enabled AND u.permissions->>'catalog_enabled' = 'true')
 ), allowed_shares AS (
  SELECT s.scope, s.source_ids
  FROM aiosources.shares s
@@ -216,6 +218,7 @@ FROM aiosources.catalog_tracking WHERE singleton FOR UPDATE`).Scan(&enabled, &pe
     WHERE m.work_id = w.id AND `+catalog.PublishedMatch+`
       AND (
        EXISTS(SELECT 1 FROM allowed_public p WHERE cardinality(p.source_ids) = 0 OR t.provider_id = ANY(p.source_ids))
+       OR EXISTS(SELECT 1 FROM allowed_trusted p WHERE cardinality(p.source_ids) = 0 OR t.provider_id = ANY(p.source_ids))
        OR EXISTS(SELECT 1 FROM allowed_shares s WHERE s.scope = 'all' OR t.provider_id = ANY(s.source_ids))
       )
    )

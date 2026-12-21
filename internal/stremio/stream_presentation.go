@@ -76,5 +76,5 @@ func streamBingeGroup(rec model.AIORecord, r release.Resource, quality string, o
 	}
 	slices.Sort(languages)
 	group := sha256.Sum256([]byte(rec.Provider + "|" + ResourceKey(r, []model.AIORecord{rec}) + "|" + quality + "|" + strings.Join(languages, ",")))
-	return "aiosource|" + hex.EncodeToString(group[:])
+	return "aiosources|" + hex.EncodeToString(group[:])
 }

@@ -131,7 +131,7 @@ test('search pages start with closed optional panels and no implicit result rest
   const statuses: string[] = []
   page.on('request', (request) => {
     const url = new URL(request.url())
-    if (url.pathname === '/api/aiosource/matches')
+    if (url.pathname === '/api/aiosources/matches')
       statuses.push(url.searchParams.get('status') ?? '')
   })
   for (const width of [320, 1440]) {

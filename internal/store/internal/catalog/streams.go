@@ -126,7 +126,7 @@ func CollectRecords(rows pgx.Rows, err error, publishedIDs bool) ([]model.AIORec
 		}
 		v, e := ScanRecord(rows, extra...)
 		if e != nil {
-			return nil, e
+			return nil, postgres.Wrap("search local streams", e)
 		}
 		v.PropagatedLanguages, v.PropagatedSubtitleLanguages = propAudio, propSubs
 		v.OriginalLanguage = origLang

@@ -150,7 +150,7 @@ FOR UPDATE SKIP LOCKED`, candidateID))
 func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus, errorMessage string, reason model.PauseReason) (model.Run, error) {
 	lease, err := s.ownedLease(id)
 	if err != nil {
-		if _, readErr := s.GetRun(ctx, id); readErr != nil {
+		if _, readErr := s.Runs.GetRun(ctx, id); readErr != nil {
 			return model.Run{}, readErr
 		}
 		return model.Run{}, err

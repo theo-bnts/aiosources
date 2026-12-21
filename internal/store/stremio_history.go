@@ -85,13 +85,13 @@ func (s *Store) RecordStremioRequest(ctx context.Context, item model.StremioRequ
 	if item.CreatedAt.IsZero() {
 		item.CreatedAt = time.Now()
 	}
-	retention, err := s.StorageRetentionCached(ctx)
+	retention, err := s.Retention.StorageRetentionCached(ctx)
 	if err != nil {
 		return err
 	}
 	days := retention.Days["requests"]
 	if days < 0 {
-		days, err = s.RuntimeValue(ctx, "history", "days")
+		days, err = s.Runtime.RuntimeValue(ctx, "history", "days")
 		if err != nil {
 			return err
 		}

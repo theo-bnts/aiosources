@@ -2,10 +2,13 @@ package httpapi
 
 import (
 	"errors"
-	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/store"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 func (s *server) registerSecurityRoutes(mux *http.ServeMux) {
@@ -17,14 +20,20 @@ func (s *server) registerSecurityRoutes(mux *http.ServeMux) {
 func securityError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrAuthentication):
-		writeError(w, http.StatusForbidden, "Your session is no longer valid. Sign in again.")
+		writeError(w, http.StatusUnauthorized, "Your session is no longer valid. Sign in again.")
 	case errors.Is(err, model.ErrConflict):
 		writeError(w, http.StatusConflict, "Security settings changed. Refresh and try again.")
 	case errors.Is(err, model.ErrNotFound):
 		writeError(w, http.StatusNotFound, "Session not found")
 	case errors.Is(err, model.ErrInvalid):
-		writeError(w, http.StatusBadRequest, "Invalid security operation")
+		writeError(w, http.StatusUnprocessableEntity, "Invalid security operation")
 	default:
+		var dbErr *store.DatabaseError
+		if errors.As(err, &dbErr) {
+			slog.Error("Security operation failed", "error", dbErr.Error())
+		} else {
+			slog.Error("Security operation failed", "error_type", fmt.Sprintf("%T", err))
+		}
 		writeError(w, http.StatusServiceUnavailable, "Security storage is unavailable. No change was confirmed.")
 	}
 }

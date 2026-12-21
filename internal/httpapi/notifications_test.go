@@ -70,7 +70,7 @@ func TestNotificationChannelsSecretProtectionAndTestDelivery(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer srv.Close()
-	addon.SetNotificationOptions(notifications.Options{Client: srv.Client(), AllowAnyDiscord: true})
+	addon.Alerts.SetNotificationOptions(notifications.Options{Client: srv.Client(), AllowAnyDiscord: true})
 
 	// Store encrypted webhook secret.
 	putSec := f.request("PUT", "/api/secrets/discord_hook_1", fmt.Sprintf(`{"value":%q,"revision":0}`, srv.URL+"/api/webhooks/1/tok"), true, "")
@@ -142,7 +142,7 @@ func TestReleaseAlertLifecycleFiltersRetryAndAutoDelete(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer srv.Close()
-	addon.SetNotificationOptions(notifications.Options{Client: srv.Client(), AllowAnyDiscord: true})
+	addon.Alerts.SetNotificationOptions(notifications.Options{Client: srv.Client(), AllowAnyDiscord: true})
 
 	if res := f.request("PUT", "/api/secrets/discord_main", fmt.Sprintf(`{"value":%q,"revision":0}`, srv.URL+"/api/webhooks/10/secret-tok"), true, ""); res.Code != 204 {
 		t.Fatalf("put secret: %d", res.Code)
@@ -213,7 +213,7 @@ func TestReleaseAlertLifecycleFiltersRetryAndAutoDelete(t *testing.T) {
 	// 1) Non-matching torrents: 500 MB FR (too small) and 4 GB EN (wrong language) -> must NOT trigger.
 	insertMatchedTorrent(t, f, conn, "src-a", "2001", "Future.Odyssey.2027.FRENCH.CAM", 500<<20, unreleasedMovie, []string{"fr"})
 	insertMatchedTorrent(t, f, conn, "src-a", "2002", "Future.Odyssey.2027.1080p.ENG", 4<<30, unreleasedMovie, []string{"en"})
-	if err := addon.ProcessReleaseAlerts(f.ctx); err != nil {
+	if err := addon.Alerts.ProcessReleaseAlerts(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
@@ -230,7 +230,7 @@ func TestReleaseAlertLifecycleFiltersRetryAndAutoDelete(t *testing.T) {
 	if _, err := f.db.WakeReleaseAlertsForWorks(f.ctx, []int64{unreleasedMovie}); err != nil {
 		t.Fatal(err)
 	}
-	if err := addon.ProcessReleaseAlerts(f.ctx); err != nil {
+	if err := addon.Alerts.ProcessReleaseAlerts(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	retrying, err := f.db.ReleaseAlert(f.ctx, movieAlert.ID, "en")
@@ -248,7 +248,7 @@ func TestReleaseAlertLifecycleFiltersRetryAndAutoDelete(t *testing.T) {
 	if _, err := conn.Exec(f.ctx, `UPDATE aiosources.release_alerts SET next_attempt=now() WHERE id=$1`, movieAlert.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := addon.ProcessReleaseAlerts(f.ctx); err != nil {
+	if err := addon.Alerts.ProcessReleaseAlerts(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
@@ -269,7 +269,7 @@ func TestReleaseAlertLifecycleFiltersRetryAndAutoDelete(t *testing.T) {
 	if _, err := f.db.WakeReleaseAlertsForWorks(f.ctx, []int64{tvWork}); err != nil {
 		t.Fatal(err)
 	}
-	if err := addon.ProcessReleaseAlerts(f.ctx); err != nil {
+	if err := addon.Alerts.ProcessReleaseAlerts(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
@@ -282,7 +282,7 @@ func TestReleaseAlertLifecycleFiltersRetryAndAutoDelete(t *testing.T) {
 	if _, err := f.db.WakeReleaseAlertsForWorks(f.ctx, []int64{tvWork}); err != nil {
 		t.Fatal(err)
 	}
-	if err := addon.ProcessReleaseAlerts(f.ctx); err != nil {
+	if err := addon.Alerts.ProcessReleaseAlerts(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
@@ -308,7 +308,7 @@ func TestTrustedUserAlertPermissionsChannelIsolationAndCleanup(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer srv.Close()
-	addon.SetNotificationOptions(notifications.Options{Client: srv.Client(), AllowAnyDiscord: true})
+	addon.Alerts.SetNotificationOptions(notifications.Options{Client: srv.Client(), AllowAnyDiscord: true})
 
 	if res := f.request("PUT", "/api/secrets/hook_shared", fmt.Sprintf(`{"value":%q,"revision":0}`, srv.URL+"/api/webhooks/1/shared"), true, ""); res.Code != 204 {
 		t.Fatalf("put secret: %d", res.Code)

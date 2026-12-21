@@ -1,16 +1,31 @@
 package httpapi
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
+func trustedStremioAccessError(w http.ResponseWriter, err error) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		respondError(w, err)
+		return
+	}
+	if errors.Is(err, outbound.ErrAuth) {
+		writeError(w, http.StatusUnauthorized, "Invalid installation token")
+		return
+	}
+	w.Header().Set("Retry-After", "1")
+	writeError(w, http.StatusServiceUnavailable, "Installation access is temporarily unavailable")
+}
+
 func (s *server) registerTrustedStremioRoutes(mux *http.ServeMux) {
-	protect := func(manifest bool, action func(http.ResponseWriter, *http.Request, *aiosource.PublicInstallation)) http.HandlerFunc {
+	protect := func(manifest bool, action func(http.ResponseWriter, *http.Request, *aiosources.PublicInstallation)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 			w.Header().Set("Cache-Control", "no-store")
@@ -20,9 +35,9 @@ func (s *server) registerTrustedStremioRoutes(mux *http.ServeMux) {
 				return
 			}
 			defer release()
-			budget, err := s.options.Store.ConnectionTimeout(r.Context(), "stremio")
+			budget, err := s.options.Store.Runtime.ConnectionTimeout(r.Context(), "stremio")
 			if err != nil {
-				respondError(w, err)
+				trustedStremioAccessError(w, err)
 				return
 			}
 			if manifest {
@@ -34,19 +49,19 @@ func (s *server) registerTrustedStremioRoutes(mux *http.ServeMux) {
 			}
 			defer cancel()
 			ctx := r.Context()
-			connection, err := s.options.AIOSource.OpenTrustedConnection(ctx, s.connectionOrigin(), "stremio", r.PathValue("configuration"))
+			connection, err := s.options.AIOSources.Access.OpenTrustedConnection(ctx, s.connectionOrigin(), "stremio", r.PathValue("configuration"))
 			if err != nil {
-				respondError(w, err)
+				trustedStremioAccessError(w, err)
 				return
 			}
 			grant := model.TrustedGrant{UserID: connection.UserID, Generation: connection.Generation}
 			ctx = outbound.WithActor(ctx, model.NetworkActor{Role: model.NetworkAudienceTrusted, UserID: grant.UserID})
 			r = r.WithContext(ctx)
-			visitor := &aiosource.PublicInstallation{Trusted: &grant, Generation: grant.Generation, Audience: s.connectionOrigin(), Preferences: connection.Preferences}
+			visitor := &aiosources.PublicInstallation{Trusted: &grant, Generation: grant.Generation, Audience: s.connectionOrigin(), Preferences: connection.Preferences}
 			if !manifest {
-				visitor, err = s.options.AIOSource.TrustedVisitorWithCredentials(ctx, grant, s.connectionOrigin(), "stremio", connection.Preferences, connection.Services, connection.Announces)
+				visitor, err = s.options.AIOSources.Access.TrustedVisitorWithCredentials(ctx, grant, s.connectionOrigin(), "stremio", connection.Preferences, connection.Services, connection.Announces)
 				if err != nil {
-					respondError(w, err)
+					trustedStremioAccessError(w, err)
 					return
 				}
 			}
@@ -60,9 +75,9 @@ func (s *server) registerTrustedStremioRoutes(mux *http.ServeMux) {
 		configureTarget: "/trusted/connections/stremio",
 		originFn:        s.connectionOrigin,
 		onInvalidStream: func(w http.ResponseWriter, _ *http.Request) {
-			respondError(w, model.ErrInvalid)
+			writeError(w, http.StatusBadRequest, "Invalid stream resource")
 		},
-		onAuthFail: respondError,
+		onAuthFail: trustedStremioAccessError,
 		protect:    protect,
 	})
 }

@@ -122,8 +122,8 @@ test('metadata shares use only identified torrents and stay readable on mobile',
   server,
 }) => {
   const session = await (await page.request.get('/api/session')).json()
-  const { config } = await (await page.request.get('/api/aiosource/controls')).json()
-  const saved = await page.request.put('/api/aiosource/config', {
+  const { config } = await (await page.request.get('/api/aiosources/controls')).json()
+  const saved = await page.request.put('/api/aiosources/config', {
     headers: { 'X-CSRF-Token': session.csrf_token },
     data: { ...config, auto_match: false },
   })

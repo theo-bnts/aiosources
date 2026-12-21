@@ -136,3 +136,94 @@ func TestRemoteCatalogDetailDeltasIgnoreTheirOwnOrigin(t *testing.T) {
 		t.Fatal("detail deltas bypassed replication loop protection", err)
 	}
 }
+
+func TestRemoteCatalogV4CacheOnlyNegotiationAndValidation(t *testing.T) {
+	obs := model.CatalogCacheObservation{
+		Service:   "torbox",
+		Hash:      "0123456789abcdef0123456789abcdef01234567",
+		CheckedAt: time.Now(),
+		Files:     []model.AIOFile{{Path: "Example.mkv", Size: 123}},
+	}
+	wantEntities := model.CatalogEntities{
+		Torrents:             model.CatalogTorrentsPtr(false),
+		Availability:         true,
+		AvailabilityServices: []string{"torbox"},
+	}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(model.CatalogEntitiesHeader) != "no_torrents,availability" ||
+			r.Header.Get(model.CatalogAvailabilityServicesHeader) != "torbox" {
+			t.Errorf("unexpected v4 headers: entities=%q services=%q", r.Header.Get(model.CatalogEntitiesHeader), r.Header.Get(model.CatalogAvailabilityServicesHeader))
+		}
+		_ = json.NewEncoder(w).Encode(model.CatalogEnvelope{
+			Version:    4,
+			InstanceID: "owner",
+			Mode:       "full",
+			Entities:   wantEntities,
+			Items:      []model.CatalogItem{},
+			Supplement: model.CatalogSupplement{Availability: []model.CatalogCacheObservation{obs}},
+			Checkpoint: "done",
+		})
+	}))
+	defer server.Close()
+	c := trustedCatalog(t, server)
+	c.provider.CatalogEntities = wantEntities
+	page, err := c.Fetch(t.Context(), nil)
+	if err != nil || !page.Done || len(page.Items) != 0 || len(page.CatalogSupplement.Availability) != 1 {
+		t.Fatalf("v4 cache-only import failed: %+v %v", page, err)
+	}
+
+	// Reject unrequested debrid service or unexpected torrent items in v4 cache-only mode.
+	for _, test := range []struct {
+		name string
+		env  model.CatalogEnvelope
+	}{
+		{
+			name: "disallowed service",
+			env: model.CatalogEnvelope{
+				Version:    4,
+				InstanceID: "owner",
+				Mode:       "full",
+				Entities:   wantEntities,
+				Items:      []model.CatalogItem{},
+				Supplement: model.CatalogSupplement{Availability: []model.CatalogCacheObservation{{Service: "alldebrid", Hash: obs.Hash, CheckedAt: obs.CheckedAt, Files: obs.Files}}},
+				Checkpoint: "bad",
+			},
+		},
+		{
+			name: "unexpected torrent items",
+			env: model.CatalogEnvelope{
+				Version:    4,
+				InstanceID: "owner",
+				Mode:       "full",
+				Entities:   wantEntities,
+				Items:      []model.CatalogItem{{ID: model.CatalogItemID(model.CatalogOrigin{InstanceID: "owner", ProviderID: "src", SourceID: "1"}), Origin: model.CatalogOrigin{InstanceID: "owner", ProviderID: "src", SourceID: "1"}, Fields: map[string]any{"title": "Nope"}}},
+				Checkpoint: "bad",
+			},
+		},
+		{
+			name: "v4 entities on v2 envelope",
+			env: model.CatalogEnvelope{
+				Version:    2,
+				InstanceID: "owner",
+				Mode:       "full",
+				Entities:   wantEntities,
+				Items:      []model.CatalogItem{},
+				Checkpoint: "bad",
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			bad := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(test.env)
+			}))
+			defer bad.Close()
+			c := trustedCatalog(t, bad)
+			c.provider.CatalogEntities = wantEntities
+			previous := protocolCursor(t, model.CatalogCursor{Version: 1, Checkpoint: "last-good"})
+			page, err := c.Fetch(t.Context(), previous)
+			if err == nil || page.Done || !bytes.Equal(page.Next, previous) {
+				t.Fatalf("invalid v4 response accepted: %+v %v", page, err)
+			}
+		})
+	}
+}

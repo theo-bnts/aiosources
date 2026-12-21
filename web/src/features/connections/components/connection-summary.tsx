@@ -1,4 +1,8 @@
-import type { CatalogEntities, ConnectionFormat } from '@/features/connections/lib/catalog-types'
+import {
+  catalogIncludesTorrents,
+  type CatalogEntities,
+  type ConnectionFormat,
+} from '@/features/connections/lib/catalog-types'
 import {
   catalogFieldsSummary,
   type ConnectionSummaryInput,
@@ -39,6 +43,7 @@ export function ConnectionSummaryPreview({
       : undefined
   const stremio = format === 'stremio'
   const catalog = format === 'catalog'
+  const includeTorrents = catalogIncludesTorrents(catalogEntities)
   return (
     <dl
       aria-label="Connection summary"
@@ -53,17 +58,23 @@ export function ConnectionSummaryPreview({
         </div>
       )}
       <div className="min-w-0">
-        <dt className="text-muted-foreground">{catalog ? 'Published fields' : 'Filters'}</dt>
+        <dt className="text-muted-foreground">
+          {catalog ? (includeTorrents ? 'Published fields' : 'Shared data') : 'Filters'}
+        </dt>
         <dd className="mt-1 break-words [overflow-wrap:anywhere]">
           {catalog ? (
-            <>
-              <span>{catalogFieldsSummary(fields ?? [])}</span>
-              {Object.values(catalogEntities ?? {}).some(Boolean) && (
-                <span className="mt-1 block text-muted-foreground">
-                  {catalogEntitiesSummary(catalogEntities)}
-                </span>
-              )}
-            </>
+            includeTorrents ? (
+              <>
+                <span>{catalogFieldsSummary(fields ?? [])}</span>
+                {Object.values(catalogEntities ?? {}).some(Boolean) && (
+                  <span className="mt-1 block text-muted-foreground">
+                    {catalogEntitiesSummary(catalogEntities)}
+                  </span>
+                )}
+              </>
+            ) : (
+              <span>{catalogEntitiesSummary(catalogEntities)}</span>
+            )
           ) : (
             <span>{summary?.filters || 'All results'}</span>
           )}

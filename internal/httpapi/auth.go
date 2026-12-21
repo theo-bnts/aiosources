@@ -212,7 +212,7 @@ func (a *authentication) allowRoleAttempt(r *http.Request, trusted bool) bool {
 	if trusted {
 		section, domain = "trusted_security", "aiosources/trusted-login-client/v1\x00"
 	}
-	limit, err := a.db.RuntimeValue(r.Context(), section, "login_per_minute")
+	limit, err := a.db.Runtime.RuntimeValue(r.Context(), section, "login_per_minute")
 	if err != nil {
 		return false
 	}
@@ -357,7 +357,7 @@ func (a *authentication) loginHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash := sha256.Sum256([]byte(token))
-	hours, err := a.db.RuntimeValue(r.Context(), "security", "session_hours")
+	hours, err := a.db.Runtime.RuntimeValue(r.Context(), "security", "session_hours")
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "Authentication settings are unavailable")
 		return

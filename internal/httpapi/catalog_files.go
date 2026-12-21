@@ -28,7 +28,7 @@ import (
 const catalogFilePurpose = "catalog-browser-download-v1"
 
 func (s *server) downloadTicketExpiry(ctx context.Context) (int64, error) {
-	minutes, err := s.options.Store.RuntimeValue(ctx, "downloads", "ticket_minutes")
+	minutes, err := s.options.Store.Runtime.RuntimeValue(ctx, "downloads", "ticket_minutes")
 	return time.Now().Add(time.Duration(minutes) * time.Minute).Unix(), err
 }
 
@@ -201,7 +201,7 @@ func (s *server) operationDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.AllFiles != nil && *input.AllFiles && s.options.Store != nil {
-		if saved, err := s.options.Store.OperationDownload(r.Context(), r.PathValue("id")); err == nil {
+		if saved, err := s.options.Store.Operations.OperationDownload(r.Context(), r.PathValue("id")); err == nil {
 			actor := model.NetworkActor{Role: model.NetworkAudienceAdmin}
 			if model.IsDebridService(saved.Input.Service) && !s.archiveServiceRelayAllowed(r.Context(), actor, saved.Input.Service) {
 				writeArchiveDirectConflict(w, actor)
@@ -209,7 +209,7 @@ func (s *server) operationDownload(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	item, err := s.options.AIOSource.CheckOperationDownloadSelection(r.Context(), r.PathValue("id"), input.File, input.AllFiles)
+	item, err := s.options.AIOSources.Catalog.CheckOperationDownloadSelection(r.Context(), r.PathValue("id"), input.File, input.AllFiles)
 	s.writeCatalogDownload(w, r, item, err)
 }
 
@@ -318,7 +318,8 @@ func (s *server) deliverCatalogFile(w http.ResponseWriter, r *http.Request, tick
 		if ticket.ScanID != "" && s.virustotal != nil {
 			s.virustotal.MarkUnavailable(ticket.ScanID, ticket.ScanOwner, "busy", "Server download capacity reached.")
 		}
-		respondError(w, model.ErrBusy)
+		w.Header().Set("Retry-After", "1")
+		writeError(w, http.StatusTooManyRequests, "Server download capacity reached. Try again shortly.")
 		return
 	}
 	scanRequested := r.Method == http.MethodGet && ticket.ScanID != "" && s.virustotal != nil
@@ -328,7 +329,7 @@ func (s *server) deliverCatalogFile(w http.ResponseWriter, r *http.Request, tick
 			s.virustotal.MarkUnavailable(ticket.ScanID, ticket.ScanOwner, "download_failed", "The file download failed before antivirus scanning could start.")
 		}
 	}()
-	hours, err := s.options.Store.RuntimeValue(r.Context(), "downloads", "duration_hours")
+	hours, err := s.options.Store.Runtime.RuntimeValue(r.Context(), "downloads", "duration_hours")
 	if err != nil {
 		respondError(w, err)
 		return
@@ -460,30 +461,35 @@ func setFileHeaders(w http.ResponseWriter, response *http.Response) int64 {
 
 func copyFileBody(w http.ResponseWriter, body io.Reader, scanBranch *virustotal.StreamBranch) {
 	bufPtr := fileCopyBufPool.Get().(*[]byte)
+	defer fileCopyBufPool.Put(bufPtr)
 	buf := *bufPtr
-	if scanBranch == nil {
-		_, _ = io.CopyBuffer(w, body, buf)
-	} else {
-		for {
-			nr, rErr := body.Read(buf)
-			if nr > 0 {
-				chunk := buf[:nr]
-				nw, wErr := w.Write(chunk)
-				if wErr != nil || nw != nr {
+	for {
+		nr, rErr := body.Read(buf)
+		if nr > 0 {
+			chunk := buf[:nr]
+			nw, wErr := w.Write(chunk)
+			if wErr != nil || nw != nr {
+				if scanBranch != nil {
 					scanBranch.Abort(context.Canceled)
-					break
 				}
+				return
+			}
+			if scanBranch != nil {
 				scanBranch.Feed(chunk)
 			}
-			if rErr != nil {
-				if errors.Is(rErr, io.EOF) {
+		}
+		if rErr != nil {
+			if errors.Is(rErr, io.EOF) {
+				if scanBranch != nil {
 					scanBranch.Finish()
-				} else {
-					scanBranch.Abort(rErr)
 				}
-				break
+				return
 			}
+			if scanBranch != nil {
+				scanBranch.Abort(rErr)
+			}
+			// Abort truncated responses cleanly instead of completing chunked output.
+			panic(http.ErrAbortHandler)
 		}
 	}
-	fileCopyBufPool.Put(bufPtr)
 }

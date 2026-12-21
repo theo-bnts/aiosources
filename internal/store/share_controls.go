@@ -57,7 +57,7 @@ func (s *Store) BeginTorznabRequest(ctx context.Context, shareID, password strin
 }
 
 func (s *Store) beginShareRequest(ctx context.Context, shareID, password, format string) (*CatalogDownload, error) {
-	timeout, err := s.ConnectionTimeout(ctx, format)
+	timeout, err := s.Runtime.ConnectionTimeout(ctx, format)
 	if err != nil {
 		return nil, err
 	}

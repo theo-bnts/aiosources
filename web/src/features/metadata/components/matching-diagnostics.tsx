@@ -27,6 +27,7 @@ import { useURLPagination } from '@/lib/pagination'
 import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { useDate } from '@/lib/format'
 import { identificationResults } from '@/features/metadata/lib/identification'
+import { matchingReasons } from '@/features/metadata/lib/matching-reasons'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
@@ -40,49 +41,6 @@ import {
   TableHead,
   TableCell,
 } from '@/components/ui/table'
-
-const reasons: Record<string, string> = {
-  'manually reviewed': 'Title chosen in a manual review.',
-  'book information not ready':
-    'Import book information before automatic book identification can finish.',
-  'invalid Open Library identifier': 'The supplied Open Library identifier is invalid.',
-  'verified Open Library identifier': 'The supplied Open Library identifier resolves to this work.',
-  'insufficient bibliographic evidence':
-    'The book title, author or ISBN does not establish a reliable correspondence. Review the book information.',
-  'book collection requires review':
-    'This release may contain several books. Review it before associating it with a single work.',
-  'conflicting or invalid ISBN evidence':
-    'Source ISBNs are invalid or disagree. Review the source information before choosing a book.',
-  'multiple or incomplete book candidates':
-    'Several books are plausible, or candidate discovery is incomplete. Choose the correct book.',
-  'book title corroborated by bibliographic evidence':
-    'The title and its bibliographic information agree.',
-  'verified ISBN': 'A validated ISBN identifies an edition of this work.',
-  'reviewed source changed':
-    'Source data changed after a manual review. Check and confirm the current identification.',
-  'reviewed information unavailable':
-    'The reviewed title is no longer available. Choose a current entry.',
-  'multiple plausible works':
-    'Several films or series are plausible. Check the title, year and source identifiers; a match will not be forced.',
-  'no supported correspondence':
-    'No reliable correspondence in the downloaded information. Update it, then check the source title, year and identifiers.',
-  'source season conflict': 'The source season disagrees with the release title.',
-  'source episode conflict': 'The source episode disagrees with the release title.',
-  'media type conflict': 'The media type disagrees with the source.',
-  'year conflict': 'The release year disagrees with the downloaded information.',
-  'numbered title conflict': 'A number in the title disagrees with the candidate title.',
-  'source ID conflict': 'Source identifiers disagree with the downloaded information.',
-  'source ID unverified': 'The downloaded information cannot verify a source identifier.',
-  'insufficient evidence':
-    'The title alone is not enough to identify this release safely. Check its year and identifiers.',
-  'awaiting identification':
-    'New or changed information needs identification. Run Identify torrents or enable automatic identification.',
-  'exact alias with compatible evidence': 'Title and supporting information agree.',
-  'close alias corroborated by year and source ID':
-    'A close title is confirmed by its year and source identifier.',
-  'exact alias disambiguated by compatible source ID':
-    'A source identifier distinguishes this title from other works with the same name.',
-}
 
 export function MatchingDiagnostics() {
   const sourceName = useSourceNames()
@@ -100,7 +58,7 @@ export function MatchingDiagnostics() {
     queryKey: [...QUERY_KEYS.matchingDiagnostics, { status, provider, q, limit, offset }],
     queryFn: ({ signal }) =>
       api<Page<MatchDiagnostic>>(
-        `/aiosource/matches?${params({ status: status === 'all' ? '' : status, provider, q, limit, offset })}`,
+        `/aiosources/matches?${params({ status: status === 'all' ? '' : status, provider, q, limit, offset })}`,
         { signal },
       ),
     refetchInterval: AUTO_REFRESH_INTERVAL,
@@ -224,7 +182,7 @@ export function MatchingDiagnostics() {
                         {item.imdb && <span className="mono ml-2">{item.imdb}</span>}
                       </p>
                       <p className="help">
-                        {reasons[item.reason] ??
+                        {matchingReasons[item.reason] ??
                           'Review the source information, then run identification again.'}
                       </p>
                       <p className="text-xs text-muted-foreground">
@@ -276,7 +234,7 @@ export function MatchingDiagnostics() {
                             {item.imdb && <p className="mono mt-1">{item.imdb}</p>}
                           </TableCell>
                           <TableCell className="min-w-64 max-w-xl whitespace-normal">
-                            {reasons[item.reason] ??
+                            {matchingReasons[item.reason] ??
                               'Review the source information, then run identification again.'}
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground">

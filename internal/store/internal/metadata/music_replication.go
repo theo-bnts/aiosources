@@ -50,7 +50,7 @@ func newMusicReplicationState(gen int64) *musicReplicationState {
 // ApplyMusicReplicationPacket applies a single dbmirror2 hourly packet
 // atomically, re-projects only affected release groups, and advances the
 // durable replication cursor.
-func (s *Importer) ApplyMusicReplicationPacket(ctx context.Context, packet music.ReplicationPacket, sel music.ImportSelection) (int, error) {
+func (s *Music) ApplyMusicReplicationPacket(ctx context.Context, packet music.ReplicationPacket, sel music.ImportSelection) (int, error) {
 	tx, err := s.worker.Begin(ctx)
 	if err != nil {
 		return 0, postgres.Wrap("begin music replication packet", err)

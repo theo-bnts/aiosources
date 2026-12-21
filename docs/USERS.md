@@ -30,6 +30,7 @@ To open visitor access safely:
 Trusted accounts let specific users sign in with email and password (minimum 12 characters, hashed with Argon2id; no email server required—the administrator resets forgotten passwords). New accounts start **disabled** with instance debrid accounts and instance announce URLs enabled by default.
 
 - **Per-account isolation:** Permissions (Search, Torznab, Stremio, Shared catalogs, seeder checks) and credential policies are configured per account.
+- **Separate catalog data ceilings:** **Public shared catalog data** and **Trusted shared catalog data** are configured independently under **Administration → Users**, so public visitors can be restricted (for example, to debrid cache observations only, optionally scoped to specific services) while trusted users keep broader catalog access.
 - **Immediate revocation:** Editing an account's permissions, credential policy, or password immediately revokes its active browser sessions and connection links (re-enabling never restores revoked links). Signing out ends only the browser session.
 
 ## Private sources across audiences

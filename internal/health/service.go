@@ -18,8 +18,13 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
+type reportStore interface {
+	Restoring() bool
+	MeasureHealth(context.Context, model.HealthDisk) (*model.SystemHealth, error)
+}
+
 type Service struct {
-	db          *store.Store
+	db          reportStore
 	stateDir    string
 	mu          sync.RWMutex
 	started     bool
@@ -32,7 +37,7 @@ type Service struct {
 	report      *model.SystemHealth
 }
 
-func New(db *store.Store, stateDir string) (*Service, error) {
+func New(db reportStore, stateDir string) (*Service, error) {
 	if db == nil || stateDir == "" {
 		return nil, errors.New("health service requires storage and a state directory")
 	}

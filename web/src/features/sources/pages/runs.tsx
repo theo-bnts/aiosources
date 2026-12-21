@@ -593,7 +593,11 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
     return (
       <div className="page">
         <DetailPageHeader title="Run details" back={{ to: historyPath, label: 'History' }} />
-        <ErrorNotice error={runQuery.error} retry={() => void runQuery.refetch()} />
+        <ErrorNotice
+          error={runQuery.error}
+          retry={() => void runQuery.refetch()}
+          scope="blocking"
+        />
       </div>
     )
   if (Boolean(run.remote_catalog) !== remote)
@@ -619,7 +623,11 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
       />
       <ErrorNotice error={runQuery.error} retry={() => void runQuery.refetch()} />
       <ErrorNotice
-        error={actionMutation.variables?.runId === id ? actionMutation.error : null}
+        error={
+          actionMutation.variables?.runId === id && actionMutation.variables?.action === 'pause'
+            ? actionMutation.error
+            : null
+        }
         scope="action"
       />
       {run.error && run.status === 'failed' && <ErrorNotice error={new Error(run.error)} />}

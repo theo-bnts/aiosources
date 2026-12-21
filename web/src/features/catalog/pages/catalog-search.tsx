@@ -547,7 +547,11 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
   return (
     <div className="page min-w-0">
       <DetailPageHeader title={title.data?.title || 'Source releases'} back={backFallback} />
-      <ErrorNotice error={title.error} retry={() => void title.refetch()} />
+      <ErrorNotice
+        error={title.error}
+        retry={() => void title.refetch()}
+        scope={title.data ? 'form' : 'blocking'}
+      />
       {title.isPending ? (
         <Loading label="Loading title" />
       ) : (

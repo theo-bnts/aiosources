@@ -77,7 +77,7 @@ func TestFullSmallScopeRecoverySurvivesRestartAndPublishesEveryNativeIdentity(t 
 			t.Fatal(err)
 		}
 		saved = collectScheduledAttempt(t, ctx, manager, reopened, saved.ID, status)
-		published, err := reopened.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
+		published, err := reopened.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
 		if err != nil || (status == model.StatusPaused && published.Total != 0) || (status == model.StatusSucceeded && published.Total != 3) {
 			t.Fatalf("Full published prematurely or lost an identity: %s count=%d err=%v", status, published.Total, err)
 		}
@@ -92,7 +92,7 @@ func TestFullSmallScopeRecoverySurvivesRestartAndPublishesEveryNativeIdentity(t 
 	if saved.Errors != 0 || saved.DistinctRecords != 3 || !saved.TraversalDone || requests.Load() != 1 {
 		t.Fatalf("recovered collection did not finish with one bounded root check: %+v requests=%d", saved, requests.Load())
 	}
-	events, err := reopened.Events(ctx, saved.ID, model.ListOptions{Limit: 50})
+	events, err := reopened.Runs.Events(ctx, saved.ID, model.ListOptions{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}

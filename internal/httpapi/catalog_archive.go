@@ -19,7 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/virustotal"
@@ -171,7 +171,7 @@ func visitorArchiveOwner(trusted *model.TrustedGrant, sessionID, audience string
 	return "public:" + audience + ":" + strconv.FormatInt(generation, 10)
 }
 
-func visitorNetworkActor(visitor *aiosource.PublicInstallation) model.NetworkActor {
+func visitorNetworkActor(visitor *aiosources.PublicInstallation) model.NetworkActor {
 	if visitor == nil {
 		return model.NetworkActor{Role: model.NetworkAudienceAdmin}
 	}
@@ -361,7 +361,7 @@ func (s *server) storeArchiveBundle(owner string, item *model.CatalogDownload, v
 
 func sanitizeArchiveFilename(raw string) string {
 	name := path.Base(strings.ReplaceAll(strings.TrimSpace(raw), `\`, "/"))
-	return aiosource.ArchiveFilename(name)
+	return aiosources.ArchiveFilename(name)
 }
 
 func truncateUTF8Bytes(s string, maxBytes int) string {
@@ -548,10 +548,11 @@ func (s *server) deliverCatalogArchive(w http.ResponseWriter, r *http.Request, t
 	case s.files <- struct{}{}:
 		defer func() { <-s.files }()
 	default:
-		respondError(w, model.ErrBusy)
+		w.Header().Set("Retry-After", "1")
+		writeError(w, http.StatusTooManyRequests, "Server download capacity reached. Try again shortly.")
 		return
 	}
-	hours, err := s.options.Store.RuntimeValue(r.Context(), "downloads", "duration_hours")
+	hours, err := s.options.Store.Runtime.RuntimeValue(r.Context(), "downloads", "duration_hours")
 	if err != nil {
 		respondError(w, err)
 		return
@@ -562,7 +563,7 @@ func (s *server) deliverCatalogArchive(w http.ResponseWriter, r *http.Request, t
 	openEntry := func(entry model.CatalogArchiveEntry) (*http.Response, error) {
 		targetURL := entry.Link
 		if entry.NeedsUnlock {
-			if s.options.AIOSource == nil {
+			if s.options.AIOSources == nil {
 				return nil, outbound.ErrInvalidResponse
 			}
 			var key string
@@ -578,7 +579,7 @@ func (s *server) deliverCatalogArchive(w http.ResponseWriter, r *http.Request, t
 				clear(rawKey)
 			} else {
 				var err error
-				key, err = s.options.AIOSource.AdminServiceKey(ctx, bundle.Service, bundle.Account)
+				key, err = s.options.AIOSources.Player.AdminServiceKey(ctx, bundle.Service, bundle.Account)
 				if err != nil {
 					if errors.Is(err, model.ErrConflict) {
 						return nil, model.ErrNotFound
@@ -586,7 +587,7 @@ func (s *server) deliverCatalogArchive(w http.ResponseWriter, r *http.Request, t
 					return nil, err
 				}
 			}
-			unlocked, err := s.options.AIOSource.UnlockArchiveEntry(ctx, bundle.Service, key, entry.Link)
+			unlocked, err := s.options.AIOSources.Player.UnlockArchiveEntry(ctx, bundle.Service, key, entry.Link)
 			key = ""
 			if err != nil {
 				return nil, err

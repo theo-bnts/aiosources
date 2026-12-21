@@ -16,10 +16,12 @@ COPY --from=panel /build/web/dist/ ./web/dist/
 ARG VERSION=2.7.0
 ARG TARGETOS
 ARG TARGETARCH
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -tags production -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /aiosource ./cmd/aiosources \
+# Keep the old executable link for health checks in existing Compose deployments.
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -tags production -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /aiosources ./cmd/aiosources \
     && mkdir -p /runtime/data/providers /runtime/tmp \
     && chmod 700 /runtime/data /runtime/data/providers \
-    && chmod 1777 /runtime/tmp
+    && chmod 1777 /runtime/tmp \
+    && ln -s /aiosources /runtime/aiosource
 
 FROM alpine:3.25 AS pgtools
 RUN apk add --no-cache postgresql19-client \
@@ -38,10 +40,10 @@ RUN apk add --no-cache postgresql19-client \
 FROM scratch
 COPY --from=backend /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=pgtools /pgtools-root/ /
-COPY --from=backend /aiosource /aiosource
+COPY --from=backend /aiosources /aiosources
 COPY --from=backend --chown=65532:65532 /runtime/ /
-COPY LICENSE /usr/share/licenses/aiosource/LICENSE
-COPY web/public/THIRD-PARTY-NOTICES.txt /usr/share/licenses/aiosource/THIRD-PARTY-NOTICES.txt
+COPY LICENSE /usr/share/licenses/aiosources/LICENSE
+COPY web/public/THIRD-PARTY-NOTICES.txt /usr/share/licenses/aiosources/THIRD-PARTY-NOTICES.txt
 ENV DATA_DIR=/data \
     PROVIDERS_DIR=/data/providers \
     BIND=0.0.0.0:7000 \
@@ -50,6 +52,6 @@ ENV DATA_DIR=/data \
 WORKDIR /data
 USER 65532:65532
 EXPOSE 7000
-HEALTHCHECK --interval=30s --timeout=15s --start-period=30s CMD ["/aiosource", "healthcheck"]
-ENTRYPOINT ["/aiosource"]
+HEALTHCHECK --interval=30s --timeout=15s --start-period=30s CMD ["/aiosources", "healthcheck"]
+ENTRYPOINT ["/aiosources"]
 CMD ["serve"]

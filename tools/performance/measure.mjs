@@ -219,12 +219,12 @@ try {
     ['sources.history', '/api/runs?source_kind=source'],
     ['remotes.history', '/api/runs?source_kind=remote'],
     ['torrents.list', '/api/torrents'],
-    ['videos.books.information', '/api/aiosource/information'],
-    ['metadata.controls', '/api/aiosource/controls'],
-    ['identification.list', '/api/aiosource/matches'],
-    ['identification.statistics', '/api/aiosource'],
-    ['identification.matched', '/api/aiosource/matches?status=matched'],
-    ['identification.pending', '/api/aiosource/matches?status=pending'],
+    ['videos.books.information', '/api/aiosources/information'],
+    ['metadata.controls', '/api/aiosources/controls'],
+    ['identification.list', '/api/aiosources/matches'],
+    ['identification.statistics', '/api/aiosources'],
+    ['identification.matched', '/api/aiosources/matches?status=matched'],
+    ['identification.pending', '/api/aiosources/matches?status=pending'],
     ['metadata.history', '/api/operations?group=metadata'],
     ['debrid.statistics', '/api/debrid/statistics'],
     ['debrid.history', '/api/operations?group=debrid'],
@@ -347,7 +347,7 @@ try {
     await measure(
       'api.identification.query',
       5000,
-      () => get('/api/aiosource/matches?q=' + q(title)),
+      () => get('/api/aiosources/matches?q=' + q(title)),
       (body) => {
         listContract(body)
         if (!body.items.length) throw new Error('empty_result')

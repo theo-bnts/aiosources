@@ -6,6 +6,10 @@ import {
   TrashIcon,
 } from '@phosphor-icons/react'
 import { catalogEntitiesSummary } from '@/features/connections/components/catalog-data-controls'
+import {
+  catalogIncludesTorrents,
+  hasAnyCatalogEntity,
+} from '@/features/connections/lib/catalog-types'
 import { useSettingsEditor } from '@/app/navigation/settings-navigation'
 import { Switch } from '@/components/ui/switch'
 import { ResultCount, ConfirmAction, Empty, ErrorNotice, Loading } from '@/components/common'
@@ -153,7 +157,7 @@ export default function SharingPage({
                             ? 'This installation grants Stremio access to the selected sources and playback services. Its saved filters apply immediately to every new request.'
                             : torznab
                               ? `This API key grants read-only access to published titles, verified identifiers and tracker-free magnets from ${share.scope === 'all' ? 'all current and future sources' : 'the selected sources'}.`
-                              : `This password will grant read-only access to ${share.scope === 'all' ? 'all current and future sources' : 'the selected sources'}, limited to: ${catalogFieldsSummary(share.fields)}.`
+                              : `This password will grant read-only access to ${share.scope === 'all' ? 'all current and future sources' : 'the selected sources'}, limited to: ${catalogIncludesTorrents(share.catalog_entities) ? catalogFieldsSummary(share.fields) : catalogEntitiesSummary(share.catalog_entities)}.`
                       }
                       label={share.enabled ? 'Disable access' : 'Enable access'}
                       variant={share.enabled ? 'warning' : 'default'}
@@ -163,7 +167,13 @@ export default function SharingPage({
                           aria-label={`${share.enabled ? 'Disable' : 'Enable'} ${share.name}`}
                           disabled={
                             !share.enabled &&
-                            (!originReady || shareExpired(share) || share.fields.length === 0)
+                            (!originReady ||
+                              shareExpired(share) ||
+                              (connection
+                                ? share.fields.length === 0
+                                : !hasAnyCatalogEntity(share.catalog_entities) ||
+                                  (catalogIncludesTorrents(share.catalog_entities) &&
+                                    share.fields.length === 0)))
                           }
                         />
                       }
@@ -196,12 +206,16 @@ export default function SharingPage({
                   </div>
                   <div>
                     <dt className="text-muted-foreground">
-                      {connection ? 'Filters' : 'Published fields'}
+                      {connection
+                        ? 'Filters'
+                        : catalogIncludesTorrents(share.catalog_entities)
+                          ? 'Published fields'
+                          : 'Shared data'}
                     </dt>
                     <dd className="mt-1 break-words">
                       {connection ? (
                         <span>{summary?.filters || 'All results'}</span>
-                      ) : (
+                      ) : catalogIncludesTorrents(share.catalog_entities) ? (
                         <>
                           <span>{catalogFieldsSummary(share.fields)}</span>
                           {Object.values(share.catalog_entities ?? {}).some(Boolean) && (
@@ -210,6 +224,8 @@ export default function SharingPage({
                             </span>
                           )}
                         </>
+                      ) : (
+                        <span>{catalogEntitiesSummary(share.catalog_entities)}</span>
                       )}
                     </dd>
                   </div>

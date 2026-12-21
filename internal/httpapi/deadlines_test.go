@@ -65,21 +65,21 @@ func TestStreamWritesAllowIdleGapsOverHTTP2(t *testing.T) {
 
 func TestSlowFeedsReturnHTTPErrorBeforeWriteDeadline(t *testing.T) {
 	f, _, conn := addonAPI(t)
-	policy, err := f.db.RuntimeSection(f.ctx, "connections")
+	policy, err := f.db.Runtime.RuntimeSection(f.ctx, "connections")
 	if err != nil {
 		t.Fatal(err)
 	}
 	policy.Values["catalog_seconds"] = 1
 	policy.Values["stremio_seconds"] = 1
-	if err := f.db.UpdateRuntimeSection(f.ctx, "connections", policy); err != nil {
+	if err := f.db.Runtime.UpdateRuntimeSection(f.ctx, "connections", policy); err != nil {
 		t.Fatal(err)
 	}
-	catalog, err := f.db.CreateShare(f.ctx, model.ShareInput{Name: "Catalog", Enabled: true, Scope: "all", Fields: []string{"title"}})
+	catalog, err := f.db.Sharing.CreateShare(f.ctx, model.ShareInput{Name: "Catalog", Enabled: true, Scope: "all", Fields: []string{"title"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	prefs := model.TorznabPreferences{ResultPreferences: model.ResultPreferences{ResponseSeconds: 1}}
-	feed, err := f.db.CreateShare(f.ctx, model.ShareInput{Name: "Torznab", Format: "torznab", Enabled: true, Scope: "all", Fields: store.CatalogFields(), TorznabPreferences: &prefs})
+	feed, err := f.db.Sharing.CreateShare(f.ctx, model.ShareInput{Name: "Torznab", Format: "torznab", Enabled: true, Scope: "all", Fields: store.CatalogFields(), TorznabPreferences: &prefs})
 	if err != nil {
 		t.Fatal(err)
 	}

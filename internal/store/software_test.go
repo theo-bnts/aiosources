@@ -20,7 +20,7 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 	if _, err = db.pool.Exec(ctx, `UPDATE aiosources.sw_sync_state SET selection='legacy-selection',complete=TRUE WHERE singleton`); err != nil {
 		t.Fatal(err)
 	}
-	gen, err := db.BeginSoftwareSync(ctx, sel, "")
+	gen, err := db.Metadata.Software.BeginSoftwareSync(ctx, sel, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,13 +68,13 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 			LastModifiedAt: &now,
 		},
 	}
-	if err = db.SaveSoftwareSourceBatch(ctx, gen, entries, int64(len(entries)), 0, false); err != nil {
+	if err = db.Metadata.Software.SaveSoftwareSourceBatch(ctx, gen, entries, int64(len(entries)), 0, false); err != nil {
 		t.Fatal(err)
 	}
 	caskFlowIcons := []software.IconEntry{
 		{Provider: software.IconProviderCaskFlow, ExternalID: "vlc", IconRef: "caskflow:vlc", SourceHash: strings.Repeat("a", 40)},
 	}
-	if err = db.SaveSoftwareProviderIcons(ctx, software.IconProviderCaskFlow, gen, caskFlowIcons, 0); err != nil {
+	if err = db.Metadata.Software.SaveSoftwareProviderIcons(ctx, software.IconProviderCaskFlow, gen, caskFlowIcons, 0); err != nil {
 		t.Fatal(err)
 	}
 	wgHash := strings.Repeat("b", 64)
@@ -82,20 +82,20 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 		{Provider: software.IconProviderWinGet, ExternalID: "7zip.7zip", IconRef: "winget:" + wgHash + ".ico", SourceHash: strings.Repeat("c", 64)},
 		{Provider: software.IconProviderWinGet, ExternalID: "empty.pkg", IconRef: "", SourceHash: strings.Repeat("d", 64)},
 	}
-	if err = db.SaveSoftwareIconBatch(ctx, gen, winGetIcons, 2, 0); err != nil {
+	if err = db.Metadata.Software.SaveSoftwareIconBatch(ctx, gen, winGetIcons, 2, 0); err != nil {
 		t.Fatal(err)
 	}
 	// Updating a WinGet entry whose newer manifest lacks an icon must preserve its prior icon_ref.
-	if err = db.SaveSoftwareIconBatch(ctx, gen, []software.IconEntry{
+	if err = db.Metadata.Software.SaveSoftwareIconBatch(ctx, gen, []software.IconEntry{
 		{Provider: software.IconProviderWinGet, ExternalID: "7zip.7zip", IconRef: "", SourceHash: strings.Repeat("e", 64)},
 	}, 1, 0); err != nil {
 		t.Fatal(err)
 	}
-	hashes, err := db.LoadSoftwareIconHashes(ctx, software.IconProviderWinGet)
+	hashes, err := db.Metadata.Software.LoadSoftwareIconHashes(ctx, software.IconProviderWinGet)
 	if err != nil || hashes["7zip.7zip"].IconRef != "winget:"+wgHash+".ico" || hashes["7zip.7zip"].SourceHash != strings.Repeat("e", 64) {
 		t.Fatalf("expected prior WinGet icon to survive icon-less version bump, got %+v err=%v", hashes, err)
 	}
-	loadedEntries, loadedIcons, err := db.LoadSoftwareStaging(ctx, sel.IncludeNVD, sel.IncludeIcons)
+	loadedEntries, loadedIcons, err := db.Metadata.Software.LoadSoftwareStaging(ctx, sel.IncludeNVD, sel.IncludeIcons)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,10 +103,10 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 	if len(merged) != 1 || stats.IconsMatched != 1 {
 		t.Fatalf("unexpected merge output: len=%d stats=%+v", len(merged), stats)
 	}
-	if err = db.ProjectSoftwareCatalog(ctx, gen, merged, stats.Filtered, nil); err != nil {
+	if err = db.Metadata.Software.ProjectSoftwareCatalog(ctx, gen, merged, stats.Filtered, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.FinishSoftwareSync(ctx, gen, SoftwareSyncMeta{
+	if err = db.Metadata.Software.FinishSoftwareSync(ctx, gen, SoftwareSyncMeta{
 		NVDSnapshot:           "2026-11-20T05:00:00Z",
 		NVDSnapshotAt:         &now,
 		NVDChangesThrough:     &now,
@@ -121,7 +121,7 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	st, err := db.SoftwareStatus(ctx)
+	st, err := db.Metadata.Software.SoftwareStatus(ctx)
 	if err != nil || !st.Complete || st.Selection != sel.Key() || st.Works != 1 || st.NVDEntries != 1 || st.WinGetEntries != 1 || st.HomebrewEntries != 1 ||
 		st.Icons != 1 || st.IconsIndexed != 2 || st.WinGetIconsIndexed != 1 || st.CaskFlowIconsIndexed != 1 ||
 		st.WinGetIconsSyncedAt == nil || st.CaskFlowIconsSyncedAt == nil || st.IconsSyncedAt == nil {
@@ -178,7 +178,7 @@ func TestSoftwareIconsMigrationPurgesLegacyRefsAndEnforcesConstraints(t *testing
 	if err := db.pool.QueryRow(ctx, `SELECT poster_path,COALESCE(software_data->>'vendor',''),(software_data ? 'icon_ref' OR software_data ? 'has_icon') FROM aiosources.aio_works WHERE software_key='winget:videolan.vlc'`).Scan(&workPoster, &vendor, &hasIconKey); err != nil || workPoster != "" || vendor != "VideoLAN" || hasIconKey {
 		t.Fatalf("unexpected migrated aio_works row: poster=%q vendor=%q hasIconKey=%v err=%v", workPoster, vendor, hasIconKey, err)
 	}
-	st, err := db.SoftwareStatus(ctx)
+	st, err := db.Metadata.Software.SoftwareStatus(ctx)
 	if err != nil || !st.Complete || st.Icons != 0 || st.IconsIndexed != 0 || st.WinGetIconsIndexed != 0 || st.CaskFlowIconsIndexed != 0 || st.IconsETag != "" || st.IconsSyncedAt != nil {
 		t.Fatalf("unexpected migrated sw_sync_state: %+v err=%v", st, err)
 	}

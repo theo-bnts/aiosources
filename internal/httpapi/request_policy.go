@@ -96,7 +96,7 @@ func (c *requestPolicyCache) invalidate() {
 
 func (s *server) initRequestPolicy() {
 	c := &requestPolicyCache{load: func(ctx context.Context) (requestPolicy, error) {
-		network, err := s.options.Store.NetworkSettingsCached(ctx)
+		network, err := s.options.Store.Connections.NetworkSettingsCached(ctx)
 		if err != nil {
 			return requestPolicy{}, err
 		}

@@ -29,7 +29,7 @@ test('save feedback distinguishes reverted controls from committed changes', asy
   await page.reload()
   await openDisclosure(page, 'Automatic updates')
   await expect(interval).toHaveValue(changed)
-  expect(writes).toEqual(['/api/aiosource/config'])
+  expect(writes).toEqual(['/api/aiosources/config'])
 
   await page.goto('/import-settings')
   await openDisclosure(page, 'Concurrency')
@@ -174,10 +174,10 @@ test('getting started finishes after identification even when no safe match exis
 }) => {
   const session = await (await page.request.get('/api/session')).json()
   const headers = { 'X-CSRF-Token': session.csrf_token, Origin: server.origin }
-  const current = await (await page.request.get('/api/aiosource')).json()
+  const current = await (await page.request.get('/api/aiosources')).json()
   expect(
     (
-      await page.request.put('/api/aiosource/config', {
+      await page.request.put('/api/aiosources/config', {
         headers,
         data: { ...current.config, auto_sync: false, auto_match: false },
       })
@@ -213,10 +213,10 @@ test('getting started finishes after identification even when no safe match exis
   } finally {
     await db.end()
   }
-  expect((await page.request.post('/api/aiosource/match', { headers })).status()).toBe(204)
+  expect((await page.request.post('/api/aiosources/match', { headers })).status()).toBe(204)
   await expect
     .poll(async () => {
-      const data = await (await page.request.get('/api/aiosource')).json()
+      const data = await (await page.request.get('/api/aiosources')).json()
       return !data.matching && data.status.matching_pending === 0 && data.status.unmatched === 1
     })
     .toBe(true)
@@ -224,5 +224,5 @@ test('getting started finishes after identification even when no safe match exis
   await expect(page.getByRole('heading', { name: 'Stremio', exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Getting started', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Create access', exact: true })).toBeVisible()
-  expect((await (await page.request.get('/api/aiosource')).json()).config.torbox_secret).toBe('')
+  expect((await (await page.request.get('/api/aiosources')).json()).config.torbox_secret).toBe('')
 })

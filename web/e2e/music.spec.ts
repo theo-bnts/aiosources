@@ -27,14 +27,14 @@ test('Music uses independent settings blocks, catalog filters and responsive nav
   })
   await expect(coversSwitch).toBeChecked()
   await coversSwitch.uncheck()
-  await saveSettings(catalog, '/api/aiosource/config')
+  await saveSettings(catalog, '/api/aiosources/config')
 
   await openDisclosure(page, 'Automatic updates')
   const updates = page.getByRole('form', { name: 'Music automatic updates', exact: true })
   await updates
     .getByLabel('Music information update interval (minutes)', { exact: true })
     .fill('120')
-  await saveSettings(updates, '/api/aiosource/config')
+  await saveSettings(updates, '/api/aiosources/config')
 
   await page.reload()
   await openDisclosure(page, 'Catalog filters')
@@ -73,9 +73,9 @@ test('Optional MetaBrainz Live Data Feed token uses Secrets and never appears in
   await editor.getByRole('button', { name: 'Store and select', exact: true }).click()
   await expect(editor).toHaveCount(0)
   const main = page.getByRole('form', { name: 'Music configuration', exact: true })
-  await saveSettings(main, '/api/aiosource/config')
+  await saveSettings(main, '/api/aiosources/config')
 
-  const response = await page.request.get('/api/aiosource/controls')
+  const response = await page.request.get('/api/aiosources/controls')
   const body = await response.text()
   expect(body).not.toContain('synthetic-metabrainz-token')
   expect(JSON.parse(body).config.musicbrainz_secret).toMatch(/^musicbrainz_replication_token_/)

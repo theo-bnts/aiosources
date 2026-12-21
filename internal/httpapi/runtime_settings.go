@@ -8,7 +8,7 @@ import (
 )
 
 func (s *server) sourceSizeAllowed(w http.ResponseWriter, r *http.Request, definition string) bool {
-	kib, err := s.options.Store.RuntimeValue(r.Context(), "payloads", "source_kib")
+	kib, err := s.options.Store.Runtime.RuntimeValue(r.Context(), "payloads", "source_kib")
 	if err != nil {
 		respondError(w, err)
 		return false
@@ -26,7 +26,7 @@ func (s *server) registerRuntimeSettingsRoutes(mux *http.ServeMux) {
 }
 
 func (s *server) runtimeSettings(w http.ResponseWriter, r *http.Request) {
-	value, err := s.options.Store.RuntimeSection(r.Context(), r.PathValue("section"))
+	value, err := s.options.Store.Runtime.RuntimeSection(r.Context(), r.PathValue("section"))
 	if err != nil {
 		respondError(w, err)
 		return
@@ -46,7 +46,7 @@ func (s *server) saveRuntimeSettings(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	if err := s.options.Store.UpdateRuntimeSection(r.Context(), r.PathValue("section"), input); err != nil {
+	if err := s.options.Store.Runtime.UpdateRuntimeSection(r.Context(), r.PathValue("section"), input); err != nil {
 		respondError(w, err)
 		return
 	}

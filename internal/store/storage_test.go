@@ -58,7 +58,7 @@ func TestStorageSavingPreservesMatchingAndPlaybackDataWithMuchSmallerRecords(t *
 		assertCoverage(t, ctx, db, run.ID, map[string]int64{"chosen": 1}, []string{"one"}, map[string]bool{"one": true})
 		mirrorFinish(t, ctx, db, run, model.StatusSucceeded)
 		for _, query := range []string{"synthetic-fragment-unused", "Seri", strings.Repeat("a", 12)} {
-			results, err := db.ListTorrents(ctx, model.ListOptions{
+			results, err := db.Catalog.ListTorrents(ctx, model.ListOptions{
 				Query: query, ProviderID: provider.ID, Category: "5000",
 				MinSize: "9007199254740993", MaxSize: "9007199254740993",
 				PublishedAfter: "2026-09-01T00:00:00Z", PublishedBefore: "2026-09-02T00:00:00Z",
@@ -113,7 +113,7 @@ func TestCompactStorageRetainsErrorsAndFilterEvidenceWithoutSuccessObservations(
 	if err := db.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM aiosources.raw_records WHERE run_id=$1),(SELECT count(*) FROM aiosources.run_filter_records WHERE page_id IN (SELECT id FROM aiosources.pages WHERE run_id=$1))`, run.ID).Scan(&observations, &filterIDs); err != nil || observations != 0 || filterIDs != 2 {
 		t.Fatalf("durable filter evidence was lost: %d %d %v", observations, filterIDs, err)
 	}
-	complete, err := db.FilterComplete(ctx, run.ID, "scope", []string{"filter"})
+	complete, err := db.Runs.FilterComplete(ctx, run.ID, "scope", []string{"filter"})
 	if err != nil || !complete {
 		t.Fatalf("compact observations broke filter completeness: %v %v", complete, err)
 	}
@@ -123,12 +123,12 @@ func TestCompactStorageRetainsErrorsAndFilterEvidenceWithoutSuccessObservations(
 	if err != nil || run.Errors != 1 || run.DistinctRecords != 2 || string(run.Cursor) != `{"page": 2}` {
 		t.Fatalf("discarded fields masked an invalid response or advanced coverage: %+v %v", run, err)
 	}
-	raw, err := db.ListRaw(ctx, model.ListOptions{RunID: run.ID})
+	raw, err := db.Catalog.ListRaw(ctx, model.ListOptions{RunID: run.ID})
 	if err != nil || raw.Total != 1 || raw.Items[0].Error == "" {
 		t.Fatalf("record error was not retained: %+v %v", raw, err)
 	}
 	mirrorFinish(t, ctx, db, run, model.StatusPaused)
-	if _, err := db.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
 	resumed, err := db.ClaimNext(ctx)
@@ -157,7 +157,7 @@ func TestStorageSnapshotSurvivesResumeAndChangesApplyOnlyToNewImports(t *testing
 	}
 	mirrorFinish(t, ctx, db, run, model.StatusPaused)
 	setStorageMode(t, ctx, db, model.StorageCompact)
-	if _, err := db.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
 	resumed, err := db.ClaimNext(ctx)
@@ -242,11 +242,11 @@ func TestUnusedSharingKeepsNoSnapshotsAndActivationRemainsComplete(t *testing.T)
 		t.Fatalf("sharing copied private/unused fields: %s %v", fields, err)
 	}
 	second := sharingGrant(t, ctx, db)
-	if err := db.DeleteShare(ctx, grant.Share.ID, grant.Share.Revision); err != nil {
+	if err := db.Sharing.DeleteShare(ctx, grant.Share.ID, grant.Share.Revision); err != nil {
 		t.Fatal(err)
 	}
 	countSnapshots(1)
-	if err := db.DeleteShare(ctx, second.Share.ID, second.Share.Revision); err != nil {
+	if err := db.Sharing.DeleteShare(ctx, second.Share.ID, second.Share.Revision); err != nil {
 		t.Fatal(err)
 	}
 	countSnapshots(0)
@@ -265,7 +265,7 @@ func TestUnusedSharingKeepsNoSnapshotsAndActivationRemainsComplete(t *testing.T)
 	if _, err := db.pool.Exec(ctx, `UPDATE aiosources.shares SET expires_at=now()-interval '1 minute' WHERE id=$1`, third.Share.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.PruneHistory(ctx); err != nil {
+	if _, err := db.Retention.PruneHistory(ctx); err != nil {
 		t.Fatal(err)
 	}
 	countSnapshots(0)
@@ -291,14 +291,14 @@ func TestSourceResetIsFencedAndRetainsConfigurationMetadataAndCache(t *testing.T
 		t.Fatal(err)
 	}
 	// A queued attempt is removed, never silently resumed against old staging.
-	queued, err := db.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeFull})
+	queued, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeFull})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := db.ResetSourceData(ctx, settings.Settings.Revision); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.GetRun(ctx, queued.ID); !errors.Is(err, model.ErrNotFound) {
+	if _, err := db.Runs.GetRun(ctx, queued.ID); !errors.Is(err, model.ErrNotFound) {
 		t.Fatalf("queued checkpoint survived reset: %v", err)
 	}
 	for _, table := range []string{"torrents", "raw_records", "pages", "runs", "events", "staged_torrents", "torrent_history", "run_scope_memberships", "aio_match_queue", "catalog_journal", "catalog_baselines", "collection_state"} {
@@ -323,7 +323,7 @@ func TestSourceResetIsFencedAndRetainsConfigurationMetadataAndCache(t *testing.T
 	if err := db.ResetSourceData(ctx, settings.Settings.Revision); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("stale reset accepted: %v", err)
 	}
-	fresh, err := db.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental})
+	fresh, err := db.Runs.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental})
 	if err != nil || fresh.Mode != model.ModeFull || !fresh.InitialFull {
 		t.Fatalf("reset retained old collection baseline: %+v %v", fresh, err)
 	}
@@ -402,7 +402,7 @@ func TestSharingPolicyEditsCannotDeadlockAConcurrentSourceReset(t *testing.T) {
 	}
 	result := make(chan error, 1)
 	go func() {
-		_, err := db.UpdateShare(ctx, grant.Share.ID, model.ShareInput{
+		_, err := db.Sharing.UpdateShare(ctx, grant.Share.ID, model.ShareInput{
 			Name: "Updated recipient", Enabled: true, Scope: grant.Share.Scope, Fields: grant.Share.Fields,
 			SourceIDs: grant.Share.SourceIDs, Revision: grant.Share.Revision,
 			RequestsPerMinute: &grant.Share.RequestsPerMinute, MaxConcurrentDownloads: &grant.Share.MaxConcurrentDownloads,

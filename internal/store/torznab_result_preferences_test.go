@@ -52,7 +52,7 @@ func TestTorznabSavedSortingCapAndIndependentTimeouts(t *testing.T) {
 		first string
 	}{{[]model.ResultSort{{Field: "size", Direction: "asc"}}, "alpha"}, {[]model.ResultSort{{Field: "size", Direction: "desc"}}, "gamma"}, {[]model.ResultSort{{Field: "source", Direction: "asc"}}, "gamma"}, {[]model.ResultSort{{Field: "name", Direction: "desc"}}, "gamma"}, {[]model.ResultSort{{Field: "cached", Direction: "desc"}, {Field: "size", Direction: "asc"}}, "alpha"}} {
 		prefs := model.TorznabPreferences{ResultPreferences: model.ResultPreferences{Sorting: tc.rules, MaxResults: 2, ResponseSeconds: 240}}
-		grant, err := db.CreateShare(ctx, model.ShareInput{Format: "torznab", Name: "Sorted access", Enabled: true, Scope: "all", Fields: CatalogFields(), TorznabPreferences: &prefs})
+		grant, err := db.Sharing.CreateShare(ctx, model.ShareInput{Format: "torznab", Name: "Sorted access", Enabled: true, Scope: "all", Fields: CatalogFields(), TorznabPreferences: &prefs})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -61,7 +61,7 @@ func TestTorznabSavedSortingCapAndIndependentTimeouts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			instanceBudget, _ := db.ConnectionTimeout(ctx, "torznab")
+			instanceBudget, _ := db.Runtime.ConnectionTimeout(ctx, "torznab")
 			expected := min(instanceBudget, 240*time.Second)
 			if left := time.Until(request.Deadline()); left < expected-5*time.Second || left > expected {
 				t.Fatal("connection timeout escaped the instance ceiling", left, instanceBudget)

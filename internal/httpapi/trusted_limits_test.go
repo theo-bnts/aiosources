@@ -16,9 +16,9 @@ func TestTrustedSessionDurationCapacityAndReauthentication(t *testing.T) {
 	if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &user) != nil {
 		t.Fatal(created.Code, created.Body)
 	}
-	policy, _ := f.db.RuntimeSection(f.ctx, "trusted_security")
+	policy, _ := f.db.Runtime.RuntimeSection(f.ctx, "trusted_security")
 	policy.Values["session_hours"], policy.Values["session_limit"] = 2, 1
-	if err := f.db.UpdateRuntimeSection(f.ctx, "trusted_security", policy); err != nil {
+	if err := f.db.Runtime.UpdateRuntimeSection(f.ctx, "trusted_security", policy); err != nil {
 		t.Fatal(err)
 	}
 	proof := `{"email":"reader@example.invalid","password":"synthetic trusted password"}`
@@ -59,9 +59,9 @@ func TestTrustedSessionDurationCapacityAndReauthentication(t *testing.T) {
 
 func TestTrustedSignInDoesNotConsumeAdministratorAttempts(t *testing.T) {
 	f, _, _ := addonAPI(t)
-	policy, _ := f.db.RuntimeSection(f.ctx, "security")
+	policy, _ := f.db.Runtime.RuntimeSection(f.ctx, "security")
 	policy.Values["login_per_minute"], policy.Values["login_global_per_minute"] = 2, 2
-	if err := f.db.UpdateRuntimeSection(f.ctx, "security", policy); err != nil {
+	if err := f.db.Runtime.UpdateRuntimeSection(f.ctx, "security", policy); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -84,12 +84,12 @@ func TestRoleSwitchReplacesOnlyTheCurrentBrowserSessionAndRollsBackOnFailure(t *
 		t.Fatal("create trusted account", created.Code, created.Body)
 	}
 	for section, limit := range map[string]int{"security": 2, "trusted_security": 1} {
-		policy, err := f.db.RuntimeSection(f.ctx, section)
+		policy, err := f.db.Runtime.RuntimeSection(f.ctx, section)
 		if err != nil {
 			t.Fatal(err)
 		}
 		policy.Values["session_limit"] = limit
-		if err := f.db.UpdateRuntimeSection(f.ctx, section, policy); err != nil {
+		if err := f.db.Runtime.UpdateRuntimeSection(f.ctx, section, policy); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -133,12 +133,12 @@ func TestRoleSwitchReplacesOnlyTheCurrentBrowserSessionAndRollsBackOnFailure(t *
 	if err := conn.QueryRow(f.ctx, `SELECT (SELECT count(*) FROM aiosources.admin_sessions), (SELECT count(*) FROM aiosources.trusted_sessions)`).Scan(&administrators, &trustedSessions); err != nil || administrators != 1 || trustedSessions != 1 {
 		t.Fatal("role switches retained obsolete sessions", administrators, trustedSessions, err)
 	}
-	policy, err := f.db.RuntimeSection(f.ctx, "security")
+	policy, err := f.db.Runtime.RuntimeSection(f.ctx, "security")
 	if err != nil {
 		t.Fatal(err)
 	}
 	policy.Values["session_limit"] = 1
-	if err := f.db.UpdateRuntimeSection(f.ctx, "security", policy); err != nil {
+	if err := f.db.Runtime.UpdateRuntimeSection(f.ctx, "security", policy); err != nil {
 		t.Fatal(err)
 	}
 	blocked := trustedRequest(f, trusted, "POST", "/api/login", adminProof)

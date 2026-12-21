@@ -56,7 +56,7 @@ func TestMultipleListingsPublishTogetherAndKeepLaterIncrementalRecords(t *testin
 			status = model.StatusSucceeded
 		}
 		collectScheduledAttempt(t, ctx, manager, db, run.ID, status)
-		live, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
+		live, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
 		if err != nil || attempt < 3 && live.Total != 0 || attempt == 3 && live.Total != 4 {
 			t.Fatal("partial listings were published or a completed listing lost", live.Total, err)
 		}
@@ -75,7 +75,7 @@ func TestMultipleListingsPublishTogetherAndKeepLaterIncrementalRecords(t *testin
 		t.Fatal("successful multi-listing import lost its baseline", err)
 	}
 	collectScheduledAttempt(t, ctx, manager, db, delta.ID, model.StatusSucceeded)
-	live, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
+	live, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
 	if err != nil || live.Total != 5 || requests.Load() != 7 {
 		t.Fatal("known first listing hid later new records or Incremental removed older publications", live.Total, requests.Load(), err)
 	}

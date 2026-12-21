@@ -16,21 +16,21 @@ import (
 
 func TestScheduledBudgetContinuationPreservesCheckpointAndExplainsItsCause(t *testing.T) {
 	ctx, _, db := scheduleDatabase(t)
-	retries, err := db.RuntimeSection(ctx, "source_retries")
+	retries, err := db.Runtime.RuntimeSection(ctx, "source_retries")
 	if err != nil {
 		t.Fatal(err)
 	}
 	retries.Values["retries"] = 1
-	if err := db.UpdateRuntimeSection(ctx, "source_retries", retries); err != nil {
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "source_retries", retries); err != nil {
 		t.Fatal(err)
 	}
 	source := scheduledSource(t)
 	start := time.Now().UTC()
-	if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+	if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 		t.Fatal(err)
 	}
 	due := start.Add(time.Minute)
-	_, queued, err := db.AttemptSchedule(ctx, source, due, nil)
+	_, queued, err := db.Runs.AttemptSchedule(ctx, source, due, nil)
 	if err != nil || queued == nil {
 		t.Fatal("queue scheduled collection", err)
 	}
@@ -49,22 +49,22 @@ func TestScheduledBudgetContinuationPreservesCheckpointAndExplainsItsCause(t *te
 	if _, err := db.FinishRun(ctx, saved.ID, model.StatusPaused, "page budget reached", model.PauseBudget); err != nil {
 		t.Fatal(err)
 	}
-	retries, err = db.RuntimeSection(ctx, "source_retries")
+	retries, err = db.Runtime.RuntimeSection(ctx, "source_retries")
 	if err != nil {
 		t.Fatal(err)
 	}
 	retries.Values["retries"] = 0
-	if err := db.UpdateRuntimeSection(ctx, "source_retries", retries); err != nil {
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "source_retries", retries); err != nil {
 		t.Fatal(err)
 	}
-	_, continued, err := db.AttemptSchedule(ctx, source, due.Add(time.Minute), nil)
+	_, continued, err := db.Runs.AttemptSchedule(ctx, source, due.Add(time.Minute), nil)
 	if err != nil || continued == nil || continued.ID != saved.ID || continued.Status != model.StatusQueued || continued.Pages != saved.Pages || string(continued.Cursor) != string(saved.Cursor) {
 		t.Fatalf("budget continuation lost its saved progress: %+v %v", continued, err)
 	}
 	if continued.EffectivePolicy() != saved.EffectivePolicy() {
 		t.Fatal("scheduled continuation changed its captured retry policy")
 	}
-	events, err := db.Events(ctx, saved.ID, model.ListOptions{Limit: 1})
+	events, err := db.Runs.Events(ctx, saved.ID, model.ListOptions{Limit: 1})
 	if err != nil || len(events.Items) != 1 || events.Items[0].Message != "Scheduled collection queued for continuation" {
 		t.Fatalf("budget continuation was presented as an unexpected interruption: %+v %v", events, err)
 	}
@@ -83,10 +83,10 @@ func TestScheduledAdapterRenameContinuesTheOriginalCheckpoint(t *testing.T) {
 	}
 	source := scheduling.Sources(map[string]model.ProviderDocument{document.Provider.ID: document})[0]
 	start := time.Now().UTC()
-	if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+	if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 		t.Fatal(err)
 	}
-	_, queued, err := db.AttemptSchedule(ctx, source, start.Add(time.Minute), nil)
+	_, queued, err := db.Runs.AttemptSchedule(ctx, source, start.Add(time.Minute), nil)
 	if err != nil || queued == nil {
 		t.Fatal("initial scheduled work was not queued", err)
 	}
@@ -109,10 +109,10 @@ func TestScheduledAdapterRenameContinuesTheOriginalCheckpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	source = scheduling.Sources(map[string]model.ProviderDocument{document.Provider.ID: document})[0]
-	if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start.Add(time.Minute)); err != nil {
+	if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	_, resumed, err := db.AttemptSchedule(ctx, source, start.Add(2*time.Minute), nil)
+	_, resumed, err := db.Runs.AttemptSchedule(ctx, source, start.Add(2*time.Minute), nil)
 	if err != nil || resumed == nil || resumed.ID != saved.ID || string(resumed.Cursor) != string(saved.Cursor) || resumed.Pages != saved.Pages || resumed.Revision != saved.Revision || resumed.Config.Adapter != "http_json" {
 		t.Fatal("adapter rename restarted or blocked the saved traversal", err)
 	}
@@ -160,7 +160,7 @@ func TestScheduledSlotIsUniqueAcrossInstancesAndRestart(t *testing.T) {
 	ctx, url, db := scheduleDatabase(t)
 	source := routineSource(t, "3m")
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	clocks, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start)
+	clocks, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start)
 	if err != nil || clocks[source.ID].NextRunAt == nil || !clocks[source.ID].NextRunAt.Equal(start.Add(time.Minute)) || clocks[source.ID].FullDueAt == nil || !clocks[source.ID].FullDueAt.Equal(start.Add(3*time.Minute)) {
 		t.Fatalf("new schedule did not wait its first interval: %+v %v", clocks, err)
 	}
@@ -179,7 +179,7 @@ func TestScheduledSlotIsUniqueAcrossInstancesAndRestart(t *testing.T) {
 			instance = second
 		}
 		group.Go(func() {
-			_, _, err := instance.AttemptSchedule(ctx, source, due, nil)
+			_, _, err := instance.Runs.AttemptSchedule(ctx, source, due, nil)
 			errors <- err
 		})
 	}
@@ -190,7 +190,7 @@ func TestScheduledSlotIsUniqueAcrossInstancesAndRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	runs, err := second.ListRuns(ctx, model.ListOptions{ProviderID: source.ID})
+	runs, err := second.Runs.ListRuns(ctx, model.ListOptions{ProviderID: source.ID})
 	if err != nil || runs.Total != 1 {
 		t.Fatalf("concurrent due slot duplicated work: total=%d err=%v", runs.Total, err)
 	}
@@ -198,7 +198,7 @@ func TestScheduledSlotIsUniqueAcrossInstancesAndRestart(t *testing.T) {
 	if first.Trigger != model.TriggerScheduled || first.Mode != model.ModeFull || first.MaxPages != 1 {
 		t.Fatalf("scheduled execution policy lost: %+v", first)
 	}
-	if _, err := second.RequestCancel(ctx, first.ID); err != nil {
+	if _, err := second.Runs.RequestCancel(ctx, first.ID); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -208,14 +208,14 @@ func TestScheduledSlotIsUniqueAcrossInstancesAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(restarted.Close)
-	clocks, err = restarted.ReconcileSchedules(ctx, []scheduling.Source{source}, due.Add(30*time.Second))
+	clocks, err = restarted.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, due.Add(30*time.Second))
 	if err != nil || !clocks[source.ID].NextRunAt.Equal(due.Add(time.Minute)) || clocks[source.ID].FullDueAt == nil || !clocks[source.ID].FullDueAt.Equal(due.Add(3*time.Minute)) {
 		t.Fatalf("restart reset the durable clock: %+v %v", clocks, err)
 	}
-	if _, run, err := restarted.AttemptSchedule(ctx, source, due.Add(59*time.Second), nil); err != nil || run != nil {
+	if _, run, err := restarted.Runs.AttemptSchedule(ctx, source, due.Add(59*time.Second), nil); err != nil || run != nil {
 		t.Fatalf("restart dispatched early: %+v %v", run, err)
 	}
-	_, next, err := restarted.AttemptSchedule(ctx, source, due.Add(time.Minute), nil)
+	_, next, err := restarted.Runs.AttemptSchedule(ctx, source, due.Add(time.Minute), nil)
 	if err != nil || next == nil || next.ID == first.ID || next.Mode != model.ModeFull || !next.InitialFull {
 		t.Fatalf("cancelled scheduled run was resumed instead of a fresh traversal: %+v %v", next, err)
 	}
@@ -225,7 +225,7 @@ func TestScheduleClockAndRunRollbackTogether(t *testing.T) {
 	ctx, _, db := scheduleDatabase(t)
 	source := routineSource(t, "1m")
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+	if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 		t.Fatal(err)
 	}
 	// Reject the clock update after the run insert. A split transaction would
@@ -237,17 +237,17 @@ FOR EACH ROW EXECUTE FUNCTION aiosources.reject_schedule_advance()`); err != nil
 		t.Fatal(err)
 	}
 	due := start.Add(time.Minute)
-	if _, _, err := db.AttemptSchedule(ctx, source, due, nil); err == nil {
+	if _, _, err := db.Runs.AttemptSchedule(ctx, source, due, nil); err == nil {
 		t.Fatal("injected schedule persistence failure was ignored")
 	}
-	runs, err := db.ListRuns(ctx, model.ListOptions{ProviderID: source.ID})
+	runs, err := db.Runs.ListRuns(ctx, model.ListOptions{ProviderID: source.ID})
 	if err != nil || runs.Total != 0 {
 		t.Fatalf("failed clock transaction left a queued run: total=%d err=%v", runs.Total, err)
 	}
 	if _, err := db.pool.Exec(ctx, "DROP TRIGGER reject_schedule_advance ON aiosources.schedule_clocks"); err != nil {
 		t.Fatal(err)
 	}
-	_, queued, err := db.AttemptSchedule(ctx, source, due, nil)
+	_, queued, err := db.Runs.AttemptSchedule(ctx, source, due, nil)
 	if err != nil || queued == nil || queued.Mode != model.ModeFull {
 		t.Fatalf("rolled-back due slot was lost: %+v %v", queued, err)
 	}
@@ -257,11 +257,11 @@ func TestSchedulePreparationFailuresAreDurableAndRateLimited(t *testing.T) {
 	ctx, url, db := scheduleDatabase(t)
 	source := routineSource(t, "1m")
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+	if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 		t.Fatal(err)
 	}
 	due := start.Add(time.Minute)
-	clock, run, err := db.AttemptSchedule(ctx, source, due, errors.New("private-secret-value"))
+	clock, run, err := db.Runs.AttemptSchedule(ctx, source, due, errors.New("private-secret-value"))
 	if err != nil || run != nil || clock.LastError == "" || clock.LastError == "private-secret-value" {
 		t.Fatalf("failed enqueue was not safely recorded: %+v %+v %v", clock, run, err)
 	}
@@ -271,14 +271,14 @@ func TestSchedulePreparationFailuresAreDurableAndRateLimited(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(restarted.Close)
-	clocks, err := restarted.ReconcileSchedules(ctx, []scheduling.Source{source}, due.Add(time.Second))
+	clocks, err := restarted.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, due.Add(time.Second))
 	if err != nil || clocks[source.ID].LastError != clock.LastError || clocks[source.ID].LastAttemptAt == nil || !clocks[source.ID].LastAttemptAt.Equal(due) || clocks[source.ID].FullDueAt == nil || !clocks[source.ID].FullDueAt.Equal(due) {
 		t.Fatalf("restart lost failed attempt: %+v %v", clocks, err)
 	}
-	if _, run, err := restarted.AttemptSchedule(ctx, source, due.Add(time.Second), nil); err != nil || run != nil {
+	if _, run, err := restarted.Runs.AttemptSchedule(ctx, source, due.Add(time.Second), nil); err != nil || run != nil {
 		t.Fatalf("failed attempt retried before its deadline: run=%+v err=%v", run, err)
 	}
-	clock, run, err = restarted.AttemptSchedule(ctx, source, due.Add(time.Minute), nil)
+	clock, run, err = restarted.Runs.AttemptSchedule(ctx, source, due.Add(time.Minute), nil)
 	if err != nil || run == nil || run.Mode != model.ModeFull || clock.LastError != "" || clock.FullDueAt == nil || !clock.FullDueAt.Equal(due.Add(2*time.Minute)) {
 		t.Fatalf("repaired source did not retry on the next tick: %+v %+v %v", clock, run, err)
 	}
@@ -288,11 +288,11 @@ func TestPausedScheduledRunCancellationDoesNotAutoResume(t *testing.T) {
 	ctx, _, db := scheduleDatabase(t)
 	source := scheduledSource(t)
 	start := time.Now().UTC()
-	if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+	if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 		t.Fatal(err)
 	}
 	due := start.Add(time.Minute)
-	_, queued, err := db.AttemptSchedule(ctx, source, due, nil)
+	_, queued, err := db.Runs.AttemptSchedule(ctx, source, due, nil)
 	if err != nil || queued == nil {
 		t.Fatalf("queue scheduled collection: %+v %v", queued, err)
 	}
@@ -302,11 +302,11 @@ func TestPausedScheduledRunCancellationDoesNotAutoResume(t *testing.T) {
 	if _, err := db.FinishRun(ctx, queued.ID, model.StatusPaused, "page budget reached", model.PauseBudget); err != nil {
 		t.Fatal(err)
 	}
-	cancelled, err := db.RequestCancel(ctx, queued.ID)
+	cancelled, err := db.Runs.RequestCancel(ctx, queued.ID)
 	if err != nil || cancelled.Status != model.StatusCancelled {
 		t.Fatalf("paused cancellation did not terminate the run: %+v %v", cancelled, err)
 	}
-	_, next, err := db.AttemptSchedule(ctx, source, due.Add(time.Minute), nil)
+	_, next, err := db.Runs.AttemptSchedule(ctx, source, due.Add(time.Minute), nil)
 	if err != nil || next == nil || next.ID == queued.ID {
 		t.Fatalf("next tick resurrected a cancelled traversal: %+v %v", next, err)
 	}
@@ -321,31 +321,31 @@ func TestDueScheduleRecoversOnlyAnOrphanedPeerRun(t *testing.T) {
 	t.Cleanup(peer.Close)
 	source := scheduledSource(t)
 	start := time.Now().UTC()
-	if _, err := owner.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+	if _, err := owner.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 		t.Fatal(err)
 	}
 	due := start.Add(time.Minute)
-	_, queued, err := owner.AttemptSchedule(ctx, source, due, nil)
+	_, queued, err := owner.Runs.AttemptSchedule(ctx, source, due, nil)
 	if err != nil || queued == nil {
 		t.Fatalf("queue peer collection: %+v %v", queued, err)
 	}
 	if claimed, err := owner.ClaimNext(ctx); err != nil || claimed == nil || claimed.ID != queued.ID {
 		t.Fatalf("claim peer collection: %+v %v", claimed, err)
 	}
-	if _, stolen, err := peer.AttemptSchedule(ctx, source, due.Add(time.Minute), nil); err != nil || stolen != nil {
+	if _, stolen, err := peer.Runs.AttemptSchedule(ctx, source, due.Add(time.Minute), nil); err != nil || stolen != nil {
 		t.Fatalf("live peer lease was stolen: %+v %v", stolen, err)
 	}
-	live, err := peer.GetRun(ctx, queued.ID)
+	live, err := peer.Runs.GetRun(ctx, queued.ID)
 	if err != nil || live.Status != model.StatusRunning || live.PauseReason != "" {
 		t.Fatalf("a live worker's durable status changed during scheduled recovery: %+v %v", live, err)
 	}
 	// Session loss releases the lease without completing the durable run.
 	owner.Close()
-	_, continuation, err := peer.AttemptSchedule(ctx, source, due.Add(2*time.Minute), nil)
+	_, continuation, err := peer.Runs.AttemptSchedule(ctx, source, due.Add(2*time.Minute), nil)
 	if err != nil || continuation != nil {
 		t.Fatalf("schedule duplicated the recovered attempt: %+v %v", continuation, err)
 	}
-	recovered, err := peer.GetRun(ctx, queued.ID)
+	recovered, err := peer.Runs.GetRun(ctx, queued.ID)
 	if err != nil || recovered.Status != model.StatusQueued || recovered.PauseReason != "" {
 		t.Fatalf("surviving scheduler did not retain the orphan checkpoint: %+v %v", recovered, err)
 	}
@@ -356,28 +356,28 @@ func TestFullRoutineClockResetsOnlyWithRevisionOrActivation(t *testing.T) {
 	source := routineSource(t, "3m")
 	seedCollectionBaseline(t, ctx, db, source.Provider)
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+	if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 		t.Fatal(err)
 	}
 	// Re-reading the source must not postpone either deadline.
-	clocks, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start.Add(2*time.Minute))
+	clocks, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start.Add(2*time.Minute))
 	if err != nil || clocks[source.ID].FullDueAt == nil || !clocks[source.ID].FullDueAt.Equal(start.Add(3*time.Minute)) || clocks[source.ID].NextRunAt == nil || !clocks[source.ID].NextRunAt.Equal(start.Add(time.Minute)) {
 		t.Fatalf("unchanged reconciliation moved clocks: %+v %v", clocks, err)
 	}
 	source.Revision = "edited"
-	clocks, err = db.ReconcileSchedules(ctx, []scheduling.Source{source}, start.Add(2*time.Minute))
+	clocks, err = db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start.Add(2*time.Minute))
 	if err != nil || clocks[source.ID].FullDueAt == nil || !clocks[source.ID].FullDueAt.Equal(start.Add(5*time.Minute)) || clocks[source.ID].NextRunAt == nil || !clocks[source.ID].NextRunAt.Equal(start.Add(3*time.Minute)) {
 		t.Fatalf("revision did not wait fresh intervals: %+v %v", clocks, err)
 	}
 	source.Provider.Enabled = false
 	source.Revision = "disabled"
-	clocks, err = db.ReconcileSchedules(ctx, []scheduling.Source{source}, start.Add(3*time.Minute))
+	clocks, err = db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start.Add(3*time.Minute))
 	if err != nil || clocks[source.ID].FullDueAt != nil || clocks[source.ID].NextRunAt != nil {
 		t.Fatalf("disabled source retained active deadlines: %+v %v", clocks, err)
 	}
 	source.Provider.Enabled = true
 	source.Revision = "reactivated"
-	clocks, err = db.ReconcileSchedules(ctx, []scheduling.Source{source}, start.Add(4*time.Minute))
+	clocks, err = db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start.Add(4*time.Minute))
 	if err != nil || clocks[source.ID].FullDueAt == nil || !clocks[source.ID].FullDueAt.Equal(start.Add(7*time.Minute)) {
 		t.Fatalf("reactivation retained an overdue Full deadline: %+v %v", clocks, err)
 	}
@@ -387,11 +387,11 @@ func TestFullRoutineClockResetsOnlyWithRevisionOrActivation(t *testing.T) {
 		t.Fatal(err)
 	}
 	source.Revision = "routine-removed"
-	clocks, err = db.ReconcileSchedules(ctx, []scheduling.Source{source}, start.Add(5*time.Minute))
+	clocks, err = db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start.Add(5*time.Minute))
 	if err != nil || clocks[source.ID].FullDueAt != nil {
 		t.Fatalf("removing Full routine left an executable deadline: %+v %v", clocks, err)
 	}
-	_, run, err := db.AttemptSchedule(ctx, source, start.Add(24*time.Hour), nil)
+	_, run, err := db.Runs.AttemptSchedule(ctx, source, start.Add(24*time.Hour), nil)
 	if err != nil || run == nil || run.Mode != model.ModeIncremental {
 		t.Fatalf("ordinary Incremental schedule inherited Full work: %+v %v", run, err)
 	}
@@ -401,17 +401,17 @@ func TestFullRoutineBlockedDeadlineSurvivesUntilEnqueue(t *testing.T) {
 	ctx, _, db := scheduleDatabase(t)
 	source := routineSource(t, "1m")
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+	if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 		t.Fatal(err)
 	}
-	manual, err := db.CreateRun(ctx, model.Run{ProviderID: source.ID, Config: source.Provider, Mode: model.ModeFull})
+	manual, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: source.ID, Config: source.Provider, Mode: model.ModeFull})
 	if err != nil {
 		t.Fatal(err)
 	}
 	checkBlocked := func(tick int, preparationErr error) {
 		t.Helper()
 		due := start.Add(time.Duration(tick) * time.Minute)
-		clock, run, err := db.AttemptSchedule(ctx, source, due, preparationErr)
+		clock, run, err := db.Runs.AttemptSchedule(ctx, source, due, preparationErr)
 		if err != nil || run != nil || clock.FullDueAt == nil || !clock.FullDueAt.Equal(start.Add(time.Minute)) || clock.NextRunAt == nil || !clock.NextRunAt.Equal(due.Add(time.Minute)) {
 			t.Fatalf("blocked tick consumed Full deadline or did not skip base slot: %+v %+v %v", clock, run, err)
 		}
@@ -420,19 +420,19 @@ func TestFullRoutineBlockedDeadlineSurvivesUntilEnqueue(t *testing.T) {
 	if claimed, err := db.ClaimNext(ctx); err != nil || claimed == nil || claimed.ID != manual.ID {
 		t.Fatalf("claim manual work: %+v %v", claimed, err)
 	}
-	if _, err := db.RequestPause(ctx, manual.ID); err != nil {
+	if _, err := db.Runs.RequestPause(ctx, manual.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.FinishRun(ctx, manual.ID, model.StatusFailed, "synthetic failure while paused", ""); err != nil {
 		t.Fatal(err)
 	}
 	checkBlocked(2, nil)
-	if _, err := db.RequestCancel(ctx, manual.ID); err != nil {
+	if _, err := db.Runs.RequestCancel(ctx, manual.ID); err != nil {
 		t.Fatal(err)
 	}
 	checkBlocked(3, errors.New("synthetic unavailable source"))
 	due := start.Add(4 * time.Minute)
-	clock, run, err := db.AttemptSchedule(ctx, source, due, nil)
+	clock, run, err := db.Runs.AttemptSchedule(ctx, source, due, nil)
 	if err != nil || run == nil || run.Mode != model.ModeFull || clock.FullDueAt == nil || !clock.FullDueAt.Equal(due.Add(time.Minute)) {
 		t.Fatalf("repaired source did not consume retained Full deadline: %+v %+v %v", clock, run, err)
 	}
@@ -443,10 +443,10 @@ func TestFullRoutineIncrementalContinuationTakesPrecedence(t *testing.T) {
 	source := routineSource(t, "2m")
 	seedCollectionBaseline(t, ctx, db, source.Provider)
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+	if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 		t.Fatal(err)
 	}
-	_, incremental, err := db.AttemptSchedule(ctx, source, start.Add(time.Minute), nil)
+	_, incremental, err := db.Runs.AttemptSchedule(ctx, source, start.Add(time.Minute), nil)
 	if err != nil || incremental == nil || incremental.Mode != model.ModeIncremental {
 		t.Fatalf("first regular tick did not begin Incremental: %+v %v", incremental, err)
 	}
@@ -457,14 +457,14 @@ func TestFullRoutineIncrementalContinuationTakesPrecedence(t *testing.T) {
 		t.Fatal(err)
 	}
 	fullDue := start.Add(2 * time.Minute)
-	clock, resumed, err := db.AttemptSchedule(ctx, source, fullDue, nil)
+	clock, resumed, err := db.Runs.AttemptSchedule(ctx, source, fullDue, nil)
 	if err != nil || resumed == nil || resumed.ID != incremental.ID || resumed.Mode != model.ModeIncremental || clock.FullDueAt == nil || !clock.FullDueAt.Equal(fullDue) {
 		t.Fatalf("due Full superseded an immutable Incremental continuation: %+v %+v %v", clock, resumed, err)
 	}
-	if _, err := db.RequestCancel(ctx, incremental.ID); err != nil {
+	if _, err := db.Runs.RequestCancel(ctx, incremental.ID); err != nil {
 		t.Fatal(err)
 	}
-	clock, full, err := db.AttemptSchedule(ctx, source, start.Add(3*time.Minute), nil)
+	clock, full, err := db.Runs.AttemptSchedule(ctx, source, start.Add(3*time.Minute), nil)
 	if err != nil || full == nil || full.Mode != model.ModeFull || full.ID == incremental.ID || clock.FullDueAt == nil || !clock.FullDueAt.Equal(start.Add(5*time.Minute)) {
 		t.Fatalf("eligible tick lost the overdue Full: %+v %+v %v", clock, full, err)
 	}
@@ -481,14 +481,14 @@ func TestFullRoutineWaitsForRegularCronTick(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+	if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 		t.Fatal(err)
 	}
-	clock, run, err := db.AttemptSchedule(ctx, source, start.Add(time.Minute), nil)
+	clock, run, err := db.Runs.AttemptSchedule(ctx, source, start.Add(time.Minute), nil)
 	if err != nil || run != nil || clock.FullDueAt == nil || !clock.FullDueAt.Equal(start.Add(time.Minute)) || clock.NextRunAt == nil || !clock.NextRunAt.Equal(start.Add(10*time.Minute)) {
 		t.Fatalf("Full deadline dispatched outside the base cadence: %+v %+v %v", clock, run, err)
 	}
-	clock, run, err = db.AttemptSchedule(ctx, source, start.Add(10*time.Minute), nil)
+	clock, run, err = db.Runs.AttemptSchedule(ctx, source, start.Add(10*time.Minute), nil)
 	if err != nil || run == nil || run.Mode != model.ModeFull || clock.FullDueAt == nil || !clock.FullDueAt.Equal(start.Add(11*time.Minute)) {
 		t.Fatalf("eligible cron tick did not select overdue Full: %+v %+v %v", clock, run, err)
 	}

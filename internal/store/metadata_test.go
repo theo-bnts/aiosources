@@ -120,7 +120,7 @@ func TestMetadataUpdatesOnlyMissingValuesAndResumesCommittedCandidates(t *testin
 		t.Fatal(err)
 	}
 	t.Cleanup(reopened.Close)
-	if _, err := reopened.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := reopened.Runs.ResumeRun(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
 	claimed, err := reopened.ClaimNext(ctx)
@@ -150,7 +150,7 @@ func TestMetadataUpdatesOnlyMissingValuesAndResumesCommittedCandidates(t *testin
 	if !reflect.DeepEqual(guarded, after) {
 		t.Fatalf("metadata inserted/deleted membership or applied another hash: before=%+v after=%+v", after, guarded)
 	}
-	changes, err := reopened.RunChanges(ctx, run.ID, model.ListOptions{})
+	changes, err := reopened.Catalog.RunChanges(ctx, run.ID, model.ListOptions{})
 	if err != nil || changes.Counts != (model.PublicationCounts{Updated: 1}) {
 		t.Fatalf("metadata history did not expose exactly one enriched occurrence: %+v %v", changes, err)
 	}
@@ -330,11 +330,11 @@ FROM aiosources.torrents WHERE provider_id=$1 AND source_id<>'05-video-pending-n
 
 	collectIDs := func(t *testing.T, filters *model.MetadataFilters) []string {
 		t.Helper()
-		created, err := db.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeMetadata, MetadataFilters: filters})
+		created, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeMetadata, MetadataFilters: filters})
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer func() { _, _ = db.RequestCancel(ctx, created.ID) }()
+		defer func() { _, _ = db.Runs.RequestCancel(ctx, created.ID) }()
 		candidates, err := db.MetadataCandidates(ctx, created, "", 100)
 		if err != nil {
 			t.Fatal(err)
@@ -405,15 +405,15 @@ FROM aiosources.torrents WHERE provider_id=$1 AND source_id<>'05-video-pending-n
 	_, _ = db.pool.Exec(ctx, `SET enable_seqscan = on`)
 
 	// Invalid filters and non-metadata modes must be rejected.
-	if _, err := db.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeFull, MetadataFilters: &model.MetadataFilters{Categories: []string{"2000"}}}); !errors.Is(err, model.ErrInvalid) {
+	if _, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeFull, MetadataFilters: &model.MetadataFilters{Categories: []string{"2000"}}}); !errors.Is(err, model.ErrInvalid) {
 		t.Fatalf("non-metadata mode accepted metadata filters: %v", err)
 	}
-	if _, err := db.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeMetadata, MetadataFilters: &model.MetadataFilters{IdentificationStatuses: []string{"bogus"}}}); !errors.Is(err, model.ErrInvalid) {
+	if _, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeMetadata, MetadataFilters: &model.MetadataFilters{IdentificationStatuses: []string{"bogus"}}}); !errors.Is(err, model.ErrInvalid) {
 		t.Fatalf("invalid identification status accepted: %v", err)
 	}
 
 	// Filters must persist immutably across pause, reopen, and keyset resume.
-	filtered, err := db.CreateRun(ctx, model.Run{
+	filtered, err := db.Runs.CreateRun(ctx, model.Run{
 		ProviderID: provider.ID, Config: provider, Mode: model.ModeMetadata,
 		MetadataFilters: &model.MetadataFilters{
 			Categories:             []string{" 2000 ", "5000", "2000"},
@@ -440,7 +440,7 @@ FROM aiosources.torrents WHERE provider_id=$1 AND source_id<>'05-video-pending-n
 		t.Fatal(err)
 	}
 	t.Cleanup(reopened.Close)
-	resumed, err := reopened.ResumeRun(ctx, filtered.ID)
+	resumed, err := reopened.Runs.ResumeRun(ctx, filtered.ID)
 	if err != nil || !reflect.DeepEqual(resumed.MetadataFilters, wantFilters) {
 		t.Fatalf("resume lost metadata filters: %+v %v", resumed, err)
 	}
@@ -448,7 +448,7 @@ FROM aiosources.torrents WHERE provider_id=$1 AND source_id<>'05-video-pending-n
 	if err != nil || len(next) != 1 || next[0].SourceID != "03-series-ambiguous" {
 		t.Fatalf("keyset continuation after reopen broke filter scope: %+v %v", next, err)
 	}
-	if _, err := reopened.RequestCancel(ctx, filtered.ID); err != nil {
+	if _, err := reopened.Runs.RequestCancel(ctx, filtered.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -464,10 +464,10 @@ FROM aiosources.torrents WHERE provider_id=$1 AND source_id<>'05-video-pending-n
 	}
 	source := scheduling.Source{ID: provider.ID, Revision: "sched-meta-1", Provider: provider, Valid: true, Plan: plan}
 	start := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := reopened.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+	if _, err := reopened.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 		t.Fatal(err)
 	}
-	_, schedRun, err := reopened.AttemptSchedule(ctx, source, start.Add(time.Minute), nil)
+	_, schedRun, err := reopened.Runs.AttemptSchedule(ctx, source, start.Add(time.Minute), nil)
 	if err != nil || schedRun == nil || schedRun.Mode != model.ModeMetadata || !reflect.DeepEqual(schedRun.MetadataFilters, wantFilters) {
 		t.Fatalf("scheduled Metadata run lost configured filters: %+v %v", schedRun, err)
 	}
@@ -478,7 +478,7 @@ FROM aiosources.torrents WHERE provider_id=$1 AND source_id<>'05-video-pending-n
 	if _, err := reopened.FinishRun(ctx, schedClaimed.ID, model.StatusPaused, "budget", model.PauseBudget); err != nil {
 		t.Fatal(err)
 	}
-	_, continued, err := reopened.AttemptSchedule(ctx, source, start.Add(2*time.Minute), nil)
+	_, continued, err := reopened.Runs.AttemptSchedule(ctx, source, start.Add(2*time.Minute), nil)
 	if err != nil || continued == nil || continued.ID != schedRun.ID || !reflect.DeepEqual(continued.MetadataFilters, wantFilters) {
 		t.Fatalf("scheduled continuation lost metadata filters: %+v %v", continued, err)
 	}

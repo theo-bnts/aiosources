@@ -14,7 +14,7 @@ func TestOperationHistoryAPIAuthenticationFiltersAndMissingRuns(t *testing.T) {
 			t.Fatalf("unprotected history %s: %d", route, response.Code)
 		}
 	}
-	if err := addon.Match(f.ctx); err != nil {
+	if err := addon.Identification.Match(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	response := f.request("GET", "/api/operations?group=metadata&kind=matching&service=local&status=succeeded&limit=1", "", true, "")

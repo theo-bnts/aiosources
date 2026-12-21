@@ -116,7 +116,7 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
         !controller.signal.aborted &&
         isCurrentPublicCredential(credential?.credential, info.credential_scope)
       ) {
-        if (caught instanceof ApiError && caught.status === 401)
+        if (caught instanceof ApiError && caught.status === 401 && !info.trusted)
           forgetPublicCredential(credential?.credential, info.credential_scope)
         setError(caught)
       }

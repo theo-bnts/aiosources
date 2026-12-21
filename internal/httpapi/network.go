@@ -23,7 +23,7 @@ func (s *server) registerNetworkRoutes(mux *http.ServeMux) {
 
 // These are the administrator's current request addresses, never stored or logged.
 func (s *server) incomingNetworkStatus(w http.ResponseWriter, r *http.Request) {
-	settings, err := s.options.Store.NetworkSettings(r.Context())
+	settings, err := s.options.Store.Connections.NetworkSettings(r.Context())
 	if err != nil {
 		respondError(w, err)
 		return
@@ -37,7 +37,7 @@ func (s *server) incomingNetworkStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) networkSettings(w http.ResponseWriter, r *http.Request) {
-	settings, err := s.options.Store.NetworkSettings(r.Context())
+	settings, err := s.options.Store.Connections.NetworkSettings(r.Context())
 	if err != nil {
 		respondError(w, err)
 		return
@@ -50,11 +50,7 @@ func (s *server) updateNetworkSettings(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	if err := input.Validate(); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := s.options.Store.UpdateNetworkSettings(r.Context(), input); err != nil {
+	if err := s.options.Store.Connections.UpdateNetworkSettings(r.Context(), input); err != nil {
 		respondError(w, err)
 		return
 	}
@@ -69,7 +65,7 @@ func (s *server) testNetworkProxy(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	settings, err := s.options.Store.NetworkSettings(r.Context())
+	settings, err := s.options.Store.Connections.NetworkSettings(r.Context())
 	if err != nil {
 		respondError(w, err)
 		return
@@ -139,7 +135,7 @@ func (s *server) testNetworkProxy(w http.ResponseWriter, r *http.Request) {
 		kind, level = "network.test_failed", "warn"
 	}
 	logCtx, stopLog := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
-	logErr := s.options.Store.RecordActivity(logCtx, level, kind, "", "", "", nil)
+	logErr := s.options.Store.Activity.RecordActivity(logCtx, level, kind, "", "", "", nil)
 	stopLog()
 	if logErr != nil {
 		respondError(w, logErr)

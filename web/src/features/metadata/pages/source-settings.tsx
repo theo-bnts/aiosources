@@ -50,7 +50,7 @@ function Panel({
   )
 }
 
-export default function AIOSourcePage({ section }: { section: MainScope | 'stremio' }) {
+export default function AIOSourcesPage({ section }: { section: MainScope | 'stremio' }) {
   const settings = useSourceSettings(section)
   const {
     usesSecrets,
@@ -196,11 +196,11 @@ export default function AIOSourcePage({ section }: { section: MainScope | 'strem
     help?: ReactNode,
   ) => (
     <div className="switch-row">
-      <Label htmlFor={`aiosource-toggle-${key}`} help={help}>
+      <Label htmlFor={`aiosources-toggle-${key}`} help={help}>
         {label}
       </Label>
       <Switch
-        id={`aiosource-toggle-${key}`}
+        id={`aiosources-toggle-${key}`}
         checked={formConfig(form)?.[key] ?? false}
         disabled={save.isPending}
         onCheckedChange={(checked) => update(form, { [key]: checked })}
@@ -216,7 +216,7 @@ export default function AIOSourcePage({ section }: { section: MainScope | 'strem
   if (!config || !query.data)
     return (
       <div className="page">
-        <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+        <ErrorNotice error={query.error} retry={() => void query.refetch()} scope="blocking" />
       </div>
     )
   const status = query.data
@@ -626,7 +626,10 @@ export default function AIOSourcePage({ section }: { section: MainScope | 'strem
           if (usesProviders && providers.error) void providers.refetch()
         }}
       />
-      <ErrorNotice error={action.error} scope="action" />
+      <ErrorNotice
+        error={action.variables && !action.variables.startsWith('reset-') ? action.error : null}
+        scope="action"
+      />
       {metadata && (
         <>
           {settingsForm}

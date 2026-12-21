@@ -19,11 +19,11 @@ INSERT INTO aiosources.aio_match_reviews(provider_id,source_id,fingerprint,evide
 		if _, err := db.pool.Exec(ctx, `UPDATE aiosources.aio_match_reviews SET active=$1`, active); err != nil {
 			t.Fatal(err)
 		}
-		selection, err := db.BookImportSelection(ctx, DefaultAIOConfig())
+		selection, err := db.Metadata.Books.BookImportSelection(ctx, DefaultAIOConfig())
 		if err != nil || selection.Allows(e) != active {
 			t.Fatal("bulk selection lost explicit book evidence", active, err)
 		}
-		relevant, err := db.BookChangeRelevant(ctx, books.Record{Edition: &e})
+		relevant, err := db.Metadata.Books.BookChangeRelevant(ctx, books.Record{Edition: &e})
 		if err != nil || relevant != active {
 			t.Fatal("incremental selection disagreed with the bulk import", active, relevant, err)
 		}
@@ -36,10 +36,10 @@ func TestBookSelectionChangePreservesQueuedChangesAndDeletionEvidence(t *testing
 	if err := db.SetAIOConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.PrepareBookImport(ctx, c); err != nil {
+	if err := db.Metadata.Books.PrepareBookImport(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueueBookDependencies(ctx, []books.ChangeKey{{ID: "OL500W", Revision: 2, At: time.Now()}}); err != nil {
+	if err := db.Metadata.Books.QueueBookDependencies(ctx, []books.ChangeKey{{ID: "OL500W", Revision: 2, At: time.Now()}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.ol_deleted(id,ol_revision,ol_modified_at)VALUES('OL600M',3,now());
@@ -54,7 +54,7 @@ UPDATE aiosources.ol_changes_state SET anchor_id='42',anchor_at=now(),tail_start
 	if err = db.SetAIOConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	state, err := db.BookChangesState(ctx)
+	state, err := db.Metadata.Books.BookChangesState(ctx)
 	if err != nil || state.AnchorID != "42" || state.TailID != "40" || state.NeedsDumpAfter == nil {
 		t.Fatal("selection erased change continuity", state, err)
 	}

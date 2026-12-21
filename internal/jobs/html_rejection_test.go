@@ -44,11 +44,11 @@ func TestHTMLRejectedRecordRemainsDiagnosableAndDoesNotBlockPublication(t *testi
 		t.Fatal(err)
 	}
 	complete := collectScheduledAttempt(t, ctx, manager, db, run.ID, model.StatusSucceeded)
-	live, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
+	live, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
 	if err != nil || live.Total != 2 || complete.Errors != 1 || complete.Pages != 2 {
 		t.Fatal("rejection blocked the traversal or published an invalid record", live.Total, complete.Errors, complete.Pages, err)
 	}
-	raw, err := db.ListRaw(ctx, model.ListOptions{RunID: run.ID, Status: "error"})
+	raw, err := db.Catalog.ListRaw(ctx, model.ListOptions{RunID: run.ID, Status: "error"})
 	if err != nil || raw.Total != 1 || len(raw.Items) != 1 || raw.Items[0].SourceID != "bad" || raw.Items[0].Error == "" {
 		t.Fatal("rejected record was not retained in run diagnostics", err)
 	}

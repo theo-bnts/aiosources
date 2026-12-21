@@ -61,12 +61,12 @@ func TestInitialFullRequiresSuccessfulDiscovery(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			run, err := db.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: tc.requested, MaxPages: 2, Revision: "snapshot"})
+			run, err := db.Runs.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: tc.requested, MaxPages: 2, Revision: "snapshot"})
 			wantInitial := tc.requested == model.ModeIncremental && tc.want == model.ModeFull
 			if err != nil || run.Mode != tc.want || run.InitialFull != wantInitial || run.MaxPages != 2 || run.Config.Schedule.KnownPages != 7 || run.Revision != "snapshot" {
 				t.Fatalf("incorrect initial collection or changed attempt settings: %+v %v", run, err)
 			}
-			events, err := db.Events(ctx, run.ID, model.ListOptions{})
+			events, err := db.Runs.Events(ctx, run.ID, model.ListOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -86,7 +86,7 @@ func TestInitialFullRequiresSuccessfulDiscovery(t *testing.T) {
 func TestInitialFullManualResumeSurvivesRestartAndPublishesAtomically(t *testing.T) {
 	ctx, endpoint, db := scheduleDatabase(t)
 	provider := model.Provider{ID: "initial-resume", Adapter: "http_json", Schedule: model.Schedule{KnownPages: 3}}
-	queued, err := db.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental, MaxPages: 1, Revision: "frozen"})
+	queued, err := db.Runs.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental, MaxPages: 1, Revision: "frozen"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestInitialFullManualResumeSurvivesRestartAndPublishesAtomically(t *testing
 		t.Fatal(err)
 	}
 	t.Cleanup(restarted.Close)
-	if _, err := restarted.ResumeRun(ctx, queued.ID); err != nil {
+	if _, err := restarted.Runs.ResumeRun(ctx, queued.ID); err != nil {
 		t.Fatal(err)
 	}
 	run, err = restarted.ClaimNext(ctx)
@@ -126,7 +126,7 @@ func TestInitialFullManualResumeSurvivesRestartAndPublishesAtomically(t *testing
 	if rows := mirrorRows(t, ctx, restarted, provider.ID); len(rows) != 2 {
 		t.Fatalf("completed Full did not publish all pages: %+v", rows)
 	}
-	next, err := restarted.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental})
+	next, err := restarted.Runs.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental})
 	if err != nil || next.Mode != model.ModeIncremental || next.InitialFull {
 		t.Fatalf("successful Full did not enable Incremental: %+v %v", next, err)
 	}
@@ -135,10 +135,10 @@ func TestInitialFullManualResumeSurvivesRestartAndPublishesAtomically(t *testing
 func TestInitialFullConcurrentAdmissionAndSecretRollback(t *testing.T) {
 	ctx, endpoint, db := scheduleDatabase(t)
 	provider := model.Provider{ID: "concurrent-initial", Adapter: "http_json", Auth: model.Auth{Type: "bearer", SecretRef: "missing"}}
-	if _, err := db.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental}); err == nil {
+	if _, err := db.Runs.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental}); err == nil {
 		t.Fatal("missing secret accepted")
 	}
-	runs, err := db.ListRuns(ctx, model.ListOptions{})
+	runs, err := db.Runs.ListRuns(ctx, model.ListOptions{})
 	if err != nil || runs.Total != 0 {
 		t.Fatalf("failed preparation left queued work: %+v %v", runs, err)
 	}
@@ -160,7 +160,7 @@ func TestInitialFullConcurrentAdmissionAndSecretRollback(t *testing.T) {
 			instance = second
 		}
 		wg.Go(func() {
-			run, err := instance.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental})
+			run, err := instance.Runs.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental})
 			results <- result{run, err}
 		})
 	}
@@ -185,7 +185,7 @@ func TestInitialFullConcurrentAdmissionAndSecretRollback(t *testing.T) {
 func TestInitialFullRemoteUsesExactEndpointCheckpoint(t *testing.T) {
 	ctx, _, db := scheduleDatabase(t)
 	provider := mirrorSource("remote-initial")
-	initial, err := db.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental})
+	initial, err := db.Runs.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental})
 	if err != nil || initial.Mode != model.ModeFull || !initial.InitialFull {
 		t.Fatalf("remote without checkpoint did not select Full: %+v %v", initial, err)
 	}
@@ -195,15 +195,15 @@ func TestInitialFullRemoteUsesExactEndpointCheckpoint(t *testing.T) {
 	}
 	saved := mirrorPage(t, ctx, db, *run, "full", "checkpoint", true)
 	mirrorFinish(t, ctx, db, saved, model.StatusSucceeded)
-	next, err := db.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental})
+	next, err := db.Runs.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental})
 	if err != nil || next.Mode != model.ModeIncremental || next.InitialFull {
 		t.Fatalf("valid checkpoint ignored: %+v %v", next, err)
 	}
-	if _, err := db.RequestCancel(ctx, next.ID); err != nil {
+	if _, err := db.Runs.RequestCancel(ctx, next.ID); err != nil {
 		t.Fatal(err)
 	}
 	provider.URL += "/other"
-	next, err = db.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental})
+	next, err = db.Runs.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental})
 	if err != nil || next.Mode != model.ModeFull || !next.InitialFull {
 		t.Fatalf("changed remote endpoint reused old baseline: %+v %v", next, err)
 	}
@@ -213,10 +213,10 @@ func TestInitialFullScheduledContinuationWithoutRoutine(t *testing.T) {
 	ctx, endpoint, db := scheduleDatabase(t)
 	source := routineSource(t, "")
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+	if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 		t.Fatal(err)
 	}
-	_, queued, err := db.AttemptSchedule(ctx, source, start.Add(time.Minute), nil)
+	_, queued, err := db.Runs.AttemptSchedule(ctx, source, start.Add(time.Minute), nil)
 	if err != nil || queued == nil || !queued.InitialFull || queued.Mode != model.ModeFull {
 		t.Fatalf("first scheduled Incremental was not Full: %+v %v", queued, err)
 	}
@@ -237,7 +237,7 @@ func TestInitialFullScheduledContinuationWithoutRoutine(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(restarted.Close)
-	_, continued, err := restarted.AttemptSchedule(ctx, source, start.Add(2*time.Minute), nil)
+	_, continued, err := restarted.Runs.AttemptSchedule(ctx, source, start.Add(2*time.Minute), nil)
 	if err != nil || continued == nil || continued.ID != queued.ID || !continued.InitialFull || !reflect.DeepEqual(continued.Cursor, saved.Cursor) {
 		t.Fatalf("scheduler replaced or blocked initial Full: %+v %v", continued, err)
 	}
@@ -250,7 +250,7 @@ func TestInitialFullScheduledContinuationWithoutRoutine(t *testing.T) {
 		t.Fatal(err)
 	}
 	mirrorFinish(t, ctx, restarted, saved, model.StatusSucceeded)
-	_, next, err := restarted.AttemptSchedule(ctx, source, start.Add(3*time.Minute), nil)
+	_, next, err := restarted.Runs.AttemptSchedule(ctx, source, start.Add(3*time.Minute), nil)
 	if err != nil || next == nil || next.ID == queued.ID || next.Mode != model.ModeIncremental || next.InitialFull {
 		t.Fatalf("scheduler did not transition to Incremental: %+v %v", next, err)
 	}
@@ -260,7 +260,7 @@ func TestInitialFullPreservesIncrementalMetadataFollowup(t *testing.T) {
 	ctx, _, db := scheduleDatabase(t)
 	provider := metadataSource("initial-metadata")
 	provider.Traversal.MetadataAfterIncremental = true
-	initial, err := db.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental, MaxPages: 2, Revision: "frozen"})
+	initial, err := db.Runs.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeIncremental, MaxPages: 2, Revision: "frozen"})
 	if err != nil || !initial.InitialFull {
 		t.Fatalf("initial Full missing: %+v %v", initial, err)
 	}

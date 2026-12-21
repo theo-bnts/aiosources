@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/release"
@@ -31,33 +31,37 @@ func (s *server) registerPublicTorznabRoutes(mux *http.ServeMux) {
 			RemoveAnnounces []string                   `json:"remove_announces"`
 		}
 		defer func() { clear(input.Announces) }()
-		if !decodeJSONWithLimit(w, r, &input, 2*aiosource.MaxPublicInstallationSize) {
+		if !decodeJSONWithLimit(w, r, &input, 2*aiosources.MaxPublicInstallationSize) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
-		saved, err := s.options.AIOSource.ResolvePublicCredential(ctx, s.auth.origin, aiosource.PublicCredentialChanges{Credential: input.Credential, Announces: input.Announces, RemoveAnnounces: input.RemoveAnnounces})
+		saved, err := s.options.AIOSources.Access.ResolvePublicCredential(ctx, s.auth.origin, aiosources.PublicCredentialChanges{Credential: input.Credential, Announces: input.Announces, RemoveAnnounces: input.RemoveAnnounces})
 		if err != nil {
 			publicCredentialError(w, err)
 			return
 		}
 		defer func() { clear(saved.Services); clear(saved.Announces) }()
-		key, err := s.options.AIOSource.CreatePublicTorznab(ctx, s.auth.origin, input.Options, saved.Announces)
+		key, err := s.options.AIOSources.Access.CreatePublicTorznab(ctx, s.auth.origin, input.Options, saved.Announces)
 		if err != nil {
 			if errors.Is(err, model.ErrNotFound) {
 				writeError(w, http.StatusNotFound, "Public Torznab is disabled")
 				return
 			}
-			writeError(w, http.StatusBadRequest, "Check public Torznab access, filters and your complete announce URLs. Shorten optional URLs if the configuration is too large.")
+			if errors.Is(err, model.ErrInvalid) || errors.Is(err, model.ErrConfigurationLimit) {
+				writeError(w, http.StatusBadRequest, "Check public Torznab access, filters and your complete announce URLs. Shorten optional URLs if the configuration is too large.")
+				return
+			}
+			respondError(w, err)
 			return
 		}
-		credential, err := s.options.AIOSource.PublicBrowserCredential(ctx, s.auth.origin, saved)
+		credential, err := s.options.AIOSources.Access.PublicBrowserCredential(ctx, s.auth.origin, saved)
 		if err != nil {
 			publicCredentialError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, struct {
-			aiosource.PublicBrowserCredential
+			aiosources.PublicBrowserCredential
 			URL    string `json:"url"`
 			APIKey string `json:"api_key"`
 		}{credential, s.auth.origin + "/public/torznab/api", key})
@@ -97,7 +101,7 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer releaseSlot()
-	budget, budgetErr := s.options.Store.ConnectionTimeout(r.Context(), "torznab")
+	budget, budgetErr := s.options.Store.Runtime.ConnectionTimeout(r.Context(), "torznab")
 	if budgetErr != nil {
 		torznabError(w, http.StatusServiceUnavailable, 910, "Connection settings are unavailable")
 		return
@@ -114,18 +118,18 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 		torznabError(w, 400, 201, "Incorrect parameter")
 		return
 	}
-	var visitor *aiosource.PublicTorznabInstallation
+	var visitor *aiosources.PublicTorznabInstallation
 	if trusted {
-		var connection aiosource.TrustedConnection
-		connection, err = s.options.AIOSource.OpenTrustedConnection(ctx, s.connectionOrigin(), "torznab", values.Get("apikey"))
+		var connection aiosources.TrustedConnection
+		connection, err = s.options.AIOSources.Access.OpenTrustedConnection(ctx, s.connectionOrigin(), "torznab", values.Get("apikey"))
 		if err == nil {
 			grant := model.TrustedGrant{UserID: connection.UserID, Generation: connection.Generation}
 			_, e := s.options.Store.TrustedUser(ctx, grant)
 			err = e
-			visitor = &aiosource.PublicTorznabInstallation{Trusted: &grant, Announces: connection.Announces, Generation: connection.Generation, Audience: s.connectionOrigin(), Options: connection.Torznab}
+			visitor = &aiosources.PublicTorznabInstallation{Trusted: &grant, Announces: connection.Announces, Generation: connection.Generation, Audience: s.connectionOrigin(), Options: connection.Torznab}
 		}
 	} else {
-		visitor, err = s.options.AIOSource.OpenPublicTorznab(ctx, s.auth.origin, values.Get("apikey"))
+		visitor, err = s.options.AIOSources.Access.OpenPublicTorznab(ctx, s.auth.origin, values.Get("apikey"))
 	}
 	if err != nil {
 		if torznabTimeout(w, err) {
@@ -162,7 +166,7 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 	if q.Mode == "caps" {
 		response = torznabCaps(model.Share{MediaTypes: visitor.Options.MediaTypes}, origin)
 	} else {
-		policy, announces, e := s.options.AIOSource.PublicTorznabPolicy(ctx, visitor)
+		policy, announces, e := s.options.AIOSources.Access.PublicTorznabPolicy(ctx, visitor)
 		if e != nil {
 			if errors.Is(e, outbound.ErrAuth) {
 				torznabError(w, 401, 100, invalidConfigMsg)
@@ -173,9 +177,9 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 		}
 		defer clear(announces)
 		names := map[string]string{}
-		list, e := s.options.AIOSource.PublicSources(ctx)
+		list, e := s.options.AIOSources.Access.PublicSources(ctx)
 		if visitor.Trusted != nil {
-			list, e = s.options.AIOSource.TrustedSources(ctx, *visitor.Trusted)
+			list, e = s.options.AIOSources.Access.TrustedSources(ctx, *visitor.Trusted)
 		}
 		if e != nil {
 			if errors.Is(e, outbound.ErrAuth) {
@@ -209,13 +213,13 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 		if trusted {
 			kind = "torznab.searched"
 		}
-		if e = s.options.Store.RecordActivity(ctx, "debug", kind, "", "", "", map[string]any{"records": len(result.Items), "duration_ms": time.Since(start).Milliseconds()}); e != nil {
+		if e = s.options.Store.Activity.RecordActivity(ctx, "debug", kind, "", "", "", map[string]any{"records": len(result.Items), "duration_ms": time.Since(start).Milliseconds()}); e != nil {
 			torznabError(w, 503, 910, "Could not record request")
 			return
 		}
 	}
 	writeTorznabXMLResponse(w, r, controller, response, func() bool {
-		if err := s.options.AIOSource.ValidatePublicTorznab(ctx, visitor); err != nil {
+		if err := s.options.AIOSources.Access.ValidatePublicTorznab(ctx, visitor); err != nil {
 			if torznabTimeout(w, err) {
 				return false
 			}

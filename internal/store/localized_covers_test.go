@@ -9,7 +9,7 @@ import (
 
 func TestLocalCoversUseBrowserLanguageEnglishThenExistingImage(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	if err := db.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "101", Titles: []string{"Example film"}, PosterPath: "/default.jpg", LocalizedPosters: map[string]string{"fr": "/french.jpg", "en": "/english.jpg"}}, []string{"example film"}); err != nil {
+	if err := db.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "101", Titles: []string{"Example film"}, PosterPath: "/default.jpg", LocalizedPosters: map[string]string{"fr": "/french.jpg", "en": "/english.jpg"}}, []string{"example film"}); err != nil {
 		t.Fatal(err)
 	}
 	publishSharingRow(t, ctx, db, "example", "movie", `{"title":"Example film","info_hash":"`+strings.Repeat("a", 40)+`"}`, nil)
@@ -27,7 +27,7 @@ func TestLocalCoversUseBrowserLanguageEnglishThenExistingImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ language, movie, book string }{{"fr", "/french.jpg", "300"}, {"fr-CA", "/french.jpg", "300"}, {"ja", "/english.jpg", "200"}, {"de", "/english.jpg", "100"}} {
-		page, err := db.CatalogTitles(ctx, model.ListOptions{Query: "example"}, "example", model.CatalogSearchFilters{Language: tc.language})
+		page, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "example"}, "example", model.CatalogSearchFilters{Language: tc.language})
 		if err != nil || len(page.Items) != 2 {
 			t.Fatal("local cover search", err)
 		}
@@ -39,7 +39,7 @@ func TestLocalCoversUseBrowserLanguageEnglishThenExistingImage(t *testing.T) {
 			if item.Cover != wanted {
 				t.Fatalf("%s %s image: %q", tc.language, item.Type, item.Cover)
 			}
-			detail, err := db.CatalogTitle(ctx, item.ID, tc.language)
+			detail, err := db.Catalog.CatalogTitle(ctx, item.ID, tc.language)
 			if err != nil || detail.Cover != item.Cover {
 				t.Fatal("search and detail images differ", err)
 			}
@@ -49,10 +49,10 @@ func TestLocalCoversUseBrowserLanguageEnglishThenExistingImage(t *testing.T) {
 	if err := db.pool.QueryRow(ctx, `SELECT id,revision FROM aiosources.aio_works WHERE media_type='movie'`).Scan(&id, &revision); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "101", Titles: []string{"Example film"}, PosterPath: "/new.jpg", LocalizedPosters: map[string]string{"fr": "/newFrench.jpg"}}, []string{"example film"}); err != nil {
+	if err := db.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "101", Titles: []string{"Example film"}, PosterPath: "/new.jpg", LocalizedPosters: map[string]string{"fr": "/newFrench.jpg"}}, []string{"example film"}); err != nil {
 		t.Fatal(err)
 	}
-	detail, err := db.CatalogTitle(ctx, id, "fr")
+	detail, err := db.Catalog.CatalogTitle(ctx, id, "fr")
 	if err != nil || detail.Cover != model.CoverURL("movie", "/newFrench.jpg", 0) {
 		t.Fatal("poster refresh withdrew working matches", err)
 	}

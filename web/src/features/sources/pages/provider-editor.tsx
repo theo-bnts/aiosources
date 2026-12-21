@@ -87,7 +87,11 @@ export function ProviderEditor() {
               title="Source configuration"
               back={{ to: routes.sources.indexers.torrents.settings, label: 'All sources' }}
             />
-            <ErrorNotice error={document.error} retry={() => void document.refetch()} />
+            <ErrorNotice
+              error={document.error}
+              retry={() => void document.refetch()}
+              scope="blocking"
+            />
           </>
         ) : (
           <>
@@ -261,11 +265,7 @@ function ProviderForm({
       setValidation(result)
       setValidatedJSON(source)
       if (!result.valid || !result.id)
-        throw new ApiError(
-          422,
-          'The definition must be valid before it can be saved.',
-          result.issues ?? [],
-        )
+        throw new ApiError(422, 'The definition must be valid before it can be saved.')
       if (sourceID && result.id !== sourceID)
         throw new ApiError(
           422,

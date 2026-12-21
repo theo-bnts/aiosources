@@ -30,7 +30,7 @@ async function seedCatalog(page: Page, server: TestServer, debrid = false) {
       ).status(),
     ).toBe(200)
   }
-  const status = await (await page.request.get('/api/aiosource')).json()
+  const status = await (await page.request.get('/api/aiosources')).json()
   status.config.auto_sync = false
   status.config.auto_match = false
   status.config.trackers = {
@@ -49,7 +49,7 @@ async function seedCatalog(page: Page, server: TestServer, debrid = false) {
     status.config.torbox_secret = 'catalog_fixture'
   }
   expect(
-    (await page.request.put('/api/aiosource/config', { headers, data: status.config })).status(),
+    (await page.request.put('/api/aiosources/config', { headers, data: status.config })).status(),
   ).toBe(204)
   const db = new pg.Client({ connectionString: server.databaseURL })
   await db.connect()
@@ -1482,11 +1482,11 @@ test('automatic seeder checks stay off across searches unless sorting is confirm
   await openDisclosure(page, 'Availability checks')
   await expect(toggle).not.toBeChecked()
 
-  await saveSettings(page, '/api/aiosource/config')
+  await saveSettings(page, '/api/aiosources/config')
   await expect
     .poll(
       async () =>
-        (await (await page.request.get('/api/aiosource/controls')).json()).config.auto_seeders,
+        (await (await page.request.get('/api/aiosources/controls')).json()).config.auto_seeders,
     )
     .toBe(false)
   await page.reload()
@@ -1582,10 +1582,10 @@ test('a public search follows the instance setting and loses seeder sorting when
   await seedCatalog(page, server, true)
   const session = await (await page.request.get('/api/session')).json()
   const headers = { 'X-CSRF-Token': session.csrf_token, Origin: server.origin }
-  const { config } = await (await page.request.get('/api/aiosource/controls')).json()
+  const { config } = await (await page.request.get('/api/aiosources/controls')).json()
   expect(
     (
-      await page.request.put('/api/aiosource/config', {
+      await page.request.put('/api/aiosources/config', {
         headers,
         data: { ...config, auto_seeders: false },
       })

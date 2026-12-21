@@ -1,9 +1,83 @@
 import type { CatalogShare, ConnectionFormat } from '@/features/connections/lib/catalog-types'
+import type { CatalogEntities } from '../../../lib/types.ts'
+import { catalogCacheServices } from '../../../lib/contracts.generated.ts'
 import { stremioMediaTypes, torznabMediaTypes } from './connection-options.ts'
 import { serviceNames } from '../../../lib/debrid-providers.ts'
 import { number } from '../../../lib/format.ts'
 import { languageDisplayName, resolvedLanguage } from '../../../lib/language-preferences.ts'
 import { sortFields } from '../../../lib/result-preferences.ts'
+
+export const catalogTorrentDetailKeys = [
+  'identifiers',
+  'languages',
+  'technical',
+  'files',
+] as const satisfies readonly (keyof CatalogEntities)[]
+
+export const shareableDebridServices = catalogCacheServices.map((id) => ({
+  id,
+  name: serviceNames[id] ?? id,
+}))
+
+export function catalogIncludesTorrents(value?: CatalogEntities): boolean {
+  return value?.torrents !== false
+}
+
+export function hasAnyCatalogEntity(value?: CatalogEntities): boolean {
+  return catalogIncludesTorrents(value) || Boolean(value?.metadata) || Boolean(value?.availability)
+}
+
+export function normalizeCatalogEntities(value?: CatalogEntities): CatalogEntities {
+  const torrents = catalogIncludesTorrents(value)
+  const out: CatalogEntities = {}
+  if (!torrents) out.torrents = false
+  else {
+    for (const key of catalogTorrentDetailKeys) {
+      if (value?.[key]) out[key] = true
+    }
+  }
+  if (value?.metadata) out.metadata = true
+  if (value?.availability) {
+    out.availability = true
+    const services = catalogCacheServices.filter((service) =>
+      value.availability_services?.includes(service),
+    )
+    if (services.length > 0) out.availability_services = services
+  }
+  return out
+}
+
+export function catalogEntitiesKey(value?: CatalogEntities): string {
+  const normalized = normalizeCatalogEntities(value)
+  return [
+    catalogIncludesTorrents(normalized),
+    Boolean(normalized.metadata),
+    Boolean(normalized.availability),
+    ...(normalized.availability_services ?? []),
+    '|',
+    ...catalogTorrentDetailKeys.map((key) => Boolean(normalized[key])),
+  ].join(',')
+}
+
+export function catalogEntitiesSummary(value?: CatalogEntities): string {
+  const normalized = normalizeCatalogEntities(value)
+  const torrents = catalogIncludesTorrents(normalized)
+  const details = torrents && catalogTorrentDetailKeys.some((key) => normalized[key])
+  const availabilityLabel = normalized.availability
+    ? normalized.availability_services?.length
+      ? `Debrid cache (${normalized.availability_services.map((id) => (Object.hasOwn(serviceNames, id) ? serviceNames[id] : id)).join(', ')})`
+      : 'Debrid cache'
+    : false
+  return (
+    [
+      torrents ? (details ? 'Torrents + details' : 'Torrents') : false,
+      normalized.metadata && 'Metadata',
+      availabilityLabel,
+    ]
+      .filter(Boolean)
+      .join(' · ') || 'No data selected'
+  )
+}
 
 const publishedFields: Record<string, string> = {
   title: 'Title',

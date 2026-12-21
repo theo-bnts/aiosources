@@ -1,7 +1,6 @@
 package model
 
 import (
-	"errors"
 	"net/url"
 	"regexp"
 	"slices"
@@ -116,15 +115,15 @@ func validateBaseServerURL(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	u, err := url.Parse(trimmed)
 	if err != nil || len(trimmed) > 2048 || u.Hostname() == "" || u.User != nil || u.Opaque != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(trimmed, "\r\n\x00\\") {
-		return "", errors.New("Enter a valid HTTP or HTTPS server URL without credentials or query parameters")
+		return "", NewValidationError("Enter a valid HTTP or HTTPS server URL without credentials or query parameters")
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return "", errors.New("Server URL must use HTTP or HTTPS")
+		return "", NewValidationError("Server URL must use HTTP or HTTPS")
 	}
 	if u.Port() != "" {
 		port, err := strconv.Atoi(u.Port())
 		if err != nil || port < 1 || port > 65535 {
-			return "", errors.New("Server port must be between 1 and 65535")
+			return "", NewValidationError("Server port must be between 1 and 65535")
 		}
 	}
 	return strings.TrimRight(trimmed, "/"), nil
@@ -135,34 +134,34 @@ func validateBaseServerURL(raw string) (string, error) {
 func (c *NotificationChannel) NormalizeAndValidate() error {
 	c.Name = strings.TrimSpace(c.Name)
 	if c.Name == "" || len(c.Name) > 160 || strings.ContainsAny(c.Name, "\r\n\x00") {
-		return errors.New("Enter a display name for this notification channel")
+		return NewValidationError("Enter a display name for this notification channel")
 	}
 	c.Type = strings.TrimSpace(c.Type)
 	if !IsNotificationChannelType(c.Type) {
-		return errors.New("Select a supported notification channel type")
+		return NewValidationError("Select a supported notification channel type")
 	}
 	c.SecretRef = strings.TrimSpace(c.SecretRef)
 	c.HeaderSecretRef = strings.TrimSpace(c.HeaderSecretRef)
 	if c.SecretRef != "" && !networkSecret.MatchString(c.SecretRef) {
-		return errors.New("Select a valid credential from Secrets")
+		return NewValidationError("Select a valid credential from Secrets")
 	}
 	if c.HeaderSecretRef != "" && !networkSecret.MatchString(c.HeaderSecretRef) {
-		return errors.New("Select a valid header credential from Secrets")
+		return NewValidationError("Select a valid header credential from Secrets")
 	}
 	cfg := NotificationChannelConfig{}
 	switch c.Type {
 	case NotificationDiscord:
 		if c.SecretRef == "" {
-			return errors.New("Select a Discord webhook URL from Secrets")
+			return NewValidationError("Select a Discord webhook URL from Secrets")
 		}
 		c.HeaderSecretRef = ""
 		cfg.Username = strings.TrimSpace(c.Config.Username)
 		if len(cfg.Username) > 80 || strings.ContainsAny(cfg.Username, "\r\n\x00") {
-			return errors.New("Discord username must be at most 80 characters")
+			return NewValidationError("Discord username must be at most 80 characters")
 		}
 		cfg.ThreadID = strings.TrimSpace(c.Config.ThreadID)
 		if cfg.ThreadID != "" && !discordThreadIDRE.MatchString(cfg.ThreadID) {
-			return errors.New("Discord thread ID must contain digits only")
+			return NewValidationError("Discord thread ID must contain digits only")
 		}
 	case NotificationNtfy:
 		c.HeaderSecretRef = ""
@@ -177,17 +176,17 @@ func (c *NotificationChannel) NormalizeAndValidate() error {
 		cfg.ServerURL = normalized
 		cfg.Topic = strings.TrimSpace(c.Config.Topic)
 		if !ntfyTopicRE.MatchString(cfg.Topic) {
-			return errors.New("Enter a valid ntfy topic (1–64 letters, numbers, '.', '_' or '-')")
+			return NewValidationError("Enter a valid ntfy topic (1–64 letters, numbers, '.', '_' or '-')")
 		}
 		cfg.Priority = strings.ToLower(strings.TrimSpace(c.Config.Priority))
 		switch cfg.Priority {
 		case "", "min", "low", "default", "high", "urgent":
 		default:
-			return errors.New("Select a valid ntfy priority")
+			return NewValidationError("Select a valid ntfy priority")
 		}
 	case NotificationGotify:
 		if c.SecretRef == "" {
-			return errors.New("Select a Gotify application token from Secrets")
+			return NewValidationError("Select a Gotify application token from Secrets")
 		}
 		c.HeaderSecretRef = ""
 		normalized, err := validateBaseServerURL(c.Config.ServerURL)
@@ -199,38 +198,38 @@ func (c *NotificationChannel) NormalizeAndValidate() error {
 		if cfg.Priority != "" {
 			n, err := strconv.Atoi(cfg.Priority)
 			if err != nil || n < 0 || n > 10 {
-				return errors.New("Gotify priority must be between 0 and 10")
+				return NewValidationError("Gotify priority must be between 0 and 10")
 			}
 			cfg.Priority = strconv.Itoa(n)
 		}
 	case NotificationTelegram:
 		if c.SecretRef == "" {
-			return errors.New("Select a Telegram Bot API token from Secrets")
+			return NewValidationError("Select a Telegram Bot API token from Secrets")
 		}
 		c.HeaderSecretRef = ""
 		cfg.ChatID = strings.TrimSpace(c.Config.ChatID)
 		if !telegramChatIDRE.MatchString(cfg.ChatID) {
-			return errors.New("Enter a valid Telegram chat ID (numeric ID or @channel)")
+			return NewValidationError("Enter a valid Telegram chat ID (numeric ID or @channel)")
 		}
 		cfg.ThreadID = strings.TrimSpace(c.Config.ThreadID)
 		if cfg.ThreadID != "" && !positiveDigitsRE.MatchString(cfg.ThreadID) {
-			return errors.New("Telegram topic ID must be a positive integer")
+			return NewValidationError("Telegram topic ID must be a positive integer")
 		}
 	case NotificationSlack:
 		if c.SecretRef == "" {
-			return errors.New("Select an incoming webhook URL from Secrets")
+			return NewValidationError("Select an incoming webhook URL from Secrets")
 		}
 		c.HeaderSecretRef = ""
 	case NotificationWebhook:
 		if c.SecretRef == "" {
-			return errors.New("Select a webhook URL from Secrets")
+			return NewValidationError("Select a webhook URL from Secrets")
 		}
 		cfg.HeaderName = strings.TrimSpace(c.Config.HeaderName)
 		if (cfg.HeaderName == "") != (c.HeaderSecretRef == "") {
-			return errors.New("Provide both a header name and a header secret, or leave both empty")
+			return NewValidationError("Provide both a header name and a header secret, or leave both empty")
 		}
 		if cfg.HeaderName != "" && !webhookHeaderNameRE.MatchString(cfg.HeaderName) {
-			return errors.New("Enter a valid HTTP header name (letters, numbers and hyphens)")
+			return NewValidationError("Enter a valid HTTP header name (letters, numbers and hyphens)")
 		}
 	}
 	c.Config = cfg

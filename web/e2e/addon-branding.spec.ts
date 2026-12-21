@@ -23,7 +23,7 @@ test('installed addons advertise their public PNG without exposing administrator
     expect(manifest.logo).toBe(
       'https://raw.githubusercontent.com/theo-bnts/aiosources/main/web/public/logo.png',
     )
-    expect(manifest.id).toMatch(/^org\.aiosource\.v2\.connection\.[a-f0-9]+$/)
+    expect(manifest.id).toMatch(/^org\.aiosources\.v2\.connection\.[a-f0-9]+$/)
 
     const logo = await visitor.request.get('/logo.png')
     expect(logo.status()).toBe(200)

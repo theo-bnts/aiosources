@@ -15,7 +15,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
-func (s *Importer) RecordBookInformationActivity(ctx context.Context, updateErr error, processed, errorsCount int64) error {
+func (s *Books) RecordBookInformationActivity(ctx context.Context, updateErr error, processed, errorsCount int64) error {
 	level, kind, message := "info", "openlibrary.sync_completed", "Book information is up to date."
 	if updateErr != nil {
 		level, kind, message = "error", "openlibrary.sync_failed", "Book information update failed. Saved progress is preserved."
@@ -42,11 +42,11 @@ func (s *Importer) RecordBookInformationActivity(ctx context.Context, updateErr 
 	return s.recordInformationActivity(ctx, level, kind, message, "Book information update", "openlibrary", "record book information activity", processed)
 }
 
-func (s *Importer) OpenLibraryStatus(ctx context.Context) (model.OpenLibraryStatus, error) {
+func (s *Books) OpenLibraryStatus(ctx context.Context) (model.OpenLibraryStatus, error) {
 	return s.openLibraryStatus(ctx, s.pool)
 }
 
-func (s *Importer) openLibraryStatus(ctx context.Context, pool *pgxpool.Pool) (model.OpenLibraryStatus, error) {
+func (s *Books) openLibraryStatus(ctx context.Context, pool *pgxpool.Pool) (model.OpenLibraryStatus, error) {
 	var out model.OpenLibraryStatus
 	err := pool.QueryRow(ctx, `SELECT i.snapshot,i.position,i.imported,i.works,i.editions,i.authors,COALESCE(c.last_sync,i.last_sync),COALESCE(NULLIF(i.error,''),c.error),i.complete,i.skipped,
  i.generation,i.snapshot_at,i.data_complete,i.last_sync,c.changes_through,(SELECT count FROM aiosources.ol_change_job_counts WHERE singleton),NOT c.bootstrap_complete,c.needs_dump_after IS NOT NULL,
@@ -55,14 +55,14 @@ func (s *Importer) openLibraryStatus(ctx context.Context, pool *pgxpool.Pool) (m
 	return out, postgres.Wrap("read book information progress", err)
 }
 
-func (s *Importer) OpenLibraryCheckpoint(ctx context.Context) (string, string, int64, error) {
+func (s *Books) OpenLibraryCheckpoint(ctx context.Context) (string, string, int64, error) {
 	var snapshot, etag string
 	var position int64
 	err := s.worker.QueryRow(ctx, `SELECT snapshot,etag,position FROM aiosources.ol_import_state WHERE singleton`).Scan(&snapshot, &etag, &position)
 	return snapshot, etag, position, err
 }
 
-func (s *Importer) OpenLibraryDue(ctx context.Context, minutes int) (bool, error) {
+func (s *Books) OpenLibraryDue(ctx context.Context, minutes int) (bool, error) {
 	next, err := s.NextOpenLibraryUpdate(ctx, minutes)
 	if err != nil {
 		return false, err
@@ -72,7 +72,7 @@ func (s *Importer) OpenLibraryDue(ctx context.Context, minutes int) (bool, error
 
 // Display and admission use the same durable clocks, including an individual
 // document retry, unfinished catch-up and the daily recovery-export check.
-func (s *Importer) NextOpenLibraryUpdate(ctx context.Context, minutes int) (time.Time, error) {
+func (s *Books) NextOpenLibraryUpdate(ctx context.Context, minutes int) (time.Time, error) {
 	if minutes < 5 || minutes > 1440 {
 		return time.Time{}, model.ErrInvalid
 	}
@@ -87,7 +87,7 @@ func (s *Importer) NextOpenLibraryUpdate(ctx context.Context, minutes int) (time
 	return next, postgres.Wrap("read book update schedule", err)
 }
 
-func (s *Importer) BeginOpenLibrary(ctx context.Context, snapshot, etag string) (int64, error) {
+func (s *Books) BeginOpenLibrary(ctx context.Context, snapshot, etag string) (int64, error) {
 	if len(snapshot) > 2048 || len(etag) > 512 || snapshot == "" {
 		return 0, model.ErrInvalid
 	}
@@ -107,18 +107,18 @@ func (s *Importer) BeginOpenLibrary(ctx context.Context, snapshot, etag string) 
 
 // A batch and its checkpoint commit together. Replaying an export after a
 // restart cannot skip uncommitted rows or create duplicate works/editions.
-func (s *Importer) SaveOpenLibraryBatch(ctx context.Context, snapshot string, expected, position int64, records []books.Record) error {
+func (s *Books) SaveOpenLibraryBatch(ctx context.Context, snapshot string, expected, position int64, records []books.Record) error {
 	return s.saveOpenLibraryBatch(ctx, snapshot, expected, position, records, 0, 0, 0)
 }
 
-func (s *Importer) SaveBookExportPartBatch(ctx context.Context, snapshot string, expected, position int64, records []books.Record, phase int, phasePosition, filtered int64) error {
+func (s *Books) SaveBookExportPartBatch(ctx context.Context, snapshot string, expected, position int64, records []books.Record, phase int, phasePosition, filtered int64) error {
 	if phase < 1 || phase > 4 || phasePosition < 1 || filtered < 0 {
 		return model.ErrInvalid
 	}
 	return s.saveOpenLibraryBatch(ctx, snapshot, expected, position, records, phase, phasePosition, filtered)
 }
 
-func (s *Importer) saveOpenLibraryBatch(ctx context.Context, snapshot string, expected, position int64, records []books.Record, phase int, phasePosition, filtered int64) error {
+func (s *Books) saveOpenLibraryBatch(ctx context.Context, snapshot string, expected, position int64, records []books.Record, phase int, phasePosition, filtered int64) error {
 	limit := 250
 	if phase > 0 {
 		limit = 1000
@@ -372,7 +372,7 @@ func saveOpenLibraryRecords(ctx context.Context, tx pgx.Tx, records []books.Reco
 	return delta, nw + ne + na, skipped, nil
 }
 
-func (s *Importer) FinishOpenLibrary(ctx context.Context) error {
+func (s *Books) FinishOpenLibrary(ctx context.Context) error {
 	if _, err := s.worker.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
 SELECT t.provider_id,t.source_id FROM aiosources.torrents t LEFT JOIN aiosources.aio_matches m USING(provider_id,source_id) LEFT JOIN aiosources.aio_works w ON w.id=m.work_id
 WHERE w.media_type='book' OR COALESCE(t.fields->>'media_type',t.fields->>'type','') IN ('book','ebook','audiobook') OR COALESCE(t.fields->'categories',t.fields->'category','null')::text ~ '\m(70[0-9]{2}|3030)\M' OR COALESCE(t.fields->>'category_name','') ~* '\m(books?|livres?|ebooks?|comics?|mangas?)\M' OR t.fields ?| ARRAY['isbn','isbn_10','isbn_13','author','authors'] OR t.fields->>'title' ~* '\m(epub|pdf|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|aaxc?|audiobook|ebook|livre audio)\M'
@@ -396,7 +396,7 @@ ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_qu
 	return postgres.Wrap("finish book information import", tx.Commit(ctx))
 }
 
-func (s *Importer) FailOpenLibrary(ctx context.Context, message string, retryAt time.Time) error {
+func (s *Books) FailOpenLibrary(ctx context.Context, message string, retryAt time.Time) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.ol_import_state SET error=$1,retry_at=$2 WHERE singleton`, message, retryAt)
 	return err
 }

@@ -9,10 +9,10 @@ import { test, expect, statisticValue, saveSettings } from './fixtures'
 
 async function seedInformation(page: Page, server: TestServer) {
   const session = await (await page.request.get('/api/session')).json()
-  const current = await (await page.request.get('/api/aiosource/controls')).json()
+  const current = await (await page.request.get('/api/aiosources/controls')).json()
   expect(
     (
-      await page.request.put('/api/aiosource/config', {
+      await page.request.put('/api/aiosources/config', {
         headers: { 'X-CSRF-Token': session.csrf_token },
         data: {
           ...current.config,
@@ -51,7 +51,7 @@ test('video and book workspaces keep separate counts and histories under one Met
   const fullStatisticsReads: string[] = []
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname
-    if (path === '/api/aiosource' || path.startsWith('/api/aiosource/identification'))
+    if (path === '/api/aiosources' || path.startsWith('/api/aiosources/identification'))
       fullStatisticsReads.push(request.url())
   })
   for (const width of [1440, 390]) {
@@ -229,10 +229,10 @@ test('workspace saves preserve other provider settings and protect drafts betwee
   await page.getByLabel('Information update interval (minutes)', { exact: true }).fill('30')
   await page.getByLabel('Automatically update film & series information').uncheck()
   const videos = page.getByRole('form', { name: 'Videos configuration', exact: true })
-  await saveSettings(videos, '/api/aiosource/config')
+  await saveSettings(videos, '/api/aiosources/config')
   for (const name of ['Videos automatic updates', 'Videos request limits']) {
     const block = page.getByRole('form', { name, exact: true })
-    await saveSettings(block, '/api/aiosource/config')
+    await saveSettings(block, '/api/aiosources/config')
   }
   await page.goto('/metadata/books/settings')
   await expect(page.getByLabel('TMDB requests per second')).toHaveCount(0)
@@ -240,7 +240,7 @@ test('workspace saves preserve other provider settings and protect drafts betwee
   await openDisclosure(page, 'Automatic updates')
   await page.getByLabel('Book information update interval (minutes)', { exact: true }).fill('45')
   const books = page.getByRole('form', { name: 'Books automatic updates', exact: true })
-  await saveSettings(books, '/api/aiosource/config')
+  await saveSettings(books, '/api/aiosources/config')
   await page.goto('/metadata/identification/settings')
   await openDisclosure(page, 'Automatic updates')
   await page.getByLabel('Identification interval (seconds)', { exact: true }).fill('120')
@@ -248,8 +248,8 @@ test('workspace saves preserve other provider settings and protect drafts betwee
     name: 'Identification automatic updates',
     exact: true,
   })
-  await saveSettings(identification, '/api/aiosource/config')
-  const saved = (await (await page.request.get('/api/aiosource/controls')).json()).config
+  await saveSettings(identification, '/api/aiosources/config')
+  const saved = (await (await page.request.get('/api/aiosources/controls')).json()).config
   expect(saved).toMatchObject({
     tmdb_requests_per_second: 20,
     sync_minutes: 30,
@@ -272,7 +272,7 @@ test('workspace saves preserve other provider settings and protect drafts betwee
   await page.getByRole('tab', { name: 'History', exact: true }).click()
   await guard.getByRole('button', { name: 'Discard changes', exact: true }).click()
   await expect(page).toHaveURL(/\/metadata\/identification\/history$/)
-  expect((await (await page.request.get('/api/aiosource/controls')).json()).config).toEqual(saved)
+  expect((await (await page.request.get('/api/aiosources/controls')).json()).config).toEqual(saved)
 })
 
 test('book reset stays visible across pages without tying its lifetime to the browser', async ({
@@ -314,7 +314,7 @@ test('book reset stays visible across pages without tying its lifetime to the br
     await expect
       .poll(
         async () =>
-          (await (await page.request.get('/api/aiosource/controls')).json()).maintenance?.status,
+          (await (await page.request.get('/api/aiosources/controls')).json()).maintenance?.status,
       )
       .toBe('succeeded')
     await expect(statisticValue(page, /^Stored records$/)).toHaveText('0')
@@ -343,7 +343,7 @@ test('maintenance remains available during identification and acknowledges reset
       resumeStatus = resolve
     })
   }
-  await page.route('**/api/aiosource/controls', async (route) => {
+  await page.route('**/api/aiosources/controls', async (route) => {
     if (holdStatus) {
       heldReads++
       await statusResumed
@@ -371,7 +371,9 @@ test('maintenance remains available during identification and acknowledges reset
     holdStatus = false
     resumeStatus()
     await expect
-      .poll(async () => (await (await page.request.get('/api/aiosource/controls')).json()).matching)
+      .poll(
+        async () => (await (await page.request.get('/api/aiosources/controls')).json()).matching,
+      )
       .toBe(true)
     for (const [section, label] of [
       ['videos', 'Reset video information'],
@@ -409,7 +411,9 @@ test('maintenance remains available during identification and acknowledges reset
       })
     }
     await expect
-      .poll(async () => (await (await page.request.get('/api/aiosource/controls')).json()).matching)
+      .poll(
+        async () => (await (await page.request.get('/api/aiosources/controls')).json()).matching,
+      )
       .toBe(false)
     expect(
       (
@@ -424,7 +428,7 @@ test('maintenance remains available during identification and acknowledges reset
     await db.query('ROLLBACK')
     await expect(page.getByLabel('Maintenance status')).toContainText('reset completed.')
     await expect(reset).toBeEnabled()
-    const data = await (await page.request.get('/api/aiosource')).json()
+    const data = await (await page.request.get('/api/aiosources')).json()
     expect(data.status.video_works).toBe(2)
     expect(data.books.works).toBe(0)
   } finally {
@@ -456,12 +460,12 @@ for (const section of ['videos', 'books'] as const) {
     await expect(confirmation).toBeHidden()
     await expect
       .poll(async () => {
-        const state = await (await page.request.get('/api/aiosource/controls')).json()
+        const state = await (await page.request.get('/api/aiosources/controls')).json()
         return state.maintenance?.status
       })
       .toBe('succeeded')
     await expect(page.getByLabel('Maintenance status')).toContainText('reset completed.')
-    const data = await (await page.request.get('/api/aiosource')).json()
+    const data = await (await page.request.get('/api/aiosources')).json()
     expect(data.status.video_works).toBe(books ? 2 : 0)
     expect(data.status.works).toBe(books ? 2 : 1)
     expect(data.books).toMatchObject(

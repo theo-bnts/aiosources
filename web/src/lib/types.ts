@@ -38,8 +38,10 @@ export interface ScheduleSummary {
   last_error?: string
 }
 export interface CatalogEntities {
+  torrents?: boolean
   metadata?: boolean
   availability?: boolean
+  availability_services?: string[]
   identifiers?: boolean
   languages?: boolean
   technical?: boolean

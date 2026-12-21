@@ -17,7 +17,7 @@ func TestSourceTorrentStatsRequireAdministrationAndExposeOnlyCounts(t *testing.T
 			t.Fatal("source counts are public", path)
 		}
 	}
-	run, err := f.db.CreateRun(f.ctx, model.Run{ProviderID: "fixture", Mode: model.ModeIncremental, Config: model.Provider{ID: "fixture", Adapter: "http_json"}})
+	run, err := f.db.Runs.CreateRun(f.ctx, model.Run{ProviderID: "fixture", Mode: model.ModeIncremental, Config: model.Provider{ID: "fixture", Adapter: "http_json"}})
 	if err != nil {
 		t.Fatal(err)
 	}

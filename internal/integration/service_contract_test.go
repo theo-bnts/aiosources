@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/health"
 	"github.com/theo-bnts/aiosources/internal/jobs"
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -38,7 +38,7 @@ func TestBackgroundServiceLifecycleContract(t *testing.T) {
 					if e != nil {
 						t.Fatal(e)
 					}
-					service, err = aiosource.New(db, v, registry)
+					service, err = aiosources.New(db, v, registry)
 				case "health":
 					service, err = health.New(db, t.TempDir())
 				}

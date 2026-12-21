@@ -13,12 +13,12 @@ func TestMatchingClockIsDurableAndInterruptedWorkDoesNotPostponeIt(t *testing.T)
 		if _, err := db.pool.Exec(ctx, `UPDATE aiosources.aio_state SET last_match=NULL`); err != nil {
 			t.Fatal(err)
 		}
-		run, err := db.BeginOperation(ctx, model.OperationRun{Kind: "matching", Service: "local", Trigger: "manual"}, "matcher")
+		run, err := db.Operations.BeginOperation(ctx, model.OperationRun{Kind: "matching", Service: "local", Trigger: "manual"}, "matcher")
 		if err != nil {
 			t.Fatal(err)
 		}
 		run.Status, run.Phase, run.Results = status, "identification", map[string]int64{}
-		if err = db.SaveOperation(ctx, run); err != nil {
+		if err = db.Operations.SaveOperation(ctx, run); err != nil {
 			t.Fatal(err)
 		}
 		var clock *time.Time
@@ -36,7 +36,7 @@ func TestMatchingClockIsDurableAndInterruptedWorkDoesNotPostponeIt(t *testing.T)
 			if _, err = db.pool.Exec(ctx, `DELETE FROM aiosources.operation_runs WHERE id=$1`, run.ID); err != nil {
 				t.Fatal(err)
 			}
-			current, err := db.AIOAutomationStatus(ctx)
+			current, err := db.Metadata.Automation.AIOAutomationStatus(ctx)
 			if err != nil || current.LastMatch == nil || !current.LastMatch.Equal(*clock) {
 				t.Fatal("history pruning changed cadence", err)
 			}
@@ -50,7 +50,7 @@ func TestIdentificationIntervalDefaultsForExistingSavedConfiguration(t *testing.
 	if err := db.SetAIOConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.pool.Exec(ctx, `UPDATE aiosources.settings SET value=(value::jsonb-'match_seconds')::text WHERE key='aiosource.config.v2'`); err != nil {
+	if _, err := db.pool.Exec(ctx, `UPDATE aiosources.settings SET value=(value::jsonb-'match_seconds')::text WHERE key='aiosources.config.v2'`); err != nil {
 		t.Fatal(err)
 	}
 	c, err := db.AIOConfig(ctx)

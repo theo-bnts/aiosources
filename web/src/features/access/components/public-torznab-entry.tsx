@@ -104,7 +104,7 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
         !controller.signal.aborted &&
         isCurrentPublicCredential(saved?.credential, info.credential_scope)
       ) {
-        if (e instanceof ApiError && e.status === 401)
+        if (e instanceof ApiError && e.status === 401 && !info.trusted)
           forgetPublicCredential(saved?.credential, info.credential_scope)
         setError(e)
       }

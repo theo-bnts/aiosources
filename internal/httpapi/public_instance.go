@@ -9,10 +9,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/store"
 	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
@@ -60,7 +61,7 @@ type visitorStremioConfig struct {
 	originFn        func() string
 	onInvalidStream func(http.ResponseWriter, *http.Request)
 	onAuthFail      func(http.ResponseWriter, error)
-	protect         func(bool, func(http.ResponseWriter, *http.Request, *aiosource.PublicInstallation)) http.HandlerFunc
+	protect         func(bool, func(http.ResponseWriter, *http.Request, *aiosources.PublicInstallation)) http.HandlerFunc
 }
 
 func (s *server) registerPublicInstanceRoutes(mux *http.ServeMux) {
@@ -73,7 +74,7 @@ func (s *server) registerPublicInstanceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/public/install", s.publicInstallHandler(true))
 	mux.HandleFunc("POST /api/public/credentials", s.publicInstallHandler(false))
 	manifestHandler := s.protectPublicStremioDiscovery(func(w http.ResponseWriter, r *http.Request) {
-		s.options.AIOSource.RecordAddonRequest("public", "manifest", "", "", time.Now(), nil)
+		s.options.AIOSources.Player.RecordAddonRequest("public", "manifest", "", "", time.Now(), nil)
 		writeJSON(w, http.StatusOK, stremio.PublicManifest())
 	})
 	configureHandler := s.protectPublicStremioDiscovery(func(w http.ResponseWriter, r *http.Request) {
@@ -88,7 +89,7 @@ func (s *server) registerPublicInstanceRoutes(mux *http.ServeMux) {
 		configureTarget: "/public/connections/stremio",
 		originFn:        func() string { return s.auth.origin },
 		onInvalidStream: func(w http.ResponseWriter, r *http.Request) {
-			s.options.AIOSource.RecordAddonRequest("public", "stream", r.PathValue("type"), "", time.Now(), model.ErrInvalid)
+			s.options.AIOSources.Player.RecordAddonRequest("public", "stream", r.PathValue("type"), "", time.Now(), model.ErrInvalid)
 			writeError(w, http.StatusBadRequest, "Invalid stream resource")
 		},
 		onAuthFail: publicStremioAccessError,
@@ -162,7 +163,7 @@ func (s *server) updatePublicAccess(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	s.options.AIOSource.WakeCatalogSeed()
+	s.options.AIOSources.WakeCatalogSeed()
 	s.notify("public-access", "")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -184,17 +185,17 @@ func (s *server) publicConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	enabled := value.Enabled && s.publicOriginAllowed()
-	info := map[string]any{"enabled": enabled, "use_instance_debrid": enabled && value.UseInstanceDebrid, "use_instance_announces": enabled && value.UseInstanceAnnounces, "providers": aiosource.PublicProviders, "stremio_enabled": enabled && value.StremioEnabled, "torznab_enabled": enabled && value.TorznabEnabled, "trending_enabled": enabled && value.TrendingEnabled, "search_enabled": enabled && value.SearchEnabled, "catalog_enabled": enabled && value.CatalogEnabled}
-	var allSources []aiosource.PublicPrivateSource
+	info := map[string]any{"enabled": enabled, "use_instance_debrid": enabled && value.UseInstanceDebrid, "use_instance_announces": enabled && value.UseInstanceAnnounces, "providers": aiosources.PublicProviders, "stremio_enabled": enabled && value.StremioEnabled, "torznab_enabled": enabled && value.TorznabEnabled, "trending_enabled": enabled && value.TrendingEnabled, "search_enabled": enabled && value.SearchEnabled, "catalog_enabled": enabled && value.CatalogEnabled}
+	var allSources []aiosources.PublicPrivateSource
 	if enabled {
 		var e error
-		allSources, e = s.options.AIOSource.PublicSources(ctx)
+		allSources, e = s.options.AIOSources.Access.PublicSources(ctx)
 		if e != nil {
 			respondError(w, e)
 			return
 		}
 		info["sources"] = allSources
-		sources, err := s.options.AIOSource.PublicPrivateSources(ctx)
+		sources, err := s.options.AIOSources.Access.PublicPrivateSources(ctx)
 		if err != nil {
 			respondError(w, err)
 			return
@@ -217,7 +218,7 @@ func (s *server) publicConfig(w http.ResponseWriter, r *http.Request) {
 		info["auto_seeders"] = allowSeeders && config.AutoSeeders
 	}
 	if enabled && value.CatalogEnabled {
-		if err := s.populateCatalogPolicyConfig(ctx, info, allSources); err != nil {
+		if err := s.populateCatalogPolicyConfig(ctx, info, allSources, false); err != nil {
 			respondError(w, err)
 			return
 		}
@@ -233,45 +234,46 @@ func (s *server) publicInstallHandler(stremio bool) http.HandlerFunc {
 		}
 		defer release()
 		var input struct {
-			aiosource.PublicCredentialChanges
+			aiosources.PublicCredentialChanges
 			Preferences model.StreamPreferences `json:"preferences"`
 		}
 		defer func() { clear(input.Services); clear(input.Announces) }()
 		// A remembered encrypted configuration and replacement values can be
 		// larger than either final URL. The sealed result keeps its own hard cap.
-		if !decodeJSONWithLimit(w, r, &input, 2*aiosource.MaxPublicInstallationSize) {
+		if !decodeJSONWithLimit(w, r, &input, 2*aiosources.MaxPublicInstallationSize) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(outbound.WithActor(r.Context(), model.NetworkActor{Role: model.NetworkAudiencePublic}), 20*time.Second)
 		defer cancel()
-		if !aiosource.ValidStreamPreferences(input.Preferences) {
+		if !aiosources.ValidStreamPreferences(input.Preferences) {
 			respondError(w, model.ErrInvalid)
 			return
 		}
-		saved, err := s.options.AIOSource.ResolvePublicCredential(ctx, s.auth.origin, input.PublicCredentialChanges)
+		saved, err := s.options.AIOSources.Access.ResolvePublicCredential(ctx, s.auth.origin, input.PublicCredentialChanges)
 		if err != nil {
 			publicCredentialError(w, err)
 			return
 		}
 		defer func() { clear(saved.Services); clear(saved.Announces) }()
 		hasAnnounces := len(saved.Announces) > 0
-		create := s.options.AIOSource.CreatePublicInstallation
+		create := s.options.AIOSources.Access.CreatePublicInstallation
 		if !stremio {
-			create = s.options.AIOSource.CreatePublicSearchCredential
+			create = s.options.AIOSources.Access.CreatePublicSearchCredential
 		}
 		configuration, err := create(ctx, s.auth.origin, saved.Services, saved.Announces)
 		if err == nil {
-			configuration, err = aiosource.WithInstallationPreferences(configuration, input.Preferences)
+			configuration, err = aiosources.WithInstallationPreferences(configuration, input.Preferences)
 		}
 		if err == nil {
-			err = s.options.AIOSource.CheckPublicConfigurationSize(ctx, "stremio", configuration)
+			err = s.options.AIOSources.Access.CheckPublicConfigurationSize(ctx, "stremio", configuration)
 		}
 		if err != nil {
 			var providerErr *debrid.Error
+			var dbErr *store.DatabaseError
 			switch {
 			case errors.Is(err, model.ErrNotFound):
 				writeError(w, http.StatusNotFound, "Public access is disabled")
-			case errors.As(err, &providerErr), errors.Is(err, model.ErrConfigurationLimit), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+			case errors.As(err, &providerErr), errors.As(err, &dbErr), errors.Is(err, model.ErrConfigurationLimit), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 				respondError(w, err)
 			case hasAnnounces && errors.Is(err, model.ErrInvalid):
 				writeError(w, http.StatusBadRequest, "Check the service keys and complete announce URLs. Visitor announce URLs must be enabled for the selected private sources.")
@@ -280,7 +282,7 @@ func (s *server) publicInstallHandler(stremio bool) http.HandlerFunc {
 			}
 			return
 		}
-		credential, err := s.options.AIOSource.PublicBrowserCredential(ctx, s.auth.origin, saved)
+		credential, err := s.options.AIOSources.Access.PublicBrowserCredential(ctx, s.auth.origin, saved)
 		if err != nil {
 			respondError(w, err)
 			return
@@ -290,13 +292,13 @@ func (s *server) publicInstallHandler(stremio bool) http.HandlerFunc {
 			manifest = s.auth.origin + "/public/stremio/" + configuration + "/manifest.json"
 		}
 		writeJSON(w, http.StatusOK, struct {
-			aiosource.PublicBrowserCredential
+			aiosources.PublicBrowserCredential
 			ManifestURL string `json:"manifest_url"`
 		}{credential, manifest})
 	}
 }
 
-func (s *server) protectPublicStremio(manifest bool, next func(http.ResponseWriter, *http.Request, *aiosource.PublicInstallation)) http.HandlerFunc {
+func (s *server) protectPublicStremio(manifest bool, next func(http.ResponseWriter, *http.Request, *aiosources.PublicInstallation)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Cache-Control", "no-store")
@@ -310,7 +312,7 @@ func (s *server) protectPublicStremio(manifest bool, next func(http.ResponseWrit
 			return
 		}
 		defer release()
-		budget, err := s.options.Store.ConnectionTimeout(r.Context(), "stremio")
+		budget, err := s.options.Store.Runtime.ConnectionTimeout(r.Context(), "stremio")
 		if err != nil {
 			respondError(w, err)
 			return
@@ -324,13 +326,13 @@ func (s *server) protectPublicStremio(manifest bool, next func(http.ResponseWrit
 		}
 		defer cancel()
 		r = r.WithContext(outbound.WithActor(r.Context(), model.NetworkActor{Role: model.NetworkAudiencePublic}))
-		visitor, err := s.options.AIOSource.OpenPublicInstallation(r.Context(), s.auth.origin, r.PathValue("configuration"))
+		visitor, err := s.options.AIOSources.Access.OpenPublicInstallation(r.Context(), s.auth.origin, r.PathValue("configuration"))
 		if err != nil {
 			publicStremioAccessError(w, err)
 			return
 		}
 		defer func() { clear(visitor.Services); clear(visitor.Announces) }()
-		if err := s.options.AIOSource.CheckPublicStremio(r.Context(), visitor); err != nil {
+		if err := s.options.AIOSources.Access.CheckPublicStremio(r.Context(), visitor); err != nil {
 			publicStremioAccessError(w, err)
 			return
 		}
@@ -339,33 +341,33 @@ func (s *server) protectPublicStremio(manifest bool, next func(http.ResponseWrit
 }
 
 func (s *server) registerVisitorStremioRoutes(mux *http.ServeMux, cfg visitorStremioConfig) {
-	mux.HandleFunc("GET "+cfg.prefix+"/{configuration}/manifest.json", cfg.protect(true, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) {
-		s.options.AIOSource.RecordAddonRequest(cfg.historyOrigin, "manifest", "", "", time.Now(), nil)
+	mux.HandleFunc("GET "+cfg.prefix+"/{configuration}/manifest.json", cfg.protect(true, func(w http.ResponseWriter, r *http.Request, visitor *aiosources.PublicInstallation) {
+		s.options.AIOSources.Player.RecordAddonRequest(cfg.historyOrigin, "manifest", "", "", time.Now(), nil)
 		writeJSON(w, http.StatusOK, stremio.InstallationManifest(visitor.Preferences))
 	}))
-	mux.HandleFunc("GET "+cfg.prefix+"/{configuration}/configure", cfg.protect(true, func(w http.ResponseWriter, r *http.Request, _ *aiosource.PublicInstallation) {
+	mux.HandleFunc("GET "+cfg.prefix+"/{configuration}/configure", cfg.protect(true, func(w http.ResponseWriter, r *http.Request, _ *aiosources.PublicInstallation) {
 		http.Redirect(w, r, cfg.configureTarget, http.StatusSeeOther)
 	}))
-	mux.HandleFunc("GET "+cfg.prefix+"/{configuration}/stream/{type}/{id}", cfg.protect(false, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) {
+	mux.HandleFunc("GET "+cfg.prefix+"/{configuration}/stream/{type}/{id}", cfg.protect(false, func(w http.ResponseWriter, r *http.Request, visitor *aiosources.PublicInstallation) {
 		resourceID, ok := parseStremioStreamResourceID(r)
 		if !ok {
 			cfg.onInvalidStream(w, r)
 			return
 		}
-		streams, err := s.options.AIOSource.PublicStreams(r.Context(), cfg.originFn(), r.PathValue("configuration"), r.PathValue("type"), resourceID, visitor)
+		streams, err := s.options.AIOSources.Player.PublicStreams(r.Context(), cfg.originFn(), r.PathValue("configuration"), r.PathValue("type"), resourceID, visitor)
 		if err != nil {
 			respondError(w, err)
 			return
 		}
-		if err := s.options.AIOSource.CheckPublicStremio(r.Context(), visitor); err != nil {
+		if err := s.options.AIOSources.Access.CheckPublicStremio(r.Context(), visitor); err != nil {
 			cfg.onAuthFail(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"streams": streams})
 	}))
-	mux.HandleFunc("GET "+cfg.prefix+"/{configuration}/play/{service}/{source}/{type}/{id}", cfg.protect(false, func(w http.ResponseWriter, r *http.Request, visitor *aiosource.PublicInstallation) {
-		link, err := s.options.AIOSource.TracePlayback(r.Context(), cfg.historyOrigin, r.PathValue("service"), r.PathValue("type"), r.PathValue("id"), func(ctx context.Context) (string, error) {
-			return s.options.AIOSource.PublicPlaybackSource(ctx, r.PathValue("source"), r.PathValue("service"), r.PathValue("type"), r.PathValue("id"), visitor)
+	mux.HandleFunc("GET "+cfg.prefix+"/{configuration}/play/{service}/{source}/{type}/{id}", cfg.protect(false, func(w http.ResponseWriter, r *http.Request, visitor *aiosources.PublicInstallation) {
+		link, err := s.options.AIOSources.Player.TracePlayback(r.Context(), cfg.historyOrigin, r.PathValue("service"), r.PathValue("type"), r.PathValue("id"), func(ctx context.Context) (string, error) {
+			return s.options.AIOSources.Player.PublicPlaybackSource(ctx, r.PathValue("source"), r.PathValue("service"), r.PathValue("type"), r.PathValue("id"), visitor)
 		})
 		if err != nil {
 			if serveStremioPlaybackError(w, r, err, visitor.Preferences.HideErrors) {
@@ -380,7 +382,7 @@ func (s *server) registerVisitorStremioRoutes(mux *http.ServeMux, cfg visitorStr
 			return
 		}
 		authorized := func(ctx context.Context) bool {
-			if err := s.options.AIOSource.CheckPublicStremio(ctx, visitor); err != nil {
+			if err := s.options.AIOSources.Access.CheckPublicStremio(ctx, visitor); err != nil {
 				cfg.onAuthFail(w, err)
 				return false
 			}
@@ -423,9 +425,9 @@ func (s *server) protectPublicStremioDiscovery(next http.HandlerFunc) http.Handl
 	}
 }
 
-func availablePublicProviders(config model.AIOConfig, includeAll bool) []aiosource.PublicProvider {
-	providers := []aiosource.PublicProvider{}
-	for _, provider := range aiosource.PublicProviders {
+func availablePublicProviders(config model.AIOConfig, includeAll bool) []aiosources.PublicProvider {
+	providers := []aiosources.PublicProvider{}
+	for _, provider := range aiosources.PublicProviders {
 		if includeAll || config.DebridSecret(provider.ID) != "" {
 			providers = append(providers, provider)
 		}
@@ -438,15 +440,23 @@ func (s *server) hasPublicOrigin(r *http.Request) bool {
 	return len(origins) == 1 && origins[0] == s.auth.origin
 }
 
-func (s *server) populateCatalogPolicyConfig(ctx context.Context, info map[string]any, sources []aiosource.PublicPrivateSource) error {
-	policy, err := s.options.Store.PublicCatalogPolicy(ctx)
+func (s *server) populateCatalogPolicyConfig(ctx context.Context, info map[string]any, sources []aiosources.PublicPrivateSource, trusted bool) error {
+	var (
+		policy model.PublicCatalogPolicy
+		err    error
+	)
+	if trusted {
+		policy, err = s.options.Store.TrustedCatalogPolicy(ctx)
+	} else {
+		policy, err = s.options.Store.PublicCatalogPolicy(ctx)
+	}
 	if err != nil {
 		return err
 	}
 	info["catalog_fields"] = policy.Fields
 	info["catalog_revision"] = policy.Revision
 	info["catalog_entities"] = policy.CatalogEntities
-	permitted := []aiosource.PublicPrivateSource{}
+	permitted := []aiosources.PublicPrivateSource{}
 	for _, source := range sources {
 		if len(policy.Sources) == 0 || slices.Contains(policy.Sources, source.ID) {
 			permitted = append(permitted, source)

@@ -42,7 +42,7 @@ func (s *server) listRuns(w http.ResponseWriter, r *http.Request) {
 		respondError(w, model.ErrInvalid)
 		return
 	}
-	result, err := s.options.Store.ListRuns(r.Context(), options)
+	result, err := s.options.Store.Runs.ListRuns(r.Context(), options)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -51,7 +51,7 @@ func (s *server) listRuns(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) getRun(w http.ResponseWriter, r *http.Request) {
-	run, err := s.options.Store.GetRun(r.Context(), r.PathValue("id"))
+	run, err := s.options.Store.Runs.GetRun(r.Context(), r.PathValue("id"))
 	if err != nil {
 		respondError(w, err)
 		return
@@ -100,7 +100,7 @@ func (s *server) runEvents(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	result, err := s.options.Store.Events(r.Context(), r.PathValue("id"), options)
+	result, err := s.options.Store.Runs.Events(r.Context(), r.PathValue("id"), options)
 	if err != nil {
 		respondError(w, err)
 		return

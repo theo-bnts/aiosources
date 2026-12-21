@@ -25,13 +25,13 @@ func TestCatalogSearchRequiresAdministrationAndDownloadCSRF(t *testing.T) {
 		t.Fatal("download continuation bypassed CSRF", rejected.Code)
 	}
 	w := model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Movie: New Day"}, Years: []int{2026}}
-	if err := f.db.SaveAIOWork(f.ctx, w, []string{"example movie new day"}); err != nil {
+	if err := f.db.Metadata.Videos.SaveAIOWork(f.ctx, w, []string{"example movie new day"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','one','{"title":"Example.Movie.New.Day.2026","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","imdb_id":"tt1234567","private_note":"synthetic-source-secret","announce":"https://source.invalid/private-announce"}')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := addon.Match(f.ctx); err != nil {
+	if err := addon.Identification.Match(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	response := f.request("GET", "/api/catalog/search?q=Example.Movie", "", true, "")
@@ -62,7 +62,7 @@ func TestCatalogSearchRequiresAdministrationAndDownloadCSRF(t *testing.T) {
 	if res.Code != 200 || strings.Contains(res.Body.String(), "synthetic-source-secret") || strings.Contains(res.Body.String(), "private-announce") || strings.Contains(res.Body.String(), "aaaaaaaa") || strings.Contains(res.Body.String(), "source_id") {
 		t.Fatalf("catalog release projection unsafe: %d %s", res.Code, res.Body)
 	}
-	rows, err := f.db.CatalogRecords(f.ctx, workID)
+	rows, err := f.db.Catalog.CatalogRecords(f.ctx, workID)
 	if err != nil || len(rows) != 1 {
 		t.Fatal(err)
 	}
@@ -123,13 +123,13 @@ func TestCatalogDownloadHTTPReturnsReadyLinksAndPendingResponses(t *testing.T) {
 		t.Run(service, func(t *testing.T) {
 			f, addon, conn := addonAPI(t)
 			hash := strings.Repeat("a", 40)
-			if err := f.db.SaveAIOWork(f.ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Film"}, Years: []int{2026}}, []string{"example film"}); err != nil {
+			if err := f.db.Metadata.Videos.SaveAIOWork(f.ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Film"}, Years: []int{2026}}, []string{"example film"}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','one','{"title":"Example.Film.2026","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","imdb_id":"tt1234567"}')`); err != nil {
 				t.Fatal(err)
 			}
-			if err := addon.Match(f.ctx); err != nil {
+			if err := addon.Identification.Match(f.ctx); err != nil {
 				t.Fatal(err)
 			}
 			if err := addon.Vault.Put(f.ctx, "debrid", "synthetic-download-key"); err != nil {
@@ -197,7 +197,7 @@ func TestCatalogDownloadHTTPReturnsReadyLinksAndPendingResponses(t *testing.T) {
 			if err := conn.QueryRow(f.ctx, `SELECT id FROM aiosources.aio_works`).Scan(&id); err != nil {
 				t.Fatal(err)
 			}
-			rows, err := f.db.CatalogRecords(f.ctx, id)
+			rows, err := f.db.Catalog.CatalogRecords(f.ctx, id)
 			if err != nil || len(rows) != 1 {
 				t.Fatal(err)
 			}
@@ -262,13 +262,13 @@ func TestCatalogDownloadHTTPReturnsReadyLinksAndPendingResponses(t *testing.T) {
 func TestCatalogLocaleAndPreferenceTokensDoNotChangeAuthorization(t *testing.T) {
 	f, addon, conn := addonAPI(t)
 	work := model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Movie New Day"}, Years: []int{2026}, LocalizedTitles: map[string]string{"fr": "Film Exemple", "en": "Example Movie New Day"}}
-	if err := f.db.SaveAIOWork(f.ctx, work, []string{"example movie new day"}); err != nil {
+	if err := f.db.Metadata.Videos.SaveAIOWork(f.ctx, work, []string{"example movie new day"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','one','{"title":"Example.Movie.New.Day.2026.FRENCH","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","imdb_id":"tt1234567"}')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := addon.Match(f.ctx); err != nil {
+	if err := addon.Identification.Match(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	response := f.request("GET", "/api/catalog/search?q=example&language=fr-CA", "", true, "")
@@ -276,7 +276,7 @@ func TestCatalogLocaleAndPreferenceTokensDoNotChangeAuthorization(t *testing.T) 
 	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &page) != nil || page.Total != 1 || page.Items[0].Title != "Film Exemple" {
 		t.Fatal(response.Code, response.Body.String())
 	}
-	for _, path := range []string{"/api/torrents?q=example-movie+new+day", "/api/aiosource/matches?q=example-movie+new+day"} {
+	for _, path := range []string{"/api/torrents?q=example-movie+new+day", "/api/aiosources/matches?q=example-movie+new+day"} {
 		res := f.request("GET", path, "", true, "")
 		var list struct {
 			Total int `json:"total"`
@@ -301,13 +301,13 @@ func TestCatalogLocaleAndPreferenceTokensDoNotChangeAuthorization(t *testing.T) 
 func TestCatalogAvailabilityHTTPStreamsNDJSONAndEnforcesAuth(t *testing.T) {
 	f, addon, conn := addonAPI(t)
 	hash := strings.Repeat("a", 40)
-	if err := f.db.SaveAIOWork(f.ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Streamed Film"}, Years: []int{2026}}, []string{"streamed film"}); err != nil {
+	if err := f.db.Metadata.Videos.SaveAIOWork(f.ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Streamed Film"}, Years: []int{2026}}, []string{"streamed film"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','one',jsonb_build_object('title','Streamed.Film.2026.1080p','info_hash',$1::text,'imdb_id','tt1234567'))`, hash); err != nil {
 		t.Fatal(err)
 	}
-	if err := addon.Match(f.ctx); err != nil {
+	if err := addon.Identification.Match(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	if err := addon.Vault.Put(f.ctx, "tb", "synthetic-stream-key"); err != nil {
@@ -407,13 +407,13 @@ func TestCatalogAvailabilityHTTPStreamsNDJSONAndEnforcesAuth(t *testing.T) {
 func TestCatalogSearchAcceptsSeedersSortingAndRejectsNonCatalogSeedersSorting(t *testing.T) {
 	f, addon, conn := addonAPI(t)
 	w := model.AIOWork{Type: "movie", TMDB: "404", IMDb: "tt4040404", Titles: []string{"API Seeder Movie"}, Years: []int{2026}}
-	if err := f.db.SaveAIOWork(f.ctx, w, []string{"api seeder movie"}); err != nil {
+	if err := f.db.Metadata.Videos.SaveAIOWork(f.ctx, w, []string{"api seeder movie"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('pub','one','{"title":"API.Seeder.Movie.2026.1080p","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":100,"imdb_id":"tt4040404"}')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := addon.Match(f.ctx); err != nil {
+	if err := addon.Identification.Match(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	titlesRes := f.request("GET", "/api/catalog/search?q=API+Seeder", "", true, "")
@@ -443,7 +443,7 @@ func TestCatalogSearchAcceptsSeedersSortingAndRejectsNonCatalogSeedersSorting(t 
 	}
 	config.AutoSeeders = false
 	data, _ := json.Marshal(config)
-	if res := f.request("PUT", "/api/aiosource/config", string(data), true, ""); res.Code != 204 {
+	if res := f.request("PUT", "/api/aiosources/config", string(data), true, ""); res.Code != 204 {
 		t.Fatal("disable seeder checks", res.Code, res.Body)
 	}
 	for _, path := range []string{"/api/catalog/" + workID + "/releases?", "/api/catalog/torrents?q=API+Seeder&"} {

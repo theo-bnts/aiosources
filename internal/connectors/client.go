@@ -439,7 +439,7 @@ func (c *Client) do(ctx context.Context, input Request, target *url.URL, client 
 	}
 	if len(body) > maxResponseBytes {
 		result.Body = body[:maxResponseBytes]
-		return result, errors.New("response exceeds the size limit")
+		return result, errResponseLimit
 	}
 	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
 		return result, httpFailure(response.StatusCode)
@@ -722,6 +722,9 @@ func (t *connectorTransport) readFailure(ctx context.Context, method string, err
 	// A per-request deadline can expire while the collection is still live.
 	// Never replay a cancelled collection or an unarchived read.
 	if t.publicOrigin != nil || t.client.transientFailure == nil || ctx.Err() != nil || (method != http.MethodGet && method != http.MethodHead) {
+		return ""
+	}
+	if errors.Is(err, outbound.ErrUnavailable) || errors.Is(err, outbound.ErrSettings) {
 		return ""
 	}
 	if code := FailureCode(err); code == "network" || code == "timeout" {

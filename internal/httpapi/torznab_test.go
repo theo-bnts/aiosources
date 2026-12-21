@@ -225,7 +225,7 @@ DELETE FROM aiosources.aio_match_queue;
 INSERT INTO aiosources.aio_match_reviews(provider_id,source_id,fingerprint,evidence_fingerprint,media_type,tmdb_id,override_episode,season,episode) SELECT provider_id,source_id,fields_fingerprint,md5(aiosources.aio_review_evidence(fields)::text),'tv','123',true,3,NULL FROM aiosources.torrents WHERE source_id='review';`); err != nil {
 		t.Fatal(err)
 	}
-	g, err := f.db.CreateShare(f.ctx, model.ShareInput{Format: "torznab", Name: "Client", Scope: "all", Enabled: true, Fields: store.CatalogFields()})
+	g, err := f.db.Sharing.CreateShare(f.ctx, model.ShareInput{Format: "torznab", Name: "Client", Scope: "all", Enabled: true, Fields: store.CatalogFields()})
 	if err != nil {
 		t.Fatal(err)
 	}
