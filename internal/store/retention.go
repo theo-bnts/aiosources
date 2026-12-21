@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -38,13 +39,20 @@ type stagedPageUpdate struct {
 	deleted  bool
 }
 
+type incrementalUpdate struct {
+	sourceID string
+	fields   []byte
+	rawID    *int64
+}
+
 type pageRetentionOutcome struct {
-	errorCount      int
-	rejectedPrimary bool
-	recordIDs       []string
-	latestCoverage  map[string][]string
-	stagedUpdates   []stagedPageUpdate
-	metadataUpdates []metadataUpdate
+	errorCount         int
+	rejectedPrimary    bool
+	recordIDs          []string
+	latestCoverage     map[string][]string
+	incrementalUpdates []incrementalUpdate
+	stagedUpdates      []stagedPageUpdate
+	metadataUpdates    []metadataUpdate
 }
 
 func validPostgresText(s string) bool {
@@ -59,143 +67,156 @@ func (s *Store) SavePage(ctx context.Context, expected model.Run, page model.Pag
 		return model.Run{}, err
 	}
 	defer lease.mu.Unlock()
-	tx, err := lease.conn.Begin(ctx)
-	if err != nil {
-		return model.Run{}, postgres.Wrap("begin page retention", err)
-	}
-	defer postgres.Rollback(tx)
-	run, err := runs.Scan(tx.QueryRow(ctx, "SELECT "+runs.Columns+" FROM aiosources.runs WHERE id=$1 FOR UPDATE", expected.ID))
-	if err != nil {
-		return model.Run{}, postgres.Wrap("read page checkpoint", err)
-	}
-	remote := runs.IsRemoteCatalog(run.Config)
-	if run.Status != model.StatusRunning || run.Pages != expected.Pages || run.Records != expected.Records || run.Errors != expected.Errors || !bytes.Equal(run.Cursor, expected.Cursor) {
-		return model.Run{}, model.ErrConflict
-	}
-	if _, err := tx.Exec(ctx, "SELECT set_config('aiosources.publication_run_id',$1,true)", run.ID); err != nil {
-		return model.Run{}, postgres.Wrap("set page publication context", err)
-	}
-
-	primaryCount := 0
-	page.Items = slices.Clone(page.Items)
-	for index := range page.Items {
-		record := &page.Items[index]
-		record.Fields = model.WithoutSwarmCounts(record.Fields)
-		if !record.Auxiliary {
-			primaryCount++
-		}
-	}
-
-	stalled, err := checkPageStalled(ctx, tx, run, page, remote, primaryCount, fingerprint)
-	if err != nil {
-		return model.Run{}, err
-	}
-	if stalled {
-		page.Error = model.ErrStalled.Error()
-		if page.Metadata == nil {
-			page.Metadata = make(map[string]any)
-		}
-		page.Metadata["failure_code"] = "stalled"
-	}
-	var pageFingerprint any
-	if page.Error == "" && primaryCount > 0 && fingerprint != "" {
-		pageFingerprint = fingerprint
-	}
-	if len(page.RefreshScopes) > 0 {
-		if page.Metadata == nil {
-			page.Metadata = make(map[string]any)
-		}
-		page.Metadata["coverage_refresh_scopes"] = page.RefreshScopes
-		page.Metadata["coverage_refresh_applied"] = page.Error == ""
-	}
-	metadata, err := postgres.JSONObject(page.Metadata)
-	if err != nil {
-		return model.Run{}, errors.New("cannot encode response metadata")
-	}
-	cursor, err := jsonCursor(run.Cursor)
-	if err != nil {
-		return model.Run{}, err
-	}
-	if page.Error == "" {
-		cursor, err = jsonCursor(page.Next)
+	var savedRun model.Run
+	var stalled bool
+	err = postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		stalled = false
+		pageCopy := page
+		pageCopy.Items = slices.Clone(page.Items)
+		pageCopy.Metadata = maps.Clone(page.Metadata)
+		tx, err := lease.conn.Begin(ctx)
 		if err != nil {
-			return model.Run{}, err
+			return postgres.Wrap("begin page retention", err)
 		}
-	}
-
-	pageIndex := run.Pages + 1
-	var pageID int64
-	resetStaging := page.Error == "" && (run.Mode == model.ModeFull || remote) && page.ResetStaging
-	if err := tx.QueryRow(ctx, `INSERT INTO aiosources.pages(run_id,provider_id,page_index,body,content_type,fingerprint,position,metadata,error,done,reset_staging,require_unique_ids,payload_retained)
-VALUES($1,$2,$3,''::bytea,$4,$5,$6,$7,$8,$9,$10,$11,FALSE) RETURNING id`, run.ID, run.ProviderID, pageIndex, page.ContentType, pageFingerprint, page.Position, metadata, page.Error, page.Error == "" && page.Done, resetStaging, page.RequireUniqueIDs).Scan(&pageID); err != nil {
-		return model.Run{}, postgres.Wrap("save response observation", err)
-	}
-
-	outcome, err := retainPageRecords(ctx, tx, run, pageID, pageIndex, page, remote, primaryCount)
-	if err != nil {
-		return model.Run{}, err
-	}
-
-	pages := 0
-	if page.Error == "" && primaryCount > 0 {
-		pages = 1
-	}
-	if (remote || run.Mode == model.ModeFull || run.Mode == model.ModeMetadata) && page.Error == "" && outcome.rejectedPrimary {
-		cursor, err = markIncompletePage(ctx, tx, run, pageID, remote, &page)
+		defer postgres.Rollback(tx)
+		run, err := runs.Scan(tx.QueryRow(ctx, "SELECT "+runs.Columns+" FROM aiosources.runs WHERE id=$1 FOR UPDATE", expected.ID))
 		if err != nil {
-			return model.Run{}, err
+			return postgres.Wrap("read page checkpoint", err)
 		}
-		pages = 0
-	}
+		remote := runs.IsRemoteCatalog(run.Config)
+		if run.Status != model.StatusRunning || run.Pages != expected.Pages || run.Records != expected.Records || run.Errors != expected.Errors || !bytes.Equal(run.Cursor, expected.Cursor) {
+			return model.ErrConflict
+		}
+		if _, err := tx.Exec(ctx, "SELECT set_config('aiosources.publication_run_id',$1,true)", run.ID); err != nil {
+			return postgres.Wrap("set page publication context", err)
+		}
 
-	if page.Error == "" {
-		if err := applyPageStagingAndCoverage(ctx, tx, &run, page, remote, resetStaging, outcome); err != nil {
-			return model.Run{}, err
-		}
-		if err := updateNoProgressLedger(ctx, tx, &run, page, outcome.recordIDs, primaryCount, resetStaging); err != nil {
-			return model.Run{}, err
-		}
-		if !remote && run.Mode == model.ModeIncremental && primaryCount > 0 {
-			if _, err := tx.Exec(ctx, "DELETE FROM aiosources.remote_checkpoints WHERE provider_id=$1", run.ProviderID); err != nil {
-				return model.Run{}, postgres.Wrap("invalidate replaced catalogue checkpoint", err)
+		primaryCount := 0
+		for index := range pageCopy.Items {
+			record := &pageCopy.Items[index]
+			record.Fields = model.WithoutSwarmCounts(record.Fields)
+			if !record.Auxiliary {
+				primaryCount++
 			}
 		}
-		if page.KnownPageStreak != nil {
-			if *page.KnownPageStreak < 0 {
-				return model.Run{}, model.ErrInvalid
-			}
-			run.KnownPageStreak = *page.KnownPageStreak
+
+		attemptStalled, err := checkPageStalled(ctx, tx, run, pageCopy, remote, primaryCount, fingerprint)
+		if err != nil {
+			return err
 		}
-		// Errored attempts contribute to observation/error counters but cannot
-		// change traversal state or its completion evidence.
-		if page.Metadata["traversal_phase"] == "options_list" && len(outcome.recordIDs) > 0 {
-			if _, err := tx.Exec(ctx, `INSERT INTO aiosources.run_filter_records(page_id,source_id)
+		if attemptStalled {
+			pageCopy.Error = model.ErrStalled.Error()
+			if pageCopy.Metadata == nil {
+				pageCopy.Metadata = make(map[string]any)
+			}
+			pageCopy.Metadata["failure_code"] = "stalled"
+		}
+		var pageFingerprint any
+		if pageCopy.Error == "" && primaryCount > 0 && fingerprint != "" {
+			pageFingerprint = fingerprint
+		}
+		if len(pageCopy.RefreshScopes) > 0 {
+			if pageCopy.Metadata == nil {
+				pageCopy.Metadata = make(map[string]any)
+			}
+			pageCopy.Metadata["coverage_refresh_scopes"] = pageCopy.RefreshScopes
+			pageCopy.Metadata["coverage_refresh_applied"] = pageCopy.Error == ""
+		}
+		metadata, err := postgres.JSONObject(pageCopy.Metadata)
+		if err != nil {
+			return errors.New("cannot encode response metadata")
+		}
+		cursor, err := jsonCursor(run.Cursor)
+		if err != nil {
+			return err
+		}
+		if pageCopy.Error == "" {
+			cursor, err = jsonCursor(pageCopy.Next)
+			if err != nil {
+				return err
+			}
+		}
+
+		pageIndex := run.Pages + 1
+		var pageID int64
+		resetStaging := pageCopy.Error == "" && (run.Mode == model.ModeFull || remote) && pageCopy.ResetStaging
+		if err := tx.QueryRow(ctx, `INSERT INTO aiosources.pages(run_id,provider_id,page_index,body,content_type,fingerprint,position,metadata,error,done,reset_staging,require_unique_ids,payload_retained)
+VALUES($1,$2,$3,''::bytea,$4,$5,$6,$7,$8,$9,$10,$11,FALSE) RETURNING id`, run.ID, run.ProviderID, pageIndex, pageCopy.ContentType, pageFingerprint, pageCopy.Position, metadata, pageCopy.Error, pageCopy.Error == "" && pageCopy.Done, resetStaging, pageCopy.RequireUniqueIDs).Scan(&pageID); err != nil {
+			return postgres.Wrap("save response observation", err)
+		}
+
+		outcome, err := retainPageRecords(ctx, tx, run, pageID, pageIndex, pageCopy, remote, primaryCount)
+		if err != nil {
+			return err
+		}
+
+		pages := 0
+		if pageCopy.Error == "" && primaryCount > 0 {
+			pages = 1
+		}
+		if (remote || run.Mode == model.ModeFull || run.Mode == model.ModeMetadata) && pageCopy.Error == "" && outcome.rejectedPrimary {
+			cursor, err = markIncompletePage(ctx, tx, run, pageID, remote, &pageCopy)
+			if err != nil {
+				return err
+			}
+			pages = 0
+		}
+
+		if pageCopy.Error == "" {
+			if err := applyPageStagingAndCoverage(ctx, tx, &run, pageCopy, remote, resetStaging, outcome); err != nil {
+				return err
+			}
+			if err := updateNoProgressLedger(ctx, tx, &run, pageCopy, outcome.recordIDs, primaryCount, resetStaging); err != nil {
+				return err
+			}
+			if !remote && run.Mode == model.ModeIncremental && primaryCount > 0 {
+				if _, err := tx.Exec(ctx, "DELETE FROM aiosources.remote_checkpoints WHERE provider_id=$1", run.ProviderID); err != nil {
+					return postgres.Wrap("invalidate replaced catalogue checkpoint", err)
+				}
+			}
+			if pageCopy.KnownPageStreak != nil {
+				if *pageCopy.KnownPageStreak < 0 {
+					return model.ErrInvalid
+				}
+				run.KnownPageStreak = *pageCopy.KnownPageStreak
+			}
+			// Errored attempts contribute to observation/error counters but cannot
+			// change traversal state or its completion evidence.
+			if pageCopy.Metadata["traversal_phase"] == "options_list" && len(outcome.recordIDs) > 0 {
+				if _, err := tx.Exec(ctx, `INSERT INTO aiosources.run_filter_records(page_id,source_id)
 SELECT $1,source_id FROM unnest($2::text[]) AS accepted(source_id) ON CONFLICT DO NOTHING`, pageID, outcome.recordIDs); err != nil {
-				return model.Run{}, postgres.Wrap("retain filter coverage evidence", err)
+					return postgres.Wrap("retain filter coverage evidence", err)
+				}
 			}
 		}
-	}
 
-	run, err = runs.Scan(tx.QueryRow(ctx, `UPDATE aiosources.runs SET pages=pages+$2,records=records+$3,errors=errors+$4,
+		run, err = runs.Scan(tx.QueryRow(ctx, `UPDATE aiosources.runs SET pages=pages+$2,records=records+$3,errors=errors+$4,
 cursor=$5,traversal_done=CASE WHEN $6 THEN $7 ELSE traversal_done END,distinct_records=$8,
 requests_without_new_ids=$9,progress_warning_sent=$10,pause_reason=$11,known_page_streak=$12,rejected_primary=rejected_primary OR $13
-WHERE id=$1 RETURNING `+runs.Columns, run.ID, pages, primaryCount, outcome.errorCount, cursor, page.Error == "", page.Done, run.DistinctRecords, run.RequestsWithoutNewIDs, run.ProgressWarningSent, run.PauseReason, run.KnownPageStreak, page.Error == "" && outcome.rejectedPrimary))
+WHERE id=$1 RETURNING `+runs.Columns, run.ID, pages, primaryCount, outcome.errorCount, cursor, pageCopy.Error == "", pageCopy.Done, run.DistinctRecords, run.RequestsWithoutNewIDs, run.ProgressWarningSent, run.PauseReason, run.KnownPageStreak, pageCopy.Error == "" && outcome.rejectedPrimary))
+		if err != nil {
+			return postgres.Wrap("save collection checkpoint", err)
+		}
+		if err := recordPageEvent(ctx, tx, run, pageCopy, pageID, pageIndex, pages, primaryCount, outcome.errorCount); err != nil {
+			return err
+		}
+		if err := postgres.Notify(ctx, tx); err != nil {
+			return postgres.Wrap("notify retained page", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return postgres.Wrap("commit retained page", err)
+		}
+		savedRun = run
+		stalled = attemptStalled
+		return nil
+	})
 	if err != nil {
-		return model.Run{}, postgres.Wrap("save collection checkpoint", err)
-	}
-	if err := recordPageEvent(ctx, tx, run, page, pageID, pageIndex, pages, primaryCount, outcome.errorCount); err != nil {
 		return model.Run{}, err
 	}
-	if err := postgres.Notify(ctx, tx); err != nil {
-		return model.Run{}, postgres.Wrap("notify retained page", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return model.Run{}, postgres.Wrap("commit retained page", err)
-	}
 	if stalled {
-		return run, model.ErrStalled
+		return savedRun, model.ErrStalled
 	}
-	return run, nil
+	return savedRun, nil
 }
 
 func checkPageStalled(ctx context.Context, tx pgx.Tx, run model.Run, page model.Page, remote bool, primaryCount int, fingerprint string) (bool, error) {
@@ -316,13 +337,7 @@ func retainPageRecords(ctx context.Context, tx pgx.Tx, run model.Run, pageID int
 		}
 		switch run.Mode {
 		case model.ModeIncremental:
-			mergedFields := `CASE WHEN $5 AND aiosources.torrent_hash(previous.fields->'info_hash') IS DISTINCT FROM aiosources.torrent_hash(EXCLUDED.fields->'info_hash')
-THEN EXCLUDED.fields ELSE ` + nativeFieldMerge + ` END`
-			_, err = tx.Exec(ctx, `INSERT INTO aiosources.torrents AS previous(provider_id,source_id,fields,raw_id)
-VALUES($1,$2,$3,$4) ON CONFLICT(provider_id,source_id) DO UPDATE SET
-fields=`+mergedFields+`,raw_id=EXCLUDED.raw_id,last_seen_at=NOW(),historical=FALSE,origin=NULL
-WHERE previous.historical OR previous.origin IS NOT NULL OR previous.raw_id IS DISTINCT FROM EXCLUDED.raw_id
-OR previous.fields IS DISTINCT FROM (`+mergedFields+`)`, run.ProviderID, record.SourceID, canonical, rawID, run.Config.SupportsMetadata())
+			outcome.incrementalUpdates = append(outcome.incrementalUpdates, incrementalUpdate{sourceID: record.SourceID, fields: canonical, rawID: rawID})
 		case model.ModeFull:
 			outcome.stagedUpdates = append(outcome.stagedUpdates, stagedPageUpdate{sourceID: record.SourceID, fields: canonical, rawID: rawID})
 		case model.ModeMetadata:
@@ -330,8 +345,25 @@ OR previous.fields IS DISTINCT FROM (`+mergedFields+`)`, run.ProviderID, record.
 		default:
 			return outcome, model.ErrInvalid
 		}
-		if err != nil {
-			return outcome, postgres.Wrap("retain canonical record", err)
+	}
+	if len(outcome.incrementalUpdates) > 0 {
+		// Sort stably by source_id so concurrent transactions lock torrents rows
+		// in canonical (provider_id, source_id) order while preserving merge order
+		// for duplicate IDs within the same page.
+		slices.SortStableFunc(outcome.incrementalUpdates, func(a, b incrementalUpdate) int {
+			return strings.Compare(a.sourceID, b.sourceID)
+		})
+		mergedFields := `CASE WHEN $5 AND aiosources.torrent_hash(previous.fields->'info_hash') IS DISTINCT FROM aiosources.torrent_hash(EXCLUDED.fields->'info_hash')
+THEN EXCLUDED.fields ELSE ` + nativeFieldMerge + ` END`
+		supportsMetadata := run.Config.SupportsMetadata()
+		for _, update := range outcome.incrementalUpdates {
+			if _, err := tx.Exec(ctx, `INSERT INTO aiosources.torrents AS previous(provider_id,source_id,fields,raw_id)
+VALUES($1,$2,$3,$4) ON CONFLICT(provider_id,source_id) DO UPDATE SET
+fields=`+mergedFields+`,raw_id=EXCLUDED.raw_id,last_seen_at=NOW(),historical=FALSE,origin=NULL
+WHERE previous.historical OR previous.origin IS NOT NULL OR previous.raw_id IS DISTINCT FROM EXCLUDED.raw_id
+OR previous.fields IS DISTINCT FROM (`+mergedFields+`)`, run.ProviderID, update.sourceID, update.fields, update.rawID, supportsMetadata); err != nil {
+				return outcome, postgres.Wrap("retain canonical record", err)
+			}
 		}
 	}
 	return outcome, nil
@@ -437,6 +469,11 @@ THEN EXCLUDED.fields ELSE `+nativeFieldMerge+` END,raw_id=EXCLUDED.raw_id,last_s
 		if err := postgres.ExecBatch(ctx, tx, &stagedBatch, "stage canonical record"); err != nil {
 			return err
 		}
+	}
+	if len(outcome.metadataUpdates) > 0 {
+		slices.SortStableFunc(outcome.metadataUpdates, func(a, b metadataUpdate) int {
+			return strings.Compare(a.sourceID, b.sourceID)
+		})
 	}
 	for _, update := range outcome.metadataUpdates {
 		if err := saveMetadata(ctx, tx, *run, update); err != nil {

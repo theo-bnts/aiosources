@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -65,4 +66,65 @@ func Wrap(operation string, err error) error {
 		sqlState = pgErr.Code
 	}
 	return &DatabaseError{operation: operation, sqlState: sqlState}
+}
+
+// IsRetryable reports whether err is a serialization failure (40001) or
+// deadlock (40P01) whose transaction can be safely replayed.
+func IsRetryable(err error) bool {
+	if err == nil {
+		return false
+	}
+	var state interface{ SQLState() string }
+	if !errors.As(err, &state) {
+		return false
+	}
+	switch state.SQLState() {
+	case "40001", "40P01":
+		return true
+	default:
+		return false
+	}
+}
+
+// IsTransient reports whether err represents a temporary database failure
+// (deadlock, serialization failure, lock/statement timeout, connection drop, or
+// server shutdown/restart) rather than a deterministic constraint or data error.
+func IsTransient(err error) bool {
+	if err == nil {
+		return false
+	}
+	if IsRetryable(err) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var state interface{ SQLState() string }
+	if errors.As(err, &state) {
+		code := state.SQLState()
+		switch code {
+		case "55P03", "53300", "57P01", "57P02", "57P03":
+			return true
+		}
+		if strings.HasPrefix(code, "08") {
+			return true
+		}
+	}
+	var dbErr *DatabaseError
+	return errors.As(err, &dbErr) && dbErr.sqlState == ""
+}
+
+// ErrorDetail formats a safe, secret-free diagnostic summary for logs without
+// exposing raw driver messages or arbitrary wrapped error text.
+func ErrorDetail(err error) string {
+	var dbErr *DatabaseError
+	switch {
+	case errors.As(err, &dbErr):
+		return dbErr.Error()
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timed out"
+	case errors.Is(err, model.ErrConflict):
+		return "conflict"
+	case errors.Is(err, model.ErrBusy):
+		return "busy"
+	default:
+		return fmt.Sprintf("%T", err)
+	}
 }

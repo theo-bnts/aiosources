@@ -89,13 +89,24 @@ OR previous.collection_verified_at IS DISTINCT FROM (`+verifiedUpdate+`)`, args.
 		return postgres.Wrap("publish staged catalogue", err)
 	}
 	if mode == model.ModeFull {
-		if _, err := tx.Exec(ctx, `DELETE FROM aiosources.torrents AS live WHERE provider_id=$1 AND NOT EXISTS
-(SELECT 1 FROM aiosources.staged_torrents AS staged WHERE staged.run_id=$2 AND staged.source_id=live.source_id AND NOT staged.deleted)`, run.ProviderID, run.ID); err != nil {
+		if _, err := tx.Exec(ctx, `WITH doomed AS MATERIALIZED (
+ SELECT live.ctid FROM aiosources.torrents AS live
+ WHERE live.provider_id=$1 AND NOT EXISTS
+  (SELECT 1 FROM aiosources.staged_torrents AS staged WHERE staged.run_id=$2 AND staged.source_id=live.source_id AND NOT staged.deleted)
+ ORDER BY live.provider_id, live.source_id
+ FOR UPDATE OF live
+)
+DELETE FROM aiosources.torrents AS live USING doomed WHERE live.ctid=doomed.ctid`, run.ProviderID, run.ID); err != nil {
 			return postgres.Wrap("remove missing catalogue records", err)
 		}
 	} else {
-		if _, err := tx.Exec(ctx, `DELETE FROM aiosources.torrents AS live USING aiosources.staged_torrents AS staged
-WHERE staged.run_id=$1 AND staged.deleted AND live.provider_id=$2 AND live.source_id=staged.source_id`, run.ID, run.ProviderID); err != nil {
+		if _, err := tx.Exec(ctx, `WITH doomed AS MATERIALIZED (
+ SELECT live.ctid FROM aiosources.torrents AS live
+ JOIN aiosources.staged_torrents AS staged ON staged.run_id=$1 AND staged.deleted AND live.provider_id=$2 AND live.source_id=staged.source_id
+ ORDER BY live.provider_id, live.source_id
+ FOR UPDATE OF live
+)
+DELETE FROM aiosources.torrents AS live USING doomed WHERE live.ctid=doomed.ctid`, run.ID, run.ProviderID); err != nil {
 			return postgres.Wrap("publish catalogue deletions", err)
 		}
 	}

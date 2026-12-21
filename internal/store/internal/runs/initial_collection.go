@@ -58,10 +58,19 @@ VALUES($1,$2) ON CONFLICT DO NOTHING`, run.ProviderID, run.FinishedAt); err != n
 			}
 		}
 	}
-	_, err := tx.Exec(ctx, `UPDATE aiosources.torrents t SET collection_verified_at=r.finished_at
-FROM aiosources.runs r JOIN aiosources.run_record_identities accepted ON accepted.run_id=r.id
-WHERE r.id=$1 AND (r.mode='full' OR NOT r.rejected_primary)
-AND t.provider_id=r.provider_id AND t.source_id=accepted.source_id AND t.first_seen_at<=r.finished_at
-AND (t.collection_verified_at IS NULL OR t.collection_verified_at<t.first_seen_at)`, run.ID)
+	_, err := tx.Exec(ctx, `WITH target AS MATERIALIZED (
+ SELECT t.ctid, r.finished_at
+ FROM aiosources.runs r
+ JOIN aiosources.run_record_identities accepted ON accepted.run_id=r.id
+ JOIN aiosources.torrents t ON t.provider_id=r.provider_id AND t.source_id=accepted.source_id
+ WHERE r.id=$1 AND (r.mode='full' OR NOT r.rejected_primary)
+ AND t.first_seen_at<=r.finished_at
+ AND (t.collection_verified_at IS NULL OR t.collection_verified_at<t.first_seen_at)
+ ORDER BY t.provider_id, t.source_id
+ FOR NO KEY UPDATE OF t
+)
+UPDATE aiosources.torrents t SET collection_verified_at=target.finished_at
+FROM target
+WHERE t.ctid=target.ctid`, run.ID)
 	return postgres.Wrap("retain accepted collection baseline", err)
 }

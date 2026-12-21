@@ -216,9 +216,26 @@ FROM aiosources.aio_state CROSS JOIN video_counts`).Scan(targets...)
 	return v, postgres.Wrap("read information statistics", err)
 }
 func (s *Store) ResetAIOMapping(ctx context.Context) error {
-	_, err := s.workerPool().Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE;DELETE FROM aiosources.aio_release_groups;DELETE FROM aiosources.aio_release_correspondence_queue;DELETE FROM aiosources.aio_matches;DELETE FROM aiosources.aio_match_queue;INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.torrents;UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1,last_match=NULL`)
+	err := postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		return postgres.WithTx(ctx, s.workerPool(), "reset correspondence", func(tx pgx.Tx) error {
+			for _, statement := range []string{
+				`SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`,
+				`DELETE FROM aiosources.aio_release_groups`,
+				`DELETE FROM aiosources.aio_release_correspondence_queue`,
+				`DELETE FROM aiosources.aio_matches`,
+				`DELETE FROM aiosources.aio_match_queue`,
+				`INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.torrents ORDER BY provider_id,source_id`,
+				`UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1,last_match=NULL`,
+			} {
+				if _, err := tx.Exec(ctx, statement); err != nil {
+					return postgres.Wrap("reset correspondence", err)
+				}
+			}
+			return nil
+		})
+	})
 	if err != nil {
-		return postgres.Wrap("reset correspondence", err)
+		return err
 	}
 	s.invalidateDecisionCounts()
 	return nil

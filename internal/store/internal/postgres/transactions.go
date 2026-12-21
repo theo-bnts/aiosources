@@ -30,6 +30,34 @@ func ExecBatch(ctx context.Context, tx pgx.Tx, batch *pgx.Batch, op string) erro
 	return Wrap(op, results.Close())
 }
 
+// DefaultRetryAttempts is the default number of retries after an initial failed attempt.
+const DefaultRetryAttempts = 3
+
+// Retry replays fn when it returns a retryable database error (40001 or 40P01)
+// using exponential backoff (50ms, 100ms, 200ms, ...).
+// fn MUST be a pure, self-contained database transaction with no external side effects.
+func Retry(ctx context.Context, maxRetries int, fn func() error) error {
+	if maxRetries < 0 {
+		maxRetries = 0
+	}
+	for attempt := 0; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := fn()
+		if err == nil || attempt >= maxRetries || !IsRetryable(err) {
+			return err
+		}
+		timer := time.NewTimer(50 * time.Millisecond << attempt)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
 // WithTx runs fn inside a database transaction on pool, rolling back on error
 // and wrapping begin/commit failures through Wrap.
 func WithTx(ctx context.Context, pool *pgxpool.Pool, op string, fn func(pgx.Tx) error) error {

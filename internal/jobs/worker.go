@@ -17,6 +17,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/connectors"
 	"github.com/theo-bnts/aiosources/internal/diagnostics"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 const cleanupTimeout = 15 * time.Second
@@ -52,6 +53,8 @@ func sourceFailureMessage(page model.Page) string {
 
 func (m *Manager) worker() {
 	defer m.workers.Done()
+	backoff := 250 * time.Millisecond
+	lastErr := ""
 	for {
 		if m.ctx.Err() != nil {
 			return
@@ -65,11 +68,28 @@ func (m *Manager) worker() {
 			run, err := m.db.ClaimNext(m.ctx)
 			release()
 			if err != nil {
-				if m.ctx.Err() == nil {
-					m.fail(errPersistence)
+				if m.ctx.Err() != nil {
+					return
 				}
-				return
+				detail := store.ErrorDetail(err)
+				if detail != lastErr {
+					slog.Warn("Could not claim next collection; backing off", "error", detail)
+					lastErr = detail
+				}
+				timer := time.NewTimer(backoff)
+				select {
+				case <-timer.C:
+				case <-m.ctx.Done():
+					timer.Stop()
+					return
+				}
+				if backoff < 15*time.Second {
+					backoff = min(backoff*2, 15*time.Second)
+				}
+				continue
 			}
+			backoff = 250 * time.Millisecond
+			lastErr = ""
 			if run != nil {
 				m.workers.Add(1)
 				go func() {
@@ -119,6 +139,7 @@ func (m *Manager) runClaim(run model.Run) {
 		status, message, reason = interrupted(ctx)
 	}
 	var err error
+	recoveryAttempted := false
 	if status == model.StatusSucceeded {
 		// Publishing a full catalogue is collection work, not bounded cleanup.
 		// Keep it cancellable without imposing the shutdown cleanup deadline.
@@ -126,6 +147,7 @@ func (m *Manager) runClaim(run model.Run) {
 		if err != nil && ctx.Err() != nil {
 			// FinishRun rolled back and released its lease. Recover the durable
 			// checkpoint so shutdown/cancellation cannot strand a running row.
+			recoveryAttempted = true
 			cleanup, release := context.WithTimeout(context.Background(), cleanupTimeout)
 			err = m.recoverInterrupted(cleanup)
 			release()
@@ -135,20 +157,31 @@ func (m *Manager) runClaim(run model.Run) {
 		_, err = m.db.FinishRun(cleanup, run.ID, status, message, reason)
 		release()
 	}
-	if err != nil {
+	if err != nil && m.ctx.Err() == nil {
 		// FinishRun releases its owned advisory connection even on failure.
-		// Leave durable recovery to the next startup rather than continuing
-		// to claim jobs against an uncertain persistence layer.
-		m.fail(errPersistence)
+		// Schedule non-blocking recovery for interrupted/transient failures, or
+		// mark deterministic finalization failures on this run instead of stopping the service.
+		detail := store.ErrorDetail(err)
+		if recoveryAttempted || store.IsTransientError(err) {
+			slog.Warn("Could not finalize collection; scheduling recovery",
+				"run_id", run.ID, "provider_id", run.ProviderID, "error", detail)
+			m.signalDelayedRecovery()
+		} else {
+			slog.Error("Could not finalize collection; marking run failed",
+				"run_id", run.ID, "provider_id", run.ProviderID, "error", detail)
+			cleanup, release := context.WithTimeout(context.Background(), cleanupTimeout)
+			failErr := m.db.Runs.FailOrphanedRun(cleanup, run.ID, "Collection could not be finalized; review logs and resume")
+			release()
+			if failErr != nil {
+				m.signalDelayedRecovery()
+			}
+		}
 	}
 	if err == nil && errors.Is(context.Cause(ctx), errNotifications) {
 		// Reconnection may have recovered before this attempt released its
 		// provider lease. Reconcile once more after its durable finish; the
 		// observer retains this wake-up while its subscription is reconnecting.
-		select {
-		case m.recovery <- struct{}{}:
-		default:
-		}
+		m.signalRecovery()
 	}
 	m.notifyRun(run.ID)
 }

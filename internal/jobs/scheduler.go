@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/connectors"
@@ -13,6 +14,8 @@ import (
 
 func (m *Manager) scheduler() {
 	defer m.workers.Done()
+	backoff := time.Second
+	lastErr := ""
 	for {
 		if m.ctx.Err() != nil {
 			return
@@ -20,14 +23,31 @@ func (m *Manager) scheduler() {
 		var next time.Time
 		if release, ok := m.beginDBWork(); ok {
 			var err error
-			next, err = m.scheduleDue(m.ctx, time.Now())
+			next, err = m.rawScheduleDue(m.ctx, time.Now())
 			release()
 			if err != nil {
-				if m.ctx.Err() == nil {
-					m.fail(err)
+				if m.ctx.Err() != nil {
+					return
 				}
-				return
+				detail := store.ErrorDetail(err)
+				if detail != lastErr {
+					slog.Warn("Could not advance scheduled collections; backing off", "error", detail)
+					lastErr = detail
+				}
+				timer := time.NewTimer(backoff)
+				select {
+				case <-timer.C:
+				case <-m.ctx.Done():
+					timer.Stop()
+					return
+				}
+				if backoff < 30*time.Second {
+					backoff = min(backoff*2, 30*time.Second)
+				}
+				continue
 			}
+			backoff = time.Second
+			lastErr = ""
 		}
 		var timer *time.Timer
 		var due <-chan time.Time
@@ -61,7 +81,7 @@ func (m *Manager) withSchedules(ctx context.Context, now time.Time, fn func([]sc
 		sources := scheduling.Sources(documents)
 		clocks, err := m.db.Runs.ReconcileSchedules(ctx, sources, now)
 		if err != nil {
-			return errPersistence
+			return err
 		}
 		return fn(sources, clocks)
 	})
@@ -70,6 +90,14 @@ func (m *Manager) withSchedules(ctx context.Context, now time.Time, fn func([]sc
 // Every wake comes from a persisted change, an editable-profile notice, or the
 // next actual deadline. No queue polling or process-local retry state is needed.
 func (m *Manager) scheduleDue(ctx context.Context, now time.Time) (time.Time, error) {
+	next, err := m.rawScheduleDue(ctx, now)
+	if err != nil {
+		return time.Time{}, errors.New("scheduled collection state is unavailable")
+	}
+	return next, nil
+}
+
+func (m *Manager) rawScheduleDue(ctx context.Context, now time.Time) (time.Time, error) {
 	var next time.Time
 	err := m.withSchedules(ctx, now, func(sources []scheduling.Source, clocks map[string]store.ScheduleClock) error {
 		for _, source := range sources {
@@ -84,7 +112,7 @@ func (m *Manager) scheduleDue(ctx context.Context, now time.Time) (time.Time, er
 				}
 				updated, run, err := m.db.Runs.AttemptSchedule(ctx, source, now, preparationErr)
 				if err != nil {
-					return errPersistence
+					return err
 				}
 				clock = updated
 				if run != nil {
@@ -99,7 +127,7 @@ func (m *Manager) scheduleDue(ctx context.Context, now time.Time) (time.Time, er
 		return nil
 	})
 	if err != nil {
-		return time.Time{}, errors.New("scheduled collection state is unavailable")
+		return time.Time{}, err
 	}
 	return next, nil
 }

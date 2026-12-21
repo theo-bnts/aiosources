@@ -42,42 +42,44 @@ func (s *Queue) RecoverInterrupted(ctx context.Context, eligibleProviders map[st
 }
 
 func (s *Queue) recoverRun(ctx context.Context, id string, eligibleProviders map[string]bool) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return postgres.Wrap("begin collection recovery", err)
-	}
-	defer postgres.Rollback(tx)
-	var providerID string
-	if err := tx.QueryRow(ctx, "SELECT provider_id FROM aiosources.runs WHERE id=$1", id).Scan(&providerID); err != nil {
-		return postgres.Wrap("read recovery provider", err)
-	}
-	// Recognize another process's live worker before waiting for its queue
-	// transaction. Full publication may hold that queue for a long time, but
-	// recovery has no work to do while the session lease is still owned.
-	var locked bool
-	if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", postgres.ProviderLockKey(providerID)).Scan(&locked); err != nil {
-		return postgres.Wrap("lock collection recovery", err)
-	}
-	if !locked {
-		return nil
-	}
-	if err := LockProviderQueue(ctx, tx, providerID); err != nil {
-		return postgres.Wrap("lock recovery queue", err)
-	}
-	run, err := Scan(tx.QueryRow(ctx, "SELECT "+Columns+" FROM aiosources.runs WHERE id=$1 AND (status='running' OR (status='paused' AND pause_reason='interrupted')) FOR UPDATE SKIP LOCKED", id))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return postgres.Wrap("read collection recovery", err)
-	}
-	if _, recovered, err := recoverRunTx(ctx, tx, run, eligibleProviders[providerID]); err != nil || !recovered {
-		return err
-	}
-	if err := postgres.Notify(ctx, tx); err != nil {
-		return postgres.Wrap("notify recovery", err)
-	}
-	return postgres.Wrap("commit collection recovery", tx.Commit(ctx))
+	return postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return postgres.Wrap("begin collection recovery", err)
+		}
+		defer postgres.Rollback(tx)
+		var providerID string
+		if err := tx.QueryRow(ctx, "SELECT provider_id FROM aiosources.runs WHERE id=$1", id).Scan(&providerID); err != nil {
+			return postgres.Wrap("read recovery provider", err)
+		}
+		// Recognize another process's live worker before waiting for its queue
+		// transaction. Full publication may hold that queue for a long time, but
+		// recovery has no work to do while the session lease is still owned.
+		var locked bool
+		if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", postgres.ProviderLockKey(providerID)).Scan(&locked); err != nil {
+			return postgres.Wrap("lock collection recovery", err)
+		}
+		if !locked {
+			return nil
+		}
+		if err := LockProviderQueue(ctx, tx, providerID); err != nil {
+			return postgres.Wrap("lock recovery queue", err)
+		}
+		run, err := Scan(tx.QueryRow(ctx, "SELECT "+Columns+" FROM aiosources.runs WHERE id=$1 AND (status='running' OR (status='paused' AND pause_reason='interrupted')) FOR UPDATE SKIP LOCKED", id))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return postgres.Wrap("read collection recovery", err)
+		}
+		if _, recovered, err := recoverRunTx(ctx, tx, run, eligibleProviders[providerID]); err != nil || !recovered {
+			return err
+		}
+		if err := postgres.Notify(ctx, tx); err != nil {
+			return postgres.Wrap("notify recovery", err)
+		}
+		return postgres.Wrap("commit collection recovery", tx.Commit(ctx))
+	})
 }
 
 // The caller owns the queue and run row locks. Check the provider lease here
@@ -146,6 +148,56 @@ ORDER BY id DESC LIMIT 1),FALSE)`, run.ID).Scan(&unsafeFailure); err != nil {
 	return recovered, true, nil
 }
 
+// FailOrphanedRun marks an orphaned running collection as failed when its
+// provider advisory lease is no longer held elsewhere. It is a no-op if the
+// lease is still owned or the run is no longer running.
+func (s *Queue) FailOrphanedRun(ctx context.Context, id, message string) error {
+	return postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return postgres.Wrap("begin orphaned collection failure", err)
+		}
+		defer postgres.Rollback(tx)
+		var providerID string
+		err = tx.QueryRow(ctx, "SELECT provider_id FROM aiosources.runs WHERE id=$1", id).Scan(&providerID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return postgres.Wrap("read orphaned collection provider", err)
+		}
+		// Match recoverRun's order: check the provider advisory lease before
+		// waiting on the queue lock, so a live worker is never blocked or stalled.
+		var locked bool
+		if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", postgres.ProviderLockKey(providerID)).Scan(&locked); err != nil {
+			return postgres.Wrap("lock orphaned collection", err)
+		}
+		if !locked {
+			return nil
+		}
+		if err := LockProviderQueue(ctx, tx, providerID); err != nil {
+			return postgres.Wrap("lock orphaned collection queue", err)
+		}
+		if _, err := Scan(tx.QueryRow(ctx, "SELECT "+Columns+" FROM aiosources.runs WHERE id=$1 AND status='running' FOR UPDATE SKIP LOCKED", id)); errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return postgres.Wrap("read orphaned collection", err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE aiosources.runs
+SET status='failed',cancel_requested=FALSE,pause_requested=FALSE,pause_reason='',finished_at=NOW(),error=$2
+WHERE id=$1`, id, message); err != nil {
+			return postgres.Wrap("fail orphaned collection", err)
+		}
+		if err := LifecycleEvent(ctx, tx, id, string(model.StatusFailed), message); err != nil {
+			return postgres.Wrap("record orphaned collection failure", err)
+		}
+		if err := postgres.Notify(ctx, tx); err != nil {
+			return postgres.Wrap("notify orphaned collection failure", err)
+		}
+		return postgres.Wrap("commit orphaned collection failure", tx.Commit(ctx))
+	})
+}
+
 // LockRunInQueue acquires the provider queue lock before locking the run row
 // FOR UPDATE, matching claim, pause, resume, cancellation and finish lock order.
 func LockRunInQueue(ctx context.Context, tx pgx.Tx, id, op string) (model.Run, error) {
@@ -164,45 +216,53 @@ func LockRunInQueue(ctx context.Context, tx pgx.Tx, id, op string) (model.Run, e
 }
 
 func (s *Queue) ResumeRun(ctx context.Context, id string) (model.Run, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return model.Run{}, postgres.Wrap("begin collection resume", err)
-	}
-	defer postgres.Rollback(tx)
-	run, err := LockRunInQueue(ctx, tx, id, "read collection resume")
-	if err != nil {
-		return model.Run{}, err
-	}
-	if run.Status != model.StatusPaused && run.Status != model.StatusFailed && run.Status != model.StatusCancelled {
-		return model.Run{}, model.ErrConflict
-	}
-	if err := LockProviderSecrets(ctx, tx, run.Config); err != nil {
-		return model.Run{}, err
-	}
-	previousStatus := run.Status
-	run, err = Scan(tx.QueryRow(ctx, `UPDATE aiosources.runs SET status='queued',cancel_requested=FALSE,pause_requested=FALSE,
+	var resumed model.Run
+	err := postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return postgres.Wrap("begin collection resume", err)
+		}
+		defer postgres.Rollback(tx)
+		run, err := LockRunInQueue(ctx, tx, id, "read collection resume")
+		if err != nil {
+			return err
+		}
+		if run.Status != model.StatusPaused && run.Status != model.StatusFailed && run.Status != model.StatusCancelled {
+			return model.ErrConflict
+		}
+		if err := LockProviderSecrets(ctx, tx, run.Config); err != nil {
+			return err
+		}
+		previousStatus := run.Status
+		run, err = Scan(tx.QueryRow(ctx, `UPDATE aiosources.runs SET status='queued',cancel_requested=FALSE,pause_requested=FALSE,
 requests_without_new_ids=CASE WHEN pause_reason='no_progress' THEN 0 ELSE requests_without_new_ids END,
 progress_warning_sent=CASE WHEN pause_reason='no_progress' THEN FALSE ELSE progress_warning_sent END,
 pause_reason='',finished_at=NULL,error='' WHERE id=$1 RETURNING `+Columns, id))
-	if err != nil {
-		return model.Run{}, postgres.Wrap("resume collection", err)
-	}
-	var eventID string
-	if err := tx.QueryRow(ctx, "INSERT INTO aiosources.events(run_id,kind,message,data) VALUES($1,'resumed','Collection queued for resume',jsonb_build_object('from_status',$2::text)) RETURNING id::text", id, previousStatus).Scan(&eventID); err != nil {
-		return model.Run{}, postgres.Wrap("record resume event", err)
-	}
-	if previousStatus == model.StatusFailed {
-		if _, err := tx.Exec(ctx, "UPDATE aiosources.runs SET coverage_attempt=$2 WHERE id=$1", id, eventID); err != nil {
-			return model.Run{}, postgres.Wrap("retain coverage attempt", err)
+		if err != nil {
+			return postgres.Wrap("resume collection", err)
 		}
+		var eventID string
+		if err := tx.QueryRow(ctx, "INSERT INTO aiosources.events(run_id,kind,message,data) VALUES($1,'resumed','Collection queued for resume',jsonb_build_object('from_status',$2::text)) RETURNING id::text", id, previousStatus).Scan(&eventID); err != nil {
+			return postgres.Wrap("record resume event", err)
+		}
+		if previousStatus == model.StatusFailed {
+			if _, err := tx.Exec(ctx, "UPDATE aiosources.runs SET coverage_attempt=$2 WHERE id=$1", id, eventID); err != nil {
+				return postgres.Wrap("retain coverage attempt", err)
+			}
+		}
+		if err := postgres.Notify(ctx, tx); err != nil {
+			return postgres.Wrap("notify resume", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return postgres.Wrap("commit collection resume", err)
+		}
+		resumed = run
+		return nil
+	})
+	if err != nil {
+		return model.Run{}, err
 	}
-	if err := postgres.Notify(ctx, tx); err != nil {
-		return model.Run{}, postgres.Wrap("notify resume", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return model.Run{}, postgres.Wrap("commit collection resume", err)
-	}
-	return run, nil
+	return resumed, nil
 }
 
 // CoverageAttempt changes only after a retry of a failed collection,
@@ -217,85 +277,105 @@ func (s *Queue) CoverageAttempt(ctx context.Context, id string) (string, error) 
 // first determines whether a traversal publishes or remains held for Resume.
 // Running requests remain running until their in-flight page has committed.
 func (s *Queue) RequestPause(ctx context.Context, id string) (model.Run, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return model.Run{}, postgres.Wrap("begin collection pause", err)
-	}
-	defer postgres.Rollback(tx)
-	run, err := LockRunInQueue(ctx, tx, id, "read collection pause")
+	var paused model.Run
+	err := postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return postgres.Wrap("begin collection pause", err)
+		}
+		defer postgres.Rollback(tx)
+		run, err := LockRunInQueue(ctx, tx, id, "read collection pause")
+		if err != nil {
+			return err
+		}
+		if run.CancelRequested {
+			return model.ErrConflict
+		}
+		if run.PauseRequested {
+			paused = run
+			return nil
+		}
+		if run.Status != model.StatusQueued && run.Status != model.StatusRunning && run.Status != model.StatusPaused && !(run.Status == model.StatusFailed && run.RetryFailed) {
+			return model.ErrConflict
+		}
+		kind, message := "pause_requested", "Pause requested; the current response checkpoint will be saved before stopping"
+		statement := "UPDATE aiosources.runs SET pause_requested=TRUE,pause_reason='manual' WHERE id=$1 RETURNING "
+		if run.Status != model.StatusRunning {
+			kind, message = "paused", "Collection manually paused; resume from the last committed checkpoint"
+			statement = "UPDATE aiosources.runs SET status='paused',pause_requested=TRUE,pause_reason='manual',finished_at=NOW(),error='' WHERE id=$1 RETURNING "
+		}
+		run, err = Scan(tx.QueryRow(ctx, statement+Columns, id))
+		if err != nil {
+			return postgres.Wrap("pause collection", err)
+		}
+		if err := LifecycleEvent(ctx, tx, id, kind, message); err != nil {
+			return postgres.Wrap("record pause event", err)
+		}
+		if err := postgres.Notify(ctx, tx); err != nil {
+			return postgres.Wrap("notify pause", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return postgres.Wrap("commit collection pause", err)
+		}
+		paused = run
+		return nil
+	})
 	if err != nil {
 		return model.Run{}, err
 	}
-	if run.CancelRequested {
-		return model.Run{}, model.ErrConflict
-	}
-	if run.PauseRequested {
-		return run, nil
-	}
-	if run.Status != model.StatusQueued && run.Status != model.StatusRunning && run.Status != model.StatusPaused && !(run.Status == model.StatusFailed && run.RetryFailed) {
-		return model.Run{}, model.ErrConflict
-	}
-	kind, message := "pause_requested", "Pause requested; the current response checkpoint will be saved before stopping"
-	statement := "UPDATE aiosources.runs SET pause_requested=TRUE,pause_reason='manual' WHERE id=$1 RETURNING "
-	if run.Status != model.StatusRunning {
-		kind, message = "paused", "Collection manually paused; resume from the last committed checkpoint"
-		statement = "UPDATE aiosources.runs SET status='paused',pause_requested=TRUE,pause_reason='manual',finished_at=NOW(),error='' WHERE id=$1 RETURNING "
-	}
-	run, err = Scan(tx.QueryRow(ctx, statement+Columns, id))
-	if err != nil {
-		return model.Run{}, postgres.Wrap("pause collection", err)
-	}
-	if err := LifecycleEvent(ctx, tx, id, kind, message); err != nil {
-		return model.Run{}, postgres.Wrap("record pause event", err)
-	}
-	if err := postgres.Notify(ctx, tx); err != nil {
-		return model.Run{}, postgres.Wrap("notify pause", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return model.Run{}, postgres.Wrap("commit collection pause", err)
-	}
-	return run, nil
+	return paused, nil
 }
 
 func (s *Queue) RequestCancel(ctx context.Context, id string) (model.Run, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return model.Run{}, postgres.Wrap("begin collection cancellation", err)
-	}
-	defer postgres.Rollback(tx)
-	run, err := LockRunInQueue(ctx, tx, id, "read collection cancellation")
+	var cancelled model.Run
+	err := postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return postgres.Wrap("begin collection cancellation", err)
+		}
+		defer postgres.Rollback(tx)
+		run, err := LockRunInQueue(ctx, tx, id, "read collection cancellation")
+		if err != nil {
+			return err
+		}
+		var kind, message, statement string
+		switch run.Status {
+		case model.StatusQueued, model.StatusPaused, model.StatusFailed:
+			if run.Status == model.StatusFailed && !run.PauseRequested && !run.RetryFailed {
+				cancelled = run
+				return nil
+			}
+			kind, message = "cancelled", "Collection cancelled"
+			statement = "UPDATE aiosources.runs SET status='cancelled',cancel_requested=FALSE,pause_requested=FALSE,pause_reason='',finished_at=NOW(),error='' WHERE id=$1 RETURNING "
+		case model.StatusRunning:
+			if run.CancelRequested {
+				cancelled = run
+				return nil
+			}
+			kind, message = "cancel_requested", "Cancellation requested"
+			statement = "UPDATE aiosources.runs SET cancel_requested=TRUE,pause_requested=FALSE,pause_reason='' WHERE id=$1 RETURNING "
+		default:
+			cancelled = run
+			return nil
+		}
+		run, err = Scan(tx.QueryRow(ctx, statement+Columns, id))
+		if err != nil {
+			return postgres.Wrap("cancel collection", err)
+		}
+		if err := LifecycleEvent(ctx, tx, id, kind, message); err != nil {
+			return postgres.Wrap("record cancellation event", err)
+		}
+		if err := postgres.Notify(ctx, tx); err != nil {
+			return postgres.Wrap("notify cancellation", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return postgres.Wrap("commit cancellation", err)
+		}
+		cancelled = run
+		return nil
+	})
 	if err != nil {
 		return model.Run{}, err
 	}
-	var kind, message, statement string
-	switch run.Status {
-	case model.StatusQueued, model.StatusPaused, model.StatusFailed:
-		if run.Status == model.StatusFailed && !run.PauseRequested && !run.RetryFailed {
-			return run, nil
-		}
-		kind, message = "cancelled", "Collection cancelled"
-		statement = "UPDATE aiosources.runs SET status='cancelled',cancel_requested=FALSE,pause_requested=FALSE,pause_reason='',finished_at=NOW(),error='' WHERE id=$1 RETURNING "
-	case model.StatusRunning:
-		if run.CancelRequested {
-			return run, nil
-		}
-		kind, message = "cancel_requested", "Cancellation requested"
-		statement = "UPDATE aiosources.runs SET cancel_requested=TRUE,pause_requested=FALSE,pause_reason='' WHERE id=$1 RETURNING "
-	default:
-		return run, nil
-	}
-	run, err = Scan(tx.QueryRow(ctx, statement+Columns, id))
-	if err != nil {
-		return model.Run{}, postgres.Wrap("cancel collection", err)
-	}
-	if err := LifecycleEvent(ctx, tx, id, kind, message); err != nil {
-		return model.Run{}, postgres.Wrap("record cancellation event", err)
-	}
-	if err := postgres.Notify(ctx, tx); err != nil {
-		return model.Run{}, postgres.Wrap("notify cancellation", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return model.Run{}, postgres.Wrap("commit cancellation", err)
-	}
-	return run, nil
+	return cancelled, nil
 }

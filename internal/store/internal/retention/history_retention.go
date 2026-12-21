@@ -141,142 +141,150 @@ func (s *Cleanup) PruneHistory(ctx context.Context) (int64, error) {
 			softDeadline = time.Now().Add(budget / 2)
 		}
 	}
-	tx, err := s.worker.Begin(ctx)
-	if err != nil {
-		return 0, postgres.Wrap("begin history cleanup", err)
-	}
-	defer postgres.Rollback(tx)
-	var locked bool
-	if err = tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1,$2)`, postgres.MigrationLockNamespace, postgres.HistoryCleanupLockID).Scan(&locked); err != nil {
-		return 0, postgres.Wrap("lock history cleanup", err)
-	}
-	if !locked {
-		return 0, nil
-	}
-	cutoffs, err := storageRetentionCutoffs(ctx, tx)
-	if err != nil {
-		return 0, postgres.Wrap("read history cutoff", err)
-	}
-	cutoff := cutoffs["diagnostics"]
-	if _, err = tx.Exec(ctx, `SELECT set_config('aiosources.history_retention','on',true)`); err != nil {
-		return 0, postgres.Wrap("authorize history cleanup", err)
-	}
-	preparedIDs, err := distinctPreparedRunIDs(ctx, tx)
-	if err != nil {
-		return 0, err
-	}
-	// Paused work, opted-in scheduled retries and unsuccessful full imports
-	// with staging are recoverable.
-	// A metadata child retains its parent's identity membership until it expires.
-	// Skip row locks held by workers or Resume, rather than blocking either.
-	rows, err := tx.Query(ctx, `SELECT r.id FROM aiosources.runs r
+	var removed int64
+	var cutoffs map[string]time.Time
+	var skipped bool
+	var exceeded bool
+	err = postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		removed = 0
+		skipped = false
+		exceeded = false
+		tx, err := s.worker.Begin(ctx)
+		if err != nil {
+			return postgres.Wrap("begin history cleanup", err)
+		}
+		defer postgres.Rollback(tx)
+		var locked bool
+		if err = tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1,$2)`, postgres.MigrationLockNamespace, postgres.HistoryCleanupLockID).Scan(&locked); err != nil {
+			return postgres.Wrap("lock history cleanup", err)
+		}
+		if !locked {
+			skipped = true
+			return nil
+		}
+		cutoffs, err = storageRetentionCutoffs(ctx, tx)
+		if err != nil {
+			return postgres.Wrap("read history cutoff", err)
+		}
+		cutoff := cutoffs["diagnostics"]
+		if _, err = tx.Exec(ctx, `SELECT set_config('aiosources.history_retention','on',true)`); err != nil {
+			return postgres.Wrap("authorize history cleanup", err)
+		}
+		preparedIDs, err := distinctPreparedRunIDs(ctx, tx)
+		if err != nil {
+			return err
+		}
+		// Paused work, opted-in scheduled retries and unsuccessful full imports
+		// with staging are recoverable.
+		// A metadata child retains its parent's identity membership until it expires.
+		// Skip row locks held by workers or Resume, rather than blocking either.
+		rows, err := tx.Query(ctx, `SELECT r.id FROM aiosources.runs r
  WHERE r.finished_at<$1 AND r.status IN ('succeeded','failed','cancelled')
  AND NOT `+runs.RetryableScheduledFailureSQL+`
  AND NOT (r.id=ANY($2::text[]))
  AND NOT EXISTS(SELECT 1 FROM aiosources.runs child WHERE child.metadata_parent_run_id=r.id)
  ORDER BY r.finished_at,r.id LIMIT 64 FOR UPDATE OF r SKIP LOCKED`, cutoff, preparedIDs)
-	if err != nil {
-		return 0, postgres.Wrap("select expired collections", err)
-	}
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return 0, postgres.Wrap("read expired collections", err)
-		}
-		ids = append(ids, id)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return 0, postgres.Wrap("read expired collections", err)
-	}
-	// Expired failed/cancelled imports that have been superseded by a newer
-	// successful Full/checkpoint or a newer Full attempt no longer need to keep
-	// their staging rows forever. Drain them in bounded batches so the normal
-	// run expiration pass can retire the obsolete run afterward.
-	supersededIDs := []string{}
-	if len(preparedIDs) > 0 {
-		supersededRows, err := tx.Query(ctx, supersededPreparedRunsSQL, cutoff, preparedIDs)
 		if err != nil {
-			return 0, postgres.Wrap("select superseded prepared collections", err)
+			return postgres.Wrap("select expired collections", err)
 		}
-		for supersededRows.Next() {
+		ids := []string{}
+		for rows.Next() {
 			var id string
-			if err = supersededRows.Scan(&id); err != nil {
-				supersededRows.Close()
-				return 0, postgres.Wrap("read superseded prepared collections", err)
+			if err = rows.Scan(&id); err != nil {
+				rows.Close()
+				return postgres.Wrap("read expired collections", err)
 			}
-			supersededIDs = append(supersededIDs, id)
+			ids = append(ids, id)
 		}
-		err = supersededRows.Err()
-		supersededRows.Close()
+		err = rows.Err()
+		rows.Close()
 		if err != nil {
-			return 0, postgres.Wrap("read superseded prepared collections", err)
+			return postgres.Wrap("read expired collections", err)
 		}
-	}
-	var removed int64
-	budgetExceeded := func() bool {
-		return removed > 0 && !softDeadline.IsZero() && !time.Now().Before(softDeadline)
-	}
-	exec := func(query string, args ...any) error {
-		if budgetExceeded() {
-			return nil
-		}
-		result, err := tx.Exec(ctx, query, args...)
-		if err == nil {
-			removed += result.RowsAffected()
-		}
-		return postgres.Wrap("expire history batch", err)
-	}
-	if len(supersededIDs) > 0 {
-		for _, table := range preparedRunWorkTables {
-			if err = exec(DeleteRunWorkBatchForIDsSQL(table), supersededIDs, batchSize); err != nil {
-				return 0, err
+		// Expired failed/cancelled imports that have been superseded by a newer
+		// successful Full/checkpoint or a newer Full attempt no longer need to keep
+		// their staging rows forever. Drain them in bounded batches so the normal
+		// run expiration pass can retire the obsolete run afterward.
+		supersededIDs := []string{}
+		if len(preparedIDs) > 0 {
+			supersededRows, err := tx.Query(ctx, supersededPreparedRunsSQL, cutoff, preparedIDs)
+			if err != nil {
+				return postgres.Wrap("select superseded prepared collections", err)
+			}
+			for supersededRows.Next() {
+				var id string
+				if err = supersededRows.Scan(&id); err != nil {
+					supersededRows.Close()
+					return postgres.Wrap("read superseded prepared collections", err)
+				}
+				supersededIDs = append(supersededIDs, id)
+			}
+			err = supersededRows.Err()
+			supersededRows.Close()
+			if err != nil {
+				return postgres.Wrap("read superseded prepared collections", err)
 			}
 		}
-	}
-	if err = exec(`DELETE FROM aiosources.aio_preparations WHERE (service,account,hash) IN (
- SELECT service,account,hash FROM aiosources.aio_preparations WHERE expires_at<now() ORDER BY expires_at LIMIT $1)`, batchSize); err != nil {
-		return 0, err
-	}
-	if err = exec(`DELETE FROM aiosources.aio_tracker_seeders WHERE (scope,hash) IN (
- SELECT scope,hash FROM aiosources.aio_tracker_seeders WHERE checked_at<now()-interval '24 hours' ORDER BY checked_at LIMIT $1)`, batchSize); err != nil {
-		return 0, err
-	}
-	// A reference never keeps an old original archive alive indefinitely. New
-	// observations retain their processing identity, with no archived payload.
-	for _, table := range []string{"raw_records", "pages"} {
-		if budgetExceeded() {
-			break
+		budgetExceeded := func() bool {
+			return removed > 0 && !softDeadline.IsZero() && !time.Now().Before(softDeadline)
 		}
-		if result, e := tx.Exec(ctx, `UPDATE aiosources.`+table+` SET payload_id=NULL,payload_retained=FALSE
+		exec := func(query string, args ...any) error {
+			if budgetExceeded() {
+				return nil
+			}
+			result, err := tx.Exec(ctx, query, args...)
+			if err == nil {
+				removed += result.RowsAffected()
+			}
+			return postgres.Wrap("expire history batch", err)
+		}
+		if len(supersededIDs) > 0 {
+			for _, table := range preparedRunWorkTables {
+				if err = exec(DeleteRunWorkBatchForIDsSQL(table), supersededIDs, batchSize); err != nil {
+					return err
+				}
+			}
+		}
+		if err = exec(`DELETE FROM aiosources.aio_preparations WHERE (service,account,hash) IN (
+ SELECT service,account,hash FROM aiosources.aio_preparations WHERE expires_at<now() ORDER BY expires_at LIMIT $1)`, batchSize); err != nil {
+			return err
+		}
+		if err = exec(`DELETE FROM aiosources.aio_tracker_seeders WHERE (scope,hash) IN (
+ SELECT scope,hash FROM aiosources.aio_tracker_seeders WHERE checked_at<now()-interval '24 hours' ORDER BY checked_at LIMIT $1)`, batchSize); err != nil {
+			return err
+		}
+		// A reference never keeps an old original archive alive indefinitely. New
+		// observations retain their processing identity, with no archived payload.
+		for _, table := range []string{"raw_records", "pages"} {
+			if budgetExceeded() {
+				break
+			}
+			if result, e := tx.Exec(ctx, `UPDATE aiosources.`+table+` SET payload_id=NULL,payload_retained=FALSE
  WHERE id IN (SELECT r.id FROM aiosources.`+table+` r JOIN aiosources.`+table+` payload ON payload.id=r.payload_id
  WHERE payload.created_at<$1 ORDER BY r.id LIMIT $2)`, cutoff, batchSize); e != nil {
-			return 0, postgres.Wrap("expire archive references", e)
-		} else {
-			removed += result.RowsAffected()
+				return postgres.Wrap("expire archive references", e)
+			} else {
+				removed += result.RowsAffected()
+			}
 		}
-	}
-	if err = exec(`DELETE FROM aiosources.raw_records WHERE id IN (
+		if err = exec(`DELETE FROM aiosources.raw_records WHERE id IN (
  SELECT r.id FROM aiosources.raw_records r WHERE r.created_at<$1
  AND NOT EXISTS(SELECT 1 FROM aiosources.raw_records reference WHERE reference.payload_id=r.id)
  ORDER BY r.created_at,r.id LIMIT $2)`, cutoff, batchSize); err != nil {
-		return 0, err
-	}
-	// Fingerprints, filter coverage and the latest retry observation still serve
-	// an unfinished traversal. Their original response bytes are diagnostic only.
-	if !budgetExceeded() {
-		if result, e := tx.Exec(ctx, `UPDATE aiosources.pages SET body=''::bytea,payload_id=NULL,payload_retained=FALSE
+			return err
+		}
+		// Fingerprints, filter coverage and the latest retry observation still serve
+		// an unfinished traversal. Their original response bytes are diagnostic only.
+		if !budgetExceeded() {
+			if result, e := tx.Exec(ctx, `UPDATE aiosources.pages SET body=''::bytea,payload_id=NULL,payload_retained=FALSE
  WHERE id IN (SELECT id FROM aiosources.pages WHERE created_at<$1
  AND (payload_retained OR octet_length(body)>0) ORDER BY created_at,id LIMIT $2)`, cutoff, batchSize); e != nil {
-			return 0, postgres.Wrap("expire response payloads", e)
-		} else {
-			removed += result.RowsAffected()
+				return postgres.Wrap("expire response payloads", e)
+			} else {
+				removed += result.RowsAffected()
+			}
 		}
-	}
-	if err = exec(`DELETE FROM aiosources.pages WHERE id IN (
+		if err = exec(`DELETE FROM aiosources.pages WHERE id IN (
  SELECT p.id FROM aiosources.pages p JOIN aiosources.runs r ON r.id=p.run_id WHERE p.created_at<$1
  AND (r.status='succeeded' OR r.id=ANY($2::text[])
   OR (p.fingerprint IS NULL AND COALESCE(p.metadata->>'traversal_phase','')<>'options_list'
@@ -284,55 +292,55 @@ func (s *Cleanup) PruneHistory(ctx context.Context) (int64, error) {
  AND NOT EXISTS(SELECT 1 FROM aiosources.raw_records raw WHERE raw.page_id=p.id)
  AND NOT EXISTS(SELECT 1 FROM aiosources.pages reference WHERE reference.payload_id=p.id)
  ORDER BY p.created_at,p.id LIMIT $3)`, cutoff, ids, batchSize); err != nil {
-		return 0, err
-	}
-	for _, table := range []string{"activity_logs", "events", "operation_events", "stremio_requests"} {
-		tableCutoff := cutoff
-		switch table {
-		case "activity_logs":
-			tableCutoff = cutoffs["logs"]
-		case "operation_events":
-			tableCutoff = cutoffs["operations"]
-		case "stremio_requests":
-			tableCutoff = cutoffs["requests"]
+			return err
 		}
-		if err = exec(`DELETE FROM aiosources.`+table+` WHERE id IN (
+		for _, table := range []string{"activity_logs", "events", "operation_events", "stremio_requests"} {
+			tableCutoff := cutoff
+			switch table {
+			case "activity_logs":
+				tableCutoff = cutoffs["logs"]
+			case "operation_events":
+				tableCutoff = cutoffs["operations"]
+			case "stremio_requests":
+				tableCutoff = cutoffs["requests"]
+			}
+			if err = exec(`DELETE FROM aiosources.`+table+` WHERE id IN (
  SELECT id FROM aiosources.`+table+` WHERE created_at<$1 ORDER BY created_at,id LIMIT $2)`, tableCutoff, batchSize); err != nil {
-			return 0, err
+				return err
+			}
 		}
-	}
-	if err = exec(`DELETE FROM aiosources.stremio_requests WHERE id IN (SELECT id FROM aiosources.stremio_requests WHERE id<=COALESCE((SELECT id FROM aiosources.stremio_requests ORDER BY id DESC OFFSET (SELECT request_limit FROM aiosources.storage_retention_settings WHERE singleton) LIMIT 1),0) AND (SELECT request_limit>0 FROM aiosources.storage_retention_settings WHERE singleton) ORDER BY id LIMIT $1)`, batchSize); err != nil {
-		return 0, err
-	}
-	if err = exec(`DELETE FROM aiosources.operation_runs WHERE id IN (
+		if err = exec(`DELETE FROM aiosources.stremio_requests WHERE id IN (SELECT id FROM aiosources.stremio_requests WHERE id<=COALESCE((SELECT id FROM aiosources.stremio_requests ORDER BY id DESC OFFSET (SELECT request_limit FROM aiosources.storage_retention_settings WHERE singleton) LIMIT 1),0) AND (SELECT request_limit>0 FROM aiosources.storage_retention_settings WHERE singleton) ORDER BY id LIMIT $1)`, batchSize); err != nil {
+			return err
+		}
+		if err = exec(`DELETE FROM aiosources.operation_runs WHERE id IN (
  SELECT r.id FROM aiosources.operation_runs r WHERE finished_at<$1 AND status<>'running'
  AND NOT EXISTS(SELECT 1 FROM aiosources.operation_events e WHERE e.run_id=r.id)
  ORDER BY finished_at,id LIMIT $2 FOR UPDATE SKIP LOCKED)`, cutoffs["operations"], batchSize); err != nil {
-		return 0, err
-	}
-	if len(ids) > 0 {
-		for _, table := range expiredRunWorkTables {
-			if err = exec(DeleteRunWorkBatchForIDsSQL(table), ids, batchSize); err != nil {
-				return 0, err
+			return err
+		}
+		if len(ids) > 0 {
+			for _, table := range expiredRunWorkTables {
+				if err = exec(DeleteRunWorkBatchForIDsSQL(table), ids, batchSize); err != nil {
+					return err
+				}
 			}
 		}
-	}
-	before := removed
-	if err = exec(`DELETE FROM aiosources.torrent_history WHERE id IN (
+		before := removed
+		if err = exec(`DELETE FROM aiosources.torrent_history WHERE id IN (
  SELECT id FROM aiosources.torrent_history WHERE occurred_at<$1 ORDER BY occurred_at,id LIMIT $2)`, cutoffs["changes"], batchSize); err != nil {
-		return 0, err
-	}
-	if err = exec(`DELETE FROM aiosources.torrent_history_baselines WHERE occurrence_id IN (
- SELECT occurrence_id FROM aiosources.torrent_history_baselines WHERE recorded_at<$1 ORDER BY recorded_at,occurrence_id LIMIT $2)`, cutoffs["changes"], batchSize); err != nil {
-		return 0, err
-	}
-	if removed > before {
-		if _, err = tx.Exec(ctx, `UPDATE aiosources.torrent_history_metadata SET history_since=GREATEST(history_since,$1) WHERE singleton AND history_since<$1`, cutoffs["changes"]); err != nil {
-			return 0, postgres.Wrap("advance retained history boundary", err)
+			return err
 		}
-	}
-	if len(ids) > 0 {
-		if err = exec(`DELETE FROM aiosources.runs r WHERE r.id=ANY($1::text[])
+		if err = exec(`DELETE FROM aiosources.torrent_history_baselines WHERE occurrence_id IN (
+ SELECT occurrence_id FROM aiosources.torrent_history_baselines WHERE recorded_at<$1 ORDER BY recorded_at,occurrence_id LIMIT $2)`, cutoffs["changes"], batchSize); err != nil {
+			return err
+		}
+		if removed > before {
+			if _, err = tx.Exec(ctx, `UPDATE aiosources.torrent_history_metadata SET history_since=GREATEST(history_since,$1) WHERE singleton AND history_since<$1`, cutoffs["changes"]); err != nil {
+				return postgres.Wrap("advance retained history boundary", err)
+			}
+		}
+		if len(ids) > 0 {
+			if err = exec(`DELETE FROM aiosources.runs r WHERE r.id=ANY($1::text[])
  AND NOT EXISTS(SELECT 1 FROM aiosources.pages p WHERE p.run_id=r.id)
  AND NOT EXISTS(SELECT 1 FROM aiosources.raw_records raw WHERE raw.run_id=r.id)
  AND NOT EXISTS(SELECT 1 FROM aiosources.events e WHERE e.run_id=r.id)
@@ -342,22 +350,22 @@ func (s *Cleanup) PruneHistory(ctx context.Context) (int64, error) {
  AND NOT EXISTS(SELECT 1 FROM aiosources.run_scope_counts i WHERE i.run_id=r.id)
  AND NOT EXISTS(SELECT 1 FROM aiosources.run_scope_refresh_candidates i WHERE i.run_id=r.id)
  AND NOT EXISTS(SELECT 1 FROM aiosources.run_progress_identities i WHERE i.run_id=r.id)`, ids); err != nil {
-			return 0, err
+				return err
+			}
 		}
-	}
-	// Retroactively drain ephemeral work-state rows left behind by already
-	// succeeded non-preview runs (for upgrades or runs completed before immediate cleanup)
-	// after regular expiration so large backlogs never starve scheduled retention.
-	for _, table := range ephemeralRunWorkTables {
-		if err = exec(DeleteLegacySucceededWorkBatchSQL(table, ""), batchSize); err != nil {
-			return 0, err
+		// Retroactively drain ephemeral work-state rows left behind by already
+		// succeeded non-preview runs (for upgrades or runs completed before immediate cleanup)
+		// after regular expiration so large backlogs never starve scheduled retention.
+		for _, table := range ephemeralRunWorkTables {
+			if err = exec(DeleteLegacySucceededWorkBatchSQL(table, ""), batchSize); err != nil {
+				return err
+			}
 		}
-	}
-	const noPendingMetadataChild = ` AND NOT EXISTS(SELECT 1 FROM aiosources.runs child WHERE child.metadata_parent_run_id=r.id AND child.status<>'succeeded')`
-	if err = exec(DeleteLegacySucceededWorkBatchSQL(WorkTable{Name: "run_record_identities", OrderBy: "w.source_id"}, noPendingMetadataChild), batchSize); err != nil {
-		return 0, err
-	}
-	if err = exec(`DELETE FROM aiosources.run_filter_records WHERE ctid IN (
+		const noPendingMetadataChild = ` AND NOT EXISTS(SELECT 1 FROM aiosources.runs child WHERE child.metadata_parent_run_id=r.id AND child.status<>'succeeded')`
+		if err = exec(DeleteLegacySucceededWorkBatchSQL(WorkTable{Name: "run_record_identities", OrderBy: "w.source_id"}, noPendingMetadataChild), batchSize); err != nil {
+			return err
+		}
+		if err = exec(`DELETE FROM aiosources.run_filter_records WHERE ctid IN (
  SELECT f.ctid FROM aiosources.run_filter_records f
  JOIN aiosources.pages p ON p.id=f.page_id
  WHERE p.run_id IN (
@@ -366,12 +374,15 @@ func (s *Cleanup) PruneHistory(ctx context.Context) (int64, error) {
   AND EXISTS(SELECT 1 FROM aiosources.pages p2 JOIN aiosources.run_filter_records f2 ON f2.page_id=p2.id WHERE p2.run_id=r.id)
   LIMIT 64
  ) LIMIT $1)`, batchSize); err != nil {
+			return err
+		}
+		exceeded = budgetExceeded()
+		return postgres.Wrap("commit diagnostic history cleanup", tx.Commit(ctx))
+	})
+	if err != nil {
 		return 0, err
 	}
-	if err = tx.Commit(ctx); err != nil {
-		return 0, postgres.Wrap("commit diagnostic history cleanup", err)
-	}
-	if budgetExceeded() {
+	if skipped || exceeded {
 		return removed, nil
 	}
 	shared, err := s.pruneSharedHistory(ctx, cutoffs["sharing"], batchSize)

@@ -72,11 +72,11 @@ func TestMeasurementFailureLoggingTransitionsOnceAndRecovers(t *testing.T) {
 	slog.SetDefault(slog.New(handler))
 	t.Cleanup(func() { slog.SetDefault(previous) })
 
-	if got := measurementFailureDetail(context.DeadlineExceeded); got != "timed out" {
+	if got := store.ErrorDetail(context.DeadlineExceeded); got != "timed out" {
 		t.Fatalf("deadline detail = %q, want %q", got, "timed out")
 	}
 	dbErr := &store.DatabaseError{}
-	if got := measurementFailureDetail(dbErr); got != dbErr.Error() {
+	if got := store.ErrorDetail(dbErr); got != dbErr.Error() {
 		t.Fatalf("database error detail = %q, want %q", got, dbErr.Error())
 	}
 

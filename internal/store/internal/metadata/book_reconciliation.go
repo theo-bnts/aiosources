@@ -112,6 +112,7 @@ func (s *Books) PruneBookSnapshot(ctx context.Context) (bool, int64, error) {
  openlibrary_id=ANY($1::text[]) OR (book_data->'author_keys') ?| $1::text[]
  OR openlibrary_id IN(SELECT aiosources.ol_resolve(unnest(e.work_keys)) FROM aiosources.ol_editions e WHERE e.id=ANY($1::text[]))) RETURNING id
  ) INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT m.provider_id,m.source_id FROM aiosources.aio_matches m JOIN affected a ON a.id=m.work_id
+ ORDER BY m.provider_id,m.source_id
  ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, keys); err != nil {
 			return false, 0, err
 		}

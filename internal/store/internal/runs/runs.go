@@ -66,31 +66,40 @@ func (s *Queue) createRun(ctx context.Context, run model.Run, resolveInitial boo
 	if err := normalizeNewRun(&run); err != nil {
 		return model.Run{}, err
 	}
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return model.Run{}, postgres.Wrap("begin collection", err)
-	}
-	defer postgres.Rollback(tx)
-	if err := LockProviderQueue(ctx, tx, run.ProviderID); err != nil {
-		return model.Run{}, postgres.Wrap("lock collection queue", err)
-	}
-	if resolveInitial {
-		run.Mode, run.InitialFull, err = initialCollectionMode(ctx, tx, run.Config, run.Mode)
+	var created model.Run
+	err := postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		attemptRun := run
+		tx, err := s.pool.Begin(ctx)
 		if err != nil {
-			return model.Run{}, err
+			return postgres.Wrap("begin collection", err)
 		}
-	}
-	// Only CreateRun with an explicit policy already has its retry settings.
-	captureRetries := run.Policy == nil || resolveInitial
-	created, err := insertNewRunTx(ctx, tx, run, captureRetries)
+		defer postgres.Rollback(tx)
+		if err := LockProviderQueue(ctx, tx, attemptRun.ProviderID); err != nil {
+			return postgres.Wrap("lock collection queue", err)
+		}
+		if resolveInitial {
+			attemptRun.Mode, attemptRun.InitialFull, err = initialCollectionMode(ctx, tx, attemptRun.Config, attemptRun.Mode)
+			if err != nil {
+				return err
+			}
+		}
+		// Only CreateRun with an explicit policy already has its retry settings.
+		captureRetries := attemptRun.Policy == nil || resolveInitial
+		result, err := insertNewRunTx(ctx, tx, attemptRun, captureRetries)
+		if err != nil {
+			return err
+		}
+		if err := postgres.Notify(ctx, tx); err != nil {
+			return postgres.Wrap("notify collection", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return postgres.Wrap("commit collection", err)
+		}
+		created = result
+		return nil
+	})
 	if err != nil {
 		return model.Run{}, err
-	}
-	if err := postgres.Notify(ctx, tx); err != nil {
-		return model.Run{}, postgres.Wrap("notify collection", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return model.Run{}, postgres.Wrap("commit collection", err)
 	}
 	return created, nil
 }
@@ -290,58 +299,66 @@ func (s *Queue) ListRuns(ctx context.Context, opts model.ListOptions) (model.Lis
 // paused, failed or cancelled run so its disk space becomes reusable and it no
 // longer appears as awaiting import completion.
 func (s *Queue) DiscardRunPreparation(ctx context.Context, id string) (model.Run, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return model.Run{}, postgres.Wrap("begin discard prepared data", err)
-	}
-	defer postgres.Rollback(tx)
-	if err := postgres.LockSourceData(ctx, tx); err != nil {
-		return model.Run{}, err
-	}
-	run, err := LockRunInQueue(ctx, tx, id, "read collection discard")
-	if err != nil {
-		return model.Run{}, err
-	}
-	if run.Status != model.StatusPaused && run.Status != model.StatusFailed && run.Status != model.StatusCancelled {
-		return model.Run{}, model.ErrConflict
-	}
-	for _, table := range []string{"staged_torrents", "run_catalog_entities", "run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates", "run_progress_identities"} {
-		if _, err := tx.Exec(ctx, "DELETE FROM aiosources."+table+" WHERE run_id=$1", id); err != nil {
-			return model.Run{}, postgres.Wrap("discard prepared run state", err)
+	var discarded model.Run
+	err := postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return postgres.Wrap("begin discard prepared data", err)
 		}
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_filter_records
+		defer postgres.Rollback(tx)
+		if err := postgres.LockSourceData(ctx, tx); err != nil {
+			return err
+		}
+		run, err := LockRunInQueue(ctx, tx, id, "read collection discard")
+		if err != nil {
+			return err
+		}
+		if run.Status != model.StatusPaused && run.Status != model.StatusFailed && run.Status != model.StatusCancelled {
+			return model.ErrConflict
+		}
+		for _, table := range []string{"staged_torrents", "run_catalog_entities", "run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates", "run_progress_identities"} {
+			if _, err := tx.Exec(ctx, "DELETE FROM aiosources."+table+" WHERE run_id=$1", id); err != nil {
+				return postgres.Wrap("discard prepared run state", err)
+			}
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_filter_records
 WHERE page_id IN (SELECT id FROM aiosources.pages WHERE run_id=$1)`, id); err != nil {
-		return model.Run{}, postgres.Wrap("discard prepared filter state", err)
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_record_identities
+			return postgres.Wrap("discard prepared filter state", err)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_record_identities
 WHERE run_id=$1 AND NOT EXISTS(
 	SELECT 1 FROM aiosources.runs child
 	WHERE child.metadata_parent_run_id=$1 AND child.status<>'succeeded'
 )`, id); err != nil {
-		return model.Run{}, postgres.Wrap("discard prepared run identities", err)
-	}
-	if _, err := tx.Exec(ctx, `UPDATE aiosources.pages SET fingerprint=NULL WHERE run_id=$1 AND fingerprint IS NOT NULL`, id); err != nil {
-		return model.Run{}, postgres.Wrap("clear discarded page fingerprints", err)
-	}
-	run, err = Scan(tx.QueryRow(ctx, `UPDATE aiosources.runs
+			return postgres.Wrap("discard prepared run identities", err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE aiosources.pages SET fingerprint=NULL WHERE run_id=$1 AND fingerprint IS NOT NULL`, id); err != nil {
+			return postgres.Wrap("clear discarded page fingerprints", err)
+		}
+		run, err = Scan(tx.QueryRow(ctx, `UPDATE aiosources.runs
 SET status='cancelled',cancel_requested=FALSE,pause_requested=FALSE,pause_reason='',
 cursor=NULL,traversal_done=FALSE,finished_at=COALESCE(finished_at,NOW()),error=''
 WHERE id=$1 RETURNING `+Columns, id))
+		if err != nil {
+			return postgres.Wrap("update discarded collection", err)
+		}
+		run.HasPreparedData = false
+		if err := LifecycleEvent(ctx, tx, id, "preparation_discarded", "Prepared import data discarded"); err != nil {
+			return postgres.Wrap("record discard event", err)
+		}
+		if err := postgres.Notify(ctx, tx); err != nil {
+			return postgres.Wrap("notify discard", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return postgres.Wrap("commit discard prepared data", err)
+		}
+		discarded = run
+		return nil
+	})
 	if err != nil {
-		return model.Run{}, postgres.Wrap("update discarded collection", err)
+		return model.Run{}, err
 	}
-	run.HasPreparedData = false
-	if err := LifecycleEvent(ctx, tx, id, "preparation_discarded", "Prepared import data discarded"); err != nil {
-		return model.Run{}, postgres.Wrap("record discard event", err)
-	}
-	if err := postgres.Notify(ctx, tx); err != nil {
-		return model.Run{}, postgres.Wrap("notify discard", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return model.Run{}, postgres.Wrap("commit discard prepared data", err)
-	}
-	return run, nil
+	return discarded, nil
 }
 
 func LifecycleEvent(ctx context.Context, tx pgx.Tx, id, kind, message string) error {
