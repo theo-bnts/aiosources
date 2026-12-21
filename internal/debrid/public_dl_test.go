@@ -3,6 +3,7 @@ package debrid
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -114,5 +115,30 @@ func TestPublicDebridLinkRecordsUncachedOn422WithoutAborting(t *testing.T) {
 	}
 	if deletes != 0 {
 		t.Fatalf("unexpected cleanup delete on 422 rejection: %d", deletes)
+	}
+}
+
+func TestPublicDebridLinkWrapsCleanupFailure(t *testing.T) {
+	hash := strings.Repeat("f", 40)
+	p := extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/seedbox/list":
+			fmt.Fprint(w, `{"success":true,"value":[]}`)
+		case "/seedbox/add":
+			fmt.Fprintf(w, `{"success":true,"value":{"id":"probe","hashString":"%s","downloadPercent":100,"files":[{"name":"Example.mkv","size":100,"downloadPercent":100,"downloadUrl":"https://provider.example/private"}]}}`, hash)
+		case "/seedbox/probe/remove":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			t.Errorf("unexpected endpoint %s", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	})
+	items, err := p.DLPublicCheck(t.Context(), "synthetic-key", hash)
+	var cleanupErr *CleanupError
+	if !errors.As(err, &cleanupErr) || !StopChecks(err) || FailureCode(err) != "provider_unavailable" {
+		t.Fatalf("expected wrapped CleanupError with StopChecks=true and provider_unavailable, got %T %v", err, err)
+	}
+	if len(items) != 1 || !items[0].Cached || !items[0].Shareable {
+		t.Fatalf("expected verified cached observation preserved on cleanup error, got %+v", items)
 	}
 }

@@ -60,7 +60,7 @@ func (p *Client) DLPublicCheck(ctx context.Context, key, hash string) (observed 
 			cleanupErr = outbound.ErrInvalidResponse
 		}
 		if cleanupErr != nil && FailureCode(cleanupErr) != "not_found" && checkErr == nil {
-			checkErr = cleanupErr
+			checkErr = &CleanupError{Cause: cleanupErr}
 		}
 	}()
 	if err != nil {

@@ -2,7 +2,9 @@ package aiosources
 
 import (
 	"context"
+	"errors"
 	"sync"
+	"sync/atomic"
 
 	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -32,12 +34,19 @@ func (s *debridCache) checkADResource(ctx context.Context, key string, hashes []
 			}
 		}
 	}()
+	var timeoutErr atomic.Pointer[debrid.Error]
 	for range min(4, len(hashes)) {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
 			for hash := range input {
 				availability, err := s.adCheck(work, key, hash)
+				if err != nil {
+					var pe *debrid.Error
+					if errors.As(err, &pe) && pe.Code == "timeout" {
+						timeoutErr.CompareAndSwap(nil, pe)
+					}
+				}
 				select {
 				case output <- result{availability, err}:
 				case <-work.Done():
@@ -47,13 +56,27 @@ func (s *debridCache) checkADResource(ctx context.Context, key string, hashes []
 		}()
 	}
 	var failure error
+	succeeded := 0
 	for range hashes {
 		select {
 		case <-ctx.Done():
+			cancel()
+			workers.Wait()
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) && succeeded == 0 {
+				if pe := timeoutErr.Load(); pe != nil {
+					return pe
+				}
+			}
 			return ctx.Err()
 		case result := <-output:
 			if result.err != nil {
 				if err := ctx.Err(); err != nil {
+					if errors.Is(err, context.DeadlineExceeded) && succeeded == 0 {
+						var pe *debrid.Error
+						if errors.As(result.err, &pe) && pe.Code == "timeout" {
+							return pe
+						}
+					}
 					return err
 				}
 				history.run.Errors++
@@ -67,6 +90,7 @@ func (s *debridCache) checkADResource(ctx context.Context, key string, hashes []
 			if err := s.DB.Availability.SaveAIOAvailability(ctx, "alldebrid", fingerprint(key), result.availability); err != nil {
 				return err
 			}
+			succeeded++
 			notifyFlight(ctx, result.availability)
 			history.run.Processed++
 			if result.availability.Cached {
@@ -78,6 +102,9 @@ func (s *debridCache) checkADResource(ctx context.Context, key string, hashes []
 				history.checkpoint(ctx, "availability")
 			}
 		}
+	}
+	if succeeded > 0 {
+		return nil
 	}
 	return failure
 }

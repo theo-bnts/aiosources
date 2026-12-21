@@ -76,6 +76,13 @@ func PlaybackErrorInfo(err error) (code, slug string, retryAfter int, ok bool) {
 	return "", "", 0, false
 }
 
+// IsAccountServiceError reports whether a service error code reflects an
+// account-level blocker (invalid key or inactive subscription) that prevents
+// playback even when previously cached streams exist.
+func IsAccountServiceError(code string) bool {
+	return code == "authentication" || code == "subscription"
+}
+
 func ServiceErrorCode(err error) string {
 	if err == nil ||
 		errors.Is(err, context.Canceled) ||
@@ -85,6 +92,13 @@ func ServiceErrorCode(err error) string {
 		errors.Is(err, model.ErrNotFound) ||
 		errors.Is(err, model.ErrConflict) ||
 		errors.Is(err, model.ErrBusy) {
+		return ""
+	}
+	var cleanupErr *debrid.CleanupError
+	if errors.As(err, &cleanupErr) {
+		if code := ServiceErrorCode(cleanupErr.Cause); IsAccountServiceError(code) {
+			return code
+		}
 		return ""
 	}
 	var providerErr *debrid.Error
@@ -101,9 +115,6 @@ func ServiceErrorCode(err error) string {
 	}
 	if errors.Is(err, outbound.ErrInvalidResponse) {
 		return "invalid_response"
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return "timeout"
 	}
 	return ""
 }

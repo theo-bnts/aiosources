@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -149,3 +150,25 @@ func TestProviderHTTPFailuresAndRetryHeadersDoNotDependOnValidJSON(t *testing.T)
 type testRoundTrip func(*http.Request) (*http.Response, error)
 
 func (f testRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestExchangeDistinguishesInFlightTimeoutFromPreExpiredDeadline(t *testing.T) {
+	var calls atomic.Int32
+	p := providerTest(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		<-r.Context().Done()
+	})
+	expired, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+	_, err := p.request(expired, "torbox", "synthetic-key", "GET", "test", nil, "")
+	var pe *Error
+	if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &pe) || calls.Load() != 0 {
+		t.Fatalf("pre-expired context must return bare DeadlineExceeded without calling upstream: err=%v calls=%d", err, calls.Load())
+	}
+
+	inFlight, cancelInFlight := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	defer cancelInFlight()
+	_, err = p.request(inFlight, "torbox", "synthetic-key", "GET", "test", nil, "")
+	if !errors.As(err, &pe) || pe.Code != "timeout" || !errors.Is(err, context.DeadlineExceeded) || calls.Load() != 1 {
+		t.Fatalf("in-flight deadline must return *debrid.Error{Code: timeout}: err=%v calls=%d", err, calls.Load())
+	}
+}

@@ -2,6 +2,7 @@ package aiosources
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/debrid"
@@ -15,6 +16,7 @@ func (s *debridCache) checkPublicAD(ctx context.Context, key string, hashes []st
 		return nil, err
 	}
 	items := []model.AIOAvailability{}
+	var lastErr error
 	for _, hash := range hashes {
 		var item model.AIOAvailability
 		err := s.withHash(ctx, fingerprint(key), hash, func() error {
@@ -27,8 +29,21 @@ func (s *debridCache) checkPublicAD(ctx context.Context, key string, hashes []st
 			items = append(items, item)
 		}
 		if err != nil {
-			return items, err
+			if ctx.Err() != nil {
+				if len(items) > 0 || errors.Is(ctx.Err(), context.Canceled) {
+					return items, ctx.Err()
+				}
+				return items, err
+			}
+			if debrid.StopChecks(err) {
+				return items, err
+			}
+			lastErr = err
+			continue
 		}
+	}
+	if len(items) == 0 && lastErr != nil {
+		return items, lastErr
 	}
 	return items, nil
 }
@@ -49,7 +64,7 @@ func (s *debridCache) publicADObservation(ctx context.Context, key, hash string)
 		item, err = s.Providers.ADAdd(ctx, key, hash, hash)
 		defer func() {
 			if cleanupErr := s.cleanupCachedOnlyMagnet(ctx, key, hash, item, inventory, false); cleanupErr != nil && checkErr == nil {
-				checkErr = cleanupErr
+				checkErr = &debrid.CleanupError{Cause: cleanupErr}
 			}
 		}()
 		if err != nil {

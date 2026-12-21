@@ -165,6 +165,9 @@ func (s *debridCache) launchAgingRefresh(service, key, resource string, aging []
 	}
 	flightCtx, cancel := context.WithCancel(s.ctx)
 	f := &flight{done: make(chan struct{}), cancel: cancel, warm: true}
+	if public {
+		f.publicRefreshService = service
+	}
 	s.flights[identity] = f
 	s.wg.Add(1)
 	s.mu.Unlock()
@@ -201,7 +204,7 @@ func (s *debridCache) launchAgingRefresh(service, key, resource string, aging []
 			}
 			runCtx, stop := context.WithTimeout(flightCtx, timeout)
 			defer stop()
-			_, f.err = s.checkPublicServiceSince(runCtx, service, keyCopy, resource, selected, time.Now().Add(-ttl/2))
+			_, f.err = s.checkPublicServiceWithOptions(runCtx, service, keyCopy, resource, selected, time.Now().Add(-ttl/2), true)
 			return
 		}
 		f.err = s.refreshAccountAvailability(flightCtx, service, keyCopy, resource, selected, c, trigger)

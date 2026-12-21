@@ -2,6 +2,7 @@ package aiosources
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/debrid"
@@ -43,6 +44,7 @@ func (s *debridCache) checkProviderAvailability(ctx context.Context, service, ke
 			}
 		}
 		items := []model.AIOAvailability{}
+		var lastErr error
 		for _, hash := range hashes {
 			id := ids[hash]
 			if id == "" {
@@ -50,19 +52,30 @@ func (s *debridCache) checkProviderAvailability(ctx context.Context, service, ke
 			}
 			files, err := s.Providers.DBFiles(ctx, key, id)
 			if err != nil {
+				if ctx.Err() != nil {
+					if len(items) > 0 || errors.Is(ctx.Err(), context.Canceled) {
+						return items, ctx.Err()
+					}
+					return items, err
+				}
 				if debrid.StopChecks(err) {
 					return items, err
 				}
+				lastErr = err
 				continue
 			}
 			item := model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: time.Now(), Files: files}
 			debrid.EmitAvailability(ctx, item)
 			items = append(items, item)
 		}
+		if len(items) == 0 && lastErr != nil {
+			return items, lastErr
+		}
 		return items, nil
 	}
 	if service == "debridlink" {
 		items := []model.AIOAvailability{}
+		var lastErr error
 		for _, hash := range hashes {
 			err := s.withHash(ctx, service+":"+fingerprint(key), hash, func() error {
 				var observed []model.AIOAvailability
@@ -79,19 +92,62 @@ func (s *debridCache) checkProviderAvailability(ctx context.Context, service, ke
 				return err
 			})
 			if err != nil {
-				return items, err
+				if ctx.Err() != nil {
+					if len(items) > 0 || errors.Is(ctx.Err(), context.Canceled) {
+						return items, ctx.Err()
+					}
+					return items, err
+				}
+				if debrid.StopChecks(err) {
+					return items, err
+				}
+				lastErr = err
+				continue
 			}
+		}
+		if len(items) == 0 && lastErr != nil {
+			return items, lastErr
 		}
 		return items, nil
 	}
 	return s.Providers.Check(ctx, service, key, hashes)
 }
 
+func (s *debridCache) preemptPublicRefresh(service string) {
+	var cancels []context.CancelFunc
+	s.mu.Lock()
+	for _, f := range s.flights {
+		if f.publicRefreshService == service && f.cancel != nil {
+			cancels = append(cancels, f.cancel)
+		}
+	}
+	s.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
+func (s *debridCache) acquirePublicProbe(ctx context.Context, service string, gate *capacityGate, background bool) error {
+	if background {
+		return s.acquireCapacity(ctx, gate, "public_checks", false)
+	}
+	err := s.acquireCapacity(ctx, gate, "public_checks", false)
+	if err == nil || !errors.Is(err, model.ErrBusy) {
+		return err
+	}
+	s.preemptPublicRefresh(service)
+	return s.acquireCapacity(ctx, gate, "public_checks", true)
+}
+
 func (s *debridCache) checkPublicService(ctx context.Context, service, key, resource string, hashes []string) (observed []model.AIOAvailability, checkErr error) {
-	return s.checkPublicServiceSince(ctx, service, key, resource, hashes, time.Time{})
+	return s.checkPublicServiceWithOptions(ctx, service, key, resource, hashes, time.Time{}, false)
 }
 
 func (s *debridCache) checkPublicServiceSince(ctx context.Context, service, key, resource string, hashes []string, freshAfter time.Time) (observed []model.AIOAvailability, checkErr error) {
+	return s.checkPublicServiceWithOptions(ctx, service, key, resource, hashes, freshAfter, false)
+}
+
+func (s *debridCache) checkPublicServiceWithOptions(ctx context.Context, service, key, resource string, hashes []string, freshAfter time.Time, background bool) (observed []model.AIOAvailability, checkErr error) {
 	if !model.IsDebridService(service) {
 		return nil, model.ErrInvalid
 	}
@@ -105,7 +161,7 @@ func (s *debridCache) checkPublicServiceSince(ctx context.Context, service, key,
 		s.publicProbes[service] = gate
 	}
 	s.mu.Unlock()
-	if err := s.acquireCapacity(ctx, gate, "public_checks", true); err != nil {
+	if err := s.acquirePublicProbe(ctx, service, gate, background); err != nil {
 		return nil, err
 	}
 	defer gate.release()
@@ -242,16 +298,22 @@ func (s *debridCache) checkPublicServiceSince(ctx context.Context, service, key,
 			cancel()
 			return nil, e
 		}
-		for _, item := range remaining {
-			item.Generation = generation
+		shareable := make([]model.AIOAvailability, 0, len(remaining))
+		for i := range remaining {
+			remaining[i].Generation = generation
 			// Inventory observations are scoped to this request/account. No
 			// visitor fingerprint, object ID or credential is written to cache.
-			if item.Shareable {
-				if err := s.DB.Availability.SaveSharedAvailability(save, service, item); err != nil {
-					cancel()
-					return observed, err
-				}
+			if remaining[i].Shareable {
+				shareable = append(shareable, remaining[i])
 			}
+		}
+		if len(shareable) > 0 {
+			if err := s.DB.Availability.SaveSharedAvailabilityBatch(save, service, shareable); err != nil {
+				cancel()
+				return observed, err
+			}
+		}
+		for _, item := range remaining {
 			observed = append(observed, item)
 			h.run.Processed++
 			if item.Cached {
@@ -265,6 +327,12 @@ func (s *debridCache) checkPublicServiceSince(ctx context.Context, service, key,
 		}
 		cancel()
 		if e != nil {
+			if ctx.Err() != nil && (len(observed) > 0 || errors.Is(ctx.Err(), context.Canceled)) {
+				if len(observed) > 0 && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+					s.clearServiceNotice(service, key)
+				}
+				e = ctx.Err()
+			}
 			s.updateServiceNotice(service, key, e)
 			h.run.Errors++
 			return observed, e

@@ -2,6 +2,7 @@ package debrid
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -117,6 +118,7 @@ func (p *Client) RDCheck(ctx context.Context, key string, hashes []string) ([]mo
 	if len(wanted) == 0 {
 		return out, nil
 	}
+	var itemErr error
 	err := p.rdWalkInventory(ctx, key, func(item rdTorrent) (bool, error) {
 		hash := strings.ToLower(item.Hash)
 		if !wanted[hash] || item.Status != "downloaded" {
@@ -124,14 +126,19 @@ func (p *Client) RDCheck(ctx context.Context, key string, hashes []string) ([]mo
 		}
 		info, err := p.rdInfo(ctx, key, item.ID, hash)
 		if err != nil {
-			return false, err
+			if ctx.Err() != nil || StopChecks(err) {
+				return false, err
+			}
+			itemErr = err
+			return false, nil
 		}
 		if info.Status != "downloaded" {
 			return false, nil
 		}
 		files, err := rdFiles(info, true)
 		if err != nil {
-			return false, err
+			itemErr = err
+			return false, nil
 		}
 		observed := model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: time.Now(), Files: files}
 		EmitAvailability(ctx, observed)
@@ -139,7 +146,16 @@ func (p *Client) RDCheck(ctx context.Context, key string, hashes []string) ([]mo
 		delete(wanted, hash)
 		return len(wanted) == 0, nil
 	})
-	return out, err
+	if err != nil {
+		if ctx.Err() != nil && (len(out) > 0 || errors.Is(ctx.Err(), context.Canceled)) {
+			return out, ctx.Err()
+		}
+		return out, err
+	}
+	if len(out) == 0 && itemErr != nil {
+		return out, itemErr
+	}
+	return out, nil
 }
 
 func (p *Client) RDUnlock(ctx context.Context, key, link string) (string, error) {

@@ -134,8 +134,7 @@ func (s *serviceRuntime) observe(service string, err error) {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, debrid.ErrNoMatchingFile) || errors.Is(err, model.ErrInvalid) || errors.Is(err, model.ErrConflict) {
 		return
 	}
-	switch debrid.FailureCode(err) {
-	case "not_found", "not_cached", "invalid_torrent", "file_too_large", "transfer_failed":
+	if debrid.IsItemError(err) {
 		// These outcomes describe an individual transfer or cache entry.
 		return
 	}
