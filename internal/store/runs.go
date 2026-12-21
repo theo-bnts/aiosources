@@ -160,114 +160,123 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 	if status != model.StatusSucceeded && status != model.StatusPaused && status != model.StatusFailed && status != model.StatusCancelled {
 		return model.Run{}, model.ErrConflict
 	}
-	tx, err := lease.conn.Begin(ctx)
-	if err != nil {
-		return model.Run{}, postgres.Wrap("begin collection finish", err)
-	}
-	defer postgres.Rollback(tx)
-	// Finalization may enqueue Metadata. Keep the same queue-before-row order
-	// as claim, pause, resume and scheduling, using the already-owned session.
-	run, err := runs.LockRunInQueue(ctx, tx, id, "read collection finish")
+	var finished model.Run
+	err = postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		attemptStatus, attemptMsg, attemptReason := status, errorMessage, reason
+		tx, err := lease.conn.Begin(ctx)
+		if err != nil {
+			return postgres.Wrap("begin collection finish", err)
+		}
+		defer postgres.Rollback(tx)
+		// Finalization may enqueue Metadata. Keep the same queue-before-row order
+		// as claim, pause, resume and scheduling, using the already-owned session.
+		run, err := runs.LockRunInQueue(ctx, tx, id, "read collection finish")
+		if err != nil {
+			return err
+		}
+		if run.Status != model.StatusRunning {
+			return model.ErrConflict
+		}
+		if run.CancelRequested {
+			attemptStatus, attemptMsg, attemptReason = model.StatusCancelled, "", ""
+		} else if run.PauseRequested {
+			attemptReason = model.PauseManual
+			if attemptStatus == model.StatusSucceeded || attemptStatus == model.StatusPaused {
+				attemptStatus, attemptMsg = model.StatusPaused, "collection manually paused; resume from the last committed checkpoint"
+			}
+		} else if run.PauseReason == model.PauseNoProgress && !run.TraversalDone && (attemptStatus == model.StatusSucceeded || attemptStatus == model.StatusPaused) {
+			attemptStatus, attemptReason = model.StatusPaused, model.PauseNoProgress
+			attemptMsg = "Collection paused after responses without a new source identity"
+		}
+		if attemptStatus != model.StatusPaused && !(attemptStatus == model.StatusFailed && run.PauseRequested) {
+			attemptReason = ""
+		}
+		switch attemptReason {
+		case "", model.PauseManual, model.PauseBudget, model.PauseQuota, model.PauseNoProgress, model.PauseInterrupted:
+		default:
+			return model.ErrInvalid
+		}
+		if attemptStatus == model.StatusSucceeded && run.Mode != model.ModePreview && !run.TraversalDone {
+			return model.ErrConflict
+		}
+		if attemptStatus == model.StatusSucceeded && run.Mode != model.ModePreview && runs.IsRemoteCatalog(run.Config) {
+			// Match global lock order (3 -> aio_state) before checking ownership
+			// or publishing imported metadata, preventing deadlocks with source
+			// deletion and data resets.
+			if _, err := tx.Exec(ctx, "LOCK TABLE aiosources.torrents IN ROW EXCLUSIVE MODE"); err != nil {
+				return postgres.Wrap("lock remote publication", err)
+			}
+			if err := postgres.LockCatalogPublication(ctx, tx, "lock remote publication"); err != nil {
+				return err
+			}
+			if run.Config.CatalogEntities.Metadata {
+				if _, err := tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
+					return postgres.Wrap("lock remote metadata state", err)
+				}
+			}
+			var native bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM aiosources.torrents WHERE provider_id=$1 AND origin IS NULL)", run.ProviderID).Scan(&native); err != nil {
+				return postgres.Wrap("check remote destination ownership", err)
+			}
+			if native {
+				attemptStatus, attemptMsg = model.StatusFailed, "Remote destination contains local records; use a new source identifier"
+			} else {
+				matches, err := runs.RemoteBaselineMatches(ctx, tx, run)
+				if err != nil {
+					return err
+				}
+				if !matches {
+					attemptStatus, attemptMsg = model.StatusFailed, "Remote catalogue baseline changed; start a new sync"
+				}
+			}
+		}
+		var finishedAt time.Time
+		if err := tx.QueryRow(ctx, "SELECT NOW()").Scan(&finishedAt); err != nil {
+			return postgres.Wrap("capture collection finish time", err)
+		}
+		if attemptStatus == model.StatusSucceeded && run.Mode != model.ModePreview {
+			if _, err := tx.Exec(ctx, "SELECT set_config('aiosources.publication_run_id',$1,true)", run.ID); err != nil {
+				return postgres.Wrap("set final publication context", err)
+			}
+			if err := publishStaged(ctx, tx, run, finishedAt); err != nil {
+				return err
+			}
+		}
+		run, err = runs.Scan(tx.QueryRow(ctx, "UPDATE aiosources.runs SET status=$2,cancel_requested=FALSE,pause_requested=(pause_requested AND $2 IN ('paused','failed')),pause_reason=$4,finished_at=$5,error=$3 WHERE id=$1 RETURNING "+runs.Columns, id, attemptStatus, attemptMsg, attemptReason, finishedAt))
+		if err != nil {
+			return postgres.Wrap("finish collection", err)
+		}
+		if err := runs.LifecycleEvent(ctx, tx, id, string(attemptStatus), "Collection "+string(attemptStatus)); err != nil {
+			return postgres.Wrap("record completion event", err)
+		}
+		if run.Status == model.StatusSucceeded && (run.Mode == model.ModeFull || run.Mode == model.ModeIncremental) {
+			if err := runs.RetainCollectionBaseline(ctx, tx, run); err != nil {
+				return err
+			}
+		}
+		if run.Status == model.StatusSucceeded && (run.Mode == model.ModeIncremental || run.Mode == model.ModeFull) && run.Config.SupportsMetadata() && run.Config.Traversal.MetadataAfterIncremental {
+			if err := queueMetadataAfterDiscovery(ctx, tx, run); err != nil {
+				return err
+			}
+		}
+		if run.Status == model.StatusSucceeded && run.Mode != model.ModePreview {
+			if err := cleanupSucceededRunWorkState(ctx, tx, run); err != nil {
+				return err
+			}
+		}
+		if err := postgres.Notify(ctx, tx); err != nil {
+			return postgres.Wrap("notify completion", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return postgres.Wrap("commit collection finish", err)
+		}
+		finished = run
+		return nil
+	})
 	if err != nil {
 		return model.Run{}, err
 	}
-	if run.Status != model.StatusRunning {
-		return model.Run{}, model.ErrConflict
-	}
-	if run.CancelRequested {
-		status, errorMessage, reason = model.StatusCancelled, "", ""
-	} else if run.PauseRequested {
-		reason = model.PauseManual
-		if status == model.StatusSucceeded || status == model.StatusPaused {
-			status, errorMessage = model.StatusPaused, "collection manually paused; resume from the last committed checkpoint"
-		}
-	} else if run.PauseReason == model.PauseNoProgress && !run.TraversalDone && (status == model.StatusSucceeded || status == model.StatusPaused) {
-		status, reason = model.StatusPaused, model.PauseNoProgress
-		errorMessage = "Collection paused after responses without a new source identity"
-	}
-	if status != model.StatusPaused && !(status == model.StatusFailed && run.PauseRequested) {
-		reason = ""
-	}
-	switch reason {
-	case "", model.PauseManual, model.PauseBudget, model.PauseQuota, model.PauseNoProgress, model.PauseInterrupted:
-	default:
-		return model.Run{}, model.ErrInvalid
-	}
-	if status == model.StatusSucceeded && run.Mode != model.ModePreview && !run.TraversalDone {
-		return model.Run{}, model.ErrConflict
-	}
-	if status == model.StatusSucceeded && run.Mode != model.ModePreview && runs.IsRemoteCatalog(run.Config) {
-		// Match global lock order (3 -> aio_state) before checking ownership
-		// or publishing imported metadata, preventing deadlocks with source
-		// deletion and data resets.
-		if _, err := tx.Exec(ctx, "LOCK TABLE aiosources.torrents IN ROW EXCLUSIVE MODE"); err != nil {
-			return model.Run{}, postgres.Wrap("lock remote publication", err)
-		}
-		if err := postgres.LockCatalogPublication(ctx, tx, "lock remote publication"); err != nil {
-			return model.Run{}, err
-		}
-		if run.Config.CatalogEntities.Metadata {
-			if _, err := tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-				return model.Run{}, postgres.Wrap("lock remote metadata state", err)
-			}
-		}
-		var native bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM aiosources.torrents WHERE provider_id=$1 AND origin IS NULL)", run.ProviderID).Scan(&native); err != nil {
-			return model.Run{}, postgres.Wrap("check remote destination ownership", err)
-		}
-		if native {
-			status, errorMessage = model.StatusFailed, "Remote destination contains local records; use a new source identifier"
-		} else {
-			matches, err := runs.RemoteBaselineMatches(ctx, tx, run)
-			if err != nil {
-				return model.Run{}, err
-			}
-			if !matches {
-				status, errorMessage = model.StatusFailed, "Remote catalogue baseline changed; start a new sync"
-			}
-		}
-	}
-	var finishedAt time.Time
-	if err := tx.QueryRow(ctx, "SELECT NOW()").Scan(&finishedAt); err != nil {
-		return model.Run{}, postgres.Wrap("capture collection finish time", err)
-	}
-	if status == model.StatusSucceeded && run.Mode != model.ModePreview {
-		if _, err := tx.Exec(ctx, "SELECT set_config('aiosources.publication_run_id',$1,true)", run.ID); err != nil {
-			return model.Run{}, postgres.Wrap("set final publication context", err)
-		}
-		if err := publishStaged(ctx, tx, run, finishedAt); err != nil {
-			return model.Run{}, err
-		}
-	}
-	run, err = runs.Scan(tx.QueryRow(ctx, "UPDATE aiosources.runs SET status=$2,cancel_requested=FALSE,pause_requested=(pause_requested AND $2 IN ('paused','failed')),pause_reason=$4,finished_at=$5,error=$3 WHERE id=$1 RETURNING "+runs.Columns, id, status, errorMessage, reason, finishedAt))
-	if err != nil {
-		return model.Run{}, postgres.Wrap("finish collection", err)
-	}
-	if err := runs.LifecycleEvent(ctx, tx, id, string(status), "Collection "+string(status)); err != nil {
-		return model.Run{}, postgres.Wrap("record completion event", err)
-	}
-	if run.Status == model.StatusSucceeded && (run.Mode == model.ModeFull || run.Mode == model.ModeIncremental) {
-		if err := runs.RetainCollectionBaseline(ctx, tx, run); err != nil {
-			return model.Run{}, err
-		}
-	}
-	if run.Status == model.StatusSucceeded && (run.Mode == model.ModeIncremental || run.Mode == model.ModeFull) && run.Config.SupportsMetadata() && run.Config.Traversal.MetadataAfterIncremental {
-		if err := queueMetadataAfterDiscovery(ctx, tx, run); err != nil {
-			return model.Run{}, err
-		}
-	}
-	if run.Status == model.StatusSucceeded && run.Mode != model.ModePreview {
-		if err := cleanupSucceededRunWorkState(ctx, tx, run); err != nil {
-			return model.Run{}, err
-		}
-	}
-	if err := postgres.Notify(ctx, tx); err != nil {
-		return model.Run{}, postgres.Wrap("notify completion", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return model.Run{}, postgres.Wrap("commit collection finish", err)
-	}
-	return run, nil
+	return finished, nil
 }
 
 // cleanupSucceededRunWorkState releases ephemeral per-run tracking tables once

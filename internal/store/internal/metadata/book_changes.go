@@ -92,6 +92,7 @@ func queueOpenLibraryAliases(ctx context.Context, tx pgx.Tx, records []books.Rec
  SELECT DISTINCT m.provider_id,m.source_id FROM aliases a JOIN aiosources.aio_matches m
  ON m.normalized=a.normalized OR (m.normalized OPERATOR(public.%) a.normalized AND public.similarity(m.normalized,a.normalized)>=0.5)
  WHERE a.normalized<>''
+ ORDER BY m.provider_id,m.source_id
  ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, keys)
 	if err != nil {
 		return postgres.Wrap("queue changed book titles", err)
@@ -103,6 +104,7 @@ func queueOpenLibraryAliases(ctx context.Context, tx pgx.Tx, records []books.Rec
   UNION SELECT 'isbn:'||left(unnest(isbn),12) FROM aiosources.ol_editions
    WHERE id=ANY($1::text[]) OR work_keys && $1::text[] OR author_keys && $1::text[]
  )
+ ORDER BY provider_id,source_id
  ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, keys, identifiers)
 	return postgres.Wrap("queue changed book identifiers", err)
 }

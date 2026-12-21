@@ -319,7 +319,7 @@ SELECT provider_id,source_id FROM (
  UNION SELECT provider_id,source_id FROM aiosources.aio_matches WHERE normalized=ANY($2::text[])
  UNION SELECT m.provider_id,m.source_id FROM unnest($2::text[]) a JOIN aiosources.aio_matches m
  ON m.normalized OPERATOR(public.%) a AND public.similarity(m.normalized,a)>=0.5
-) affected ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, workIDs, aliases)
+) affected ORDER BY provider_id,source_id ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, workIDs, aliases)
 	return err
 }
 

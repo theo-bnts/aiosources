@@ -3,6 +3,7 @@ package availability
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -82,8 +83,8 @@ ON CONFLICT(scope,hash) DO UPDATE
 SET seeders=EXCLUDED.seeders,leechers=EXCLUDED.leechers,checked_at=EXCLUDED.checked_at
 WHERE aiosources.aio_tracker_seeders.checked_at<=EXCLUDED.checked_at`
 
-	var batch pgx.Batch
-	for _, item := range items {
+	prepared := make([]model.TrackerSeeder, len(items))
+	for i, item := range items {
 		hash := strings.ToLower(item.Hash)
 		if !ValidTrackerScope(item.Scope) || !model.ValidInfoHash(hash) || item.CheckedAt.IsZero() {
 			return model.ErrInvalid
@@ -91,9 +92,22 @@ WHERE aiosources.aio_tracker_seeders.checked_at<=EXCLUDED.checked_at`
 		if (item.Seeders != nil && *item.Seeders < 0) || (item.Leechers != nil && *item.Leechers < 0) {
 			return model.ErrInvalid
 		}
-		batch.Queue(upsertSQL, item.Scope, hash, item.Seeders, item.Leechers, item.CheckedAt, item.Generation)
+		item.Hash = hash
+		prepared[i] = item
 	}
-	return postgres.WithTx(ctx, s.pool, "save tracker seeders", func(tx pgx.Tx) error {
-		return postgres.ExecBatch(ctx, tx, &batch, "save tracker seeders")
+	slices.SortStableFunc(prepared, func(a, b model.TrackerSeeder) int {
+		if c := strings.Compare(a.Scope, b.Scope); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Hash, b.Hash)
+	})
+	return postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		var batch pgx.Batch
+		for _, item := range prepared {
+			batch.Queue(upsertSQL, item.Scope, item.Hash, item.Seeders, item.Leechers, item.CheckedAt, item.Generation)
+		}
+		return postgres.WithTx(ctx, s.pool, "save tracker seeders", func(tx pgx.Tx) error {
+			return postgres.ExecBatch(ctx, tx, &batch, "save tracker seeders")
+		})
 	})
 }

@@ -250,7 +250,7 @@ func saveOpenLibraryRecords(ctx context.Context, tx pgx.Tx, records []books.Reco
 		}
 		batch.Queue(`WITH changed AS (`+statement+` RETURNING `+columns+`),affected AS (
        UPDATE aiosources.aio_works w SET revision=revision+1,updated_at=now() WHERE w.media_type='book' AND w.openlibrary_id<>'' AND EXISTS(SELECT 1 FROM changed) AND (`+related+`) RETURNING w.id
-      ) INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT m.provider_id,m.source_id FROM aiosources.aio_matches m JOIN affected a ON a.id=m.work_id ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, args...)
+      ) INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT m.provider_id,m.source_id FROM aiosources.aio_matches m JOIN affected a ON a.id=m.work_id ORDER BY m.provider_id,m.source_id ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, args...)
 	}
 	invalidate := func(key string) {
 		if !refresh {
@@ -268,7 +268,7 @@ func saveOpenLibraryRecords(ctx context.Context, tx pgx.Tx, records []books.Reco
      WHERE w.media_type='book' AND w.openlibrary_id<>'' AND (w.book_data->'author_keys') ?| (SELECT aiosources.ol_aliases($1))
     ), affected AS (
      UPDATE aiosources.aio_works w SET revision=revision+1,updated_at=now() FROM related_works r WHERE w.id=r.id RETURNING w.id
-    ) INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT m.provider_id,m.source_id FROM aiosources.aio_matches m JOIN affected a ON a.id=m.work_id ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, key)
+    ) INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT m.provider_id,m.source_id FROM aiosources.aio_matches m JOIN affected a ON a.id=m.work_id ORDER BY m.provider_id,m.source_id ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, key)
 	}
 	nw, ne, na, skipped := int64(0), int64(0), int64(0), int64(0)
 	seenKeys := []string{}
@@ -297,7 +297,7 @@ func saveOpenLibraryRecords(ctx context.Context, tx pgx.Tx, records []books.Reco
 			rd := r.Redirect
 			invalidate(rd.Source)
 			batch.Queue(`INSERT INTO aiosources.ol_redirects(source,target,ol_revision,ol_seen,ol_modified_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(source) DO UPDATE SET target=EXCLUDED.target,ol_revision=EXCLUDED.ol_revision,ol_seen=EXCLUDED.ol_seen,ol_modified_at=EXCLUDED.ol_modified_at`, rd.Source, rd.Target, r.Revision, generation, r.Modified)
-			batch.Queue(`INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.aio_matches WHERE work_id=(SELECT id FROM aiosources.aio_works WHERE openlibrary_id<>'' AND openlibrary_id=$1) ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, rd.Source)
+			batch.Queue(`INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.aio_matches WHERE work_id=(SELECT id FROM aiosources.aio_works WHERE openlibrary_id<>'' AND openlibrary_id=$1) ORDER BY provider_id,source_id ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, rd.Source)
 			batch.Queue(`DELETE FROM aiosources.aio_works WHERE openlibrary_id<>'' AND openlibrary_id=$1`, rd.Source)
 			batch.Queue(`DELETE FROM aiosources.ol_editions WHERE id=$1`, rd.Source)
 			batch.Queue(`DELETE FROM aiosources.ol_authors WHERE id=$1`, rd.Source)
@@ -311,7 +311,7 @@ func saveOpenLibraryRecords(ctx context.Context, tx pgx.Tx, records []books.Reco
 			data, _ := json.Marshal(w.Book)
 			batch.Queue(`WITH changed AS (INSERT INTO aiosources.aio_works(media_type,tmdb_id,openlibrary_id,years,display_title,book_data,book_normalized,ol_revision,ol_seen,ol_modified_at) VALUES('book',NULL,$1,$2,$3,$4,$5,$6,$7,$8)
  ON CONFLICT(openlibrary_id) WHERE openlibrary_id<>'' DO UPDATE SET years=EXCLUDED.years,display_title=EXCLUDED.display_title,book_data=EXCLUDED.book_data,book_normalized=EXCLUDED.book_normalized,ol_revision=EXCLUDED.ol_revision,ol_seen=EXCLUDED.ol_seen,ol_modified_at=EXCLUDED.ol_modified_at,
- revision=aiosources.aio_works.revision+1,updated_at=now() WHERE aiosources.aio_works.ol_revision<EXCLUDED.ol_revision OR (aiosources.aio_works.years,aiosources.aio_works.display_title,aiosources.aio_works.book_data) IS DISTINCT FROM (EXCLUDED.years,EXCLUDED.display_title,EXCLUDED.book_data) RETURNING id) INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT m.provider_id,m.source_id FROM aiosources.aio_matches m JOIN changed ON changed.id=m.work_id ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, w.OpenLibrary, w.Years, w.DisplayTitle, data, books.Normalize(w.DisplayTitle), r.Revision, generation, r.Modified)
+ revision=aiosources.aio_works.revision+1,updated_at=now() WHERE aiosources.aio_works.ol_revision<EXCLUDED.ol_revision OR (aiosources.aio_works.years,aiosources.aio_works.display_title,aiosources.aio_works.book_data) IS DISTINCT FROM (EXCLUDED.years,EXCLUDED.display_title,EXCLUDED.book_data) RETURNING id) INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT m.provider_id,m.source_id FROM aiosources.aio_matches m JOIN changed ON changed.id=m.work_id ORDER BY m.provider_id,m.source_id ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, w.OpenLibrary, w.Years, w.DisplayTitle, data, books.Normalize(w.DisplayTitle), r.Revision, generation, r.Modified)
 		case r.Edition != nil:
 			e := r.Edition
 			ne++
@@ -321,7 +321,7 @@ func saveOpenLibraryRecords(ctx context.Context, tx pgx.Tx, records []books.Reco
 				if len(e.Works) == 1 {
 					batch.Queue(`INSERT INTO aiosources.ol_redirects(source,target,ol_revision,ol_seen,ol_modified_at) SELECT $1,$2,$3,$4,$5 WHERE EXISTS(SELECT 1 FROM aiosources.aio_works WHERE openlibrary_id<>'' AND openlibrary_id=$1) ON CONFLICT(source) DO UPDATE SET target=EXCLUDED.target,ol_revision=EXCLUDED.ol_revision,ol_seen=EXCLUDED.ol_seen,ol_modified_at=EXCLUDED.ol_modified_at`, e.ID, e.Works[0], r.Revision, generation, r.Modified)
 				}
-				batch.Queue(`INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.aio_matches WHERE work_id=(SELECT id FROM aiosources.aio_works WHERE openlibrary_id<>'' AND openlibrary_id=$1) ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, e.ID)
+				batch.Queue(`INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.aio_matches WHERE work_id=(SELECT id FROM aiosources.aio_works WHERE openlibrary_id<>'' AND openlibrary_id=$1) ORDER BY provider_id,source_id ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, e.ID)
 				batch.Queue(`DELETE FROM aiosources.aio_works WHERE openlibrary_id<>'' AND openlibrary_id=$1`, e.ID)
 			}
 			saveEntity(`INSERT INTO aiosources.ol_editions(id,work_keys,title,normalized,isbn,author_keys,languages,year,format,cover,ol_revision,ol_seen,ol_modified_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
@@ -338,7 +338,7 @@ func saveOpenLibraryRecords(ctx context.Context, tx pgx.Tx, records []books.Reco
 			}
 		case r.Deleted != "":
 			invalidate(r.Deleted)
-			batch.Queue(`INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.aio_matches WHERE work_id=(SELECT id FROM aiosources.aio_works WHERE openlibrary_id<>'' AND openlibrary_id=$1) ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, r.Deleted)
+			batch.Queue(`INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.aio_matches WHERE work_id=(SELECT id FROM aiosources.aio_works WHERE openlibrary_id<>'' AND openlibrary_id=$1) ORDER BY provider_id,source_id ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, r.Deleted)
 			batch.Queue(`DELETE FROM aiosources.aio_works WHERE openlibrary_id<>'' AND openlibrary_id=$1`, r.Deleted)
 			batch.Queue(`DELETE FROM aiosources.ol_editions WHERE id=$1`, r.Deleted)
 			batch.Queue(`DELETE FROM aiosources.ol_authors WHERE id=$1`, r.Deleted)
@@ -376,6 +376,7 @@ func (s *Books) FinishOpenLibrary(ctx context.Context) error {
 	if _, err := s.worker.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
 SELECT t.provider_id,t.source_id FROM aiosources.torrents t LEFT JOIN aiosources.aio_matches m USING(provider_id,source_id) LEFT JOIN aiosources.aio_works w ON w.id=m.work_id
 WHERE w.media_type='book' OR COALESCE(t.fields->>'media_type',t.fields->>'type','') IN ('book','ebook','audiobook') OR COALESCE(t.fields->'categories',t.fields->'category','null')::text ~ '\m(70[0-9]{2}|3030)\M' OR COALESCE(t.fields->>'category_name','') ~* '\m(books?|livres?|ebooks?|comics?|mangas?)\M' OR t.fields ?| ARRAY['isbn','isbn_10','isbn_13','author','authors'] OR t.fields->>'title' ~* '\m(epub|pdf|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|aaxc?|audiobook|ebook|livre audio)\M'
+ORDER BY t.provider_id,t.source_id
 ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`); err != nil {
 		return postgres.Wrap("finish book information import", err)
 	}

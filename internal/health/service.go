@@ -104,18 +104,6 @@ func (s *Service) run(ctx context.Context) {
 	}
 }
 
-func measurementFailureDetail(err error) string {
-	var dbErr *store.DatabaseError
-	switch {
-	case errors.As(err, &dbErr):
-		return dbErr.Error()
-	case errors.Is(err, context.DeadlineExceeded):
-		return "timed out"
-	default:
-		return fmt.Sprintf("%T", err)
-	}
-}
-
 func (s *Service) measure(ctx context.Context) {
 	if s.db.Restoring() {
 		return
@@ -128,7 +116,7 @@ func (s *Service) measure(ctx context.Context) {
 		if errors.Is(ctx.Err(), context.Canceled) || s.db.Restoring() {
 			return
 		}
-		detail := measurementFailureDetail(err)
+		detail := store.ErrorDetail(err)
 		s.mu.RLock()
 		previous := s.report
 		s.mu.RUnlock()

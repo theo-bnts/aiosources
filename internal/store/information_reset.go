@@ -157,7 +157,7 @@ WHERE r.kind IN ('cache','download') ORDER BY r.lock_key`)
 		{`DELETE FROM aiosources.aio_release_groups g WHERE g.work_id IN(SELECT id FROM aiosources.aio_works WHERE media_type=ANY($1::text[]))`, []any{types}},
 		{`DELETE FROM aiosources.aio_release_correspondence_queue WHERE scope='work' AND scope_key IN(SELECT id::text FROM aiosources.aio_works WHERE media_type=ANY($1::text[]))`, []any{types}},
 		{`DELETE FROM aiosources.aio_matches WHERE (provider_id,source_id) IN(SELECT provider_id,source_id FROM reset_information_records)`, nil},
-		{`INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM reset_information_records ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, nil},
+		{`INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM reset_information_records ORDER BY provider_id,source_id ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, nil},
 		{`DELETE FROM aiosources.aio_works WHERE media_type=ANY($1::text[])`, []any{types}},
 	}
 	// Provider object ownership is retained: resetting local observations must
@@ -202,7 +202,7 @@ UPDATE aiosources.mb_state SET complete=FALSE,works=0,releases=0,artists=0,label
 	if scope == "metadata" {
 		if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_release_groups;DELETE FROM aiosources.aio_release_correspondence_queue;DELETE FROM aiosources.aio_release_correspondence_exclusions;
 DELETE FROM aiosources.aio_matches;DELETE FROM aiosources.aio_match_reviews;
-INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.torrents
+INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.torrents ORDER BY provider_id,source_id
 ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1;
 UPDATE aiosources.aio_state SET last_match=NULL;`); err != nil {
 			return postgres.Wrap("reset identification", err)

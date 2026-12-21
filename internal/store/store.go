@@ -33,6 +33,13 @@ import (
 // DatabaseError preserves the public error type for callers of the store.
 type DatabaseError = postgres.DatabaseError
 
+// IsTransientError reports whether err is a temporary PostgreSQL failure that
+// callers should back off and recover from rather than failing permanently.
+func IsTransientError(err error) bool { return postgres.IsTransient(err) }
+
+// ErrorDetail formats a safe, secret-free diagnostic summary for logs.
+func ErrorDetail(err error) string { return postgres.ErrorDetail(err) }
+
 // Store owns the connection pools and composes repositories. Repositories
 // borrow the pools and never open or close their own database connections.
 type Store struct {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,9 +31,11 @@ func (s *Cache) SaveAIOResource(ctx context.Context, v model.AIOResource) error 
 			return model.ErrInvalid
 		}
 	}
-	_, err := s.pool.Exec(ctx, `WITH generation AS MATERIALIZED(SELECT 1 FROM aiosources.aio_cache_state WHERE singleton AND cache_generation=$8 FOR SHARE)
+	return postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		_, err := s.pool.Exec(ctx, `WITH generation AS MATERIALIZED(SELECT 1 FROM aiosources.aio_cache_state WHERE singleton AND cache_generation=$8 FOR SHARE)
 INSERT INTO aiosources.aio_resources(service,account,resource,hashes,checked_at,last_attempt,retry) SELECT $1,$2,$3,$4,$5,$6,$7 FROM generation ON CONFLICT(service,account,resource) DO UPDATE SET hashes=EXCLUDED.hashes,checked_at=EXCLUDED.checked_at,last_attempt=EXCLUDED.last_attempt,retry=EXCLUDED.retry`, v.Service, v.Account, v.Key, v.Hashes, v.CheckedAt, v.LastAttempt, v.Retry, v.Generation)
-	return postgres.Wrap("save availability resource", err)
+		return postgres.Wrap("save availability resource", err)
+	})
 }
 func scanAvailabilityRows(rows pgx.Rows, operation string) ([]model.AIOAvailability, error) {
 	defer rows.Close()
@@ -74,43 +77,29 @@ func (s *Cache) AIOAvailability(ctx context.Context, service, account string, ha
 	return scanAvailabilityRows(rows, "read availability")
 }
 func (s *Cache) SaveAIOAvailability(ctx context.Context, service, account string, v model.AIOAvailability) error {
-	if service == "" || account == "" || v.Hash == "" || len(v.Hash) > 128 {
-		return model.ErrInvalid
-	}
-	b, err := marshalAvailabilityFiles(v.Files)
-	if err != nil {
-		return err
-	}
-	_, err = s.pool.Exec(ctx, `WITH generation AS MATERIALIZED(SELECT 1 FROM aiosources.aio_cache_state WHERE singleton AND cache_generation=$7 FOR SHARE)
-INSERT INTO aiosources.aio_availability(service,account,hash,cached,checked_at,files) SELECT $1,$2,$3,$4,$5,$6 FROM generation ON CONFLICT(service,account,hash) DO UPDATE SET cached=EXCLUDED.cached,checked_at=EXCLUDED.checked_at,files=EXCLUDED.files WHERE aiosources.aio_availability.checked_at<=EXCLUDED.checked_at`, service, account, v.Hash, v.Cached, v.CheckedAt, b, v.Generation)
-	if err != nil {
-		return postgres.Wrap("save availability", err)
-	}
-	if v.Shareable {
-		return s.SaveSharedAvailability(ctx, service, v)
-	}
-	return nil
+	return s.SaveAIOAvailabilityBatch(ctx, service, account, []model.AIOAvailability{v})
 }
 
-// SaveAIOAvailabilityBatch persists a batch of availability observations in one
-// transaction using pgx.Batch instead of N sequential round-trips.
+// SaveAIOAvailabilityBatch persists availability observations in canonical hash
+// order with pure-database retries. Account and shared writes share one
+// transaction whenever shared rows are written or multiple items are supplied.
 func (s *Cache) SaveAIOAvailabilityBatch(ctx context.Context, service, account string, items []model.AIOAvailability) error {
 	if len(items) == 0 {
 		return nil
-	}
-	if len(items) == 1 {
-		return s.SaveAIOAvailability(ctx, service, account, items[0])
 	}
 	if service == "" || account == "" {
 		return model.ErrInvalid
 	}
 	const accountSQL = `WITH generation AS MATERIALIZED(SELECT 1 FROM aiosources.aio_cache_state WHERE singleton AND cache_generation=$7 FOR SHARE)
 INSERT INTO aiosources.aio_availability(service,account,hash,cached,checked_at,files) SELECT $1,$2,$3,$4,$5,$6 FROM generation ON CONFLICT(service,account,hash) DO UPDATE SET cached=EXCLUDED.cached,checked_at=EXCLUDED.checked_at,files=EXCLUDED.files WHERE aiosources.aio_availability.checked_at<=EXCLUDED.checked_at`
-	const sharedSQL = `WITH generation AS MATERIALIZED(SELECT 1 FROM aiosources.aio_cache_state WHERE singleton AND cache_generation=$6 FOR SHARE)
-INSERT INTO aiosources.aio_shared_availability(service,hash,cached,checked_at,files) SELECT $1,$2,$3,$4,$5 FROM generation ON CONFLICT(service,hash) DO UPDATE SET cached=EXCLUDED.cached,checked_at=EXCLUDED.checked_at,files=EXCLUDED.files,catalog_import_source='' WHERE aiosources.aio_shared_availability.catalog_import_source<>'' OR aiosources.aio_shared_availability.checked_at<=EXCLUDED.checked_at`
 
-	var batch pgx.Batch
-	for _, v := range items {
+	type preparedAvailability struct {
+		item      model.AIOAvailability
+		lowerHash string
+		filesJSON []byte
+	}
+	prepared := make([]preparedAvailability, len(items))
+	for i, v := range items {
 		if v.Hash == "" || len(v.Hash) > 128 {
 			return model.ErrInvalid
 		}
@@ -121,13 +110,38 @@ INSERT INTO aiosources.aio_shared_availability(service,hash,cached,checked_at,fi
 		if err != nil {
 			return err
 		}
-		batch.Queue(accountSQL, service, account, v.Hash, v.Cached, v.CheckedAt, b, v.Generation)
-		if v.Shareable {
-			batch.Queue(sharedSQL, service, strings.ToLower(v.Hash), v.Cached, v.CheckedAt, b, v.Generation)
+		prepared[i] = preparedAvailability{
+			item:      v,
+			lowerHash: strings.ToLower(v.Hash),
+			filesJSON: b,
 		}
 	}
-	return postgres.WithTx(ctx, s.pool, "save availability batch", func(tx pgx.Tx) error {
-		return postgres.ExecBatch(ctx, tx, &batch, "save availability batch")
+	if len(prepared) == 1 && !prepared[0].item.Shareable {
+		entry := prepared[0]
+		v := entry.item
+		return postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+			_, err := s.pool.Exec(ctx, accountSQL, service, account, v.Hash, v.Cached, v.CheckedAt, entry.filesJSON, v.Generation)
+			return postgres.Wrap("save availability", err)
+		})
+	}
+	slices.SortStableFunc(prepared, func(a, b preparedAvailability) int {
+		return strings.Compare(a.lowerHash, b.lowerHash)
+	})
+	return postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		var batch pgx.Batch
+		for _, entry := range prepared {
+			v := entry.item
+			batch.Queue(accountSQL, service, account, v.Hash, v.Cached, v.CheckedAt, entry.filesJSON, v.Generation)
+		}
+		for _, entry := range prepared {
+			v := entry.item
+			if v.Shareable {
+				batch.Queue(sharedAvailabilityUpsertSQL, service, entry.lowerHash, v.Cached, v.CheckedAt, entry.filesJSON, v.Generation)
+			}
+		}
+		return postgres.WithTx(ctx, s.pool, "save availability batch", func(tx pgx.Tx) error {
+			return postgres.ExecBatch(ctx, tx, &batch, "save availability batch")
+		})
 	})
 }
 
@@ -166,8 +180,23 @@ func (s *Cache) FinishAIOCleanup(ctx context.Context, v model.AIOCleanup, succes
 	return postgres.Wrap("finish temporary magnet cleanup", err)
 }
 func (s *Cache) ResetAIOCache(ctx context.Context) error {
-	_, err := s.worker.Exec(ctx, `SELECT cache_generation FROM aiosources.aio_cache_state WHERE singleton FOR UPDATE;DELETE FROM aiosources.aio_availability;DELETE FROM aiosources.aio_shared_availability;DELETE FROM aiosources.aio_tracker_seeders;DELETE FROM aiosources.aio_resources;UPDATE aiosources.aio_cache_state SET cache_generation=cache_generation+1 WHERE singleton`)
-	return postgres.Wrap("reset availability cache", err)
+	return postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		return postgres.WithTx(ctx, s.worker, "reset availability cache", func(tx pgx.Tx) error {
+			for _, statement := range []string{
+				`SELECT cache_generation FROM aiosources.aio_cache_state WHERE singleton FOR UPDATE`,
+				`DELETE FROM aiosources.aio_availability`,
+				`DELETE FROM aiosources.aio_shared_availability`,
+				`DELETE FROM aiosources.aio_tracker_seeders`,
+				`DELETE FROM aiosources.aio_resources`,
+				`UPDATE aiosources.aio_cache_state SET cache_generation=cache_generation+1 WHERE singleton`,
+			} {
+				if _, err := tx.Exec(ctx, statement); err != nil {
+					return postgres.Wrap("reset availability cache", err)
+				}
+			}
+			return nil
+		})
+	})
 }
 
 // Incident transitions and logs commit together, so restarts cannot

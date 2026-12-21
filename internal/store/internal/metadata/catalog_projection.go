@@ -56,8 +56,10 @@ func appendNormalizedAliases(dst []string, groups ...[]string) []string {
 // creating a match.
 func queueCatalogAliases(ctx context.Context, tx pgx.Tx, target catalogProjectionTarget, workIDs []int64, keys, aliases []string) error {
 	_, err := tx.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
- SELECT provider_id,source_id FROM aiosources.aio_matches WHERE work_id=ANY($1::bigint[]) OR normalized=ANY($3::text[])
- UNION SELECT provider_id,source_id FROM aiosources.aio_match_reviews WHERE active AND media_type='`+target.mediaType+`' AND `+target.reviewKeyCol+`=ANY($2::text[])
+ SELECT provider_id,source_id FROM (
+  SELECT provider_id,source_id FROM aiosources.aio_matches WHERE work_id=ANY($1::bigint[]) OR normalized=ANY($3::text[])
+  UNION SELECT provider_id,source_id FROM aiosources.aio_match_reviews WHERE active AND media_type='`+target.mediaType+`' AND `+target.reviewKeyCol+`=ANY($2::text[])
+ ) affected ORDER BY provider_id,source_id
  ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, workIDs, keys, aliases)
 	return err
 }

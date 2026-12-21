@@ -88,6 +88,7 @@ func (s *Books) ExcludeBookChange(ctx context.Context, job BookChangeJob, record
 		if _, err = tx.Exec(ctx, `WITH affected AS(UPDATE aiosources.aio_works SET revision=revision+1,updated_at=now()
  WHERE media_type='book' AND openlibrary_id<>'' AND openlibrary_id=ANY($1::text[]) RETURNING id)
  INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT m.provider_id,m.source_id FROM aiosources.aio_matches m JOIN affected a ON a.id=m.work_id
+ ORDER BY m.provider_id,m.source_id
  ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, keys); err != nil {
 			return err
 		}

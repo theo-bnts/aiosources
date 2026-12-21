@@ -29,70 +29,73 @@ func (s *Store) AIOMatchBatch(ctx context.Context, limit int) ([]model.AIORecord
 	return out, postgres.Wrap("read matching queue", rows.Err())
 }
 func (s *Store) SaveAIOMatch(ctx context.Context, r model.AIORecord, status, reason string, work *model.AIOWork) error {
-	tx, err := s.workerPool().Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer postgres.Rollback(tx)
-	var generation int64
-	if err = tx.QueryRow(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`).Scan(&generation); err != nil {
-		return postgres.Wrap("verify candidate generation", err)
-	}
-	if generation != r.CandidateGeneration {
-		return nil
-	}
-	var current string
-	if err = tx.QueryRow(ctx, `SELECT fields_fingerprint FROM aiosources.torrents WHERE provider_id=$1 AND source_id=$2 FOR SHARE`, r.Provider, r.SourceID).Scan(&current); errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	} else if err != nil {
-		return postgres.Wrap("lock matched torrent", err)
-	}
-	if current != r.Fingerprint {
-		return nil
-	}
-	if reviewed, err := reviewedAIOMatch(ctx, tx, r); err != nil {
-		return err
-	} else if reviewed != nil {
-		status, reason, work = reviewed.Status, reviewed.Reason, reviewed.Work
-	}
-	var id any
-	var rev int64
-	if work != nil {
-		var actual int64
-		if err = tx.QueryRow(ctx, `SELECT revision FROM aiosources.aio_works WHERE id=$1 FOR SHARE`, work.ID).Scan(&actual); err != nil {
-			return postgres.Wrap("verify metadata revision", err)
+	return postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		attemptStatus, attemptReason, attemptWork := status, reason, work
+		tx, err := s.workerPool().Begin(ctx)
+		if err != nil {
+			return postgres.Wrap("begin correspondence", err)
 		}
-		if actual != work.Revision {
+		defer postgres.Rollback(tx)
+		var generation int64
+		if err = tx.QueryRow(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`).Scan(&generation); err != nil {
+			return postgres.Wrap("verify candidate generation", err)
+		}
+		if generation != r.CandidateGeneration {
 			return nil
 		}
-		id = work.ID
-		rev = work.Revision
-	}
-	if err = postgres.LockCatalogEntityWrites(ctx, tx); err != nil {
-		return err
-	}
-	var prevWorkID *int64
-	if err = tx.QueryRow(ctx, `SELECT work_id FROM aiosources.aio_matches WHERE provider_id=$1 AND source_id=$2`, r.Provider, r.SourceID).Scan(&prevWorkID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return postgres.Wrap("read previous correspondence", err)
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason,normalized,book_kind,music_kind,software_kind,media_hint) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(provider_id,source_id) DO UPDATE SET fingerprint=EXCLUDED.fingerprint,work_id=EXCLUDED.work_id,revision=EXCLUDED.revision,status=EXCLUDED.status,reason=EXCLUDED.reason,normalized=EXCLUDED.normalized,book_kind=EXCLUDED.book_kind,music_kind=EXCLUDED.music_kind,software_kind=EXCLUDED.software_kind,media_hint=EXCLUDED.media_hint,updated_at=now()`, r.Provider, r.SourceID, r.Fingerprint, id, rev, status, reason, r.Normalized, matchedBookKind(r, work), matchedMusicKind(r, work), matchedSoftwareKind(r, work), matchedMediaType(r, work))
-	if err != nil {
-		return postgres.Wrap("save correspondence", err)
-	}
-	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_match_queue WHERE provider_id=$1 AND source_id=$2 AND version=$3`, r.Provider, r.SourceID, r.QueueVersion); err != nil {
-		return postgres.Wrap("finish matching queue", err)
-	}
-	affectedWorks := []int64{}
-	if prevWorkID != nil && *prevWorkID > 0 {
-		affectedWorks = append(affectedWorks, *prevWorkID)
-	}
-	if work != nil && work.ID > 0 {
-		affectedWorks = append(affectedWorks, work.ID)
-	}
-	if err = enqueueReleaseCorrespondencesTx(ctx, tx, affectedWorks, []string{r.Hash}); err != nil {
-		return err
-	}
-	return postgres.Wrap("publish correspondence", tx.Commit(ctx))
+		var current string
+		if err = tx.QueryRow(ctx, `SELECT fields_fingerprint FROM aiosources.torrents WHERE provider_id=$1 AND source_id=$2 FOR SHARE`, r.Provider, r.SourceID).Scan(&current); errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return postgres.Wrap("lock matched torrent", err)
+		}
+		if current != r.Fingerprint {
+			return nil
+		}
+		if reviewed, err := reviewedAIOMatch(ctx, tx, r); err != nil {
+			return err
+		} else if reviewed != nil {
+			attemptStatus, attemptReason, attemptWork = reviewed.Status, reviewed.Reason, reviewed.Work
+		}
+		var id any
+		var rev int64
+		if attemptWork != nil {
+			var actual int64
+			if err = tx.QueryRow(ctx, `SELECT revision FROM aiosources.aio_works WHERE id=$1 FOR SHARE`, attemptWork.ID).Scan(&actual); err != nil {
+				return postgres.Wrap("verify metadata revision", err)
+			}
+			if actual != attemptWork.Revision {
+				return nil
+			}
+			id = attemptWork.ID
+			rev = attemptWork.Revision
+		}
+		if err = postgres.LockCatalogEntityWrites(ctx, tx); err != nil {
+			return err
+		}
+		var prevWorkID *int64
+		if err = tx.QueryRow(ctx, `SELECT work_id FROM aiosources.aio_matches WHERE provider_id=$1 AND source_id=$2`, r.Provider, r.SourceID).Scan(&prevWorkID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return postgres.Wrap("read previous correspondence", err)
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason,normalized,book_kind,music_kind,software_kind,media_hint) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(provider_id,source_id) DO UPDATE SET fingerprint=EXCLUDED.fingerprint,work_id=EXCLUDED.work_id,revision=EXCLUDED.revision,status=EXCLUDED.status,reason=EXCLUDED.reason,normalized=EXCLUDED.normalized,book_kind=EXCLUDED.book_kind,music_kind=EXCLUDED.music_kind,software_kind=EXCLUDED.software_kind,media_hint=EXCLUDED.media_hint,updated_at=now()`, r.Provider, r.SourceID, r.Fingerprint, id, rev, attemptStatus, attemptReason, r.Normalized, matchedBookKind(r, attemptWork), matchedMusicKind(r, attemptWork), matchedSoftwareKind(r, attemptWork), matchedMediaType(r, attemptWork))
+		if err != nil {
+			return postgres.Wrap("save correspondence", err)
+		}
+		if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_match_queue WHERE provider_id=$1 AND source_id=$2 AND version=$3`, r.Provider, r.SourceID, r.QueueVersion); err != nil {
+			return postgres.Wrap("finish matching queue", err)
+		}
+		affectedWorks := []int64{}
+		if prevWorkID != nil && *prevWorkID > 0 {
+			affectedWorks = append(affectedWorks, *prevWorkID)
+		}
+		if attemptWork != nil && attemptWork.ID > 0 {
+			affectedWorks = append(affectedWorks, attemptWork.ID)
+		}
+		if err = enqueueReleaseCorrespondencesTx(ctx, tx, affectedWorks, []string{r.Hash}); err != nil {
+			return err
+		}
+		return postgres.Wrap("publish correspondence", tx.Commit(ctx))
+	})
 }
 
 func (s *Store) AIOResources(ctx context.Context, service, account string, after time.Time) ([]model.AIOResource, error) {

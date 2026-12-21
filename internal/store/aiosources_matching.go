@@ -79,40 +79,42 @@ func (s *Store) MatchAIOBatch(ctx context.Context, picks []model.AIORecord, deci
 	if len(picks) > AIOMaxMatchBatchSize || decide == nil {
 		return nil, model.ErrInvalid
 	}
-	tx, err := s.workerPool().Begin(ctx)
-	if err != nil {
-		return nil, postgres.Wrap("begin correspondence batch", err)
-	}
-	defer postgres.Rollback(tx)
-	var generation int64
-	if err = tx.QueryRow(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`).Scan(&generation); err != nil {
-		return nil, postgres.Wrap("lock candidate generation", err)
-	}
-	var policy model.MatchingPolicy
-	var booksPending, musicPending, softwarePending bool
-	if err = tx.QueryRow(ctx, `SELECT NOT complete AND last_sync IS NULL FROM aiosources.ol_import_state WHERE singleton`).Scan(&booksPending); err != nil {
-		return nil, err
-	}
-	if err = tx.QueryRow(ctx, `SELECT NOT complete AND last_sync IS NULL FROM aiosources.mb_state WHERE singleton`).Scan(&musicPending); err != nil {
-		return nil, err
-	}
-	if err = tx.QueryRow(ctx, `SELECT NOT complete AND last_sync IS NULL FROM aiosources.sw_sync_state WHERE singleton`).Scan(&softwarePending); err != nil {
-		return nil, err
-	}
-	if err = tx.QueryRow(ctx, `SELECT (values->>'minimum_similarity')::int,(values->>'ambiguity_margin')::int FROM aiosources.runtime_settings WHERE section='matching'`).Scan(&policy.MinimumSimilarity, &policy.AmbiguityMargin); err != nil {
-		return nil, postgres.Wrap("read identification policy", err)
-	}
-	if !policy.Valid() {
-		return nil, model.ErrInvalid
-	}
-	if _, err = tx.Exec(ctx, `SELECT set_config('pg_trgm.similarity_threshold','0.5',true)`); err != nil {
-		return nil, err
-	}
-	providers, ids := []string{}, []string{}
-	for _, pick := range picks {
-		providers, ids = append(providers, pick.Provider), append(ids, pick.SourceID)
-	}
-	rows, err := tx.Query(ctx, `SELECT `+catalog.RecordColumns+`,q.version,
+	var out []model.AIOMatchResult
+	err := postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		tx, err := s.workerPool().Begin(ctx)
+		if err != nil {
+			return postgres.Wrap("begin correspondence batch", err)
+		}
+		defer postgres.Rollback(tx)
+		var generation int64
+		if err = tx.QueryRow(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`).Scan(&generation); err != nil {
+			return postgres.Wrap("lock candidate generation", err)
+		}
+		var policy model.MatchingPolicy
+		var booksPending, musicPending, softwarePending bool
+		if err = tx.QueryRow(ctx, `SELECT NOT complete AND last_sync IS NULL FROM aiosources.ol_import_state WHERE singleton`).Scan(&booksPending); err != nil {
+			return err
+		}
+		if err = tx.QueryRow(ctx, `SELECT NOT complete AND last_sync IS NULL FROM aiosources.mb_state WHERE singleton`).Scan(&musicPending); err != nil {
+			return err
+		}
+		if err = tx.QueryRow(ctx, `SELECT NOT complete AND last_sync IS NULL FROM aiosources.sw_sync_state WHERE singleton`).Scan(&softwarePending); err != nil {
+			return err
+		}
+		if err = tx.QueryRow(ctx, `SELECT (values->>'minimum_similarity')::int,(values->>'ambiguity_margin')::int FROM aiosources.runtime_settings WHERE section='matching'`).Scan(&policy.MinimumSimilarity, &policy.AmbiguityMargin); err != nil {
+			return postgres.Wrap("read identification policy", err)
+		}
+		if !policy.Valid() {
+			return model.ErrInvalid
+		}
+		if _, err = tx.Exec(ctx, `SELECT set_config('pg_trgm.similarity_threshold','0.5',true)`); err != nil {
+			return err
+		}
+		providers, ids := []string{}, []string{}
+		for _, pick := range picks {
+			providers, ids = append(providers, pick.Provider), append(ids, pick.SourceID)
+		}
+		rows, err := tx.Query(ctx, `SELECT `+catalog.RecordColumns+`,q.version,
  r.active IS TRUE,COALESCE(r.revision,0),COALESCE(r.fingerprint,''),COALESCE(r.media_type,''),COALESCE(r.tmdb_id,''),r.season,r.episode,
  COALESCE(r.override_episode,FALSE),COALESCE(r.updated_at,t.last_seen_at),COALESCE(r.openlibrary_id,''),COALESCE(r.igdb_id,''),COALESCE(r.musicbrainz_id,''),COALESCE(r.software_key,''),
  CASE WHEN r.active THEN r.evidence_fingerprint<>md5(aiosources.aio_review_evidence(t.fields)::text) ELSE FALSE END,
@@ -124,174 +126,180 @@ LEFT JOIN aiosources.aio_release_group_members prev_rgm ON prev_rgm.provider_id=
 LEFT JOIN aiosources.aio_release_groups prev_rg ON prev_rg.id=prev_rgm.group_id
 WHERE (t.provider_id,t.source_id) IN(SELECT * FROM unnest($1::text[],$2::text[]))
 ORDER BY t.provider_id,t.source_id FOR UPDATE OF t SKIP LOCKED`, providers, ids)
-	if err != nil {
-		return nil, postgres.Wrap("lock queued correspondences", err)
-	}
-	records := []model.AIORecord{}
-	reviews := []*model.AIOMatchReview{}
-	previousWorks := []int64{}
-	previousHashes := []string{}
-	for rows.Next() {
-		var review model.AIOMatchReview
-		var prevWork *int64
-		var prevScope, prevScopeKey string
-		r, err := catalog.ScanRecordQueue(rows, true, &review.Active, &review.Revision, &review.Fingerprint, &review.Type, &review.TMDB, &review.Season, &review.Episode, &review.OverrideEpisode, &review.UpdatedAt, &review.OpenLibrary, &review.IGDB, &review.MusicBrainz, &review.SoftwareKey, &review.SourceChanged, &prevWork, &prevScope, &prevScopeKey)
 		if err != nil {
-			rows.Close()
-			return nil, err
+			return postgres.Wrap("lock queued correspondences", err)
 		}
-		r.CandidateGeneration = generation
-		r.MatchingPolicy = policy
-		r.BookInformationPending = booksPending
-		r.MusicInformationPending = musicPending
-		r.SoftwareInformationPending = softwarePending
-		records = append(records, r)
-		reviews = append(reviews, &review)
-		if prevWork != nil && *prevWork > 0 {
-			previousWorks = append(previousWorks, *prevWork)
-		}
-		switch prevScope {
-		case "hash":
-			if len(prevScopeKey) == 40 {
-				previousHashes = append(previousHashes, prevScopeKey)
+		records := []model.AIORecord{}
+		reviews := []*model.AIOMatchReview{}
+		previousWorks := []int64{}
+		previousHashes := []string{}
+		for rows.Next() {
+			var review model.AIOMatchReview
+			var prevWork *int64
+			var prevScope, prevScopeKey string
+			r, err := catalog.ScanRecordQueue(rows, true, &review.Active, &review.Revision, &review.Fingerprint, &review.Type, &review.TMDB, &review.Season, &review.Episode, &review.OverrideEpisode, &review.UpdatedAt, &review.OpenLibrary, &review.IGDB, &review.MusicBrainz, &review.SoftwareKey, &review.SourceChanged, &prevWork, &prevScope, &prevScopeKey)
+			if err != nil {
+				rows.Close()
+				return err
 			}
-		case "work":
-			if wid, convErr := strconv.ParseInt(prevScopeKey, 10, 64); convErr == nil && wid > 0 {
-				previousWorks = append(previousWorks, wid)
+			r.CandidateGeneration = generation
+			r.MatchingPolicy = policy
+			r.BookInformationPending = booksPending
+			r.MusicInformationPending = musicPending
+			r.SoftwareInformationPending = softwarePending
+			records = append(records, r)
+			reviews = append(reviews, &review)
+			if prevWork != nil && *prevWork > 0 {
+				previousWorks = append(previousWorks, *prevWork)
 			}
-		}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, postgres.Wrap("read locked correspondences", err)
-	}
-	// Repeated releases often ask for the same candidates. Reuse only within
-	// this small batch's metadata fence, never across commits or generations.
-	// Every filter field is in the key, including numbering and missing years.
-	type candidateResult struct {
-		works    []model.AIOWork
-		overflow bool
-	}
-	candidates := map[string]candidateResult{}
-	search := func(filter model.AIOCandidateFilter) ([]model.AIOWork, bool, error) {
-		key, err := json.Marshal(filter)
-		if err != nil {
-			return nil, false, err
-		}
-		if previous, ok := candidates[string(key)]; ok {
-			return previous.works, previous.overflow, nil
-		}
-		works, overflow, err := searchAIOCandidates(ctx, tx, filter)
-		if err == nil {
-			candidates[string(key)] = candidateResult{works, overflow}
-		}
-		return works, overflow, err
-	}
-	results := make([]model.AIOMatchResult, 0, len(records))
-	seasons := []model.AIOSeasonRequest{}
-	for i, record := range records {
-		reviewed, err := reviewedAIOResult(ctx, tx, record, reviews[i])
-		if err != nil {
-			return nil, err
-		}
-		var result model.AIOMatchResult
-		if reviewed != nil {
-			result = *reviewed
-		} else {
-			result, err = decide(record, search)
-		}
-		if err != nil {
-			return nil, err
-		}
-		if result.Record.Provider != record.Provider || result.Record.SourceID != record.SourceID || result.Record.Fingerprint != record.Fingerprint || result.Record.QueueVersion != record.QueueVersion || result.Record.CandidateGeneration != generation || (result.Status == "matched") != (result.Work != nil) {
-			return nil, model.ErrInvalid
-		}
-		results, seasons = append(results, result), append(seasons, result.Seasons...)
-	}
-	// Verify every chosen work revision and adult flag in a single batched query
-	// instead of N sequential lookups per matching batch.
-	workIDs := make([]int64, 0, len(results))
-	seenWorks := make(map[int64]struct{}, len(results))
-	for _, result := range results {
-		if result.Work != nil {
-			if _, ok := seenWorks[result.Work.ID]; !ok {
-				seenWorks[result.Work.ID] = struct{}{}
-				workIDs = append(workIDs, result.Work.ID)
+			switch prevScope {
+			case "hash":
+				if len(prevScopeKey) == 40 {
+					previousHashes = append(previousHashes, prevScopeKey)
+				}
+			case "work":
+				if wid, convErr := strconv.ParseInt(prevScopeKey, 10, 64); convErr == nil && wid > 0 {
+					previousWorks = append(previousWorks, wid)
+				}
 			}
 		}
-	}
-	if len(workIDs) > 0 {
-		type workCheck struct {
-			revision int64
-			adult    bool
-		}
-		verified := make(map[int64]workCheck, len(workIDs))
-		checkRows, err := tx.Query(ctx, `SELECT id,revision,adult FROM aiosources.aio_works WHERE id=ANY($1::bigint[])`, workIDs)
+		err = rows.Err()
+		rows.Close()
 		if err != nil {
-			return nil, postgres.Wrap("verify chosen candidates", err)
+			return postgres.Wrap("read locked correspondences", err)
 		}
-		for checkRows.Next() {
-			var id, rev int64
-			var adult bool
-			if err := checkRows.Scan(&id, &rev, &adult); err != nil {
-				checkRows.Close()
-				return nil, postgres.Wrap("verify chosen candidates", err)
+		// Repeated releases often ask for the same candidates. Reuse only within
+		// this small batch's metadata fence, never across commits or generations.
+		// Every filter field is in the key, including numbering and missing years.
+		type candidateResult struct {
+			works    []model.AIOWork
+			overflow bool
+		}
+		candidates := map[string]candidateResult{}
+		search := func(filter model.AIOCandidateFilter) ([]model.AIOWork, bool, error) {
+			key, err := json.Marshal(filter)
+			if err != nil {
+				return nil, false, err
 			}
-			verified[id] = workCheck{revision: rev, adult: adult}
+			if previous, ok := candidates[string(key)]; ok {
+				return previous.works, previous.overflow, nil
+			}
+			works, overflow, err := searchAIOCandidates(ctx, tx, filter)
+			if err == nil {
+				candidates[string(key)] = candidateResult{works, overflow}
+			}
+			return works, overflow, err
 		}
-		if err := checkRows.Err(); err != nil {
-			checkRows.Close()
-			return nil, postgres.Wrap("verify chosen candidates", err)
+		results := make([]model.AIOMatchResult, 0, len(records))
+		seasons := []model.AIOSeasonRequest{}
+		for i, record := range records {
+			reviewed, err := reviewedAIOResult(ctx, tx, record, reviews[i])
+			if err != nil {
+				return err
+			}
+			var result model.AIOMatchResult
+			if reviewed != nil {
+				result = *reviewed
+			} else {
+				result, err = decide(record, search)
+			}
+			if err != nil {
+				return err
+			}
+			if result.Record.Provider != record.Provider || result.Record.SourceID != record.SourceID || result.Record.Fingerprint != record.Fingerprint || result.Record.QueueVersion != record.QueueVersion || result.Record.CandidateGeneration != generation || (result.Status == "matched") != (result.Work != nil) {
+				return model.ErrInvalid
+			}
+			results, seasons = append(results, result), append(seasons, result.Seasons...)
 		}
-		checkRows.Close()
+		// Verify every chosen work revision and adult flag in a single batched query
+		// instead of N sequential lookups per matching batch.
+		workIDs := make([]int64, 0, len(results))
+		seenWorks := make(map[int64]struct{}, len(results))
 		for _, result := range results {
-			if result.Work == nil {
-				continue
-			}
-			actual, ok := verified[result.Work.ID]
-			if !ok || actual.revision != result.Work.Revision || actual.adult {
-				return nil, model.ErrConflict
-			}
-		}
-	}
-	batch := &pgx.Batch{}
-	affectedWorks := append([]int64(nil), previousWorks...)
-	affectedHashes := append([]string(nil), previousHashes...)
-	for _, result := range results {
-		r := result.Record
-		var workID any
-		var revision int64
-		if result.Work != nil {
-			workID, revision = result.Work.ID, result.Work.Revision
-			if result.Work.ID > 0 {
-				affectedWorks = append(affectedWorks, result.Work.ID)
+			if result.Work != nil {
+				if _, ok := seenWorks[result.Work.ID]; !ok {
+					seenWorks[result.Work.ID] = struct{}{}
+					workIDs = append(workIDs, result.Work.ID)
+				}
 			}
 		}
-		if len(r.Hash) == 40 {
-			affectedHashes = append(affectedHashes, r.Hash)
+		if len(workIDs) > 0 {
+			type workCheck struct {
+				revision int64
+				adult    bool
+			}
+			verified := make(map[int64]workCheck, len(workIDs))
+			checkRows, err := tx.Query(ctx, `SELECT id,revision,adult FROM aiosources.aio_works WHERE id=ANY($1::bigint[])`, workIDs)
+			if err != nil {
+				return postgres.Wrap("verify chosen candidates", err)
+			}
+			for checkRows.Next() {
+				var id, rev int64
+				var adult bool
+				if err := checkRows.Scan(&id, &rev, &adult); err != nil {
+					checkRows.Close()
+					return postgres.Wrap("verify chosen candidates", err)
+				}
+				verified[id] = workCheck{revision: rev, adult: adult}
+			}
+			if err := checkRows.Err(); err != nil {
+				checkRows.Close()
+				return postgres.Wrap("verify chosen candidates", err)
+			}
+			checkRows.Close()
+			for _, result := range results {
+				if result.Work == nil {
+					continue
+				}
+				actual, ok := verified[result.Work.ID]
+				if !ok || actual.revision != result.Work.Revision || actual.adult {
+					return model.ErrConflict
+				}
+			}
 		}
-		batch.Queue(`INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason,normalized,book_kind,music_kind,software_kind,media_hint)
+		batch := &pgx.Batch{}
+		affectedWorks := append([]int64(nil), previousWorks...)
+		affectedHashes := append([]string(nil), previousHashes...)
+		for _, result := range results {
+			r := result.Record
+			var workID any
+			var revision int64
+			if result.Work != nil {
+				workID, revision = result.Work.ID, result.Work.Revision
+				if result.Work.ID > 0 {
+					affectedWorks = append(affectedWorks, result.Work.ID)
+				}
+			}
+			if len(r.Hash) == 40 {
+				affectedHashes = append(affectedHashes, r.Hash)
+			}
+			batch.Queue(`INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason,normalized,book_kind,music_kind,software_kind,media_hint)
 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(provider_id,source_id) DO UPDATE SET
 fingerprint=EXCLUDED.fingerprint,work_id=EXCLUDED.work_id,revision=EXCLUDED.revision,status=EXCLUDED.status,reason=EXCLUDED.reason,normalized=EXCLUDED.normalized,book_kind=EXCLUDED.book_kind,music_kind=EXCLUDED.music_kind,software_kind=EXCLUDED.software_kind,media_hint=EXCLUDED.media_hint,updated_at=now()`, r.Provider, r.SourceID, r.Fingerprint, workID, revision, result.Status, result.Reason, r.Normalized, matchedBookKind(r, result.Work), matchedMusicKind(r, result.Work), matchedSoftwareKind(r, result.Work), matchedMediaType(r, result.Work))
-		batch.Queue(`DELETE FROM aiosources.aio_match_queue WHERE provider_id=$1 AND source_id=$2 AND version=$3`, r.Provider, r.SourceID, r.QueueVersion)
-	}
-	if err = postgres.LockCatalogEntityWrites(ctx, tx); err != nil {
+			batch.Queue(`DELETE FROM aiosources.aio_match_queue WHERE provider_id=$1 AND source_id=$2 AND version=$3`, r.Provider, r.SourceID, r.QueueVersion)
+		}
+		if err = postgres.LockCatalogEntityWrites(ctx, tx); err != nil {
+			return err
+		}
+		if err = tx.SendBatch(ctx, batch).Close(); err != nil {
+			return postgres.Wrap("save correspondence batch", err)
+		}
+		if err = enqueueReleaseCorrespondencesTx(ctx, tx, affectedWorks, affectedHashes); err != nil {
+			return err
+		}
+		if err = requestAIOSeasons(ctx, tx, seasons); err != nil {
+			return postgres.Wrap("queue required season information", err)
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return postgres.Wrap("publish correspondence batch", err)
+		}
+		out = results
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	if err = tx.SendBatch(ctx, batch).Close(); err != nil {
-		return nil, postgres.Wrap("save correspondence batch", err)
-	}
-	if err = enqueueReleaseCorrespondencesTx(ctx, tx, affectedWorks, affectedHashes); err != nil {
-		return nil, err
-	}
-	if err = requestAIOSeasons(ctx, tx, seasons); err != nil {
-		return nil, postgres.Wrap("queue required season information", err)
-	}
-	if err = tx.Commit(ctx); err != nil {
-		return nil, postgres.Wrap("publish correspondence batch", err)
-	}
-	return results, nil
+	return out, nil
 }
 
 // Leave room for API/recovery work and concurrent metadata syncs on the

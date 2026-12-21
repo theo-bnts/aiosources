@@ -2,36 +2,13 @@ package aiosources
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"golang.org/x/sync/errgroup"
 
 	"github.com/theo-bnts/aiosources/internal/matching"
 	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/outbound"
 )
-
-func retryIdentificationTransaction(ctx context.Context, transaction func() error) error {
-	for attempt := 0; ; attempt++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		err := transaction()
-		var failure interface{ SQLState() string }
-		if attempt >= 2 || !errors.As(err, &failure) {
-			return err
-		}
-		switch failure.SQLState() {
-		case "40001", "40P01":
-			if err := outbound.Wait(ctx, 100*time.Millisecond<<attempt); err != nil {
-				return err
-			}
-		default:
-			return err
-		}
-	}
-}
 
 func (s *identifier) drainMatching(ctx context.Context, history *operationHistory) error {
 	for {
@@ -59,11 +36,9 @@ func (s *identifier) drainMatching(ctx context.Context, history *operationHistor
 		for start := 0; start < len(rows); start += batchSize {
 			chunk, index := rows[start:min(start+batchSize, len(rows))], start/batchSize
 			group.Go(func() error {
-				return retryIdentificationTransaction(work, func() error {
-					results, err := s.DB.MatchAIOBatch(work, chunk, matching.Decide)
-					outcomes[index] = results
-					return err
-				})
+				results, err := s.DB.MatchAIOBatch(work, chunk, matching.Decide)
+				outcomes[index] = results
+				return err
 			})
 		}
 		err = group.Wait()

@@ -681,6 +681,7 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
    OR concat_ws(' ',t.fields->>'category_name',t.fields->>'subcategory_name') ~* '(software|logiciel|application|0day|macos|android|apk)'
    OR t.fields->>'title' ~* '\m(Win64|Win32|macOS|OSX|AppImage|DMG|APK|IPA|VST3?|AAX|Multilingual|Portable)\M'
   )
+ ORDER BY t.provider_id,t.source_id
  ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, wasComplete)
 	if err != nil {
 		return postgres.Wrap("queue software torrents for matching", err)

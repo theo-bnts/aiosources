@@ -173,101 +173,104 @@ func (s *Store) SaveAIOReview(ctx context.Context, occurrence string, input mode
 		(input.Episode != nil && (*input.Episode < 1 || *input.Episode > 99999 || input.Season == nil)) {
 		return model.ErrInvalid
 	}
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return postgres.Wrap("begin review correction", err)
-	}
-	defer postgres.Rollback(tx)
-	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`); err != nil {
-		return postgres.Wrap("lock reviewed information", err)
-	}
-	record, err := catalog.ScanRecord(tx.QueryRow(ctx, `SELECT `+catalog.RecordColumns+` FROM aiosources.torrents t WHERE occurrence_id=$1 FOR UPDATE`, occurrence))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return model.ErrNotFound
-	}
-	if err != nil {
-		return postgres.Wrap("lock review torrent", err)
-	}
-	if record.Fingerprint != input.Fingerprint {
-		return model.ErrConflict
-	}
-	review, err := readAIOReview(ctx, tx, record)
-	if err != nil {
-		return err
-	}
-	version := int64(0)
-	if review != nil {
-		version = review.Revision
-	}
-	if version != input.Revision {
-		return model.ErrConflict
-	}
-	var prevWorkID *int64
-	if err = tx.QueryRow(ctx, `SELECT work_id FROM aiosources.aio_matches WHERE provider_id=$1 AND source_id=$2`, record.Provider, record.SourceID).Scan(&prevWorkID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return postgres.Wrap("read previous identification match", err)
-	}
-	affectedWorks := []int64{}
-	if prevWorkID != nil && *prevWorkID > 0 {
-		affectedWorks = append(affectedWorks, *prevWorkID)
-	}
-	if input.Automatic {
-		if review == nil || !review.Active {
-			return model.ErrConflict
+	err := postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return postgres.Wrap("begin review correction", err)
 		}
-		if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_match_reviews SET active=FALSE,revision=revision+1,updated_at=now() WHERE provider_id=$1 AND source_id=$2`, record.Provider, record.SourceID); err != nil {
-			return postgres.Wrap("undo identification review", err)
+		defer postgres.Rollback(tx)
+		if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`); err != nil {
+			return postgres.Wrap("lock reviewed information", err)
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id) VALUES($1,$2) ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, record.Provider, record.SourceID); err != nil {
-			return postgres.Wrap("queue automatic identification", err)
-		}
-	} else {
-		w, err := metadata.ScanWork(tx.QueryRow(ctx, `SELECT `+metadata.WorkColumns+` FROM aiosources.aio_works w WHERE id=$1 AND NOT adult`, input.WorkID))
+		record, err := catalog.ScanRecord(tx.QueryRow(ctx, `SELECT `+catalog.RecordColumns+` FROM aiosources.torrents t WHERE occurrence_id=$1 FOR UPDATE`, occurrence))
 		if errors.Is(err, pgx.ErrNoRows) {
-			return model.ErrConflict
+			return model.ErrNotFound
 		}
 		if err != nil {
-			return postgres.Wrap("verify review candidate", err)
+			return postgres.Wrap("lock review torrent", err)
 		}
-		if w.Revision != input.WorkRevision {
+		if record.Fingerprint != input.Fingerprint {
 			return model.ErrConflict
 		}
-		if w.Type != "tv" && (input.Season != nil || input.Episode != nil) {
-			return model.ErrInvalid
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_match_reviews(provider_id,source_id,fingerprint,evidence_fingerprint,media_type,tmdb_id,override_episode,season,episode,openlibrary_id,igdb_id,musicbrainz_id,software_key)
- SELECT $1,$2,$3,md5(aiosources.aio_review_evidence(fields)::text),$4,$5,$6,$7,$8,$9,$10,$11,$12 FROM aiosources.torrents WHERE provider_id=$1 AND source_id=$2
- ON CONFLICT(provider_id,source_id) DO UPDATE SET active=TRUE,revision=aiosources.aio_match_reviews.revision+1,fingerprint=EXCLUDED.fingerprint,evidence_fingerprint=EXCLUDED.evidence_fingerprint,media_type=EXCLUDED.media_type,tmdb_id=EXCLUDED.tmdb_id,openlibrary_id=EXCLUDED.openlibrary_id,igdb_id=EXCLUDED.igdb_id,musicbrainz_id=EXCLUDED.musicbrainz_id,software_key=EXCLUDED.software_key,override_episode=EXCLUDED.override_episode,season=EXCLUDED.season,episode=EXCLUDED.episode,updated_at=now()`, record.Provider, record.SourceID, record.Fingerprint, w.Type, w.TMDB, input.OverrideEpisode, input.Season, input.Episode, w.OpenLibrary, w.IGDB, w.MusicBrainz, w.SoftwareKey); err != nil {
-			return postgres.Wrap("save identification review", err)
-		}
-		if err = postgres.LockCatalogEntityWrites(ctx, tx); err != nil {
+		review, err := readAIOReview(ctx, tx, record)
+		if err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason,book_kind,music_kind,software_kind,media_hint)
+		version := int64(0)
+		if review != nil {
+			version = review.Revision
+		}
+		if version != input.Revision {
+			return model.ErrConflict
+		}
+		var prevWorkID *int64
+		if err = tx.QueryRow(ctx, `SELECT work_id FROM aiosources.aio_matches WHERE provider_id=$1 AND source_id=$2`, record.Provider, record.SourceID).Scan(&prevWorkID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return postgres.Wrap("read previous identification match", err)
+		}
+		affectedWorks := []int64{}
+		if prevWorkID != nil && *prevWorkID > 0 {
+			affectedWorks = append(affectedWorks, *prevWorkID)
+		}
+		if input.Automatic {
+			if review == nil || !review.Active {
+				return model.ErrConflict
+			}
+			if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_match_reviews SET active=FALSE,revision=revision+1,updated_at=now() WHERE provider_id=$1 AND source_id=$2`, record.Provider, record.SourceID); err != nil {
+				return postgres.Wrap("undo identification review", err)
+			}
+			if _, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id) VALUES($1,$2) ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, record.Provider, record.SourceID); err != nil {
+				return postgres.Wrap("queue automatic identification", err)
+			}
+		} else {
+			w, err := metadata.ScanWork(tx.QueryRow(ctx, `SELECT `+metadata.WorkColumns+` FROM aiosources.aio_works w WHERE id=$1 AND NOT adult`, input.WorkID))
+			if errors.Is(err, pgx.ErrNoRows) {
+				return model.ErrConflict
+			}
+			if err != nil {
+				return postgres.Wrap("verify review candidate", err)
+			}
+			if w.Revision != input.WorkRevision {
+				return model.ErrConflict
+			}
+			if w.Type != "tv" && (input.Season != nil || input.Episode != nil) {
+				return model.ErrInvalid
+			}
+			if _, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_match_reviews(provider_id,source_id,fingerprint,evidence_fingerprint,media_type,tmdb_id,override_episode,season,episode,openlibrary_id,igdb_id,musicbrainz_id,software_key)
+ SELECT $1,$2,$3,md5(aiosources.aio_review_evidence(fields)::text),$4,$5,$6,$7,$8,$9,$10,$11,$12 FROM aiosources.torrents WHERE provider_id=$1 AND source_id=$2
+ ON CONFLICT(provider_id,source_id) DO UPDATE SET active=TRUE,revision=aiosources.aio_match_reviews.revision+1,fingerprint=EXCLUDED.fingerprint,evidence_fingerprint=EXCLUDED.evidence_fingerprint,media_type=EXCLUDED.media_type,tmdb_id=EXCLUDED.tmdb_id,openlibrary_id=EXCLUDED.openlibrary_id,igdb_id=EXCLUDED.igdb_id,musicbrainz_id=EXCLUDED.musicbrainz_id,software_key=EXCLUDED.software_key,override_episode=EXCLUDED.override_episode,season=EXCLUDED.season,episode=EXCLUDED.episode,updated_at=now()`, record.Provider, record.SourceID, record.Fingerprint, w.Type, w.TMDB, input.OverrideEpisode, input.Season, input.Episode, w.OpenLibrary, w.IGDB, w.MusicBrainz, w.SoftwareKey); err != nil {
+				return postgres.Wrap("save identification review", err)
+			}
+			if err = postgres.LockCatalogEntityWrites(ctx, tx); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason,book_kind,music_kind,software_kind,media_hint)
  VALUES($1,$2,$3,$4,$5,'matched','manually reviewed',$6,$7,$8,$9) ON CONFLICT(provider_id,source_id) DO UPDATE SET fingerprint=EXCLUDED.fingerprint,work_id=EXCLUDED.work_id,revision=EXCLUDED.revision,status='matched',reason='manually reviewed',book_kind=EXCLUDED.book_kind,music_kind=EXCLUDED.music_kind,software_kind=EXCLUDED.software_kind,media_hint=EXCLUDED.media_hint,updated_at=now()`, record.Provider, record.SourceID, record.Fingerprint, w.ID, w.Revision, matchedBookKind(record, &w), matchedMusicKind(record, &w), matchedSoftwareKind(record, &w), w.Type); err != nil {
-			return postgres.Wrap("publish reviewed identification", err)
-		}
-		if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_match_queue WHERE provider_id=$1 AND source_id=$2`, record.Provider, record.SourceID); err != nil {
-			return postgres.Wrap("finish reviewed identification", err)
-		}
-		if w.ID > 0 {
-			affectedWorks = append(affectedWorks, w.ID)
-		}
-		if input.Season != nil && w.Type == "tv" {
-			if err = requestAIOSeasons(ctx, tx, []model.AIOSeasonRequest{{TMDB: w.TMDB, Season: *input.Season}}); err != nil {
-				return postgres.Wrap("queue reviewed season", err)
+				return postgres.Wrap("publish reviewed identification", err)
+			}
+			if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_match_queue WHERE provider_id=$1 AND source_id=$2`, record.Provider, record.SourceID); err != nil {
+				return postgres.Wrap("finish reviewed identification", err)
+			}
+			if w.ID > 0 {
+				affectedWorks = append(affectedWorks, w.ID)
+			}
+			if input.Season != nil && w.Type == "tv" {
+				if err = requestAIOSeasons(ctx, tx, []model.AIOSeasonRequest{{TMDB: w.TMDB, Season: *input.Season}}); err != nil {
+					return postgres.Wrap("queue reviewed season", err)
+				}
 			}
 		}
-	}
-	if err = enqueueReleaseCorrespondencesTx(ctx, tx, affectedWorks, []string{record.Hash}); err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,service,data)
+		if err = enqueueReleaseCorrespondencesTx(ctx, tx, affectedWorks, []string{record.Hash}); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,service,data)
  VALUES('review-'||$1||'-'||($2::bigint)::text,'info','metadata.identification_reviewed',$3,$4,'',jsonb_build_object('automatic',$5::boolean))`, occurrence, version+1, map[bool]string{true: "Identification returned to automatic matching.", false: "Identification reviewed and corrected."}[input.Automatic], record.Provider, input.Automatic)
+		if err != nil {
+			return postgres.Wrap("record identification correction", err)
+		}
+		return postgres.Wrap("commit identification correction", tx.Commit(ctx))
+	})
 	if err != nil {
-		return postgres.Wrap("record identification correction", err)
-	}
-	if err = tx.Commit(ctx); err != nil {
-		return postgres.Wrap("commit identification correction", err)
+		return err
 	}
 	s.invalidateDecisionCounts()
 	return nil

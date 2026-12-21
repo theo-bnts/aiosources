@@ -49,24 +49,25 @@ type Manager struct {
 	network        *outbound.Router
 	initialWorkers int
 
-	lifecycle   sync.Mutex
-	mu          sync.Mutex
-	dbWork      sync.RWMutex
-	started     bool
-	closed      bool
-	connected   bool
-	paused      bool
-	ctx         context.Context
-	cancel      context.CancelCauseFunc
-	failure     error
-	workers     sync.WaitGroup
-	done        chan struct{}
-	work        chan struct{}
-	control     chan struct{}
-	schedule    chan struct{}
-	recovery    chan struct{}
-	active      map[string]*activeAttempt
-	subscribers map[chan Notice]struct{}
+	lifecycle       sync.Mutex
+	mu              sync.Mutex
+	dbWork          sync.RWMutex
+	started         bool
+	closed          bool
+	connected       bool
+	paused          bool
+	ctx             context.Context
+	cancel          context.CancelCauseFunc
+	failure         error
+	workers         sync.WaitGroup
+	done            chan struct{}
+	work            chan struct{}
+	control         chan struct{}
+	schedule        chan struct{}
+	recovery        chan struct{}
+	recoveryDelayed chan struct{}
+	active          map[string]*activeAttempt
+	subscribers     map[chan Notice]struct{}
 }
 
 func New(db *store.Store, registry *providers.Registry, resolver model.SecretResolver, initialWorkers int) *Manager {
@@ -81,8 +82,8 @@ func New(db *store.Store, registry *providers.Registry, resolver model.SecretRes
 		network: network,
 		db:      db, registry: registry, resolver: resolver, initialWorkers: initialWorkers,
 		done: make(chan struct{}), work: make(chan struct{}), control: make(chan struct{}), schedule: make(chan struct{}, 1),
-		recovery: make(chan struct{}, 1),
-		active:   make(map[string]*activeAttempt), subscribers: make(map[chan Notice]struct{}),
+		recovery: make(chan struct{}, 1), recoveryDelayed: make(chan struct{}, 1),
+		active: make(map[string]*activeAttempt), subscribers: make(map[chan Notice]struct{}),
 	}
 }
 
@@ -628,6 +629,20 @@ func (m *Manager) signalSchedule() {
 	}
 }
 
+func (m *Manager) signalRecovery() {
+	select {
+	case m.recovery <- struct{}{}:
+	default:
+	}
+}
+
+func (m *Manager) signalDelayedRecovery() {
+	select {
+	case m.recoveryDelayed <- struct{}{}:
+	default:
+	}
+}
+
 func (m *Manager) fail(err error) {
 	m.mu.Lock()
 	if m.failure == nil {
@@ -644,23 +659,84 @@ func (m *Manager) observeChanges(changes <-chan struct{}, unsubscribe func()) {
 	defer m.workers.Done()
 	defer func() { stopSubscription(changes, unsubscribe) }()
 	backoff := 250 * time.Millisecond
+	recoveryBackoff := 250 * time.Millisecond
+	lastRecoveryErr := ""
+	var recoveryTimer *time.Timer
+	var recoveryRetry <-chan time.Time
+	stopRecoveryTimer := func() {
+		if recoveryTimer == nil {
+			return
+		}
+		if !recoveryTimer.Stop() {
+			select {
+			case <-recoveryTimer.C:
+			default:
+			}
+		}
+		recoveryTimer = nil
+		recoveryRetry = nil
+	}
+	scheduleRecoveryTimer := func(delay time.Duration) {
+		stopRecoveryTimer()
+		recoveryTimer = time.NewTimer(delay)
+		recoveryRetry = recoveryTimer.C
+	}
+	defer stopRecoveryTimer()
+	runRecovery := func() bool {
+		if release, ok := m.beginDBWork(); ok {
+			err := m.recoverInterrupted(m.ctx)
+			release()
+			if err != nil {
+				if m.ctx.Err() != nil {
+					return false
+				}
+				detail := store.ErrorDetail(err)
+				if detail != lastRecoveryErr {
+					slog.Warn("Could not recover interrupted collections; retrying", "error", detail)
+					lastRecoveryErr = detail
+				}
+				scheduleRecoveryTimer(recoveryBackoff)
+				if recoveryBackoff < 15*time.Second {
+					recoveryBackoff = min(recoveryBackoff*2, 15*time.Second)
+				}
+				return false
+			}
+			recoveryBackoff = 250 * time.Millisecond
+			lastRecoveryErr = ""
+		}
+		return true
+	}
 	for {
 		select {
 		case <-m.ctx.Done():
 			return
 		case <-m.recovery:
-			if release, ok := m.beginDBWork(); ok {
-				err := m.recoverInterrupted(m.ctx)
-				release()
-				if err != nil {
-					if m.ctx.Err() == nil {
-						m.fail(errPersistence)
-					}
+			stopRecoveryTimer()
+			if !runRecovery() {
+				if m.ctx.Err() != nil {
 					return
 				}
+				continue
+			}
+		case <-m.recoveryDelayed:
+			if recoveryRetry == nil {
+				scheduleRecoveryTimer(2 * time.Second)
+			}
+			continue
+		case <-recoveryRetry:
+			recoveryTimer = nil
+			recoveryRetry = nil
+			if !runRecovery() {
+				if m.ctx.Err() != nil {
+					return
+				}
+				continue
 			}
 		case _, ok := <-changes:
 			if !ok {
+				stopRecoveryTimer()
+				recoveryBackoff = 250 * time.Millisecond
+				lastRecoveryErr = ""
 				m.mu.Lock()
 				m.connected = false
 				for _, attempt := range m.active {

@@ -198,7 +198,7 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
   OR COALESCE(t.fields->'categories',t.fields->'category','null')::text ~ '\m(3000|3010|3040|3050|3060)\M'
   OR concat_ws(' ',t.fields->>'category_name',t.fields->>'subcategory_name') ~* '(musi[cq]|flac|lossless|albums?|mp3)'
   OR t.fields->>'title' ~* '\m(FLAC|ALAC|LOSSLESS|MP3|320\s?kbps|24bit|16bit|SACD|DSD|WEB-FLAC)\M'
-	 ) ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, wasComplete)
+	 ) ORDER BY t.provider_id,t.source_id ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, wasComplete)
 	if err != nil {
 		return postgres.Wrap("queue music torrents for matching", err)
 	}

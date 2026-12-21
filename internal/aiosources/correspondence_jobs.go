@@ -25,12 +25,7 @@ func (s *identifier) drainCorrespondences(ctx context.Context, history *operatio
 				return err
 			}
 			chunk := scopes[start:min(start+correspondenceChunkSize, len(scopes))]
-			var groups, enriched int
-			err := retryIdentificationTransaction(ctx, func() error {
-				var err error
-				groups, _, enriched, err = s.DB.ProcessCorrespondenceBatch(ctx, chunk, release.BuildCorrespondences)
-				return err
-			})
+			groups, _, enriched, err := s.DB.ProcessCorrespondenceBatch(ctx, chunk, release.BuildCorrespondences)
 			if err != nil {
 				return err
 			}

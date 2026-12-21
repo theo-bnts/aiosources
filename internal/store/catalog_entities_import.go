@@ -139,6 +139,7 @@ AND (e.data->>'checked_at')::timestamptz>now()-make_interval(mins=>$4)
 AND (e.data->>'checked_at')::timestamptz<=now()
 AND e.data->>'service'=ANY($5::text[])
 AND `+matchTorrent+`
+ORDER BY e.data->>'service',e.data->>'hash'
 ON CONFLICT(service,hash) DO UPDATE SET cached=TRUE,checked_at=EXCLUDED.checked_at,files=EXCLUDED.files,catalog_import_source=EXCLUDED.catalog_import_source
 WHERE previous.checked_at<EXCLUDED.checked_at AND (previous.catalog_import_source<>'' OR previous.checked_at<now()-make_interval(mins=>CASE WHEN previous.cached THEN $4 ELSE LEAST($4,15) END))`, run.ID, run.ProviderID, state.CacheGeneration, config.CacheMinutes, services)
 		if err != nil {
