@@ -1,6 +1,6 @@
 # Network & proxies
 
-[Back to README](../README.md) · [Deployment & maintenance](DEPLOYMENT.md) · [Security policy](../SECURITY.md)
+[Back to README](../README.md) · [Deployment & maintenance](DEPLOYMENT.md) · [Security policy](../.github/SECURITY.md)
 
 **Administration → Network** separates **Incoming** proxy trust (identifying visitor IPs behind reverse proxies) from **Outgoing** routing (directing upstream source, metadata, debrid, download, or playback traffic through configured proxies).
 

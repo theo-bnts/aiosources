@@ -1,6 +1,6 @@
 # Deployment & maintenance
 
-[Back to README](../README.md) · [Network & proxies](NETWORK.md) · [Security policy](../SECURITY.md)
+[Back to README](../README.md) · [Network & proxies](NETWORK.md) · [Security policy](../.github/SECURITY.md)
 
 For an instance running all metadata catalogs, automatic identification, sources, and search indexes, **4 vCPU, 4 GB RAM, and 50 GB of storage** is the minimum baseline.
 

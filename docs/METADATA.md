@@ -1,6 +1,6 @@
 # Metadata catalogs
 
-[Back to README](../README.md) · [Sources](SOURCES.md) · [App connectors](CONNECTORS.md) · [Usage terms](../LEGAL.md)
+[Back to README](../README.md) · [Sources](SOURCES.md) · [App connectors](CONNECTORS.md) · [Usage terms](LEGAL.md)
 
 AIOSources maintains local PostgreSQL mirrors of metadata catalogs under **Metadata → Catalogs**. Search, trending, and identification run strictly against these local mirrors—your search queries and torrent titles are never leaked to external metadata APIs, and lookups remain instant even offline. Posters, icons, and covers load directly in the browser from each provider's official image service and are never stored on disk.
 

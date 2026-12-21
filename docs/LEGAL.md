@@ -1,6 +1,6 @@
 # Usage and service terms
 
-AIOSources is provided under the [MIT license](LICENSE). It includes no configured content sources, media files, source credentials, or private announce URLs, and stores index records and metadata references only—never media files or artwork.
+AIOSources is provided under the [MIT license](../LICENSE). It includes no configured content sources, media files, source credentials, or private announce URLs, and stores index records and metadata references only—never media files or artwork.
 
 Use AIOSources strictly with content, sources, and accounts you are authorized to access (such as open-source software distributions, OS ISOs, public-domain or Creative Commons works, and authorized private archives or indexers). A successful search, identifier match, or cached result does not establish permission to use or redistribute that material. Instance administrators are solely responsible for the sources, credentials, and data they configure or share.
 
@@ -8,11 +8,11 @@ Use AIOSources strictly with content, sources, and accounts you are authorized t
 
 Follow the current terms, quotas, and account-sharing rules of each service you configure. AIOSources does not provide or resell service accounts. Imports, metadata updates, cache checks, and playback contact only the configured services and may create temporary or requested items in your debrid account.
 
-Keep credentials in Secrets and protect installation and sharing links. Public-instance visitors should use a host they trust; see [Users and public access](docs/USERS.md).
+Keep credentials in Secrets and protect installation and sharing links. Public-instance visitors should use a host they trust; see [Users and public access](USERS.md).
 
 ## Credits and licensing
 
-Original copyrights and the bundled [third-party license notices](web/public/THIRD-PARTY-NOTICES.txt) are preserved.
+Original copyrights and the bundled [third-party license notices](../web/public/THIRD-PARTY-NOTICES.txt) are preserved.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB. The official TMDB logo and notice appear in **About AIOSources**. TMDB branding and API data remain subject to TMDB's [attribution and usage terms](https://developer.themoviedb.org/docs/faq), including any applicable commercial license requirements. The logo is not relicensed under MIT.
 

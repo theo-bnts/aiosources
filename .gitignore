@@ -29,9 +29,3 @@ dist/
 /web/e2e/.runtime/
 /web/e2e/.auth/
 /web/e2e/downloads/
-
-# Workflow adaptations delivered locally, never committed
-/livraison-workflows/
-
-# Local interface review reports, never published
-/livraison-audits/

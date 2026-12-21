@@ -1,6 +1,6 @@
 # Users & public access
 
-[Back to README](../README.md) · [Debrid & downloads](DEBRID.md) · [Network & proxies](NETWORK.md) · [Security policy](../SECURITY.md)
+[Back to README](../README.md) · [Debrid & downloads](DEBRID.md) · [Network & proxies](NETWORK.md) · [Security policy](../.github/SECURITY.md)
 
 AIOSources separates **Administrators**, **Trusted users** (**Administration → Users → Trusted**), and **Public visitors** (**Administration → Users → Public**). Neither trusted accounts nor public visitors can access administration, logs, storage, or Secrets.
 

@@ -12,7 +12,7 @@ Report vulnerabilities through the [private security process](SECURITY.md), not 
 
 ## Project layout
 
-The [architecture guide](docs/ARCHITECTURE.md) describes the service lifecycle, storage repositories and frontend dependency rules.
+The [architecture guide](../docs/ARCHITECTURE.md) describes the service lifecycle, storage repositories and frontend dependency rules.
 
 - **Backend** — `cmd/` contains the Go commands. Packages in `internal/` handle application logic, integrations, the HTTP API and storage.
 - **Frontend** — Under `web/src/`, `app/` handles navigation and layout, `features/` groups code by feature, and `components/` and `lib/` contain shared code.
@@ -22,12 +22,12 @@ The [architecture guide](docs/ARCHITECTURE.md) describes the service lifecycle, 
 
 Run `make check` from the repository root. To include integration tests, set `TEST_DATABASE_URL` to the `postgres` database on a disposable local instance using a role that can create databases.
 
-For browser tests, install Playwright Chromium and run `make build` followed by `make e2e` with the same database settings. [Performance checks](tools/performance/README.md) are optional.
+For browser tests, install Playwright Chromium and run `make build` followed by `make e2e` with the same database settings. [Performance checks](../tools/performance/README.md) are optional.
 
 ## Before committing
 
 - **Database schema** — Add a numbered SQL file to `internal/store/migrations/`. Leave existing migrations unchanged.
-- **Shared definitions** — If you change Go values used in the [generated TypeScript](web/src/lib/contracts.generated.ts), run `go generate ./cmd/gencontracts` and commit the updated file.
+- **Shared definitions** — If you change Go values used in the [generated TypeScript](../web/src/lib/contracts.generated.ts), run `go generate ./cmd/gencontracts` and commit the updated file.
 - **Dependencies** — After changing production dependencies or the Go builder, run `make generate` and review the updated contracts and notices. This includes `make build` followed by `go run ./cmd/gennotices`.
 
 ## Publishing a stable release

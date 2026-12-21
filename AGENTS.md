@@ -1,6 +1,6 @@
 # AIOSources Agent Guidelines
 
-AIOSources is a self-hosted, offline-first local indexer built with a Go 1.27 + PostgreSQL 19 backend (`cmd/`, `internal/`) and an embedded React 19 / TypeScript / Tailwind CSS v4 frontend (`web/`). See `CONTRIBUTING.md` for architecture notes and the release workflow.
+AIOSources is a self-hosted, offline-first local indexer built with a Go 1.27 + PostgreSQL 19 backend (`cmd/`, `internal/`) and an embedded React 19 / TypeScript / Tailwind CSS v4 frontend (`web/`). See `.github/CONTRIBUTING.md` for architecture notes and the release workflow.
 
 ## Core Principles
 
