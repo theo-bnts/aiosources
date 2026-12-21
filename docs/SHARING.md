@@ -6,14 +6,19 @@ AIOSources instances can exchange read-only catalog data directly without exposi
 
 ## Requirements & access modes
 
-Catalog sharing requires an external HTTPS origin configured in `PUBLIC_URL`. Hosts can offer two modes:
+Set `PUBLIC_URL` to an external HTTPS origin. Three groups can create links.
 
-- **Named shares:** Private shares created by the administrator with a dedicated URL, generated password, source filter, optional request limits, and optional expiration.
-- **Public catalog sharing:** When enabled under **Administration → Users → Public**, visitors can generate their own read-only share links within the data boundaries permitted by the administrator.
+- **Administrators** can create named shares with a dedicated URL, generated password, source filter, optional request limits and optional expiration.
+- **Trusted users** can create links when the administrator allows shared catalogs for their account.
+- **Public visitors** can create links when the administrator enables public access and shared catalogs.
+
+Under **Administration → Users**, administrators can limit sources, fields, data types and debrid services separately for trusted users and public visitors.
 
 ## Shared vs. excluded data
 
-Catalog sharing exposes three independent modules—**Torrents**, **Metadata**, and **Debrid cache observations**—and at least one must be enabled by both the sender and the receiver. Optional data groups start **disabled** (Torrents starts enabled for compatibility with existing shares and older instances):
+New shares and remote catalogs in the web interface start with all available data selected, including torrent details. Trusted users and public visitors can narrow the choices allowed by the administrator. New named shares and remote connections start disabled. Existing configurations keep their selections.
+
+The receiver gets only the data selected on both sides. If a sync reports no matching data, check **Shared data** on both instances. Select at least one common type. For a cache-only sync, both sides must also allow at least one common debrid service.
 
 | Shared when enabled | Never shared |
 | --- | --- |
@@ -22,9 +27,9 @@ Catalog sharing exposes three independent modules—**Torrents**, **Metadata**, 
 | Audio/subtitle languages and video/audio quality tags (with Torrents) | Personal debrid playback or download links |
 | Relative file trees, sizes, and positions (with Torrents) | Source definitions (HTML/JSON/Torznab configs) |
 | Film/series TMDB metadata (independent of Torrents) | Administrator settings, user lists, and history |
-| Recent reusable debrid cache observations, optionally filtered by service (independent of Torrents) | Personal debrid account libraries |
+| Recent debrid cache observations, including hashes, file paths and sizes, even when Torrents is off | Personal debrid account libraries |
 
-**Cache-only and metadata-only sharing:** When **Torrent records** is disabled, no torrent entries or details are exported, and the host does not need to maintain the torrent change journal for that share. When a receiving instance disables **Torrent records**, imported cache observations are kept only for hashes already present in the receiver's local sources.
+When **Torrent records** is disabled on the share, the host skips torrent entries and details and does not need the torrent change journal for that share. If the receiver gets cache observations without torrent records, it keeps only observations for hashes already present locally. With torrent records, include **Info hash** so the receiver can match cache observations to the imported records.
 
 ## Sync & local identification
 
@@ -36,4 +41,4 @@ Receiving instances always run metadata identification **locally** against their
 
 ## Revocation & responsibility
 
-Disabling a share, revoking public or trusted catalog access, rotating a share password, or narrowing a policy immediately blocks future syncs, though it cannot remove copies a recipient already downloaded. Only share catalog data you are authorized to redistribute.
+Disabling a share, revoking public or trusted catalog access, or rotating a password blocks future syncs with that access. Narrowing a policy can restrict or block existing links. These changes cannot remove copies a recipient already downloaded. Only share catalog data you are authorized to redistribute.

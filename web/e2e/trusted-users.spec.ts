@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures'
+import { test, expect, readVisitorCatalog, saveSettings } from './fixtures'
 import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 
 test('trusted users have the visitor workspace with instance services and no administration', async ({
@@ -110,6 +110,21 @@ test('trusted users have the visitor workspace with instance services and no adm
     expect((await context.request.get('/api/secrets')).status()).toBe(401)
     // Restore the role after intentionally probing an admin-only endpoint.
     await visitor.reload()
+    await navigation.getByRole('link', { name: 'Shared catalogs', exact: true }).click()
+    await expect(visitor.locator('dl[aria-label="Connection summary"]')).toContainText(
+      'Torrents + details · Metadata · Debrid cache',
+    )
+    await openDisclosure(page, 'Trusted shared catalog data')
+    const policy = page.getByRole('form', { name: 'Trusted shared catalog data', exact: true })
+    await policy.getByLabel('Torrent records', { exact: true }).uncheck()
+    await policy.getByLabel('Debrid cache observations', { exact: true }).uncheck()
+    await saveSettings(policy, '/api/trusted-catalog')
+    const summary = visitor.locator('dl[aria-label="Connection summary"]')
+    await expect(summary.getByText('Metadata', { exact: true })).toBeVisible()
+    await expect(summary).not.toContainText('Published fields')
+    const payload = await readVisitorCatalog(visitor)
+    expect(payload.entities).toEqual({ torrents: false, metadata: true })
+    expect(payload.items).toEqual([])
     await navigation.getByRole('link', { name: 'Search', exact: true }).click()
     await expect(visitor.getByLabel('Title, author or identifier', { exact: true })).toBeVisible()
     await expect(visitor.getByLabel('AllDebrid API key', { exact: true })).toHaveCount(0)

@@ -5,8 +5,9 @@ import {
   ShareNetworkIcon,
   TrashIcon,
 } from '@phosphor-icons/react'
-import { catalogEntitiesSummary } from '@/features/connections/components/catalog-data-controls'
+import { CatalogDataSummary } from '@/features/connections/components/connection-summary'
 import {
+  catalogEntitiesSummary,
   catalogIncludesTorrents,
   hasAnyCatalogEntity,
 } from '@/features/connections/lib/catalog-types'
@@ -42,6 +43,15 @@ import {
 } from '@/features/connections/lib/share-state'
 import { ShareForm } from './share-form'
 import { PasswordDialog } from './password-dialog'
+
+function catalogAccessDescription(share: CatalogShare) {
+  const sources = share.scope === 'all' ? 'all current and future sources' : 'the selected sources'
+  const data = catalogEntitiesSummary(share.catalog_entities)
+  const access = `This password will grant read-only access to ${data} from ${sources}.`
+  return catalogIncludesTorrents(share.catalog_entities)
+    ? `${access} Published fields include ${catalogFieldsSummary(share.fields)}.`
+    : access
+}
 
 export default function SharingPage({
   format = 'catalog',
@@ -157,7 +167,7 @@ export default function SharingPage({
                             ? 'This installation grants Stremio access to the selected sources and playback services. Its saved filters apply immediately to every new request.'
                             : torznab
                               ? `This API key grants read-only access to published titles, verified identifiers and tracker-free magnets from ${share.scope === 'all' ? 'all current and future sources' : 'the selected sources'}.`
-                              : `This password will grant read-only access to ${share.scope === 'all' ? 'all current and future sources' : 'the selected sources'}, limited to: ${catalogIncludesTorrents(share.catalog_entities) ? catalogFieldsSummary(share.fields) : catalogEntitiesSummary(share.catalog_entities)}.`
+                              : catalogAccessDescription(share)
                       }
                       label={share.enabled ? 'Disable access' : 'Enable access'}
                       variant={share.enabled ? 'warning' : 'default'}
@@ -204,31 +214,14 @@ export default function SharingPage({
                             .join(', ')}
                     </dd>
                   </div>
-                  <div>
-                    <dt className="text-muted-foreground">
-                      {connection
-                        ? 'Filters'
-                        : catalogIncludesTorrents(share.catalog_entities)
-                          ? 'Published fields'
-                          : 'Shared data'}
-                    </dt>
-                    <dd className="mt-1 break-words">
-                      {connection ? (
-                        <span>{summary?.filters || 'All results'}</span>
-                      ) : catalogIncludesTorrents(share.catalog_entities) ? (
-                        <>
-                          <span>{catalogFieldsSummary(share.fields)}</span>
-                          {Object.values(share.catalog_entities ?? {}).some(Boolean) && (
-                            <span className="mt-1 block text-muted-foreground">
-                              {catalogEntitiesSummary(share.catalog_entities)}
-                            </span>
-                          )}
-                        </>
-                      ) : (
-                        <span>{catalogEntitiesSummary(share.catalog_entities)}</span>
-                      )}
-                    </dd>
-                  </div>
+                  {connection ? (
+                    <div>
+                      <dt className="text-muted-foreground">Filters</dt>
+                      <dd className="mt-1 break-words">{summary?.filters || 'All results'}</dd>
+                    </div>
+                  ) : (
+                    <CatalogDataSummary entities={share.catalog_entities} fields={share.fields} />
+                  )}
                   {summary?.sorting && (
                     <div>
                       <dt className="text-muted-foreground">Sorting</dt>
@@ -407,7 +400,7 @@ export default function SharingPage({
                   ? 'Create an access key, choose its sources and filters, then enable it and install the manifest in Stremio, Nuvio, or AIOStreams.'
                   : torznab
                     ? 'Create an access key, choose the allowed sources and media, then enable it for your client.'
-                    : 'Create a disabled share, choose its source permissions and safe fields, then enable it when you are ready.'
+                    : 'Choose which sources and data to share, then enable access when you are ready.'
             }
           />
         )

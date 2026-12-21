@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { test, expect, saveSettings } from './fixtures'
+import { test, expect, readVisitorCatalog, saveSettings } from './fixtures'
 import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 
 test('public shared catalogs follow administrator permissions without saving visitor access', async ({
@@ -62,10 +62,9 @@ test('public shared catalogs follow administrator permissions without saving vis
     await openDisclosure(visitor, 'Shared data')
     await expect(
       visitor.getByRole('switch', { name: 'Audio and subtitle languages', exact: true }),
-    ).not.toBeChecked()
+    ).toBeChecked()
     await expect(visitor.getByRole('heading', { name: 'Metadata', exact: true })).toHaveCount(0)
     await expect(visitor.getByRole('heading', { name: 'Debrid', exact: true })).toHaveCount(0)
-    await visitor.getByRole('switch', { name: 'Audio and subtitle languages', exact: true }).check()
     await expect(visitor.locator('dl[aria-label="Connection summary"]')).toContainText(
       'Torrents + details',
     )
@@ -177,7 +176,9 @@ test('public sharing data choices clear stale output and follow live ceilings', 
     await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
     await expect(visitor.getByLabel('Catalog URL', { exact: true })).toBeVisible()
     await openDisclosure(visitor, 'Shared data')
-    await visitor.getByRole('switch', { name: 'Audio and subtitle languages', exact: true }).check()
+    await visitor
+      .getByRole('switch', { name: 'Audio and subtitle languages', exact: true })
+      .uncheck()
     await expect(visitor.getByLabel('Catalog URL', { exact: true })).toHaveCount(0)
     await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
     await expect(visitor.getByLabel('Catalog URL', { exact: true })).toBeVisible()
@@ -235,7 +236,7 @@ test('public catalog policy can be cache-only independently of trusted shared ca
   try {
     await visitor.goto('/public/sharing')
     await expect(visitor.locator('dl[aria-label="Connection summary"]')).toContainText(
-      'Debrid cache',
+      'Debrid cache (TorBox)',
     )
     await openDisclosure(visitor, 'Shared data')
     await expect(visitor.getByRole('heading', { name: 'Torrents', exact: true })).toHaveCount(0)
@@ -243,21 +244,68 @@ test('public catalog policy can be cache-only independently of trusted shared ca
     await expect(
       visitor.getByRole('switch', { name: 'Debrid cache observations', exact: true }),
     ).toBeChecked()
-    await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
-    const endpoint = await visitor.getByLabel('Catalog URL', { exact: true }).inputValue()
-    const password = await visitor.getByLabel('Sharing password', { exact: true }).inputValue()
-    const res = await context.request.get(endpoint, {
-      headers: {
-        Authorization: `Bearer ${password}`,
-        'X-AIOSources-Catalog-Entities': 'no_torrents,availability',
-        'X-AIOSources-Catalog-Availability-Services': 'torbox',
-      },
-    })
-    expect(res.status()).toBe(200)
-    const payload = await res.json()
+    const payload = await readVisitorCatalog(visitor)
     expect(payload.version).toBe(4)
+    expect(payload.entities).toEqual({
+      torrents: false,
+      availability: true,
+      availability_services: ['torbox'],
+    })
     expect(payload.items).toEqual([])
   } finally {
     await context.close()
   }
+})
+
+for (const audience of ['Public', 'Trusted']) {
+  test(
+    audience + ' basic torrents policy stays editable after reloading Users',
+    async ({ page }) => {
+      const title = audience + ' shared catalog data'
+      await page.goto('/administration/users')
+      await openDisclosure(page, title)
+      const form = page.getByRole('form', { name: title, exact: true })
+      for (const name of [
+        'Identifiers and episodes',
+        'Audio and subtitle languages',
+        'Audio and video information',
+        'File information',
+        'Film and series information',
+        'Debrid cache observations',
+      ])
+        await form.getByRole('switch', { name, exact: true }).uncheck()
+      await saveSettings(form, '/api/' + audience.toLowerCase() + '-catalog')
+      await page.reload()
+      await openDisclosure(page, title)
+      await expect(form.getByRole('switch', { name: 'Torrent records', exact: true })).toBeChecked()
+      await expect(form.getByRole('switch', { checked: true })).toHaveCount(1)
+      await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    },
+  )
+}
+
+test('switching data types off and on preserves narrower choices in the same draft', async ({
+  page,
+}) => {
+  await page.goto('/administration/users')
+  const title = 'Trusted shared catalog data'
+  await openDisclosure(page, title)
+  const form = page.getByRole('form', { name: title, exact: true })
+  const fields = form.getByRole('button', { name: 'Published fields', exact: true })
+  await fields.click()
+  await page.getByRole('menuitemcheckbox', { name: 'Size', exact: true }).uncheck()
+  await page.keyboard.press('Escape')
+  const services = form.getByRole('button', { name: 'Debrid services', exact: true })
+  await services.click()
+  await page.getByRole('menuitemcheckbox', { name: 'TorBox', exact: true }).check()
+  await page.keyboard.press('Escape')
+  const before = await fields.innerText()
+  for (const name of ['Torrent records', 'Debrid cache observations']) {
+    const option = form.getByRole('switch', { name, exact: true })
+    await option.uncheck()
+    await option.check()
+  }
+  await expect(fields).toHaveText(before)
+  await expect(services).toHaveText('TorBox')
+  await expect(form.getByRole('switch', { name: 'File information', exact: true })).toBeChecked()
 })

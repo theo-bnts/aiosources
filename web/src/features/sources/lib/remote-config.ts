@@ -3,19 +3,26 @@ import { isWholeNumberString } from '@/lib/format'
 import { parseProviderJSON } from './provider-json'
 import { isJSONAdapter } from './source-adapters'
 import {
+  catalogEntitiesKey,
+  mergeCatalogEntities,
+  newCatalogEntities,
   normalizeCatalogEntities,
   type CatalogEntities,
 } from '@/features/connections/lib/catalog-types'
 
-export interface RemoteDraft extends Omit<Required<CatalogEntities>, 'availability_services'> {
-  availability_services: string[]
+export interface RemoteDraft {
   id: string
   name: string
   url: string
   enabled: boolean
   secretRef: string
+  entities: CatalogEntities
   autoSync: boolean
   intervalMinutes: string
+}
+
+export function remoteDraftKey(draft: RemoteDraft) {
+  return JSON.stringify({ ...draft, entities: catalogEntitiesKey(draft.entities) })
 }
 
 export function remoteDraft(document?: ProviderDocument): RemoteDraft {
@@ -26,14 +33,7 @@ export function remoteDraft(document?: ProviderDocument): RemoteDraft {
     url: provider?.url ?? '',
     enabled: provider?.enabled ?? false,
     secretRef: provider?.auth.secret_ref ?? '',
-    torrents: provider?.catalog_entities?.torrents !== false,
-    metadata: provider?.catalog_entities?.metadata ?? false,
-    availability: provider?.catalog_entities?.availability ?? false,
-    availability_services: provider?.catalog_entities?.availability_services ?? [],
-    identifiers: provider?.catalog_entities?.identifiers ?? false,
-    languages: provider?.catalog_entities?.languages ?? false,
-    technical: provider?.catalog_entities?.technical ?? false,
-    files: provider?.catalog_entities?.files ?? false,
+    entities: provider ? (provider.catalog_entities ?? {}) : newCatalogEntities,
     autoSync: provider?.catalog_sync?.enabled ?? !document,
     intervalMinutes: String(provider?.catalog_sync?.interval_minutes ?? 60),
   }
@@ -117,7 +117,7 @@ export function remoteJSON(
   update(['name'], draft.name.trim(), initial.name)
   update(['url'], draft.url.trim(), initial.url)
   update(['enabled'], draft.enabled, initial.enabled)
-  const entities = normalizeCatalogEntities(draft)
+  const entities = normalizeCatalogEntities(draft.entities)
   if (Object.keys(entities).length > 0) json.set('catalog_entities', entities)
   else json.delete('catalog_entities')
   json.delete('schedule')
@@ -144,20 +144,7 @@ export function mergeRemoteDraft(
     url: current.url === previous.url ? latest.url : current.url,
     enabled: current.enabled === previous.enabled ? latest.enabled : current.enabled,
     secretRef: current.secretRef === previous.secretRef ? latest.secretRef : current.secretRef,
-    torrents: current.torrents === previous.torrents ? latest.torrents : current.torrents,
-    metadata: current.metadata === previous.metadata ? latest.metadata : current.metadata,
-    availability:
-      current.availability === previous.availability ? latest.availability : current.availability,
-    availability_services:
-      JSON.stringify(current.availability_services) ===
-      JSON.stringify(previous.availability_services)
-        ? latest.availability_services
-        : current.availability_services,
-    identifiers:
-      current.identifiers === previous.identifiers ? latest.identifiers : current.identifiers,
-    languages: current.languages === previous.languages ? latest.languages : current.languages,
-    technical: current.technical === previous.technical ? latest.technical : current.technical,
-    files: current.files === previous.files ? latest.files : current.files,
+    entities: mergeCatalogEntities(current.entities, previous.entities, latest.entities),
     autoSync: current.autoSync === previous.autoSync ? latest.autoSync : current.autoSync,
     intervalMinutes:
       current.intervalMinutes === previous.intervalMinutes

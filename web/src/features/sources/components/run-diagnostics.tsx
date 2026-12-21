@@ -1,11 +1,15 @@
 import { number } from '@/lib/format'
 import { runDiagnosticReasons } from '@/features/sources/lib/run-diagnostic-reasons'
 
-export const paginationRemediation =
-  'Check the source pagination fields, ordering and total policy. If the upstream response is corrected, Resume retries the rejected page. If source JSON must change, start a new run: Resume keeps the original configuration.'
-
-export const htmlRemediation =
-  'Check the HTML selectors, authentication, page size and Preview before starting a new run.'
+function remediation(reason: string) {
+  if (reason === 'catalog_selection_mismatch')
+    return 'Choose at least one data type the owner shares under Shared data. For cache-only syncs, both instances must also select a common debrid service. Start a new sync after changing the settings.'
+  if (reason === 'catalog_torrents_required')
+    return 'Ask the owner to update their instance to support syncing without torrent records.'
+  if (reason.startsWith('html_'))
+    return 'Check the HTML selectors, authentication, page size and Preview before starting a new run.'
+  return 'Check the source pagination fields, ordering and total policy. If the upstream response is corrected, Resume retries the rejected page. If source JSON must change, start a new run. Resume keeps the original configuration.'
+}
 
 export function RunFailureDiagnostic({ data }: { data: Record<string, unknown> | undefined }) {
   const reason = data?.failure_reason
@@ -31,12 +35,11 @@ export function RunFailureDiagnostic({ data }: { data: Record<string, unknown> |
   if (typeof data?.field_name === 'string' && data.field_name.trim()) {
     context.push(`Field: ${data.field_name}`)
   }
-  const remediation = reason.startsWith('html_') ? htmlRemediation : paginationRemediation
   return (
     <div className="mt-2 space-y-2 text-xs leading-5">
       <p className="font-medium">{runDiagnosticReasons[reason]}</p>
       {context.length > 0 && <p className="font-mono">{context.join(' · ')}</p>}
-      <p className="text-muted-foreground">Checkpoint unchanged. {remediation}</p>
+      <p className="text-muted-foreground">Checkpoint unchanged. {remediation(reason)}</p>
     </div>
   )
 }

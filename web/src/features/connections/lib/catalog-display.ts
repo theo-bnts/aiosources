@@ -7,12 +7,19 @@ import { number } from '../../../lib/format.ts'
 import { languageDisplayName, resolvedLanguage } from '../../../lib/language-preferences.ts'
 import { sortFields } from '../../../lib/result-preferences.ts'
 
-export const catalogTorrentDetailKeys = [
+const catalogTorrentDetailKeys = [
   'identifiers',
   'languages',
   'technical',
   'files',
 ] as const satisfies readonly (keyof CatalogEntities)[]
+
+const catalogEntityKeys = [...catalogTorrentDetailKeys, 'metadata', 'availability'] as const
+
+// Only new forms start with every option enabled. Missing saved options mean basic torrents.
+export const newCatalogEntities: CatalogEntities = Object.fromEntries(
+  catalogEntityKeys.map((key) => [key, true]),
+)
 
 export const shareableDebridServices = catalogCacheServices.map((id) => ({
   id,
@@ -57,6 +64,25 @@ export function catalogEntitiesKey(value?: CatalogEntities): string {
     '|',
     ...catalogTorrentDetailKeys.map((key) => Boolean(normalized[key])),
   ].join(',')
+}
+
+// On revision conflicts keep edits to individual options and take all other changes from the server.
+export function mergeCatalogEntities(
+  current: CatalogEntities,
+  previous: CatalogEntities = {},
+  latest: CatalogEntities = {},
+): CatalogEntities {
+  const merged = { ...latest }
+  if (catalogIncludesTorrents(current) !== catalogIncludesTorrents(previous))
+    merged.torrents = current.torrents
+  for (const key of catalogEntityKeys) {
+    if (Boolean(current[key]) !== Boolean(previous[key])) merged[key] = current[key]
+  }
+  const services = (value: CatalogEntities) =>
+    [...(value.availability_services ?? [])].sort().join(',')
+  if (services(current) !== services(previous))
+    merged.availability_services = current.availability_services
+  return normalizeCatalogEntities(merged)
 }
 
 export function catalogEntitiesSummary(value?: CatalogEntities): string {

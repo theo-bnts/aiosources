@@ -27,6 +27,7 @@ type (
 
 var (
 	ErrCatalogAuthentication = sharing.ErrCatalogAuthentication
+	ErrCatalogSelection      = sharing.ErrCatalogSelection
 	ErrCatalogCursor         = sharing.ErrCatalogCursor
 	ErrCatalogExpired        = sharing.ErrCatalogExpired
 	ErrCatalogPreparing      = sharing.ErrCatalogPreparing

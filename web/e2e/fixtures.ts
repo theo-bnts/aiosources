@@ -117,6 +117,22 @@ export async function selectMultiple(scope: Page | Locator, label: string, value
   await page.keyboard.press('Escape')
 }
 
+// Request everything as a new remote would. The owner still limits the response.
+export async function readVisitorCatalog(page: Page) {
+  await page.getByRole('button', { name: 'Create connection link', exact: true }).click()
+  const endpoint = await page.getByLabel('Catalog URL', { exact: true }).inputValue()
+  const password = await page.getByLabel('Sharing password', { exact: true }).inputValue()
+  const response = await page.request.get(new URL(endpoint).pathname, {
+    headers: {
+      Authorization: `Bearer ${password}`,
+      'X-AIOSources-Catalog-Entities': 'metadata,availability',
+      'X-AIOSources-Catalog-Details': 'identifiers,languages,technical,files',
+    },
+  })
+  expect(response.status()).toBe(200)
+  return response.json()
+}
+
 export async function addRemotePassword(page: Page, value: string) {
   await page.getByRole('button', { name: 'Add sharing password', exact: true }).click()
   const secret = page.getByRole('dialog', { name: 'Add sharing password', exact: true })

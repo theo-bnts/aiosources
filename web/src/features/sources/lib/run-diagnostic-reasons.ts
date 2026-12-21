@@ -1,4 +1,6 @@
 export const runDiagnosticReasons: Record<string, string> = {
+  catalog_selection_mismatch: 'No matching catalog data',
+  catalog_torrents_required: 'The remote catalog requires torrent records',
   invalid_position: 'Invalid pagination position',
   position_mismatch: 'Returned position differs from requested position',
   invalid_total: 'Invalid advertised total',

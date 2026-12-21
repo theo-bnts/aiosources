@@ -20,6 +20,7 @@ import (
 )
 
 var ErrCatalogAuthentication = errors.New("catalogue authentication required")
+var ErrCatalogSelection = errors.New("no matching catalog data")
 var ErrCatalogCursor = errors.New("invalid catalogue continuation")
 var ErrCatalogExpired = errors.New("catalogue snapshot expired")
 var ErrCatalogPreparing = errors.New("catalogue snapshot is preparing")

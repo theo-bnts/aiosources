@@ -30,17 +30,6 @@ import { ErrorNotice } from '@/components/common'
 type Options = { sources?: string[]; fields?: string[]; catalog_entities?: CatalogEntities }
 type Connection = { url: string; password: string }
 
-function initialCatalogOptions(allowed?: CatalogEntities): Options {
-  if (!allowed || catalogIncludesTorrents(allowed)) return {}
-  return {
-    catalog_entities: {
-      torrents: false,
-      ...(allowed.metadata ? { metadata: true } : {}),
-      ...(allowed.availability ? { availability: true } : {}),
-    },
-  }
-}
-
 export function PublicSharedCatalogEntry({
   info,
   trusted = false,
@@ -48,9 +37,7 @@ export function PublicSharedCatalogEntry({
   info: PublicInfo
   trusted?: boolean
 }) {
-  const [options, setOptions] = useState<Options>(() =>
-    initialCatalogOptions(info.catalog_entities),
-  )
+  const [options, setOptions] = useState<Options>({})
   const [connection, setConnection] = useState<Connection>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>()
@@ -85,8 +72,7 @@ export function PublicSharedCatalogEntry({
     setError(undefined)
   }
   const fields = info.catalog_fields ?? []
-  const currentEntities =
-    options.catalog_entities ?? initialCatalogOptions(info.catalog_entities).catalog_entities ?? {}
+  const currentEntities = options.catalog_entities ?? info.catalog_entities ?? {}
   const torrentsEnabled = catalogIncludesTorrents(currentEntities)
   const selectedFields = options.fields ?? fields
   const canCreate =
@@ -164,13 +150,7 @@ export function PublicSharedCatalogEntry({
               id="public-catalog-data"
               value={currentEntities}
               allowed={info.catalog_entities ?? {}}
-              onChange={(catalog_entities) =>
-                change({
-                  ...options,
-                  catalog_entities,
-                  ...(catalogIncludesTorrents(catalog_entities) ? {} : { fields: undefined }),
-                })
-              }
+              onChange={(catalog_entities) => change({ ...options, catalog_entities })}
               publishedFields={
                 <CatalogPublishedFields
                   id="public-catalog-fields"

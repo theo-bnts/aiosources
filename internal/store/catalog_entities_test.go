@@ -459,13 +459,13 @@ func TestCatalogEntitiesCacheOnlyShareAndRemoteModeSwitch(t *testing.T) {
 		t.Fatal("cache-only share unnecessarily kept torrent journal active", tracked, err)
 	}
 	// Legacy client requesting torrents-only must be rejected.
-	if _, err = sender.CatalogPage(ctx, cacheShare.Share.ID, cacheShare.Password, CatalogPageRequest{}); !errors.Is(err, ErrCatalogAuthentication) {
+	if _, err = sender.CatalogPage(ctx, cacheShare.Share.ID, cacheShare.Password, CatalogPageRequest{}); !errors.Is(err, ErrCatalogSelection) {
 		t.Fatalf("legacy client admitted to cache-only share: %v", err)
 	}
 	// Disjoint service request must be rejected.
 	if _, err = sender.CatalogPage(ctx, cacheShare.Share.ID, cacheShare.Password, CatalogPageRequest{
 		Entities: model.CatalogEntities{Torrents: model.CatalogTorrentsPtr(false), Availability: true, AvailabilityServices: []string{"alldebrid"}},
-	}); !errors.Is(err, ErrCatalogAuthentication) {
+	}); !errors.Is(err, ErrCatalogSelection) {
 		t.Fatalf("disjoint debrid service admitted: %v", err)
 	}
 	// Valid v4 cache-only request exports only TorBox cache observations and zero torrents.

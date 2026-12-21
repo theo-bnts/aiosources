@@ -4,9 +4,9 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, isRevisionConflict, LIVE_REFRESH_INTERVAL, queryClient } from '@/lib/api'
 import {
   catalogEntitiesKey,
-  catalogEntityKeys,
   catalogIncludesTorrents,
   hasAnyCatalogEntity,
+  mergeCatalogEntities,
   normalizeCatalogEntities,
   type CatalogEntities,
 } from '@/features/connections/lib/catalog-types'
@@ -20,17 +20,26 @@ import { Disclosure } from '@/components/ui/disclosure'
 import { ErrorNotice, Loading } from '@/components/common'
 import { RevisionFormFooter } from '@/components/revision-form-footer'
 
-type Policy = {
-  revision: number
-  sources?: string[]
-  fields?: string[]
-  catalog_entities: CatalogEntities
-}
-type CatalogSettings = {
-  policy: Policy
+type CatalogSettingsResponse = {
+  policy: {
+    revision: number
+    sources?: string[]
+    fields?: string[]
+    catalog_entities?: CatalogEntities
+  }
   fields: string[]
   sources: { id: string; name: string }[]
 }
+
+async function loadCatalogSettings(endpoint: string, signal?: AbortSignal) {
+  const data = await api<CatalogSettingsResponse>(endpoint, { signal })
+  // The API omits catalog_entities for basic torrents and fields when torrents are off.
+  const { fields = [], catalog_entities = {} } = data.policy
+  return { ...data, policy: { ...data.policy, fields, catalog_entities } }
+}
+
+type CatalogSettings = Awaited<ReturnType<typeof loadCatalogSettings>>
+type Policy = CatalogSettings['policy']
 type PolicyAudience = 'public' | 'trusted'
 
 const policyMeta = {
@@ -56,7 +65,8 @@ const selectionKey = (values?: string[]) => [...(values ?? [])].sort().join('\n'
 function changed(value: Policy, base: Policy) {
   return (
     selectionKey(value.sources) !== selectionKey(base.sources) ||
-    selectionKey(value.fields) !== selectionKey(base.fields) ||
+    (catalogIncludesTorrents(value.catalog_entities) &&
+      selectionKey(value.fields) !== selectionKey(base.fields)) ||
     catalogEntitiesKey(value.catalog_entities) !== catalogEntitiesKey(base.catalog_entities)
   )
 }
@@ -73,16 +83,13 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
   const meta = policyMeta[audience]
   const query = useQuery({
     queryKey: meta.queryKey,
-    queryFn: async ({ signal }) => {
-      const data = await api<CatalogSettings>(meta.endpoint, { signal })
-      return { ...data, policy: { ...data.policy, fields: data.policy.fields ?? [] } }
-    },
+    queryFn: ({ signal }) => loadCatalogSettings(meta.endpoint, signal),
     refetchInterval: LIVE_REFRESH_INTERVAL,
   })
   const [draft, setDraft] = useState<{ base: Policy; value: Policy }>()
   const current = draft?.value ?? query.data?.policy
   const currentFields = current?.fields ?? []
-  const torrentsEnabled = current ? catalogIncludesTorrents(current.catalog_entities) : true
+  const torrentsEnabled = catalogIncludesTorrents(current?.catalog_entities)
   const valid = Boolean(
     current &&
     hasAnyCatalogEntity(current.catalog_entities) &&
@@ -90,33 +97,22 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
   )
   const dirty = Boolean(draft && query.data && changed(draft.value, query.data.policy))
   const save = useMutation({
-    mutationFn: (value: Policy) => {
-      const normalized = normalizeCatalogEntities(value.catalog_entities)
-      return api(meta.endpoint, {
-        method: 'PUT',
-        body: JSON.stringify({
-          ...value,
-          fields: catalogIncludesTorrents(normalized) ? (value.fields ?? []) : [],
-          catalog_entities: normalized,
-        }),
-      })
+    mutationFn: async (value: Policy) => {
+      const policy = {
+        ...value,
+        fields: catalogIncludesTorrents(value.catalog_entities) ? value.fields : [],
+        catalog_entities: normalizeCatalogEntities(value.catalog_entities),
+      }
+      await api(meta.endpoint, { method: 'PUT', body: JSON.stringify(policy) })
+      return { ...policy, revision: value.revision + 1 }
     },
     onMutate: () => queryClient.cancelQueries({ queryKey: meta.queryKey }),
-    onSuccess: async (_result, submitted) => {
-      const normalized = normalizeCatalogEntities(submitted.catalog_entities)
-      const savedPolicy: Policy = {
-        ...submitted,
-        revision: submitted.revision + 1,
-        fields: catalogIncludesTorrents(normalized) ? (submitted.fields ?? []) : [],
-        catalog_entities: normalized,
-      }
+    onSuccess: async (savedPolicy) => {
       await queryClient.cancelQueries({ queryKey: meta.queryKey })
       queryClient.setQueryData<CatalogSettings>(meta.queryKey, (current) =>
-        current && current.policy.revision > submitted.revision
-          ? current
-          : current
-            ? { ...current, policy: savedPolicy }
-            : current,
+        current && current.policy.revision < savedPolicy.revision
+          ? { ...current, policy: savedPolicy }
+          : current,
       )
       setDraft(undefined)
       await queryClient.invalidateQueries({ queryKey: meta.queryKey })
@@ -127,43 +123,22 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
     },
   })
   const review = useMutation({
-    mutationFn: async () => {
-      const data = await api<CatalogSettings>(meta.endpoint)
-      return { ...data, policy: { ...data.policy, fields: data.policy.fields ?? [] } }
-    },
+    mutationFn: () => loadCatalogSettings(meta.endpoint),
     onSuccess: async (latest) => {
       await queryClient.cancelQueries({ queryKey: meta.queryKey })
       queryClient.setQueryData(meta.queryKey, latest)
       setDraft((draft) => {
         if (!draft) return undefined
-        const torrents =
-          catalogIncludesTorrents(draft.value.catalog_entities) !==
-          catalogIncludesTorrents(draft.base.catalog_entities)
-            ? catalogIncludesTorrents(draft.value.catalog_entities)
-            : catalogIncludesTorrents(latest.policy.catalog_entities)
-        const availability_services =
-          selectionKey(draft.value.catalog_entities.availability_services) !==
-          selectionKey(draft.base.catalog_entities.availability_services)
-            ? draft.value.catalog_entities.availability_services
-            : latest.policy.catalog_entities.availability_services
-        const catalog_entities = normalizeCatalogEntities({
-          ...Object.fromEntries(
-            catalogEntityKeys.map((field) => [
-              field,
-              Boolean(draft.value.catalog_entities[field]) !==
-              Boolean(draft.base.catalog_entities[field])
-                ? draft.value.catalog_entities[field]
-                : latest.policy.catalog_entities[field],
-            ]),
-          ),
-          ...(torrents ? {} : { torrents: false }),
-          availability_services,
-        })
-        const fields = !torrents
+        const catalog_entities = mergeCatalogEntities(
+          draft.value.catalog_entities,
+          draft.base.catalog_entities,
+          latest.policy.catalog_entities,
+        )
+        const fields = !catalogIncludesTorrents(catalog_entities)
           ? []
           : selectionKey(draft.value.fields) !== selectionKey(draft.base.fields)
-            ? (draft.value.fields ?? [])
-            : latest.policy.fields?.length
+            ? draft.value.fields
+            : latest.policy.fields.length
               ? latest.policy.fields
               : latest.fields
         const value: Policy = {
@@ -230,13 +205,12 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
                   collapsible={false}
                   value={current.catalog_entities}
                   onChange={(catalog_entities) => {
-                    const nextTorrents = catalogIncludesTorrents(catalog_entities)
-                    const nextFields = !nextTorrents
-                      ? []
-                      : currentFields.length
-                        ? currentFields
-                        : query.data!.fields
-                    change({ catalog_entities, fields: nextFields })
+                    const enableTorrents =
+                      catalogIncludesTorrents(catalog_entities) && !currentFields.length
+                    change({
+                      catalog_entities,
+                      fields: enableTorrents ? query.data!.fields : currentFields,
+                    })
                   }}
                   publishedFields={
                     <CatalogPublishedFields
