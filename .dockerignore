@@ -22,7 +22,5 @@ web/.playwright/
 web/e2e/.runtime/
 web/e2e/.auth/
 web/e2e/downloads/
-
-livraison-workflows/
 node_modules/
 dist/

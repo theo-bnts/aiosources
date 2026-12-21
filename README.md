@@ -6,7 +6,7 @@
 
 AIOSources imports catalogs from your own authorized online sources into a local PostgreSQL database and matches records locally against offline metadata mirrors. It **stores index records and metadata references only — never media files or artwork**. Because searches run strictly against your local database, results are instant, send no queries to upstream sources or metadata APIs, and stay available even when an upstream site goes offline.
 
-> **Open source & authorized use:** Distributed under the [MIT license](LICENSE), AIOSources is self-hosted and ships with no configured sources, media files, credentials, or private announce URLs. It is designed strictly for content, accounts, and sources you are authorized to access—such as open-source software distributions, OS ISOs, public-domain or Creative Commons catalogs, and authorized private archives or indexers. Instance operators are solely responsible for the sources, credentials, and data they configure or share. See [Usage and service terms](LEGAL.md).
+> **Open source & authorized use:** Distributed under the [MIT license](LICENSE), AIOSources is self-hosted and ships with no configured sources, media files, credentials, or private announce URLs. It is designed strictly for content, accounts, and sources you are authorized to access—such as open-source software distributions, OS ISOs, public-domain or Creative Commons catalogs, and authorized private archives or indexers. Instance operators are solely responsible for the sources, credentials, and data they configure or share. See [Usage and service terms](docs/LEGAL.md).
 
 [Install](#install) · [Image tags](#image-tags) · [Environment variables](#environment-variables) · [Documentation](#documentation) · [Help and support](#help-and-support)
 
@@ -119,11 +119,11 @@ See [Deployment & maintenance](docs/DEPLOYMENT.md) before changing paths, passwo
 - [GitHub Issues](https://github.com/theo-bnts/aiosources/issues) for reproducible bugs and feature requests (remove API keys, private links, and personal data before posting).
 - [Discord](https://discord.gg/BeWXEDsuQK) for community help **in French only**.
 - [GitHub Sponsors](https://github.com/sponsors/theo-bnts) to support development.
-- [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
+- [Contributing](.github/CONTRIBUTING.md) · [Security policy](.github/SECURITY.md)
 
 ## License and acknowledgements
 
-AIOSources is distributed under the [MIT license](LICENSE). See [Usage and service terms](LEGAL.md) and [third-party license notices](web/public/THIRD-PARTY-NOTICES.txt).
+AIOSources is distributed under the [MIT license](LICENSE). See [Usage and service terms](docs/LEGAL.md) and [third-party license notices](web/public/THIRD-PARTY-NOTICES.txt).
 
 Film and series metadata and posters are provided by [TMDB](https://www.themoviedb.org). This product uses the TMDB API but is not endorsed or certified by TMDB; TMDB branding and data remain subject to their [terms](https://developer.themoviedb.org/docs/faq). Game metadata and covers are provided by [IGDB](https://www.igdb.com); software metadata and icons by [NIST NVD](https://nvd.nist.gov), [Microsoft WinGet](https://github.com/microsoft/winget-pkgs), [Homebrew](https://brew.sh), and [CaskFlow](https://github.com/alielsokary/CaskFlow) (MIT); music metadata and cover art by [MusicBrainz](https://musicbrainz.org) and the [Cover Art Archive](https://coverartarchive.org); and book metadata and covers by [Open Library](https://openlibrary.org).
 
