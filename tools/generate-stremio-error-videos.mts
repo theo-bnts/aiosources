@@ -1,12 +1,39 @@
 #!/usr/bin/env node
 // Generates branded Mist UI Stremio playback error videos from tools/stremio-error-videos.json.
-// Usage: node tools/generate-stremio-error-videos.mjs [--only <slug>] [--preview <dir>]
+// Usage: node tools/generate-stremio-error-videos.mts [--only <slug>] [--preview <dir>]
 
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
+import type * as PlaywrightCore from 'playwright-core'
+
+type ToneKey = 'danger' | 'warning' | 'info'
+
+interface ToneStyle {
+  accent: string
+  glowRgb: string
+  badgeBg: string
+  badgeBorder: string
+  icon: string
+}
+
+interface ErrorVideoSpec {
+  slug: string
+  tone: ToneKey
+  badge: string
+  headline: [string, string]
+  subtitle: string
+  steps: string[]
+}
+
+interface RenderAssets {
+  geistSans: string
+  geistMono: string
+  logoSvg: string
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..')
@@ -33,7 +60,7 @@ const geistMonoPath = path.join(
 )
 const logoSvgPath = path.join(repoRoot, 'web', 'public', 'favicon.svg')
 
-const TONES = {
+const TONES: Record<ToneKey, ToneStyle> = {
   danger: {
     accent: '#f5a29b',
     glowRgb: '245 162 155',
@@ -57,7 +84,7 @@ const TONES = {
   },
 }
 
-function parseArgs(argv) {
+function parseArgs(argv: string[]): { only: string; previewDir: string } {
   let only = ''
   let previewDir = ''
   for (let i = 0; i < argv.length; i++) {
@@ -67,7 +94,9 @@ function parseArgs(argv) {
     } else if (arg === '--preview') {
       previewDir = argv[++i] || ''
     } else if (arg === '--help' || arg === '-h') {
-      console.log('Usage: node tools/generate-stremio-error-videos.mjs [--only <slug>] [--preview <dir>]')
+      console.log(
+        'Usage: node tools/generate-stremio-error-videos.mts [--only <slug>] [--preview <dir>]',
+      )
       process.exit(0)
     } else {
       throw new Error(`Unknown argument: ${arg}`)
@@ -76,7 +105,7 @@ function parseArgs(argv) {
   return { only, previewDir }
 }
 
-function escapeHtml(text) {
+function escapeHtml(text: string): string {
   return String(text)
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -84,8 +113,8 @@ function escapeHtml(text) {
     .replaceAll('"', '&quot;')
 }
 
-function renderHtml(spec, assets) {
-  const tone = TONES[spec.tone]
+function renderHtml(spec: ErrorVideoSpec, assets: RenderAssets): string {
+  const tone: ToneStyle | undefined = TONES[spec.tone]
   if (!tone) {
     throw new Error(`Unsupported tone "${spec.tone}" for ${spec.slug}`)
   }
@@ -383,7 +412,7 @@ function renderHtml(spec, assets) {
 </html>`
 }
 
-function encodeVideo(pngPath, mp4Path) {
+function encodeVideo(pngPath: string, mp4Path: string): void {
   execFileSync(
     'ffmpeg',
     [
@@ -431,7 +460,7 @@ function encodeVideo(pngPath, mp4Path) {
   )
 }
 
-function loadInlineSvg(filePath) {
+function loadInlineSvg(filePath: string): string {
   const raw = fs.readFileSync(filePath, 'utf8')
   const start = raw.indexOf('<svg')
   const end = raw.lastIndexOf('</svg>')
@@ -441,9 +470,9 @@ function loadInlineSvg(filePath) {
   return raw.slice(start, end + '</svg>'.length).trim()
 }
 
-async function main() {
+async function main(): Promise<void> {
   const { only, previewDir } = parseArgs(process.argv.slice(2))
-  const specs = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+  const specs = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as ErrorVideoSpec[]
   const selected = only ? specs.filter((item) => item.slug === only) : specs
   if (selected.length === 0) {
     throw new Error(`No manifest entry found for slug "${only}"`)
@@ -454,12 +483,10 @@ async function main() {
     fs.mkdirSync(previewDir, { recursive: true })
   }
 
-  const playwrightUrl = pathToFileURL(
-    path.join(repoRoot, 'web', 'node_modules', 'playwright-core', 'index.mjs'),
-  ).href
-  const { chromium } = await import(playwrightUrl)
+  const require = createRequire(new URL('../web/package.json', import.meta.url))
+  const { chromium } = require('playwright-core') as typeof PlaywrightCore
 
-  const assets = {
+  const assets: RenderAssets = {
     geistSans: fs.readFileSync(geistSansPath).toString('base64'),
     geistMono: fs.readFileSync(geistMonoPath).toString('base64'),
     logoSvg: loadInlineSvg(logoSvgPath),
@@ -468,7 +495,10 @@ async function main() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiosources-error-videos-'))
   const browser = await chromium.launch()
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 })
+    const page = await browser.newPage({
+      viewport: { width: 1280, height: 720 },
+      deviceScaleFactor: 1,
+    })
     for (const spec of selected) {
       await page.setContent(renderHtml(spec, assets), { waitUntil: 'load' })
       await page.evaluate(() => document.fonts.ready)
@@ -487,7 +517,7 @@ async function main() {
   }
 }
 
-main().catch((err) => {
+main().catch((err: unknown) => {
   console.error(err)
   process.exit(1)
 })

@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "erasableSyntaxOnly": true,
+    "types": ["node"],
+    "typeRoots": ["./node_modules/@types"],
+    "paths": {
+      "@playwright/test": ["./node_modules/@playwright/test"],
+      "playwright-core": ["./node_modules/playwright-core"],
+      "pg": ["./node_modules/@types/pg"]
+    }
+  },
+  "include": ["../tools/**/*.mts"]
+}
