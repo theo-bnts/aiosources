@@ -6,12 +6,12 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
-    "typecheck": "tsc -b --pretty false",
+    "typecheck": "tsc -b --pretty false && tsc -p tsconfig.tools.json --pretty false",
     "pree2e": "npm test",
     "e2e": "playwright test",
     "preview": "vite preview --host 127.0.0.1",
-    "format": "prettier --write src e2e tests index.html vite.config.ts playwright.config.ts",
-    "format:check": "prettier --check src e2e tests index.html vite.config.ts playwright.config.ts",
+    "format": "prettier --config package.json --write src e2e tests index.html vite.config.ts playwright.config.ts ../tools",
+    "format:check": "prettier --config package.json --check src e2e tests index.html vite.config.ts playwright.config.ts ../tools",
     "test": "node --test tests/*.test.ts"
   },
   "prettier": {

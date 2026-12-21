@@ -196,5 +196,5 @@ func (db *database) prepare(ctx context.Context, dump string) error {
 	if err := privateJSON(path, dataset{digest, info.Size()}); err != nil {
 		return err
 	}
-	return db.invoke(ctx, "isolation", 15*time.Minute, db.childEnv(), "node", "tools/performance/bootstrap.mjs")
+	return db.invoke(ctx, "isolation", 15*time.Minute, db.childEnv(), "node", "tools/performance/bootstrap.mts")
 }

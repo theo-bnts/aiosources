@@ -73,7 +73,7 @@ func (db *database) browserMeasurements(ctx context.Context, origin, secret stri
 		return nil, err
 	}
 	env := db.childEnv("PERFORMANCE_ORIGIN="+origin, "PERFORMANCE_ADMIN_PASSWORD="+secret, "PERFORMANCE_SAMPLES="+strconv.Itoa(samples))
-	err := db.invoke(ctx, "measure", 20*time.Minute, env, "node", "tools/performance/measure.mjs")
+	err := db.invoke(ctx, "measure", 20*time.Minute, env, "node", "tools/performance/measure.mts")
 	// The driver writes a final failed case before exiting nonzero. Preserve
 	// that diagnostic, but never accept a partial success as a new baseline.
 	var exit *exec.ExitError
