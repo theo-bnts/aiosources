@@ -580,7 +580,8 @@ func TestSoftwareOperationHistoryDiagnosticsUpToDateAndFailures(t *testing.T) {
 	}
 	c, _ := s.DB.AIOConfig(ctx)
 	c.SoftwareNVDSecret = "sw_history_key"
-	c.SoftwareEnabled = true
+	// Keep SoftwareEnabled off during manual syncs so the live automation()
+	// worker does not race for the "software" advisory lock.
 	if err := s.SaveConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -681,12 +682,29 @@ func TestSoftwareOperationHistoryDiagnosticsUpToDateAndFailures(t *testing.T) {
 	}
 
 	// 4. Automatic run during RetryAt cooldown must not record an empty succeeded operation.
+	// Use SetAIOConfig so toggling SoftwareEnabled does not wake automation().
+	c, err = s.DB.AIOConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SoftwareEnabled = true
+	if err := s.DB.SetAIOConfig(ctx, c); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Software.SyncSoftware(ctx, "automatic"); err != nil {
 		t.Fatalf("automatic cooldown check returned error: %v", err)
 	}
 	runs, err = s.DB.Operations.ListOperations(ctx, model.OperationFilter{Kind: "metadata", Service: "software"})
 	if err != nil || runs.Total != 3 {
 		t.Fatalf("automatic cooldown created unexpected history entry: total=%d", runs.Total)
+	}
+	c, err = s.DB.AIOConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SoftwareEnabled = false
+	if err := s.DB.SetAIOConfig(ctx, c); err != nil {
+		t.Fatal(err)
 	}
 
 	// 5. Corrupted NVD dump checksum records safe integrity error in history and logs.
