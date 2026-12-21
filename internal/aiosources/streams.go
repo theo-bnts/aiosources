@@ -240,14 +240,8 @@ func (s *playbackService) streams(ctx context.Context, base, token, mediaType, i
 	if err != nil {
 		return nil, err
 	}
-	if !preferences.HideErrors && len(serviceErrors) > 0 {
-		for _, service := range model.DebridServices() {
-			if code := serviceErrors[service]; code != "" {
-				errorStreams = append(errorStreams, stremio.ErrorStream(base, service, code, errorAudience))
-			}
-		}
-	}
 	out := []stremio.Stream{}
+	hasCachedStream := map[string]bool{}
 	for _, rec := range eligible {
 		recKey := rec.Provider + ":" + rec.SourceID
 		baseRank := keys[recKey]
@@ -352,9 +346,22 @@ func (s *playbackService) streams(ctx context.Context, base, token, mediaType, i
 				cache = "download"
 				if observed.Cached {
 					cache = "cached"
+					hasCachedStream[service] = true
 				}
 			}
 			recordResult(rec, baseRank, item, service, cache)
+		}
+	}
+	if !preferences.HideErrors && len(serviceErrors) > 0 {
+		for _, service := range model.DebridServices() {
+			code := serviceErrors[service]
+			if code == "" {
+				continue
+			}
+			if hasCachedStream[service] && !stremio.IsAccountServiceError(code) {
+				continue
+			}
+			errorStreams = append(errorStreams, stremio.ErrorStream(base, service, code, errorAudience))
 		}
 	}
 	return out, nil

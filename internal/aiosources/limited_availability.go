@@ -2,9 +2,12 @@ package aiosources
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/release"
 	"github.com/theo-bnts/aiosources/internal/stremio"
@@ -43,32 +46,58 @@ func (s *debridCache) planAvailability(ctx context.Context, c model.AIOConfig, h
 	return p, nil
 }
 
-func (s *debridCache) readPlannedAvailability(ctx context.Context, c model.AIOConfig, p *availabilityPlan, service string, hashes []string) error {
+type plannedServiceData struct {
+	shared      []model.AIOAvailability
+	account     []model.AIOAvailability
+	deepbridObs []model.AIOAvailability
+}
+
+func (s *debridCache) readServicePlannedAvailability(ctx context.Context, c model.AIOConfig, p *availabilityPlan, service string, hashes []string) (plannedServiceData, error) {
+	var data plannedServiceData
 	after := time.Now().Add(-time.Duration(c.CacheMinutes) * time.Minute)
-	items, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, after)
+	shared, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, after)
 	if err != nil {
-		return err
+		return data, err
 	}
-	for _, a := range items {
-		p.states[service][a.Hash] = a
-	}
+	data.shared = shared
 	if !p.public {
-		items, err = s.DB.Availability.AIOAvailability(ctx, service, fingerprint(p.keys[service]), hashes, after)
+		account, err := s.DB.Availability.AIOAvailability(ctx, service, fingerprint(p.keys[service]), hashes, after)
 		if err != nil {
-			return err
+			return data, err
 		}
-		mergeAccountAvailability(p.states[service], service, items)
+		data.account = account
 	} else if service == "deepbrid" {
 		generation, err := s.DB.Availability.AIOCacheGeneration(ctx)
 		if err != nil {
-			return err
+			return data, err
 		}
 		for _, hash := range hashes {
 			if item := s.visitorPreparation(service, p.keys[service], hash); item.Generation == generation && len(item.Files) > 0 {
-				p.states[service][hash] = model.AIOAvailability{Hash: hash, Cached: true, Files: item.Files, CheckedAt: time.Now()}
+				data.deepbridObs = append(data.deepbridObs, model.AIOAvailability{Hash: hash, Cached: true, Files: item.Files, CheckedAt: time.Now()})
 			}
 		}
 	}
+	return data, nil
+}
+
+func mergePlannedServiceData(target map[string]model.AIOAvailability, service string, data plannedServiceData) {
+	for _, a := range data.shared {
+		target[a.Hash] = a
+	}
+	if len(data.account) > 0 {
+		mergeAccountAvailability(target, service, data.account)
+	}
+	for _, a := range data.deepbridObs {
+		target[a.Hash] = a
+	}
+}
+
+func (s *debridCache) readPlannedAvailability(ctx context.Context, c model.AIOConfig, p *availabilityPlan, service string, hashes []string) error {
+	data, err := s.readServicePlannedAvailability(ctx, c, p, service, hashes)
+	if err != nil {
+		return err
+	}
+	mergePlannedServiceData(p.states[service], service, data)
 	return nil
 }
 
@@ -113,11 +142,20 @@ func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model
 		negativeRetryBefore = time.Now().Add(-time.Duration(delay) * time.Minute)
 	}
 	stopped := map[string]bool{}
+	progressed := map[string]bool{}
 	serviceErrors := map[string]string{}
+	type batchJob struct {
+		service string
+		key     string
+		todo    []string
+		prior   map[string]time.Time
+	}
 	for start := 0; start < len(unique) && count() < target && check.Err() == nil; {
-		end := min(len(unique), start+min(100, target-count()))
+		remainingTarget := target - count()
+		end := min(len(unique), start+min(100, remainingTarget))
+		jobs := []batchJob{}
 		for _, service := range model.DebridServices() {
-			if p.keys[service] == "" || stopped[service] || count() >= target || check.Err() != nil {
+			if p.keys[service] == "" || stopped[service] {
 				continue
 			}
 			todo := []string{}
@@ -134,32 +172,97 @@ func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model
 			if len(todo) == 0 {
 				continue
 			}
-			todo = todo[:min(len(todo), target-count())]
-			key := p.keys[service]
-			var err error
-			if p.public {
+			todo = todo[:min(len(todo), remainingTarget)]
+			prior := make(map[string]time.Time, len(todo))
+			for _, hash := range todo {
+				if observed, ok := p.states[service][hash]; ok {
+					prior[hash] = observed.CheckedAt
+				}
+			}
+			jobs = append(jobs, batchJob{
+				service: service,
+				key:     p.keys[service],
+				todo:    todo,
+				prior:   prior,
+			})
+		}
+		if len(jobs) > 0 {
+			batchCtx, cancelBatch := context.WithCancel(check)
+			var mu sync.Mutex
+			var dbErr error
+			runJob := func(job batchJob) {
 				var items []model.AIOAvailability
-				items, err = s.checkPublicService(check, service, key, resource, todo)
+				var err error
+				if p.public {
+					items, err = s.checkPublicService(batchCtx, job.service, job.key, resource, job.todo)
+				} else {
+					if err = s.acquireCapacity(batchCtx, &s.slots, "cache_jobs", true); err == nil {
+						batchResource := resource + ":limited:" + fingerprint(strings.Join(job.todo, ","))
+						err = s.checkResourceTriggered(batchCtx, job.service, job.key, batchResource, job.todo, c, "playback")
+						s.slots.release()
+					}
+				}
+				// A provider timeout must not turn successful local results into
+				// an HTTP error. Read them with the caller's remaining delivery time.
+				data, readErr := s.readServicePlannedAvailability(ctx, c, p, job.service, job.todo)
+				mu.Lock()
+				defer mu.Unlock()
+				if readErr != nil {
+					if dbErr == nil {
+						dbErr = readErr
+					}
+					cancelBatch()
+					return
+				}
 				for _, item := range items {
-					p.states[service][item.Hash] = item
+					p.states[job.service][item.Hash] = item
 				}
+				mergePlannedServiceData(p.states[job.service], job.service, data)
+				madeProgress := err == nil || len(items) > 0
+				if !madeProgress {
+					for _, hash := range job.todo {
+						if obs, ok := p.states[job.service][hash]; ok {
+							prev := job.prior[hash]
+							if prev.IsZero() || obs.CheckedAt.After(prev) {
+								madeProgress = true
+								break
+							}
+						}
+					}
+				}
+				if madeProgress {
+					progressed[job.service] = true
+				}
+				if err != nil {
+					if !debrid.IsItemError(err) {
+						stopped[job.service] = true
+					}
+					if code := stremio.ServiceErrorCode(err); code != "" {
+						if !(code == "timeout" && progressed[job.service] && errors.Is(check.Err(), context.DeadlineExceeded)) {
+							serviceErrors[job.service] = code
+						}
+					}
+				}
+				if count() >= target {
+					cancelBatch()
+				}
+			}
+			if len(jobs) == 1 {
+				runJob(jobs[0])
 			} else {
-				if err = s.acquireCapacity(check, &s.slots, "cache_jobs", true); err == nil {
-					batchResource := resource + ":limited:" + fingerprint(strings.Join(todo, ","))
-					err = s.checkResourceTriggered(check, service, key, batchResource, todo, c, "playback")
-					s.slots.release()
+				var wg sync.WaitGroup
+				for _, job := range jobs {
+					wg.Add(1)
+					go func(job batchJob) {
+						defer wg.Done()
+						runJob(job)
+					}(job)
 				}
+				wg.Wait()
 			}
-			if err != nil {
-				stopped[service] = true
-				if code := stremio.ServiceErrorCode(err); code != "" {
-					serviceErrors[service] = code
-				}
-			}
-			// A provider timeout must not turn successful local results into
-			// an HTTP error. Read them with the caller's remaining delivery time.
-			if e := s.readPlannedAvailability(ctx, c, p, service, todo); e != nil {
-				return nil, nil, e
+			cancelBatch()
+			if dbErr != nil {
+				return nil, nil, dbErr
 			}
 		}
 		start = end

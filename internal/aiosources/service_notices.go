@@ -24,13 +24,13 @@ func (s *debridCache) updateServiceNotice(service, key string, err error) {
 		s.clearServiceNotice(service, key)
 		return
 	}
-	if code := stremio.ServiceErrorCode(err); code == "authentication" || code == "subscription" {
+	if code := stremio.ServiceErrorCode(err); stremio.IsAccountServiceError(code) {
 		s.recordServiceNotice(service, key, code)
 	}
 }
 
 func (s *debridCache) recordServiceNotice(service, key, code string) {
-	if s == nil || service == "" || key == "" || (code != "authentication" && code != "subscription") {
+	if s == nil || service == "" || key == "" || !stremio.IsAccountServiceError(code) {
 		return
 	}
 	now := time.Now()

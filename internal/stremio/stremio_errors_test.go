@@ -159,3 +159,45 @@ func TestStremioErrorStreamAudienceAndFormat(t *testing.T) {
 		t.Fatalf("expected personal guidance, got %q", personal.Title)
 	}
 }
+
+func TestServiceErrorCodeClassification(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "nil", err: nil, want: ""},
+		{name: "provider_timeout", err: debrid.NewError("timeout", ""), want: "timeout"},
+		{name: "bare_deadline_exceeded", err: context.DeadlineExceeded, want: ""},
+		{name: "canceled", err: context.Canceled, want: ""},
+		{name: "busy", err: model.ErrBusy, want: ""},
+		{name: "pending", err: debrid.ErrPending, want: ""},
+		{name: "invalid_torrent", err: debrid.NewError("invalid_torrent", ""), want: ""},
+		{name: "file_too_large", err: debrid.NewError("file_too_large", ""), want: ""},
+		{name: "not_found", err: debrid.NewError("not_found", ""), want: ""},
+		{name: "cleanup_unavailable", err: &debrid.CleanupError{Cause: debrid.NewError("provider_unavailable", "")}, want: ""},
+		{name: "cleanup_timeout", err: &debrid.CleanupError{Cause: debrid.NewError("timeout", "")}, want: ""},
+		{name: "cleanup_authentication", err: &debrid.CleanupError{Cause: debrid.NewError("authentication", "")}, want: "authentication"},
+		{name: "cleanup_subscription", err: &debrid.CleanupError{Cause: debrid.NewError("subscription", "")}, want: "subscription"},
+		{name: "cleanup_nil", err: &debrid.CleanupError{}, want: ""},
+		{name: "auth_sentinel", err: outbound.ErrAuth, want: "authentication"},
+		{name: "invalid_response_sentinel", err: outbound.ErrInvalidResponse, want: "invalid_response"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ServiceErrorCode(tc.err); got != tc.want {
+				t.Fatalf("ServiceErrorCode(%v) = %q, want %q", tc.err, got, tc.want)
+			}
+		})
+	}
+	for _, code := range []string{"authentication", "subscription"} {
+		if !IsAccountServiceError(code) {
+			t.Fatalf("expected %q to be an account service error", code)
+		}
+	}
+	for _, code := range []string{"", "timeout", "rate_limit", "account_limit", "provider_unavailable", "invalid_response"} {
+		if IsAccountServiceError(code) {
+			t.Fatalf("expected %q not to be an account service error", code)
+		}
+	}
+}

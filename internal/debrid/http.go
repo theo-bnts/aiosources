@@ -72,10 +72,16 @@ func (p *Client) exchange(ctx context.Context, service, key, method, path string
 		}
 		client.Timeout = timeout
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	res, err := client.Do(req)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			if errors.Is(ctxErr, context.DeadlineExceeded) {
+				return nil, NewError("timeout", "")
+			}
+			return nil, ctxErr
 		}
 		var timed net.Error
 		if errors.As(err, &timed) && timed.Timeout() {
@@ -88,8 +94,11 @@ func (p *Client) exchange(ctx context.Context, service, key, method, path string
 	response.Status, response.RetryAfter = status, res.Header.Get("Retry-After")
 	b, err := io.ReadAll(io.LimitReader(res.Body, (8<<20)+1))
 	if err != nil || len(b) > 8<<20 {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			if errors.Is(ctxErr, context.DeadlineExceeded) {
+				return nil, NewError("timeout", "")
+			}
+			return nil, ctxErr
 		}
 		if status < 200 || status >= 300 {
 			return nil, providerHTTPError(status, res.Header.Get("Retry-After"), nil)

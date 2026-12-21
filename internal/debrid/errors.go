@@ -22,6 +22,15 @@ type Error struct {
 	cause      error
 }
 
+// CleanupError wraps a failure deleting a temporary probe transfer after
+// availability was already determined. Callers still stop further probes
+// to avoid accumulating transfers, without treating the probe as failed.
+type CleanupError struct{ Cause error }
+
+func (e *CleanupError) Error() string { return e.Cause.Error() }
+
+func (e *CleanupError) Unwrap() error { return e.Cause }
+
 func (e *Error) Error() string { return model.ProviderFailureMessage(e.Code) }
 
 func (e *Error) Unwrap() error { return e.cause }
@@ -143,6 +152,20 @@ func FailureCode(err error) string {
 		return remote.Code
 	}
 	return "provider_error"
+}
+
+// IsItemError reports whether err describes an individual transfer or cache
+// entry rather than an account, quota, or provider-wide failure.
+func IsItemError(err error) bool {
+	var cleanupErr *CleanupError
+	if errors.As(err, &cleanupErr) {
+		return false
+	}
+	switch FailureCode(err) {
+	case "not_found", "not_cached", "invalid_torrent", "file_too_large", "transfer_failed":
+		return true
+	}
+	return false
 }
 
 func StopChecks(err error) bool {

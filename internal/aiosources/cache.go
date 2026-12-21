@@ -214,6 +214,7 @@ func (s *debridCache) checkResourceTriggered(ctx context.Context, service, key, 
 	var checkErr error
 	activeFlight := currentFlight(ctx)
 	if service != "alldebrid" {
+		totalSaved := 0
 		for start := 0; start < len(todo); start += 100 {
 			batch := todo[start:min(len(todo), start+100)]
 			savedHashes := map[string]bool{}
@@ -289,8 +290,15 @@ func (s *debridCache) checkResourceTriggered(ctx context.Context, service, key, 
 				}
 				saveCancel()
 			}
+			totalSaved += saved
 			if e != nil {
 				if ctx.Err() != nil {
+					if errors.Is(ctx.Err(), context.DeadlineExceeded) && totalSaved == 0 {
+						var pe *debrid.Error
+						if errors.As(e, &pe) && pe.Code == "timeout" {
+							return pe
+						}
+					}
 					return ctx.Err()
 				}
 				history.run.Errors += int64(max(0, len(batch)-saved))
@@ -437,7 +445,6 @@ func (s *debridCache) availabilityWithErrors(ctx context.Context, c model.AIOCon
 					serviceErrors[service] = code
 				}
 			default:
-				serviceErrors[service] = "timeout"
 			}
 		}
 		if serviceErrors[service] == "" {

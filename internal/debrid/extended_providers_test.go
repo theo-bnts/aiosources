@@ -313,3 +313,29 @@ func TestDeepbridRequiresExplicitDownloadAndRejectsAmbiguousFiles(t *testing.T) 
 		t.Fatalf("unsafe archive playback: %v", err)
 	}
 }
+
+func TestRealDebridCheckSkipsPerItemFailuresAndContinues(t *testing.T) {
+	badNotFound := strings.Repeat("a", 40)
+	badFiles := strings.Repeat("b", 40)
+	good := strings.Repeat("c", 40)
+	p := extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/torrents":
+			fmt.Fprintf(w, `[{"id":"one","hash":"%s","status":"downloaded"},{"id":"two","hash":"%s","status":"downloaded"},{"id":"three","hash":"%s","status":"downloaded"}]`, badNotFound, badFiles, good)
+		case "/torrents/info/one":
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"error_code":7,"error":"not found"}`)
+		case "/torrents/info/two":
+			fmt.Fprintf(w, `{"id":"two","hash":"%s","status":"downloaded","files":null}`, badFiles)
+		case "/torrents/info/three":
+			fmt.Fprintf(w, `{"id":"three","hash":"%s","status":"downloaded","files":[{"id":1,"path":"/Example.S01E02.mkv","bytes":100,"selected":1}],"links":["https://provider.example/three"]}`, good)
+		default:
+			t.Errorf("unexpected endpoint %s", r.URL.Path)
+			w.WriteHeader(500)
+		}
+	})
+	items, err := p.RDCheck(t.Context(), "synthetic-key", []string{badNotFound, badFiles, good})
+	if err != nil || len(items) != 1 || items[0].Hash != good || !items[0].Cached {
+		t.Fatalf("expected RDCheck to skip per-item errors and return good item, got items=%+v err=%v", items, err)
+	}
+}

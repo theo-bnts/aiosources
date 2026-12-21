@@ -2,6 +2,7 @@ package debrid
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"time"
@@ -84,6 +85,9 @@ func (p *Client) PMCheck(ctx context.Context, key string, hashes []string) ([]mo
 			// calling an already rate-limited account.
 			item.Files, err = p.pmDirect(ctx, key, "magnet:?xt=urn:btih:"+hashes[i])
 			if err != nil {
+				if ctx.Err() != nil && (len(out) > 0 || errors.Is(ctx.Err(), context.Canceled)) {
+					return out, ctx.Err()
+				}
 				return out, err
 			}
 		}

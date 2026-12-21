@@ -8,14 +8,15 @@ import (
 )
 
 type flight struct {
-	warm      bool // Immutable admission state, shared by callers joining this check.
-	automatic bool
-	done      chan struct{}
-	err       error
-	cancel    context.CancelFunc
-	mu        sync.Mutex
-	closed    bool
-	watchers  map[chan model.AIOAvailability]struct{}
+	warm                 bool // Immutable admission state, shared by callers joining this check.
+	automatic            bool
+	publicRefreshService string
+	done                 chan struct{}
+	err                  error
+	cancel               context.CancelFunc
+	mu                   sync.Mutex
+	closed               bool
+	watchers             map[chan model.AIOAvailability]struct{}
 }
 
 func (f *flight) subscribe() (<-chan model.AIOAvailability, func()) {
