@@ -20,24 +20,24 @@ func TestRemoteCatalogExhaustedReadsKeepTheCommittedCheckpoint(t *testing.T) {
 				HTTP: model.HTTPConfig{Catalog: true}, CatalogSync: &model.CatalogSync{Enabled: true, IntervalMinutes: 1}}
 			sources := scheduling.Sources(map[string]model.ProviderDocument{p.ID: {Provider: p, Revision: "saved"}})
 			start := time.Now().UTC()
-			if _, err := db.ReconcileSchedules(ctx, sources, start); err != nil {
+			if _, err := db.Runs.ReconcileSchedules(ctx, sources, start); err != nil {
 				t.Fatal(err)
 			}
 			if scenario == "retries disabled" {
-				settings, err := db.RuntimeSection(ctx, "source_retries")
+				settings, err := db.Runtime.RuntimeSection(ctx, "source_retries")
 				if err != nil {
 					t.Fatal(err)
 				}
 				settings.Values["retries"] = 0
-				if err := db.UpdateRuntimeSection(ctx, "source_retries", settings); err != nil {
+				if err := db.Runtime.UpdateRuntimeSection(ctx, "source_retries", settings); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if scenario == "manual" {
-				if _, err := db.EnqueueRun(ctx, model.Run{ProviderID: p.ID, Config: p, Mode: model.ModeIncremental, Revision: "saved"}); err != nil {
+				if _, err := db.Runs.EnqueueRun(ctx, model.Run{ProviderID: p.ID, Config: p, Mode: model.ModeIncremental, Revision: "saved"}); err != nil {
 					t.Fatal(err)
 				}
-			} else if _, _, err := db.AttemptSchedule(ctx, sources[0], start.Add(time.Minute), nil); err != nil {
+			} else if _, _, err := db.Runs.AttemptSchedule(ctx, sources[0], start.Add(time.Minute), nil); err != nil {
 				t.Fatal(err)
 			}
 			run, err := db.ClaimNext(ctx)
@@ -70,11 +70,11 @@ func TestRemoteCatalogExhaustedReadsKeepTheCommittedCheckpoint(t *testing.T) {
 			}
 			switch scenario {
 			case "operator hold":
-				if _, err := db.RequestPause(ctx, saved.ID); err != nil {
+				if _, err := db.Runs.RequestPause(ctx, saved.ID); err != nil {
 					t.Fatal(err)
 				}
 			case "newer sync":
-				if _, err := db.CreateRun(ctx, model.Run{ProviderID: p.ID, Config: p, Mode: model.ModeFull}); err != nil {
+				if _, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: p.ID, Config: p, Mode: model.ModeFull}); err != nil {
 					t.Fatal(err)
 				}
 				newer, err := db.ClaimNext(ctx)
@@ -89,7 +89,7 @@ func TestRemoteCatalogExhaustedReadsKeepTheCommittedCheckpoint(t *testing.T) {
 					t.Fatal("manual replacement did not publish", err)
 				}
 			}
-			_, queued, err := db.AttemptSchedule(ctx, sources[0], start.Add(2*time.Minute), nil)
+			_, queued, err := db.Runs.AttemptSchedule(ctx, sources[0], start.Add(2*time.Minute), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -106,7 +106,7 @@ func TestRemoteCatalogExhaustedReadsKeepTheCommittedCheckpoint(t *testing.T) {
 				if queued == nil || queued.ID != saved.ID || !bytes.Equal(queued.Cursor, saved.Cursor) || queued.Pages != 1 {
 					t.Fatal("next scheduled sync did not reuse the committed page")
 				}
-				if got, err := db.RunRetryAt(ctx, queued.ID); err != nil || !got.Equal(until) {
+				if got, err := db.Runs.RunRetryAt(ctx, queued.ID); err != nil || !got.Equal(until) {
 					t.Fatal("scheduled continuation lost the cooldown", got, err)
 				}
 			}

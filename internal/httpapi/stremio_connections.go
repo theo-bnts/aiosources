@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
@@ -17,12 +17,12 @@ type privateConnectionContextKey struct{}
 // with enough time for the existing playback preparation deadline. Public
 // installations do not use this middleware or create saved access records.
 func (s *server) privateConnectionRequest(w http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
-	id, key, err := aiosource.PrivateConnectionKey(r.PathValue("token"))
+	id, key, err := aiosources.PrivateConnectionKey(r.PathValue("token"))
 	if err != nil {
 		privateConnectionError(w, err)
 		return
 	}
-	budget, budgetErr := s.options.Store.ConnectionTimeout(r.Context(), "stremio")
+	budget, budgetErr := s.options.Store.Runtime.ConnectionTimeout(r.Context(), "stremio")
 	if budgetErr != nil {
 		respondError(w, budgetErr)
 		return

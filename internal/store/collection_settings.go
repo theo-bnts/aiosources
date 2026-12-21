@@ -10,7 +10,7 @@ import (
 func (s *Store) CollectionOverview(ctx context.Context) (model.CollectionOverview, error) {
 	var result model.CollectionOverview
 	var err error
-	result.Settings, err = s.CollectionSettings(ctx)
+	result.Settings, err = s.Runs.CollectionSettings(ctx)
 	if err != nil {
 		return result, err
 	}

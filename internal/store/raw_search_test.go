@@ -11,7 +11,7 @@ import (
 
 func TestRawFragmentSearchUsesIndexBeforeResolvingPayloads(t *testing.T) {
 	ctx, _, db := activityDatabase(t)
-	run, err := db.CreateRun(ctx, model.Run{ProviderID: "bulk", Config: model.Provider{ID: "bulk"}, Mode: model.ModePreview})
+	run, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: "bulk", Config: model.Provider{ID: "bulk"}, Mode: model.ModePreview})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ VALUES($1,'reference','different-identity',$2,0,''::bytea,'application/json','{}
 		{"RONOMIC", "", 2}, {"%_", "", 2}, {"different-identity", "reference", 1},
 		{"size", "reference", 1}, {"{}", "reference", 0}, {"fields", "", 0},
 	} {
-		list, err := db.ListRaw(ctx, model.ListOptions{Query: test.query, ProviderID: test.provider, Limit: 1})
+		list, err := db.Catalog.ListRaw(ctx, model.ListOptions{Query: test.query, ProviderID: test.provider, Limit: 1})
 		if err != nil || list.Total != test.count || list.Counts.Accepted != test.count {
 			t.Fatalf("literal/reference query %q returned incorrect counts: %+v error=%v", test.query, list, err)
 		}

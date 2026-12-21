@@ -62,8 +62,8 @@ func (s *Connections) UpdateVirusTotalSettings(ctx context.Context, input model.
 	if input.Categories == nil {
 		input.Categories = []string{}
 	}
-	if input.Validate() != nil {
-		return model.ErrInvalid
+	if err := input.Validate(); err != nil {
+		return err
 	}
 	overridesRaw, err := json.Marshal(input.UserOverrides)
 	if err != nil {

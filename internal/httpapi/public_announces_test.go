@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 )
@@ -93,7 +93,7 @@ func TestPublicAnnounceSetupAcceptsUsableLinksWithinTheBoundedRequestBudget(t *t
 		t.Fatal("valid encrypted installation rejected by the setup body limit", response.Code)
 	}
 	configuration := strings.TrimSuffix(strings.TrimPrefix(created.URL, "https://addon.example/public/stremio/"), "/manifest.json")
-	visitor, err := addon.OpenPublicInstallation(f.ctx, "https://addon.example", configuration)
+	visitor, err := addon.Access.OpenPublicInstallation(f.ctx, "https://addon.example", configuration)
 	if err != nil || visitor.Services["torbox"] != key || visitor.Announces["example-source"] != announce {
 		t.Fatal("setup credentials did not round-trip through the usable encrypted link", err)
 	}
@@ -103,7 +103,7 @@ func TestPublicAnnounceSetupAcceptsUsableLinksWithinTheBoundedRequestBudget(t *t
 	// Updating a remembered configuration carries ciphertext and replacements
 	// together. Bound the request without rejecting a valid final encrypted URL.
 	updated, _ := json.Marshal(map[string]any{"credential": created.Credential, "announces": map[string]string{"example-source": announce}})
-	if len(updated) <= aiosource.MaxPublicInstallationSize {
+	if len(updated) <= aiosources.MaxPublicInstallationSize {
 		t.Fatal("fixture must cover ciphertext and replacement request overhead")
 	}
 	response = install(updated)
@@ -114,7 +114,7 @@ func TestPublicAnnounceSetupAcceptsUsableLinksWithinTheBoundedRequestBudget(t *t
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &created) != nil {
 		t.Fatal("saved announce could not be removed", response.Code)
 	}
-	visitor, err = addon.OpenPublicInstallation(f.ctx, "https://addon.example", created.Credential)
+	visitor, err = addon.Access.OpenPublicInstallation(f.ctx, "https://addon.example", created.Credential)
 	if err != nil || visitor.Services["torbox"] != key || len(visitor.Announces) != 0 {
 		t.Fatal("removing an announce lost the key or retained the URL", err)
 	}
@@ -124,7 +124,7 @@ func TestPublicAnnounceSetupAcceptsUsableLinksWithinTheBoundedRequestBudget(t *t
 	if response.Code != http.StatusBadRequest || providerCalls.Load() != 3 || strings.Contains(response.Body.String(), strings.Repeat("x", 64)) {
 		t.Fatal("oversized setup was processed or echoed instead of rejected safely", response.Code)
 	}
-	if _, err := addon.OpenPublicInstallation(f.ctx, "https://addon.example", strings.Repeat("x", 9000)); err != outbound.ErrAuth {
+	if _, err := addon.Access.OpenPublicInstallation(f.ctx, "https://addon.example", strings.Repeat("x", 9000)); err != outbound.ErrAuth {
 		t.Fatal("oversized encrypted link accepted", err)
 	}
 }

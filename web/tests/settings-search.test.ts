@@ -108,23 +108,50 @@ test('public shared catalog settings expose only enabled data choices', () => {
       .filter((setting) => setting.public === 'catalog')
       .map((setting) => setting.id)
       .sort(),
-    ['visitor.catalog.fields', 'visitor.catalog.languages', 'visitor.catalog.sources'],
+    [
+      'visitor.catalog.fields',
+      'visitor.catalog.languages',
+      'visitor.catalog.sources',
+      'visitor.catalog.torrents',
+    ],
   )
   assert.equal(
     settingURL(settingByID('visitor.catalog.languages')!),
     '/public/connections/shared-catalogs#setting=visitor.catalog.languages',
   )
   assert.deepEqual(settingByID('visitor.catalog.languages')?.reveal, ['Shared data'])
-  assert.deepEqual(settingByID('public.catalog-languages')?.reveal, ['Shared catalog data'])
+  assert.deepEqual(settingByID('public.catalog-languages')?.reveal, ['Public shared catalog data'])
+  assert.deepEqual(settingByID('trusted.catalog-languages')?.reveal, [
+    'Trusted shared catalog data',
+  ])
   assert.ok(!visible.some((setting) => setting.entity || setting.id === 'public.catalog'))
+
+  const cacheOnly = visibleSettings({
+    admin: false,
+    catalog: true,
+    catalogEntities: { torrents: false, availability: true },
+  })
+  assert.deepEqual(
+    cacheOnly
+      .filter((setting) => setting.public === 'catalog')
+      .map((setting) => setting.id)
+      .sort(),
+    [
+      'visitor.catalog.availability',
+      'visitor.catalog.availability-services',
+      'visitor.catalog.sources',
+    ],
+  )
 })
 
 test('catalog sharing and reception expose the same data menu and exact searchable leaf controls', () => {
   for (const entity of ['share', 'remote']) {
+    assert.deepEqual(settingByID(`${entity}.torrents`)?.reveal, ['Shared data'])
     for (const key of ['identifiers', 'languages', 'technical', 'files'])
       assert.deepEqual(settingByID(`${entity}.${key}`)?.reveal, ['Shared data'])
     assert.deepEqual(settingByID(`${entity}.metadata`)?.reveal, ['Shared data'])
     assert.deepEqual(settingByID(`${entity}.availability`)?.reveal, ['Shared data'])
+    assert.deepEqual(settingByID(`${entity}.availability-services`)?.reveal, ['Shared data'])
   }
   assert.deepEqual(settingByID('share.fields')?.reveal, ['Shared data'])
 })

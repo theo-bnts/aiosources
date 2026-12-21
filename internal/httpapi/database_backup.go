@@ -261,7 +261,7 @@ func (s *server) databaseMaintenanceGate(next http.Handler) http.Handler {
 			}
 		}
 		w.Header().Set("Retry-After", "5")
-		if strings.HasPrefix(r.URL.Path, "/torznab/") || strings.HasPrefix(r.URL.Path, "/public/torznab/") || strings.HasPrefix(r.URL.Path, "/trusted/torznab/") {
+		if isTorznabPath(r.URL.Path) {
 			torznabError(w, http.StatusServiceUnavailable, 910, "Database restore is in progress. Try again shortly.")
 			return
 		}
@@ -296,8 +296,8 @@ func (s *server) databaseBackupStatus(w http.ResponseWriter, r *http.Request) {
 		status.Running = overview.Running
 		status.Indexing = overview.Indexing
 	}
-	if s.options.AIOSource != nil {
-		status.Busy = s.options.AIOSource.DatabaseMaintenanceBusy()
+	if s.options.AIOSources != nil {
+		status.Busy = s.options.AIOSources.DatabaseMaintenanceBusy()
 	}
 	writeJSON(w, http.StatusOK, status)
 }

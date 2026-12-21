@@ -20,7 +20,7 @@ import (
 
 func validateRemoteCatalog(p model.Provider) error {
 	for name := range p.HTTP.Headers {
-		if strings.EqualFold(name, model.CatalogEntitiesHeader) || strings.EqualFold(name, model.CatalogDetailsHeader) {
+		if strings.EqualFold(name, model.CatalogEntitiesHeader) || strings.EqualFold(name, model.CatalogDetailsHeader) || strings.EqualFold(name, model.CatalogAvailabilityServicesHeader) {
 			return errors.New("catalog data permissions must use catalog_entities, not a custom header")
 		}
 	}
@@ -103,6 +103,9 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 	if selection := c.provider.CatalogEntities.DetailsHeader(); selection != "" {
 		headers.Set(model.CatalogDetailsHeader, selection)
 	}
+	if selection := c.provider.CatalogEntities.AvailabilityServicesHeader(); selection != "" {
+		headers.Set(model.CatalogAvailabilityServicesHeader, selection)
+	}
 	response, err := c.client.Do(ctx, Request{Method: http.MethodGet, Query: query, DisableRedirects: true, Headers: headers})
 	restarted := false
 	// A peer that continually expires its cursors must not keep this attempt
@@ -155,9 +158,16 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 	if !utf8.Valid(response.Body) || decodeJSON(response.Body, &envelope) != nil {
 		return fail("invalid remote catalogue envelope")
 	}
-	if envelope.Version == 2 || envelope.Version == 3 {
-		if c.provider.CatalogEntities.Empty() || envelope.Entities.Intersect(c.provider.CatalogEntities) != envelope.Entities {
+	expected := c.provider.CatalogEntities.Normalize()
+	if envelope.Version == 2 || envelope.Version == 3 || envelope.Version == 4 {
+		if expected.Empty() || !envelope.Entities.Valid() || !envelope.Entities.Intersect(expected).Equal(envelope.Entities) {
 			return fail("Remote catalog returned unrequested data permissions")
+		}
+		if (envelope.Version == 2 || envelope.Version == 3) && envelope.Entities.UsesV4() {
+			return fail("Shared data requires a compatible catalog protocol")
+		}
+		if !envelope.Entities.IncludesTorrents() && len(envelope.Items) > 0 {
+			return fail("Remote catalog returned unrequested torrent records")
 		}
 		if len(envelope.Supplement) > 0 {
 			decoder := json.NewDecoder(bytes.NewReader(envelope.Supplement))
@@ -173,7 +183,7 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 	} else if !envelope.Entities.Empty() || len(envelope.Supplement) > 0 {
 		return fail("Shared data requires a compatible catalog protocol")
 	}
-	if state.Protocol != 0 && (state.Protocol != envelope.Version || state.Entities != envelope.Entities) {
+	if state.Protocol != 0 && (state.Protocol != envelope.Version || !state.Entities.Equal(envelope.Entities)) {
 		return fail("Remote catalog data permissions changed during traversal")
 	}
 	// Match the loop protection used for ordinary torrent items. Validation still
@@ -197,7 +207,7 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 	for _, raw := range envelope.Items {
 		record := model.Record{Raw: raw, ContentType: "application/json"}
 		var item model.CatalogItem
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || decodeJSON(raw, &item) != nil || !catalogText(item.Origin.InstanceID) || !catalogText(item.Origin.ProviderID) || !catalogText(item.Origin.SourceID) || !model.MatchesCatalogItemID(item.ID, item.Origin) || !catalogFields(item.Fields) || !model.ValidCatalogDetails(item.Details, envelope.Entities) || (len(item.Details) > 0 && envelope.Version != 3) || (item.Deleted && (envelope.Mode != "incremental" || len(item.Fields) != 0 || len(item.Details) > 0)) {
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || decodeJSON(raw, &item) != nil || !catalogText(item.Origin.InstanceID) || !catalogText(item.Origin.ProviderID) || !catalogText(item.Origin.SourceID) || !model.MatchesCatalogItemID(item.ID, item.Origin) || !catalogFields(item.Fields) || !model.ValidCatalogDetails(item.Details, envelope.Entities) || (len(item.Details) > 0 && envelope.Version < 3) || (item.Deleted && (envelope.Mode != "incremental" || len(item.Fields) != 0 || len(item.Details) > 0)) {
 			record.Error = "invalid remote catalogue identity or fields"
 			invalidItem = true
 		} else {
@@ -210,7 +220,7 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 		}
 		page.Items = append(page.Items, record)
 	}
-	if (envelope.Version != 1 && envelope.Version != 2 && envelope.Version != 3) || !catalogText(envelope.InstanceID) || (envelope.Mode != "full" && envelope.Mode != "incremental") || envelope.Items == nil || len(envelope.Items) > c.provider.PageSize || (envelope.NextCursor == "") == (envelope.Checkpoint == "") || (envelope.NextCursor != "" && len(envelope.Items) == 0 && envelope.Version == 1) || len(envelope.NextCursor) > 16384 || len(envelope.Checkpoint) > 16384 {
+	if (envelope.Version != 1 && envelope.Version != 2 && envelope.Version != 3 && envelope.Version != 4) || !catalogText(envelope.InstanceID) || (envelope.Mode != "full" && envelope.Mode != "incremental") || envelope.Items == nil || len(envelope.Items) > c.provider.PageSize || (envelope.NextCursor == "") == (envelope.Checkpoint == "") || (envelope.NextCursor != "" && len(envelope.Items) == 0 && envelope.Version == 1) || len(envelope.NextCursor) > 16384 || len(envelope.Checkpoint) > 16384 {
 		return fail("unsupported or inconsistent remote catalogue envelope")
 	}
 	if (state.InstanceID != "" && envelope.InstanceID != state.InstanceID) || (state.Mode != "" && envelope.Mode != state.Mode) || (state.Mode == "" && state.Checkpoint == "" && envelope.Mode != "full") || (envelope.NextCursor != "" && envelope.NextCursor == state.Cursor) {
@@ -230,7 +240,7 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 	if state.Generation > 0 {
 		page.Metadata["fingerprint_scope"] = "catalog:" + strconv.FormatUint(state.Generation, 10)
 	}
-	state.Protocol, state.Entities = envelope.Version, envelope.Entities
+	state.Protocol, state.Entities = envelope.Version, envelope.Entities.Normalize()
 	state.InstanceID, state.Mode = envelope.InstanceID, envelope.Mode
 	state.Cursor, state.Checkpoint, state.Done = envelope.NextCursor, envelope.Checkpoint, page.Done
 	page.Next, err = json.Marshal(state)

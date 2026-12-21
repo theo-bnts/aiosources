@@ -18,7 +18,7 @@ func TestUnavailableAccountItemInvalidatesOnlyItsOlderEvidence(t *testing.T) {
 	if err := db.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	generation, err := db.AIOCacheGeneration(ctx)
+	generation, err := db.Availability.AIOCacheGeneration(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,17 +28,17 @@ func TestUnavailableAccountItemInvalidatesOnlyItsOlderEvidence(t *testing.T) {
 		if account == "newer" {
 			at = observed.Add(time.Second)
 		}
-		if err := db.SaveAIOAvailability(ctx, "realdebrid", account, model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: at, Generation: generation}); err != nil {
+		if err := db.Availability.SaveAIOAvailability(ctx, "realdebrid", account, model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: at, Generation: generation}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, account := range []string{"older", "newer"} {
-		if err := db.ForgetAIOAvailability(ctx, "realdebrid", account, hash, observed); err != nil {
+		if err := db.Availability.ForgetAIOAvailability(ctx, "realdebrid", account, hash, observed); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, account := range []string{"older", "newer", "other"} {
-		items, err := db.AIOAvailability(ctx, "realdebrid", account, []string{hash}, observed.Add(-time.Hour))
+		items, err := db.Availability.AIOAvailability(ctx, "realdebrid", account, []string{hash}, observed.Add(-time.Hour))
 		if err != nil || (len(items) == 1) != (account != "older") {
 			t.Fatalf("account isolation or observation ordering failed: %s %v", account, err)
 		}

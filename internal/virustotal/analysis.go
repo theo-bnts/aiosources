@@ -68,7 +68,11 @@ func (m *Manager) pollAnalysis(ctx context.Context, scanID, apiKey, analysisID, 
 		}
 
 		if err := m.waitMinuteSlot(pollCtx, settings.RequestsPerMinute); err != nil {
-			m.finishScan(scanID, "failed", "analysis_timeout", "Timed out waiting for a VirusTotal rate-limit slot.", nil)
+			if errors.Is(ctx.Err(), context.Canceled) {
+				m.finishScan(scanID, "canceled", "canceled", "Scan interrupted while shutting down.", nil)
+			} else {
+				m.finishScan(scanID, "failed", "analysis_timeout", "Timed out waiting for a VirusTotal rate-limit slot.", nil)
+			}
 			return
 		}
 

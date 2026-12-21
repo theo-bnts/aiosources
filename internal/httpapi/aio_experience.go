@@ -27,7 +27,7 @@ func (s *server) aioReviewCandidates(w http.ResponseWriter, r *http.Request) {
 		}
 		filters.Year = year
 	}
-	items, err := s.options.AIOSource.ReviewCandidates(r.Context(), r.URL.Query().Get("q"), r.URL.Query().Get("type"), filters)
+	items, err := s.options.AIOSources.Identification.ReviewCandidates(r.Context(), r.URL.Query().Get("q"), r.URL.Query().Get("type"), filters)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -39,14 +39,14 @@ func (s *server) aioReviewSave(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	if err := s.options.AIOSource.SaveReview(r.Context(), r.PathValue("id"), input); err != nil {
+	if err := s.options.AIOSources.Identification.SaveReview(r.Context(), r.PathValue("id"), input); err != nil {
 		respondError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 func (s *server) stremioStatistics(w http.ResponseWriter, r *http.Request) {
-	item, err := s.options.Store.StremioStatistics(r.Context())
+	item, err := s.options.Store.Statistics.StremioStatistics(r.Context())
 	if err != nil {
 		respondError(w, err)
 		return
@@ -63,7 +63,7 @@ func (s *server) stremioRequests(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Invalid request filters")
 		return
 	}
-	items, err := s.options.Store.ListStremioRequestsFiltered(r.Context(), opts, origin, kind)
+	items, err := s.options.Store.Statistics.ListStremioRequestsFiltered(r.Context(), opts, origin, kind)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -76,7 +76,7 @@ func (s *server) stremioRequest(w http.ResponseWriter, r *http.Request) {
 		respondError(w, model.ErrNotFound)
 		return
 	}
-	item, err := s.options.Store.StremioRequest(r.Context(), id)
+	item, err := s.options.Store.Statistics.StremioRequest(r.Context(), id)
 	if err != nil {
 		respondError(w, err)
 		return

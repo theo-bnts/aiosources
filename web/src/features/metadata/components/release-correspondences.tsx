@@ -150,7 +150,7 @@ export function ReleaseCorrespondences() {
     ],
     queryFn: ({ signal }) =>
       api<Page<ReleaseCorrespondenceGroup>>(
-        `/aiosource/correspondences?${params({
+        `/aiosources/correspondences?${params({
           rule,
           provider,
           enriched: enrichedOnly ? 'true' : '',
@@ -473,7 +473,7 @@ function CorrespondenceDetailDialog({
     queryKey: [...QUERY_KEYS.releaseCorrespondenceDetail, groupId, language],
     queryFn: ({ signal }) =>
       api<ReleaseCorrespondenceDetail>(
-        `/aiosource/correspondences/${groupId}?${params({ language })}`,
+        `/aiosources/correspondences/${groupId}?${params({ language })}`,
         { signal },
       ),
     refetchInterval: false,
@@ -498,7 +498,7 @@ function CorrespondenceDetailDialog({
   const unlink = useMutation({
     mutationFn: (occurrenceId: string) =>
       api<{ group_id: number }>(
-        `/aiosource/correspondences/${groupId}/members/${encodeURIComponent(occurrenceId)}`,
+        `/aiosources/correspondences/${groupId}/members/${encodeURIComponent(occurrenceId)}`,
         { method: 'DELETE' },
       ),
     onSuccess: async (res) => {
@@ -509,7 +509,7 @@ function CorrespondenceDetailDialog({
   const restore = useMutation({
     mutationFn: (occurrenceId: string) =>
       api<{ group_id: number }>(
-        `/aiosource/correspondences/${groupId}/exclusions/${encodeURIComponent(occurrenceId)}/restore`,
+        `/aiosources/correspondences/${groupId}/exclusions/${encodeURIComponent(occurrenceId)}/restore`,
         { method: 'POST' },
       ),
     onSuccess: async (res) => {

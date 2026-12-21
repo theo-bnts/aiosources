@@ -128,6 +128,7 @@ func (s *Store) ResetSourceData(ctx context.Context, revision int64) error {
 	}
 	if _, err := tx.Exec(ctx, `SELECT revision FROM aiosources.aio_public_access WHERE singleton FOR UPDATE;
  SELECT revision FROM aiosources.public_catalog_policy WHERE singleton FOR UPDATE;
+ SELECT revision FROM aiosources.trusted_catalog_policy WHERE singleton FOR UPDATE;
  SELECT id FROM aiosources.shares ORDER BY id FOR UPDATE;
  SELECT aiosources.clear_catalog_tracking();
  SELECT set_config('aiosources.storage_reset','on',TRUE);
@@ -149,6 +150,7 @@ func (s *Store) ResetSourceData(ctx context.Context, revision int64) error {
  UPDATE aiosources.storage_settings SET revision=revision+1;
  UPDATE aiosources.shares SET revision=revision+1,updated_at=now();
  UPDATE aiosources.public_catalog_policy SET revision=revision+1 WHERE singleton;
+ UPDATE aiosources.trusted_catalog_policy SET revision=revision+1 WHERE singleton;
  SELECT set_config('aiosources.storage_reset','off',TRUE);`); err != nil {
 		return postgres.Wrap("reset source data", err)
 	}

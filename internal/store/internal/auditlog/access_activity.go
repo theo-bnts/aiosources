@@ -15,6 +15,7 @@ func isAccessActivityKind(action string) bool {
 	switch action {
 	case "security.trusted_user_changed", "security.trusted_user_deleted", "security.public_credentials_changed",
 		"security.public_catalog_enabled", "security.public_catalog_disabled", "security.public_catalog_permissions_changed",
+		"security.trusted_catalog_permissions_changed",
 		"security.public_stremio_enabled", "security.public_stremio_disabled", "security.public_trending_enabled",
 		"security.public_seeders_enabled", "security.public_seeders_disabled",
 		"security.public_trending_disabled", "security.public_search_enabled",

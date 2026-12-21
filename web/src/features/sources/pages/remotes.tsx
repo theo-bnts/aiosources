@@ -15,6 +15,7 @@ import {
   CatalogDataControls,
   catalogEntitiesSummary,
 } from '@/features/connections/components/catalog-data-controls'
+import { hasAnyCatalogEntity } from '@/features/connections/lib/catalog-types'
 import { useSettingsEditor } from '@/app/navigation/settings-navigation'
 import { toggleProvider } from '@/features/sources/lib/provider-state'
 import { SecretPicker } from '@/features/administration/components/secret-picker'
@@ -463,15 +464,17 @@ export default function RemotesPage() {
                     <PencilSimpleIcon aria-hidden="true" />
                     Edit
                   </Button>
-                  <Button size="sm" variant="outline" asChild>
-                    <Link
-                      to={`${filesExplorerPath}?provider=${encodeURIComponent(remote.id)}`}
-                      state={listState}
-                    >
-                      <MagnifyingGlassIcon aria-hidden="true" />
-                      View imported data
-                    </Link>
-                  </Button>
+                  {!(remote.has_checkpoint && remote.received_entities?.torrents === false) && (
+                    <Button size="sm" variant="outline" asChild>
+                      <Link
+                        to={`${filesExplorerPath}?provider=${encodeURIComponent(remote.id)}`}
+                        state={listState}
+                      >
+                        <MagnifyingGlassIcon aria-hidden="true" />
+                        View imported data
+                      </Link>
+                    </Button>
+                  )}
                   <ConfirmAction
                     title={`Delete remote catalog “${remote.name || remote.id}”?`}
                     description="The connection, imported torrents, synchronization history, saved progress and local identifications will be permanently deleted. Secrets, shared metadata and debrid caches are kept. This cannot be undone."
@@ -569,7 +572,9 @@ function RemoteDocument({
   })
   if (remote && document.isPending) return <Loading label="Loading remote definition" />
   if (remote && !document.data)
-    return <ErrorNotice error={document.error} retry={() => void document.refetch()} />
+    return (
+      <ErrorNotice error={document.error} retry={() => void document.refetch()} scope="blocking" />
+    )
   return <RemoteForm document={document.data} onSaving={onSaving} onSaved={onSaved} />
 }
 
@@ -755,8 +760,10 @@ function RemoteForm({
             save.reset()
             setDraft((current) => ({
               ...current,
+              torrents: value.torrents !== false,
               metadata: value.metadata ?? false,
               availability: value.availability ?? false,
+              availability_services: value.availability_services ?? [],
               identifiers: value.identifiers ?? false,
               languages: value.languages ?? false,
               technical: value.technical ?? false,
@@ -852,7 +859,8 @@ function RemoteForm({
             conflict ||
             Boolean(original && !dirty) ||
             !draft.name.trim() ||
-            !draft.id.trim()
+            !draft.id.trim() ||
+            !hasAnyCatalogEntity(draft)
           }
           loading={save.isPending}
         >

@@ -9,7 +9,7 @@ import { WorkspaceLayout } from '@/app/navigation/workspace-layout'
 import { routes } from '@/app/navigation/routes'
 import {
   ActiveAlertsPage,
-  AIOSourcePage,
+  AIOSourcesPage,
   NotificationChannelsPage,
   SharedCatalogStatisticsPage,
   SharingPage,
@@ -50,7 +50,7 @@ export const connectionRoutes = (
       <Route path={routes.connections.stremio.statistics} element={<StremioStatisticsPage />} />
       <Route
         path={routes.connections.stremio.settings}
-        element={<AIOSourcePage key="stremio" section="stremio" />}
+        element={<AIOSourcesPage key="stremio" section="stremio" />}
       />
       <Route path={routes.connections.stremio.history} element={<StremioHistoryPage />} />
       <Route path={`${routes.connections.stremio.history}/:id`} element={<StremioRequestPage />} />

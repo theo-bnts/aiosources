@@ -69,7 +69,7 @@ func (a *collectionAttempt) reserveRequestQuota(ctx context.Context, limits mode
 		if err := a.m.checkAttempt(ctx, a.run.ID, a.deadline); err != nil {
 			return err
 		}
-		until, err := a.m.db.ReserveProviderRequest(ctx, a.run.ProviderID, limits)
+		until, err := a.m.db.Runs.ReserveProviderRequest(ctx, a.run.ProviderID, limits)
 		if err != nil {
 			return errPersistence
 		}
@@ -225,26 +225,26 @@ func (a *collectionAttempt) buildEnvironment(ctx context.Context, resolved model
 	}
 	if a.run.Config.Traversal != nil && a.run.Mode != model.ModeMetadata {
 		var err error
-		environment.CoverageAttempt, err = a.m.db.CoverageAttempt(ctx, a.run.ID)
+		environment.CoverageAttempt, err = a.m.db.Runs.CoverageAttempt(ctx, a.run.ID)
 		if err != nil {
 			return connectors.Environment{}, errPersistence
 		}
 		environment.ScopeCounts = func(ctx context.Context) (map[string]int64, error) {
-			return a.m.db.ScopeCounts(ctx, a.run.ID)
+			return a.m.db.Runs.ScopeCounts(ctx, a.run.ID)
 		}
 		environment.ObservedIDs = func(ctx context.Context, ids []string) (map[string]bool, error) {
-			return a.m.db.ObservedIDs(ctx, a.run.ID, ids)
+			return a.m.db.Runs.ObservedIDs(ctx, a.run.ID, ids)
 		}
 		environment.FilterComplete = func(ctx context.Context, scope string, fingerprints []string) (bool, error) {
-			return a.m.db.FilterComplete(ctx, a.run.ID, scope, fingerprints)
+			return a.m.db.Runs.FilterComplete(ctx, a.run.ID, scope, fingerprints)
 		}
 		environment.NextRefreshID = func(ctx context.Context, after, through int64) (int64, error) {
-			return a.m.db.NextRefreshID(ctx, a.run.ID, after, through)
+			return a.m.db.Runs.NextRefreshID(ctx, a.run.ID, after, through)
 		}
 	}
 	if a.run.Config.IsRemoteCatalog() {
 		var err error
-		environment.LocalInstanceID, err = a.m.db.CatalogInstanceID(ctx)
+		environment.LocalInstanceID, err = a.m.db.Sharing.CatalogInstanceID(ctx)
 		if err != nil {
 			return connectors.Environment{}, errPersistence
 		}

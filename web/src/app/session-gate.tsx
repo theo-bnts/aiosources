@@ -43,7 +43,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     return (
       <div className="mx-auto max-w-lg space-y-6 px-6 py-24">
         <h1 className="page-title">Connect to the server</h1>
-        <ErrorNotice error={session.error} retry={() => void session.refetch()} />
+        <ErrorNotice error={session.error} retry={() => void session.refetch()} scope="blocking" />
       </div>
     )
   const visitorFallback = (

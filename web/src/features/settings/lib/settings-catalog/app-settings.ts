@@ -433,7 +433,7 @@ export function buildAppSettings(): Setting[] {
     route: routes.browse.searchSettings,
     group: 'Browse / Search / Settings / Availability checks',
     reveal: ['Availability checks'],
-    control: 'aiosource-toggle-auto_seeders',
+    control: 'aiosources-toggle-auto_seeders',
     keywords: 'trackers torrents sorting recherche tri automatique',
   })
   settings.push({
@@ -476,33 +476,62 @@ export function buildAppSettings(): Setting[] {
       keywords: 'admin instance credentials keys announces debrid identifiants cles',
     })
   }
-  add(
-    {
-      route: routes.administration.users,
-      group: 'Administration / Users / Public / Shared catalog data',
-      reveal: ['Shared catalog data'],
-      keywords: 'public sharing catalog permissions',
-    },
-    [['public.catalog-sources', 'Sources']],
-  )
-  for (const [id, title, category] of [
-    ['fields', 'Published fields', 'Torrents'],
-    ['identifiers', 'Identifiers and episodes', 'Torrents'],
-    ['languages', 'Audio and subtitle languages', 'Torrents'],
-    ['technical', 'Audio and video information', 'Torrents'],
-    ['files', 'File information', 'Torrents'],
-    ['metadata', 'Film and series information', 'Metadata'],
-    ['availability', 'Debrid cache observations', 'Debrid'],
+  for (const [audience, label, idPrefix, controlPrefix] of [
+    ['public', 'Public', 'public.catalog', 'public-catalog-allowed'],
+    ['trusted', 'Trusted', 'trusted.catalog', 'trusted-catalog-allowed'],
   ] as const) {
+    const disclosure = `${label} shared catalog data`
+    const group = `Administration / Users / ${label} / ${disclosure}`
+    const keywords = `${audience} sharing catalog permissions`
     settings.push({
-      id: `public.catalog-${id}`,
-      title,
-      label: title,
+      id: `${idPrefix}-sources`,
+      title: 'Sources',
+      label: 'Sources',
+      control: `${controlPrefix}-sources`,
       route: routes.administration.users,
-      group: `Administration / Users / Public / Shared catalog data / ${category}`,
-      reveal: ['Shared catalog data'],
-      keywords: 'public sharing permissions',
+      group,
+      reveal: [disclosure],
+      keywords,
     })
+    for (const [id, title, category, control] of [
+      ['torrents', 'Torrent records', 'Torrents', `${controlPrefix}-data-torrents`],
+      ['fields', 'Published fields', 'Torrents', `${controlPrefix}-fields`],
+      ['identifiers', 'Identifiers and episodes', 'Torrents', `${controlPrefix}-data-identifiers`],
+      ['languages', 'Audio and subtitle languages', 'Torrents', `${controlPrefix}-data-languages`],
+      ['technical', 'Audio and video information', 'Torrents', `${controlPrefix}-data-technical`],
+      ['files', 'File information', 'Torrents', `${controlPrefix}-data-files`],
+      ['metadata', 'Film and series information', 'Metadata', `${controlPrefix}-data-metadata`],
+      ['availability', 'Debrid cache observations', 'Debrid', `${controlPrefix}-data-availability`],
+      [
+        'availability-services',
+        'Debrid services',
+        'Debrid',
+        `${controlPrefix}-data-availability-services`,
+      ],
+    ] as const) {
+      settings.push({
+        id: `${idPrefix}-${id}`,
+        title,
+        label: title,
+        control,
+        route: routes.administration.users,
+        group: `${group} / ${category}`,
+        reveal: [disclosure],
+        keywords,
+      })
+    }
+  }
+  for (const [id, title, category, catalogEntity] of [
+    ['torrents', 'Torrent records', 'Torrents', 'torrents'],
+    ['fields', 'Published fields', 'Torrents', 'torrents'],
+    ['identifiers', 'Identifiers and episodes', 'Torrents', 'identifiers'],
+    ['languages', 'Audio and subtitle languages', 'Torrents', 'languages'],
+    ['technical', 'Audio and video information', 'Torrents', 'technical'],
+    ['files', 'File information', 'Torrents', 'files'],
+    ['metadata', 'Film and series information', 'Metadata', 'metadata'],
+    ['availability', 'Debrid cache observations', 'Debrid', 'availability'],
+    ['availability-services', 'Debrid services', 'Debrid', 'availability'],
+  ] as const) {
     settings.push({
       id: `visitor.catalog.${id}`,
       title,
@@ -511,7 +540,7 @@ export function buildAppSettings(): Setting[] {
       group: `Connections / Shared catalogs / Shared data / ${category}`,
       reveal: ['Shared data'],
       public: 'catalog',
-      catalogEntity: id === 'fields' ? undefined : id,
+      catalogEntity,
     })
   }
   settings.push({
@@ -740,6 +769,7 @@ export function buildAppSettings(): Setting[] {
         reveal: ['Shared data'],
       },
       [
+        [`${entity}.torrents`, 'Torrent records', 'records entries'],
         ...(entity === 'share' ? [[`${entity}.fields`, 'Published fields'] as const] : []),
         [
           `${entity}.identifiers`,
@@ -771,7 +801,14 @@ export function buildAppSettings(): Setting[] {
         entity,
         reveal: ['Shared data'],
       },
-      [[`${entity}.availability`, 'Debrid cache observations', 'shared availability']],
+      [
+        [`${entity}.availability`, 'Debrid cache observations', 'shared availability'],
+        [
+          `${entity}.availability-services`,
+          'Debrid services',
+          'alldebrid debridlink premiumize torbox',
+        ],
+      ],
     )
   }
   for (const [entity, route, name] of [

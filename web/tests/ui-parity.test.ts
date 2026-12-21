@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { compareListLabels, compareListNames, matchesListQuery } from '../src/lib/list-view.ts'
 import {
+  catalogEntitiesSummary,
   catalogFieldsSummary,
   catalogShareState,
   connectionSummary,
@@ -115,6 +116,25 @@ test('catalog field labels stay readable while unrecognized future fields remain
   assert.equal(catalogFieldsSummary(['future_field']), 'future_field')
   assert.equal(catalogFieldsSummary(['constructor', 'toString']), 'constructor, toString')
   assert.equal(catalogFieldsSummary([]), 'No fields selected')
+})
+
+test('catalog entity summaries reflect modular torrent, metadata and debrid service selections', () => {
+  assert.equal(catalogEntitiesSummary(undefined), 'Torrents')
+  assert.equal(catalogEntitiesSummary({ languages: true }), 'Torrents + details')
+  assert.equal(catalogEntitiesSummary({ torrents: false, availability: true }), 'Debrid cache')
+  assert.equal(
+    catalogEntitiesSummary({
+      torrents: false,
+      availability: true,
+      availability_services: ['torbox', 'alldebrid'],
+    }),
+    'Debrid cache (AllDebrid, TorBox)',
+  )
+  assert.equal(
+    catalogEntitiesSummary({ torrents: false, metadata: true, availability: true }),
+    'Metadata · Debrid cache',
+  )
+  assert.equal(catalogEntitiesSummary({ torrents: false }), 'No data selected')
 })
 
 test('expired access has the same effective state in statistics and settings', () => {

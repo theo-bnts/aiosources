@@ -17,9 +17,9 @@ import {
 export function BookStatisticsPage() {
   const date = useDate()
   const query = useQuery({
-    queryKey: QUERY_KEYS.aiosourceBooks,
+    queryKey: QUERY_KEYS.aiosourcesBooks,
     gcTime: 0,
-    queryFn: ({ signal }) => api<BookInformation>('/aiosource/information/books', { signal }),
+    queryFn: ({ signal }) => api<BookInformation>('/aiosources/information/books', { signal }),
     refetchInterval: (current) =>
       current.state.data?.maintenance?.status === 'running' || current.state.data?.books?.running
         ? LIVE_REFRESH_INTERVAL()

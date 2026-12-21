@@ -10,7 +10,7 @@ import (
 
 // Build the optional local-title safety net once per bulk import, not once per
 // edition. This reads published records only and retains bibliographic keys.
-func (s *Importer) BookImportSelection(ctx context.Context, config model.AIOConfig) (books.ImportSelection, error) {
+func (s *Books) BookImportSelection(ctx context.Context, config model.AIOConfig) (books.ImportSelection, error) {
 	selection := books.SelectionFromConfig(config)
 	if !selection.RelevantOnly {
 		return selection, nil

@@ -565,7 +565,11 @@ export function StremioRequestPage() {
         back={{ to: routes.connections.stremio.history, label: 'Stremio history' }}
         actions={item && <Outcome item={item} />}
       />
-      <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+      <ErrorNotice
+        error={query.error}
+        retry={() => void query.refetch()}
+        scope={item ? 'form' : 'blocking'}
+      />
       {query.isPending ? (
         <Loading />
       ) : (

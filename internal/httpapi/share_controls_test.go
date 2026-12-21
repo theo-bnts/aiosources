@@ -34,7 +34,7 @@ func (w *blockedCatalogResponse) Write(data []byte) (int, error) {
 func TestCatalogHTTPLeaseCoversResponseAndReleasesAfterDisconnect(t *testing.T) {
 	fixture := sharingAPI(t, "https://owner.example.test")
 	concurrent := 1
-	grant, err := fixture.db.CreateShare(fixture.ctx, model.ShareInput{Name: "Transport", Enabled: true, Scope: "all", Fields: []string{"title"}, MaxConcurrentDownloads: &concurrent})
+	grant, err := fixture.db.Sharing.CreateShare(fixture.ctx, model.ShareInput{Name: "Transport", Enabled: true, Scope: "all", Fields: []string{"title"}, MaxConcurrentDownloads: &concurrent})
 	if err != nil {
 		t.Fatal(err)
 	}

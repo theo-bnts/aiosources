@@ -259,10 +259,10 @@ test('debrid drafts require review before adopting another writer after a separa
       })
     ).status(),
   ).toBe(200)
-  const initial = await (await page.request.get('/api/aiosource')).json()
+  const initial = await (await page.request.get('/api/aiosources')).json()
   expect(
     (
-      await page.request.put('/api/aiosource/config', {
+      await page.request.put('/api/aiosources/config', {
         headers,
         data: {
           ...initial.config,
@@ -282,15 +282,15 @@ test('debrid drafts require review before adopting another writer after a separa
   await page.getByLabel('Cache validity (minutes)').fill('1500')
   await privateSource.uncheck()
   let changed = false
-  await page.route('**/api/aiosource/controls', async (route) => {
+  await page.route('**/api/aiosources/controls', async (route) => {
     if (!changed) {
-      const current = await (await page.request.get('/api/aiosource')).json()
+      const current = await (await page.request.get('/api/aiosources')).json()
       const startingRevision = initial.config.revision + 1
       if (current.config.revision === startingRevision + 1) {
         changed = true
         expect(
           (
-            await page.request.put('/api/aiosource/config', {
+            await page.request.put('/api/aiosources/config', {
               headers,
               data: { ...current.config, response_seconds: 12 },
             })
@@ -310,8 +310,8 @@ test('debrid drafts require review before adopting another writer after a separa
   await configuration.getByRole('button', { name: 'Load latest settings', exact: true }).click()
   await expect(page.getByLabel('Cache validity (minutes)')).toHaveValue('1500')
   await expect(page.getByLabel('Stream response timeout (seconds)')).toHaveCount(0)
-  await saveSettings(configuration, '/api/aiosource/config')
-  const saved = await (await page.request.get('/api/aiosource')).json()
+  await saveSettings(configuration, '/api/aiosources/config')
+  const saved = await (await page.request.get('/api/aiosources')).json()
   expect(saved.config.cache_minutes).toBe(1500)
   expect(saved.config.response_seconds).toBe(12)
 })

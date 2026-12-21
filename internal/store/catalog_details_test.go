@@ -64,7 +64,7 @@ func detailedCatalogPages(t *testing.T, ctx context.Context, db *Store, grant mo
 
 func detailedCatalogGrant(t *testing.T, ctx context.Context, db *Store) model.ShareCredential {
 	t.Helper()
-	grant, err := db.CreateShare(ctx, model.ShareInput{Name: "Example recipient", Enabled: true, Scope: "selected", SourceIDs: []string{"source"}, Fields: CatalogFields(), CatalogEntities: detailedCatalogEntities})
+	grant, err := db.Sharing.CreateShare(ctx, model.ShareInput{Name: "Example recipient", Enabled: true, Scope: "selected", SourceIDs: []string{"source"}, Fields: CatalogFields(), CatalogEntities: detailedCatalogEntities})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,11 +92,11 @@ func TestCatalogDetailsRetainMatchingAndPresentationWithoutPrivateValues(t *test
 		run = applyCatalogEntityPage(t, ctx, receiver, run, p)
 	}
 	mirrorFinish(t, ctx, receiver, run, model.StatusSucceeded)
-	native, err := sender.AIOTorrent(ctx, "source", "one")
+	native, err := sender.Catalog.AIOTorrent(ctx, "source", "one")
 	if err != nil {
 		t.Fatal(err)
 	}
-	remote, err := receiver.AIOTorrent(ctx, "remote", pages[0].Items[0].ID)
+	remote, err := receiver.Catalog.AIOTorrent(ctx, "remote", pages[0].Items[0].ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,12 +139,12 @@ func TestCatalogDetailOnlyUpdatesAreAtomicAndPermissionsRefreshTheMirror(t *test
 		t.Fatal("detail change was missed or duplicated", count)
 	}
 	apply(delta, model.StatusCancelled)
-	row, err := receiver.AIOTorrent(ctx, "remote", pages[0].Items[0].ID)
+	row, err := receiver.Catalog.AIOTorrent(ctx, "remote", pages[0].Items[0].ID)
 	if err != nil || row.TMDB != "101" {
 		t.Fatal("cancelled details altered the live mirror", err)
 	}
 	apply(delta, model.StatusSucceeded)
-	row, err = receiver.AIOTorrent(ctx, "remote", pages[0].Items[0].ID)
+	row, err = receiver.Catalog.AIOTorrent(ctx, "remote", pages[0].Items[0].ID)
 	if err != nil || row.TMDB != "202" || !reflect.DeepEqual(row.Languages, []string{"en"}) {
 		t.Fatal("detail replacement lost current IDs/languages or retained removed language", row, err)
 	}
@@ -156,7 +156,7 @@ func TestCatalogDetailOnlyUpdatesAreAtomicAndPermissionsRefreshTheMirror(t *test
 		}
 	}
 	apply(delta, model.StatusSucceeded)
-	row, _ = receiver.AIOTorrent(ctx, "remote", pages[0].Items[0].ID)
+	row, _ = receiver.Catalog.AIOTorrent(ctx, "remote", pages[0].Items[0].ID)
 	if row.TMDB != "202" {
 		t.Fatal("detail delta crossed a base-version fence")
 	}
@@ -166,7 +166,7 @@ func TestCatalogDetailOnlyUpdatesAreAtomicAndPermissionsRefreshTheMirror(t *test
 		t.Fatal("changed detail choices did not remove previously authorized facts")
 	}
 	apply(fresh, model.StatusSucceeded)
-	row, err = receiver.AIOTorrent(ctx, "remote", pages[0].Items[0].ID)
+	row, err = receiver.Catalog.AIOTorrent(ctx, "remote", pages[0].Items[0].ID)
 	if err != nil || row.TMDB != "" || !reflect.DeepEqual(row.Languages, []string{"en"}) {
 		t.Fatal("permission refresh retained deselected facts", row, err)
 	}
@@ -218,7 +218,7 @@ func TestCatalogDetailsRespectBasicFieldWhitelistAndBoundedPages(t *testing.T) {
 	for _, id := range []string{"one", "two", "three"} {
 		publishSharingRow(t, ctx, db, "source", id, `{"title":"Example","info_hash":"`+catalogTestHash+`","attributes":{"infohash":"must-not-bypass-whitelist","imdbid":"tt0000101"},"size":123}`, nil)
 	}
-	grant, err := db.CreateShare(ctx, model.ShareInput{Name: "Limited", Enabled: true, Scope: "selected", SourceIDs: []string{"source"}, Fields: []string{"title"}, CatalogEntities: detailedCatalogEntities})
+	grant, err := db.Sharing.CreateShare(ctx, model.ShareInput{Name: "Limited", Enabled: true, Scope: "selected", SourceIDs: []string{"source"}, Fields: []string{"title"}, CatalogEntities: detailedCatalogEntities})
 	if err != nil {
 		t.Fatal(err)
 	}

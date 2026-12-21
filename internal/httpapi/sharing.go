@@ -49,7 +49,7 @@ func shareRequestFormat(r *http.Request) string {
 }
 
 func (s *server) shareRequestAllowed(w http.ResponseWriter, r *http.Request) bool {
-	item, err := s.options.Store.Share(r.Context(), r.PathValue("id"))
+	item, err := s.options.Store.Sharing.Share(r.Context(), r.PathValue("id"))
 	if err != nil {
 		respondError(w, err)
 		return false
@@ -125,7 +125,7 @@ func bearerPassword(r *http.Request) (string, bool) {
 }
 
 func (s *server) listShares(w http.ResponseWriter, r *http.Request) {
-	items, err := s.options.Store.SharesByFormat(r.Context(), shareRequestFormat(r))
+	items, err := s.options.Store.Sharing.SharesByFormat(r.Context(), shareRequestFormat(r))
 	if err != nil {
 		respondError(w, err)
 		return
@@ -147,12 +147,8 @@ func (s *server) listShares(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) validateShare(w http.ResponseWriter, r *http.Request, input model.ShareInput) bool {
-	if input.CatalogEntities.Availability && !slices.Contains(input.Fields, "info_hash") {
-		writeError(w, http.StatusUnprocessableEntity, "Select info_hash before sharing debrid cache observations")
-		return false
-	}
 	if err := store.ValidateShare(input); err != nil {
-		message := "Provide a name, safe fields, source permissions, requests per minute between 1 and 3600, and concurrent downloads between 1 and 16"
+		message := "Select at least one shared data type, provide a name, safe fields when sharing torrents, source permissions, requests per minute between 1 and 3600, and concurrent downloads between 1 and 16"
 		if input.Format == "stremio" {
 			message = "Provide a name, source permissions, valid playback filters and limits within their allowed ranges (zero means no limit)"
 		} else if input.Format == "torznab" {
@@ -183,7 +179,7 @@ func (s *server) validateShare(w http.ResponseWriter, r *http.Request, input mod
 			// disabling its unchanged grant. New or enabled selections still
 			// require current valid definitions.
 			if !input.Enabled && r.PathValue("id") != "" {
-				current, err := s.options.Store.Share(r.Context(), r.PathValue("id"))
+				current, err := s.options.Store.Sharing.Share(r.Context(), r.PathValue("id"))
 				if err != nil {
 					respondError(w, err)
 					return false
@@ -204,12 +200,12 @@ func (s *server) createShare(w http.ResponseWriter, r *http.Request) {
 	if !s.decodeShare(w, r, &input) || !s.validateShare(w, r, input) {
 		return
 	}
-	result, err := s.options.Store.CreateShare(r.Context(), input)
+	result, err := s.options.Store.Sharing.CreateShare(r.Context(), input)
 	if err != nil {
 		respondError(w, err)
 		return
 	}
-	s.options.AIOSource.WakeCatalogSeed()
+	s.options.AIOSources.WakeCatalogSeed()
 	s.notify("shares", result.Share.ID)
 	s.shareURL(&result.Share)
 	writeJSON(w, http.StatusCreated, result)
@@ -224,12 +220,12 @@ func (s *server) updateShare(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "Provide requests_per_minute and max_concurrent_downloads when updating a share")
 		return
 	}
-	result, err := s.options.Store.UpdateShare(r.Context(), r.PathValue("id"), input)
+	result, err := s.options.Store.Sharing.UpdateShare(r.Context(), r.PathValue("id"), input)
 	if err != nil {
 		respondError(w, err)
 		return
 	}
-	s.options.AIOSource.WakeCatalogSeed()
+	s.options.AIOSources.WakeCatalogSeed()
 	s.notify("shares", result.ID)
 	s.shareURL(&result)
 	writeJSON(w, http.StatusOK, result)
@@ -243,7 +239,7 @@ func (s *server) rotateShare(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	result, err := s.options.Store.RotateShare(r.Context(), r.PathValue("id"), revision)
+	result, err := s.options.Store.Sharing.RotateShare(r.Context(), r.PathValue("id"), revision)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -261,7 +257,7 @@ func (s *server) deleteShare(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.options.Store.DeleteShare(r.Context(), r.PathValue("id"), revision); err != nil {
+	if err := s.options.Store.Sharing.DeleteShare(r.Context(), r.PathValue("id"), revision); err != nil {
 		respondError(w, err)
 		return
 	}
@@ -287,7 +283,7 @@ func (s *server) decodeShare(w http.ResponseWriter, r *http.Request, input *mode
 
 func prepareCatalogFeedRequest(w http.ResponseWriter, r *http.Request, readOnlyMessage string) bool {
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Vary", "Authorization, "+model.CatalogEntitiesHeader+", "+model.CatalogDetailsHeader)
+	w.Header().Set("Vary", "Authorization, "+model.CatalogEntitiesHeader+", "+model.CatalogDetailsHeader+", "+model.CatalogAvailabilityServicesHeader)
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		writeError(w, http.StatusMethodNotAllowed, readOnlyMessage)
@@ -297,7 +293,7 @@ func prepareCatalogFeedRequest(w http.ResponseWriter, r *http.Request, readOnlyM
 }
 
 func (s *server) catalogFeedContext(w http.ResponseWriter, r *http.Request, unavailableMessage string) (context.Context, context.CancelFunc, *http.ResponseController, bool) {
-	budget, err := s.options.Store.ConnectionTimeout(r.Context(), "catalog")
+	budget, err := s.options.Store.Runtime.ConnectionTimeout(r.Context(), "catalog")
 	if err != nil {
 		respondError(w, err)
 		return nil, nil, nil, false
@@ -320,7 +316,7 @@ func (s *server) recordFeedFailure(r *http.Request, kind string, started time.Ti
 	if status != 0 {
 		data["status_code"] = status
 	}
-	_ = s.options.Store.RecordActivity(ctx, "warn", kind, "", "", "", data)
+	_ = s.options.Store.Activity.RecordActivity(ctx, "warn", kind, "", "", "", data)
 }
 
 func writeCatalogFeedJSON(w http.ResponseWriter, controller *http.ResponseController, head bool, payload any, encodeErrorMessage string, validate func() bool) {
@@ -442,12 +438,21 @@ func catalogPageInput(w http.ResponseWriter, r *http.Request) (store.CatalogPage
 	}
 	requestedEntities, validEntities := model.ParseCatalogEntities(r.Header.Get(model.CatalogEntitiesHeader))
 	requestedDetails, validDetails := model.ParseCatalogDetails(r.Header.Get(model.CatalogDetailsHeader))
-	if !validEntities || !validDetails || len(r.Header.Values(model.CatalogEntitiesHeader)) > 1 || len(r.Header.Values(model.CatalogDetailsHeader)) > 1 {
+	requestedServices, validServices := model.ParseCatalogAvailabilityServices(r.Header.Get(model.CatalogAvailabilityServicesHeader))
+	if !validEntities || !validDetails || !validServices ||
+		len(r.Header.Values(model.CatalogEntitiesHeader)) > 1 ||
+		len(r.Header.Values(model.CatalogDetailsHeader)) > 1 ||
+		len(r.Header.Values(model.CatalogAvailabilityServicesHeader)) > 1 {
 		writeError(w, http.StatusBadRequest, "Invalid catalog data selection")
 		return store.CatalogPageRequest{}, false
 	}
 	requestedEntities.Identifiers, requestedEntities.Languages = requestedDetails.Identifiers, requestedDetails.Languages
 	requestedEntities.Technical, requestedEntities.Files = requestedDetails.Technical, requestedDetails.Files
+	requestedEntities.AvailabilityServices = requestedServices
+	if !requestedEntities.Valid() {
+		writeError(w, http.StatusBadRequest, "Invalid catalog data selection")
+		return store.CatalogPageRequest{}, false
+	}
 	request := store.CatalogPageRequest{Entities: requestedEntities, Cursor: query.Get("cursor"), Checkpoint: query.Get("checkpoint"), Head: r.Method == http.MethodHead}
 	if query.Has("limit") {
 		request.Limit, err = strconv.Atoi(query.Get("limit"))

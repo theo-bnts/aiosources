@@ -11,6 +11,7 @@ import (
 )
 
 const Version = buildinfo.Release
+const ManifestID = "org.aiosources.v2"
 
 // Client image loaders may not reach a private Docker hostname or pass an
 // instance's access gateway. Keep the public brand asset independent of both
@@ -20,7 +21,7 @@ const BackgroundURL = "https://raw.githubusercontent.com/theo-bnts/aiosources/ma
 
 func Manifest() map[string]any {
 	return map[string]any{
-		"id":          "org.aiosource.v2",
+		"id":          ManifestID,
 		"version":     Version,
 		"name":        "AIOSources",
 		"description": "Turn your online indexers into one self-hosted, offline-first local indexer for movies, series, games, software, music & books, with debrid and app connectors.",
@@ -58,7 +59,7 @@ func InstallationManifest(p model.StreamPreferences) map[string]any {
 	if len(p.Sources) > 0 || len(p.Services) > 0 || len(p.Types) > 0 || p.CachedOnly || p.SkipCacheCheck || p.HideErrors || !p.ResultPreferences.Empty() {
 		data, _ := json.Marshal(p)
 		hash := sha256.Sum256(data)
-		manifest["id"] = "org.aiosource.v2." + hex.EncodeToString(hash[:8])
+		manifest["id"] = ManifestID + "." + hex.EncodeToString(hash[:8])
 	}
 	return manifest
 }

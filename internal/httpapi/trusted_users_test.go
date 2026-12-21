@@ -2,7 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -76,7 +76,7 @@ func TestTrustedUsersIsolationConnectionsAndRevocation(t *testing.T) {
 	if cookie == nil || !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {
 		t.Fatal("trusted session cookie is not protected")
 	}
-	for _, path := range []string{"/api/providers", "/api/secrets", "/api/aiosource/config", "/api/events", "/api/shares", "/api/trusted-users", "/api/security"} {
+	for _, path := range []string{"/api/providers", "/api/secrets", "/api/aiosources/config", "/api/events", "/api/shares", "/api/trusted-users", "/api/security"} {
 		if got := trustedRequest(f, cookie, "GET", path, ""); got.Code != 401 {
 			t.Fatal("trusted session reached administration", path, got.Code)
 		}
@@ -217,8 +217,8 @@ func TestTrustedSearchTimeoutDoesNotInvalidateSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &server{auth: auth, options: Options{Store: f.db, AIOSource: addon}, streams: make(chan struct{}, 1)}
-	handler := s.trustedCatalogHandler("search", 20*time.Millisecond, func(_ http.ResponseWriter, r *http.Request, _ *aiosource.PublicInstallation) (any, error) {
+	s := &server{auth: auth, options: Options{Store: f.db, AIOSources: addon}, streams: make(chan struct{}, 1)}
+	handler := s.trustedCatalogHandler("search", 20*time.Millisecond, func(_ http.ResponseWriter, r *http.Request, _ *aiosources.PublicInstallation) (any, error) {
 		<-r.Context().Done()
 		return map[string]string{"title": "must-not-be-returned"}, r.Context().Err()
 	})

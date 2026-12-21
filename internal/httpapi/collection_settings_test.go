@@ -16,7 +16,7 @@ import (
 
 func TestCollectionSettingsRejectUntrustedInvalidAndStaleWrites(t *testing.T) {
 	fixture := newSecurityFixture(t)
-	if err := fixture.db.InitializeCollectionSettings(fixture.ctx, model.DefaultCollectionWorkers); err != nil {
+	if err := fixture.db.Runs.InitializeCollectionSettings(fixture.ctx, model.DefaultCollectionWorkers); err != nil {
 		t.Fatal(err)
 	}
 	registry, err := providers.New(t.TempDir(), connectors.Validate)
@@ -108,7 +108,7 @@ func TestCollectionSettingsRejectUntrustedInvalidAndStaleWrites(t *testing.T) {
 			}
 		})
 	}
-	if _, err := fixture.db.CreateRun(fixture.ctx, model.Run{ProviderID: "settings-api", Config: model.Provider{ID: "settings-api"}, Mode: model.ModeFull}); err != nil {
+	if _, err := fixture.db.Runs.CreateRun(fixture.ctx, model.Run{ProviderID: "settings-api", Config: model.Provider{ID: "settings-api"}, Mode: model.ModeFull}); err != nil {
 		t.Fatal(err)
 	}
 	response = fixture.request(http.MethodPut, path, json.RawMessage(validBody), cookie)

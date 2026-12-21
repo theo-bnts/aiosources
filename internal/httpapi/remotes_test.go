@@ -62,7 +62,7 @@ func TestRemoteSummaryUsesCurrentDefinitionsAndEndpointBoundCheckpoint(t *testin
 	if _, err := registry.Save("local-source", `{"version":1,"id":"local-source","name":"Local","adapter":"http_json","url":"https://local.example/","enabled":false}`, ""); err != nil {
 		t.Fatal(err)
 	}
-	run, err := db.CreateRun(ctx, model.Run{ProviderID: document.Provider.ID, Config: document.Provider, Mode: model.ModeIncremental})
+	run, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: document.Provider.ID, Config: document.Provider, Mode: model.ModeIncremental})
 	if err != nil {
 		t.Fatal(err)
 	}

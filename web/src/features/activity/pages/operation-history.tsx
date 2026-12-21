@@ -521,7 +521,11 @@ export function OperationDetailPage({
         title={result ? kinds[result.kind] : 'Operation'}
         back={{ to: backHistoryPath, label: 'History' }}
       />
-      <ErrorNotice error={run.error} retry={() => void run.refetch()} />
+      <ErrorNotice
+        error={run.error}
+        retry={() => void run.refetch()}
+        scope={result ? 'form' : 'blocking'}
+      />
       {run.isPending ? (
         <Loading />
       ) : (

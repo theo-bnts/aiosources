@@ -34,7 +34,7 @@ func TestSourceDeletionChecksRevisionAndActiveRunsBeforePurging(t *testing.T) {
 	if err := f.db.PutSecret(f.ctx, "retained-secret", []byte("encrypted-synthetic-value")); err != nil {
 		t.Fatal(err)
 	}
-	run, err := f.db.CreateRun(f.ctx, model.Run{ProviderID: "fixture", Config: doc.Provider, Mode: model.ModeFull})
+	run, err := f.db.Runs.CreateRun(f.ctx, model.Run{ProviderID: "fixture", Config: doc.Provider, Mode: model.ModeFull})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestSourceDeletionChecksRevisionAndActiveRunsBeforePurging(t *testing.T) {
 	if response = f.request(http.MethodDelete, "/api/providers/fixture", string(body), true, ""); response.Code != http.StatusConflict {
 		t.Fatalf("active deletion: %d", response.Code)
 	}
-	if _, err = f.db.RequestCancel(f.ctx, run.ID); err != nil {
+	if _, err = f.db.Runs.RequestCancel(f.ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
 	if response = f.request(http.MethodDelete, "/api/providers/fixture", string(body), true, ""); response.Code != http.StatusNoContent {
@@ -53,7 +53,7 @@ func TestSourceDeletionChecksRevisionAndActiveRunsBeforePurging(t *testing.T) {
 	if response = f.request(http.MethodGet, "/api/providers/fixture", "", true, ""); response.Code != http.StatusNotFound {
 		t.Fatalf("definition remains: %d", response.Code)
 	}
-	if _, err = f.db.GetRun(f.ctx, run.ID); !errors.Is(err, model.ErrNotFound) {
+	if _, err = f.db.Runs.GetRun(f.ctx, run.ID); !errors.Is(err, model.ErrNotFound) {
 		t.Fatalf("history remains: %v", err)
 	}
 	if value, err := f.db.Secret(f.ctx, "retained-secret"); err != nil || string(value) != "encrypted-synthetic-value" {

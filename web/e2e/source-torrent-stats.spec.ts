@@ -11,10 +11,10 @@ test('source counts separate current decisions and incomplete imports with worki
 }) => {
   const session = await (await page.request.get('/api/session')).json()
   const headers = { 'X-CSRF-Token': session.csrf_token, Origin: server.origin }
-  const current = await (await page.request.get('/api/aiosource')).json()
+  const current = await (await page.request.get('/api/aiosources')).json()
   expect(
     (
-      await page.request.put('/api/aiosource/config', {
+      await page.request.put('/api/aiosources/config', {
         headers,
         data: { ...current.config, auto_sync: false, auto_match: false },
       })

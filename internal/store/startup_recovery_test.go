@@ -37,10 +37,10 @@ func TestRecoveryDoesNotWaitForLiveCollectionQueue(t *testing.T) {
 	// waiting for its queue transaction, which may be publishing a large import.
 	bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	if err := peer.RecoverInterrupted(bounded, map[string]bool{run.ProviderID: true}); err != nil {
+	if err := peer.Runs.RecoverInterrupted(bounded, map[string]bool{run.ProviderID: true}); err != nil {
 		t.Fatalf("recovery waited for a live worker's queue: %v", err)
 	}
-	live, err := peer.GetRun(ctx, run.ID)
+	live, err := peer.Runs.GetRun(ctx, run.ID)
 	if err != nil || live.Status != model.StatusRunning || !bytes.Equal(live.Cursor, run.Cursor) {
 		t.Fatalf("live checkpoint changed: %+v %v", live, err)
 	}
@@ -48,10 +48,10 @@ func TestRecoveryDoesNotWaitForLiveCollectionQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner.Close()
-	if err := peer.RecoverInterrupted(ctx, map[string]bool{run.ProviderID: true}); err != nil {
+	if err := peer.Runs.RecoverInterrupted(ctx, map[string]bool{run.ProviderID: true}); err != nil {
 		t.Fatal(err)
 	}
-	recovered, err := peer.GetRun(ctx, run.ID)
+	recovered, err := peer.Runs.GetRun(ctx, run.ID)
 	if err != nil || recovered.Status != model.StatusQueued || !bytes.Equal(recovered.Cursor, run.Cursor) {
 		t.Fatalf("orphaned checkpoint was not recovered: %+v %v", recovered, err)
 	}

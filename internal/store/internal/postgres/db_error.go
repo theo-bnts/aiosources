@@ -32,6 +32,15 @@ func Wrap(operation string, err error) error {
 	if err == nil {
 		return nil
 	}
+	var dbErr *DatabaseError
+	if errors.As(err, &dbErr) ||
+		errors.Is(err, model.ErrNotFound) ||
+		errors.Is(err, model.ErrConflict) ||
+		errors.Is(err, model.ErrBusy) ||
+		errors.Is(err, model.ErrInvalid) ||
+		errors.Is(err, model.ErrStalled) {
+		return err
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.ErrNotFound
 	}

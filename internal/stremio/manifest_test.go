@@ -24,7 +24,7 @@ func TestAddonManifestsAdvertiseTheSamePublicLogoAndVersion(t *testing.T) {
 			t.Fatal("background is not a public PNG independent of instance credentials")
 		}
 	}
-	if base["id"] != "org.aiosource.v2" || filtered["id"] == base["id"] || !reflect.DeepEqual(filtered["types"], []string{"movie"}) {
+	if base["id"] != "org.aiosources.v2" || filtered["id"] == base["id"] || !reflect.DeepEqual(filtered["types"], []string{"movie"}) {
 		t.Fatal("branding changed installation identity or media filters")
 	}
 	if Manifest()["id"] != base["id"] || !reflect.DeepEqual(Manifest()["types"], []string{"movie", "series", "anime"}) {
@@ -37,7 +37,7 @@ func TestPublicManifestRequiresConfiguration(t *testing.T) {
 	public := PublicManifest()
 	filtered := InstallationManifest(model.StreamPreferences{Types: []string{"movie"}, Services: []string{"torbox"}})
 	const wantDescription = "Turn your online indexers into one self-hosted, offline-first local indexer for movies, series, games, software, music & books, with debrid and app connectors."
-	if public["id"] != "org.aiosource.v2" || public["name"] != "AIOSources" || public["version"] != Version ||
+	if public["id"] != "org.aiosources.v2" || public["name"] != "AIOSources" || public["version"] != Version ||
 		public["logo"] != LogoURL || public["background"] != BackgroundURL || public["description"] != wantDescription {
 		t.Fatalf("unexpected public discovery manifest identity: %#v", public)
 	}

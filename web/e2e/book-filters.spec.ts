@@ -24,8 +24,8 @@ test('book catalog filters keep their defaults, save one coherent scope and fit 
   await selection.click()
   await page.getByRole('menuitemcheckbox', { name: 'French', exact: true }).click()
   await page.keyboard.press('Escape')
-  await saveSettings(form, '/api/aiosource/config')
-  expect((await (await page.request.get('/api/aiosource/controls')).json()).config).toMatchObject({
+  await saveSettings(form, '/api/aiosources/config')
+  expect((await (await page.request.get('/api/aiosources/controls')).json()).config).toMatchObject({
     openlibrary_relevant_only: true,
     openlibrary_languages: ['en', 'fr'],
   })
@@ -48,8 +48,8 @@ test('book catalog filters keep their defaults, save one coherent scope and fit 
   }
   await languages.uncheck()
   await relevance.uncheck()
-  await saveSettings(form, '/api/aiosource/config')
-  expect((await (await page.request.get('/api/aiosource/controls')).json()).config).toMatchObject({
+  await saveSettings(form, '/api/aiosources/config')
+  expect((await (await page.request.get('/api/aiosources/controls')).json()).config).toMatchObject({
     openlibrary_relevant_only: false,
     openlibrary_languages: [],
   })

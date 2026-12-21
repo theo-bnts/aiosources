@@ -2,9 +2,13 @@ import type { ProviderDocument } from '@/lib/types'
 import { isWholeNumberString } from '@/lib/format'
 import { parseProviderJSON } from './provider-json'
 import { isJSONAdapter } from './source-adapters'
-import { catalogEntityKeys, type CatalogEntities } from '@/features/connections/lib/catalog-types'
+import {
+  normalizeCatalogEntities,
+  type CatalogEntities,
+} from '@/features/connections/lib/catalog-types'
 
-export interface RemoteDraft extends Required<CatalogEntities> {
+export interface RemoteDraft extends Omit<Required<CatalogEntities>, 'availability_services'> {
+  availability_services: string[]
   id: string
   name: string
   url: string
@@ -22,8 +26,10 @@ export function remoteDraft(document?: ProviderDocument): RemoteDraft {
     url: provider?.url ?? '',
     enabled: provider?.enabled ?? false,
     secretRef: provider?.auth.secret_ref ?? '',
+    torrents: provider?.catalog_entities?.torrents !== false,
     metadata: provider?.catalog_entities?.metadata ?? false,
     availability: provider?.catalog_entities?.availability ?? false,
+    availability_services: provider?.catalog_entities?.availability_services ?? [],
     identifiers: provider?.catalog_entities?.identifiers ?? false,
     languages: provider?.catalog_entities?.languages ?? false,
     technical: provider?.catalog_entities?.technical ?? false,
@@ -111,11 +117,8 @@ export function remoteJSON(
   update(['name'], draft.name.trim(), initial.name)
   update(['url'], draft.url.trim(), initial.url)
   update(['enabled'], draft.enabled, initial.enabled)
-  if (catalogEntityKeys.some((key) => draft[key]))
-    json.set(
-      'catalog_entities',
-      Object.fromEntries(catalogEntityKeys.filter((key) => draft[key]).map((key) => [key, true])),
-    )
+  const entities = normalizeCatalogEntities(draft)
+  if (Object.keys(entities).length > 0) json.set('catalog_entities', entities)
   else json.delete('catalog_entities')
   json.delete('schedule')
   json.set('catalog_sync', {
@@ -141,9 +144,15 @@ export function mergeRemoteDraft(
     url: current.url === previous.url ? latest.url : current.url,
     enabled: current.enabled === previous.enabled ? latest.enabled : current.enabled,
     secretRef: current.secretRef === previous.secretRef ? latest.secretRef : current.secretRef,
+    torrents: current.torrents === previous.torrents ? latest.torrents : current.torrents,
     metadata: current.metadata === previous.metadata ? latest.metadata : current.metadata,
     availability:
       current.availability === previous.availability ? latest.availability : current.availability,
+    availability_services:
+      JSON.stringify(current.availability_services) ===
+      JSON.stringify(previous.availability_services)
+        ? latest.availability_services
+        : current.availability_services,
     identifiers:
       current.identifiers === previous.identifiers ? latest.identifiers : current.identifiers,
     languages: current.languages === previous.languages ? latest.languages : current.languages,

@@ -21,7 +21,7 @@ func TestTorrentSearchPrecisionCombinedFiltersAndIndependentOccurrences(t *testi
 		t.Fatal(err)
 	}
 	options := model.ListOptions{Query: `"blue ocean"`, Providers: []string{"one", "two"}, Category: "fILMS", MinSize: "9007199254740993", MaxSize: "9007199254740993", PublishedAfter: "2026-09-01T00:00:00Z", PublishedBefore: "2026-09-02T00:00:00Z", InfoHash: hash, Sort: "relevance", Limit: 2}
-	first, err := db.ListTorrents(ctx, options)
+	first, err := db.Catalog.ListTorrents(ctx, options)
 	if err != nil || first.Total != 3 || len(first.Items) != 2 {
 		t.Fatalf("combined search: %+v %v", first, err)
 	}
@@ -35,11 +35,11 @@ func TestTorrentSearchPrecisionCombinedFiltersAndIndependentOccurrences(t *testi
 		t.Fatalf("occurrence identity collapsed: %+v", first.Items)
 	}
 	options.Offset = 2
-	last, err := db.ListTorrents(ctx, options)
+	last, err := db.Catalog.ListTorrents(ctx, options)
 	if err != nil || last.Total != 3 || len(last.Items) != 1 || last.Items[0].ProviderID != "two" || last.Items[0].OccurrenceID == first.Items[0].OccurrenceID {
 		t.Fatalf("cross-provider occurrence hidden: %+v %v", last, err)
 	}
-	related, err := db.RelatedTorrents(ctx, first.Items[0].OccurrenceID, model.ListOptions{})
+	related, err := db.Catalog.RelatedTorrents(ctx, first.Items[0].OccurrenceID, model.ListOptions{})
 	if err != nil || related.Total != 2 {
 		t.Fatalf("related occurrence count: %+v %v", related, err)
 	}
@@ -47,7 +47,7 @@ func TestTorrentSearchPrecisionCombinedFiltersAndIndependentOccurrences(t *testi
 		t.Fatalf("same-provider related occurrence hidden: %+v", related.Items)
 	}
 	// JSON property names must not be searchable keywords.
-	properties, err := db.ListTorrents(ctx, model.ListOptions{Query: "size"})
+	properties, err := db.Catalog.ListTorrents(ctx, model.ListOptions{Query: "size"})
 	if err != nil || properties.Total != 0 {
 		t.Fatalf("JSON property names polluted full-text search: %+v %v", properties, err)
 	}
@@ -64,7 +64,7 @@ func TestTorrentSearchOversizedFieldsAndNumericPrefixCollisions(t *testing.T) {
 		}
 		publishSharingRow(t, ctx, db, "large", suffix, string(encoded), nil)
 	}
-	rows, err := db.ListTorrents(ctx, model.ListOptions{Query: "needle", MinSize: prefix + "2", MaxSize: prefix + "2", Sort: "size_desc"})
+	rows, err := db.Catalog.ListTorrents(ctx, model.ListOptions{Query: "needle", MinSize: prefix + "2", MaxSize: prefix + "2", Sort: "size_desc"})
 	if err != nil || rows.Total != 1 || rows.Items[0].SourceID != "2" || rows.Items[0].Fields["size"] != json.Number(prefix+"2") {
 		t.Fatalf("numeric prefix recheck lost exactness: %+v %v", rows, err)
 	}
@@ -94,17 +94,17 @@ func TestSemanticPublicationHistoryIgnoresStagingAndObservations(t *testing.T) {
 		t.Fatal(err)
 	}
 	mirrorFinish(t, ctx, db, run, model.StatusFailed)
-	changes, err := db.RunChanges(ctx, run.ID, model.ListOptions{})
+	changes, err := db.Catalog.RunChanges(ctx, run.ID, model.ListOptions{})
 	if err != nil || changes.Counts != (model.PublicationCounts{Added: 2, Updated: 1}) || changes.Total != 3 || !changes.HistoryComplete {
 		t.Fatalf("partial committed incremental history: %+v %v", changes, err)
 	}
-	live, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
+	live, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var deletedID string
 	for _, row := range live.Items {
-		current, err := db.TorrentHistory(ctx, row.OccurrenceID, model.ListOptions{})
+		current, err := db.Catalog.TorrentHistory(ctx, row.OccurrenceID, model.ListOptions{})
 		if err != nil || current.Current == nil || current.Current.OccurrenceID != row.OccurrenceID || current.Current.Fields["title"] != row.Fields["title"] {
 			t.Fatal("occurrence detail lost the current published record", err)
 		}
@@ -118,12 +118,12 @@ func TestSemanticPublicationHistoryIgnoresStagingAndObservations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := db.RunChanges(ctx, staged.ID, model.ListOptions{})
+	before, err := db.Catalog.RunChanges(ctx, staged.ID, model.ListOptions{})
 	if err != nil || before.Total != 0 {
 		t.Fatalf("unpublished staging counted: %+v %v", before, err)
 	}
 	mirrorFinish(t, ctx, db, staged, model.StatusFailed)
-	failed, err := db.RunChanges(ctx, staged.ID, model.ListOptions{})
+	failed, err := db.Catalog.RunChanges(ctx, staged.ID, model.ListOptions{})
 	if err != nil || failed.Counts != (model.PublicationCounts{}) {
 		t.Fatalf("failed staging published: %+v %v", failed, err)
 	}
@@ -133,11 +133,11 @@ func TestSemanticPublicationHistoryIgnoresStagingAndObservations(t *testing.T) {
 		t.Fatal(err)
 	}
 	mirrorFinish(t, ctx, db, full, model.StatusSucceeded)
-	published, err := db.RunChanges(ctx, full.ID, model.ListOptions{})
+	published, err := db.Catalog.RunChanges(ctx, full.ID, model.ListOptions{})
 	if err != nil || published.Counts != (model.PublicationCounts{Deleted: 1}) {
 		t.Fatalf("full publication semantic counts: %+v %v", published, err)
 	}
-	history, err := db.TorrentHistory(ctx, deletedID, model.ListOptions{})
+	history, err := db.Catalog.TorrentHistory(ctx, deletedID, model.ListOptions{})
 	if err != nil || history.Current != nil || history.Total != 2 || history.Items[0].Kind != "deleted" || history.Items[0].After != nil || history.Items[0].Before["arbitrary"] != json.Number("9007199254740993") || history.Items[0].Origin == nil {
 		t.Fatalf("deleted history missing exact before/provenance: %+v %v", history, err)
 	}
@@ -184,18 +184,18 @@ func TestRemoteMalformedTimestampPublicationPreservesFieldsAndSemanticHistory(t 
 	if row.RawID == nil {
 		t.Fatal("remote publication lost raw record reference")
 	}
-	raw, err := db.Raw(ctx, *row.RawID)
+	raw, err := db.Catalog.Raw(ctx, *row.RawID)
 	if err != nil || len(raw.Raw) != 0 || len(raw.Fields) != 0 || raw.PayloadRetained || raw.SourceID != changed.SourceID {
 		t.Fatalf("remote publication lost its observation or duplicated its payload: %+v %v", raw, err)
 	}
-	changes, err := db.RunChanges(ctx, delta.ID, model.ListOptions{})
+	changes, err := db.Catalog.RunChanges(ctx, delta.ID, model.ListOptions{})
 	if err != nil || changes.Counts != (model.PublicationCounts{Updated: 1}) || len(changes.Items) != 1 {
 		t.Fatalf("malformed date update lost semantic transition: %+v %v", changes, err)
 	}
 	if !reflect.DeepEqual(changes.Items[0].Before, original.Fields) || !reflect.DeepEqual(changes.Items[0].After, changed.Fields) {
 		t.Fatalf("malformed dates changed semantic history: %+v", changes.Items[0])
 	}
-	filtered, err := db.ListTorrents(ctx, model.ListOptions{PublishedAfter: "2026-08-31T00:00:00Z"})
+	filtered, err := db.Catalog.ListTorrents(ctx, model.ListOptions{PublishedAfter: "2026-08-31T00:00:00Z"})
 	if err != nil || filtered.Total != 1 || len(filtered.Items) != 1 || filtered.Items[0].SourceID != control.SourceID {
 		t.Fatalf("invalid timestamp projection matched date bound: %+v %v", filtered, err)
 	}
@@ -209,7 +209,7 @@ func TestSearchOffsetBoundsPreserveInstantAndFractions(t *testing.T) {
 	publishSharingRow(t, ctx, db, "one", "before", `{"published_at":"2026-08-31T01:00:00.500Z"}`, nil)
 	publishSharingRow(t, ctx, db, "one", "after", `{"published_at":"2026-08-31T01:00:00.901Z"}`, nil)
 	filters := model.SearchFilters{PublishedAfter: "2026-09-01T00:00:00.500123456+23:00", PublishedBefore: "2026-08-30T02:00:00.900987654-23:00"}
-	live, err := db.ListTorrents(ctx, filters.ListOptions())
+	live, err := db.Catalog.ListTorrents(ctx, filters.ListOptions())
 	if err != nil || live.Total != 2 || len(live.Items) != 2 {
 		t.Fatalf("accepted offset bounds failed live query: %+v %v", live, err)
 	}
@@ -228,7 +228,7 @@ func TestSearchOffsetBoundsPreserveInstantAndFractions(t *testing.T) {
 	if normalized.PublishedAfter != "2026-08-31T01:00:00.500123456Z" || normalized.PublishedBefore != "2026-08-31T01:00:00.900987654Z" {
 		t.Fatalf("search lost canonical instant or nanoseconds: %+v", normalized)
 	}
-	roundtrip, err := db.ListTorrents(ctx, normalized.ListOptions())
+	roundtrip, err := db.Catalog.ListTorrents(ctx, normalized.ListOptions())
 	if err != nil || !reflect.DeepEqual(roundtrip.Items, live.Items) {
 		t.Fatalf("normalized search changed semantics: %+v %v", roundtrip, err)
 	}
@@ -245,7 +245,7 @@ func TestSizeSortPreservesUnknownTailTiesAndLongIntegers(t *testing.T) {
 		"size_desc": {"large", "long", "small", "tie", "bad", "missing"},
 	} {
 		for offset := 0; offset <= len(want); offset++ {
-			page, err := db.ListTorrents(ctx, model.ListOptions{Sort: order, Limit: 3, Offset: offset})
+			page, err := db.Catalog.ListTorrents(ctx, model.ListOptions{Sort: order, Limit: 3, Offset: offset})
 			got := []string{}
 			for _, row := range page.Items {
 				got = append(got, row.SourceID)
@@ -258,7 +258,7 @@ func TestSizeSortPreservesUnknownTailTiesAndLongIntegers(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, "DROP INDEX aiosources.torrents_size"); err != nil {
 		t.Fatal(err)
 	}
-	page, err := db.ListTorrents(ctx, model.ListOptions{Sort: "size_desc", Limit: 2})
+	page, err := db.Catalog.ListTorrents(ctx, model.ListOptions{Sort: "size_desc", Limit: 2})
 	if err != nil || page.Total != 6 || len(page.Items) != 2 || page.Items[0].SourceID != "large" || page.Items[1].SourceID != "long" {
 		t.Fatalf("sort without optional index: %+v %v", page, err)
 	}
@@ -272,7 +272,7 @@ func TestTorrentNameSortKeepsTiesAcrossPages(t *testing.T) {
 	publishSharingRow(t, ctx, db, "other", "x", `{"title":"Bravo"}`, nil)
 	for order, want := range map[string][]string{"name_asc": {"a", "b", "c", "d"}, "name_desc": {"d", "c", "a", "b"}} {
 		for offset, id := range want {
-			got, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: "source", Sort: order, Limit: 1, Offset: offset})
+			got, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: "source", Sort: order, Limit: 1, Offset: offset})
 			if err != nil || got.Total != 4 || len(got.Items) != 1 || got.Items[0].SourceID != id {
 				t.Fatalf("%s offset %d: %+v, want %s, err %v", order, offset, got, id, err)
 			}

@@ -80,7 +80,7 @@ UPDATE aiosources.igdb_state SET works=4 WHERE singleton`); err != nil {
 		t.Helper()
 		read, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
-		v, err := db.GameStatus(read)
+		v, err := db.Metadata.Games.GameStatus(read)
 		if err != nil || v.Works != total || v.MainGames != main || v.DLC != dlc || v.Expansions != expansions {
 			t.Fatalf("incorrect game totals: %+v, %v", v, err)
 		}
@@ -99,7 +99,7 @@ UPDATE aiosources.igdb_state SET works=4 WHERE singleton`); err != nil {
 	if err = lock.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
-	state, err := db.BeginGameUpdate(ctx, 7)
+	state, err := db.Metadata.Games.BeginGameUpdate(ctx, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,14 +108,14 @@ UPDATE aiosources.igdb_state SET works=4 WHERE singleton`); err != nil {
 		{Type: "game", IGDB: "2", DisplayTitle: "Two", Titles: []string{"Two"}, Game: model.GameInformation{Kind: "DLC Addon"}},
 		{Type: "game", IGDB: "5", DisplayTitle: "Five", Titles: []string{"Five"}, Game: model.GameInformation{Kind: "Main Game"}},
 	}
-	if err = db.PublishGames(ctx, state, batch, 5); err != nil {
+	if err = db.Metadata.Games.PublishGames(ctx, state, batch, 5); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.PublishGames(ctx, state, batch, 5); err != model.ErrConflict {
+	if err = db.Metadata.Games.PublishGames(ctx, state, batch, 5); err != model.ErrConflict {
 		t.Fatal("stale batch accepted", err)
 	}
 	state = check(5, 1, 1, 2)
-	if err = db.CompleteGameUpdate(ctx, state); err != nil {
+	if err = db.Metadata.Games.CompleteGameUpdate(ctx, state); err != nil {
 		t.Fatal(err)
 	}
 	check(3, 1, 1, 1)

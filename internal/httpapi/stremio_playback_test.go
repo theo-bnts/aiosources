@@ -17,7 +17,7 @@ import (
 func TestStremioDefaultPlaybackRelayUsesFileLimitsAndSafeRangeHeaders(t *testing.T) {
 	f, addon, conn := addonAPI(t)
 	grant := createStremioAccess(t, f, model.ShareInput{Name: "Player", Scope: "all", Enabled: true, StreamPreferences: &model.StreamPreferences{}})
-	s := &server{options: Options{Store: f.db, AIOSource: addon}, files: make(chan struct{}, 1), streams: make(chan struct{}, 1), streamAuth: make(chan struct{}, 1)}
+	s := &server{options: Options{Store: f.db, AIOSources: addon}, files: make(chan struct{}, 1), streams: make(chan struct{}, 1), streamAuth: make(chan struct{}, 1)}
 	status := http.StatusPartialContent
 	var calls int
 	s.fileClient = &http.Client{Transport: catalogFileRoundTrip(func(req *http.Request) (*http.Response, error) {
@@ -90,18 +90,18 @@ func TestStremioTrustedProxyFailureNeverExposesLink(t *testing.T) {
 		w.WriteHeader(502)
 	}))
 	defer proxy.Close()
-	settings, err := f.db.NetworkSettings(f.ctx)
+	settings, err := f.db.Connections.NetworkSettings(f.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	settings.Proxies = []model.NetworkProxy{{ID: "gateway", Name: "Gateway", URL: proxy.URL, Enabled: true}}
 	settings.UserRouting = map[string]map[string]string{"alice": {"debrid:torbox": "gateway"}}
 	settings.Overrides["downloads"] = model.NetworkClientDirect
-	if err := f.db.UpdateNetworkSettings(f.ctx, settings); err != nil {
+	if err := f.db.Connections.UpdateNetworkSettings(f.ctx, settings); err != nil {
 		t.Fatal(err)
 	}
 	s := &server{options: Options{Store: f.db}, fileClient: newCatalogFileClient(), files: make(chan struct{}, 1)}
-	router := &outbound.Router{Settings: f.db.NetworkSettingsCached}
+	router := &outbound.Router{Settings: f.db.Connections.NetworkSettingsCached}
 	s.fileClient.Transport = router.Transport("downloads", s.fileClient.Transport.(*http.Transport))
 	defer s.fileClient.CloseIdleConnections()
 	send := func(actor model.NetworkActor, link string) *httptest.ResponseRecorder {

@@ -189,7 +189,7 @@ func TestInformationResetRefusesALiveDownloadAndRollsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(release)
-	if _, err := db.BeginOperation(ctx, model.OperationRun{Kind: "download", Service: "torbox", Trigger: "manual", Resource: "book:openlibrary:OL100W"}, name); err != nil {
+	if _, err := db.Operations.BeginOperation(ctx, model.OperationRun{Kind: "download", Service: "torbox", Trigger: "manual", Resource: "book:openlibrary:OL100W"}, name); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.ResetBookInformation(ctx); !errors.Is(err, model.ErrBusy) {
@@ -223,7 +223,7 @@ func TestCacheGenerationFenceRejectsConcurrentPreResetWriters(t *testing.T) {
 	ctx, db := sharingDatabaseWithPool(t, 4)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	generation, err := db.AIOCacheGeneration(ctx)
+	generation, err := db.Availability.AIOCacheGeneration(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,10 +244,10 @@ func TestCacheGenerationFenceRejectsConcurrentPreResetWriters(t *testing.T) {
 	}
 	item := model.AIOAvailability{Generation: generation, Hash: strings.Repeat("a", 40), Cached: true, CheckedAt: time.Now()}
 	results := make(chan error, 3)
-	go func() { results <- db.SaveAIOAvailability(ctx, "torbox", "one", item) }()
-	go func() { results <- db.SaveSharedAvailability(ctx, "torbox", item) }()
+	go func() { results <- db.Availability.SaveAIOAvailability(ctx, "torbox", "one", item) }()
+	go func() { results <- db.Availability.SaveSharedAvailability(ctx, "torbox", item) }()
 	go func() {
-		results <- db.SaveAIOResource(ctx, model.AIOResource{Generation: generation, Service: "torbox", Account: "one", Key: "book:openlibrary:OL100W", Hashes: []string{item.Hash}, CheckedAt: item.CheckedAt, LastAttempt: item.CheckedAt})
+		results <- db.Availability.SaveAIOResource(ctx, model.AIOResource{Generation: generation, Service: "torbox", Account: "one", Key: "book:openlibrary:OL100W", Hashes: []string{item.Hash}, CheckedAt: item.CheckedAt, LastAttempt: item.CheckedAt})
 	}()
 	deadline := time.Now().Add(5 * time.Second)
 	for {

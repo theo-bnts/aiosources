@@ -137,7 +137,7 @@ INSERT INTO aiosources.secrets(name,ciphertext) VALUES('example-secret',decode('
 			if err := db.pool.QueryRow(ctx, `SELECT count(*),min(version) FROM aiosources.schema_migrations`).Scan(&count, &minVersion); err != nil || count != LatestSchemaVersion()-minimumSchemaVersion+1 || minVersion != minimumSchemaVersion {
 				t.Fatal("obsolete migration ledger was retained", count, minVersion, err)
 			}
-			if _, err := db.PruneHistory(ctx); err != nil {
+			if _, err := db.Retention.PruneHistory(ctx); err != nil {
 				t.Fatal("current stored functions are unreadable", err)
 			}
 		})
@@ -213,7 +213,7 @@ func TestNewBaselineSeedsIndependentCatalogIdentitiesAndPolicies(t *testing.T) {
 			t.Fatal("unexpected fresh baseline public access defaults", access, err)
 		}
 		for _, section := range []string{"history", "security", "trusted_security", "stremio", "metadata", "connections", "outgoing"} {
-			policy, err := db.RuntimeSection(ctx, section)
+			policy, err := db.Runtime.RuntimeSection(ctx, section)
 			if err != nil || !policy.Valid(section) {
 				t.Fatal("initial policy missing", section, err)
 			}

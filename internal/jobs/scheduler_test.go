@@ -122,7 +122,7 @@ func TestScheduledBudgetContinuesSnapshotAfterRestart(t *testing.T) {
 			if _, err := manager.scheduleDue(ctx, firstDue); err != nil {
 				t.Fatal(err)
 			}
-			latest, err := db.LatestRuns(ctx, []string{p.ID})
+			latest, err := db.Runs.LatestRuns(ctx, []string{p.ID})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -131,16 +131,16 @@ func TestScheduledBudgetContinuesSnapshotAfterRestart(t *testing.T) {
 			if paused.Pages != 1 || paused.TraversalDone || paused.Trigger != model.TriggerScheduled {
 				t.Fatalf("page budget was treated as traversal completion: %+v", paused)
 			}
-			live, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
+			live, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
 			if err != nil || live.Total != 0 {
 				t.Fatalf("incomplete full traversal published rows: %+v %v", live, err)
 			}
-			settings, err := db.CollectionSettings(ctx)
+			settings, err := db.Runs.CollectionSettings(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
 			settings.MaxQuotaRetries = (settings.MaxQuotaRetries + 1) % 11
-			if err := db.UpdateCollectionSettings(ctx, settings); err != nil {
+			if err := db.Runs.UpdateCollectionSettings(ctx, settings); err != nil {
 				t.Fatal(err)
 			}
 			db.Close()
@@ -161,7 +161,7 @@ func TestScheduledBudgetContinuesSnapshotAfterRestart(t *testing.T) {
 				if _, err := manager.scheduleDue(ctx, *summaries[0].NextRunAt); err != nil {
 					t.Fatal(err)
 				}
-				stillPaused, err := restarted.GetRun(ctx, first.ID)
+				stillPaused, err := restarted.Runs.GetRun(ctx, first.ID)
 				if err != nil || stillPaused.Status != model.StatusPaused {
 					t.Fatalf("edited snapshot was automatically resumed: %+v %v", stillPaused, err)
 				}
@@ -181,7 +181,7 @@ func TestScheduledBudgetContinuesSnapshotAfterRestart(t *testing.T) {
 			if finished.Pages != 2 || finished.MaxPages != 1 || finished.Mode != model.ModeFull || finished.Config.Name != doc.Provider.Name || finished.Revision != doc.Revision || finished.EffectivePolicy() != paused.EffectivePolicy() {
 				t.Fatalf("continuation replaced its immutable snapshot or checkpoint: %+v", finished)
 			}
-			live, err = restarted.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
+			live, err = restarted.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
 			if err != nil || live.Total != 2 {
 				t.Fatalf("completed full traversal was not published: %+v %v", live, err)
 			}
@@ -193,7 +193,7 @@ func TestScheduledBudgetContinuesSnapshotAfterRestart(t *testing.T) {
 				t.Fatalf("unexpected extra request at offset %s", offset)
 			default:
 			}
-			runs, err := restarted.ListRuns(ctx, model.ListOptions{ProviderID: p.ID})
+			runs, err := restarted.Runs.ListRuns(ctx, model.ListOptions{ProviderID: p.ID})
 			if err != nil || runs.Total != 1 {
 				t.Fatalf("continuation created another traversal: %+v %v", runs, err)
 			}
@@ -246,7 +246,7 @@ func TestScheduleSummariesReconcileDisabledManualAndInvalidSources(t *testing.T)
 	if _, err := manager.scheduleDue(ctx, start.Add(24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	runs, err := db.ListRuns(ctx, model.ListOptions{ProviderID: p.ID})
+	runs, err := db.Runs.ListRuns(ctx, model.ListOptions{ProviderID: p.ID})
 	if err != nil || runs.Total != 0 {
 		t.Fatalf("disabled schedule queued a collection: %+v %v", runs, err)
 	}
@@ -338,7 +338,7 @@ func TestExternalDefinitionChangesWakeAnIdleScheduler(t *testing.T) {
 				}
 				// Unlike GET /api/schedules, AttemptSchedule does not create or
 				// reconcile clocks, so this cannot mask a missing file watcher.
-				clock, run, err := db.AttemptSchedule(ctx, source, time.Now(), nil)
+				clock, run, err := db.Runs.AttemptSchedule(ctx, source, time.Now(), nil)
 				if err == nil && clock.Revision == doc.Revision && clock.Active == active {
 					if run != nil || (clock.NextRunAt != nil) != active {
 						t.Fatalf("external edit left an invalid clock: %+v %+v", clock, run)
@@ -386,7 +386,7 @@ func TestScheduledSecretsResolveWithOneAvailableConnection(t *testing.T) {
 	}
 	for _, id := range []string{"busy-one", "busy-two"} {
 		p := schedulerProvider(id, "https://source.example.invalid/api")
-		if _, err := db.CreateRun(ctx, model.Run{ProviderID: id, Config: p, Mode: model.ModePreview}); err != nil {
+		if _, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: id, Config: p, Mode: model.ModePreview}); err != nil {
 			t.Fatal(err)
 		}
 		if claimed, err := db.ClaimNext(ctx); err != nil || claimed == nil || claimed.ProviderID != id {
@@ -412,7 +412,7 @@ func TestScheduledSecretsResolveWithOneAvailableConnection(t *testing.T) {
 	if _, err := manager.scheduleDue(bounded, due); err != nil {
 		t.Fatalf("secret resolution deadlocked the shared connection pool: %v", err)
 	}
-	runs, err := db.ListRuns(ctx, model.ListOptions{ProviderID: p.ID})
+	runs, err := db.Runs.ListRuns(ctx, model.ListOptions{ProviderID: p.ID})
 	if err != nil || runs.Total != 1 || runs.Items[0].Status != model.StatusQueued {
 		t.Fatalf("authenticated schedule did not queue: %+v %v", runs, err)
 	}
@@ -489,7 +489,7 @@ func TestManualAdmissionSerializesProviderDeletion(t *testing.T) {
 			deleted := make(chan error, 1)
 			go func() {
 				deleted <- registry.Delete(provider.ID, doc.Revision, func() error {
-					active, err := db.HasActiveRun(ctx, provider.ID)
+					active, err := db.Runs.HasActiveRun(ctx, provider.ID)
 					if err != nil {
 						return err
 					}
@@ -582,7 +582,7 @@ func TestIncrementalFullRoutineReconcilesOneSourceIdentity(t *testing.T) {
 		if _, err := manager.scheduleDue(ctx, start.Add(time.Duration(step.tick)*time.Minute)); err != nil {
 			t.Fatal(err)
 		}
-		latest, err := db.LatestRuns(ctx, []string{p.ID})
+		latest, err := db.Runs.LatestRuns(ctx, []string{p.ID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -596,7 +596,7 @@ func TestIncrementalFullRoutineReconcilesOneSourceIdentity(t *testing.T) {
 			t.Fatal("Full reconciliation lost its budget continuation")
 		}
 		collectScheduledAttempt(t, ctx, manager, db, run.ID, step.status)
-		live, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
+		live, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
 		if err != nil || live.Total != step.total {
 			t.Fatalf("tick %d published an incomplete or duplicate catalogue: %+v %v", step.tick, live, err)
 		}

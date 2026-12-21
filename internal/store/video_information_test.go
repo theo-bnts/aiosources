@@ -29,8 +29,8 @@ UPDATE aiosources.aio_state SET provider_retry_at=now()+interval '1 hour',last_s
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := db.OpenLibraryStatus(ctx)
-	changes, changesErr := db.BookChangesState(ctx)
+	before, err := db.Metadata.Books.OpenLibraryStatus(ctx)
+	changes, changesErr := db.Metadata.Books.BookChangesState(ctx)
 	status, statusErr := db.AIOStatus(ctx)
 	if err != nil || changesErr != nil || statusErr != nil || status.VideoWorks != 2 || status.Works != 3 {
 		t.Fatal("video counts include books", before, status, err, changesErr, statusErr)
@@ -38,8 +38,8 @@ UPDATE aiosources.aio_state SET provider_retry_at=now()+interval '1 hour',last_s
 	if err = db.ResetVideoInformation(ctx); err != nil {
 		t.Fatal(err)
 	}
-	after, err := db.OpenLibraryStatus(ctx)
-	afterChanges, changesErr := db.BookChangesState(ctx)
+	after, err := db.Metadata.Books.OpenLibraryStatus(ctx)
+	afterChanges, changesErr := db.Metadata.Books.BookChangesState(ctx)
 	afterStatus, statusErr := db.AIOStatus(ctx)
 	if err != nil || changesErr != nil || statusErr != nil || !reflect.DeepEqual(before, after) || !reflect.DeepEqual(changes, afterChanges) || afterStatus.VideoWorks != 0 || afterStatus.Works != 1 || afterStatus.LastSync != nil || afterStatus.ChangesThrough != nil || afterStatus.SyncError != "" || afterStatus.ProviderRetryAt == nil || !afterStatus.ProviderRetryAt.Equal(*status.ProviderRetryAt) {
 		t.Fatal("video reset changed book progress or lost its provider wait", before, after, changes, afterChanges, afterStatus, err, changesErr, statusErr)

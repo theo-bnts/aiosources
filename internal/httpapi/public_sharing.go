@@ -7,15 +7,23 @@ import (
 	"strings"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
-func (s *server) registerPublicSharingRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/public-catalog", s.auth.protect(func(w http.ResponseWriter, r *http.Request) {
-		policy, err := s.options.Store.PublicCatalogPolicy(r.Context())
+func (s *server) registerCatalogPolicyRoutes(mux *http.ServeMux, path string, trusted bool) {
+	mux.HandleFunc("GET "+path, s.auth.protect(func(w http.ResponseWriter, r *http.Request) {
+		var (
+			policy model.PublicCatalogPolicy
+			err    error
+		)
+		if trusted {
+			policy, err = s.options.Store.TrustedCatalogPolicy(r.Context())
+		} else {
+			policy, err = s.options.Store.PublicCatalogPolicy(r.Context())
+		}
 		if err != nil {
 			respondError(w, err)
 			return
@@ -27,7 +35,7 @@ func (s *server) registerPublicSharingRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"policy": policy, "fields": store.CatalogFields(), "sources": sources})
 	}))
-	mux.HandleFunc("PUT /api/public-catalog", s.auth.protect(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+path, s.auth.protect(func(w http.ResponseWriter, r *http.Request) {
 		var policy model.PublicCatalogPolicy
 		if !decodeJSON(w, r, &policy) {
 			return
@@ -45,13 +53,24 @@ func (s *server) registerPublicSharingRoutes(mux *http.ServeMux) {
 				}
 			}
 		}
-		if err := s.options.Store.SetPublicCatalogPolicy(r.Context(), policy); err != nil {
+		var err error
+		if trusted {
+			err = s.options.Store.SetTrustedCatalogPolicy(r.Context(), policy)
+		} else {
+			err = s.options.Store.SetPublicCatalogPolicy(r.Context(), policy)
+		}
+		if err != nil {
 			respondError(w, err)
 			return
 		}
-		s.options.AIOSource.WakeCatalogSeed()
+		s.options.AIOSources.WakeCatalogSeed()
 		w.WriteHeader(http.StatusNoContent)
 	}))
+}
+
+func (s *server) registerPublicSharingRoutes(mux *http.ServeMux) {
+	s.registerCatalogPolicyRoutes(mux, "/api/public-catalog", false)
+	s.registerCatalogPolicyRoutes(mux, "/api/trusted-catalog", true)
 	mux.HandleFunc("POST /api/public/catalogs/install", func(w http.ResponseWriter, r *http.Request) {
 		release, ok := s.enterPublicSetup(w, r)
 		if !ok {
@@ -64,7 +83,7 @@ func (s *server) registerPublicSharingRoutes(mux *http.ServeMux) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
-		configuration, password, err := s.options.AIOSource.CreatePublicCatalog(ctx, s.auth.origin, options)
+		configuration, password, err := s.options.AIOSources.Access.CreatePublicCatalog(ctx, s.auth.origin, options)
 		if err != nil {
 			if errors.Is(err, store.ErrCatalogAuthentication) {
 				writeError(w, http.StatusUnprocessableEntity, "Selected catalog data is no longer available")
@@ -73,7 +92,7 @@ func (s *server) registerPublicSharingRoutes(mux *http.ServeMux) {
 			}
 			return
 		}
-		if err = s.options.Store.RecordActivity(ctx, "debug", "catalog.public_link_created", "", "", "", map[string]any{"records": 0}); err != nil {
+		if err = s.options.Store.Activity.RecordActivity(ctx, "debug", "catalog.public_link_created", "", "", "", map[string]any{"records": 0}); err != nil {
 			respondError(w, err)
 			return
 		}
@@ -113,10 +132,10 @@ func (s *server) publicCatalogFeed(w http.ResponseWriter, r *http.Request) {
 	var grant model.PublicCatalogGrant
 	var err error
 	if trusted {
-		var connection aiosource.TrustedConnection
-		connection, err = s.options.AIOSource.OpenTrustedConnection(ctx, s.connectionOrigin(), "catalog", password)
+		var connection aiosources.TrustedConnection
+		connection, err = s.options.AIOSources.Access.OpenTrustedConnection(ctx, s.connectionOrigin(), "catalog", password)
 		if err == nil {
-			configuration, e := aiosource.EncodePublicCatalogOptions(connection.Catalog)
+			configuration, e := aiosources.EncodePublicCatalogOptions(connection.Catalog)
 			if e != nil || configuration != r.PathValue("configuration") {
 				err = outbound.ErrAuth
 			} else {
@@ -124,7 +143,7 @@ func (s *server) publicCatalogFeed(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		grant, err = s.options.AIOSource.OpenPublicCatalog(ctx, s.auth.origin, r.PathValue("configuration"), password)
+		grant, err = s.options.AIOSources.Access.OpenPublicCatalog(ctx, s.auth.origin, r.PathValue("configuration"), password)
 	}
 	if err != nil {
 		if errors.Is(err, outbound.ErrAuth) || errors.Is(err, model.ErrNotFound) {
@@ -158,7 +177,7 @@ func (s *server) publicCatalogFeed(w http.ResponseWriter, r *http.Request) {
 		if trusted {
 			kind = "catalog.trusted_exported"
 		}
-		if err = s.options.Store.RecordActivity(ctx, "debug", kind, "", "", "", map[string]any{"records": records, "duration_ms": time.Since(start).Milliseconds(), "done": result.NextCursor == ""}); err != nil {
+		if err = s.options.Store.Activity.RecordActivity(ctx, "debug", kind, "", "", "", map[string]any{"records": records, "duration_ms": time.Since(start).Milliseconds(), "done": result.NextCursor == ""}); err != nil {
 			respondError(w, err)
 			return false
 		}

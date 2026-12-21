@@ -65,14 +65,16 @@ function summarizePublicPermissions(access: PublicAccess, allowAntivirus: boolea
   return names.join(' · ') || 'No features enabled'
 }
 
-async function savePublicAccess(value: PublicAccess) {
+async function savePublicAccess(value: PublicAccess): Promise<PublicAccess> {
   await api('/public-access', { method: 'PUT', body: JSON.stringify(value) })
-  queryClient.setQueryData(QUERY_KEYS.publicAccess, { ...value, revision: value.revision + 1 })
+  const next = { ...value, revision: value.revision + 1 }
+  queryClient.setQueryData(QUERY_KEYS.publicAccess, next)
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: QUERY_KEYS.publicAccess }),
     queryClient.invalidateQueries({ queryKey: QUERY_KEYS.publicConfig }),
     queryClient.invalidateQueries({ queryKey: QUERY_KEYS.publicCatalogPolicy }),
   ])
+  return next
 }
 
 export function PublicAccessCard() {
@@ -175,6 +177,7 @@ function PublicAccessEditor({
   const [pending, setPending] = useState(false)
   const [reloading, setReloading] = useState(false)
   const [error, setError] = useState<unknown>()
+  const [vtError, setVTError] = useState<unknown>()
   const vtQuery = useVirusTotalSettings()
   const saveVT = useSaveVirusTotal()
   const savedAntivirus = Boolean(vtQuery.data?.settings.allow_public)
@@ -190,10 +193,12 @@ function PublicAccessEditor({
     if (pending || reloading) return
     setReloading(true)
     setError(undefined)
+    setVTError(undefined)
     try {
       const latest = await api<PublicAccess>('/public-access')
       await queryClient.cancelQueries({ queryKey: QUERY_KEYS.publicAccess })
       queryClient.setQueryData(QUERY_KEYS.publicAccess, latest)
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.virustotalSettings })
       setValue((prev) => ({
         ...latest,
         enabled: prev.enabled !== base.enabled ? prev.enabled : latest.enabled,
@@ -240,14 +245,28 @@ function PublicAccessEditor({
     if (pending || reloading || !dirty || conflict) return
     setPending(true)
     setError(undefined)
+    setVTError(undefined)
+    let savedCore = false
     try {
-      if (coreChanged) await savePublicAccess(value)
+      if (coreChanged) {
+        const latest = await savePublicAccess(value)
+        if (latest) {
+          setBase(latest)
+          setValue(latest)
+        }
+        savedCore = true
+      }
       if (vtChanged && vtQuery.data) {
-        await saveVT.mutateAsync({ ...vtQuery.data.settings, allow_public: currentAntivirus })
+        try {
+          await saveVT.mutateAsync({ ...vtQuery.data.settings, allow_public: currentAntivirus })
+        } catch (err) {
+          setVTError(err)
+          return
+        }
       }
       close()
     } catch (err) {
-      setError(err)
+      if (!savedCore) setError(err)
     } finally {
       setPending(false)
     }
@@ -323,6 +342,7 @@ function PublicAccessEditor({
             </p>
           )}
           <ErrorNotice error={error} />
+          <ErrorNotice error={vtError} />
           <DialogFooter>
             {conflict && (
               <Button

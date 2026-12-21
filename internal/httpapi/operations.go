@@ -30,11 +30,11 @@ func (s *server) operationHistory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Unknown operation history filter")
 		return
 	}
-	if err := s.options.Store.RecoverOperations(r.Context()); err != nil {
+	if err := s.options.Store.Operations.RecoverOperations(r.Context()); err != nil {
 		respondError(w, err)
 		return
 	}
-	result, err := s.options.Store.ListOperations(r.Context(), filter)
+	result, err := s.options.Store.Operations.ListOperations(r.Context(), filter)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -43,17 +43,17 @@ func (s *server) operationHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) operationDetail(w http.ResponseWriter, r *http.Request) {
-	if err := s.options.Store.RecoverOperations(r.Context()); err != nil {
+	if err := s.options.Store.Operations.RecoverOperations(r.Context()); err != nil {
 		respondError(w, err)
 		return
 	}
-	result, err := s.options.Store.Operation(r.Context(), r.PathValue("id"))
+	result, err := s.options.Store.Operations.Operation(r.Context(), r.PathValue("id"))
 	if err != nil {
 		respondError(w, err)
 		return
 	}
 	if result.Kind == "download" {
-		continuation, e := s.options.Store.OperationDownload(r.Context(), result.ID)
+		continuation, e := s.options.Store.Operations.OperationDownload(r.Context(), result.ID)
 		if e == nil {
 			result.Download = &continuation
 		} else if !errors.Is(e, model.ErrNotFound) {
@@ -69,7 +69,7 @@ func (s *server) operationEvents(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	result, err := s.options.Store.OperationEvents(r.Context(), r.PathValue("id"), opts)
+	result, err := s.options.Store.Operations.OperationEvents(r.Context(), r.PathValue("id"), opts)
 	if err != nil {
 		respondError(w, err)
 		return

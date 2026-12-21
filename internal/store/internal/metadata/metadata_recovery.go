@@ -8,21 +8,21 @@ import (
 )
 
 // Provider-requested waits survive abrupt restarts as well as ordinary errors.
-func (s *Importer) RetainAIOMetadataCooldown(ctx context.Context, until time.Time) error {
+func (s *Videos) RetainAIOMetadataCooldown(ctx context.Context, until time.Time) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.aio_state SET provider_retry_at=GREATEST(provider_retry_at,$1),sync_retry_at=GREATEST(sync_retry_at,$1)`, until)
 	return postgres.Wrap("retain information provider cooldown", err)
 }
 
 // A lost provider change window requires fresh details, not erasing the local
 // catalog. Persist the refresh boundary before starting a new discovery window.
-func (s *Importer) BeginAIOMetadataRecovery(ctx context.Context, at time.Time) error {
+func (s *Videos) BeginAIOMetadataRecovery(ctx context.Context, at time.Time) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.aio_state SET recovery_started_at=$1,changes_through=$2`, at, at.Add(-24*time.Hour))
 	return postgres.Wrap("begin information recovery", err)
 }
 
 // The existing freshness index bounds each refill. Already queued work retains
 // its revision and retry clock; refreshed records fall out of the recovery set.
-func (s *Importer) QueueAIOMetadataRecovery(ctx context.Context) error {
+func (s *Videos) QueueAIOMetadataRecovery(ctx context.Context) error {
 	limit, err := s.runtime.RuntimeValue(ctx, "metadata", "queue_batch")
 	if err != nil {
 		return err
@@ -40,7 +40,7 @@ func (s *Importer) QueueAIOMetadataRecovery(ctx context.Context) error {
 // not make a partially applied catalog look current, or lose the retry cadence.
 // A change list gives IDs but no revision. The first observation limits what
 // can be confirmed for an open day until its closing refresh is applied.
-func (s *Importer) AIOCompletedSync(ctx context.Context, next time.Time) error {
+func (s *Videos) AIOCompletedSync(ctx context.Context, next time.Time) error {
 	_, err := s.worker.Exec(ctx, `WITH progress AS MATERIALIZED (
  SELECT NOT EXISTS(SELECT 1 FROM aiosources.aio_metadata_jobs)
  AND NOT EXISTS(SELECT 1 FROM aiosources.aio_works w CROSS JOIN aiosources.aio_state s

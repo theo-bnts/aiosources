@@ -19,6 +19,7 @@ import {
 } from '@/lib/virustotal-types'
 import { chartColors } from '@/lib/charts'
 import { ProgressMeter } from '@/components/charts'
+import { ErrorNotice } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -60,7 +61,7 @@ export function FileScanDialog({
   modal: ActiveModal
   activeModalScan?: VirusTotalScan
   starting: boolean
-  startError: string | null
+  startError: unknown
   nowTick: number
   onClose: () => void
   handleDownloadAndScan: (options: DownloadPromptOptions, forceRescan?: boolean) => Promise<void>
@@ -174,11 +175,7 @@ export function FileScanDialog({
                 </p>
               )}
 
-              {startError && (
-                <p role="alert" className="notice notice-error notice-compact">
-                  {startError}
-                </p>
-              )}
+              <ErrorNotice error={startError} />
             </div>
 
             <DialogFooter>

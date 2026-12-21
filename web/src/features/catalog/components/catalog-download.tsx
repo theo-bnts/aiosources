@@ -213,7 +213,8 @@ export function DownloadAction({
       download.current = null
       if (
         error instanceof ApiError &&
-        ['not_found', 'not_cached', 'conflict'].includes(error.code || '')
+        (['not_found', 'not_cached'].includes(error.code || '') ||
+          (error.status === 409 && !error.code))
       ) {
         setWaiting(false)
         setNotReady(true)

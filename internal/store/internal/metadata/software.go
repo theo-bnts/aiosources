@@ -39,7 +39,7 @@ type StoredSoftwareIcon struct {
 	IconRef    string
 }
 
-func (s *Importer) SoftwareStatus(ctx context.Context) (model.SoftwareStatus, error) {
+func (s *Software) SoftwareStatus(ctx context.Context) (model.SoftwareStatus, error) {
 	var v model.SoftwareStatus
 	err := s.pool.QueryRow(ctx, `SELECT complete,works,nvd_entries,winget_entries,homebrew_entries,
  icons,icons_indexed,winget_icons_indexed,caskflow_icons_indexed,
@@ -60,7 +60,7 @@ func (s *Importer) SoftwareStatus(ctx context.Context) (model.SoftwareStatus, er
 	return v, postgres.Wrap("read software information status", err)
 }
 
-func (s *Importer) NextSoftwareUpdate(ctx context.Context, minutes int) (time.Time, error) {
+func (s *Software) NextSoftwareUpdate(ctx context.Context, minutes int) (time.Time, error) {
 	if minutes < 15 || minutes > 1440 {
 		return time.Time{}, model.ErrInvalid
 	}
@@ -73,7 +73,7 @@ func (s *Importer) NextSoftwareUpdate(ctx context.Context, minutes int) (time.Ti
 	return next, postgres.Wrap("read software update schedule", err)
 }
 
-func (s *Importer) SoftwareDue(ctx context.Context, minutes int) (bool, error) {
+func (s *Software) SoftwareDue(ctx context.Context, minutes int) (bool, error) {
 	next, err := s.NextSoftwareUpdate(ctx, minutes)
 	if err != nil {
 		return false, err
@@ -89,7 +89,7 @@ func PrepareSoftwareImportTx(ctx context.Context, tx pgx.Tx, c model.AIOConfig, 
 	return postgres.Wrap("prepare software catalog filters", err)
 }
 
-func (s *Importer) TouchSoftwareCheck(ctx context.Context, meta SoftwareSyncMeta) error {
+func (s *Software) TouchSoftwareCheck(ctx context.Context, meta SoftwareSyncMeta) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.sw_sync_state SET
  phase='idle',
  nvd_snapshot=CASE WHEN $1<>'' THEN $1 ELSE nvd_snapshot END,
@@ -111,7 +111,7 @@ func (s *Importer) TouchSoftwareCheck(ctx context.Context, meta SoftwareSyncMeta
 	return postgres.Wrap("record software check time", err)
 }
 
-func (s *Importer) BeginSoftwareSync(ctx context.Context, sel software.ImportSelection, recoveryReason string) (int64, error) {
+func (s *Software) BeginSoftwareSync(ctx context.Context, sel software.ImportSelection, recoveryReason string) (int64, error) {
 	var gen int64
 	phase := "nvd_meta"
 	if recoveryReason != "" {
@@ -125,13 +125,13 @@ func (s *Importer) BeginSoftwareSync(ctx context.Context, sel software.ImportSel
 	return gen, postgres.Wrap("begin software catalog sync", err)
 }
 
-func (s *Importer) BeginSoftwareStaging(ctx context.Context) error {
+func (s *Software) BeginSoftwareStaging(ctx context.Context) error {
 	// A failed refresh can leave staged rows ahead of the published source cursors.
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.sw_sync_state SET imported=0,position=0,skipped=0,needs_full_import=TRUE WHERE singleton`)
 	return postgres.Wrap("begin software staging", err)
 }
 
-func (s *Importer) SetSoftwarePhase(ctx context.Context, phase string) error {
+func (s *Software) SetSoftwarePhase(ctx context.Context, phase string) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.sw_sync_state SET phase=$1 WHERE singleton`, phase)
 	return postgres.Wrap("update software sync phase", err)
 }
@@ -139,7 +139,7 @@ func (s *Importer) SetSoftwarePhase(ctx context.Context, phase string) error {
 // SaveSoftwareSourceBatch upserts normalized entries from NVD, WinGet or
 // Homebrew Cask into sw_source_entries. When incremental is true (or within the
 // same generation), array fields merge with prior entries instead of overwriting.
-func (s *Importer) SaveSoftwareSourceBatch(ctx context.Context, generation int64, entries []software.SourceEntry, readCount, skippedCount int64, incremental bool) error {
+func (s *Software) SaveSoftwareSourceBatch(ctx context.Context, generation int64, entries []software.SourceEntry, readCount, skippedCount int64, incremental bool) error {
 	tx, err := s.worker.Begin(ctx)
 	if err != nil {
 		return postgres.Wrap("begin software source batch", err)
@@ -235,7 +235,7 @@ ON CONFLICT(source,external_id) DO UPDATE SET
 
 // PruneSoftwareSourceEntries deletes stale rows for one fully refreshed source
 // without touching untouched sources or live searchable aio_works.
-func (s *Importer) PruneSoftwareSourceEntries(ctx context.Context, source string, generation int64) error {
+func (s *Software) PruneSoftwareSourceEntries(ctx context.Context, source string, generation int64) error {
 	_, err := s.worker.Exec(ctx, `DELETE FROM aiosources.sw_source_entries WHERE source=$1 AND sw_seen<$2`, source, generation)
 	return postgres.Wrap("prune software source entries", err)
 }
@@ -249,7 +249,7 @@ const updateSoftwareIconCountsSQL = `UPDATE aiosources.sw_sync_state SET
 
 // SaveSoftwareProviderIcons atomically replaces one provider's remote icon
 // metadata index (zero remote image bytes are ever downloaded or stored).
-func (s *Importer) SaveSoftwareProviderIcons(ctx context.Context, provider string, generation int64, icons []software.IconEntry, skipped int64) error {
+func (s *Software) SaveSoftwareProviderIcons(ctx context.Context, provider string, generation int64, icons []software.IconEntry, skipped int64) error {
 	tx, err := s.worker.Begin(ctx)
 	if err != nil {
 		return postgres.Wrap("begin software icons save", err)
@@ -278,7 +278,7 @@ func (s *Importer) SaveSoftwareProviderIcons(ctx context.Context, provider strin
 
 // LoadSoftwareIconHashes reads previously scanned source hashes and validated
 // icon references for one provider so incremental syncs skip unchanged entries.
-func (s *Importer) LoadSoftwareIconHashes(ctx context.Context, provider string) (map[string]StoredSoftwareIcon, error) {
+func (s *Software) LoadSoftwareIconHashes(ctx context.Context, provider string) (map[string]StoredSoftwareIcon, error) {
 	rows, err := s.worker.Query(ctx, `SELECT external_id,source_hash,icon_ref FROM aiosources.sw_icons WHERE provider=$1`, provider)
 	if err != nil {
 		return nil, postgres.Wrap("load software icon hashes", err)
@@ -297,7 +297,7 @@ func (s *Importer) LoadSoftwareIconHashes(ctx context.Context, provider string) 
 
 // TouchSoftwareIcons marks unchanged provider icon rows as seen in the current
 // generation so subsequent pruning retains them.
-func (s *Importer) TouchSoftwareIcons(ctx context.Context, provider string, generation int64, externalIDs []string) error {
+func (s *Software) TouchSoftwareIcons(ctx context.Context, provider string, generation int64, externalIDs []string) error {
 	const chunkSize = 2000
 	for start := 0; start < len(externalIDs); start += chunkSize {
 		chunk := externalIDs[start:min(start+chunkSize, len(externalIDs))]
@@ -312,7 +312,7 @@ func (s *Importer) TouchSoftwareIcons(ctx context.Context, provider string, gene
 // SaveSoftwareIconBatch persists one resumable batch of scanned icon entries.
 // When a newly scanned manifest version lacks an icon (empty IconRef), any
 // previously resolved IconRef for that package is preserved.
-func (s *Importer) SaveSoftwareIconBatch(ctx context.Context, generation int64, icons []software.IconEntry, readCount, skipped int64) error {
+func (s *Software) SaveSoftwareIconBatch(ctx context.Context, generation int64, icons []software.IconEntry, readCount, skipped int64) error {
 	tx, err := s.worker.Begin(ctx)
 	if err != nil {
 		return postgres.Wrap("begin software icon batch", err)
@@ -347,7 +347,7 @@ func (s *Importer) SaveSoftwareIconBatch(ctx context.Context, generation int64, 
 
 // PruneSoftwareProviderIcons deletes rows for packages removed from a provider
 // index and returns how many pruned rows had a resolved icon reference.
-func (s *Importer) PruneSoftwareProviderIcons(ctx context.Context, provider string, generation int64) (int64, error) {
+func (s *Software) PruneSoftwareProviderIcons(ctx context.Context, provider string, generation int64) (int64, error) {
 	tx, err := s.worker.Begin(ctx)
 	if err != nil {
 		return 0, postgres.Wrap("begin prune software icons", err)
@@ -366,7 +366,7 @@ func (s *Importer) PruneSoftwareProviderIcons(ctx context.Context, provider stri
 }
 
 // ClearSoftwareIcons drops all staged remote icon metadata when disabled.
-func (s *Importer) ClearSoftwareIcons(ctx context.Context) error {
+func (s *Software) ClearSoftwareIcons(ctx context.Context) error {
 	tx, err := s.worker.Begin(ctx)
 	if err != nil {
 		return postgres.Wrap("begin clear software icons", err)
@@ -388,7 +388,7 @@ func (s *Importer) ClearSoftwareIcons(ctx context.Context) error {
 
 // LoadSoftwareStaging reads staged source entries and optional WinGet/CaskFlow
 // icon references for deterministic merging and projection.
-func (s *Importer) LoadSoftwareStaging(ctx context.Context, includeNVD, includeIcons bool) ([]software.SourceEntry, []software.IconEntry, error) {
+func (s *Software) LoadSoftwareStaging(ctx context.Context, includeNVD, includeIcons bool) ([]software.SourceEntry, []software.IconEntry, error) {
 	query := `SELECT source,external_id,part,name,vendor,vendor_norm,product_norm,description,license,latest_version,homepage_key,platforms,tags,languages,aliases,is_plugin,last_modified_at
  FROM aiosources.sw_source_entries`
 	if !includeNVD {
@@ -443,7 +443,7 @@ func (s *Importer) LoadSoftwareStaging(ctx context.Context, includeNVD, includeI
 // ProjectSoftwareCatalog writes merged Software catalog entries into sw_catalog,
 // sw_aliases, sw_external_ids, aio_works and aio_titles in bounded chunks while
 // keeping existing searchable works intact until FinishSoftwareSync swaps/prunes.
-func (s *Importer) ProjectSoftwareCatalog(ctx context.Context, generation int64, items []software.MergedSoftware, filtered int64, onProgress func(int64)) error {
+func (s *Software) ProjectSoftwareCatalog(ctx context.Context, generation int64, items []software.MergedSoftware, filtered int64, onProgress func(int64)) error {
 	const chunkSize = 500
 	for start := 0; start < len(items); start += chunkSize {
 		if err := ctx.Err(); err != nil {
@@ -461,7 +461,7 @@ func (s *Importer) ProjectSoftwareCatalog(ctx context.Context, generation int64,
 	return postgres.Wrap("update software filtered count", err)
 }
 
-func (s *Importer) projectSoftwareChunk(ctx context.Context, generation int64, chunk []software.MergedSoftware) error {
+func (s *Software) projectSoftwareChunk(ctx context.Context, generation int64, chunk []software.MergedSoftware) error {
 	tx, err := s.worker.Begin(ctx)
 	if err != nil {
 		return postgres.Wrap("begin software projection chunk", err)
@@ -651,7 +651,7 @@ func softwareSignature(w model.AIOWork) string {
 // projection finishes, queues existing software torrents once, and publishes
 // fresh source checkpoints and counters without holding aio_state FOR UPDATE
 // across full scans or counts.
-func (s *Importer) FinishSoftwareSync(ctx context.Context, generation int64, meta SoftwareSyncMeta, sel software.ImportSelection) error {
+func (s *Software) FinishSoftwareSync(ctx context.Context, generation int64, meta SoftwareSyncMeta, sel software.ImportSelection) error {
 	pool := s.worker
 	if err := pruneStaleCatalogWorks(ctx, pool, generation, staleSoftwareWorksSpec); err != nil {
 		return err
@@ -732,13 +732,13 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
 	return nil
 }
 
-func (s *Importer) FailSoftwareUpdate(ctx context.Context, message string, retryAt time.Time) error {
+func (s *Software) FailSoftwareUpdate(ctx context.Context, message string, retryAt time.Time) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.sw_sync_state SET phase='idle',error=$1,retry_at=GREATEST(COALESCE(retry_at,to_timestamp(0)),$2),checked_at=now() WHERE singleton`,
 		message, retryAt)
 	return postgres.Wrap("retain software update retry", err)
 }
 
-func (s *Importer) RecordSoftwareInformationActivity(ctx context.Context, updateErr error, errorMessage string, processed int64) error {
+func (s *Software) RecordSoftwareInformationActivity(ctx context.Context, updateErr error, errorMessage string, processed int64) error {
 	level, kind, message := "info", "software.sync_completed", "Software information is up to date."
 	if updateErr != nil {
 		level, kind, message = "error", "software.sync_failed", "Software information update failed. Saved progress is preserved."

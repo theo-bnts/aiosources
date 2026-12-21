@@ -2,7 +2,12 @@ import { InfoTip } from '@/components/ui/info-tip'
 import { LinkIcon } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
 import { api } from '@/lib/api'
-import type { CatalogEntities } from '@/features/connections/lib/catalog-types'
+import {
+  catalogIncludesTorrents,
+  hasAnyCatalogEntity,
+  normalizeCatalogEntities,
+  type CatalogEntities,
+} from '@/features/connections/lib/catalog-types'
 import {
   pruneVisitorOptions,
   useRequestController,
@@ -25,6 +30,17 @@ import { ErrorNotice } from '@/components/common'
 type Options = { sources?: string[]; fields?: string[]; catalog_entities?: CatalogEntities }
 type Connection = { url: string; password: string }
 
+function initialCatalogOptions(allowed?: CatalogEntities): Options {
+  if (!allowed || catalogIncludesTorrents(allowed)) return {}
+  return {
+    catalog_entities: {
+      torrents: false,
+      ...(allowed.metadata ? { metadata: true } : {}),
+      ...(allowed.availability ? { availability: true } : {}),
+    },
+  }
+}
+
 export function PublicSharedCatalogEntry({
   info,
   trusted = false,
@@ -32,7 +48,9 @@ export function PublicSharedCatalogEntry({
   info: PublicInfo
   trusted?: boolean
 }) {
-  const [options, setOptions] = useState<Options>({})
+  const [options, setOptions] = useState<Options>(() =>
+    initialCatalogOptions(info.catalog_entities),
+  )
   const [connection, setConnection] = useState<Connection>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>()
@@ -43,28 +61,58 @@ export function PublicSharedCatalogEntry({
     setConnection(undefined)
   })
   useEffect(() => {
-    const next = pruneVisitorOptions(options, info.catalog_sources ?? info.sources)
+    let next = pruneVisitorOptions(options, info.catalog_sources ?? info.sources)
+    const allowedServices = info.catalog_entities?.availability_services
+    const selectedServices = options.catalog_entities?.availability_services
+    if (allowedServices?.length && selectedServices?.length) {
+      const prunedServices = selectedServices.filter((service) => allowedServices.includes(service))
+      if (prunedServices.length !== selectedServices.length) {
+        const base = next ?? options
+        next = {
+          ...base,
+          catalog_entities: {
+            ...base.catalog_entities,
+            availability_services: prunedServices.length ? prunedServices : undefined,
+          },
+        }
+      }
+    }
     if (next) setOptions(next)
-  }, [info.catalog_sources, info.sources, options])
+  }, [info.catalog_entities?.availability_services, info.catalog_sources, info.sources, options])
   function change(next: Options) {
     setOptions(next)
     setConnection(undefined)
     setError(undefined)
   }
+  const fields = info.catalog_fields ?? []
+  const currentEntities =
+    options.catalog_entities ?? initialCatalogOptions(info.catalog_entities).catalog_entities ?? {}
+  const torrentsEnabled = catalogIncludesTorrents(currentEntities)
+  const selectedFields = options.fields ?? fields
+  const canCreate =
+    hasAnyCatalogEntity(currentEntities) && (!torrentsEnabled || selectedFields.length > 0)
   async function create() {
-    if (request.current) return
+    if (request.current || !canCreate) return
     const controller = new AbortController()
     request.current = controller
     setPending(true)
     setError(undefined)
     setConnection(undefined)
     try {
+      const normalized = normalizeCatalogEntities(currentEntities)
+      const payload: Options = {
+        ...(options.sources?.length ? { sources: options.sources } : {}),
+        ...(catalogIncludesTorrents(normalized) && options.fields?.length
+          ? { fields: options.fields }
+          : {}),
+        ...(Object.keys(normalized).length ? { catalog_entities: normalized } : {}),
+      }
       const result = await api<Connection>(
         trusted ? '/trusted/connections/catalog' : '/public/catalogs/install',
         {
           method: 'POST',
           cache: 'no-store',
-          body: JSON.stringify(trusted ? { catalog: options } : options),
+          body: JSON.stringify(trusted ? { catalog: payload } : payload),
           signal: controller.signal,
         },
       )
@@ -76,17 +124,15 @@ export function PublicSharedCatalogEntry({
       if (!controller.signal.aborted) setPending(false)
     }
   }
-  const fields = info.catalog_fields ?? []
-  const selectedFields = options.fields ?? fields
   return (
     <div className="page">
       <section className="section-card">
         <div className="flex min-w-0 items-center gap-1.5">
           <h2 className="section-title">Connect another AIOSources instance</h2>
           <InfoTip label="Connect another AIOSources instance">
-            Copy the catalog to your own instance and keep it up to date automatically. Playback
-            uses the receiving instance’s accounts and private-source announce URLs. No service key
-            or announce URL is shared.
+            Copy the selected catalog data to your own instance and keep it up to date
+            automatically. Playback uses the receiving instance’s accounts and private-source
+            announce URLs. No service key or announce URL is shared.
           </InfoTip>
         </div>
         <ConnectionSummaryPreview
@@ -95,7 +141,7 @@ export function PublicSharedCatalogEntry({
           selectedSourceIDs={options.sources}
           showSources={Boolean(info.catalog_sources?.length)}
           fields={selectedFields}
-          catalogEntities={options.catalog_entities}
+          catalogEntities={currentEntities}
         />
         <form
           aria-label="Connect another AIOSources instance"
@@ -116,33 +162,28 @@ export function PublicSharedCatalogEntry({
             </Disclosure>
             <CatalogDataControls
               id="public-catalog-data"
-              value={options.catalog_entities ?? {}}
+              value={currentEntities}
               allowed={info.catalog_entities ?? {}}
-              onChange={(catalog_entities) => change({ ...options, catalog_entities })}
-              allowAvailability={selectedFields.includes('info_hash')}
+              onChange={(catalog_entities) =>
+                change({
+                  ...options,
+                  catalog_entities,
+                  ...(catalogIncludesTorrents(catalog_entities) ? {} : { fields: undefined }),
+                })
+              }
               publishedFields={
                 <CatalogPublishedFields
                   id="public-catalog-fields"
                   fields={fields}
                   value={selectedFields}
-                  onChange={(fields) =>
-                    change({
-                      ...options,
-                      fields,
-                      catalog_entities: {
-                        ...options.catalog_entities,
-                        availability:
-                          options.catalog_entities?.availability && fields.includes('info_hash'),
-                      },
-                    })
-                  }
+                  onChange={(fields) => change({ ...options, fields })}
                 />
               }
             />
           </fieldset>
 
           <ErrorNotice error={error} />
-          <Button type="submit" loading={pending}>
+          <Button type="submit" disabled={!canCreate} loading={pending}>
             <LinkIcon aria-hidden="true" />
             Create connection link
           </Button>

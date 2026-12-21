@@ -9,7 +9,7 @@ import (
 
 func TestAIOStatusAggregatesCurrentDecisionsWithoutRepeatedSpooling(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	if err := db.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "1", Titles: []string{"Example Film"}}, []string{"example film"}); err != nil {
+	if err := db.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "1", Titles: []string{"Example Film"}}, []string{"example film"}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := db.pool.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields)

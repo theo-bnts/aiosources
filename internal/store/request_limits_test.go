@@ -42,7 +42,7 @@ func seedProviderRequest(t *testing.T, ctx context.Context, db *Store, providerI
 
 func requireProviderRequestDeadline(t *testing.T, ctx context.Context, db *Store, providerID string, limits model.RequestLimits, want time.Time) {
 	t.Helper()
-	got, err := db.ReserveProviderRequest(ctx, providerID, limits)
+	got, err := db.Runs.ReserveProviderRequest(ctx, providerID, limits)
 	if err != nil || !got.Equal(want) {
 		t.Fatalf("reservation deadline = %s, err = %v; want %s", got, err, want)
 	}
@@ -146,7 +146,7 @@ func TestProviderRequestLimitsConcurrentAdmissionCap(t *testing.T) {
 				}
 				group.Go(func() {
 					<-start
-					deadline, err := instance.ReserveProviderRequest(ctx, test.name, test.limits)
+					deadline, err := instance.Runs.ReserveProviderRequest(ctx, test.name, test.limits)
 					results <- result{deadline, err}
 				})
 			}
@@ -174,7 +174,7 @@ func TestProviderRequestLimitsSourceIsolationAndReopen(t *testing.T) {
 	limits := model.RequestLimits{PerDay: 1}
 	requireProviderRequestDeadline(t, ctx, db, "first", limits, time.Time{})
 	requireProviderRequestDeadline(t, ctx, db, "second", limits, time.Time{})
-	deadline, err := db.ReserveProviderRequest(ctx, "first", limits)
+	deadline, err := db.Runs.ReserveProviderRequest(ctx, "first", limits)
 	if err != nil || deadline.IsZero() {
 		t.Fatalf("second request was not denied: deadline=%s err=%v", deadline, err)
 	}

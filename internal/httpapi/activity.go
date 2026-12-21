@@ -65,7 +65,7 @@ func (s *server) activityLogs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "From must not be later than to")
 		return
 	}
-	result, err := s.options.Store.Logs(r.Context(), options)
+	result, err := s.options.Store.Activity.Logs(r.Context(), options)
 	if err != nil {
 		respondError(w, err)
 		return

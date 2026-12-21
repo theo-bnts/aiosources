@@ -45,7 +45,7 @@ try {
   }
   const row = (
     await query(
-      `SELECT value FROM aiosources.settings WHERE key='aiosource.config.v2'`,
+      `SELECT value FROM aiosources.settings WHERE key='aiosources.config.v2'`,
     )
   ).rows[0];
   if (row) {
@@ -67,7 +67,7 @@ try {
       tracker.announce_secret = "";
     }
     await query(
-      `UPDATE aiosources.settings SET value=$1 WHERE key='aiosource.config.v2'`,
+      `UPDATE aiosources.settings SET value=$1 WHERE key='aiosources.config.v2'`,
       [JSON.stringify(config)],
     );
   }

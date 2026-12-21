@@ -59,7 +59,7 @@ func (m *Manager) scheduler() {
 func (m *Manager) withSchedules(ctx context.Context, now time.Time, fn func([]scheduling.Source, map[string]store.ScheduleClock) error) error {
 	return m.registry.WithDefinitions(func(documents map[string]model.ProviderDocument) error {
 		sources := scheduling.Sources(documents)
-		clocks, err := m.db.ReconcileSchedules(ctx, sources, now)
+		clocks, err := m.db.Runs.ReconcileSchedules(ctx, sources, now)
 		if err != nil {
 			return errPersistence
 		}
@@ -82,7 +82,7 @@ func (m *Manager) scheduleDue(ctx context.Context, now time.Time) (time.Time, er
 				if preparationErr == nil {
 					_, preparationErr = m.secrets(ctx, source.Provider)
 				}
-				updated, run, err := m.db.AttemptSchedule(ctx, source, now, preparationErr)
+				updated, run, err := m.db.Runs.AttemptSchedule(ctx, source, now, preparationErr)
 				if err != nil {
 					return errPersistence
 				}
@@ -130,11 +130,11 @@ func (m *Manager) schedules(ctx context.Context, catalogs bool) ([]model.Schedul
 		if len(ids) == 0 {
 			return nil
 		}
-		latest, err := m.db.LatestRuns(ctx, ids)
+		latest, err := m.db.Runs.LatestRuns(ctx, ids)
 		if err != nil {
 			return errPersistence
 		}
-		runs, err := m.db.ScheduleRuns(ctx, ids)
+		runs, err := m.db.Runs.ScheduleRuns(ctx, ids)
 		if err != nil {
 			return errPersistence
 		}

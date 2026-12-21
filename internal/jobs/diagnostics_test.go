@@ -93,7 +93,7 @@ func TestPaginationDiagnosticsSurviveRetriesAndSuccess(t *testing.T) {
 	if run.Error != "" || run.Errors != 2 || run.DistinctRecords != 2 || firstRequests.Load() != 1 || rejectedRequests.Load() != 3 {
 		t.Fatalf("success confused historical errors or replayed accepted work: %+v requests=%d/%d", run, firstRequests.Load(), rejectedRequests.Load())
 	}
-	events, err := db.Events(ctx, run.ID, model.ListOptions{})
+	events, err := db.Runs.Events(ctx, run.ID, model.ListOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestPaginationDiagnosticsSurviveRetriesAndSuccess(t *testing.T) {
 
 func TestBodylessPaginationFailureUsesSafeNumericEvidence(t *testing.T) {
 	ctx, _, db := schedulerDatabase(t)
-	run, err := db.CreateRun(ctx, model.Run{ProviderID: "bodyless-diagnostic", Config: model.Provider{ID: "bodyless-diagnostic"}, Mode: model.ModeFull})
+	run, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: "bodyless-diagnostic", Config: model.Provider{ID: "bodyless-diagnostic"}, Mode: model.ModeFull})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestBodylessPaginationFailureUsesSafeNumericEvidence(t *testing.T) {
 	if err := manager.archiveFailure(ctx, run, page, "credential-secret", "stalled"); err != nil {
 		t.Fatal(err)
 	}
-	events, err := db.Events(ctx, run.ID, model.ListOptions{})
+	events, err := db.Runs.Events(ctx, run.ID, model.ListOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

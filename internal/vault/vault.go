@@ -15,7 +15,6 @@ import (
 	"regexp"
 
 	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 // MaxSecretBytes prevents a secret mutation from becoming an unbounded blob.
@@ -30,14 +29,27 @@ var secretName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 // sealed by a different vault master key.
 var ErrMasterKeyMismatch = errors.New("this backup contains encrypted secrets created with a different master key; restore using the original instance master key")
 
+type secretStore interface {
+	Setting(context.Context, string) (string, error)
+	SetSettingOnce(context.Context, string, string) (string, error)
+	SetSetting(context.Context, string, string) error
+	HasEncryptedMaterial(context.Context) (bool, error)
+	PutSecret(context.Context, string, []byte) error
+	PutSecretAtRevision(context.Context, string, []byte, int64) error
+	DeleteSecret(context.Context, string) error
+	DeleteSecretAtRevision(context.Context, string, int64) error
+	Secret(context.Context, string) ([]byte, error)
+	ListSecrets(context.Context) ([]model.SecretInfo, error)
+}
+
 type Vault struct {
-	db          *store.Store
+	db          secretStore
 	aead        cipher.AEAD
 	fingerprint []byte
 	hexPrint    string
 }
 
-func New(ctx context.Context, db *store.Store, key []byte) (*Vault, error) {
+func New(ctx context.Context, db secretStore, key []byte) (*Vault, error) {
 	if len(key) != 32 {
 		return nil, fmt.Errorf("vault master key must contain exactly 32 bytes")
 	}

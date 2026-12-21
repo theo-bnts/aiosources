@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -75,7 +76,7 @@ func (s *Store) TrustedNotificationChannels(ctx context.Context) ([]model.Notifi
 
 func (s *Store) SaveNotificationChannel(ctx context.Context, value model.NotificationChannel) (model.NotificationChannel, error) {
 	if err := value.NormalizeAndValidate(); err != nil {
-		return model.NotificationChannel{}, model.ErrInvalid
+		return model.NotificationChannel{}, err
 	}
 	if value.Revision < 0 {
 		return model.NotificationChannel{}, model.ErrInvalid
@@ -105,7 +106,7 @@ func (s *Store) SaveNotificationChannel(ctx context.Context, value model.Notific
 			return model.NotificationChannel{}, postgres.Wrap("count notification channels", err)
 		}
 		if count >= model.MaxNotificationChannels {
-			return model.NotificationChannel{}, model.ErrConfigurationLimit
+			return model.NotificationChannel{}, model.NewValidationError(fmt.Sprintf("At most %d notification channels can be configured.", model.MaxNotificationChannels))
 		}
 		// Automatically make the first enabled channel default for convenience.
 		if count == 0 && value.Enabled {
@@ -276,7 +277,7 @@ func (s *Store) ReleaseAlert(ctx context.Context, id, locale string) (model.Rele
 
 func (s *Store) CreateReleaseAlert(ctx context.Context, ownerType, ownerID, mediaType string, input model.ReleaseAlertInput, locale string) (model.ReleaseAlert, error) {
 	if err := input.Filters.NormalizeAndValidate(); err != nil {
-		return model.ReleaseAlert{}, model.ErrInvalid
+		return model.ReleaseAlert{}, err
 	}
 	if (ownerType != model.AlertOwnerAdmin && ownerType != model.AlertOwnerTrusted) ||
 		(ownerType == model.AlertOwnerAdmin && ownerID != "") ||
@@ -318,7 +319,7 @@ func (s *Store) CreateReleaseAlert(ctx context.Context, ownerType, ownerID, medi
 		return model.ReleaseAlert{}, postgres.Wrap("count release alerts", err)
 	}
 	if count >= limit {
-		return model.ReleaseAlert{}, model.ErrConfigurationLimit
+		return model.ReleaseAlert{}, model.NewValidationError(fmt.Sprintf("At most %d active release alerts can be configured.", limit))
 	}
 	var enabled, allowTrusted bool
 	err = tx.QueryRow(ctx, `SELECT enabled,allow_trusted FROM aiosources.notification_channels WHERE id=$1 FOR SHARE`, input.ChannelID).Scan(&enabled, &allowTrusted)
@@ -352,7 +353,7 @@ func (s *Store) UpdateReleaseAlert(ctx context.Context, id, ownerType, ownerID s
 		return model.ReleaseAlert{}, model.ErrInvalid
 	}
 	if err := input.Filters.NormalizeAndValidate(); err != nil {
-		return model.ReleaseAlert{}, model.ErrInvalid
+		return model.ReleaseAlert{}, err
 	}
 	filtersJSON, err := json.Marshal(input.Filters)
 	if err != nil {

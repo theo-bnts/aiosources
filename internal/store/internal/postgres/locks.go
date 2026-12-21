@@ -13,7 +13,7 @@ import (
 //
 //	SourceDataLockID (5) -> HistoryCleanupLockID (4) -> CatalogPublicationLockID (3)
 //	-> catalogJournalOrderLockID (7) / CatalogPolicyLockID (9)
-//	-> recipient rows (aio_public_access, public_catalog_policy, shares, trusted_users)
+//	-> recipient rows (aio_public_access, public_catalog_policy, trusted_catalog_policy, shares, trusted_users)
 //	-> aio_state -> aio_cache_state -> CatalogEntityIndexLockID (8).
 const (
 	MigrationLockNamespace    int32 = 1768843109

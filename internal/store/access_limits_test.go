@@ -27,9 +27,9 @@ func TestTrustedSessionCapacityIsAtomicPerAccountAndSupportsReplacement(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy, _ := db.RuntimeSection(ctx, "trusted_security")
+	policy, _ := db.Runtime.RuntimeSection(ctx, "trusted_security")
 	policy.Values["session_limit"] = 3
-	if err = db.UpdateRuntimeSection(ctx, "trusted_security", policy); err != nil {
+	if err = db.Runtime.UpdateRuntimeSection(ctx, "trusted_security", policy); err != nil {
 		t.Fatal(err)
 	}
 	var success atomic.Int32
@@ -81,9 +81,9 @@ func TestTrustedSessionCapacityIsAtomicPerAccountAndSupportsReplacement(t *testi
 	if _, _, _, err = db.TrustedSession(ctx, otherHash[:]); err != nil {
 		t.Fatal("another account's session revoked", err)
 	}
-	policy, _ = db.RuntimeSection(ctx, "trusted_security")
+	policy, _ = db.Runtime.RuntimeSection(ctx, "trusted_security")
 	policy.Values["session_limit"] = 1
-	if err = db.UpdateRuntimeSection(ctx, "trusted_security", policy); err != nil {
+	if err = db.Runtime.UpdateRuntimeSection(ctx, "trusted_security", policy); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err = db.CreateTrustedSession(ctx, grant, next[:], time.Hour); !errors.Is(err, ErrSecurityLimit) {
@@ -96,14 +96,14 @@ func TestTrustedSessionCapacityIsAtomicPerAccountAndSupportsReplacement(t *testi
 
 func TestSignInAdmissionPoliciesAreIndependentBetweenRoles(t *testing.T) {
 	ctx, _, db := activityDatabase(t)
-	admin, _ := db.RuntimeSection(ctx, "security")
+	admin, _ := db.Runtime.RuntimeSection(ctx, "security")
 	admin.Values["login_per_minute"], admin.Values["login_global_per_minute"] = 1, 1
-	trusted, _ := db.RuntimeSection(ctx, "trusted_security")
+	trusted, _ := db.Runtime.RuntimeSection(ctx, "trusted_security")
 	trusted.Values["login_per_minute"], trusted.Values["login_account_per_minute"], trusted.Values["login_global_per_minute"] = 2, 1, 2
-	if err := db.UpdateRuntimeSection(ctx, "security", admin); err != nil {
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "security", admin); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.UpdateRuntimeSection(ctx, "trusted_security", trusted); err != nil {
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "trusted_security", trusted); err != nil {
 		t.Fatal(err)
 	}
 	for n := range 2 {

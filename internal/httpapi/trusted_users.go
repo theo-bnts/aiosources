@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
@@ -86,7 +86,7 @@ func (s *server) registerTrustedUsersRoutes(mux *http.ServeMux) {
 			respondError(w, err)
 			return
 		}
-		s.options.AIOSource.WakeCatalogSeed()
+		s.options.AIOSources.WakeCatalogSeed()
 		status := 200
 		if r.Method == http.MethodPost {
 			status = 201
@@ -106,7 +106,7 @@ func (s *server) registerTrustedUsersRoutes(mux *http.ServeMux) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	if s.options.AIOSource != nil {
+	if s.options.AIOSources != nil {
 		mux.HandleFunc("GET /api/trusted/config", s.auth.protectTrusted("", s.trustedConfig))
 		mux.HandleFunc("POST /api/trusted/connections/{feature}", s.auth.protectTrusted("", s.trustedConnection))
 		for path, feature := range map[string]string{"/api/trusted/install": "stremio", "/api/trusted/credentials": "credentials", "/api/trusted/torznab/install": "torznab"} {
@@ -181,14 +181,14 @@ func (s *server) trustedConfig(w http.ResponseWriter, r *http.Request) {
 	info := map[string]any{"enabled": true, "trusted": true, "credential_scope": "trusted:" + user.ID + ":" + strconv.FormatInt(user.Revision, 10), "use_instance_debrid": user.UseInstanceDebrid, "use_instance_announces": user.UseInstanceAnnounces, "providers": providers, "trending_enabled": user.TrendingEnabled, "search_enabled": user.SearchEnabled, "stremio_enabled": user.StremioEnabled, "torznab_enabled": user.TorznabEnabled, "catalog_enabled": user.Allows("catalog"), "alerts_enabled": user.AlertsEnabled}
 	info["seeders_enabled"] = user.Allows("browse") && user.SeedersEnabled
 	info["auto_seeders"] = user.Allows("browse") && user.SeedersEnabled && config.AutoSeeders
-	sources, e := s.options.AIOSource.TrustedSources(r.Context(), trustedGrant(r))
+	sources, e := s.options.AIOSources.Access.TrustedSources(r.Context(), trustedGrant(r))
 	if e != nil {
 		respondError(w, e)
 		return
 	}
 	info["sources"] = sources
 	if !user.UseInstanceAnnounces {
-		private, e := s.options.AIOSource.TrustedPrivateSources(r.Context(), trustedGrant(r))
+		private, e := s.options.AIOSources.Access.TrustedPrivateSources(r.Context(), trustedGrant(r))
 		if e != nil {
 			respondError(w, e)
 			return
@@ -196,7 +196,7 @@ func (s *server) trustedConfig(w http.ResponseWriter, r *http.Request) {
 		info["private_sources"] = private
 	}
 	if user.CatalogEnabled {
-		if err := s.populateCatalogPolicyConfig(r.Context(), info, sources); err != nil {
+		if err := s.populateCatalogPolicyConfig(r.Context(), info, sources, true); err != nil {
 			respondError(w, err)
 			return
 		}
@@ -221,7 +221,7 @@ func (s *server) trustedConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		aiosource.PublicCredentialChanges
+		aiosources.PublicCredentialChanges
 		Preferences model.StreamPreferences    `json:"preferences"`
 		Options     model.PublicTorznabOptions `json:"options"`
 		Catalog     model.PublicCatalogOptions `json:"catalog"`
@@ -237,7 +237,7 @@ func (s *server) trustedConnection(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	personal, err := s.options.AIOSource.ResolveTrustedCredential(ctx, trustedGrant(r), origin, input.PublicCredentialChanges)
+	personal, err := s.options.AIOSources.Access.ResolveTrustedCredential(ctx, trustedGrant(r), origin, input.PublicCredentialChanges)
 	if err != nil {
 		publicCredentialError(w, err)
 		return
@@ -245,17 +245,20 @@ func (s *server) trustedConnection(w http.ResponseWriter, r *http.Request) {
 	defer func() { clear(personal.Services); clear(personal.Announces) }()
 	if feature == "search" || feature == "trending" || feature == "browse" || feature == "stremio" || feature == "credentials" {
 		required := feature != "credentials" || len(personal.Announces) == 0
-		if err = s.options.AIOSource.ValidatePersonalServices(ctx, personal, required); err != nil {
+		if err = s.options.AIOSources.Access.ValidatePersonalServices(ctx, personal, required); err != nil {
 			respondError(w, err)
 			return
 		}
 	}
-	token, err := s.options.AIOSource.CreateTrustedConnectionWithCredentials(ctx, trustedGrant(r), origin, feature, input.Preferences, input.Options, input.Catalog, personal)
+	if feature == "catalog" {
+		input.Catalog = store.NormalizePublicCatalogOptions(input.Catalog)
+	}
+	token, err := s.options.AIOSources.Access.CreateTrustedConnectionWithCredentials(ctx, trustedGrant(r), origin, feature, input.Preferences, input.Options, input.Catalog, personal)
 	if err != nil {
 		respondError(w, err)
 		return
 	}
-	remembered, err := s.options.AIOSource.TrustedBrowserCredential(ctx, trustedGrant(r), origin, personal)
+	remembered, err := s.options.AIOSources.Access.TrustedBrowserCredential(ctx, trustedGrant(r), origin, personal)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -268,7 +271,7 @@ func (s *server) trustedConnection(w http.ResponseWriter, r *http.Request) {
 	case "torznab":
 		result["url"], result["api_key"] = origin+"/trusted/torznab/api", token
 	case "catalog":
-		configuration, e := aiosource.EncodePublicCatalogOptions(input.Catalog)
+		configuration, e := aiosources.EncodePublicCatalogOptions(input.Catalog)
 		if e != nil {
 			respondError(w, e)
 			return
@@ -293,7 +296,7 @@ func (s *server) trustedCatalogHandler(feature string, budget time.Duration, act
 		defer release()
 		grant := trustedGrant(r)
 		audience := s.trustedSearchAudience()
-		visitor := &aiosource.PublicInstallation{Trusted: &grant, Generation: grant.Generation, Audience: audience}
+		visitor := &aiosources.PublicInstallation{Trusted: &grant, Generation: grant.Generation, Audience: audience}
 		metadataOnly := r.Method == http.MethodGet && !strings.HasSuffix(r.URL.Path, "/releases") && r.URL.Path != "/api/trusted/catalog/torrents"
 		if !metadataOnly {
 			credential, _, valid := optionalBearerCredential(r)
@@ -301,14 +304,14 @@ func (s *server) trustedCatalogHandler(feature string, budget time.Duration, act
 				publicCredentialError(w, outbound.ErrAuth)
 				return
 			}
-			personal, e := s.options.AIOSource.ResolveTrustedCredential(ctx, grant, s.connectionOrigin(), aiosource.PublicCredentialChanges{Credential: credential})
+			personal, e := s.options.AIOSources.Access.ResolveTrustedCredential(ctx, grant, s.connectionOrigin(), aiosources.PublicCredentialChanges{Credential: credential})
 			if e != nil {
 				publicCredentialError(w, e)
 				return
 			}
 			defer func() { clear(personal.Services); clear(personal.Announces) }()
 			var err error
-			visitor, err = s.options.AIOSource.TrustedVisitorWithCredentials(ctx, grant, audience, feature, model.StreamPreferences{}, personal.Services, personal.Announces)
+			visitor, err = s.options.AIOSources.Access.TrustedVisitorWithCredentials(ctx, grant, audience, feature, model.StreamPreferences{}, personal.Services, personal.Announces)
 			if err != nil {
 				publicCredentialError(w, err)
 				return

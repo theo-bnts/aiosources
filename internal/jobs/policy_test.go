@@ -105,7 +105,7 @@ func TestQuotaPolicyPreservesEveryResponseDeadline(t *testing.T) {
 			} else if test.wantReason == model.PauseQuota {
 				policy.MaxQuotaWaitSeconds = 1
 			}
-			run, err := db.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeFull, Policy: &policy})
+			run, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeFull, Policy: &policy})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -120,7 +120,7 @@ func TestQuotaPolicyPreservesEveryResponseDeadline(t *testing.T) {
 			if stopped.PauseReason != test.wantReason || stopped.Pages != wantPages || stopped.Errors != wantErrors || requests.Load() != 1 {
 				t.Fatalf("quota boundary was not committed exactly once: requests=%d run=%+v", requests.Load(), stopped)
 			}
-			retryAt, err := db.RunRetryAt(ctx, run.ID)
+			retryAt, err := db.Runs.RunRetryAt(ctx, run.ID)
 			if err != nil || retryAt.UnixNano() < before.Load() {
 				t.Fatalf("known source deadline disappeared: %v %v", retryAt, err)
 			}
@@ -196,7 +196,7 @@ func TestDurationBudgetCommitsInflightResponseAndRenewsOnResume(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("duration boundary did not finish")
 			}
-			held, err := db.GetRun(ctx, run.ID)
+			held, err := db.Runs.GetRun(ctx, run.ID)
 			wantReason := model.PauseBudget
 			if manual {
 				wantReason = model.PauseManual
@@ -246,7 +246,7 @@ func TestUsefulProgressGuardDoesNotPauseCompletedTraversal(t *testing.T) {
 				_, _ = fmt.Fprintf(w, `{"items":%s,"total":%d}`, items, total)
 			}, func(p *model.Provider) { p.PageSize = 2 })
 			policy := model.CollectionPolicy{MaxQuotaRetries: 3, NoProgressRequests: 1, NoProgressAction: test.action}
-			run, err := db.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeFull, Policy: &policy})
+			run, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeFull, Policy: &policy})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -272,7 +272,7 @@ func TestUsefulProgressGuardDoesNotPauseCompletedTraversal(t *testing.T) {
 			if stopped.Status != model.StatusSucceeded || stopped.DistinctRecords != wantRecords {
 				t.Fatalf("guard changed the published native-ID set: %+v", stopped)
 			}
-			events, err := db.Events(ctx, run.ID, model.ListOptions{Limit: 100})
+			events, err := db.Runs.Events(ctx, run.ID, model.ListOptions{Limit: 100})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -303,12 +303,12 @@ func TestRequestTimeoutInheritanceIsFrozenAtCreation(t *testing.T) {
 		}
 	}, func(p *model.Provider) { p.RequestTimeout = "1s" })
 	// Isolate the per-attempt timeout and verify the explicit zero-retry policy.
-	settings, err := db.RuntimeSection(ctx, "source_retries")
+	settings, err := db.Runtime.RuntimeSection(ctx, "source_retries")
 	if err != nil {
 		t.Fatal(err)
 	}
 	settings.Values["retries"] = 0
-	if err := db.UpdateRuntimeSection(ctx, "source_retries", settings); err != nil {
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "source_retries", settings); err != nil {
 		t.Fatal(err)
 	}
 	old, err := manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: model.ModeFull})
@@ -426,7 +426,7 @@ func TestManualKnownPageOverrideRejectsIncompatibleTraversal(t *testing.T) {
 	if _, err := manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: model.ModeIncremental, KnownPages: &knownPages}); !errors.Is(err, model.ErrInvalid) {
 		t.Fatalf("incompatible known-page override was admitted: %v", err)
 	}
-	runs, err := db.ListRuns(ctx, model.ListOptions{ProviderID: provider.ID})
+	runs, err := db.Runs.ListRuns(ctx, model.ListOptions{ProviderID: provider.ID})
 	if err != nil || runs.Total != 0 {
 		t.Fatalf("invalid override left durable work: %+v %v", runs, err)
 	}
@@ -506,7 +506,7 @@ func TestTorznabIncrementalKnownPagesPerCategorySurviveResume(t *testing.T) {
 			if !reflect.DeepEqual(gotRequests, wantRequests) {
 				t.Fatalf("known-page boundary skipped a category, lost its streak, or accepted a current-run identity: got %v want %v", gotRequests, wantRequests)
 			}
-			published, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
+			published, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
 			if err != nil || published.Total != 7 || run.DistinctRecords != 7 {
 				t.Fatalf("incremental publication lost native identities: %+v run=%+v err=%v", published, run, err)
 			}
@@ -605,7 +605,7 @@ func TestJSONIncrementalOrderingAndBaselineSurviveResume(t *testing.T) {
 			t.Fatalf("missing incremental request at offset %d", want)
 		}
 	}
-	published, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
+	published, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
 	if err != nil || published.Total != 12 {
 		t.Fatalf("incremental failed to preserve old records and discover every initial new identity: %+v %v", published, err)
 	}
@@ -646,7 +646,7 @@ func TestTimeoutAfterCheckpointRetriesOnlyTheFailedPage(t *testing.T) {
 	if first.Load() != 1 || second.Load() != 2 || saved.Pages != 2 || saved.Errors != 1 || saved.DistinctRecords != 2 {
 		t.Fatalf("timeout lost progress or retry evidence: requests=%d/%d run=%+v", first.Load(), second.Load(), saved)
 	}
-	events, err := db.Events(ctx, run.ID, model.ListOptions{})
+	events, err := db.Runs.Events(ctx, run.ID, model.ListOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

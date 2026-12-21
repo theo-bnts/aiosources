@@ -27,10 +27,10 @@ test('statistics are the first view, settings contain configuration and statuses
       })
     ).status(),
   ).toBe(200)
-  const config = (await (await page.request.get('/api/aiosource')).json()).config
+  const config = (await (await page.request.get('/api/aiosources')).json()).config
   expect(
     (
-      await page.request.put('/api/aiosource/config', {
+      await page.request.put('/api/aiosources/config', {
         headers,
         data: { ...config, auto_match: false },
       })

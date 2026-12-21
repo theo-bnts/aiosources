@@ -90,7 +90,7 @@ func TestPreviewRetainsParsedFieldsWithoutLiveWrites(t *testing.T) {
 		if item.PayloadRetained || len(item.Raw) != 0 {
 			t.Errorf("preview persisted a raw item payload for %q", item.SourceID)
 		}
-		body, _, err := db.RawPage(ctx, item.PageID)
+		body, _, err := db.Catalog.RawPage(ctx, item.PageID)
 		if !errors.Is(err, model.ErrNotFound) || len(body) != 0 {
 			t.Errorf("preview persisted its source response: %v", err)
 		}
@@ -168,7 +168,7 @@ func TestFullRunPublishesOnlyAfterResumedCompletion(t *testing.T) {
 	go func() {
 		first := true
 		for {
-			rows, err := db.ListTorrents(observeCtx, model.ListOptions{ProviderID: p.ID, Limit: 100})
+			rows, err := db.Catalog.ListTorrents(observeCtx, model.ListOptions{ProviderID: p.ID, Limit: 100})
 			if err != nil {
 				if observeCtx.Err() != nil {
 					observation <- nil
@@ -238,7 +238,7 @@ func TestCancellationPreventsFullPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	awaitSignal(t, ctx, entered, "second full request")
-	committed, err := db.GetRun(ctx, run.ID)
+	committed, err := db.Runs.GetRun(ctx, run.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestCancellationPreventsFullPublication(t *testing.T) {
 	closeLifecycleManager(t, manager)
 	late := claimRun(t, ctx, db, doc, model.ModeFull)
 	late = savePage(t, ctx, db, late, model.Page{Body: []byte(`{"id":"late"}`), Items: []model.Record{lifecycleRecord("late", "Late")}, Done: true}, "late")
-	if _, err := db.RequestCancel(ctx, late.ID); err != nil {
+	if _, err := db.Runs.RequestCancel(ctx, late.ID); err != nil {
 		t.Fatal(err)
 	}
 	late, err = db.FinishRun(ctx, late.ID, model.StatusSucceeded, "", "")
@@ -329,12 +329,12 @@ func TestRejectedPagesRetainRawWithoutChangingCheckpointOrStaging(t *testing.T) 
 			t.Fatalf("%s retained %d raw records, want %d", attempt.name, len(raw), expectedRaw)
 		}
 		for i := range attempt.page.Items {
-			body, _, err := db.RawPage(ctx, raw[i].PageID)
+			body, _, err := db.Catalog.RawPage(ctx, raw[i].PageID)
 			if !errors.Is(err, model.ErrNotFound) || len(body) != 0 || raw[i].PayloadRetained || len(raw[i].Raw) != 0 {
 				t.Fatalf("%s retained rejected payloads: %v", attempt.name, err)
 			}
 		}
-		events, err := db.Events(ctx, run.ID, model.ListOptions{Limit: 200})
+		events, err := db.Runs.Events(ctx, run.ID, model.ListOptions{Limit: 200})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -395,7 +395,7 @@ func TestManagerArchivesRepeatedIdentityPageOnlyOnce(t *testing.T) {
 	if raw := rawRows(t, ctx, db, run.ID); len(raw) != 4 {
 		t.Fatalf("repeat was lost or archived twice: %d records", len(raw))
 	}
-	events, err := db.Events(ctx, run.ID, model.ListOptions{Limit: 200})
+	events, err := db.Runs.Events(ctx, run.ID, model.ListOptions{Limit: 200})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,20 +434,20 @@ func TestLiveLocksAndFinalCheckpointSurviveRecovery(t *testing.T) {
 
 	// Two leases saturate collection slots in a four-connection pool. Reads,
 	// cancellation and cross-process recovery must still make progress.
-	if _, err := owner.RequestCancel(ctx, other.ID); err != nil {
+	if _, err := owner.Runs.RequestCancel(ctx, other.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := peer.CreateRun(ctx, model.Run{ProviderID: p.ID, Mode: model.ModeFull, Config: doc.Provider}); !errors.Is(err, model.ErrBusy) {
+	if _, err := peer.Runs.CreateRun(ctx, model.Run{ProviderID: p.ID, Mode: model.ModeFull, Config: doc.Provider}); !errors.Is(err, model.ErrBusy) {
 		t.Fatalf("second instance admitted an active duplicate: %v", err)
 	}
 	if claimed, err := peer.ClaimNext(ctx); err != nil || claimed != nil {
 		t.Fatalf("second instance claimed an owned run: %v, %v", claimed, err)
 	}
-	if err := peer.RecoverInterrupted(ctx, map[string]bool{p.ID: true}); err != nil {
+	if err := peer.Runs.RecoverInterrupted(ctx, map[string]bool{p.ID: true}); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{completed.ID, other.ID} {
-		locked, err := peer.GetRun(ctx, id)
+		locked, err := peer.Runs.GetRun(ctx, id)
 		if err != nil || locked.Status != model.StatusRunning {
 			t.Fatalf("recovery stole live locked run %s: %+v, %v", id, locked, err)
 		}
@@ -457,17 +457,17 @@ func TestLiveLocksAndFinalCheckpointSurviveRecovery(t *testing.T) {
 	// Close releases sessions without finishing rows, reproducing an owner
 	// interruption after the final SavePage transaction but before publication.
 	owner.Close()
-	if err := peer.RecoverInterrupted(ctx, map[string]bool{p.ID: true}); err != nil {
+	if err := peer.Runs.RecoverInterrupted(ctx, map[string]bool{p.ID: true}); err != nil {
 		t.Fatal(err)
 	}
-	recovered, err := peer.GetRun(ctx, completed.ID)
+	recovered, err := peer.Runs.GetRun(ctx, completed.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if recovered.Status != model.StatusQueued || recovered.PauseReason != "" || recovered.PauseRequested || !recovered.TraversalDone || recovered.Pages != completed.Pages || !bytes.Equal(recovered.Cursor, completed.Cursor) {
 		t.Fatalf("recovery lost final traversal evidence: %+v", recovered)
 	}
-	cancelled, err := peer.GetRun(ctx, other.ID)
+	cancelled, err := peer.Runs.GetRun(ctx, other.ID)
 	if err != nil || cancelled.Status != model.StatusCancelled {
 		t.Fatalf("recovery ignored durable cancellation: %+v, %v", cancelled, err)
 	}
@@ -671,7 +671,7 @@ func awaitRun(t *testing.T, parent context.Context, db *store.Store, manager *jo
 	notices, unsubscribe := manager.Subscribe()
 	defer unsubscribe()
 	for {
-		run, err := db.GetRun(ctx, id)
+		run, err := db.Runs.GetRun(ctx, id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -705,7 +705,7 @@ func awaitSignal(t *testing.T, parent context.Context, signal <-chan struct{}, d
 
 func claimRun(t *testing.T, ctx context.Context, db *store.Store, doc model.ProviderDocument, mode model.RunMode) model.Run {
 	t.Helper()
-	created, err := db.CreateRun(ctx, model.Run{ProviderID: doc.Provider.ID, Config: doc.Provider, Revision: doc.Revision, Mode: mode})
+	created, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: doc.Provider.ID, Config: doc.Provider, Revision: doc.Revision, Mode: mode})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -745,7 +745,7 @@ func seedLive(t *testing.T, ctx context.Context, db *store.Store, p model.Provid
 
 func liveRows(t *testing.T, ctx context.Context, db *store.Store, providerID string) []model.Torrent {
 	t.Helper()
-	rows, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: providerID, Limit: 100})
+	rows, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: providerID, Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -775,7 +775,7 @@ func assertLiveIDs(t *testing.T, ctx context.Context, db *store.Store, providerI
 
 func rawRows(t *testing.T, ctx context.Context, db *store.Store, runID string) []model.RawRecord {
 	t.Helper()
-	rows, err := db.ListRaw(ctx, model.ListOptions{RunID: runID, Limit: 100})
+	rows, err := db.Catalog.ListRaw(ctx, model.ListOptions{RunID: runID, Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -783,7 +783,7 @@ func rawRows(t *testing.T, ctx context.Context, db *store.Store, runID string) [
 		t.Fatalf("raw fixture exceeds requested result window: total=%d rows=%d", rows.Total, len(rows.Items))
 	}
 	for i := range rows.Items {
-		rows.Items[i], err = db.Raw(ctx, rows.Items[i].ID)
+		rows.Items[i], err = db.Catalog.Raw(ctx, rows.Items[i].ID)
 		if err != nil {
 			t.Fatal(err)
 		}

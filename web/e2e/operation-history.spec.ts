@@ -97,8 +97,8 @@ test('a real manual identification appears in metadata history without mixing so
   server,
 }) => {
   const session = await (await page.request.get('/api/session')).json()
-  const current = await (await page.request.get('/api/aiosource')).json()
-  const saved = await page.request.put('/api/aiosource/config', {
+  const current = await (await page.request.get('/api/aiosources')).json()
+  const saved = await page.request.put('/api/aiosources/config', {
     headers: { 'X-CSRF-Token': session.csrf_token, Origin: server.origin },
     data: { ...current.config, auto_match: false, auto_sync: false },
   })

@@ -42,7 +42,7 @@ func TestHTMLAfterQuotaPreservesStagingAndCheckpointUntilRecovery(t *testing.T) 
 				n := requests.Add(1)
 				if n > 1 {
 					checkpoint := saved.Load()
-					held, err := db.GetRun(ctx, checkpoint.ID)
+					held, err := db.Runs.GetRun(ctx, checkpoint.ID)
 					var archived int
 					if err != nil || !bytes.Equal(held.Cursor, checkpoint.Cursor) || held.Pages != 1 || held.DistinctRecords != 1 {
 						t.Error("rejected response advanced the committed checkpoint")

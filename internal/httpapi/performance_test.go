@@ -48,25 +48,25 @@ func BenchmarkAddonReadFlows(b *testing.B) {
 	if err := f.db.SetAIOConfig(f.ctx, config); err != nil {
 		b.Fatal(err)
 	}
-	if err := f.db.SaveAIOWork(f.ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", DisplayTitle: "Synthetic Feature", Titles: []string{"Synthetic Feature"}, Years: []int{2024}}, []string{"synthetic feature"}); err != nil {
+	if err := f.db.Metadata.Videos.SaveAIOWork(f.ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", DisplayTitle: "Synthetic Feature", Titles: []string{"Synthetic Feature"}, Years: []int{2024}}, []string{"synthetic feature"}); err != nil {
 		b.Fatal(err)
 	}
 	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields)
   SELECT 'synthetic',n::text,jsonb_build_object('title','Synthetic.Feature.2024.1080p','info_hash',$1::text,'size',100,'imdb_id','tt1234567') FROM generate_series(1,20)n`, hash); err != nil {
 		b.Fatal(err)
 	}
-	if err := addon.Match(f.ctx); err != nil {
+	if err := addon.Identification.Match(f.ctx); err != nil {
 		b.Fatal(err)
 	}
 	var work int64
 	if err := conn.QueryRow(f.ctx, `SELECT id FROM aiosources.aio_works WHERE tmdb_id='101'`).Scan(&work); err != nil {
 		b.Fatal(err)
 	}
-	generation, err := f.db.AIOCacheGeneration(f.ctx)
+	generation, err := f.db.Availability.AIOCacheGeneration(f.ctx)
 	if err != nil {
 		b.Fatal(err)
 	}
-	if err := f.db.SaveSharedAvailability(f.ctx, "torbox", model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: time.Now(), Generation: generation, Files: []model.AIOFile{{Path: "Synthetic.Feature.2024.mkv", Size: 100}}}); err != nil {
+	if err := f.db.Availability.SaveSharedAvailability(f.ctx, "torbox", model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: time.Now(), Generation: generation, Files: []model.AIOFile{{Path: "Synthetic.Feature.2024.mkv", Size: 100}}}); err != nil {
 		b.Fatal(err)
 	}
 	access, err := f.db.PublicAccess(f.ctx)
@@ -81,11 +81,11 @@ func BenchmarkAddonReadFlows(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	tz, err := f.db.CreateShare(f.ctx, model.ShareInput{Format: "torznab", Name: "Synthetic Torznab", Enabled: true, Scope: "all", Fields: store.CatalogFields()})
+	tz, err := f.db.Sharing.CreateShare(f.ctx, model.ShareInput{Format: "torznab", Name: "Synthetic Torznab", Enabled: true, Scope: "all", Fields: store.CatalogFields()})
 	if err != nil {
 		b.Fatal(err)
 	}
-	share, err := f.db.CreateShare(f.ctx, model.ShareInput{Name: "Synthetic catalog", Enabled: true, Scope: "all", Fields: []string{"title", "info_hash", "size"}})
+	share, err := f.db.Sharing.CreateShare(f.ctx, model.ShareInput{Name: "Synthetic catalog", Enabled: true, Scope: "all", Fields: []string{"title", "info_hash", "size"}})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func BenchmarkAddonReadFlows(b *testing.B) {
 		{"public-torznab", "/public/torznab/api?t=search&apikey=" + publicTZ.Key, "", false, "xml", 20},
 		{"private-sharing", "/api/catalogs/" + share.Share.ID, share.Password, false, "catalog", 20},
 		{"public-sharing", strings.TrimPrefix(publicShare.URL, "https://addon.example"), publicShare.Password, false, "catalog", 20},
-		{"identification", "/api/aiosource/matches?q=Synthetic", "", true, "list", 20},
+		{"identification", "/api/aiosources/matches?q=Synthetic", "", true, "list", 20},
 		{"authentication", "/api/session", "", true, "session", 0},
 	}
 	for _, tc := range cases {

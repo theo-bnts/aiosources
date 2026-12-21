@@ -19,7 +19,7 @@ func (s *server) registerStorageRoutes(mux *http.ServeMux) {
 }
 
 func (s *server) storageRetention(w http.ResponseWriter, r *http.Request) {
-	value, err := s.options.Store.StorageRetention(r.Context())
+	value, err := s.options.Store.Retention.StorageRetention(r.Context())
 	if err != nil {
 		respondError(w, err)
 		return
@@ -31,7 +31,7 @@ func (s *server) updateStorageRetention(w http.ResponseWriter, r *http.Request) 
 	if !decodeJSON(w, r, &value) {
 		return
 	}
-	if err := s.options.Store.UpdateStorageRetention(r.Context(), value); err != nil {
+	if err := s.options.Store.Retention.UpdateStorageRetention(r.Context(), value); err != nil {
 		respondError(w, err)
 		return
 	}

@@ -1,6 +1,12 @@
 import { InfoTip } from '@/components/ui/info-tip'
 import { ArrowClockwiseIcon, FloppyDiskIcon, PlusIcon } from '@phosphor-icons/react'
-import { catalogEntitiesKey, type CatalogEntities } from '@/features/connections/lib/catalog-types'
+import {
+  catalogEntitiesKey,
+  catalogIncludesTorrents,
+  hasAnyCatalogEntity,
+  normalizeCatalogEntities,
+  type CatalogEntities,
+} from '@/features/connections/lib/catalog-types'
 import {
   CatalogDataControls,
   CatalogPublishedFields,
@@ -72,10 +78,15 @@ export function ShareForm({
     connection && (value ?? fallback) === 0 ? '' : String(value ?? fallback)
   const [scope, setScope] = useState<CatalogShare['scope']>(share?.scope ?? defaultScope)
   const [sourceIDs, setSourceIDs] = useState(share?.source_ids ?? [])
-  const [fields, setFields] = useState(share?.fields ?? data.fields)
+  const [fields, setFields] = useState(
+    !connection && !catalogIncludesTorrents(share?.catalog_entities)
+      ? data.fields
+      : (share?.fields ?? data.fields),
+  )
   const [catalogEntities, setCatalogEntities] = useState<CatalogEntities>(
     share?.catalog_entities ?? {},
   )
+  const torrentsEnabled = connection || catalogIncludesTorrents(catalogEntities)
   const dateZone = useDateTimeZoneLabel()
   const [expiresAt, setExpiresAt] = useState(share?.expires_at ?? '')
   const [requestsPerMinute, setRequestsPerMinute] = useState(
@@ -90,7 +101,9 @@ export function ShareForm({
     mutationFn: async () => {
       if (scope === 'selected' && sourceIDs.length === 0)
         throw new Error('Select at least one source.')
-      if (!fields.length) throw new Error('Select at least one safe field.')
+      if (!connection && !hasAnyCatalogEntity(catalogEntities))
+        throw new Error('Select at least one data type to share.')
+      if (torrentsEnabled && !fields.length) throw new Error('Select at least one safe field.')
       const requests = Number(requestsPerMinute)
       const concurrent = Number(maxConcurrentDownloads)
       if (!Number.isInteger(requests) || requests < (connection ? 0 : 1) || requests > 3600)
@@ -105,7 +118,7 @@ export function ShareForm({
         throw new Error('Choose a valid expiration date and time.')
       const body = {
         format,
-        ...(!connection ? { catalog_entities: catalogEntities } : {}),
+        ...(!connection ? { catalog_entities: normalizeCatalogEntities(catalogEntities) } : {}),
         media_types: torznab ? mediaTypes : [],
         ...(torznab ? { torznab_preferences: torznabPreferences } : {}),
         ...(stremio
@@ -120,7 +133,7 @@ export function ShareForm({
         enabled: original?.enabled ?? false,
         scope,
         source_ids: scope === 'all' ? [] : sourceIDs,
-        fields,
+        fields: torrentsEnabled ? fields : [],
         expires_at: expiresAt || null,
         requests_per_minute: requests,
         max_concurrent_downloads: concurrent,
@@ -212,7 +225,9 @@ export function ShareForm({
     JSON.stringify(sourceIDs) !== JSON.stringify(original?.source_ids ?? []) ||
     (!connection &&
       catalogEntitiesKey(catalogEntities) !== catalogEntitiesKey(original?.catalog_entities)) ||
-    [...fields].sort().join(',') !== [...(original?.fields ?? data.fields)].sort().join(',') ||
+    (torrentsEnabled &&
+      [...fields].sort().join(',') !==
+        [...(original?.fields?.length ? original.fields : data.fields)].sort().join(',')) ||
     expiresAt !== (original?.expires_at ?? '') ||
     (connection && requestsPerMinute.trim() === '0' ? '' : requestsPerMinute) !==
       limitValue(original?.requests_per_minute, requestsDefault) ||
@@ -356,18 +371,16 @@ export function ShareForm({
           <CatalogDataControls
             id="share-data"
             value={catalogEntities}
-            onChange={setCatalogEntities}
-            allowAvailability={fields.includes('info_hash')}
+            onChange={(next) => {
+              setCatalogEntities(next)
+              if (catalogIncludesTorrents(next) && fields.length === 0) setFields(data.fields)
+            }}
             publishedFields={
               <CatalogPublishedFields
                 id="share-fields"
                 value={fields}
                 fields={data.fields}
-                onChange={(next) => {
-                  setFields(next)
-                  if (!next.includes('info_hash'))
-                    setCatalogEntities((current) => ({ ...current, availability: false }))
-                }}
+                onChange={setFields}
               />
             }
           />
@@ -441,7 +454,8 @@ export function ShareForm({
             Boolean(original && !dirty) ||
             conflict ||
             !name.trim() ||
-            fields.length === 0 ||
+            (!connection && !hasAnyCatalogEntity(catalogEntities)) ||
+            (torrentsEnabled && fields.length === 0) ||
             (scope === 'selected' && sourceIDs.length === 0)
           }
           loading={save.isPending}

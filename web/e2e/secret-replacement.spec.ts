@@ -13,8 +13,8 @@ test('inline key replacement preserves the reference and handles conflicts and l
   await editor.getByRole('button', { name: 'Store and select', exact: true }).click()
   await expect(editor).toBeHidden()
   const reference = await form.getByLabel('AllDebrid API key', { exact: true }).inputValue()
-  await saveSettings(form, '/api/aiosource/config')
-  const original = (await (await page.request.get('/api/aiosource/controls')).json()).config
+  await saveSettings(form, '/api/aiosources/config')
+  const original = (await (await page.request.get('/api/aiosources/controls')).json()).config
   const metadata = async () => {
     const response = await page.request.get('/api/secrets')
     const value: { items: SecretInfo[] } = await response.json()
@@ -40,7 +40,7 @@ test('inline key replacement preserves the reference and handles conflicts and l
   expect((await metadata()).revision).toBeGreaterThan(initial.revision)
   await expect(form.getByLabel('AllDebrid API key', { exact: true })).toHaveValue(reference)
   await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-  expect((await (await page.request.get('/api/aiosource/controls')).json()).config).toEqual(
+  expect((await (await page.request.get('/api/aiosources/controls')).json()).config).toEqual(
     original,
   )
 
@@ -98,7 +98,7 @@ test('inline key replacement preserves the reference and handles conflicts and l
   await editor.getByRole('button', { name: 'Confirm replacement', exact: true }).click()
   await expect(editor).toBeHidden()
   expect((await metadata()).revision).toBeGreaterThan(committed.revision)
-  expect((await (await page.request.get('/api/aiosource/controls')).json()).config).toEqual(
+  expect((await (await page.request.get('/api/aiosources/controls')).json()).config).toEqual(
     original,
   )
   const listing = await (await page.request.get('/api/secrets')).text()

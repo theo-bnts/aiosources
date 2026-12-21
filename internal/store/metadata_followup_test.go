@@ -14,7 +14,7 @@ import (
 
 func metadataFollowups(t *testing.T, ctx context.Context, db *Store, parent model.Run) []model.Run {
 	t.Helper()
-	runs, err := db.ListRuns(ctx, model.ListOptions{ProviderID: parent.ProviderID, Limit: 100})
+	runs, err := db.Runs.ListRuns(ctx, model.ListOptions{ProviderID: parent.ProviderID, Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestIncrementalMetadataFollowupScopesNewAcceptedNativeIdentities(t *testing
 	}
 	mirrorFinish(t, ctx, db, seed, model.StatusSucceeded)
 	provider.Traversal.MetadataAfterIncremental = true
-	created, err := db.CreateRun(ctx, model.Run{ProviderID: provider.ID, ProviderName: "Frozen source name", Config: provider, Revision: "frozen", Mode: model.ModeIncremental, MaxPages: 7})
+	created, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: provider.ID, ProviderName: "Frozen source name", Config: provider, Revision: "frozen", Mode: model.ModeIncremental, MaxPages: 7})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestIncrementalMetadataFollowupScopesNewAcceptedNativeIdentities(t *testing
 		t.Fatal(err)
 	}
 	t.Cleanup(reopened.Close)
-	persisted, err := reopened.GetRun(ctx, child.ID)
+	persisted, err := reopened.Runs.GetRun(ctx, child.ID)
 	if err != nil || persisted.MetadataParentRunID != parent.ID || persisted.Status != model.StatusQueued {
 		t.Fatalf("reopening lost the queued relationship: %+v %v", persisted, err)
 	}
@@ -127,11 +127,11 @@ func TestIncrementalMetadataFollowupScopesNewAcceptedNativeIdentities(t *testing
 	if active, err := reopened.ClaimNext(ctx); err != nil || active != nil {
 		t.Fatalf("manual follow-up bypassed its budget pause: %+v %v", active, err)
 	}
-	resumed, err := reopened.ResumeRun(ctx, child.ID)
+	resumed, err := reopened.Runs.ResumeRun(ctx, child.ID)
 	if err != nil || resumed.MetadataParentRunID != parent.ID {
 		t.Fatalf("explicit resume lost the follow-up origin: %+v %v", resumed, err)
 	}
-	if _, err := reopened.RequestCancel(ctx, child.ID); err != nil {
+	if _, err := reopened.Runs.RequestCancel(ctx, child.ID); err != nil {
 		t.Fatal(err)
 	}
 	standalone := mirrorClaim(t, ctx, reopened, provider, model.ModeMetadata)
@@ -143,7 +143,7 @@ func TestIncrementalMetadataFollowupScopesNewAcceptedNativeIdentities(t *testing
 	if err != nil || standalone.MetadataParentRunID != "" || !reflect.DeepEqual(ids, []string{"10-old", "11-replaced-hash", "20-boundary", "30-partial", "40-hash-sibling", "60-ignored", "70-auxiliary", "80-unaccepted"}) {
 		t.Fatalf("standalone Metadata inherited the automatic restriction: %+v %v", candidates, err)
 	}
-	if _, err := reopened.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeMetadata, MetadataParentRunID: parent.ID}); !errors.Is(err, model.ErrInvalid) {
+	if _, err := reopened.Runs.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeMetadata, MetadataParentRunID: parent.ID}); !errors.Is(err, model.ErrInvalid) {
 		t.Fatalf("manual creation accepted an automatic parent link: %v", err)
 	}
 }
@@ -215,11 +215,11 @@ func TestIncrementalMetadataFollowupRequiresSuccessfulEligibleNewWork(t *testing
 				}
 			}
 			if tc.control == "pause" {
-				if _, err := db.RequestPause(ctx, parent.ID); err != nil {
+				if _, err := db.Runs.RequestPause(ctx, parent.ID); err != nil {
 					t.Fatal(err)
 				}
 			} else if tc.control == "cancel" {
-				if _, err := db.RequestCancel(ctx, parent.ID); err != nil {
+				if _, err := db.Runs.RequestCancel(ctx, parent.ID); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -245,7 +245,7 @@ func TestIncrementalMetadataFollowupRequiresSuccessfulEligibleNewWork(t *testing
 				if finished.Status != model.StatusPaused || finished.PauseReason != model.PauseManual {
 					t.Fatalf("completion bypassed a pause request: %+v", finished)
 				}
-				if _, err := db.ResumeRun(ctx, parent.ID); err != nil {
+				if _, err := db.Runs.ResumeRun(ctx, parent.ID); err != nil {
 					t.Fatal(err)
 				}
 				resumed, err := db.ClaimNext(ctx)
@@ -257,7 +257,7 @@ func TestIncrementalMetadataFollowupRequiresSuccessfulEligibleNewWork(t *testing
 				if len(children) != 1 {
 					t.Fatalf("explicit resume lost the follow-up: %+v", children)
 				}
-				if _, err := db.RequestCancel(ctx, children[0].ID); err != nil {
+				if _, err := db.Runs.RequestCancel(ctx, children[0].ID); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -288,7 +288,7 @@ FOR EACH ROW EXECUTE FUNCTION aiosources.reject_metadata_event()`); err != nil {
 	if _, err := db.FinishRun(ctx, parent.ID, model.StatusSucceeded, "", ""); err == nil {
 		t.Fatal("follow-up event failure did not roll back completion")
 	}
-	stored, err := db.GetRun(ctx, parent.ID)
+	stored, err := db.Runs.GetRun(ctx, parent.ID)
 	if err != nil || stored.Status != model.StatusRunning || !stored.TraversalDone || len(metadataFollowups(t, ctx, db, parent)) != 0 {
 		t.Fatalf("failed completion left a partial parent/child transition: %+v %v", stored, err)
 	}
@@ -301,15 +301,15 @@ FOR EACH ROW EXECUTE FUNCTION aiosources.reject_metadata_event()`); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(reopened.Close)
-	if err := reopened.RecoverInterrupted(ctx, map[string]bool{provider.ID: true}); err != nil {
+	if err := reopened.Runs.RecoverInterrupted(ctx, map[string]bool{provider.ID: true}); err != nil {
 		t.Fatal(err)
 	}
-	stored, err = reopened.GetRun(ctx, parent.ID)
+	stored, err = reopened.Runs.GetRun(ctx, parent.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if stored.Status == model.StatusPaused {
-		if _, err := reopened.ResumeRun(ctx, parent.ID); err != nil {
+		if _, err := reopened.Runs.ResumeRun(ctx, parent.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -332,7 +332,7 @@ FOR EACH ROW EXECUTE FUNCTION aiosources.reject_metadata_event()`); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(restarted.Close)
-	if err := restarted.RecoverInterrupted(ctx, map[string]bool{provider.ID: true}); err != nil {
+	if err := restarted.Runs.RecoverInterrupted(ctx, map[string]bool{provider.ID: true}); err != nil {
 		t.Fatal(err)
 	}
 	claimed, err = restarted.ClaimNext(ctx)
@@ -363,11 +363,11 @@ func TestScheduledMetadataFollowupContinuesBudgetWithoutChangingSnapshot(t *test
 	source.Provider = provider
 	seedCollectionBaseline(t, ctx, db, provider)
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+	if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 		t.Fatal(err)
 	}
 	due := start.Add(time.Minute)
-	_, queued, err := db.AttemptSchedule(ctx, source, due, nil)
+	_, queued, err := db.Runs.AttemptSchedule(ctx, source, due, nil)
 	if err != nil || queued == nil || queued.Mode != model.ModeIncremental {
 		t.Fatalf("queue scheduled Incremental: %+v %v", queued, err)
 	}
@@ -399,7 +399,7 @@ func TestScheduledMetadataFollowupContinuesBudgetWithoutChangingSnapshot(t *test
 	}
 	t.Cleanup(reopened.Close)
 	// Discovery gets a turn between metadata budgets, including a due Full.
-	clock, discovery, err := reopened.AttemptSchedule(ctx, source, due.Add(time.Minute), nil)
+	clock, discovery, err := reopened.Runs.AttemptSchedule(ctx, source, due.Add(time.Minute), nil)
 	if err != nil || discovery == nil || discovery.Mode != model.ModeFull || discovery.ID == child.ID {
 		t.Fatalf("metadata monopolized discovery: %+v %v", discovery, err)
 	}
@@ -410,7 +410,7 @@ func TestScheduledMetadataFollowupContinuesBudgetWithoutChangingSnapshot(t *test
 	if _, err := reopened.FinishRun(ctx, discovery.ID, model.StatusPaused, "budget", model.PauseBudget); err != nil {
 		t.Fatal(err)
 	}
-	_, discovery, err = reopened.AttemptSchedule(ctx, source, due.Add(2*time.Minute), nil)
+	_, discovery, err = reopened.Runs.AttemptSchedule(ctx, source, due.Add(2*time.Minute), nil)
 	if err != nil || discovery == nil || discovery.ID != claimedDiscovery.ID {
 		t.Fatalf("older metadata stranded budgeted discovery: %+v %v", discovery, err)
 	}
@@ -424,7 +424,7 @@ func TestScheduledMetadataFollowupContinuesBudgetWithoutChangingSnapshot(t *test
 	}
 	mirrorFinish(t, ctx, reopened, collected, model.StatusSucceeded)
 	// Enrichment now resumes its original immutable snapshot and cursor.
-	clock, continued, err := reopened.AttemptSchedule(ctx, source, due.Add(3*time.Minute), nil)
+	clock, continued, err := reopened.Runs.AttemptSchedule(ctx, source, due.Add(3*time.Minute), nil)
 	if err != nil || continued == nil || continued.ID != child.ID || continued.Mode != model.ModeMetadata || continued.MetadataParentRunID != parent.ID ||
 		!reflect.DeepEqual(continued.Config, saved.Config) || !reflect.DeepEqual(continued.Policy, saved.Policy) || clock.FullDueAt == nil || !clock.FullDueAt.Equal(due.Add(3*time.Minute)) {
 		t.Fatalf("scheduled budget continuation replaced the follow-up: %+v %+v %v", clock, continued, err)
@@ -447,14 +447,14 @@ func TestScheduledMetadataFollowupContinuesBudgetWithoutChangingSnapshot(t *test
 		t.Fatal(err)
 	}
 	source.Revision = "changed"
-	if _, err := reopened.ReconcileSchedules(ctx, []scheduling.Source{source}, due.Add(3*time.Minute)); err != nil {
+	if _, err := reopened.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, due.Add(3*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	clock, continued, err = reopened.AttemptSchedule(ctx, source, due.Add(4*time.Minute), nil)
+	clock, continued, err = reopened.Runs.AttemptSchedule(ctx, source, due.Add(4*time.Minute), nil)
 	if err != nil || continued != nil || clock.LastError == "" {
 		t.Fatalf("changed revision automatically resumed or replaced Metadata: %+v %+v %v", clock, continued, err)
 	}
-	persisted, err := reopened.GetRun(ctx, child.ID)
+	persisted, err := reopened.Runs.GetRun(ctx, child.ID)
 	if err != nil || persisted.Status != model.StatusPaused || persisted.Revision != parent.Revision || len(metadataFollowups(t, ctx, reopened, *parent)) != 1 {
 		t.Fatalf("incompatible schedule mutated the immutable follow-up: %+v %v", persisted, err)
 	}
@@ -468,7 +468,7 @@ func TestExplicitFullQueuesMetadataOnlyForNewlyInsertedNativeIdentities(t *testi
 
 	// First explicit Full on an empty source (InitialFull is false) must queue
 	// automatic Metadata follow-up for all newly inserted native records.
-	firstQueued, err := db.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeFull, MaxPages: 3, Revision: "rev-1"})
+	firstQueued, err := db.Runs.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeFull, MaxPages: 3, Revision: "rev-1"})
 	if err != nil || firstQueued.Mode != model.ModeFull || firstQueued.InitialFull {
 		t.Fatalf("enqueue explicit first Full: %+v %v", firstQueued, err)
 	}
@@ -489,7 +489,7 @@ func TestExplicitFullQueuesMetadataOnlyForNewlyInsertedNativeIdentities(t *testi
 	if err != nil || len(candidates) != 2 || candidates[0].SourceID != "10-initial" || candidates[1].SourceID != "20-initial" {
 		t.Fatalf("explicit first Full follow-up omitted initial candidates: %+v %v", candidates, err)
 	}
-	if _, err := db.RequestCancel(ctx, children[0].ID); err != nil {
+	if _, err := db.Runs.RequestCancel(ctx, children[0].ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -500,7 +500,7 @@ func TestExplicitFullQueuesMetadataOnlyForNewlyInsertedNativeIdentities(t *testi
 
 	// Subsequent explicit Rebuild must queue Metadata ONLY for genuinely new torrents,
 	// excluding pre-existing torrents even when their detail fields are still absent.
-	rebuildQueued, err := db.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeFull, MaxPages: 3, Revision: "rev-1"})
+	rebuildQueued, err := db.Runs.EnqueueRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: model.ModeFull, MaxPages: 3, Revision: "rev-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -523,7 +523,7 @@ func TestExplicitFullQueuesMetadataOnlyForNewlyInsertedNativeIdentities(t *testi
 	if err != nil || len(candidates) != 1 || candidates[0].SourceID != "30-new-in-rebuild" {
 		t.Fatalf("rebuild Full follow-up replayed pre-existing torrents or missed new one: %+v %v", candidates, err)
 	}
-	if _, err := db.RequestCancel(ctx, rebuildChildren[0].ID); err != nil {
+	if _, err := db.Runs.RequestCancel(ctx, rebuildChildren[0].ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -535,10 +535,10 @@ func TestExplicitFullQueuesMetadataOnlyForNewlyInsertedNativeIdentities(t *testi
 	}
 	source := scheduling.Source{ID: provider.ID, Revision: "rev-2", Provider: provider, Valid: true, Plan: plan}
 	start := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+	if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 		t.Fatal(err)
 	}
-	_, schedFull, err := db.AttemptSchedule(ctx, source, start.Add(time.Minute), nil)
+	_, schedFull, err := db.Runs.AttemptSchedule(ctx, source, start.Add(time.Minute), nil)
 	if err != nil || schedFull == nil || schedFull.Mode != model.ModeFull {
 		t.Fatalf("queue scheduled Full: %+v %v", schedFull, err)
 	}
@@ -566,7 +566,7 @@ func TestExplicitFullQueuesMetadataOnlyForNewlyInsertedNativeIdentities(t *testi
 		t.Fatal(err)
 	}
 	t.Cleanup(reopened.Close)
-	_, continued, err := reopened.AttemptSchedule(ctx, source, start.Add(2*time.Minute), nil)
+	_, continued, err := reopened.Runs.AttemptSchedule(ctx, source, start.Add(2*time.Minute), nil)
 	if err != nil || continued == nil || continued.ID != claimedChild.ID || continued.Mode != model.ModeMetadata {
 		t.Fatalf("scheduled Full did not continue budgeted metadata follow-up: %+v %v", continued, err)
 	}

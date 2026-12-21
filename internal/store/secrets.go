@@ -104,7 +104,7 @@ SELECT 1 FROM aiosources.runs WHERE (status IN ('queued','running','paused') OR 
 $1 IN (config#>>'{auth,secret_ref}',config#>>'{auth,username_ref}',config#>>'{auth,password_ref}')
 OR EXISTS (SELECT 1 FROM jsonb_each_text(CASE WHEN jsonb_typeof(config#>'{http,secret_headers}')='object'
 THEN config#>'{http,secret_headers}' ELSE '{}'::jsonb END) AS headers WHERE headers.value=$1)))
-OR EXISTS(SELECT 1 FROM aiosources.settings WHERE key='aiosource.config.v2' AND (
+OR EXISTS(SELECT 1 FROM aiosources.settings WHERE key='aiosources.config.v2' AND (
 $1 IN (value::jsonb->>'tmdb_secret',value::jsonb->>'igdb_client_id_secret',value::jsonb->>'igdb_secret',value::jsonb->>'software_nvd_secret',value::jsonb->>'musicbrainz_secret',value::jsonb->>'alldebrid_secret',value::jsonb->>'torbox_secret',value::jsonb->>'debridlink_secret',value::jsonb->>'deepbrid_secret',value::jsonb->>'premiumize_secret',value::jsonb->>'realdebrid_secret')
 OR EXISTS(SELECT 1 FROM jsonb_each(COALESCE(value::jsonb->'trackers','{}'::jsonb)) t WHERE $1 IN (t.value->>'announce_secret',t.value->>'passkey_secret'))))
 OR EXISTS(SELECT 1 FROM aiosources.network_settings n CROSS JOIN LATERAL jsonb_array_elements(n.proxies) p
@@ -146,7 +146,7 @@ func (s *Store) SetSetting(ctx context.Context, key, value string) error {
 	}
 	_, err := s.pool.Exec(ctx, `INSERT INTO aiosources.settings(key,value) VALUES($1,$2)
 ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`, key, value)
-	if err == nil && key == "aiosource.config.v2" {
+	if err == nil && key == "aiosources.config.v2" {
 		s.aioConfigCache.Invalidate()
 	}
 	return postgres.Wrap("save application setting", err)

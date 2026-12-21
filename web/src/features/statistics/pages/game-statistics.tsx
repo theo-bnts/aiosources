@@ -14,9 +14,9 @@ import { nextUpdateText, CatalogBreakdown } from '@/features/statistics/componen
 export function GameStatisticsPage() {
   const date = useDate()
   const query = useQuery({
-    queryKey: QUERY_KEYS.aiosourceGames,
+    queryKey: QUERY_KEYS.aiosourcesGames,
     gcTime: 0,
-    queryFn: ({ signal }) => api<GameInformation>('/aiosource/information/games', { signal }),
+    queryFn: ({ signal }) => api<GameInformation>('/aiosources/information/games', { signal }),
     refetchInterval: (current) =>
       current.state.data?.maintenance?.status === 'running' || current.state.data?.games?.running
         ? LIVE_REFRESH_INTERVAL()

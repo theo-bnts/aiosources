@@ -88,23 +88,23 @@ type NetworkSettings struct {
 func validateScopedRouteEntry(known map[string]NetworkProxy, target, route string) error {
 	if route == NetworkClientDirect {
 		if !IsDownloadTarget(target) && !IsStremioTarget(target) {
-			return errors.New("Direct client connections require browser downloads or Stremio playback")
+			return NewValidationError("Direct client connections require browser downloads or Stremio playback")
 		}
 		return nil
 	}
 	proxy, ok := known[route]
 	if !ok {
-		return errors.New("Each connection override needs a valid target and an existing proxy or direct connection")
+		return NewValidationError("Each connection override needs a valid target and an existing proxy or direct connection")
 	}
 	if !proxy.SupportsTarget(target) {
-		return errors.New("MediaFlow Proxy can relay debrid API requests only")
+		return NewValidationError("MediaFlow Proxy can relay debrid API requests only")
 	}
 	return nil
 }
 
 func (s NetworkSettings) Validate() error {
 	if s.PublicLimits != nil && !s.PublicLimits.Valid() {
-		return errors.New("Public request limits must be 0 (unlimited), 1 to 100000 per minute, or 1 to 1000 simultaneous requests")
+		return NewValidationError("Public request limits must be 0 (unlimited), 1 to 100000 per minute, or 1 to 1000 simultaneous requests")
 	}
 	if s.Incoming != nil {
 		if err := s.Incoming.Validate(); err != nil {
@@ -112,59 +112,59 @@ func (s NetworkSettings) Validate() error {
 		}
 	}
 	if s.Revision < 1 || len(s.Proxies) > 32 || len(s.Overrides) > 4096 || len(s.RoleRouting) > 3 || len(s.UserRouting) > 2048 {
-		return errors.New("Network settings exceed their limits or have an invalid revision")
+		return NewValidationError("Network settings exceed their limits or have an invalid revision")
 	}
 	known := map[string]NetworkProxy{NetworkSystem: {}, NetworkDirect: {}}
 	for _, proxy := range s.Proxies {
 		_, duplicate := known[proxy.ID]
 		if !networkID.MatchString(proxy.ID) || duplicate || strings.TrimSpace(proxy.Name) == "" || len(proxy.Name) > 160 || strings.ContainsAny(proxy.Name, "\r\n\x00") {
-			return errors.New("Each proxy needs a unique ID and a display name")
+			return NewValidationError("Each proxy needs a unique ID and a display name")
 		}
 		u, err := url.Parse(proxy.URL)
 		if err != nil || len(proxy.URL) > 2048 || strings.TrimSpace(proxy.URL) != proxy.URL || u.Hostname() == "" || u.User != nil || u.Opaque != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Path != "" && u.Path != "/") || strings.ContainsAny(u.Host, "\\%\r\n\x00") {
-			return errors.New("Proxy URL must contain only its protocol, hostname and port; use Secrets for credentials")
+			return NewValidationError("Proxy URL must contain only its protocol, hostname and port; use Secrets for credentials")
 		}
 		switch u.Scheme {
 		case "http", "https", "socks5", "socks5h":
 		default:
-			return errors.New("Proxy protocol must be HTTP, HTTPS or SOCKS5")
+			return NewValidationError("Proxy protocol must be HTTP, HTTPS or SOCKS5")
 		}
 		if u.Port() != "" {
 			port, err := strconv.Atoi(u.Port())
 			if err != nil || port < 1 || port > 65535 {
-				return errors.New("Proxy port must be between 1 and 65535")
+				return NewValidationError("Proxy port must be between 1 and 65535")
 			}
 		}
 		switch proxy.Type {
 		case "":
 			if proxy.APIPasswordRef != "" {
-				return errors.New("An API password requires a MediaFlow Proxy profile")
+				return NewValidationError("An API password requires a MediaFlow Proxy profile")
 			}
 			if (proxy.UsernameRef == "") != (proxy.PasswordRef == "") || (proxy.UsernameRef != "" && (!networkSecret.MatchString(proxy.UsernameRef) || !networkSecret.MatchString(proxy.PasswordRef))) {
-				return errors.New("Proxy authentication requires both username and password secret references")
+				return NewValidationError("Proxy authentication requires both username and password secret references")
 			}
 		case NetworkMediaFlow:
 			if u.Scheme != "http" && u.Scheme != "https" {
-				return errors.New("MediaFlow Proxy requires an HTTP or HTTPS address")
+				return NewValidationError("MediaFlow Proxy requires an HTTP or HTTPS address")
 			}
 			if proxy.UsernameRef != "" || proxy.PasswordRef != "" || !networkSecret.MatchString(proxy.APIPasswordRef) {
-				return errors.New("Select a MediaFlow Proxy API password from Secrets")
+				return NewValidationError("Select a MediaFlow Proxy API password from Secrets")
 			}
 		default:
-			return errors.New("Select a supported proxy type")
+			return NewValidationError("Select a supported proxy type")
 		}
 		known[proxy.ID] = proxy
 	}
 	defaultProxy, ok := known[s.Default]
 	if !ok {
-		return errors.New("Select an existing default connection")
+		return NewValidationError("Select an existing default connection")
 	}
 	if !defaultProxy.SupportsTarget("") {
-		return errors.New("Use MediaFlow Proxy for individual debrid services in Routing")
+		return NewValidationError("Use MediaFlow Proxy for individual debrid services in Routing")
 	}
 	for target, route := range s.Overrides {
 		if !networkTarget.MatchString(target) && !IsStremioTarget(target) && target != "downloads" && target != "notifications" {
-			return errors.New("Each connection override needs a valid target and an existing proxy or direct connection")
+			return NewValidationError("Each connection override needs a valid target and an existing proxy or direct connection")
 		}
 		if err := validateScopedRouteEntry(known, target, route); err != nil {
 			return err
@@ -172,11 +172,11 @@ func (s NetworkSettings) Validate() error {
 	}
 	for role, routes := range s.RoleRouting {
 		if !ValidNetworkAudience(role) || len(routes) > 64 {
-			return errors.New("Invalid audience routing scope")
+			return NewValidationError("Invalid audience routing scope")
 		}
 		for target, route := range routes {
 			if !IsScopedNetworkTarget(target) {
-				return errors.New("Audience routing supports debrid services, browser downloads and Stremio playback only")
+				return NewValidationError("Audience routing supports debrid services, browser downloads and Stremio playback only")
 			}
 			if err := validateScopedRouteEntry(known, target, route); err != nil {
 				return err
@@ -185,11 +185,11 @@ func (s NetworkSettings) Validate() error {
 	}
 	for userID, routes := range s.UserRouting {
 		if !networkID.MatchString(userID) || len(routes) > 64 {
-			return errors.New("Invalid per-user routing scope")
+			return NewValidationError("Invalid per-user routing scope")
 		}
 		for target, route := range routes {
 			if !IsScopedNetworkTarget(target) {
-				return errors.New("Per-user routing supports debrid services, browser downloads and Stremio playback only")
+				return NewValidationError("Per-user routing supports debrid services, browser downloads and Stremio playback only")
 			}
 			if err := validateScopedRouteEntry(known, target, route); err != nil {
 				return err

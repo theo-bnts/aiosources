@@ -11,7 +11,17 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/model"
 )
+
+// RateLimitError carries a sanitized rate-limit message and bounded Retry-After delay.
+type RateLimitError struct {
+	Message    string
+	RetryAfter int
+}
+
+func (e *RateLimitError) Error() string { return e.Message }
 
 type TestResult struct {
 	Valid             bool   `json:"valid"`
@@ -39,6 +49,9 @@ func (m *Manager) fetchUploadURL(ctx context.Context, apiKey string) (uploadURL,
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || readErr != nil {
+		if resp.StatusCode == http.StatusOK && readErr != nil {
+			return "", "invalid_response", "Could not read the VirusTotal response."
+		}
 		c, message := m.classifyHTTPError(ctx, resp.StatusCode, resp.Header.Get("Retry-After"), body)
 		return "", c, message
 	}
@@ -124,11 +137,11 @@ func (m *Manager) classifyHTTPError(ctx context.Context, status int, retryAfter 
 // overall_quotas when supported by the account tier.
 func (m *Manager) TestAPIKey(ctx context.Context, secretRef string) (TestResult, error) {
 	if strings.TrimSpace(secretRef) == "" {
-		return TestResult{}, errors.New("Select a VirusTotal API key from Secrets first")
+		return TestResult{}, model.NewValidationError("Select a VirusTotal API key from Secrets first")
 	}
 	apiKey, err := m.secrets(ctx, secretRef)
 	if err != nil || strings.TrimSpace(apiKey) == "" {
-		return TestResult{}, errors.New("The selected VirusTotal secret could not be resolved")
+		return TestResult{}, model.NewValidationError("The selected VirusTotal secret could not be resolved")
 	}
 	apiKey = strings.TrimSpace(apiKey)
 
@@ -156,8 +169,12 @@ func (m *Manager) TestAPIKey(ctx context.Context, secretRef string) (TestResult,
 		return TestResult{Valid: false, Message: "VirusTotal rejected this API key.", DurationMS: durationMS}, errors.New("VirusTotal rejected this API key")
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
+		retryAfter := 65
+		if secs, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After"))); err == nil && secs > 0 {
+			retryAfter = min(secs, 3600)
+		}
 		_, msg := m.classifyHTTPError(testCtx, resp.StatusCode, resp.Header.Get("Retry-After"), body)
-		return TestResult{Valid: false, Message: msg, DurationMS: durationMS}, errors.New(msg)
+		return TestResult{Valid: false, Message: msg, DurationMS: durationMS}, &RateLimitError{Message: msg, RetryAfter: retryAfter}
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNotFound {
 		return TestResult{Valid: false, Message: fmt.Sprintf("VirusTotal returned HTTP %d.", resp.StatusCode), DurationMS: durationMS}, fmt.Errorf("VirusTotal returned HTTP %d", resp.StatusCode)

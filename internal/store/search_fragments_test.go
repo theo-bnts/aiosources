@@ -76,7 +76,7 @@ func TestTorrentSearchFragmentsAndQueryOperators(t *testing.T) {
 		{`';SELECT`, nil},
 	} {
 		t.Run(test.query, func(t *testing.T) {
-			page, err := db.ListTorrents(ctx, model.ListOptions{Query: test.query})
+			page, err := db.Catalog.ListTorrents(ctx, model.ListOptions{Query: test.query})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -106,7 +106,7 @@ func TestTorrentSearchFragmentsAndQueryOperators(t *testing.T) {
 			}
 		})
 	}
-	filtered, err := db.ListTorrents(ctx, model.ListOptions{Query: "gain OR 宇宙", Providers: []string{"remote-example"}})
+	filtered, err := db.Catalog.ListTorrents(ctx, model.ListOptions{Query: "gain OR 宇宙", Providers: []string{"remote-example"}})
 	if err != nil || filtered.Total != 1 || filtered.Items[0].ProviderID != "remote-example" {
 		t.Fatalf("query alternative bypassed the source filter: %+v %v", filtered, err)
 	}
@@ -131,7 +131,7 @@ func TestLongDottedTitleKeepsItsFinalSearchFragments(t *testing.T) {
 		{"Archive -" + prefix + ".FRENCH.REMUX", "german"},
 	} {
 		opts := model.ListOptions{Query: test.query}
-		files, err := db.ListTorrents(ctx, opts)
+		files, err := db.Catalog.ListTorrents(ctx, opts)
 		if err != nil || files.Total != 1 || len(files.Items) != 1 || files.Items[0].SourceID != test.want {
 			t.Fatalf("files: unexpected results for %q: %+v, %v", test.query, files, err)
 		}
@@ -139,7 +139,7 @@ func TestLongDottedTitleKeepsItsFinalSearchFragments(t *testing.T) {
 		if err != nil || results.Total != 1 || len(results.Items) != 1 || results.Items[0].SourceID != test.want {
 			t.Fatalf("identification: unexpected results for %q: %+v, %v", test.query, results, err)
 		}
-		direct, err := db.CatalogTorrentRecords(ctx, opts, nil, CatalogTorrentPolicy{CacheAfter: time.Now()})
+		direct, err := db.Catalog.CatalogTorrentRecords(ctx, opts, nil, CatalogTorrentPolicy{CacheAfter: time.Now()})
 		if err != nil || direct.Total != 1 || len(direct.Items) != 1 || direct.Items[0].SourceID != test.want {
 			t.Fatalf("direct search: unexpected results for %q: %+v, %v", test.query, direct, err)
 		}
@@ -159,7 +159,7 @@ func BenchmarkTorrentSearchFragments(b *testing.B) {
 	} {
 		b.Run(test.name, func(b *testing.B) {
 			for b.Loop() {
-				page, err := db.ListTorrents(ctx, model.ListOptions{Query: test.query})
+				page, err := db.Catalog.ListTorrents(ctx, model.ListOptions{Query: test.query})
 				if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].SourceID != "target" {
 					b.Fatalf("fragment benchmark: %+v %v", page, err)
 				}
@@ -180,7 +180,7 @@ func TestTorrentSearchFragmentRelevanceAndPagination(t *testing.T) {
 		t.Fatal(err)
 	}
 	for offset, id := range []string{"exact", "prefix", "middle"} {
-		page, err := db.ListTorrents(ctx, model.ListOptions{Query: "ocean", Sort: "relevance", Limit: 1, Offset: offset})
+		page, err := db.Catalog.ListTorrents(ctx, model.ListOptions{Query: "ocean", Sort: "relevance", Limit: 1, Offset: offset})
 		if err != nil || page.Total != 3 || len(page.Items) != 1 || page.Items[0].SourceID != id {
 			t.Fatalf("relevance page %d: %+v %v", offset, page, err)
 		}
@@ -195,11 +195,11 @@ func TestTorrentSearchFragmentsUpdateWithoutTruncatingPublishedFields(t *testing
 		t.Fatal(err)
 	}
 	publishSharingRow(t, ctx, db, "fixture", "large", string(fields), nil)
-	page, err := db.ListTorrents(ctx, model.ListOptions{Query: "quefrag", MinSize: "9007199254740993", MaxSize: "9007199254740993"})
+	page, err := db.Catalog.ListTorrents(ctx, model.ListOptions{Query: "quefrag", MinSize: "9007199254740993", MaxSize: "9007199254740993"})
 	if err != nil || page.Total != 1 || page.Items[0].Fields["title"] != title || page.Items[0].Fields["size"] != json.Number("9007199254740993") {
 		t.Fatalf("bounded fragment search changed published values: %+v %v", page, err)
 	}
-	tail, err := db.ListTorrents(ctx, model.ListOptions{Query: "NotIndexedTail"})
+	tail, err := db.Catalog.ListTorrents(ctx, model.ListOptions{Query: "NotIndexedTail"})
 	if err != nil || tail.Total != 0 {
 		t.Fatalf("fragment search exceeded indexed text bounds: %+v %v", tail, err)
 	}
@@ -208,7 +208,7 @@ func TestTorrentSearchFragmentsUpdateWithoutTruncatingPublishedFields(t *testing
 		query string
 		count int64
 	}{{"quefrag", 0}, {"ngedinfo", 1}} {
-		page, err := db.ListTorrents(ctx, model.ListOptions{Query: test.query})
+		page, err := db.Catalog.ListTorrents(ctx, model.ListOptions{Query: test.query})
 		if err != nil || page.Total != test.count {
 			t.Fatalf("fragment index retained stale text for %q: %+v %v", test.query, page, err)
 		}

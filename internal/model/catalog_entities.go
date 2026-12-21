@@ -3,6 +3,7 @@ package model
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,28 +13,116 @@ import (
 
 const CatalogEntitiesHeader = "X-AIOSources-Catalog-Entities"
 const CatalogDetailsHeader = "X-AIOSources-Catalog-Details"
+const CatalogAvailabilityServicesHeader = "X-AIOSources-Catalog-Availability-Services"
+
+// CatalogCacheServices returns a fresh copy of the debrid services whose cache
+// proofs are account-independent and safe to share between instances.
+func CatalogCacheServices() []string {
+	return []string{"alldebrid", "debridlink", "premiumize", "torbox"}
+}
+
+// CatalogTorrentsPtr allocates a pointer for explicit Torrents settings.
+func CatalogTorrentsPtr(enabled bool) *bool {
+	return &enabled
+}
 
 // Both sides opt in. These are data permissions, never account configuration.
 type CatalogEntities struct {
-	Metadata     bool `json:"metadata,omitempty"`
-	Availability bool `json:"availability,omitempty"`
-	Identifiers  bool `json:"identifiers,omitempty"`
-	Languages    bool `json:"languages,omitempty"`
-	Technical    bool `json:"technical,omitempty"`
-	Files        bool `json:"files,omitempty"`
+	Torrents             *bool    `json:"torrents,omitempty"`
+	Metadata             bool     `json:"metadata,omitempty"`
+	Availability         bool     `json:"availability,omitempty"`
+	AvailabilityServices []string `json:"availability_services,omitempty"`
+	Identifiers          bool     `json:"identifiers,omitempty"`
+	Languages            bool     `json:"languages,omitempty"`
+	Technical            bool     `json:"technical,omitempty"`
+	Files                bool     `json:"files,omitempty"`
 }
 
+func (e CatalogEntities) IncludesTorrents() bool {
+	return e.Torrents == nil || *e.Torrents
+}
+func (e CatalogEntities) HasAny() bool {
+	return e.IncludesTorrents() || e.Metadata || e.Availability
+}
+func (e CatalogEntities) HasAuxiliary() bool {
+	return e.Metadata || e.Availability || e.HasTorrentDetails()
+}
+func (e CatalogEntities) UsesV4() bool {
+	return !e.IncludesTorrents() || len(e.AvailabilityServices) > 0
+}
 func (e CatalogEntities) HasTorrentDetails() bool {
-	return e.Identifiers || e.Languages || e.Technical || e.Files
+	return e.IncludesTorrents() && (e.Identifiers || e.Languages || e.Technical || e.Files)
 }
 func (e CatalogEntities) TorrentDetails() CatalogEntities {
+	if !e.IncludesTorrents() {
+		return CatalogEntities{}
+	}
 	return CatalogEntities{Identifiers: e.Identifiers, Languages: e.Languages, Technical: e.Technical, Files: e.Files}
 }
 func (e CatalogEntities) Empty() bool {
-	return !e.Metadata && !e.Availability && !e.HasTorrentDetails()
+	return e.IncludesTorrents() && !e.Metadata && !e.Availability && len(e.AvailabilityServices) == 0 && !e.Identifiers && !e.Languages && !e.Technical && !e.Files
+}
+func (e CatalogEntities) Valid() bool {
+	if !e.HasAny() {
+		return false
+	}
+	if !e.IncludesTorrents() && (e.Identifiers || e.Languages || e.Technical || e.Files) {
+		return false
+	}
+	if !e.Availability && len(e.AvailabilityServices) > 0 {
+		return false
+	}
+	seen := make(map[string]bool, len(e.AvailabilityServices))
+	for _, service := range e.AvailabilityServices {
+		if !CatalogCacheService(service) || seen[service] {
+			return false
+		}
+		seen[service] = true
+	}
+	return true
+}
+func (e CatalogEntities) Normalize() CatalogEntities {
+	out := CatalogEntities{
+		Metadata:     e.Metadata,
+		Availability: e.Availability,
+	}
+	if !e.IncludesTorrents() {
+		out.Torrents = CatalogTorrentsPtr(false)
+	} else {
+		out.Identifiers = e.Identifiers
+		out.Languages = e.Languages
+		out.Technical = e.Technical
+		out.Files = e.Files
+	}
+	if out.Availability && len(e.AvailabilityServices) > 0 {
+		for _, service := range CatalogCacheServices() {
+			if slices.Contains(e.AvailabilityServices, service) {
+				out.AvailabilityServices = append(out.AvailabilityServices, service)
+			}
+		}
+	}
+	return out
+}
+func (e CatalogEntities) Equal(other CatalogEntities) bool {
+	a, b := e.Normalize(), other.Normalize()
+	return a.IncludesTorrents() == b.IncludesTorrents() &&
+		a.Metadata == b.Metadata &&
+		a.Availability == b.Availability &&
+		slices.Equal(a.AvailabilityServices, b.AvailabilityServices) &&
+		a.Identifiers == b.Identifiers &&
+		a.Languages == b.Languages &&
+		a.Technical == b.Technical &&
+		a.Files == b.Files
+}
+func (e CatalogEntities) AllowsAvailabilityService(service string) bool {
+	return e.Availability && CatalogCacheService(service) &&
+		(len(e.AvailabilityServices) == 0 || slices.Contains(e.AvailabilityServices, service))
 }
 func (e CatalogEntities) Header() string {
 	var names []string
+	if !e.IncludesTorrents() {
+		names = append(names, "no_torrents")
+	}
 	if e.Metadata {
 		names = append(names, "metadata")
 	}
@@ -41,6 +130,12 @@ func (e CatalogEntities) Header() string {
 		names = append(names, "availability")
 	}
 	return strings.Join(names, ",")
+}
+func (e CatalogEntities) AvailabilityServicesHeader() string {
+	if !e.Availability || len(e.AvailabilityServices) == 0 {
+		return ""
+	}
+	return strings.Join(e.Normalize().AvailabilityServices, ",")
 }
 func ParseCatalogEntities(value string) (CatalogEntities, bool) {
 	var e CatalogEntities
@@ -50,28 +145,88 @@ func ParseCatalogEntities(value string) (CatalogEntities, bool) {
 	if value == "" {
 		return e, true
 	}
+	noTorrents := false
 	for _, name := range strings.Split(value, ",") {
 		switch strings.TrimSpace(name) {
+		case "no_torrents":
+			if noTorrents {
+				return CatalogEntities{}, false
+			}
+			noTorrents = true
+			e.Torrents = CatalogTorrentsPtr(false)
 		case "metadata":
 			if e.Metadata {
-				return e, false
+				return CatalogEntities{}, false
 			}
 			e.Metadata = true
 		case "availability":
 			if e.Availability {
-				return e, false
+				return CatalogEntities{}, false
 			}
 			e.Availability = true
 		default:
-			return e, false
+			return CatalogEntities{}, false
 		}
 	}
 	return e, true
 }
+func ParseCatalogAvailabilityServices(value string) ([]string, bool) {
+	if len(value) > 128 {
+		return nil, false
+	}
+	if value == "" {
+		return nil, true
+	}
+	seen := map[string]bool{}
+	for _, raw := range strings.Split(value, ",") {
+		name := strings.TrimSpace(raw)
+		if !CatalogCacheService(name) || seen[name] {
+			return nil, false
+		}
+		seen[name] = true
+	}
+	out := make([]string, 0, len(seen))
+	for _, service := range CatalogCacheServices() {
+		if seen[service] {
+			out = append(out, service)
+		}
+	}
+	return out, true
+}
 func (e CatalogEntities) Intersect(other CatalogEntities) CatalogEntities {
-	return CatalogEntities{Metadata: e.Metadata && other.Metadata, Availability: e.Availability && other.Availability,
-		Identifiers: e.Identifiers && other.Identifiers, Languages: e.Languages && other.Languages,
-		Technical: e.Technical && other.Technical, Files: e.Files && other.Files}
+	a, b := e.Normalize(), other.Normalize()
+	torrents := a.IncludesTorrents() && b.IncludesTorrents()
+	out := CatalogEntities{
+		Metadata:     a.Metadata && b.Metadata,
+		Availability: a.Availability && b.Availability,
+	}
+	if !torrents {
+		out.Torrents = CatalogTorrentsPtr(false)
+	} else {
+		out.Identifiers = a.Identifiers && b.Identifiers
+		out.Languages = a.Languages && b.Languages
+		out.Technical = a.Technical && b.Technical
+		out.Files = a.Files && b.Files
+	}
+	if out.Availability {
+		switch {
+		case len(a.AvailabilityServices) == 0 && len(b.AvailabilityServices) == 0:
+		case len(a.AvailabilityServices) == 0:
+			out.AvailabilityServices = slices.Clone(b.AvailabilityServices)
+		case len(b.AvailabilityServices) == 0:
+			out.AvailabilityServices = slices.Clone(a.AvailabilityServices)
+		default:
+			for _, service := range CatalogCacheServices() {
+				if slices.Contains(a.AvailabilityServices, service) && slices.Contains(b.AvailabilityServices, service) {
+					out.AvailabilityServices = append(out.AvailabilityServices, service)
+				}
+			}
+			if len(out.AvailabilityServices) == 0 {
+				out.Availability = false
+			}
+		}
+	}
+	return out
 }
 
 // No local database IDs, match decisions, normalized aliases or remote URLs.
@@ -183,7 +338,7 @@ func (m CatalogMetadata) Valid(now time.Time) bool {
 // These providers expose independently reusable hash/file cache proofs. Account
 // libraries (notably Real-Debrid and Deepbrid) are deliberately excluded.
 func CatalogCacheService(service string) bool {
-	return service == "alldebrid" || service == "debridlink" || service == "premiumize" || service == "torbox"
+	return slices.Contains(CatalogCacheServices(), service)
 }
 func (a CatalogCacheObservation) Valid(now time.Time) bool {
 	if !CatalogCacheService(a.Service) || !catalogHash.MatchString(a.Hash) || !catalogTime(a.CheckedAt, now) || len(a.Files) < 1 || len(a.Files) > 10000 {
@@ -224,7 +379,7 @@ func (s CatalogSupplement) Valid(permissions CatalogEntities, now time.Time) boo
 	}
 	for _, a := range s.Availability {
 		key := a.Service + ":" + a.Hash
-		if seen[key] || !a.Valid(now) {
+		if seen[key] || !permissions.AllowsAvailabilityService(a.Service) || !a.Valid(now) {
 			return false
 		}
 		seen[key] = true

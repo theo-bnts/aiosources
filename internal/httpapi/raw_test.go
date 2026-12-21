@@ -20,7 +20,7 @@ func TestImportDiagnosticsProcessingFiltersCountsAndPagination(t *testing.T) {
 	f, _, conn := addonAPI(t)
 	var selectedRun string
 	for _, provider := range []string{"one", "two"} {
-		run, err := f.db.CreateRun(f.ctx, model.Run{ProviderID: provider, Config: model.Provider{ID: provider}, Mode: model.ModePreview})
+		run, err := f.db.Runs.CreateRun(f.ctx, model.Run{ProviderID: provider, Config: model.Provider{ID: provider}, Mode: model.ModePreview})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -74,7 +74,7 @@ func TestRawAPISeparatesUnstoredObservationsFromHistoricalArchives(t *testing.T)
 	if err := db.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	run, err := db.CreateRun(ctx, model.Run{ProviderID: "raw-api", Config: model.Provider{ID: "raw-api"}, Mode: model.ModePreview})
+	run, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: "raw-api", Config: model.Provider{ID: "raw-api"}, Mode: model.ModePreview})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestRawAPISeparatesUnstoredObservationsFromHistoricalArchives(t *testing.T)
 	}, ""); err != nil {
 		t.Fatal(err)
 	}
-	observations, err := db.ListRaw(ctx, model.ListOptions{RunID: run.ID, Limit: 10})
+	observations, err := db.Catalog.ListRaw(ctx, model.ListOptions{RunID: run.ID, Limit: 10})
 	if err != nil || len(observations.Items) != 1 {
 		t.Fatalf("saved observation: %+v %v", observations, err)
 	}

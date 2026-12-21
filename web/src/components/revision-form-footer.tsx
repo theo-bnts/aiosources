@@ -12,7 +12,7 @@ export function RevisionFormFooter({
   onReload,
   reloadInToolbar = false,
   error,
-  hideErrorOnConflict = false,
+  hideErrorOnConflict = true,
   dirty,
   invalid = false,
   invalidMessage,

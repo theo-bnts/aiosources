@@ -3,7 +3,7 @@ import { Route } from 'react-router-dom'
 import { WorkspaceLayout } from '@/app/navigation/workspace-layout'
 import { routes } from '@/app/navigation/routes'
 import {
-  AIOSourcePage,
+  AIOSourcesPage,
   AIOStatisticsPage,
   OperationDetailPage,
   OperationHistoryPage,
@@ -27,7 +27,7 @@ export const debridRoutes = (
       <Route path={routes.debrid.statistics} element={<AIOStatisticsPage section="debrid" />} />
       <Route
         path={routes.debrid.settings}
-        element={<AIOSourcePage key="debrid" section="debrid" />}
+        element={<AIOSourcesPage key="debrid" section="debrid" />}
       />
       <Route
         path={routes.debrid.history}

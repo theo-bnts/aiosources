@@ -1,5 +1,5 @@
 import { QUERY_KEYS } from '@/lib/query-keys'
-import { useAiosourceControls } from './use-controls'
+import { useAIOSourcesControls } from './use-controls'
 import { useSecrets, useProviders } from '@/lib/use-shared-queries'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { useEffect, useState } from 'react'
@@ -85,7 +85,7 @@ export function useSourceSettings(section: MainScope | 'stremio') {
       setManualActionsOpen(true)
     }
   }, [location.hash])
-  const query = useAiosourceControls({ live: true })
+  const query = useAIOSourcesControls({ live: true })
   const secrets = useSecrets(usesSecrets)
   const providers = useProviders(usesProviders)
   const [drafts, setDrafts] = useState<Partial<Record<FormScope, Draft>>>({})
@@ -122,14 +122,14 @@ export function useSourceSettings(section: MainScope | 'stremio') {
     : query.data?.config
   const save = useMutation({
     mutationFn: ({ value }: { scope: FormScope; value: Config }) =>
-      api('/aiosource/config', { method: 'PUT', body: JSON.stringify(value) }),
-    onMutate: () => queryClient.cancelQueries({ queryKey: QUERY_KEYS.aiosource }),
+      api('/aiosources/config', { method: 'PUT', body: JSON.stringify(value) }),
+    onMutate: () => queryClient.cancelQueries({ queryKey: QUERY_KEYS.aiosources }),
     onSuccess: async (_, savedForm) => {
-      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.aiosource })
-      let saved = queryClient.getQueryData<Controls>(QUERY_KEYS.aiosourceControls)?.config
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.aiosources })
+      let saved = queryClient.getQueryData<Controls>(QUERY_KEYS.aiosourcesControls)?.config
       if (!saved || saved.revision < savedForm.value.revision + 1) {
         saved = { ...savedForm.value, revision: savedForm.value.revision + 1 }
-        queryClient.setQueryData<Controls>(QUERY_KEYS.aiosourceControls, (current) =>
+        queryClient.setQueryData<Controls>(QUERY_KEYS.aiosourcesControls, (current) =>
           current ? { ...current, config: saved! } : current,
         )
       }
@@ -152,14 +152,14 @@ export function useSourceSettings(section: MainScope | 'stremio') {
     onError: (error, failedForm) => {
       setFeedback((current) => ({ ...current, [failedForm.scope]: { error } }))
       if (error instanceof ApiError && error.status === 409)
-        void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.aiosource })
+        void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.aiosources })
     },
   })
   const review = useMutation({
-    mutationFn: (_form: FormScope) => api<Controls>('/aiosource/controls'),
+    mutationFn: (_form: FormScope) => api<Controls>('/aiosources/controls'),
     onSuccess: async (latest, form) => {
       const effective = await commitRevisionQueryData(
-        QUERY_KEYS.aiosourceControls,
+        QUERY_KEYS.aiosourcesControls,
         latest,
         (value) => value.config.revision,
       )
@@ -202,7 +202,7 @@ export function useSourceSettings(section: MainScope | 'stremio') {
     save.isPending && save.variables?.scope === 'trackers',
   )
   const action = useMutation({
-    mutationFn: (name: string) => api(`/aiosource/${name}`, { method: 'POST' }),
+    mutationFn: (name: string) => api(`/aiosources/${name}`, { method: 'POST' }),
     onSuccess: async (_, name) => {
       const resetScope = resetScopes[name as keyof typeof resetScopes]
       if (
@@ -215,8 +215,8 @@ export function useSourceSettings(section: MainScope | 'stremio') {
         name === 'sync-software' ||
         name === 'sync-music'
       ) {
-        await queryClient.cancelQueries({ queryKey: QUERY_KEYS.aiosourceControls, exact: true })
-        queryClient.setQueryData<Controls>(QUERY_KEYS.aiosourceControls, (current) => {
+        await queryClient.cancelQueries({ queryKey: QUERY_KEYS.aiosourcesControls, exact: true })
+        queryClient.setQueryData<Controls>(QUERY_KEYS.aiosourcesControls, (current) => {
           if (!current) return current
           if (resetScope)
             return {

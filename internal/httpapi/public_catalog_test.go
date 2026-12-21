@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -77,7 +77,7 @@ func TestPublicSearchCredentialReusePrivacyAndDownloadReadiness(t *testing.T) {
 	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &installed) != nil || len(installed.Services) != 1 || installed.Credential == "" {
 		t.Fatal("Could not install Search services", response.Code, response.Body)
 	}
-	saved, err := addon.OpenPublicInstallation(f.ctx, "https://addon.example", installed.Credential)
+	saved, err := addon.Access.OpenPublicInstallation(f.ctx, "https://addon.example", installed.Credential)
 	if err != nil || saved.Services["torbox"] != key || len(saved.Announces) != 0 {
 		t.Fatal("Browser credential lost its key or acquired an announce", err)
 	}
@@ -96,7 +96,7 @@ func TestPublicSearchCredentialReusePrivacyAndDownloadReadiness(t *testing.T) {
 	if err = f.db.SetPublicAccess(f.ctx, access); err != nil {
 		t.Fatal(err)
 	}
-	if err = f.db.SaveAIOWork(f.ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Movie"}, Years: []int{2021}}, []string{"example movie"}); err != nil {
+	if err = f.db.Metadata.Videos.SaveAIOWork(f.ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Movie"}, Years: []int{2021}}, []string{"example movie"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
@@ -104,12 +104,12 @@ func TestPublicSearchCredentialReusePrivacyAndDownloadReadiness(t *testing.T) {
  ('hidden-source','native-id-uncached','{"title":"Example.Movie.2021.other","info_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","imdb_id":"tt1234567"}')`, hash); err != nil {
 		t.Fatal(err)
 	}
-	if err = addon.Match(f.ctx); err != nil {
+	if err = addon.Identification.Match(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	generation, _ := f.db.AIOCacheGeneration(f.ctx)
+	generation, _ := f.db.Availability.AIOCacheGeneration(f.ctx)
 	for _, h := range []string{hash, strings.Repeat("b", 40)} {
-		if err = f.db.SaveSharedAvailability(f.ctx, "torbox", model.AIOAvailability{Hash: h, Cached: h == hash, CheckedAt: time.Now(), Generation: generation, Files: []model.AIOFile{{Path: "Example.Movie.2021.mkv", Size: 100}}}); err != nil {
+		if err = f.db.Availability.SaveSharedAvailability(f.ctx, "torbox", model.AIOAvailability{Hash: h, Cached: h == hash, CheckedAt: time.Now(), Generation: generation, Files: []model.AIOFile{{Path: "Example.Movie.2021.mkv", Size: 100}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -139,7 +139,7 @@ func TestPublicSearchCredentialReusePrivacyAndDownloadReadiness(t *testing.T) {
 	path := fmt.Sprintf("/api/public/catalog/%d", titles.Items[0].ID)
 	response = send("GET", path+"/releases?cached_only=false", "", installed.Credential)
 	if response.Code != 200 {
-		_, detailErr := addon.PublicCatalogReleases(f.ctx, saved, titles.Items[0].ID, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{})
+		_, detailErr := addon.Catalog.PublicCatalogReleases(f.ctx, saved, titles.Items[0].ID, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{})
 		t.Fatalf("Public release service: %v", detailErr)
 	}
 	var releases model.List[model.CatalogRelease]
@@ -208,7 +208,7 @@ func TestPublicSearchCredentialReusePrivacyAndDownloadReadiness(t *testing.T) {
 	if got := send("POST", path+"/download", string(continuation), installed.Credential); got.Code != 404 {
 		t.Fatal("Search revocation ineffective", got.Code)
 	}
-	if _, err = addon.OpenPublicInstallation(f.ctx, "https://addon.example", installed.Credential); err != nil {
+	if _, err = addon.Access.OpenPublicInstallation(f.ctx, "https://addon.example", installed.Credential); err != nil {
 		t.Fatal("Turning off Search broke Stremio", err)
 	}
 }
@@ -229,12 +229,12 @@ func TestPublicSearchRechecksPermissionsBeforeReturningSlowResults(t *testing.T)
 			if err := f.db.SetPublicAccess(f.ctx, access); err != nil {
 				t.Fatal(err)
 			}
-			credential, err := addon.CreatePublicInstallation(f.ctx, "https://addon.example", map[string]string{"torbox": "synthetic-race-key"}, nil)
+			credential, err := addon.Access.CreatePublicInstallation(f.ctx, "https://addon.example", map[string]string{"torbox": "synthetic-race-key"}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			s := &server{public: &publicAdmission{}, auth: auth, options: Options{Store: f.db, AIOSource: addon, Vault: addon.Vault}}
-			handler := s.publicCatalogHandler("search", time.Second, func(w http.ResponseWriter, r *http.Request, _ *aiosource.PublicInstallation) (any, error) {
+			s := &server{public: &publicAdmission{}, auth: auth, options: Options{Store: f.db, AIOSources: addon, Vault: addon.Vault}}
+			handler := s.publicCatalogHandler("search", time.Second, func(w http.ResponseWriter, r *http.Request, _ *aiosources.PublicInstallation) (any, error) {
 				current, _ := f.db.PublicAccess(r.Context())
 				switch change {
 				case "search":
@@ -283,7 +283,7 @@ func TestPublicSearchFileTicketsExpireAndRecheckAccessWithoutForwardingKeys(t *t
 	access, _ = f.db.PublicAccess(f.ctx)
 	calls := 0
 	withdraw := false
-	s := &server{public: &publicAdmission{}, auth: auth, options: Options{Store: f.db, AIOSource: addon, Vault: addon.Vault}, files: make(chan struct{}, 1), fileClient: &http.Client{Transport: catalogFileRoundTrip(func(r *http.Request) (*http.Response, error) {
+	s := &server{public: &publicAdmission{}, auth: auth, options: Options{Store: f.db, AIOSources: addon, Vault: addon.Vault}, files: make(chan struct{}, 1), fileClient: &http.Client{Transport: catalogFileRoundTrip(func(r *http.Request) (*http.Response, error) {
 		calls++
 		if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" || r.Header.Get("Referer") != "" {
 			t.Error("Private browser headers forwarded")
@@ -317,14 +317,14 @@ func TestPublicSearchFileTicketsExpireAndRecheckAccessWithoutForwardingKeys(t *t
 	if direct.Code != http.StatusTemporaryRedirect || direct.Header().Get("Location") != "https://cdn.example/visitor-secret-download" || calls != 0 {
 		t.Fatal("Default public browser download did not redirect directly", direct.Code, calls)
 	}
-	netCfg, err := f.db.NetworkSettings(f.ctx)
+	netCfg, err := f.db.Connections.NetworkSettings(f.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	netCfg.RoleRouting = map[string]map[string]string{
 		model.NetworkAudiencePublic: {"download:torbox": model.NetworkSystem},
 	}
-	if err := f.db.UpdateNetworkSettings(f.ctx, netCfg); err != nil {
+	if err := f.db.Connections.UpdateNetworkSettings(f.ctx, netCfg); err != nil {
 		t.Fatal(err)
 	}
 	good := request(ticket, "public-catalog-file-v1")

@@ -32,12 +32,12 @@ func TestPublicStremioDeliveryUsesConfiguredBudgetInsteadOfServerDefault(t *test
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(f.ctx), 6*time.Minute)
 	defer cancel()
 	for _, seconds := range []int{1, 300} {
-		policy, err := f.db.RuntimeSection(f.ctx, "connections")
+		policy, err := f.db.Runtime.RuntimeSection(f.ctx, "connections")
 		if err != nil {
 			t.Fatal(err)
 		}
 		policy.Values["stremio_seconds"] = seconds
-		if err := f.db.UpdateRuntimeSection(f.ctx, "connections", policy); err != nil {
+		if err := f.db.Runtime.UpdateRuntimeSection(f.ctx, "connections", policy); err != nil {
 			t.Fatal(err)
 		}
 		for _, path := range []string{"stream/movie/tt1234567.json", "play/torbox/source/movie/tt1234567", "manifest.json"} {
@@ -59,13 +59,13 @@ func TestPublicStremioDeliveryUsesConfiguredBudgetInsteadOfServerDefault(t *test
 func TestPublicRoutesResolveCachedPlaybackEndToEndWithoutSavingVisitorData(t *testing.T) {
 	f, addon, conn := addonAPI(t)
 	hash := strings.Repeat("a", 40)
-	if err := f.db.SaveAIOWork(f.ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Movie"}, Years: []int{2021}}, []string{"example movie"}); err != nil {
+	if err := f.db.Metadata.Videos.SaveAIOWork(f.ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Movie"}, Years: []int{2021}}, []string{"example movie"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','one',jsonb_build_object('title','Example.Movie.2021','info_hash',$1::text,'imdb_id','tt1234567'))`, hash); err != nil {
 		t.Fatal(err)
 	}
-	if err := addon.Match(f.ctx); err != nil {
+	if err := addon.Identification.Match(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,13 +101,13 @@ func TestPublicRoutesResolveCachedPlaybackEndToEndWithoutSavingVisitorData(t *te
 	if err := f.db.SetPublicAccess(f.ctx, model.PublicAccess{Revision: 1, Enabled: true, StremioEnabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	configuration, err := addon.CreatePublicInstallation(f.ctx, "https://addon.example", map[string]string{"torbox": "visitor-key-never-save"}, nil)
+	configuration, err := addon.Access.CreatePublicInstallation(f.ctx, "https://addon.example", map[string]string{"torbox": "visitor-key-never-save"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	manifest := f.request("GET", "/public/stremio/"+configuration+"~en~unknown/manifest.json", "", false, "")
 	var identity struct{ ID, Logo, Version string }
-	if manifest.Code != http.StatusOK || json.Unmarshal(manifest.Body.Bytes(), &identity) != nil || identity.Logo != stremio.LogoURL || identity.Version != stremio.Version || identity.ID != "org.aiosource.v2" {
+	if manifest.Code != http.StatusOK || json.Unmarshal(manifest.Body.Bytes(), &identity) != nil || identity.Logo != stremio.LogoURL || identity.Version != stremio.Version || identity.ID != "org.aiosources.v2" {
 		t.Fatal("public installation lost the addon logo, version or identity", manifest.Code)
 	}
 	response := f.request("GET", "/public/stremio/"+configuration+"~en~unknown/stream/movie/tt1234567.json", "", false, "")
@@ -121,27 +121,27 @@ func TestPublicRoutesResolveCachedPlaybackEndToEndWithoutSavingVisitorData(t *te
 	if play.Code != 307 || play.Header().Get("Location") != "https://video.example/visitor-download" {
 		t.Fatal("public playback URL does not resolve", play.Code)
 	}
-	requests, err := f.db.ListStremioRequestsFiltered(f.ctx, model.ListOptions{}, "public", "playback")
+	requests, err := f.db.Statistics.ListStremioRequestsFiltered(f.ctx, model.ListOptions{}, "public", "playback")
 	if err != nil || requests.Total != 1 {
 		t.Fatal("playback missing from history", err)
 	}
-	detail, err := f.db.StremioRequest(f.ctx, requests.Items[0].ID)
+	detail, err := f.db.Statistics.StremioRequest(f.ctx, requests.Items[0].ID)
 	if err != nil || len(detail.Calls) != 4 || detail.Outcome != "results" {
 		t.Fatal("playback calls or outcome missing", err)
 	}
-	network, err := f.db.NetworkSettings(f.ctx)
+	network, err := f.db.Connections.NetworkSettings(f.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	network.RoleRouting[model.NetworkAudiencePublic] = map[string]string{"stremio:torbox": model.NetworkDirect}
-	if err = f.db.UpdateNetworkSettings(f.ctx, network); err != nil {
+	if err = f.db.Connections.UpdateNetworkSettings(f.ctx, network); err != nil {
 		t.Fatal(err)
 	}
 	auth, err := newAuthentication("synthetic-admin-password", "https://addon.example", f.db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &server{options: Options{Store: f.db, AIOSource: addon}, auth: auth, public: &publicAdmission{}, files: make(chan struct{}, 1)}
+	s := &server{options: Options{Store: f.db, AIOSources: addon}, auth: auth, public: &publicAdmission{}, files: make(chan struct{}, 1)}
 	withdraw := false
 	s.fileClient = &http.Client{Transport: catalogFileRoundTrip(func(r *http.Request) (*http.Response, error) {
 		if r.URL.String() != "https://video.example/visitor-download" {
@@ -326,16 +326,16 @@ func TestEnabledPublicInstallationCannotReadOrChangeAdministration(t *testing.T)
 	}))
 	defer upstream.Close()
 	addon.Providers.TBBase = upstream.URL
-	configuration, err := addon.CreatePublicInstallation(f.ctx, "https://addon.example", map[string]string{"torbox": "synthetic-visitor-key"}, nil)
+	configuration, err := addon.Access.CreatePublicInstallation(f.ctx, "https://addon.example", map[string]string{"torbox": "synthetic-visitor-key"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, route := range []struct{ method, path string }{
 		{"GET", "/api/providers"}, {"GET", "/api/secrets"}, {"GET", "/api/raw/1/download"},
 		{"GET", "/api/operations"}, {"GET", "/api/stremio/requests"}, {"GET", "/api/logs"},
-		{"GET", "/api/security/sessions"}, {"GET", "/api/aiosource"}, {"GET", "/api/remotes"},
-		{"PUT", "/api/public-access"}, {"PUT", "/api/aiosource/config"},
-		{"POST", "/api/aiosource/token"}, {"POST", "/api/runs"}, {"PUT", "/api/providers/example"},
+		{"GET", "/api/security/sessions"}, {"GET", "/api/aiosources"}, {"GET", "/api/remotes"},
+		{"PUT", "/api/public-access"}, {"PUT", "/api/aiosources/config"},
+		{"POST", "/api/aiosources/token"}, {"POST", "/api/runs"}, {"PUT", "/api/providers/example"},
 		{"DELETE", "/api/secrets/example"}, {"POST", "/api/security/mfa/enroll"},
 		{"GET", "/stremio/" + configuration + "/manifest.json"},
 	} {

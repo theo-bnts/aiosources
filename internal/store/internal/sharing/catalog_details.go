@@ -37,7 +37,7 @@ FROM aiosources.torrents t JOIN unnest($1::text[],$2::text[]) k(provider_id,sour
 		var key catalogLocalKey
 		var raw, origin []byte
 		if err = rows.Scan(&key.provider, &key.source, &raw, &origin); err != nil {
-			return err
+			return postgres.Wrap("read shared torrent information", err)
 		}
 		var currentOrigin model.CatalogOrigin
 		if err = json.Unmarshal(origin, &currentOrigin); err != nil {
@@ -81,7 +81,7 @@ ORDER BY t.catalog_details_tx,t.occurrence_id LIMIT $7`, state.DetailsLow, state
 		count++
 		var raw, origin []byte
 		if err = rows.Scan(&state.AuxAfter, &state.AuxIdentity, &raw, &origin); err != nil {
-			return false, err
+			return false, postgres.Wrap("read shared torrent changes", err)
 		}
 		var entry model.CatalogTorrentDetails
 		if err = json.Unmarshal(origin, &entry.Origin); err != nil {

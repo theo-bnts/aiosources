@@ -109,7 +109,7 @@ AND pid<>pg_backend_pid() AND wait_event_type='Lock' AND wait_event='advisory')`
 					t.Fatal("publication did not reach its transaction boundary")
 				}
 			}
-			checkpoint, err := db.GetRun(ctx, run.ID)
+			checkpoint, err := db.Runs.GetRun(ctx, run.ID)
 			if err != nil || !checkpoint.TraversalDone || checkpoint.Pages != 1 {
 				t.Fatalf("completed traversal was not checkpointed: %+v %v", checkpoint, err)
 			}
@@ -120,11 +120,11 @@ AND pid<>pg_backend_pid() AND wait_event_type='Lock' AND wait_event='advisory')`
 				if err != nil {
 					t.Fatal("shutdown did not cancel publication promptly:", err)
 				}
-				held, err := db.GetRun(ctx, run.ID)
+				held, err := db.Runs.GetRun(ctx, run.ID)
 				if err != nil || held.Status != model.StatusQueued || held.PauseReason != "" || held.PauseRequested || !held.TraversalDone || !bytes.Equal(held.Cursor, checkpoint.Cursor) {
 					t.Fatalf("publication interruption lost its resumable checkpoint: %+v %v", held, err)
 				}
-				if live, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID}); err != nil || live.Total != 0 {
+				if live, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID}); err != nil || live.Total != 0 {
 					t.Fatalf("interrupted transaction published a partial catalogue: %+v %v", live, err)
 				}
 				release()
@@ -147,7 +147,7 @@ AND pid<>pg_backend_pid() AND wait_event_type='Lock' AND wait_event='advisory')`
 			completion, cancelCompletion := context.WithTimeout(ctx, 10*time.Second)
 			defer cancelCompletion()
 			for {
-				finished, err := db.GetRun(completion, run.ID)
+				finished, err := db.Runs.GetRun(completion, run.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -163,15 +163,15 @@ AND pid<>pg_backend_pid() AND wait_event_type='Lock' AND wait_event='advisory')`
 					t.Fatalf("publication did not complete: %+v", finished)
 				}
 			}
-			live, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
+			live, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
 			if err != nil || live.Total != 1 || live.Items[0].SourceID != "original" {
 				t.Fatalf("completed publication lost the release: %+v %v", live, err)
 			}
-			raw, err := db.ListRaw(ctx, model.ListOptions{RunID: run.ID})
+			raw, err := db.Catalog.ListRaw(ctx, model.ListOptions{RunID: run.ID})
 			if err != nil || raw.Total != 1 {
 				t.Fatalf("finalization lost the source archive: %+v %v", raw, err)
 			}
-			archived, _, err := db.RawPage(ctx, raw.Items[0].PageID)
+			archived, _, err := db.Catalog.RawPage(ctx, raw.Items[0].PageID)
 			if !errors.Is(err, model.ErrNotFound) || len(archived) != 0 || raw.Items[0].PayloadRetained {
 				t.Fatalf("finalization retained an unwanted source payload: %v", err)
 			}
@@ -226,7 +226,7 @@ func TestTorznabUnidentifiedRepeatPreservesCheckpointAcrossResume(t *testing.T) 
 	if failed.Pages != paused.Pages || !bytes.Equal(failed.Cursor, paused.Cursor) || searches.Load() != 2 {
 		t.Fatalf("repeated unidentified page advanced or lost its checkpoint: %+v", failed)
 	}
-	rows, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
+	rows, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
 	if err != nil || rows.Total != 0 {
 		t.Fatalf("pagination fallback fabricated native catalogue identities: %+v %v", rows, err)
 	}

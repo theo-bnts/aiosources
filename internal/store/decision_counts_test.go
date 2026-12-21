@@ -75,7 +75,7 @@ INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,revision,st
 
 func TestDiagnosticsFastPathUsesPartialIndexAndMatchesSemantics(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	if err := db.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "777", Titles: []string{"Indexed Film"}}, []string{"indexed film"}); err != nil {
+	if err := db.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "777", Titles: []string{"Indexed Film"}}, []string{"indexed film"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.pool.Exec(ctx, `
@@ -209,7 +209,7 @@ DELETE FROM aiosources.aio_match_queue WHERE source_id<>'queued';`)
 
 func TestDecisionCountsSharedReadAndInvalidation(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	if err := db.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "888", Titles: []string{"Shared Stats Film"}}, []string{"shared stats film"}); err != nil {
+	if err := db.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "888", Titles: []string{"Shared Stats Film"}}, []string{"shared stats film"}); err != nil {
 		t.Fatal(err)
 	}
 	publishSharingRow(t, ctx, db, "alpha", "m1", `{"title":"Shared Stats Film"}`, nil)
@@ -269,9 +269,9 @@ DELETE FROM aiosources.aio_match_queue WHERE provider_id='alpha';`); err != nil 
 		t.Fatal("missing decision snapshot", err)
 	}
 	snap.computeDuration = decisionCountsCacheThreshold
-	db.decisionMu.Lock()
-	db.decisionCache = &snap
-	db.decisionMu.Unlock()
+	db.decisions.mu.Lock()
+	db.decisions.snapshot = &snap
+	db.decisions.mu.Unlock()
 	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id) VALUES('alpha','m1')`); err != nil {
 		t.Fatal(err)
 	}
@@ -286,22 +286,22 @@ DELETE FROM aiosources.aio_match_queue WHERE provider_id='alpha';`); err != nil 
 	}
 
 	// Invalidation clears cache and bumps generation so ResetSourceData immediately reflects zero rows.
-	db.decisionMu.Lock()
-	db.decisionCache = &decisionCountsSnapshot{
+	db.decisions.mu.Lock()
+	db.decisions.snapshot = &decisionCountsSnapshot{
 		byProvider:      map[string]decisionCountRow{"alpha": {total: 50, matched: 50}},
 		totals:          decisionCountRow{total: 50, matched: 50},
 		computeDuration: decisionCountsCacheThreshold + 50*time.Millisecond,
 	}
-	genBefore := db.decisionGen
-	db.decisionMu.Unlock()
+	genBefore := db.decisions.generation
+	db.decisions.mu.Unlock()
 
 	if err := db.ResetSourceData(ctx, 1); err != nil {
 		t.Fatalf("ResetSourceData: %v", err)
 	}
-	db.decisionMu.Lock()
-	genAfter := db.decisionGen
-	cacheAfter := db.decisionCache
-	db.decisionMu.Unlock()
+	db.decisions.mu.Lock()
+	genAfter := db.decisions.generation
+	cacheAfter := db.decisions.snapshot
+	db.decisions.mu.Unlock()
 	if genAfter <= genBefore || cacheAfter != nil {
 		t.Fatalf("ResetSourceData did not invalidate decision cache: gen %d->%d cache=%v", genBefore, genAfter, cacheAfter)
 	}
@@ -317,12 +317,12 @@ DELETE FROM aiosources.aio_match_queue WHERE provider_id='alpha';`); err != nil 
 func TestMappingResetClearsWarmDecisionAndFeedTotals(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	publishSharingRow(t, ctx, db, "alpha", "one", `{"title":"Test"}`, nil)
-	db.decisionMu.Lock()
-	db.decisionCache = &decisionCountsSnapshot{
+	db.decisions.mu.Lock()
+	db.decisions.snapshot = &decisionCountsSnapshot{
 		totals:          decisionCountRow{total: 1, unmatched: 1},
 		computeDuration: decisionCountsCacheThreshold,
 	}
-	db.decisionMu.Unlock()
+	db.decisions.mu.Unlock()
 	db.storeTorznabCount("movie", 0, 1, decisionCountsCacheThreshold)
 	if err := db.ResetAIOMapping(ctx); err != nil {
 		t.Fatal(err)
@@ -362,10 +362,10 @@ func TestStatisticsIndependentReadsAndCancellation(t *testing.T) {
 	}
 	var flight *decisionCountFlight
 	for {
-		db.decisionMu.Lock()
-		flight = db.decisionFlight
+		db.decisions.mu.Lock()
+		flight = db.decisions.flight
 		shared := flight != nil && flight.waiters == 2
-		db.decisionMu.Unlock()
+		db.decisions.mu.Unlock()
 		if shared {
 			break
 		}
@@ -379,7 +379,7 @@ func TestStatisticsIndependentReadsAndCancellation(t *testing.T) {
 	if err != nil || summary.MatchingPending != 1 {
 		t.Fatal("schedule waited for coverage", summary, err)
 	}
-	files, total, err := db.FileCounts(read)
+	files, total, err := db.Statistics.FileCounts(read)
 	if err != nil || total != 1 || files["alpha"] != 1 {
 		t.Fatal("file counts waited for staged imports or coverage", files, total, err)
 	}
@@ -387,9 +387,9 @@ func TestStatisticsIndependentReadsAndCancellation(t *testing.T) {
 	if err := <-finished; !errors.Is(err, context.Canceled) {
 		t.Fatal("first caller", err)
 	}
-	db.decisionMu.Lock()
-	stillRunning := db.decisionFlight == flight && flight.waiters == 1
-	db.decisionMu.Unlock()
+	db.decisions.mu.Lock()
+	stillRunning := db.decisions.flight == flight && flight.waiters == 1
+	db.decisions.mu.Unlock()
 	if !stillRunning {
 		t.Fatal("one caller canceled the other caller's read")
 	}
@@ -409,7 +409,7 @@ func TestStatisticsIndependentReadsAndCancellation(t *testing.T) {
 
 func TestDecisionEpochSurvivesUnrelatedWritesAndInvalidatesOnRelevantChanges(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	if err := db.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "910", Titles: []string{"Epoch Film"}}, []string{"epoch film"}); err != nil {
+	if err := db.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "910", Titles: []string{"Epoch Film"}}, []string{"epoch film"}); err != nil {
 		t.Fatal(err)
 	}
 	publishSharingRow(t, ctx, db, "alpha", "m1", `{"title":"Epoch Film"}`, nil)
@@ -426,9 +426,9 @@ DELETE FROM aiosources.aio_match_queue WHERE provider_id='alpha';`); err != nil 
 		t.Fatalf("initial computeDecisionCounts: %+v, %v", snap, err)
 	}
 	snap.computeDuration = decisionCountsCacheThreshold
-	db.decisionMu.Lock()
-	db.decisionCache = &snap
-	db.decisionMu.Unlock()
+	db.decisions.mu.Lock()
+	db.decisions.snapshot = &snap
+	db.decisions.mu.Unlock()
 
 	// Unrelated writes (aio_state, settings, inserting a new work,
 	// non-fingerprint torrent timestamp update) must NOT invalidate the decision epoch cache.
@@ -647,7 +647,7 @@ VALUES ('hash','hk-'||$1::int,'exact_info_hash','mk-'||$1::int,'exact',2,2,1)`, 
 	if err != nil || info.VideoWorks != countVideos || info.VideoMovies != countVideoMovies {
 		t.Fatalf("AIOInformationStatus=%+v want works=%d movies=%d err=%v", info, countVideos, countVideoMovies, err)
 	}
-	books, err := db.OpenLibraryStatus(ctx)
+	books, err := db.Metadata.Books.OpenLibraryStatus(ctx)
 	if err != nil || books.Pending != countJobs {
 		t.Fatalf("OpenLibraryStatus.Pending=%d want %d err=%v", books.Pending, countJobs, err)
 	}
@@ -655,7 +655,7 @@ VALUES ('hash','hk-'||$1::int,'exact_info_hash','mk-'||$1::int,'exact',2,2,1)`, 
 	if err != nil || summary.CorrespondenceGroups != countGroups || summary.CorrespondenceMembers != countMembers || summary.CorrespondenceEnriched != countEnriched || summary.CorrespondencesPending != countQueue {
 		t.Fatalf("IdentificationSummary=%+v want (%d,%d,%d,%d) err=%v", summary, countGroups, countMembers, countEnriched, countQueue, err)
 	}
-	files, totalFiles, err := db.FileCounts(ctx)
+	files, totalFiles, err := db.Statistics.FileCounts(ctx)
 	if err != nil || totalFiles != 92 || len(files) != 4 {
 		t.Fatalf("FileCounts=%v total=%d err=%v", files, totalFiles, err)
 	}
@@ -732,7 +732,7 @@ SELECT 'week','videos',101,id,revision,1,0,0,1,'' FROM aiosources.aio_works WHER
 	if err != nil || status.Matched != 3 || status.Unmatched != 1 || status.MatchingPending != 1 || status.MatchedByType != (model.AIOMatchedByType{Videos: 2, Books: 1}) {
 		t.Fatalf("initial status: %+v err=%v", status, err)
 	}
-	listed, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: "alpha,beta", Limit: 10})
+	listed, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: "alpha,beta", Limit: 10})
 	if err != nil || listed.Total != 4 || len(listed.Items) != 4 {
 		t.Fatalf("ListTorrents simple provider count: %+v err=%v", listed, err)
 	}
@@ -873,9 +873,9 @@ func TestDecisionCountsPreservesFlightAcrossCallerTimeoutAndExpiresWhenAbandoned
 	if _, err := db.IdentificationCoverage(firstCtx); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected deadline exceeded on locked read, got %v", err)
 	}
-	db.decisionMu.Lock()
-	flight := db.decisionFlight
-	db.decisionMu.Unlock()
+	db.decisions.mu.Lock()
+	flight := db.decisions.flight
+	db.decisions.mu.Unlock()
 	if flight == nil {
 		t.Fatal("caller deadline canceled shared flight instead of keeping grace window")
 	}
@@ -903,9 +903,9 @@ func TestDecisionCountsPreservesFlightAcrossCallerTimeoutAndExpiresWhenAbandoned
 	if _, err := db.IdentificationCoverage(abandonedCtx); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected deadline exceeded on abandoned read, got %v", err)
 	}
-	db.decisionMu.Lock()
-	abandonedFlight := db.decisionFlight
-	db.decisionMu.Unlock()
+	db.decisions.mu.Lock()
+	abandonedFlight := db.decisions.flight
+	db.decisions.mu.Unlock()
 	if abandonedFlight == nil {
 		t.Fatal("expected abandoned flight to enter grace window")
 	}
@@ -963,9 +963,9 @@ func TestDecisionCountsSerializesRapidDoubleCancellation(t *testing.T) {
 		done:   blocker,
 		cancel: func() {},
 	}
-	db.decisionMu.Lock()
-	db.decisionRunningDone = flight1.done
-	db.decisionMu.Unlock()
+	db.decisions.mu.Lock()
+	db.decisions.runningDone = flight1.done
+	db.decisions.mu.Unlock()
 
 	f2Ctx, f2Cancel := context.WithCancel(ctx)
 	f2Done := make(chan error, 1)
@@ -974,26 +974,26 @@ func TestDecisionCountsSerializesRapidDoubleCancellation(t *testing.T) {
 		f2Done <- err
 	}()
 	for {
-		db.decisionMu.Lock()
-		started := db.decisionFlight != nil && db.decisionFlight.waiters == 1
-		db.decisionMu.Unlock()
+		db.decisions.mu.Lock()
+		started := db.decisions.flight != nil && db.decisions.flight.waiters == 1
+		db.decisions.mu.Unlock()
 		if started {
 			break
 		}
 		time.Sleep(time.Millisecond)
 	}
-	db.decisionMu.Lock()
-	f2 := db.decisionFlight
-	db.decisionMu.Unlock()
+	db.decisions.mu.Lock()
+	f2 := db.decisions.flight
+	db.decisions.mu.Unlock()
 	f2Cancel()
 	if err := <-f2Done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected flight 2 canceled, got %v", err)
 	}
 	<-f2.done
 
-	db.decisionMu.Lock()
-	running := db.decisionRunningDone
-	db.decisionMu.Unlock()
+	db.decisions.mu.Lock()
+	running := db.decisions.runningDone
+	db.decisions.mu.Unlock()
 	if running != blocker {
 		t.Fatal("canceled waiting flight 2 cleared decisionRunningDone before flight 1 finished")
 	}

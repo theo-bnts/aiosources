@@ -16,9 +16,9 @@ import {
 export function VideoStatisticsPage() {
   const date = useDate()
   const query = useQuery({
-    queryKey: QUERY_KEYS.aiosourceSchedule,
+    queryKey: QUERY_KEYS.aiosourcesSchedule,
     gcTime: 0,
-    queryFn: ({ signal }) => api<VideoSchedule>('/aiosource/information/schedule', { signal }),
+    queryFn: ({ signal }) => api<VideoSchedule>('/aiosources/information/schedule', { signal }),
     // A reset or active sync can finish between ordinary statistics refreshes. Follow it
     // at the control cadence, then return to the normal statistics interval.
     refetchInterval: (query) =>
@@ -37,9 +37,9 @@ export function VideoStatisticsPage() {
     status?.status.sync_error || status?.recovery_required || status?.status.recovery_started_at,
   )
   const counts = useQuery({
-    queryKey: QUERY_KEYS.aiosourceVideos,
+    queryKey: QUERY_KEYS.aiosourcesVideos,
     queryFn: ({ signal }) =>
-      api<{ movies: number; series: number }>('/aiosource/information/videos', { signal }),
+      api<{ movies: number; series: number }>('/aiosources/information/videos', { signal }),
     gcTime: 0,
     refetchInterval: running || resetting ? LIVE_REFRESH_INTERVAL() : COLLECTION_REFRESH_INTERVAL(),
   })

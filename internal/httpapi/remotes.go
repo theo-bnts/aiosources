@@ -61,7 +61,7 @@ func (s *server) listRemotes(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	states, err := s.options.Store.RemoteStates(r.Context(), ids)
+	states, err := s.options.Store.Runs.RemoteStates(r.Context(), ids)
 	if err != nil {
 		respondError(w, err)
 		return

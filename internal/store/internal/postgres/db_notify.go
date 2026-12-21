@@ -8,7 +8,7 @@ import (
 
 func Notify(ctx context.Context, tx pgx.Tx) error {
 	_, err := tx.Exec(ctx, "SELECT pg_notify($1, '')", NotificationChannel)
-	return err
+	return Wrap("notify run changes", err)
 }
 
 const NotificationChannel = "aiosources_run_changes"

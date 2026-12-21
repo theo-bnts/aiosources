@@ -168,7 +168,7 @@ export function RawDetailPage() {
           title="Processed record"
           back={{ to: routes.sources.indexers.torrents.history, label: 'Torrent history' }}
         />
-        <ErrorNotice error={detail.error} retry={() => void detail.refetch()} />
+        <ErrorNotice error={detail.error} retry={() => void detail.refetch()} scope="blocking" />
       </div>
     )
   const { record, raw, byte_length: byteLength } = detail.data

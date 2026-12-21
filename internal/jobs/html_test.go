@@ -66,7 +66,7 @@ func TestHTMLPreviewFullRecoveryAndIncrementalUseOrdinaryPublication(t *testing.
 		t.Fatal(err)
 	}
 	collectScheduledAttempt(t, ctx, manager, db, preview.ID, model.StatusSucceeded)
-	live, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
+	live, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
 	if err != nil || live.Total != 0 {
 		t.Fatal("HTML Preview published source data")
 	}
@@ -78,7 +78,7 @@ func TestHTMLPreviewFullRecoveryAndIncrementalUseOrdinaryPublication(t *testing.
 	if paused.Pages != 1 || paused.TraversalDone || paused.Errors != 0 || len(paused.Cursor) == 0 {
 		t.Fatal("HTML detail responses changed the listing budget or checkpoint")
 	}
-	live, err = db.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
+	live, err = db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
 	if err != nil || live.Total != 0 {
 		t.Fatal("partial HTML Full was published")
 	}
@@ -102,7 +102,7 @@ func TestHTMLPreviewFullRecoveryAndIncrementalUseOrdinaryPublication(t *testing.
 		t.Fatal(err)
 	}
 	complete := collectScheduledAttempt(t, ctx, manager, restarted, full.ID, model.StatusSucceeded)
-	live, err = restarted.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
+	live, err = restarted.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
 	if err != nil || live.Total != 2 || complete.Pages != 2 || firstListings.Load() != 2 || secondListings.Load() != 2 {
 		t.Fatalf("HTML resume refetched committed data or failed publication: total=%d first=%d second=%d %v", live.Total, firstListings.Load(), secondListings.Load(), err)
 	}
@@ -117,7 +117,7 @@ func TestHTMLPreviewFullRecoveryAndIncrementalUseOrdinaryPublication(t *testing.
 		t.Fatal(err)
 	}
 	collectScheduledAttempt(t, ctx, manager, restarted, badRebuild.ID, model.StatusFailed)
-	live, err = restarted.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
+	live, err = restarted.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
 	if err != nil || live.Total != 2 {
 		t.Fatal("failed HTML details replaced a previously published catalog")
 	}
@@ -129,7 +129,7 @@ func TestHTMLPreviewFullRecoveryAndIncrementalUseOrdinaryPublication(t *testing.
 		t.Fatalf("HTML successful Full did not establish an Incremental baseline: %v", err)
 	}
 	collectScheduledAttempt(t, ctx, manager, restarted, delta.ID, model.StatusSucceeded)
-	live, err = restarted.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
+	live, err = restarted.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
 	if err != nil || live.Total != 2 || secondListings.Load() != beforeSecond {
 		t.Fatal("HTML Incremental ignored its known-page boundary or deleted unvisited records")
 	}

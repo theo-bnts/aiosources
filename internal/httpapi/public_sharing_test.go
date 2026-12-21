@@ -165,3 +165,121 @@ func TestPublicSharingAdminPolicyUsesRevisionAndCSRF(t *testing.T) {
 		t.Fatal("unknown selected source accepted", response.Code)
 	}
 }
+
+func TestTrustedCatalogPolicyAndPublicCacheOnlyV4Feed(t *testing.T) {
+	f, _, conn := addonAPI(t)
+	if response := f.request("GET", "/api/trusted-catalog", "", false, ""); response.Code != 401 {
+		t.Fatal("trusted policy route lacked auth", response.Code)
+	}
+	response := f.request("GET", "/api/trusted-catalog", "", true, "")
+	var data struct {
+		Policy model.PublicCatalogPolicy `json:"policy"`
+	}
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &data) != nil {
+		t.Fatal("trusted policy read", response.Code)
+	}
+	data.Policy.CatalogEntities = model.CatalogEntities{Metadata: true}
+	data.Policy.Fields = []string{"title"}
+	body, _ := json.Marshal(data.Policy)
+	r := httptest.NewRequest("PUT", "/api/trusted-catalog", strings.NewReader(string(body))).WithContext(f.ctx)
+	r.Header.Set("Content-Type", "application/json")
+	r.AddCookie(f.cookie)
+	w := httptest.NewRecorder()
+	f.handler.ServeHTTP(w, r)
+	if w.Code != 403 {
+		t.Fatal("trusted policy bypassed CSRF", w.Code)
+	}
+	if response = f.request("PUT", "/api/trusted-catalog", string(body), true, ""); response.Code != 204 {
+		t.Fatal("trusted policy update", response.Code)
+	}
+	if response = f.request("PUT", "/api/trusted-catalog", string(body), true, ""); response.Code != 409 {
+		t.Fatal("stale trusted policy overwrote newer choices", response.Code)
+	}
+
+	// Configure public policy to cache-only for TorBox only.
+	pubResp := f.request("GET", "/api/public-catalog", "", true, "")
+	var pubData struct {
+		Policy model.PublicCatalogPolicy `json:"policy"`
+	}
+	if pubResp.Code != 200 || json.Unmarshal(pubResp.Body.Bytes(), &pubData) != nil {
+		t.Fatal("public policy read", pubResp.Code)
+	}
+	pubData.Policy.Fields = nil
+	pubData.Policy.CatalogEntities = model.CatalogEntities{Torrents: model.CatalogTorrentsPtr(false), Availability: true, AvailabilityServices: []string{"torbox"}}
+	pubBody, _ := json.Marshal(pubData.Policy)
+	if response = f.request("PUT", "/api/public-catalog", string(pubBody), true, ""); response.Code != 204 {
+		t.Fatal("public cache-only policy update", response.Code)
+	}
+	access, _ := f.db.PublicAccess(f.ctx)
+	access.Enabled, access.CatalogEnabled = true, true
+	if err := f.db.SetPublicAccess(f.ctx, access); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.aio_shared_availability(service,hash,cached,checked_at,files) VALUES
+ ('torbox','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',true,now(),'[{"path":"Example.mkv","size":100}]'),
+ ('alldebrid','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',true,now(),'[{"path":"Other.mkv","size":100}]')`); err != nil {
+		t.Fatal(err)
+	}
+	install := httptest.NewRequest("POST", "/api/public/catalogs/install", strings.NewReader(`{"catalog_entities":{"torrents":false,"availability":true,"availability_services":["torbox"]}}`)).WithContext(f.ctx)
+	install.Header.Set("Content-Type", "application/json")
+	install.Header.Set("Origin", "https://addon.example")
+	iw := httptest.NewRecorder()
+	f.handler.ServeHTTP(iw, install)
+	var connection struct {
+		URL      string `json:"url"`
+		Password string `json:"password"`
+	}
+	if iw.Code != 200 || json.Unmarshal(iw.Body.Bytes(), &connection) != nil {
+		t.Fatal("cache-only install failed", iw.Code, iw.Body.String())
+	}
+	endpoint, _ := url.Parse(connection.URL)
+	req := httptest.NewRequest("GET", endpoint.Path, nil).WithContext(f.ctx)
+	req.Header.Set("Authorization", "Bearer "+connection.Password)
+	req.Header.Set(model.CatalogEntitiesHeader, "no_torrents,availability")
+	req.Header.Set(model.CatalogAvailabilityServicesHeader, "torbox")
+	fw := httptest.NewRecorder()
+	f.handler.ServeHTTP(fw, req)
+	var env model.CatalogEnvelope
+	if fw.Code != 200 || json.Unmarshal(fw.Body.Bytes(), &env) != nil || env.Version != 4 || len(env.Items) != 0 || len(env.Supplement.Availability) != 1 || env.Supplement.Availability[0].Service != "torbox" {
+		t.Fatalf("unexpected v4 cache-only feed response: code=%d body=%s", fw.Code, fw.Body.String())
+	}
+	if !strings.Contains(fw.Header().Get("Vary"), model.CatalogAvailabilityServicesHeader) {
+		t.Fatal("Vary header missing availability services header")
+	}
+	// Invalid service header is rejected with 400.
+	bad := httptest.NewRequest("GET", endpoint.Path, nil).WithContext(f.ctx)
+	bad.Header.Set("Authorization", "Bearer "+connection.Password)
+	bad.Header.Set(model.CatalogEntitiesHeader, "no_torrents,availability")
+	bad.Header.Set(model.CatalogAvailabilityServicesHeader, "realdebrid")
+	bw := httptest.NewRecorder()
+	f.handler.ServeHTTP(bw, bad)
+	if bw.Code != 400 {
+		t.Fatalf("invalid availability service header returned %d", bw.Code)
+	}
+	// Trusted user config receives trusted_catalog_policy (title + metadata), not public cache-only policy.
+	password := "synthetic-trusted-password-1234"
+	hash, err := hashTrustedPassword(password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.db.SaveTrustedUser(f.ctx, model.TrustedUser{Email: "trusted@example.invalid", Enabled: true, TrustedPermissions: model.TrustedPermissions{CatalogEnabled: true}}, hash); err != nil {
+		t.Fatal(err)
+	}
+	login := httptest.NewRequest("POST", "/api/trusted/login", strings.NewReader(`{"email":"trusted@example.invalid","password":"`+password+`"}`)).WithContext(f.ctx)
+	login.Header.Set("Content-Type", "application/json")
+	login.Header.Set("Origin", "https://addon.example")
+	lw := httptest.NewRecorder()
+	f.handler.ServeHTTP(lw, login)
+	if lw.Code != 200 {
+		t.Fatal("trusted login failed", lw.Code, lw.Body.String())
+	}
+	cfgReq := httptest.NewRequest("GET", "/api/trusted/config", nil).WithContext(f.ctx)
+	for _, c := range lw.Result().Cookies() {
+		cfgReq.AddCookie(c)
+	}
+	cw := httptest.NewRecorder()
+	f.handler.ServeHTTP(cw, cfgReq)
+	if cw.Code != 200 || !strings.Contains(cw.Body.String(), `"metadata":true`) || strings.Contains(cw.Body.String(), `"torrents":false`) {
+		t.Fatalf("trusted config did not return trusted_catalog_policy: code=%d body=%s", cw.Code, cw.Body.String())
+	}
+}

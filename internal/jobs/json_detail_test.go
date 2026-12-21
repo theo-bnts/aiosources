@@ -125,7 +125,7 @@ func TestJSONCollectionModesKeepMetadataIndependentAcrossResume(t *testing.T) {
 	if metadata.Errors != 0 || metadata.DistinctRecords != 7 || detailRequests.Load() != 8 || listRequests.Load() != 6 {
 		t.Fatalf("Metadata omitted old rows, repeated committed details, or crawled listings: run=%+v lists=%d details=%d", metadata, listRequests.Load(), detailRequests.Load())
 	}
-	published, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
+	published, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
 	if err != nil || published.Total != 8 {
 		t.Fatalf("Metadata altered catalogue membership: %+v %v", published, err)
 	}
@@ -239,7 +239,7 @@ func TestMetadataDatabaseRejectionStopsAndResumesWithoutSkipping(t *testing.T) {
 			if err := json.Unmarshal(metadata.Cursor, &checkpoint); err != nil || checkpoint.After != "1" || metadata.TraversalDone {
 				t.Fatalf("rejected Metadata changed the successful checkpoint: %s %v", metadata.Cursor, err)
 			}
-			published, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
+			published, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
 			if err != nil || published.Total != 3 {
 				t.Fatalf("Metadata rejection changed native membership: %+v %v", published, err)
 			}
@@ -256,7 +256,7 @@ func TestMetadataDatabaseRejectionStopsAndResumesWithoutSkipping(t *testing.T) {
 			if requests[1].Load() != 1 || requests[2].Load() != 2 || requests[3].Load() != 1 {
 				t.Fatalf("Metadata resume replayed a committed identity or skipped the rejected one: requests=%d/%d/%d", requests[1].Load(), requests[2].Load(), requests[3].Load())
 			}
-			published, err = db.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
+			published, err = db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
 			if err != nil || published.Total != 3 {
 				t.Fatalf("Metadata resume changed native membership: %+v %v", published, err)
 			}
@@ -322,7 +322,7 @@ func TestFullDatabaseRejectionPreservesCatalogueAndResumesRejectedPage(t *testin
 	if failed.Pages != 1 || failed.Errors != 1 || failed.TraversalDone || requests[0].Load() != 1 || requests[1].Load() != 1 {
 		t.Fatalf("rejected Full page advanced, retried, or completed: %+v requests=%d/%d", failed, requests[0].Load(), requests[1].Load())
 	}
-	published, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
+	published, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
 	if err != nil || published.Total != 1 || published.Items[0].SourceID != "original" {
 		t.Fatalf("failed Full replaced published membership: %+v %v", published, err)
 	}
@@ -335,7 +335,7 @@ func TestFullDatabaseRejectionPreservesCatalogueAndResumesRejectedPage(t *testin
 	if finished.Pages != 2 || finished.DistinctRecords != 2 || requests[0].Load() != 1 || requests[1].Load() != 2 {
 		t.Fatalf("resume skipped the rejection or replayed committed work: %+v requests=%d/%d", finished, requests[0].Load(), requests[1].Load())
 	}
-	published, err = db.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
+	published, err = db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
 	if err != nil || published.Total != 2 {
 		t.Fatalf("corrected Full did not publish its complete catalogue: %+v %v", published, err)
 	}
@@ -402,7 +402,7 @@ func TestIncrementalKnownPageBoundarySurvivesBudgetResume(t *testing.T) {
 					t.Fatalf("budget continuation replayed or skipped a page: %+v requests=%d", run, requests.Load())
 				}
 			}
-			published, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
+			published, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -523,7 +523,7 @@ func TestFilteredMetadataRunAndExplicitFullFollowup(t *testing.T) {
 		t.Fatal(err)
 	}
 	collectScheduledAttempt(t, ctx, manager, db, firstFull.ID, model.StatusSucceeded)
-	runs, err := db.ListRuns(ctx, model.ListOptions{ProviderID: autoProvider.ID, Limit: 10})
+	runs, err := db.Runs.ListRuns(ctx, model.ListOptions{ProviderID: autoProvider.ID, Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}

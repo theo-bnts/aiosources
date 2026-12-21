@@ -22,7 +22,7 @@ func TestDeduplicatedArchivesKeepObservationIdentityBytesAndSearch(t *testing.T)
 			t.Fatal(err)
 		}
 		run = mirrorFinish(t, ctx, db, run, model.StatusSucceeded)
-		observations, err := db.ListRaw(ctx, model.ListOptions{RunID: run.ID})
+		observations, err := db.Catalog.ListRaw(ctx, model.ListOptions{RunID: run.ID})
 		if err != nil || len(observations.Items) != 1 {
 			t.Fatalf("missing observation fixture: %+v %v", observations, err)
 		}
@@ -33,7 +33,7 @@ func TestDeduplicatedArchivesKeepObservationIdentityBytesAndSearch(t *testing.T)
 		if _, err := db.pool.Exec(ctx, `UPDATE aiosources.pages SET body=$2,payload_retained=TRUE WHERE id=$1`, observation.PageID, body); err != nil {
 			t.Fatal(err)
 		}
-		observation, err = db.Raw(ctx, observation.ID)
+		observation, err = db.Catalog.Raw(ctx, observation.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -46,15 +46,15 @@ func TestDeduplicatedArchivesKeepObservationIdentityBytesAndSearch(t *testing.T)
 	if _, err := db.pool.Exec(ctx, `UPDATE aiosources.pages SET payload_id=$2,body=''::bytea WHERE id=$1`, duplicate.PageID, keeper.PageID); err != nil {
 		t.Fatal(err)
 	}
-	got, err := db.Raw(ctx, duplicate.ID)
+	got, err := db.Catalog.Raw(ctx, duplicate.ID)
 	if err != nil || !reflect.DeepEqual(got, duplicate) {
 		t.Fatalf("deduplication changed the observation or its exact archived content: %+v %v", got, err)
 	}
-	response, contentType, err := db.RawPage(ctx, duplicate.PageID)
+	response, contentType, err := db.Catalog.RawPage(ctx, duplicate.PageID)
 	if err != nil || !bytes.Equal(response, body) || contentType != "application/octet-stream" {
 		t.Fatalf("deduplication changed the response download: %q %q %v", response, contentType, err)
 	}
-	matches, err := db.ListRaw(ctx, model.ListOptions{RunID: duplicate.RunID, Query: "dedupe-marker"})
+	matches, err := db.Catalog.ListRaw(ctx, model.ListOptions{RunID: duplicate.RunID, Query: "dedupe-marker"})
 	if err != nil || matches.Total != 1 || len(matches.Items) != 1 || matches.Items[0].ID != duplicate.ID || !reflect.DeepEqual(matches.Items[0].Fields, duplicate.Fields) {
 		t.Fatalf("search lost referenced fields or returned the keeper's identity: %+v %v", matches, err)
 	}
@@ -69,7 +69,7 @@ func TestDeduplicatedArchivesKeepObservationIdentityBytesAndSearch(t *testing.T)
 		t.Fatalf("duplicate physical bytes remain: raw=%d bodies=%d", storedRaw, storedBodies)
 	}
 	for _, before := range runs {
-		after, err := db.GetRun(ctx, before.ID)
+		after, err := db.Runs.GetRun(ctx, before.ID)
 		if err != nil || !reflect.DeepEqual(before, after) {
 			t.Fatalf("archive deduplication changed run state: before=%+v after=%+v %v", before, after, err)
 		}

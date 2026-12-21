@@ -58,14 +58,14 @@ SELECT provider_id,source_id,fields_fingerprint,$1,1,'matched','fixture',$3 FROM
 		{"no result", 0, 25, 0, []string{"movie,tv", "game", "ebook,audiobook,book"}},
 	} {
 		selection := strings.Join(tc.families, ",")
-		global, err := db.CatalogTitles(ctx, model.ListOptions{Query: tc.query, Limit: tc.limit, Offset: tc.offset}, tc.query, model.CatalogSearchFilters{Type: selection, Year: tc.year, Language: "fr"})
+		global, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: tc.query, Limit: tc.limit, Offset: tc.offset}, tc.query, model.CatalogSearchFilters{Type: selection, Year: tc.year, Language: "fr"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		var items []model.CatalogTitle
 		var total int64
 		for _, family := range tc.families {
-			page, err := db.CatalogTitles(ctx, model.ListOptions{Query: tc.query, Limit: tc.limit + tc.offset}, tc.query, model.CatalogSearchFilters{Type: family, Year: tc.year, Language: "fr"})
+			page, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: tc.query, Limit: tc.limit + tc.offset}, tc.query, model.CatalogSearchFilters{Type: family, Year: tc.year, Language: "fr"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -116,7 +116,7 @@ SELECT provider_id,source_id,fields_fingerprint,$1,1,'matched','fixture',$3 FROM
 	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.ol_editions(id,work_keys,title,normalized,year) SELECT 'OL9999M',ARRAY[openlibrary_id],'Example Journey','example journey',2099 FROM aiosources.aio_works WHERE id=$1`, id); err != nil {
 		t.Fatal(err)
 	}
-	page, err := db.CatalogTitles(ctx, model.ListOptions{Query: "example journey"}, "example journey", model.CatalogSearchFilters{Type: "ebook,audiobook,book"})
+	page, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "example journey"}, "example journey", model.CatalogSearchFilters{Type: "ebook,audiobook,book"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ SELECT provider_id,source_id,fields_fingerprint,$1,1,'matched','fixture',$3 FROM
 			t.Fatal("displayed edition year changed the global rank", item)
 		}
 	}
-	detail, err := db.CatalogTitle(ctx, id)
+	detail, err := db.Catalog.CatalogTitle(ctx, id)
 	if err != nil || detail.Ranking != nil {
 		t.Fatal("detail should not include search-only ordering keys", err)
 	}
@@ -154,7 +154,7 @@ func TestBookFormatFiltersAreDisjointAndCombineWithoutLosingTitles(t *testing.T)
 		selection string
 		count     int64
 	}{{"", 3}, {"book", 1}, {"ebook", 1}, {"audiobook", 1}, {"ebook,audiobook", 2}, {"book,ebook,audiobook", 3}} {
-		page, err := db.CatalogTitles(ctx, model.ListOptions{Query: "example"}, "example", model.CatalogSearchFilters{Type: tc.selection})
+		page, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "example"}, "example", model.CatalogSearchFilters{Type: tc.selection})
 		if err != nil || page.Total != tc.count {
 			t.Fatalf("format %q: total=%d: %v", tc.selection, page.Total, err)
 		}
@@ -175,7 +175,7 @@ func TestBookFormatFiltersAreDisjointAndCombineWithoutLosingTitles(t *testing.T)
 func TestCatalogSearchOnlyPublishesCurrentIdentifications(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	work := model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Movie: New Day", "Un autre titre"}, Years: []int{2026}}
-	if err := db.SaveAIOWork(ctx, work, []string{"example movie new day", "un autre titre"}); err != nil {
+	if err := db.Metadata.Videos.SaveAIOWork(ctx, work, []string{"example movie new day", "un autre titre"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"one", "two", "changed", "revision", "queued"} {
@@ -187,7 +187,7 @@ DELETE FROM aiosources.aio_match_queue WHERE source_id<>'queued';`); err != nil 
 		t.Fatal(err)
 	}
 	for _, q := range []struct{ raw, normalized string }{{"Example Movie New Day", "example movie new day"}, {"Movie", "movie"}, {"autre", "autre"}, {"tt1234567", "tt1234567"}, {"101", "101"}} {
-		page, err := db.CatalogTitles(ctx, model.ListOptions{Query: q.raw}, q.normalized, model.CatalogSearchFilters{})
+		page, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: q.raw}, q.normalized, model.CatalogSearchFilters{})
 		if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].Title != func() string {
 			if q.raw == "autre" {
 				return "Un autre titre"
@@ -196,7 +196,7 @@ DELETE FROM aiosources.aio_match_queue WHERE source_id<>'queued';`); err != nil 
 		}() || page.Items[0].Releases != 2 || !slices.Equal(page.Items[0].Providers, []string{"source"}) {
 			t.Fatalf("search %q: %+v %v", q.raw, page, err)
 		}
-		rows, err := db.CatalogRecords(ctx, page.Items[0].ID)
+		rows, err := db.Catalog.CatalogRecords(ctx, page.Items[0].ID)
 		if err != nil || len(rows) != 2 {
 			t.Fatalf("current releases: %+v %v", rows, err)
 		}
@@ -206,26 +206,26 @@ DELETE FROM aiosources.aio_match_queue WHERE source_id<>'queued';`); err != nil 
 			}
 		}
 	}
-	page, err := db.CatalogTitles(ctx, model.ListOptions{Query: "example", Limit: 1, Offset: 1}, "example", model.CatalogSearchFilters{})
+	page, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "example", Limit: 1, Offset: 1}, "example", model.CatalogSearchFilters{})
 	if err != nil || page.Total != 1 || len(page.Items) != 0 {
 		t.Fatalf("offset changed total: %+v %v", page, err)
 	}
-	page, err = db.CatalogTitles(ctx, model.ListOptions{Query: "example"}, "example", model.CatalogSearchFilters{Type: "tv"})
+	page, err = db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "example"}, "example", model.CatalogSearchFilters{Type: "tv"})
 	if err != nil || page.Total != 0 {
 		t.Fatal("media filter bypassed", err)
 	}
 	for _, kinds := range []string{"movie,tv", "movie,ebook", "movie,book", "movie,movie"} {
-		page, err = db.CatalogTitles(ctx, model.ListOptions{Query: "example"}, "example", model.CatalogSearchFilters{Type: kinds})
+		page, err = db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "example"}, "example", model.CatalogSearchFilters{Type: kinds})
 		if err != nil || page.Total != 1 || len(page.Items) != 1 {
 			t.Fatal("combined media selection lost or duplicated a title", kinds, err)
 		}
 	}
-	page, err = db.CatalogTitles(ctx, model.ListOptions{Query: "private value"}, "private value", model.CatalogSearchFilters{})
+	page, err = db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "private value"}, "private value", model.CatalogSearchFilters{})
 	if err != nil || page.Total != 0 {
 		t.Fatal("private fields were searchable", err)
 	}
 	for _, q := range []string{"", "x"} {
-		if _, err := db.CatalogTitles(ctx, model.ListOptions{Query: q}, q, model.CatalogSearchFilters{}); !errors.Is(err, model.ErrInvalid) {
+		if _, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: q}, q, model.CatalogSearchFilters{}); !errors.Is(err, model.ErrInvalid) {
 			t.Fatal("short query accepted", err)
 		}
 	}
@@ -233,7 +233,7 @@ DELETE FROM aiosources.aio_match_queue WHERE source_id<>'queued';`); err != nil 
 	if err := db.pool.QueryRow(ctx, `UPDATE aiosources.aio_works SET adult=true RETURNING id`).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.CatalogTitle(ctx, id); !errors.Is(err, model.ErrNotFound) {
+	if _, err := db.Catalog.CatalogTitle(ctx, id); !errors.Is(err, model.ErrNotFound) {
 		t.Fatal("excluded work published", err)
 	}
 }
@@ -248,21 +248,21 @@ INSERT INTO aiosources.aio_titles(work_id,title,normalized)
  SELECT id,'Example Film','example film' FROM work RETURNING work_id`).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	unavailable, err := db.CatalogWork(ctx, id)
+	unavailable, err := db.Catalog.CatalogWork(ctx, id)
 	if err != nil || unavailable.Releases != 0 || unavailable.Providers == nil || len(unavailable.Providers) != 0 {
 		t.Fatalf("unavailable title must have an empty source list: %+v %v", unavailable, err)
 	}
-	if _, err := db.CatalogTitle(ctx, id); !errors.Is(err, model.ErrNotFound) {
+	if _, err := db.Catalog.CatalogTitle(ctx, id); !errors.Is(err, model.ErrNotFound) {
 		t.Fatal("unavailable work was published", err)
 	}
 	filter := model.CatalogSearchFilters{Type: "movie,ebook", Year: 2020, IncludeUnavailable: true}
 	opts := model.ListOptions{Query: "example", Limit: 1}
-	page, err := db.CatalogTitles(ctx, opts, opts.Query, filter)
+	page, err := db.Catalog.CatalogTitles(ctx, opts, opts.Query, filter)
 	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].ID != id || page.Items[0].Releases != 0 || page.Items[0].Providers == nil {
 		t.Fatalf("full catalog result: %+v, %v", page, err)
 	}
 	opts.Offset = 1
-	page, err = db.CatalogTitles(ctx, opts, opts.Query, filter)
+	page, err = db.Catalog.CatalogTitles(ctx, opts, opts.Query, filter)
 	if err != nil || page.Total != 1 || len(page.Items) != 0 {
 		t.Fatalf("full catalog offset changed total: %+v, %v", page, err)
 	}
@@ -271,11 +271,11 @@ INSERT INTO aiosources.aio_titles(work_id,title,normalized)
 func TestDisplayTitleDoesNotInvalidateMatching(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	w := model.AIOWork{Type: "movie", TMDB: "101", Titles: []string{"Original title", "Alternative title"}, Years: []int{2021}}
-	if err := db.SaveAIOWork(ctx, w, []string{"original title", "alternative title"}); err != nil {
+	if err := db.Metadata.Videos.SaveAIOWork(ctx, w, []string{"original title", "alternative title"}); err != nil {
 		t.Fatal(err)
 	}
 	w.DisplayTitle = "Alternative title"
-	if err := db.SaveAIOWork(ctx, w, []string{"original title", "alternative title"}); err != nil {
+	if err := db.Metadata.Videos.SaveAIOWork(ctx, w, []string{"original title", "alternative title"}); err != nil {
 		t.Fatal(err)
 	}
 	var title string
@@ -292,7 +292,7 @@ func TestCatalogSearchYearUsesKnownFilmDatesAndSeriesSpan(t *testing.T) {
 		{Type: "tv", TMDB: "202", Titles: []string{"Example Series"}, Years: []int{2018}, SeasonYears: map[int]int{2: 2020}, EpisodeYears: map[string]int{"2:8": 2022}},
 		{Type: "movie", TMDB: "303", Titles: []string{"Example Undated"}, Years: []int{}},
 	} {
-		if err := db.SaveAIOWork(ctx, work, []string{"example " + work.Type}); err != nil {
+		if err := db.Metadata.Videos.SaveAIOWork(ctx, work, []string{"example " + work.Type}); err != nil {
 			t.Fatal(err)
 		}
 		publishSharingRow(t, ctx, db, "source", work.TMDB, `{"title":"Example","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`, nil)
@@ -309,13 +309,13 @@ func TestCatalogSearchYearUsesKnownFilmDatesAndSeriesSpan(t *testing.T) {
 		{0, "", 3}, {2020, "", 2}, {2021, "", 1}, {2022, "", 2},
 		{2019, "tv", 1}, {2021, "movie", 0}, {2022, "tv", 1}, {2023, "", 0},
 	} {
-		page, err := db.CatalogTitles(ctx, model.ListOptions{Query: "example", Limit: 1}, "example", model.CatalogSearchFilters{Type: tc.kind, Year: tc.year})
+		page, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "example", Limit: 1}, "example", model.CatalogSearchFilters{Type: tc.kind, Year: tc.year})
 		if err != nil || page.Total != tc.want || len(page.Items) != min(1, int(tc.want)) {
 			t.Fatalf("year %d type %q: %+v %v", tc.year, tc.kind, page, err)
 		}
 	}
 	for _, year := range []int{-1, 999, 10000} {
-		if _, err := db.CatalogTitles(ctx, model.ListOptions{Query: "example"}, "example", model.CatalogSearchFilters{Year: year}); !errors.Is(err, model.ErrInvalid) {
+		if _, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "example"}, "example", model.CatalogSearchFilters{Year: year}); !errors.Is(err, model.ErrInvalid) {
 			t.Fatal("invalid year accepted", year, err)
 		}
 	}
@@ -336,7 +336,7 @@ func TestCatalogLocalTitlesUseBrowserQueryEnglishFallbackAndRelevance(t *testing
 		if i == 3 {
 			normalized = []string{"the example ocean"}
 		}
-		if err := db.SaveAIOWork(ctx, w, normalized); err != nil {
+		if err := db.Metadata.Videos.SaveAIOWork(ctx, w, normalized); err != nil {
 			t.Fatal(err)
 		}
 		publishSharingRow(t, ctx, db, "source", w.TMDB, `{"title":"Example","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`, nil)
@@ -345,18 +345,18 @@ func TestCatalogLocalTitlesUseBrowserQueryEnglishFallbackAndRelevance(t *testing
  SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched','fixture' FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.tmdb_id=t.source_id;DELETE FROM aiosources.aio_match_queue;`); err != nil {
 		t.Fatal(err)
 	}
-	page, err := db.CatalogTitles(ctx, model.ListOptions{Query: "example ocean"}, "example ocean", model.CatalogSearchFilters{Language: "fr"})
+	page, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "example ocean"}, "example ocean", model.CatalogSearchFilters{Language: "fr"})
 	if err != nil || page.Total != 4 {
 		t.Fatal(page, err)
 	}
 	if page.Items[0].TMDB != "102" || page.Items[1].TMDB != "101" || page.Items[2].TMDB != "104" || page.Items[3].TMDB != "103" || page.Items[0].Title != "Océan Exemple" {
 		t.Fatal("relevance, year or browser title incorrect", page)
 	}
-	fallback, err := db.CatalogTitles(ctx, model.ListOptions{Query: "océan exemple"}, "ocean exemple", model.CatalogSearchFilters{Language: "ja"})
+	fallback, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "océan exemple"}, "ocean exemple", model.CatalogSearchFilters{Language: "ja"})
 	if err != nil || fallback.Total != 2 || fallback.Items[0].Title != "Océan Exemple" {
 		t.Fatal("query-language alias fallback lost", fallback, err)
 	}
-	detail, err := db.CatalogTitle(ctx, page.Items[0].ID, "ja")
+	detail, err := db.Catalog.CatalogTitle(ctx, page.Items[0].ID, "ja")
 	if err != nil || detail.Title != "Example Ocean" {
 		t.Fatal("English fallback lost", detail, err)
 	}
@@ -391,7 +391,7 @@ func TestCatalogSearchRelevanceRanksExactArticlePrefixWholeWordPopularityAndMult
 		{"802", "Windmill Skyclouds", "windmill skyclouds", 2025, 20},
 	}
 	for _, w := range works {
-		if err := db.SaveAIOWork(ctx, model.AIOWork{
+		if err := db.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{
 			Type:            "movie",
 			TMDB:            w.tmdb,
 			Titles:          []string{w.title},
@@ -415,7 +415,7 @@ WHERE t.provider_id='fixture' AND t.source_id=$2`, w.tmdb, sourceID); err != nil
 		t.Fatal(err)
 	}
 
-	starPage, err := db.CatalogTitles(ctx, model.ListOptions{Query: "star", Limit: 20}, "star", model.CatalogSearchFilters{Type: "movie,tv"})
+	starPage, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "star", Limit: 20}, "star", model.CatalogSearchFilters{Type: "movie,tv"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +428,7 @@ WHERE t.provider_id='fixture' AND t.source_id=$2`, w.tmdb, sourceID); err != nil
 		t.Fatalf("star ranking = %v, want %v (items=%+v)", gotStar, wantStar, starPage.Items)
 	}
 
-	lunavellPage, err := db.CatalogTitles(ctx, model.ListOptions{Query: "lunavell", Limit: 10}, "lunavell", model.CatalogSearchFilters{Type: "movie,tv"})
+	lunavellPage, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "lunavell", Limit: 10}, "lunavell", model.CatalogSearchFilters{Type: "movie,tv"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +436,7 @@ WHERE t.provider_id='fixture' AND t.source_id=$2`, w.tmdb, sourceID); err != nil
 		t.Fatalf("popular exact homonym should rank first: %+v", lunavellPage.Items)
 	}
 
-	brumelierPage, err := db.CatalogTitles(ctx, model.ListOptions{Query: "brumelier", Limit: 10}, "brumelier", model.CatalogSearchFilters{Type: "movie,tv"})
+	brumelierPage, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "brumelier", Limit: 10}, "brumelier", model.CatalogSearchFilters{Type: "movie,tv"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +444,7 @@ WHERE t.provider_id='fixture' AND t.source_id=$2`, w.tmdb, sourceID); err != nil
 		t.Fatalf("article-stripped exact title should beat prefix sequel: %+v", brumelierPage.Items)
 	}
 
-	millPage, err := db.CatalogTitles(ctx, model.ListOptions{Query: "mill clouds", Limit: 10}, "mill clouds", model.CatalogSearchFilters{Type: "movie,tv"})
+	millPage, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "mill clouds", Limit: 10}, "mill clouds", model.CatalogSearchFilters{Type: "movie,tv"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,7 +467,7 @@ func TestMusicSearchKeepsArtistAliasAndLabelRanking(t *testing.T) {
 		t.Fatal(err)
 	}
 	for q, precision := range map[string]int{"sample name": 5, "paper moon": 5, "hidden credit": 4, "test records": 2, "cred": 2, "paper records": 0} {
-		page, err := db.CatalogTitles(ctx, model.ListOptions{Query: q}, q, model.CatalogSearchFilters{Type: "music"})
+		page, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: q}, q, model.CatalogSearchFilters{Type: "music"})
 		if err != nil || (precision == 0 && page.Total != 0) || (precision != 0 && (page.Total != 1 || len(page.Items) != 1 || page.Items[0].Ranking == nil || page.Items[0].Ranking.Precision != precision)) {
 			t.Fatalf("music search %q: %+v, %v", q, page, err)
 		}
@@ -554,11 +554,11 @@ func TestCatalogSearchRanksTVSeriesByAverageTorrentsPerEpisodeAndFormatsRates(t 
 		}
 	}
 
-	filtered, err := db.CatalogTitles(ctx, model.ListOptions{Query: "example tv", Limit: 20}, "example tv", model.CatalogSearchFilters{Type: "movie,tv"})
+	filtered, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "example tv", Limit: 20}, "example tv", model.CatalogSearchFilters{Type: "movie,tv"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	global, err := db.CatalogTitles(ctx, model.ListOptions{Query: "example tv", Limit: 20}, "example tv", model.CatalogSearchFilters{})
+	global, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "example tv", Limit: 20}, "example tv", model.CatalogSearchFilters{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -645,7 +645,7 @@ func TestCatalogSearchPrecisionTierPaginationWithTVAndUnavailable(t *testing.T) 
 
 	for _, includeUnavailable := range []bool{false, true} {
 		filters := model.CatalogSearchFilters{Type: "movie,tv", IncludeUnavailable: includeUnavailable}
-		full, err := db.CatalogTitles(ctx, model.ListOptions{Query: "example tier", Limit: 20}, "example tier", filters)
+		full, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "example tier", Limit: 20}, "example tier", filters)
 		if err != nil {
 			t.Fatalf("includeUnavailable=%v full failed: %v", includeUnavailable, err)
 		}
@@ -659,7 +659,7 @@ func TestCatalogSearchPrecisionTierPaginationWithTVAndUnavailable(t *testing.T) 
 
 		var collected []model.CatalogTitle
 		for _, offset := range []int{0, 2, 4, 6} {
-			page, err := db.CatalogTitles(ctx, model.ListOptions{Query: "example tier", Limit: 2, Offset: offset}, "example tier", filters)
+			page, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "example tier", Limit: 2, Offset: offset}, "example tier", filters)
 			if err != nil {
 				t.Fatalf("includeUnavailable=%v offset=%d failed: %v", includeUnavailable, offset, err)
 			}
@@ -668,7 +668,7 @@ func TestCatalogSearchPrecisionTierPaginationWithTVAndUnavailable(t *testing.T) 
 			}
 			collected = append(collected, page.Items...)
 		}
-		pastEnd, err := db.CatalogTitles(ctx, model.ListOptions{Query: "example tier", Limit: 2, Offset: 20}, "example tier", filters)
+		pastEnd, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "example tier", Limit: 2, Offset: 20}, "example tier", filters)
 		if err != nil || pastEnd.Total != full.Total || len(pastEnd.Items) != 0 {
 			t.Fatalf("includeUnavailable=%v past-end got %+v err=%v", includeUnavailable, pastEnd, err)
 		}

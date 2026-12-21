@@ -53,8 +53,10 @@ ELSE (EXCLUDED.data->>'checked_at')::timestamptz>=(aiosources.run_catalog_entiti
 }
 
 func publishCatalogEntities(ctx context.Context, tx pgx.Tx, run model.Run, state model.CatalogCursor) error {
-	if err := sharing.PublishCatalogTorrentDetails(ctx, tx, run); err != nil {
-		return err
+	if state.Entities.IncludesTorrents() {
+		if err := sharing.PublishCatalogTorrentDetails(ctx, tx, run); err != nil {
+			return err
+		}
 	}
 	var metadataCount, cacheCount int64
 	if run.Config.CatalogEntities.Metadata {
@@ -121,15 +123,24 @@ OR EXISTS(SELECT 1 FROM aiosources.aio_works WHERE media_type=$1 AND tmdb_id=$2 
 		if err != nil {
 			return err
 		}
+		services := run.Config.CatalogEntities.AvailabilityServices
+		if len(services) == 0 {
+			services = model.CatalogCacheServices()
+		}
+		matchTorrent := `EXISTS(SELECT 1 FROM aiosources.torrents t WHERE t.provider_id=$2 AND t.search_info_hash=e.data->>'hash')`
+		if !state.Entities.IncludesTorrents() {
+			matchTorrent = `EXISTS(SELECT 1 FROM aiosources.torrents t WHERE t.search_info_hash=e.data->>'hash')`
+		}
 		tag, err := tx.Exec(ctx, `INSERT INTO aiosources.aio_shared_availability AS previous(service,hash,cached,checked_at,files,catalog_import_source)
 SELECT e.data->>'service',e.data->>'hash',TRUE,(e.data->>'checked_at')::timestamptz,e.data->'files',$2
 FROM aiosources.run_catalog_entities e CROSS JOIN aiosources.aio_cache_state s
 WHERE e.run_id=$1 AND e.kind='availability' AND s.singleton AND s.cache_generation=$3
 AND (e.data->>'checked_at')::timestamptz>now()-make_interval(mins=>$4)
 AND (e.data->>'checked_at')::timestamptz<=now()
-AND EXISTS(SELECT 1 FROM aiosources.torrents t WHERE t.provider_id=$2 AND t.search_info_hash=e.data->>'hash')
+AND e.data->>'service'=ANY($5::text[])
+AND `+matchTorrent+`
 ON CONFLICT(service,hash) DO UPDATE SET cached=TRUE,checked_at=EXCLUDED.checked_at,files=EXCLUDED.files,catalog_import_source=EXCLUDED.catalog_import_source
-WHERE previous.checked_at<EXCLUDED.checked_at AND (previous.catalog_import_source<>'' OR previous.checked_at<now()-make_interval(mins=>CASE WHEN previous.cached THEN $4 ELSE LEAST($4,15) END))`, run.ID, run.ProviderID, state.CacheGeneration, config.CacheMinutes)
+WHERE previous.checked_at<EXCLUDED.checked_at AND (previous.catalog_import_source<>'' OR previous.checked_at<now()-make_interval(mins=>CASE WHEN previous.cached THEN $4 ELSE LEAST($4,15) END))`, run.ID, run.ProviderID, state.CacheGeneration, config.CacheMinutes, services)
 		if err != nil {
 			return postgres.Wrap("publish shared cache observations", err)
 		}

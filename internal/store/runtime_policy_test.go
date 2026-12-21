@@ -14,7 +14,7 @@ func TestMatchingPolicyRechecksAutomaticResultsAndKeepsManualReviews(t *testing.
 	for _, source := range []string{"automatic", "reviewed"} {
 		publishSharingRow(t, ctx, db, source, "item", `{"title":"Example Film 2021","info_hash":"`+strings.Repeat("a", 40)+`"}`, nil)
 	}
-	if err := db.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Film"}, Years: []int{2021}}, []string{"example film"}); err != nil {
+	if err := db.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Film"}, Years: []int{2021}}, []string{"example film"}); err != nil {
 		t.Fatal(err)
 	}
 	works, err := db.AIOReviewCandidates(ctx, "tt1234567", "tt1234567", "")
@@ -36,12 +36,12 @@ func TestMatchingPolicyRechecksAutomaticResultsAndKeepsManualReviews(t *testing.
 	}); err != nil {
 		t.Fatal(err)
 	}
-	policy, _ := db.RuntimeSection(ctx, "matching")
+	policy, _ := db.Runtime.RuntimeSection(ctx, "matching")
 	policy.Values["minimum_similarity"] = 100
-	if err := db.UpdateRuntimeSection(ctx, "matching", policy); err != nil {
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "matching", policy); err != nil {
 		t.Fatal(err)
 	}
-	streams, err := db.AIOStreams(ctx, "imdb", "tt1234567", "movie")
+	streams, err := db.Catalog.AIOStreams(ctx, "imdb", "tt1234567", "movie")
 	if err != nil || len(streams) != 1 || streams[0].Provider != "reviewed" {
 		t.Fatal("policy change lost a manual review or retained an old automatic result", err)
 	}
@@ -50,8 +50,8 @@ func TestMatchingPolicyRechecksAutomaticResultsAndKeepsManualReviews(t *testing.
 		t.Fatal("automatic result was not queued", err)
 	}
 	generation, _ := db.AIOCandidateGeneration(ctx)
-	policy, _ = db.RuntimeSection(ctx, "matching")
-	if err := db.UpdateRuntimeSection(ctx, "matching", policy); err != nil {
+	policy, _ = db.Runtime.RuntimeSection(ctx, "matching")
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "matching", policy); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := db.AIOCandidateGeneration(ctx); got != generation {
@@ -69,7 +69,7 @@ func TestMatchingPolicyIsFencedWithPublicationAndBypassesStaleRuntimeSnapshots(t
 	defer peer.Close()
 	// Keep a stale snapshot on this replica while the peer commits a new policy.
 	db.Runtime = settings.NewRuntime(db.pool, time.Hour)
-	if _, err := db.RuntimeValues(ctx, "matching"); err != nil {
+	if _, err := db.Runtime.RuntimeValues(ctx, "matching"); err != nil {
 		t.Fatal(err)
 	}
 	rows, _ := db.AIOMatchBatch(ctx, 10)
@@ -94,10 +94,10 @@ func TestMatchingPolicyIsFencedWithPublicationAndBypassesStaleRuntimeSnapshots(t
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	policy, _ := peer.RuntimeSection(ctx, "matching")
+	policy, _ := peer.Runtime.RuntimeSection(ctx, "matching")
 	policy.Values["minimum_similarity"] = 100
 	saved := make(chan error, 1)
-	go func() { saved <- peer.UpdateRuntimeSection(ctx, "matching", policy) }()
+	go func() { saved <- peer.Runtime.UpdateRuntimeSection(ctx, "matching", policy) }()
 	select {
 	case err := <-saved:
 		t.Fatal("policy bypassed publication fence", err)
@@ -124,24 +124,24 @@ func TestMatchingPolicyIsFencedWithPublicationAndBypassesStaleRuntimeSnapshots(t
 
 func TestMetadataQueueAndDeferredRetryUseSavedBounds(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	policy, _ := db.RuntimeSection(ctx, "metadata")
+	policy, _ := db.Runtime.RuntimeSection(ctx, "metadata")
 	policy.Values["queue_batch"], policy.Values["publication_batch"] = 2, 1
-	if err := db.UpdateRuntimeSection(ctx, "metadata", policy); err != nil {
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "metadata", policy); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueueAIOMetadata(ctx, "movie", []string{"101", "102", "103"}, true); err != nil {
+	if err := db.Metadata.Videos.QueueAIOMetadata(ctx, "movie", []string{"101", "102", "103"}, true); err != nil {
 		t.Fatal(err)
 	}
-	jobs, err := db.AIOMetadataJobs(ctx)
+	jobs, err := db.Metadata.Videos.AIOMetadataJobs(ctx)
 	if err != nil || len(jobs) != 2 {
 		t.Fatal("queue batch limit ignored", err)
 	}
-	retries, _ := db.RuntimeSection(ctx, "metadata_retries")
+	retries, _ := db.Runtime.RuntimeSection(ctx, "metadata_retries")
 	retries.Values["detail_retry_seconds"], retries.Values["detail_retry_max_seconds"] = 120, 300
-	if err := db.UpdateRuntimeSection(ctx, "metadata_retries", retries); err != nil {
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "metadata_retries", retries); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.FinishAIOMetadata(ctx, jobs[0], false); err != nil {
+	if err := db.Metadata.Videos.FinishAIOMetadata(ctx, jobs[0], false); err != nil {
 		t.Fatal(err)
 	}
 	var due time.Time
@@ -152,9 +152,9 @@ func TestMetadataQueueAndDeferredRetryUseSavedBounds(t *testing.T) {
 
 func TestSourceRetrySettingsAreCapturedAndRemainStableAfterResume(t *testing.T) {
 	ctx, _, db := activityDatabase(t)
-	settings, _ := db.RuntimeSection(ctx, "source_retries")
+	settings, _ := db.Runtime.RuntimeSection(ctx, "source_retries")
 	settings.Values["retries"], settings.Values["initial_seconds"], settings.Values["maximum_seconds"] = 1, 3, 5
-	if err := db.UpdateRuntimeSection(ctx, "source_retries", settings); err != nil {
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "source_retries", settings); err != nil {
 		t.Fatal(err)
 	}
 	run := mirrorClaim(t, ctx, db, model.Provider{ID: "retry-snapshot", Adapter: "json"}, model.ModeFull)
@@ -168,16 +168,16 @@ func TestSourceRetrySettingsAreCapturedAndRemainStableAfterResume(t *testing.T) 
 	if _, err := db.FinishRun(ctx, run.ID, model.StatusPaused, "", model.PauseManual); err != nil {
 		t.Fatal(err)
 	}
-	settings, _ = db.RuntimeSection(ctx, "source_retries")
+	settings, _ = db.Runtime.RuntimeSection(ctx, "source_retries")
 	settings.Values["retries"] = 0
-	if err := db.UpdateRuntimeSection(ctx, "source_retries", settings); err != nil {
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "source_retries", settings); err != nil {
 		t.Fatal(err)
 	}
-	resumed, err := db.ResumeRun(ctx, run.ID)
+	resumed, err := db.Runs.ResumeRun(ctx, run.ID)
 	if err != nil || resumed.EffectivePolicy() != run.EffectivePolicy() || string(resumed.Cursor) != string(run.Cursor) {
 		t.Fatal("resume changed saved retries or checkpoint", err)
 	}
-	created, err := db.CreateRun(ctx, model.Run{ProviderID: "new-retry-policy", Config: model.Provider{ID: "new-retry-policy", Adapter: "json"}, Mode: model.ModePreview})
+	created, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: "new-retry-policy", Config: model.Provider{ID: "new-retry-policy", Adapter: "json"}, Mode: model.ModePreview})
 	if err != nil || created.EffectivePolicy().SourceRetries.Retries != 0 {
 		t.Fatal("new imports did not receive the changed policy", err)
 	}
@@ -185,19 +185,19 @@ func TestSourceRetrySettingsAreCapturedAndRemainStableAfterResume(t *testing.T) 
 
 func TestHistoryCleanupUsesConfiguredTableBatch(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	policy, err := db.RuntimeSection(ctx, "history")
+	policy, err := db.Runtime.RuntimeSection(ctx, "history")
 	if err != nil {
 		t.Fatal(err)
 	}
 	policy.Values["batch_size"] = 100
-	if err := db.UpdateRuntimeSection(ctx, "history", policy); err != nil {
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "history", policy); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,created_at)
  SELECT 'test-cleanup-'||n,'info','test.cleanup','Synthetic cleanup record',now()-interval '8 days' FROM generate_series(1,201)n`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.PruneHistory(ctx); err != nil {
+	if _, err := db.Retention.PruneHistory(ctx); err != nil {
 		t.Fatal(err)
 	}
 	var remaining int

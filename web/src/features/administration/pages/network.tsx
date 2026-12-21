@@ -5,10 +5,11 @@ import { RuntimeSettingsPanel } from '@/features/settings/components/runtime-set
 import { SettingsSections } from '@/features/settings/components/settings-sections'
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { api, ConnectionError } from '@/lib/api'
+import { api, commitRevisionQueryData, ConnectionError, queryClient, refreshData } from '@/lib/api'
 import { useNotification } from '@/lib/notifications'
 import { Link } from 'react-router-dom'
 import { routes } from '@/app/navigation/routes'
+import { QUERY_KEYS } from '@/lib/query-keys'
 import { ListFilters, useListFilters } from '@/components/list-filters'
 import { compareListNames } from '@/lib/list-view'
 import type { NetworkProxy, NetworkSettings } from '@/features/administration/lib/network-types'
@@ -188,10 +189,19 @@ export function NetworkPage() {
                         </Button>
                       }
                       action={async () => {
-                        await save.mutateAsync({
-                          ...settings,
-                          proxies: settings.proxies.filter((item) => item.id !== proxy.id),
+                        const result = await api<NetworkSettings>('/settings/network', {
+                          method: 'PUT',
+                          body: JSON.stringify({
+                            ...settings,
+                            proxies: settings.proxies.filter((item) => item.id !== proxy.id),
+                          }),
                         })
+                        await commitRevisionQueryData(QUERY_KEYS.networkSettings, result)
+                        void queryClient.invalidateQueries({
+                          queryKey: QUERY_KEYS.networkIncomingStatus,
+                        })
+                        void refreshData()
+                        notify(`Proxy “${proxy.name}” removed.`)
                       }}
                     />
                   </div>

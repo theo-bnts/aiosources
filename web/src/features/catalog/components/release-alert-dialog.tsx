@@ -398,6 +398,12 @@ function ReleaseAlertForm({
 
         {channelsQuery.isPending ? (
           <Loading label="Loading notification channels" />
+        ) : channelsQuery.error && !channelsQuery.data ? (
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Close
+            </Button>
+          </DialogFooter>
         ) : noChannels ? (
           <div className="space-y-4">
             <div className="notice notice-warning space-y-2" role="status">
@@ -618,7 +624,6 @@ function ReleaseAlertForm({
 
             {validationError && <ErrorNotice error={new Error(validationError)} />}
             <ErrorNotice error={saveMutation.error} />
-            <ErrorNotice error={deleteMutation.error} />
 
             <DialogFooter>
               {editingAlert && (

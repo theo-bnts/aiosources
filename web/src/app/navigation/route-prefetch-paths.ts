@@ -19,7 +19,7 @@ export type RouteChunkKey =
   | 'torznab'
   | 'health'
   | 'security'
-  | 'aiosource'
+  | 'aiosources'
   | 'catalog-search'
   | 'catalog-trending'
   | 'catalog-torrents'
@@ -38,7 +38,7 @@ export const PRIMARY_ADMIN_ROUTE_CHUNKS: readonly RouteChunkKey[] = [
   'health',
   'logs',
   'operation-history',
-  'aiosource',
+  'aiosources',
 ]
 
 function normalizePathname(rawPath: string): string {
@@ -148,7 +148,7 @@ export function resolveRouteChunkKey(rawPath: string): RouteChunkKey | null {
   ) {
     return 'catalog-torrents'
   }
-  if (path === routes.browse.searchSettings) return 'aiosource'
+  if (path === routes.browse.searchSettings) return 'aiosources'
   if (
     path === routes.browse.search ||
     path.startsWith(`${routes.browse.search}/`) ||
@@ -189,7 +189,7 @@ export function resolveRouteChunkKey(rawPath: string): RouteChunkKey | null {
     /^\/metadata\/(?:catalogs\/)?(videos|games|software|music|books)\/settings$/.test(path) ||
     path === '/metadata/settings'
   ) {
-    return 'aiosource'
+    return 'aiosources'
   }
 
   // Metadata / Debrid history

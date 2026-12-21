@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/release"
 )
@@ -47,7 +47,7 @@ func (s *server) catalogTorrents(w http.ResponseWriter, r *http.Request) {
 		respondError(w, model.ErrInvalid)
 		return
 	}
-	result, err := s.options.AIOSource.CatalogTorrents(r.Context(), opts, filters, nil)
+	result, err := s.options.AIOSources.Catalog.CatalogTorrents(r.Context(), opts, filters, nil)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -89,7 +89,7 @@ func (s *server) catalogSearch(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	items, err := s.options.AIOSource.CatalogSearch(r.Context(), opts, filters)
+	items, err := s.options.AIOSources.Catalog.CatalogSearch(r.Context(), opts, filters)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -137,7 +137,7 @@ func (s *server) catalogTrending(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	result, err := s.options.AIOSource.CatalogTrending(r.Context(), opts)
+	result, err := s.options.AIOSources.Catalog.CatalogTrending(r.Context(), opts)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -153,7 +153,7 @@ func (s *server) catalogTitle(w http.ResponseWriter, r *http.Request) {
 		respondError(w, model.ErrInvalid)
 		return
 	}
-	item, err := s.options.AIOSource.CatalogTitle(r.Context(), id, catalogLanguage(r), release.Normalize(r.URL.Query().Get("q")))
+	item, err := s.options.AIOSources.Catalog.CatalogTitle(r.Context(), id, catalogLanguage(r), release.Normalize(r.URL.Query().Get("q")))
 	if err != nil {
 		respondError(w, err)
 		return
@@ -199,7 +199,7 @@ func catalogReleaseInput(w http.ResponseWriter, r *http.Request) (model.ListOpti
 		}
 		preferences.ResponseSeconds = n
 	}
-	if !aiosource.ValidCatalogPreferences(preferences) {
+	if !aiosources.ValidCatalogPreferences(preferences) {
 		respondError(w, model.ErrInvalid)
 		return opts, selection, filters, false
 	}
@@ -231,7 +231,7 @@ func (s *server) catalogReleases(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	items, err := s.options.AIOSource.CatalogReleases(r.Context(), id, selection, opts, filters)
+	items, err := s.options.AIOSources.Catalog.CatalogReleases(r.Context(), id, selection, opts, filters)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -250,12 +250,12 @@ func (s *server) catalogAvailability(w http.ResponseWriter, r *http.Request) {
 	s.streamCatalogAvailability(w, r.WithContext(ctx), id, nil)
 }
 
-func (s *server) streamCatalogAvailability(w http.ResponseWriter, r *http.Request, id int64, visitor *aiosource.PublicInstallation) {
+func (s *server) streamCatalogAvailability(w http.ResponseWriter, r *http.Request, id int64, visitor *aiosources.PublicInstallation) {
 	var input model.CatalogAvailabilityInput
 	if !decodeJSONWithLimit(w, r, &input, 256*1024) {
 		return
 	}
-	stream, err := s.options.AIOSource.PrepareCatalogAvailability(r.Context(), id, input, visitor)
+	stream, err := s.options.AIOSources.Catalog.PrepareCatalogAvailability(r.Context(), id, input, visitor)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -298,7 +298,7 @@ func (s *server) catalogDownload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	item, err := s.options.AIOSource.CatalogDownload(r.Context(), id, input)
+	item, err := s.options.AIOSources.Catalog.CatalogDownload(r.Context(), id, input)
 	s.writeCatalogDownload(w, r, item, err)
 }
 
@@ -307,7 +307,7 @@ func catalogLanguage(r *http.Request) string {
 	if value == "" {
 		value = strings.Split(strings.Split(r.Header.Get("Accept-Language"), ",")[0], ";")[0]
 	}
-	if lang := aiosource.NormalizeLanguage(value); lang != "" {
+	if lang := aiosources.NormalizeLanguage(value); lang != "" {
 		return lang
 	}
 	return "en"

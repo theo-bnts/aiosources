@@ -34,10 +34,10 @@ func TestBooksTorznabUsesStandardSearchAndNeverLeaksAdministratorCredentials(t *
  INSERT INTO aiosources.aio_shared_availability(service,hash,cached,checked_at,files) VALUES('torbox','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',true,now(),'[{"path":"The Amber Orchard.epub","size":1024}]');`); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.FinishOpenLibrary(f.ctx); err != nil {
+	if err := f.db.Metadata.Books.FinishOpenLibrary(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := addon.Match(f.ctx); err != nil {
+	if err := addon.Identification.Match(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	var credential model.ShareCredential
@@ -72,7 +72,7 @@ func TestBooksTorznabUsesStandardSearchAndNeverLeaksAdministratorCredentials(t *
 	if err = f.db.SetPublicAccess(f.ctx, access); err != nil {
 		t.Fatal(err)
 	}
-	key, err := addon.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{MediaTypes: []string{"book", "ebook", "audiobook"}}, nil)
+	key, err := addon.Access.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{MediaTypes: []string{"book", "ebook", "audiobook"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

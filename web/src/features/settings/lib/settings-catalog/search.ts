@@ -60,7 +60,13 @@ export function visibleSettings(visibility: SettingsVisibility) {
     if (visibility.admin) return !setting.public
     if (!setting.public) return false
     if (setting.public === 'debrid' ? !hasDebrid : !visibility[setting.public]) return false
-    if (setting.catalogEntity && !visibility.catalogEntities?.[setting.catalogEntity]) return false
+    if (setting.catalogEntity) {
+      const enabled =
+        setting.catalogEntity === 'torrents'
+          ? visibility.catalogEntities?.torrents !== false
+          : Boolean(visibility.catalogEntities?.[setting.catalogEntity])
+      if (!enabled) return false
+    }
     if (setting.requiresSources && !visibility.sources) return false
     if (setting.requiresAnnounces && !visibility.announces) return false
     if (setting.debridService && !visibility.services?.includes(setting.debridService)) return false

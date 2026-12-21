@@ -170,7 +170,7 @@ func TestRateLimitPausePreservesCooldownAcrossResume(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("Pause remained blocked behind quota cooldown")
 	}
-	held, err := db.GetRun(ctx, run.ID)
+	held, err := db.Runs.GetRun(ctx, run.ID)
 	if err != nil || held.PauseReason != model.PauseManual || held.Pages != 0 || !bytes.Equal(held.Cursor, claimed.Cursor) || requests.Load() != 1 {
 		t.Fatalf("quota pause advanced the checkpoint: %+v requests=%d error=%v", held, requests.Load(), err)
 	}
@@ -218,7 +218,7 @@ func TestTransientFailurePreservesCommittedCheckpoint(t *testing.T) {
 				attempt := attempts.Add(1)
 				saved := checkpoint.Load()
 				if attempt > 1 && saved != nil {
-					held, readErr := db.GetRun(ctx, saved.ID)
+					held, readErr := db.Runs.GetRun(ctx, saved.ID)
 					var archived, staged int
 					archiveErr := control.QueryRow(ctx, `SELECT
 						(SELECT count(*) FROM aiosources.pages WHERE run_id=$1 AND error<>'' AND metadata->>'http_status'='504'),
@@ -362,7 +362,7 @@ waitForArchive:
 	for {
 		select {
 		case <-notices:
-			held, err := db.GetRun(ctx, run.ID)
+			held, err := db.Runs.GetRun(ctx, run.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -386,12 +386,12 @@ waitForArchive:
 	case <-time.After(time.Second):
 		t.Fatal("Pause remained blocked behind transient cooldown")
 	}
-	held, err := db.GetRun(ctx, run.ID)
+	held, err := db.Runs.GetRun(ctx, run.ID)
 	if err != nil || held.PauseReason != model.PauseManual || held.Pages != 0 || held.Errors != 1 ||
 		!bytes.Equal(held.Cursor, claimed.Cursor) || requests.Load() != 1 {
 		t.Fatalf("transient pause changed its checkpoint: %+v requests=%d error=%v", held, requests.Load(), err)
 	}
-	retryAt, err := db.RunRetryAt(ctx, run.ID)
+	retryAt, err := db.Runs.RunRetryAt(ctx, run.ID)
 	if err != nil || retryAt.UnixNano() < deadline.Load() {
 		t.Fatalf("transient cooldown was not durable: retry_at=%v error=%v", retryAt, err)
 	}
@@ -405,7 +405,7 @@ waitForArchive:
 		t.Fatalf("Resume lost or duplicated the transient boundary: early=%t requests=%d run=%+v", early.Load(), requests.Load(), completed)
 	}
 	assertTransientObservations(t, ctx, control, run.ID, http.StatusServiceUnavailable, 1, true)
-	if retryAt, err := db.RunRetryAt(ctx, run.ID); err != nil || !retryAt.IsZero() {
+	if retryAt, err := db.Runs.RunRetryAt(ctx, run.ID); err != nil || !retryAt.IsZero() {
 		t.Fatalf("successful response retained a stale cooldown: retry_at=%v error=%v", retryAt, err)
 	}
 }

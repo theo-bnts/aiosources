@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -478,3 +479,63 @@ func TestEvaluateScopesAdminGuidanceFromNonAdmin(t *testing.T) {
 		}
 	}
 }
+
+func TestErrorClassificationAndCancellation(t *testing.T) {
+	t.Run("empty_secret_returns_validation_error", func(t *testing.T) {
+		m := newTestManager(newFakeStore(), "http://unused.invalid")
+		defer func() { _ = m.Shutdown(context.Background()) }()
+		_, err := m.TestAPIKey(context.Background(), "  ")
+		var validationErr *model.ValidationError
+		if !errors.As(err, &validationErr) {
+			t.Fatalf("expected *model.ValidationError, got %T (%v)", err, err)
+		}
+	})
+
+	t.Run("http_200_read_error_not_reported_as_http_200", func(t *testing.T) {
+		m := NewManager(newFakeStore(),
+			func(context.Context, string) (string, error) { return "synthetic-token", nil },
+			roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(errReader{err: io.ErrUnexpectedEOF}),
+				}, nil
+			}),
+		)
+		defer func() { _ = m.Shutdown(context.Background()) }()
+		_, code, msg := m.fetchUploadURL(context.Background(), "synthetic-token")
+		if code != "invalid_response" || strings.Contains(msg, "HTTP 200") {
+			t.Fatalf("unexpected fetchUploadURL read error: code=%q msg=%q", code, msg)
+		}
+	})
+
+	t.Run("wait_minute_slot_cancel_marks_scan_canceled", func(t *testing.T) {
+		st := newFakeStore()
+		st.settings.RequestsPerMinute = 1
+		m := newTestManager(st, "http://unused.invalid")
+		defer func() { _ = m.Shutdown(context.Background()) }()
+		m.InitialPollDelay = time.Millisecond
+		m.minuteStamps = []time.Time{m.now()}
+		scan, err := m.CreatePending("owner", "archive.zip", "", 4, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			m.pollAnalysis(ctx, scan.ID, "synthetic-token", "analysis-1", "archive.zip", 4, "", "", st.settings)
+		}()
+		time.Sleep(15 * time.Millisecond)
+		cancel()
+		<-done
+		got, ok := m.Get(scan.ID, "owner")
+		if !ok || got.Status != "canceled" || got.Code != "canceled" {
+			t.Fatalf("expected canceled scan on shutdown cancel, got ok=%v scan=%+v", ok, got)
+		}
+	})
+}
+
+type errReader struct{ err error }
+
+func (r errReader) Read([]byte) (int, error) { return 0, r.err }

@@ -10,7 +10,7 @@ import (
 
 func TestFilteredBookReconciliationKeepsEditionEvidenceAliasesAndItsResumeBoundary(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	if err := db.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "101", Titles: []string{"Example film"}}, []string{"example film"}); err != nil {
+	if err := db.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "101", Titles: []string{"Example film"}}, []string{"example film"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_works(media_type,openlibrary_id,display_title,years,ol_seen,ol_revision,ol_modified_at)
@@ -48,7 +48,7 @@ func TestFilteredBookReconciliationKeepsEditionEvidenceAliasesAndItsResumeBounda
 	if err != nil || count != 1000 {
 		t.Fatal("candidate batch was not bounded", count, err)
 	}
-	done, inspected, err := db.PruneBookSnapshot(ctx)
+	done, inspected, err := db.Metadata.Books.PruneBookSnapshot(ctx)
 	if err != nil || done || inspected != 1000 {
 		t.Fatal("first cleanup batch", done, inspected, err)
 	}
@@ -58,7 +58,7 @@ func TestFilteredBookReconciliationKeepsEditionEvidenceAliasesAndItsResumeBounda
 	}
 	total := inspected
 	for range 5 {
-		done, inspected, err = db.PruneBookSnapshot(ctx)
+		done, inspected, err = db.Metadata.Books.PruneBookSnapshot(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}

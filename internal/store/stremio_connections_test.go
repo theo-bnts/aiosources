@@ -12,7 +12,7 @@ func TestStremioAccessAdmissionRevocationAndCredentialStorage(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	concurrent := 1
 	input := model.ShareInput{Format: "stremio", Name: "Example player", Enabled: true, Scope: "all", Fields: CatalogFields(), MaxConcurrentDownloads: &concurrent, StreamPreferences: &model.StreamPreferences{Language: "fr", Mode: "unknown"}}
-	grant, err := db.CreateShare(ctx, input)
+	grant, err := db.Sharing.CreateShare(ctx, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestStremioAccessAdmissionRevocationAndCredentialStorage(t *testing.T) {
 	input.Revision = grant.Share.Revision
 	input.RequestsPerMinute = &grant.Share.RequestsPerMinute
 	input.StreamPreferences.CachedOnly = true
-	updated, err := db.UpdateShare(ctx, grant.Share.ID, input)
+	updated, err := db.Sharing.UpdateShare(ctx, grant.Share.ID, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestStremioAccessAdmissionRevocationAndCredentialStorage(t *testing.T) {
 	if err != nil || !read.StreamPreferences.CachedOnly {
 		t.Fatal("saved policy not applied to the same key", err)
 	}
-	rotated, err := db.RotateShare(ctx, grant.Share.ID, updated.Revision)
+	rotated, err := db.Sharing.RotateShare(ctx, grant.Share.ID, updated.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestStremioAccessAdmissionRevocationAndCredentialStorage(t *testing.T) {
 			t.Fatal("raw installation key persisted", table, err)
 		}
 	}
-	if err = db.DeleteShare(ctx, grant.Share.ID, rotated.Share.Revision); err != nil {
+	if err = db.Sharing.DeleteShare(ctx, grant.Share.ID, rotated.Share.Revision); err != nil {
 		t.Fatal(err)
 	}
 	if err = active.Validate(ctx); !errors.Is(err, ErrCatalogAuthentication) {

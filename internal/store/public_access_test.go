@@ -12,26 +12,26 @@ import (
 
 func TestSharedAvailabilityRetainsOnlyAccountIndependentDataAndFreshEvidence(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	generation, _ := db.AIOCacheGeneration(ctx)
+	generation, _ := db.Availability.AIOCacheGeneration(ctx)
 	hash := strings.Repeat("a", 40)
 	positive := model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: time.Now(), Generation: generation,
 		Files: []model.AIOFile{{ID: 42, Path: "Example.mp4", Size: 100, Link: "https://private.example/account-link"}}}
-	if err := db.SaveSharedAvailability(ctx, "torbox", positive); err != nil {
+	if err := db.Availability.SaveSharedAvailability(ctx, "torbox", positive); err != nil {
 		t.Fatal(err)
 	}
 	older := positive
 	older.Cached, older.CheckedAt = false, positive.CheckedAt.Add(-time.Minute)
-	if err := db.SaveSharedAvailability(ctx, "torbox", older); err != nil {
+	if err := db.Availability.SaveSharedAvailability(ctx, "torbox", older); err != nil {
 		t.Fatal(err)
 	}
 	other := older
 	other.CheckedAt = time.Now().Add(-20 * time.Minute)
-	if err := db.SaveSharedAvailability(ctx, "alldebrid", other); err != nil {
+	if err := db.Availability.SaveSharedAvailability(ctx, "alldebrid", other); err != nil {
 		t.Fatal(err)
 	}
 	read := func(service string) []model.AIOAvailability {
 		t.Helper()
-		items, err := db.SharedAvailability(ctx, service, []string{hash}, time.Now().Add(-time.Hour))
+		items, err := db.Availability.SharedAvailability(ctx, service, []string{hash}, time.Now().Add(-time.Hour))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -44,24 +44,24 @@ func TestSharedAvailabilityRetainsOnlyAccountIndependentDataAndFreshEvidence(t *
 	if len(read("alldebrid")) != 0 {
 		t.Fatal("old negative suppressed a later cache check")
 	}
-	if err := db.ForgetSharedAvailability(ctx, "torbox", hash, older.CheckedAt); err != nil {
+	if err := db.Availability.ForgetSharedAvailability(ctx, "torbox", hash, older.CheckedAt); err != nil {
 		t.Fatal(err)
 	}
 	if len(read("torbox")) != 1 {
 		t.Fatal("old invalidation removed a newer result")
 	}
 	positive.CheckedAt = time.Now().Add(time.Hour)
-	if err := db.SaveSharedAvailability(ctx, "torbox", positive); err != nil {
+	if err := db.Availability.SaveSharedAvailability(ctx, "torbox", positive); err != nil {
 		t.Fatal(err)
 	}
 	if len(read("torbox")) != 0 {
 		t.Fatal("future evidence was served")
 	}
-	if err := db.ResetAIOCache(ctx); err != nil {
+	if err := db.Availability.ResetAIOCache(ctx); err != nil {
 		t.Fatal(err)
 	}
 	positive.CheckedAt = time.Now()
-	if err := db.SaveSharedAvailability(ctx, "torbox", positive); err != nil {
+	if err := db.Availability.SaveSharedAvailability(ctx, "torbox", positive); err != nil {
 		t.Fatal(err)
 	}
 	if len(read("torbox")) != 0 {
@@ -82,7 +82,7 @@ func TestSharedAvailabilityRetainsOnlyAccountIndependentDataAndFreshEvidence(t *
 
 func TestProviderDiagnosticsUseAllowlistedValuesAndConcurrentFixedCaps(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	run, err := db.BeginOperation(ctx, model.OperationRun{Kind: "cache", Service: "torbox", Trigger: "playback"}, "synthetic-cache-operation")
+	run, err := db.Operations.BeginOperation(ctx, model.OperationRun{Kind: "cache", Service: "torbox", Trigger: "playback"}, "synthetic-cache-operation")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,17 +94,17 @@ func TestProviderDiagnosticsUseAllowlistedValuesAndConcurrentFixedCaps(t *testin
 		checks.Add(1)
 		go func() {
 			defer checks.Done()
-			if e := db.RecordProviderCall(ctx, run.ID, "provider_availability", 200, 5, ""); e != nil {
+			if e := db.Operations.RecordProviderCall(ctx, run.ID, "provider_availability", 200, 5, ""); e != nil {
 				t.Error(e)
 			}
 		}()
 	}
 	checks.Wait()
-	events, err := db.OperationEvents(ctx, run.ID, model.ListOptions{})
+	events, err := db.Operations.OperationEvents(ctx, run.ID, model.ListOptions{})
 	if err != nil || events.Total != 1000 {
 		t.Fatal("concurrent diagnostics bypassed fixed cap", events.Total, err)
 	}
-	if err = db.RecordProviderCall(ctx, run.ID, "https://private.example/key", 200, 5, ""); !errors.Is(err, model.ErrInvalid) {
+	if err = db.Operations.RecordProviderCall(ctx, run.ID, "https://private.example/key", 200, 5, ""); !errors.Is(err, model.ErrInvalid) {
 		t.Fatal("arbitrary phase persisted")
 	}
 	request := model.StremioRequest{Origin: "public", Kind: "playback", Service: "torbox", MediaType: "movie", Resource: "imdb:tt1234567", Outcome: "results"}
@@ -114,11 +114,11 @@ func TestProviderDiagnosticsUseAllowlistedValuesAndConcurrentFixedCaps(t *testin
 	if err = db.RecordStremioRequest(ctx, request); err != nil {
 		t.Fatal(err)
 	}
-	list, _ := db.ListStremioRequests(ctx, model.ListOptions{})
+	list, _ := db.Statistics.ListStremioRequests(ctx, model.ListOptions{})
 	if len(list.Items) != 1 || list.Items[0].Calls != nil {
 		t.Fatal("summary loads detailed diagnostics")
 	}
-	detail, err := db.StremioRequest(ctx, list.Items[0].ID)
+	detail, err := db.Statistics.StremioRequest(ctx, list.Items[0].ID)
 	if err != nil || len(detail.Calls) != 32 {
 		t.Fatal("playback diagnostics not bounded", err)
 	}
@@ -183,7 +183,7 @@ CREATE TRIGGER reject_public_access_log BEFORE INSERT ON aiosources.activity_log
 	if err = db.SetPublicAccess(ctx, disable); err != nil || logCount() != 2 {
 		t.Fatal("disabling public access did not record its security change", err)
 	}
-	logs, err := db.Logs(ctx, model.LogOptions{ListOptions: model.ListOptions{Limit: 50}})
+	logs, err := db.Activity.Logs(ctx, model.LogOptions{ListOptions: model.ListOptions{Limit: 50}})
 	if err != nil || len(logs.Items) != 2 || logs.Items[0].Message != "Public access disabled" || logs.Items[1].Message != "Public access enabled" {
 		t.Fatal("security changes do not use the standard Logs presentation", err)
 	}

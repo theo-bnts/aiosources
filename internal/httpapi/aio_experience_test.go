@@ -12,7 +12,7 @@ import (
 
 func TestIdentificationReviewAndStremioHistoryRequireAdministratorAndCSRF(t *testing.T) {
 	f, addon, conn := addonAPI(t)
-	for _, path := range []string{"/api/aiosource/matches/invalid", "/api/aiosource/candidates?q=example", "/api/stremio/statistics", "/api/stremio/requests", "/api/stremio/requests/1", "/api/torrents/" + strings.Repeat("a", 64) + "/history"} {
+	for _, path := range []string{"/api/aiosources/matches/invalid", "/api/aiosources/candidates?q=example", "/api/stremio/statistics", "/api/stremio/requests", "/api/stremio/requests/1", "/api/torrents/" + strings.Repeat("a", 64) + "/history"} {
 		if response := f.request("GET", path, "", false, ""); response.Code != http.StatusUnauthorized {
 			t.Fatalf("admin-only history exposed at %s", path)
 		}
@@ -29,7 +29,7 @@ func TestIdentificationReviewAndStremioHistoryRequireAdministratorAndCSRF(t *tes
 	if window.Code != 200 || json.Unmarshal(window.Body.Bytes(), &occurrence) != nil || occurrence.Current == nil || occurrence.Current.Fields["title"] != "Example Film" {
 		t.Fatal("occurrence window omitted current published fields", window.Code)
 	}
-	detailResponse := f.request("GET", "/api/aiosource/matches/"+id, "", true, "")
+	detailResponse := f.request("GET", "/api/aiosources/matches/"+id, "", true, "")
 	if detailResponse.Code != 200 || strings.Contains(detailResponse.Body.String(), "private-value") {
 		t.Fatal("review exposes private fields")
 	}
@@ -38,12 +38,12 @@ func TestIdentificationReviewAndStremioHistoryRequireAdministratorAndCSRF(t *tes
 		t.Fatal(err)
 	}
 	var works struct{ Items []model.AIOWork }
-	response := f.request("GET", "/api/aiosource/candidates?q=Example&type=movie", "", true, "")
+	response := f.request("GET", "/api/aiosources/candidates?q=Example&type=movie", "", true, "")
 	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &works) != nil || len(works.Items) != 1 {
 		t.Fatal("partial review search failed")
 	}
 	input, _ := json.Marshal(model.AIOReviewInput{Fingerprint: detail.Record.Fingerprint, WorkID: works.Items[0].ID, WorkRevision: works.Items[0].Revision})
-	noCSRF := httptest.NewRequest("PUT", "/api/aiosource/matches/"+id, strings.NewReader(string(input))).WithContext(f.ctx)
+	noCSRF := httptest.NewRequest("PUT", "/api/aiosources/matches/"+id, strings.NewReader(string(input))).WithContext(f.ctx)
 	noCSRF.AddCookie(f.cookie)
 	noCSRF.Header.Set("Content-Type", "application/json")
 	denied := httptest.NewRecorder()
@@ -51,7 +51,7 @@ func TestIdentificationReviewAndStremioHistoryRequireAdministratorAndCSRF(t *tes
 	if denied.Code != 403 {
 		t.Fatal("review bypassed CSRF")
 	}
-	if response = f.request("PUT", "/api/aiosource/matches/"+id, string(input), true, ""); response.Code != 204 {
+	if response = f.request("PUT", "/api/aiosources/matches/"+id, string(input), true, ""); response.Code != 204 {
 		t.Fatalf("review rejected: %d %s", response.Code, response.Body.String())
 	}
 	token, _ := testPrivateInstallation(t, f.ctx, addon)

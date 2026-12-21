@@ -75,7 +75,7 @@ func New(db *store.Store, registry *providers.Registry, resolver model.SecretRes
 	}
 	var network *outbound.Router
 	if db != nil {
-		network = &outbound.Router{Settings: db.NetworkSettingsCached, Secrets: resolver}
+		network = &outbound.Router{Settings: db.Connections.NetworkSettingsCached, Secrets: resolver}
 	}
 	return &Manager{
 		network: network,
@@ -112,7 +112,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		stopSubscription(changes, unsubscribe)
 		return errPersistence
 	}
-	if err := m.db.InitializeCollectionSettings(root, m.initialWorkers); err != nil {
+	if err := m.db.Runs.InitializeCollectionSettings(root, m.initialWorkers); err != nil {
 		cancel(errPersistence)
 		stopSubscription(changes, unsubscribe)
 		return errPersistence
@@ -130,10 +130,21 @@ func (m *Manager) Start(ctx context.Context) error {
 	// One dispatcher starts only durably admitted attempts. Its wait-group
 	// entry keeps the counter nonzero while it adds attempt goroutines.
 	m.workers.Add(4)
-	go m.worker()
-	go m.observeChanges(changes, unsubscribe)
-	go m.observeDefinitions(definitions, stopDefinitions)
-	go m.scheduler()
+	start := func(name string, fn func()) {
+		go func() {
+			defer func() {
+				if value := recover(); value != nil {
+					slog.Error("Collection manager panic", "worker", name, "panic_type", fmt.Sprintf("%T", value))
+					m.fail(errPersistence)
+				}
+			}()
+			fn()
+		}()
+	}
+	start("worker", m.worker)
+	start("observe_changes", func() { m.observeChanges(changes, unsubscribe) })
+	start("observe_definitions", func() { m.observeDefinitions(definitions, stopDefinitions) })
+	start("scheduler", m.scheduler)
 	go func() {
 		m.workers.Wait()
 		m.mu.Lock()
@@ -208,7 +219,7 @@ func (m *Manager) Enqueue(ctx context.Context, req model.StartRun) (model.Run, e
 	if err != nil {
 		return model.Run{}, fmt.Errorf("%w: metadata_filters contains invalid categories or identification statuses", model.ErrInvalid)
 	}
-	settings, err := m.db.CollectionSettings(ctx)
+	settings, err := m.db.Runs.CollectionSettings(ctx)
 	if err != nil {
 		return model.Run{}, publicStoreError(err)
 	}
@@ -259,7 +270,7 @@ func (m *Manager) Enqueue(ctx context.Context, req model.StartRun) (model.Run, e
 		if err := connectors.Validate(input.Config); err != nil {
 			return fmt.Errorf("%w: requested collection settings are not compatible with the provider", model.ErrInvalid)
 		}
-		run, err = m.db.EnqueueRun(ctx, input)
+		run, err = m.db.Runs.EnqueueRun(ctx, input)
 		if err != nil {
 			return publicStoreError(err)
 		}
@@ -276,7 +287,7 @@ func (m *Manager) Pause(ctx context.Context, id string) (model.Run, error) {
 	if err := m.accepting(); err != nil {
 		return model.Run{}, err
 	}
-	run, err := m.db.RequestPause(ctx, id)
+	run, err := m.db.Runs.RequestPause(ctx, id)
 	if err != nil {
 		return model.Run{}, publicStoreError(err)
 	}
@@ -294,7 +305,7 @@ func (m *Manager) Cancel(ctx context.Context, id string) (model.Run, error) {
 	m.mu.Lock()
 	attempt := m.active[id]
 	m.mu.Unlock()
-	run, err := m.db.RequestCancel(ctx, id)
+	run, err := m.db.Runs.RequestCancel(ctx, id)
 	if err != nil {
 		return model.Run{}, publicStoreError(err)
 	}
@@ -317,7 +328,7 @@ func (m *Manager) Resume(ctx context.Context, id string) (model.Run, error) {
 	if err := m.accepting(); err != nil {
 		return model.Run{}, err
 	}
-	run, err := m.db.GetRun(ctx, id)
+	run, err := m.db.Runs.GetRun(ctx, id)
 	if err != nil {
 		return model.Run{}, publicStoreError(err)
 	}
@@ -332,7 +343,7 @@ func (m *Manager) Resume(ctx context.Context, id string) (model.Run, error) {
 			return err
 		}
 		var err error
-		run, err = m.db.ResumeRun(ctx, id)
+		run, err = m.db.Runs.ResumeRun(ctx, id)
 		if err != nil {
 			return publicStoreError(err)
 		}
@@ -349,7 +360,7 @@ func (m *Manager) DiscardPreparation(ctx context.Context, id string) (model.Run,
 	if err := m.accepting(); err != nil {
 		return model.Run{}, err
 	}
-	run, err := m.db.DiscardRunPreparation(ctx, id)
+	run, err := m.db.Runs.DiscardRunPreparation(ctx, id)
 	if err != nil {
 		return model.Run{}, publicStoreError(err)
 	}
@@ -441,7 +452,7 @@ func (m *Manager) PauseForDatabaseMaintenance() (func(ctx context.Context, resto
 				if err := m.recoverInterrupted(ctx); err != nil {
 					slog.Warn("Could not recover interrupted runs after database restore")
 				}
-				if err := m.db.InitializeCollectionSettings(ctx, m.initialWorkers); err != nil {
+				if err := m.db.Runs.InitializeCollectionSettings(ctx, m.initialWorkers); err != nil {
 					slog.Warn("Could not initialize collection settings after database restore")
 				}
 			}
@@ -524,7 +535,7 @@ func (m *Manager) recoverInterrupted(ctx context.Context) error {
 				eligible[id] = true
 			}
 		}
-		return m.db.RecoverInterrupted(ctx, eligible)
+		return m.db.Runs.RecoverInterrupted(ctx, eligible)
 	})
 }
 
@@ -724,7 +735,7 @@ func (m *Manager) reconcileCancellations() {
 	}
 	m.mu.Unlock()
 	for id, cancel := range active {
-		run, err := m.db.GetRun(m.ctx, id)
+		run, err := m.db.Runs.GetRun(m.ctx, id)
 		if err != nil {
 			cancel(errPersistence)
 		} else if run.CancelRequested || run.Status != model.StatusRunning {

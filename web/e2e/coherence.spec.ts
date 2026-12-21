@@ -7,10 +7,10 @@ import type { TestServer } from './server'
 async function reviewFixture(page: Page, server: TestServer) {
   const session = await (await page.request.get('/api/session')).json()
   const headers = { 'X-CSRF-Token': session.csrf_token, Origin: server.origin }
-  const initial = await (await page.request.get('/api/aiosource')).json()
+  const initial = await (await page.request.get('/api/aiosources')).json()
   expect(
     (
-      await page.request.put('/api/aiosource/config', {
+      await page.request.put('/api/aiosources/config', {
         headers,
         data: { ...initial.config, auto_match: false },
       })
@@ -73,7 +73,7 @@ test('reviewing changed metadata clears the old choice and refreshes candidate r
   }
   const rejection = page.waitForResponse(
     (response) =>
-      response.url().includes('/api/aiosource/matches/') && response.request().method() === 'PUT',
+      response.url().includes('/api/aiosources/matches/') && response.request().method() === 'PUT',
   )
   await editor.getByRole('button', { name: 'Confirm identification', exact: true }).click()
   expect((await rejection).status()).toBe(409)
@@ -89,7 +89,7 @@ test('reviewing changed metadata clears the old choice and refreshes candidate r
   await candidate.check()
   const saved = page.waitForResponse(
     (response) =>
-      response.url().includes('/api/aiosource/matches/') && response.request().method() === 'PUT',
+      response.url().includes('/api/aiosources/matches/') && response.request().method() === 'PUT',
   )
   await editor.getByRole('button', { name: 'Confirm identification', exact: true }).click()
   expect((await saved).status()).toBe(204)
@@ -122,7 +122,7 @@ test('a failed review reload keeps its confirmation and selection until it can b
     editor.getByRole('button', { name: 'Review latest data', exact: true }),
   ).toBeVisible()
   let fail = true
-  await page.route('**/api/aiosource/matches/*', (route) => {
+  await page.route('**/api/aiosources/matches/*', (route) => {
     if (fail && route.request().method() === 'GET')
       return route.fulfill({
         status: 503,
@@ -198,7 +198,7 @@ test('failed candidate loading does not discard a review when the source record 
     editor.getByRole('button', { name: 'Review latest data', exact: true }),
   ).toBeVisible()
   let fail = true
-  await page.route(/\/api\/aiosource\/candidates\?/, (route) =>
+  await page.route(/\/api\/aiosources\/candidates\?/, (route) =>
     fail
       ? route.fulfill({ status: 503, json: { error: 'Candidates are temporarily unavailable.' } })
       : route.continue(),

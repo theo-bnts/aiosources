@@ -63,7 +63,7 @@ func (s *server) fileStatistics(w http.ResponseWriter, r *http.Request) {
 	var total int64
 	if len(sources) > 0 {
 		var counts map[string]int64
-		counts, total, err = s.options.Store.FileCounts(r.Context())
+		counts, total, err = s.options.Store.Statistics.FileCounts(r.Context())
 		if err != nil {
 			respondError(w, err)
 			return

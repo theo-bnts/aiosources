@@ -87,7 +87,7 @@ func TestRepeatedTrackerFailuresRecoverOnNextScheduledRun(t *testing.T) {
 					if _, err := manager.scheduleDue(ctx, start.Add(time.Duration(attempt+1)*time.Minute)); err != nil {
 						t.Fatal(err)
 					}
-					latest, err := db.LatestRuns(ctx, []string{p.ID})
+					latest, err := db.Runs.LatestRuns(ctx, []string{p.ID})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -114,7 +114,7 @@ func TestRepeatedTrackerFailuresRecoverOnNextScheduledRun(t *testing.T) {
 				if _, err := manager.scheduleDue(ctx, start.Add(4*time.Minute)); err != nil {
 					t.Fatal(err)
 				}
-				latest, err := db.LatestRuns(ctx, []string{p.ID})
+				latest, err := db.Runs.LatestRuns(ctx, []string{p.ID})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -139,7 +139,7 @@ func TestRepeatedTrackerFailuresRecoverOnNextScheduledRun(t *testing.T) {
 
 func assertResilienceIDs(t *testing.T, ctx context.Context, db *store.Store, provider string, want []string) {
 	t.Helper()
-	rows, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: provider, Limit: 100})
+	rows, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider, Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func TestAbruptProcessRestartRecoversCommittedImport(t *testing.T) {
 				}
 			})
 			awaitJobSignal(t, ctx, entered)
-			committed, err := db.GetRun(ctx, run.ID)
+			committed, err := db.Runs.GetRun(ctx, run.ID)
 			if err != nil || committed.Status != model.StatusRunning || committed.Pages != 1 || len(committed.Cursor) == 0 {
 				t.Fatalf("child did not commit its first page: %+v %v", committed, err)
 			}
@@ -285,7 +285,7 @@ func TestAbruptProcessRestartRecoversCommittedImport(t *testing.T) {
 			ticker := time.NewTicker(5 * time.Millisecond)
 			defer ticker.Stop()
 			for {
-				completed, err := db.GetRun(ctx, run.ID)
+				completed, err := db.Runs.GetRun(ctx, run.ID)
 				if err != nil {
 					t.Fatal(err)
 				}

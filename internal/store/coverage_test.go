@@ -22,11 +22,11 @@ func coverageRecord(id string, scopes ...string) model.Record {
 
 func assertCoverage(t *testing.T, ctx context.Context, db *Store, runID string, want map[string]int64, requested []string, wantIDs map[string]bool) {
 	t.Helper()
-	counts, err := db.ScopeCounts(ctx, runID)
+	counts, err := db.Runs.ScopeCounts(ctx, runID)
 	if err != nil || !reflect.DeepEqual(counts, want) {
 		t.Fatalf("coverage counts = %v, %v; want %v", counts, err, want)
 	}
-	observed, err := db.ObservedIDs(ctx, runID, requested)
+	observed, err := db.Runs.ObservedIDs(ctx, runID, requested)
 	if err != nil || !reflect.DeepEqual(observed, wantIDs) {
 		t.Fatalf("observed IDs = %v, %v; want %v", observed, err, wantIDs)
 	}
@@ -60,7 +60,7 @@ func TestScopeCoverageSurvivesResumeWithoutPublishingPreview(t *testing.T) {
 	}
 	t.Cleanup(reopened.Close)
 	assertCoverage(t, ctx, reopened, run.ID, map[string]int64{"root": 2}, []string{"2", "prior"}, map[string]bool{"2": true})
-	if _, err := reopened.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := reopened.Runs.ResumeRun(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
 	resumed, err := reopened.ClaimNext(ctx)
@@ -81,7 +81,7 @@ func TestScopeCoverageSurvivesResumeWithoutPublishingPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertCoverage(t, ctx, reopened, run.ID, map[string]int64{"root": 1, "overlap": 2}, []string{"1", "2", "prior"}, map[string]bool{"1": true, "2": true})
-	rows, err := reopened.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
+	rows, err := reopened.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
 	if err != nil || rows.Total != 1 || len(rows.Items) != 1 || rows.Items[0].SourceID != "prior" {
 		t.Fatalf("preview published rows: %+v %v", rows, err)
 	}
@@ -124,7 +124,7 @@ func TestScopeCoverageExcludesInvalidInterpretations(t *testing.T) {
 		t.Fatalf("distinct records must include unscoped valid IDs but exclude invalid, ignored and auxiliary records: %+v", run)
 	}
 	assertCoverage(t, ctx, db, run.ID, map[string]int64{"root": 1}, []string{"valid", "failed", "ignored", "auxiliary", "unencodable", "unrepresentable", "overflow", "unscoped"}, map[string]bool{"valid": true})
-	raw, err := db.ListRaw(ctx, model.ListOptions{ProviderID: provider.ID})
+	raw, err := db.Catalog.ListRaw(ctx, model.ListOptions{ProviderID: provider.ID})
 	if err != nil || raw.Total != int64(len(items)) {
 		t.Fatalf("interpretation failures lost raw evidence: %+v %v", raw, err)
 	}
@@ -186,7 +186,7 @@ func TestScopeCoverageResetsOnlyDerivedGeneration(t *testing.T) {
 		t.Fatalf("reset must replace derived identities without erasing observations: %+v", run)
 	}
 	assertCoverage(t, ctx, db, run.ID, map[string]int64{"root": 1}, []string{"old", "new"}, map[string]bool{"new": true})
-	raw, err := db.ListRaw(ctx, model.ListOptions{ProviderID: provider.ID})
+	raw, err := db.Catalog.ListRaw(ctx, model.ListOptions{ProviderID: provider.ID})
 	if err != nil || raw.Total != 2 {
 		t.Fatalf("generation reset lost original history: %+v %v", raw, err)
 	}
@@ -224,11 +224,11 @@ FOR EACH ROW EXECUTE FUNCTION aiosources.reject_coverage_checkpoint()`); err != 
 		t.Fatal("expected rejected checkpoint transaction")
 	}
 	assertCoverage(t, ctx, db, run.ID, map[string]int64{"root": 1}, []string{"old", "new"}, map[string]bool{"old": true})
-	persisted, err := db.GetRun(ctx, run.ID)
+	persisted, err := db.Runs.GetRun(ctx, run.ID)
 	if err != nil || persisted.Pages != run.Pages || persisted.Records != run.Records || persisted.DistinctRecords != run.DistinctRecords || !bytes.Equal(persisted.Cursor, run.Cursor) {
 		t.Fatalf("failed transaction changed checkpoint: %+v %v", persisted, err)
 	}
-	raw, err := db.ListRaw(ctx, model.ListOptions{ProviderID: provider.ID})
+	raw, err := db.Catalog.ListRaw(ctx, model.ListOptions{ProviderID: provider.ID})
 	if err != nil || raw.Total != 1 {
 		t.Fatalf("failed transaction partially retained raw page: %+v %v", raw, err)
 	}
@@ -298,11 +298,11 @@ func TestScopeRefreshResumesAtomicallyWithoutPublishingOrLosingOtherScopes(t *te
 	}
 	t.Cleanup(reopened.Close)
 	assertCoverage(t, ctx, reopened, run.ID, map[string]int64{"c": 2}, []string{"1", "2", "3", "4"}, map[string]bool{"3": true})
-	published, err := reopened.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
+	published, err := reopened.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
 	if err != nil || published.Total != 1 || published.Items[0].SourceID != "published" {
 		t.Fatalf("interrupted refresh changed publication: %+v %v", published, err)
 	}
-	if _, err := reopened.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := reopened.Runs.ResumeRun(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
 	claimed, err := reopened.ClaimNext(ctx)
@@ -329,7 +329,7 @@ func TestScopeRefreshResumesAtomicallyWithoutPublishingOrLosingOtherScopes(t *te
 	if _, err := reopened.FinishRun(ctx, run.ID, model.StatusSucceeded, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	published, err = reopened.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
+	published, err = reopened.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
 	if err != nil || published.Total != 4 {
 		t.Fatalf("fresh successful traversal did not publish all distinct IDs: %+v %v", published, err)
 	}
@@ -338,11 +338,11 @@ func TestScopeRefreshResumesAtomicallyWithoutPublishingOrLosingOtherScopes(t *te
 			t.Fatalf("retired identity survived full replacement: %+v", item)
 		}
 	}
-	other, err := reopened.ListTorrents(ctx, model.ListOptions{ProviderID: "other-provider"})
+	other, err := reopened.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: "other-provider"})
 	if err != nil || other.Total != 1 || other.Items[0].SourceID != "1" {
 		t.Fatalf("same-hash other-provider occurrence changed: %+v %v", other, err)
 	}
-	raw, err := reopened.ListRaw(ctx, model.ListOptions{ProviderID: provider.ID})
+	raw, err := reopened.Catalog.ListRaw(ctx, model.ListOptions{ProviderID: provider.ID})
 	if err != nil || raw.Total != 13 {
 		t.Fatalf("scope refresh lost original observations: %+v %v", raw, err)
 	}
@@ -374,7 +374,7 @@ FOR EACH ROW EXECUTE FUNCTION aiosources.reject_scope_refresh()`); err != nil {
 	if err := db.pool.QueryRow(ctx, "SELECT count(*) FROM aiosources.run_scope_refresh_candidates WHERE run_id=$1", run.ID).Scan(&candidates); err != nil || candidates != 0 {
 		t.Fatalf("rolled-back refresh retained candidates: %d %v", candidates, err)
 	}
-	persisted, err := db.GetRun(ctx, run.ID)
+	persisted, err := db.Runs.GetRun(ctx, run.ID)
 	if err != nil || !bytes.Equal(persisted.Cursor, run.Cursor) || persisted.DistinctRecords != 2 {
 		t.Fatalf("failed refresh changed checkpoint: %+v %v", persisted, err)
 	}
@@ -422,7 +422,7 @@ func TestScopeMembershipMovesOutAndBackWithoutChangingOtherOccurrences(t *testin
 					t.Fatalf("move-out left stale full staging or removed same-hash peer: %v %v", staged, err)
 				}
 			} else {
-				live, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
+				live, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
 				if err != nil || live.Total != 2 {
 					t.Fatalf("move-out changed native incremental canonical rows: %+v %v", live, err)
 				}
@@ -437,7 +437,7 @@ func TestScopeMembershipMovesOutAndBackWithoutChangingOtherOccurrences(t *testin
 				t.Fatalf("move-back failed to restore only the latest membership: %+v %v", run, err)
 			}
 			assertCoverage(t, ctx, db, run.ID, map[string]int64{"a": 1, "b": 1}, []string{"1", "2"}, map[string]bool{"1": true, "2": true})
-			raw, err := db.ListRaw(ctx, model.ListOptions{ProviderID: provider.ID})
+			raw, err := db.Catalog.ListRaw(ctx, model.ListOptions{ProviderID: provider.ID})
 			if err != nil || raw.Total != 10 {
 				t.Fatalf("move-out/back lost raw evidence: %+v %v", raw, err)
 			}
@@ -474,7 +474,7 @@ func TestRefreshCandidatesUseCanonicalNumericOrderAndCommittedEvidence(t *testin
 	const maximum = int64(9223372036854775807)
 	var got []int64
 	for after := int64(0); ; {
-		id, err := reopened.NextRefreshID(ctx, run.ID, after, maximum)
+		id, err := reopened.Runs.NextRefreshID(ctx, run.ID, after, maximum)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -490,13 +490,13 @@ func TestRefreshCandidatesUseCanonicalNumericOrderAndCommittedEvidence(t *testin
 	if !reflect.DeepEqual(got, []int64{2, 10, 20, maximum}) {
 		t.Fatalf("refresh IDs lost numeric ordering or canonical identity: %v", got)
 	}
-	if id, err := reopened.NextRefreshID(ctx, run.ID, 2, 9); err != nil || id != 0 {
+	if id, err := reopened.Runs.NextRefreshID(ctx, run.ID, 2, 9); err != nil || id != 0 {
 		t.Fatalf("candidate escaped the scanned prefix: %d %v", id, err)
 	}
-	if id, err := reopened.NextRefreshID(ctx, "another-run", 0, maximum); err != nil || id != 0 {
+	if id, err := reopened.Runs.NextRefreshID(ctx, "another-run", 0, maximum); err != nil || id != 0 {
 		t.Fatalf("another run inherited refresh candidates: %d %v", id, err)
 	}
-	if _, err := reopened.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := reopened.Runs.ResumeRun(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
 	claimed, err := reopened.ClaimNext(ctx)
@@ -509,14 +509,14 @@ func TestRefreshCandidatesUseCanonicalNumericOrderAndCommittedEvidence(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id, err := reopened.NextRefreshID(ctx, run.ID, 0, maximum); err != nil || id != 2 {
+	if id, err := reopened.Runs.NextRefreshID(ctx, run.ID, 0, maximum); err != nil || id != 2 {
 		t.Fatalf("rejected observation consumed a pending identity: %d %v", id, err)
 	}
 	_, err = reopened.SavePage(ctx, run, model.Page{Items: []model.Record{negative}, Next: json.RawMessage(`{"page":4}`)}, "accepted")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id, err := reopened.NextRefreshID(ctx, run.ID, 0, maximum); err != nil || id != 10 {
+	if id, err := reopened.Runs.NextRefreshID(ctx, run.ID, 0, maximum); err != nil || id != 10 {
 		t.Fatalf("valid out-of-scope evidence did not retire the candidate: %d %v", id, err)
 	}
 }
@@ -543,7 +543,7 @@ func TestFilterCoverageCountsOnlyCurrentDistinctNativeIdentities(t *testing.T) {
 	}
 	check := func(want bool, fingerprints ...string) {
 		t.Helper()
-		complete, err := db.FilterComplete(ctx, run.ID, "root", fingerprints)
+		complete, err := db.Runs.FilterComplete(ctx, run.ID, "root", fingerprints)
 		if err != nil || complete != want {
 			t.Fatalf("filter coverage %v = %v, %v; want %v", fingerprints, complete, err, want)
 		}
@@ -562,10 +562,10 @@ func TestFilterCoverageCountsOnlyCurrentDistinctNativeIdentities(t *testing.T) {
 	save("other", 3, coverageRecord("3", "root"))
 	check(true, "base", "reverse", "other")
 	check(false, "base", "other")
-	if complete, err := db.FilterComplete(ctx, "another-run", "root", []string{"base", "reverse", "other"}); err != nil || complete {
+	if complete, err := db.Runs.FilterComplete(ctx, "another-run", "root", []string{"base", "reverse", "other"}); err != nil || complete {
 		t.Fatalf("filter evidence leaked between runs: %v %v", complete, err)
 	}
-	if complete, err := db.FilterComplete(ctx, run.ID, "another-scope", []string{"base", "reverse", "other"}); err != nil || complete {
+	if complete, err := db.Runs.FilterComplete(ctx, run.ID, "another-scope", []string{"base", "reverse", "other"}); err != nil || complete {
 		t.Fatalf("filter evidence leaked between scopes: %v %v", complete, err)
 	}
 	if _, err := db.FinishRun(ctx, run.ID, model.StatusPaused, "", model.PauseBudget); err != nil {
@@ -579,7 +579,7 @@ func TestFilterCoverageCountsOnlyCurrentDistinctNativeIdentities(t *testing.T) {
 	}
 	t.Cleanup(db.Close)
 	check(true, "base", "reverse", "other")
-	if _, err := db.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
 	claimed, err := db.ClaimNext(ctx)

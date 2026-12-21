@@ -119,12 +119,12 @@ func TestSavedConcurrencyControlsRealImportsAcrossTheEntireRange(t *testing.T) {
 	}
 	setLimit := func(limit int) {
 		t.Helper()
-		settings, err := db.CollectionSettings(ctx)
+		settings, err := db.Runs.CollectionSettings(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
 		settings.Workers = limit
-		if err := db.UpdateCollectionSettings(ctx, settings); err != nil {
+		if err := db.Runs.UpdateCollectionSettings(ctx, settings); err != nil {
 			t.Fatal(err)
 		}
 		// No direct dispatcher wake-up: exercise the saved setting's real
@@ -165,7 +165,7 @@ func TestSavedConcurrencyControlsRealImportsAcrossTheEntireRange(t *testing.T) {
 		ticker := time.NewTicker(10 * time.Millisecond)
 		defer ticker.Stop()
 		for {
-			run, err := db.GetRun(deadline, runs[id].ID)
+			run, err := db.Runs.GetRun(deadline, runs[id].ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -218,7 +218,7 @@ func TestSavedConcurrencyControlsRealImportsAcrossTheEntireRange(t *testing.T) {
 		t.Fatalf("unexpected HTTP admission: requests=%d peak=%d", requests.Load(), peak.Load())
 	}
 	for id := range sources {
-		published, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: id})
+		published, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: id})
 		if err != nil || published.Total != 1 {
 			t.Fatalf("concurrent import failed to publish %s: %+v %v", id, published, err)
 		}

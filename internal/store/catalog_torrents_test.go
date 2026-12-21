@@ -26,19 +26,19 @@ func TestDirectCatalogSearchDoesNotRequireMatchesAndFiltersBeforePagination(t *t
 	}
 	policy := CatalogTorrentPolicy{CacheAfter: time.Now().Add(-time.Hour), Services: []string{"torbox"}}
 	for _, q := range []string{"Example Chronicle", "Example.Chronicle"} {
-		page, err := db.CatalogTorrentRecords(ctx, model.ListOptions{Query: q}, nil, policy)
+		page, err := db.Catalog.CatalogTorrentRecords(ctx, model.ListOptions{Query: q}, nil, policy)
 		if err != nil || page.Total != 3 || len(page.Items) != 3 || page.Items[0].Size != 300 {
 			t.Fatalf("direct search %s: %+v %v", q, page, err)
 		}
 	}
 	policy.Public = true
-	page, err := db.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Example"}, nil, policy)
+	page, err := db.Catalog.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Example"}, nil, policy)
 	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].SourceID != "cached" {
 		t.Fatalf("private unknown torrent/count leaked: %+v %v", page, err)
 	}
 	policy.UncachedSources = []string{"public"}
 	for _, offset := range []int{0, 1, 2} {
-		page, err = db.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Example", Limit: 1, Offset: offset}, []model.ResultSort{{Field: "cached", Direction: "desc"}}, policy)
+		page, err = db.Catalog.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Example", Limit: 1, Offset: offset}, []model.ResultSort{{Field: "cached", Direction: "desc"}}, policy)
 		if err != nil || page.Total != 2 || len(page.Items) != func() int {
 			if offset < 2 {
 				return 1
@@ -52,14 +52,14 @@ func TestDirectCatalogSearchDoesNotRequireMatchesAndFiltersBeforePagination(t *t
 		}
 	}
 	policy.CachedOnly = true
-	page, err = db.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Example"}, nil, policy)
+	page, err = db.Catalog.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Example"}, nil, policy)
 	if err != nil || page.Total != 1 {
 		t.Fatalf("cached-only: %+v %v", page, err)
 	}
 	if _, err := db.pool.Exec(ctx, `UPDATE aiosources.aio_shared_availability SET checked_at=now()-interval '2 hours'`); err != nil {
 		t.Fatal(err)
 	}
-	page, err = db.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Example"}, nil, policy)
+	page, err = db.Catalog.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Example"}, nil, policy)
 	if err != nil || page.Total != 0 {
 		t.Fatal("expired cache disclosed", err)
 	}
@@ -68,7 +68,7 @@ func TestDirectCatalogSearchDoesNotRequireMatchesAndFiltersBeforePagination(t *t
 	if _, err := db.pool.Exec(ctx, `UPDATE aiosources.aio_shared_availability SET checked_at=now(),files='[{"path":"folder/readme.txt","size":12}]'`); err != nil {
 		t.Fatal(err)
 	}
-	page, err = db.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Example"}, nil, policy)
+	page, err = db.Catalog.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Example"}, nil, policy)
 	if err != nil || page.Total != 0 {
 		t.Fatal("unusable private cached file leaked a count", page.Total, err)
 	}
@@ -88,7 +88,7 @@ func TestDirectCatalogSeederSQLSortingAndScopeIsolation(t *testing.T) {
 	} {
 		publishSharingRow(t, ctx, db, row.provider, row.id, `{"title":"Seeder.Direct.Sample","info_hash":"`+row.hash+`","size":100}`, nil)
 	}
-	gen, err := db.AIOCacheGeneration(ctx)
+	gen, err := db.Availability.AIOCacheGeneration(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestDirectCatalogSeederSQLSortingAndScopeIsolation(t *testing.T) {
 	twenty := 20
 	ninety := 90
 	privScope := "private:priv:" + strings.Repeat("a", 64)
-	if err := db.SaveTrackerSeedersBatch(ctx, []model.TrackerSeeder{
+	if err := db.Availability.SaveTrackerSeedersBatch(ctx, []model.TrackerSeeder{
 		{Generation: gen, Scope: "public", Hash: hashPubLow, Seeders: &zero, CheckedAt: time.Now()},
 		{Generation: gen, Scope: "public", Hash: hashPubHigh, Seeders: &twenty, CheckedAt: time.Now()},
 		{Generation: gen, Scope: privScope, Hash: hashPrivTop, Seeders: &ninety, CheckedAt: time.Now()},
@@ -104,7 +104,7 @@ func TestDirectCatalogSeederSQLSortingAndScopeIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Reject raw URL scopes at the store boundary.
-	if err := db.SaveTrackerSeedersBatch(ctx, []model.TrackerSeeder{
+	if err := db.Availability.SaveTrackerSeedersBatch(ctx, []model.TrackerSeeder{
 		{Generation: gen, Scope: "https://tracker.invalid/passkey/announce", Hash: hashPrivTop, Seeders: &ninety, CheckedAt: time.Now()},
 	}); err == nil {
 		t.Fatal("store accepted raw URL as tracker seeder scope")
@@ -116,7 +116,7 @@ func TestDirectCatalogSeederSQLSortingAndScopeIsolation(t *testing.T) {
 		SeederAfter:  time.Now().Add(-10 * time.Minute),
 		SeederScopes: map[string]string{"pub": "public", "priv": privScope},
 	}
-	adminPage, err := db.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Seeder Direct"}, []model.ResultSort{{Field: "seeders", Direction: "desc"}}, adminPolicy)
+	adminPage, err := db.Catalog.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Seeder Direct"}, []model.ResultSort{{Field: "seeders", Direction: "desc"}}, adminPolicy)
 	if err != nil || len(adminPage.Items) != 3 {
 		t.Fatalf("admin seeder sort failed: %+v %v", adminPage, err)
 	}
@@ -131,7 +131,7 @@ func TestDirectCatalogSeederSQLSortingAndScopeIsolation(t *testing.T) {
 		SeederScopes: map[string]string{"pub": "public"},
 	}
 	for _, dir := range []string{"desc", "asc"} {
-		page, err := db.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Seeder Direct"}, []model.ResultSort{{Field: "seeders", Direction: dir}}, limitedPolicy)
+		page, err := db.Catalog.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Seeder Direct"}, []model.ResultSort{{Field: "seeders", Direction: dir}}, limitedPolicy)
 		if err != nil || len(page.Items) != 3 {
 			t.Fatalf("limited %s failed: %+v %v", dir, page, err)
 		}
@@ -141,11 +141,11 @@ func TestDirectCatalogSeederSQLSortingAndScopeIsolation(t *testing.T) {
 	}
 
 	// Candidate loader returns all rows within cap and bails out cleanly above cap.
-	candidates, total, complete, err := db.CatalogTorrentSeederCandidates(ctx, model.ListOptions{Query: "Seeder Direct"}, adminPolicy, 10)
+	candidates, total, complete, err := db.Catalog.CatalogTorrentSeederCandidates(ctx, model.ListOptions{Query: "Seeder Direct"}, adminPolicy, 10)
 	if err != nil || !complete || total != 3 || len(candidates) != 3 {
 		t.Fatalf("candidates within cap: len=%d total=%d complete=%v err=%v", len(candidates), total, complete, err)
 	}
-	candidates, total, complete, err = db.CatalogTorrentSeederCandidates(ctx, model.ListOptions{Query: "Seeder Direct"}, adminPolicy, 2)
+	candidates, total, complete, err = db.Catalog.CatalogTorrentSeederCandidates(ctx, model.ListOptions{Query: "Seeder Direct"}, adminPolicy, 2)
 	if err != nil || complete || total != 3 || len(candidates) != 0 {
 		t.Fatalf("candidates above cap: len=%d total=%d complete=%v err=%v", len(candidates), total, complete, err)
 	}

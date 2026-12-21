@@ -2,7 +2,7 @@ import { test, expect, saveSettings } from './fixtures'
 import { openDisclosure } from './disclosures'
 
 async function configuration(page: import('@playwright/test').Page) {
-  return (await (await page.request.get('/api/aiosource/controls')).json()).config
+  return (await (await page.request.get('/api/aiosources/controls')).json()).config
 }
 
 test('main and optional information settings save independently even while other drafts are folded', async ({
@@ -19,7 +19,7 @@ test('main and optional information settings save independently even while other
   await openDisclosure(page, 'Request limits')
   await requests.getByLabel('TMDB requests per second', { exact: true }).fill('20')
   await page.locator('summary', { hasText: /^Request limits$/ }).click()
-  await saveSettings(main, '/api/aiosource/config')
+  await saveSettings(main, '/api/aiosources/config')
   expect(await configuration(page)).toMatchObject({
     auto_sync: false,
     sync_minutes: original.sync_minutes,
@@ -28,7 +28,7 @@ test('main and optional information settings save independently even while other
   await expect(
     updates.getByLabel('Information update interval (minutes)', { exact: true }),
   ).toHaveValue('45')
-  await saveSettings(updates, '/api/aiosource/config')
+  await saveSettings(updates, '/api/aiosources/config')
   expect(await configuration(page)).toMatchObject({
     auto_sync: false,
     sync_minutes: 45,
@@ -36,7 +36,7 @@ test('main and optional information settings save independently even while other
   })
   await openDisclosure(page, 'Request limits')
   await expect(requests.getByLabel('TMDB requests per second', { exact: true })).toHaveValue('20')
-  await saveSettings(requests, '/api/aiosource/config')
+  await saveSettings(requests, '/api/aiosources/config')
   expect(await configuration(page)).toMatchObject({
     auto_sync: false,
     sync_minutes: 45,
@@ -55,7 +55,7 @@ test('book catalog filters and the main automation switch never publish one anot
   await main.getByRole('switch').setChecked(!original.openlibrary_enabled)
   await openDisclosure(page, 'Catalog filters')
   await filters.getByRole('switch', { name: 'Relevant editions only', exact: true }).uncheck()
-  await saveSettings(filters, '/api/aiosource/config')
+  await saveSettings(filters, '/api/aiosources/config')
   expect(await configuration(page)).toMatchObject({
     openlibrary_enabled: original.openlibrary_enabled,
     openlibrary_relevant_only: false,
@@ -236,7 +236,7 @@ test('book language menus close when an update starts and stay closed when editi
   page,
 }) => {
   let busy = false
-  await page.route('**/api/aiosource/controls', async (route) => {
+  await page.route('**/api/aiosources/controls', async (route) => {
     const response = await route.fetch()
     const data = await response.json()
     await route.fulfill({ response, json: { ...data, books: { ...data.books, running: busy } } })

@@ -122,7 +122,7 @@ func TestCatalogAdmissionIsSharedAndOnlyChargesAuthenticatedRequests(t *testing.
 	}
 	t.Cleanup(second.Close)
 	requests, concurrent := 3, 1
-	grant, err := first.CreateShare(ctx, model.ShareInput{Name: "Limited", Enabled: true, Scope: "all", Fields: []string{"title"}, RequestsPerMinute: &requests, MaxConcurrentDownloads: &concurrent})
+	grant, err := first.Sharing.CreateShare(ctx, model.ShareInput{Name: "Limited", Enabled: true, Scope: "all", Fields: []string{"title"}, RequestsPerMinute: &requests, MaxConcurrentDownloads: &concurrent})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestCatalogAdmissionIsSharedAndOnlyChargesAuthenticatedRequests(t *testing.
 func TestCatalogCrashedLeaseExpiresAndCannotResume(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	concurrent := 1
-	grant, err := db.CreateShare(ctx, model.ShareInput{Name: "Lease", Enabled: true, Scope: "all", Fields: []string{"title"}, MaxConcurrentDownloads: &concurrent})
+	grant, err := db.Sharing.CreateShare(ctx, model.ShareInput{Name: "Lease", Enabled: true, Scope: "all", Fields: []string{"title"}, MaxConcurrentDownloads: &concurrent})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,21 +242,21 @@ func TestShareMutationsRollBackWhenActivityCannotBeWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	input := model.ShareInput{Name: "Unlogged", Enabled: true, Scope: "all", Fields: []string{"title"}, RequestsPerMinute: &grant.Share.RequestsPerMinute, MaxConcurrentDownloads: &grant.Share.MaxConcurrentDownloads}
-	if _, err := db.CreateShare(ctx, input); err == nil {
+	if _, err := db.Sharing.CreateShare(ctx, input); err == nil {
 		t.Fatal("created an unlogged credential")
 	}
 	input.Revision = grant.Share.Revision
 	input.Enabled = false
-	if _, err := db.UpdateShare(ctx, grant.Share.ID, input); err == nil {
+	if _, err := db.Sharing.UpdateShare(ctx, grant.Share.ID, input); err == nil {
 		t.Fatal("changed unlogged permissions")
 	}
-	if _, err := db.RotateShare(ctx, grant.Share.ID, grant.Share.Revision); err == nil {
+	if _, err := db.Sharing.RotateShare(ctx, grant.Share.ID, grant.Share.Revision); err == nil {
 		t.Fatal("rotated an unlogged password")
 	}
-	if err := db.DeleteShare(ctx, grant.Share.ID, grant.Share.Revision); err == nil {
+	if err := db.Sharing.DeleteShare(ctx, grant.Share.ID, grant.Share.Revision); err == nil {
 		t.Fatal("revoked an unlogged credential")
 	}
-	shares, err := db.Shares(ctx)
+	shares, err := db.Sharing.Shares(ctx)
 	if err != nil || len(shares) != 1 || shares[0].Revision != grant.Share.Revision || !shares[0].Enabled || shares[0].Name != grant.Share.Name {
 		t.Fatalf("failed activity left a partial share mutation: %+v %v", shares, err)
 	}

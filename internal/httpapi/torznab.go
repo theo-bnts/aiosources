@@ -90,7 +90,7 @@ func (s *server) torznabFeed(w http.ResponseWriter, r *http.Request) {
 		torznabError(w, 400, 201, "Incorrect parameter")
 		return
 	}
-	budget, budgetErr := s.options.Store.ConnectionTimeout(r.Context(), "torznab")
+	budget, budgetErr := s.options.Store.Runtime.ConnectionTimeout(r.Context(), "torznab")
 	if budgetErr != nil {
 		torznabError(w, http.StatusServiceUnavailable, 910, "Connection settings are unavailable")
 		return
@@ -133,7 +133,7 @@ func (s *server) torznabFeed(w http.ResponseWriter, r *http.Request) {
 		writeTorznabQueryError(w, queryErr)
 		return
 	}
-	share, err := s.options.Store.Share(ctx, r.PathValue("id"))
+	share, err := s.options.Store.Sharing.Share(ctx, r.PathValue("id"))
 	if err != nil {
 		torznabError(w, 503, 910, "Delivery unavailable")
 		return
@@ -171,7 +171,7 @@ func (s *server) torznabFeed(w http.ResponseWriter, r *http.Request) {
 		response = torznabResults(result, names, origin)
 		// Only counts enter ordinary seven-day logs. Never store the key, search
 		// text, recipient URL, IP address, titles, hashes or returned magnets.
-		if err = s.options.Store.RecordActivity(ctx, "debug", "torznab.searched", "", "", "", map[string]any{"records": len(result.Items), "duration_ms": time.Since(started).Milliseconds()}); err != nil {
+		if err = s.options.Store.Activity.RecordActivity(ctx, "debug", "torznab.searched", "", "", "", map[string]any{"records": len(result.Items), "duration_ms": time.Since(started).Milliseconds()}); err != nil {
 			torznabError(w, 503, 910, "Could not record request")
 			return
 		}

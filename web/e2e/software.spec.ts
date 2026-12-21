@@ -37,14 +37,14 @@ test('Software uses independent settings blocks, catalog filters and responsive 
   })
   await expect(iconsSwitch).toBeChecked()
   await iconsSwitch.uncheck()
-  await saveSettings(catalog, '/api/aiosource/config')
+  await saveSettings(catalog, '/api/aiosources/config')
 
   await openDisclosure(page, 'Automatic updates')
   const updates = page.getByRole('form', { name: 'Software automatic updates', exact: true })
   await updates
     .getByLabel('Software information update interval (minutes)', { exact: true })
     .fill('180')
-  await saveSettings(updates, '/api/aiosource/config')
+  await saveSettings(updates, '/api/aiosources/config')
 
   await page.reload()
   await openDisclosure(page, 'Catalog filters')
@@ -86,10 +86,10 @@ test('Optional NVD API key uses Secrets and never appears in configuration respo
   )
   await expect(storedNotice).toBeVisible()
   const main = page.getByRole('form', { name: 'Software configuration', exact: true })
-  await saveSettings(main, '/api/aiosource/config')
+  await saveSettings(main, '/api/aiosources/config')
   await expect(storedNotice).toHaveCount(0)
 
-  const response = await page.request.get('/api/aiosource/controls')
+  const response = await page.request.get('/api/aiosources/controls')
   const body = await response.text()
   expect(body).not.toContain('synthetic-nvd-api-key')
   expect(JSON.parse(body).config.software_nvd_secret).toMatch(/^software_nvd_api_key_/)
@@ -188,7 +188,7 @@ test('Multi-file software release supports one-click Download all, file picker f
       })
     ).status(),
   ).toBe(204)
-  const status = await (await page.request.get('/api/aiosource')).json()
+  const status = await (await page.request.get('/api/aiosources')).json()
   Object.assign(status.config, {
     auto_sync: false,
     auto_match: false,
@@ -197,7 +197,7 @@ test('Multi-file software release supports one-click Download all, file picker f
     trackers: { 'soft-archive-fixture': { private: true, announce_secret: '' } },
   })
   expect(
-    (await page.request.put('/api/aiosource/config', { headers, data: status.config })).status(),
+    (await page.request.put('/api/aiosources/config', { headers, data: status.config })).status(),
   ).toBe(204)
 
   const db = new pg.Client({ connectionString: server.databaseURL })

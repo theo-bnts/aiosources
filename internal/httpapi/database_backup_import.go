@@ -49,7 +49,7 @@ func (s *server) importDatabaseBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "Wait for search index changes to finish before importing a database backup.")
 		return
 	}
-	if s.options.AIOSource != nil && s.options.AIOSource.DatabaseMaintenanceBusy() {
+	if s.options.AIOSources != nil && s.options.AIOSources.DatabaseMaintenanceBusy() {
 		writeError(w, http.StatusConflict, "Wait for active metadata, identification or maintenance operations to finish before importing a database backup.")
 		return
 	}
@@ -108,6 +108,15 @@ func (s *server) importDatabaseBackup(w http.ResponseWriter, r *http.Request) {
 	written, copyErr := copyBackupUpload(tempFile, magic[:], r.Body, controller)
 	closeErr := tempFile.Close()
 	if copyErr != nil {
+		var writeErr *backupWriteError
+		if errors.As(copyErr, &writeErr) {
+			if errors.Is(writeErr, syscall.ENOSPC) {
+				writeError(w, http.StatusInsufficientStorage, "Insufficient local disk space to stage the uploaded backup file.")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "Could not save the uploaded backup file.")
+			return
+		}
 		if errors.Is(copyErr, context.Canceled) || errors.Is(copyErr, context.DeadlineExceeded) {
 			writeError(w, http.StatusRequestTimeout, "The backup upload was interrupted or timed out.")
 			return
@@ -205,10 +214,10 @@ func (s *server) runDatabaseRestore(restoreCtx context.Context, cancel context.C
 			return
 		}
 	}
-	if s.options.AIOSource != nil {
+	if s.options.AIOSources != nil {
 		pauseCtx, pauseCancel := context.WithTimeout(restoreCtx, 60*time.Second)
 		var err error
-		resumeAIO, err = s.options.AIOSource.PauseForDatabaseMaintenance(pauseCtx)
+		resumeAIO, err = s.options.AIOSources.PauseForDatabaseMaintenance(pauseCtx)
 		pauseCancel()
 		if err != nil {
 			finish(err)
@@ -239,9 +248,14 @@ func (s *server) runDatabaseRestore(restoreCtx context.Context, cancel context.C
 	finish(nil)
 }
 
+type backupWriteError struct{ err error }
+
+func (e *backupWriteError) Error() string { return e.err.Error() }
+func (e *backupWriteError) Unwrap() error { return e.err }
+
 func copyBackupUpload(dst *os.File, magic []byte, src io.Reader, controller *http.ResponseController) (int64, error) {
 	if _, err := dst.Write(magic); err != nil {
-		return 0, err
+		return 0, &backupWriteError{err: err}
 	}
 	total := int64(len(magic))
 	buf := make([]byte, 64<<10)
@@ -252,10 +266,10 @@ func copyBackupUpload(dst *os.File, magic []byte, src io.Reader, controller *htt
 			written, writeErr := dst.Write(buf[:n])
 			total += int64(written)
 			if writeErr != nil {
-				return total, writeErr
+				return total, &backupWriteError{err: writeErr}
 			}
 			if written != n {
-				return total, io.ErrShortWrite
+				return total, &backupWriteError{err: io.ErrShortWrite}
 			}
 		}
 		if readErr != nil {

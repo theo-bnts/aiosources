@@ -1,7 +1,6 @@
 package model
 
 import (
-	"errors"
 	"math/big"
 	"regexp"
 	"strconv"
@@ -16,7 +15,7 @@ var byteSize = regexp.MustCompile(`(?i)^([0-9]+(?:[.,][0-9]+)?)\s*(B|O|bytes|oct
 func ParseByteSize(value string) (int64, error) {
 	// Keep exact decimal arithmetic bounded even for an invalid upstream field.
 	if len(value) > 256 {
-		return 0, errors.New("Size exceeds the supported range")
+		return 0, NewValidationError("Size exceeds the supported range")
 	}
 	value = strings.Join(strings.Fields(value), " ")
 	if byteInteger.MatchString(value) {
@@ -28,17 +27,17 @@ func ParseByteSize(value string) (int64, error) {
 		}, value)
 		n, err := strconv.ParseInt(plain, 10, 64)
 		if err != nil || n < 0 {
-			return 0, errors.New("Size exceeds the supported range")
+			return 0, NewValidationError("Size exceeds the supported range")
 		}
 		return n, nil
 	}
 	match := byteSize.FindStringSubmatch(value)
 	if len(match) == 0 {
-		return 0, errors.New("Size must be bytes or a value such as 1.5 GiB")
+		return 0, NewValidationError("Size must be bytes or a value such as 1.5 GiB")
 	}
 	amount, ok := new(big.Rat).SetString(strings.ReplaceAll(match[1], ",", "."))
 	if !ok {
-		return 0, errors.New("Invalid size")
+		return 0, NewValidationError("Invalid size")
 	}
 	unit := strings.ToUpper(match[2])
 	if unit == "BYTES" || unit == "OCTETS" {
@@ -58,7 +57,7 @@ func ParseByteSize(value string) (int64, error) {
 	// precision loss, and reject values outside PostgreSQL's signed range.
 	rounded, ok := new(big.Int).SetString(amount.FloatString(0), 10)
 	if !ok || !rounded.IsInt64() || rounded.Sign() < 0 {
-		return 0, errors.New("Size exceeds the supported range")
+		return 0, NewValidationError("Size exceeds the supported range")
 	}
 	return rounded.Int64(), nil
 }

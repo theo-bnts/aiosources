@@ -17,7 +17,7 @@ var bookSnapshotTables = []struct {
 	{"ol_editions", "id", 1}, {"ol_authors", "id", 2}, {"ol_redirects", "source", -1}, {"aio_works", "openlibrary_id", 0},
 }
 
-func (s *Importer) BookExportLoaded(ctx context.Context) error {
+func (s *Books) BookExportLoaded(ctx context.Context) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.ol_import_state SET data_complete=TRUE WHERE singleton`)
 	return err
 }
@@ -26,7 +26,7 @@ func (s *Importer) BookExportLoaded(ctx context.Context) error {
 // API revisions and cannot infer absence from an unreadable complete export.
 // Selected catalogs instead require positive edition evidence; unreadable
 // dependent records already needed by a selected edition are marked as seen.
-func (s *Importer) PruneBookSnapshot(ctx context.Context) (bool, int64, error) {
+func (s *Books) PruneBookSnapshot(ctx context.Context) (bool, int64, error) {
 	tx, err := s.worker.Begin(ctx)
 	if err != nil {
 		return false, 0, err

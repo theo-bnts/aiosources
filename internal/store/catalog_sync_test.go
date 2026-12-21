@@ -17,7 +17,7 @@ func TestCatalogClockUpgradePreservesNativeDeadlinesAndPublishedCopy(t *testing.
 	remote := scheduling.Sources(map[string]model.ProviderDocument{p.ID: {Provider: p, Revision: "unchanged"}})[0]
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	sources := []scheduling.Source{native, remote}
-	before, err := db.ReconcileSchedules(ctx, sources, start)
+	before, err := db.Runs.ReconcileSchedules(ctx, sources, start)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func TestCatalogClockUpgradePreservesNativeDeadlinesAndPublishedCopy(t *testing.
 		t.Fatal(err)
 	}
 	now := start.Add(30 * time.Second)
-	after, err := db.ReconcileSchedules(ctx, sources, now)
+	after, err := db.Runs.ReconcileSchedules(ctx, sources, now)
 	if err != nil || !after[native.ID].NextRunAt.Equal(*before[native.ID].NextRunAt) || !after[native.ID].FullDueAt.Equal(*before[native.ID].FullDueAt) {
 		t.Fatalf("native clock changed during catalog upgrade: %+v %v", after, err)
 	}
@@ -34,15 +34,15 @@ func TestCatalogClockUpgradePreservesNativeDeadlinesAndPublishedCopy(t *testing.
 	if clock.Profile != "catalog" || clock.FullDueAt != nil || clock.NextRunAt == nil || !clock.NextRunAt.Equal(now.Add(15*time.Minute)) {
 		t.Fatalf("legacy catalog clock was not converted: %+v", clock)
 	}
-	stable, err := db.ReconcileSchedules(ctx, sources, now.Add(time.Minute))
+	stable, err := db.Runs.ReconcileSchedules(ctx, sources, now.Add(time.Minute))
 	if err != nil || !stable[p.ID].NextRunAt.Equal(*clock.NextRunAt) {
 		t.Fatalf("catalog clock reset on a read or restart: %+v %v", stable, err)
 	}
-	_, run, err := db.AttemptSchedule(ctx, remote, *clock.NextRunAt, nil)
+	_, run, err := db.Runs.AttemptSchedule(ctx, remote, *clock.NextRunAt, nil)
 	if err != nil || run == nil || run.Mode != model.ModeFull || !run.InitialFull || run.MaxPages != 0 || run.Config.Schedule.Mode != model.ModeIncremental || run.Config.Schedule.KnownPages != 0 || run.Config.Schedule.Cron != "" || run.Config.Schedule.FullEvery != "" {
 		t.Fatalf("catalog job inherited advanced source settings: %+v %v", run, err)
 	}
-	rows, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
+	rows, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
 	if err != nil || rows.Total != 1 || rows.Items[0].Fields["title"] != "Retained remote copy" {
 		t.Fatalf("clock migration changed the published copy: %+v %v", rows, err)
 	}
@@ -55,10 +55,10 @@ func TestCatalogIntervalUpgradeResumesLegacyFullWithOriginalCheckpoint(t *testin
 	p.Schedule = model.Schedule{Every: "1m", Mode: model.ModeFull, MaxPages: 2}
 	source := scheduling.Sources(map[string]model.ProviderDocument{p.ID: {Provider: p, Revision: "saved"}})[0]
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := db.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+	if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
 		t.Fatal(err)
 	}
-	created, err := db.CreateRun(ctx, model.Run{ProviderID: p.ID, Config: p, Mode: model.ModeFull, MaxPages: 2, Revision: source.Revision})
+	created, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: p.ID, Config: p, Mode: model.ModeFull, MaxPages: 2, Revision: source.Revision})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,11 +85,11 @@ func TestCatalogIntervalUpgradeResumesLegacyFullWithOriginalCheckpoint(t *testin
 		t.Fatal(err)
 	}
 	defer restarted.Close()
-	clocks, err := restarted.ReconcileSchedules(ctx, []scheduling.Source{source}, start.Add(time.Second))
+	clocks, err := restarted.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start.Add(time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, resumed, err := restarted.AttemptSchedule(ctx, source, *clocks[p.ID].NextRunAt, nil)
+	_, resumed, err := restarted.Runs.AttemptSchedule(ctx, source, *clocks[p.ID].NextRunAt, nil)
 	if err != nil || resumed == nil || resumed.ID != paused.ID || resumed.Mode != model.ModeFull || resumed.InitialFull || resumed.MaxPages != paused.MaxPages || !bytes.Equal(resumed.Cursor, paused.Cursor) || !reflect.DeepEqual(resumed.Config, paused.Config) {
 		t.Fatalf("interval upgrade lost the immutable legacy continuation: %+v %v", resumed, err)
 	}

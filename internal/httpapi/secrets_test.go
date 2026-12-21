@@ -40,7 +40,7 @@ func TestSecretDeletionProtectsDefinitionsAndImmutableRunSnapshots(t *testing.T)
 	if response := fixture.request(http.MethodDelete, secretPath, string(deleteBody), true, ""); response.Code != http.StatusConflict {
 		t.Fatalf("referenced provider secret was removed: status %d", response.Code)
 	}
-	run, err := fixture.db.CreateRun(fixture.ctx, model.Run{ProviderID: document.Provider.ID, Config: document.Provider, Mode: model.ModePreview})
+	run, err := fixture.db.Runs.CreateRun(fixture.ctx, model.Run{ProviderID: document.Provider.ID, Config: document.Provider, Mode: model.ModePreview})
 	if err != nil {
 		t.Fatal(err)
 	}

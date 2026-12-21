@@ -21,7 +21,7 @@ FROM generate_series(1, $1) g`, initialRows); err != nil {
 		t.Fatal(err)
 	}
 
-	grant, err := db.CreateShare(ctx, model.ShareInput{
+	grant, err := db.Sharing.CreateShare(ctx, model.ShareInput{
 		Name:    "Async seed check",
 		Enabled: true,
 		Scope:   "all",

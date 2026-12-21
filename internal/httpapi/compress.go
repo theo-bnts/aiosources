@@ -211,7 +211,13 @@ func compressResponses(next http.Handler) http.Handler {
 			return
 		}
 		gw := &gzipResponseWriter{ResponseWriter: w, status: http.StatusOK}
-		defer gw.finish()
+		completed := false
+		defer func() {
+			if completed {
+				gw.finish()
+			}
+		}()
 		next.ServeHTTP(gw, r)
+		completed = true
 	})
 }

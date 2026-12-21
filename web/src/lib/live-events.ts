@@ -127,8 +127,12 @@ export function subscribeLiveEvents(handlers: LiveEventHandlers): () => void {
         openDirect(send)
       }),
   )
-  // Suppress expected AbortError when a waiting tab unmounts before becoming leader.
-  leaderPromise.catch(() => {})
+  // Suppress expected AbortError when a waiting tab unmounts before becoming leader;
+  // fall back to a direct EventSource if Web Locks is unavailable in this context.
+  leaderPromise.catch((error: unknown) => {
+    if (error instanceof Error && error.name === 'AbortError') return
+    if (!closed && !source) openDirect()
+  })
 
   return () => {
     closed = true

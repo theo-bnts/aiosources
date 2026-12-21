@@ -161,7 +161,7 @@ func TestDatabaseExportRestoreRollbackAndCrashRecovery(t *testing.T) {
 	if _, err := db.StorageOverview(ctx); err != nil {
 		t.Fatalf("post-restore storage overview: %v", err)
 	}
-	if _, err := db.ListTorrents(ctx, model.ListOptions{Limit: 10}); err != nil {
+	if _, err := db.Catalog.ListTorrents(ctx, model.ListOptions{Limit: 10}); err != nil {
 		t.Fatalf("post-restore torrent list: %v", err)
 	}
 

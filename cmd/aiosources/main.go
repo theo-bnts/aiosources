@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/buildinfo"
 	"github.com/theo-bnts/aiosources/internal/connectors"
 	"github.com/theo-bnts/aiosources/internal/health"
@@ -369,7 +369,7 @@ func serve(ctx context.Context, c config, db *store.Store, registry *providers.R
 	if err != nil {
 		return err
 	}
-	var addon *aiosource.Service
+	var addon *aiosources.Service
 	operationsClosed := false
 	closeOperations := func(shutdown context.Context) error {
 		operationsClosed = true
@@ -387,18 +387,18 @@ func serve(ctx context.Context, c config, db *store.Store, registry *providers.R
 		}
 	}()
 	finishStage := startupStage(true, "application services")
-	addon, err = aiosource.New(db, secretVault, registry)
+	addon, err = aiosources.New(db, secretVault, registry)
 	if err != nil {
 		return err
 	}
-	addon.SetPublicURL(c.publicURL)
+	addon.Alerts.SetPublicURL(c.publicURL)
 	if err = addon.Start(ctx); err != nil {
 		return err
 	}
 	finishStage()
 	finishStage = startupStage(true, "sign-in protection")
 	handler, err := httpapi.New(httpapi.Options{
-		Store: db, Providers: registry, Jobs: manager, Vault: secretVault, AIOSource: addon,
+		Store: db, Providers: registry, Jobs: manager, Vault: secretVault, AIOSources: addon,
 		Health: monitor, AdminPassword: password, DataDir: c.dataDir,
 		PublicURL: c.publicURL, Frontend: frontend, Version: buildinfo.Display(version),
 	})
@@ -424,7 +424,7 @@ func serve(ctx context.Context, c config, db *store.Store, registry *providers.R
 		var collections model.CollectionOverview
 		collections, startupError = db.CollectionOverview(ctx)
 		if startupError == nil {
-			startupError = db.RecordActivity(ctx, "info", "service.started", "", "", "", map[string]any{
+			startupError = db.Activity.RecordActivity(ctx, "info", "service.started", "", "", "", map[string]any{
 				"version": version, "workers": collections.Settings.Workers,
 			})
 		}
@@ -449,7 +449,6 @@ func serve(ctx context.Context, c config, db *store.Store, registry *providers.R
 	case <-manager.Done():
 	case <-addon.Done():
 	case <-monitor.Done():
-		servingError = monitor.Err()
 	case servingError = <-result:
 		if errors.Is(servingError, http.ErrServerClosed) {
 			servingError = nil
@@ -461,7 +460,6 @@ func serve(ctx context.Context, c config, db *store.Store, registry *providers.R
 	// Cancellation stops every producer before the HTTP server and database close.
 	managerError := manager.Close(shutdown)
 	operationsError := closeOperations(shutdown)
-	backgroundFailure := monitor.Err()
 	httpError := httpServer.Shutdown(shutdown)
 	if httpError != nil {
 		_ = httpServer.Close()
@@ -471,11 +469,13 @@ func serve(ctx context.Context, c config, db *store.Store, registry *providers.R
 		apiError = shutdownHandler.Shutdown(shutdown)
 	}
 	level, kind := "info", "service.stopped"
-	if servingError != nil || managerError != nil || operationsError != nil || backgroundFailure != nil || httpError != nil || apiError != nil {
+	if servingError != nil || managerError != nil || operationsError != nil || httpError != nil || apiError != nil {
 		level, kind = "error", "service.failed"
 	}
-	activityError := db.RecordActivity(shutdown, level, kind, "", "", "", nil)
-	return errors.Join(servingError, managerError, operationsError, backgroundFailure, activityError, httpError, apiError)
+	if err := db.Activity.RecordActivity(shutdown, level, kind, "", "", "", nil); err != nil {
+		slog.Warn("Could not record shutdown activity")
+	}
+	return errors.Join(servingError, managerError, operationsError, httpError, apiError)
 }
 
 func validateDefinitions(directory string) error {

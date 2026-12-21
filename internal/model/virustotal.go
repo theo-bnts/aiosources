@@ -1,7 +1,6 @@
 package model
 
 import (
-	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -51,44 +50,44 @@ type VirusTotalSettings struct {
 
 func (s VirusTotalSettings) Validate() error {
 	if s.Revision < 1 {
-		return errors.New("VirusTotal settings have an invalid revision")
+		return NewValidationError("VirusTotal settings have an invalid revision")
 	}
 	if s.APIKeySecret != "" && !networkSecret.MatchString(s.APIKeySecret) {
-		return errors.New("Select a valid VirusTotal API key secret reference")
+		return NewValidationError("Select a valid VirusTotal API key secret reference")
 	}
 	if s.MaxFileMiB < 1 || s.MaxFileMiB > VirusTotalMaxFileMiB {
-		return errors.New("Maximum file size must be between 1 and 650 MB")
+		return NewValidationError("Maximum file size must be between 1 and 650 MB")
 	}
 	if s.RequestsPerMinute < 1 || s.RequestsPerMinute > 10000 {
-		return errors.New("Requests per minute must be between 1 and 10000")
+		return NewValidationError("Requests per minute must be between 1 and 10000")
 	}
 	if s.DailyLimit < 0 || s.DailyLimit > 10000000 {
-		return errors.New("Daily limit must be between 0 (unlimited) and 10000000")
+		return NewValidationError("Daily limit must be between 0 (unlimited) and 10000000")
 	}
 	if s.MonthlyLimit < 0 || s.MonthlyLimit > 100000000 {
-		return errors.New("Monthly limit must be between 0 (unlimited) and 100000000")
+		return NewValidationError("Monthly limit must be between 0 (unlimited) and 100000000")
 	}
 	if s.CacheHours < 0 || s.CacheHours > 720 {
-		return errors.New("Cache retention must be between 0 (disabled) and 720 hours")
+		return NewValidationError("Cache retention must be between 0 (disabled) and 720 hours")
 	}
 	if len(s.UserOverrides) > 2048 {
-		return errors.New("Too many per-user VirusTotal overrides")
+		return NewValidationError("Too many per-user VirusTotal overrides")
 	}
 	for userID, mode := range s.UserOverrides {
 		if !networkID.MatchString(userID) || (mode != "allow" && mode != "deny") {
-			return errors.New("Each per-user VirusTotal override must be allow or deny")
+			return NewValidationError("Each per-user VirusTotal override must be allow or deny")
 		}
 	}
 	if len(s.Categories) > len(validVirusTotalCategories) {
-		return errors.New("Invalid VirusTotal media category selection")
+		return NewValidationError("Invalid VirusTotal media category selection")
 	}
 	seen := make(map[string]struct{}, len(s.Categories))
 	for _, cat := range s.Categories {
 		if !slices.Contains(validVirusTotalCategories, cat) {
-			return errors.New("Unknown media category in VirusTotal settings")
+			return NewValidationError("Unknown media category in VirusTotal settings")
 		}
 		if _, dup := seen[cat]; dup {
-			return errors.New("Duplicate media category in VirusTotal settings")
+			return NewValidationError("Duplicate media category in VirusTotal settings")
 		}
 		seen[cat] = struct{}{}
 	}

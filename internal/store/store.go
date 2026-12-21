@@ -36,48 +36,43 @@ type DatabaseError = postgres.DatabaseError
 // Store owns the connection pools and composes repositories. Repositories
 // borrow the pools and never open or close their own database connections.
 type Store struct {
-	*auditlog.Log
-	*availability.Cache
-	*catalog.Reader
-	*metadata.Importer
-	*operations.Journal
-	*retention.Cleanup
-	*runs.Queue
-	*settings.Connections
-	*settings.Runtime
-	*sharing.Grants
-	*statistics.Reports
+	Activity     *auditlog.Log
+	Availability *availability.Cache
+	Catalog      *catalog.Reader
+	Metadata     metadata.Repositories
+	Operations   *operations.Journal
+	Retention    *retention.Cleanup
+	Runs         *runs.Queue
+	Connections  *settings.Connections
+	Runtime      *settings.Runtime
+	Sharing      *sharing.Grants
+	Statistics   *statistics.Reports
 
 	aioConfigCache postgres.Snapshot[model.AIOConfig]
 	publicCache    postgres.Snapshot[model.PublicAccess]
 
-	pool                *pgxpool.Pool
-	backgroundPool      *pgxpool.Pool
-	collectionPool      *pgxpool.Pool
-	connEnv             []string
-	databaseName        string
-	restoring           atomic.Bool
-	mu                  sync.Mutex
-	leases              map[string]*runLease
-	claimSlots          chan struct{}
-	closed              bool
-	background          context.Context
-	cancel              context.CancelFunc
-	refreshCtx          context.Context
-	refreshCancel       context.CancelFunc
-	refreshWG           sync.WaitGroup
-	listeners           sync.WaitGroup
-	trendingMu          sync.Mutex
-	trendingFlights     map[string]*trendingFlight
-	decisionMu          sync.Mutex
-	decisionCache       *decisionCountsSnapshot
-	decisionFlight      *decisionCountFlight
-	decisionRunningDone chan struct{}
-	decisionGen         uint64
-	decisionEpochCount  int64
-	torznabCountMu      sync.Mutex
-	torznabCounts       map[string]torznabCountEntry
-	torznabCountGen     uint64
+	pool            *pgxpool.Pool
+	backgroundPool  *pgxpool.Pool
+	collectionPool  *pgxpool.Pool
+	connEnv         []string
+	databaseName    string
+	restoring       atomic.Bool
+	mu              sync.Mutex
+	leases          map[string]*runLease
+	claimSlots      chan struct{}
+	closed          bool
+	background      context.Context
+	cancel          context.CancelFunc
+	refreshCtx      context.Context
+	refreshCancel   context.CancelFunc
+	refreshWG       sync.WaitGroup
+	listeners       sync.WaitGroup
+	trendingMu      sync.Mutex
+	trendingFlights map[string]*trendingFlight
+	decisions       decisionCountCache
+	torznabCountMu  sync.Mutex
+	torznabCounts   map[string]torznabCountEntry
+	torznabCountGen uint64
 }
 
 func (s *Store) workerPool() *pgxpool.Pool {
@@ -176,17 +171,17 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 	background, cancel := context.WithCancel(context.Background())
 	runtime := settings.NewRuntime(pool, time.Second)
 	return &Store{
-		Log:         auditlog.New(pool),
-		Cache:       availability.New(pool, backgroundPool),
-		Reader:      catalog.New(pool),
-		Importer:    metadata.New(pool, backgroundPool, runtime),
-		Journal:     operations.New(pool, backgroundPool),
-		Cleanup:     retention.New(pool, backgroundPool, runtime),
-		Queue:       runs.New(pool),
-		Connections: settings.New(pool),
-		Runtime:     runtime,
-		Grants:      sharing.New(pool),
-		Reports:     statistics.New(pool),
+		Activity:     auditlog.New(pool),
+		Availability: availability.New(pool, backgroundPool),
+		Catalog:      catalog.New(pool),
+		Metadata:     metadata.New(pool, backgroundPool, runtime),
+		Operations:   operations.New(pool, backgroundPool),
+		Retention:    retention.New(pool, backgroundPool, runtime),
+		Runs:         runs.New(pool),
+		Connections:  settings.New(pool),
+		Runtime:      runtime,
+		Sharing:      sharing.New(pool),
+		Statistics:   statistics.New(pool),
 
 		pool:           pool,
 		backgroundPool: backgroundPool,
@@ -293,11 +288,11 @@ func (s *Store) ResetPools() {
 }
 
 func (s *Store) invalidateConfigCaches() {
-	s.InvalidateRuntimeSettings()
+	s.Runtime.InvalidateRuntimeSettings()
 	s.aioConfigCache.Invalidate()
 	s.publicCache.Invalidate()
 	s.Connections.Invalidate()
-	s.InvalidateRetention()
+	s.Retention.InvalidateRetention()
 }
 
 func (s *Store) Close() {

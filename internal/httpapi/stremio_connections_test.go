@@ -31,12 +31,12 @@ func createStremioAccess(t *testing.T, f sharingAPIFixture, input model.ShareInp
 
 func setDirectPlayerRoute(t *testing.T, f sharingAPIFixture, service string) {
 	t.Helper()
-	settings, err := f.db.NetworkSettings(f.ctx)
+	settings, err := f.db.Connections.NetworkSettings(f.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	settings.Overrides["stremio:"+service] = model.NetworkClientDirect
-	if err := f.db.UpdateNetworkSettings(f.ctx, settings); err != nil {
+	if err := f.db.Connections.UpdateNetworkSettings(f.ctx, settings); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -46,13 +46,13 @@ func TestStremioSavedInstallationsResolveBothPlaybackProviders(t *testing.T) {
 		t.Run(service, func(t *testing.T) {
 			f, addon, conn := addonAPI(t)
 			hash := strings.Repeat("a", 40)
-			if err := f.db.SaveAIOWork(f.ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Movie"}, Years: []int{2021}}, []string{"example movie"}); err != nil {
+			if err := f.db.Metadata.Videos.SaveAIOWork(f.ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Movie"}, Years: []int{2021}}, []string{"example movie"}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','one',jsonb_build_object('title','Example.Movie.2021.FRENCH','info_hash',$1::text,'imdb_id','tt1234567'))`, hash); err != nil {
 				t.Fatal(err)
 			}
-			if err := addon.Match(f.ctx); err != nil {
+			if err := addon.Identification.Match(f.ctx); err != nil {
 				t.Fatal(err)
 			}
 			config, _ := f.db.AIOConfig(f.ctx)
@@ -106,7 +106,7 @@ func TestStremioSavedInstallationsResolveBothPlaybackProviders(t *testing.T) {
 				t.Fatal("saved access cannot resolve playback", w.Code, w.Body.String())
 			}
 			input := model.ShareInput{Format: "stremio", Name: grant.Share.Name, Scope: "all", Fields: grant.Share.Fields, Enabled: true, Revision: grant.Share.Revision, RequestsPerMinute: &grant.Share.RequestsPerMinute, MaxConcurrentDownloads: &grant.Share.MaxConcurrentDownloads, StreamPreferences: &model.StreamPreferences{Language: "de", Mode: "preferred", Services: []string{service}}}
-			if _, err := f.db.UpdateShare(f.ctx, grant.Share.ID, input); err != nil {
+			if _, err := f.db.Sharing.UpdateShare(f.ctx, grant.Share.ID, input); err != nil {
 				t.Fatal(err)
 			}
 			before := calls.Load()
@@ -124,9 +124,9 @@ func stremioAccessPath(g model.ShareCredential) string {
 func TestStremioDeliveryRechecksConcurrentRevocationAndClosesItsLease(t *testing.T) {
 	f, addon, conn := addonAPI(t)
 	grant := createStremioAccess(t, f, model.ShareInput{Name: "Example", Scope: "all", Enabled: true, StreamPreferences: &model.StreamPreferences{}})
-	s := &server{options: Options{AIOSource: addon, Store: f.db}, streams: make(chan struct{}, 64), streamAuth: make(chan struct{}, 64)}
+	s := &server{options: Options{AIOSources: addon, Store: f.db}, streams: make(chan struct{}, 64), streamAuth: make(chan struct{}, 64)}
 	handler := s.aioProtect(func(w http.ResponseWriter, r *http.Request) {
-		if err := f.db.DeleteShare(f.ctx, grant.Share.ID, grant.Share.Revision); err != nil {
+		if err := f.db.Sharing.DeleteShare(f.ctx, grant.Share.ID, grant.Share.Revision); err != nil {
 			t.Fatal(err)
 		}
 		if validatePrivateConnection(w, r) {
@@ -161,7 +161,7 @@ func TestStremioConnectionsSaveIndependentSettingsAndPreserveLegacyLinks(t *test
 			t.Fatal("source fixture", w.Code)
 		}
 	}
-	if err := f.db.SaveAIOWork(f.ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Movie"}, Years: []int{2021}}, []string{"example movie"}); err != nil {
+	if err := f.db.Metadata.Videos.SaveAIOWork(f.ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Movie"}, Years: []int{2021}}, []string{"example movie"}); err != nil {
 		t.Fatal(err)
 	}
 	for i, row := range []struct{ provider, id, language string }{{"alpha", "one", "FRENCH"}, {"alpha", "two", "GERMAN"}, {"beta", "one", "FRENCH"}} {
@@ -169,7 +169,7 @@ func TestStremioConnectionsSaveIndependentSettingsAndPreserveLegacyLinks(t *test
 			t.Fatal(err)
 		}
 	}
-	if err := addon.Match(f.ctx); err != nil {
+	if err := addon.Identification.Match(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	input := model.ShareInput{Name: "Example installation", Enabled: true, Scope: "selected", SourceIDs: []string{"alpha"}, StreamPreferences: &model.StreamPreferences{Language: "fr", Mode: "preferred", Types: []string{"movie"}, Services: []string{"direct"}}}

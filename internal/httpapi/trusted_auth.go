@@ -175,7 +175,7 @@ func (s *server) trustedLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tokenHash := sha256.Sum256([]byte(token))
-	hours, err := a.db.RuntimeValue(r.Context(), "trusted_security", "session_hours")
+	hours, err := a.db.Runtime.RuntimeValue(r.Context(), "trusted_security", "session_hours")
 	if err != nil {
 		respondError(w, err)
 		return

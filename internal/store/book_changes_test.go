@@ -14,10 +14,10 @@ import (
 
 func TestBookResetClearsOnlyBookChangesAndKeepsVideoAndSources(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	if err := db.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "123", Titles: []string{"Synthetic Movie"}}, []string{"synthetic movie"}); err != nil {
+	if err := db.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "123", Titles: []string{"Synthetic Movie"}}, []string{"synthetic movie"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueueBookChanges(ctx, []books.ChangeKey{{ID: "OL100W", Revision: 2, At: time.Now()}}); err != nil {
+	if err := db.Metadata.Books.QueueBookChanges(ctx, []books.ChangeKey{{ID: "OL100W", Revision: 2, At: time.Now()}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.ol_deleted(id,ol_revision) VALUES('OL200W',3);
@@ -30,7 +30,7 @@ UPDATE aiosources.ol_changes_state SET anchor_id='100',anchor_at=now(),needs_dum
 	}
 	var jobs, deleted, videos, torrents int
 	err := db.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM aiosources.ol_change_jobs),(SELECT count(*) FROM aiosources.ol_deleted),(SELECT count(*) FROM aiosources.aio_works WHERE media_type='movie'),(SELECT count(*) FROM aiosources.torrents)`).Scan(&jobs, &deleted, &videos, &torrents)
-	state, stateErr := db.BookChangesState(ctx)
+	state, stateErr := db.Metadata.Books.BookChangesState(ctx)
 	if err != nil || stateErr != nil || jobs != 0 || deleted != 0 || videos != 1 || torrents != 1 || state.AnchorID != "" || state.NeedsDumpAfter != nil || state.Error != "" {
 		t.Fatal("book reset retained stale jobs or touched other data", jobs, deleted, videos, torrents, state, err, stateErr)
 	}

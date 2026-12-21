@@ -9,10 +9,10 @@ import (
 )
 
 func (s *server) registerCorrespondenceRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/aiosource/correspondences", s.auth.protect(s.aioCorrespondences))
-	mux.HandleFunc("GET /api/aiosource/correspondences/{id}", s.auth.protect(s.aioCorrespondenceDetail))
-	mux.HandleFunc("DELETE /api/aiosource/correspondences/{id}/members/{occurrence}", s.auth.protect(s.aioCorrespondenceUnlink))
-	mux.HandleFunc("POST /api/aiosource/correspondences/{id}/exclusions/{occurrence}/restore", s.auth.protect(s.aioCorrespondenceRestore))
+	s.handleAIOSources(mux, "GET", "/correspondences", s.aioCorrespondences)
+	s.handleAIOSources(mux, "GET", "/correspondences/{id}", s.aioCorrespondenceDetail)
+	s.handleAIOSources(mux, "DELETE", "/correspondences/{id}/members/{occurrence}", s.aioCorrespondenceUnlink)
+	s.handleAIOSources(mux, "POST", "/correspondences/{id}/exclusions/{occurrence}/restore", s.aioCorrespondenceRestore)
 }
 
 func (s *server) aioCorrespondences(w http.ResponseWriter, r *http.Request) {
@@ -77,7 +77,7 @@ func (s *server) aioCorrespondenceUnlink(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	occurrence := r.PathValue("occurrence")
-	nextGroupID, err := s.options.AIOSource.UnlinkCorrespondenceMember(r.Context(), id, occurrence)
+	nextGroupID, err := s.options.AIOSources.Identification.UnlinkCorrespondenceMember(r.Context(), id, occurrence)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -92,7 +92,7 @@ func (s *server) aioCorrespondenceRestore(w http.ResponseWriter, r *http.Request
 		return
 	}
 	occurrence := r.PathValue("occurrence")
-	nextGroupID, err := s.options.AIOSource.RestoreCorrespondenceExclusion(r.Context(), id, occurrence)
+	nextGroupID, err := s.options.AIOSources.Identification.RestoreCorrespondenceExclusion(r.Context(), id, occurrence)
 	if err != nil {
 		respondError(w, err)
 		return

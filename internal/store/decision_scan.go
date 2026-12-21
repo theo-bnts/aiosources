@@ -1,0 +1,310 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"math"
+	"strings"
+	"sync"
+
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+)
+
+const decisionCountsMaxSlices = 6
+
+var decisionCountsParallelMinRows int64 = 100_000
+
+const decisionCountsQuery = `SELECT t.provider_id,
+ COALESCE(w.media_type,''),
+ count(*) FILTER (WHERE s.r='pending'),
+ count(*) FILTER (WHERE s.r='matched'),
+ count(*) FILTER (WHERE s.r='ambiguous'),
+ count(*) FILTER (WHERE s.r='unmatched')
+FROM aiosources.torrents t` + aioDiagnosticJoins + `
+CROSS JOIN LATERAL (VALUES (` + aioDiagnosticStatus + `)) AS s(r)
+GROUP BY t.provider_id, w.media_type`
+
+type decisionKeyBound struct {
+	providerID string
+	sourceID   string
+}
+
+func validPostgresSnapshotID(id string) bool {
+	if id == "" || len(id) > 64 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		isHex := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == '-'
+		if !isHex {
+			return false
+		}
+	}
+	return true
+}
+
+func beginRepeatableDecisionTx(ctx context.Context, pool *pgxpool.Pool, snapshotID, op string) (pgx.Tx, error) {
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, postgres.Wrap("begin "+op, err)
+	}
+	if snapshotID != "" {
+		if !validPostgresSnapshotID(snapshotID) {
+			postgres.Rollback(tx)
+			return nil, postgres.Wrap("configure "+op, errors.New("invalid snapshot identifier"))
+		}
+		if _, err := tx.Exec(ctx, "SET TRANSACTION SNAPSHOT '"+snapshotID+"'"); err != nil {
+			postgres.Rollback(tx)
+			return nil, postgres.Wrap("attach snapshot for "+op, err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `SET LOCAL max_parallel_workers_per_gather = 0; SET LOCAL plan_cache_mode = force_generic_plan; SET LOCAL statement_timeout = '180s'`); err != nil {
+		postgres.Rollback(tx)
+		return nil, postgres.Wrap("configure "+op, err)
+	}
+	return tx, nil
+}
+
+func decisionCountSlices(scopeTorrents int64, maxConns int) int {
+	if scopeTorrents < decisionCountsParallelMinRows || maxConns < 4 {
+		return 1
+	}
+	slicesCount := maxConns / 2
+	if slicesCount > decisionCountsMaxSlices {
+		slicesCount = decisionCountsMaxSlices
+	}
+	if slicesCount < 2 {
+		return 1
+	}
+	return slicesCount
+}
+
+func decisionSliceBounds(ctx context.Context, tx pgx.Tx, slicesCount int, scopeTorrents int64, providers []string) ([]decisionKeyBound, error) {
+	pct := math.Min(100.0, math.Max(0.05, 100.0*5000.0/float64(max(scopeTorrents, 1))))
+	args := []any{slicesCount}
+	where := ""
+	if len(providers) > 0 {
+		args = append(args, providers)
+		where = ` WHERE provider_id=ANY($2::text[])`
+	}
+	query := fmt.Sprintf(`WITH sample AS (
+ SELECT provider_id, source_id
+ FROM aiosources.torrents TABLESAMPLE SYSTEM (%.4f)%s
+), ordered AS (
+ SELECT provider_id, source_id,
+  ntile($1) OVER (ORDER BY provider_id, source_id) AS bucket
+ FROM sample
+)
+SELECT DISTINCT ON (bucket) provider_id, source_id
+FROM ordered
+WHERE bucket < $1
+ORDER BY bucket, provider_id DESC, source_id DESC`, pct, where)
+	rows, err := tx.Query(ctx, query, args...)
+	if err != nil {
+		return nil, postgres.Wrap("sample identification decision ranges", err)
+	}
+	defer rows.Close()
+	bounds := make([]decisionKeyBound, 0, slicesCount-1)
+	for rows.Next() {
+		var b decisionKeyBound
+		if err := rows.Scan(&b.providerID, &b.sourceID); err != nil {
+			return nil, postgres.Wrap("read identification decision range boundary", err)
+		}
+		if len(bounds) == 0 || bounds[len(bounds)-1] != b {
+			bounds = append(bounds, b)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, postgres.Wrap("sample identification decision ranges", err)
+	}
+	return bounds, nil
+}
+
+// Push identical provider and half-open (provider_id, source_id) bounds into t,
+// m, and q so PostgreSQL keeps an index Merge Left Join per range instead of
+// falling back to nested loops or scanning unchanged providers.
+func decisionRangeQuery(providers []string, lower, upper *decisionKeyBound) (string, []any) {
+	if len(providers) == 0 && lower == nil && upper == nil {
+		return decisionCountsQuery, nil
+	}
+	var tConds, subConds []string
+	args := make([]any, 0, 5)
+	if len(providers) > 0 {
+		args = append(args, providers)
+		pArg := fmt.Sprintf("$%d::text[]", len(args))
+		tConds = append(tConds, `t.provider_id=ANY(`+pArg+`)`)
+		subConds = append(subConds, `provider_id=ANY(`+pArg+`)`)
+	}
+	if lower != nil {
+		args = append(args, lower.providerID, lower.sourceID)
+		lPair := fmt.Sprintf(`($%d::text,$%d::text)`, len(args)-1, len(args))
+		tConds = append(tConds, `(t.provider_id,t.source_id)>=`+lPair)
+		subConds = append(subConds, `(provider_id,source_id)>=`+lPair)
+	}
+	if upper != nil {
+		args = append(args, upper.providerID, upper.sourceID)
+		uPair := fmt.Sprintf(`($%d::text,$%d::text)`, len(args)-1, len(args))
+		tConds = append(tConds, `(t.provider_id,t.source_id)<`+uPair)
+		subConds = append(subConds, `(provider_id,source_id)<`+uPair)
+	}
+	matchesJoin := ` LEFT JOIN aiosources.aio_matches m USING(provider_id,source_id)`
+	queueJoin := ` LEFT JOIN aiosources.aio_match_queue q USING(provider_id,source_id)`
+	if len(subConds) > 0 {
+		subWhere := ` WHERE ` + strings.Join(subConds, " AND ")
+		matchesJoin = ` LEFT JOIN (SELECT provider_id,source_id,fingerprint,work_id,revision,status FROM aiosources.aio_matches` + subWhere + `) m USING(provider_id,source_id)`
+		queueJoin = ` LEFT JOIN (SELECT provider_id,source_id FROM aiosources.aio_match_queue` + subWhere + `) q USING(provider_id,source_id)`
+	}
+	tWhere := ""
+	if len(tConds) > 0 {
+		tWhere = ` WHERE ` + strings.Join(tConds, " AND ")
+	}
+	sql := `SELECT t.provider_id,
+ COALESCE(w.media_type,''),
+ count(*) FILTER (WHERE s.r='pending'),
+ count(*) FILTER (WHERE s.r='matched'),
+ count(*) FILTER (WHERE s.r='ambiguous'),
+ count(*) FILTER (WHERE s.r='unmatched')
+FROM aiosources.torrents t` + matchesJoin + queueJoin + `
+LEFT JOIN aiosources.aio_works w ON w.id=m.work_id
+CROSS JOIN LATERAL (VALUES (` + aioDiagnosticStatus + `)) AS s(r)` + tWhere + `
+GROUP BY t.provider_id, w.media_type`
+	return sql, args
+}
+
+func scanDecisionRows(ctx context.Context, tx pgx.Tx, query string, args ...any) (decisionCountsSnapshot, error) {
+	part := newDecisionCountsSnapshot()
+	queryArgs := make([]any, 0, 1+len(args))
+	queryArgs = append(queryArgs, pgx.QueryExecModeCacheStatement)
+	queryArgs = append(queryArgs, args...)
+	rows, err := tx.Query(ctx, query, queryArgs...)
+	if err != nil {
+		return part, postgres.Wrap("count identification decisions", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var providerID, mediaType string
+		var pending, matched, ambiguous, unmatched int64
+		if err := rows.Scan(&providerID, &mediaType, &pending, &matched, &ambiguous, &unmatched); err != nil {
+			return part, postgres.Wrap("read identification decision counts", err)
+		}
+		if pending > 0 {
+			part.record(providerID, "pending", mediaType, pending)
+		}
+		if matched > 0 {
+			part.record(providerID, "matched", mediaType, matched)
+		}
+		if ambiguous > 0 {
+			part.record(providerID, "ambiguous", mediaType, ambiguous)
+		}
+		if unmatched > 0 {
+			part.record(providerID, "unmatched", mediaType, unmatched)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return part, postgres.Wrap("count identification decisions", err)
+	}
+	return part, nil
+}
+
+func (s *Store) scanDecisionScope(ctx context.Context, pool *pgxpool.Pool, tx pgx.Tx, providers []string, scopeTorrents int64) (decisionCountsSnapshot, error) {
+	snap := newDecisionCountsSnapshot()
+	slicesCount := decisionCountSlices(scopeTorrents, int(pool.Config().MaxConns))
+	if freeSlots := int(pool.Config().MaxConns) - int(pool.Stat().AcquiredConns()); freeSlots < slicesCount-1 {
+		slicesCount = max(1, 1+freeSlots)
+	}
+	var bounds []decisionKeyBound
+	if slicesCount >= 2 {
+		var snapshotID string
+		if err := tx.QueryRow(ctx, `SELECT pg_export_snapshot()`).Scan(&snapshotID); err != nil {
+			return decisionCountsSnapshot{}, postgres.Wrap("export decision counts snapshot", err)
+		}
+		var err error
+		bounds, err = decisionSliceBounds(ctx, tx, slicesCount, scopeTorrents, providers)
+		if err != nil {
+			return decisionCountsSnapshot{}, err
+		}
+		if len(bounds) > 0 {
+			k := len(bounds) + 1
+			parts := make([]decisionCountsSnapshot, k)
+			errs := make([]error, k)
+			sliceCtx, sliceCancel := context.WithCancel(ctx)
+			defer sliceCancel()
+
+			var wg sync.WaitGroup
+			for i := 1; i < k; i++ {
+				idx := i
+				l := bounds[idx-1]
+				lower := &l
+				var upper *decisionKeyBound
+				if idx < len(bounds) {
+					u := bounds[idx]
+					upper = &u
+				}
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					workerTx, err := beginRepeatableDecisionTx(sliceCtx, pool, snapshotID, "decision counts slice")
+					if err != nil {
+						errs[idx] = err
+						sliceCancel()
+						return
+					}
+					defer postgres.Rollback(workerTx)
+					sql, args := decisionRangeQuery(providers, lower, upper)
+					part, err := scanDecisionRows(sliceCtx, workerTx, sql, args...)
+					if err != nil {
+						errs[idx] = err
+						sliceCancel()
+						return
+					}
+					if err := workerTx.Commit(sliceCtx); err != nil {
+						errs[idx] = postgres.Wrap("finish decision counts slice", err)
+						sliceCancel()
+						return
+					}
+					parts[idx] = part
+				}()
+			}
+
+			// Coordinator computes slice 0 on its own snapshot-exporting transaction
+			// and waits for all workers before committing so the exported snapshot stays valid.
+			sql0, args0 := decisionRangeQuery(providers, nil, &bounds[0])
+			part0, err0 := scanDecisionRows(sliceCtx, tx, sql0, args0...)
+			if err0 != nil {
+				errs[0] = err0
+				sliceCancel()
+			} else {
+				parts[0] = part0
+			}
+			wg.Wait()
+
+			if err := ctx.Err(); err != nil {
+				return decisionCountsSnapshot{}, err
+			}
+			var firstErr error
+			for _, err := range errs {
+				if err != nil && (firstErr == nil || errors.Is(firstErr, context.Canceled)) {
+					firstErr = err
+				}
+			}
+			if firstErr != nil {
+				return decisionCountsSnapshot{}, firstErr
+			}
+			for _, part := range parts {
+				snap.merge(part)
+			}
+			return snap, nil
+		}
+	}
+
+	sql, args := decisionRangeQuery(providers, nil, nil)
+	part, err := scanDecisionRows(ctx, tx, sql, args...)
+	if err != nil {
+		return decisionCountsSnapshot{}, err
+	}
+	snap.merge(part)
+	return snap, nil
+}

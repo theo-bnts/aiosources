@@ -82,7 +82,7 @@ func replaceChangedCatalogTitles(ctx context.Context, tx pgx.Tx, target catalogP
 	return err
 }
 
-func (s *Importer) recordInformationActivity(ctx context.Context, level, kind, message, title, service, op string, processed int64) error {
+func (s *repository) recordInformationActivity(ctx context.Context, level, kind, message, title, service, op string, processed int64) error {
 	id, err := postgres.NewID()
 	if err != nil {
 		return err

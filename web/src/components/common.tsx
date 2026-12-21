@@ -121,7 +121,7 @@ export function ErrorNotice({
   retry?: () => void
   retryLabel?: string
   presentation?: 'inline' | 'notification'
-  scope?: 'form' | 'action'
+  scope?: 'form' | 'action' | 'blocking'
 }) {
   const register = useContext(RequestNotices)
   const id = useId()
@@ -131,6 +131,7 @@ export function ErrorNotice({
   const notification =
     register &&
     presentation === 'inline' &&
+    scope !== 'blocking' &&
     Boolean(error) &&
     (scope === 'action' ||
       (error instanceof ApiError &&

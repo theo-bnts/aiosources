@@ -14,7 +14,7 @@ import {
   metadataSections,
 } from '@/app/navigation/metadata-navigation'
 import {
-  AIOSourcePage,
+  AIOSourcesPage,
   AIOStatisticsPage,
   MatchingDiagnostics,
   OperationDetailPage,
@@ -43,7 +43,7 @@ export const metadataRoutes = (
           }
         >
           <Route path={statistics} element={<AIOStatisticsPage section={section} />} />
-          <Route path={settings} element={<AIOSourcePage key={section} section={section} />} />
+          <Route path={settings} element={<AIOSourcesPage key={section} section={section} />} />
           <Route
             path={history}
             element={<OperationHistoryPage section="metadata" metadataSection={section} />}
@@ -109,7 +109,7 @@ export const metadataRoutes = (
       />
       <Route
         path={routes.metadata.identification.settings}
-        element={<AIOSourcePage key="identification" section="identification" />}
+        element={<AIOSourcesPage key="identification" section="identification" />}
       />
       <Route
         path={routes.metadata.identification.history}

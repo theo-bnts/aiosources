@@ -16,7 +16,7 @@ func mirrorSource(id string) model.Provider {
 
 func mirrorClaim(t *testing.T, ctx context.Context, db *Store, provider model.Provider, mode model.RunMode) model.Run {
 	t.Helper()
-	created, err := db.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: mode})
+	created, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: provider.ID, Config: provider, Mode: mode})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func mirrorFinish(t *testing.T, ctx context.Context, db *Store, run model.Run, s
 
 func mirrorRows(t *testing.T, ctx context.Context, db *Store, id string) map[string]model.Torrent {
 	t.Helper()
-	rows, err := db.ListTorrents(ctx, model.ListOptions{ProviderID: id})
+	rows, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: id})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func mirrorRows(t *testing.T, ctx context.Context, db *Store, id string) map[str
 
 func mirrorCheckpoint(t *testing.T, ctx context.Context, db *Store, p model.Provider, expected string) {
 	t.Helper()
-	checkpoint, err := db.RemoteCheckpoint(ctx, p.ID, p.URL)
+	checkpoint, err := db.Runs.RemoteCheckpoint(ctx, p.ID, p.URL)
 	if err != nil || checkpoint != expected {
 		t.Fatalf("published checkpoint = %q, want %q: %v", checkpoint, expected, err)
 	}
@@ -123,7 +123,7 @@ func TestRemoteMirrorAtomicBaselineDeltaScopeResetAndIsolation(t *testing.T) {
 		t.Fatal("paused delta changed the published copy")
 	}
 	mirrorCheckpoint(t, ctx, db, p, "baseline")
-	if _, err := db.ResumeRun(ctx, paused.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, paused.ID); err != nil {
 		t.Fatal(err)
 	}
 	resumed, err := db.ClaimNext(ctx)
@@ -166,7 +166,7 @@ func TestRemoteMirrorFailureCancellationAndCheckpointRollback(t *testing.T) {
 	mirrorCheckpoint(t, ctx, db, p, "baseline")
 	cancelled := mirrorClaim(t, ctx, db, p, model.ModeIncremental)
 	cancelled = mirrorPage(t, ctx, db, cancelled, "incremental", "cancelled", true, changed)
-	if _, err := db.RequestCancel(ctx, cancelled.ID); err != nil {
+	if _, err := db.Runs.RequestCancel(ctx, cancelled.ID); err != nil {
 		t.Fatal(err)
 	}
 	if finished := mirrorFinish(t, ctx, db, cancelled, model.StatusSucceeded); finished.Status != model.StatusCancelled {
@@ -188,7 +188,7 @@ CREATE TRIGGER reject_fixture_checkpoint BEFORE UPDATE ON aiosources.remote_chec
 	if row := mirrorRows(t, ctx, db, p.ID)[original.SourceID]; !reflect.DeepEqual(row.Fields, original.Fields) {
 		t.Fatalf("failed/cancelled/rolled-back publication changed existing values: %+v", row)
 	}
-	raw, err := db.ListRaw(ctx, model.ListOptions{ProviderID: p.ID})
+	raw, err := db.Catalog.ListRaw(ctx, model.ListOptions{ProviderID: p.ID})
 	if err != nil || raw.Total != 4 {
 		t.Fatalf("unpublished records were not archived: %+v %v", raw, err)
 	}
@@ -238,7 +238,7 @@ func TestRemoteMirrorRefusesStaleResumedPublication(t *testing.T) {
 	newer := mirrorClaim(t, ctx, db, p, model.ModeIncremental)
 	newer = mirrorPage(t, ctx, db, newer, "incremental", "newer-checkpoint", true, mirrorItem("a", map[string]any{"title": "Newer"}, false))
 	mirrorFinish(t, ctx, db, newer, model.StatusSucceeded)
-	if _, err := db.ResumeRun(ctx, old.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, old.ID); err != nil {
 		t.Fatal(err)
 	}
 	resumed, err := db.ClaimNext(ctx)
@@ -270,11 +270,11 @@ func TestRemoteMirrorUnrepresentablePageRetainsRawAndRetriesAtomically(t *testin
 	}
 	mirrorFinish(t, ctx, db, run, model.StatusFailed)
 	mirrorCheckpoint(t, ctx, db, p, "")
-	raw, err := db.ListRaw(ctx, model.ListOptions{ProviderID: p.ID})
+	raw, err := db.Catalog.ListRaw(ctx, model.ListOptions{ProviderID: p.ID})
 	if err != nil || raw.Total != 2 {
 		t.Fatalf("rejected page lost original records: %+v %v", raw, err)
 	}
-	if _, err := db.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
 	resumed, err := db.ClaimNext(ctx)

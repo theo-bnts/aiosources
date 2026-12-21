@@ -268,7 +268,7 @@ const recordSecurityAttemptSQL = `INSERT INTO aiosources.security_attempts(bucke
  attempts=CASE WHEN security_attempts.window_start<=now()-interval '1 minute' THEN 1 ELSE LEAST(security_attempts.attempts+1,1000000) END RETURNING attempts`
 
 func (s *Store) allowSignInAttempt(ctx context.Context, clientHash, section, globalBucket, clientPrefix string) (bool, error) {
-	policy, err := s.RuntimeValues(ctx, section)
+	policy, err := s.Runtime.RuntimeValues(ctx, section)
 	if err != nil {
 		return false, err
 	}

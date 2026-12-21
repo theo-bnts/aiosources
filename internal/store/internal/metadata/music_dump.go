@@ -11,7 +11,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
-func (s *Importer) SaveMusicDumpBatch(ctx context.Context, generation int64, b music.DumpTableBatch) error {
+func (s *Music) SaveMusicDumpBatch(ctx context.Context, generation int64, b music.DumpTableBatch) error {
 	tx, err := s.worker.Begin(ctx)
 	if err != nil {
 		return postgres.Wrap("begin music dump batch", err)
@@ -123,7 +123,7 @@ func (s *Importer) SaveMusicDumpBatch(ctx context.Context, generation int64, b m
 // PruneUnlinkedMusicURLs removes entity_url links whose url_id is not a kept
 // Discogs/Wikidata URL in bounded batches so mb_entity_urls stays small after
 // streaming a dump without holding a single multi-million-row transaction.
-func (s *Importer) pruneUnlinkedMusicURLs(ctx context.Context) error {
+func (s *Music) pruneUnlinkedMusicURLs(ctx context.Context) error {
 	const batchSize = 50000
 	for {
 		if err := ctx.Err(); err != nil {
@@ -143,7 +143,7 @@ func (s *Importer) pruneUnlinkedMusicURLs(ctx context.Context) error {
 	}
 }
 
-func (s *Importer) pruneMusicDumpRows(ctx context.Context, generation int64, includeCovers bool) error {
+func (s *Music) pruneMusicDumpRows(ctx context.Context, generation int64, includeCovers bool) error {
 	pool := s.worker
 	pruneTables := []string{
 		"mb_artists", "mb_aliases", "mb_artist_credits", "mb_artist_credit_names",
@@ -177,7 +177,7 @@ func (s *Importer) pruneMusicDumpRows(ctx context.Context, generation int64, inc
 }
 
 // FinishMusicDump removes stale works and publishes the snapshot and its cursor.
-func (s *Importer) FinishMusicDump(ctx context.Context, generation int64, header music.DumpHeader, snapshot string, snapshotAt *time.Time, sel music.ImportSelection) error {
+func (s *Music) FinishMusicDump(ctx context.Context, generation int64, header music.DumpHeader, snapshot string, snapshotAt *time.Time, sel music.ImportSelection) error {
 	pool := s.worker
 	if err := pruneStaleCatalogWorks(ctx, pool, generation, staleMusicWorksSpec); err != nil {
 		return err

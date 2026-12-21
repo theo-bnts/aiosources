@@ -8,13 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/aiosource"
+	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 func (s *server) registerNotificationRoutes(mux *http.ServeMux) {
-	if s.options.AIOSource == nil {
+	if s.options.AIOSources == nil {
 		return
 	}
 	mux.HandleFunc("GET /api/notifications/channels", s.auth.protect(s.listNotificationChannels))
@@ -30,7 +30,7 @@ func (s *server) registerNotificationRoutes(mux *http.ServeMux) {
 }
 
 func (s *server) registerTrustedAlertsRoutes(mux *http.ServeMux) {
-	if s.options.AIOSource == nil {
+	if s.options.AIOSources == nil {
 		return
 	}
 	mux.HandleFunc("GET /api/trusted/notifications/channels", s.auth.protectTrusted("alerts", s.listTrustedNotificationChannels))
@@ -41,7 +41,7 @@ func (s *server) registerTrustedAlertsRoutes(mux *http.ServeMux) {
 }
 
 func (s *server) listNotificationChannels(w http.ResponseWriter, r *http.Request) {
-	items, err := s.options.AIOSource.NotificationChannels(r.Context())
+	items, err := s.options.AIOSources.Alerts.NotificationChannels(r.Context())
 	if err != nil {
 		respondError(w, err)
 		return
@@ -50,7 +50,7 @@ func (s *server) listNotificationChannels(w http.ResponseWriter, r *http.Request
 }
 
 func (s *server) listTrustedNotificationChannels(w http.ResponseWriter, r *http.Request) {
-	items, err := s.options.AIOSource.TrustedNotificationChannels(r.Context())
+	items, err := s.options.AIOSources.Alerts.TrustedNotificationChannels(r.Context())
 	if err != nil {
 		respondError(w, err)
 		return
@@ -87,11 +87,7 @@ func (s *server) saveNotificationChannel(w http.ResponseWriter, r *http.Request)
 		HeaderSecretRef: input.HeaderSecretRef,
 		Revision:        input.Revision,
 	}
-	if err := channel.NormalizeAndValidate(); err != nil {
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
-		return
-	}
-	saved, err := s.options.AIOSource.SaveNotificationChannel(r.Context(), channel)
+	saved, err := s.options.AIOSources.Alerts.SaveNotificationChannel(r.Context(), channel)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -108,7 +104,7 @@ func (s *server) deleteNotificationChannel(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	if err := s.options.AIOSource.DeleteNotificationChannel(r.Context(), r.PathValue("id"), revision); err != nil {
+	if err := s.options.AIOSources.Alerts.DeleteNotificationChannel(r.Context(), r.PathValue("id"), revision); err != nil {
 		respondError(w, err)
 		return
 	}
@@ -118,7 +114,7 @@ func (s *server) deleteNotificationChannel(w http.ResponseWriter, r *http.Reques
 func (s *server) testNotificationChannel(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	if err := s.options.AIOSource.TestNotificationChannel(ctx, r.PathValue("id")); err != nil {
+	if err := s.options.AIOSources.Alerts.TestNotificationChannel(ctx, r.PathValue("id")); err != nil {
 		var dbErr *store.DatabaseError
 		if errors.As(err, &dbErr) || errors.Is(err, model.ErrNotFound) || errors.Is(err, model.ErrInvalid) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			respondError(w, err)
@@ -219,9 +215,8 @@ func decodeReleaseAlertInput(w http.ResponseWriter, r *http.Request) (model.Rele
 }
 
 func respondAlertError(w http.ResponseWriter, err error, isTV bool) {
-	var validationErr *model.ValidationError
 	switch {
-	case errors.Is(err, aiosource.ErrAlertAlreadyAvailable):
+	case errors.Is(err, aiosources.ErrAlertAlreadyAvailable):
 		if isTV {
 			writeError(w, http.StatusConflict, "Source releases are already available for this episode.")
 		} else {
@@ -229,8 +224,6 @@ func respondAlertError(w http.ResponseWriter, err error, isTV bool) {
 		}
 	case errors.Is(err, store.ErrDuplicateReleaseAlert):
 		writeError(w, http.StatusConflict, "An alert is already active for this target.")
-	case errors.As(err, &validationErr):
-		writeError(w, http.StatusUnprocessableEntity, validationErr.Error())
 	default:
 		respondError(w, err)
 	}
@@ -252,7 +245,7 @@ func trustedAlertScope(r *http.Request) alertScope {
 }
 
 func (s *server) listScopedAlerts(w http.ResponseWriter, r *http.Request, ownerType, ownerID string) {
-	items, err := s.options.AIOSource.ReleaseAlerts(r.Context(), ownerType, ownerID, catalogLanguage(r))
+	items, err := s.options.AIOSources.Alerts.ReleaseAlerts(r.Context(), ownerType, ownerID, catalogLanguage(r))
 	if err != nil {
 		respondError(w, err)
 		return
@@ -265,7 +258,7 @@ func (s *server) createScopedAlert(w http.ResponseWriter, r *http.Request, scope
 	if !ok {
 		return
 	}
-	created, err := s.options.AIOSource.CreateReleaseAlert(r.Context(), scope.ownerType, scope.ownerID, scope.grant, input, catalogLanguage(r))
+	created, err := s.options.AIOSources.Alerts.CreateReleaseAlert(r.Context(), scope.ownerType, scope.ownerID, scope.grant, input, catalogLanguage(r))
 	if err != nil {
 		respondAlertError(w, err, input.Season != nil || input.Episode != nil)
 		return
@@ -278,7 +271,7 @@ func (s *server) updateScopedAlert(w http.ResponseWriter, r *http.Request, scope
 	if !ok {
 		return
 	}
-	updated, err := s.options.AIOSource.UpdateReleaseAlert(r.Context(), r.PathValue("id"), scope.ownerType, scope.ownerID, scope.grant, input, catalogLanguage(r))
+	updated, err := s.options.AIOSources.Alerts.UpdateReleaseAlert(r.Context(), r.PathValue("id"), scope.ownerType, scope.ownerID, scope.grant, input, catalogLanguage(r))
 	if err != nil {
 		respondAlertError(w, err, false)
 		return
@@ -291,7 +284,7 @@ func (s *server) deleteScopedAlert(w http.ResponseWriter, r *http.Request, scope
 	if !ok {
 		return
 	}
-	if err := s.options.AIOSource.DeleteReleaseAlert(r.Context(), r.PathValue("id"), scope.ownerType, scope.ownerID, revision); err != nil {
+	if err := s.options.AIOSources.Alerts.DeleteReleaseAlert(r.Context(), r.PathValue("id"), scope.ownerType, scope.ownerID, revision); err != nil {
 		respondError(w, err)
 		return
 	}

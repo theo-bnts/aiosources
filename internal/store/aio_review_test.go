@@ -14,7 +14,7 @@ func TestManualIdentificationSurvivesMetadataUpdatesButRequiresReviewOfChangedSo
 		publishSharingRow(t, ctx, db, source, "item", `{"title":"Source release","info_hash":"`+strings.Repeat("a", 40)+`","download_url":"https://source.invalid/synthetic-private-value"}`, nil)
 	}
 	work := model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Film"}, Years: []int{2021}}
-	if err := db.SaveAIOWork(ctx, work, []string{"example film"}); err != nil {
+	if err := db.Metadata.Videos.SaveAIOWork(ctx, work, []string{"example film"}); err != nil {
 		t.Fatal(err)
 	}
 	items, err := db.ListAIOMatchDiagnostics(ctx, model.ListOptions{ProviderID: "one"})
@@ -38,7 +38,7 @@ func TestManualIdentificationSurvivesMetadataUpdatesButRequiresReviewOfChangedSo
 	if err = db.SaveAIOReview(ctx, occurrence, input); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("concurrent review was accepted: %v", err)
 	}
-	streams, err := db.AIOStreams(ctx, "imdb", "tt1234567", "movie")
+	streams, err := db.Catalog.AIOStreams(ctx, "imdb", "tt1234567", "movie")
 	if err != nil || len(streams) != 1 || streams[0].Provider != "one" {
 		t.Fatalf("review crossed source identities: %+v %v", streams, err)
 	}
@@ -47,7 +47,7 @@ func TestManualIdentificationSurvivesMetadataUpdatesButRequiresReviewOfChangedSo
 		t.Fatal("review rewrote source data", err)
 	}
 	work.Titles = append(work.Titles, "Example Alternative")
-	if err = db.SaveAIOWork(ctx, work, []string{"example film", "example alternative"}); err != nil {
+	if err = db.Metadata.Videos.SaveAIOWork(ctx, work, []string{"example film", "example alternative"}); err != nil {
 		t.Fatal(err)
 	}
 	decide := func(record model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {
@@ -85,7 +85,7 @@ func TestManualIdentificationSurvivesMetadataUpdatesButRequiresReviewOfChangedSo
 	if err != nil || len(results) != 1 || results[0].Reason != "reviewed source changed" {
 		t.Fatalf("changed source silently reused review: %+v %v", results, err)
 	}
-	streams, err = db.AIOStreams(ctx, "imdb", "tt1234567", "movie")
+	streams, err = db.Catalog.AIOStreams(ctx, "imdb", "tt1234567", "movie")
 	if err != nil || len(streams) != 0 {
 		t.Fatal("obsolete manual correspondence published", err)
 	}
@@ -107,7 +107,7 @@ func TestReviewedMetadataDeletionAndRestorationRemainSafe(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	publishSharingRow(t, ctx, db, "one", "item", `{"title":"Example series","season":1,"episode":2}`, nil)
 	work := model.AIOWork{Type: "tv", TMDB: "201", IMDb: "tt2345678", Titles: []string{"Example Series"}, Years: []int{2022}}
-	if err := db.SaveAIOWork(ctx, work, []string{"example series"}); err != nil {
+	if err := db.Metadata.Videos.SaveAIOWork(ctx, work, []string{"example series"}); err != nil {
 		t.Fatal(err)
 	}
 	items, _ := db.ListAIOMatchDiagnostics(ctx, model.ListOptions{})
@@ -119,11 +119,11 @@ func TestReviewedMetadataDeletionAndRestorationRemainSafe(t *testing.T) {
 	if err := db.SaveAIOReview(ctx, id, input); err != nil {
 		t.Fatal(err)
 	}
-	record, err := db.AIOTorrent(ctx, "one", "item")
+	record, err := db.Catalog.AIOTorrent(ctx, "one", "item")
 	if err != nil || !record.ReviewedEpisode || *record.Season != 3 || *record.Episode != 4 {
 		t.Fatal("reviewed episode not applied to playback", err)
 	}
-	if err = db.DeleteAIOWork(ctx, "tv", "201"); err != nil {
+	if err = db.Metadata.Videos.DeleteAIOWork(ctx, "tv", "201"); err != nil {
 		t.Fatal(err)
 	}
 	decide := func(record model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {
@@ -135,7 +135,7 @@ func TestReviewedMetadataDeletionAndRestorationRemainSafe(t *testing.T) {
 	if err != nil || len(results) != 1 || results[0].Reason != "reviewed information unavailable" {
 		t.Fatalf("deleted reviewed work: %+v %v", results, err)
 	}
-	if err = db.SaveAIOWork(ctx, work, []string{"example series"}); err != nil {
+	if err = db.Metadata.Videos.SaveAIOWork(ctx, work, []string{"example series"}); err != nil {
 		t.Fatal(err)
 	}
 	picks, _ = db.AIOMatchBatch(ctx, 10)
@@ -154,7 +154,7 @@ func TestReviewCandidatesUseCatalogLocaleYearAndNormalizedWordRules(t *testing.T
 		{Type: "movie", TMDB: "501", Years: []int{2021, 2024}, DisplayTitle: "Example Feature", LocalizedTitles: map[string]string{"fr": "Long Métrage Exemple", "en": "Example Feature"}, Titles: []string{"Example Feature", "Long Métrage Exemple"}},
 		{Type: "tv", TMDB: "502", Years: []int{2010}, SeasonYears: map[int]int{2: 2020}, DisplayTitle: "Example Series", LocalizedTitles: map[string]string{"en": "Example Series"}, Titles: []string{"Example Series"}},
 	} {
-		if err := db.SaveAIOWork(ctx, work, func() []string {
+		if err := db.Metadata.Videos.SaveAIOWork(ctx, work, func() []string {
 			titles := []string{}
 			for _, title := range work.Titles {
 				titles = append(titles, strings.ToLower(title))

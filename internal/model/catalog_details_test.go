@@ -50,7 +50,7 @@ func TestCatalogDetailsConsentAndStrictValidation(t *testing.T) {
 		}
 	}
 	requested, ok := ParseCatalogDetails(allCatalogDetails.DetailsHeader())
-	if !ok || requested != allCatalogDetails || requested.Header() != "" {
+	if !ok || !requested.Equal(allCatalogDetails) || requested.Header() != "" {
 		t.Fatal("new permissions would break old peers")
 	}
 	fields := map[string]any{"language": "fr", "duration": json.Number("7200"), "tmdb_id": "101"}

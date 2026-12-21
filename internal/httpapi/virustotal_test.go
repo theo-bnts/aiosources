@@ -30,7 +30,7 @@ func TestCatalogDownloadDualStreamVirusTotalAndClientDirect(t *testing.T) {
 	vtCfg.Enabled = true
 	vtCfg.APIKeySecret = "vt-api-key"
 	vtCfg.RequestsPerMinute = 60
-	if err := f.db.UpdateVirusTotalSettings(f.ctx, vtCfg); err != nil {
+	if err := f.db.Connections.UpdateVirusTotalSettings(f.ctx, vtCfg); err != nil {
 		t.Fatal(err)
 	}
 	// Secret referenced by VirusTotal must be protected against deletion.
@@ -97,7 +97,7 @@ func TestCatalogDownloadDualStreamVirusTotalAndClientDirect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vtMgr := virustotal.NewManager(f.db, addon.Vault.Resolve, http.DefaultTransport)
+	vtMgr := virustotal.NewManager(f.db.Connections, addon.Vault.Resolve, http.DefaultTransport)
 	vtMgr.BaseURL = vtServer.URL
 	vtMgr.InitialPollDelay = 15 * time.Millisecond
 	vtMgr.MinPollInterval = 15 * time.Millisecond
@@ -203,12 +203,12 @@ func TestCatalogDownloadDualStreamVirusTotalAndClientDirect(t *testing.T) {
 	}
 
 	// 6. Switch admin downloads to client_direct -> scan unavailable & 307 redirect with zero upstream fetch.
-	netCfg, err := f.db.NetworkSettings(f.ctx)
+	netCfg, err := f.db.Connections.NetworkSettings(f.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	netCfg.Overrides["download:realdebrid"] = model.NetworkClientDirect
-	if err := f.db.UpdateNetworkSettings(f.ctx, netCfg); err != nil {
+	if err := f.db.Connections.UpdateNetworkSettings(f.ctx, netCfg); err != nil {
 		t.Fatal(err)
 	}
 	directIssued := f.request("GET", "/issue", "", true, "")
@@ -240,32 +240,32 @@ func TestDeletingTrustedUserPrunesRoutingAndVirusTotalOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	netCfg, err := f.db.NetworkSettings(f.ctx)
+	netCfg, err := f.db.Connections.NetworkSettings(f.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	netCfg.UserRouting = map[string]map[string]string{
 		created.ID: {"downloads": model.NetworkClientDirect},
 	}
-	if err := f.db.UpdateNetworkSettings(f.ctx, netCfg); err != nil {
+	if err := f.db.Connections.UpdateNetworkSettings(f.ctx, netCfg); err != nil {
 		t.Fatal(err)
 	}
-	vtCfg, err := f.db.VirusTotalSettings(f.ctx)
+	vtCfg, err := f.db.Connections.VirusTotalSettings(f.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	vtCfg.UserOverrides = map[string]string{created.ID: "allow"}
-	if err := f.db.UpdateVirusTotalSettings(f.ctx, vtCfg); err != nil {
+	if err := f.db.Connections.UpdateVirusTotalSettings(f.ctx, vtCfg); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.db.DeleteTrustedUser(f.ctx, created.ID, created.Revision); err != nil {
 		t.Fatal(err)
 	}
-	netAfter, err := f.db.NetworkSettings(f.ctx)
+	netAfter, err := f.db.Connections.NetworkSettings(f.ctx)
 	if err != nil || len(netAfter.UserRouting[created.ID]) != 0 {
 		t.Fatalf("expected user_routing pruned, got %+v err=%v", netAfter.UserRouting, err)
 	}
-	vtAfter, err := f.db.VirusTotalSettings(f.ctx)
+	vtAfter, err := f.db.Connections.VirusTotalSettings(f.ctx)
 	if err != nil || vtAfter.UserOverrides[created.ID] != "" {
 		t.Fatalf("expected virustotal user_overrides pruned, got %+v err=%v", vtAfter.UserOverrides, err)
 	}

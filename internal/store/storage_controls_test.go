@@ -62,7 +62,7 @@ func TestGranularStorageSnapshotsAndHistoryAreIndependent(t *testing.T) {
 
 func TestRetentionOverridesDoNotErasePublishedDataOrBorrowOtherCutoffs(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	settings, err := db.StorageRetention(ctx)
+	settings, err := db.Retention.StorageRetention(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,10 +70,10 @@ func TestRetentionOverridesDoNotErasePublishedDataOrBorrowOtherCutoffs(t *testin
 	settings.Days["logs"] = 0
 	settings.RequestLimit = 0
 	settings.RequestResults = false
-	if err = db.UpdateStorageRetention(ctx, settings); err != nil {
+	if err = db.Retention.UpdateStorageRetention(ctx, settings); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.RecordActivity(ctx, "info", "service.started", "", "", "", nil); err != nil {
+	if err = db.Activity.RecordActivity(ctx, "info", "service.started", "", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	item := model.StremioRequest{CreatedAt: time.Now().Add(-15 * 24 * time.Hour), MediaType: "movie", Resource: "imdb:tt1234567", Outcome: "results", Returned: 1, Results: []model.StremioResult{{Title: "Example", Service: "direct", Cache: "direct", Size: 100}}}
@@ -81,11 +81,11 @@ func TestRetentionOverridesDoNotErasePublishedDataOrBorrowOtherCutoffs(t *testin
 		t.Fatal(err)
 	}
 	drainHistory(t, ctx, db)
-	page, err := db.ListStremioRequests(ctx, model.ListOptions{})
+	page, err := db.Statistics.ListStremioRequests(ctx, model.ListOptions{})
 	if err != nil || page.Total != 1 {
 		t.Fatal("default cutoff replaced request override", page.Total, err)
 	}
-	detail, err := db.StremioRequest(ctx, page.Items[0].ID)
+	detail, err := db.Statistics.StremioRequest(ctx, page.Items[0].ID)
 	if err != nil || detail.Returned != 1 || len(detail.Results) != 0 || !detail.Truncated {
 		t.Fatal("optional result details changed counts", detail, err)
 	}
@@ -93,13 +93,13 @@ func TestRetentionOverridesDoNotErasePublishedDataOrBorrowOtherCutoffs(t *testin
 	if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.activity_logs`).Scan(&logs); err != nil || logs != 0 {
 		t.Fatal("zero retention did not clean logs", logs, err)
 	}
-	settings, _ = db.StorageRetention(ctx)
+	settings, _ = db.Retention.StorageRetention(ctx)
 	settings.Days["requests"] = 0
-	if err = db.UpdateStorageRetention(ctx, settings); err != nil {
+	if err = db.Retention.UpdateStorageRetention(ctx, settings); err != nil {
 		t.Fatal(err)
 	}
 	drainHistory(t, ctx, db)
-	page, err = db.ListStremioRequests(ctx, model.ListOptions{})
+	page, err = db.Statistics.ListStremioRequests(ctx, model.ListOptions{})
 	if err != nil || page.Total != 0 {
 		t.Fatal("zero retention did not clean requests", err)
 	}
