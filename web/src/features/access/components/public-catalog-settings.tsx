@@ -23,7 +23,7 @@ import { RevisionFormFooter } from '@/components/revision-form-footer'
 type Policy = {
   revision: number
   sources?: string[]
-  fields: string[]
+  fields?: string[]
   catalog_entities: CatalogEntities
 }
 type CatalogSettings = {
@@ -73,16 +73,20 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
   const meta = policyMeta[audience]
   const query = useQuery({
     queryKey: meta.queryKey,
-    queryFn: ({ signal }) => api<CatalogSettings>(meta.endpoint, { signal }),
+    queryFn: async ({ signal }) => {
+      const data = await api<CatalogSettings>(meta.endpoint, { signal })
+      return { ...data, policy: { ...data.policy, fields: data.policy.fields ?? [] } }
+    },
     refetchInterval: LIVE_REFRESH_INTERVAL,
   })
   const [draft, setDraft] = useState<{ base: Policy; value: Policy }>()
   const current = draft?.value ?? query.data?.policy
+  const currentFields = current?.fields ?? []
   const torrentsEnabled = current ? catalogIncludesTorrents(current.catalog_entities) : true
   const valid = Boolean(
     current &&
     hasAnyCatalogEntity(current.catalog_entities) &&
-    (!torrentsEnabled || current.fields.length > 0),
+    (!torrentsEnabled || currentFields.length > 0),
   )
   const dirty = Boolean(draft && query.data && changed(draft.value, query.data.policy))
   const save = useMutation({
@@ -92,7 +96,7 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
         method: 'PUT',
         body: JSON.stringify({
           ...value,
-          fields: catalogIncludesTorrents(normalized) ? value.fields : [],
+          fields: catalogIncludesTorrents(normalized) ? (value.fields ?? []) : [],
           catalog_entities: normalized,
         }),
       })
@@ -103,7 +107,7 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
       const savedPolicy: Policy = {
         ...submitted,
         revision: submitted.revision + 1,
-        fields: catalogIncludesTorrents(normalized) ? submitted.fields : [],
+        fields: catalogIncludesTorrents(normalized) ? (submitted.fields ?? []) : [],
         catalog_entities: normalized,
       }
       await queryClient.cancelQueries({ queryKey: meta.queryKey })
@@ -123,7 +127,10 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
     },
   })
   const review = useMutation({
-    mutationFn: () => api<CatalogSettings>(meta.endpoint),
+    mutationFn: async () => {
+      const data = await api<CatalogSettings>(meta.endpoint)
+      return { ...data, policy: { ...data.policy, fields: data.policy.fields ?? [] } }
+    },
     onSuccess: async (latest) => {
       await queryClient.cancelQueries({ queryKey: meta.queryKey })
       queryClient.setQueryData(meta.queryKey, latest)
@@ -155,8 +162,8 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
         const fields = !torrents
           ? []
           : selectionKey(draft.value.fields) !== selectionKey(draft.base.fields)
-            ? draft.value.fields
-            : latest.policy.fields.length
+            ? (draft.value.fields ?? [])
+            : latest.policy.fields?.length
               ? latest.policy.fields
               : latest.fields
         const value: Policy = {
@@ -226,15 +233,15 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
                     const nextTorrents = catalogIncludesTorrents(catalog_entities)
                     const nextFields = !nextTorrents
                       ? []
-                      : current.fields.length
-                        ? current.fields
+                      : currentFields.length
+                        ? currentFields
                         : query.data!.fields
                     change({ catalog_entities, fields: nextFields })
                   }}
                   publishedFields={
                     <CatalogPublishedFields
                       id={`${meta.idPrefix}-fields`}
-                      value={current.fields.length ? current.fields : query.data.fields}
+                      value={currentFields.length ? currentFields : query.data.fields}
                       fields={query.data.fields}
                       onChange={(fields) => change({ fields })}
                     />

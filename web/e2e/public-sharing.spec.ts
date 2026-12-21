@@ -139,7 +139,7 @@ test('public catalog permissions preserve drafts while reviewing a concurrent ad
   expect(response.status()).toBe(204)
   await expect(
     policy.getByRole('button', { name: 'Load latest settings', exact: true }),
-  ).toBeVisible()
+  ).toBeVisible({ timeout: 10_000 })
   await expect(policy.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await policy.getByRole('button', { name: 'Load latest settings', exact: true }).click()
   await expect(

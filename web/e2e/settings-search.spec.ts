@@ -106,7 +106,7 @@ test('general settings keep resolvable destinations including disabled controls 
       name: setting.label ?? setting.title,
       exact: true,
     })
-    await expect(target.or(button)).toBeVisible()
+    await expect(setting.control ? target : target.or(button)).toBeVisible()
     if (await target.count()) {
       await expect(target).toBeVisible()
       await expect
