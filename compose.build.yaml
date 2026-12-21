@@ -1,10 +1,14 @@
 # Opt in explicitly: docker compose -f compose.yaml -f compose.build.yaml up --build
-# Never tags or pulls the published application image. Base-image pulls are still required.
+# Builds AIOSources locally and exposes PostgreSQL on loopback for local testing.
 services:
+  aiosources_postgres:
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+
   aiosources:
     image: aiosources:local
     pull_policy: build
     build:
       context: .
       args:
-        VERSION: 2.7.0
+        VERSION: ${VERSION:-2.7.0}

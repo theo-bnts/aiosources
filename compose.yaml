@@ -1,51 +1,52 @@
-name: aiosources
-
 services:
-  postgres:
-    image: postgres:19.0@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6
+  aiosources_postgres:
+    image: postgres:19-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-aiosources}
       POSTGRES_USER: ${POSTGRES_USER:-aiosources}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-    ports:
-      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql
+      - aiosources_postgres_data:/var/lib/postgresql
+    networks:
+      - aiosources_postgres
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
     stop_grace_period: 1m
-    restart: unless-stopped
 
   aiosources:
+    depends_on:
+      aiosources_postgres:
+        condition: service_healthy
     image: ${AIOSOURCES_IMAGE:-ghcr.io/theo-bnts/aiosources:stable}
+    restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-aiosources}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-aiosources}
-      BIND: 0.0.0.0:7000
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-aiosources}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@aiosources_postgres:5432/${POSTGRES_DB:-aiosources}
       PUBLIC_URL: ${PUBLIC_URL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    volumes:
+      - aiosources_data:/data:rw
     ports:
       - "${BIND_IP:-127.0.0.1}:${PORT:-7000}:7000"
-    volumes:
-      - state:/data
+    networks:
+      - aiosources_postgres
+    dns:
+      - 1.1.1.1
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
-      - /var/lib/postgresql:rw,noexec,nosuid,size=64m
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
-    depends_on:
-      postgres:
-        condition: service_healthy
     stop_grace_period: 45s
-    restart: unless-stopped
 
 volumes:
-  postgres_data:
-    name: ${POSTGRES_VOLUME:-aiosources_v2_postgres_data}
-  state:
-    name: ${STATE_VOLUME:-aiosources_v2_state}
+  aiosources_postgres_data:
+  aiosources_data:
+
+networks:
+  aiosources_postgres:

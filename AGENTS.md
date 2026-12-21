@@ -16,6 +16,7 @@ AIOSources is a self-hosted, offline-first local indexer built with a Go 1.27 + 
 ## Project Conventions
 
 ### General & Security
+- **Legal compliance & conventions:** Strictly respect applicable laws, third-party licenses/terms/attributions, and repository conventions across all code, UI copy, documentation, tests, and commits. Keep the repository strictly within its authorized-use scope (`docs/LEGAL.md`): never include or promote unauthorized or infringing content, real content-site directories, media files, or redistributed third-party artwork, and preserve copyright and license notices.
 - **Language & commits:** Write all code, comments, UI copy, documentation, and commit messages in English. Use conventional commit prefixes (`feat(scope):`, `fix(scope):`, `refactor(scope):`, `ui(scope):`, `docs:`, `test:`, `ci:`).
 - **Synthetic data only:** Never commit real source definitions, private announce URLs, credentials, tokens, production captures, or database dumps. Examples and tests must use synthetic data and fictitious domains (e.g., `.example`).
 - **Safe diagnostics:** Never expose raw upstream error strings or secrets in logs, diagnostics, or API responses. Use fixed failure codes and connector-owned reason codes in `internal/diagnostics`.
@@ -36,9 +37,9 @@ AIOSources is a self-hosted, offline-first local indexer built with a Go 1.27 + 
 
 ## Verification
 
-- **Go formatting & vet:** `gofmt -w cmd internal tools web/*.go` and `go vet ./...`
-- **Frontend formatting & typecheck:** `npm --prefix web run format:check` (or `format`) and `npm --prefix web run typecheck`
-- **Targeted unit tests:** `go test -race ./internal/<pkg>` and `npm --prefix web test`
-- **Full local check:** `make check` (builds web, runs `format:check`, `npm --prefix web test`, `go test -race ./...`, `go vet ./...`, and local performance checks when configured)
-- **Database & E2E tests:** Database-backed Go tests and Playwright E2E (`make e2e` or targeted `npx --prefix web playwright test <spec>`) require a disposable PostgreSQL 19 `TEST_DATABASE_URL` (and a prebuilt production binary via `make build` for E2E). Never point tests at a real database.
+- **No unapproved tool installations:** Never install host tools, CLIs, system packages, or browser binaries without explicit user approval; if a required tool is missing, stop and ask first.
+- **Local runtime & PostgreSQL via Docker Compose:** Never run the app server or PostgreSQL outside Docker for local testing (no `make dev`, `go run ... serve`, host PostgreSQL, ad-hoc `docker run`, or separate test Compose file). Use the production stack with an isolated project name and clean up afterwards: `POSTGRES_PASSWORD=test POSTGRES_PORT=55432 PORT=17000 docker compose -p aiosources-test --env-file /dev/null -f compose.yaml -f compose.build.yaml up -d --build` (or `up -d aiosources_postgres` for DB-only tests), then `down -v` with the same env and flags. Never point tests at a real database.
+- **Formatting, vet & typecheck:** `gofmt -w cmd internal tools web/*.go`, `go vet ./...`, `npm --prefix web run format:check` (or `format`), and `npm --prefix web run typecheck`
+- **Unit & full local checks:** `go test -race ./internal/<pkg>`, `npm --prefix web test`, or `make check` (builds web, runs formatting/unit/Go tests, `go vet`, and local performance checks when configured)
+- **Database & E2E tests:** Point `TEST_DATABASE_URL="postgresql://aiosources:test@127.0.0.1:55432/postgres"` at the isolated Compose `aiosources_postgres` service to run database-backed Go tests or Playwright E2E (`make build` then `make e2e` or `npx --prefix web playwright test <spec>`).
 - **Compose changes:** `make compose-check`
