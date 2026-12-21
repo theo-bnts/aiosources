@@ -75,11 +75,11 @@ func (s *installations) CreatePublicCatalog(ctx context.Context, audience string
 	if audience == "" {
 		return "", "", model.ErrInvalid
 	}
-	options = store.NormalizePublicCatalogOptions(options)
 	configuration, err = EncodePublicCatalogOptions(options)
 	if err != nil {
 		return "", "", err
 	}
+	options = store.NormalizePublicCatalogOptions(options)
 	policy, err := s.DB.PublicCatalogPolicy(ctx)
 	if err != nil {
 		return "", "", err

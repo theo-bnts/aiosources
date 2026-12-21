@@ -250,9 +250,6 @@ func (s *server) trustedConnection(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if feature == "catalog" {
-		input.Catalog = store.NormalizePublicCatalogOptions(input.Catalog)
-	}
 	token, err := s.options.AIOSources.Access.CreateTrustedConnectionWithCredentials(ctx, trustedGrant(r), origin, feature, input.Preferences, input.Options, input.Catalog, personal)
 	if err != nil {
 		respondError(w, err)
