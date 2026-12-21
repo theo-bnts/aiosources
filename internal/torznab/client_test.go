@@ -623,15 +623,11 @@ func TestSearchPublicationDatesMatchRawAndRetainBytes(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			provider, err := LoadProvider(strings.NewReader(fmt.Sprintf(`{"version":1,"id":"dates","url":%q,"published_at_unit":%q}`, server.URL, unit)))
-			if err != nil {
-				t.Fatal(err)
+			config := Config{
+				URL:             server.URL,
+				PublishedAtUnit: unit,
+				RequestInterval: time.Nanosecond,
 			}
-			config, err := provider.Config(nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			config.RequestInterval = time.Nanosecond
 			client, err := Open(context.Background(), config)
 			if err != nil {
 				t.Fatal(err)

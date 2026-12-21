@@ -8,7 +8,6 @@ backups/
 compose.override.yaml
 bin/
 providers/
-internal/torznab/providers/
 web/node_modules/
 web/dist/
 web/*.tsbuildinfo
@@ -24,3 +23,4 @@ web/e2e/.auth/
 web/e2e/downloads/
 node_modules/
 dist/
+.vite/
