@@ -247,7 +247,7 @@ func (s *server) databaseMaintenanceGate(next http.Handler) http.Handler {
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/api/session" {
 			if snap, ok := s.backup.matchRestoreSession(r); ok {
-				writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf_token": snap.csrf})
+				writeJSON(w, http.StatusOK, sessionResponse{Authenticated: true, CSRFToken: snap.csrf})
 				return
 			}
 			w.Header().Set("Retry-After", "5")

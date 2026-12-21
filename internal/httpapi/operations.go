@@ -20,13 +20,12 @@ func (s *server) operationHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filter := model.OperationFilter{ListOptions: opts, Kind: r.URL.Query().Get("kind"), Service: r.URL.Query().Get("service"), Group: r.URL.Query().Get("group")}
-	if (filter.Group != "" && filter.Group != "metadata" && filter.Group != "debrid") || !model.ValidSelection(filter.Kind, func(value string) bool {
-		return value == "metadata" || value == "matching" || value == "cache" || value == "cleanup" || value == "download"
-	}) || !model.ValidSelection(filter.Service, func(value string) bool {
-		return value == "igdb" || value == "tmdb" || value == "software" || value == "openlibrary" || value == "musicbrainz" || value == "local" || model.IsDebridService(value)
-	}) || !model.ValidSelection(opts.Status, func(value string) bool {
-		return value == "running" || value == "succeeded" || value == "failed" || value == "cancelled" || value == "interrupted"
-	}) {
+	if (filter.Group != "" && filter.Group != "metadata" && filter.Group != "debrid") ||
+		!model.ValidSelection(filter.Kind, model.IsOperationKind) ||
+		!model.ValidSelection(opts.Status, model.IsOperationStatus) ||
+		!model.ValidSelection(filter.Service, func(value string) bool {
+			return value == "igdb" || value == "tmdb" || value == "software" || value == "openlibrary" || value == "musicbrainz" || value == "local" || model.IsDebridService(value)
+		}) {
 		writeError(w, http.StatusBadRequest, "Unknown operation history filter")
 		return
 	}

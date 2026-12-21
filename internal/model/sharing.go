@@ -6,6 +6,10 @@ import (
 	"time"
 )
 
+func ConnectionFormats() []string {
+	return []string{"catalog", "torznab", "stremio"}
+}
+
 // Share contains only owner-visible configuration, never credential material.
 type Share struct {
 	CatalogEntities        CatalogEntities     `json:"catalog_entities,omitzero"`

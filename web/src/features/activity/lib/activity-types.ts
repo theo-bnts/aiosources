@@ -1,8 +1,10 @@
+import type { ActivityLevel } from '../../../lib/contracts.generated.ts'
 import { debridProviders } from '@/lib/debrid-providers'
 import { routes } from '@/app/navigation/routes'
 
-export type ActivityLevel = 'debug' | 'info' | 'warn' | 'error'
-export const activityLevels: ActivityLevel[] = ['debug', 'info', 'warn', 'error']
+export type { ActivityLevel }
+
+export { activityLevels } from '../../../lib/contracts.generated.ts'
 
 export const activityServices = [
   { id: 'network', name: 'Network', to: routes.administration.network.incoming },

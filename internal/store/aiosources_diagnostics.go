@@ -67,9 +67,7 @@ func (s *Store) ListAIOMatchDiagnostics(ctx context.Context, opts model.ListOpti
 	if err != nil {
 		return result, err
 	}
-	if !model.ValidSelection(opts.Status, func(value string) bool {
-		return value == "pending" || value == "matched" || value == "ambiguous" || value == "unmatched"
-	}) {
+	if !model.ValidSelection(opts.Status, model.IsIdentificationStatus) {
 		return result, model.ErrInvalid
 	}
 	simpleTorrentFilter := catalog.IsSimpleTorrentFilter(opts)

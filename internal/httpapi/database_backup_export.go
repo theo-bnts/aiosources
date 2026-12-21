@@ -44,11 +44,11 @@ func (s *server) prepareDatabaseExport(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"url":        ticketURL,
-		"filename":   filename,
-		"expires_in": validSeconds,
-	})
+	writeJSON(w, http.StatusOK, struct {
+		URL       string `json:"url"`
+		Filename  string `json:"filename"`
+		ExpiresIn int    `json:"expires_in"`
+	}{ticketURL, filename, validSeconds})
 }
 
 func (s *server) downloadDatabaseExport(w http.ResponseWriter, r *http.Request) {

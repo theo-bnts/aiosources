@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"slices"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/aiosources"
@@ -185,7 +184,18 @@ func (s *server) publicConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	enabled := value.Enabled && s.publicOriginAllowed()
-	info := map[string]any{"enabled": enabled, "use_instance_debrid": enabled && value.UseInstanceDebrid, "use_instance_announces": enabled && value.UseInstanceAnnounces, "providers": aiosources.PublicProviders, "stremio_enabled": enabled && value.StremioEnabled, "torznab_enabled": enabled && value.TorznabEnabled, "trending_enabled": enabled && value.TrendingEnabled, "search_enabled": enabled && value.SearchEnabled, "catalog_enabled": enabled && value.CatalogEnabled}
+	info := visitorConfig{
+		Enabled:              enabled,
+		UseInstanceDebrid:    enabled && value.UseInstanceDebrid,
+		UseInstanceAnnounces: enabled && value.UseInstanceAnnounces,
+		Providers:            aiosources.PublicProviders,
+		StremioEnabled:       enabled && value.StremioEnabled,
+		TorznabEnabled:       enabled && value.TorznabEnabled,
+		TrendingEnabled:      enabled && value.TrendingEnabled,
+		SearchEnabled:        enabled && value.SearchEnabled,
+		CatalogEnabled:       enabled && value.CatalogEnabled,
+		SeedersEnabled:       enabled && value.Allows("browse") && value.SeedersEnabled,
+	}
 	var allSources []aiosources.PublicPrivateSource
 	if enabled {
 		var e error
@@ -194,31 +204,29 @@ func (s *server) publicConfig(w http.ResponseWriter, r *http.Request) {
 			respondError(w, e)
 			return
 		}
-		info["sources"] = allSources
+		info.Sources = &allSources
 		sources, err := s.options.AIOSources.Access.PublicPrivateSources(ctx)
 		if err != nil {
 			respondError(w, err)
 			return
 		}
 		if len(sources) > 0 && !value.UseInstanceAnnounces {
-			info["private_sources"] = sources
+			info.PrivateSources = &sources
 		}
 	}
-	allowSeeders := enabled && value.Allows("browse") && value.SeedersEnabled
-	info["seeders_enabled"] = allowSeeders
-	if enabled && (value.UseInstanceDebrid || allowSeeders) {
+	if info.UseInstanceDebrid || info.SeedersEnabled {
 		config, e := s.options.Store.AIOConfigCached(ctx)
 		if e != nil {
 			respondError(w, e)
 			return
 		}
 		if value.UseInstanceDebrid {
-			info["providers"] = availablePublicProviders(config, false)
+			info.Providers = availablePublicProviders(config, false)
 		}
-		info["auto_seeders"] = allowSeeders && config.AutoSeeders
+		info.AutoSeeders = new(info.SeedersEnabled && config.AutoSeeders)
 	}
-	if enabled && value.CatalogEnabled {
-		if err := s.populateCatalogPolicyConfig(ctx, info, allSources, false); err != nil {
+	if info.CatalogEnabled {
+		if err := s.populateCatalogPolicyConfig(ctx, &info, allSources); err != nil {
 			respondError(w, err)
 			return
 		}
@@ -363,7 +371,7 @@ func (s *server) registerVisitorStremioRoutes(mux *http.ServeMux, cfg visitorStr
 			cfg.onAuthFail(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"streams": streams})
+		writeJSON(w, http.StatusOK, streamResponse{Streams: streams})
 	}))
 	mux.HandleFunc("GET "+cfg.prefix+"/{configuration}/play/{service}/{source}/{type}/{id}", cfg.protect(false, func(w http.ResponseWriter, r *http.Request, visitor *aiosources.PublicInstallation) {
 		link, err := s.options.AIOSources.Player.TracePlayback(r.Context(), cfg.historyOrigin, r.PathValue("service"), r.PathValue("type"), r.PathValue("id"), func(ctx context.Context) (string, error) {
@@ -438,32 +446,6 @@ func availablePublicProviders(config model.AIOConfig, includeAll bool) []aiosour
 func (s *server) hasPublicOrigin(r *http.Request) bool {
 	origins := r.Header.Values("Origin")
 	return len(origins) == 1 && origins[0] == s.auth.origin
-}
-
-func (s *server) populateCatalogPolicyConfig(ctx context.Context, info map[string]any, sources []aiosources.PublicPrivateSource, trusted bool) error {
-	var (
-		policy model.PublicCatalogPolicy
-		err    error
-	)
-	if trusted {
-		policy, err = s.options.Store.TrustedCatalogPolicy(ctx)
-	} else {
-		policy, err = s.options.Store.PublicCatalogPolicy(ctx)
-	}
-	if err != nil {
-		return err
-	}
-	info["catalog_fields"] = policy.Fields
-	info["catalog_revision"] = policy.Revision
-	info["catalog_entities"] = policy.CatalogEntities
-	permitted := []aiosources.PublicPrivateSource{}
-	for _, source := range sources {
-		if len(policy.Sources) == 0 || slices.Contains(policy.Sources, source.ID) {
-			permitted = append(permitted, source)
-		}
-	}
-	info["catalog_sources"] = permitted
-	return nil
 }
 
 func publicCredentialError(w http.ResponseWriter, err error) {

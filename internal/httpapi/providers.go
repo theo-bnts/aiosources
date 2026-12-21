@@ -112,7 +112,10 @@ func (s *server) saveProvider(w http.ResponseWriter, r *http.Request) {
 	document, err := s.options.Providers.Save(r.PathValue("id"), input.JSON, input.Revision)
 	if err != nil {
 		if errors.Is(err, model.ErrInvalid) && len(document.Issues) > 0 {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "Invalid JSON configuration", "details": document.Issues})
+			writeJSON(w, http.StatusUnprocessableEntity, struct {
+				Message string   `json:"error"`
+				Details []string `json:"details"`
+			}{"Invalid JSON configuration", document.Issues})
 			return
 		}
 		respondError(w, err)

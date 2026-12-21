@@ -33,7 +33,11 @@ func (s *server) registerCatalogPolicyRoutes(mux *http.ServeMux, path string, tr
 			respondError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"policy": policy, "fields": store.CatalogFields(), "sources": sources})
+		writeJSON(w, http.StatusOK, struct {
+			Policy  model.PublicCatalogPolicy `json:"policy"`
+			Fields  []string                  `json:"fields"`
+			Sources []sharingSource           `json:"sources"`
+		}{policy, store.CatalogFields(), sources})
 	}))
 	mux.HandleFunc("PUT "+path, s.auth.protect(func(w http.ResponseWriter, r *http.Request) {
 		var policy model.PublicCatalogPolicy
@@ -96,7 +100,10 @@ func (s *server) registerPublicSharingRoutes(mux *http.ServeMux) {
 			respondError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"url": s.auth.origin + "/public/catalogs/" + configuration, "password": password})
+		writeJSON(w, http.StatusOK, struct {
+			URL      string `json:"url"`
+			Password string `json:"password"`
+		}{s.auth.origin + "/public/catalogs/" + configuration, password})
 	})
 	mux.HandleFunc("/public/catalogs/{configuration}", s.publicCatalogFeed)
 }

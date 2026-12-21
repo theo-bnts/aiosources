@@ -1,4 +1,10 @@
+import type {
+  CorrespondenceRule,
+  CorrespondenceConfidence,
+} from '../../../lib/contracts.generated.ts'
 import type { CatalogCategoryID } from '@/lib/catalog-cards'
+
+export type { CorrespondenceRule, CorrespondenceConfidence }
 
 export type Tracker = { private: boolean; announce_secret: string }
 export type Config = {
@@ -262,9 +268,6 @@ export type MatchDiagnostic = {
   imdb: string
   updated_at: string | null
 }
-
-export type CorrespondenceRule = 'exact_info_hash' | 'work_exact_size' | 'work_release_name'
-export type CorrespondenceConfidence = 'exact' | 'high' | 'verified'
 
 export type ReleaseCorrespondenceGroup = {
   id: number

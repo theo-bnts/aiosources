@@ -12,7 +12,13 @@ const (
 	MaxMetadataFilterCategoryBytes = 256
 )
 
-var validMetadataIdentificationStatuses = []string{"unmatched", "ambiguous", "pending", "matched"}
+func IdentificationStatuses() []string {
+	return []string{"unmatched", "ambiguous", "pending", "matched"}
+}
+
+func IsIdentificationStatus(value string) bool {
+	return slices.Contains(IdentificationStatuses(), value)
+}
 
 // MetadataFilters optionally narrow a standalone Metadata run to specific
 // source categories and/or current identification statuses.
@@ -32,7 +38,7 @@ func (f *MetadataFilters) Normalize() (*MetadataFilters, error) {
 	if f == nil {
 		return nil, nil
 	}
-	if len(f.Categories) > MaxMetadataFilterCategories || len(f.IdentificationStatuses) > len(validMetadataIdentificationStatuses) {
+	if len(f.Categories) > MaxMetadataFilterCategories || len(f.IdentificationStatuses) > len(IdentificationStatuses()) {
 		return nil, ErrInvalid
 	}
 	var categories []string
@@ -61,7 +67,7 @@ func (f *MetadataFilters) Normalize() (*MetadataFilters, error) {
 		seen := make(map[string]bool, len(f.IdentificationStatuses))
 		statuses = make([]string, 0, len(f.IdentificationStatuses))
 		for _, status := range f.IdentificationStatuses {
-			if !slices.Contains(validMetadataIdentificationStatuses, status) {
+			if !IsIdentificationStatus(status) {
 				return nil, ErrInvalid
 			}
 			if !seen[status] {

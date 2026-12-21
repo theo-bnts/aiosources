@@ -1,11 +1,11 @@
+import { importSettings } from '../../../lib/contracts.generated.ts'
 import { identificationResults } from './identification.ts'
 import type { IdentificationStatus, MetadataFilters, Provider } from '../../../lib/types.ts'
 import type { MultiSelectOption } from '../../../lib/multi-select-values.ts'
 
 const encoder = new TextEncoder()
 
-const MAX_METADATA_FILTER_CATEGORIES = 100
-const MAX_METADATA_FILTER_CATEGORY_BYTES = 256
+const { maxMetadataFilterCategories, maxMetadataFilterCategoryBytes } = importSettings
 
 const metadataIdentificationOrder: readonly IdentificationStatus[] = [
   'unmatched',
@@ -36,10 +36,10 @@ export function parseMetadataCategories(raw: string): { values: string[]; error:
   for (const part of raw.split(/[\n,]/)) {
     const value = part.trim()
     if (!value) continue
-    if (encoder.encode(value).length > MAX_METADATA_FILTER_CATEGORY_BYTES) {
+    if (encoder.encode(value).length > maxMetadataFilterCategoryBytes) {
       return {
         values: [],
-        error: `Each category must be at most ${MAX_METADATA_FILTER_CATEGORY_BYTES} bytes.`,
+        error: `Each category must be at most ${maxMetadataFilterCategoryBytes} bytes.`,
       }
     }
     if (hasControlChar(value)) {
@@ -51,10 +51,10 @@ export function parseMetadataCategories(raw: string): { values: string[]; error:
       values.push(value)
     }
   }
-  if (values.length > MAX_METADATA_FILTER_CATEGORIES) {
+  if (values.length > maxMetadataFilterCategories) {
     return {
       values: [],
-      error: `Enter at most ${MAX_METADATA_FILTER_CATEGORIES} categories.`,
+      error: `Enter at most ${maxMetadataFilterCategories} categories.`,
     }
   }
   return { values, error: '' }
@@ -108,7 +108,7 @@ export function suggestedProviderCategories(provider?: Provider): string[] {
     const value = raw.trim()
     if (
       !value ||
-      encoder.encode(value).length > MAX_METADATA_FILTER_CATEGORY_BYTES ||
+      encoder.encode(value).length > maxMetadataFilterCategoryBytes ||
       hasControlChar(value)
     ) {
       return

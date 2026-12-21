@@ -1,6 +1,20 @@
 package model
 
-import "time"
+import (
+	"slices"
+	"time"
+)
+
+func OperationKinds() []string {
+	return []string{"metadata", "matching", "cache", "cleanup", "download"}
+}
+
+func OperationStatuses() []string {
+	return []string{"running", "succeeded", "failed", "cancelled", "interrupted"}
+}
+
+func IsOperationKind(value string) bool   { return slices.Contains(OperationKinds(), value) }
+func IsOperationStatus(value string) bool { return slices.Contains(OperationStatuses(), value) }
 
 // OperationRun records service work without fabricating a source import or
 // copying provider credentials into history. Counts describe saved checkpoints.

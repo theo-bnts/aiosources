@@ -72,5 +72,8 @@ func (s *server) fileStatistics(w http.ResponseWriter, r *http.Request) {
 			items = append(items, fileSource{ID: source.ID, Name: source.Name, Remote: source.RemoteCatalog, Imported: counts[source.ID]})
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "imported": total})
+	writeJSON(w, http.StatusOK, struct {
+		Items    []fileSource `json:"items"`
+		Imported int64        `json:"imported"`
+	}{items, total})
 }

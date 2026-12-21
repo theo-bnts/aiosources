@@ -55,7 +55,7 @@ func ValidateShare(input model.ShareInput) error {
 	if format == "catalog" && !input.CatalogEntities.Valid() {
 		return model.ErrInvalid
 	}
-	if format != "catalog" && format != "torznab" && format != "stremio" {
+	if !slices.Contains(model.ConnectionFormats(), format) {
 		return model.ErrInvalid
 	}
 	if format != "torznab" && len(input.MediaTypes) != 0 {
@@ -168,7 +168,7 @@ func (s *Grants) Shares(ctx context.Context) ([]model.Share, error) {
 }
 
 func (s *Grants) SharesByFormat(ctx context.Context, format string) ([]model.Share, error) {
-	if format != "catalog" && format != "torznab" && format != "stremio" {
+	if !slices.Contains(model.ConnectionFormats(), format) {
 		return nil, model.ErrInvalid
 	}
 	rows, err := s.pool.Query(ctx, "SELECT "+ShareColumns+" FROM aiosources.shares WHERE format=$1 ORDER BY created_at,id", format)

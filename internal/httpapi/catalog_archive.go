@@ -316,10 +316,7 @@ func (s *server) evaluateArchiveDownloadScan(ctx context.Context, actor model.Ne
 }
 
 func writeArchiveDirectConflict(w http.ResponseWriter, actor model.NetworkActor) {
-	writeJSON(w, http.StatusConflict, map[string]string{
-		"error": archiveDirectDownloadReason(actor),
-		"code":  "direct_download",
-	})
+	writeJSON(w, http.StatusConflict, errorResponse{Message: archiveDirectDownloadReason(actor), Code: "direct_download"})
 }
 
 func (s *server) storeArchiveBundle(owner string, item *model.CatalogDownload, visitorKey string, visitor bool, expires int64) (string, error) {

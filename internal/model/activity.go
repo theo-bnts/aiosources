@@ -1,6 +1,9 @@
 package model
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 type LogEntry struct {
 	ID         int64          `json:"id"`
@@ -24,6 +27,8 @@ type LogOptions struct {
 	To      *time.Time
 }
 
-func IsActivityLevel(level string) bool {
-	return level == "debug" || level == "info" || level == "warn" || level == "error"
+func ActivityLevels() []string {
+	return []string{"debug", "info", "warn", "error"}
 }
+
+func IsActivityLevel(level string) bool { return slices.Contains(ActivityLevels(), level) }

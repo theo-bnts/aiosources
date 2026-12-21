@@ -1,7 +1,8 @@
+import type { OperationStatus, OperationKind } from '../../../lib/contracts.generated.ts'
 import type { DebridService } from '@/lib/debrid-providers'
 import type { CatalogSelection } from '@/features/catalog/lib/catalog-search-types'
-export type OperationStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted'
-export type OperationKind = 'metadata' | 'matching' | 'cache' | 'cleanup' | 'download'
+
+export type { OperationStatus }
 export type OperationRun = {
   download?: {
     work_id: number

@@ -85,10 +85,7 @@ func (s *server) inspectTorznabCapabilities(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		var capErr *connectors.TorznabCapabilityError
 		if errors.As(err, &capErr) {
-			writeJSON(w, capErr.Status, map[string]string{
-				"error": capErr.Message,
-				"code":  capErr.Code,
-			})
+			writeJSON(w, capErr.Status, errorResponse{Message: capErr.Message, Code: capErr.Code})
 			return
 		}
 		respondError(w, err)
