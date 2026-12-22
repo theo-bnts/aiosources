@@ -1,4 +1,9 @@
 {
+  "Ingest": {
+    "file": "ingest.txt",
+    "source": "https://github.com/moodiness/ingest/tree/b8332d4d1fc0236071cc6ddaa6f20cae5241f017",
+    "sha256": "cfa66421eb1a19c7e926fe8f4548a9a6d7409202ced7c7b3dc886890682473f0"
+  },
   "@uiw/codemirror-extensions-basic-setup 4.25.14": {
     "file": "uiw-codemirror.txt",
     "source": "https://github.com/uiwjs/react-codemirror/blob/571ab4c47d8d606116f149708caa2a01bd57992a/LICENSE",
