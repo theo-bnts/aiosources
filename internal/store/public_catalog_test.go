@@ -3,12 +3,62 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 )
+
+func TestPublicCatalogShareKeepsOnlyPermittedData(t *testing.T) {
+	mixed := model.CatalogEntities{Metadata: true, Files: true, Availability: true, AvailabilityServices: []string{"torbox"}}
+	metadata := model.CatalogEntities{Torrents: model.CatalogTorrentsPtr(false), Metadata: true}
+	withCache := metadata
+	withCache.Availability, withCache.AvailabilityServices = true, mixed.AvailabilityServices
+	policy := model.PublicCatalogPolicy{PublicCatalogOptions: model.PublicCatalogOptions{
+		Sources: []string{"alpha"}, Fields: []string{"title"},
+		CatalogEntities: model.CatalogEntities{Metadata: true, Files: true},
+	}}
+	for _, tc := range []struct {
+		name     string
+		fields   []string
+		services []string
+		want     model.CatalogEntities
+	}{
+		{"cache disabled", []string{"title"}, nil, policy.CatalogEntities},
+		{"cache services no longer overlap", []string{"title"}, []string{"alldebrid"}, policy.CatalogEntities},
+		{"published fields no longer overlap", []string{"size"}, []string{"torbox"}, withCache},
+		{"only metadata remains", []string{"size"}, nil, metadata},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ceiling := policy
+			ceiling.CatalogEntities.Availability = len(tc.services) > 0
+			ceiling.CatalogEntities.AvailabilityServices = tc.services
+			options := model.PublicCatalogOptions{Fields: tc.fields, CatalogEntities: mixed}
+			share, err := ResolvePublicCatalogShare(ceiling, options)
+			if err != nil || !share.CatalogEntities.Valid() || !share.CatalogEntities.Equal(tc.want) {
+				t.Fatalf("unexpected remaining permissions: %+v, %v", share.CatalogEntities, err)
+			}
+			var fields []string
+			if tc.want.IncludesTorrents() {
+				fields = policy.Fields
+			}
+			if share.Scope != "selected" || !slices.Equal(share.SourceIDs, policy.Sources) || !slices.Equal(share.Fields, fields) {
+				t.Fatalf("unexpected sources or fields: %v, %v", share.SourceIDs, share.Fields)
+			}
+		})
+	}
+	for _, options := range []model.PublicCatalogOptions{
+		{Sources: []string{"beta"}, CatalogEntities: mixed},
+		{Fields: []string{"size"}},
+		{CatalogEntities: model.CatalogEntities{Torrents: model.CatalogTorrentsPtr(false), Availability: true, AvailabilityServices: []string{"torbox"}}},
+	} {
+		if _, err := ResolvePublicCatalogShare(policy, options); !errors.Is(err, ErrCatalogAuthentication) {
+			t.Fatalf("empty intersection admitted: %v", err)
+		}
+	}
+}
 
 func TestPublicCatalogGatesScopesContinuationsAndNoVisitorRows(t *testing.T) {
 	ctx, db := sharingDatabase(t)
@@ -187,6 +237,32 @@ func TestPublicSharingDataUsesExistingSafeProjectionsAndSeedsMetadata(t *testing
 	if err != nil || !page.Entities.Empty() || !page.Supplement.Valid(model.CatalogEntities{}, time.Now()) {
 		t.Fatal("receiver widened the issued capability", err)
 	}
+	// Reuse a service-specific link and its checkpoint after cache access is withdrawn.
+	grant.CatalogEntities = model.CatalogEntities{
+		Torrents: model.CatalogTorrentsPtr(false), Metadata: true,
+		Availability: true, AvailabilityServices: []string{"torbox"},
+	}
+	page, _, err = db.PublicCatalogPage(ctx, grant, CatalogPageRequest{Entities: all})
+	if err != nil || page.NextCursor == "" || len(page.Supplement.Metadata) != 1 {
+		t.Fatal("expected metadata before the cache page", err)
+	}
+	page, _, err = db.PublicCatalogPage(ctx, grant, CatalogPageRequest{Entities: all, Cursor: page.NextCursor})
+	if err != nil || page.Checkpoint == "" || len(page.Supplement.Availability) != 1 {
+		t.Fatal("expected a final cache page with a checkpoint", err)
+	}
+	policy, err := db.PublicCatalogPolicy(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy.CatalogEntities.Availability = false
+	if err = db.SetPublicCatalogPolicy(ctx, policy); err != nil {
+		t.Fatal(err)
+	}
+	page, _, err = db.PublicCatalogPage(ctx, grant, CatalogPageRequest{Entities: all, Checkpoint: page.Checkpoint})
+	if err != nil || page.Mode != "full" || page.Checkpoint == "" || !page.Entities.Metadata || page.Entities.Availability || len(page.Items) != 0 ||
+		len(page.Supplement.Metadata) != 1 || len(page.Supplement.Availability) != 0 {
+		t.Fatal("limited link did not refresh with only its remaining metadata", err)
+	}
 }
 
 func TestPublicSharingResetRequiresAuthoritativeFullWithoutRevivingOldRows(t *testing.T) {
@@ -320,6 +396,48 @@ func TestPublicCatalogOriginsMatchNamedCatalogs(t *testing.T) {
 	private, err = db.CatalogPage(ctx, named.Share.ID, named.Password, CatalogPageRequest{})
 	if err != nil || len(private.Items) != 1 {
 		t.Fatal("disabling public sharing cleared a named catalog", err)
+	}
+}
+
+func TestPublicCatalogNarrowingCannotExpandCacheScope(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	publishSharingRow(t, ctx, db, "alpha", "one", `{"title":"Example Alpha","info_hash":"`+catalogTestHash+`"}`, nil)
+	for _, hash := range []string{catalogTestHash, strings.Repeat("f", 40)} {
+		if err := db.Availability.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{
+			Generation: 1, Hash: hash, Cached: true, CheckedAt: time.Now(), Files: []model.AIOFile{{Path: "Example.txt", Size: 100}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	access, _ := db.PublicAccess(ctx)
+	access.Enabled, access.CatalogEnabled = true, true
+	if err := db.SetPublicAccess(ctx, access); err != nil {
+		t.Fatal(err)
+	}
+	access, _ = db.PublicAccess(ctx)
+	policy, _ := db.PublicCatalogPolicy(ctx)
+	policy.Fields = []string{"title"}
+	policy.CatalogEntities = model.CatalogEntities{Availability: true}
+	if err := db.SetPublicCatalogPolicy(ctx, policy); err != nil {
+		t.Fatal(err)
+	}
+	cacheOnly := model.CatalogEntities{Torrents: model.CatalogTorrentsPtr(false), Availability: true}
+	for _, tc := range []struct {
+		name    string
+		options model.PublicCatalogOptions
+		request model.CatalogEntities
+	}{
+		{"receiver omits torrents", model.PublicCatalogOptions{CatalogEntities: policy.CatalogEntities}, cacheOnly},
+		{"visitor omits torrents", model.PublicCatalogOptions{CatalogEntities: cacheOnly}, policy.CatalogEntities},
+		{"fields no longer overlap", model.PublicCatalogOptions{CatalogEntities: policy.CatalogEntities, Fields: []string{"size"}}, policy.CatalogEntities},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			grant := model.PublicCatalogGrant{Generation: access.Generation, CatalogGeneration: access.CatalogGeneration, PublicCatalogOptions: tc.options}
+			page, _, err := db.PublicCatalogPage(ctx, grant, CatalogPageRequest{Entities: tc.request})
+			if err != nil || !page.Entities.Equal(cacheOnly) || len(page.Items) != 0 || len(page.Supplement.Availability) != 1 || page.Supplement.Availability[0].Hash != catalogTestHash {
+				t.Fatalf("expected only the catalog hash, got %d observations: %v", len(page.Supplement.Availability), err)
+			}
+		})
 	}
 }
 

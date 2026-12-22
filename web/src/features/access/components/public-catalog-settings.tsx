@@ -86,7 +86,13 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
     queryFn: ({ signal }) => loadCatalogSettings(meta.endpoint, signal),
     refetchInterval: LIVE_REFRESH_INTERVAL,
   })
-  const [draft, setDraft] = useState<{ base: Policy; value: Policy }>()
+  const [edits, setEdits] = useState<{ base: Policy; value: Policy }>()
+  // Keep hidden choices within a revision. A clean form still follows live policy updates.
+  const draft =
+    edits &&
+    (edits.base.revision === query.data?.policy.revision || changed(edits.value, edits.base))
+      ? edits
+      : undefined
   const current = draft?.value ?? query.data?.policy
   const currentFields = current?.fields ?? []
   const torrentsEnabled = catalogIncludesTorrents(current?.catalog_entities)
@@ -114,7 +120,7 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
           ? { ...current, policy: savedPolicy }
           : current,
       )
-      setDraft(undefined)
+      setEdits(undefined)
       await queryClient.invalidateQueries({ queryKey: meta.queryKey })
       await queryClient.invalidateQueries({ queryKey: meta.configKey })
     },
@@ -127,7 +133,7 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
     onSuccess: async (latest) => {
       await queryClient.cancelQueries({ queryKey: meta.queryKey })
       queryClient.setQueryData(meta.queryKey, latest)
-      setDraft((draft) => {
+      setEdits((draft) => {
         if (!draft) return undefined
         const catalog_entities = mergeCatalogEntities(
           draft.value.catalog_entities,
@@ -156,18 +162,8 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
     },
   })
   function change(value: Partial<Policy>) {
-    setDraft((draft) => {
-      const base = draft?.base ?? query.data!.policy
-      const next = { ...(draft?.value ?? query.data!.policy), ...value }
-      if (
-        query.data &&
-        next.revision === query.data.policy.revision &&
-        !changed(next, query.data.policy)
-      ) {
-        return undefined
-      }
-      return { base, value: next }
-    })
+    if (!current) return
+    setEdits({ base: draft?.base ?? current, value: { ...current, ...value } })
     save.reset()
     review.reset()
   }

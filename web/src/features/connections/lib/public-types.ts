@@ -14,6 +14,7 @@ export type PublicInfo = {
   auto_seeders?: boolean
   alerts_enabled?: boolean
   catalog_enabled?: boolean
+  catalog_link_ready?: boolean
   catalog_revision?: number
   catalog_fields?: string[]
   catalog_entities?: CatalogEntities

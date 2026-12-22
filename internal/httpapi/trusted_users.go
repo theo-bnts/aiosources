@@ -228,6 +228,9 @@ func (s *server) trustedConnection(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "This connection is not enabled for your account")
 		return
 	}
+	if feature == "catalog" && !s.requireCatalogHTTPS(w) {
+		return
+	}
 	origin := s.connectionOrigin()
 	if origin == "" {
 		writeError(w, http.StatusUnprocessableEntity, "The administrator must configure the instance connection address")

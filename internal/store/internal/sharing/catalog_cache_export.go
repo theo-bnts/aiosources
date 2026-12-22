@@ -15,7 +15,7 @@ import (
 // Availability is a small, expiring view, not a historical journal. Refresh it
 // at every sync so new torrent memberships can reuse already known hashes.
 // Stable keyset pagination and a captured check-time ceiling bound traversal.
-func catalogAvailabilityPage(ctx context.Context, tx pgx.Tx, share model.Share, state *Token, result *model.CatalogEnvelope) (bool, error) {
+func catalogAvailabilityPage(ctx context.Context, tx pgx.Tx, share model.Share, cacheRequiresTorrent bool, state *Token, result *model.CatalogEnvelope) (bool, error) {
 	config, err := settings.ReadAIOConfig(ctx, tx)
 	if err != nil {
 		return false, err
@@ -30,12 +30,14 @@ WHERE (a.service,a.hash)>(split_part($1,':',1),split_part($1,':',2))
 AND a.service=ANY($4::text[]) AND a.catalog_import_source='' AND a.cached
 AND a.checked_at<=$2 AND a.checked_at>now()-make_interval(mins=>$3)`
 	args := []any{state.AuxIdentity, state.CacheBefore, config.CacheMinutes, services}
+	// Only the publisher can allow observations without a catalog match.
+	// Omitting torrent records on a visitor link or receiver must never widen the cache.
 	if share.Scope == "selected" {
 		query += `
 AND EXISTS(SELECT 1 FROM aiosources.torrents t WHERE t.search_info_hash=a.hash AND t.provider_id=ANY($5::text[]))
 ORDER BY a.service,a.hash LIMIT $6`
 		args = append(args, share.SourceIDs, limit+1)
-	} else if share.CatalogEntities.IncludesTorrents() {
+	} else if cacheRequiresTorrent {
 		query += `
 AND EXISTS(SELECT 1 FROM aiosources.torrents t WHERE t.search_info_hash=a.hash)
 ORDER BY a.service,a.hash LIMIT $5`

@@ -214,7 +214,7 @@ LIMIT $5`
 
 // One projection and continuation contract serves named and public catalogs.
 // Authentication and admission remain the caller's responsibility.
-func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareID string, request CatalogPageRequest) (model.CatalogEnvelope, error) {
+func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, cacheRequiresTorrent bool, request CatalogPageRequest) (model.CatalogEnvelope, error) {
 	result := model.CatalogEnvelope{Version: 1, Items: []model.CatalogItem{}}
 	if request.Limit < 0 || request.Limit > 1000 || (request.Cursor != "" && request.Checkpoint != "") {
 		return result, ErrCatalogCursor
@@ -248,13 +248,13 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareID strin
 	if (effective.IncludesTorrents() && !initialized) || (effective.Metadata && entitySeedPending) {
 		return result, ErrCatalogPreparing
 	}
-	state := Token{Version: TokenVersion, InstanceID: result.InstanceID, ShareID: shareID, Revision: share.Revision, Kind: "page", Mode: "full", Limit: request.Limit, Requested: requested, Entities: result.Entities}
+	state := Token{Version: TokenVersion, InstanceID: result.InstanceID, ShareID: share.ID, Revision: share.Revision, Kind: "page", Mode: "full", Limit: request.Limit, Requested: requested, Entities: result.Entities}
 	if state.Limit == 0 {
 		state.Limit = 100
 	}
 	if request.Cursor != "" {
 		state, err = ParseToken(signingKey, request.Cursor)
-		if err != nil || state.Kind != "page" || state.InstanceID != result.InstanceID || state.ShareID != shareID || state.Revision != share.Revision || (state.Mode != "full" && state.Mode != "incremental") || state.Limit < 1 || state.Limit > 1000 || (request.Limit != 0 && request.Limit != state.Limit) || (state.Mode == "full" && state.Low != 0) || (state.Phase == "" && (!effective.IncludesTorrents() || state.After < 1)) || state.After > state.High || !state.Requested.Equal(requested) || !state.Entities.Equal(result.Entities) || state.AuxHigh > state.AuxUpper {
+		if err != nil || state.Kind != "page" || state.InstanceID != result.InstanceID || state.ShareID != share.ID || state.Revision != share.Revision || (state.Mode != "full" && state.Mode != "incremental") || state.Limit < 1 || state.Limit > 1000 || (request.Limit != 0 && request.Limit != state.Limit) || (state.Mode == "full" && state.Low != 0) || (state.Phase == "" && (!effective.IncludesTorrents() || state.After < 1)) || state.After > state.High || !state.Requested.Equal(requested) || !state.Entities.Equal(result.Entities) || state.AuxHigh > state.AuxUpper {
 			return result, ErrCatalogCursor
 		}
 		if state.Version != TokenVersion {
@@ -263,7 +263,7 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareID strin
 	} else {
 		if request.Checkpoint != "" {
 			checkpoint, parseErr := ParseToken(signingKey, request.Checkpoint)
-			if parseErr != nil || checkpoint.Kind != "checkpoint" || checkpoint.InstanceID != result.InstanceID || checkpoint.ShareID != shareID || checkpoint.Revision > share.Revision || checkpoint.Low != 0 || checkpoint.DetailsLow != 0 || checkpoint.Mode != "" || checkpoint.Limit != 0 || checkpoint.After != 0 || checkpoint.Phase != "" || checkpoint.AuxAfter != 0 || checkpoint.AuxIdentity != "" || checkpoint.AuxUpper != 0 {
+			if parseErr != nil || checkpoint.Kind != "checkpoint" || checkpoint.InstanceID != result.InstanceID || checkpoint.ShareID != share.ID || checkpoint.Revision > share.Revision || checkpoint.Low != 0 || checkpoint.DetailsLow != 0 || checkpoint.Mode != "" || checkpoint.Limit != 0 || checkpoint.After != 0 || checkpoint.Phase != "" || checkpoint.AuxAfter != 0 || checkpoint.AuxIdentity != "" || checkpoint.AuxUpper != 0 {
 				return result, ErrCatalogCursor
 			}
 			// An authentic older scope or identity-domain version is authoritative-full,
@@ -319,7 +319,7 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareID strin
 	more := false
 	if state.Phase != "" {
 		if state.Phase == "availability" {
-			more, err = catalogAvailabilityPage(ctx, tx, share, &state, &result)
+			more, err = catalogAvailabilityPage(ctx, tx, share, cacheRequiresTorrent, &state, &result)
 		} else if state.Phase == "details" {
 			more, err = catalogDetailsPage(ctx, tx, share, &state, &result)
 		} else {
@@ -407,7 +407,7 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, shareID strin
 	if more {
 		result.NextCursor, err = SignToken(signingKey, state)
 	} else {
-		result.Checkpoint, err = SignToken(signingKey, Token{Version: TokenVersion, InstanceID: result.InstanceID, ShareID: shareID, Revision: share.Revision, Kind: "checkpoint", High: state.High, Requested: state.Requested, Entities: state.Entities, AuxHigh: state.AuxHigh})
+		result.Checkpoint, err = SignToken(signingKey, Token{Version: TokenVersion, InstanceID: result.InstanceID, ShareID: share.ID, Revision: share.Revision, Kind: "checkpoint", High: state.High, Requested: state.Requested, Entities: state.Entities, AuxHigh: state.AuxHigh})
 	}
 	if err != nil {
 		return result, err

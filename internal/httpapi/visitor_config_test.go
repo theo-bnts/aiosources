@@ -21,7 +21,7 @@ func TestVisitorConfigPreservesUndisclosedAndDisabledSettings(t *testing.T) {
 		return fields
 	}
 	hidden := encode(visitorConfig{})
-	for _, key := range []string{"trusted", "credential_scope", "alerts_enabled", "auto_seeders", "sources", "private_sources", "catalog_fields", "catalog_sources", "catalog_revision", "catalog_entities"} {
+	for _, key := range []string{"trusted", "credential_scope", "alerts_enabled", "auto_seeders", "sources", "private_sources", "catalog_link_ready", "catalog_fields", "catalog_sources", "catalog_revision", "catalog_entities"} {
 		if _, ok := hidden[key]; ok {
 			t.Errorf("unexpected field %q in public configuration", key)
 		}
@@ -34,7 +34,7 @@ func TestVisitorConfigPreservesUndisclosedAndDisabledSettings(t *testing.T) {
 	})
 	for key, want := range map[string]string{
 		"trusted": "true", "alerts_enabled": "false", "auto_seeders": "false", "sources": "[]",
-		"private_sources": "[]", "catalog_sources": "[]", "catalog_revision": "7",
+		"private_sources": "[]", "catalog_sources": "[]", "catalog_revision": "7", "catalog_link_ready": "false",
 	} {
 		if got := string(disclosed[key]); got != want {
 			t.Errorf("%s = %s, want %s", key, got, want)

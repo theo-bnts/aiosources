@@ -137,7 +137,8 @@ async function stopProcess(child: ChildProcess) {
 
 export async function startServer({
   collectionSource = false,
-}: { collectionSource?: boolean } = {}): Promise<TestServer> {
+  publicOrigin,
+}: { collectionSource?: boolean; publicOrigin?: string } = {}): Promise<TestServer> {
   const maintenance = maintenanceURL()
   const binary = resolve(webDirectory, process.env.E2E_BINARY || '../bin/aiosources')
   try {
@@ -294,7 +295,7 @@ export async function startServer({
           '--bind',
           `127.0.0.1:${port}`,
           '--public-url',
-          origin,
+          publicOrigin ?? origin,
           '--workers',
           '1',
         ],

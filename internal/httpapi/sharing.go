@@ -69,6 +69,14 @@ func (s *server) sharingPublicURL() string {
 	return origin
 }
 
+func (s *server) requireCatalogHTTPS(w http.ResponseWriter) bool {
+	if s.sharingPublicURL() == "" {
+		writeError(w, http.StatusUnprocessableEntity, "The administrator must configure an HTTPS public address for catalog sharing")
+		return false
+	}
+	return true
+}
+
 // Private app connections follow the explicitly configured origin, including
 // HTTP on a trusted internal network. Never infer it from forwarded headers.
 func (s *server) connectionOrigin() string {
@@ -162,8 +170,7 @@ func (s *server) validateShare(w http.ResponseWriter, r *http.Request, input mod
 		writeError(w, http.StatusUnprocessableEntity, message)
 		return false
 	}
-	if input.Format == "catalog" && input.Enabled && s.sharingPublicURL() == "" {
-		writeError(w, http.StatusUnprocessableEntity, "Configure PUBLIC_URL with an HTTPS public origin before enabling sharing")
+	if input.Format == "catalog" && input.Enabled && !s.requireCatalogHTTPS(w) {
 		return false
 	}
 	if input.Format == "torznab" && input.Enabled && s.connectionOrigin() == "" {
@@ -286,12 +293,17 @@ func (s *server) decodeShare(w http.ResponseWriter, r *http.Request, input *mode
 	return true
 }
 
-func prepareCatalogFeedRequest(w http.ResponseWriter, r *http.Request, readOnlyMessage string) bool {
+func (s *server) prepareCatalogFeedRequest(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Vary", "Authorization, "+model.CatalogEntitiesHeader+", "+model.CatalogDetailsHeader+", "+model.CatalogAvailabilityServicesHeader)
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
-		writeError(w, http.StatusMethodNotAllowed, readOnlyMessage)
+		writeError(w, http.StatusMethodNotAllowed, "Shared catalogs are read-only")
+		return false
+	}
+	// Only the configured HTTPS origin establishes the reverse-proxy boundary.
+	if s.sharingPublicURL() == "" {
+		writeError(w, http.StatusServiceUnavailable, "HTTPS catalog sharing is not configured")
 		return false
 	}
 	return true
@@ -350,13 +362,7 @@ func writeCatalogFeedJSON(w http.ResponseWriter, controller *http.ResponseContro
 }
 
 func (s *server) catalogFeed(w http.ResponseWriter, r *http.Request) {
-	if !prepareCatalogFeedRequest(w, r, "Shared catalogues are read-only") {
-		return
-	}
-	// Configuring an HTTPS origin is the explicit reverse-proxy deployment
-	// boundary. Never infer it from Host, Forwarded, or X-Forwarded-Proto.
-	if s.sharingPublicURL() == "" {
-		writeError(w, http.StatusServiceUnavailable, "HTTPS catalogue sharing is not configured")
+	if !s.prepareCatalogFeedRequest(w, r) {
 		return
 	}
 	password, ok := bearerPassword(r)

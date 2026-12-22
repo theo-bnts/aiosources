@@ -81,6 +81,9 @@ func (s *server) registerPublicSharingRoutes(mux *http.ServeMux) {
 			return
 		}
 		defer release()
+		if !s.requireCatalogHTTPS(w) {
+			return
+		}
 		var options model.PublicCatalogOptions
 		if !decodeJSONWithLimit(w, r, &options, 8192) {
 			return
@@ -89,11 +92,7 @@ func (s *server) registerPublicSharingRoutes(mux *http.ServeMux) {
 		defer cancel()
 		configuration, password, err := s.options.AIOSources.Access.CreatePublicCatalog(ctx, s.auth.origin, options)
 		if err != nil {
-			if errors.Is(err, store.ErrCatalogAuthentication) {
-				writeError(w, http.StatusUnprocessableEntity, "Selected catalog data is no longer available")
-			} else {
-				respondError(w, err)
-			}
+			respondError(w, err)
 			return
 		}
 		if err = s.options.Store.Activity.RecordActivity(ctx, "debug", "catalog.public_link_created", "", "", "", map[string]any{"records": 0}); err != nil {
@@ -109,18 +108,10 @@ func (s *server) registerPublicSharingRoutes(mux *http.ServeMux) {
 }
 
 func (s *server) publicCatalogFeed(w http.ResponseWriter, r *http.Request) {
-	if !prepareCatalogFeedRequest(w, r, "Shared catalogs are read-only") {
+	if !s.prepareCatalogFeedRequest(w, r) {
 		return
 	}
 	trusted := strings.HasPrefix(r.URL.Path, "/trusted/")
-	if !trusted && !s.publicOriginAllowed() {
-		writeError(w, http.StatusNotFound, "Public access is disabled")
-		return
-	}
-	if trusted && s.connectionOrigin() == "" {
-		writeError(w, http.StatusNotFound, "Trusted access requires an instance origin")
-		return
-	}
 	release, ok := s.enterConnection(w, r, trusted)
 	if !ok {
 		return
