@@ -92,6 +92,7 @@ test('credits use bundled assets and licenses without changing the current view 
   expect(notices.headers()['content-type']).toContain('text/plain')
   const text = await notices.text()
   for (const required of [
+    'https://github.com/moodiness/ingest',
     'Copyright (c) 2026 moodiness and contributors',
     'Copyright (c) 2026 Théo Bontemps',
     'Go standard library',
