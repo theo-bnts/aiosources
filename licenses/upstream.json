@@ -25,5 +25,35 @@
     "sha256": "6d8f09735553cc7263501a8203238d36dda6d7d4bfae9164658cdbfc66a0f61a",
     "builder": "golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa",
     "license_source": "https://www.mozilla.org/media/MPL/2.0/index.815ca599c9df.txt"
+  },
+  "PostgreSQL (pg_dump, pg_restore, libpq)": {
+    "file": "postgresql.txt",
+    "source": "https://github.com/postgres/postgres/blob/REL_19_0/COPYRIGHT",
+    "sha256": "3d6af92ff8a4c2cdf69afb1cf44edea727922f5cd0cf8b5f72b11cdecac8fdfd"
+  },
+  "OpenSSL (libcrypto, libssl)": {
+    "file": "openssl.txt",
+    "source": "https://github.com/openssl/openssl/blob/openssl-3.5.10/LICENSE.txt",
+    "sha256": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a"
+  },
+  "LZ4 (liblz4)": {
+    "file": "lz4.txt",
+    "source": "https://github.com/lz4/lz4/blob/v1.10.0/lib/LICENSE",
+    "sha256": "8b58c446121a109ccf32edc094bba3010a3d85e4ee3702950db55e4d3e87736c"
+  },
+  "Zstandard (libzstd)": {
+    "file": "zstd.txt",
+    "source": "https://github.com/facebook/zstd/blob/v1.6.0/LICENSE",
+    "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+  },
+  "zlib (libz)": {
+    "file": "zlib.txt",
+    "source": "https://github.com/madler/zlib/blob/v1.4/LICENSE",
+    "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+  },
+  "musl (ld-musl)": {
+    "file": "musl.txt",
+    "source": "https://musl.libc.org/releases/musl-1.2.6.tar.gz",
+    "sha256": "b870108ec5e7790e9f9919064f1b9421d62d5f9b0e6c230c6adf7ea2da62e97b"
   }
 }

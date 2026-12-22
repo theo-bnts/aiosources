@@ -37,6 +37,16 @@ https://developer.themoviedb.org/docs/faq
 https://www.themoviedb.org/about/logos-attribution`
 )
 
+// The Dockerfile rejects any copied library that is not covered here.
+var containerComponents = []string{
+	"PostgreSQL (pg_dump, pg_restore, libpq)",
+	"OpenSSL (libcrypto, libssl)",
+	"LZ4 (liblz4)",
+	"Zstandard (libzstd)",
+	"zlib (libz)",
+	"musl (ld-musl)",
+}
+
 type snapshots map[string]struct {
 	File, SHA256, Builder string
 }
@@ -262,6 +272,18 @@ func generate(check bool) error {
 	if err != nil {
 		return err
 	}
+	containerSection := `Container image components
+
+==========================
+
+The container image copies these unmodified programs and libraries from Alpine Linux packages.`
+	for _, name := range containerComponents {
+		text, err := s.text(name)
+		if err != nil {
+			return err
+		}
+		containerSection += "\n\n\n" + name + "\n\n" + text
+	}
 	certs, err := s.text(certificate)
 	if err != nil {
 		return err
@@ -272,7 +294,7 @@ func generate(check bool) error {
 			"Original notices are reproduced below; third-party components retain their licenses.",
 		"AIOSources\n\n" + license, ingest + "\n\n" + ingestLicense, attribution,
 		"Go standard library\n\n" + standard, patents,
-		goSection, webSection, certs,
+		goSection, webSection, containerSection, certs,
 	}
 	var out strings.Builder
 	for line := range strings.SplitSeq(strings.Join(blocks, "\n\n"), "\n") {
