@@ -34,6 +34,12 @@ RUN apk add --no-cache postgresql19-client \
          done; \
        done \
     && for ld in /lib/ld-musl-*.so.1; do cp -L "$ld" "/pgtools-root$ld"; done \
+    && for lib in $(find /pgtools-root/lib /pgtools-root/usr/lib -type f); do \
+         case "${lib##*/}" in \
+           ld-musl-*.so.1|libcrypto.so.3|liblz4.so.1|libpq.so.5|libssl.so.3|libz.so.1|libzstd.so.1) ;; \
+           *) echo "Add the license notice for $lib to cmd/gennotices, then allow it here" >&2; exit 1 ;; \
+         esac; \
+       done \
     && chroot /pgtools-root /usr/bin/pg_dump --version \
     && chroot /pgtools-root /usr/bin/pg_restore --version
 

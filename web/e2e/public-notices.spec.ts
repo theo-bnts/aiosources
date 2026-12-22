@@ -101,6 +101,8 @@ test('credits use bundled assets and licenses without changing the current view 
     '@phosphor-icons/react',
     'react 19.',
     'Apache License',
+    'PostgreSQL Global Development Group',
+    'OpenSSL (libcrypto, libssl)',
     'CA certificate bundle',
     'Mozilla Public License',
   ]) {
