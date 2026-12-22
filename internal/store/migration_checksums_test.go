@@ -2,11 +2,12 @@ package store
 
 import "testing"
 
-// Fingerprints of the exact Go strings used before the SQL was moved to
-// embedded files. Any edit would prevent existing installations from starting.
+const releasedBaselineChecksum = "9751a4df5f97615553e4a433c020c724f14c6ee2359654e9321994b5f6aeef09"
+
+// These are the fingerprints already stored by released versions.
 func TestEmbeddedMigrationChecksums(t *testing.T) {
 	expected := map[int]string{
-		112: "9751a4df5f97615553e4a433c020c724f14c6ee2359654e9321994b5f6aeef09",
+		112: releasedBaselineChecksum,
 		113: "d28b93a416ea23acab69da71f1c798a8a5d8c3d225834d90dd8ac941b0552f38",
 		114: "385cb3cc3432423b88ffdefade688991789014a5e85bbba748ce108357eda47f",
 		115: "d4be77f4b2092266b86707733d96b4aa7c2178160806afbe20908ac69d343fec",

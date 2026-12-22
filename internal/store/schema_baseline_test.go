@@ -171,6 +171,25 @@ func TestPre26DatabasesAreRejectedBeforeAnyChanges(t *testing.T) {
 }
 
 func TestBaselineRejectsTamperedHistoryAtomically(t *testing.T) {
+	t.Run("published baseline", func(t *testing.T) {
+		ctx, db := sharingDatabase(t)
+		var checksum string
+		if err := db.pool.QueryRow(ctx, `SELECT checksum FROM aiosources.schema_migrations WHERE version=112`).Scan(&checksum); err != nil {
+			t.Fatal(err)
+		}
+		if checksum != releasedBaselineChecksum {
+			t.Fatalf("new installation recorded an incompatible baseline: %s", checksum)
+		}
+		if err := db.Migrate(ctx); err != nil {
+			t.Fatal("released baseline was rejected", err)
+		}
+		if _, err := db.pool.Exec(ctx, `UPDATE aiosources.schema_migrations SET checksum=$1 WHERE version=112`, schemaChecksum(initialSchema+"\n")); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Migrate(ctx); err == nil {
+			t.Fatal("baseline with an additional byte was accepted")
+		}
+	})
 	t.Run("checksum mismatch", func(t *testing.T) {
 		ctx, db := releasedDatabase(t, 114)
 		if _, err := db.pool.Exec(ctx, `UPDATE aiosources.schema_migrations SET checksum='modified' WHERE version=95`); err != nil {
