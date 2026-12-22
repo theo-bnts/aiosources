@@ -150,8 +150,10 @@ func (s ImportSelection) Allows(e Edition) bool {
 	return false
 }
 
-// Reuse the release parser's alternatives. No source payloads, provider names
-// or links are copied into the selection, and it is never published or saved.
+// Include keeps every title that identification looks up. A name without
+// separators only counts as a whole: its pieces are too common to select books.
+// No source payloads, provider names or links are copied into the selection, and
+// it is never published or saved.
 func (s *ImportSelection) Include(record Release) {
 	if record.Kind == "" {
 		return
@@ -162,8 +164,10 @@ func (s *ImportSelection) Include(record Release) {
 	if s.Identifiers == nil {
 		s.Identifiers = map[string]bool{}
 	}
-	for _, title := range append(append([]string{record.Title}, record.Alternatives...), record.Variants...) {
-		if normalized := Normalize(title); normalized != "" {
+	titles := record.separatedReadings()
+	titles.add(joinParts(record.parts))
+	for _, reading := range append(titles, model.BookReading{Title: record.Title}) {
+		if normalized := Normalize(reading.Title); normalized != "" {
 			s.Titles[normalized] = true
 		}
 	}

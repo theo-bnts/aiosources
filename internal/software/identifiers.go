@@ -88,11 +88,6 @@ func Normalize(s string) string {
 	return model.NormalizeTitle(s)
 }
 
-// TitleScore computes normalized title similarity for software matching.
-func TitleScore(a, b string) float64 {
-	return model.TitleSimilarity(Normalize(a), Normalize(b))
-}
-
 // ValidSoftwareKey reports whether raw is a valid canonical software_key.
 func ValidSoftwareKey(raw string) bool {
 	return softwareKeyRE.MatchString(strings.ToLower(strings.TrimSpace(raw)))
@@ -416,6 +411,20 @@ func CleanCPETitle(rawTitle, vendor, product string) string {
 		return p
 	}
 	return v + " " + p
+}
+
+// productTitle removes the version that a CPE title quotes after the product.
+// The entry covers every version, so an arbitrary one must not name it.
+func productTitle(title, product string) string {
+	name := strings.Fields(Normalize(HumanizeCPEToken(product)))
+	words := strings.Fields(title)
+	for end := len(name); end > 0 && end < len(words); end++ {
+		if next := strings.TrimLeft(words[end], "vV("); next != "" && next[0] >= '0' && next[0] <= '9' &&
+			Normalize(strings.Join(words[end-len(name):end], " ")) == strings.Join(name, " ") {
+			return strings.Join(words[:end], " ")
+		}
+	}
+	return title
 }
 
 // NormalizePlatform maps a raw OS or platform token onto one of the 5 canonical

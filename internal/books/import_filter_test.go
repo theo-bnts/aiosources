@@ -108,3 +108,15 @@ func TestLocalBookSelectionKeepsOriginalNumberedTitleVariants(t *testing.T) {
 		t.Fatal("local title evidence disabled the relevance filter")
 	}
 }
+
+func TestLocalBookSelectionKeepsTheTitleOfASeriesVolume(t *testing.T) {
+	selection := ImportSelection{RelevantOnly: true}
+	selection.Include(Parse("Morgan Vale - Amber Tales T02 - The Glass Garden.epub", Hints{}))
+	selection.Include(Parse("The Amber Orchard Robin Ashe.epub", Hints{}))
+	if !selection.Allows(Edition{Normalized: Normalize("The Glass Garden")}) {
+		t.Fatal("the title of a volume was excluded")
+	}
+	if selection.Allows(Edition{Normalized: Normalize("Orchard Robin Ashe")}) {
+		t.Fatal("a piece of an unseparated name selected a book")
+	}
+}

@@ -23,13 +23,13 @@ const AIOMaxMatchBatchSize = 100
 // of every book, video and game. Each candidate uses the work primary key.
 const gameCandidatesQuery = `WITH candidate_ids AS (
  SELECT id FROM aiosources.aio_works WHERE igdb_id<>'' AND igdb_id=$1 AND $1<>''
- UNION SELECT work_id FROM aiosources.aio_titles WHERE $1='' AND normalized=$2 AND normalized<>''
+ UNION SELECT work_id FROM aiosources.aio_titles WHERE $1='' AND normalized=ANY($2::text[]) AND normalized<>''
 ) SELECT ` + metadata.WorkColumns + ` FROM candidate_ids c CROSS JOIN LATERAL (SELECT * FROM aiosources.aio_works WHERE id=c.id OFFSET 0) w
 WHERE w.media_type='game' AND NOT w.adult AND ($3::int IS NULL OR $3=ANY(w.years)) ORDER BY w.id LIMIT 101`
 
 func searchAIOCandidates(ctx context.Context, tx pgx.Tx, filter model.AIOCandidateFilter) ([]model.AIOWork, bool, error) {
 	if filter.Type == "game" {
-		rows, err := tx.Query(ctx, gameCandidatesQuery, filter.IGDB, filter.Title, filter.Year)
+		rows, err := tx.Query(ctx, gameCandidatesQuery, filter.IGDB, filter.Titles, filter.Year)
 		if err != nil {
 			return nil, false, err
 		}

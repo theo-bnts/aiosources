@@ -1,9 +1,13 @@
 package model
 
 import (
-	"golang.org/x/text/unicode/norm"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // NormalizeTitle gives local and imported metadata the same alias spelling.
@@ -51,6 +55,124 @@ func NormalizeTitle(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// SameTitle reports whether two titles are the same words in another spelling.
+// Release names lose apostrophes and hyphens, write "&" as a word and mix Roman
+// with Arabic sequel numbers; catalogs keep the original typography.
+func SameTitle(a, b string) bool {
+	return NormalizeTitle(a) == NormalizeTitle(b) || titleKey(a) == titleKey(b)
+}
+
+var titleLigatures = strings.NewReplacer("œ", "oe", "æ", "ae", "ß", "ss")
+var writtenLigatures = strings.NewReplacer("oe", "œ")
+
+var romanNumerals = func() map[string]string {
+	numerals := map[string]string{}
+	for i, numeral := range strings.Fields("ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx") {
+		numerals[numeral] = strconv.Itoa(i + 2)
+	}
+	return numerals
+}()
+
+var romanNumbers = func() map[string]string {
+	numbers := map[string]string{}
+	for numeral, number := range romanNumerals {
+		numbers[number] = numeral
+	}
+	return numbers
+}()
+
+// titleWords writes Roman sequel numbers in digits. A lone V or X is a number
+// only at the end: "Example V", not "Example x Example".
+func titleWords(s string) []string {
+	words := strings.Fields(NormalizeTitle(s))
+	for i, word := range words {
+		if number := romanNumerals[word]; number != "" && i > 0 && (len(word) > 1 || i == len(words)-1) {
+			words[i] = number
+		}
+	}
+	return words
+}
+
+// TitleNumbers lists the numbers that tell a title from its sequels.
+func TitleNumbers(s string) []string {
+	return strings.FieldsFunc(strings.Join(titleWords(s), " "), func(r rune) bool { return !unicode.IsNumber(r) })
+}
+
+// Word boundaries are dropped, except between two numbers: "9 1 1" is not "91 1".
+// Very short titles keep them, because nothing else would tell them apart.
+func titleKey(s string) string {
+	words := titleWords(strings.ReplaceAll(s, "&", " and "))
+	var b strings.Builder
+	digit := false
+	for _, word := range words {
+		if word == "et" || word == "und" {
+			word = "and"
+		}
+		first, _ := utf8.DecodeRuneInString(word)
+		if digit && unicode.IsNumber(first) {
+			b.WriteByte(' ')
+		}
+		b.WriteString(word)
+		last, _ := utf8.DecodeLastRuneInString(word)
+		digit = unicode.IsNumber(last)
+	}
+	key := titleLigatures.Replace(b.String())
+	if utf8.RuneCountInString(key) < 5 {
+		return strings.Join(words, " ")
+	}
+	return key
+}
+
+// TitleSpellings lists the normalized titles to look up exactly for one title:
+// itself, then its usual other spellings. SameTitle decides what they found.
+func TitleSpellings(title string) []string {
+	base := []string{NormalizeTitle(title)}
+	if strings.Contains(title, "&") {
+		base = append(base, NormalizeTitle(strings.ReplaceAll(title, "&", " and ")))
+	}
+	spellings := []string{}
+	add := func(words ...string) {
+		if spelling := strings.Join(words, " "); !slices.Contains(spellings, spelling) {
+			spellings = append(spellings, spelling)
+		}
+	}
+	for _, normalized := range base {
+		words := strings.Fields(normalized)
+		add(words...)
+		add(titleWords(normalized)...)
+		add(titleLigatures.Replace(normalized))
+		add(writtenLigatures.Replace(normalized))
+		add(swapWords(words, romanNumbers)...)
+		// Normalizing "&" leaves nothing of it.
+		add(swapWords(words, map[string]string{"and": "", "et": "", "und": ""})...)
+		add(swapWords(words, map[string]string{"et": "and", "und": "and"})...)
+		for i, word := range words {
+			before, after := words[:i:i], words[i+1:]
+			// "Lets Go", "Dont Stop"
+			if letters := len(word) - 1; letters > 1 && (word[letters] == 's' || word[letters] == 't') {
+				add(slices.Concat(before, []string{word[:letters], word[letters:]}, after)...)
+			}
+			if len(after) > 0 {
+				add(slices.Concat(before, []string{word + after[0]}, after[1:])...)
+			}
+		}
+	}
+	return spellings
+}
+
+func swapWords(words []string, other map[string]string) []string {
+	swapped := []string{}
+	for i, word := range words {
+		if replacement, ok := other[word]; ok && i > 0 {
+			word = replacement
+		}
+		if word != "" {
+			swapped = append(swapped, word)
+		}
+	}
+	return swapped
 }
 
 func trigrams(s string, buf []uint64) []uint64 {

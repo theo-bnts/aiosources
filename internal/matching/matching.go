@@ -1,7 +1,6 @@
 package matching
 
 import (
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -32,29 +31,99 @@ type SourceIDs struct {
 type Decision struct {
 	Status, Reason string
 	Winner         *Candidate
+	partial        bool
 }
 type evidence struct {
-	c                         Candidate
-	score, titleScore         float64
-	exact, year, id, eligible bool
-	reason                    string
+	c                       Candidate
+	score, titleScore       float64
+	literal, exact, partial bool
+	second                  bool
+	year, reissue           bool
+	id, eligible            bool
+	seasons                 seasonEvidence
+	reason                  string
 }
 
-var numberRE = regexp.MustCompile(`\p{N}+`)
+type seasonEvidence int
 
-func extractNumbers(s string) string {
-	hasDigitOrNonASCII := false
-	for i := 0; i < len(s); i++ {
-		if (s[i] >= '0' && s[i] <= '9') || s[i] >= utf8.RuneSelf {
-			hasDigitOrNonASCII = true
-			break
+const (
+	seasonsUnknown seasonEvidence = iota
+	seasonsAired
+	seasonsImpossible
+)
+
+// A series that never came close to the advertised season cannot be the release.
+// The next one is not excluded: releases often split or number seasons otherwise.
+// Every series has a first season, so that one proves nothing.
+func releasedSeasons(seasons []int, aired map[int]int) seasonEvidence {
+	if len(seasons) == 0 || slices.Max(seasons) < 2 {
+		return seasonsUnknown
+	}
+	last := 0
+	for season := range aired {
+		last = max(last, season)
+	}
+	if slices.Max(seasons) > last+1 {
+		return seasonsImpossible
+	}
+	if slices.ContainsFunc(seasons, func(season int) bool { return aired[season] == 0 }) {
+		return seasonsUnknown
+	}
+	return seasonsAired
+}
+
+func (ids SourceIDs) tmdb(c Candidate) bool {
+	return ids.TMDB != "" && c.Source == "tmdb" && ids.TMDB == c.SourceID
+}
+
+func (ids SourceIDs) imdb(c Candidate) bool {
+	return ids.IMDb != "" && c.IDs["imdb"] != "" && model.CanonicalIMDb(ids.IMDb) == model.CanonicalIMDb(c.IDs["imdb"])
+}
+
+func (ids SourceIDs) tvdb(c Candidate) bool {
+	return ids.TVDB != "" && ids.TVDB == c.IDs["tvdb"]
+}
+
+// TMDB and IMDb each name one work and must never contradict each other. Once
+// one of them agrees, an ID missing from the catalog is merely unknown, and
+// TVDB cannot object: it numbers films and series separately and replaces its
+// own entries.
+func (ids SourceIDs) compare(c Candidate) (agrees, conflicts, unverified bool) {
+	primary := ids.tmdb(c) || ids.imdb(c)
+	conflicts = ids.TMDB != "" && c.Source == "tmdb" && !ids.tmdb(c) ||
+		ids.IMDb != "" && c.IDs["imdb"] != "" && !ids.imdb(c) ||
+		ids.TVDB != "" && c.IDs["tvdb"] != "" && !ids.tvdb(c) && !primary
+	unverified = !primary && (ids.TMDB != "" && c.Source != "tmdb" || ids.IMDb != "" && c.IDs["imdb"] == "" || ids.TVDB != "" && c.IDs["tvdb"] == "")
+	return primary || ids.tvdb(c), conflicts, unverified
+}
+
+// The release adds words to a complete alias, such as a studio or a director, or
+// stops before its subtitle. A title starting differently is another work.
+func partialTitle(title, alias string) bool {
+	return utf8.RuneCountInString(alias) >= 4 && strings.Contains(" "+title+" ", " "+alias+" ") ||
+		utf8.RuneCountInString(title) >= 4 && strings.HasPrefix(alias, title+" ")
+}
+
+// Films keep their release years in every country. A year long after the first
+// one is a reissue, which release names do not use.
+func reissueYear(c Candidate, year *int) bool {
+	return year != nil && c.Type == "movie" && len(c.Years) > 0 && *year > slices.Min(c.Years)+1 && *year != c.Years[0]
+}
+
+// Works sharing the exact title are told apart only by evidence that some of
+// them have and the others contradict. Nothing is excluded without a survivor.
+func excludeHomonyms(es []evidence, supported, contradicted func(evidence) bool) {
+	if !slices.ContainsFunc(es, func(e evidence) bool { return e.eligible && e.exact && supported(e) }) {
+		return
+	}
+	for i := range es {
+		if e := &es[i]; e.exact && !e.id && contradicted(*e) {
+			e.eligible, e.reason = false, "less compatible homonym"
 		}
 	}
-	if !hasDigitOrNonASCII {
-		return ""
-	}
-	return strings.Join(numberRE.FindAllString(s, -1), ",")
 }
+
+func extractNumbers(s string) string { return strings.Join(model.TitleNumbers(s), ",") }
 
 func similarity(a, b string) float64 {
 	return model.TitleSimilarity(a, b)
@@ -85,9 +154,8 @@ func ChooseMatchWithPolicy(p release.Parsed, candidates []Candidate, ids SourceI
 	pNormRunes := utf8.RuneCountInString(p.Normalized)
 	short := utf8.RuneCountInString(strings.ReplaceAll(p.Normalized, " ", "")) < 5
 	pSingleChar := utf8.RuneCountInString(release.NFC(strings.TrimSpace(p.Title))) == 1
-	srcIMDb := model.CanonicalIMDb(ids.IMDb)
 	for _, c := range candidates {
-		e := evidence{c: c}
+		e := evidence{c: c, seasons: releasedSeasons(p.Seasons, c.SeasonYears)}
 		compatible := 0.0
 		hasCompatible := false
 		exactChar := false
@@ -95,8 +163,9 @@ func ChooseMatchWithPolicy(p release.Parsed, candidates []Candidate, ids SourceI
 			alias := release.Normalize(title)
 			s := similarity(p.Normalized, alias)
 			e.titleScore = max(e.titleScore, s)
-			if alias == p.Normalized {
-				e.exact = true
+			if model.SameTitle(p.Title, title) {
+				e.exact, e.titleScore, compatible, hasCompatible = true, 1, 1, true
+				e.literal = e.literal || alias == p.Normalized
 				if pSingleChar && utf8.RuneCountInString(release.NFC(strings.TrimSpace(title))) == 1 {
 					exactChar = true
 				}
@@ -104,18 +173,19 @@ func ChooseMatchWithPolicy(p release.Parsed, candidates []Candidate, ids SourceI
 			if extractNumbers(alias) == numbers {
 				hasCompatible = true
 				compatible = max(compatible, s)
+				e.partial = e.partial || partialTitle(p.Normalized, alias)
 			}
 		}
-		compound := exactCompoundAlias(p.Title, c.Titles)
-		if compound {
+		e.second = p.SecondTitle != "" && hasAlias(p.SecondTitle, c.Titles)
+		if !e.exact && exactCompoundAlias(p.Title, c.Titles) {
 			e.exact, e.titleScore, compatible, hasCompatible = true, 1, 1, true
 		}
-		candIMDb := model.CanonicalIMDb(c.IDs["imdb"])
-		e.id = (ids.TMDB != "" && c.Source == "tmdb" && ids.TMDB == c.SourceID) || (ids.IMDb != "" && candIMDb != "" && srcIMDb == candIMDb) || (ids.TVDB != "" && ids.TVDB == c.IDs["tvdb"])
-		idConflict := (ids.TMDB != "" && c.Source == "tmdb" && ids.TMDB != c.SourceID) || (ids.IMDb != "" && candIMDb != "" && srcIMDb != candIMDb) || (ids.TVDB != "" && c.IDs["tvdb"] != "" && ids.TVDB != c.IDs["tvdb"])
-		unverified := (ids.TMDB != "" && c.Source != "tmdb") || (ids.IMDb != "" && c.IDs["imdb"] == "") || (ids.TVDB != "" && c.IDs["tvdb"] == "")
-		if p.Year != nil {
+		agrees, idConflict, unverified := ids.compare(c)
+		e.id = agrees
+		// A broadcast day alone does not date a series that is not established as one.
+		if p.Year != nil && !(p.Dated && p.Type == "") {
 			e.year = slices.Contains(c.Years, *p.Year)
+			e.reissue = reissueYear(c, p.Year)
 			if c.Type == "tv" {
 				for _, season := range p.Seasons {
 					if c.SeasonYears[season] == *p.Year {
@@ -140,10 +210,13 @@ func ChooseMatchWithPolicy(p release.Parsed, candidates []Candidate, ids SourceI
 				}
 			}
 		}
-		wrongType := (p.Type != "" && p.Type != c.Type) || ((observed.Season != nil || observed.Episode != nil) && c.Type != "tv")
-		wrongYear := p.Year != nil && !e.year
+		wrongType := (p.Type != "" && p.Type != c.Type) || (p.Dated && c.Type != "tv" && !e.id) || ((observed.Season != nil || observed.Episode != nil) && c.Type != "tv")
+		wrongYear := p.Year != nil && !e.year && !p.Dated
 		numberConflict := !hasCompatible || (!e.exact && e.titleScore >= .92 && compatible < .92)
-		e.eligible = (pNormRunes >= 2 || (exactChar && e.year && e.id)) && !sc && !ec && !wrongType && !wrongYear && !numberConflict && !idConflict && !unverified && ((e.exact && (e.year || e.id || (!short && p.Type != ""))) || (pNormRunes >= 10 && compatible >= minimum && e.year && e.id))
+		identified := e.id && (e.year || e.seasons == seasonsAired)
+		e.eligible = (pNormRunes >= 2 || (exactChar && e.year && e.id)) && !sc && !ec && !wrongType && !wrongYear && !numberConflict && !idConflict && !unverified &&
+			((e.exact && (e.year || e.id || (p.Type != "" && (!short || e.seasons == seasonsAired)))) ||
+				(identified && (e.partial || (pNormRunes >= 10 && compatible >= minimum))))
 		switch {
 		case sc:
 			e.reason = "source season conflict"
@@ -176,6 +249,10 @@ func ChooseMatchWithPolicy(p release.Parsed, candidates []Candidate, ids SourceI
 		es = append(es, e)
 	}
 	sort.SliceStable(es, func(i, j int) bool { return es[i].score > es[j].score })
+	excludeHomonyms(es, func(e evidence) bool { return e.second }, func(e evidence) bool { return !e.second })
+	excludeHomonyms(es, func(e evidence) bool { return e.literal }, func(e evidence) bool { return !e.literal })
+	excludeHomonyms(es, func(e evidence) bool { return e.seasons == seasonsAired }, func(e evidence) bool { return e.seasons == seasonsImpossible })
+	excludeHomonyms(es, func(e evidence) bool { return e.year && !e.reissue }, func(e evidence) bool { return e.reissue })
 	works, exactWorks, identifiedWorks := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	var winner, identified *evidence
 	for i := range es {
@@ -226,7 +303,7 @@ func ChooseMatchWithPolicy(p release.Parsed, candidates []Candidate, ids SourceI
 	if homonyms {
 		reason = "exact alias disambiguated by compatible source ID"
 	}
-	return Decision{Status: "matched", Reason: reason, Winner: &winner.c}
+	return Decision{Status: "matched", Reason: reason, Winner: &winner.c, partial: !winner.exact}
 }
 func WorkCandidate(w model.AIOWork) Candidate {
 	source, id := "tmdb", w.TMDB

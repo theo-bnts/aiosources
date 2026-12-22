@@ -6,13 +6,14 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 // A bilingual release name is useful only if every complete component is a
 // known alias of the same work. Never accept an arbitrary title prefix or
 // discard an unrecognised subtitle, sequel, collection or edition qualifier.
-var compoundTitleSeparator = regexp.MustCompile(`\s+[-–—|/]\s+|[()]`)
+var compoundTitleSeparator = regexp.MustCompile(`(?i)\s+(?:[-–—|/]|aka|a k a)\s+|[()\[\]]`)
 
 func compoundTitleParts(title string) []string {
 	parts := compoundTitleSeparator.Split(title, -1)
@@ -21,20 +22,14 @@ func compoundTitleParts(title string) []string {
 	}
 	result := []string{}
 	for _, part := range parts {
-		part = release.Normalize(part)
-		if part == "" {
+		normalized := release.Normalize(part)
+		if normalized == "" {
 			continue
 		}
-		minimum := 5
-		// A complete Japanese or Chinese alias can be only two characters.
-		// Both full aliases still have to belong to the same metadata work.
-		if strings.ContainsFunc(part, func(r rune) bool { return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) }) {
-			minimum = 2
-		}
-		if len([]rune(strings.ReplaceAll(part, " ", ""))) < minimum {
+		if !distinctiveTitle(normalized) {
 			return nil
 		}
-		result = append(result, part)
+		result = append(result, strings.TrimSpace(part))
 	}
 	if len(result) < 2 || len(result) > 4 {
 		return nil
@@ -42,28 +37,36 @@ func compoundTitleParts(title string) []string {
 	return result
 }
 
-func exactCompoundAlias(title string, aliases []string) bool {
-	parts := compoundTitleParts(title)
-	if len(parts) == 0 {
-		return false
+// A complete Japanese or Chinese alias can be only two characters. Other
+// fragments need five before they can stand for a whole title.
+func distinctiveTitle(normalized string) bool {
+	minimum := 5
+	if strings.ContainsFunc(normalized, func(r rune) bool { return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) }) {
+		minimum = 2
 	}
-	normalized := make([]string, 0, len(aliases))
-	for _, alias := range aliases {
-		normalized = append(normalized, release.Normalize(alias))
-	}
-	for _, part := range parts {
-		if !slices.Contains(normalized, part) {
-			return false
-		}
-	}
-	return true
+	return len([]rune(strings.ReplaceAll(normalized, " ", ""))) >= minimum
 }
 
-func hasExactReleaseAlias(parsed release.Parsed, aliases []string) bool {
+func hasAlias(title string, aliases []string) bool {
+	return slices.ContainsFunc(aliases, func(alias string) bool { return model.SameTitle(title, alias) })
+}
+
+func exactCompoundAlias(title string, aliases []string) bool {
+	if parts := compoundTitleParts(title); len(parts) > 0 {
+		return !slices.ContainsFunc(parts, func(part string) bool { return !hasAlias(part, aliases) })
+	}
+	// Two aliases can also follow each other without any separator.
+	title = release.Normalize(title)
 	for _, alias := range aliases {
-		if release.Normalize(alias) == parsed.Normalized {
+		first := release.Normalize(alias)
+		second, ok := strings.CutPrefix(title, first+" ")
+		if ok && first != second && distinctiveTitle(first) && distinctiveTitle(second) && hasAlias(second, aliases) {
 			return true
 		}
 	}
-	return exactCompoundAlias(parsed.Title, aliases)
+	return false
+}
+
+func hasExactReleaseAlias(parsed release.Parsed, aliases []string) bool {
+	return hasAlias(parsed.Title, aliases) || exactCompoundAlias(parsed.Title, aliases)
 }

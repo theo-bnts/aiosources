@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 )
@@ -11,23 +12,32 @@ import (
 // Release captures software-specific identification evidence parsed from an
 // imported torrent record.
 type Release struct {
-	Kind           string // "", "pc", "0day", "iso", "mac", "mobile", "ios", "android"
-	Title          string
-	Normalized     string
-	Vendor         string
-	Version        string
-	Platforms      []string
-	Architecture   string
-	PlatformPrefix bool
-	Tags           []string
-	SoftwareKey    string
-	WinGetID       string
-	HomebrewCask   string
-	NVDCPE         string
-	Collection     bool
-	InvalidID      bool
-	Variants       []string
+	Kind         string // "", "pc", "0day", "iso", "mac", "mobile", "ios", "android"
+	Title        string
+	Normalized   string
+	Vendor       string
+	Version      string
+	Platforms    []string
+	Architecture string
+	Tags         []string
+	SoftwareKey  string
+	WinGetID     string
+	HomebrewCask string
+	NVDCPE       string
+	Collection   bool
+	InvalidID    bool
+	Readings     []Reading
 }
+
+// Reading is one possible product name. A shortened one lost an edition or a
+// platform word that could also name another product.
+type Reading struct {
+	Title     string
+	Shortened bool
+}
+
+// Labels that surround a product name without being part of it.
+const swLabels = `(?:windows|win(?:[ ._-]?(?:x?64|x?32|x86))?|mac[ ._-]?os(?:[ ._-]?x)?|osx|mac|linux|android|ipados|ios|iso|apk|x64|x86|fr|en|eng|multi\d*)`
 
 var (
 	// Strict anti-collision patterns for non-software media.
@@ -38,26 +48,28 @@ var (
 	swMusicRE = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:FLAC|ALAC|AIFF|DSD(?:64|128|256)?|SACD|LOSSLESS|MP3|320\s?kbps|CBR\s?320|V0|V2|24[ ._-]?bit|16[ ._-]?bit|24-?96|24-?192|Qobuz|Tidal|Bandcamp|CDRIP|CD[ ._-]?RIP|VINYL[ ._-]?RIP|CUE\+LOG|LOG\+CUE)(?:\b|[\]\)\._-])`)
 
 	// Software-specific technical signal patterns.
-	swStrongRE   = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:Win64|Win32|Windows|macOS|Mac[ ._-]?OS[ ._-]?X?|OSX|AppImage|DEB|RPM|DMG|PKG|MSI|APK|IPA|VST3?|AAX|Incl\.?Patch|x86[ ._-]?64|amd64|Win[ ._-]?x(?:64|86)|Installer|Setup\.exe)(?:\b|[\]\)\._-])`)
-	swVersionRE  = regexp.MustCompile(`(?i)(?:^|[\s._(\[-])(?:v(?:er(?:sion)?)?\.?\s*(\d+(?:\.\d+){1,4}(?:-(?:alpha|beta|rc|pre|patch|rev|sp|u)\d*|[a-z])?)|(\d+\.\d+\.\d+(?:\.\d+)?)|build[ ._-]?(\d{2,7})|r(\d{4,6}))(?:\b|[\s._)\]-]|$)`)
-	swShortVerRE = regexp.MustCompile(`\s+(\d{1,4}\.\d{1,4})(?:\s|$)`)
-	swCCYearRE   = regexp.MustCompile(`(?i)\b(CC[ ._-]?(?:19|20)\d{2})\b`)
-	swYearRE     = regexp.MustCompile(`(?:\b|[\[\(\._-])((?:199|20[0-3])\d)(?:\b|[\]\)\._-])`)
-	swArchRE     = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(x86[ ._-]?64|amd64|x64|win64|64[ ._-]?bit|x86|win32|32[ ._-]?bit|arm64|aarch64|apple[ ._-]?silicon|universal2?|m[1-4])(?:\b|[\]\)\._-])`)
-	swOSRE       = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(Windows|Win64|Win32|Win1[01]|macOS|Mac[ ._-]?OS[ ._-]?X?|OSX|Linux|Ubuntu|Debian|Fedora|AppImage|DEB|RPM|Android|APK|iOS|iPadOS|IPA)(?:\b|[\]\)\._-])`)
-	swModTagRE   = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(Portable|Repack|Multilingual|Multi\d*|Silent|Unattended|Patched|Activated|Retail|ISO|DMG|PKG|MSI|EXE|AppImage|DEB|RPM|APK|IPA|VST3?|AAX|LTS|ARM64|x64|x86|Universal)(?:\b|[\]\)\._-])`)
-	swReleaseTag = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(Portable|Repack|Multilingual|Pro|Enterprise|Studio|VST3|VST|AAX|LTS|Desktop|Server|AppImage|DEB|RPM|DMG|PKG|MSI|APK|IPA|ISO|Silent)(?:\b|[\]\)\._-])`)
-	swAudioUnit  = regexp.MustCompile(`\bAU\b`)
-	swStripTagRE = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:Win64|Win32|macOS|Mac[ ._-]?OS[ ._-]?X?|OSX|x86[ ._-]?64|amd64|x64|x86|64[ ._-]?bit|32[ ._-]?bit|arm64|aarch64|apple[ ._-]?silicon|universal2?|Portable|Repack|Multilingual|Multi\d*|Silent|Unattended|Patched|Activated|Incl\.?Patch|Retail|Installer|AppImage|DEB|RPM|DMG|PKG|MSI|EXE|APK|IPA|ISO|VST3?|AAX|LTS|Standalone|Hotfix|x86x64|x64x86)(?:\b|[\]\)\._-])`)
-	// macOS is already handled by swStripTagRE inside technical groups.
-	swPlatformPrefixRE = regexp.MustCompile(`(?i)^(?:\[(?:Windows|Linux|Android|iOS)\]|\((?:Windows|Linux|Android|iOS)\))[ ._-]*`)
-	swTailOSRE         = regexp.MustCompile(`(?i)\s+(?:Windows|Linux|Android|iOS|iPadOS|AU)\s*$`)
-	swBracketRE        = regexp.MustCompile(`[\[\(\{][^\]\)\}]*[\]\)\}]`)
-	swGroupTail        = regexp.MustCompile(`(?i)-[A-Za-z0-9_]{2,20}$`)
-	swEditionRE        = regexp.MustCompile(`(?i)\s+(?:Enterprise|Ultimate|Professional|ProPlus|Pro\s+Plus|Standard|Community|Home|Business|Desktop|Server|Workstation|Edition|Suite|CC)\s*$`)
-	swCollRE           = regexp.MustCompile(`(?i)\b(?:master[ ._-]?collection|software[ ._-]?pack|apps?[ ._-]?pack|mega[ ._-]?pack|all[ ._-]?in[ ._-]?one[ ._-]?pack|aio[ ._-]?pack|pack[ ._-]?(?:logiciels?|applications?)|collection[ ._-]?(?:logiciels?|software)|wpi[ ._-]?pack|complete[ ._-]?bundle)\b`)
-	swAudioPlug        = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:VST3?|AU|CLAP|LV2|RTAS|Win64|Win32|macOS|OSX|x64|x86|Universal)(?:\b|[\]\)\._-])`)
-	swAudioAAX         = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])AAX(?:\b|[\]\)\._-])`)
+	swStrongRE       = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:Win64|Win32|Windows|macOS|Mac[ ._-]?OS[ ._-]?X?|OSX|AppImage|DEB|RPM|DMG|PKG|MSI|APK|IPA|VST3?|AAX|Incl\.?Patch|x86[ ._-]?64|amd64|Win[ ._-]?x(?:64|86)|Installer|Setup\.exe)(?:\b|[\]\)\._-])`)
+	swVersionRE      = regexp.MustCompile(`(?i)(?:^|[\s._(\[-])(?:v(?:er(?:sion)?)?\.?\s*(\d+(?:\.\d+){1,4}(?:-(?:alpha|beta|rc|pre|patch|rev|sp|u)\d*|[a-z])?)|(\d+\.\d+\.\d+(?:\.\d+)?)|build[ ._-]?(\d{2,7})|r(\d{4,6}))(?:\b|[\s._)\]-]|$)`)
+	swShortVerRE     = regexp.MustCompile(`\s+(\d{1,4}\.\d{1,4})(?:\s|$)`)
+	swCCYearRE       = regexp.MustCompile(`(?i)\b(CC[ ._-]?(?:19|20)\d{2})\b`)
+	swYearRE         = regexp.MustCompile(`(?:\b|[\[\(\._-])((?:199|20[0-3])\d)(?:\b|[\]\)\._-])`)
+	swArchRE         = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(x86[ ._-]?64|amd64|x64|win64|64[ ._-]?bit|x86|win32|32[ ._-]?bit|arm64|aarch64|apple[ ._-]?silicon|universal2?|m[1-4])(?:\b|[\]\)\._-])`)
+	swOSRE           = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(Windows|Win64|Win32|Win1[01]|macOS|Mac[ ._-]?OS[ ._-]?X?|OSX|Linux|Ubuntu|Debian|Fedora|AppImage|DEB|RPM|Android|APK|iOS|iPadOS|IPA)(?:\b|[\]\)\._-])`)
+	swModTagRE       = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(Portable|Repack|Multilingual|Multi\d*|Silent|Unattended|Patched|Activated|Retail|ISO|DMG|PKG|MSI|EXE|AppImage|DEB|RPM|APK|IPA|VST3?|AAX|LTS|ARM64|x64|x86|Universal)(?:\b|[\]\)\._-])`)
+	swReleaseTag     = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(Portable|Repack|Multilingual|Pro|Enterprise|Studio|VST3|VST|AAX|LTS|Desktop|Server|AppImage|DEB|RPM|DMG|PKG|MSI|APK|IPA|ISO|Silent)(?:\b|[\]\)\._-])`)
+	swAudioUnit      = regexp.MustCompile(`\bAU\b`)
+	swStripTagRE     = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:Win64|Win32|macOS|Mac[ ._-]?OS[ ._-]?X?|OSX|x86[ ._-]?64|amd64|x64|x86|64[ ._-]?bits?|32[ ._-]?bits?|arm64|aarch64|apple[ ._-]?silicon|universal2?|Portable|Repack|Multilingual|Multi\d*|Silent|Unattended|Patched|Activated|Incl\.?Patch|Retail|Installer|AppImage|DEB|RPM|DMG|PKG|MSI|EXE|APK|IPA|ISO|VST3?|AAX|LTS|Standalone|Hotfix|x86x64|x64x86)(?:\b|[\]\)\._-])`)
+	swLeadingLabelRE = regexp.MustCompile(`(?i)^(?:\s*[\[(](?:[ ._/&,+-]*` + swLabels + `)+[ ._-]*[\])][ ._-]*)+`)
+	swTailLabelRE    = regexp.MustCompile(`(?i)[ ._-]+(?:final|full|retail|vl|with|avec|incl|x32|fr|fra|french|fran[cç]ais|en|eng|english|anglais|us|uk|multi\w*|(?:19|20)\d{2})$`)
+	swTailOSRE       = regexp.MustCompile(`(?i)[ ._-]+(?:win(?:dows)?|mac|linux|android|ios|ipados|au)$`)
+	swExtraRE        = regexp.MustCompile(`(?i)\s\+\s*(?:patch\w*|updates?|hotfix|fix)\b`)
+	swShortCutRE     = regexp.MustCompile(`(?i)[\s(\[_-]v(?:er(?:sion)?)?[ .]?\d`)
+	swBracketRE      = regexp.MustCompile(`[\[\(\{][^\]\)\}]*[\]\)\}]`)
+	swGroupTail      = regexp.MustCompile(`(?i)-[A-Za-z0-9_]{2,20}$`)
+	swEditionRE      = regexp.MustCompile(`(?i)[ ._-]+(?:Enterprise|Entreprise|Ultimate|Professional|Professionnel|Pro|ProPlus|Plus|Premium|Standard|Advanced|Technician|Elite|Gold|Platinum|Deluxe|Unlimited|Community|Home|Personal|Business|Desktop|Server|Workstation|Edition|Studio|Suite|CC)$`)
+	swCollRE         = regexp.MustCompile(`(?i)\b(?:master[ ._-]?collection|software[ ._-]?pack|apps?[ ._-]?pack|mega[ ._-]?pack|all[ ._-]?in[ ._-]?one[ ._-]?pack|aio[ ._-]?pack|pack[ ._-]?(?:logiciels?|applications?)|collection[ ._-]?(?:logiciels?|software)|wpi[ ._-]?pack|complete[ ._-]?bundle)\b`)
+	swAudioPlug      = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:VST3?|AU|CLAP|LV2|RTAS|Win64|Win32|macOS|OSX|x64|x86|Universal)(?:\b|[\]\)\._-])`)
+	swAudioAAX       = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])AAX(?:\b|[\]\)\._-])`)
 )
 
 // ParseRecord classifies whether an imported torrent record is a Software
@@ -110,11 +122,7 @@ func ParseRecord(r model.AIORecord) Release {
 		return Release{}
 	}
 
-	out := Release{
-		Title:    rawTitle,
-		Vendor:   strings.TrimSpace(h.Vendor),
-		Variants: []string{},
-	}
+	out := Release{Title: rawTitle, Vendor: strings.TrimSpace(h.Vendor)}
 
 	// Parse explicit software identifiers from hints.
 	if h.SoftwareKey != "" {
@@ -277,10 +285,7 @@ func ParseRecord(r model.AIORecord) Release {
 	out.Kind = classifySoftwareKind(h, out.Platforms, out.Tags, rawTitle)
 	out.Collection = swCollRE.MatchString(rawTitle)
 
-	// Strip version/OS/arch/tag noise to recover clean canonical software title and variants.
-	product := swPlatformPrefixRE.ReplaceAllString(rawTitle, "")
-	out.PlatformPrefix = product != rawTitle
-	out.Title, out.Variants = extractSoftwareTitle(product, shortVer, ccYear, releaseYear)
+	out.readTitle(rawTitle, shortVer)
 	out.Normalized = Normalize(out.Title)
 	return out
 }
@@ -429,8 +434,14 @@ func classifySoftwareKind(h model.SoftwareHints, platforms, tags []string, rawTi
 	return "pc"
 }
 
-func extractSoftwareTitle(rawTitle, shortVer, ccYear, releaseYear string) (string, []string) {
-	s := strings.TrimSpace(rawTitle)
+// readTitle separates the product name from its labels. Years, editions and
+// platforms also belong to some names, so each one is removed in turn and only a
+// catalog can tell which reading is the product.
+func (r *Release) readTitle(rawTitle, shortVer string) {
+	s := rawTitle
+	if label := swLeadingLabelRE.FindString(s); len(label) < len(s) {
+		s = s[len(label):]
+	}
 	// Strip a trailing package label before dot normalization
 	// only when preceded by technical metadata (avoid stripping "Arc-Q" or "7-Zip").
 	if loc := swGroupTail.FindStringIndex(s); loc != nil && loc[0] > 4 {
@@ -443,7 +454,7 @@ func extractSoftwareTitle(rawTitle, shortVer, ccYear, releaseYear string) (strin
 	// Remove bracketed/parenthesized technical groups.
 	s = swBracketRE.ReplaceAllStringFunc(s, func(group string) string {
 		inner := group[1 : len(group)-1]
-		if swStripTagRE.MatchString(inner) || swVersionRE.MatchString(inner) || swYearRE.MatchString(inner) {
+		if swStripTagRE.MatchString(inner) || swVersionRE.MatchString(inner) || swYearRE.MatchString(inner) || swLeadingLabelRE.MatchString(group) {
 			return " "
 		}
 		return " " + inner + " "
@@ -453,84 +464,63 @@ func extractSoftwareTitle(rawTitle, shortVer, ccYear, releaseYear string) (strin
 	// version numbers so we can find the exact cut point cleanly.
 	cleaned := replaceSeparatorDots(strings.ReplaceAll(s, "_", " "))
 
-	// Truncate at the earliest technical marker (version, CC year, OS/arch/tag)
+	// Truncate at the earliest technical marker (version, OS/arch/tag)
 	// after at least 2 characters of product name.
 	cutAt := len(cleaned)
-	findCut := func(re *regexp.Regexp) {
-		if loc := re.FindStringIndex(cleaned); loc != nil && loc[0] >= 2 && loc[0] < cutAt {
-			cutAt = loc[0]
-		}
-	}
-	findCut(swVersionRE)
-	findCut(swCCYearRE)
-	findCut(swStripTagRE)
+	markers := []*regexp.Regexp{swVersionRE, swStripTagRE, swShortCutRE, swExtraRE}
 	if shortVer != "" {
-		if loc := swShortVerRE.FindStringIndex(cleaned); loc != nil && loc[0] >= 2 && loc[0] < cutAt {
-			cutAt = loc[0]
+		markers = append(markers, swShortVerRE)
+	}
+	for _, marker := range markers {
+		if loc := marker.FindStringIndex(cleaned); loc != nil && loc[0] >= 2 {
+			cutAt = min(cutAt, loc[0])
 		}
+	}
+	title := swTrim(cleaned[:cutAt])
+	if title == "" {
+		title = swTrim(swStripTagRE.ReplaceAllString(cleaned, " "))
 	}
 
-	// Keep a copy before stripping a trailing standalone year so "Example Pixelweave 2025"
-	// becomes a matching variant alongside "Example Pixelweave".
-	head := strings.Trim(strings.Join(strings.Fields(cleaned[:cutAt]), " "), " -–—.|/")
-	if head == "" {
-		head = strings.Trim(strings.Join(strings.Fields(swStripTagRE.ReplaceAllString(cleaned, " ")), " "), " -–—.|/")
-	}
-	// Strip trailing standalone OS decoration (e.g. "Firefox Linux" -> "Firefox")
-	// without breaking real OS titles like "Microsoft Windows", "Arch Linux", "Kali Linux".
-	if next := strings.TrimSpace(swTailOSRE.ReplaceAllString(head, "")); next != "" && next != head {
-		lowHead := strings.ToLower(head)
-		if !strings.HasSuffix(lowHead, "microsoft windows") && !strings.HasSuffix(lowHead, "arch linux") && !strings.HasSuffix(lowHead, "kali linux") && !strings.HasSuffix(lowHead, "alpine linux") {
-			head = next
+	r.Title = ""
+	major := swMajorRE.FindString(r.Version)
+	shortened := false
+	for {
+		if major != "" && !swYearRE.MatchString(major) {
+			// "Example Editor v4.2" may be listed as "Example Editor 4".
+			r.Readings = append(r.Readings, Reading{title + " " + major, shortened})
 		}
-	}
-
-	variants := []string{}
-	addVariant := func(v string) {
-		v = strings.Trim(strings.Join(strings.Fields(v), " "), " -–—.|/")
-		if len([]rune(v)) < 2 {
-			return
-		}
-		if Normalize(v) == "" {
-			return
-		}
-		if !slices.Contains(variants, v) {
-			variants = append(variants, v)
-		}
-	}
-
-	primary := head
-	// Strip trailing year from primary title (preserving year-bearing form as a variant).
-	if releaseYear != "" {
-		if stripped, changed := stripTrailingToken(primary, releaseYear); changed && len([]rune(stripped)) >= 2 {
-			addVariant(primary)
-			primary = stripped
-		}
-	}
-	if ccYear != "" {
-		addVariant(primary + " CC")
-	}
-
-	// Preserve edition-stripped variant (e.g. "JetBrains IntelliJ IDEA Ultimate" -> "JetBrains IntelliJ IDEA",
-	// and "Example Writer 2024 ProPlus" -> "Example Writer 2024" and "Example Writer").
-	if trimmed := strings.TrimSpace(swEditionRE.ReplaceAllString(primary, "")); trimmed != "" && trimmed != primary && len([]rune(trimmed)) >= 2 {
-		addVariant(trimmed)
-		if releaseYear != "" {
-			if stripped, changed := stripTrailingToken(trimmed, releaseYear); changed && len([]rune(stripped)) >= 2 {
-				addVariant(stripped)
+		r.Readings = append(r.Readings, Reading{title, shortened})
+		shorter := swTrim(swTailLabelRE.ReplaceAllString(title, ""))
+		if shorter == title {
+			if r.Title == "" {
+				r.Title = title
+			}
+			if at := strings.LastIndex(title, " "); major != "" && at > 0 && slices.Equal(model.TitleNumbers("v "+title[at:]), []string{major}) {
+				// "Example Editor X v10.2"
+				shorter = swTrim(title[:at])
 			}
 		}
-	}
-
-	// Filter out duplicates matching primary's normalized form.
-	primaryNorm := Normalize(primary)
-	filtered := make([]string, 0, len(variants))
-	for _, v := range variants {
-		if Normalize(v) != primaryNorm {
-			filtered = append(filtered, v)
+		if shorter == title {
+			shorter = swTrim(swTailOSRE.ReplaceAllString(title, ""))
+			if shorter == title {
+				shorter = swTrim(swEditionRE.ReplaceAllString(title, ""))
+			}
+			shortened = true
 		}
+		if shorter == title || utf8.RuneCountInString(shorter) < 2 {
+			break
+		}
+		title = shorter
 	}
-	return primary, filtered
+	if r.Title == "" {
+		r.Title = title
+	}
+}
+
+var swMajorRE = regexp.MustCompile(`^\d+`)
+
+func swTrim(s string) string {
+	return strings.TrimRight(strings.Trim(strings.Join(strings.Fields(s), " "), " -–—.|/"), " -–—.|/&([")
 }
 
 func replaceSeparatorDots(s string) string {
@@ -547,14 +537,4 @@ func replaceSeparatorDots(s string) string {
 		b[i] = ' '
 	}
 	return string(b)
-}
-
-func stripTrailingToken(s, token string) (string, bool) {
-	if token == "" {
-		return s, false
-	}
-	if strings.HasSuffix(s, " "+token) {
-		return strings.TrimSpace(strings.TrimSuffix(s, " "+token)), true
-	}
-	return s, false
 }

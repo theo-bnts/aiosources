@@ -161,6 +161,9 @@ func ScanRecordQueue(row pgx.Row, queue bool, extra ...any) (model.AIORecord, er
 	r.GameHints.IGDB = r.IGDB
 	r.Season = index("season")
 	r.Episode = index("episode")
+	if year := index("year"); year != nil && *year >= 1800 && *year < 2200 {
+		r.Year = year
+	}
 	// Source adapters use both ordinary fields and Torznab attributes. Only
 	// explicit audio language fields belong here; raw/private fields stay private.
 	var addLanguages func(any)

@@ -30,12 +30,12 @@ func TestGameCandidatesUseIndexesWithReusablePlansAndApplyYearBeforeTheLimit(t *
 		t.Fatal(err)
 	}
 	year := 2024
-	candidates, overflow, err := searchAIOCandidates(ctx, tx, model.AIOCandidateFilter{Type: "game", Title: "shared game", Year: &year, ExactOnly: true})
+	candidates, overflow, err := searchAIOCandidates(ctx, tx, model.AIOCandidateFilter{Type: "game", Title: "shared game", Titles: []string{"shared game"}, Year: &year, ExactOnly: true})
 	if err != nil || overflow || len(candidates) != 1 || candidates[0].IGDB != "150" {
 		t.Fatal("year-compatible game was hidden by unrelated homonyms", err)
 	}
 	for _, native := range []string{"", "150"} {
-		rows, err := tx.Query(ctx, "EXPLAIN (COSTS OFF) "+gameCandidatesQuery, native, "shared game", &year)
+		rows, err := tx.Query(ctx, "EXPLAIN (COSTS OFF) "+gameCandidatesQuery, native, []string{"shared game"}, &year)
 		if err != nil {
 			t.Fatal(err)
 		}

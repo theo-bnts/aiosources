@@ -57,6 +57,10 @@ DELETE FROM aiosources.aio_match_queue;`); err != nil {
 	if err := db.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// A later migration queues unmatched records for another decision.
+	if _, err := db.pool.Exec(ctx, `DELETE FROM aiosources.aio_match_queue`); err != nil {
+		t.Fatal(err)
+	}
 	before, err := db.ListAIOMatchDiagnostics(ctx, model.ListOptions{Status: "unmatched"})
 	if err != nil || len(before.Items) != 1 || before.Items[0].Reason != "original" {
 		t.Fatalf("migrated decision: %+v, %v", before, err)
@@ -712,6 +716,10 @@ DELETE FROM aiosources.aio_match_queue WHERE source_id<>'t-2';`); err != nil {
 
 	if err := db.Migrate(ctx); err != nil {
 		t.Fatalf("migrate 125 -> 126: %v", err)
+	}
+	// A later migration queues unmatched records for another decision.
+	if _, err := db.pool.Exec(ctx, `DELETE FROM aiosources.aio_match_queue WHERE source_id<>'t-2'`); err != nil {
+		t.Fatal(err)
 	}
 
 	var computedEpoch int64

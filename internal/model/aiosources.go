@@ -123,6 +123,7 @@ type AIORecord struct {
 	MAL                         string              `json:"mal"`
 	Season                      *int                `json:"season"`
 	Episode                     *int                `json:"episode"`
+	Year                        *int                `json:"-"`
 	Languages                   []string            `json:"languages"`
 	PublishedAt                 *time.Time          `json:"published_at,omitempty"`
 	DurationSeconds             float64             `json:"duration_seconds,omitempty"`
@@ -141,9 +142,7 @@ type AIOCandidateFilter struct {
 	WikidataID                    string
 	Barcode                       string
 	CatalogNumber                 string
-	MusicArtist                   string
-	MusicLabel                    string
-	MusicMinimumScore             float64
+	MusicArtists                  []string
 	IGDB                          string
 	SoftwareKey                   string
 	WinGetID                      string
@@ -151,9 +150,7 @@ type AIOCandidateFilter struct {
 	NVDCPE                        string
 	SoftwareVendor                string
 	Titles                        []string
-	BookTitleParts                []BookTitlePart
-	BookAuthor                    string
-	BookMinimumScore              float64
+	BookReadings                  []BookReading
 	ISBN, OpenLibrary             string
 	Title, TMDB, IMDb, TVDB, Type string
 	Year                          *int
@@ -162,11 +159,11 @@ type AIOCandidateFilter struct {
 	ExactOnly                     bool
 }
 
-// A split title is usable only when its remaining words are corroborated by
-// the same book's author. Fragments alone must not fill the candidate limit.
-type BookTitlePart struct {
-	Title  string
-	Author string
+// BookReading is one way to split a release name into a title and its authors.
+// Every author must be credited. Without authors, the title is the whole name.
+type BookReading struct {
+	Title   string
+	Authors []string
 }
 
 type AIOSeasonRequest struct {

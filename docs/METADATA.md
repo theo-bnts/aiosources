@@ -35,6 +35,7 @@ Works without an API key using Open Library's monthly exports and Recent Changes
 
 Automatic matching under **Metadata → Identification** links imported source records to local catalog entries using normalized identifiers (`imdb_id`, `tmdb_id`, `igdb_id`, `mbid`, ISBN, etc.) and strict title/year/category rules.
 
+- **Several readings, complete titles:** A release name is tried with other typography, sequel numerals, word orders, and without edition labels. A match needs the complete catalog title, or a near-identical one with corroborating evidence such as an identifier, year, artist, vendor, or platform.
 - **Uncertain matches are never silently guessed:** Homonyms, multi-book collections, discographies, box sets, and conflicting identifiers stay queued under **Matches → Results** for manual review.
 - **Manual precedence:** Manual decisions always override automatic suggestions.
 - **Unmatched access:** Records without a metadata match remain searchable via **Search torrents directly** and **Sources → Files**.

@@ -373,7 +373,7 @@ func TestParseRecordAndAntiCollision(t *testing.T) {
 	if ps.Kind != "pc" || ps.Title != "Example Pixelweave" || ps.Version != "26.0" || ps.Architecture != "x64" {
 		t.Fatalf("unexpected Example Pixelweave parse: %+v", ps)
 	}
-	if !slices.Contains(ps.Variants, "Example Pixelweave 2025") || !slices.Contains(ps.Tags, "Multilingual") {
+	if !slices.Contains(ps.Readings, Reading{Title: "Example Pixelweave 2025"}) || !slices.Contains(ps.Tags, "Multilingual") {
 		t.Fatalf("expected 2025 variant and Multilingual tag: %+v", ps)
 	}
 

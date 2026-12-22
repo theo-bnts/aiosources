@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/release"
@@ -56,13 +57,14 @@ func TestV1CorrespondenceConformance(t *testing.T) {
 	}
 	for i, g := range golden.Matching {
 		t.Run(fmt.Sprintf("decision_%03d", i), func(t *testing.T) {
-			// Keep the original v1 export intact. Four conservative misses are
+			// Keep the original v1 export intact. These conservative misses are
 			// intentionally corrected: a verified ID resolves a yearless homonym
 			// or excludes a contradictory competitor; explicit source season
 			// numbering corroborates the unique, complete series title; verified
-			// episode dates corroborate a season spanning two calendar years.
+			// episode dates corroborate a season spanning two calendar years; a
+			// verified TMDB ID does not need the IMDb ID missing from the catalog.
 			expectedStatus, expectedEntry := g.Status, g.Entry
-			if i == 5 || i == 70 || i == 83 || i == 111 {
+			if slices.Contains([]int{5, 22, 30, 38, 46, 63, 70, 83, 111}, i) {
 				entry := "1"
 				expectedStatus, expectedEntry = "matched", &entry
 			}

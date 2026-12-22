@@ -9,15 +9,15 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
-func TestMusicArtistFilterCannotHideCandidateOverflow(t *testing.T) {
+func TestMusicArtistFilterAppliesBeforeTheCandidateLimit(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	tx, err := db.pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer postgres.Rollback(tx)
-	// Only the first and last rows match the artist. The last row is beyond
-	// the SQL limit, so the first match cannot establish uniqueness.
+	// Only the first and last rows match the artist. Both are needed to know
+	// that the title is ambiguous.
 	_, err = tx.Exec(ctx, `
 INSERT INTO aiosources.aio_works(media_type,musicbrainz_id,display_title,music_normalized,music_data,years)
 SELECT 'music',md5(i::text)::uuid::text,'Horizon','horizon',
@@ -27,9 +27,9 @@ FROM generate_series(1,$1::int) i ORDER BY i`, aioCandidateLimit+2)
 		t.Fatal(err)
 	}
 	works, overflow, err := searchAIOCandidates(ctx, tx, model.AIOCandidateFilter{
-		Type: "music", Title: "horizon", MusicArtist: "Synthetic Duo", ExactOnly: true,
+		Type: "music", Title: "horizon", Titles: []string{"horizon"}, MusicArtists: []string{"Synthetic Duo"}, ExactOnly: true,
 	})
-	if err != nil || !overflow || len(works) != 1 {
+	if err != nil || overflow || len(works) != 2 {
 		t.Fatalf("got %d results, overflow=%v, err=%v", len(works), overflow, err)
 	}
 }
@@ -91,10 +91,11 @@ func TestMusicDumpProjectionReplicationAndCandidateSearch(t *testing.T) {
 	}
 	defer postgres.Rollback(tx)
 	works, overflow, err := searchAIOCandidates(ctx, tx, model.AIOCandidateFilter{
-		Type:        "music",
-		Title:       "neon horizon",
-		MusicArtist: "Synthetic Duo",
-		ExactOnly:   true,
+		Type:         "music",
+		Title:        "neon horizon",
+		Titles:       []string{"neon horizon"},
+		MusicArtists: []string{"Synthetic Duo"},
+		ExactOnly:    true,
 	})
 	if err != nil || overflow || len(works) != 1 || works[0].MusicBrainz != rgID || !works[0].Music.HasCover {
 		t.Fatalf("music candidate search failed: works=%+v overflow=%v err=%v", works, overflow, err)

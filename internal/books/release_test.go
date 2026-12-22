@@ -1,6 +1,11 @@
 package books
 
-import "testing"
+import (
+	"slices"
+	"testing"
+
+	"github.com/theo-bnts/aiosources/internal/model"
+)
 
 func TestISBNValidation(t *testing.T) {
 	for _, raw := range []string{"9780000000422", "978-0-000-00042-2", "0000000426"} {
@@ -106,12 +111,12 @@ func TestBookTitleWordsAndSoftwareAreNotDiscarded(t *testing.T) {
 func TestBookLanguageNamesRequireASeparateReleaseAnnotation(t *testing.T) {
 	for _, title := range []string{"Learning French", "Complete Guide to English", "French", "The English"} {
 		p := Parse("Morgan Vale - "+title+" EPUB", Hints{})
-		if p.Title != title || p.StrippedYear {
+		if p.Title != title || !reads(p, title, "Morgan Vale") {
 			t.Fatal("a language word inside a real title was removed", p)
 		}
 	}
 	p := Parse("Morgan Vale - The Amber Orchard 2024 FRENCH EPUB", Hints{})
-	if p.Title != "The Amber Orchard" || !p.StrippedYear || p.Year != 2024 || len(p.Variants) == 0 {
+	if p.Title != "The Amber Orchard" || p.Year != 2024 || !reads(p, "The Amber Orchard 2024 FRENCH", "Morgan Vale") || !reads(p, "The Amber Orchard", "Morgan Vale") {
 		t.Fatal("technical annotation lost its year or original-title evidence", p)
 	}
 }
@@ -127,7 +132,7 @@ func TestBookParsingDoesNotMutateSharedEvidence(t *testing.T) {
 func TestBookTechnicalAnnotationsKeepCountsAndYearsSeparate(t *testing.T) {
 	for _, raw := range []string{"Morgan.Vale.The.Orchard.2024.EPUB", "Morgan Vale - The Orchard 2024.epub"} {
 		p := Parse(raw, Hints{})
-		if p.Collection || !p.StrippedYear || p.Year != 2024 {
+		if p.Collection || p.Year != 2024 || !reads(p, "The Orchard", "Morgan Vale") {
 			t.Error(raw, p)
 		}
 	}
@@ -140,6 +145,117 @@ func TestBookTechnicalAnnotationsKeepCountsAndYearsSeparate(t *testing.T) {
 		p := Parse(raw, Hints{Categories: []int{3030}})
 		if p.Title != "The Orchard" || p.Author != "Morgan Vale" || p.Kind != "audiobook" {
 			t.Error(raw, p)
+		}
+	}
+}
+
+func reads(p Release, title string, authors ...string) bool {
+	return slices.ContainsFunc(p.Readings(), func(reading model.BookReading) bool {
+		return reading.Title == title && slices.Equal(reading.Authors, authors)
+	})
+}
+
+func TestBookReadingsCoverTheOrderOfNamesSeriesAndVolumes(t *testing.T) {
+	for _, tc := range []struct{ raw, title, author string }{
+		{"Morgan Vale - The Amber Orchard.epub", "The Amber Orchard", "Morgan Vale"},
+		{"The Amber Orchard - Morgan Vale.epub", "The Amber Orchard", "Morgan Vale"},
+		{"The.Amber.Orchard.Morgan.Vale.2024.FRENCH.EPUB", "The Amber Orchard", "Morgan Vale"},
+		{"Morgan.Vale.The.Amber.Orchard.2024.FRENCH.EPUB", "The Amber Orchard", "Morgan Vale"},
+		{"Morgan Vale - 2019 The Amber Orchard.epub", "2019 The Amber Orchard", "Morgan Vale"},
+		{"Morgan Vale - 1963.epub", "1963", "Morgan Vale"},
+		{"Morgan Vale - Amber Tales T02 - The Glass Garden.epub", "The Glass Garden", "Morgan Vale"},
+		{"Morgan Vale - Amber Tales - Tome 2 - The Glass Garden.epub", "The Glass Garden", "Morgan Vale"},
+		{"Amber Tales 2 - The Glass Garden - Morgan Vale.epub", "The Glass Garden", "Morgan Vale"},
+		{"Morgan Vale Amber Tales T2 The Glass Garden.epub", "The Glass Garden", "Morgan Vale"},
+		{"The Glass Garden (Amber Tales) - Morgan Vale.epub", "The Glass Garden", "Morgan Vale"},
+	} {
+		if p := Parse(tc.raw, Hints{}); p.Collection || !reads(p, tc.title, tc.author) {
+			t.Errorf("%s: %q by %q is missing from %+v", tc.raw, tc.title, tc.author, p.Readings())
+		}
+	}
+}
+
+func TestBookReadingsWithoutAnAuthorNeedACompleteTitle(t *testing.T) {
+	titleOnly := func(p Release) bool {
+		return slices.ContainsFunc(p.Readings(), func(reading model.BookReading) bool { return len(reading.Authors) == 0 })
+	}
+	if p := Parse("The Amber Orchard.epub", Hints{}); !reads(p, "The Amber Orchard") {
+		t.Error("a complete title was not looked up", p.Readings())
+	}
+	for _, raw := range []string{"Orchard.epub", "Orchard 2024 FRENCH.epub", "An Oak.epub"} {
+		if p := Parse(raw, Hints{}); titleOnly(p) {
+			t.Error("a title too common to identify a book was looked up alone", raw, p.Readings())
+		}
+	}
+	if p := Parse("The Glass Garden (Amber Tales).epub", Hints{}); reads(p, "Amber Tales") {
+		t.Error("a series was read as the title", p.Readings())
+	}
+}
+
+func TestBookAuthorDeclaredByTheSourceIsTheOnlyAuthor(t *testing.T) {
+	p := Parse("The Amber Orchard - Morgan Vale EPUB", Hints{Author: "Vale, Morgan"})
+	if !p.HasSourceAuthor() || !reads(p, "The Amber Orchard", "Vale, Morgan") {
+		t.Fatal("the author of the source was lost", p.Readings())
+	}
+	for _, reading := range p.Readings() {
+		if !slices.Equal(reading.Authors, []string{"Vale, Morgan"}) {
+			t.Fatal("a guess replaced the author of the source", reading)
+		}
+	}
+	if p = ParseRecord(model.AIORecord{Title: "Opaque release", BookHints: model.BookHints{Title: "The Glass Garden", Author: "Morgan Vale"}}); !reads(p, "The Glass Garden", "Morgan Vale") {
+		t.Fatal("structured title and author were not used", p.Readings())
+	}
+}
+
+func TestBookCreditsCompareCompleteNames(t *testing.T) {
+	authors := []string{"Morgan Vale", "Robin Ashe"}
+	for _, name := range []string{"Morgan Vale", "Vale Morgan", "Vale, Morgan", "MORGAN VALE", "Morgan Vale & Robin Ashe", "Morgan Vale Robin Ashe", "Robin Ashe et Morgan Vale", "par Morgan Vale"} {
+		if !IsCreditedTo(authors, name) {
+			t.Error("credited author rejected", name)
+		}
+	}
+	for _, name := range []string{"Morgan", "Vale", "Morgan Valentine", "Morgan Vale Stories", "Someone Else"} {
+		if IsCreditedTo(authors, name) {
+			t.Error("another name accepted", name)
+		}
+	}
+	if IsCreditedTo([]string{"A"}, "A") {
+		t.Error("an initial identified an author")
+	}
+	if IsCreditedTo(authors, "Morgan Vale", "Someone Else") {
+		t.Error("one of two names was ignored")
+	}
+}
+
+func TestBookTitlesCompareTheirVolume(t *testing.T) {
+	for _, pair := range [][2]string{{"Amber Tales T02", "Amber Tales, Tome 2"}, {"Amber Tales Vol. 2", "Amber Tales #2"}, {"Amber Tales Livre 2", "Amber Tales, Volume 2"}} {
+		if !SameTitle(pair[0], pair[1]) {
+			t.Error("two spellings of one volume differ", pair)
+		}
+	}
+	for _, pair := range [][2]string{{"Amber Tales T02", "Amber Tales T03"}, {"Amber Tales T02", "Amber Tales"}, {"Amber Tales T02", "Glass Tales T02"}, {"Room 12", "Room 13"}} {
+		if SameTitle(pair[0], pair[1]) {
+			t.Error("two books have the same title", pair)
+		}
+	}
+	if spellings := TitleSpellings("Amber Tales T02"); !slices.Contains(spellings, "amber tales tome 2") || !slices.Contains(spellings, "amber tales 2") {
+		t.Error("volume spellings are missing", spellings)
+	}
+	p := Parse("Morgan Vale - Amber Tales T02.epub", Hints{})
+	if !p.CanBeVolume("Amber Tales, Tome 2") || !p.CanBeVolume("Amber Tales") || p.CanBeVolume("Amber Tales, Tome 3") {
+		t.Error("the volume of the release was ignored")
+	}
+}
+
+func TestBookVolumeIsNotACollection(t *testing.T) {
+	for _, raw := range []string{"Morgan Vale - Amber Tales Tome 3 - 2017.epub", "Morgan Vale - Gate 46.epub", "Morgan Vale - Amber Tales T03 - CBZ"} {
+		if p := Parse(raw, Hints{}); p.Kind == "" || p.Collection {
+			t.Error("one volume was treated as a collection", raw, p)
+		}
+	}
+	for _, raw := range []string{"Amber Tales T01 à T15 CBR", "Morgan Vale - 12 tomes EPUB", "Amber Tales - T01 T02 T03 - CBZ"} {
+		if p := Parse(raw, Hints{}); !p.Collection {
+			t.Error("several volumes were treated as one book", raw, p)
 		}
 	}
 }

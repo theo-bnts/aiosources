@@ -159,3 +159,57 @@ func TestGameImageTitlesNeedTheRightPlatformAndCompleteAlias(t *testing.T) {
 		}
 	}
 }
+
+func TestGameReadingsAreDecidedByTheCatalog(t *testing.T) {
+	game := func(id int64, year int, platform string, titles ...string) model.AIOWork {
+		return model.AIOWork{ID: id, Type: "game", IGDB: "10", DisplayTitle: titles[0], Titles: titles, Years: []int{year}, Game: model.GameInformation{Platforms: []model.GamePlatform{{Name: platform}}}}
+	}
+	quest := game(1, 2020, "PC (Microsoft Windows)", "Amber Quest")
+	for _, tc := range []struct {
+		name, title string
+		works       []model.AIOWork
+		status      string
+		id          int64
+	}{
+		{"version and storefront", "Amber.Quest.v1.2.3-GOG", []model.AIOWork{quest}, "matched", 1},
+		{"build", "Amber Quest Build 1234567 [Example Build]", []model.AIOWork{quest}, "matched", 1},
+		{"included content", "Amber Quest (v1.2 + 3 DLCs, MULTi12) [Example Build]", []model.AIOWork{quest}, "matched", 1},
+		{"lost typography", "Keepers.Quest.v1.2.3-GOG", []model.AIOWork{game(1, 2020, "PC (Microsoft Windows)", "Keeper's Quest")}, "matched", 1},
+		{"Roman sequel", "Amber.Quest.II.v1.2.3-GOG", []model.AIOWork{quest, game(2, 2022, "PC (Microsoft Windows)", "Amber Quest 2")}, "matched", 2},
+		{"missing sequel", "Amber.Quest.3.v1.2.3-GOG", []model.AIOWork{quest, game(2, 2022, "PC (Microsoft Windows)", "Amber Quest 2")}, "unmatched", 0},
+		{"label inside the title", "Amber Party Wii [PAL]", []model.AIOWork{game(1, 2010, "Wii", "Amber Party Wii"), game(2, 2003, "Wii", "Amber Party")}, "matched", 1},
+		{"other platform", "Amber Quest [PS5]", []model.AIOWork{quest}, "unmatched", 0},
+		{"year", "Amber Quest (2020) [GOG]", []model.AIOWork{quest, game(2, 1998, "PC (Microsoft Windows)", "Amber Quest")}, "matched", 1},
+		{"homonyms", "Amber.Quest.v1.2.3-GOG", []model.AIOWork{quest, game(2, 1998, "PC (Microsoft Windows)", "Amber Quest")}, "ambiguous", 0},
+		{"two games in one title", "Amber Quest + Glass Quest Remix (v1.2) [GOG]", []model.AIOWork{quest, game(2, 2017, "PC (Microsoft Windows)", "Amber Quest + Glass Quest Remix")}, "matched", 2},
+		{"game and expansion", "Amber Quest + Second Chapter (v1.2) [GOG]", []model.AIOWork{quest, game(2, 2021, "PC (Microsoft Windows)", "Amber Quest: Second Chapter")}, "matched", 1},
+		{"title around the version", "Amber.Quest.v1.2.3.Second.Chapter-GOG", []model.AIOWork{quest, game(2, 2021, "PC (Microsoft Windows)", "Amber Quest: Second Chapter")}, "matched", 2},
+		{"version after a letter", "Amber Quest V 1.2.3 [GOG]", []model.AIOWork{quest}, "matched", 1},
+		{"fifth game", "Amber Quest V 1.2.3 [GOG]", []model.AIOWork{quest, game(2, 2023, "PC (Microsoft Windows)", "Amber Quest V")}, "matched", 2},
+		{"patch only", "Amber.Quest.Update.v1.2.3-GOG", []model.AIOWork{quest}, "unmatched", 0},
+		{"additional content only", "Amber Quest (Update only) [PS4]", []model.AIOWork{game(1, 2020, "PlayStation 4", "Amber Quest")}, "unmatched", 0},
+		{"collection", "Amber Quest Collection-GOG", []model.AIOWork{quest}, "ambiguous", 0},
+		{"listed collection", "Amber Quest Collection-GOG", []model.AIOWork{quest, game(2, 2023, "PC (Microsoft Windows)", "Amber Quest Collection")}, "matched", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := model.AIORecord{Title: tc.title, GameHints: model.GameHints{Kind: "game"}}
+			result, err := Decide(record, catalogOf(tc.works...))
+			if err != nil || result.Status != tc.status || result.Work != nil && result.Work.ID != tc.id {
+				t.Fatal(result.Status, result.Reason, result.Work, err)
+			}
+		})
+	}
+}
+
+func TestGameLookupIncludesTheYearOfTheRelease(t *testing.T) {
+	record := model.AIORecord{Title: "Amber Quest (2020) [GOG]", GameHints: model.GameHints{Kind: "game"}}
+	_, err := Decide(record, func(filter model.AIOCandidateFilter) ([]model.AIOWork, bool, error) {
+		if filter.Year == nil || *filter.Year != 2020 || !filter.ExactOnly || !slices.Contains(filter.Titles, "amber quest") {
+			t.Fatal("the lookup lost its evidence", filter)
+		}
+		return nil, false, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

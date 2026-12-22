@@ -159,7 +159,7 @@ func TestSoftwareIdentificationMatchesAndPreventsCollisions(t *testing.T) {
 	}
 }
 
-func TestSoftwarePlatformPrefixRequiresIndependentEvidence(t *testing.T) {
+func TestSoftwarePlatformPrefixIsNotATitle(t *testing.T) {
 	work := model.AIOWork{ID: 7, Type: "software", DisplayTitle: "Example Editor", Software: model.SoftwareInformation{Platforms: []string{"windows"}}}
 	for _, tc := range []struct {
 		title    string
@@ -169,13 +169,14 @@ func TestSoftwarePlatformPrefixRequiresIndependentEvidence(t *testing.T) {
 		{"[Windows] Example Editor 1.2.3", false, "matched"},
 		{"(Windows) Example Editor 1.2.3", true, "ambiguous"},
 		{"[Android] Example Editor 1.2.3 APK", false, "unmatched"},
-		{"[Linux] Example Editor 1.2.3", false, "unmatched"},
-		{"[Windows] Example Editor Enterprise 1.2.3", false, "unmatched"},
+		{"[Linux] Example Editor 1.2.3", false, "matched"},
+		{"[Windows] Example Editor Enterprise 1.2.3", false, "matched"},
+		{"[Linux] Example Editor Enterprise 1.2.3", false, "unmatched"},
 		{"[Windows] Example Editor 2 v1.2.3", false, "unmatched"},
 	} {
 		r := model.AIORecord{Title: tc.title, SoftwareHints: model.SoftwareHints{Kind: "pc"}}
 		res, err := Decide(r, func(f model.AIOCandidateFilter) ([]model.AIOWork, bool, error) {
-			if f.Type != "software" || !f.ExactOnly {
+			if f.Type != "software" {
 				t.Fatal(f)
 			}
 			return []model.AIOWork{work}, tc.overflow, nil
@@ -183,5 +184,37 @@ func TestSoftwarePlatformPrefixRequiresIndependentEvidence(t *testing.T) {
 		if err != nil || res.Status != tc.want || (res.Work != nil) != (tc.want == "matched") {
 			t.Errorf("%s: %s (%v)", tc.title, res.Status, err)
 		}
+	}
+}
+
+func TestSoftwareReadingsAreDecidedByTheCatalog(t *testing.T) {
+	app := func(id int64, key, vendor, platform, title string, aliases ...string) model.AIOWork {
+		return model.AIOWork{ID: id, Type: "software", SoftwareKey: key, DisplayTitle: title, Titles: append([]string{title}, aliases...), Software: model.SoftwareInformation{Vendor: vendor, Platforms: []string{platform}}}
+	}
+	editor := app(1, "winget:example.editor", "Example", "windows", "Example Editor")
+	for _, tc := range []struct {
+		name, title string
+		works       []model.AIOWork
+		want        string
+		id          int64
+	}{
+		{"edition", "Example Editor Professional 4.2.1 x64", []model.AIOWork{editor}, "matched", 1},
+		{"listed edition", "Example Editor Professional 4.2.1 x64", []model.AIOWork{editor, app(2, "winget:example.editor.professional", "Example", "windows", "Example Editor Professional")}, "matched", 2},
+		{"major version", "Example Editor 4.2.1 x64", []model.AIOWork{editor, app(2, "winget:example.editor.4", "Example", "windows", "Example Editor 4"), app(3, "winget:example.editor.3", "Example", "windows", "Example Editor 3")}, "matched", 2},
+		{"another major version", "Example Editor 5.1.0 x64", []model.AIOWork{app(3, "winget:example.editor.3", "Example", "windows", "Example Editor 3")}, "unmatched", 0},
+		{"two registries", "Example Editor 4.2.1 x64", []model.AIOWork{app(1, "cpe:a:example:editor", "Example", "windows", "Example Editor"), app(2, "winget:example.editor", "Example", "windows", "Example Editor")}, "matched", 2},
+		{"two vendors", "Shared Editor 4.2.1 x64", []model.AIOWork{app(1, "winget:first.sharededitor", "First", "windows", "Shared Editor"), app(2, "winget:second.sharededitor", "Second", "windows", "Shared Editor")}, "ambiguous", 0},
+		{"named vendor", "Second Shared Editor 4.2.1 x64", []model.AIOWork{app(1, "winget:first.sharededitor", "First", "windows", "Shared Editor"), app(2, "winget:second.sharededitor", "Second", "windows", "Shared Editor")}, "matched", 2},
+		{"generic alias", "Studio 4.2.1", []model.AIOWork{app(1, "winget:example.creator", "Example", "windows", "Example Creator", "Studio")}, "unmatched", 0},
+		{"mobile homonym", "Example Notes 4.2.1 [Android] APK", []model.AIOWork{app(1, "winget:vendor.examplenotes", "Vendor", "windows", "Example Notes")}, "unmatched", 0},
+		{"mobile app of the brand", "Example 4.2.1 [Android] APK", []model.AIOWork{app(1, "winget:example.example", "Example", "windows", "Example")}, "matched", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := model.AIORecord{Title: tc.title, SoftwareHints: model.SoftwareHints{Kind: "pc"}}
+			result, err := Decide(record, catalogOf(tc.works...))
+			if err != nil || result.Status != tc.want || result.Work != nil && result.Work.ID != tc.id {
+				t.Fatal(result.Status, result.Reason, result.Work, err)
+			}
+		})
 	}
 }

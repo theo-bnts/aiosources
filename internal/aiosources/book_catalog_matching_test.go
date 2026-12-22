@@ -51,7 +51,7 @@ SELECT 'book','OL'||n||'W',CASE WHEN n<1150 THEN 'Orchard' ELSE 'The Amber Orcha
 			t.Fatal("irrelevant fragments or authors hid the corroborated book", id, status)
 		}
 	}
-	// A close title by the same author remains a genuine competitor.
+	// A close title by the same author is another book, not a competitor.
 	if _, err := conn.Exec(ctx, `INSERT INTO aiosources.aio_works(media_type,openlibrary_id,display_title,book_normalized,years,book_data)
 VALUES('book','OL9000W','The Amber Orchards','the amber orchards','{}','{"author_keys":["OL200A"]}');
 INSERT INTO aiosources.aio_match_queue(provider_id,source_id) VALUES('fixture','author') ON CONFLICT DO NOTHING;`); err != nil {
@@ -60,9 +60,9 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id) VALUES('fixture','
 	if err := s.Identification.Match(ctx); err != nil {
 		t.Fatal(err)
 	}
-	var status string
-	if err := conn.QueryRow(ctx, `SELECT status FROM aiosources.aio_matches WHERE provider_id='fixture' AND source_id='author'`).Scan(&status); err != nil || status != "ambiguous" {
-		t.Fatal("a nearby corroborated title lost its review requirement", status, err)
+	var status, work string
+	if err := conn.QueryRow(ctx, `SELECT m.status,w.openlibrary_id FROM aiosources.aio_matches m JOIN aiosources.aio_works w ON w.id=m.work_id WHERE m.provider_id='fixture' AND m.source_id='author'`).Scan(&status, &work); err != nil || status != "matched" || work != "OL100W" {
+		t.Fatal("a close title replaced or hid the exact one", status, work, err)
 	}
 }
 

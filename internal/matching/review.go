@@ -20,12 +20,9 @@ func SuggestReview(detail *model.AIOReviewDetail) {
 		detail.SuggestedYear = nil
 		detail.SoftwareEvidence = detail.Record.SoftwareHints
 	} else if track := ParseMusicRelease(detail.Record); track.Kind != "" {
-		detail.SuggestedQuery = track.Title
-		if track.Year > 0 {
-			y := track.Year
-			detail.SuggestedYear = &y
-		} else {
-			detail.SuggestedYear = nil
+		detail.SuggestedQuery, detail.SuggestedYear = track.Title, nil
+		if len(track.Years) > 0 {
+			detail.SuggestedYear = &track.Years[len(track.Years)-1]
 		}
 		detail.MusicEvidence = detail.Record.MusicHints
 	}

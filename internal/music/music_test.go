@@ -265,7 +265,7 @@ func TestParseRecordMusicAndExclusions(t *testing.T) {
 	flac := ParseRecord(model.AIORecord{
 		Title: "Synthetic Duo - Neon Horizon (2001) [FLAC 24bit-96kHz]",
 	})
-	if flac.Kind != "lossless" || flac.Artist != "Synthetic Duo" || flac.Title != "Neon Horizon" || flac.Year != 2001 {
+	if flac.Kind != "lossless" || flac.Artist != "Synthetic Duo" || flac.Title != "Neon Horizon" || !slices.Equal(flac.Years, []int{2001}) {
 		t.Fatalf("unexpected lossless parse: %+v", flac)
 	}
 
@@ -273,7 +273,7 @@ func TestParseRecordMusicAndExclusions(t *testing.T) {
 		Title:      "VA - Example Coast Sessions (2020) [MP3 320]",
 		MusicHints: model.MusicHints{Categories: []int{3010}},
 	})
-	if mp3.Kind != "mp3" || mp3.Artist != "Various Artists" || mp3.Title != "Example Coast Sessions" || mp3.Year != 2020 {
+	if mp3.Kind != "mp3" || mp3.Artist != "Various Artists" || mp3.Title != "Example Coast Sessions" || !slices.Equal(mp3.Years, []int{2020}) {
 		t.Fatalf("unexpected mp3 parse: %+v", mp3)
 	}
 
