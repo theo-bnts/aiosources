@@ -1,12 +1,24 @@
-import { test as base, expect, type Page, type Locator } from '@playwright/test'
+import {
+  test as base,
+  expect,
+  type Browser,
+  type BrowserContext,
+  type Page,
+  type Locator,
+} from '@playwright/test'
 import type { SharePassword } from '../src/features/connections/lib/catalog-types'
 import { startServer, type TestServer } from './server'
 
-export const test = base.extend<{ server: TestServer; collectionSource: boolean }>({
+export const test = base.extend<{
+  server: TestServer
+  collectionSource: boolean
+  publicOrigin?: string
+}>({
   collectionSource: [false, { option: true }],
+  publicOrigin: [undefined, { option: true }],
   server: [
-    async ({ collectionSource }, use) => {
-      const server = await startServer({ collectionSource })
+    async ({ collectionSource, publicOrigin }, use) => {
+      const server = await startServer({ collectionSource, publicOrigin })
       try {
         await use(server)
       } finally {
@@ -19,14 +31,13 @@ export const test = base.extend<{ server: TestServer; collectionSource: boolean 
   baseURL: async ({ server }, use) => {
     await use(server.origin)
   },
-  page: async ({ page, server, collectionSource, browserName }, use) => {
+  page: async ({ page, server, collectionSource, browserName, publicOrigin }, use) => {
     let externalRequests = 0
     if (browserName === 'chromium')
       await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {
         origin: server.origin,
       })
-    // This is an egress guard, not an API mock. All application requests reach the
-    // embedded Go server and its real isolated PostgreSQL database unchanged.
+    // All application requests reach the embedded Go server and its isolated database.
     await page.context().route('**/*', async (route) => {
       const url = new URL(route.request().url())
       if (url.origin === server.origin || ['blob:', 'data:'].includes(url.protocol)) {
@@ -36,6 +47,7 @@ export const test = base.extend<{ server: TestServer; collectionSource: boolean 
         await route.abort('blockedbyclient')
       }
     })
+    if (publicOrigin) await forwardOrigin(page.context(), server.origin, publicOrigin)
     try {
       await page.goto('/providers/settings')
       await page.getByRole('tab', { name: 'Administrator', exact: true }).click()
@@ -65,6 +77,26 @@ export const test = base.extend<{ server: TestServer; collectionSource: boolean 
     }
   },
 })
+
+const publicOrigin = 'https://catalog.example'
+export const httpsTest = test.extend({ publicOrigin })
+
+// Model HTTPS termination at the reverse proxy. Keep transport on the isolated loopback server.
+async function forwardOrigin(context: BrowserContext, local: string, origin: string) {
+  await context.route(local + '/api/**', async (route) => {
+    if (route.request().method() === 'GET') return route.fallback()
+    const headers = await route.request().allHeaders()
+    if (headers.origin !== local) return route.fallback()
+    const response = await route.fetch({ headers: { ...headers, origin }, maxRedirects: 0 })
+    await route.fulfill({ response })
+  })
+}
+
+export async function catalogVisitor(browser: Browser, server: TestServer) {
+  const context = await browser.newContext({ baseURL: server.origin })
+  await forwardOrigin(context, server.origin, publicOrigin)
+  return context
+}
 
 export { expect } from '@playwright/test'
 
@@ -117,20 +149,23 @@ export async function selectMultiple(scope: Page | Locator, label: string, value
   await page.keyboard.press('Escape')
 }
 
-// Request everything as a new remote would. The owner still limits the response.
-export async function readVisitorCatalog(page: Page) {
+export async function createVisitorCatalog(page: Page) {
   await page.getByRole('button', { name: 'Create connection link', exact: true }).click()
-  const endpoint = await page.getByLabel('Catalog URL', { exact: true }).inputValue()
+  const endpoint = new URL(await page.getByLabel('Catalog URL', { exact: true }).inputValue())
+  expect(endpoint.origin).toBe(publicOrigin)
   const password = await page.getByLabel('Sharing password', { exact: true }).inputValue()
-  const response = await page.request.get(new URL(endpoint).pathname, {
-    headers: {
-      Authorization: `Bearer ${password}`,
-      'X-AIOSources-Catalog-Entities': 'metadata,availability',
-      'X-AIOSources-Catalog-Details': 'identifiers,languages,technical,files',
-    },
-  })
-  expect(response.status()).toBe(200)
-  return response.json()
+  // Reuse the same link after policy changes, requesting everything a new remote would.
+  return async () => {
+    const response = await page.request.get(endpoint.pathname, {
+      headers: {
+        Authorization: `Bearer ${password}`,
+        'X-AIOSources-Catalog-Entities': 'metadata,availability',
+        'X-AIOSources-Catalog-Details': 'identifiers,languages,technical,files',
+      },
+    })
+    expect(response.status()).toBe(200)
+    return response.json()
+  }
 }
 
 export async function addRemotePassword(page: Page, value: string) {

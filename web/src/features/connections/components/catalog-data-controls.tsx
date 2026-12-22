@@ -143,7 +143,11 @@ export function CatalogDataControls({
           {control(
             'availability',
             'Debrid cache observations',
-            'Cache checks can include hashes, file paths and sizes even when torrent records are off. Without torrent records, only hashes already present on the receiving instance are used. Personal libraries and playback links are excluded.',
+            `Cache checks can include hashes, file paths and sizes. ${
+              receiving || allowed
+                ? 'Without torrent records, the receiver only uses hashes it already knows.'
+                : 'With all sources selected and torrent records off, this can include hashes outside your catalog.'
+            } Personal libraries and playback links are excluded.`,
           )}
           {value.availability && (
             <div className="field">

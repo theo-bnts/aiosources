@@ -76,7 +76,9 @@ export function PublicSharedCatalogEntry({
   const torrentsEnabled = catalogIncludesTorrents(currentEntities)
   const selectedFields = options.fields ?? fields
   const canCreate =
-    hasAnyCatalogEntity(currentEntities) && (!torrentsEnabled || selectedFields.length > 0)
+    info.catalog_link_ready &&
+    hasAnyCatalogEntity(currentEntities) &&
+    (!torrentsEnabled || selectedFields.length > 0)
   async function create() {
     if (request.current || !canCreate) return
     const controller = new AbortController()
@@ -112,6 +114,12 @@ export function PublicSharedCatalogEntry({
   }
   return (
     <div className="page">
+      {!info.catalog_link_ready && (
+        <section role="status" className="notice notice-warning space-y-1">
+          <h2 className="font-medium">HTTPS public address required</h2>
+          <p>Ask the administrator to configure HTTPS before creating a catalog link.</p>
+        </section>
+      )}
       <section className="section-card">
         <div className="flex min-w-0 items-center gap-1.5">
           <h2 className="section-title">Connect another AIOSources instance</h2>
@@ -169,7 +177,7 @@ export function PublicSharedCatalogEntry({
           </Button>
         </form>
       </section>
-      {connection && (
+      {info.catalog_link_ready && connection && (
         <section className="section-card">
           <div className="flex min-w-0 items-center gap-1.5">
             <h2 className="section-title">Connect your instance</h2>

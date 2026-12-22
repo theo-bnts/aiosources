@@ -148,35 +148,25 @@ func ResolvePublicCatalogShare(policy model.PublicCatalogPolicy, options model.P
 	if !ValidPublicCatalogOptions(options) {
 		return model.Share{}, model.ErrInvalid
 	}
-	normOptions := options.CatalogEntities.Normalize()
-	normPolicy := policy.CatalogEntities.Normalize()
-	entities := normOptions.Intersect(normPolicy).Normalize()
+	entities := options.CatalogEntities.Intersect(policy.CatalogEntities)
+	// A policy change can remove one data type without revoking the others.
+	// Intersect already drops cache observations when no service remains.
+	fields := []string{}
+	if entities.IncludesTorrents() {
+		for _, field := range policy.Fields {
+			if len(options.Fields) == 0 || slices.Contains(options.Fields, field) {
+				fields = append(fields, field)
+			}
+		}
+		if len(fields) == 0 {
+			entities.Torrents = model.CatalogTorrentsPtr(false)
+			entities = entities.Normalize()
+		}
+	}
 	if !entities.HasAny() {
 		return model.Share{}, ErrCatalogAuthentication
 	}
-	if normOptions.Availability && len(normOptions.AvailabilityServices) > 0 && !entities.Availability {
-		return model.Share{}, ErrCatalogAuthentication
-	}
-	share := model.Share{Format: "catalog", Enabled: true, Scope: "all", Revision: policy.Revision, CatalogEntities: entities}
-	if entities.IncludesTorrents() {
-		share.Fields = slices.Clone(policy.Fields)
-		if len(share.Fields) == 0 {
-			return model.Share{}, ErrCatalogAuthentication
-		}
-		if len(options.Fields) > 0 {
-			share.Fields = nil
-			for _, field := range policy.Fields {
-				if slices.Contains(options.Fields, field) {
-					share.Fields = append(share.Fields, field)
-				}
-			}
-			if len(share.Fields) == 0 {
-				return model.Share{}, ErrCatalogAuthentication
-			}
-		}
-	} else {
-		share.Fields = []string{}
-	}
+	share := model.Share{Format: "catalog", Enabled: true, Scope: "all", Revision: policy.Revision, CatalogEntities: entities, Fields: fields}
 	if len(policy.Sources) > 0 {
 		share.Scope = "selected"
 		share.SourceIDs = slices.Clone(policy.Sources)
@@ -244,7 +234,8 @@ func (s *Store) PublicCatalogPage(ctx context.Context, grant model.PublicCatalog
 	if err != nil {
 		return model.CatalogEnvelope{}, 0, err
 	}
-	result, err := sharing.ExportPage(ctx, tx, share, publicCatalogScopeID(grant.PublicCatalogOptions), request)
+	share.ID = publicCatalogScopeID(grant.PublicCatalogOptions)
+	result, err := sharing.ExportPage(ctx, tx, share, policy.CatalogEntities.IncludesTorrents(), request)
 	if err != nil {
 		return model.CatalogEnvelope{}, 0, err
 	}

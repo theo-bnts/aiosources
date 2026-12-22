@@ -6,7 +6,7 @@ AIOSources instances can exchange read-only catalog data directly without exposi
 
 ## Requirements & access modes
 
-Set `PUBLIC_URL` to an external HTTPS origin. Three groups can create links.
+On the publishing instance, set `PUBLIC_URL` to its external HTTPS origin. All catalog links require HTTPS. Administrators can prepare disabled shares before configuring it. When switching from HTTP to HTTPS, regenerate public and trusted links and update the URL and password on each receiving instance.
 
 - **Administrators** can create named shares with a dedicated URL, generated password, source filter, optional request limits and optional expiration.
 - **Trusted users** can create links when the administrator allows shared catalogs for their account.
@@ -29,7 +29,9 @@ The receiver gets only the data selected on both sides. If a sync reports no mat
 | Film/series TMDB metadata (independent of Torrents) | Administrator settings, user lists, and history |
 | Recent debrid cache observations, including hashes, file paths and sizes, even when Torrents is off | Personal debrid account libraries |
 
-When **Torrent records** is disabled on the share, the host skips torrent entries and details and does not need the torrent change journal for that share. If the receiver gets cache observations without torrent records, it keeps only observations for hashes already present locally. With torrent records, include **Info hash** so the receiver can match cache observations to the imported records.
+When the administrator enables **Torrent records** or limits the sources, the host shares cache observations only for hashes in the permitted catalog. Deselecting torrent records on a visitor link or receiver keeps that limit in place.
+
+When the administrator disables **Torrent records**, the host skips torrent entries and details and does not need the torrent change journal for that share. With all sources allowed, cache observations can then include hashes outside the host catalog. A receiver syncing without torrent records keeps only observations for hashes already present locally. With torrent records, include **Info hash** so the receiver can match observations to the imported records.
 
 ## Sync & local identification
 
@@ -41,4 +43,6 @@ Receiving instances always run metadata identification **locally** against their
 
 ## Revocation & responsibility
 
-Disabling a share, revoking public or trusted catalog access, or rotating a password blocks future syncs with that access. Narrowing a policy can restrict or block existing links. These changes cannot remove copies a recipient already downloaded. Only share catalog data you are authorized to redistribute.
+Existing public and trusted links follow the current permissions. If the administrator removes access to all the debrid services selected for a link, it stops sharing cache observations. If none of its selected torrent fields are allowed, it stops sharing torrent records and their details. The link still serves other permitted data as long as at least one source and one data type remain in scope.
+
+Disabling a share, revoking public or trusted catalog access, or rotating a password blocks future syncs with that access. These changes cannot remove copies a recipient already downloaded. Only share catalog data you are authorized to redistribute.

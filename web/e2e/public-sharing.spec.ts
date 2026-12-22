@@ -1,12 +1,75 @@
 import { join } from 'node:path'
-import { test, expect, readVisitorCatalog, saveSettings } from './fixtures'
+import {
+  test,
+  httpsTest,
+  catalogVisitor,
+  expect,
+  createVisitorCatalog,
+  saveSettings,
+} from './fixtures'
 import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 
-test('public shared catalogs follow administrator permissions without saving visitor access', async ({
+test('HTTP instances explain why public and trusted catalog links are unavailable', async ({
   page,
   server,
   browser,
 }) => {
+  const session = await (await page.request.get('/api/session')).json()
+  const headers = { 'X-CSRF-Token': session.csrf_token, Origin: server.origin }
+  const access = await (await page.request.get('/api/public-access')).json()
+  const enabled = await page.request.put('/api/public-access', {
+    headers,
+    data: { ...access, enabled: true, catalog_enabled: true },
+  })
+  expect(enabled.status()).toBe(204)
+  const account = { email: 'catalog@example.invalid', password: 'synthetic account password' }
+  const created = await page.request.post('/api/trusted-users', {
+    headers,
+    data: { ...account, enabled: true, catalog_enabled: true },
+  })
+  expect(created.status()).toBe(201)
+  const context = await browser.newContext({
+    baseURL: server.origin,
+    viewport: { width: 320, height: 844 },
+  })
+  const visitor = await context.newPage()
+  try {
+    for (const audience of ['public', 'trusted']) {
+      const requestHeaders: Record<string, string> = { Origin: server.origin }
+      const trusted = audience === 'trusted'
+      if (trusted) {
+        const login = await context.request.post('/api/trusted/login', {
+          data: account,
+          headers: requestHeaders,
+        })
+        expect(login.status()).toBe(200)
+        requestHeaders['X-CSRF-Token'] = (await login.json()).csrf_token
+      }
+      await visitor.goto('/' + audience + '/sharing')
+      await expect(
+        visitor.getByRole('heading', { name: 'HTTPS public address required' }),
+      ).toBeVisible()
+      await expect(visitor.getByRole('button', { name: 'Create connection link' })).toBeDisabled()
+      expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+      const install = await context.request.post(
+        trusted ? '/api/trusted/connections/catalog' : '/api/public/catalogs/install',
+        {
+          headers: requestHeaders,
+          data: trusted ? { catalog: {} } : {},
+        },
+      )
+      expect(install.status()).toBe(422)
+      expect((await install.json()).error).toContain('HTTPS')
+      expect((await context.request.get('/' + audience + '/catalogs/example')).status()).toBe(503)
+    }
+  } finally {
+    await context.close()
+  }
+})
+
+httpsTest('public catalog links respect revocation', async ({ page, server, browser }) => {
   await page.goto('/public-access')
   const access = await openPublicAccessEditor(page)
   await access.locator('summary').getByText('Permissions', { exact: true }).click()
@@ -41,7 +104,7 @@ test('public shared catalogs follow administrator permissions without saving vis
   expect(configured.policy.fields).toEqual(['title'])
   expect(configured.policy.catalog_entities).toEqual({ languages: true })
 
-  const context = await browser.newContext({ baseURL: server.origin })
+  const context = await catalogVisitor(browser, server)
   const visitor = await context.newPage()
   try {
     await visitor.goto('/public')
@@ -69,9 +132,11 @@ test('public shared catalogs follow administrator permissions without saving vis
       'Torrents + details',
     )
     await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
-    const endpoint = await visitor.getByLabel('Catalog URL', { exact: true }).inputValue()
+    const url = new URL(await visitor.getByLabel('Catalog URL', { exact: true }).inputValue())
+    expect(url.protocol).toBe('https:')
+    const endpoint = url.pathname
     const password = await visitor.getByLabel('Sharing password', { exact: true }).inputValue()
-    expect(new URL(endpoint).pathname).toMatch(/^\/public\/catalogs\//)
+    expect(endpoint).toMatch(/^\/public\/catalogs\//)
     expect(password.length).toBeGreaterThan(32)
     await expect(visitor.getByLabel('Sharing password', { exact: true })).toHaveAttribute(
       'type',
@@ -156,20 +221,41 @@ test('public catalog permissions preserve drafts while reviewing a concurrent ad
   expect(saved.policy.catalog_entities.languages ?? false).toBe(false)
   expect(saved.policy.catalog_entities.files ?? false).toBe(false)
   expect(saved.policy.catalog_entities.availability ?? false).toBe(false)
+
+  // Returning to the saved policy keeps hidden choices local until the next revision.
+  const cache = policy.getByLabel('Debrid cache observations', { exact: true })
+  await cache.check()
+  await policy.getByRole('button', { name: 'Debrid services', exact: true }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'TorBox', exact: true }).check()
+  await page.keyboard.press('Escape')
+  await cache.uncheck()
+  await expect(policy.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  const updated = await page.request.put('/api/public-catalog', {
+    headers: { 'X-CSRF-Token': session.csrf_token },
+    data: {
+      ...saved.policy,
+      catalog_entities: {
+        ...saved.policy.catalog_entities,
+        availability: true,
+        availability_services: ['alldebrid'],
+      },
+    },
+  })
+  expect(updated.status()).toBe(204)
+  await expect(policy.getByRole('button', { name: 'Debrid services', exact: true })).toHaveText(
+    'AllDebrid',
+  )
+  await expect(policy.getByRole('button', { name: 'Load latest settings' })).toHaveCount(0)
 })
 
-test('public sharing data choices clear stale output and follow live ceilings', async ({
-  page,
-  server,
-  browser,
-}) => {
+httpsTest('policy changes clear stale public links', async ({ page, server, browser }) => {
   await page.goto('/public-access')
   const access = await openPublicAccessEditor(page)
   await access.locator('summary').getByText('Permissions', { exact: true }).click()
   await access.getByLabel('Enable public access', { exact: true }).check()
   await access.getByLabel('Allow shared catalogs', { exact: true }).check()
   await savePublicAccessEditor(access)
-  const context = await browser.newContext({ baseURL: server.origin })
+  const context = await catalogVisitor(browser, server)
   const visitor = await context.newPage()
   try {
     await visitor.goto('/public/sharing')
@@ -201,11 +287,7 @@ test('public sharing data choices clear stale output and follow live ceilings', 
   }
 })
 
-test('public catalog policy can be cache-only independently of trusted shared catalog data', async ({
-  page,
-  server,
-  browser,
-}) => {
+httpsTest('public cache-only rules spare trusted users', async ({ page, server, browser }) => {
   await page.goto('/public-access')
   const access = await openPublicAccessEditor(page)
   await access.locator('summary').getByText('Permissions', { exact: true }).click()
@@ -226,12 +308,15 @@ test('public catalog policy can be cache-only independently of trusted shared ca
   await saveSettings(pubPolicy, '/api/public-catalog')
 
   await openDisclosure(page, 'Trusted shared catalog data')
-  const trustedPolicy = page.getByRole('form', { name: 'Trusted shared catalog data', exact: true })
+  const trustedPolicy = page.getByRole('form', {
+    name: 'Trusted shared catalog data',
+    exact: true,
+  })
   await expect(
     trustedPolicy.getByRole('switch', { name: 'Torrent records', exact: true }),
   ).toBeChecked()
 
-  const context = await browser.newContext({ baseURL: server.origin })
+  const context = await catalogVisitor(browser, server)
   const visitor = await context.newPage()
   try {
     await visitor.goto('/public/sharing')
@@ -244,7 +329,8 @@ test('public catalog policy can be cache-only independently of trusted shared ca
     await expect(
       visitor.getByRole('switch', { name: 'Debrid cache observations', exact: true }),
     ).toBeChecked()
-    const payload = await readVisitorCatalog(visitor)
+    const readCatalog = await createVisitorCatalog(visitor)
+    const payload = await readCatalog()
     expect(payload.version).toBe(4)
     expect(payload.entities).toEqual({
       torrents: false,
@@ -258,6 +344,53 @@ test('public catalog policy can be cache-only independently of trusted shared ca
 })
 
 for (const audience of ['Public', 'Trusted']) {
+  test(
+    audience + ' keeps nested choices when a draft returns to metadata only',
+    async ({ page }) => {
+      const title = audience + ' shared catalog data'
+      const endpoint = '/api/' + audience.toLowerCase() + '-catalog'
+      await page.goto('/administration/users')
+      await openDisclosure(page, title)
+      const form = page.getByRole('form', { name: title, exact: true })
+      const torrents = form.getByRole('switch', { name: 'Torrent records', exact: true })
+      const cache = form.getByRole('switch', { name: 'Debrid cache observations', exact: true })
+      const save = form.getByRole('button', { name: 'Save', exact: true })
+      await torrents.uncheck()
+      await cache.uncheck()
+      await saveSettings(form, endpoint)
+
+      await cache.check()
+      const services = form.getByRole('button', { name: 'Debrid services', exact: true })
+      await services.click()
+      await page.getByRole('menuitemcheckbox', { name: 'TorBox', exact: true }).check()
+      await page.keyboard.press('Escape')
+      await cache.uncheck()
+      await expect(save).toBeDisabled()
+      await torrents.check()
+      await form.getByLabel('File information', { exact: true }).check()
+      const fields = form.getByRole('button', { name: 'Published fields', exact: true })
+      await fields.click()
+      await page.getByRole('menuitemcheckbox', { name: 'Size', exact: true }).uncheck()
+      await page.keyboard.press('Escape')
+      await torrents.uncheck()
+      await expect(save).toBeDisabled()
+
+      await cache.check()
+      await torrents.check()
+      await expect(services).toHaveText('TorBox')
+      await expect(form.getByLabel('File information', { exact: true })).toBeChecked()
+      await saveSettings(form, endpoint)
+      const saved = await (await page.request.get(endpoint)).json()
+      expect(saved.policy.fields).toEqual(saved.fields.filter((field: string) => field !== 'size'))
+      expect(saved.policy.catalog_entities).toEqual({
+        files: true,
+        metadata: true,
+        availability: true,
+        availability_services: ['torbox'],
+      })
+    },
+  )
+
   test(
     audience + ' basic torrents policy stays editable after reloading Users',
     async ({ page }) => {

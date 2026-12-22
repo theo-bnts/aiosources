@@ -1,11 +1,14 @@
-import { test, expect, readVisitorCatalog, saveSettings } from './fixtures'
+import {
+  test,
+  httpsTest,
+  catalogVisitor,
+  expect,
+  createVisitorCatalog,
+  saveSettings,
+} from './fixtures'
 import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 
-test('trusted users have the visitor workspace with instance services and no administration', async ({
-  page,
-  server,
-  browser,
-}) => {
+httpsTest('trusted users have no admin access', async ({ page, server, browser }) => {
   await page.goto('/trusted-users')
   await expect(page).toHaveURL(/\/administration\/users$/)
   await expect(page.getByRole('heading', { name: 'Users', exact: true, level: 1 })).toBeVisible()
@@ -72,7 +75,7 @@ test('trusted users have the visitor workspace with instance services and no adm
       fullPage: true,
       animations: 'disabled',
     })
-  const context = await browser.newContext({ baseURL: server.origin })
+  const context = await catalogVisitor(browser, server)
   const visitor = await context.newPage()
   try {
     await visitor.goto('/user-login')
@@ -114,6 +117,18 @@ test('trusted users have the visitor workspace with instance services and no adm
     await expect(visitor.locator('dl[aria-label="Connection summary"]')).toContainText(
       'Torrents + details · Metadata · Debrid cache',
     )
+    await openDisclosure(visitor, 'Shared data')
+    await visitor.getByLabel('Torrent records', { exact: true }).uncheck()
+    await visitor.getByRole('button', { name: 'Debrid services', exact: true }).click()
+    await visitor.getByRole('menuitemcheckbox', { name: 'TorBox', exact: true }).check()
+    await visitor.keyboard.press('Escape')
+    const readCatalog = await createVisitorCatalog(visitor)
+    expect((await readCatalog()).entities).toEqual({
+      torrents: false,
+      metadata: true,
+      availability: true,
+      availability_services: ['torbox'],
+    })
     await openDisclosure(page, 'Trusted shared catalog data')
     const policy = page.getByRole('form', { name: 'Trusted shared catalog data', exact: true })
     await policy.getByLabel('Torrent records', { exact: true }).uncheck()
@@ -122,7 +137,7 @@ test('trusted users have the visitor workspace with instance services and no adm
     const summary = visitor.locator('dl[aria-label="Connection summary"]')
     await expect(summary.getByText('Metadata', { exact: true })).toBeVisible()
     await expect(summary).not.toContainText('Published fields')
-    const payload = await readVisitorCatalog(visitor)
+    const payload = await readCatalog()
     expect(payload.entities).toEqual({ torrents: false, metadata: true })
     expect(payload.items).toEqual([])
     await navigation.getByRole('link', { name: 'Search', exact: true }).click()

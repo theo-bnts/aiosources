@@ -37,7 +37,7 @@ func (d *CatalogDownload) Page(ctx context.Context, request CatalogPageRequest) 
 		return result, postgres.Wrap("begin catalogue export", err)
 	}
 	defer postgres.Rollback(tx)
-	var share model.Share
+	share := model.Share{ID: shareID}
 	var entities []byte
 	// Recheck current policy for every page, including authenticated old cursors.
 	// Serialize permission changes with the export, never with network writes.
@@ -51,7 +51,7 @@ func (d *CatalogDownload) Page(ctx context.Context, request CatalogPageRequest) 
 	if err = json.Unmarshal(entities, &share.CatalogEntities); err != nil {
 		return result, err
 	}
-	result, err = sharing.ExportPage(ctx, tx, share, shareID, request)
+	result, err = sharing.ExportPage(ctx, tx, share, share.CatalogEntities.IncludesTorrents(), request)
 	if err != nil {
 		return result, err
 	}

@@ -31,10 +31,11 @@ type visitorConfig struct {
 }
 
 type catalogAccess struct {
-	CatalogFields   []string                         `json:"catalog_fields"`
-	CatalogRevision int64                            `json:"catalog_revision"`
-	CatalogEntities model.CatalogEntities            `json:"catalog_entities"`
-	CatalogSources  []aiosources.PublicPrivateSource `json:"catalog_sources"`
+	CatalogLinkReady bool                             `json:"catalog_link_ready"`
+	CatalogFields    []string                         `json:"catalog_fields"`
+	CatalogRevision  int64                            `json:"catalog_revision"`
+	CatalogEntities  model.CatalogEntities            `json:"catalog_entities"`
+	CatalogSources   []aiosources.PublicPrivateSource `json:"catalog_sources"`
 }
 
 func (s *server) populateCatalogPolicyConfig(ctx context.Context, info *visitorConfig, sources []aiosources.PublicPrivateSource) error {
@@ -57,10 +58,11 @@ func (s *server) populateCatalogPolicyConfig(ctx context.Context, info *visitorC
 		}
 	}
 	info.catalogAccess = &catalogAccess{
-		CatalogFields:   policy.Fields,
-		CatalogRevision: policy.Revision,
-		CatalogEntities: policy.CatalogEntities,
-		CatalogSources:  permitted,
+		CatalogLinkReady: s.sharingPublicURL() != "",
+		CatalogFields:    policy.Fields,
+		CatalogRevision:  policy.Revision,
+		CatalogEntities:  policy.CatalogEntities,
+		CatalogSources:   permitted,
 	}
 	return nil
 }
