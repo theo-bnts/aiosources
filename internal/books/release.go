@@ -19,15 +19,15 @@ type Hints struct {
 }
 
 type Release struct {
-	StrippedYear                      bool
-	Variants                          []string
 	OpenLibrary                       string
 	InvalidReference                  bool
 	InvalidISBN                       bool
 	Title, Author, ISBN, Kind, Format string
-	Alternatives                      []string
 	Year                              int
 	Collection                        bool
+	// sourceAuthor tells an author that the source declares from a guess.
+	sourceAuthor, joined bool
+	parts                []bookPart
 }
 
 var isbnRE = regexp.MustCompile(`(?i)\b(?:ISBN(?:[- ]?1[03])?\s*[:=]?\s*)?((?:97[89][- ]?)?[0-9](?:[- ]?[0-9]){8}[- ]?[0-9X])\b`)
@@ -41,7 +41,7 @@ var yearRE = regexp.MustCompile(`\b(?:18|19|20|21)\d{2}\b`)
 // A publication year before a singular file extension is checked against
 // edition years during matching. Plural counts and explicit packs still veto.
 var yearBeforeEPUB = regexp.MustCompile(`(?i)\b((?:18|19|20|21)\d{2})\s+epub\b`)
-var collectionRE = regexp.MustCompile(`(?i)\b(?:pack\s*(?:de\s*)?\d+|\d+\s*(?:books?|ebooks?|livres?|epubs?)|(?:tomes?|volumes?|books?|livres?)\s*\d+\s*[-–]\s*\d+|(?:integrale|intégrale|complete)\s*(?:collection|series|saga)|(?:collection|series|saga)\s*(?:integrale|intégrale|complete))\b|(?i)\[(?:pack|integrale|intégrale|complete)\]`)
+var collectionRE = regexp.MustCompile(`(?i)\b(?:pack\s*(?:de\s*)?\d+|\d+\s*(?:books?|ebooks?|livres?|epubs?|tomes|volumes|albums)|(?:tomes?|volumes?|books?|livres?)\s*\d+\s*[-–]\s*\d{1,3}\b|(?:integrale|intégrale|complete)\s*(?:collection|series|saga)|(?:collection|series|saga)\s*(?:integrale|intégrale|complete))\b|(?i)\[(?:pack|integrale|intégrale|complete)\]`)
 
 var groupRE = regexp.MustCompile(`\[[^\]]*\]`)
 
@@ -100,21 +100,14 @@ func ISBN(raw string) string {
 	return s
 }
 
-var technicalBookGroupRE = regexp.MustCompile(`(?i)^(?:(?:ebooks?|books?|audiobooks?|livres?[ ._-]+audio|pdf|epub|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|aaxc?|mp3|flac|aac|m4a|fr|en|eng|fre|fra|french|english|multi|retail|ocr|scan|unabridged|abridged|vbr|cbr|\d{2,3}(?:[ ._-]*k(?:bps|b/s))?)[ ._+/-]*)+$`)
+var technicalBookGroupRE = regexp.MustCompile(`(?i)^(?:(?:ebooks?|books?|audiobooks?|livres?[ ._-]+audio|pdf|epub|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|aaxc?|mp3|flac|aac|m4a|fr|en|eng|fre|fra|french|english|multi|retail|ocr|scan|unabridged|abridged|vbr|cbr|\d{2,3}(?:[ ._-]*k(?:bps|b/s))?)[ ._+/@à-]*)+$`)
 
-// Full language names can be part of a real title (for example a language
-// guide). Only abbreviations or explicit bracketed groups are decorations.
-var languageSuffixRE = regexp.MustCompile(`(?i)(?:\s+(?:fr|en|eng|fre|fra|multi|vf|vff|vfq))+\s*$`)
-
-// A language name on its own can belong to a title. Following a release-year
-// annotation it is technical metadata; keep the original title as an alias.
-var yearLanguageSuffixRE = regexp.MustCompile(`(?i)(\b(?:18|19|20|21)\d{2})\s+(?:(?:french|english|german|spanish|italian|portuguese|dutch|russian|japanese|chinese|korean|arabic|polish|swedish|danish|norwegian|finnish)\s*)+$`)
-var volumePackRE = regexp.MustCompile(`(?i)\bT\d{1,3}(?:(?:[ ._-]+|\s*[&,/+]+\s*)T?\d{1,3})+\b`)
-var formatTailRE = regexp.MustCompile(`(?i)^[\s._()\[\]+/-]*(?:(?:epub|pdf|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|aaxc?|mp3|flac|aac|m4a|ogg|opus|wav|e[ ._-]?books?|audio[ ._-]?books?|fr|en|eng|fre|fra|french|english|multi|retail|ocr|scan|vbr|cbr|\d{2,3}(?:[ ._-]*k(?:bps|b/s))?|v\d+|[12]\d{3})[\s._()\[\]+/-]*)*(?:-[A-Za-z0-9_-]{2,40})?$`)
+var volumePackRE = regexp.MustCompile(`(?i)\bT\d{1,3}(?:(?:[ ._-]+|\s*[&,/+]+\s*|[ ._]*(?:à|a|au|to|et)[ ._]*)T?\d{1,3})+\b`)
+var formatTailRE = regexp.MustCompile(`(?i)^[\s._()\[\]+/@à-]*(?:(?:epub|pdf|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|aaxc?|mp3|flac|aac|m4a|ogg|opus|wav|e[ ._-]?books?|audio[ ._-]?books?|fr|en|eng|fre|fra|french|english|multi|retail|ocr|scan|vbr|cbr|\d{2,3}(?:[ ._-]*k(?:bps|b/s))?|v\d+|[12]\d{3})[\s._()\[\]+/@à-]*)*(?:-\s?[A-Za-z0-9_-]{2,40})?$`)
 var bookTailFormatRE = regexp.MustCompile(`(?i)\b(?:epub|pdf|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|aaxc?|mp3|flac|aac|m4a|ogg|opus|wav|zip|rar|7z|txt|rtf|docx?|e[ ._-]?books?|audio[ ._-]?books?)\b`)
 var bookLabelSuffixRE = regexp.MustCompile(`(?i)\be[ ._-]?books?\s*$`)
 var audioFileRE = regexp.MustCompile(`(?i)\b(?:mp3|flac|aac|m4a|ogg|opus|wav)\b`)
-var retailYearSuffixRE = regexp.MustCompile(`(?i)(\b(?:18|19|20|21)\d{2})\s+(?:retail|ocr|scan)\s*$`)
+var bookExtensionRE = regexp.MustCompile(`(?i)(?:\.(?:epub|pdf|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|mp3))+$`)
 var duplicateBookTagRE = regexp.MustCompile(`(?i)[ ._-]+(?:epub|pdf|mobi|azw3?|fb2)-notag[ ._]*$`)
 
 // ParseRecord shares bibliographic classification between identification and
@@ -126,7 +119,7 @@ func ParseRecord(record model.AIORecord) Release {
 	}
 	p := Parse(record.Title, Hints{OpenLibrary: h.OpenLibrary, ISBNs: h.ISBNs, Kind: h.Kind, Author: h.Author, ISBN: h.ISBN, Format: h.Format, Categories: h.Categories, CategoryNames: h.CategoryNames})
 	if p.Kind != "" && h.Title != "" {
-		p.Title, p.Alternatives, p.Variants, p.StrippedYear = h.Title, nil, nil, false
+		p.Title, p.Author, p.parts = h.Title, strings.TrimSpace(h.Author), []bookPart{{text: h.Title}}
 	}
 	return p
 }
@@ -138,6 +131,7 @@ func Parse(raw string, hints Hints) Release {
 		return Release{}
 	}
 	r := Release{Author: strings.TrimSpace(hints.Author), ISBN: ISBN(hints.ISBN)}
+	r.sourceAuthor = r.Author != ""
 	if ref := strings.TrimSpace(hints.OpenLibrary); ref != "" && ref != "0" && ref != "null" {
 		key := Key(ref)
 		if WorkKey(key) {
@@ -243,7 +237,8 @@ func Parse(raw string, hints Hints) Release {
 		}
 	}
 	// An ISBN followed by EPUB is one book, not a thirteen-digit book count.
-	collectionText := isbnRE.ReplaceAllStringFunc(text, func(value string) string {
+	// Neither is a number before the file extension.
+	collectionText := isbnRE.ReplaceAllStringFunc(strings.NewReplacer("_", " ", ".", " ").Replace(bookExtensionRE.ReplaceAllString(raw, "")), func(value string) string {
 		match := isbnRE.FindStringSubmatch(value)
 		if len(match) > 1 && ISBN(match[1]) != "" {
 			return " "
@@ -280,66 +275,20 @@ func Parse(raw string, hints Hints) Release {
 	})
 	text = groupRE.ReplaceAllStringFunc(text, func(group string) string {
 		inner := strings.Trim(group, "[] ")
-		if technicalBookGroupRE.MatchString(inner) {
+		if technicalBookGroupRE.MatchString(inner) || !strings.ContainsAny(inner, "0123456789") {
 			return " "
 		}
 		return " " + inner + " "
 	})
-	text = strings.Trim(strings.Join(strings.Fields(text), " "), " -()[]")
-	originalText := text
-	text = languageSuffixRE.ReplaceAllString(text, "")
-	text = yearLanguageSuffixRE.ReplaceAllString(text, "$1")
-	text = retailYearSuffixRE.ReplaceAllString(text, "$1")
-	reversedHint := false
-	if a, b, ok := strings.Cut(text, " - "); ok && a != "" && b != "" {
-		if r.Author == "" {
-			r.Author = strings.TrimSpace(a)
-		}
-		r.Title = strings.TrimSpace(b)
-		r.Alternatives = []string{strings.TrimSpace(a)}
-		if hints.Author != "" && AuthorSignature(b) == AuthorSignature(hints.Author) {
-			r.Title, r.Alternatives, reversedHint = strings.TrimSpace(a), nil, true
-		}
-	} else {
-		r.Title = text
-	}
-	if hints.Author != "" {
-		r.Title = strings.TrimSpace(strings.TrimPrefix(r.Title, hints.Author))
-		r.Title = strings.Trim(r.Title, " -")
-	}
-	// A numeric title is bibliographic evidence. Strip only a trailing
-	// publication annotation after finding the author/title boundary.
-	withoutYear := stripBookYear(r.Title)
-	r.StrippedYear = withoutYear != r.Title
-	if r.StrippedYear {
-		r.Variants = append(r.Variants, r.Title)
-	}
-	r.Title = withoutYear
-	originalTitle := originalText
-	if before, after, ok := strings.Cut(originalText, " - "); ok {
-		originalTitle = strings.TrimSpace(after)
-		if reversedHint {
-			originalTitle = strings.TrimSpace(before)
-		}
-	}
-	if originalTitle != "" && originalTitle != r.Title {
-		r.Variants = append(r.Variants, originalTitle)
-	}
-	if strconv.Itoa(r.Year) == strings.TrimSpace(r.Title) {
+	r.readName(text)
+	if strconv.Itoa(r.Year) == r.Title {
 		r.Year = 0
 	}
-
 	return r
 }
 
-var trailingYearRE = regexp.MustCompile(`\s+[([]?((?:18|19|20|21)\d{2})[)\]]?\s*$`)
-
-func stripBookYear(s string) string {
-	if at := trailingYearRE.FindStringIndex(s); at != nil && len(strings.TrimSpace(s[:at[0]])) > 2 {
-		return strings.TrimSpace(s[:at[0]])
-	}
-	return s
-}
+// HasSourceAuthor reports whether the source itself declares the author.
+func (r Release) HasSourceAuthor() bool { return r.sourceAuthor }
 
 func Normalize(s string) string { return model.NormalizeTitle(s) }
 

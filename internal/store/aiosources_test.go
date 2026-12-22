@@ -309,23 +309,36 @@ INSERT INTO aiosources.torrents(provider_id,source_id,fields)
 SELECT 'example',id,jsonb_build_object('title','RÃ©cit.2024') FROM unnest(ARRAY['miss','matched','ambiguous','manual','queued']) id;
 INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
 ('example','untyped','{"title":"Synthetic.Duo.Horizon.2024.FLAC","media_type":"music"}'),
-('example','unaffected','{"title":"Unknown.2024","media_type":"movie"}');
-INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,status,reason)
-SELECT provider_id,source_id,fields_fingerprint,CASE WHEN source_id IN ('matched','ambiguous') THEN source_id ELSE 'unmatched' END,'fixture' FROM aiosources.torrents;
+('example','unaffected','{"title":"Unknown.2024","media_type":"movie"}'),
+('example','album','{"title":"Synthetic Duo - Horizon (2024) [FLAC]","media_type":"music"}'),
+('example','weak','{"title":"Synthetic Duo - Horizon [FLAC]","media_type":"music"}');
+INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,status,reason,media_hint)
+SELECT provider_id,source_id,fields_fingerprint,CASE WHEN source_id='ambiguous' THEN 'ambiguous' WHEN source_id IN ('matched','album','weak') THEN 'matched' ELSE 'unmatched' END,
+ CASE source_id WHEN 'weak' THEN 'exact artist and album' ELSE 'fixture' END,CASE WHEN source_id IN ('album','weak') THEN 'music' ELSE '' END FROM aiosources.torrents;
 INSERT INTO aiosources.aio_match_reviews(provider_id,source_id,fingerprint,evidence_fingerprint,media_type,tmdb_id)
 VALUES('example','manual','fixture','fixture','','');
 DELETE FROM aiosources.aio_match_queue WHERE source_id<>'queued';`)
 	if err != nil {
 		t.Fatal(err)
 	}
+	queued := func(want string) {
+		t.Helper()
+		var ids string
+		var decisions int
+		if err := db.pool.QueryRow(ctx, `SELECT string_agg(source_id||':'||version,',' ORDER BY source_id),(SELECT count(*) FROM aiosources.aio_matches) FROM aiosources.aio_match_queue`).Scan(&ids, &decisions); err != nil || ids != want || decisions != 9 {
+			t.Fatalf("queue %q, decisions %d: %v", ids, decisions, err)
+		}
+	}
+	for range 2 {
+		if err := db.migrateThrough(ctx, 128); err != nil {
+			t.Fatal(err)
+		}
+		queued("miss:1,queued:1,untyped:1")
+	}
 	for range 2 {
 		if err := db.Migrate(ctx); err != nil {
 			t.Fatal(err)
 		}
-		var ids string
-		var decisions int
-		if err := db.pool.QueryRow(ctx, `SELECT string_agg(source_id||':'||version,',' ORDER BY source_id),(SELECT count(*) FROM aiosources.aio_matches) FROM aiosources.aio_match_queue`).Scan(&ids, &decisions); err != nil || ids != "miss:1,queued:1,untyped:1" || decisions != 7 {
-			t.Fatalf("queue %q, decisions %d: %v", ids, decisions, err)
-		}
+		queued("ambiguous:1,miss:1,queued:1,unaffected:1,untyped:1,weak:1")
 	}
 }

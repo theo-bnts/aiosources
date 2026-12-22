@@ -201,7 +201,7 @@ func (a *nvdAggregate) absorb(c CPE23, p nvdCPEPayload, modified time.Time) {
 	}
 	cleanedTitle := CleanCPETitle(rawTitle, c.Vendor, c.Product)
 	if a.entry.Name == "" || (!a.hasEnglishTitle && isEnglish && cleanedTitle != "") {
-		a.entry.Name = cleanedTitle
+		a.entry.Name = productTitle(cleanedTitle, c.Product)
 		a.hasEnglishTitle = isEnglish
 	}
 	if cleanedTitle != "" && cleanedTitle != a.entry.Name && len(a.entry.Aliases) < 12 && !slices.Contains(a.entry.Aliases, cleanedTitle) {

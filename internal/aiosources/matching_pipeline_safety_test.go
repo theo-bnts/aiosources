@@ -75,8 +75,12 @@ func TestSeriesMatchingPublicationAndPackScopes(t *testing.T) {
 func TestSplitYearSeasonRequestDoesNotResetDeferredMetadataRetries(t *testing.T) {
 	ctx, service, conn := testService(t)
 	work := model.AIOWork{Type: "tv", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Serial"}, Years: []int{2018}, SeasonYears: map[int]int{2: 2020}}
-	if err := service.DB.Metadata.Videos.SaveAIOWork(ctx, work, []string{"example serial"}); err != nil {
-		t.Fatal(err)
+	// Without this homonym, the title alone would identify the series.
+	film := model.AIOWork{Type: "movie", TMDB: "102", Titles: []string{"Example Serial"}, Years: []int{1990}}
+	for _, w := range []model.AIOWork{work, film} {
+		if err := service.DB.Metadata.Videos.SaveAIOWork(ctx, w, []string{"example serial"}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('example','pack','{"title":"Example.Serial.S02.2021","imdb_id":"tt1234567"}')`); err != nil {
 		t.Fatal(err)

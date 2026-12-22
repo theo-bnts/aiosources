@@ -8,7 +8,6 @@ import (
 // MusicInformation stores compact canonical MusicBrainz metadata for a release
 // group alongside Cover Art Archive presence and extracted Discogs/Wikidata IDs.
 type MusicInformation struct {
-	YearVerified   bool     `json:"-"`
 	ArtistCredit   string   `json:"artist_credit,omitempty"`
 	Artists        []string `json:"artists,omitempty"`
 	ArtistAliases  []string `json:"artist_aliases,omitempty"`

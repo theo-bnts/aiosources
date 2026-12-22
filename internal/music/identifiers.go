@@ -305,11 +305,6 @@ func ArtistSignature(s string) string {
 	return strings.Join(filtered, " ")
 }
 
-// TitleScore computes normalized title similarity for album matching.
-func TitleScore(a, b string) float64 {
-	return model.TitleSimilarity(Normalize(a), Normalize(b))
-}
-
 func parseYear(raw string) int {
 	if raw == "" {
 		return 0

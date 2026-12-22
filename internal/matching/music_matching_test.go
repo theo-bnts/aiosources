@@ -235,3 +235,35 @@ func TestMusicCannotIgnoreNumbersOrTruncatedSearch(t *testing.T) {
 		}
 	}
 }
+
+func TestMusicHomonymsAreToldApartByTheRelease(t *testing.T) {
+	album := func(id int64, year int, kind string, tracks int, secondary ...string) model.AIOWork {
+		return model.AIOWork{ID: id, Type: "music", DisplayTitle: "Neon Horizon", Titles: []string{"Neon Horizon"}, Years: []int{year}, Music: model.MusicInformation{ArtistCredit: "Synthetic Duo", PrimaryType: kind, SecondaryTypes: secondary, TrackCounts: []int{tracks}}}
+	}
+	for _, tc := range []struct {
+		name, title string
+		size        int64
+		works       []model.AIOWork
+		want        string
+		id          int64
+	}{
+		{"year", "Synthetic Duo - Neon Horizon (2024) [FLAC]", 0, []model.AIOWork{album(1, 2010, "album", 12), album(2, 2024, "album", 12)}, "matched", 2},
+		{"reissue", "Synthetic Duo - Neon Horizon (2024) [FLAC]", 0, []model.AIOWork{album(1, 2010, "album", 12)}, "matched", 1},
+		{"other compilation", "Synthetic Duo - Neon Horizon (2024) [FLAC]", 0, []model.AIOWork{album(1, 2010, "album", 12, "compilation")}, "ambiguous", 0},
+		{"same compilation", "Synthetic Duo - Neon Horizon (2010) [FLAC]", 0, []model.AIOWork{album(1, 2010, "album", 12, "compilation")}, "matched", 1},
+		{"album or title song", "Synthetic Duo - Neon Horizon (2024) [FLAC]", 400_000_000, []model.AIOWork{album(1, 2024, "single", 2), album(2, 2024, "album", 12)}, "matched", 2},
+		{"unknown size", "Synthetic Duo - Neon Horizon (2024) [FLAC]", 0, []model.AIOWork{album(1, 2024, "single", 2), album(2, 2024, "album", 12)}, "ambiguous", 0},
+		{"declared type", "Synthetic Duo - Neon Horizon (Single) (2024) [FLAC]", 0, []model.AIOWork{album(1, 2024, "single", 2), album(2, 2024, "album", 12)}, "matched", 1},
+		{"catalog duplicate", "Synthetic Duo - Neon Horizon (2024) [FLAC]", 0, []model.AIOWork{album(1, 2024, "album", 12), album(2, 2024, "album", 12)}, "matched", 1},
+		{"live recording", "Synthetic Duo - Neon Horizon (Live 2024) [FLAC]", 0, []model.AIOWork{album(1, 2024, "album", 12)}, "unmatched", 0},
+		{"joined name", "Synthetic.Duo.Neon.Horizon.2024.FLAC", 400_000_000, []model.AIOWork{album(1, 2024, "single", 2), album(2, 2024, "album", 12)}, "matched", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := model.AIORecord{Title: tc.title, Size: tc.size, MusicHints: model.MusicHints{Kind: "music"}}
+			result, err := Decide(record, func(model.AIOCandidateFilter) ([]model.AIOWork, bool, error) { return tc.works, false, nil })
+			if err != nil || result.Status != tc.want || result.Work != nil && result.Work.ID != tc.id {
+				t.Fatal(result.Status, result.Reason, result.Work, err)
+			}
+		})
+	}
+}
