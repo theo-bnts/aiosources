@@ -8,9 +8,20 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/theo-bnts/aiosources/internal/model"
 )
 
-func TestPublicDebridLinkProbeCleansOnlyConfirmedNewObjects(t *testing.T) {
+// dlCheckNew checks one hash as availability does: after a complete inventory.
+func dlCheckNew(p *Client, ctx context.Context, key, hash string) ([]model.AIOAvailability, error) {
+	prior, err := p.DLInventory(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	return p.DLCheck(ctx, key, hash, func(id string) bool { return prior[id] })
+}
+
+func TestDebridLinkProbeCleansOnlyConfirmedNewObjects(t *testing.T) {
 	for _, scenario := range []string{"new", "existing on later page", "inventory failure", "cancelled", "incomplete"} {
 		t.Run(scenario, func(t *testing.T) {
 			hash := strings.Repeat("a", 40)
@@ -19,7 +30,7 @@ func TestPublicDebridLinkProbeCleansOnlyConfirmedNewObjects(t *testing.T) {
 			adds, deletes := 0, 0
 			p := extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Authorization") != "Bearer synthetic-key" {
-					t.Error("public check used another account")
+					t.Error("probe used another account")
 				}
 				switch r.URL.Path {
 				case "/seedbox/list":
@@ -70,7 +81,7 @@ func TestPublicDebridLinkProbeCleansOnlyConfirmedNewObjects(t *testing.T) {
 					t.Error("unexpected endpoint")
 				}
 			})
-			items, err := p.DLPublicCheck(ctx, "synthetic-key", hash)
+			items, err := dlCheckNew(p, ctx, "synthetic-key", hash)
 			if scenario == "new" || scenario == "existing on later page" {
 				if err != nil || len(items) != 1 || !items[0].Shareable || !items[0].Cached {
 					t.Fatal("verified cache evidence lost", err)
@@ -91,7 +102,7 @@ func TestPublicDebridLinkProbeCleansOnlyConfirmedNewObjects(t *testing.T) {
 	}
 }
 
-func TestPublicDebridLinkRecordsUncachedOn422WithoutAborting(t *testing.T) {
+func TestDebridLinkProbeRecordsUncachedOn422WithoutAborting(t *testing.T) {
 	hash := strings.Repeat("e", 40)
 	deletes := 0
 	p := extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +117,7 @@ func TestPublicDebridLinkRecordsUncachedOn422WithoutAborting(t *testing.T) {
 			w.WriteHeader(404)
 		}
 	})
-	items, err := p.DLPublicCheck(t.Context(), "synthetic-key", hash)
+	items, err := dlCheckNew(p, t.Context(), "synthetic-key", hash)
 	if err != nil {
 		t.Fatalf("uncached bare-hash 422 must not abort batch with error: %v", err)
 	}
@@ -118,7 +129,7 @@ func TestPublicDebridLinkRecordsUncachedOn422WithoutAborting(t *testing.T) {
 	}
 }
 
-func TestPublicDebridLinkWrapsCleanupFailure(t *testing.T) {
+func TestDebridLinkProbeWrapsCleanupFailure(t *testing.T) {
 	hash := strings.Repeat("f", 40)
 	p := extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -133,7 +144,7 @@ func TestPublicDebridLinkWrapsCleanupFailure(t *testing.T) {
 			w.WriteHeader(404)
 		}
 	})
-	items, err := p.DLPublicCheck(t.Context(), "synthetic-key", hash)
+	items, err := dlCheckNew(p, t.Context(), "synthetic-key", hash)
 	var cleanupErr *CleanupError
 	if !errors.As(err, &cleanupErr) || !StopChecks(err) || FailureCode(err) != "provider_unavailable" {
 		t.Fatalf("expected wrapped CleanupError with StopChecks=true and provider_unavailable, got %T %v", err, err)

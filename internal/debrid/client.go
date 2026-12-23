@@ -60,6 +60,24 @@ func (p *Client) pace(ctx context.Context, service string) error {
 	return outbound.Wait(ctx, time.Until(at))
 }
 
+// uploadGrace stays well within the time allowed for shutdown.
+const uploadGrace = 10 * time.Second
+
+// WithUploadGrace keeps an upload running briefly after its caller leaves. The
+// service adds the item as soon as it receives the request, and only its answer
+// identifies the temporary item to remove.
+func WithUploadGrace(ctx context.Context) (context.Context, context.CancelFunc) {
+	upload, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() {
+		select {
+		case <-upload.Done():
+		case <-time.After(uploadGrace):
+			cancel()
+		}
+	})
+	return upload, func() { stop(); cancel() }
+}
+
 func (p *Client) request(ctx context.Context, service, key, method, path string, body io.Reader, contentType string) (json.RawMessage, error) {
 	return p.requestData(ctx, service, key, method, path, body, contentType, nil)
 }

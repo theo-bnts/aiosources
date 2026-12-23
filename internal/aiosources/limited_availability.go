@@ -104,8 +104,9 @@ func (s *debridCache) readPlannedAvailability(ctx context.Context, c model.AIOCo
 }
 
 // A cache target limits new work, not the truth of previously saved evidence.
-// Batches never contain more hashes than the remaining target. They are joined
-// before another starts; no speculative job continues checking the rest later.
+// Batches never contain more hashes than the remaining target and only one per
+// service starts at a time. An administrator batch is shared with identical
+// requests, so it finishes and saves its results even if this caller leaves.
 func (s *debridCache) limitedAvailability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, p *availabilityPlan, target int, r release.Resource, allowNoFiles map[string]bool) (map[string]map[string]model.AIOAvailability, error) {
 	states, _, err := s.limitedAvailabilityWithErrors(ctx, c, resource, hashes, p, target, r, allowNoFiles)
 	return states, err
@@ -136,7 +137,7 @@ func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model
 	check, cancel := responseWorkContext(ctx, time.Duration(c.ResponseSeconds)*time.Second)
 	defer cancel()
 	var negativeRetryBefore time.Time
-	if !p.public && p.keys["alldebrid"] != "" {
+	if !p.public {
 		delay, err := s.DB.Runtime.RuntimeValue(ctx, "debrid_retries", "delay_minutes")
 		if err != nil {
 			return nil, nil, err
@@ -163,10 +164,10 @@ func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model
 			todo := []string{}
 			for _, hash := range unique[start:end] {
 				observed, known := p.states[service][hash]
-				// Account-only AD misses use the existing retry clock, rather
-				// than staying negative for the entire positive-cache lifetime.
+				// Account misses use the retry clock, rather than staying
+				// negative for the entire positive-cache lifetime.
 				// checkResourceTriggered still enforces its saved backoff.
-				retry := service == "alldebrid" && !p.public && !observed.Cached && !observed.CheckedAt.After(negativeRetryBefore)
+				retry := !p.public && !observed.Cached && !observed.CheckedAt.After(negativeRetryBefore)
 				if !known || retry {
 					todo = append(todo, hash)
 				}
@@ -198,11 +199,8 @@ func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model
 				if p.public {
 					items, err = s.checkPublicService(batchCtx, job.service, job.key, resource, job.todo, p.trigger)
 				} else {
-					if err = s.acquireCapacity(batchCtx, &s.slots, "cache_jobs", true); err == nil {
-						batchResource := resource + ":limited:" + fingerprint(strings.Join(job.todo, ","))
-						err = s.checkResourceTriggered(batchCtx, job.service, job.key, batchResource, job.todo, c, p.trigger)
-						s.slots.release()
-					}
+					batchResource := resource + ":limited:" + fingerprint(strings.Join(job.todo, ","))
+					err = s.joinFlight(batchCtx, job.service, job.key, batchResource, job.todo, c, p.trigger)
 				}
 				// A provider timeout must not turn successful local results into
 				// an HTTP error. Read them with the caller's remaining delivery time.

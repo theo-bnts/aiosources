@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
@@ -110,44 +109,6 @@ func dlBareHashUncached(err error) bool {
 		return false
 	}
 	return failure.Code == "provider_error" || failure.Code == "invalid_torrent" || failure.Code == "not_cached"
-}
-
-// The official API accepts a bare hash only if it is already cached. Unlike
-// submitting a magnet, this cannot start a new uncached transfer or send trackers.
-func (p *Client) DLCheck(ctx context.Context, key string, hashes []string) ([]model.AIOAvailability, error) {
-	if err := ValidCheckHashes(hashes); err != nil {
-		return nil, err
-	}
-	out := []model.AIOAvailability{}
-	for _, hash := range hashes {
-		item, err := p.dlAdd(ctx, key, hash, hash)
-		if err != nil {
-			if dlBareHashUncached(err) {
-				out = append(out, model.AIOAvailability{Hash: hash, Cached: false, CheckedAt: time.Now(), Shareable: true})
-				continue
-			}
-			// Generic add failures do not prove a negative cache observation.
-			if StopChecks(err) {
-				return out, err
-			}
-			continue
-		}
-		if item.Zip || item.Hash == "" {
-			item, err = p.dlInfo(ctx, key, item.ID, hash)
-		}
-		if err != nil {
-			if StopChecks(err) {
-				return out, err
-			}
-			continue
-		}
-		files, cached, ok := dlInspectReady(item)
-		if !ok {
-			continue
-		}
-		out = append(out, model.AIOAvailability{Hash: hash, Cached: cached, CheckedAt: time.Now(), Files: files, Shareable: true})
-	}
-	return out, nil
 }
 
 func (p *Client) dlPrepare(ctx context.Context, key, hash, magnet string, r release.Resource, cachedOnly bool, id string, saveID func(string) error) (result Playback, playErr error) {

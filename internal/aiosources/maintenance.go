@@ -111,7 +111,23 @@ func (s *Service) maintainDebrid(ctx context.Context, c model.AIOConfig) {
 	if !c.AutoCache {
 		return
 	}
+	policy, err := s.DB.Runtime.RuntimeValues(ctx, "debrid_retries")
+	if err != nil {
+		return
+	}
+	// Automatic checks never queue for a slot: anything beyond this pass would
+	// only hold capacity that an interactive check needs.
+	free, err := s.DB.Runtime.RuntimeValue(ctx, "debrid", "cache_jobs")
+	if err != nil {
+		return
+	}
+	free -= s.Debrid.automaticFlights()
+	ttl := time.Duration(c.CacheMinutes) * time.Minute
+	due := func(r model.AIOResource) bool { return resourceDue(r, time.Now(), ttl, policy) }
 	for service, name := range c.DebridSecrets() {
+		if free <= 0 {
+			return
+		}
 		if name == "" || service == "deepbrid" {
 			continue
 		}
@@ -119,19 +135,21 @@ func (s *Service) maintainDebrid(ctx context.Context, c model.AIOConfig) {
 		if e != nil {
 			continue
 		}
-		resources, e := s.DB.AIOResources(ctx, service, fingerprint(key), time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
+		resources, e := s.DB.AIOResources(ctx, service, fingerprint(key), time.Now().Add(-ttl), free, due)
 		if e != nil {
 			continue
 		}
 		for _, r := range resources {
-			warm := freshResource(r, r.Hashes, time.Now(), time.Duration(c.CacheMinutes)*time.Minute)
-			_, _ = s.Debrid.cacheFlightTriggered(service, key, r.Key, r.Hashes, c, "automatic", warm)
+			warm := freshResource(r, r.Hashes, time.Now(), ttl)
+			if _, e := s.Debrid.cacheFlightTriggered(service, key, r.Key, r.Hashes, c, "automatic", warm); e == nil {
+				free--
+			}
 		}
 	}
 }
 
 func (s *serviceRuntime) observe(service string, err error) {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, debrid.ErrNoMatchingFile) || errors.Is(err, model.ErrInvalid) || errors.Is(err, model.ErrConflict) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, debrid.ErrPending) || errors.Is(err, debrid.ErrNoMatchingFile) || errors.Is(err, model.ErrInvalid) || errors.Is(err, model.ErrConflict) {
 		return
 	}
 	if debrid.IsItemError(err) {

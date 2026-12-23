@@ -41,6 +41,10 @@ func TestCatalogDownloadUsesExistingProvidersAndSanitizedHistory(t *testing.T) {
 			s.Providers = providerTest(t, func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/v4.1/magnet/status":
+					if pending.Load() {
+						fmt.Fprintf(w, `{"status":"success","data":{"magnets":[{"id":7,"hash":%q,"statusCode":1}]}}`, hash)
+						return
+					}
 					fmt.Fprint(w, `{"status":"success","data":{"magnets":[]}}`)
 				case "/v4/magnet/upload":
 					uploads.Add(1)
@@ -48,9 +52,7 @@ func TestCatalogDownloadUsesExistingProvidersAndSanitizedHistory(t *testing.T) {
 					if strings.Contains(r.Form.Get("magnets[]"), "tr=") {
 						t.Error("private announce was included in a cached-only request")
 					}
-					fmt.Fprintf(w, `{"status":"success","data":{"magnets":[{"id":7,"hash":%q,"ready":%t}]}}`, hash, !pending.Load())
-				case "/v4/magnet/delete":
-					fmt.Fprint(w, `{"status":"success","data":{"message":"Deleted"}}`)
+					fmt.Fprintf(w, `{"status":"success","data":{"magnets":[{"id":7,"hash":%q,"ready":true}]}}`, hash)
 				case "/v4/magnet/files":
 					fmt.Fprint(w, `{"status":"success","data":{"magnets":[{"id":7,"files":[{"n":"Example.Movie.2021.mkv","s":100,"l":"https://files.example/selected"}]}]}}`)
 				case "/v4/link/unlock":
@@ -336,8 +338,7 @@ func TestCachedOnlyAdministratorCleanupCanBeRetriedAfterFailure(t *testing.T) {
 			fmt.Fprintf(w, `{"status":"success","data":{"magnets":[{"id":7,"hash":%q,"ready":false}]}}`, hash)
 		case "/v4/magnet/delete":
 			if failed.Load() {
-				w.WriteHeader(503)
-				fmt.Fprint(w, `{"status":"error","error":{"code":"MAINTENANCE"}}`)
+				fmt.Fprint(w, `{"status":"error","error":{"code":"AUTH_BLOCKED"}}`)
 			} else {
 				added.Store(false)
 				fmt.Fprint(w, `{"status":"success","data":{"message":"Deleted"}}`)
@@ -356,7 +357,7 @@ func TestCachedOnlyAdministratorCleanupCanBeRetriedAfterFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = s.Catalog.CatalogDownload(ctx, page.Items[0].ID, model.CatalogDownloadInput{Fingerprint: rows[0].Fingerprint, OccurrenceID: rows[0].OccurrenceID, Service: "alldebrid"})
-	if !errors.Is(err, debrid.ErrPending) {
+	if debrid.FailureCode(err) != "not_cached" {
 		t.Fatal("non-cached torrent was incorrectly returned", err)
 	}
 	jobs, err := s.DB.Availability.AIOCleanup(ctx, fingerprint(key))

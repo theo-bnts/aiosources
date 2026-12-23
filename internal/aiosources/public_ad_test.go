@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/release"
 )
 
@@ -72,6 +73,9 @@ func TestPublicADOwnershipFailuresAndCancellationNeverBorrowAdministratorKey(t *
 			wantError := scenario == "incomplete" || scenario == "cancelled" || scenario == "cleanup failure"
 			if (err != nil) != wantError {
 				t.Fatal("probe outcome", scenario, err)
+			}
+			if scenario == "cancelled" {
+				eventually(t, "the temporary entry is removed after its visitor left", func() bool { return deletes.Load() == 1 })
 			}
 			if scenario == "existing" {
 				if adds.Load() != 0 || deletes.Load() != 0 || len(items) != 1 || !items[0].Cached {
@@ -153,15 +157,24 @@ func TestAutomaticCacheSettingStopsRechecksWithoutStoppingRequestedChecks(t *tes
 	if !c.AutoCache {
 		t.Fatal("automatic rechecks should default on")
 	}
-	c.AutoCache = false
+	c.AutoCache, c.TorBoxSecret = false, "torbox"
+	if err := s.Vault.Put(ctx, "torbox", "synthetic-key"); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.SaveConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}
 	transport := &savedCacheTransport{}
 	s.Providers.Client = &http.Client{Transport: transport}
 	hash := strings.Repeat("a", 40)
-	if err := s.Debrid.checkResourceTriggered(ctx, "torbox", "synthetic-key", "example", []string{hash}, c, "automatic"); err != nil || transport.calls.Load() != 0 {
-		t.Fatal("disabled automatic work contacted a provider", err)
+	generation, _ := s.DB.Availability.AIOCacheGeneration(ctx)
+	overdue := time.Now().Add(-time.Hour)
+	if err := s.DB.Availability.SaveAIOResource(ctx, model.AIOResource{Generation: generation, Service: "torbox", Account: fingerprint("synthetic-key"), Key: "overdue", Hashes: []string{hash}, CheckedAt: overdue, LastAttempt: overdue, Retry: 1}); err != nil {
+		t.Fatal(err)
+	}
+	s.maintainDebrid(ctx, c)
+	if active := s.Debrid.automaticFlights(); active != 0 || transport.calls.Load() != 0 {
+		t.Fatal("disabled automatic rechecks still ran", active)
 	}
 	if err := s.Debrid.checkResourceTriggered(ctx, "torbox", "synthetic-key", "example", []string{hash}, c, "playback"); err == nil || transport.calls.Load() != 1 {
 		t.Fatal("disabled automatic work prevented an explicit check", err)
