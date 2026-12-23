@@ -439,3 +439,20 @@ func TestParseRecordAndAntiCollision(t *testing.T) {
 		t.Fatalf("music parser should ignore category 4010, got %+v", m)
 	}
 }
+
+func TestPackageVersionReadsTheCompleteVersion(t *testing.T) {
+	for _, tc := range []struct{ key, title, want string }{
+		{"winget:samplelang.samplelang.3.12", "Samplelang", "3.12"},
+		{"winget:samplesoft.office.8.3", "Example Office", "8.3"},
+		{"winget:samplesoft.sdk.10.0.26100", "Example SDK", "10.0.26100"},
+		{"winget:samplesoft.tool.v4", "Example Tool", "4"},
+		{"winget:samplesoft.editor", "Example Editor", ""},
+		{"brew:example-runtime@3", "Example Runtime 3.12", "3.12"},
+		{"brew:example-database", "Example Database (16)", "16"},
+		{"cpe:2.3:a:samplesoft:editor", "Example Editor 16", ""},
+	} {
+		if got := PackageVersion(model.AIOWork{SoftwareKey: tc.key, DisplayTitle: tc.title}); got != tc.want {
+			t.Errorf("%s: version %q, want %q", tc.key, got, tc.want)
+		}
+	}
+}

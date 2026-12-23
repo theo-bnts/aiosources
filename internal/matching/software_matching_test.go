@@ -218,3 +218,46 @@ func TestSoftwareReadingsAreDecidedByTheCatalog(t *testing.T) {
 		})
 	}
 }
+
+// Registries publish one package per major or minor version of a product.
+func TestSoftwarePackagesOfOneVersion(t *testing.T) {
+	minor := []model.AIOWork{
+		windowsProduct(1, "winget:samplelang.samplelang.3.12", "Samplelang 3.12", "Samplelang"),
+		windowsProduct(2, "winget:samplelang.samplelang.3.11", "Samplelang 3.11", "Samplelang"),
+	}
+	untitled := []model.AIOWork{
+		windowsProduct(1, "winget:samplesoft.runtime.3.12", "Example Runtime"),
+		windowsProduct(2, "winget:samplesoft.runtime.3.11", "Example Runtime"),
+	}
+	major := []model.AIOWork{
+		windowsProduct(1, "winget:samplesoft.database.16", "Example Database 16", "Example Database"),
+		windowsProduct(2, "winget:samplesoft.database.15", "Example Database 15", "Example Database"),
+	}
+	for _, tc := range []struct {
+		title string
+		works []model.AIOWork
+		want  int64
+	}{
+		{"Samplelang 3.12.4 x64", minor, 1},
+		{"Samplelang.v3.11.9.Win64", minor, 2},
+		{"Samplelang 3.12 x64", minor, 1},
+		{"Samplelang 3.10.1 x64", minor, 0},
+		{"Example Runtime 3.12.4 x64", untitled, 1},
+		{"Example Runtime 3.11.9 x64", untitled, 2},
+		{"Example Database 16.2 x64", major, 1},
+		{"Example Database 15.4.1 x64", major, 2},
+	} {
+		r := model.AIORecord{Title: tc.title, SoftwareHints: model.SoftwareHints{Categories: []int{4000, 4010}}}
+		result, err := Decide(r, func(model.AIOCandidateFilter) ([]model.AIOWork, bool, error) { return tc.works, false, nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got int64
+		if result.Work != nil {
+			got = result.Work.ID
+		}
+		if got != tc.want {
+			t.Errorf("%s: linked to %d (%s), want %d", tc.title, got, result.Reason, tc.want)
+		}
+	}
+}

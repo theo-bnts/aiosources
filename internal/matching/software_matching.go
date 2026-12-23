@@ -190,7 +190,7 @@ func (c softwareCandidate) plausible(p software.Release, minimum float64) bool {
 	if !c.exact {
 		return length >= 5 && c.score >= minimum && (corroborated || len(p.Platforms) == 0)
 	}
-	if c.otherVersion && slices.Contains(model.TitleNumbers(c.work.DisplayTitle), software.PackageVersion(c.work)) {
+	if c.otherVersion && strings.Contains(" "+release.Normalize(c.work.DisplayTitle)+" ", " "+release.Normalize(software.PackageVersion(c.work))+" ") {
 		return false
 	}
 	if c.alias && !corroborated {
