@@ -403,6 +403,13 @@ func writeProjectedMusicTx(ctx context.Context, tx pgx.Tx, generation int64, sel
 	return worksCount, filteredCount, coversCount, worksDelta, coversDelta, nil
 }
 
+// MusicBrainz leaves a redirect behind every merged release group.
+var moveMergedMusicAlertsSQL = moveReleaseAlertsSQL(`SELECT old.id AS old_id,kept.id AS new_id
+ FROM aiosources.aio_works old JOIN aiosources.mb_redirects r ON r.entity='release_group' AND r.source_gid=old.musicbrainz_id
+ JOIN aiosources.mb_release_groups g ON g.id=r.target_id
+ JOIN aiosources.aio_works kept ON kept.media_type='music' AND kept.musicbrainz_id<>'' AND kept.musicbrainz_id=g.gid AND kept.id<>old.id
+ WHERE old.media_type='music' AND old.musicbrainz_id<>'' AND old.id IN (SELECT work_id FROM aiosources.release_alerts)`)
+
 func deleteMusicWorksByGIDs(ctx context.Context, tx pgx.Tx, gids []string, lockState bool) (worksDeleted, coversDeleted int64, err error) {
 	rows, err := tx.Query(ctx, `SELECT id,poster_path<>'' FROM aiosources.aio_works WHERE media_type='music' AND musicbrainz_id<>'' AND musicbrainz_id=ANY($1::text[])`, gids)
 	if err != nil {

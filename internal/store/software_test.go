@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -179,6 +180,7 @@ func TestManualSoftwareChoicesFollowTheirProduct(t *testing.T) {
 INSERT INTO aiosources.aio_match_reviews(provider_id,source_id,fingerprint,evidence_fingerprint,media_type,tmdb_id,software_key) VALUES('alpha','chosen','fixture','fixture','software','','cpe:a:example:pixelweave')`); err != nil {
 		t.Fatal(err)
 	}
+	followWork(t, ctx, db, "", "cpe:a:example:pixelweave")
 	nvd.LatestVersion = "1.1"
 	publish(nvd)
 	if err := db.pool.QueryRow(ctx, `SELECT revision FROM aiosources.aio_works WHERE software_key='cpe:a:example:pixelweave'`).Scan(&revision); err != nil || revision != 1 {
@@ -187,6 +189,9 @@ INSERT INTO aiosources.aio_match_reviews(provider_id,source_id,fingerprint,evide
 	publish(nvd, winget)
 	if err := db.pool.QueryRow(ctx, `SELECT software_key,(SELECT count(*) FROM aiosources.aio_works WHERE media_type='software') FROM aiosources.aio_match_reviews WHERE source_id='chosen'`).Scan(&key, &works); err != nil || key != "winget:example.pixelweave" || works != 1 {
 		t.Fatalf("the manual choice stayed on %q with %d catalog entries: %v", key, works, err)
+	}
+	if got := followedWorks(t, ctx, db); !slices.Equal(got, []string{">winget:example.pixelweave"}) {
+		t.Fatalf("alerts after the key changed: %q", got)
 	}
 	// A package that disappears keeps the entry that was chosen for it.
 	publish()

@@ -671,20 +671,28 @@ func softwareSignature(w model.AIOWork) string {
 // FinishSoftwareSync swaps/prunes stale software works and catalog rows after
 // projection finishes, queues existing software torrents once, and publishes
 // fresh counters without holding aio_state FOR UPDATE across full scans or counts.
+// A package can join another registry entry and change its key. Only the keys
+// used by a manual choice or an alert matter.
+const movedSoftwareKeysSQL = `SELECT DISTINCT ON (c.software_key) c.software_key AS old_key,e.software_key
+ FROM aiosources.sw_catalog c JOIN aiosources.sw_external_ids e
+  ON (e.kind,e.external_lower) IN (('winget_id',lower(c.winget_id)),('homebrew_cask',lower(c.homebrew_cask)),('nvd_cpe',lower(c.nvd_cpe)))
+ WHERE c.sw_generation<>$1 AND e.software_key<>c.software_key AND c.software_key IN (
+  SELECT software_key FROM aiosources.aio_match_reviews WHERE active AND media_type='software'
+  UNION SELECT w.software_key FROM aiosources.aio_works w JOIN aiosources.release_alerts a ON a.work_id=w.id WHERE w.media_type='software')
+ ORDER BY c.software_key,array_position(ARRAY['winget_id','homebrew_cask','nvd_cpe'],e.kind)`
+
 func (s *Software) FinishSoftwareSync(ctx context.Context, generation int64, sel software.ImportSelection) error {
 	pool := s.worker
-	// A package can join another registry entry and change its key. The manual
-	// choices follow it, and removing the old work queues their torrents.
+	// The manual choices and the alerts follow a changed key, and removing the old
+	// work queues its torrents.
 	if _, err := pool.Exec(ctx, `UPDATE aiosources.aio_match_reviews r SET software_key=moved.software_key,revision=r.revision+1,updated_at=now()
- FROM (
-  SELECT DISTINCT ON (c.software_key) c.software_key AS old_key,e.software_key
-  FROM aiosources.sw_catalog c JOIN aiosources.sw_external_ids e
-   ON (e.kind,e.external_lower) IN (('winget_id',lower(c.winget_id)),('homebrew_cask',lower(c.homebrew_cask)),('nvd_cpe',lower(c.nvd_cpe)))
-  WHERE c.sw_generation<>$1 AND e.software_key<>c.software_key
-   AND c.software_key IN (SELECT software_key FROM aiosources.aio_match_reviews WHERE active AND media_type='software')
-  ORDER BY c.software_key,array_position(ARRAY['winget_id','homebrew_cask','nvd_cpe'],e.kind)
- ) moved WHERE r.active AND r.media_type='software' AND r.software_key=moved.old_key`, generation); err != nil {
+ FROM (`+movedSoftwareKeysSQL+`) moved WHERE r.active AND r.media_type='software' AND r.software_key=moved.old_key`, generation); err != nil {
 		return postgres.Wrap("move manual software choices", err)
+	}
+	if _, err := pool.Exec(ctx, moveReleaseAlertsSQL(`SELECT old.id AS old_id,kept.id AS new_id FROM (`+movedSoftwareKeysSQL+`) moved
+ JOIN aiosources.aio_works old ON old.media_type='software' AND old.software_key<>'' AND old.software_key=moved.old_key
+ JOIN aiosources.aio_works kept ON kept.media_type='software' AND kept.software_key<>'' AND kept.software_key=moved.software_key`), generation); err != nil {
+		return postgres.Wrap("move release alerts", err)
 	}
 	if err := pruneStaleCatalogWorks(ctx, pool, generation, staleSoftwareWorksSpec); err != nil {
 		return err

@@ -15,6 +15,12 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
+// Open Library leaves a redirect behind every merged work.
+var moveMergedBookAlertsSQL = moveReleaseAlertsSQL(`SELECT old.id AS old_id,kept.id AS new_id
+ FROM aiosources.aio_works old JOIN aiosources.aio_works kept
+  ON kept.openlibrary_id<>'' AND kept.openlibrary_id=aiosources.ol_resolve($1) AND kept.id<>old.id
+ WHERE old.openlibrary_id<>'' AND old.openlibrary_id=$1`)
+
 func (s *Books) RecordBookInformationActivity(ctx context.Context, updateErr error, processed, errorsCount int64) error {
 	level, kind, message := "info", "openlibrary.sync_completed", "Book information is up to date."
 	if updateErr != nil {
@@ -298,6 +304,7 @@ func saveOpenLibraryRecords(ctx context.Context, tx pgx.Tx, records []books.Reco
 			invalidate(rd.Source)
 			batch.Queue(`INSERT INTO aiosources.ol_redirects(source,target,ol_revision,ol_seen,ol_modified_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(source) DO UPDATE SET target=EXCLUDED.target,ol_revision=EXCLUDED.ol_revision,ol_seen=EXCLUDED.ol_seen,ol_modified_at=EXCLUDED.ol_modified_at`, rd.Source, rd.Target, r.Revision, generation, r.Modified)
 			batch.Queue(`INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.aio_matches WHERE work_id=(SELECT id FROM aiosources.aio_works WHERE openlibrary_id<>'' AND openlibrary_id=$1) ORDER BY provider_id,source_id ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, rd.Source)
+			batch.Queue(moveMergedBookAlertsSQL, rd.Source)
 			batch.Queue(`DELETE FROM aiosources.aio_works WHERE openlibrary_id<>'' AND openlibrary_id=$1`, rd.Source)
 			batch.Queue(`DELETE FROM aiosources.ol_editions WHERE id=$1`, rd.Source)
 			batch.Queue(`DELETE FROM aiosources.ol_authors WHERE id=$1`, rd.Source)
@@ -322,6 +329,7 @@ func saveOpenLibraryRecords(ctx context.Context, tx pgx.Tx, records []books.Reco
 					batch.Queue(`INSERT INTO aiosources.ol_redirects(source,target,ol_revision,ol_seen,ol_modified_at) SELECT $1,$2,$3,$4,$5 WHERE EXISTS(SELECT 1 FROM aiosources.aio_works WHERE openlibrary_id<>'' AND openlibrary_id=$1) ON CONFLICT(source) DO UPDATE SET target=EXCLUDED.target,ol_revision=EXCLUDED.ol_revision,ol_seen=EXCLUDED.ol_seen,ol_modified_at=EXCLUDED.ol_modified_at`, e.ID, e.Works[0], r.Revision, generation, r.Modified)
 				}
 				batch.Queue(`INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.aio_matches WHERE work_id=(SELECT id FROM aiosources.aio_works WHERE openlibrary_id<>'' AND openlibrary_id=$1) ORDER BY provider_id,source_id ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, e.ID)
+				batch.Queue(moveMergedBookAlertsSQL, e.ID)
 				batch.Queue(`DELETE FROM aiosources.aio_works WHERE openlibrary_id<>'' AND openlibrary_id=$1`, e.ID)
 			}
 			saveEntity(`INSERT INTO aiosources.ol_editions(id,work_keys,title,normalized,isbn,author_keys,languages,year,format,cover,ol_revision,ol_seen,ol_modified_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)

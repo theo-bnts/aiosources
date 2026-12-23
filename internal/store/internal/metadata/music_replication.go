@@ -100,6 +100,9 @@ func (s *Music) ApplyMusicReplicationPacket(ctx context.Context, packet music.Re
 		for g := range repl.deletedRGGIDs {
 			gids = append(gids, g)
 		}
+		if _, err = tx.Exec(ctx, moveMergedMusicAlertsSQL); err != nil {
+			return 0, postgres.Wrap("move release alerts", err)
+		}
 		delWorks, delCovers, err := deleteMusicWorksByGIDs(ctx, tx, gids, true)
 		if err != nil {
 			return 0, err

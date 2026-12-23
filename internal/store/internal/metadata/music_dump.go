@@ -179,6 +179,9 @@ func (s *Music) pruneMusicDumpRows(ctx context.Context, generation int64, includ
 // FinishMusicDump removes stale works and publishes the snapshot and its cursor.
 func (s *Music) FinishMusicDump(ctx context.Context, generation int64, header music.DumpHeader, snapshot string, snapshotAt *time.Time, sel music.ImportSelection) error {
 	pool := s.worker
+	if _, err := pool.Exec(ctx, moveMergedMusicAlertsSQL); err != nil {
+		return postgres.Wrap("move release alerts", err)
+	}
 	if err := pruneStaleCatalogWorks(ctx, pool, generation, staleMusicWorksSpec); err != nil {
 		return err
 	}
