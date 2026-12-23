@@ -200,7 +200,7 @@ export function InterfacePreferences({
             </div>
             <div
               id="interface-accent-color"
-              role="radiogroup"
+              role="group"
               aria-labelledby="interface-accent-color-label"
               className="grid grid-cols-2 gap-2"
             >
@@ -210,8 +210,7 @@ export function InterfacePreferences({
                   <button
                     key={preset.id}
                     type="button"
-                    role="radio"
-                    aria-checked={selected}
+                    aria-pressed={selected}
                     onClick={() => change('accentColor', preset.id)}
                     className={`flex min-h-(--control-height) items-center gap-2.5 rounded-2xl px-3 py-2 text-left text-sm transition-colors outline-none focus-visible:ring-[2px] focus-visible:ring-ring/60 ${
                       selected
@@ -230,8 +229,7 @@ export function InterfacePreferences({
               })}
               <button
                 type="button"
-                role="radio"
-                aria-checked={randomSelected}
+                aria-pressed={randomSelected}
                 onClick={() => rerollRandomAccentColor()}
                 title={
                   randomSelected

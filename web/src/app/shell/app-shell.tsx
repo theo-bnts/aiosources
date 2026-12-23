@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '@/lib/document-title'
 import {
   DatabaseIcon,
   ListIcon,
@@ -286,14 +287,18 @@ export function AppShell({
         ),
       })),
   }
-  const branding = (
+  const pageName = activeItem?.label ?? (loginMode ? 'Sign in' : undefined)
+  useDocumentTitle('page', pageName)
+  const branding = (name = 'AIOSources') => (
     <>
       <DatabaseIcon
         size={24}
         aria-hidden="true"
         className="shrink-0 text-primary drop-shadow-[0_0_12px_rgb(var(--accent-glow)/0.3)]"
       />
-      <span className="text-2xl leading-none font-semibold tracking-tight">AIOSources</span>
+      <span className="min-w-0 truncate text-2xl leading-tight font-semibold tracking-tight">
+        {name}
+      </span>
     </>
   )
   const openFromNavigation = (
@@ -337,27 +342,32 @@ export function AppShell({
         />
         {loginMode ? (
           <Button
-            type="button"
             variant="outline"
             size="icon"
-            aria-current="page"
             data-active="true"
             className="w-full rounded-2xl bg-primary/13 text-primary hover:bg-primary/20 hover:text-primary"
-            aria-label="Login"
-            title="Login"
-            onClick={() => {
-              if (fromDrawer) setMobileOpen(false)
-            }}
+            asChild
           >
-            <SignInIcon aria-hidden="true" />
+            <Link
+              to={location}
+              replace
+              aria-current="page"
+              aria-label="Sign in"
+              title="Sign in"
+              onClick={() => {
+                if (fromDrawer) setMobileOpen(false)
+              }}
+            >
+              <SignInIcon aria-hidden="true" />
+            </Link>
           </Button>
         ) : publicMode && !trustedMode ? (
           <Button
             variant="outline"
             size="icon"
             className="w-full rounded-2xl bg-black/25 hover:bg-white/10"
-            aria-label={authenticated ? 'Administration' : 'Login'}
-            title={authenticated ? 'Administration' : 'Login'}
+            aria-label={authenticated ? 'Administration' : 'Sign in'}
+            title={authenticated ? 'Administration' : 'Sign in'}
             asChild
           >
             <Link to={authenticated ? routes.sources.indexers.torrents.statistics : routes.login}>
@@ -385,14 +395,6 @@ export function AppShell({
     </div>
   )
   const isPageRoot = location.pathname !== activeItem?.to
-  const pageTitle = activeItem?.label
-    ? `${activeItem.label} · AIOSources`
-    : loginMode
-      ? 'Sign in · AIOSources'
-      : 'AIOSources'
-  useEffect(() => {
-    document.title = pageTitle
-  }, [pageTitle])
   const headerVisibility = useMemo(
     () => ({ title: isPageRoot, description: isPageRoot }),
     [isPageRoot],
@@ -407,7 +409,7 @@ export function AppShell({
         Skip to content
       </a>
       <aside className="glass-chrome fixed top-[calc(0.75rem+var(--safe-top))] bottom-[calc(0.75rem+var(--safe-bottom))] left-[calc(0.75rem+var(--safe-left))] z-30 hidden w-60 flex-col overflow-clip rounded-2xl backdrop-blur-md lg:flex">
-        <div className="flex h-16 shrink-0 items-center gap-3 px-5">{branding}</div>
+        <div className="flex h-16 shrink-0 items-center gap-3 px-5">{branding()}</div>
         <AppNavigation {...navigationProps} />
         {renderFooter(false)}
       </aside>
@@ -483,7 +485,7 @@ export function AppShell({
                   )}
                 />
               </span>
-              <span className="flex min-w-0 items-center gap-3">{branding}</span>
+              <span className="flex min-w-0 items-center gap-3">{branding(pageName)}</span>
             </button>
             <div
               id="mobile-navigation-panel"
@@ -517,7 +519,7 @@ export function AppShell({
           inert={mobileOpen}
           className="outline-none"
         >
-          <h1 className="sr-only">{activeItem?.label ?? (loginMode ? 'Login' : 'AIOSources')}</h1>
+          <h1 className="sr-only">{pageName ?? 'AIOSources'}</h1>
           <PageHeadingLevel.Provider value={2}>
             <PageHeaderVisibility.Provider value={headerVisibility}>
               <Suspense

@@ -21,6 +21,7 @@ import {
   type ReactNode,
 } from 'react'
 
+import { useDocumentTitle } from '@/lib/document-title'
 import { Link } from 'react-router-dom'
 import { ApiError } from '@/lib/api'
 import { RequestNotices } from '@/lib/request-notices'
@@ -58,6 +59,7 @@ export function PageHeader({
   const level = useContext(PageHeadingLevel)
   const visibility = useContext(PageHeaderVisibility)
   const actionsTarget = useContext(PageActionsTarget)
+  useDocumentTitle('record', visibility.title ? title : undefined)
   const Heading = level === 1 ? 'h1' : 'h2'
   const showDescription = visibility.description && description
   if (actionsTarget && !visibility.title && !showDescription && !back)

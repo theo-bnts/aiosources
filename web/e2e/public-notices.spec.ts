@@ -216,7 +216,7 @@ test('one About entry stays in the same place on public, sign-in and administrat
             .getByRole('navigation', { name: 'Main navigation', exact: true })
             .getByRole('link'),
         ).toHaveCount(0)
-        const loginButton = visitor.getByRole('button', { name: 'Login', exact: true })
+        const loginButton = visitor.getByRole('link', { name: 'Sign in', exact: true })
         await expect(loginButton).toHaveAttribute('aria-current', 'page')
         await expect(loginButton).toHaveAttribute('data-active', 'true')
       }
@@ -247,7 +247,7 @@ test('one About entry stays in the same place on public, sign-in and administrat
 
       if (width < 1024)
         await visitor.getByRole('button', { name: 'Open navigation', exact: true }).click()
-      await visitor.getByRole('link', { name: 'Login', exact: true }).click()
+      await visitor.getByRole('link', { name: 'Sign in', exact: true }).click()
       const guard = visitor.getByRole('alertdialog', { name: 'Unsaved changes', exact: true })
       await expect(guard).toBeVisible()
       await guard.getByRole('button', { name: 'Discard changes', exact: true }).click()

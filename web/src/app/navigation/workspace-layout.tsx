@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '@/lib/document-title'
 import type { ReactNode } from 'react'
 import { Suspense, useMemo, useState } from 'react'
 import type { Icon } from '@phosphor-icons/react'
@@ -24,6 +25,7 @@ export function WorkspaceLayout({ title, tabs }: { title: string; tabs: Workspac
         (tab) => location.pathname === tab.path || location.pathname.startsWith(tab.path + '/'),
       ) ??
     tabs[0]
+  useDocumentTitle('view', current.label)
   const rootView =
     current.path === location.pathname || Boolean(current.matches?.includes(location.pathname))
   const headerVisibility = useMemo(() => ({ title: !rootView, description: !rootView }), [rootView])

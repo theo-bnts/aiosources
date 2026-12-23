@@ -66,37 +66,40 @@ export function createAppRouter() {
             </OccurrenceNavigationProvider>
           }
         >
-          <Route
-            index
-            element={<PreserveRedirect to={routes.sources.indexers.torrents.statistics} />}
-          />
+          {/* A page that fails to open leaves the menu usable. */}
+          <Route errorElement={<RouteErrorFallback />}>
+            <Route
+              index
+              element={<PreserveRedirect to={routes.sources.indexers.torrents.statistics} />}
+            />
 
-          {sourceRoutes}
-          {metadataRoutes}
-          {debridRoutes}
-          {browseRoutes}
-          {connectionRoutes}
-          {administrationRoutes}
-          {redirectRoutes}
-          <Route
-            path="*"
-            element={
-              <div className="page">
-                <Empty
-                  title="Page not found"
-                  description="This address does not match a console page."
-                  action={
-                    <Button asChild>
-                      <Link to={routes.sources.indexers.torrents.statistics}>
-                        <ArrowLeftIcon aria-hidden="true" />
-                        Back to Sources
-                      </Link>
-                    </Button>
-                  }
-                />
-              </div>
-            }
-          />
+            {sourceRoutes}
+            {metadataRoutes}
+            {debridRoutes}
+            {browseRoutes}
+            {connectionRoutes}
+            {administrationRoutes}
+            {redirectRoutes}
+            <Route
+              path="*"
+              element={
+                <div className="page">
+                  <Empty
+                    title="Page not found"
+                    description="This address does not match a console page."
+                    action={
+                      <Button asChild>
+                        <Link to={routes.sources.indexers.torrents.statistics}>
+                          <ArrowLeftIcon aria-hidden="true" />
+                          Back to Sources
+                        </Link>
+                      </Button>
+                    }
+                  />
+                </div>
+              }
+            />
+          </Route>
         </Route>
       </Route>,
     ),
