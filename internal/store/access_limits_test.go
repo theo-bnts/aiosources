@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -113,18 +114,23 @@ func TestSignInAdmissionPoliciesAreIndependentBetweenRoles(t *testing.T) {
 		}
 	}
 	for n := range 3 {
-		allowed, err := db.AllowTrustedSecurityAttempt(ctx, "synthetic-address")
+		allowed, err := db.AllowTrustedSecurityAttempt(ctx, "synthetic-address", fmt.Sprintf("account-%d", n))
 		if err != nil || allowed != (n < 2) {
 			t.Fatal("trusted admission charged to administrator policy", n, allowed, err)
 		}
 	}
-	for n := range 2 {
-		allowed, err := db.AllowTrustedAccountAttempt(ctx, "synthetic-account")
-		if err != nil || allowed != (n == 0) {
+	trusted, _ = db.Runtime.RuntimeSection(ctx, "trusted_security")
+	trusted.Values["login_global_per_minute"] = 100
+	if err := db.Runtime.UpdateRuntimeSection(ctx, "trusted_security", trusted); err != nil {
+		t.Fatal(err)
+	}
+	for n, want := range []bool{true, false} {
+		allowed, err := db.AllowTrustedSecurityAttempt(ctx, "another-address", "synthetic-account")
+		if err != nil || allowed != want {
 			t.Fatal("per-account limit not applied", n, allowed, err)
 		}
 	}
-	trusted.Values["login_account_per_minute"] = 3
+	trusted.Values["login_account_per_minute"] = 101
 	if trusted.Valid("trusted_security") {
 		t.Fatal("account limit exceeds global capacity")
 	}

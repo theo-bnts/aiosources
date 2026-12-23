@@ -75,3 +75,17 @@ func TestIncomingPolicyValidationAndDisabledTrust(t *testing.T) {
 		t.Fatal("disabled trust accepted a header")
 	}
 }
+
+func TestRateLimitKeyGroupsAnIPv6Network(t *testing.T) {
+	for value, want := range map[string]string{
+		"203.0.113.9":        "203.0.113.9",
+		"2001:db8:1:2::1":    "2001:db8:1:2::/64",
+		"2001:db8:1:2:ff::9": "2001:db8:1:2::/64",
+		"2001:db8:1:3::1":    "2001:db8:1:3::/64",
+		"unknown":            "unknown",
+	} {
+		if got := RateLimitKey(value); got != want {
+			t.Errorf("%s: %s, want %s", value, got, want)
+		}
+	}
+}

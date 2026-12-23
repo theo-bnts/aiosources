@@ -226,7 +226,7 @@ export const runtimeSections = {
   },
   security: {
     title: 'Administrator limits',
-    help: 'Session duration applies to new sign-ins. Reducing the session limit does not revoke existing sessions. Sign-in limits apply per minute across application replicas; global capacity must cover the per-address limit. Password and CSRF protections remain enforced.',
+    help: 'Session duration applies to new sign-ins. Reducing the session limit does not revoke existing sessions. Sign-in limits apply per minute across application replicas; an IPv6 /64 network counts as one address. The total must cover the per-address limit and never refuses the first attempt of an address, so that strangers cannot lock you out. Password and CSRF protections remain enforced.',
     fields: [
       [
         'session_hours',
@@ -252,7 +252,7 @@ export const runtimeSections = {
   },
   trusted_security: {
     title: 'Trusted user limits',
-    help: 'Session duration applies to new trusted user sign-ins. The session limit applies to each account and does not revoke existing sessions when reduced. Sign-in limits are shared across application replicas and are independent of administrator sign-ins. Total capacity must cover both per-address and per-account limits.',
+    help: 'Session duration applies to new trusted user sign-ins. The session limit applies to each account and does not revoke existing sessions when reduced. Sign-in limits are shared across application replicas and are independent of administrator sign-ins; an IPv6 /64 network counts as one address. The total must cover both per-address and per-account limits. The account and total limits never refuse the first attempt of an address.',
     fields: [
       [
         'session_hours',

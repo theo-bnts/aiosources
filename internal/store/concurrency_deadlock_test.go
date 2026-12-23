@@ -457,3 +457,28 @@ func TestConcurrentAvailabilityAndTrackerSeederBatches(t *testing.T) {
 		}
 	}
 }
+
+func TestConcurrentSignInAttemptsReplayADeadlock(t *testing.T) {
+	ctx, _, db := activityDatabase(t)
+	// The returning client owns an expired row. The other sign-in, which already
+	// holds the global row, then waits for it during its cleanup.
+	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.security_attempts(bucket,window_start,attempts) VALUES('client-returning',now()-interval '1 hour',1);
+CREATE FUNCTION aiosources.test_hold_attempt() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF NEW.bucket IN ('client-returning','administrator') THEN PERFORM pg_sleep(0.3); END IF; RETURN NEW; END $$;
+CREATE TRIGGER test_hold_attempt AFTER INSERT OR UPDATE ON aiosources.security_attempts FOR EACH ROW EXECUTE FUNCTION aiosources.test_hold_attempt()`); err != nil {
+		t.Fatal(err)
+	}
+	var attempts sync.WaitGroup
+	for _, client := range []string{"new", "returning"} {
+		attempts.Go(func() {
+			if allowed, err := db.AllowSecurityAttempt(ctx, client); err != nil || !allowed {
+				t.Error("concurrent sign-in refused", client, allowed, err)
+			}
+		})
+	}
+	attempts.Wait()
+	var counted int
+	if err := db.pool.QueryRow(ctx, `SELECT attempts FROM aiosources.security_attempts WHERE bucket='administrator'`).Scan(&counted); err != nil || counted != 2 {
+		t.Fatal("a replayed attempt was not counted once", counted, err)
+	}
+}

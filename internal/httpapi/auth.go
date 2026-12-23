@@ -211,10 +211,13 @@ func (a *authentication) sessionHandler(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *authentication) allowAttempt(r *http.Request) bool {
-	return a.allowRoleAttempt(r, false)
+	return a.allowRoleAttempt(r, "")
 }
 
-func (a *authentication) allowRoleAttempt(r *http.Request, trusted bool) bool {
+// allowRoleAttempt charges an administrator sign-in, or a trusted one when the
+// hash of its account is given.
+func (a *authentication) allowRoleAttempt(r *http.Request, trustedAccount string) bool {
+	trusted := trustedAccount != ""
 	section, domain := "security", "aiosources/login-client/v1\x00"
 	if trusted {
 		section, domain = "trusted_security", "aiosources/trusted-login-client/v1\x00"
@@ -227,7 +230,7 @@ func (a *authentication) allowRoleAttempt(r *http.Request, trusted bool) bool {
 	if a.clientAddress != nil {
 		address = a.clientAddress(r)
 	}
-	key := sha256.Sum256([]byte(domain + address))
+	key := sha256.Sum256([]byte(domain + inbound.RateLimitKey(address)))
 	client := hex.EncodeToString(key[:])
 	now := time.Now()
 	a.mu.Lock()
@@ -255,10 +258,6 @@ func (a *authentication) allowRoleAttempt(r *http.Request, trusted bool) bool {
 		window = loginWindow{}
 	}
 	if !exists {
-		if len(attempts) >= 4096 {
-			a.mu.Unlock()
-			return false
-		}
 		window.until = now.Add(time.Minute)
 	}
 	if window.attempts >= limit {
@@ -266,11 +265,15 @@ func (a *authentication) allowRoleAttempt(r *http.Request, trusted bool) bool {
 		return false
 	}
 	window.attempts++
-	attempts[client] = window
+	// This table only spares the database. Once it is full, the durable counters
+	// still limit every new address.
+	if exists || len(attempts) < 4096 {
+		attempts[client] = window
+	}
 	a.mu.Unlock()
 	var allowed bool
 	if trusted {
-		allowed, err = a.db.AllowTrustedSecurityAttempt(r.Context(), client)
+		allowed, err = a.db.AllowTrustedSecurityAttempt(r.Context(), client, trustedAccount)
 	} else {
 		allowed, err = a.db.AllowSecurityAttempt(r.Context(), client)
 	}

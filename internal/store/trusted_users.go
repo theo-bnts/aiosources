@@ -45,18 +45,6 @@ func NormalizeTrustedEmail(raw string) (string, error) {
 	return value, nil
 }
 
-// Account throttling complements the existing per-client/global admission,
-// without charging the same login twice against the global CPU protection.
-func (s *Store) AllowTrustedAccountAttempt(ctx context.Context, accountHash string) (bool, error) {
-	limit, err := s.Runtime.RuntimeValue(ctx, "trusted_security", "login_account_per_minute")
-	if err != nil {
-		return false, err
-	}
-	var attempts int
-	err = s.pool.QueryRow(ctx, recordSecurityAttemptSQL, "trusted-account-"+accountHash).Scan(&attempts)
-	return attempts <= limit, postgres.Wrap("limit trusted account authentication", err)
-}
-
 func (s *Store) TrustedUsers(ctx context.Context) ([]model.TrustedUser, error) {
 	rows, err := s.pool.Query(ctx, "SELECT "+trustedUserColumns+" FROM aiosources.trusted_users ORDER BY email,id")
 	if err != nil {

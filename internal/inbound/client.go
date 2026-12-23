@@ -58,6 +58,17 @@ func address(value string) (netip.Addr, bool) {
 	return addr, true
 }
 
+// RateLimitKey groups the addresses that one visitor can use freely. An IPv6
+// host owns its whole /64, so counting its addresses one by one limits nothing.
+func RateLimitKey(value string) string {
+	addr, ok := address(value)
+	if !ok || addr.Is4() {
+		return value
+	}
+	prefix, _ := addr.Prefix(64)
+	return prefix.String()
+}
+
 func Direct(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
