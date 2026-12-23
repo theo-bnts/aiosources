@@ -253,6 +253,18 @@ func (s *Cleanup) PruneHistory(ctx context.Context) (int64, error) {
  SELECT scope,hash FROM aiosources.aio_tracker_seeders WHERE checked_at<now()-interval '24 hours' ORDER BY checked_at LIMIT $1)`, batchSize); err != nil {
 			return err
 		}
+		// Availability is never read beyond the longest cache lifetime, 30 days.
+		for _, table := range []string{"aio_shared_availability", "aio_availability", "aio_resources"} {
+			if err = exec(`DELETE FROM aiosources.`+table+` WHERE ctid=ANY(ARRAY(
+ SELECT ctid FROM aiosources.`+table+` WHERE checked_at<now()-interval '31 days' ORDER BY checked_at LIMIT $1 FOR UPDATE SKIP LOCKED))`, batchSize); err != nil {
+				return err
+			}
+		}
+		// Quotas look back one minute. Connections without a quota never clean up.
+		if err = exec(`DELETE FROM aiosources.share_requests WHERE id IN (
+ SELECT id FROM aiosources.share_requests WHERE requested_at<now()-interval '1 hour' AND (lease_until IS NULL OR lease_until<now()) LIMIT $1)`, batchSize); err != nil {
+			return err
+		}
 		if err = exec(`DELETE FROM aiosources.virustotal_scan_cache WHERE sha256 IN (
  SELECT sha256 FROM aiosources.virustotal_scan_cache
  WHERE scanned_at<now()-make_interval(hours=>(SELECT cache_hours FROM aiosources.virustotal_settings WHERE cache_hours>0))

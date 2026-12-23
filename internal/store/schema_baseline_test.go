@@ -80,6 +80,9 @@ func baselineTableState(t *testing.T, ctx context.Context, db *Store) map[string
 		if err = rows.Scan(&name, &oid, &file); err != nil {
 			t.Fatal(err)
 		}
+		if name == "aio_shared_availability" {
+			file = 0 // A stored column rewrites the table.
+		}
 		state[name] = fmt.Sprintf("%d:%d:", oid, file)
 	}
 	rows.Close()
@@ -89,13 +92,14 @@ func baselineTableState(t *testing.T, ctx context.Context, db *Store) map[string
 	for name, prefix := range state {
 		var data string
 		if err = db.pool.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(j ORDER BY j::text),'[]'::jsonb)::text FROM (SELECT to_jsonb(t)`+map[string]string{
-			"aio_public_access": "-'seeders_enabled'",
-			"aio_state":         "-'matching_policy'",
-			"igdb_state":        "-'main_games'-'dlc'-'expansions'-'sync_failures'-'provider_retry_at'",
-			"mb_state":          "-'sync_failures'-'provider_retry_at'",
-			"collection_state":  "-'last_full_succeeded_at'",
-			"network_settings":  "-'role_routing'-'user_routing'",
-			"sw_sync_state":     "-'winget_icons_indexed'-'caskflow_icons_indexed'-'winget_icons_etag'-'winget_icons_synced_at'-'caskflow_icons_etag'-'caskflow_icons_synced_at'-'sync_failures'-'provider_retry_at'",
+			"aio_public_access":       "-'seeders_enabled'",
+			"aio_shared_availability": "-'has_download_file'",
+			"aio_state":               "-'matching_policy'",
+			"igdb_state":              "-'main_games'-'dlc'-'expansions'-'sync_failures'-'provider_retry_at'",
+			"mb_state":                "-'sync_failures'-'provider_retry_at'",
+			"collection_state":        "-'last_full_succeeded_at'",
+			"network_settings":        "-'role_routing'-'user_routing'",
+			"sw_sync_state":           "-'winget_icons_indexed'-'caskflow_icons_indexed'-'winget_icons_etag'-'winget_icons_synced_at'-'caskflow_icons_etag'-'caskflow_icons_synced_at'-'sync_failures'-'provider_retry_at'",
 		}[name]+` AS j FROM `+pgx.Identifier{applicationSchema, name}.Sanitize()+` t WHERE NOT ('`+name+`'='runtime_settings' AND to_jsonb(t)->>'section'='stremio')) items`).Scan(&data); err != nil {
 			t.Fatal(err)
 		}
