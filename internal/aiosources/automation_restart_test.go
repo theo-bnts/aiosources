@@ -71,7 +71,7 @@ func TestInterruptedAutomaticUpdateRetainsClockAndResumesAfterRestart(t *testing
 		t.Fatal(err)
 	}
 	restarted.wakeAutomation()
-	waitAutomation(t, func() bool {
+	eventually(t, "the automatic operation settles", func() bool {
 		status, _ := restarted.DB.AIOStatus(ctx)
 		active, _, _ := restarted.State()
 		return status.LastSync != nil && status.Matched == 1 && !active

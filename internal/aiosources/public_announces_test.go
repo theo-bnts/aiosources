@@ -432,7 +432,7 @@ func TestVisitorAnnounceSeasonPacksNeverInventCachedEpisodeAvailability(t *testi
 	if err != nil || len(streams) != 0 {
 		t.Fatal("own announce bypassed an explicit missing-episode file list", err)
 	}
-	if _, err := s.Player.PublicPlayback(ctx, "alldebrid", "private-one", "pack", "series", "tt1234567:2:5", visitor); !errors.Is(err, debrid.ErrPending) {
+	if _, err := s.Player.PublicPlayback(ctx, "alldebrid", "private-one", "pack", "series", "tt1234567:2:5", visitor); !errors.Is(err, debrid.ErrNoMatchingFile) {
 		t.Fatal("old playback link bypassed the current missing-episode file list", err)
 	}
 	streams, err = s.Player.PublicStreams(ctx, "https://public.example", "encrypted", "series", "tt1234567:2:4", visitor)

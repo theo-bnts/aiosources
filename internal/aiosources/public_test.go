@@ -116,7 +116,7 @@ func TestPublicAllDebridPlaybackUsesGuestAccountAndHandlesCacheRace(t *testing.T
 	}
 	incomplete.Store(false)
 	ready.Store(false)
-	if _, err = s.Player.TracePlayback(ctx, "public", "alldebrid", "movie", "tt1234567", resolve); !errors.Is(err, debrid.ErrPending) || deletes.Load() != 2 {
+	if _, err = s.Player.TracePlayback(ctx, "public", "alldebrid", "movie", "tt1234567", resolve); debrid.FailureCode(err) != "not_cached" || deletes.Load() != 2 {
 		t.Fatal("expired cache did not clean its newly created entry", err)
 	}
 	states, _ := s.DB.Availability.SharedAvailability(ctx, "alldebrid", []string{hash}, time.Now().Add(-time.Hour))
@@ -427,7 +427,7 @@ func TestPublicSharedCachePrivatePlaybackAndIndependentProviders(t *testing.T) {
 	if err = s.DB.Availability.ResetAIOCache(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.Player.PublicPlayback(ctx, "torbox", "one", "1", "movie", "tt1234567", visitor); !errors.Is(err, debrid.ErrPending) {
+	if _, err = s.Player.PublicPlayback(ctx, "torbox", "one", "1", "movie", "tt1234567", visitor); debrid.FailureCode(err) != "not_cached" {
 		t.Fatal("uncached private playback accepted", err)
 	}
 	if created.Load() != 1 {

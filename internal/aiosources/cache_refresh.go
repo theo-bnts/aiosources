@@ -73,7 +73,7 @@ func collectAgingHashes(orderedHashes []string, states map[string]model.AIOAvail
 }
 
 func (s *debridCache) scheduleAgingCacheRefresh(ctx context.Context, c model.AIOConfig, resource string, orderedHashes []string, availability map[string]map[string]model.AIOAvailability, visitor *PublicInstallation, maxCached int, trigger string) {
-	if len(orderedHashes) == 0 || len(availability) == 0 || c.CacheMinutes <= 0 {
+	if !c.AutoCache || len(orderedHashes) == 0 || len(availability) == 0 || c.CacheMinutes <= 0 {
 		return
 	}
 	ttl := time.Duration(c.CacheMinutes) * time.Minute
@@ -105,7 +105,7 @@ func (s *debridCache) scheduleAgingCacheRefresh(ctx context.Context, c model.AIO
 }
 
 func (s *debridCache) scheduleServiceAgingRefresh(service, key, resource string, orderedHashes []string, states map[string]model.AIOAvailability, c model.AIOConfig, public bool, maxCached int, trigger string) {
-	if key == "" || !canProactivelyRefresh(service, public) || c.CacheMinutes <= 0 {
+	if !c.AutoCache || key == "" || !canProactivelyRefresh(service, public) || c.CacheMinutes <= 0 {
 		return
 	}
 	ttl := time.Duration(c.CacheMinutes) * time.Minute

@@ -42,6 +42,14 @@ func (s *debridCache) visitorPreparation(service, key, hash string) visitorPrepa
 	return item
 }
 
+// preparationID returns the account item that playback already prepared.
+func (s *debridCache) preparationID(ctx context.Context, service, key, hash string, public bool) (string, error) {
+	if public {
+		return s.visitorPreparation(service, key, hash).ID, nil
+	}
+	return s.DB.Availability.AIOPreparation(ctx, service, fingerprint(key), hash)
+}
+
 func (s *debridCache) rememberVisitorPreparation(service, key, hash, id string, files []model.AIOFile, generation int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -109,21 +117,15 @@ func (s *playbackService) prepareProvider(ctx context.Context, service, key stri
 
 func (s *playbackService) prepareProviderOwned(ctx context.Context, service, key string, rec model.AIORecord, magnet string, r release.Resource, cachedOnly bool, policy playbackPolicy, generation int64, public bool) (string, error) {
 	started := time.Now()
-	id := ""
+	var id string
+	var err error
 	if policy.PreparationID != "" {
-		var err error
 		id, err = s.openPreparation(service, key, rec.Hash, policy.PreparationID)
-		if err != nil {
-			return "", err
-		}
-	} else if public {
-		id = s.cache.visitorPreparation(service, key, rec.Hash).ID
 	} else {
-		var err error
-		id, err = s.DB.Availability.AIOPreparation(ctx, service, fingerprint(key), rec.Hash)
-		if err != nil {
-			return "", err
-		}
+		id, err = s.cache.preparationID(ctx, service, key, rec.Hash, public)
+	}
+	if err != nil {
+		return "", err
 	}
 	saveID := func(id string) error {
 		if policy.PreparedID != nil {

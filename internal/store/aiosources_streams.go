@@ -98,19 +98,23 @@ func (s *Store) SaveAIOMatch(ctx context.Context, r model.AIORecord, status, rea
 	})
 }
 
-func (s *Store) AIOResources(ctx context.Context, service, account string, after time.Time) ([]model.AIOResource, error) {
-	rows, err := s.workerPool().Query(ctx, `SELECT resource,hashes,checked_at,last_attempt,retry FROM aiosources.aio_resources WHERE service=$1 AND account=$2 AND checked_at>$3 AND EXISTS(SELECT 1 FROM unnest(hashes) h WHERE NOT EXISTS(SELECT 1 FROM aiosources.aio_availability a WHERE a.service=$1 AND a.account=$2 AND a.hash=h AND a.cached AND a.checked_at>$3 AND a.checked_at<=now())) ORDER BY last_attempt LIMIT 64`, service, account, after)
+// AIOResources returns the oldest incomplete resources accepted by due, up to
+// limit. Rows are filtered as they arrive because most of them are waiting.
+func (s *Store) AIOResources(ctx context.Context, service, account string, after time.Time, limit int, due func(model.AIOResource) bool) ([]model.AIOResource, error) {
+	rows, err := s.workerPool().Query(ctx, `SELECT resource,hashes,checked_at,last_attempt,retry FROM aiosources.aio_resources WHERE service=$1 AND account=$2 AND checked_at>$3 AND EXISTS(SELECT 1 FROM unnest(hashes) h WHERE NOT EXISTS(SELECT 1 FROM aiosources.aio_availability a WHERE a.service=$1 AND a.account=$2 AND a.hash=h AND a.cached AND a.checked_at>$3 AND a.checked_at<=now())) ORDER BY last_attempt`, service, account, after)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []model.AIOResource{}
-	for rows.Next() {
+	for len(out) < limit && rows.Next() {
 		v := model.AIOResource{Service: service, Account: account}
 		if err = rows.Scan(&v.Key, &v.Hashes, &v.CheckedAt, &v.LastAttempt, &v.Retry); err != nil {
 			return nil, err
 		}
-		out = append(out, v)
+		if due(v) {
+			out = append(out, v)
+		}
 	}
 	return out, rows.Err()
 }

@@ -44,8 +44,6 @@ func (p *Client) Check(ctx context.Context, service, key string, hashes []string
 		return p.PMCheck(ctx, key, hashes)
 	case "realdebrid":
 		return p.RDCheck(ctx, key, hashes)
-	case "debridlink":
-		return p.DLCheck(ctx, key, hashes)
 	case "deepbrid":
 		return []model.AIOAvailability{}, nil
 	default:

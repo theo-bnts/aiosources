@@ -13,9 +13,9 @@ import (
 	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
-// Read every inventory page before adding anything. A partial inventory cannot
-// establish ownership: an add could return an existing item on a later page.
-func (p *Client) dlInventory(ctx context.Context, key string) (map[string]bool, error) {
+// DLInventory reads every page before anything is added. A partial inventory
+// cannot establish ownership: an add could return an item on a later page.
+func (p *Client) DLInventory(ctx context.Context, key string) (map[string]bool, error) {
 	prior := map[string]bool{}
 	for page := 0; ; page++ {
 		var items []dlTorrent
@@ -37,19 +37,23 @@ func (p *Client) dlInventory(ctx context.Context, key string) (map[string]bool, 
 	}
 }
 
-func (p *Client) DLPublicCheck(ctx context.Context, key, hash string) (observed []model.AIOAvailability, checkErr error) {
+// DLCheck adds a bare hash, which the official API accepts only when it is
+// already cached: unlike a magnet, this cannot start a transfer or send trackers.
+// The item is then removed unless kept recognizes it as part of the account.
+func (p *Client) DLCheck(ctx context.Context, key, hash string, kept func(id string) bool) (observed []model.AIOAvailability, checkErr error) {
 	if err := ValidCheckHashes([]string{hash}); err != nil {
 		return nil, err
 	}
-	prior, err := p.dlInventory(ctx, key)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	item, err := p.dlAdd(ctx, key, hash, hash)
+	upload, stop := WithUploadGrace(ctx)
+	item, err := p.dlAdd(upload, key, hash, hash)
+	stop()
 	id := item.ID
 	confirmed := strings.EqualFold(item.Hash, hash)
 	defer func() {
-		if !ObjectID.MatchString(id) || prior[id] || !confirmed {
+		if !ObjectID.MatchString(id) || kept(id) || !confirmed {
 			return
 		}
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)

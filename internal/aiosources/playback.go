@@ -176,14 +176,14 @@ func (s *playbackService) playbackWithPolicy(ctx context.Context, service, provi
 					cachedOnly = true
 				}
 				if !cachedOnly && len(observed.Files) > 0 {
-					return "", debrid.ErrPending
+					return "", debrid.FileSelectionError(observed.Files, r)
 				}
 			}
 			if !cachedOnly {
 				announce = announces[rec.Provider]
 			}
 			if !cachedOnly && announce == "" {
-				return "", debrid.ErrPending
+				return "", debrid.NewError("not_cached", "")
 			}
 		}
 		magnet = publicMagnet(rec, announce)
@@ -260,7 +260,11 @@ func (s *playbackService) playbackWithPolicy(ctx context.Context, service, provi
 				item.Ready = &ready
 			} else {
 				stage = "add"
-				item, err = s.Providers.ADAdd(life, key, rec.Hash, magnet)
+				if cachedOnly {
+					item, err = s.cache.addTemporaryMagnet(life, key, rec.Hash, magnet)
+				} else {
+					item, err = s.Providers.ADAdd(life, key, rec.Hash, magnet)
+				}
 				if err != nil {
 					if cachedOnly {
 						s.cache.cleanupCachedOnlyMagnet(life, key, rec.Hash, item, inventory, visitor == nil)
@@ -268,16 +272,22 @@ func (s *playbackService) playbackWithPolicy(ctx context.Context, service, provi
 					return err
 				}
 			}
+			ready := item.Ready != nil && *item.Ready
+			if !ready && cachedOnly && existing == nil {
+				s.cache.cleanupCachedOnlyMagnet(life, key, rec.Hash, item, inventory, visitor == nil)
+				missing := model.AIOAvailability{Hash: rec.Hash, CheckedAt: time.Now(), Generation: generation}
+				_ = s.DB.Availability.ForgetSharedAvailability(life, service, rec.Hash, missing.CheckedAt)
+				if visitor != nil {
+					s.cache.rememberVisitorMiss(key, missing)
+				} else {
+					_ = s.DB.Availability.SaveAIOAvailability(life, service, fingerprint(key), missing)
+				}
+				return debrid.NewError("not_cached", "")
+			}
 			if policy.PreparedID != nil {
 				*policy.PreparedID = itoa64(item.ID)
 			}
-			if item.Ready == nil || !*item.Ready {
-				if cachedOnly && existing == nil && item.ID > 0 {
-					s.cache.cleanupCachedOnlyMagnet(life, key, rec.Hash, item, inventory, visitor == nil)
-					if !observed.CheckedAt.IsZero() {
-						_ = s.DB.Availability.ForgetSharedAvailability(life, service, rec.Hash, observed.CheckedAt)
-					}
-				}
+			if !ready {
 				return debrid.ErrPending
 			}
 			stage = "file_list"

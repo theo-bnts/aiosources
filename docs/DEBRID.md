@@ -28,6 +28,6 @@ Administrators can enable parallel **VirusTotal** scanning under **Administratio
 
 ## Cache checks, limits & cleanup
 
-- **Proactive refresh:** Enabled by default for administrators (**Automatically recheck availability**). When a positive cached observation drops below **50% remaining lifetime**, AIOSources serves the cached response immediately and refreshes it asynchronously in the background using the caller's authorized credentials in ephemeral memory (never persisted for visitors).
+- **Proactive refresh:** Enabled by default (**Automatically recheck availability**). When a positive cached observation drops below **50% remaining lifetime**, AIOSources serves the cached response immediately and refreshes it asynchronously in the background using the caller's authorized credentials in ephemeral memory (never persisted for visitors).
 - **Connection limits & timeouts:** Stremio connections support **Use saved cache checks only** (skips live debrid checks), **Cached results only**, **Maximum cached results** (instance default `10`, `0` for unlimited), and **Stream response timeout** (instance default `20s`, bounded by the `25s` incoming Stremio request timeout).
-- **Safe cleanup:** AIOSources automatically deletes only temporary items it can confirm it created during availability probes, leaving unrelated personal library items untouched. Failed cleanups remain visible in **Debrid → History**.
+- **Safe cleanup:** AIOSources automatically deletes only temporary items it can confirm it created during availability probes, leaving unrelated personal library items untouched. A cleanup interrupted by a brief outage is retried automatically; other failed cleanups remain visible in **Debrid → History**.

@@ -766,7 +766,7 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
                   'Automatically recheck availability',
                   'auto_cache',
                   'cache-availability',
-                  'Retry incomplete checks made with your configured accounts while their cache window remains valid. Public visitors are never rechecked in the background. Temporary-item cleanup remains active.',
+                  'Retry incomplete checks made with your configured accounts, and refresh cached results in the background once half of their lifetime has passed. A visitor’s request refreshes them with that visitor’s own key, which is never stored. Alerts that wait for a cached release and temporary-item cleanup keep working when this is off.',
                 )}
                 {footer('cache-availability')}
               </form>

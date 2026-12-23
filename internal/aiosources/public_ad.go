@@ -18,11 +18,8 @@ func (s *debridCache) checkPublicAD(ctx context.Context, key string, hashes []st
 	items := []model.AIOAvailability{}
 	var lastErr error
 	for _, hash := range hashes {
-		var item model.AIOAvailability
-		err := s.withHash(ctx, fingerprint(key), hash, func() error {
-			var err error
-			item, err = s.publicADObservation(ctx, key, hash)
-			return err
+		item, err := detachedProbe(ctx, s, fingerprint(key), hash, func(ctx context.Context) (model.AIOAvailability, error) {
+			return s.publicADObservation(ctx, key, hash)
 		})
 		if !item.CheckedAt.IsZero() {
 			debrid.EmitAvailability(ctx, item)
@@ -61,7 +58,7 @@ func (s *debridCache) publicADObservation(ctx context.Context, key, hash string)
 		item.Ready = &ready
 	} else {
 		// A bare hash never borrows a source's announce or download URL.
-		item, err = s.Providers.ADAdd(ctx, key, hash, hash)
+		item, err = s.addTemporaryMagnet(ctx, key, hash, hash)
 		defer func() {
 			if cleanupErr := s.cleanupCachedOnlyMagnet(ctx, key, hash, item, inventory, false); cleanupErr != nil && checkErr == nil {
 				checkErr = &debrid.CleanupError{Cause: cleanupErr}
@@ -81,4 +78,52 @@ func (s *debridCache) publicADObservation(ctx context.Context, key, hash string)
 	}
 	result.CheckedAt = time.Now()
 	return result, nil
+}
+
+// An AllDebrid "not cached" answer only describes one account, so it is never
+// shared nor saved. Remembering it briefly spares the visitor's account a
+// temporary magnet for every display of the same releases.
+func (s *debridCache) rememberVisitorMiss(key string, item model.AIOAvailability) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.recentVisitorMisses == nil {
+		s.recentVisitorMisses = map[string]model.AIOAvailability{}
+	}
+	identity := fingerprint(key) + ":" + item.Hash
+	if _, exists := s.recentVisitorMisses[identity]; !exists && len(s.recentVisitorMisses) >= 4096 {
+		oldest := ""
+		for saved, item := range s.recentVisitorMisses {
+			if oldest == "" || item.CheckedAt.Before(s.recentVisitorMisses[oldest].CheckedAt) {
+				oldest = saved
+			}
+		}
+		delete(s.recentVisitorMisses, oldest)
+	}
+	s.recentVisitorMisses[identity] = item
+}
+
+func (s *debridCache) visitorMisses(ctx context.Context, key string, hashes []string) (recent []model.AIOAvailability, todo []string, err error) {
+	delay, err := s.DB.Runtime.RuntimeValue(ctx, "debrid_retries", "delay_minutes")
+	if err != nil {
+		return nil, nil, err
+	}
+	generation, err := s.DB.Availability.AIOCacheGeneration(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	after := time.Now().Add(-time.Duration(delay) * time.Minute)
+	account := fingerprint(key)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, hash := range hashes {
+		identity := account + ":" + hash
+		item, known := s.recentVisitorMisses[identity]
+		if known && item.Generation == generation && item.CheckedAt.After(after) {
+			recent = append(recent, item)
+			continue
+		}
+		delete(s.recentVisitorMisses, identity)
+		todo = append(todo, hash)
+	}
+	return recent, todo, nil
 }

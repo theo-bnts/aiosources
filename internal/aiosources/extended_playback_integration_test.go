@@ -18,6 +18,10 @@ import (
 
 func setTestDebridSecret(c *model.AIOConfig, service, ref string) {
 	switch service {
+	case "alldebrid":
+		c.AllDebridSecret = ref
+	case "torbox":
+		c.TorBoxSecret = ref
 	case "realdebrid":
 		c.RealDebridSecret = ref
 	case "premiumize":
@@ -109,6 +113,10 @@ func extendedPlaybackServer(t *testing.T, service, hash, key string, ready, dele
 				if strings.HasPrefix(body.URL, "magnet:") {
 					adds.Add(1)
 				}
+			} else if r.URL.Path == "/seedbox/list" && r.URL.Query().Get("ids") == "" {
+				// The item belongs to the account, so checks never remove it.
+				fmt.Fprint(w, `{"success":true,"value":[{"id":"17"}]}`)
+				return
 			} else if r.URL.Path != "/seedbox/list" {
 				t.Error("unexpected Debrid-Link operation")
 				w.WriteHeader(400)
@@ -261,7 +269,7 @@ func TestExtendedPublicPlaybackNeverUsesAdministratorAnnouncesOrPersistsVisitorS
 			if err != nil || len(empty) != 0 || adds.Load() != 0 {
 				t.Fatal("uncached private torrent offered without a visitor announce", err)
 			}
-			if _, err := s.Player.PublicPlayback(ctx, service, "private-source", "one", "movie", "tt1234567", visitor); !errors.Is(err, debrid.ErrPending) {
+			if _, err := s.Player.PublicPlayback(ctx, service, "private-source", "one", "movie", "tt1234567", visitor); debrid.FailureCode(err) != "not_cached" {
 				t.Fatal("unverified private playback passed", err)
 			}
 			encoded, _ := json.Marshal(streams)

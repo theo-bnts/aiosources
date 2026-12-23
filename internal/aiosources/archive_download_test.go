@@ -392,6 +392,8 @@ func TestArchiveDownloadAcrossExtendedProviders(t *testing.T) {
 					}
 				case "debridlink":
 					switch r.URL.Path {
+					case "/seedbox/list":
+						fmt.Fprint(w, `{"success":true,"value":[{"id":"dl1"}]}`)
 					case "/seedbox/add":
 						fmt.Fprintf(w, `{"success":true,"value":{"id":"dl1","hashString":%q,"isZip":false,"downloadPercent":100,"files":[{"name":"App/a.exe","size":100,"downloadUrl":"https://cdn.example/a.exe","downloadPercent":100},{"name":"App/b.dll","size":200,"downloadUrl":"https://cdn.example/b.dll","downloadPercent":100}]}}`, hash)
 					default:

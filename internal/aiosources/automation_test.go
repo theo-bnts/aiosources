@@ -158,7 +158,7 @@ func TestInformationRetryBackoffIsBounded(t *testing.T) {
 	}
 }
 
-func waitAutomation(t *testing.T, predicate func() bool) {
+func eventually(t *testing.T, outcome string, predicate func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
@@ -167,7 +167,7 @@ func waitAutomation(t *testing.T, predicate func() bool) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatal("automatic operation did not settle")
+	t.Fatal("still waiting: " + outcome)
 }
 
 func automaticTMDB(t *testing.T, s *Service, unavailable *atomic.Bool, requests *atomic.Int32) {
@@ -219,7 +219,7 @@ func TestAutomaticInformationThenMatchingAndRestartCadence(t *testing.T) {
 	if err := s.SaveConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	waitAutomation(t, func() bool {
+	eventually(t, "the automatic operation settles", func() bool {
 		status, err := s.DB.AIOStatus(ctx)
 		syncing, matching, _ := s.State()
 		// A published match can be visible before its worker finishes draining
@@ -238,7 +238,7 @@ func TestAutomaticInformationThenMatchingAndRestartCadence(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.runAutomation()
-	waitAutomation(t, func() bool { _, active, _ := s.State(); return !active })
+	eventually(t, "the automatic operation settles", func() bool { _, active, _ := s.State(); return !active })
 	status, err := s.DB.AIOStatus(ctx)
 	if err != nil || status.Matched != 1 || status.MatchingPending != 1 || status.LastMatch == nil {
 		t.Fatalf("new import bypassed the identification interval: %+v %v", status, err)
@@ -248,7 +248,7 @@ func TestAutomaticInformationThenMatchingAndRestartCadence(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.wakeAutomation()
-	waitAutomation(t, func() bool { status, _ := s.DB.AIOStatus(ctx); return status.Matched == 2 })
+	eventually(t, "the automatic operation settles", func() bool { status, _ := s.DB.AIOStatus(ctx); return status.Matched == 2 })
 	if requests.Load() != count {
 		t.Fatal("new import unnecessarily downloaded information")
 	}
@@ -290,7 +290,7 @@ func TestAutomaticFailuresRetryWithoutLosingProgressOrHidingErrors(t *testing.T)
 	if err := s.SaveConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	waitAutomation(t, func() bool {
+	eventually(t, "the automatic operation settles", func() bool {
 		status, _ := s.DB.AIOStatus(ctx)
 		active, _, _ := s.State()
 		return status.SyncError != "" && !active
@@ -309,7 +309,7 @@ func TestAutomaticFailuresRetryWithoutLosingProgressOrHidingErrors(t *testing.T)
 	if err := s.Identification.StartMatch(); err != nil {
 		t.Fatal(err)
 	}
-	waitAutomation(t, func() bool { _, active, _ := s.State(); return !active })
+	eventually(t, "the automatic operation settles", func() bool { _, active, _ := s.State(); return !active })
 	status, _ = s.DB.AIOStatus(ctx)
 	if status.SyncError == "" {
 		t.Fatal("successful matching hid the TMDB error")
@@ -322,7 +322,7 @@ func TestAutomaticFailuresRetryWithoutLosingProgressOrHidingErrors(t *testing.T)
 			t.Fatal(err)
 		}
 		s.wakeAutomation()
-		waitAutomation(t, func() bool {
+		eventually(t, "the automatic operation settles", func() bool {
 			status, _ := s.DB.AIOStatus(ctx)
 			active, _, _ := s.State()
 			return !active && (status.SyncFailures == attempt || status.LastSync != nil)

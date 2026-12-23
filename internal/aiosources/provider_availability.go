@@ -61,7 +61,10 @@ func (s *debridCache) checkProviderAvailability(ctx context.Context, service, ke
 				if debrid.StopChecks(err) {
 					return items, err
 				}
-				lastErr = err
+				// A transfer still in progress is an answer, not a failure.
+				if !errors.Is(err, debrid.ErrPending) {
+					lastErr = err
+				}
 				continue
 			}
 			item := model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: time.Now(), Files: files}
@@ -74,23 +77,27 @@ func (s *debridCache) checkProviderAvailability(ctx context.Context, service, ke
 		return items, nil
 	}
 	if service == "debridlink" {
+		// One inventory per batch: reading a large account before every hash
+		// would exhaust the service's request rate.
+		prior, err := s.Providers.DLInventory(ctx, key)
+		if err != nil {
+			return nil, err
+		}
 		items := []model.AIOAvailability{}
 		var lastErr error
 		for _, hash := range hashes {
-			err := s.withHash(ctx, service+":"+fingerprint(key), hash, func() error {
-				var observed []model.AIOAvailability
-				var err error
-				if public {
-					observed, err = s.Providers.DLPublicCheck(ctx, key, hash)
-				} else {
-					observed, err = s.Providers.DLCheck(ctx, key, []string{hash})
+			observed, err := detachedProbe(ctx, s, service+":"+fingerprint(key), hash, func(ctx context.Context) ([]model.AIOAvailability, error) {
+				// Playback may have prepared this item since the inventory.
+				prepared, err := s.preparationID(ctx, service, key, hash, public)
+				if err != nil {
+					return nil, err
 				}
-				for _, item := range observed {
-					debrid.EmitAvailability(ctx, item)
-				}
-				items = append(items, observed...)
-				return err
+				return s.Providers.DLCheck(ctx, key, hash, func(id string) bool { return prior[id] || id == prepared })
 			})
+			for _, item := range observed {
+				debrid.EmitAvailability(ctx, item)
+			}
+			items = append(items, observed...)
 			if err != nil {
 				if ctx.Err() != nil {
 					if len(items) > 0 || errors.Is(ctx.Err(), context.Canceled) {
@@ -139,8 +146,29 @@ func (s *debridCache) acquirePublicProbe(ctx context.Context, service string, ga
 	return s.acquireCapacity(ctx, gate, "public_checks", true)
 }
 
-func (s *debridCache) checkPublicService(ctx context.Context, service, key, resource string, hashes []string, trigger string) (observed []model.AIOAvailability, checkErr error) {
-	return s.checkPublicServiceWithOptions(ctx, service, key, resource, hashes, time.Time{}, false, trigger)
+func (s *debridCache) checkPublicService(ctx context.Context, service, key, resource string, hashes []string, trigger string) ([]model.AIOAvailability, error) {
+	if service != "alldebrid" {
+		return s.checkPublicServiceWithOptions(ctx, service, key, resource, hashes, time.Time{}, false, trigger)
+	}
+	recent, todo, err := s.visitorMisses(ctx, key, hashes)
+	if err != nil {
+		return nil, err
+	}
+	if emit := publicAvailabilityStream(ctx); emit != nil {
+		for _, item := range recent {
+			emit(item)
+		}
+	}
+	if len(todo) == 0 {
+		return recent, nil
+	}
+	observed, err := s.checkPublicServiceWithOptions(ctx, service, key, resource, todo, time.Time{}, false, trigger)
+	for _, item := range observed {
+		if !item.Cached {
+			s.rememberVisitorMiss(key, item)
+		}
+	}
+	return append(recent, observed...), err
 }
 
 func (s *debridCache) checkPublicServiceWithOptions(ctx context.Context, service, key, resource string, hashes []string, freshAfter time.Time, background bool, trigger string) (observed []model.AIOAvailability, checkErr error) {

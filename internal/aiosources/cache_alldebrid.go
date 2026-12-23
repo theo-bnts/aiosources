@@ -10,32 +10,53 @@ import (
 )
 
 type adProbe struct {
-	done   chan struct{}
-	result model.AIOAvailability
-	err    error
+	done    chan struct{}
+	cancel  context.CancelFunc
+	callers int
+	result  model.AIOAvailability
+	err     error
 }
 
 func (s *debridCache) adCheck(ctx context.Context, key, hash string) (model.AIOAvailability, error) {
 	identity := fingerprint(key) + ":" + hash
 	s.mu.Lock()
-	if p := s.probes[identity]; p != nil {
-		s.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			return model.AIOAvailability{}, ctx.Err()
-		case <-p.done:
-			return p.result, p.err
+	p := s.probes[identity]
+	if p == nil {
+		// Callers share this probe, so it only stops once all of them have left.
+		shared, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		p = &adProbe{done: make(chan struct{}), cancel: cancel}
+		if !s.startProbeLocked(shared, func(ctx context.Context) {
+			p.result, p.err = s.adCheckOwned(ctx, key, hash)
+			cancel()
+			s.mu.Lock()
+			if s.probes[identity] == p {
+				delete(s.probes, identity)
+			}
+			close(p.done)
+			s.mu.Unlock()
+		}) {
+			s.mu.Unlock()
+			cancel()
+			return model.AIOAvailability{}, context.Canceled
 		}
+		s.probes[identity] = p
 	}
-	p := &adProbe{done: make(chan struct{})}
-	s.probes[identity] = p
+	p.callers++
 	s.mu.Unlock()
-	p.result, p.err = s.adCheckOwned(ctx, key, hash)
-	s.mu.Lock()
-	delete(s.probes, identity)
-	close(p.done)
-	s.mu.Unlock()
-	return p.result, p.err
+	select {
+	case <-p.done:
+		return p.result, p.err
+	case <-ctx.Done():
+		s.mu.Lock()
+		if p.callers--; p.callers == 0 {
+			p.cancel()
+			if s.probes[identity] == p {
+				delete(s.probes, identity)
+			}
+		}
+		s.mu.Unlock()
+		return model.AIOAvailability{}, ctx.Err()
+	}
 }
 func (s *debridCache) adCheckOwned(ctx context.Context, key, hash string) (model.AIOAvailability, error) {
 	account := fingerprint(key)
@@ -55,7 +76,7 @@ func (s *debridCache) adCheckOwned(ctx context.Context, key, hash string) (model
 			id = existing.ID
 			result.Cached = *existing.Status == debrid.ADReadyStatus
 		} else {
-			added, e := s.Providers.ADAdd(ctx, key, hash, hash)
+			added, e := s.addTemporaryMagnet(ctx, key, hash, hash)
 			id = added.ID
 			if id > 0 {
 				owned = true
@@ -159,11 +180,14 @@ func (s *debridCache) cleanupHash(ctx context.Context, key, hash string, retry b
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		saved := s.DB.Availability.FinishAIOCleanup(persist, j, err == nil)
-		cancel()
-		if saved != nil {
-			return saved
+		// The job stays pending after a passing failure: the next pass retries it.
+		if !temporaryCleanupFailure(err) {
+			persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			saved := s.DB.Availability.FinishAIOCleanup(persist, j, err == nil)
+			cancel()
+			if saved != nil {
+				return saved
+			}
 		}
 		if err != nil {
 			s.observe("cleanup", err)
@@ -171,6 +195,16 @@ func (s *debridCache) cleanupHash(ctx context.Context, key, hash string, retry b
 		}
 	}
 	return nil
+}
+
+// temporaryCleanupFailure reports whether a later pass can succeed without the
+// administrator's attention.
+func temporaryCleanupFailure(err error) bool {
+	switch debrid.FailureCode(err) {
+	case "provider_unavailable", "rate_limit", "timeout":
+		return true
+	}
+	return false
 }
 func (s *debridCache) RecoverCleanup(ctx context.Context, key string, retry bool) (cleanupResult error) {
 	jobs, err := s.DB.Availability.AIOCleanup(ctx, fingerprint(key))
