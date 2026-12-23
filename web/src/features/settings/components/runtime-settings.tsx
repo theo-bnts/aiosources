@@ -86,14 +86,7 @@ export function RuntimeSettingsPanel({
       title={definition.title}
       open={open}
       onOpenChange={setOpen}
-      help={
-        <>
-          <p>{scopeHelp ? `${definition.help} ${scopeHelp}` : definition.help}</p>
-          {section === 'identification' && query.data?.automatic_workers !== undefined && (
-            <p>Automatic currently uses {query.data.automatic_workers} workers on this process.</p>
-          )}
-        </>
-      }
+      help={scopeHelp ? `${definition.help} ${scopeHelp}` : definition.help}
     >
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
       {query.isPending

@@ -42,7 +42,7 @@ import {
 } from '@/components/ui/table'
 import { RevisionConflict } from '@/components/revision-form-footer'
 
-export function SecretsManager({ embedded = false }: { embedded?: boolean }) {
+export function SecretsManager() {
   const filters = useListFilters()
   const date = useDate()
   const secrets = useSecrets()
@@ -107,7 +107,7 @@ export function SecretsManager({ embedded = false }: { embedded?: boolean }) {
     })
   }
   return (
-    <div className={embedded ? 'space-y-5' : 'page'}>
+    <div className="space-y-5">
       <PageHeader
         title="Secrets"
         actions={

@@ -1,12 +1,9 @@
 export type SystemHealth = {
   checked_at: string
-  next_check_at: string
-  status: 'healthy' | 'unavailable'
   database: {
     available: boolean
     measured_at?: string
     total_bytes: number
-    relation_bytes: number
     other_database_bytes: number
     categories: StorageCategory[]
   }
@@ -26,10 +23,8 @@ export type SystemHealth = {
 
   disk: {
     available: boolean
-    scope: string
     measured_at: string
     total_bytes: number
-    free_bytes: number
     available_bytes: number
   }
 }
@@ -47,5 +42,4 @@ export type MetadataStorageEstimate = {
   bytes: number
   table_bytes: number
   index_bytes: number
-  estimated?: boolean
 }
