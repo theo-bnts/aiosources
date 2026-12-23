@@ -50,12 +50,15 @@ test('credits use bundled assets and licenses without changing the current view 
   await name.fill('Example Library')
   const address = page.url()
 
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 950 })
     const credits = await openAbout(page)
     await expect(credits).toContainText('Film and series information and posters: TMDB.')
     await expect(credits).toContainText(
       'This product uses the TMDB API but is not endorsed or certified by TMDB.',
+    )
+    await expect(credits).toContainText(
+      'This product uses the NVD API but is not endorsed or certified by the NVD.',
     )
     const logo = credits.getByRole('img', { name: 'TMDB', exact: true })
     await expect(logo).toHaveAttribute('src', '/tmdb.svg')

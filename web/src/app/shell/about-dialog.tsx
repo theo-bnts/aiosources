@@ -212,45 +212,50 @@ export function AboutDialog({
             </a>
             .
           </p>
-          <p className="text-sm leading-6 text-muted-foreground">
-            Software information and icons:{' '}
-            <a
-              href="https://nvd.nist.gov"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="data-link"
-            >
-              NIST NVD
-            </a>
-            ,{' '}
-            <a
-              href="https://github.com/microsoft/winget-pkgs"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="data-link"
-            >
-              Microsoft WinGet
-            </a>
-            ,{' '}
-            <a
-              href="https://brew.sh"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="data-link"
-            >
-              Homebrew
-            </a>{' '}
-            and{' '}
-            <a
-              href="https://github.com/alielsokary/CaskFlow"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="data-link"
-            >
-              CaskFlow
-            </a>{' '}
-            (MIT).
-          </p>
+          <div className="space-y-1.5">
+            <p className="text-sm leading-6 text-muted-foreground">
+              Software information and icons:{' '}
+              <a
+                href="https://nvd.nist.gov"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="data-link"
+              >
+                NIST NVD
+              </a>
+              ,{' '}
+              <a
+                href="https://github.com/microsoft/winget-pkgs"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="data-link"
+              >
+                Microsoft WinGet
+              </a>
+              ,{' '}
+              <a
+                href="https://brew.sh"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="data-link"
+              >
+                Homebrew
+              </a>{' '}
+              and{' '}
+              <a
+                href="https://github.com/alielsokary/CaskFlow"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="data-link"
+              >
+                CaskFlow
+              </a>{' '}
+              (MIT).
+            </p>
+            <p className="text-xs leading-5 text-muted-foreground">
+              This product uses the NVD API but is not endorsed or certified by the NVD.
+            </p>
+          </div>
           <p className="text-sm leading-6 text-muted-foreground">
             Music information and cover art:{' '}
             <a
