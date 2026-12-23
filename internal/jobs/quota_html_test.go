@@ -17,7 +17,7 @@ import (
 
 func TestHTMLAfterQuotaPreservesStagingAndCheckpointUntilRecovery(t *testing.T) {
 	for _, recover := range []bool{true, false} {
-		name, status, failures, attempts := "exhausted", model.StatusFailed, 4, int32(4)
+		name, status, failures, attempts := "exhausted", model.StatusFailed, 5, int32(5)
 		if recover {
 			name, status, failures, attempts = "recovered", model.StatusSucceeded, 2, 3
 		}
