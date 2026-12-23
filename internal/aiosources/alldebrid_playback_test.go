@@ -80,7 +80,7 @@ func TestPlaybackFailuresAreSpecificRepeatableAndDoNotExposeProviderData(t *test
 			t.Cleanup(server.Close)
 			s.Providers.ADBase, s.Providers.TBBase, s.Providers.Client = server.URL, server.URL, server.Client()
 			for range 2 {
-				if _, err := s.Player.Playback(ctx, service, "example", "1", "movie", "tt1234567"); err == nil {
+				if _, err := s.Player.PlaybackWithPreferences(ctx, service, "example", "1", "movie", "tt1234567", model.StreamPreferences{Mode: "all"}); err == nil {
 					t.Fatal("malformed provider response was accepted")
 				}
 			}
@@ -155,7 +155,7 @@ func TestAllDebridCachedStreamResolvesPlaybackWithStringFileListID(t *testing.T)
 	if err != nil || len(streams) != 1 || !strings.HasPrefix(streams[0].Name, "[AD+]") || unlocks.Load() != 0 {
 		t.Fatalf("cached stream failed or unlocked before playback: %+v %v", streams, err)
 	}
-	link, err := s.Player.Playback(ctx, "alldebrid", "example", "1", "movie", "tt1234567")
+	link, err := s.Player.PlaybackWithPreferences(ctx, "alldebrid", "example", "1", "movie", "tt1234567", model.StreamPreferences{Mode: "all"})
 	if err != nil || link != "https://video.example/movie.mkv" || unlocks.Load() != 1 {
 		t.Fatalf("cached stream did not resolve its playback link: %q %v", link, err)
 	}

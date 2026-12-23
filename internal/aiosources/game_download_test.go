@@ -74,11 +74,11 @@ func TestGameDownloadChoosesArchivesWithoutPrivateAnnouncements(t *testing.T) {
 	if !errors.Is(err, debrid.ErrPending) || len(result.Files) != 2 || requests.Load() != 0 {
 		t.Fatal("game download skipped local file choice", err)
 	}
-	selected, err := s.Catalog.CheckOperationDownload(ctx, result.OperationID, "Synthetic.Game.part2.rar")
+	selected, err := s.Catalog.CheckOperationDownloadSelection(ctx, result.OperationID, "Synthetic.Game.part2.rar", nil)
 	if err != nil || selected.Status != "ready" || selected.URL != "https://files.example/game.part2.rar" {
 		t.Fatal("game file could not be downloaded", err)
 	}
-	selected, err = s.Catalog.CheckOperationDownload(ctx, result.OperationID, "")
+	selected, err = s.Catalog.CheckOperationDownloadSelection(ctx, result.OperationID, "", nil)
 	if err != nil || selected.Status != "ready" || selected.URL != "https://files.example/game.part2.rar" {
 		t.Fatal("reopening a download lost the saved file choice", err)
 	}

@@ -127,7 +127,7 @@ func TestBookDownloadSelectsFormatWithoutLeakingAnnouncements(t *testing.T) {
 				if !errors.Is(err, debrid.ErrPending) || len(result.Files) != 2 || requests.Load() != 0 {
 					t.Fatalf("local file choice made a provider request: %+v %v", result, err)
 				}
-				selected, err := s.Catalog.CheckOperationDownload(ctx, result.OperationID, "The Amber Orchard.epub")
+				selected, err := s.Catalog.CheckOperationDownloadSelection(ctx, result.OperationID, "The Amber Orchard.epub", nil)
 				if err != nil || selected.Status != "ready" || selected.URL != "https://files.example/book.epub" {
 					t.Fatalf("book download: %+v %v", selected, err)
 				}
@@ -272,12 +272,12 @@ func TestBookPreparationsResumeAcrossEveryExtendedProvider(t *testing.T) {
 					t.Fatalf("book preparation not saved: %+v %v", pending, err)
 				}
 				ready.Store(true)
-				result, err := s.Catalog.CheckOperationDownload(ctx, pending.OperationID)
+				result, err := s.Catalog.CheckOperationDownloadSelection(ctx, pending.OperationID, "", nil)
 				if err != nil || result.Status != "ready" || adds.Load() != 1 {
 					t.Fatalf("book preparation was lost or recreated: %+v %v", result, err)
 				}
 				deleted.Store(true)
-				_, err = s.Catalog.CheckOperationDownload(ctx, pending.OperationID)
+				_, err = s.Catalog.CheckOperationDownloadSelection(ctx, pending.OperationID, "", nil)
 				if debrid.FailureCode(err) != "not_found" || adds.Load() != 1 {
 					t.Fatalf("deleted book was recreated: %v", err)
 				}

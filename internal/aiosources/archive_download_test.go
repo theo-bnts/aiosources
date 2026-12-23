@@ -254,7 +254,7 @@ func TestSoftwareArchiveDownloadAllDebridAndTorBox(t *testing.T) {
 				t.Fatalf("expected archive again, got %+v err=%v", again, err)
 			}
 			// Reopening with no override preserves all_files=true.
-			reopened, err := s.Catalog.CheckOperationDownload(ctx, result.OperationID)
+			reopened, err := s.Catalog.CheckOperationDownloadSelection(ctx, result.OperationID, "", nil)
 			if err != nil || !reopened.Archive {
 				t.Fatalf("expected saved all_files preserved, got %+v err=%v", reopened, err)
 			}

@@ -3,6 +3,7 @@ package aiosources
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -29,6 +30,20 @@ func newRunningService(ctx context.Context, db *store.Store, v *vault.Vault, sou
 		return nil, err
 	}
 	return s, nil
+}
+
+// updateVideoDetails applies queued video jobs as a synchronization does, and
+// reports the first failure, including one that only deferred its job.
+func updateVideoDetails(t *testing.T, ctx context.Context, s *Service, jobs []store.AIOJob) error {
+	t.Helper()
+	history, err := s.beginOperation(ctx, "metadata", "tmdb", "manual", "", "metadata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var progress metadataProgress
+	err = s.Videos.processMetadataJobs(ctx, "synthetic-key", jobs, history, &progress, false)
+	history.finish(ctx, err)
+	return errors.Join(err, progress.firstDeferred)
 }
 
 func waitForMatching(t *testing.T, ctx context.Context, s *Service) {
@@ -145,7 +160,7 @@ func TestLocalPublicationProvenanceAndStaleRevision(t *testing.T) {
 	}
 	old := token
 	token, err = rotateTestInstallation(t, ctx, s, token)
-	if err != nil || token == old || s.Access.Authorized(ctx, old) || !s.Access.Authorized(ctx, token) {
+	if err != nil || token == old || s.Access.ValidateToken(ctx, old) == nil || s.Access.ValidateToken(ctx, token) != nil {
 		t.Fatal("token revocation failed")
 	}
 }
@@ -598,12 +613,12 @@ func TestCacheSingleFlightSurvivesRequestTimeout(t *testing.T) {
 	s.Providers.Client = server.Client()
 	c := store.DefaultAIOConfig()
 	hashes := []string{hash}
-	f1, err := s.Debrid.cacheFlight("torbox", "key", "resource", hashes, c)
+	f1, err := s.Debrid.cacheFlightTriggered("torbox", "key", "resource", hashes, c, "playback", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-started
-	f2, err := s.Debrid.cacheFlight("torbox", "key", "resource", hashes, c)
+	f2, err := s.Debrid.cacheFlightTriggered("torbox", "key", "resource", hashes, c, "playback", false)
 	if err != nil || f1 != f2 {
 		t.Fatal("duplicate flight")
 	}

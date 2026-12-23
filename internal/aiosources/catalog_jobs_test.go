@@ -94,7 +94,7 @@ func TestInactiveServiceRejectsCacheAndPlayback(t *testing.T) {
 	cancelled := newService()
 	cancelled.ctx = ctx
 	for _, s := range []*Service{newService(), cancelled, closed} {
-		if _, err := s.Debrid.cacheFlight("torbox", "key", "resource", nil, model.AIOConfig{}); !errors.Is(err, model.ErrConflict) {
+		if _, err := s.Debrid.cacheFlightTriggered("torbox", "key", "resource", nil, model.AIOConfig{}, "playback", false); !errors.Is(err, model.ErrConflict) {
 			t.Fatalf("cache admitted on inactive service: %v", err)
 		}
 		s.Debrid.launchAgingRefresh(t.Context(), "torbox", "key", "resource", []string{"hash"}, model.AIOConfig{CacheMinutes: 5}, false, "playback")
@@ -102,7 +102,7 @@ func TestInactiveServiceRejectsCacheAndPlayback(t *testing.T) {
 		if len(s.Debrid.flights) != 0 || len(s.Debrid.refreshActive) != 0 {
 			t.Fatal("inactive service started a refresh")
 		}
-		if _, err := s.Player.Playback(t.Context(), "torbox", "provider", "record", "movie", "tt1234567"); !errors.Is(err, model.ErrConflict) {
+		if _, err := s.Player.PlaybackWithPreferences(t.Context(), "torbox", "provider", "record", "movie", "tt1234567", model.StreamPreferences{Mode: "all"}); !errors.Is(err, model.ErrConflict) {
 			t.Fatalf("playback admitted on inactive service: %v", err)
 		}
 	}

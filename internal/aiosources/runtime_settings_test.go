@@ -51,7 +51,7 @@ func TestDebridCapacityEnforcesSavedLimitsAndResizing(t *testing.T) {
 		t.Fatal(err)
 	}
 	gate.release()
-	if gate.count() != 0 {
+	if gate.active != 0 {
 		t.Fatal("capacity permit leak")
 	}
 }

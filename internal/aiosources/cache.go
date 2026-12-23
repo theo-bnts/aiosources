@@ -74,9 +74,6 @@ func (s *debridCache) automaticFlights() int {
 	return active
 }
 
-func (s *debridCache) cacheFlight(service, key, resource string, hashes []string, c model.AIOConfig) (*flight, error) {
-	return s.cacheFlightTriggered(service, key, resource, hashes, c, "playback", false)
-}
 func (s *debridCache) cacheFlightTriggered(service, key, resource string, hashes []string, c model.AIOConfig, trigger string, warm bool) (*flight, error) {
 	account := fingerprint(key)
 	identity := flightIdentity(service, account, resource, hashes)
@@ -155,9 +152,6 @@ func (s *debridCache) joinFlight(ctx context.Context, service, key, resource str
 	}
 }
 
-func RetryDelay(attempt int) time.Duration {
-	return model.RetryBackoff(attempt, 15*time.Minute, 48*time.Hour)
-}
 func freshResource(v model.AIOResource, hashes []string, now time.Time, ttl time.Duration) bool {
 	return slices.Equal(v.Hashes, hashes) && !now.Before(v.CheckedAt) && now.Sub(v.CheckedAt) < ttl
 }
@@ -171,9 +165,6 @@ func resourceDue(v model.AIOResource, now time.Time, ttl time.Duration, policy m
 	}
 	delay := model.RetryBackoff(v.Retry-1, time.Duration(policy["delay_minutes"])*time.Minute, time.Duration(policy["maximum_hours"])*time.Hour)
 	return now.Sub(v.LastAttempt) >= delay
-}
-func (s *debridCache) checkResource(ctx context.Context, service, key, resource string, hashes []string, c model.AIOConfig) error {
-	return s.checkResourceTriggered(ctx, service, key, resource, hashes, c, "playback")
 }
 func (s *debridCache) checkResourceTriggered(ctx context.Context, service, key, resource string, hashes []string, c model.AIOConfig, trigger string) (checkResult error) {
 	account := fingerprint(key)
@@ -401,10 +392,6 @@ func (s *debridCache) waitLock(ctx context.Context, lockKey string) (func(), err
 	}
 }
 
-func (s *debridCache) Availability(ctx context.Context, c model.AIOConfig, resource string, hashes []string) (map[string]map[string]model.AIOAvailability, error) {
-	out, _, err := s.availabilityWithErrors(ctx, c, resource, hashes, "playback")
-	return out, err
-}
 func (s *debridCache) availability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, trigger string) (map[string]map[string]model.AIOAvailability, error) {
 	out, _, err := s.availabilityWithErrors(ctx, c, resource, hashes, trigger)
 	return out, err

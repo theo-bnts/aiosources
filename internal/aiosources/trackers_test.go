@@ -285,7 +285,7 @@ func TestPlaybackProvidersReceiveTheExactFullAnnounceURL(t *testing.T) {
 			defer server.Close()
 			s.Providers.Client = server.Client()
 			s.Providers.ADBase, s.Providers.TBBase = server.URL, server.URL
-			link, err := s.Player.Playback(ctx, service, "source", "1", "movie", "tt1234567")
+			link, err := s.Player.PlaybackWithPreferences(ctx, service, "source", "1", "movie", "tt1234567", model.StreamPreferences{Mode: "all"})
 			if err != nil || link != "https://video.example/movie.mkv" || !uploaded {
 				t.Fatal("private playback did not complete", err)
 			}

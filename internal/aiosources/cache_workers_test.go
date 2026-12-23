@@ -52,7 +52,7 @@ func TestAllDebridChecksOverlapAndNeverDeleteExistingMagnets(t *testing.T) {
 	t.Cleanup(server.Close)
 	s.Providers.ADBase, s.Providers.Client = server.URL, server.Client()
 	c, _ := s.DB.AIOConfig(ctx)
-	if err := s.Debrid.checkResource(ctx, "alldebrid", "synthetic", "movie:synthetic", hashes, c); err != nil {
+	if err := s.Debrid.checkResourceTriggered(ctx, "alldebrid", "synthetic", "movie:synthetic", hashes, c, "playback"); err != nil {
 		t.Fatal(err)
 	}
 	items, err := s.DB.Availability.AIOAvailability(ctx, "alldebrid", fingerprint("synthetic"), hashes, time.Now().Add(-time.Hour))

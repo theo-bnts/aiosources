@@ -39,8 +39,8 @@ func TestOriginalLanguageTMDBSyncAndVOSTFRStreamFilteringAndPlayback(t *testing.
 	if err != nil || len(jobs) != 1 {
 		t.Fatalf("expected 1 metadata job, got %d (%v)", len(jobs), err)
 	}
-	if ok, err := s.Videos.details(ctx, "synthetic-key", jobs[0]); !ok || err != nil {
-		t.Fatalf("metadata sync failed: ok=%v err=%v", ok, err)
+	if err := updateVideoDetails(t, ctx, s, jobs); err != nil {
+		t.Fatalf("metadata sync failed: %v", err)
 	}
 	var storedLang string
 	var revisionBefore int64
@@ -59,8 +59,8 @@ func TestOriginalLanguageTMDBSyncAndVOSTFRStreamFilteringAndPlayback(t *testing.
 	if err != nil || len(jobs) != 1 {
 		t.Fatalf("expected refresh job, got %d (%v)", len(jobs), err)
 	}
-	if ok, err := s.Videos.details(ctx, "synthetic-key", jobs[0]); !ok || err != nil {
-		t.Fatalf("metadata refresh failed: ok=%v err=%v", ok, err)
+	if err := updateVideoDetails(t, ctx, s, jobs); err != nil {
+		t.Fatalf("metadata refresh failed: %v", err)
 	}
 	var revisionAfter int64
 	if err := conn.QueryRow(ctx, `SELECT original_language,revision FROM aiosources.aio_works WHERE media_type='movie' AND tmdb_id='101'`).Scan(&storedLang, &revisionAfter); err != nil || storedLang != "ja" || revisionAfter != revisionBefore {

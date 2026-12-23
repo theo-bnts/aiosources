@@ -38,8 +38,6 @@ func (g *capacityGate) release() {
 	}
 }
 
-func (g *capacityGate) count() int { g.mu.Lock(); defer g.mu.Unlock(); return g.active }
-
 func (s *serviceRuntime) acquireCapacity(ctx context.Context, gate *capacityGate, key string, wait bool) error {
 	for {
 		if err := ctx.Err(); err != nil {

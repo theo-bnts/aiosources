@@ -217,8 +217,8 @@ func TestTMDBSeasonsAreAppendedAndUnknownSourceSeasonIsIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	jobs, _ := s.DB.Metadata.Videos.AIOMetadataJobs(ctx)
-	if ok, err := s.Videos.details(ctx, "synthetic", jobs[0]); !ok || err != nil {
-		t.Fatal(ok, err)
+	if err := updateVideoDetails(t, ctx, s, jobs); err != nil {
+		t.Fatal(err)
 	}
 	if season, episode := storedYears(t, ctx, conn); season != 2021 || episode != 2020 || calls.Load() != 2 {
 		t.Fatal("season data or batching was lost", season, episode, calls.Load())

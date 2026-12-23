@@ -295,7 +295,7 @@ func TestAllDebridAccountPendingDoesNotOverrideFreshSharedAvailability(t *testin
 	if err := s.DB.Availability.SaveAIOAvailability(ctx, "alldebrid", fingerprint("administrator-own-key"), model.AIOAvailability{Generation: generation, Hash: hash, Cached: false, CheckedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	states, err := s.Debrid.Availability(ctx, c, "movie:imdb:1234567", []string{hash})
+	states, err := s.Debrid.availability(ctx, c, "movie:imdb:1234567", []string{hash}, "playback")
 	if err != nil || !states["alldebrid"][hash].Cached || len(states["alldebrid"][hash].Files) != 1 {
 		t.Fatal("account-specific pending state erased verified shared cache", err)
 	}
@@ -455,7 +455,7 @@ func TestPublicSharedCachePrivatePlaybackAndIndependentProviders(t *testing.T) {
 	if err = s.DB.SetAIOConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.Debrid.Availability(ctx, c, "movie:imdb:1234567", []string{hash}); err != nil || checks.Load() != before {
+	if _, err = s.Debrid.availability(ctx, c, "movie:imdb:1234567", []string{hash}, "playback"); err != nil || checks.Load() != before {
 		t.Fatal("administrator did not reuse visitor cache", err)
 	}
 	generation, _ := s.DB.Availability.AIOCacheGeneration(ctx)

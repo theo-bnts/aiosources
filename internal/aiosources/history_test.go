@@ -36,7 +36,7 @@ func TestOperationHistoryMatchingResultsAndDebridRetry(t *testing.T) {
 	s.Providers.TBBase = server.URL
 	c, _ := s.DB.AIOConfig(ctx)
 	hashes := []string{strings.Repeat("a", 40), strings.Repeat("b", 40)}
-	if err = s.Debrid.checkResource(ctx, "torbox", "synthetic-key-must-not-be-recorded", "movie:tt1234567", hashes, c); !errors.Is(err, outbound.ErrAuth) {
+	if err = s.Debrid.checkResourceTriggered(ctx, "torbox", "synthetic-key-must-not-be-recorded", "movie:tt1234567", hashes, c, "playback"); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatalf("expected provider failure %v", err)
 	}
 	failed, err := s.DB.Operations.ListOperations(ctx, model.OperationFilter{Kind: "cache"})
@@ -51,10 +51,10 @@ func TestOperationHistoryMatchingResultsAndDebridRetry(t *testing.T) {
 	if _, err = conn.Exec(ctx, `UPDATE aiosources.aio_resources SET checked_at=now()-interval '60 days'`); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Debrid.checkResource(ctx, "torbox", "synthetic-key-must-not-be-recorded", "movie:tt1234567", hashes, c); err != nil {
+	if err = s.Debrid.checkResourceTriggered(ctx, "torbox", "synthetic-key-must-not-be-recorded", "movie:tt1234567", hashes, c, "playback"); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Debrid.checkResource(ctx, "torbox", "synthetic-key-must-not-be-recorded", "movie:tt1234567", hashes, c); err != nil {
+	if err = s.Debrid.checkResourceTriggered(ctx, "torbox", "synthetic-key-must-not-be-recorded", "movie:tt1234567", hashes, c, "playback"); err != nil {
 		t.Fatal(err)
 	}
 	checks, err := s.DB.Operations.ListOperations(ctx, model.OperationFilter{Kind: "cache"})

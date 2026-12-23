@@ -25,7 +25,7 @@ func TestStremioHistoryRecordsActualSelectionWithoutCredentialOrPlaybackURLs(t *
 	if err != nil || len(out) != 1 {
 		t.Fatalf("stream selection changed: %d %v", len(out), err)
 	}
-	list, err := s.DB.Statistics.ListStremioRequests(ctx, model.ListOptions{})
+	list, err := s.DB.Statistics.ListStremioRequestsFiltered(ctx, model.ListOptions{}, "", "")
 	if err != nil || len(list.Items) != 1 {
 		t.Fatal("request was not saved", err)
 	}
@@ -42,12 +42,12 @@ func TestStremioHistoryRecordsActualSelectionWithoutCredentialOrPlaybackURLs(t *
 	if _, err = s.Player.Streams(ctx, "https://public.invalid", token, "movie", "https://private.invalid/secret"); err != nil {
 		t.Fatal(err)
 	}
-	list, err = s.DB.Statistics.ListStremioRequests(ctx, model.ListOptions{Status: "invalid"})
+	list, err = s.DB.Statistics.ListStremioRequestsFiltered(ctx, model.ListOptions{Status: "invalid"}, "", "")
 	if err != nil || len(list.Items) != 1 || list.Items[0].Resource != "Invalid resource" {
 		t.Fatal("invalid request persisted its raw resource", err)
 	}
 	s.Player.RecordRejectedStream("movie", "tt1234567", true)
-	list, err = s.DB.Statistics.ListStremioRequests(ctx, model.ListOptions{Status: "busy"})
+	list, err = s.DB.Statistics.ListStremioRequestsFiltered(ctx, model.ListOptions{Status: "busy"}, "", "")
 	if err != nil || len(list.Items) != 1 || list.Items[0].Resource != "imdb:tt1234567" {
 		t.Fatal("overload rejection missing from history", err)
 	}
