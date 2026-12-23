@@ -26,12 +26,10 @@ func validProviderFiles(files []model.AIOFile) bool {
 	if len(files) > 10000 {
 		return false
 	}
-	paths := make(map[string]bool, len(files))
 	for _, file := range files {
-		if file.Path == "" || len(file.Path) > 4096 || strings.ContainsAny(file.Path, "\x00\r\n") || file.Size < 0 || paths[file.Path] {
+		if file.Path == "" || len(file.Path) > 4096 || strings.ContainsAny(file.Path, "\x00\r\n") || file.Size < 0 {
 			return false
 		}
-		paths[file.Path] = true
 	}
 	return true
 }

@@ -82,6 +82,25 @@ func SelectArchiveEntries(files []model.AIOFile, r release.Resource, needsUnlock
 	return entries, total, nil
 }
 
+// selectProviderFile never chooses silently between two files of the same name,
+// which some services return for a pack with one folder per season.
+func selectProviderFile(files []model.AIOFile, r release.Resource) (model.AIOFile, error) {
+	file, ok := release.SelectFile(files, r)
+	if !ok {
+		return file, FileSelectionError(files, r)
+	}
+	same := 0
+	for _, other := range files {
+		if other.Path == file.Path {
+			same++
+		}
+	}
+	if same > 1 {
+		return file, ErrNoMatchingFile
+	}
+	return file, nil
+}
+
 // Direct-link providers can return a single ready URL or a bundle without
 // a separate unlock step. Each provider validates its inventory first.
 func selectDirectPlayback(files []model.AIOFile, r release.Resource) (Playback, error) {
@@ -101,9 +120,9 @@ func selectDirectPlayback(files []model.AIOFile, r release.Resource) (Playback, 
 		result.URL, result.Files = entries[0].Link, files
 		return result, nil
 	}
-	file, ok := release.SelectFile(files, r)
-	if !ok {
-		return result, FileSelectionError(files, r)
+	file, err := selectProviderFile(files, r)
+	if err != nil {
+		return result, err
 	}
 	result.URL, result.Files = file.Link, files
 	return result, nil

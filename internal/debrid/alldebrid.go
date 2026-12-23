@@ -132,7 +132,7 @@ func flattenAD(raw json.RawMessage, parent string, depth int) ([]model.AIOFile, 
 			}
 			out = append(out, children...)
 		} else {
-			if n.Size == nil || *n.Size < 0 || n.Link == nil {
+			if n.Size == nil || n.Link == nil {
 				return nil, outbound.ErrInvalidResponse
 			}
 			out = append(out, model.AIOFile{Path: path, Size: *n.Size, Link: *n.Link})
@@ -157,6 +157,9 @@ func (p *Client) ADFiles(ctx context.Context, key string, id int64) ([]model.AIO
 			if m.ID.String() == strconv.FormatInt(id, 10) && (len(m.Error) == 0 || string(m.Error) == "null") {
 				var err error
 				files, err = flattenAD(m.Files, "", 0)
+				if err == nil && !validProviderFiles(files) {
+					err = outbound.ErrInvalidResponse
+				}
 				return err
 			}
 		}

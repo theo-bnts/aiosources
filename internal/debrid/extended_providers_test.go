@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,11 +27,110 @@ func extendedProviderTest(t *testing.T, handler http.HandlerFunc) *Client {
 	return p
 }
 
-func TestProviderFilesRejectAmbiguousDuplicatePaths(t *testing.T) {
-	// Selection by path must not silently choose one of two different
-	// downloads with the same name, even when their sizes are equal.
-	if validProviderFiles([]model.AIOFile{{Path: "Example.S01E02.mkv", Size: 100, Link: "https://cdn.example/one"}, {Path: "Example.S01E02.mkv", Size: 100, Link: "https://cdn.example/two"}}) {
-		t.Fatal("ambiguous file list accepted")
+func TestDuplicateFileNamesOnlyBlockTheFileTheyDescribe(t *testing.T) {
+	episode, _ := release.ParseID("tt123:2:1", "series")
+	for _, tc := range []struct {
+		name, duplicate, code string
+		resource              release.Resource
+	}{
+		{"accessory", "cover.jpg", "", episode},
+		{"requested episode", "Example.S02E01.mkv", "provider_error", episode},
+		{"requested movie", "Example.S02E01.mkv", "provider_error", release.Resource{Type: "movie"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := []model.AIOFile{
+				{Path: "Example.S02E01.mkv", Size: 100, Link: "https://cdn.example/chosen"},
+				{Path: tc.duplicate, Size: 100, Link: "https://cdn.example/one"},
+				{Path: tc.duplicate, Size: 100, Link: "https://cdn.example/two"},
+			}
+			if !validProviderFiles(files) {
+				t.Fatal("a repeated name rejected the whole release")
+			}
+			result, err := selectDirectPlayback(files, tc.resource)
+			if tc.code == "" && (err != nil || result.URL != "https://cdn.example/chosen") {
+				t.Fatal("an accessory blocked the requested episode", err)
+			}
+			if tc.code != "" && !errors.Is(err, ErrNoMatchingFile) {
+				t.Fatal("one of two files with the same name was chosen silently", result.URL, err)
+			}
+		})
+	}
+}
+
+func TestProviderFilesRejectUnsafeNames(t *testing.T) {
+	for _, file := range []model.AIOFile{{Path: ""}, {Path: "Example\r\n.mkv"}, {Path: strings.Repeat("a", 4097)}, {Path: "Example.mkv", Size: -1}} {
+		if validProviderFiles([]model.AIOFile{file}) {
+			t.Fatalf("unsafe file accepted: %q", file.Path[:min(len(file.Path), 20)])
+		}
+	}
+	if _, ok := tbFiles([]byte(`[{"id":1,"name":"Example\n.mkv","size":1}]`)); ok {
+		t.Fatal("TorBox accepted an unsafe name")
+	}
+}
+
+func TestRealDebridNamesATorrentPackedIntoOneArchive(t *testing.T) {
+	for links, code := range map[int]string{1: "packed_archive", 2: "invalid_response", 3: ""} {
+		var item rdTorrent
+		if err := json.Unmarshal([]byte(`{"files":[{"id":1,"path":"/Example.S01E01.mkv","bytes":100,"selected":1},{"id":2,"path":"/Example.S01E02.mkv","bytes":100,"selected":1},{"id":3,"path":"/Example.S01E03.mkv","bytes":100,"selected":1}]}`), &item); err != nil {
+			t.Fatal(err)
+		}
+		for i := range links {
+			item.Links = append(item.Links, fmt.Sprintf("https://provider.example/%d", i))
+		}
+		if _, err := rdFiles(item, true); FailureCode(err) != code {
+			t.Fatalf("%d links for 3 files: %q", links, FailureCode(err))
+		}
+	}
+}
+
+func TestDeepbridRequestsOneLinkOnceFilesAreKnown(t *testing.T) {
+	hash := strings.Repeat("a", 40)
+	order := []int{1, 2, 3, 4, 5, 6}
+	generated := []string{}
+	p := extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/torrents/info":
+			links := []string{}
+			for _, episode := range order {
+				links = append(links, fmt.Sprintf("https://www.deepbrid.example/file/%d", episode))
+			}
+			body, _ := json.Marshal(map[string]any{"error": 0, "id": "17", "status": "downloaded", "filename": "Example.S01", "links": links})
+			_, _ = w.Write(body)
+		case "/generate/link":
+			_ = r.ParseForm()
+			generated = append(generated, r.Form.Get("link"))
+			var episode int
+			_, _ = fmt.Sscanf(r.Form.Get("link"), "https://www.deepbrid.example/file/%d", &episode)
+			fmt.Fprintf(w, `{"error":0,"filename":"Example.S01E%02d.mkv","size":"100 MB","link":"https://cdn.example/%d"}`, episode, episode)
+		default:
+			t.Error("unexpected provider request", r.URL.Path)
+		}
+	})
+	play := func(episode string, known []model.AIOFile) Playback {
+		t.Helper()
+		generated = nil
+		r, _ := release.ParseID("tt123:1:"+episode, "series")
+		result, err := p.Prepare(t.Context(), "deepbrid", "synthetic-key", hash, "unused", r, true, "17", known, func(string) error { return nil })
+		if err != nil || result.URL != "https://cdn.example/"+episode || len(result.Files) != 6 {
+			t.Fatalf("episode %s: %q with %d files, %v", episode, result.URL, len(result.Files), err)
+		}
+		return result
+	}
+	known := play("2", nil).Files
+	if len(generated) != 6 {
+		t.Fatal("the first playback did not read every name", len(generated))
+	}
+	play("5", known)
+	if len(generated) != 1 {
+		t.Fatal("a known release requested every link again", len(generated))
+	}
+	if files, err := p.DBFiles(t.Context(), "synthetic-key", "17", known); err != nil || len(files) != 6 || len(generated) != 1 {
+		t.Fatal("confirming availability requested download links", len(generated), err)
+	}
+	slices.Reverse(order)
+	play("5", known)
+	if len(generated) != 7 {
+		t.Fatal("reordered links were not read again", len(generated))
 	}
 }
 
@@ -76,6 +176,10 @@ func TestExtendedProviderErrorsRetainCategoriesAndRetryHints(t *testing.T) {
 	}{
 		{"realdebrid", `{"error_code":8,"error":"private upstream detail"}`, "authentication", 401},
 		{"realdebrid", `{"error_code":21,"error":"private upstream detail"}`, "account_limit", 403},
+		{"realdebrid", `{"error_code":21,"error":"private upstream detail"}`, "account_limit", 503},
+		{"realdebrid", `{"error_code":21,"error":"private upstream detail"}`, "account_limit", 509},
+		{"realdebrid", `{"error_code":7,"error":"private upstream detail"}`, "provider_unavailable", 503},
+		{"realdebrid", `{"error_code":22,"error":"private upstream detail"}`, "address_blocked", 403},
 		{"realdebrid", `{"error_code":34,"error":"private upstream detail"}`, "rate_limit", 429},
 		{"realdebrid", `{"error_code":30,"error":"private upstream detail"}`, "invalid_torrent", 400},
 		{"debridlink", `{"success":false,"error":"badToken"}`, "authentication", 401},
@@ -85,11 +189,15 @@ func TestExtendedProviderErrorsRetainCategoriesAndRetryHints(t *testing.T) {
 		{"premiumize", `{"status":"error","code":"authentication_failed","message":"private upstream detail"}`, "authentication", 200},
 		{"premiumize", `{"status":"error","code":"account_limit_reached"}`, "account_limit", 200},
 		{"premiumize", `{"status":"error","code":"not_found"}`, "not_found", 200},
+		{"premiumize", `{"status":"error","code":"semi_permanent_error","message":"private upstream detail"}`, "account_limit", 200},
+		{"premiumize", `{"status":"error","code":"permanent_error","message":"private upstream limit"}`, "provider_error", 200},
+		{"premiumize", `{"status":"error","code":"invalid_request","message":"private upstream premium"}`, "provider_error", 200},
+		{"premiumize", `{"status":"error","code":"service_unsupported","message":"private upstream torrent"}`, "provider_error", 200},
 		{"deepbrid", `{"error":2,"message":"private upstream detail"}`, "subscription", 200},
 		{"deepbrid", `{"error":429}`, "rate_limit", 429},
 		{"deepbrid", `{"error":503}`, "provider_unavailable", 503},
 	} {
-		t.Run(tc.service+tc.category, func(t *testing.T) {
+		t.Run(fmt.Sprint(tc.service, tc.category, tc.status), func(t *testing.T) {
 			p := extendedProviderTest(t, func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Retry-After", "27")
 				w.WriteHeader(tc.status)
@@ -277,7 +385,7 @@ func TestExtendedReadinessNeverRecreatesDeletedTransfers(t *testing.T) {
 			case "debridlink":
 				_, err = p.dlPrepare(context.Background(), "synthetic-key", hash, "unused", r, true, "gone", save)
 			case "deepbrid":
-				_, err = p.dbPrepare(context.Background(), "synthetic-key", hash, "unused", r, true, "17", save)
+				_, err = p.dbPrepare(context.Background(), "synthetic-key", "unused", r, true, "17", nil, save)
 			}
 			if FailureCode(err) != "not_found" {
 				t.Fatalf("deleted transfer not reported consistently: %v", err)
@@ -303,12 +411,12 @@ func TestDeepbridRequiresExplicitDownloadAndRejectsAmbiguousFiles(t *testing.T) 
 		}
 	})
 	r, _ := release.ParseID("tt123:1:2", "series")
-	_, err := p.dbPrepare(context.Background(), "synthetic-key", hash, "unused", r, true, "", func(string) error { return nil })
+	_, err := p.dbPrepare(context.Background(), "synthetic-key", "unused", r, true, "", nil, func(string) error { return nil })
 	if FailureCode(err) != "not_cached" || calls != 0 {
 		t.Fatal("cached-only request submitted a torrent")
 	}
 	id := ""
-	_, err = p.dbPrepare(context.Background(), "synthetic-key", hash, "magnet:?xt=urn:btih:"+hash, r, false, "", func(value string) error { id = value; return nil })
+	_, err = p.dbPrepare(context.Background(), "synthetic-key", "magnet:?xt=urn:btih:"+hash, r, false, "", nil, func(value string) error { id = value; return nil })
 	if err == nil || id != "17" || calls != 3 {
 		t.Fatalf("unsafe archive playback: %v", err)
 	}

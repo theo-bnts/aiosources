@@ -69,6 +69,9 @@ func rdFiles(item rdTorrent, selectedOnly bool) ([]model.AIOFile, error) {
 		}
 		files = append(files, file)
 	}
+	if selectedOnly && selected > 1 && len(item.Links) == 1 {
+		return nil, NewError("packed_archive", "")
+	}
 	if selectedOnly && (selected != len(item.Links) || selected == 0) {
 		return nil, outbound.ErrInvalidResponse
 	}
@@ -269,9 +272,9 @@ func (p *Client) rdPrepare(ctx context.Context, key, hash, magnet string, r rele
 		result.Files = files
 		return result, err
 	}
-	file, ok := release.SelectFile(files, r)
-	if !ok {
-		return result, FileSelectionError(files, r)
+	file, err := selectProviderFile(files, r)
+	if err != nil {
+		return result, err
 	}
 	if _, err := HTTPSLink(file.Link); err != nil {
 		return result, err

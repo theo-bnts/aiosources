@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"mime/multipart"
 	"net/url"
 	"strconv"
@@ -29,25 +28,20 @@ func tbFiles(b json.RawMessage) ([]model.AIOFile, bool) {
 	}
 	out := []model.AIOFile{}
 	for _, f := range raw {
-		if f.ID == nil || *f.ID < 0 || f.Size == nil || *f.Size < 0 || f.Name == "" {
+		if f.ID == nil || *f.ID < 0 || f.Size == nil {
 			return nil, false
 		}
 		out = append(out, model.AIOFile{ID: *f.ID, Path: f.Name, Size: *f.Size})
 	}
-	return out, true
+	return out, validProviderFiles(out)
 }
 
 func (p *Client) TBCheck(ctx context.Context, key string, hashes []string) ([]model.AIOAvailability, error) {
+	if err := ValidCheckHashes(hashes); err != nil {
+		return nil, err
+	}
 	if len(hashes) == 0 {
 		return []model.AIOAvailability{}, nil
-	}
-	if len(hashes) > 100 {
-		return nil, errors.New("TorBox batch exceeds 100 hashes")
-	}
-	for _, h := range hashes {
-		if !model.ValidInfoHash(h) {
-			return nil, errors.New("invalid hash")
-		}
 	}
 	q := url.Values{"hash": {strings.Join(hashes, ",")}, "format": {"object"}, "list_files": {"true"}}
 	raw, err := p.request(ctx, "torbox", key, "GET", "torrents/checkcached?"+q.Encode(), nil, "")
