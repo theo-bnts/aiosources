@@ -1,10 +1,13 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 )
@@ -143,5 +146,68 @@ func TestOptionalStorageIndexesHaveBoundedReversibleDDL(t *testing.T) {
 	settings.Values["torrents_pkey"] = false
 	if err = db.UpdateStorageIndexes(ctx, settings); !errors.Is(err, model.ErrInvalid) {
 		t.Fatal("required index could be configured", err)
+	}
+}
+
+func TestOptionalStorageIndexWaitsForOlderTransactions(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	const name = "raw_records_fragments"
+	target := func(enabled bool) {
+		t.Helper()
+		settings, err := db.StorageIndexes(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings.Values[name] = enabled
+		if err = db.UpdateStorageIndexes(ctx, settings); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status := func() model.StorageIndexStatus {
+		t.Helper()
+		settings, err := db.StorageIndexes(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range settings.Status {
+			if item.Name == name {
+				return item
+			}
+		}
+		t.Fatal("missing index status")
+		return model.StorageIndexStatus{}
+	}
+	target(false)
+	if changed, err := db.ReconcileStorageIndexes(ctx); err != nil || !changed {
+		t.Fatal("optional index was not dropped", changed, err)
+	}
+	target(true)
+	older, err := db.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan struct{})
+	if _, err = older.Exec(ctx, `SELECT count(*) FROM aiosources.raw_records`); err != nil {
+		t.Fatal(err)
+	}
+	bounded, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if _, err = db.ReconcileStorageIndexes(bounded); err == nil {
+		t.Fatal("the build ignored an older transaction")
+	}
+	if item := status(); item.Ready || !strings.Contains(item.Error, "took too long") {
+		t.Fatal("an abandoned build was not reported", item)
+	}
+	time.AfterFunc(2500*time.Millisecond, func() {
+		defer close(released)
+		_ = older.Rollback(ctx)
+	})
+	changed, err := db.ReconcileStorageIndexes(ctx)
+	<-released
+	if err != nil || !changed {
+		t.Fatal("the build gave up on an older transaction", changed, err)
+	}
+	if item := status(); !item.Ready || item.Error != "" {
+		t.Fatal("the index is not ready", item)
 	}
 }

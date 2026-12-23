@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -155,9 +154,8 @@ func (s *Store) reconcileOneStorageIndex(ctx context.Context, spec optionalStora
 		defer stop()
 		_, _ = conn.Exec(unlock, `SELECT pg_advisory_unlock_shared($1,$2)`, postgres.MigrationLockNamespace, postgres.SourceDataLockID)
 	}()
-	if _, err = conn.Exec(ctx, `SET lock_timeout='2s'`); err != nil {
-		return false, postgres.Wrap("configure optional index lock timeout", err)
-	}
+	// Concurrent DDL waits for older transactions without blocking reads or
+	// writes, so only the deadline of the caller bounds that wait.
 	// An interrupted concurrent build may leave an invalid index. Dropping
 	// it first makes the next build recoverable rather than silently skipped.
 	name := pgx.Identifier{"aiosources", spec.name}.Sanitize()
@@ -177,16 +175,16 @@ func (s *Store) reconcileOneStorageIndex(ctx context.Context, spec optionalStora
 }
 
 func (s *Store) storageIndexResult(ctx context.Context, name string, cause error) {
-	if ctx.Err() != nil {
-		return
-	}
-	var problem *pgconn.PgError
-	if errors.As(cause, &problem) && (problem.Code == "55P03" || problem.Code == "57014") {
+	if errors.Is(ctx.Err(), context.Canceled) {
 		return
 	}
 	message := ""
-	if cause != nil {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		message = "This index change took too long and was stopped. Check for long database operations and slow storage; the change will be retried."
+	} else if cause != nil {
 		message = "This index could not be changed. Check database permissions and free disk space; the change will be retried."
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
 	_, _ = s.workerPool().Exec(ctx, `UPDATE aiosources.storage_index_settings SET errors=CASE WHEN $2='' THEN errors-$1 ELSE jsonb_set(errors,ARRAY[$1],to_jsonb($2::text)) END WHERE singleton AND COALESCE(errors->>$1,'')<>$2`, name, message)
 }
