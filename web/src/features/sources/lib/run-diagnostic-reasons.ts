@@ -15,7 +15,6 @@ export const runDiagnosticReasons: Record<string, string> = {
   premature_end: 'Pagination ended before the advertised total',
   unexpected_continuation: 'Continuation contradicts page completion',
   pagination_overflow: 'Pagination position exceeds the supported range',
-  publication_order_invalid: 'Publication dates are not in descending order',
   torznab_api_error: 'Torznab API error reported by the indexer',
   html_listing_missing: 'HTML listing not found',
   html_content_type: 'Response is not an HTML page',

@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -15,6 +16,21 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store"
 	"github.com/theo-bnts/aiosources/internal/torznab"
 )
+
+// torznabKeyTransport authenticates requests the way a source connector does.
+type torznabKeyTransport string
+
+func (key torznabKeyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	query := r.URL.Query()
+	query.Set("apikey", string(key))
+	r.URL.RawQuery = query.Encode()
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func torznabKeyClient(key string) *http.Client {
+	return &http.Client{Transport: torznabKeyTransport(key)}
+}
 
 func TestTorznabAgeFiltersShareTheSameClock(t *testing.T) {
 	query, _, err := torznabQuery("t=search&minage=7&maxage=7")
@@ -100,18 +116,19 @@ func TestTorznabAuthenticationCapabilitiesAndClientRoundTrip(t *testing.T) {
 	}
 	server := httptest.NewServer(f.handler)
 	defer server.Close()
-	client, err := torznab.Open(f.ctx, torznab.Config{URL: server.URL + path, APIKey: grant.Password, DisableRetries: true})
+	client, err := torznab.Open(f.ctx, torznab.Config{URL: server.URL + path, HTTPClient: torznabKeyClient(grant.Password)})
 	if err != nil {
 		t.Fatal("Torznab client rejected endpoint capabilities", err)
 	}
-	page, err := client.Search(f.ctx, torznab.Query{Text: "Example Film", Categories: []int{8000}, Limit: 1})
-	if err != nil || len(page.Items) != 1 || page.Total == nil || *page.Total != 1 {
-		t.Fatal("Torznab client rejected RSS result", page, err)
+	raw, err := client.SearchRaw(f.ctx, torznab.Query{Text: "Example Film", Categories: []int{8000}, Limit: 1})
+	if err != nil || len(raw.Items) != 1 || raw.Items[0].Error != nil || raw.Page.Total == nil || *raw.Page.Total != 1 {
+		t.Fatal("Torznab client rejected RSS result", raw.Page, err)
 	}
-	if page.Items[0].InfoHash != strings.Repeat("a", 40) || page.Items[0].MagnetURL == "" || !strings.HasPrefix(page.Items[0].GUID, "urn:aiosources:") || strings.Contains(page.Items[0].Link, "private.invalid") {
+	item := raw.Items[0].Item
+	if item.InfoHash != strings.Repeat("a", 40) || item.MagnetURL == "" || !strings.HasPrefix(item.GUID, "urn:aiosources:") || strings.Contains(item.Link, "private.invalid") {
 		t.Fatal("Torznab client lost safe release metadata")
 	}
-	if language := page.Items[0].Attributes["language"]; len(language) != 1 || language[0] != "fr" {
+	if language := item.Attributes["language"]; len(language) != 1 || language[0] != "fr" {
 		t.Fatal("normalized native audio language was lost")
 	}
 	if w = f.request("GET", "/api/shares", "", true, ""); strings.Contains(w.Body.String(), grant.Share.ID) {

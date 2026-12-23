@@ -54,7 +54,6 @@ type Entry struct {
 	Seeders     int
 	Leechers    int
 	HasLeechers bool
-	Downloaded  int
 }
 
 // DefaultPublic returns open BitTorrent trackers supporting BEP 48
@@ -482,7 +481,6 @@ func ScrapeUDP(ctx context.Context, router *outbound.Router, allowIP func(netip.
 		for i := 0; i < count; i++ {
 			off := udpScrapeReplyHeader + i*udpScrapeEntrySize
 			seeders := int(int32(binary.BigEndian.Uint32(replyBuf[off : off+4])))
-			completed := int(int32(binary.BigEndian.Uint32(replyBuf[off+4 : off+8])))
 			leechers := int(int32(binary.BigEndian.Uint32(replyBuf[off+8 : off+12])))
 			if seeders < 0 {
 				continue
@@ -491,9 +489,6 @@ func ScrapeUDP(ctx context.Context, router *outbound.Router, allowIP func(netip.
 			if leechers >= 0 {
 				entry.Leechers = leechers
 				entry.HasLeechers = true
-			}
-			if completed >= 0 {
-				entry.Downloaded = completed
 			}
 			results[chunk[i].hex] = entry
 		}
@@ -582,9 +577,6 @@ func parseBencodeScrape(data []byte) (map[string]Entry, error) {
 		if incomplete, ok := scrapeDictInt(meta, "incomplete", "leechers"); ok {
 			entry.Leechers = incomplete
 			entry.HasLeechers = true
-		}
-		if downloaded, ok := scrapeDictInt(meta, "downloaded"); ok {
-			entry.Downloaded = downloaded
 		}
 		out[hash] = entry
 	}

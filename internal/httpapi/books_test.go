@@ -47,22 +47,22 @@ func TestBooksTorznabUsesStandardSearchAndNeverLeaksAdministratorCredentials(t *
 	}
 	server := httptest.NewServer(f.handler)
 	defer server.Close()
-	client, err := torznab.Open(f.ctx, torznab.Config{URL: server.URL + "/torznab/" + credential.Share.ID + "/api", APIKey: credential.Password, DisableRetries: true})
+	client, err := torznab.Open(f.ctx, torznab.Config{URL: server.URL + "/torznab/" + credential.Share.ID + "/api", HTTPClient: torznabKeyClient(credential.Password)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !client.Capabilities().Searches[torznab.ModeBook].Available {
 		t.Fatal("book search not advertised")
 	}
-	page, err := client.Search(f.ctx, torznab.Query{Mode: torznab.ModeBook, Categories: []int{7000}, Params: url.Values{"title": {"The Amber Orchard"}, "author": {"Morgan Vale"}, "isbn": {"0000000426"}, "year": {"2025"}}})
+	page, err := client.SearchRaw(f.ctx, torznab.Query{Mode: torznab.ModeBook, Categories: []int{7000}, Params: url.Values{"title": {"The Amber Orchard"}, "author": {"Morgan Vale"}, "isbn": {"0000000426"}, "year": {"2025"}}})
 	if err != nil || len(page.Items) != 1 {
 		t.Fatalf("Torznab client book search failed: %+v %v", page, err)
 	}
-	item := page.Items[0]
+	item := page.Items[0].Item
 	if len(item.Attributes["author"]) != 1 || item.Attributes["author"][0] != "Morgan Vale" || item.Attributes["isbn"][0] != "9780000000422" {
 		t.Fatal("standard book attributes missing")
 	}
-	page, err = client.Search(f.ctx, torznab.Query{Mode: torznab.ModeBook, Params: url.Values{"title": {"Le.Verger.Ambre"}}})
+	page, err = client.SearchRaw(f.ctx, torznab.Query{Mode: torznab.ModeBook, Params: url.Values{"title": {"Le.Verger.Ambre"}}})
 	if err != nil || len(page.Items) != 1 {
 		t.Fatal("translated edition title could not find the source release", err)
 	}

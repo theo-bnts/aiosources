@@ -12,6 +12,17 @@ import (
 	"time"
 )
 
+// readPage reads a document as SearchRaw does and reports its first invalid item.
+func readPage(data []byte, offset int, publishedAtUnit string) (Page, error) {
+	raw, err := parseRawPage(data, data, offset, publishedAtUnit)
+	for _, item := range raw.Items {
+		if err == nil {
+			err = item.Error
+		}
+	}
+	return raw.Page, err
+}
+
 func TestParseCapabilitiesModesAndCategories(t *testing.T) {
 	caps, err := parseCapabilities([]byte(`<caps>
 		<server title="Example &amp; Friends"/>
@@ -70,7 +81,7 @@ func TestParsePageNamespaceAndMultiValueNormalization(t *testing.T) {
 			</item><item><guid>another-nonnumeric-guid</guid><title>Missing counts</title></item>
 			</channel></rss>`
 			body = strings.NewReplacer("EXT", namespace.prefix, "URI", namespace.uri).Replace(body)
-			page, err := parsePage([]byte(body), 40, "")
+			page, err := readPage([]byte(body), 40, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -107,11 +118,11 @@ func TestParsePageNamespaceAndMultiValueNormalization(t *testing.T) {
 
 func TestParsePageEnclosureAndMagnetFallbacks(t *testing.T) {
 	const hash = "0123456789abcdef0123456789abcdef01234567"
-	page, err := parsePage([]byte(`<rss><channel>
+	page, err := readPage([]byte(`<rss><channel>
 		<item><guid>download-only</guid><enclosure url="https://example.invalid/file.torrent" length="0"/></item>
 		<item><attr name="guid" value="attribute-guid"/><attr name="magneturl" value="magnet:?xt=urn:btih:0123456789ABCDEF0123456789ABCDEF01234567&amp;dn=Release"/><pubDate>2026-09-22T01:02:03Z</pubDate></item>
 		<item><link>https://example.invalid/preferred</link><enclosure url="magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" length="200"/><attr name="size" value="100"/></item>
-		<item><link>magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567</link><attr name="infohash" value="ABCDEF"/></item>
+		<item><link>magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567</link><attr name="infohash" value="ABCDEF0123456789ABCDEF0123456789ABCDEF01"/></item>
 		<item><guid>empty-optionals</guid><enclosure url="" length=""/><attr name="seeders" value=""/><pubDate></pubDate></item>
 	</channel></rss>`), 0, "")
 	if err != nil {
@@ -133,7 +144,7 @@ func TestParsePageEnclosureAndMagnetFallbacks(t *testing.T) {
 		t.Fatalf("fallback precedence = %#v", item)
 	}
 	item = page.Items[3]
-	if item.MagnetURL != item.Link || item.InfoHash != "abcdef" {
+	if item.MagnetURL != item.Link || item.InfoHash != "abcdef0123456789abcdef0123456789abcdef01" {
 		t.Fatalf("explicit hash precedence = %#v", item)
 	}
 	item = page.Items[4]
@@ -143,7 +154,7 @@ func TestParsePageEnclosureAndMagnetFallbacks(t *testing.T) {
 }
 
 func TestParsePageSupportsInlineSizeWithoutReplacingStandardAttribute(t *testing.T) {
-	page, err := parsePage([]byte(`<rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>
+	page, err := readPage([]byte(`<rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>
 		<item><guid>inline</guid><title>Inline size</title><size>2048</size><enclosure length="1024"/></item>
 		<item><guid>standard</guid><title>Standard size</title><size>2048</size><torznab:attr name="size" value="4096"/></item>
 	</channel></rss>`), 0, "")
@@ -156,14 +167,14 @@ func TestParsePageSupportsInlineSizeWithoutReplacingStandardAttribute(t *testing
 }
 
 func TestParsePageOptionalResponseAndQuota(t *testing.T) {
-	page, err := parsePage([]byte(`<rss><channel/></rss>`), 23, "")
+	page, err := readPage([]byte(`<rss><channel/></rss>`), 23, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if page.Offset != 23 || page.Total != nil || page.RateLimit != nil {
 		t.Fatalf("missing metadata = %#v", page)
 	}
-	page, err = parsePage([]byte(`<rss><channel><response offset="0" total="0"/><apilimits/></channel></rss>`), 23, "")
+	page, err = readPage([]byte(`<rss><channel><response offset="0" total="0"/><apilimits/></channel></rss>`), 23, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +191,7 @@ func TestParsePageOptionalResponseAndQuota(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			body := `<rss xmlns:n="http://www.newznab.com/DTD/2010/feeds/attributes/"><channel><n:apilimits ` + test.attrs + ` apiNextAvailable="Tue, 16 Jul 2019 20:56:54 +0000"/></channel></rss>`
-			page, err := parsePage([]byte(body), 0, "")
+			page, err := readPage([]byte(body), 0, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -190,7 +201,7 @@ func TestParsePageOptionalResponseAndQuota(t *testing.T) {
 			}
 		})
 	}
-	page, err = parsePage([]byte(`<rss><channel><apilimits apiCurrent="7" apiNextAvailable="2026-09-22T01:02:03Z"/></channel></rss>`), 0, "")
+	page, err = readPage([]byte(`<rss><channel><apilimits apiCurrent="7" apiNextAvailable="2026-09-22T01:02:03Z"/></channel></rss>`), 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,12 +215,12 @@ func TestParseAPIError(t *testing.T) {
 	for name, parse := range map[string]func([]byte) error{
 		"error": parseAPIError,
 		"caps":  func(data []byte) error { _, err := parseCapabilities(data); return err },
-		"page":  func(data []byte) error { _, err := parsePage(data, 0, ""); return err },
+		"page":  func(data []byte) error { _, err := readPage(data, 0, ""); return err },
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := parse(body)
 			var apiError *APIError
-			if !errors.As(err, &apiError) || apiError.Code != 100 || apiError.Description != "private-token-do-not-log" {
+			if !errors.As(err, &apiError) || apiError.Code != 100 {
 				t.Fatalf("API error = %#v", err)
 			}
 			if strings.Contains(err.Error(), "private-token") {
@@ -251,7 +262,7 @@ func TestParsePageRejectsMalformedDocumentsAndNumbers(t *testing.T) {
 		"unknown entity":       `<rss><channel><item><title>&private;</title></item></channel></rss>`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := parsePage([]byte(body), 0, "")
+			_, err := readPage([]byte(body), 0, "")
 			if err == nil {
 				t.Fatal("accepted invalid protocol document")
 			}
@@ -305,15 +316,7 @@ func TestPublicationDatesRejectInvalidValuesWithoutLosingRawItems(t *testing.T) 
 			fragment := `<item data-original='keep'><guid>bad</guid><pubDate>` + test.value + `</pubDate></item>`
 			sibling := `<item><guid>good</guid><pubDate>2026-09-22T01:02:03Z</pubDate></item>`
 			body := []byte("<rss><channel>\n" + fragment + "\n" + sibling + "\n</channel></rss>")
-			page, err := parsePage(body, 0, test.unit)
-			if test.unit == "" {
-				if err != nil || len(page.Items) != 2 || page.Items[0].PublishedAt != nil {
-					t.Fatalf("default behavior guessed a numeric unit: %#v, %v", page, err)
-				}
-			} else if !errors.Is(err, errProtocol) {
-				t.Fatalf("invalid publication date error = %v", err)
-			}
-			raw, err := parseRawPage(body, 0, test.unit)
+			raw, err := parseRawPage(body, body, 0, test.unit)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -336,10 +339,7 @@ func TestPublicationDatesRejectInvalidValuesWithoutLosingRawItems(t *testing.T) 
 
 func TestPublicationDateOptionPreservesMetadataErrors(t *testing.T) {
 	body := []byte(`<rss><channel><response total="invalid"/><item><pubDate>0</pubDate><size>invalid</size></item></channel></rss>`)
-	if _, err := parsePage(body, 0, "seconds"); !errors.Is(err, errProtocol) {
-		t.Fatalf("Search metadata error = %v", err)
-	}
-	raw, err := parseRawPage(body, 0, "seconds")
+	raw, err := parseRawPage(body, body, 0, "seconds")
 	if !errors.Is(err, errProtocol) || len(raw.Items) != 1 || !errors.Is(raw.Items[0].Error, errProtocol) {
 		t.Fatalf("raw metadata errors lost: %#v, %v", raw, err)
 	}
@@ -382,7 +382,7 @@ func TestDeclaredEncodingsAndByteOrderMarks(t *testing.T) {
 				_, _ = io.WriteString(w, encode(document(tc.declaration)))
 			}))
 			t.Cleanup(server.Close)
-			client, err := Open(t.Context(), Config{URL: server.URL + "/api", RequestInterval: time.Nanosecond})
+			client, err := Open(t.Context(), Config{URL: server.URL + "/api", HTTPClient: server.Client()})
 			if tc.fails {
 				if !errors.Is(err, errProtocol) {
 					t.Fatalf("unknown encoding was read: %v", err)
@@ -404,7 +404,7 @@ func TestDeclaredEncodingsAndByteOrderMarks(t *testing.T) {
 }
 
 func TestParsePageKeepsTheFeedLinkAndIgnoresCategoryNames(t *testing.T) {
-	page, err := parsePage([]byte(`<rss xmlns:atom="http://www.w3.org/2005/Atom"><channel><item>
+	page, err := readPage([]byte(`<rss xmlns:atom="http://www.w3.org/2005/Atom"><channel><item>
 		<link>https://example.invalid/1</link><atom:link href="https://example.invalid/feed" rel="self"/>
 		<category>Movies</category><attr name="category" value="Movies"/><attr name="category" value="2040"/>
 		</item></channel></rss>`), 0, "")

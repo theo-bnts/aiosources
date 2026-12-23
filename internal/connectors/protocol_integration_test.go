@@ -9,11 +9,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 )
@@ -414,7 +414,7 @@ func TestHTTPJSONNextURLRejectsRepetitionAndForeignOrigin(t *testing.T) {
 	}
 }
 
-func TestClientCredentialsStayPrivateAcrossRedirectsAndPublicRequests(t *testing.T) {
+func TestClientCredentialsStayPrivateAcrossRedirects(t *testing.T) {
 	for _, auth := range []model.Auth{
 		{Type: "query", Name: "apikey", SecretRef: "key"},
 		{Type: "header", Name: "X-Api-Key", SecretRef: "key"},
@@ -423,27 +423,10 @@ func TestClientCredentialsStayPrivateAcrossRedirectsAndPublicRequests(t *testing
 		{Type: "cookie", SecretRef: "cookie"},
 	} {
 		t.Run(auth.Type, func(t *testing.T) {
-			var foreignCalls, publicCalls atomic.Int32
+			var foreignCalls atomic.Int32
 			foreign := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { foreignCalls.Add(1) }))
 			t.Cleanup(foreign.Close)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/public" {
-					publicCalls.Add(1)
-					for _, name := range []string{"Authorization", "Cookie", "X-Api-Key", "X-Fixture-Secret", "X-Private-Context"} {
-						if value := r.Header.Get(name); value != "" {
-							t.Errorf("public request leaked %s: %q", name, value)
-						}
-					}
-					if r.URL.Query().Get("apikey") != "" {
-						t.Error("public request leaked query credential")
-					}
-					_, _ = io.WriteString(w, "public metadata")
-					return
-				}
-				if r.URL.Path == "/public-redirect" {
-					http.Redirect(w, r, foreign.URL, http.StatusFound)
-					return
-				}
 				if r.Header.Get("X-Fixture-Secret") != "fixture-secret-value" {
 					t.Error("primary secret header missing")
 				}
@@ -494,14 +477,8 @@ func TestClientCredentialsStayPrivateAcrossRedirectsAndPublicRequests(t *testing
 			if err == nil || strings.Contains(err.Error(), "fixture-secret-value") || strings.Contains(err.Error(), "fixture-session") {
 				t.Fatalf("redirect did not fail safely: %v", err)
 			}
-			host, _ := url.Parse(server.URL)
-			response, err := client.DoPublic(t.Context(), Request{URL: server.URL + "/public"}, []string{host.Hostname()})
-			if err != nil || string(response.Body) != "public metadata" {
-				t.Fatalf("public enrichment failed: %q, %v", response.Body, err)
-			}
-			_, err = client.DoPublic(t.Context(), Request{URL: server.URL + "/public-redirect"}, []string{host.Hostname()})
-			if err == nil || foreignCalls.Load() != 0 || publicCalls.Load() != 1 {
-				t.Fatalf("origin isolation failed: foreign=%d public=%d err=%v", foreignCalls.Load(), publicCalls.Load(), err)
+			if foreignCalls.Load() != 0 {
+				t.Fatal("credentials reached another origin")
 			}
 		})
 	}
@@ -566,6 +543,69 @@ func TestTorznabRawFragmentsAndCategoryContinuation(t *testing.T) {
 	_, err = resumed.Fetch(t.Context(), final.Next)
 	if err != nil || searches.Load() != 2 {
 		t.Fatalf("terminal scope performed more searches: %d, %v", searches.Load(), err)
+	}
+}
+
+func TestTorznabDocumentQuotaPacesTheNextRequest(t *testing.T) {
+	const reset = 60 * time.Millisecond
+	for _, tc := range []struct {
+		name    string
+		current int
+		reset   bool
+		waits   int
+		fails   bool
+	}{
+		{name: "remaining", current: 1},
+		{name: "exhausted until a reset", current: 2, reset: true, waits: 1},
+		{name: "exhausted without a reset", current: 2, fails: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var searches, waits int
+			var next time.Time
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("t") == "caps" {
+					_, _ = io.WriteString(w, protocolCaps)
+					return
+				}
+				searches++
+				if searches > 1 {
+					if time.Now().Before(next) {
+						t.Error("next page requested before the announced reset")
+					}
+					_, _ = io.WriteString(w, `<rss><channel/></rss>`)
+					return
+				}
+				available := ""
+				if tc.reset {
+					next = time.Now().Add(reset)
+					available = ` apiNextAvailable="` + next.UTC().Format(time.RFC3339Nano) + `"`
+				}
+				_, _ = fmt.Fprintf(w, `<rss xmlns:n="http://www.newznab.com/DTD/2010/feeds/attributes/"><channel><n:apilimits apiMax="2" apiCurrent="%d"%s/><item><guid>1</guid><title>One</title></item></channel></rss>`, tc.current, available)
+			}))
+			t.Cleanup(server.Close)
+			connector := protocolOpen(t, protocolProvider("torznab", server.URL+"/api"), model.ModeFull, Environment{
+				BeforeWait: func(_ context.Context, until time.Time, _ bool) error {
+					if !next.IsZero() && until.Equal(next) {
+						waits++
+					}
+					return nil
+				},
+			})
+			first, err := connector.Fetch(t.Context(), nil)
+			if err != nil || first.Done {
+				t.Fatalf("first page: done=%t %v", first.Done, err)
+			}
+			last, err := connector.Fetch(t.Context(), first.Next)
+			if tc.fails {
+				if FailureCode(err) != "http" || searches != 1 {
+					t.Fatalf("exhausted quota allowed %d searches: %v", searches, err)
+				}
+				return
+			}
+			if err != nil || !last.Done || searches != 2 || waits != tc.waits {
+				t.Fatalf("done=%t searches=%d waits=%d: %v", last.Done, searches, waits, err)
+			}
+		})
 	}
 }
 

@@ -233,46 +233,6 @@ func TestArchivedQuotaRetriesAreBoundedAndFailClosed(t *testing.T) {
 	}
 }
 
-func TestPublicRequestsRejectPercentEncodedProviderSecrets(t *testing.T) {
-	for _, test := range []struct {
-		name     string
-		location string
-		redirect bool
-	}{
-		{"initial path", "/%66ixture-secret-value", false},
-		{"redirect path", "/%66ixture-secret-value", true},
-		{"redirect query", "/public?view=%66ixture-secret-value", true},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			var leaked atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/redirect" {
-					w.Header().Set("Location", test.location)
-					w.WriteHeader(http.StatusFound)
-					return
-				}
-				leaked.Add(1)
-			}))
-			t.Cleanup(server.Close)
-			p := protocolProvider("http_json", server.URL)
-			p.Auth = model.Auth{Type: "bearer", SecretRef: "fixture-key"}
-			client, err := NewClient(t.Context(), p, Environment{Secrets: protocolSecrets})
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = client.Close() })
-			endpoint := server.URL + test.location
-			if test.redirect {
-				endpoint = server.URL + "/redirect"
-			}
-			origin, _ := url.Parse(server.URL)
-			if _, err := client.DoPublic(t.Context(), Request{URL: endpoint}, []string{origin.Hostname()}); err == nil || leaked.Load() != 0 {
-				t.Fatalf("encoded provider secret reached public endpoint: requests=%d err=%v", leaked.Load(), err)
-			}
-		})
-	}
-}
-
 func TestTransientRetriesPreserveRequestAndEveryResponse(t *testing.T) {
 	for _, test := range []struct {
 		name      string
@@ -602,10 +562,6 @@ func TestOnlyLiveCollectionReadsCanRetryRequestTimeouts(t *testing.T) {
 		if got := transport.readFailure(tc.ctx, tc.method, context.DeadlineExceeded); got != tc.want {
 			t.Errorf("%s (parent error %v): got %q, want %q", tc.method, tc.ctx.Err(), got, tc.want)
 		}
-	}
-	transport.publicOrigin = &url.URL{}
-	if transport.readFailure(t.Context(), http.MethodGet, context.DeadlineExceeded) != "" {
-		t.Error("public redirect was eligible for a collection retry")
 	}
 }
 

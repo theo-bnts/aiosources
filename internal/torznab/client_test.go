@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -16,9 +15,9 @@ import (
 )
 
 const transportCapsXML = `<caps><server title="Example indexer"/><limits default="2" max="100"/><searching><search available="yes" supportedParams="q"/></searching><categories><category id="5000" name="TV"><subcat id="5040" name="HD"/></category></categories></caps>`
-const transportFeedXML = `<rss version="2.0"><channel><item><title>Authenticated release</title><guid>release-1</guid></item></channel></rss>`
+const transportFeedXML = `<rss version="2.0"><channel><item><title>Example release</title><guid>release-1</guid></item></channel></rss>`
 
-func TestDiscoveryUsesAdvertisedEndpointAndCredentials(t *testing.T) {
+func TestDiscoveryUsesAdvertisedEndpoint(t *testing.T) {
 	var externalCalls atomic.Int32
 	external := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		externalCalls.Add(1)
@@ -28,13 +27,6 @@ func TestDiscoveryUsesAdvertisedEndpointAndCredentials(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		username, password, ok := r.BasicAuth()
-		cookie, cookieErr := r.Cookie("session")
-		if !ok || username != "reader" || password != "basic-secret" || cookieErr != nil || cookie.Value != "cookie-secret" || r.URL.Query().Get("apikey") != "url-secret" {
-			t.Error("discovery or search omitted configured authentication")
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
 		if r.URL.Query().Get("tenant") != "blue" {
 			t.Error("fixed endpoint parameter was not preserved")
 		}
@@ -63,18 +55,17 @@ func TestDiscoveryUsesAdvertisedEndpointAndCredentials(t *testing.T) {
 	}))
 	defer server.Close()
 	client, err := Open(context.Background(), Config{
-		URL:    server.URL + "/portal/?APIKEY=url-secret&T=get&Q=stale&OFFSET=99&o=json&tenant=blue",
-		Cookie: "session=cookie-secret", Username: "reader", Password: "basic-secret", RequestInterval: time.Nanosecond,
+		URL: server.URL + "/portal/?T=get&Q=stale&OFFSET=99&o=json&tenant=blue", HTTPClient: &http.Client{},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if client.Endpoint() != server.URL+"/feeds/special" {
-		t.Fatal("discovered endpoint did not omit its authentication and fixed query")
+		t.Fatal("discovered endpoint did not omit its fixed query")
 	}
-	page, err := client.Search(context.Background(), Query{Text: "wanted"})
-	if err != nil || len(page.Items) != 1 || page.Items[0].Title != "Authenticated release" {
-		t.Fatalf("authenticated search failed: %v", err)
+	page, err := client.SearchRaw(context.Background(), Query{Text: "wanted"})
+	if err != nil || len(page.Items) != 1 || page.Items[0].Item.Title != "Example release" {
+		t.Fatalf("search failed: %v", err)
 	}
 	if calls.Load() != 3 || externalCalls.Load() != 0 {
 		t.Fatal("discovery did not restrict itself to the advertised same-origin API")
@@ -96,55 +87,6 @@ func TestDiscoveryUsesAdvertisedEndpointAndCredentials(t *testing.T) {
 	}
 }
 
-func TestSessionCookieRotationReplacesSeededCredentials(t *testing.T) {
-	for _, suppliedJar := range []bool{false, true} {
-		t.Run(fmt.Sprintf("supplied_jar_%t", suppliedJar), func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				sessions := r.CookiesNamed("session")
-				expected := "initial session"
-				if r.URL.Query().Get("t") != "caps" {
-					expected = "rotated-session"
-				}
-				if len(sessions) != 1 || sessions[0].Value != expected {
-					t.Error("session rotation sent a stale or duplicate cookie")
-					w.WriteHeader(http.StatusUnauthorized)
-					return
-				}
-				if r.URL.Query().Get("t") == "caps" {
-					http.SetCookie(w, &http.Cookie{Name: "session", Value: "rotated-session", Path: "/", HttpOnly: true})
-					io.WriteString(w, transportCapsXML)
-				} else {
-					io.WriteString(w, transportFeedXML)
-				}
-			}))
-			defer server.Close()
-			callerClient := &http.Client{}
-			if suppliedJar {
-				jar, err := cookiejar.New(nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				origin, _ := url.Parse(server.URL)
-				jar.SetCookies(origin, []*http.Cookie{{Name: "session", Value: "older-session", Path: "/"}})
-				callerClient.Jar = jar
-			}
-			client, err := Open(context.Background(), Config{
-				URL: server.URL, Cookie: `session="initial session"`, HTTPClient: callerClient, RequestInterval: time.Nanosecond,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			page, err := client.Search(context.Background(), Query{})
-			if err != nil || len(page.Items) != 1 || page.Items[0].Title != "Authenticated release" {
-				t.Fatalf("rotated authentication did not survive into search: %v", err)
-			}
-			if !suppliedJar && callerClient.Jar != nil {
-				t.Fatal("Open replaced the caller's HTTPClient jar")
-			}
-		})
-	}
-}
-
 func TestDiscoveryFindsCommonRouteUnderSubpath(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/installed/api" {
@@ -154,7 +96,7 @@ func TestDiscoveryFindsCommonRouteUnderSubpath(t *testing.T) {
 		io.WriteString(w, "<html><title>Indexer</title></html>")
 	}))
 	defer server.Close()
-	client, err := Open(context.Background(), Config{URL: server.URL + "/installed/", RequestInterval: time.Nanosecond})
+	client, err := Open(context.Background(), Config{URL: server.URL + "/installed/", HTTPClient: &http.Client{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +118,7 @@ func TestDiscoveryBoundsUnsuccessfulProbes(t *testing.T) {
 		http.Error(w, "private response body", http.StatusNotFound)
 	}))
 	defer server.Close()
-	_, err := Open(context.Background(), Config{URL: server.URL, APIKey: "private-key", RequestInterval: time.Nanosecond})
+	_, err := Open(context.Background(), Config{URL: server.URL, HTTPClient: &http.Client{}})
 	var status *HTTPError
 	if !errors.Is(err, ErrNotFound) || !errors.As(err, &status) || status.StatusCode != http.StatusNotFound {
 		t.Fatalf("discovery did not preserve typed failure: %v", err)
@@ -184,7 +126,7 @@ func TestDiscoveryBoundsUnsuccessfulProbes(t *testing.T) {
 	if calls.Load() != 16 {
 		t.Fatalf("discovery performed %d requests, want bounded 16", calls.Load())
 	}
-	transportAssertRedacted(t, err, server.URL, "private-key", "private response body")
+	transportAssertRedacted(t, err, server.URL, "private response body")
 }
 
 func TestDiscoveryStopsAtDefiniteAuthenticationFailure(t *testing.T) {
@@ -205,7 +147,7 @@ func TestDiscoveryStopsAtDefiniteAuthenticationFailure(t *testing.T) {
 				io.WriteString(w, test.body)
 			}))
 			defer server.Close()
-			_, err := Open(context.Background(), Config{URL: server.URL, APIKey: "private-key", RequestInterval: time.Nanosecond})
+			_, err := Open(context.Background(), Config{URL: server.URL, HTTPClient: &http.Client{}})
 			if !errors.Is(err, ErrNotFound) || calls.Load() != 1 {
 				t.Fatalf("discovery continued after definite authentication failure: %v", err)
 			}
@@ -255,7 +197,7 @@ func TestDiscoveryNeverReplacesAnAPIAddressWithAnotherIndexer(t *testing.T) {
 				io.WriteString(w, test.body)
 			}))
 			defer server.Close()
-			_, err := Open(context.Background(), Config{URL: server.URL + test.path, RequestInterval: time.Nanosecond})
+			_, err := Open(context.Background(), Config{URL: server.URL + test.path, HTTPClient: &http.Client{}})
 			if !errors.Is(err, ErrNotFound) || test.requests > 0 && calls.Load() != test.requests {
 				t.Fatalf("discovery did not stop at the configured address: %v requests=%d", err, calls.Load())
 			}
@@ -267,7 +209,7 @@ func TestDiscoveryNeverReplacesAnAPIAddressWithAnotherIndexer(t *testing.T) {
 	}
 }
 
-func TestRedirectCannotForwardCredentialsAcrossOrigins(t *testing.T) {
+func TestRedirectCannotLeaveTheOrigin(t *testing.T) {
 	var externalCalls atomic.Int32
 	external := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		externalCalls.Add(1)
@@ -291,13 +233,12 @@ func TestRedirectCannotForwardCredentialsAcrossOrigins(t *testing.T) {
 				return nil
 			}}
 			_, err := Open(context.Background(), Config{
-				URL: server.URL, APIKey: "private-key", Cookie: "session=private-cookie",
-				Username: "private-user", Password: "private-password", HTTPClient: callerClient, RequestInterval: time.Nanosecond,
+				URL: server.URL, HTTPClient: callerClient,
 			})
 			if !errors.Is(err, ErrNotFound) || externalCalls.Load() != 0 {
 				t.Fatalf("cross-origin redirect was followed: %v", err)
 			}
-			transportAssertRedacted(t, err, server.URL, external.URL, "private-key", "private-cookie", "private-user", "private-password")
+			transportAssertRedacted(t, err, server.URL, external.URL)
 			// The caller's client retains its own redirect behavior after Open.
 			response, originalErr := callerClient.Get(server.URL)
 			if originalErr != nil {
@@ -326,24 +267,26 @@ func TestRedirectCannotDowngradeHTTPS(t *testing.T) {
 		}
 		return baseTransport.RoundTrip(request)
 	})
-	_, err := Open(context.Background(), Config{URL: server.URL, APIKey: "private-key", HTTPClient: callerClient, RequestInterval: time.Nanosecond})
+	_, err := Open(context.Background(), Config{URL: server.URL, HTTPClient: callerClient})
 	if !errors.Is(err, ErrNotFound) || insecureCalls.Load() != 0 {
 		t.Fatalf("HTTPS downgrade was followed: %v", err)
 	}
-	transportAssertRedacted(t, err, server.URL, "private-key")
+	transportAssertRedacted(t, err, server.URL)
 }
 
-func TestFetchRetriesOnlyWithValidRetryAfterAndBoundsRetries(t *testing.T) {
+func TestRefusedRequestsAreSentOnceAndKeepTheirMeaning(t *testing.T) {
 	for _, test := range []struct {
 		name       string
 		status     int
 		retryAfter string
-		attempts   int32
+		remaining  string
+		limited    bool
 	}{
-		{"rate limit with immediate retry", 429, "0", 4},
-		{"unavailable with immediate retry", 503, "0", 4},
-		{"rate limit without retry information", 429, "", 1},
-		{"unavailable with invalid retry information", 503, "not a date", 1},
+		{"rate limit with a delay", 429, "0", "0", false},
+		{"rate limit without a delay", 429, "", "", true},
+		{"unavailable with a delay", 503, "0", "0", false},
+		{"unavailable with an invalid delay", 503, "not a date", "", false},
+		{"unavailable without any quota left", 503, "", "0", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var attempts atomic.Int32
@@ -356,152 +299,20 @@ func TestFetchRetriesOnlyWithValidRetryAfterAndBoundsRetries(t *testing.T) {
 				if test.retryAfter != "" {
 					w.Header().Set("Retry-After", test.retryAfter)
 				}
-				if test.retryAfter == "0" {
-					w.Header().Set("RateLimit-Remaining", "0")
+				if test.remaining != "" {
+					w.Header().Set("RateLimit-Remaining", test.remaining)
 				}
 				w.WriteHeader(test.status)
 			}))
 			defer server.Close()
 			client := transportOpen(t, server.URL)
-			_, err := client.Search(context.Background(), Query{})
+			_, err := client.SearchRaw(context.Background(), Query{})
 			var httpErr *HTTPError
-			if !errors.As(err, &httpErr) || httpErr.StatusCode != test.status || attempts.Load() != test.attempts {
-				t.Fatalf("retry contract failed after %d attempts: %v", attempts.Load(), err)
+			if !errors.As(err, &httpErr) || httpErr.StatusCode != test.status || attempts.Load() != 1 {
+				t.Fatalf("refusal lost its status after %d attempts: %v", attempts.Load(), err)
 			}
-			wantRateError := test.status == 429 && test.retryAfter == ""
-			if errors.Is(err, ErrRateLimited) != wantRateError {
-				t.Fatal("rate-limit identity did not distinguish missing timing from bounded retry exhaustion")
-			}
-		})
-	}
-}
-
-func TestFetchHonorsRetryAfterDelay(t *testing.T) {
-	var attempts atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("t") == "caps" {
-			io.WriteString(w, transportCapsXML)
-			return
-		}
-		if attempts.Add(1) == 1 {
-			w.Header().Set("Retry-After", "1")
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
-		io.WriteString(w, transportFeedXML)
-	}))
-	defer server.Close()
-	client := transportOpen(t, server.URL)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	start := time.Now()
-	page, err := client.Search(ctx, Query{})
-	if err != nil || len(page.Items) != 1 || attempts.Load() != 2 {
-		t.Fatalf("request did not recover after Retry-After: %v", err)
-	}
-	if time.Since(start) < time.Second {
-		t.Fatal("request retried before Retry-After expired")
-	}
-}
-
-func TestFetchRetryAfterHTTPDateIsContextCancellable(t *testing.T) {
-	var attempts atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("t") == "caps" {
-			io.WriteString(w, transportCapsXML)
-			return
-		}
-		attempts.Add(1)
-		w.Header().Set("Retry-After", time.Now().Add(time.Minute).UTC().Format(http.TimeFormat))
-		w.WriteHeader(http.StatusTooManyRequests)
-	}))
-	defer server.Close()
-	client := transportOpen(t, server.URL)
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	_, err := client.Search(ctx, Query{})
-	if !errors.Is(err, context.DeadlineExceeded) || attempts.Load() != 1 {
-		t.Fatalf("HTTP-date wait did not preserve cancellation: %v", err)
-	}
-}
-
-func TestBodyQuotaBlocksThenExpiresWithoutInventingRemaining(t *testing.T) {
-	var searches atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("t") == "caps" {
-			io.WriteString(w, transportCapsXML)
-			return
-		}
-		searches.Add(1)
-		io.WriteString(w, transportFeedXML)
-	}))
-	defer server.Close()
-	client := transportOpen(t, server.URL)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	params := url.Values{"t": {"search"}}
-	err := client.fetch(ctx, client.endpoint, params, func(data []byte) error {
-		remaining := int64(0)
-		client.observeRate(RateLimit{Remaining: &remaining})
-		remaining = 12 // An observation must not retain the caller's pointer.
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = client.Search(ctx, Query{})
-	if !errors.Is(err, ErrRateLimited) || searches.Load() != 1 {
-		t.Fatalf("quota without a reset allowed another request: %v", err)
-	}
-	remaining := int64(0)
-	reset := time.Now().Add(40 * time.Millisecond)
-	client.observeRate(RateLimit{Remaining: &remaining, ResetAt: &reset})
-	snapshot := client.RateLimit()
-	*snapshot.Remaining = 10
-	*snapshot.ResetAt = time.Now().Add(time.Hour)
-	_, err = client.Search(ctx, Query{})
-	if err != nil || time.Now().Before(reset) {
-		t.Fatalf("quota reset did not permit a correctly paced request: %v", err)
-	}
-	if client.RateLimit().Remaining != nil {
-		t.Fatal("expired exhaustion was retained or a replenished quota was invented")
-	}
-	if _, err := client.Search(ctx, Query{}); err != nil || searches.Load() != 3 {
-		t.Fatalf("stale exhausted quota permanently blocked later calls: %v", err)
-	}
-}
-
-func TestXMLQuotaWithoutUsagePreservesExhaustedHeaders(t *testing.T) {
-	for _, raw := range []bool{false, true} {
-		t.Run(fmt.Sprintf("raw_%t", raw), func(t *testing.T) {
-			var searches atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Query().Get("t") == "caps" {
-					io.WriteString(w, transportCapsXML)
-					return
-				}
-				searches.Add(1)
-				w.Header().Set("RateLimit-Remaining", "0")
-				io.WriteString(w, `<rss><channel><apilimits apiMax="100"/><item><guid>one</guid></item></channel></rss>`)
-			}))
-			defer server.Close()
-			client := transportOpen(t, server.URL)
-			search := func() (Page, error) {
-				if raw {
-					page, err := client.SearchRaw(context.Background(), Query{})
-					return page.Page, err
-				}
-				return client.Search(context.Background(), Query{})
-			}
-			page, err := search()
-			if err != nil || len(page.Items) != 1 {
-				t.Fatalf("initial response failed: %v", err)
-			}
-			if page.RateLimit == nil || page.RateLimit.Remaining != nil {
-				t.Fatal("missing XML usage invented a remaining quota")
-			}
-			if _, err := search(); !errors.Is(err, ErrRateLimited) || searches.Load() != 1 {
-				t.Fatalf("incomplete XML quota erased exhausted headers: requests=%d error=%v", searches.Load(), err)
+			if errors.Is(err, ErrRateLimited) != test.limited {
+				t.Fatalf("missing reset time was not reported: %v", err)
 			}
 		})
 	}
@@ -538,53 +349,11 @@ func TestHeaderQuotaUsesCorrectResetTimeConventions(t *testing.T) {
 			} else if rate.ResetAt.Before(before.Add(time.Minute)) || rate.ResetAt.After(after.Add(time.Minute)) {
 				t.Fatal("standard reset delta was treated as an epoch")
 			}
-			*rate.Limit = 999
-			if *client.RateLimit().Limit != 20 {
-				t.Fatal("quota snapshot exposed internal pointers")
-			}
-			ctx, cancel := context.WithCancel(context.Background())
-			cancel()
-			if _, err := client.Search(ctx, Query{}); !errors.Is(err, context.Canceled) {
-				t.Fatalf("quota wait ignored cancellation: %v", err)
-			}
 		})
 	}
 }
 
-func TestRequestGateIsContextCancellable(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, transportCapsXML)
-	}))
-	defer server.Close()
-	client := transportOpen(t, server.URL)
-	entered := make(chan struct{})
-	release := make(chan struct{})
-	finished := make(chan error, 1)
-	defer close(release)
-	go func() {
-		finished <- client.fetch(context.Background(), client.endpoint, url.Values{"t": {"caps"}}, func(data []byte) error {
-			// observeRate must not deadlock inside the gated consumer.
-			client.observeRate(RateLimit{})
-			close(entered)
-			<-release
-			return nil
-		})
-	}()
-	select {
-	case <-entered:
-	case err := <-finished:
-		t.Fatalf("first gated request failed: %v", err)
-	case <-time.After(time.Second):
-		t.Fatal("consumer deadlocked while observing a quota")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
-	defer cancel()
-	if err := client.fetch(ctx, client.endpoint, url.Values{"t": {"caps"}}, func([]byte) error { return nil }); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("waiting for request gate ignored cancellation: %v", err)
-	}
-}
-
-func TestConfigRejectsUnsafeURLsAndHeaderInjection(t *testing.T) {
+func TestConfigRejectsUnsafeURLs(t *testing.T) {
 	for _, config := range []Config{
 		{URL: "/api"},
 		{URL: "file:///api"},
@@ -593,18 +362,13 @@ func TestConfigRejectsUnsafeURLsAndHeaderInjection(t *testing.T) {
 		{URL: "https://example.invalid:70000/api"},
 		{URL: "https://example.invalid:invalid/api"},
 		{URL: "https://example.invalid:/api"},
-		{URL: "https://example.invalid/api", Cookie: "session=secret\r\nX-Test: injected"},
-		{URL: "https://example.invalid/api", Cookie: "session id=secret"},
-		{URL: "https://example.invalid/api", Username: "reader:secret", Password: "password"},
-		{URL: "https://example.invalid/api", Password: "secret"},
 		{URL: "https://example.invalid/api", PageSize: -1},
-		{URL: "https://example.invalid/api", RequestInterval: -time.Second},
 	} {
 		_, err := Open(context.Background(), config)
 		if err == nil || errors.Is(err, ErrNotFound) {
 			t.Fatal("invalid configuration reached endpoint discovery")
 		}
-		transportAssertRedacted(t, err, "example.invalid", "secret", "injected")
+		transportAssertRedacted(t, err, "example.invalid", "secret")
 	}
 }
 
@@ -625,7 +389,7 @@ func TestPublishedAtUnitRejectsUnsupportedUnitsBeforeHTTP(t *testing.T) {
 	}
 }
 
-func TestSearchPublicationDatesMatchRawAndRetainBytes(t *testing.T) {
+func TestPublicationDatesNormalizeAndRetainBytes(t *testing.T) {
 	for _, unit := range []string{"", "seconds", "milliseconds"} {
 		t.Run("unit="+unit, func(t *testing.T) {
 			dates := []struct{ input, want string }{
@@ -668,13 +432,9 @@ func TestSearchPublicationDatesMatchRawAndRetainBytes(t *testing.T) {
 			config := Config{
 				URL:             server.URL,
 				PublishedAtUnit: unit,
-				RequestInterval: time.Nanosecond,
+				HTTPClient:      &http.Client{},
 			}
 			client, err := Open(context.Background(), config)
-			if err != nil {
-				t.Fatal(err)
-			}
-			page, err := client.Search(context.Background(), Query{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -682,7 +442,7 @@ func TestSearchPublicationDatesMatchRawAndRetainBytes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if string(raw.Body) != body || len(raw.Items) != len(fragments) || len(page.Items) != len(fragments) {
+			if string(raw.Body) != body || len(raw.Items) != len(fragments) {
 				t.Fatal("publication normalization changed the response")
 			}
 			for i, fragment := range fragments {
@@ -693,14 +453,13 @@ func TestSearchPublicationDatesMatchRawAndRetainBytes(t *testing.T) {
 				if i < len(dates) {
 					want = dates[i].want
 				}
-				for _, item := range []Item{page.Items[i], raw.Items[i].Item} {
-					if want == "" {
-						if item.PublishedAt != nil {
-							t.Fatalf("missing date invented: %v", item.PublishedAt)
-						}
-					} else if item.PublishedAt == nil || item.PublishedAt.Location() != time.UTC || item.PublishedAt.Format(time.RFC3339Nano) != want {
-						t.Fatalf("publication date = %v, want %s", item.PublishedAt, want)
+				published := raw.Items[i].Item.PublishedAt
+				if want == "" {
+					if published != nil {
+						t.Fatalf("missing date invented: %v", published)
 					}
+				} else if published == nil || published.Location() != time.UTC || published.Format(time.RFC3339Nano) != want {
+					t.Fatalf("publication date = %v, want %s", published, want)
 				}
 			}
 		})
@@ -722,11 +481,11 @@ func TestFetchClosesOversizedAndFailingResponseBodies(t *testing.T) {
 				}
 				return &http.Response{StatusCode: status, Header: make(http.Header), Body: body, Request: request}, nil
 			})}
-			client, err := Open(context.Background(), Config{URL: "https://example.invalid/api", HTTPClient: callerClient, RequestInterval: time.Nanosecond})
+			client, err := Open(context.Background(), Config{URL: "https://example.invalid/api", HTTPClient: callerClient})
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = client.Search(context.Background(), Query{})
+			_, err = client.SearchRaw(context.Background(), Query{})
 			if err == nil || !closed.Load() {
 				t.Fatal("invalid response was accepted or its body was not closed")
 			}
@@ -743,7 +502,7 @@ func TestFetchClosesOversizedAndFailingResponseBodies(t *testing.T) {
 
 func transportOpen(t *testing.T, endpoint string) *Client {
 	t.Helper()
-	client, err := Open(context.Background(), Config{URL: endpoint, RequestInterval: time.Nanosecond})
+	client, err := Open(context.Background(), Config{URL: endpoint, HTTPClient: &http.Client{}})
 	if err != nil {
 		t.Fatal(err)
 	}

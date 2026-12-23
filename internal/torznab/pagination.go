@@ -1,106 +1,23 @@
 package torznab
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 )
 
-// Search fetches one page using the capabilities discovered by Open. It asks
-// for extended attributes and records the fields and quotas actually returned.
-func (c *Client) Search(ctx context.Context, query Query) (Page, error) {
-	params, err := c.searchParameters(query)
-	if err != nil {
-		return Page{}, err
+// ManagedParameter reports whether the client sets this search parameter itself,
+// so that neither a source nor Query.Params may override it.
+func ManagedParameter(name string) bool {
+	switch strings.ToLower(name) {
+	case "t", "apikey", "q", "cat", "offset", "limit", "extended", "o":
+		return true
 	}
-	return c.searchPage(ctx, params, query.Offset)
-}
-
-// Walk visits each nonempty page sequentially, starting at Query.Offset. It
-// advances by the actual item count, not the requested page size. A short page
-// alone is not considered the end: Walk continues until an advertised total is
-// reached or an empty page is received. Callback errors stop traversal unchanged.
-// With Config.AdvisoryTotals, only an empty page completes the traversal.
-//
-// Repeated pages, inconsistent offsets, decreasing totals, and early empty pages
-// with an advertised total return ErrPaginationStalled instead of reporting success.
-// Results can overlap if an indexer changes while being traversed; applications
-// should upsert by a stable release identity. No snapshot or full-history access
-// is promised by Torznab. Cancellation stops requests and all quota waits.
-func (c *Client) Walk(ctx context.Context, query Query, visit func(Page) error) error {
-	if visit == nil {
-		return errors.New("torznab: a page callback is required")
-	}
-	params, err := c.searchParameters(query)
-	if err != nil {
-		return err
-	}
-	seen := make(map[[sha256.Size]byte]struct{})
-	offset := query.Offset
-	var total *int
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		params.Set("offset", strconv.Itoa(offset))
-		page, err := c.searchPage(ctx, params, offset)
-		if err != nil {
-			return err
-		}
-		if !c.config.AdvisoryTotals && page.Total != nil {
-			value := *page.Total
-			if total != nil && value < *total {
-				return fmt.Errorf("%w: advertised total decreased", ErrPaginationStalled)
-			}
-			total = &value
-		}
-		if len(page.Items) == 0 {
-			if total != nil && offset < *total {
-				return fmt.Errorf("%w: empty page before the advertised total", ErrPaginationStalled)
-			}
-			return nil
-		}
-		next := offset + len(page.Items) // searchPage already checked overflow.
-		if total != nil && next > *total {
-			return fmt.Errorf("%w: items exceed the advertised total", ErrPaginationStalled)
-		}
-		digest := PageFingerprint(page.Items)
-		if _, duplicate := seen[digest]; duplicate {
-			return fmt.Errorf("%w: repeated page", ErrPaginationStalled)
-		}
-		seen[digest] = struct{}{}
-		if err := visit(page); err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if total != nil && next == *total {
-			return nil
-		}
-		offset = next
-	}
-}
-
-// Attributes returns the sorted names of extended attributes observed in
-// successful searches so far. It is an observation, not an exhaustive schema:
-// later releases or categories may introduce additional fields. Values remain
-// available in each Item.Attributes without discarding provider-specific data.
-func (c *Client) Attributes() []string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	names := make([]string, 0, len(c.observedAttributes))
-	for name := range c.observedAttributes {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
+	return false
 }
 
 func (c *Client) searchParameters(query Query) (url.Values, error) {
@@ -122,8 +39,7 @@ func (c *Client) searchParameters(query Query) (url.Values, error) {
 	}
 	params := make(url.Values, len(query.Params)+7)
 	for name, values := range query.Params {
-		switch strings.ToLower(name) {
-		case "t", "apikey", "q", "cat", "offset", "limit", "extended", "o":
+		if ManagedParameter(name) {
 			return nil, errors.New("torznab: Params cannot override a reserved query parameter")
 		}
 		params[name] = append([]string(nil), values...)
@@ -167,44 +83,6 @@ func (c *Client) searchParameters(query Query) (url.Values, error) {
 		params.Set("cat", strings.Join(categories, ","))
 	}
 	return params, nil
-}
-
-func (c *Client) searchPage(ctx context.Context, params url.Values, offset int) (Page, error) {
-	var page Page
-	err := c.fetch(ctx, c.endpoint, params, func(data []byte) error {
-		var err error
-		page, err = parsePage(c.searchXML(data), offset, c.config.PublishedAtUnit)
-		if err != nil {
-			return err
-		}
-		if page.RateLimit != nil {
-			c.observeRate(*page.RateLimit)
-		}
-		if page.Offset != offset {
-			return fmt.Errorf("%w: response offset differs from request", ErrPaginationStalled)
-		}
-		if len(page.Items) > int(^uint(0)>>1)-offset {
-			return fmt.Errorf("%w: offset overflow", ErrPaginationStalled)
-		}
-		if !c.config.AdvisoryTotals && page.Total != nil && len(page.Items) > 0 && offset+len(page.Items) > *page.Total {
-			return fmt.Errorf("%w: items exceed the advertised total", ErrPaginationStalled)
-		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		for _, item := range page.Items {
-			for name := range item.Attributes {
-				if c.observedAttributes == nil {
-					c.observedAttributes = make(map[string]struct{})
-				}
-				c.observedAttributes[name] = struct{}{}
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return Page{}, err
-	}
-	return page, nil
 }
 
 // PageFingerprint detects repeated pages independently of item order and mutable

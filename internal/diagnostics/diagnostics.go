@@ -79,8 +79,6 @@ func FailureReasonMessage(reason string) string {
 		return "Source continuation contradicts page completion or disabled pagination"
 	case "pagination_overflow":
 		return "Source pagination position exceeds the supported integer range"
-	case "publication_order_invalid":
-		return "Source publication dates are not in descending order"
 	case "torznab_api_error":
 		return "Source reported a Torznab API error. Check the indexer URL, status and limits"
 	case "html_listing_missing":
