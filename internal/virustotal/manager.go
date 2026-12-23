@@ -23,7 +23,6 @@ const (
 	maxRetainedScans       = 128
 	branchChunkSize        = 32 << 10 // 32 KiB
 	branchQueueDepth       = 32       // <= 1 MiB buffered per active scan
-	eicarSHA256            = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f"
 )
 
 type Store interface {

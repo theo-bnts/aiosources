@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -390,29 +389,6 @@ func TestEligibilityGuardsAndCooldown(t *testing.T) {
 	}
 }
 
-func TestAPIKeyVerificationHandlesFreeTierQuota403(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/files/" + eicarSHA256:
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": eicarSHA256}})
-		case "/users/secret-vt-token/overall_quotas":
-			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": "ForbiddenError"}})
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer srv.Close()
-	st := newFakeStore()
-	m := newTestManager(st, srv.URL)
-	defer func() { _ = m.Shutdown(context.Background()) }()
-
-	res, err := m.TestAPIKey(context.Background(), "vt-key")
-	if err != nil || !res.Valid || res.QuotaAPI {
-		t.Fatalf("expected valid free-tier verification without quota API, got res=%+v err=%v", res, err)
-	}
-}
-
 func TestStreamBranchRejectsWrongSize(t *testing.T) {
 	m := NewManager(newFakeStore(),
 		func(context.Context, string) (string, error) { return "synthetic-token", nil },
@@ -481,16 +457,6 @@ func TestEvaluateScopesAdminGuidanceFromNonAdmin(t *testing.T) {
 }
 
 func TestErrorClassificationAndCancellation(t *testing.T) {
-	t.Run("empty_secret_returns_validation_error", func(t *testing.T) {
-		m := newTestManager(newFakeStore(), "http://unused.invalid")
-		defer func() { _ = m.Shutdown(context.Background()) }()
-		_, err := m.TestAPIKey(context.Background(), "  ")
-		var validationErr *model.ValidationError
-		if !errors.As(err, &validationErr) {
-			t.Fatalf("expected *model.ValidationError, got %T (%v)", err, err)
-		}
-	})
-
 	t.Run("http_200_read_error_not_reported_as_http_200", func(t *testing.T) {
 		m := NewManager(newFakeStore(),
 			func(context.Context, string) (string, error) { return "synthetic-token", nil },

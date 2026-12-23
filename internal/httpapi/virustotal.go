@@ -7,13 +7,11 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
-	"github.com/theo-bnts/aiosources/internal/virustotal"
 )
 
 const publicScanReadPurpose = "public-virustotal-scan-v1"
@@ -32,7 +30,6 @@ type publicScanReadTicket struct {
 func (s *server) registerVirusTotalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/settings/security/virustotal", s.auth.protect(s.getVirusTotalSettings))
 	mux.HandleFunc("PUT /api/settings/security/virustotal", s.auth.protect(s.updateVirusTotalSettings))
-	mux.HandleFunc("POST /api/settings/security/virustotal/test", s.auth.protect(s.testVirusTotalKey))
 	mux.HandleFunc("POST /api/settings/security/virustotal/cache/clear", s.auth.protect(s.clearVirusTotalCache))
 	mux.HandleFunc("POST /api/catalog-downloads/{token}/scan", s.auth.protect(s.startCatalogFileScan))
 	mux.HandleFunc("GET /api/security/scans", s.auth.protect(s.listAdminScans))
@@ -86,48 +83,6 @@ func (s *server) updateVirusTotalSettings(w http.ResponseWriter, r *http.Request
 	}
 	s.notify("virustotal", "")
 	s.getVirusTotalSettings(w, r)
-}
-
-func (s *server) testVirusTotalKey(w http.ResponseWriter, r *http.Request) {
-	if s.virustotal == nil {
-		writeError(w, http.StatusServiceUnavailable, "VirusTotal scanner is unavailable")
-		return
-	}
-	var input struct {
-		APIKeySecret string `json:"api_key_secret"`
-	}
-	if r.ContentLength != 0 && !decodeJSONWithLimit(w, r, &input, 4096) {
-		return
-	}
-	secretRef := strings.TrimSpace(input.APIKeySecret)
-	if secretRef == "" {
-		settings, err := s.options.Store.Connections.VirusTotalSettings(r.Context())
-		if err != nil {
-			respondError(w, err)
-			return
-		}
-		secretRef = settings.APIKeySecret
-	}
-	result, err := s.virustotal.TestAPIKey(r.Context(), secretRef)
-	if err != nil {
-		var rlErr *virustotal.RateLimitError
-		if errors.As(err, &rlErr) {
-			if rlErr.RetryAfter > 0 {
-				w.Header().Set("Retry-After", strconv.Itoa(rlErr.RetryAfter))
-			}
-			writeError(w, http.StatusTooManyRequests, rlErr.Message)
-			return
-		}
-		var validationErr *model.ValidationError
-		var dbErr *store.DatabaseError
-		if errors.As(err, &validationErr) || errors.As(err, &dbErr) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			respondError(w, err)
-			return
-		}
-		writeError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, result)
 }
 
 func (s *server) clearVirusTotalCache(w http.ResponseWriter, r *http.Request) {
