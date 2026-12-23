@@ -1,6 +1,7 @@
 package aiosources
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -795,5 +796,45 @@ func TestPrivateTrackerUnsupportedCooldownAndSingleHashFallback(t *testing.T) {
 		if item.Provider == "disabled_tr" && (item.Seeders == nil || item.Seeders.State != "checking") {
 			t.Fatalf("expected checking after clearing capability cache, got %+v", item.Seeders)
 		}
+	}
+}
+
+func TestSharedSeederCheckSurvivesTheDepartureOfItsFirstCaller(t *testing.T) {
+	ctx, s, _ := testService(t)
+	hash := strings.Repeat("a", 40)
+	received := make(chan struct{}, 2)
+	tracker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received <- struct{}{}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+		_, _ = w.Write(trackertest.ScrapeResponse(map[string]trackertest.HTTPCounts{hash: {Complete: 7}}))
+	}))
+	defer tracker.Close()
+	configureLoopbackTrackerClient(s)
+	s.Trackers.PublicTrackers = []string{tracker.URL + "/announce"}
+	group := &seederScrapeGroup{scope: "public", public: true, hashes: []string{hash}}
+	first, cancel := context.WithCancel(ctx)
+	left := make(chan struct{})
+	go func() {
+		defer close(left)
+		s.Trackers.scrapeSeederGroup(first, group, false, 0, time.Minute, func(map[string]model.CatalogSeeders) {})
+	}()
+	<-received
+	time.AfterFunc(50*time.Millisecond, cancel)
+	var mu sync.Mutex
+	result := model.CatalogSeeders{}
+	s.Trackers.scrapeSeederGroup(ctx, group, false, 0, time.Minute, func(batch map[string]model.CatalogSeeders) {
+		mu.Lock()
+		defer mu.Unlock()
+		if item, ok := batch[hash]; ok {
+			result = item
+		}
+	})
+	<-left
+	if result.State != "known" || result.Seeders == nil || *result.Seeders != 7 {
+		t.Fatal("a departure hid the seeders from another caller", result)
 	}
 }

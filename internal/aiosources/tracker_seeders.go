@@ -57,6 +57,8 @@ type visitorSeederEntry struct {
 type seederWaiter struct {
 	done   chan struct{}
 	result model.CatalogSeeders
+	// interrupted reports that the request doing the work left before an answer.
+	interrupted bool
 }
 
 func seederTTLs(c model.AIOConfig) (time.Duration, time.Duration) {
