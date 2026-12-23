@@ -1656,3 +1656,59 @@ test('a public search follows the instance setting and loses seeder sorting when
     await context.close()
   }
 })
+
+test('an interrupted availability check is asked again at the next refresh', async ({
+  page,
+  server,
+}) => {
+  const ids = await seedCatalog(page, server, true)
+  await page.clock.install()
+  await page.route(`**/api/catalog/${ids.movie}/releases**`, (route) =>
+    route.fulfill({
+      json: {
+        total: 1,
+        limit: 50,
+        offset: 0,
+        items: [
+          {
+            occurrence_id: 'occ-interrupted',
+            fingerprint: 'fp-interrupted',
+            provider: 'alpha',
+            provider_name: 'Alpha source',
+            title: 'Example-Film.New.Day.2026.1080p',
+            size: 100,
+            languages: ['EN'],
+            presentation: { highlights: ['1080p'], details: ['📦 100 B'] },
+            services: [{ service: 'torbox', state: 'checking', can_add: true }],
+          },
+        ],
+      },
+    }),
+  )
+  let checks = 0
+  await page.route(`**/api/catalog/${ids.movie}/availability`, (route) => {
+    checks++
+    if (checks === 1)
+      return route.fulfill({ status: 503, json: { error: 'Temporary provider outage' } })
+    return route.fulfill({
+      contentType: 'application/x-ndjson',
+      body: [
+        JSON.stringify({
+          updates: [
+            {
+              occurrence_id: 'occ-interrupted',
+              service: { service: 'torbox', state: 'cached', can_add: true },
+            },
+          ],
+        }),
+        JSON.stringify({ done: true }),
+      ].join('\n'),
+    })
+  })
+  await page.goto(`/browse/search/${ids.movie}`)
+  await expect(page.getByText('Cache unverified', { exact: true })).toBeVisible()
+  await page.clock.runFor(30_001)
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled()
+  await expect(page.getByText('Cache unverified', { exact: true })).toHaveCount(0)
+  expect(checks).toBe(2)
+})

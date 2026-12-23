@@ -151,27 +151,31 @@ export function useCatalogAvailabilityStream({
         })
       },
     )
-      .catch(() => {
-        // Any failed or interrupted availability stream falls back to unknown below.
-      })
-      .finally(() => {
+      .then(
+        () => true,
+        () => false,
+      )
+      .then((completed) => {
         if (activeRef.current?.controller === controller) {
           activeRef.current = null
         }
         if (controller.signal.aborted) return
-        setOverrideState((prev) => ({
-          key: viewKey,
-          map: finalizeCheckingOverrides(
-            itemsRef.current,
-            requested,
-            prev.key === viewKey ? prev.map : new Map(),
-          ),
-          seeders: finalizeCheckingSeederOverrides(
-            itemsRef.current,
-            requested,
-            prev.key === viewKey ? prev.seeders : new Map(),
-          ),
-        }))
+        // What an interrupted stream did not answer is unknown for this page only:
+        // the next refresh of the list asks again.
+        if (completed)
+          setOverrideState((prev) => ({
+            key: viewKey,
+            map: finalizeCheckingOverrides(
+              itemsRef.current,
+              requested,
+              prev.key === viewKey ? prev.map : new Map(),
+            ),
+            seeders: finalizeCheckingSeederOverrides(
+              itemsRef.current,
+              requested,
+              prev.key === viewKey ? prev.seeders : new Map(),
+            ),
+          }))
         queryClient.setQueryData<Page<CatalogRelease>>(queryKeyRef.current, (current) =>
           finalizeReleasePageChecking(current, requested),
         )
