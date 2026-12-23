@@ -37,7 +37,7 @@ export function useSourceEditor() {
 interface FieldProps {
   path: ProviderPath
   label: string
-  help?: string
+  help?: ReactNode
 }
 
 export function TextField({
