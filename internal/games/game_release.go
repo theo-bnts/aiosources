@@ -42,6 +42,7 @@ var gamePlatformRE = regexp.MustCompile(`(?i)\b(?:` + gamePlatforms + `)\b`)
 
 const gamePlatforms = `Windows|Win32|Win64|Win[ ._-]+(?:x86[ ._-]64|x64|x86|32|64)|Linux|macOS|OSX|PC|PS[1-5]|PSP|PS[ ._-]?Vita|PlayStation[ ._-]?(?:[1-5]|Portable|Vita)|Nintendo[ ._-]?(?:Switch(?:[ ._-]?2)?|3DS|DS)|Switch(?:[ ._-]?2)?|N3DS|NDS|3DS|Wii ?U|Wii|XBOX[ ._-]?(?:360|ONE|SERIES[ ._-]?[XS])|NSW`
 
+var gameArchitectureRE = regexp.MustCompile(`(?i)\b(?:x64|x86|win(?:32|64))\b`)
 var gameImageRE = regexp.MustCompile(`(?i)\s+(?:PS[12] CHD|PSP CSO|Wii (?:RVZ|WBFS)|Wii ?U WUX)$`)
 var gameWindowsTagRE = regexp.MustCompile(`(?i)\[WIN +(MULTI\d*|PORTABLE)\b`)
 
@@ -166,21 +167,18 @@ func ParseRelease(r model.AIORecord) Release {
 		genericSwitch := label == "switch" || label == "switch 2" || label == "switch2"
 		strongPlatform = strongPlatform || v != "windows" && v != "mac" && v != "linux" && !genericSwitch
 	}
-	if (strongPlatform || gameStoreRE.MatchString(s)) && r.VideoType == "" && r.IMDb == "" && r.TMDB == "" && r.TVDB == "" {
+	declaredOther := kind != "" && kind != "game" && kind != "games" && kind != "videogame" && kind != "video game" ||
+		slices.ContainsFunc(h.Categories, func(c int) bool { return c >= 3000 && c < 4000 || c > 4000 && c < 5000 && c != 4050 })
+	// A console can be a word of an album or a program. It proves nothing
+	// against the source, nor next to an architecture that no console has.
+	strongPlatform = strongPlatform && !gameArchitectureRE.MatchString(s)
+	if !declaredOther && !model.DeclaresMusic(h.Kind, h.Categories, h.CategoryNames) && (strongPlatform || gameStoreRE.MatchString(s)) && r.VideoType == "" && r.IMDb == "" && r.TMDB == "" && r.TVDB == "" {
 		p.Game = true
 	}
 	if !p.Game {
 		return p
 	}
-	for _, c := range h.Categories {
-		if c >= 3000 && c < 4000 || c > 4000 && c < 5000 && c != 4050 {
-			p.Conflict = true
-		}
-	}
-	if kind != "" && kind != "game" && kind != "games" && kind != "videogame" && kind != "video game" {
-		p.Conflict = true
-	}
-	p.Conflict = p.Conflict || r.VideoType != "" || r.IMDb != "" || r.TMDB != "" || r.TVDB != "" || r.BookHints.Kind == "book" || r.BookHints.Kind == "ebook" || r.BookHints.Kind == "audiobook"
+	p.Conflict = declaredOther || r.VideoType != "" || r.IMDb != "" || r.TMDB != "" || r.TVDB != "" || r.BookHints.Kind == "book" || r.BookHints.Kind == "ebook" || r.BookHints.Kind == "audiobook"
 	for _, tag := range gameTaggedPlatformRE.FindAllStringSubmatch(s, -1) {
 		markers = append(markers, strings.TrimPrefix(tag[1], "VR "))
 	}

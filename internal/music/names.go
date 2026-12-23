@@ -13,7 +13,9 @@ const (
 	musicRate  = `(?:(?:16|24|32)[ ._-]?b(?:its?)?|(?:\d{2,3}(?:[., ]\d)?[ ._-]?k|\d{5,6}[ ._-]?)hz|(?:64|96|128|160|192|256|320)[ ._@-]?k(?:b(?:it)?(?:ps|/s|s)?)?|(?:16|24)[-/](?:44|48|88|96|176|192)(?:[., ]\d)?)`
 	musicMedia = `(?:web|vinyl|(?:\d+ ?)?(?:cds?|lps?|discs?|disques?))`
 	// Words of an edition. They never tell two albums of an artist apart.
-	musicEdition   = `(?:(?:super|limited|special|tour|japan(?:ese)?|expanded|de-?luxe|collector'?s?|bonus|extended|international|digital|\d+(?:th|st|nd|rd|e|eme|ème)|anniversary|anniversaire|remaster(?:ed|is[eé]e?)?|re-?issue|explicit|edition|[ée]dition|ed|tracks?|full|album|proper|repack|retail|hi-?res|cd-?rip|web-?rip|web-?dl|ep|single|(?:original )?(?:motion picture |game )?(?:soundtrack|score)|ost|bof|` + musicMedia + `)\b)`
+	musicEdition = `(?:(?:super|limited|special|tour|japan(?:ese)?|expanded|de-?luxe|collector'?s?|bonus|extended|international|digital|\d+(?:th|st|nd|rd|e|eme|ème)|anniversary|anniversaire|remaster(?:ed|is[eé]e?)?|re-?issue|explicit|edition|[ée]dition|ed|tracks?|full|album|proper|repack|retail|hi-?res|cd-?rip|web-?rip|web-?dl|ep|single|(?:original )?(?:motion picture |game )?(?:soundtrack|score)|ost|bof|booklet|livret|` + musicMedia + `)\b)`
+	// "-(EX123)-WEB-2019-Label" ends a name that has no codec.
+	musicGluedTail = `-(?:\([^()]*\d[^()]*\)-)?(?:WEB|\d?CD[RSM]?|VINYL|LP|PROMO)-(?:19|20)\d{2}-[\p{L}\p{N}]+`
 	VariousArtists = "Various Artists"
 )
 

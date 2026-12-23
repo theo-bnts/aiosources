@@ -301,3 +301,20 @@ func TestParseRecordMusicAndExclusions(t *testing.T) {
 		t.Fatalf("video release must not be classified as music: %+v", video)
 	}
 }
+
+func TestFormatWordsOfAnArtistDoNotSetTheQuality(t *testing.T) {
+	for title, want := range map[string]string{
+		"The Grey Ape - Paper Lanterns (2019) [MP3 320]":             "mp3",
+		"Jane Example - Paper Lanterns (Ape Remix) (2019) [MP3 320]": "mp3",
+		"Jane Example - Paper Lanterns (2019) [APE]":                 "lossless",
+		"Jane Example - Paper Lanterns [2019, APE, CUE]":             "lossless",
+		"Jane Example - Paper Lanterns (2019) APE+CUE":               "lossless",
+		"Jane Example - Paper Lanterns (2019) (WV)":                  "lossless",
+		"Jane Example - Paper Lanterns (2019) [V0]":                  "mp3",
+		"Jane Example - Paper Lanterns v2.5.1":                       "music",
+	} {
+		if got := ParseRecord(musicRecord(title)); got.Kind != want {
+			t.Errorf("%s: quality %q, want %q", title, got.Kind, want)
+		}
+	}
+}

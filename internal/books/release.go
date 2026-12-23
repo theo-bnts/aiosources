@@ -173,6 +173,7 @@ func Parse(raw string, hints Hints) Release {
 		}
 	}
 	hasSoftwareCat := false
+	category := strings.Join(hints.CategoryNames, " ")
 	for _, c := range hints.Categories {
 		if c == 3030 {
 			r.Kind = "audiobook"
@@ -184,17 +185,21 @@ func Parse(raw string, hints Hints) Release {
 			hasSoftwareCat = true
 		}
 	}
-	if hasSoftwareCat && r.Kind == "" && r.OpenLibrary == "" && r.ISBN == "" && hints.Kind == "" {
+	bookKind := slices.Contains([]string{"book", "ebook", "audiobook"}, strings.ToLower(hints.Kind))
+	// An album can hold a booklet or a constant bit rate, but only an audiobook
+	// says so in its name.
+	hasMusicCat := model.DeclaresMusic(hints.Kind, hints.Categories, hints.CategoryNames) && !audioRE.MatchString(raw) && !audiobookFormatRE.MatchString(raw) &&
+		!ebookRE.MatchString(category) && !audioRE.MatchString(category)
+	if (hasSoftwareCat || hasMusicCat) && r.Kind == "" && r.OpenLibrary == "" && r.ISBN == "" && !bookKind {
 		return Release{}
 	}
-	category := strings.Join(hints.CategoryNames, " ")
 	if ebookRE.MatchString(category) {
 		r.Kind = "ebook"
 	}
 	if audioRE.MatchString(category) || audioRE.MatchString(text) {
 		r.Kind = "audiobook"
 	}
-	if slices.Contains([]string{"book", "ebook", "audiobook"}, strings.ToLower(hints.Kind)) {
+	if bookKind {
 		r.Kind = strings.ToLower(hints.Kind)
 	}
 	if matches := formatRE.FindAllStringSubmatchIndex(raw, -1); len(matches) > 0 {
@@ -203,6 +208,10 @@ func Parse(raw string, hints Hints) Release {
 		// Audio plugin packages (VST3/AU/AAX for Windows/macOS) use Avid's AAX
 		// format, not Audible audiobooks.
 		if format == "aax" && r.Kind == "" && softwarePluginRE.MatchString(raw) {
+			format = ""
+		}
+		// CBR is also the constant bit rate of a recording.
+		if format == "cbr" && r.Kind == "" && (audioFileRE.MatchString(raw) || constantRateRE.MatchString(raw)) {
 			format = ""
 		}
 		if format != "" && formatTailRE.MatchString(raw[match[1]:]) {
