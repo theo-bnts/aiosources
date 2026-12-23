@@ -184,7 +184,7 @@ func ChooseMatchWithPolicy(p release.Parsed, candidates []Candidate, ids SourceI
 		agrees, idConflict, unverified := ids.compare(c)
 		e.id = agrees
 		// A broadcast day alone does not date a series that is not established as one.
-		if p.Year != nil && !(p.Dated && p.Type == "") {
+		if p.Year != nil && !(p.Date != "" && p.Type == "") {
 			e.year = slices.Contains(c.Years, *p.Year)
 			e.reissue = reissueYear(c, p.Year)
 			if c.Type == "tv" {
@@ -211,8 +211,8 @@ func ChooseMatchWithPolicy(p release.Parsed, candidates []Candidate, ids SourceI
 				}
 			}
 		}
-		wrongType := (p.Type != "" && p.Type != c.Type) || (p.Dated && c.Type != "tv" && !e.id) || ((observed.Season != nil || observed.Episode != nil) && c.Type != "tv")
-		wrongYear := p.Year != nil && !e.year && !p.Dated
+		wrongType := (p.Type != "" && p.Type != c.Type) || (p.Date != "" && c.Type != "tv" && !e.id) || ((observed.Season != nil || observed.Episode != nil) && c.Type != "tv")
+		wrongYear := p.Year != nil && !e.year && p.Date == ""
 		numberConflict := !hasCompatible || (!e.exact && e.titleScore >= .92 && compatible < .92)
 		identified := e.id && (e.year || e.seasons == seasonsAired)
 		e.eligible = (pNormRunes >= 2 || (exactChar && e.year && e.id)) && !sc && !ec && !wrongType && !wrongYear && !numberConflict && !idConflict && !unverified &&

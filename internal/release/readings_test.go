@@ -57,7 +57,7 @@ func TestReadingsKeepTheirYearAndEpisode(t *testing.T) {
 func TestBroadcastDayIsNotNumberingOrAReleaseYear(t *testing.T) {
 	for _, raw := range []string{"Amber Evening 17-09-2024 1080p WEB", "Amber.Evening.2024.09.17.1080p.WEB"} {
 		p := Parse(raw)
-		if p.Title != "Amber Evening" || !p.Dated || p.Year == nil || *p.Year != 2024 || len(p.Seasons)+len(p.Episodes) > 0 || p.InvalidNumbering {
+		if p.Title != "Amber Evening" || p.Date != "2024-09-17" || p.Year == nil || *p.Year != 2024 || len(p.Seasons)+len(p.Episodes) > 0 || p.InvalidNumbering {
 			t.Errorf("%s: %+v", raw, p)
 		}
 	}

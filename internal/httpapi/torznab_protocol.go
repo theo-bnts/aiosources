@@ -145,11 +145,20 @@ func torznabQuery(raw string) (model.TorznabQuery, url.Values, error) {
 	if v.Has("year") && q.Year < 1000 {
 		return q, v, model.ErrInvalid
 	}
+	// Daily series use season=2024&ep=05/12.
+	if v.Has("season") && strings.Contains(v.Get("ep"), "/") {
+		day, e := time.Parse("2006/1/2", v.Get("season")+"/"+v.Get("ep"))
+		if e != nil {
+			return q, v, model.ErrInvalid
+		}
+		q.AirDate = day.Format(time.DateOnly)
+		v.Del("ep")
+	}
 	for _, f := range []struct {
 		key string
 		dst **int
 		max int
-	}{{"season", &q.Season, 999}, {"ep", &q.Episode, 99999}} {
+	}{{"season", &q.Season, 9999}, {"ep", &q.Episode, 99999}} {
 		if v.Has(f.key) {
 			n, e := integer(f.key, f.max)
 			if e != nil {
@@ -157,6 +166,9 @@ func torznabQuery(raw string) (model.TorznabQuery, url.Values, error) {
 			}
 			*f.dst = &n
 		}
+	}
+	if q.Season != nil && !release.ValidSeason(*q.Season) {
+		return q, v, model.ErrInvalid
 	}
 	if (q.Season != nil || q.Episode != nil) && (q.Mode != "tvsearch" || (q.Episode != nil && q.Season == nil)) {
 		return q, v, model.ErrInvalid

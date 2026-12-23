@@ -38,7 +38,7 @@ func (s videoSearch) filter(p release.Parsed) model.AIOCandidateFilter {
 		parts[i] = release.Normalize(part)
 	}
 	filter := model.AIOCandidateFilter{Title: p.Normalized, Titles: parts, TMDB: s.ids.TMDB, IMDb: model.CanonicalIMDb(s.ids.IMDb), TVDB: s.ids.TVDB, Type: p.Type, Seasons: p.Seasons}
-	if !p.Dated {
+	if p.Date == "" {
 		filter.Year = p.Year
 	}
 	if filter.Type == "" && (s.source.Season != nil || s.source.Episode != nil) {

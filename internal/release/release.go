@@ -127,9 +127,9 @@ type Parsed struct {
 	Seasons, Episodes []int
 	Pack              bool
 	InvalidNumbering  bool
-	// Dated names a broadcast day. Its year supports a match but cannot refute
-	// one: daily series keep the same title for decades.
-	Dated bool
+	// Date is a broadcast day (2006-01-02). Its year supports a match but cannot
+	// refute one: daily series keep the same title for decades.
+	Date string
 	// SecondTitle is another title given in parentheses after the attributes.
 	SecondTitle string
 }
@@ -142,18 +142,25 @@ type boundaries struct {
 	years                [][]int
 }
 
-var seasonRE = regexp.MustCompile(`(?i)\bS(\d{1,3})(?:\s*[-–]\s*S?(\d{1,3}))?`)
+// All the digits are read, so that "S2003E01" is not season 200.
+var seasonRE = regexp.MustCompile(`(?i)\bS(\d+)(?:\s*(?:[-–]\s*S?|(?:to|à)\s*S)(\d{1,3})\b)?`)
 
-const episodeMarker = `(?:episode\s*|ep\s*|E)`
+const episodeMarker = `(?:[eé]pisodes?\s*|ep\s*|E)`
 
-var episodeRE = regexp.MustCompile(`(?i)` + episodeMarker + `(\d{1,4})(?:\s*[-–]\s*` + episodeMarker + `?(\d{1,4}))?`)
-var episodePrefixRE = regexp.MustCompile(`(?i)\bS\d{1,3}(?:` + episodeMarker + `\d{1,4})*$`)
+var episodeRE = regexp.MustCompile(`(?i)` + episodeMarker + `(\d{1,4})(?:\s*(?:[-–]|to\s|à\s)\s*` + episodeMarker + `?(\d{1,4}))?`)
+var episodePrefixRE = regexp.MustCompile(`(?i)\bS\d{1,4}(?:` + episodeMarker + `\d{1,4})*$`)
+var startsWithYearRE = regexp.MustCompile(`^[ (\[]+(?:19|20)\d{2}\b`)
 var crossRE = regexp.MustCompile(`(?i)\b(\d{1,2})x(\d{1,3})\b`)
-var seasonWordRE = regexp.MustCompile(`(?i)\b(?:season|saison)\s*(\d{1,3})(?:\s*[-–]\s*(?:season|saison)?\s*(\d{1,3}))?(?:\b|E)`)
+var seasonWordRE = regexp.MustCompile(`(?i)\b(?:seasons?|saisons?)\s*(\d{1,3})(?:\s*(?:[-–]|to\s|à\s|a\s)\s*(?:season|saison)?\s*(\d{1,3}))?(?:\b|E)`)
 var absoluteRE = regexp.MustCompile(`(?i)(?:\s-\s|\b(?:ep|episode)\s*)(\d{1,4})(?:\s*[-–]\s*(\d{1,4}))?(?:v[0-9]+)?\b`)
 var ordinalSeasonRE = regexp.MustCompile(`(?i)\b(\d{1,3})(?:st|nd|rd|th)\s+season\b`)
-var separatedSeasonEpisodeRE = regexp.MustCompile(`(?i)\b(?:S|season\s*|saison\s*)(\d{1,3})\s+[-–]\s+(\d{1,4})(?:\s*[-–]\s*(\d{1,4}))?(?:v[0-9]+)?\b`)
-var localEpisodeRE = regexp.MustCompile(`(?i)\bS\d{1,3}\s*E\d{1,4}(?:(?:[-–]` + episodeMarker + `|\s*[-–]\s*E?|\s*E)\d{1,4})*`)
+var separatedSeasonEpisodeRE = regexp.MustCompile(`(?i)\b(?:S|season\s*|saison\s*)(\d{1,4})\s+[-–]\s+(\d{1,4})(?:\s*[-–]\s*(\d{1,4}))?(?:v[0-9]+)?\b`)
+var localEpisodeRE = regexp.MustCompile(`(?i)\bS\d{1,4}\s*E\d{1,4}(?:(?:[-–+&]` + episodeMarker + `|\s*[+&]\s*E|\s*[-–]\s*E?|\s*(?:to|à)\s+E?|\s*E)\d{1,4})*`)
+
+// "Example (01-12)" is a batch and "Example 2of6" one part of a series.
+var batchRE = regexp.MustCompile(`[\[(](\d{2,3})\s*[-–]\s*(\d{2,3})[\])]`)
+var partOfRE = regexp.MustCompile(`(?i)\b(\d{1,2})\s?of\s?\d{1,2}\b`)
+var numberedPieceRE = regexp.MustCompile(`(?i)(?:parts?|pt|chapter|vol(?:ume)?|dis[ck]s?|cd|dvd)\s*$`)
 var packMarkerRE = regexp.MustCompile(`(?i)\b(?:complete|integrale|intégrale|pack)\b`)
 var fullDateRE = regexp.MustCompile(`\b(?:(?:19|20)\d{2}[ -](?:0[1-9]|1[0-2])[ -](?:0[1-9]|[12]\d|3[01])|(?:0[1-9]|[12]\d|3[01])[ -](?:0[1-9]|1[0-2])[ -](?:19|20)\d{2})\b`)
 var yearRE = regexp.MustCompile(`\b(?:18|19|20|21)\d{2}\b`)
@@ -182,9 +189,21 @@ func ints(matches [][]string) []int {
 
 // A trailing e followed by digits inside a word is part of that title. Episode
 // markers still support S01E02E03 as well as separated and ranged numbering.
+// When the name has a complete numbering, only its own spans count: a second
+// absolute annotation (S02E03 EP1158) must not turn a relative episode into
+// another playback candidate.
 func parsedEpisodes(s string) ([]int, bool) {
 	matches := [][]string{}
+	local := localEpisodeRE.FindAllStringIndex(s, -1)
 	for _, at := range episodeRE.FindAllStringSubmatchIndex(s, -1) {
+		end := len(s)
+		if len(local) > 0 {
+			scope := slices.IndexFunc(local, func(span []int) bool { return span[0] <= at[0] && at[0] < span[1] })
+			if scope < 0 {
+				continue
+			}
+			end = local[scope][1]
+		}
 		if at[0] > 0 {
 			before, _ := utf8.DecodeLastRuneInString(s[:at[0]])
 			if (unicode.IsLetter(before) || unicode.IsNumber(before) || before == '_') && !episodePrefixRE.MatchString(s[:at[0]]) {
@@ -192,13 +211,42 @@ func parsedEpisodes(s string) ([]int, bool) {
 			}
 		}
 		match := []string{s[at[0]:at[1]], s[at[2]:at[3]], ""}
-		if at[4] >= 0 {
+		if at[4] >= 0 && at[5] <= end && closesRange(s, at[2:4], at[4:6]) {
 			match[2] = s[at[4]:at[5]]
 		}
 		matches = append(matches, match)
 	}
 	return ints(matches), invalidRanges(matches)
 }
+
+var numberSuffixRE = regexp.MustCompile(`(?i)^(?:v\d|E\d)`)
+var nextWordRE = regexp.MustCompile(`^\s*([\p{L}\p{N}]*)`)
+
+// closesRange tells the end of a range from a number that follows an episode:
+// "S01E05 - 1080p" and "S01E03 - 24 Hours Later" name one episode.
+func closesRange(s string, first, last []int) bool {
+	between, rest := s[first[1]:last[0]], s[last[1]:]
+	if strings.ContainsAny(between, "Ee") {
+		return true
+	}
+	if next, _ := utf8.DecodeRuneInString(rest); unicode.IsLetter(next) || unicode.IsNumber(next) {
+		return numberSuffixRE.MatchString(rest)
+	}
+	from, _ := strconv.Atoi(s[first[0]:first[1]])
+	to, _ := strconv.Atoi(s[last[0]:last[1]])
+	if to >= 1800 && to <= 2199 && to-from > 100 {
+		return false
+	}
+	if !strings.HasPrefix(between, " ") || !strings.HasSuffix(between, " ") {
+		return true
+	}
+	// A title goes on in lower case. Labels and other numbers do not.
+	word := nextWordRE.FindStringSubmatch(rest)[1]
+	return word == strings.ToUpper(word) || unicode.IsNumber(rune(word[0])) || technicalRE.MatchString(word) || packMarkerRE.MatchString(word)
+}
+
+// ValidSeason accepts small numbers and the year in which a season aired.
+func ValidSeason(n int) bool { return n >= 0 && (n <= 999 || n >= 1900 && n <= 2199) }
 
 func invalidRanges(matches [][]string) bool {
 	for _, m := range matches {
@@ -246,19 +294,25 @@ func Parse(raw string) Parsed {
 }
 
 func parse(raw string) (Parsed, boundaries) {
-	// Strip the leading release group before interpreting years and seasons.
-	// Trimming '[' first made this branch unreachable and polluted the title.
-	if at := leadingGroupRE.FindStringIndex(raw); at != nil && at[1] < len(raw) {
-		raw = raw[at[1]:]
+	// Strip the leading release group before interpreting years and seasons,
+	// unless nothing else names the work: "[Example] (2007)".
+	if at := leadingGroupRE.FindStringIndex(raw); at != nil {
+		if p, b := parseName(raw[at[1]:]); p.Title != "" {
+			return p, b
+		}
 	}
+	return parseName(raw)
+}
+
+func parseName(raw string) (Parsed, boundaries) {
 	s := strings.ReplaceAll(raw, ".", " ")
 	s = strings.ReplaceAll(s, "_", " ")
 	s = ordinalSeasonRE.ReplaceAllString(s, "Season $1")
 	// A day such as 17-09-2024 is neither an episode range nor a release year.
 	dated := fullDateRE.FindStringIndex(s)
-	broadcast := 0
+	date := ""
 	if dated != nil {
-		broadcast, _ = strconv.Atoi(yearRE.FindString(s[dated[0]:dated[1]]))
+		date = isoDate(s[dated[0]:dated[1]])
 		s = s[:dated[0]] + s[dated[1]:]
 	}
 	// Without an explicit pack marker, "Season 3 - 09" denotes an episode.
@@ -274,7 +328,11 @@ func parse(raw string) (Parsed, boundaries) {
 			m2 := s[loc[4]:loc[5]]
 			m3 := ""
 			if loc[6] >= 0 {
-				m3 = s[loc[6]:loc[7]]
+				if closesRange(s, loc[4:6], loc[6:8]) {
+					m3 = s[loc[6]:loc[7]]
+				} else {
+					loc[1] = loc[5]
+				}
 			}
 			n, _ := strconv.Atoi(m2)
 			if n >= 1800 && n <= 2199 {
@@ -303,21 +361,18 @@ func parse(raw string) (Parsed, boundaries) {
 		s = out.String()
 	}
 	cut := len(s)
-	if dated != nil {
+	if dated != nil && strings.Trim(s[:dated[0]], " []()-") != "" {
 		cut = dated[0]
 	}
-	seasonLocs := seasonRE.FindAllStringSubmatchIndex(s, -1)
+	seasonLocs := slices.DeleteFunc(seasonRE.FindAllStringSubmatchIndex(s, -1), func(at []int) bool {
+		n, err := strconv.Atoi(s[at[2]:at[3]])
+		return err != nil || !ValidSeason(n)
+	})
 	seasons := submatchesFromIndex(s, seasonLocs)
 	if len(seasonLocs) > 0 && seasonLocs[0][0] < cut {
 		cut = seasonLocs[0][0]
 	}
-	episodeText := s
-	if local := localEpisodeRE.FindAllString(s, -1); len(local) > 0 {
-		// A second absolute annotation (S02E03 EP1158) must not turn a
-		// relative episode into a second, unrelated playback candidate.
-		episodeText = strings.Join(local, " ")
-	}
-	episodes, invalidEpisodes := parsedEpisodes(episodeText)
+	episodes, invalidEpisodes := parsedEpisodes(s)
 	p := Parsed{Seasons: ints(seasons), Episodes: episodes, InvalidNumbering: invalidRanges(seasons) || invalidEpisodes}
 	if len(p.Seasons) == 0 {
 		wordLocs := seasonWordRE.FindAllStringSubmatchIndex(s, -1)
@@ -330,11 +385,14 @@ func parse(raw string) (Parsed, boundaries) {
 	} else if at := seasonWordRE.FindStringIndex(s); at != nil && at[0] < cut {
 		cut = at[0]
 	}
-	if loc := crossRE.FindStringSubmatchIndex(s); len(loc) >= 6 {
+	// "12x34 (2021)" is a title.
+	if loc := crossRE.FindStringSubmatchIndex(s); len(loc) >= 6 && (loc[0] > 0 || !startsWithYearRE.MatchString(s[loc[1]:])) {
 		a, _ := strconv.Atoi(s[loc[2]:loc[3]])
 		b, _ := strconv.Atoi(s[loc[4]:loc[5]])
-		p.Seasons = []int{a}
-		p.Episodes = []int{b}
+		// "S01E02 The 4x4 Challenge"
+		if len(p.Seasons) == 0 && len(p.Episodes) == 0 {
+			p.Seasons, p.Episodes = []int{a}, []int{b}
+		}
 		if loc[0] < cut {
 			cut = loc[0]
 		}
@@ -345,7 +403,10 @@ func parse(raw string) (Parsed, boundaries) {
 			cut = absLocs[0][0]
 		}
 		absolute := make([][]string, 0, len(absLocs))
-		for _, m := range submatchesFromIndex(s, absLocs) {
+		for i, m := range submatchesFromIndex(s, absLocs) {
+			if at := absLocs[i]; m[2] != "" && !closesRange(s, at[2:4], at[4:6]) {
+				m[2] = ""
+			}
 			n, _ := strconv.Atoi(m[1])
 			if n >= 1800 && n <= 2199 && strings.HasPrefix(strings.TrimSpace(m[0]), "-") {
 				continue
@@ -356,6 +417,18 @@ func parse(raw string) (Parsed, boundaries) {
 		p.InvalidNumbering = p.InvalidNumbering || invalidRanges(absolute)
 	} else if at := absoluteRE.FindStringIndex(s); at != nil && at[0] < cut {
 		cut = at[0]
+	}
+	for _, numbering := range []*regexp.Regexp{batchRE, partOfRE} {
+		if len(p.Seasons) > 0 || len(p.Episodes) > 0 {
+			break
+		}
+		for _, at := range numbering.FindAllStringSubmatchIndex(s, 1) {
+			// "Part 1 of 2" and "CD 1 of 2" cut one film in pieces.
+			if !numberedPieceRE.MatchString(s[:at[0]]) {
+				p.Episodes = ints(submatchesFromIndex(s, [][]int{at}))
+				cut = min(cut, at[0])
+			}
+		}
 	}
 	if len(p.Seasons) > 0 || len(p.Episodes) > 0 {
 		p.Type = "tv"
@@ -389,11 +462,9 @@ func parse(raw string) (Parsed, boundaries) {
 		cut = min(cut, at[0])
 		break
 	}
-	if dated != nil {
-		p.Dated = true
-		if p.Year == nil {
-			p.Year = &broadcast
-		}
+	if p.Date = date; date != "" && p.Year == nil {
+		year, _ := strconv.Atoi(date[:4])
+		p.Year = &year
 	}
 	if at := technicalRE.FindStringIndex(s); at != nil {
 		b.technical = at[0]
@@ -406,6 +477,15 @@ func parse(raw string) (Parsed, boundaries) {
 		p.SecondTitle = NFC(strings.TrimSpace(s[at[2]:at[3]]))
 	}
 	return p, b
+}
+
+// isoDate writes a day that starts or ends with its year.
+func isoDate(day string) string {
+	parts := strings.FieldsFunc(day, func(r rune) bool { return r == ' ' || r == '-' })
+	if len(parts[0]) == 2 {
+		slices.Reverse(parts)
+	}
+	return strings.Join(parts, "-")
 }
 
 func submatchesFromIndex(s string, locs [][]int) [][]string {

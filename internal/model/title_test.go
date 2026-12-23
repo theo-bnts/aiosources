@@ -14,6 +14,8 @@ func TestSameTitleOnlyIgnoresTypography(t *testing.T) {
 		{"Amber et Glass", "Amber & Glass"},
 		{"Amber Quest II", "Amber Quest 2"},
 		{"Amber Quest V", "Amber Quest 5"},
+		{"Amber Desert: Part Two", "Amber Desert Part 2"},
+		{"Le désert, chapitre III", "Le desert chapitre three"},
 		{"Le Cœur d'ambre", "Le coeur d ambre"},
 		{"Élan d'été", "elan dete"},
 	} {
@@ -29,6 +31,7 @@ func TestSameTitleOnlyIgnoresTypography(t *testing.T) {
 		{"The Amber Orchard", "Amber Orchard"},
 		{"A B C", "AB C"},
 		{"Glass Garden", "Glass Gardens"},
+		{"Two Gardens", "2 Gardens"},
 	} {
 		if SameTitle(pair[0], pair[1]) {
 			t.Error("two titles were merged", pair)

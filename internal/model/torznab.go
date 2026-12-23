@@ -60,6 +60,7 @@ type TorznabQuery struct {
 	Artist, Album, Label    string
 	Track, MBID             string
 	Season, Episode         *int
+	AirDate                 string // A daily episode (2006-01-02), instead of Episode.
 	Year                    int
 	Limit, Offset           int
 }
