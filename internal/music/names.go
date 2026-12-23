@@ -21,8 +21,8 @@ const (
 
 var (
 	// The first technical word ends the name of a release.
-	musicFormatRE   = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}])(?:` + musicMedia + `[ ._-]*)?(?:` + musicCodec + `|` + musicRate + `|(?:CD|VINYL|LP)[ ._-]?RIP|WEB[ ._-]?(?:DL|RIP)|HI[ ._-]?RES|QOBUZ|CDDA)(?:[^\p{L}]|$)`)
-	musicTechRE     = regexp.MustCompile(`(?i)^(?:[^\p{L}\p{N}]*(?:` + musicCodec + `|` + musicRate + `|` + musicMedia + `|(?:19|20)\d{2}|HI[ ._-]?RES|QOBUZ|TIDAL|(?:CD|VINYL|LP|WEB)[ ._-]?(?:RIP|DL)|ISO|\d+(?:[ .]\d)?[ ._-]?mhz|320|proper))*[^\p{L}\p{N}]*(?:- ?[\p{L}\p{N}]+[^\p{L}\p{N}]*)?$`)
+	musicFormatRE   = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}])(?:` + musicMedia + `[ ._-]*)?(?:` + musicCodec + `|` + musicRate + `|(?:CD|VINYL|LP)[ ._-]?RIP|WEB[ ._-]?(?:DL|RIP)|HI[ ._-]?RES|QOBUZ|CDDA)(?:[^\p{L}]|$)|\[320\]|` + musicVariableRate + `|` + musicGluedTail + `$`)
+	musicTechRE     = regexp.MustCompile(`(?i)^(?:[^\p{L}\p{N}]*(?:` + musicCodec + `|` + musicRate + `|` + musicMedia + `|(?:19|20)\d{2}|HI[ ._-]?RES|QOBUZ|TIDAL|(?:CD|VINYL|LP|WEB)[ ._-]?(?:RIP|DL)|ISO|\d+(?:[ .]\d)?[ ._-]?mhz|320|proper|` + musicGluedTail + `))*[^\p{L}\p{N}]*(?:- ?[\p{L}\p{N}]+[^\p{L}\p{N}]*)?$`)
 	musicTagsRE     = regexp.MustCompile(`^(?:\s*\[[^\]]*\][\s-]*)+`)
 	musicSplitRE    = regexp.MustCompile(`\s*[–—|]\s+|\s+[–—|]\s*|\s+-+\s*|\s*-+\s+`)
 	musicVariousRE  = regexp.MustCompile(`(?i)^(?:va|v\.a\.?|v/a|various(?: artists?)?|(?:artistes )?divers)(?:[^\p{L}\p{N}]+|$)`)
@@ -155,7 +155,9 @@ func (r *Release) read(name, album string) {
 func shorterName(name string) string {
 	if at := musicNoteRE.FindStringSubmatchIndex(name); at != nil {
 		note := strings.TrimSpace(name[at[2]:at[3]])
-		if (musicEditionRE.MatchString(note) || musicDateRE.MatchString(note)) && !musicRecordingRE.MatchString(note) {
+		// "{EX-123}" is the catalog number of the release.
+		catalogNumber := name[at[2]-1] == '{' && strings.ContainsAny(note, "0123456789")
+		if (catalogNumber || musicEditionRE.MatchString(note) || musicDateRE.MatchString(note)) && !musicRecordingRE.MatchString(note) {
 			return trimName(name[:at[0]])
 		}
 	}

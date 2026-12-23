@@ -56,9 +56,11 @@ func TestPackageLabelsAreReadTheSameInEveryCatalog(t *testing.T) {
 				Music: model.MusicInformation{ArtistCredit: "Jane Example", Artists: []string{"Jane Example"}, PrimaryType: "album", TrackCounts: []int{12}}},
 			linked: []string{
 				"Jane Example - Paper Lanterns", "Jane Example - Paper Lanterns-GRP", "Jane_Example-Paper_Lanterns-2019", "Jane_Example-Paper_Lanterns-2019-GRP",
-				"Jane_Example-Paper_Lanterns-WEB-2019-GRP", "Jane_Example-Paper_Lanterns-WEB-FLAC-2019-GRP", "Jane.Example-Paper.Lanterns.2019.FLAC-GRP",
+				"Jane_Example-Paper_Lanterns-WEB-2019-GRP", "Jane_Example-Paper_Lanterns-WEB-2019-Grp", "Jane_Example-Paper_Lanterns-CDM-2019-Grp",
+				"Jane_Example-Paper_Lanterns-(EX123)-WEB-2019-GRP", "Jane Example - Paper Lanterns [320]", "Jane Example - Paper Lanterns (2019) [320] [WEB]",
+				"Jane Example - Paper Lanterns (2019) [V0]", "Jane Example - Paper Lanterns (2019) {EX-123} [FLAC]", "Jane_Example-Paper_Lanterns-WEB-FLAC-2019-GRP", "Jane.Example-Paper.Lanterns.2019.FLAC-GRP",
 			},
-			unlinked: []string{"Jane Example - Paper Lanterns-LIVE", "Jane Example - Paper Lanterns-Reborn", "Jane Example-PAPER"},
+			unlinked: []string{"Jane Example - Paper Lanterns-LIVE", "Jane_Example-Paper_Lanterns-2019-Remixes", "Jane Example - Paper Lanterns {Live 2019} [FLAC]", "Jane Example - Paper Lanterns-Reborn", "Jane Example-PAPER"},
 		},
 		{
 			categories: []int{7000, 7020},
