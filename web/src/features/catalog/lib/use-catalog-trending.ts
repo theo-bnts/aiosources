@@ -20,9 +20,6 @@ export type CatalogTrendingSection = {
   isPending: boolean
   isFetching: boolean
   isPlaceholderData: boolean
-  isError: boolean
-  error: unknown
-  refetch: () => void
 }
 
 export function useCatalogTrending({
@@ -69,13 +66,9 @@ export function useCatalogTrending({
       isPending: query.isPending,
       isFetching: query.isFetching,
       isPlaceholderData: query.isPlaceholderData,
-      isError: query.isError,
-      error: query.error,
-      refetch: () => void query.refetch(),
     }
   })
 
-  const completedCategories = queries.reduce((sum, query) => sum + (query.data ? 1 : 0), 0)
   const firstError = queries.find((query) => query.error)?.error
 
   return {
@@ -85,8 +78,6 @@ export function useCatalogTrending({
     isPlaceholderData: queries.some((query) => query.isPlaceholderData),
     hasError: Boolean(firstError),
     firstError,
-    completedCategories,
-    totalCategories: trendingCategories.length,
     retryFailed() {
       void Promise.allSettled(
         queries.filter((query) => query.isError).map((query) => query.refetch()),

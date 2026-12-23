@@ -1,10 +1,5 @@
 import {
-  catalogCardSubtitle,
-  catalogCardSummary,
   catalogCategories,
-  catalogMetricLabel,
-  catalogMetricTitle,
-  catalogPrimaryYear,
   type CatalogCardKind,
   type CatalogCategoryID,
 } from '../../../lib/catalog-cards.ts'
@@ -61,16 +56,4 @@ export function parseTrendingPeriod(value: string | null): TrendingPeriod {
 
 export function trendingPeriodLabel(period: TrendingPeriod): string {
   return trendingPeriods.find((option) => option.value === period)?.label ?? 'Past week'
-}
-
-export const trendingPrimaryYear = catalogPrimaryYear
-export const trendingItemSubtitle = catalogCardSubtitle
-export const trendingItemSummary = catalogCardSummary
-export const trendingMetricLabel = catalogMetricLabel
-export const trendingMetricTitle = catalogMetricTitle
-
-export function formatTrendingMeta(item: CatalogTrendingItem): string {
-  return [trendingItemSubtitle(item), trendingItemSummary(item), trendingMetricLabel(item)]
-    .filter(Boolean)
-    .join(' · ')
 }

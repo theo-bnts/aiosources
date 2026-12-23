@@ -1,7 +1,6 @@
 import type { DebridService } from '@/lib/debrid-providers'
 import type { VirusTotalEligibility } from '@/lib/virustotal-types'
 export type CatalogTitle = {
-  ranking?: { precision: number; relevance: number; year: number }
   id: number
   type: 'movie' | 'tv' | 'book' | 'game' | 'software' | 'music'
   igdb?: string
