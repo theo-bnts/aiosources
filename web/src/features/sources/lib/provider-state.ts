@@ -2,6 +2,16 @@ import { api, ApiError } from '@/lib/api'
 import { parseProviderJSON } from './provider-json'
 import type { ProviderDocument } from '@/lib/types'
 
+export const sourceStates = [
+  { value: 'enabled', label: 'Enabled' },
+  { value: 'disabled', label: 'Disabled' },
+  { value: 'invalid', label: 'Needs fixing' },
+] as const
+
+export function matchingSourceStates(source: { enabled: boolean; valid: boolean }) {
+  return [source.enabled ? 'enabled' : 'disabled', ...(source.valid ? [] : ['invalid'])]
+}
+
 export async function toggleProvider(source: { id: string; revision: string; enabled: boolean }) {
   const document = await api<ProviderDocument>(`/providers/${encodeURIComponent(source.id)}`)
   if (document.revision !== source.revision)

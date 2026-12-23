@@ -20,7 +20,7 @@ import type { SourceTorrentOverview, SourceTorrentStats as TorrentStats } from '
 import { ChartTooltip, LegendDot, SegmentedBar, TooltipMetric } from '@/components/charts'
 import { Spinner } from '@/components/ui/spinner'
 
-export type FileStats = {
+type FileStats = {
   imported: number
   items: { id: string; name: string; remote: boolean; imported: number }[]
 }

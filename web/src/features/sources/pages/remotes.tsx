@@ -11,7 +11,7 @@ import {
   type RemoteCatalog,
 } from '@/features/connections/lib/catalog-types'
 import { useSettingsEditor } from '@/app/navigation/settings-navigation'
-import { toggleProvider } from '@/features/sources/lib/provider-state'
+import { sourceStates, toggleProvider } from '@/features/sources/lib/provider-state'
 import { useNotification } from '@/lib/notifications'
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
@@ -31,7 +31,7 @@ import { Switch } from '@/components/ui/switch'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ConfirmAction, Empty, ErrorNotice, Loading, ResultCount } from '@/components/common'
 
-import { useRemoteList, remoteStates } from '@/features/sources/lib/use-remote-list'
+import { useRemoteList } from '@/features/sources/lib/use-remote-list'
 import { RemoteDocument } from '@/features/sources/components/remote-editor'
 
 export default function RemotesPage() {
@@ -61,7 +61,7 @@ export default function RemotesPage() {
           kind="remote"
           filters={filters}
           entries={items}
-          states={remoteStates}
+          states={sourceStates}
           count={visible.length}
           total={items.length}
         />

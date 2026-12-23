@@ -80,7 +80,7 @@ export function DurationSelect({
   )
 }
 
-export type TimingPatch = { timing?: TimingMode; every?: string; cron?: string; timezone?: string }
+type TimingPatch = { timing?: TimingMode; every?: string; cron?: string; timezone?: string }
 
 export function ScheduleTimingFields({
   timing,

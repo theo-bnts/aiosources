@@ -15,12 +15,14 @@ import {
   TextField,
   useSourceEditor,
 } from '@/features/sources/components/source-editor-fields'
-import { isConfiguredPath, supportsMetadataEnrichment } from './helpers'
+import { supportsMetadata } from '@/features/sources/lib/collection-types'
+import type { Provider } from '@/lib/types'
+import { isConfiguredPath } from './helpers'
 
 function TraversalSettings() {
   const { document, change } = useSourceEditor()
   const configured = isConfiguredPath(document, ['traversal'])
-  const metadataSupported = supportsMetadataEnrichment(document)
+  const metadataSupported = supportsMetadata(document.getIn([]) as Partial<Provider>)
   return (
     <OptionalSection
       title="Bounded traversal"

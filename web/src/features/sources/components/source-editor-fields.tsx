@@ -20,7 +20,7 @@ import { Switch } from '@/components/ui/switch'
 import { InfoTip } from '@/components/ui/info-tip'
 import { CodeEditor } from '@/components/lazy-code-editor'
 
-export interface SourceEditorContextValue {
+interface SourceEditorContextValue {
   document: ProviderJSON
   savedDocument?: ProviderJSON
   readOnly: boolean

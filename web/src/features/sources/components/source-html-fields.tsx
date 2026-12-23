@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { PlusIcon, TrashIcon } from '@phosphor-icons/react'
 import type { ProviderPath } from '@/features/sources/lib/provider-json'
 import { responseChecksHelp } from '@/features/sources/lib/source-adapters'
+import { sourceFieldLabels } from '@/features/sources/lib/source-fields'
 import { ConfirmAction } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -17,41 +18,6 @@ import {
   TextField,
   useSourceEditor,
 } from '@/features/sources/components/source-editor-fields'
-
-const fieldNames: Record<string, string> = {
-  title: 'Title',
-  info_hash: 'Info hash',
-  size: 'Size',
-  published_at: 'Publication date',
-  categories: 'Categories',
-  imdb_id: 'IMDb ID',
-  tmdb_id: 'TMDB ID',
-  igdb_id: 'IGDB ID',
-  platform: 'Game platform',
-  tvdb_id: 'TVDB ID',
-  isbn: 'ISBN',
-  author: 'Author',
-  book_title: 'Book title',
-  book_format: 'Book format',
-  software_key: 'Software key',
-  winget_id: 'WinGet ID',
-  homebrew_cask: 'Homebrew Cask',
-  nvd_cpe: 'NVD CPE',
-  vendor: 'Software vendor',
-  version: 'Software version',
-  architecture: 'Architecture',
-  mbid: 'MusicBrainz ID',
-  artist: 'Artist',
-  album: 'Album',
-  label: 'Record label',
-  barcode: 'Barcode',
-  catno: 'Catalog number',
-  discogs_id: 'Discogs ID',
-  wikidata_id: 'Wikidata ID',
-  season: 'Season',
-  episode: 'Episode',
-  languages: 'Languages',
-}
 
 export function SourceHTMLCompatibility() {
   const { document, change } = useSourceEditor()
@@ -256,7 +222,7 @@ function HTMLFieldMap({ path, detail = false }: { path: ProviderPath; detail?: b
   return (
     <div className="min-w-0 space-y-5">
       {keys.map((key) => {
-        const label = `${detail ? 'Detail ' : ''}${fieldNames[key] || key}`
+        const label = `${detail ? 'Detail ' : ''}${sourceFieldLabels[key] || key}`
         return (
           <div key={key} className="glass-surface min-w-0 space-y-4 rounded-2xl p-4">
             <div className="flex items-center justify-between gap-3">
@@ -285,11 +251,11 @@ function HTMLFieldMap({ path, detail = false }: { path: ProviderPath; detail?: b
             onChange={(event) => setName(event.target.value.trim())}
           />
           <datalist id={`${id}-names`}>
-            {Object.keys(fieldNames)
+            {Object.keys(sourceFieldLabels)
               .filter((key) => !keys.includes(key))
               .map((key) => (
                 <option key={key} value={key}>
-                  {fieldNames[key]}
+                  {sourceFieldLabels[key]}
                 </option>
               ))}
           </datalist>

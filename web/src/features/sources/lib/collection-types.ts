@@ -1,13 +1,13 @@
 import type { Provider } from '@/lib/types'
-import { isJSONAdapter } from './source-adapters'
+import { isJSONAdapter } from './source-adapters.ts'
 
-export function supportsMetadata(provider: Provider | undefined): boolean {
+// The source may be a definition being edited, so any part can be missing.
+export function supportsMetadata(source: Partial<Provider> | undefined): boolean {
   return Boolean(
-    provider &&
-    isJSONAdapter(provider.adapter) &&
-    !provider.http.catalog &&
-    provider.traversal?.id_recovery &&
-    provider.traversal.enrich_fields?.length,
+    isJSONAdapter(source?.adapter) &&
+    !source?.http?.catalog &&
+    source?.traversal?.id_recovery &&
+    source.traversal.enrich_fields?.length,
   )
 }
 
