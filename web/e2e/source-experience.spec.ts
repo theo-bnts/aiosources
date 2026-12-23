@@ -13,7 +13,12 @@ test('manual review selects a local work, protects drafts, publishes it and supp
     (
       await page.request.put('/api/aiosources/config', {
         headers,
-        data: { ...status.config, auto_sync: false, auto_match: false },
+        data: {
+          ...status.config,
+          auto_sync: false,
+          auto_match: false,
+          trackers: { example: { private: false, announce_secret: '' } },
+        },
       })
     ).status(),
   ).toBe(204)
