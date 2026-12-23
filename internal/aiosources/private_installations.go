@@ -58,5 +58,7 @@ func (s *installations) PrivateManifest(ctx context.Context, token string) (map[
 	manifest := stremio.Manifest()
 	manifest["id"] = stremio.ManifestID + ".connection." + strings.ReplaceAll(c.ID, "-", "")
 	manifest["name"] = "AIOSources · " + c.Name
+	// Without a debrid service, this connection returns direct torrents.
+	manifest["behaviorHints"] = map[string]bool{"configurable": true, "p2p": true}
 	return manifest, nil
 }

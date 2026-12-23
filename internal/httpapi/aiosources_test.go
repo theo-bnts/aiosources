@@ -233,8 +233,9 @@ func TestStremioAuthenticationCORSAndInstallation(t *testing.T) {
 		Logo      string
 		Version   string
 		Resources []any
+		Hints     struct{ P2P bool } `json:"behaviorHints"`
 	}
-	if json.Unmarshal(manifest.Body.Bytes(), &m) != nil || !strings.HasPrefix(m.ID, "org.aiosources.v2.connection.") || len(m.Resources) != 1 || m.Logo != stremio.LogoURL || m.Version != stremio.Version {
+	if json.Unmarshal(manifest.Body.Bytes(), &m) != nil || !m.Hints.P2P || !strings.HasPrefix(m.ID, "org.aiosources.v2.connection.") || len(m.Resources) != 1 || m.Logo != stremio.LogoURL || m.Version != stremio.Version {
 		t.Fatal("invalid manifest")
 	}
 	if response := f.request("GET", "/stremio/invalid/manifest.json", "", false, ""); response.Code != 401 {

@@ -48,7 +48,7 @@ func TestPublicManifestRequiresConfiguration(t *testing.T) {
 	}
 	for _, m := range []map[string]any{base, filtered} {
 		h, _ := m["behaviorHints"].(map[string]bool)
-		if !h["configurable"] || h["configurationRequired"] {
+		if !h["configurable"] || h["configurationRequired"] || h["p2p"] {
 			t.Fatalf("non-discovery manifest must not require reconfiguration: %#v", m["behaviorHints"])
 		}
 	}
