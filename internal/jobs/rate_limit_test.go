@@ -58,7 +58,7 @@ func TestRateLimitedCollectionsSaveDiagnosticsBeforeRetry(t *testing.T) {
 						tooEarly.Store(true)
 					}
 					var count int
-					if err := control.QueryRow(ctx, `SELECT count(*) FROM aiosources.pages WHERE metadata->>'http_status'='429' AND octet_length(body)=0 AND NOT payload_retained`).Scan(&count); err == nil && count == 1 {
+					if err := control.QueryRow(ctx, `SELECT count(*) FROM aiosources.pages WHERE metadata->>'http_status'='429'`).Scan(&count); err == nil && count == 1 {
 						recordedBeforeRetry.Store(true)
 					}
 				}
@@ -412,17 +412,16 @@ waitForArchive:
 
 func assertTransientObservations(t *testing.T, ctx context.Context, control *pgx.Conn, runID string, status, attempts int, lastRetry bool) {
 	t.Helper()
-	rows, err := control.Query(ctx, "SELECT metadata,body,payload_retained,error FROM aiosources.pages WHERE run_id=$1 AND error<>'' ORDER BY id", runID)
+	rows, err := control.Query(ctx, "SELECT metadata,error FROM aiosources.pages WHERE run_id=$1 AND error<>'' ORDER BY id", runID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
 	count := 0
 	for rows.Next() {
-		var raw, body []byte
-		var retained bool
+		var raw []byte
 		var message string
-		if err := rows.Scan(&raw, &body, &retained, &message); err != nil {
+		if err := rows.Scan(&raw, &message); err != nil {
 			t.Fatal(err)
 		}
 		count++
@@ -439,8 +438,8 @@ func assertTransientObservations(t *testing.T, ctx context.Context, control *pgx
 		if _, err := time.Parse(time.RFC3339Nano, retryAt); err != nil {
 			t.Fatalf("invalid durable retry deadline %q: %v", retryAt, err)
 		}
-		if retained || len(body) != 0 || strings.Contains(message, "private") {
-			t.Fatalf("failure observation retained private payload or lost its diagnosis: retained=%t body=%q error=%q", retained, body, message)
+		if strings.Contains(message, "private") {
+			t.Fatalf("failure observation disclosed the private response: %q", message)
 		}
 	}
 	if err := rows.Err(); err != nil {

@@ -97,10 +97,6 @@ func TestManualPauseFinalPagePreventsPublicationUntilResume(t *testing.T) {
 			if err != nil || raw.Total != 1 {
 				t.Fatalf("original record was lost: %+v %v", raw, err)
 			}
-			retained, _, err := db.Catalog.RawPage(ctx, raw.Items[0].PageID)
-			if !errors.Is(err, model.ErrNotFound) || len(retained) != 0 || raw.Items[0].PayloadRetained {
-				t.Fatalf("final response payload was archived: %q %v", retained, err)
-			}
 			if terminal != model.StatusSucceeded {
 				return
 			}

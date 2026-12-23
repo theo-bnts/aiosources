@@ -3,7 +3,6 @@ package store
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"reflect"
 	"testing"
 
@@ -45,8 +44,8 @@ func TestSavePageKeepsObservationsWithoutPayloadDuplication(t *testing.T) {
 			}
 			for _, observation := range raw.Items {
 				stored, err := db.Catalog.Raw(ctx, observation.ID)
-				if err != nil || stored.PayloadRetained || len(stored.Raw) != 0 || stored.SourceID != record.SourceID {
-					t.Fatalf("new record payload was retained: %+v %v", stored, err)
+				if err != nil || stored.SourceID != record.SourceID {
+					t.Fatalf("new record lost its identity: %+v %v", stored, err)
 				}
 				if mode == model.ModePreview {
 					if !reflect.DeepEqual(stored.Fields, record.Fields) {
@@ -55,15 +54,6 @@ func TestSavePageKeepsObservationsWithoutPayloadDuplication(t *testing.T) {
 				} else if len(stored.Fields) != 0 {
 					t.Fatalf("non-preview observation duplicated interpreted fields: %+v", stored.Fields)
 				}
-				if body, _, err := db.Catalog.RawPage(ctx, observation.PageID); !errors.Is(err, model.ErrNotFound) || len(body) != 0 {
-					t.Fatalf("new response was available as an archive: %q %v", body, err)
-				}
-			}
-			var bytesStored int64
-			if err := db.pool.QueryRow(ctx, `SELECT
-COALESCE((SELECT sum(octet_length(body)) FROM aiosources.pages WHERE run_id=$1),0)
-+ COALESCE((SELECT sum(octet_length(raw)) FROM aiosources.raw_records WHERE run_id=$1),0)`, run.ID).Scan(&bytesStored); err != nil || bytesStored != 0 {
-				t.Fatalf("source payload bytes were persisted: %d %v", bytesStored, err)
 			}
 			events, err := db.Runs.Events(ctx, run.ID, model.ListOptions{})
 			if err != nil {
@@ -72,9 +62,6 @@ COALESCE((SELECT sum(octet_length(body)) FROM aiosources.pages WHERE run_id=$1),
 			var saved, failed bool
 			for _, event := range events.Items {
 				if event.Kind == "page_saved" || event.Kind == "page_error" {
-					if retained, ok := event.Data["payload_retained"].(bool); !ok || retained {
-						t.Fatalf("page event does not disclose absent payload: %+v", event)
-					}
 					saved = saved || event.Kind == "page_saved"
 					failed = failed || event.Kind == "page_error"
 				}
@@ -127,7 +114,7 @@ func TestCompactObservationsPreservePostgresInterpretationErrors(t *testing.T) {
 		if record.Error != "" {
 			failures++
 		}
-		if record.PayloadRetained || len(record.Fields) != 0 {
+		if len(record.Fields) != 0 {
 			t.Fatalf("invalid interpretation retained duplicate data: %+v", record)
 		}
 	}

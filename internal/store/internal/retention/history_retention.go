@@ -271,44 +271,18 @@ func (s *Cleanup) PruneHistory(ctx context.Context) (int64, error) {
  ORDER BY scanned_at LIMIT $1)`, batchSize); err != nil {
 			return err
 		}
-		// A reference never keeps an old original archive alive indefinitely. New
-		// observations retain their processing identity, with no archived payload.
-		for _, table := range []string{"raw_records", "pages"} {
-			if budgetExceeded() {
-				break
-			}
-			if result, e := tx.Exec(ctx, `UPDATE aiosources.`+table+` SET payload_id=NULL,payload_retained=FALSE
- WHERE id IN (SELECT r.id FROM aiosources.`+table+` r JOIN aiosources.`+table+` payload ON payload.id=r.payload_id
- WHERE payload.created_at<$1 ORDER BY r.id LIMIT $2)`, cutoff, batchSize); e != nil {
-				return postgres.Wrap("expire archive references", e)
-			} else {
-				removed += result.RowsAffected()
-			}
-		}
 		if err = exec(`DELETE FROM aiosources.raw_records WHERE id IN (
- SELECT r.id FROM aiosources.raw_records r WHERE r.created_at<$1
- AND NOT EXISTS(SELECT 1 FROM aiosources.raw_records reference WHERE reference.payload_id=r.id)
- ORDER BY r.created_at,r.id LIMIT $2)`, cutoff, batchSize); err != nil {
+ SELECT id FROM aiosources.raw_records WHERE created_at<$1 ORDER BY created_at,id LIMIT $2)`, cutoff, batchSize); err != nil {
 			return err
 		}
 		// Fingerprints, filter coverage and the latest retry observation still serve
-		// an unfinished traversal. Their original response bytes are diagnostic only.
-		if !budgetExceeded() {
-			if result, e := tx.Exec(ctx, `UPDATE aiosources.pages SET body=''::bytea,payload_id=NULL,payload_retained=FALSE
- WHERE id IN (SELECT id FROM aiosources.pages WHERE created_at<$1
- AND (payload_retained OR octet_length(body)>0) ORDER BY created_at,id LIMIT $2)`, cutoff, batchSize); e != nil {
-				return postgres.Wrap("expire response payloads", e)
-			} else {
-				removed += result.RowsAffected()
-			}
-		}
+		// an unfinished traversal.
 		if err = exec(`DELETE FROM aiosources.pages WHERE id IN (
  SELECT p.id FROM aiosources.pages p JOIN aiosources.runs r ON r.id=p.run_id WHERE p.created_at<$1
  AND (r.status='succeeded' OR r.id=ANY($2::text[])
   OR (p.fingerprint IS NULL AND COALESCE(p.metadata->>'traversal_phase','')<>'options_list'
    AND p.id<>(SELECT id FROM aiosources.pages latest WHERE latest.run_id=r.id ORDER BY id DESC LIMIT 1)))
  AND NOT EXISTS(SELECT 1 FROM aiosources.raw_records raw WHERE raw.page_id=p.id)
- AND NOT EXISTS(SELECT 1 FROM aiosources.pages reference WHERE reference.payload_id=p.id)
  ORDER BY p.created_at,p.id LIMIT $3)`, cutoff, ids, batchSize); err != nil {
 			return err
 		}

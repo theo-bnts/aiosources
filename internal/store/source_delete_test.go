@@ -100,7 +100,7 @@ func TestDeleteSourceDataPurgesOwnedDataWithoutBroadeningAccess(t *testing.T) {
 			t.Fatalf("other download changed in %s: %d %v", table, count, err)
 		}
 	}
-	for _, table := range []string{"runs", "torrents", "staged_torrents", "raw_records", "pages", "catalog_journal", "catalog_baselines", "torrent_history", "torrent_history_baselines", "aio_matches", "aio_match_queue", "aio_match_reviews", "activity_logs", "schedule_clocks", "collection_state", "provider_requests", "remote_checkpoints", "legacy_imports"} {
+	for _, table := range []string{"runs", "torrents", "staged_torrents", "raw_records", "pages", "catalog_journal", "catalog_baselines", "torrent_history", "torrent_history_baselines", "aio_matches", "aio_match_queue", "aio_match_reviews", "activity_logs", "schedule_clocks", "collection_state", "provider_requests", "remote_checkpoints"} {
 		var count int
 		if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.`+table+` WHERE provider_id=$1`, "removed").Scan(&count); err != nil || count != 0 {
 			t.Fatalf("remaining %s: %d %v", table, count, err)

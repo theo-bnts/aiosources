@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -77,7 +78,8 @@ func TestScheduledAdapterRenameContinuesTheOriginalCheckpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	document, err := registry.Save("scheduled-source", `{"version":1,"id":"scheduled-source","name":"Example archive","adapter":"http_json","url":"https://archive.example/items","enabled":true,"http":{"headers":{},"query":{"id":9007199254740993,"ratio":1.2300e+2}},"schedule":{"every":"1m","mode":"full","max_pages":1}}`, "")
+	definition := `{"version":1,"id":"scheduled-source","name":"Example archive","adapter":"http_json","url":"https://archive.example/items","enabled":true,"http":{"headers":{},"query":{"id":9007199254740993,"ratio":1.2300e+2}},"schedule":{"every":"1m","mode":"full","max_pages":1}}`
+	document, err := registry.Save("scheduled-source", definition, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,10 +103,7 @@ func TestScheduledAdapterRenameContinuesTheOriginalCheckpoint(t *testing.T) {
 	if _, err = db.FinishRun(ctx, saved.ID, model.StatusPaused, "Page budget reached", model.PauseBudget); err != nil {
 		t.Fatal(err)
 	}
-	if count, err := registry.UpgradeDefinitions(); err != nil || count != 1 {
-		t.Fatal("source file was not upgraded", count, err)
-	}
-	document, err = registry.Get(source.ID)
+	document, err = registry.Save(source.ID, strings.Replace(definition, `"http_json"`, `"json"`, 1), document.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}

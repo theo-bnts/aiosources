@@ -314,8 +314,8 @@ test.describe('import processing diagnostics', () => {
     await db.connect()
     try {
       await db.query(
-        `INSERT INTO aiosources.raw_records(run_id,provider_id,source_id,page_id,page_index,raw,content_type,fields,error,ignored,auxiliary,payload_retained)
-SELECT run_id,provider_id,'synthetic-error',id,0,''::bytea,content_type,'{"title":"Rejected sample"}','Missing source identifier',false,false,false FROM aiosources.pages WHERE run_id=$1;
+        `INSERT INTO aiosources.raw_records(run_id,provider_id,source_id,page_id,page_index,content_type,fields,error,ignored,auxiliary)
+SELECT run_id,provider_id,'synthetic-error',id,0,content_type,'{"title":"Rejected sample"}','Missing source identifier',false,false FROM aiosources.pages WHERE run_id=$1;
 `,
         [run.id],
       )
@@ -338,20 +338,10 @@ SELECT run_id,provider_id,'synthetic-error',id,0,''::bytea,content_type,'{"title
     await expect(page.locator('[data-result-count]')).toHaveText('1 processed record')
     await expect(page.getByRole('link', { name: 'Rejected sample', exact: true })).toBeVisible()
     await expect(page.getByText('Missing source identifier', { exact: true })).toBeVisible()
-    const rejected = page.getByRole('row').filter({
-      has: page.getByRole('link', { name: 'Rejected sample', exact: true }),
-    })
-    await expect(rejected.getByText('Raw payload not stored', { exact: true })).toBeVisible()
     await page.getByRole('link', { name: 'Rejected sample', exact: true }).click()
     await expect(page).toHaveURL(/\/sources\/indexers\/torrents\/history\/raw\/\d+$/)
     await expect(page.getByRole('heading', { name: /^Processed record #\d+$/ })).toBeVisible()
-    await expect(page.getByText('Original content not retained.', { exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Download original', exact: true })).toHaveCount(
-      0,
-    )
-    await expect(
-      page.getByRole('tab', { name: 'Interpreted fields', exact: true }),
-    ).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('.cm-content')).toContainText('Rejected sample')
     await page.goBack()
     await expect(page.getByLabel('Processing result', { exact: true })).toHaveText('Errors')
     await openDisclosure(page, 'Filters')

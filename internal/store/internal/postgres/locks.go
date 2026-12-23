@@ -18,7 +18,6 @@ import (
 const (
 	MigrationLockNamespace    int32 = 1768843109
 	MigrationLockID           int32 = 1
-	LegacyImportLockID        int32 = 2
 	CatalogPublicationLockID  int32 = 3
 	HistoryCleanupLockID      int32 = 4
 	SourceDataLockID          int32 = 5

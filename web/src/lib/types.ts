@@ -290,18 +290,12 @@ export interface RawRecord {
   source_id: string
   page: number
   content_type: string
-  payload_retained: boolean
   fields: Record<string, unknown> | null
   error?: string
   ignored?: boolean
   auxiliary?: boolean
   created_at: string
   page_id: number
-}
-export interface RawDetail {
-  record: RawRecord
-  raw: string | null
-  byte_length: number | null
 }
 export interface CatalogOrigin {
   instance_id: string

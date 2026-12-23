@@ -75,12 +75,7 @@ export function resolveRouteChunkKey(rawPath: string): RouteChunkKey | null {
   ) {
     return 'providers'
   }
-  if (
-    path.startsWith(`${routes.sources.indexers.torrents.raw}/`) ||
-    path.startsWith(`${routes.sources.indexers.torrents.pages}/`) ||
-    path.startsWith('/raw/') ||
-    path.startsWith('/pages/')
-  ) {
+  if (path.startsWith(`${routes.sources.indexers.torrents.raw}/`) || path.startsWith('/raw/')) {
     return 'library'
   }
   if (

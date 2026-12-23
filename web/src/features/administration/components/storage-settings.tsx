@@ -162,7 +162,7 @@ export function StorageSettingsPanel() {
                       'Processed record field copies',
                       'high',
                       'medium',
-                      'Keep interpreted fields alongside retained diagnostics. This can duplicate torrent information. Original response bodies are never archived.',
+                      'Keep interpreted fields alongside retained diagnostics. This can duplicate torrent information. Original responses are never kept.',
                     ],
                     [
                       'publication_history',

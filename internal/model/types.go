@@ -357,20 +357,18 @@ type Event struct {
 }
 
 type RawRecord struct {
-	ID              int64          `json:"id"`
-	RunID           string         `json:"run_id"`
-	ProviderID      string         `json:"provider_id"`
-	SourceID        string         `json:"source_id"`
-	Page            int            `json:"page"`
-	ContentType     string         `json:"content_type"`
-	Fields          map[string]any `json:"fields"`
-	Error           string         `json:"error,omitempty"`
-	Ignored         bool           `json:"ignored,omitempty"`
-	Auxiliary       bool           `json:"auxiliary,omitempty"`
-	CreatedAt       time.Time      `json:"created_at"`
-	Raw             []byte         `json:"-"`
-	PageID          int64          `json:"page_id"`
-	PayloadRetained bool           `json:"payload_retained"`
+	ID          int64          `json:"id"`
+	RunID       string         `json:"run_id"`
+	ProviderID  string         `json:"provider_id"`
+	SourceID    string         `json:"source_id"`
+	Page        int            `json:"page"`
+	ContentType string         `json:"content_type"`
+	Fields      map[string]any `json:"fields"`
+	Error       string         `json:"error,omitempty"`
+	Ignored     bool           `json:"ignored,omitempty"`
+	Auxiliary   bool           `json:"auxiliary,omitempty"`
+	CreatedAt   time.Time      `json:"created_at"`
+	PageID      int64          `json:"page_id"`
 }
 
 type Torrent struct {

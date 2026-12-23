@@ -70,7 +70,6 @@ export const QUERY_KEYS = {
   ...dataKeys,
   session: ['session'],
   adapters: ['adapters'],
-  rawPage: ['raw-page'],
   publicConfig: ['public-config'],
   trustedConfig: ['trusted-config'],
   publicCatalog: ['public-catalog'],

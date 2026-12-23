@@ -1,4 +1,3 @@
-import { downloadBlob } from './browser-download.ts'
 import { refreshInterval } from './browser-preferences.ts'
 import { parseNDJSONChunk } from './ndjson.ts'
 import { QUERY_KEYS, ALL_DATA_QUERY_KEYS, liveInvalidationKeys } from './query-keys.ts'
@@ -284,16 +283,6 @@ async function readBody<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function rawPage(id: string, signal?: AbortSignal) {
-  const response = await checkedResponse(`/pages/${encodeURIComponent(id)}/download`, { signal })
-  const bytes = await readBody(() => response.arrayBuffer())
-  return {
-    text: new TextDecoder().decode(bytes),
-    byteLength: bytes.byteLength,
-    contentType: response.headers.get('Content-Type') ?? '',
-  }
-}
-
 export function uploadBinary<T>(
   path: string,
   file: Blob,
@@ -371,12 +360,6 @@ export function uploadBinary<T>(
     }
     xhr.send(file)
   })
-}
-
-export async function downloadBytes(path: string, filename: string) {
-  const response = await checkedResponse(path)
-  const bytes = await readBody(() => response.arrayBuffer())
-  downloadBlob(new Blob([bytes], { type: 'application/octet-stream' }), filename)
 }
 
 export function params(values: Record<string, string | number | undefined>) {

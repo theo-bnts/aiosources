@@ -5,7 +5,6 @@ import {
   visitorRoutes,
   runDetailPath,
   rawRecordPath,
-  rawPagePath,
 } from '../src/app/navigation/routes.ts'
 
 function collectStrings(node: unknown, prefix = ''): [string, string][] {
@@ -48,5 +47,4 @@ test('detail path helpers encode identifiers under their canonical parent histor
   assert.equal(runDetailPath('run-1'), '/sources/indexers/torrents/history/run-1')
   assert.equal(runDetailPath('run-1', true), '/sources/remote-catalogs/history/run-1')
   assert.equal(rawRecordPath(42), '/sources/indexers/torrents/history/raw/42')
-  assert.equal(rawPagePath(99), '/sources/indexers/torrents/history/pages/99')
 })

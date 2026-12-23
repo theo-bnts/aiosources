@@ -18,8 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/theo-bnts/aiosources/internal/connectors"
 	"github.com/theo-bnts/aiosources/internal/jobs"
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -87,13 +85,6 @@ func TestPreviewRetainsParsedFieldsWithoutLiveWrites(t *testing.T) {
 	}
 	pageIDs := map[int64]bool{}
 	for _, item := range raw {
-		if item.PayloadRetained || len(item.Raw) != 0 {
-			t.Errorf("preview persisted a raw item payload for %q", item.SourceID)
-		}
-		body, _, err := db.Catalog.RawPage(ctx, item.PageID)
-		if !errors.Is(err, model.ErrNotFound) || len(body) != 0 {
-			t.Errorf("preview persisted its source response: %v", err)
-		}
 		pageIDs[item.PageID] = true
 		switch item.SourceID {
 		case "zero":
@@ -328,12 +319,6 @@ func TestRejectedPagesRetainRawWithoutChangingCheckpointOrStaging(t *testing.T) 
 		if len(raw) != expectedRaw {
 			t.Fatalf("%s retained %d raw records, want %d", attempt.name, len(raw), expectedRaw)
 		}
-		for i := range attempt.page.Items {
-			body, _, err := db.Catalog.RawPage(ctx, raw[i].PageID)
-			if !errors.Is(err, model.ErrNotFound) || len(body) != 0 || raw[i].PayloadRetained || len(raw[i].Raw) != 0 {
-				t.Fatalf("%s retained rejected payloads: %v", attempt.name, err)
-			}
-		}
 		events, err := db.Runs.Events(ctx, run.ID, model.ListOptions{Limit: 200})
 		if err != nil {
 			t.Fatal(err)
@@ -482,84 +467,6 @@ func TestLiveLocksAndFinalCheckpointSurviveRecovery(t *testing.T) {
 	}
 }
 
-func TestLegacyImportIsAdditiveWithoutResurrectingFullDeletions(t *testing.T) {
-	ctx, databaseURL, db := lifecycleDatabase(t)
-	// This scenario verifies the optional complete processing history.
-	useFullStorage(t, ctx, db)
-	// SQL is used only to model the pre-existing public legacy table, never to
-	// inspect or mutate implementation-owned aiosources state.
-	fixture, err := pgx.Connect(ctx, withoutPoolOptions(t, databaseURL))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := fixture.Close(cleanup); err != nil {
-			t.Error(err)
-		}
-	})
-	if _, err := fixture.Exec(ctx, `CREATE TABLE public.torrents (provider text, id text, name text, file_size_bytes bigint, seeders integer, unknown jsonb);
-INSERT INTO public.torrents VALUES
-('legacy-source','historical','Historical',0,0,'{"retained":null}'),
-('legacy-source','fresh','Stale legacy title',9,1,'{"older":true}');`); err != nil {
-		t.Fatal(err)
-	}
-	p := lifecycleProvider("legacy-source", "http://source.example.invalid")
-	seedLive(t, ctx, db, p, lifecycleRecord("fresh", "Fresh collected title"))
-	imported, err := db.ImportLegacy(ctx)
-	if err != nil || imported != 1 {
-		t.Fatalf("initial import: imported=%d err=%v", imported, err)
-	}
-	for _, row := range liveRows(t, ctx, db, p.ID) {
-		switch row.SourceID {
-		case "historical":
-			if !row.Historical || row.RawID != nil || row.Fields["title"] != "Historical" || row.Fields["size"] != json.Number("0") {
-				t.Fatalf("historical provenance or zero values lost: %+v", row)
-			}
-			if _, present := row.Fields["seeders"]; present {
-				t.Error("Historical import retained a transient seeder count")
-			}
-			unknown, ok := row.Fields["unknown"].(map[string]any)
-			if !ok {
-				t.Fatalf("unknown legacy fields lost: %v", row.Fields)
-			}
-			if value, present := unknown["retained"]; !present || value != nil {
-				t.Fatalf("legacy structured null lost: %v", unknown)
-			}
-		case "fresh":
-			if row.Historical || row.RawID == nil || row.Fields["title"] != "Fresh collected title" {
-				t.Fatalf("import overwrote collected data: %+v", row)
-			}
-		}
-	}
-	assertLiveIDs(t, ctx, db, p.ID, "fresh", "historical")
-	if imported, err := db.ImportLegacy(ctx); err != nil || imported != 0 {
-		t.Fatalf("repeat import is not idempotent: imported=%d err=%v", imported, err)
-	}
-
-	full := claimRun(t, ctx, db, model.ProviderDocument{Provider: p}, model.ModeFull)
-	full = savePage(t, ctx, db, full, model.Page{Body: []byte("replacement full response"), Items: []model.Record{lifecycleRecord("replacement", "Replacement")}, Done: true}, "replacement")
-	if _, err := db.FinishRun(ctx, full.ID, model.StatusSucceeded, "", ""); err != nil {
-		t.Fatal(err)
-	}
-	assertLiveIDs(t, ctx, db, p.ID, "replacement")
-	if _, err := fixture.Exec(ctx, `INSERT INTO public.torrents VALUES ('legacy-source','new-legacy','New historical row',12,0,'{}')`); err != nil {
-		t.Fatal(err)
-	}
-	if imported, err := db.ImportLegacy(ctx); err != nil || imported != 1 {
-		t.Fatalf("additive import after full: imported=%d err=%v", imported, err)
-	}
-	assertLiveIDs(t, ctx, db, p.ID, "new-legacy", "replacement")
-	if imported, err := db.ImportLegacy(ctx); err != nil || imported != 0 {
-		t.Fatalf("post-publication import resurrected rows: imported=%d err=%v", imported, err)
-	}
-	var legacyCount int
-	if err := fixture.QueryRow(ctx, "SELECT count(*) FROM public.torrents").Scan(&legacyCount); err != nil || legacyCount != 3 {
-		t.Fatalf("legacy source was modified: rows=%d err=%v", legacyCount, err)
-	}
-}
-
 func lifecycleDatabase(t *testing.T) (context.Context, string, *store.Store) {
 	t.Helper()
 	ctx, databaseURL := storetest.NewDatabase(t)
@@ -577,21 +484,6 @@ func lifecycleDatabase(t *testing.T) (context.Context, string, *store.Store) {
 	}
 	db := openLifecycleStore(t, ctx, databaseURL)
 	return ctx, databaseURL, db
-}
-
-func withoutPoolOptions(t *testing.T, databaseURL string) string {
-	t.Helper()
-	if strings.HasPrefix(databaseURL, "postgres://") || strings.HasPrefix(databaseURL, "postgresql://") {
-		parsed, err := url.Parse(databaseURL)
-		if err != nil {
-			t.Fatal(err)
-		}
-		query := parsed.Query()
-		query.Del("pool_max_conns")
-		parsed.RawQuery = query.Encode()
-		return parsed.String()
-	}
-	return strings.TrimSuffix(databaseURL, " pool_max_conns=4")
 }
 
 func openLifecycleStore(t *testing.T, ctx context.Context, databaseURL string) *store.Store {

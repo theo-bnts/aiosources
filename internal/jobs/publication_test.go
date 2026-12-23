@@ -3,7 +3,6 @@ package jobs
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -170,10 +169,6 @@ AND pid<>pg_backend_pid() AND wait_event_type='Lock' AND wait_event='advisory')`
 			raw, err := db.Catalog.ListRaw(ctx, model.ListOptions{RunID: run.ID})
 			if err != nil || raw.Total != 1 {
 				t.Fatalf("finalization lost the source archive: %+v %v", raw, err)
-			}
-			archived, _, err := db.Catalog.RawPage(ctx, raw.Items[0].PageID)
-			if !errors.Is(err, model.ErrNotFound) || len(archived) != 0 || raw.Items[0].PayloadRetained {
-				t.Fatalf("finalization retained an unwanted source payload: %v", err)
 			}
 		})
 	}

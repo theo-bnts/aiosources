@@ -26,10 +26,10 @@ jsonb_build_object('attributes',
     CASE WHEN jsonb_typeof(previous.fields->'attributes')='object' THEN previous.fields->'attributes' ELSE '{}'::jsonb END
     || (EXCLUDED.fields->'attributes')) ELSE '{}'::jsonb END`
 
-const insertRawRecordSQL = `INSERT INTO aiosources.raw_records(run_id,provider_id,source_id,page_id,page_index,raw,content_type,fields,error,ignored,auxiliary,payload_retained)
-VALUES($1,$2,$3,$4,$5,''::bytea,$6,
+const insertRawRecordSQL = `INSERT INTO aiosources.raw_records(run_id,provider_id,source_id,page_id,page_index,content_type,fields,error,ignored,auxiliary)
+VALUES($1,$2,$3,$4,$5,$6,
 CASE WHEN $11 OR jsonb_typeof($7::jsonb)<>'object' THEN $7::jsonb ELSE '{}'::jsonb END,
-$8,$9,$10,FALSE) RETURNING id`
+$8,$9,$10) RETURNING id`
 
 type stagedPageUpdate struct {
 	sourceID string
@@ -141,8 +141,8 @@ func (s *Store) SavePage(ctx context.Context, expected model.Run, page model.Pag
 		pageIndex := run.Pages + 1
 		var pageID int64
 		resetStaging := pageCopy.Error == "" && (run.Mode == model.ModeFull || remote) && pageCopy.ResetStaging
-		if err := tx.QueryRow(ctx, `INSERT INTO aiosources.pages(run_id,provider_id,page_index,body,content_type,fingerprint,position,metadata,error,done,reset_staging,require_unique_ids,payload_retained)
-VALUES($1,$2,$3,''::bytea,$4,$5,$6,$7,$8,$9,$10,$11,FALSE) RETURNING id`, run.ID, run.ProviderID, pageIndex, pageCopy.ContentType, pageFingerprint, pageCopy.Position, metadata, pageCopy.Error, pageCopy.Error == "" && pageCopy.Done, resetStaging, pageCopy.RequireUniqueIDs).Scan(&pageID); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO aiosources.pages(run_id,provider_id,page_index,content_type,fingerprint,position,metadata,error,done)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, run.ID, run.ProviderID, pageIndex, pageCopy.ContentType, pageFingerprint, pageCopy.Position, metadata, pageCopy.Error, pageCopy.Error == "" && pageCopy.Done).Scan(&pageID); err != nil {
 			return postgres.Wrap("save response observation", err)
 		}
 
@@ -432,7 +432,7 @@ func markIncompletePage(ctx context.Context, tx pgx.Tx, run model.Run, pageID in
 		page.Error = "Full collection records cannot be retained faithfully"
 	}
 	page.Done = false
-	if _, err := tx.Exec(ctx, "UPDATE aiosources.pages SET error=$2,done=FALSE,fingerprint=NULL,reset_staging=FALSE,metadata=jsonb_set(metadata,'{coverage_refresh_applied}','false'::jsonb,FALSE) WHERE id=$1", pageID, page.Error); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE aiosources.pages SET error=$2,done=FALSE,fingerprint=NULL,metadata=jsonb_set(metadata,'{coverage_refresh_applied}','false'::jsonb,FALSE) WHERE id=$1", pageID, page.Error); err != nil {
 		return nil, postgres.Wrap("mark incomplete catalogue page", err)
 	}
 	return cursor, nil
@@ -591,7 +591,6 @@ func recordPageEvent(ctx context.Context, tx pgx.Tx, run model.Run, page model.P
 		"page_id": pageID, "page": pageIndex, "records": primaryCount,
 		"auxiliary_records": len(page.Items) - primaryCount, "errors": errorCount,
 		"done": page.Error == "" && page.Done, "emitted": pages > 0,
-		"payload_retained": false,
 	}
 	if page.Error == "" && len(page.CatalogSupplement.Metadata)+len(page.CatalogSupplement.Availability) > 0 {
 		eventValues["metadata"] = len(page.CatalogSupplement.Metadata)

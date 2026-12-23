@@ -5,9 +5,7 @@ import {
   api,
   ApiError,
   ConnectionError,
-  downloadBytes,
   isRevisionConflict,
-  rawPage,
   queryClient,
   refreshData,
   refreshLiveData,
@@ -186,43 +184,31 @@ test('exact decoders, no-content writes and CSRF continue to work', async () => 
   assert.equal(await api('/write-regression', { method: 'post', body: '{}' }), undefined)
 })
 
-test('JSON, raw pages and downloads share interrupted-read and cancellation handling', async () => {
-  for (const request of [
-    () => api('/body'),
-    () => rawPage('fixture'),
-    () => downloadBytes('/body', 'fixture'),
-  ]) {
-    globalThis.fetch = async () =>
-      new Response(
-        new ReadableStream({
-          start(controller) {
-            controller.error(new TypeError('interrupted'))
-          },
-        }),
-      )
-    await assert.rejects(request(), (error: unknown) => {
-      assert.ok(error instanceof ApiError)
-      assert.equal(error.status, 0)
-      assert.match(error.message, /interrupted/)
-      return true
-    })
-    const cancelled = new DOMException('cancelled', 'AbortError')
-    globalThis.fetch = async () =>
-      new Response(
-        new ReadableStream({
-          start(controller) {
-            controller.error(cancelled)
-          },
-        }),
-      )
-    await assert.rejects(request(), (error: unknown) => error === cancelled)
-  }
-  const cancelled = new Error('cancelled')
-  cancelled.name = 'AbortError'
+test('interrupted and cancelled responses are told apart', async () => {
+  const failingBody = (reason: unknown) => async () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.error(reason)
+        },
+      }),
+    )
+  globalThis.fetch = failingBody(new TypeError('interrupted'))
+  await assert.rejects(api('/body'), (error: unknown) => {
+    assert.ok(error instanceof ApiError)
+    assert.equal(error.status, 0)
+    assert.match(error.message, /interrupted/)
+    return true
+  })
+  const cancelled = new DOMException('cancelled', 'AbortError')
+  globalThis.fetch = failingBody(cancelled)
+  await assert.rejects(api('/body'), (error: unknown) => error === cancelled)
+  const cancelledFetch = new Error('cancelled')
+  cancelledFetch.name = 'AbortError'
   globalThis.fetch = async () => {
-    throw cancelled
+    throw cancelledFetch
   }
-  await assert.rejects(api('/cancelled-fetch'), (error: unknown) => error === cancelled)
+  await assert.rejects(api('/cancelled-fetch'), (error: unknown) => error === cancelledFetch)
 })
 
 test('refresh covers mutable source data and diagnostics without invalidating immutable archives', async () => {

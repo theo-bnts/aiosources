@@ -14,7 +14,7 @@ import { messageText, number, percentage, useDate } from '@/lib/format'
 import { resetListView } from '@/lib/list-view'
 import { identificationResultsPath } from '@/app/navigation/metadata-navigation'
 import { useURLPagination } from '@/lib/pagination'
-import { rawPagePath, rawRecordPath } from '@/app/navigation/routes'
+import { rawRecordPath } from '@/app/navigation/routes'
 import { decodeSearchJSON, exactField } from '@/features/sources/lib/search-json'
 import type { Page, RawRecord } from '@/lib/types'
 import {
@@ -320,11 +320,6 @@ export function RawTableView({ runId, compact = false }: { runId: string; compac
                           <p className="mono mt-1 text-muted-foreground">
                             {`#${record.id}${record.source_id ? ` · ${record.source_id}` : ''}`}
                           </p>
-                          {record.payload_retained === false && (
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              Raw payload not stored
-                            </p>
-                          )}
                         </TableCell>
                         <TableCell className="font-mono text-xs text-muted-foreground">
                           {record.content_type || 'Not specified'}
@@ -350,19 +345,7 @@ export function RawTableView({ runId, compact = false }: { runId: string; compac
                             <span className="text-xs text-muted-foreground">Accepted</span>
                           )}
                         </TableCell>
-                        <TableCell className="font-mono text-xs">
-                          {record.page_id > 0 && record.payload_retained !== false ? (
-                            <Link
-                              className="data-link"
-                              to={rawPagePath(record.page_id)}
-                              state={listState}
-                            >
-                              {number(record.page)}
-                            </Link>
-                          ) : (
-                            number(record.page)
-                          )}
-                        </TableCell>
+                        <TableCell className="font-mono text-xs">{number(record.page)}</TableCell>
                         <TableCell className="text-xs text-muted-foreground">
                           {date(record.created_at)}
                         </TableCell>

@@ -1,6 +1,6 @@
 import { QUERY_KEYS } from '@/lib/query-keys'
 import { ArrowRightIcon } from '@phosphor-icons/react'
-import { rawPagePath, runDetailPath } from '@/app/navigation/routes'
+import { runDetailPath } from '@/app/navigation/routes'
 import { ResultCount, ErrorNotice, Loading, Pager, ListEmpty } from '@/components/common'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -107,22 +107,6 @@ export function RunEvents({ runId }: { runId: string }) {
                             <ArrowRightIcon aria-hidden="true" />
                           </Link>
                         )}
-                      {typeof event.data?.page_id === 'number' &&
-                        event.data.page_id > 0 &&
-                        (event.data.payload_retained === false ? (
-                          <span className="text-xs leading-6 text-muted-foreground">
-                            Response body not stored
-                          </span>
-                        ) : (
-                          <Link
-                            className="data-link inline-flex items-center gap-2 text-xs leading-6"
-                            to={rawPagePath(event.data.page_id)}
-                            state={listState}
-                          >
-                            Open response
-                            <ArrowRightIcon aria-hidden="true" />
-                          </Link>
-                        ))}
                     </div>
                     <RunFailureDiagnostic data={event.data} />
                     {event.data && Object.keys(event.data).length > 0 && (

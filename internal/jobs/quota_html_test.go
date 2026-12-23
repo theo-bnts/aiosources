@@ -89,8 +89,8 @@ func TestHTMLAfterQuotaPreservesStagingAndCheckpointUntilRecovery(t *testing.T) 
 				t.Fatalf("unbounded or unrecorded recovery: requests=%d errors=%d", requests.Load(), finished.Errors)
 			}
 			var htmlErrors int
-			if err := control.QueryRow(ctx, `SELECT count(*) FROM aiosources.pages WHERE run_id=$1 AND metadata->>'http_status'='200' AND metadata->>'failure_code'='parse' AND NOT payload_retained AND body=''::bytea`, run.ID).Scan(&htmlErrors); err != nil || htmlErrors != failures-1 {
-				t.Fatalf("HTML diagnostics lost their cause or retained private bytes: count=%d error=%v", htmlErrors, err)
+			if err := control.QueryRow(ctx, `SELECT count(*) FROM aiosources.pages WHERE run_id=$1 AND metadata->>'http_status'='200' AND metadata->>'failure_code'='parse'`, run.ID).Scan(&htmlErrors); err != nil || htmlErrors != failures-1 {
+				t.Fatalf("HTML diagnostics lost their cause: count=%d error=%v", htmlErrors, err)
 			}
 			if !recover {
 				var staged, published int
