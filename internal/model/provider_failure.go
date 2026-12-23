@@ -6,6 +6,8 @@ func ProviderFailureMessage(code string) string {
 	switch code {
 	case "authentication":
 		return "The provider refused the credential. Check the service key."
+	case "address_blocked":
+		return "The provider does not accept this server's address. Confirm the sign-in email or route this service through another proxy."
 	case "rate_limit":
 		return "The provider request rate limit was reached. Wait before trying again."
 	case "account_limit":
@@ -20,6 +22,8 @@ func ProviderFailureMessage(code string) string {
 		return "The provider rejected the torrent."
 	case "file_too_large":
 		return "The file exceeds the provider or account size limit."
+	case "packed_archive":
+		return "The provider packed this torrent into one archive, so its files cannot be opened separately."
 	case "transfer_failed":
 		return "The provider reports that this torrent transfer failed."
 	case "not_found":

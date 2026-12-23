@@ -28,6 +28,8 @@ func TestPremiumizeHTTP200MessageClassification(t *testing.T) {
 		{"Server under maintenance temporarily", "provider_unavailable"},
 		{"Invalid magnet URI", "invalid_torrent"},
 		{"Unexpected failure " + rawSecret, "provider_error"},
+		{"Could not generate download link", "provider_error"},
+		{"premiumize.me is under maintenance", "provider_unavailable"},
 	}
 	for _, tc := range cases {
 		body, _ := json.Marshal(map[string]any{

@@ -44,7 +44,7 @@ func stremioErrorVideoSlug(code string) string {
 	switch code {
 	case "authentication", "subscription", "pending", "not_cached", "account_limit", "rate_limit", "no_matching_file", "file_too_large", "provider_unavailable":
 		return code
-	case "invalid_torrent", "transfer_failed", "not_found":
+	case "invalid_torrent", "packed_archive", "transfer_failed", "not_found":
 		return "release_unavailable"
 	default:
 		return "provider_unavailable"
@@ -77,10 +77,10 @@ func PlaybackErrorInfo(err error) (code, slug string, retryAfter int, ok bool) {
 }
 
 // IsAccountServiceError reports whether a service error code reflects an
-// account-level blocker (invalid key or inactive subscription) that prevents
-// playback even when previously cached streams exist.
+// account-level blocker (invalid key, refused server address or inactive
+// subscription) that prevents playback even when previously cached streams exist.
 func IsAccountServiceError(code string) bool {
-	return code == "authentication" || code == "subscription"
+	return code == "authentication" || code == "address_blocked" || code == "subscription"
 }
 
 func ServiceErrorCode(err error) string {
@@ -104,7 +104,7 @@ func ServiceErrorCode(err error) string {
 	var providerErr *debrid.Error
 	if errors.As(err, &providerErr) {
 		switch providerErr.Code {
-		case "authentication", "subscription", "account_limit", "rate_limit", "provider_unavailable", "timeout", "invalid_response":
+		case "authentication", "address_blocked", "subscription", "account_limit", "rate_limit", "provider_unavailable", "timeout", "invalid_response":
 			return providerErr.Code
 		default:
 			return ""
@@ -145,6 +145,16 @@ func stremioErrorStreamCopy(serviceName, code, audience string) (summary, action
 		default:
 			action = "Update your " + serviceName + " key in AIOSources and reinstall your Stremio link."
 		}
+	case "address_blocked":
+		summary = "🚫 " + serviceName + " does not accept this server's address"
+		switch audience {
+		case "admin":
+			action = "Confirm the sign-in email from " + serviceName + " or choose another proxy in Administration → Network → Outgoing."
+		case "instance":
+			action = "Contact the instance administrator or try again later."
+		default:
+			action = "Confirm the sign-in email from " + serviceName + " or contact the instance administrator."
+		}
 	case "subscription":
 		summary = "💳 " + serviceName + " requires an active subscription"
 		switch audience {
@@ -158,6 +168,9 @@ func stremioErrorStreamCopy(serviceName, code, audience string) (summary, action
 	case "account_limit":
 		summary = "⛔ " + serviceName + " account limit reached"
 		action = "Free active torrents or storage on your " + serviceName + " account, then try again."
+		if audience == "instance" {
+			action = "The instance's " + serviceName + " account is full. Contact the instance administrator or try again later."
+		}
 	case "rate_limit":
 		summary = "⏳ " + serviceName + " rate limit reached"
 		action = "Wait a moment before loading more streams."
