@@ -95,7 +95,7 @@ func ValidateShare(input model.ShareInput) error {
 	if format == "catalog" && !input.CatalogEntities.IncludesTorrents() {
 		minFields = 0
 	}
-	if len(input.Name) < 1 || len(input.Name) > 120 || strings.TrimSpace(input.Name) != input.Name || !utf8.ValidString(input.Name) || len(input.Fields) < minFields || len(input.Fields) > 8 || len(input.SourceIDs) > 1000 {
+	if len(input.Name) < 1 || utf8.RuneCountInString(input.Name) > 120 || strings.TrimSpace(input.Name) != input.Name || !utf8.ValidString(input.Name) || len(input.Fields) < minFields || len(input.Fields) > 8 || len(input.SourceIDs) > 1000 {
 		return model.ErrInvalid
 	}
 	for _, r := range input.Name {
