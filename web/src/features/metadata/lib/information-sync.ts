@@ -20,7 +20,16 @@ export function metadataSyncLabel(
   return status.applied_through ? 'Following changes' : 'Preparing change tracking'
 }
 
+// New filters leave the previous catalog in place until an update is started by hand.
+function waitsForManualUpdate(
+  status: BookStatus | SoftwareStatus | MusicStatus,
+  automatic: boolean,
+) {
+  return !automatic && !status.running && !status.complete && status.works > 0
+}
+
 export function bookSyncLabel(status: BookStatus, automatic = true): string {
+  if (waitsForManualUpdate(status, automatic)) return 'Update needed'
   if (!status.complete)
     return status.running
       ? 'Importing catalog'
@@ -51,6 +60,7 @@ export function softwareSyncLabel(status: SoftwareStatus, automatic = true): str
       return 'Building software catalog'
     return 'Importing catalog'
   }
+  if (waitsForManualUpdate(status, automatic)) return 'Update needed'
   if (!status.complete) return status.position > 0 ? 'Import interrupted' : 'Not started'
   if (status.needs_full_import) return 'Update incomplete'
   if (status.error) return 'Retry pending'
@@ -70,6 +80,7 @@ export function musicSyncLabel(status: MusicStatus, automatic = true): string {
   }
   if (status.needs_export && !status.recovery_reason) return 'Import interrupted'
   if (status.needs_export) return 'Full export recovery pending'
+  if (waitsForManualUpdate(status, automatic)) return 'Update needed'
   if (!status.complete) return status.position > 0 ? 'Import interrupted' : 'Not started'
   if (status.error) return 'Retry pending'
   if (!automatic) return 'Automatic updates disabled'

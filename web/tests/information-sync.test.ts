@@ -39,6 +39,11 @@ test('book freshness does not hide gaps, unapplied changes or interrupted import
   assert.equal(bookSyncLabel({ ...following, catching_up: true, running: true }), 'Catching up')
   assert.equal(bookSyncLabel({ ...following, running: true }), 'Checking changes')
   assert.equal(bookSyncLabel({ ...following, complete: false }), 'Import interrupted')
+  assert.equal(bookSyncLabel({ ...following, complete: false }, false), 'Update needed')
+  assert.equal(
+    bookSyncLabel({ ...following, complete: false, works: 0, position: 0 }, false),
+    'Not started',
+  )
 })
 
 test('film and series freshness distinguishes recovery, discovery and applied information', () => {
@@ -102,6 +107,7 @@ test('music freshness distinguishes live feed, full exports, recovery and schema
   assert.equal(musicSyncLabel({ ...base, live_enabled: false }), 'Following full exports')
   assert.equal(musicSyncLabel({ ...base, replication_sequence: 0 }), 'Following full exports')
   assert.equal(musicSyncLabel(base, false), 'Automatic updates disabled')
+  assert.equal(musicSyncLabel({ ...base, complete: false }, false), 'Update needed')
   const waiting = { ...base, needs_export: true, recovery_reason: 'replication_lag' }
   assert.equal(musicSyncLabel(waiting), 'Full export recovery pending')
   assert.equal(musicSyncLabel({ ...base, needs_export: true }), 'Import interrupted')
@@ -154,6 +160,7 @@ test('software freshness distinguishes phases, recovery, errors and disabled aut
   }
   assert.equal(softwareSyncLabel(base), 'Following updates')
   assert.equal(softwareSyncLabel(base, false), 'Automatic updates disabled')
+  assert.equal(softwareSyncLabel({ ...base, complete: false }, false), 'Update needed')
   assert.equal(softwareSyncLabel({ ...base, needs_full_import: true }), 'Update incomplete')
   assert.equal(
     softwareRecoveryMessage({ ...base, needs_full_import: true, running: true }),

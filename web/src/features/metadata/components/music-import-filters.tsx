@@ -36,7 +36,7 @@ export function MusicImportFilters({
     <ImportFilters
       busy={busy}
       footer={footer}
-      help="Only selected release groups are kept in the local catalog. Changing filters triggers a fresh projection or export import; entries outside the selection are removed, with their release alerts, after it finishes. Sources and other information catalogs are retained."
+      help="Only selected release groups are kept in the local catalog."
     >
       <div className="switch-row">
         <Label
@@ -81,7 +81,12 @@ export function MusicImportFilters({
         />
       </div>
       <div className="field">
-        <Label htmlFor="musicbrainz_types">Release types</Label>
+        <Label
+          htmlFor="musicbrainz_types"
+          help="Release groups without a type count as Other release types."
+        >
+          Release types
+        </Label>
         <MultiSelect
           id="musicbrainz_types"
           label="Release types"
@@ -100,7 +105,7 @@ export function MusicImportFilters({
         id="musicbrainz_languages"
         switchLabel="Filter by release language"
         fieldLabel="Release languages"
-        fieldHelp="A release group needs at least one release in the selected languages (or marked instrumental/no linguistic content when matching). Leave disabled to keep all music regardless of language."
+        fieldHelp="A release group needs one release in the selected languages. Instrumental music and unknown languages are excluded when language filtering is enabled."
         value={value.musicbrainz_languages}
         disabled={busy}
         onChange={(musicbrainz_languages) => onChange({ musicbrainz_languages })}

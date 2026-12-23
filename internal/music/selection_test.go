@@ -33,3 +33,12 @@ func TestMusicSelectionKeyChangesOnlyOnMeaningfulFilterChanges(t *testing.T) {
 		t.Fatal("toggling spokenword exclusion kept the same selection key")
 	}
 }
+
+// The language filter excludes them, as its help says.
+func TestMusicWithoutWordsOrWithSeveralLanguagesHasNoFilterLanguage(t *testing.T) {
+	for _, code := range []string{"zxx", "mul", "und", ""} {
+		if got := NormalizeLanguage("", code); got != "" {
+			t.Errorf("%q gave the language %q", code, got)
+		}
+	}
+}

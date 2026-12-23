@@ -18,6 +18,10 @@ test('Games uses independent settings blocks and the same navigation on desktop 
   await clientDialog.getByLabel('Twitch client ID', { exact: true }).fill('synthetic-client')
   await clientDialog.getByRole('button', { name: 'Store and select', exact: true }).click()
   await expect(clientDialog).toHaveCount(0)
+  await openDisclosure(page, 'Manual actions')
+  await expect(
+    page.getByText('Choose a Twitch client ID and client secret above to update game information.'),
+  ).toBeVisible()
   const clientRef = await page.getByLabel('Twitch client ID', { exact: true }).inputValue()
   expect(clientRef).toMatch(/^igdb_client_id_/)
   await openDisclosure(page, 'Automatic updates')

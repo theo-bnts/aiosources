@@ -333,6 +333,12 @@ func TestConfigurationAtomicRevisionAndSecretProtection(t *testing.T) {
 	if err := s.SaveConfig(ctx, c); !errors.Is(err, model.ErrInvalid) {
 		t.Fatal("accepted invalid settings")
 	}
+	c, _ = s.DB.AIOConfig(ctx)
+	c.IGDBEnabled = true
+	var refused *model.ValidationError
+	if err := s.SaveConfig(ctx, c); !errors.As(err, &refused) || !strings.Contains(refused.Message, "Twitch client ID") {
+		t.Fatal("automatic game updates without credentials were refused without a reason", err)
+	}
 	actual, _ := s.DB.AIOConfig(ctx)
 	if actual.CacheMinutes == 0 {
 		t.Fatal("partial configuration persisted")

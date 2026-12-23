@@ -84,8 +84,11 @@ func (s *Service) SaveConfig(ctx context.Context, c model.AIOConfig) error {
 		}
 	}
 	hasIGDBClientID := c.IGDBClientIDSecret != "" || strings.TrimSpace(c.IGDBClientID) != ""
-	if c.IGDBMinutes < 5 || c.IGDBMinutes > 1440 || c.IGDBRequestsPerSecond < 1 || c.IGDBRequestsPerSecond > 4 || c.IGDBReconcileDays < 1 || c.IGDBReconcileDays > 30 || c.IGDBEnabled && (!hasIGDBClientID || c.IGDBSecret == "") {
+	if c.IGDBMinutes < 5 || c.IGDBMinutes > 1440 || c.IGDBRequestsPerSecond < 1 || c.IGDBRequestsPerSecond > 4 || c.IGDBReconcileDays < 1 || c.IGDBReconcileDays > 30 {
 		return model.ErrInvalid
+	}
+	if c.IGDBEnabled && (!hasIGDBClientID || c.IGDBSecret == "") {
+		return model.NewValidationError("Automatic game updates need a Twitch client ID and client secret.")
 	}
 	if c.OpenLibraryMinutes < 5 || c.OpenLibraryMinutes > 1440 || c.SyncMinutes < 5 || c.SyncMinutes > 1440 || c.MatchSeconds < 5 || c.MatchSeconds > 86400 || c.TMDBRequestsPerSecond < 1 || c.TMDBRequestsPerSecond > 40 || c.CacheMinutes < 5 || c.CacheMinutes > 43200 || c.ResponseSeconds < 2 || c.ResponseSeconds > 60 || len(c.Trackers) > 200 {
 		return model.ErrInvalid
