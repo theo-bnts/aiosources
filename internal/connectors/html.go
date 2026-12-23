@@ -327,7 +327,7 @@ func (c *htmlConnector) Fetch(ctx context.Context, checkpoint json.RawMessage) (
 		}
 		identity, err := c.id.convert(values[0], base, c.unit)
 		id := FieldString(identity)
-		if err != nil || id == "" || len(id) > 2048 || c.client.containsSecret(id) || identities[id] {
+		if err != nil || id == "" || len(id) > maxSourceIDBytes || c.client.containsSecret(id) || identities[id] {
 			return fail("html_identity_invalid")
 		}
 		// URL-shaped native identities must be safe to retain and share too.
@@ -418,7 +418,7 @@ func htmlRemoved(response Response, err error) error {
 func (operation *htmlFetch) detailDocument(ctx context.Context, target *url.URL, index int) (*html.Node, *url.URL, error) {
 	c := operation.connector
 	for attempt := 1; ; attempt++ {
-		response, err := operation.request(ctx, Request{URL: target.String(), Headers: http.Header{"Accept": {"text/html, application/xhtml+xml"}}}, "detail", index)
+		response, err := operation.request(ctx, Request{URL: target.String(), Headers: c.client.acceptHeader("text/html, application/xhtml+xml")}, "detail", index)
 		if err != nil {
 			return nil, nil, htmlRemoved(response, err)
 		}
@@ -609,7 +609,7 @@ func (c *htmlConnector) document(ctx context.Context, response Response, request
 
 func (c *htmlConnector) request(state htmlCursor) (Request, error) {
 	p := c.provider
-	request := Request{URL: p.URL, Method: p.HTTP.Method, Query: make(url.Values), Headers: http.Header{"Accept": {"text/html, application/xhtml+xml"}}}
+	request := Request{URL: p.URL, Method: p.HTTP.Method, Query: make(url.Values), Headers: c.client.acceptHeader("text/html, application/xhtml+xml")}
 	if state.URL != "" {
 		// A site's next link is authoritative and is normally a GET, including
 		// links returned by a form POST. Do not reapply stale query/body filters.

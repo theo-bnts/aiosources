@@ -502,7 +502,7 @@ func (c *torznabConnector) record(source torznab.RawItem) model.Record {
 		}
 	}
 	if id != "" {
-		if c.client.containsSecret(id) || (c.idPattern == nil && c.client.hasCredentialURL(id, c.provider.Auth.Name)) {
+		if len(id) > maxSourceIDBytes || c.client.containsSecret(id) || (c.idPattern == nil && c.client.hasCredentialURL(id, c.provider.Auth.Name)) {
 			id = ""
 		}
 	}

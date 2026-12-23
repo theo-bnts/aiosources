@@ -489,7 +489,7 @@ func (c *httpJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMessag
 
 func (c *httpJSONConnector) request(state jsonCursor) (Request, error) {
 	p := c.provider
-	request := Request{Method: p.HTTP.Method, URL: state.URL, Query: make(url.Values), Headers: http.Header{"Accept": {"application/json"}}}
+	request := Request{Method: p.HTTP.Method, URL: state.URL, Query: make(url.Values), Headers: c.client.acceptHeader("application/json")}
 	if state.URL == "" {
 		request.URL = p.URL
 	}
