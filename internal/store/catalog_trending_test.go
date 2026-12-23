@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
@@ -298,6 +299,10 @@ func TestTorrentEpisodeKeyExtraction(t *testing.T) {
 		{"title beats structured numbering", `{"title":"Show.S02E05.1080p","season":9,"episode":9}`, "e:2:5"},
 		{"explicit pack ignores structured episode", `{"title":"Show.S01.COMPLETE.1080p","season":1,"episode":1}`, "s:1"},
 		{"structured invalid values safe", `{"title":"Plain Movie 2026","season":"bad","episode":"0"}`, ""},
+		{"number at the start of an episode title", `{"title":"Show S01E03 - 24 Hours Later 1080p"}`, "e:1:3"},
+		{"resolution after a dash", `{"title":"Show S01E05 - 1080p WEB"}`, "e:1:5"},
+		{"resolution glued to a season", `{"title":"Show.S01-1080p.WEB"}`, "s:1"},
+		{"cross format in an episode title", `{"title":"Show S01E02 The 4x4 Challenge 1080p"}`, "e:1:2"},
 		{"fallback to name field", `{"title":"","name":"Fallback.S03E07.1080p"}`, "e:3:7"},
 		{"empty object safe", `{}`, ""},
 	}
@@ -310,8 +315,55 @@ func TestTorrentEpisodeKeyExtraction(t *testing.T) {
 			if got != tc.want {
 				t.Fatalf("torrent_episode_key(%s) = %q, want %q", tc.fields, got, tc.want)
 			}
+			// Trends count with SQL what playback, Torznab and alerts read in Go.
+			var fields map[string]any
+			if err := json.Unmarshal([]byte(tc.fields), &fields); err != nil {
+				t.Fatal(err)
+			}
+			if title, _ := fields["title"].(string); len(fields) == 1 && parsedEpisodeKey(title) != tc.want {
+				t.Errorf("release.Parse(%q) reads %q, SQL %q", title, parsedEpisodeKey(title), tc.want)
+			}
 		})
 	}
+}
+
+// The function in SQL keeps its answers, because changing them would need every
+// stored key to be computed again. These differences are known and accepted.
+func TestTorrentEpisodeKeyKnownDifferences(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	for title, want := range map[string][2]string{
+		"Show.S2003E01.720p":           {"", "e:2003:1"},
+		"Show S01 to S03 1080p":        {"s:1", "s:1-3"},
+		"Show Saisons 1 à 3 FRENCH":    {"", "s:1-3"},
+		"Show Episodes 1-12 1080p":     {"", "e:a:1"},
+		"[Group] Show (01-12) [1080p]": {"", "e:a:1"},
+		"Show.2of6.1080p":              {"", "e:a:2"},
+	} {
+		var got string
+		if err := db.pool.QueryRow(ctx, `SELECT aiosources.torrent_episode_key(jsonb_build_object('title',$1::text))`, title).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if both := [2]string{got, parsedEpisodeKey(title)}; both != want {
+			t.Errorf("%s: SQL and Go read %q", title, both)
+		}
+	}
+}
+
+func parsedEpisodeKey(title string) string {
+	p := release.Parse(title)
+	switch {
+	case p.Date != "":
+		return "e:d:" + p.Date
+	case len(p.Episodes) > 0 && len(p.Seasons) > 0:
+		return fmt.Sprintf("e:%d:%d", p.Seasons[0], p.Episodes[0])
+	case len(p.Episodes) > 0:
+		return fmt.Sprintf("e:a:%d", p.Episodes[0])
+	case len(p.Seasons) > 1:
+		return fmt.Sprintf("s:%d-%d", p.Seasons[0], p.Seasons[len(p.Seasons)-1])
+	case len(p.Seasons) > 0:
+		return fmt.Sprintf("s:%d", p.Seasons[0])
+	}
+	return ""
 }
 
 func TestCatalogTrendingRanksTVSeriesByAverageTorrentsPerEpisode(t *testing.T) {
