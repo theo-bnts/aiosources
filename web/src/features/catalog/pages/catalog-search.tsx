@@ -27,6 +27,7 @@ import { Link } from 'react-router-dom'
 import { params } from '@/lib/api'
 import { useReleaseAlerts } from '@/features/catalog/lib/use-release-alerts'
 import { number } from '@/lib/format'
+import { findAlert, ownAlerts } from '@/lib/notification-types'
 import {
   catalogSearchPath,
   catalogTorrentsPath,
@@ -68,9 +69,9 @@ export function CatalogSearchPage() {
     language,
     enabled: canAlert && includeUnavailable,
   })
-  const activeAlertsByWork = useMemo(
-    () => new Set((alertsQuery.data?.items ?? []).map((item) => item.work_id)),
-    [alertsQuery.data],
+  const alerts = useMemo(
+    () => ownAlerts(alertsQuery.data?.items, Boolean(visitor?.trusted)),
+    [alertsQuery.data, visitor?.trusted],
   )
   const query = useCatalogSearch({
     q,
@@ -236,7 +237,7 @@ export function CatalogSearchPage() {
                   items={section.items.map((title) => {
                     const noReleases = title.releases === 0
                     const unavailable = noReleases && canAlert
-                    const alertActive = unavailable && activeAlertsByWork.has(title.id)
+                    const alertActive = unavailable && Boolean(findAlert(alerts, title))
                     const metricInput = {
                       type: title.type,
                       torrents: title.releases,
@@ -332,7 +333,7 @@ export function CatalogSearchPage() {
           target={alertTarget}
           trusted={Boolean(visitor?.trusted)}
           trustedSources={visitor?.info.sources}
-          existingAlerts={alertsQuery.data?.items ?? undefined}
+          ownAlerts={alerts}
         />
       )}
     </div>

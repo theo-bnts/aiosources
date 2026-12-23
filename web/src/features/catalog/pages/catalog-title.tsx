@@ -23,7 +23,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 
 import { params } from '@/lib/api'
-import { formatAlertEpisode } from '@/lib/notification-types'
+import { findAlert, formatAlertEpisode, ownAlerts } from '@/lib/notification-types'
 import { useReleaseAlerts } from '@/features/catalog/lib/use-release-alerts'
 import { isWholeNumberString } from '@/lib/format'
 import {
@@ -161,15 +161,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
     language: titleLanguage,
     enabled: canAlert && title.data?.type === 'tv',
   })
-  const activeEpisodeAlert =
-    title.data?.type === 'tv'
-      ? episodeAlerts.data?.items?.find(
-          (item) =>
-            item.work_id === title.data!.id &&
-            item.season === selection.season &&
-            item.episode === selection.episode,
-        )
-      : undefined
+  const alerts = ownAlerts(episodeAlerts.data?.items, Boolean(visitor?.trusted))
   const noNarrowingFilters = !cachedOnly && !provider && preferences.mode === 'all'
   const canAlertEpisode =
     canAlert &&
@@ -398,7 +390,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                             onClick={() => setEpisodeAlertOpen(true)}
                           >
                             <BellIcon aria-hidden="true" />
-                            {activeEpisodeAlert
+                            {findAlert(alerts, title.data, selection.season, selection.episode)
                               ? `Manage alert (${formatAlertEpisode(selection.season, selection.episode)})`
                               : `Set release alert for ${formatAlertEpisode(selection.season, selection.episode)}`}
                           </Button>
@@ -420,7 +412,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                       target={episodeAlertTarget}
                       trusted={Boolean(visitor?.trusted)}
                       trustedSources={visitor?.info.sources}
-                      existingAlerts={episodeAlerts.data?.items ?? undefined}
+                      ownAlerts={alerts}
                     />
                   )}
                 </>

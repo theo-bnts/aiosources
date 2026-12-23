@@ -84,6 +84,29 @@ export type ReleaseAlert = {
   updated_at: string
 }
 
+// The administrator also receives the alerts of trusted users, to manage them on
+// the Alerts page. Everywhere else an alert is the one of the person signed in.
+export function ownAlerts(alerts: readonly ReleaseAlert[] | null | undefined, trusted: boolean) {
+  return (alerts ?? []).filter((alert) => trusted || alert.owner_type !== 'trusted')
+}
+
+// Without an episode, a series matches its first alert.
+export function findAlert(
+  alerts: readonly ReleaseAlert[],
+  work: { id: number; type: string },
+  season?: number,
+  episode?: number,
+) {
+  return alerts.find(
+    (alert) =>
+      alert.work_id === work.id &&
+      (work.type !== 'tv' ||
+        season === undefined ||
+        episode === undefined ||
+        (alert.season === season && alert.episode === episode)),
+  )
+}
+
 export type NotificationChannelTypeOption = {
   value: NotificationChannelType
   label: string
@@ -178,24 +201,18 @@ export function formatAlertByteSize(bytes?: number): string {
 
 export function formatAlertSizeInput(bytes?: number): string {
   if (!bytes || bytes <= 0) return ''
-  const binaryUnits: [number, string][] = [
+  // Largest unit first across both families: 2 GB is also a whole number of KiB.
+  const units: [number, string][] = [
     [1024 ** 4, 'TiB'],
-    [1024 ** 3, 'GiB'],
-    [1024 ** 2, 'MiB'],
-    [1024, 'KiB'],
-  ]
-  for (const [factor, suffix] of binaryUnits) {
-    if (bytes >= factor && bytes % factor === 0) {
-      return `${bytes / factor} ${suffix}`
-    }
-  }
-  const decimalUnits: [number, string][] = [
     [1000 ** 4, 'TB'],
+    [1024 ** 3, 'GiB'],
     [1000 ** 3, 'GB'],
+    [1024 ** 2, 'MiB'],
     [1000 ** 2, 'MB'],
+    [1024, 'KiB'],
     [1000, 'KB'],
   ]
-  for (const [factor, suffix] of decimalUnits) {
+  for (const [factor, suffix] of units) {
     if (bytes >= factor && bytes % factor === 0) {
       return `${bytes / factor} ${suffix}`
     }
