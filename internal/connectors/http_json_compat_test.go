@@ -223,6 +223,17 @@ func TestHTTPJSONRejectsInvalidASCIIHexInfoHashes(t *testing.T) {
 	}
 }
 
+func TestHTTPJSONBlankTypedFieldsAreAbsent(t *testing.T) {
+	mapping := model.Mapping{ID: "/id", Fields: map[string]string{"title": "/title", "description": "/description", "info_hash": "/hash", "size": "/size", "published_at": "/date", "categories": "/categories"}}
+	for _, blank := range []string{"", "  "} {
+		raw := fmt.Appendf(nil, `{"id":"51","title":%[1]q,"description":%[1]q,"hash":%[1]q,"size":%[1]q,"date":%[1]q,"categories":%[1]q}`, blank)
+		_, fields, err := FieldsFromJSON(raw, mapping, "")
+		if want := map[string]any{"title": blank, "description": blank}; err != nil || !reflect.DeepEqual(fields, want) {
+			t.Fatalf("blank values rejected the record or changed its text: fields=%v err=%v", fields, err)
+		}
+	}
+}
+
 func TestHTTPJSONLocalCategoriesPreserveRawAndContinuation(t *testing.T) {
 	const included = `{"id":11,"category":1,"vendor":{"keep":"original"}}`
 	const excluded = `{"id":12,"category":5,"vendor":{"keep":"excluded"}}`

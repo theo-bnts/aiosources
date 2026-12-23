@@ -342,7 +342,7 @@ func FieldsFromJSON(raw []byte, mapping model.Mapping, publishedAtUnit string) (
 			issues = append(issues, fmt.Errorf("field %s: invalid mapping path", field))
 			continue
 		}
-		if !found || value == nil {
+		if !found || value == nil || blankTypedField(field, value) {
 			continue
 		}
 		value, err = normalizeField(field, value, publishedAtUnit)
@@ -355,6 +355,17 @@ func FieldsFromJSON(raw []byte, mapping model.Mapping, publishedAtUnit string) (
 	supplementExternalIDs(fields)
 	supplementMediaInfo(fields)
 	return id, model.WithoutSwarmCounts(fields), errors.Join(issues...)
+}
+
+// Many APIs send an empty string instead of null. In a text field it is a known
+// value; in these typed fields it can only mean that there is none.
+func blankTypedField(field string, value any) bool {
+	switch field {
+	case "info_hash", "size", "published_at", "categories":
+		text, ok := value.(string)
+		return ok && strings.TrimSpace(text) == ""
+	}
+	return false
 }
 
 // Keep the authoritative array (including unknown kinds) intact. Attributes are
