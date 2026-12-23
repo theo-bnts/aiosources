@@ -91,11 +91,6 @@ func tbAbandoned(state string) bool {
 	return strings.HasPrefix(state, "failed") || state == "error" || state == "dead" || state == "missingfiles"
 }
 
-func (p *Client) TBPlay(ctx context.Context, key, hash, magnet string, r release.Resource) (link string, playErr error) {
-	link, _, _, playErr = p.TBPrepare(ctx, key, hash, magnet, r, false, "")
-	return
-}
-
 // Preparation IDs stay in the administrator's open view. Readiness checks
 // read that account item without recreating a deleted or unfinished download.
 // Verify its hash again before selecting or unlocking any file.

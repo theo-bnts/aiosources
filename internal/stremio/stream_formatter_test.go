@@ -19,9 +19,9 @@ func TestFormatterOrdersHighlightsAndGroupsTechnicalDetails(t *testing.T) {
 		DurationSeconds: 5400, Languages: []string{"fr"}, SubtitleLanguages: []string{"en"},
 		Presentation: map[string][]string{"group": {"ExampleGroup"}}, PublishedAt: &at,
 	}
-	base := BaseStream(record, release.Resource{Type: "movie"}, "Example Library")
+	base := FormatStream(RawStream(record, release.Resource{Type: "movie"}, "Example Library"), record)
 	cached := true
-	stream := PlaybackStream(base, record, "alldebrid", &cached, nil, "https://files.example/video")
+	stream := PlaybackStreamWithPack(base, record, release.Parse(record.Title).Pack, "alldebrid", &cached, nil, "https://files.example/video")
 	name := strings.Split(stream.Name, "\n")
 	wantName := []string{
 		"[AD+] ⚡ Cached", "🕶️ 3D", "✨ EXTENDED (1h 30m)",
@@ -60,7 +60,7 @@ func TestFormatterOmitsMissingHighlightsAndKeepsAudioSeparateFromSubtitles(t *te
 		{"title words are not metadata", model.AIORecord{Title: "Extended 3D Story.2024.1080p"}, "AIOSources"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			stream := BaseStream(test.record, release.Resource{Type: "movie"}, "")
+			stream := FormatStream(RawStream(test.record, release.Resource{Type: "movie"}, ""), test.record)
 			if stream.Name != test.wantName {
 				t.Fatal(stream.Name, test.wantName)
 			}

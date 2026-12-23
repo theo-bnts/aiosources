@@ -32,7 +32,6 @@ const (
 type sqliteValue struct {
 	kind sqliteValueKind
 	i    int64
-	f    float64
 	b    []byte
 	s    string
 }
@@ -46,7 +45,6 @@ type sqliteReader struct {
 }
 
 type sqliteTableInfo struct {
-	name     string
 	rootPage uint32
 	columns  map[string]int
 }
@@ -126,7 +124,6 @@ func (db *sqliteReader) tables(ctx context.Context) (map[string]sqliteTableInfo,
 			sqlText = cols[4].s
 		}
 		out[name] = sqliteTableInfo{
-			name:     name,
 			rootPage: uint32(cols[3].i),
 			columns:  parseSQLiteTableColumns(sqlText),
 		}
@@ -474,7 +471,6 @@ func decodeSQLiteRecord(payload []byte, dst []sqliteValue) ([]sqliteValue, error
 				return nil, errors.New("truncated sqlite float64")
 			}
 			v.kind = sqliteFloat
-			v.f = math.Float64frombits(binary.BigEndian.Uint64(payload[dataPos : dataPos+8]))
 			dataPos += 8
 		case st == 8:
 			v.kind = sqliteInt

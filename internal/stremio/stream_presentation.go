@@ -42,10 +42,6 @@ func ReleaseBehavior(rec model.AIORecord, sourceName string) Behavior {
 // Stremio selects URL playback before infoHash. Its ordinary fields and the
 // structured hints read by AIOStreams preserve metadata without wrapping a
 // debrid URL into another torrent playback request.
-func PlaybackStream(stream Stream, rec model.AIORecord, service string, cached *bool, file *model.AIOFile, playbackURL string) Stream {
-	return PlaybackStreamWithPack(stream, rec, release.Parse(rec.Title).Pack, service, cached, file, playbackURL)
-}
-
 func PlaybackStreamWithPack(stream Stream, rec model.AIORecord, isPack bool, service string, cached *bool, file *model.AIOFile, playbackURL string) Stream {
 	stream.URL = playbackURL
 	stream.Hints.Service = service

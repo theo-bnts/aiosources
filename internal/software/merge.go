@@ -27,7 +27,6 @@ type ExternalIDRef struct {
 
 // MergeStats reports deterministic merge and filter outcomes.
 type MergeStats struct {
-	CatalogWorks int64
 	Filtered     int64
 	Skipped      int64 // entries without a usable key
 	IconsMatched int64
@@ -56,7 +55,6 @@ type mergeCluster struct {
 	namePriority  int // 3=winget, 2=homebrew, 1=nvd
 	descPriority  int
 	vendPriority  int
-	allPlugins    bool
 	productNames  map[string]struct{}
 }
 
@@ -265,7 +263,6 @@ func MergeCatalog(entries []SourceEntry, icons []IconEntry, sel ImportSelection)
 	slices.SortFunc(out, func(a, b MergedSoftware) int {
 		return strings.Compare(a.SoftwareKey, b.SoftwareKey)
 	})
-	stats.CatalogWorks = int64(len(out))
 	return out, stats
 }
 
@@ -283,7 +280,7 @@ func sourceOrder(source string) int {
 }
 
 func newMergeCluster(e SourceEntry) *mergeCluster {
-	c := &mergeCluster{part: defaultPart(e.Part), allPlugins: e.IsPlugin, productNames: make(map[string]struct{})}
+	c := &mergeCluster{part: defaultPart(e.Part), productNames: make(map[string]struct{})}
 	c.absorb(e)
 	return c
 }
@@ -291,9 +288,6 @@ func newMergeCluster(e SourceEntry) *mergeCluster {
 func (c *mergeCluster) absorb(e SourceEntry) {
 	if defaultPart(e.Part) == "a" {
 		c.part = "a"
-	}
-	if !e.IsPlugin {
-		c.allPlugins = false
 	}
 
 	np, dp, vp := sourcePriorities(e.Source)

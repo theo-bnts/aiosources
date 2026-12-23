@@ -159,7 +159,6 @@ type CoverArtRow struct {
 
 type CoverArtTypeRow struct {
 	CoverArtID int64
-	TypeID     int
 }
 
 type ReleaseGroupCoverArtRow struct {
@@ -766,7 +765,7 @@ func decodeTSVRow(table, line string, batch *DumpTableBatch) bool {
 			return false
 		}
 		if typeID == 1 { // Type 1 = Front cover art.
-			batch.CoverArtTypes = append(batch.CoverArtTypes, CoverArtTypeRow{CoverArtID: id, TypeID: typeID})
+			batch.CoverArtTypes = append(batch.CoverArtTypes, CoverArtTypeRow{CoverArtID: id})
 		}
 		return true
 

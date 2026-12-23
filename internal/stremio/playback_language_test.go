@@ -15,9 +15,9 @@ func TestPlaybackPresentationReadsSelectedFilenameLanguages(t *testing.T) {
 		Size:     20_000_000_000,
 		Title:    "Example.Series.S01.COMPLETE.1080p.WEB-DL",
 	}
-	base := BaseStream(rec, release.Resource{Type: "series"}, "Example")
+	base := FormatStream(RawStream(rec, release.Resource{Type: "series"}, "Example"), rec)
 	cached := true
-	stream := PlaybackStream(base, rec, "alldebrid", &cached, &model.AIOFile{
+	stream := PlaybackStreamWithPack(base, rec, release.Parse(rec.Title).Pack, "alldebrid", &cached, &model.AIOFile{
 		Path: "Example.Series.S01/Example.Series.S01E01.MULTi.VFF.VOSTFR.1080p.WEB-DL.mkv",
 		Size: 2_000_000_000,
 	}, "https://files.example/ep1")

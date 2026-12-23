@@ -72,7 +72,7 @@ func TestMusicDumpProjectionReplicationAndCandidateSearch(t *testing.T) {
 			{ID: 900, ReleaseID: 40, Ordering: 1},
 		},
 		CoverArtTypes: []music.CoverArtTypeRow{
-			{CoverArtID: 900, TypeID: 1},
+			{CoverArtID: 900},
 		},
 	}
 	if err = db.Metadata.Music.SaveMusicDumpBatch(ctx, gen, batch); err != nil {

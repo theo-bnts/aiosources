@@ -135,14 +135,9 @@ func (p *Client) providerJSON(ctx context.Context, service, key, method, path st
 	if form != nil {
 		body, contentType = strings.NewReader(form.Encode()), "application/x-www-form-urlencoded"
 		if service == "debridlink" {
-			fields := map[string]any{}
+			fields := map[string]string{}
 			for key := range form {
 				fields[key] = form.Get(key)
-			}
-			for _, key := range []string{"wait"} {
-				if _, ok := fields[key]; ok {
-					fields[key] = form.Get(key) == "true"
-				}
 			}
 			encoded, err := json.Marshal(fields)
 			if err != nil {

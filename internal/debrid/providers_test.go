@@ -167,7 +167,7 @@ func TestPlaybackDefersDownloadToPlayer(t *testing.T) {
 		}
 	})
 	r, _ := release.ParseID("tt123:1:2", "series")
-	link, err := p.TBPlay(context.Background(), "key", hash, "magnet:?xt=urn:btih:"+hash, r)
+	link, _, _, err := p.TBPrepare(context.Background(), "key", hash, "magnet:?xt=urn:btih:"+hash, r, false, "")
 	if err != nil || link != "https://video.example/movie.mkv" || len(requests) != 3 {
 		t.Fatalf("%s %v %+v", link, err, requests)
 	}
@@ -188,7 +188,7 @@ func TestTorBoxNamesAQueuedTorrent(t *testing.T) {
 	} {
 		p := providerTest(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, response) })
 		r, _ := release.ParseID("tt123", "movie")
-		if _, err := p.TBPlay(context.Background(), "key", hash, "magnet:?xt=urn:btih:"+hash, r); FailureCode(err) != code {
+		if _, _, _, err := p.TBPrepare(context.Background(), "key", hash, "magnet:?xt=urn:btih:"+hash, r, false, ""); FailureCode(err) != code {
 			t.Errorf("%s: %q", response, FailureCode(err))
 		}
 	}
