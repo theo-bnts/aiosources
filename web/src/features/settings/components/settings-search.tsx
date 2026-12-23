@@ -116,33 +116,24 @@ export function SettingsSearchTrigger({
 export function SettingsSearch({
   visibility,
   trusted = false,
-  open: controlledOpen,
+  open,
   onOpenChange,
-  hideTrigger = false,
   returnFocusRef,
 }: {
   visibility: SettingsVisibility
   trusted?: boolean
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
-  hideTrigger?: boolean
-  returnFocusRef?: RefObject<HTMLButtonElement | null>
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  returnFocusRef: RefObject<HTMLButtonElement | null>
 }) {
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
-  const open = controlledOpen ?? uncontrolledOpen
-  const setOpen = (next: boolean) => {
-    if (controlledOpen === undefined) setUncontrolledOpen(next)
-    onOpenChange?.(next)
-  }
-  const setOpenRef = useRef(setOpen)
-  setOpenRef.current = setOpen
+  const onOpenChangeRef = useRef(onOpenChange)
+  onOpenChangeRef.current = onOpenChange
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<Setting | null>(null)
   const previousQuery = useRef('')
   const [active, setActive] = useState(0)
   const [shown, setShown] = useState(50)
   const input = useRef<HTMLInputElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
   const results = useRef<HTMLDivElement>(null)
   const keyboardSelection = useRef(false)
   const navigating = useRef(false)
@@ -216,9 +207,6 @@ export function SettingsSearch({
     const frame = requestAnimationFrame(() => input.current?.focus())
     return () => cancelAnimationFrame(frame)
   }, [open])
-  function show() {
-    setOpen(true)
-  }
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
       if (
@@ -229,7 +217,7 @@ export function SettingsSearch({
       ) {
         event.preventDefault()
         event.stopPropagation()
-        setOpenRef.current(true)
+        onOpenChangeRef.current(true)
       }
     }
     window.addEventListener('keydown', keyboard, true)
@@ -238,7 +226,7 @@ export function SettingsSearch({
   useEffect(() => {
     if (open) {
       navigating.current = true
-      setOpen(false)
+      onOpenChange(false)
     }
     // Navigation, session changes and the Back button close stale search results.
   }, [location.key, visibility.admin])
@@ -260,7 +248,7 @@ export function SettingsSearch({
       Boolean(document.querySelector('[data-settings-editor="source"][data-settings-draft="true"]'))
     const proceed = () => {
       navigating.current = true
-      setOpen(false)
+      onOpenChange(false)
       const samePage = new URL(target, window.location.origin).pathname === location.pathname
       navigate(target, {
         state: {
@@ -279,7 +267,7 @@ export function SettingsSearch({
     ) {
       // Return to the underlying editor if the user chooses Keep editing.
       navigating.current = true
-      setOpen(false)
+      onOpenChange(false)
       discard(proceed)
     } else proceed()
   }
@@ -305,196 +293,192 @@ export function SettingsSearch({
   const showResults = Boolean(selected || hasQuery)
   const activeID = count ? `${id}-result-${Math.min(active, count - 1)}` : undefined
   return (
-    <>
-      {!hideTrigger && <SettingsSearchTrigger ref={trigger} onClick={show} />}
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent
-          data-settings-search
-          aria-describedby={selected ? `${id}-description` : undefined}
-          className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-2xl"
-          onOpenAutoFocus={(event) => {
-            event.preventDefault()
-            input.current?.focus()
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault()
-            if (!navigating.current)
-              (returnFocusRef?.current ?? trigger.current)?.focus({ preventScroll: true })
-          }}
-        >
-          <DialogHeader className="px-5 pt-5 pr-12 pb-4">
-            <DialogTitle>
-              {selected ? `Choose ${entityNames[selected.entity!][0]}` : 'Search settings'}
-            </DialogTitle>
-            {selected && (
-              <DialogDescription id={`${id}-description`}>{selected.title}</DialogDescription>
-            )}
-          </DialogHeader>
-          <div className="flex items-center gap-2 border-t border-white/[0.06] px-4 py-3">
-            {selected ? (
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label="Back to settings results"
-                onClick={() => {
-                  setSelected(null)
-                  setQuery(previousQuery.current)
-                  setActive(0)
-                  input.current?.focus()
-                }}
-              >
-                <ArrowLeftIcon aria-hidden="true" />
-              </Button>
-            ) : (
-              <MagnifyingGlassIcon className="shrink-0 text-muted-foreground" aria-hidden="true" />
-            )}
-            <Input
-              ref={input}
-              aria-describedby={`${id}-keyboard-help`}
-              className="min-w-0 border-0 bg-transparent shadow-none focus-visible:ring-0"
-              role="combobox"
-              aria-label={selected ? `Find ${entityNames[selected.entity!][0]}` : 'Find a setting'}
-              aria-expanded={showResults}
-              aria-autocomplete="list"
-              aria-controls={`${id}-results`}
-              aria-activedescendant={activeID}
-              placeholder={
-                selected ? 'Filter by name…' : 'Search settings, e.g. cache, timeout, language…'
-              }
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              maxLength={160}
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value)
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        data-settings-search
+        aria-describedby={selected ? `${id}-description` : undefined}
+        className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-2xl"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          input.current?.focus()
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          if (!navigating.current) returnFocusRef.current?.focus({ preventScroll: true })
+        }}
+      >
+        <DialogHeader className="px-5 pt-5 pr-12 pb-4">
+          <DialogTitle>
+            {selected ? `Choose ${entityNames[selected.entity!][0]}` : 'Search settings'}
+          </DialogTitle>
+          {selected && (
+            <DialogDescription id={`${id}-description`}>{selected.title}</DialogDescription>
+          )}
+        </DialogHeader>
+        <div className="flex items-center gap-2 border-t border-white/[0.06] px-4 py-3">
+          {selected ? (
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Back to settings results"
+              onClick={() => {
+                setSelected(null)
+                setQuery(previousQuery.current)
                 setActive(0)
-                setShown(50)
+                input.current?.focus()
               }}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing) return
-                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                  event.preventDefault()
-                  keyboardSelection.current = true
-                  setActive((current) =>
-                    count ? (current + (event.key === 'ArrowDown' ? 1 : count - 1)) % count : 0,
-                  )
-                } else if (event.key === 'Enter') {
-                  event.preventDefault()
-                  choose(Math.min(active, count - 1))
-                }
-              }}
-            />
-            <span id={`${id}-keyboard-help`} className="sr-only">
-              Use the up and down arrow keys and Enter to choose a result.
-            </span>
-          </div>
-          <div
-            ref={results}
-            className={
-              showResults
-                ? 'max-h-[55dvh] min-h-0 overflow-y-auto overscroll-contain border-t border-white/[0.06] p-2'
-                : 'min-h-0 overflow-hidden p-0'
-            }
-          >
-            {selected && (
-              <>
-                <ErrorNotice error={entities.error} retry={() => void entities.refetch()} />
-                {entities.isPending && <Loading label="Loading available configurations" />}
-              </>
-            )}
-            <div
-              role="listbox"
-              id={`${id}-results`}
-              aria-label={selected ? 'Configurations' : 'Settings results'}
             >
-              {visible.map((row, index) => (
-                <button
-                  type="button"
-                  role="option"
-                  id={`${id}-result-${index}`}
-                  key={row.id}
-                  aria-selected={active === index}
-                  tabIndex={-1}
-                  className={`flex min-h-(--control-height) w-full min-w-0 items-center gap-3 rounded-[10px] px-3 py-3 text-left text-base md:text-sm ${active === index ? 'bg-white/[0.09] text-accent-foreground' : 'hover:bg-white/[0.05]'}`}
-                  onPointerMove={(event) => {
-                    if (event.pointerType === 'mouse') {
-                      keyboardSelection.current = false
-                      setActive(index)
-                    }
-                  }}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => choose(index)}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block break-words font-medium">{row.label}</span>
-                    <span className="mt-1 block break-words text-xs text-muted-foreground">
-                      {row.group}
-                    </span>
-                  </span>
-                  <ArrowRightIcon
-                    aria-hidden="true"
-                    className="size-4 shrink-0 text-muted-foreground"
-                  />
-                </button>
-              ))}
-              {canCreate && (
-                <button
-                  type="button"
-                  role="option"
-                  id={`${id}-result-${visible.length}`}
-                  aria-selected={active === visible.length}
-                  tabIndex={-1}
-                  className={`flex min-h-(--control-height) w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left text-base font-medium md:text-sm ${active === visible.length ? 'bg-white/[0.09]' : 'hover:bg-white/[0.05]'}`}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onPointerMove={(event) => {
-                    if (event.pointerType === 'mouse') {
-                      keyboardSelection.current = false
-                      setActive(visible.length)
-                    }
-                  }}
-                  onClick={() => choose(visible.length)}
-                >
-                  <PlusIcon aria-hidden="true" className="size-4 shrink-0" />
-                  {entityNames[selected!.entity!][1]}…
-                </button>
-              )}
-            </div>
-            {!visible.length &&
-              (selected
-                ? !entities.isPending && !entities.isError
-                : Boolean(normalizeSettingQuery(query))) && (
-                <p role="status" className="p-4 text-sm text-muted-foreground">
-                  {selected
-                    ? 'No matching configurations.'
-                    : 'No settings match. Try a shorter name or another keyword.'}
-                </p>
-              )}
-            {rows.length > shown && (
-              <Button
-                className="mt-2 w-full"
-                variant="ghost"
-                onClick={() => setShown((value) => value + 50)}
+              <ArrowLeftIcon aria-hidden="true" />
+            </Button>
+          ) : (
+            <MagnifyingGlassIcon className="shrink-0 text-muted-foreground" aria-hidden="true" />
+          )}
+          <Input
+            ref={input}
+            aria-describedby={`${id}-keyboard-help`}
+            className="min-w-0 border-0 bg-transparent shadow-none focus-visible:ring-0"
+            role="combobox"
+            aria-label={selected ? `Find ${entityNames[selected.entity!][0]}` : 'Find a setting'}
+            aria-expanded={showResults}
+            aria-autocomplete="list"
+            aria-controls={`${id}-results`}
+            aria-activedescendant={activeID}
+            placeholder={
+              selected ? 'Filter by name…' : 'Search settings, e.g. cache, timeout, language…'
+            }
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            maxLength={160}
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setActive(0)
+              setShown(50)
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return
+              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault()
+                keyboardSelection.current = true
+                setActive((current) =>
+                  count ? (current + (event.key === 'ArrowDown' ? 1 : count - 1)) % count : 0,
+                )
+              } else if (event.key === 'Enter') {
+                event.preventDefault()
+                choose(Math.min(active, count - 1))
+              }
+            }}
+          />
+          <span id={`${id}-keyboard-help`} className="sr-only">
+            Use the up and down arrow keys and Enter to choose a result.
+          </span>
+        </div>
+        <div
+          ref={results}
+          className={
+            showResults
+              ? 'max-h-[55dvh] min-h-0 overflow-y-auto overscroll-contain border-t border-white/[0.06] p-2'
+              : 'min-h-0 overflow-hidden p-0'
+          }
+        >
+          {selected && (
+            <>
+              <ErrorNotice error={entities.error} retry={() => void entities.refetch()} />
+              {entities.isPending && <Loading label="Loading available configurations" />}
+            </>
+          )}
+          <div
+            role="listbox"
+            id={`${id}-results`}
+            aria-label={selected ? 'Configurations' : 'Settings results'}
+          >
+            {visible.map((row, index) => (
+              <button
+                type="button"
+                role="option"
+                id={`${id}-result-${index}`}
+                key={row.id}
+                aria-selected={active === index}
+                tabIndex={-1}
+                className={`flex min-h-(--control-height) w-full min-w-0 items-center gap-3 rounded-[10px] px-3 py-3 text-left text-base md:text-sm ${active === index ? 'bg-white/[0.09] text-accent-foreground' : 'hover:bg-white/[0.05]'}`}
+                onPointerMove={(event) => {
+                  if (event.pointerType === 'mouse') {
+                    keyboardSelection.current = false
+                    setActive(index)
+                  }
+                }}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => choose(index)}
               >
-                <CaretDownIcon aria-hidden="true" />
-                Show more results
-              </Button>
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words font-medium">{row.label}</span>
+                  <span className="mt-1 block break-words text-xs text-muted-foreground">
+                    {row.group}
+                  </span>
+                </span>
+                <ArrowRightIcon
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-muted-foreground"
+                />
+              </button>
+            ))}
+            {canCreate && (
+              <button
+                type="button"
+                role="option"
+                id={`${id}-result-${visible.length}`}
+                aria-selected={active === visible.length}
+                tabIndex={-1}
+                className={`flex min-h-(--control-height) w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left text-base font-medium md:text-sm ${active === visible.length ? 'bg-white/[0.09]' : 'hover:bg-white/[0.05]'}`}
+                onMouseDown={(event) => event.preventDefault()}
+                onPointerMove={(event) => {
+                  if (event.pointerType === 'mouse') {
+                    keyboardSelection.current = false
+                    setActive(visible.length)
+                  }
+                }}
+                onClick={() => choose(visible.length)}
+              >
+                <PlusIcon aria-hidden="true" className="size-4 shrink-0" />
+                {entityNames[selected!.entity!][1]}…
+              </button>
             )}
           </div>
-          <p
-            role="status"
-            aria-live="polite"
-            className="border-t border-white/[0.06] px-5 py-3 text-xs text-muted-foreground"
-          >
-            {selected
-              ? `${choices.length} configuration${choices.length === 1 ? '' : 's'}`
-              : hasQuery
-                ? `${matches.length} setting${matches.length === 1 ? '' : 's'}`
-                : `Type to search ${index.length} settings`}
-            {showResults && rows.length > shown ? ` · ${shown} shown` : ''}
-          </p>
-        </DialogContent>
-      </Dialog>
-    </>
+          {!visible.length &&
+            (selected
+              ? !entities.isPending && !entities.isError
+              : Boolean(normalizeSettingQuery(query))) && (
+              <p role="status" className="p-4 text-sm text-muted-foreground">
+                {selected
+                  ? 'No matching configurations.'
+                  : 'No settings match. Try a shorter name or another keyword.'}
+              </p>
+            )}
+          {rows.length > shown && (
+            <Button
+              className="mt-2 w-full"
+              variant="ghost"
+              onClick={() => setShown((value) => value + 50)}
+            >
+              <CaretDownIcon aria-hidden="true" />
+              Show more results
+            </Button>
+          )}
+        </div>
+        <p
+          role="status"
+          aria-live="polite"
+          className="border-t border-white/[0.06] px-5 py-3 text-xs text-muted-foreground"
+        >
+          {selected
+            ? `${choices.length} configuration${choices.length === 1 ? '' : 's'}`
+            : hasQuery
+              ? `${matches.length} setting${matches.length === 1 ? '' : 's'}`
+              : `Type to search ${index.length} settings`}
+          {showResults && rows.length > shown ? ` · ${shown} shown` : ''}
+        </p>
+      </DialogContent>
+    </Dialog>
   )
 }

@@ -394,11 +394,8 @@ export function AppShell({
       </div>
     </div>
   )
-  const isPageRoot = location.pathname !== activeItem?.to
-  const headerVisibility = useMemo(
-    () => ({ title: isPageRoot, description: isPageRoot }),
-    [isPageRoot],
-  )
+  const rootView = location.pathname === activeItem?.to
+  const headerVisibility = useMemo(() => ({ title: !rootView, description: !rootView }), [rootView])
   return (
     <div ref={shellRef} data-app-shell className="min-h-dvh">
       <a
@@ -550,7 +547,6 @@ export function AppShell({
                 }
                 setSearchOpen(open)
               }}
-              hideTrigger
               returnFocusRef={dialogReturnFocusRef}
               trusted={trustedMode}
               visibility={{
@@ -578,13 +574,11 @@ export function AppShell({
         <InterfacePreferences
           open={prefsOpen}
           onOpenChange={setPrefsOpen}
-          hideTrigger
           returnFocusRef={dialogReturnFocusRef}
         />
         <AboutDialog
           open={aboutOpen}
           onOpenChange={setAboutOpen}
-          hideTrigger
           returnFocusRef={dialogReturnFocusRef}
         />
       </div>

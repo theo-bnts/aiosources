@@ -10,13 +10,7 @@ import {
 } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { buildVersion } from '@/lib/build-version'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
 export function AboutDialogTrigger({
   active = false,
@@ -49,43 +43,24 @@ export function AboutDialogTrigger({
 export function AboutDialog({
   open,
   onOpenChange,
-  hideTrigger = false,
   returnFocusRef,
 }: {
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
-  hideTrigger?: boolean
-  returnFocusRef?: RefObject<HTMLButtonElement | null>
-} = {}) {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  returnFocusRef: RefObject<HTMLButtonElement | null>
+}) {
   const embeddedVersion = document.querySelector<HTMLMetaElement>(
     'meta[name="application-version"]',
   )?.content
   const version = buildVersion(embeddedVersion)
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {!hideTrigger && (
-        <DialogTrigger asChild>
-          <Button
-            variant="outline"
-            size="icon"
-            className="rounded-2xl bg-black/25 hover:bg-white/10"
-            aria-label="About AIOSources"
-            title="About AIOSources"
-          >
-            <InfoIcon aria-hidden="true" />
-          </Button>
-        </DialogTrigger>
-      )}
       <DialogContent
         aria-describedby={undefined}
-        onCloseAutoFocus={
-          hideTrigger && returnFocusRef
-            ? (event) => {
-                event.preventDefault()
-                returnFocusRef.current?.focus({ preventScroll: true })
-              }
-            : undefined
-        }
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          returnFocusRef.current?.focus({ preventScroll: true })
+        }}
       >
         <DialogHeader>
           <DialogTitle className="flex min-w-0 items-center gap-2">
