@@ -58,6 +58,7 @@ type serviceRuntime struct {
 	wg             sync.WaitGroup
 	closed         bool
 	dbMaintenance  bool
+	stopIndexing   context.CancelFunc
 	jobs           [jobCount]activeJob
 	lastError      string
 	reset          ResetState

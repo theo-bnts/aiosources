@@ -107,3 +107,38 @@ func TestInactiveServiceRejectsCacheAndPlayback(t *testing.T) {
 		}
 	}
 }
+
+// An index build outlasts the time a restore waits for background work. It
+// must stop at once, and an abandoned pause must let the next build start.
+func TestDatabaseMaintenanceStopsIndexBuild(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	s := newService()
+	s.ctx = ctx
+	building := make(chan struct{})
+	stopped := make(chan error, 1)
+	go func() {
+		_, err := s.indexTick(func(ctx context.Context) (bool, error) {
+			close(building)
+			<-ctx.Done()
+			return false, ctx.Err()
+		})
+		stopped <- err
+	}()
+	<-building
+	resume, err := s.PauseForDatabaseMaintenance(ctx)
+	if err != nil {
+		t.Fatalf("maintenance waited for an index build: %v", err)
+	}
+	if err = <-stopped; !errors.Is(err, context.Canceled) {
+		t.Fatalf("index build: %v", err)
+	}
+	build := func(context.Context) (bool, error) { return true, nil }
+	if changed, _ := s.indexTick(build); changed {
+		t.Fatal("an index build started during maintenance")
+	}
+	resume(ctx, false)
+	if changed, err := s.indexTick(build); err != nil || !changed {
+		t.Fatalf("index build after maintenance: changed=%v err=%v", changed, err)
+	}
+}

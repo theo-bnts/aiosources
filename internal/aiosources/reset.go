@@ -68,6 +68,9 @@ func (s *Service) PauseForDatabaseMaintenance(ctx context.Context) (func(ctx con
 	for _, f := range s.Debrid.flights {
 		f.cancel()
 	}
+	if s.stopIndexing != nil {
+		s.stopIndexing()
+	}
 	s.mu.Unlock()
 
 	releaseOnError := func() {
