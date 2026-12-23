@@ -1,11 +1,11 @@
 import { QUERY_KEYS } from '@/lib/query-keys'
 import { useSecrets } from '@/lib/use-shared-queries'
-import { KeyIcon, ArrowClockwiseIcon, FloppyDiskIcon } from '@phosphor-icons/react'
+import { KeyIcon, FloppyDiskIcon } from '@phosphor-icons/react'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { compareListNames } from '@/lib/list-view'
 import { newSecretReference } from '@/features/administration/lib/secret-reference'
 import { useMutation } from '@tanstack/react-query'
-import { api, ApiError, queryClient } from '@/lib/api'
+import { api, ApiError, queryClient, isConflictError } from '@/lib/api'
 import { fetchLatestSecret } from '@/features/administration/lib/secret-vault'
 import { useNotification } from '@/lib/notifications'
 import { Button } from '@/components/ui/button'
@@ -20,6 +20,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { ErrorNotice } from '@/components/common'
+import { RevisionConflict } from '@/components/revision-form-footer'
 
 type SecretEditor = { reference: string; revision: number; replacing: boolean }
 
@@ -90,7 +91,7 @@ export function SecretPicker({
       await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.secrets })
     },
     onError: (error) => {
-      if (error instanceof ApiError && error.status === 409)
+      if (isConflictError(error))
         void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.secrets })
     },
   })
@@ -120,7 +121,7 @@ export function SecretPicker({
   })
   const editorBusy = save.isPending || review.isPending
   const busy = editorBusy || prepare.isPending
-  const conflict = save.error instanceof ApiError && save.error.status === 409
+  const conflict = isConflictError(save.error)
   const entries = [...(secrets.data?.items ?? [])].sort(compareListNames)
   const existsInVault = Boolean(value && entries.some((secret) => secret.name === value))
   const canReplace = Boolean(value) && (!secrets.isSuccess || existsInVault)
@@ -246,28 +247,22 @@ export function SecretPicker({
                   spellCheck={false}
                 />
               </div>
-              <ErrorNotice error={save.error} />
               <ErrorNotice error={review.error} />
-              {conflict && (
-                <div className="notice notice-warning space-y-3" role="status">
-                  <p className="text-xs leading-5">
-                    {editor.replacing
-                      ? 'This secret changed elsewhere. Load its latest revision, then review before replacing it. Your new value will be kept.'
-                      : 'This reference already exists. Close this editor and add a new credential to create a fresh reference.'}
-                  </p>
-                  {editor.replacing && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={editorBusy}
-                      loading={review.isPending}
-                      onClick={() => review.mutate(editor.reference)}
-                    >
-                      <ArrowClockwiseIcon aria-hidden="true" />
-                      Load latest revision
-                    </Button>
-                  )}
-                </div>
+              {!conflict ? (
+                <ErrorNotice error={save.error} />
+              ) : editor.replacing ? (
+                <RevisionConflict
+                  subject="This secret"
+                  reload="keep"
+                  reloading={review.isPending}
+                  disabled={editorBusy}
+                  onReload={() => review.mutate(editor.reference)}
+                />
+              ) : (
+                <p className="notice notice-warning" role="alert">
+                  This reference already exists. Close this editor and add a new credential to
+                  create a fresh reference.
+                </p>
               )}
               <DialogFooter>
                 <Button

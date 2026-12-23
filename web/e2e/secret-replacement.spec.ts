@@ -67,7 +67,7 @@ test('inline key replacement preserves the reference and handles conflicts and l
   await expect(editor.getByLabel('AllDebrid API key', { exact: true })).toHaveValue(
     'synthetic-reviewed-key',
   )
-  await editor.getByRole('button', { name: 'Load latest revision', exact: true }).click()
+  await editor.getByRole('button', { name: 'Reload and keep my changes', exact: true }).click()
   await expect(
     editor.getByRole('button', { name: 'Confirm replacement', exact: true }),
   ).toBeEnabled()
@@ -91,7 +91,7 @@ test('inline key replacement preserves the reference and handles conflicts and l
   await editor.getByRole('button', { name: 'Confirm replacement', exact: true }).click()
   await expect(editor).toContainText('This secret changed elsewhere.')
   expect((await metadata()).revision).toBe(committed.revision)
-  await editor.getByRole('button', { name: 'Load latest revision', exact: true }).click()
+  await editor.getByRole('button', { name: 'Reload and keep my changes', exact: true }).click()
   await expect(
     editor.getByRole('button', { name: 'Confirm replacement', exact: true }),
   ).toBeEnabled()

@@ -73,7 +73,7 @@ func respondError(w http.ResponseWriter, err error) {
 	case errors.Is(err, model.ErrNotFound):
 		writeError(w, http.StatusNotFound, "Item not found")
 	case errors.Is(err, model.ErrBusy):
-		writeError(w, http.StatusConflict, "An operation is already queued or running. Wait for it to finish.")
+		writeJSON(w, http.StatusConflict, errorResponse{Message: "An operation is already queued or running. Wait for it to finish.", Code: "busy"})
 	case errors.Is(err, model.ErrConflict):
 		writeError(w, http.StatusConflict, "The state has changed. Reload before trying again.")
 	case errors.Is(err, debrid.ErrArchiveTooManyFiles):

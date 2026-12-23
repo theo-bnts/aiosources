@@ -79,7 +79,7 @@ func (s *server) registerTrustedUsersRoutes(mux *http.ServeMux) {
 		}
 		value, err := s.options.Store.SaveTrustedUser(r.Context(), input.TrustedUser, hash)
 		if errors.Is(err, store.ErrTrustedEmailConflict) {
-			writeError(w, http.StatusConflict, "An account already uses this email address")
+			writeJSON(w, http.StatusConflict, errorResponse{Message: "An account already uses this email address", Code: "email_in_use"})
 			return
 		}
 		if err != nil {

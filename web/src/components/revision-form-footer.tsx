@@ -4,15 +4,63 @@ import { ErrorNotice } from '@/components/common'
 import { FormStatus } from '@/components/form-status'
 import { Button } from '@/components/ui/button'
 
+// The two ways out of a conflict: always the same words, always saying what
+// happens to the changes being edited.
+export const reloadChoices = {
+  discard: {
+    label: 'Discard changes and reload',
+    effect: 'Reloading replaces your changes with the saved version.',
+    variant: 'warning',
+    icon: XIcon,
+  },
+  keep: {
+    label: 'Reload and keep my changes',
+    effect: 'Reloading keeps your changes; review them before saving.',
+    variant: 'outline',
+    icon: ArrowClockwiseIcon,
+  },
+} as const
+
+export type ReloadChoice = keyof typeof reloadChoices
+
+export function RevisionConflict({
+  subject,
+  reload,
+  reloading = false,
+  disabled = false,
+  onReload,
+}: {
+  subject: string
+  reload: ReloadChoice
+  reloading?: boolean
+  disabled?: boolean
+  onReload: () => void
+}) {
+  const { label, effect, variant, icon: Icon } = reloadChoices[reload]
+  return (
+    <div className="notice notice-warning space-y-3" role="status">
+      <p>{`${subject} changed elsewhere. ${effect}`}</p>
+      <Button
+        type="button"
+        variant={variant}
+        disabled={disabled}
+        loading={reloading}
+        onClick={onReload}
+      >
+        <Icon aria-hidden="true" />
+        {label}
+      </Button>
+    </div>
+  )
+}
+
 export function RevisionFormFooter({
   conflict,
-  conflictMessage,
-  reloadLabel = 'Reload saved value',
+  subject,
+  reload,
   reloading = false,
   onReload,
-  reloadInToolbar = false,
   error,
-  hideErrorOnConflict = true,
   dirty,
   invalid = false,
   invalidMessage,
@@ -23,13 +71,11 @@ export function RevisionFormFooter({
   extraActions,
 }: {
   conflict: boolean
-  conflictMessage: string
-  reloadLabel?: string
+  subject: string
+  reload: ReloadChoice
   reloading?: boolean
   onReload: () => void
-  reloadInToolbar?: boolean
   error?: unknown
-  hideErrorOnConflict?: boolean
   dirty: boolean
   invalid?: boolean
   invalidMessage?: string
@@ -41,24 +87,17 @@ export function RevisionFormFooter({
 }) {
   return (
     <>
-      {conflict && (
-        <div className="notice notice-warning space-y-3" role="status">
-          <p>{conflictMessage}</p>
-          {!reloadInToolbar && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              loading={reloading}
-              onClick={onReload}
-            >
-              <ArrowClockwiseIcon aria-hidden="true" />
-              {reloadLabel}
-            </Button>
-          )}
-        </div>
+      {conflict ? (
+        <RevisionConflict
+          subject={subject}
+          reload={reload}
+          reloading={reloading}
+          disabled={busy}
+          onReload={onReload}
+        />
+      ) : (
+        <ErrorNotice error={error} />
       )}
-      {!(hideErrorOnConflict && conflict) && <ErrorNotice error={error} />}
       <div className="toolbar">
         <Button type="submit" disabled={!dirty || invalid || conflict || busy} loading={saving}>
           <FloppyDiskIcon aria-hidden="true" />
@@ -72,18 +111,6 @@ export function RevisionFormFooter({
             saved={saved}
             message={dirty && invalid ? invalidMessage : undefined}
           />
-        )}
-        {conflict && reloadInToolbar && (
-          <Button
-            type="button"
-            variant="warning"
-            disabled={busy}
-            loading={reloading}
-            onClick={onReload}
-          >
-            <XIcon aria-hidden="true" />
-            {reloadLabel}
-          </Button>
         )}
       </div>
     </>

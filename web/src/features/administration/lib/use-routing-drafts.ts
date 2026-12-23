@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react'
-import { ApiError } from '@/lib/api'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import type { NetworkSettings } from '@/features/administration/lib/network-types'
 import { adminOverrideFor } from '@/features/administration/lib/network-routing'
@@ -14,6 +13,7 @@ import {
   isRoutingScopeDirty,
   applyRoutingScope,
 } from '@/features/administration/lib/routing-draft'
+import { isConflictError } from '@/lib/api'
 
 export function useRoutingDrafts(saved: NetworkSettings | undefined) {
   const [drafts, setDrafts] = useState<Partial<Record<RoutingScope, RoutingDraft>>>({})
@@ -156,8 +156,7 @@ export function useRoutingDrafts(saved: NetworkSettings | undefined) {
     const dirty = isRoutingScopeDirty(scope, draft)
     const error = feedback[scope]?.error
     const conflict = Boolean(
-      (dirty && draft && saved && draft.base.revision !== saved.revision) ||
-      (error instanceof ApiError && error.status === 409),
+      (dirty && draft && saved && draft.base.revision !== saved.revision) || isConflictError(error),
     )
     const saving = save.isPending && save.variables?.scope === scope
     return { draft, dirty, error, conflict, saving, savedFlag: feedback[scope]?.saved }

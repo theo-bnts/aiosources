@@ -183,14 +183,13 @@ export function RuntimeSettingsPanel({
               </div>
               <RevisionFormFooter
                 conflict={conflict}
-                conflictMessage="These settings changed elsewhere. Load the saved values before editing again."
-                reloadLabel="Use saved values"
+                subject="These settings"
+                reload="discard"
                 onReload={() => {
                   setDraft(null)
                   save.reset()
                 }}
                 error={save.error}
-                hideErrorOnConflict
                 dirty={dirty}
                 invalid={invalid}
                 invalidMessage={relationshipIssue ?? 'Enter values within the indicated ranges.'}

@@ -251,7 +251,7 @@ test('public access reviews a competing revision while preserving the local choi
     ).status(),
   ).toBe(204)
   await refresh
-  const reload = form.getByRole('button', { name: 'Load latest settings', exact: true })
+  const reload = form.getByRole('button', { name: 'Reload and keep my changes', exact: true })
   await expect(reload).toBeVisible()
   await expect(choice).toBeChecked()
   await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()

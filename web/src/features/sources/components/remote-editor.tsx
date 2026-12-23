@@ -1,5 +1,5 @@
 import { QUERY_KEYS } from '@/lib/query-keys'
-import { ArrowClockwiseIcon, FloppyDiskIcon, PlusIcon } from '@phosphor-icons/react'
+import { FloppyDiskIcon, PlusIcon } from '@phosphor-icons/react'
 import { CatalogDataControls } from '@/features/connections/components/catalog-data-controls'
 import { hasAnyCatalogEntity } from '@/features/connections/lib/catalog-types'
 import { SecretPicker } from '@/features/administration/components/secret-picker'
@@ -7,7 +7,7 @@ import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 
-import { api, ApiError, ConnectionError, refreshData } from '@/lib/api'
+import { api, ApiError, ConnectionError, refreshData, isConflictError } from '@/lib/api'
 import type { RemoteCatalog } from '@/features/connections/lib/catalog-types'
 import type { ProviderDocument, Validation } from '@/lib/types'
 import { sourceIDTakenMessage } from '@/features/sources/lib/provider-json'
@@ -27,6 +27,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { DialogFooter } from '@/components/ui/dialog'
 import { ErrorNotice, Loading } from '@/components/common'
+import { RevisionConflict } from '@/components/revision-form-footer'
 
 function safeConfigurationError(error: unknown) {
   if (error instanceof ConnectionError) return error
@@ -34,8 +35,7 @@ function safeConfigurationError(error: unknown) {
     return new Error(
       'The remote configuration could not be saved. Your draft is preserved; check the settings and try again.',
     )
-  if (error.status === 409)
-    return new ApiError(409, 'The source changed on the server. Your draft has been preserved.')
+  if (error.status === 409) return error
   if (error.status === 422 || error.status === 400)
     return new ApiError(
       error.status,
@@ -143,7 +143,7 @@ function RemoteForm({
       save.reset()
     },
   })
-  const conflict = Boolean(original) && save.error instanceof ApiError && save.error.status === 409
+  const conflict = Boolean(original) && isConflictError(save.error)
   const busy = save.isPending || reload.isPending
   const dirty = remoteDraftKey(draft) !== remoteDraftKey(remoteDraft(original))
   useUnsavedChanges(dirty, 'remote catalog', busy)
@@ -307,25 +307,17 @@ function RemoteForm({
       </fieldset>
 
       <ErrorNotice error={localError} />
-      <ErrorNotice error={save.error} />
       <ErrorNotice error={reload.error} />
-      {conflict && (
-        <div className="notice notice-warning space-y-3" role="status">
-          <p>
-            Your draft is preserved. Reload the current source to retain its comments and unrelated
-            settings. Only your changed form values will be reapplied; review them before saving.
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            loading={reload.isPending}
-            onClick={() => reload.mutate()}
-          >
-            <ArrowClockwiseIcon aria-hidden="true" />
-            Reload source, keep edits
-          </Button>
-        </div>
+      {conflict ? (
+        <RevisionConflict
+          subject="This source"
+          reload="keep"
+          reloading={reload.isPending}
+          disabled={busy}
+          onReload={() => reload.mutate()}
+        />
+      ) : (
+        <ErrorNotice error={save.error} />
       )}
       {reloaded && !conflict && (
         <p role="status" className="notice">

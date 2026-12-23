@@ -16,7 +16,7 @@ import { useMutation } from '@tanstack/react-query'
 
 import { newSecretReference } from '@/features/administration/lib/secret-reference'
 import { fetchLatestSecret } from '@/features/administration/lib/secret-vault'
-import { api, ApiError, queryClient } from '@/lib/api'
+import { api, queryClient, isConflictError } from '@/lib/api'
 import { useDate } from '@/lib/format'
 import { QUERY_KEYS } from '@/lib/query-keys'
 import { useSecrets } from '@/lib/use-shared-queries'
@@ -40,6 +40,7 @@ import {
   TableBody,
   TableCell,
 } from '@/components/ui/table'
+import { RevisionConflict } from '@/components/revision-form-footer'
 
 export function SecretsManager({ embedded = false }: { embedded?: boolean }) {
   const filters = useListFilters()
@@ -73,7 +74,7 @@ export function SecretsManager({ embedded = false }: { embedded?: boolean }) {
       await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.secrets })
     },
     onError: (error) => {
-      if (error instanceof ApiError && error.status === 409)
+      if (isConflictError(error))
         void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.secrets })
     },
   })
@@ -292,28 +293,22 @@ export function SecretsManager({ embedded = false }: { embedded?: boolean }) {
                 spellCheck={false}
               />
             </div>
-            <ErrorNotice error={save.error} />
             <ErrorNotice error={review.error} />
-            {save.error instanceof ApiError && save.error.status === 409 && (
-              <div className="notice notice-warning space-y-3" role="status">
-                <p className="text-xs leading-5">
-                  {editing?.rotate
-                    ? 'This secret changed elsewhere. Load its latest revision, then review before replacing it. Your new value will be kept.'
-                    : 'This name already holds a different value. Your input has been kept. Choose an unused name, or cancel and use Replace on the existing entry.'}
-                </p>
-                {editing?.rotate && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={busy}
-                    loading={review.isPending}
-                    onClick={() => review.mutate(editing.name)}
-                  >
-                    <ArrowClockwiseIcon aria-hidden="true" />
-                    Load latest revision
-                  </Button>
-                )}
-              </div>
+            {!isConflictError(save.error) ? (
+              <ErrorNotice error={save.error} />
+            ) : editing?.rotate ? (
+              <RevisionConflict
+                subject="This secret"
+                reload="keep"
+                reloading={review.isPending}
+                disabled={busy}
+                onReload={() => review.mutate(editing.name)}
+              />
+            ) : (
+              <p className="notice notice-warning" role="alert">
+                This name already holds a different value. Your input has been kept. Choose an
+                unused name, or cancel and use Replace on the existing entry.
+              </p>
             )}
             <FormStatus
               dirty={value !== '' || (editing !== null && name !== editing.name)}

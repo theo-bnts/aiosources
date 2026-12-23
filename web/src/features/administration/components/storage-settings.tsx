@@ -230,8 +230,8 @@ export function StorageSettingsPanel() {
               </div>
               <RevisionFormFooter
                 conflict={conflict}
-                conflictMessage="Storage settings changed elsewhere. Reload the saved value before saving."
-                reloadLabel="Reload saved value"
+                subject="Storage settings"
+                reload="discard"
                 onReload={() => {
                   setDraft(null)
                   save.reset()

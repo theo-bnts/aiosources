@@ -1,6 +1,5 @@
-import { FloppyDiskIcon, XIcon } from '@phosphor-icons/react'
+import { FloppyDiskIcon } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
-import { ApiError } from '@/lib/api'
 import type { NetworkProxy, NetworkSettings } from '@/features/administration/lib/network-types'
 import { useNetworkSettings, useSaveNetwork } from '@/features/administration/lib/network-settings'
 import { ErrorNotice } from '@/components/common'
@@ -16,6 +15,8 @@ import {
 import { Disclosure } from '@/components/ui/disclosure'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { isConflictError } from '@/lib/api'
+import { RevisionConflict } from '@/components/revision-form-footer'
 
 export function ProxyEditor({
   initial,
@@ -39,7 +40,7 @@ export function ProxyEditor({
       query.data &&
       query.data.revision !== base.revision &&
       !dirty &&
-      !(save.error instanceof ApiError && save.error.status === 409)
+      !isConflictError(save.error)
     ) {
       const current = query.data.proxies.find((proxy) => proxy.id === draft.id)
       if (!existing || current) {
@@ -49,8 +50,7 @@ export function ProxyEditor({
     }
   }, [query.data, base.revision, dirty, save.error, existing, draft.id])
   const conflict =
-    Boolean(query.data && query.data.revision !== base.revision) ||
-    (save.error instanceof ApiError && save.error.status === 409)
+    Boolean(query.data && query.data.revision !== base.revision) || isConflictError(save.error)
   function update(change: Partial<NetworkProxy>) {
     save.reset()
     setDraft((current) => {
@@ -187,34 +187,26 @@ export function ProxyEditor({
               />
             </Disclosure>
           )}
-          {conflict && (
-            <div role="alert" className="notice notice-warning space-y-3">
-              <p>
-                Network settings changed. Your draft is preserved; reload the saved settings before
-                saving.
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={save.isPending || !query.data}
-                onClick={() => {
-                  if (!query.data) return
-                  const current = query.data.proxies.find((proxy) => proxy.id === draft.id)
-                  if (existing && !current) {
-                    onClose()
-                    return
-                  }
-                  setBase(query.data)
-                  setDraft(current ?? initial)
-                  save.reset()
-                }}
-              >
-                <XIcon aria-hidden="true" />
-                Discard changes and reload
-              </Button>
-            </div>
+          {conflict ? (
+            <RevisionConflict
+              subject="Network settings"
+              reload="discard"
+              disabled={save.isPending || !query.data}
+              onReload={() => {
+                if (!query.data) return
+                const current = query.data.proxies.find((proxy) => proxy.id === draft.id)
+                if (existing && !current) {
+                  onClose()
+                  return
+                }
+                setBase(query.data)
+                setDraft(current ?? initial)
+                save.reset()
+              }}
+            />
+          ) : (
+            <ErrorNotice error={save.error} />
           )}
-          <ErrorNotice error={save.error} />
           <DialogFooter>
             <Button
               type="submit"

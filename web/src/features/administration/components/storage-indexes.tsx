@@ -167,7 +167,8 @@ export function StorageIndexesPanel() {
               </div>
               <RevisionFormFooter
                 conflict={conflict}
-                conflictMessage="Search indexes changed elsewhere."
+                subject="Search indexes"
+                reload="discard"
                 onReload={() => {
                   setDraft(null)
                   save.reset()

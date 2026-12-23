@@ -9,6 +9,7 @@ import {
   normalizeCatalogEntities,
   type CatalogEntities,
 } from '@/features/connections/lib/catalog-types'
+import { rebaseDraft } from '@/lib/rebase-draft'
 
 export interface RemoteDraft {
   id: string
@@ -139,16 +140,8 @@ export function mergeRemoteDraft(
   latest: RemoteDraft,
 ): RemoteDraft {
   return {
+    ...rebaseDraft(current, previous, latest),
     id: latest.id,
-    name: current.name === previous.name ? latest.name : current.name,
-    url: current.url === previous.url ? latest.url : current.url,
-    enabled: current.enabled === previous.enabled ? latest.enabled : current.enabled,
-    secretRef: current.secretRef === previous.secretRef ? latest.secretRef : current.secretRef,
     entities: mergeCatalogEntities(current.entities, previous.entities, latest.entities),
-    autoSync: current.autoSync === previous.autoSync ? latest.autoSync : current.autoSync,
-    intervalMinutes:
-      current.intervalMinutes === previous.intervalMinutes
-        ? latest.intervalMinutes
-        : current.intervalMinutes,
   }
 }

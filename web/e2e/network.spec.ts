@@ -254,7 +254,7 @@ test('network drafts survive concurrent changes and mobile proxy forms keep shar
   await defaultForm.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(
     defaultForm.getByText(
-      'Network settings changed. Your draft is preserved; discard it to load the saved settings.',
+      'Network settings changed elsewhere. Reloading replaces your changes with the saved version.',
       { exact: true },
     ),
   ).toBeVisible()
@@ -494,7 +494,7 @@ test('public access saves preserve network quotas and concurrent request limit e
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(
     page.getByText(
-      'Settings changed elsewhere. Your draft is preserved; reload the saved settings before saving.',
+      'Public request limits changed elsewhere. Reloading replaces your changes with the saved version.',
       { exact: true },
     ),
   ).toBeVisible()

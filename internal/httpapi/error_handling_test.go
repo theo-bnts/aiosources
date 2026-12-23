@@ -82,6 +82,7 @@ func TestRespondErrorMappings(t *testing.T) {
 			name:       "busy",
 			err:        model.ErrBusy,
 			wantStatus: http.StatusConflict,
+			wantCode:   "busy",
 			wantError:  "An operation is already queued or running. Wait for it to finish.",
 		},
 		{

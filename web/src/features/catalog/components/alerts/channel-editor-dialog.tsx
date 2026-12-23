@@ -1,7 +1,7 @@
 import { FloppyDiskIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { api } from '@/lib/api'
+import { api, isConflictError, ApiError } from '@/lib/api'
 import { useNotification } from '@/lib/notifications'
 import {
   notificationChannelTypeGroups,
@@ -25,6 +25,9 @@ import { Disclosure } from '@/components/ui/disclosure'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import type { Items } from '@/lib/types'
+import { rebaseDraft } from '@/lib/rebase-draft'
+import { RevisionConflict } from '@/components/revision-form-footer'
 
 export function channelBody(channel: NotificationChannel, enabled = channel.enabled) {
   return JSON.stringify({
@@ -49,9 +52,10 @@ export function ChannelEditorDialog({
   close: () => void
   saved: () => Promise<unknown>
 }) {
+  const [base, setBase] = useState<NotificationChannel>(original)
   const [value, setValue] = useState<NotificationChannel>(original)
   const notify = useNotification()
-  const changed = JSON.stringify(value) !== JSON.stringify(original)
+  const changed = JSON.stringify(value) !== JSON.stringify(base)
   const dirty = !original.id || changed
 
   const mutation = useMutation({
@@ -69,6 +73,21 @@ export function ChannelEditorDialog({
       close()
     },
   })
+  const conflict = isConflictError(mutation.error)
+  const reload = useMutation({
+    mutationFn: async () => {
+      const { items } = await api<Items<NotificationChannel>>('/notifications/channels')
+      const latest = items?.find((channel) => channel.id === original.id)
+      if (!latest) throw new ApiError(404, 'This channel no longer exists.')
+      return latest
+    },
+    onSuccess: (latest) => {
+      setValue((draft) => rebaseDraft(draft, base, latest))
+      setBase(latest)
+      mutation.reset()
+    },
+  })
+  const busy = mutation.isPending || reload.isPending
 
   const selectedType = notificationChannelTypes.find((t) => t.value === value.type)
 
@@ -123,10 +142,10 @@ export function ChannelEditorDialog({
           className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault()
-            if (!mutation.isPending) mutation.mutate()
+            if (!busy) mutation.mutate()
           }}
         >
-          <fieldset className="min-w-0 space-y-4" disabled={mutation.isPending}>
+          <fieldset className="min-w-0 space-y-4" disabled={busy}>
             <div className="field">
               <Label htmlFor="channel-name">Name</Label>
               <Input
@@ -519,10 +538,24 @@ export function ChannelEditorDialog({
             </div>
           </fieldset>
 
-          <ErrorNotice error={mutation.error} />
+          <ErrorNotice error={reload.error} />
+          {conflict ? (
+            <RevisionConflict
+              subject="This channel"
+              reload="keep"
+              reloading={reload.isPending}
+              onReload={() => reload.mutate()}
+            />
+          ) : (
+            <ErrorNotice error={mutation.error} />
+          )}
 
           <DialogFooter>
-            <Button type="submit" disabled={!dirty} loading={mutation.isPending}>
+            <Button
+              type="submit"
+              disabled={!dirty || conflict || reload.isPending}
+              loading={mutation.isPending}
+            >
               <FloppyDiskIcon aria-hidden="true" />
               Save channel
             </Button>

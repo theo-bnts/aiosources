@@ -7,11 +7,11 @@ import { useMutation } from '@tanstack/react-query'
 import { useLocation } from 'react-router-dom'
 import {
   api,
-  ApiError,
   commitRevisionQueryData,
   isRevisionConflict,
   queryClient,
   refreshData,
+  isConflictError,
 } from '@/lib/api'
 import type { Config, Controls, Tracker } from '@/features/metadata/lib/types'
 import { metadataSections, type MetadataSection } from '@/app/navigation/metadata-navigation'
@@ -151,7 +151,7 @@ export function useSourceSettings(section: MainScope | 'stremio') {
     },
     onError: (error, failedForm) => {
       setFeedback((current) => ({ ...current, [failedForm.scope]: { error } }))
-      if (error instanceof ApiError && error.status === 409)
+      if (isConflictError(error))
         void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.aiosources })
     },
   })

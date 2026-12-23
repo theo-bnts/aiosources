@@ -202,10 +202,10 @@ test('public catalog permissions preserve drafts while reviewing a concurrent ad
   })
   expect(response.status()).toBe(204)
   await expect(
-    policy.getByRole('button', { name: 'Load latest settings', exact: true }),
+    policy.getByRole('button', { name: 'Reload and keep my changes', exact: true }),
   ).toBeVisible({ timeout: 10_000 })
   await expect(policy.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-  await policy.getByRole('button', { name: 'Load latest settings', exact: true }).click()
+  await policy.getByRole('button', { name: 'Reload and keep my changes', exact: true }).click()
   await expect(
     policy.getByRole('switch', { name: 'Audio and subtitle languages', exact: true }),
   ).not.toBeChecked()
@@ -245,7 +245,7 @@ test('public catalog permissions preserve drafts while reviewing a concurrent ad
   await expect(policy.getByRole('button', { name: 'Debrid services', exact: true })).toHaveText(
     'AllDebrid',
   )
-  await expect(policy.getByRole('button', { name: 'Load latest settings' })).toHaveCount(0)
+  await expect(policy.getByRole('button', { name: 'Reload and keep my changes' })).toHaveCount(0)
 })
 
 httpsTest('policy changes clear stale public links', async ({ page, server, browser }) => {

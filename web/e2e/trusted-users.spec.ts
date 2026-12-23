@@ -651,7 +651,7 @@ test('a new account keeps its form usable when a later step or the account itsel
   await page.getByRole('button', { name: 'Add user', exact: true }).click()
   const editor = page.getByRole('dialog', { name: /^(Add|Edit) trusted user$/ })
   const save = editor.getByRole('button', { name: 'Save', exact: true })
-  const conflict = editor.getByText('The state has changed. Reload before trying again.')
+  const conflict = editor.getByText('This account changed elsewhere.', { exact: false })
   await editor.getByLabel('Email', { exact: true }).fill('reader@example.invalid')
   await editor.getByLabel('Password', { exact: true }).fill('synthetic reader password')
   await editor.locator('summary').getByText('Permissions', { exact: true }).click()
@@ -661,6 +661,8 @@ test('a new account keeps its form usable when a later step or the account itsel
   await expect(
     editor.getByRole('heading', { name: 'Edit trusted user', exact: true }),
   ).toBeVisible()
+  await editor.getByRole('button', { name: 'Reload and keep my changes', exact: true }).click()
+  await expect(conflict).toBeHidden()
   await save.click()
   await expect(editor).toBeHidden()
   const users = await (await page.request.get('/api/trusted-users')).json()

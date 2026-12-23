@@ -221,8 +221,8 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
               <ErrorNotice error={review.error} />
               <RevisionFormFooter
                 conflict={conflict}
-                conflictMessage={`${meta.title} was changed elsewhere. Review the latest settings before saving.`}
-                reloadLabel="Load latest settings"
+                subject={meta.title}
+                reload="keep"
                 reloading={review.isPending}
                 onReload={() => review.mutate()}
                 error={save.error}

@@ -379,4 +379,6 @@ test('retryReadDelay honors Retry-After capped at 60s and isRevisionConflict che
   assert.equal(isRevisionConflict(1, 2, undefined), true)
   assert.equal(isRevisionConflict(2, 2, new ApiError(409, 'conflict')), true)
   assert.equal(isRevisionConflict(2, 2, new ApiError(422, 'invalid')), false)
+  // An operation in progress is not a value saved elsewhere.
+  assert.equal(isRevisionConflict(2, 2, new ApiError(409, 'busy', [], 'busy')), false)
 })

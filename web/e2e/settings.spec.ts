@@ -200,7 +200,9 @@ test('moved import settings preserve validation, persisted policies and concurre
   await expect(progressForm.getByRole('alert')).toContainText('Your unsaved draft is preserved.')
   await expect(progress).toHaveValue('11')
   await expect(save).toBeDisabled()
-  await progressForm.getByRole('button', { name: 'Keep my draft', exact: true }).click()
+  await progressForm
+    .getByRole('button', { name: 'Reload and keep my changes', exact: true })
+    .click()
   await saveSettings(progressForm, '/api/settings/collections', 200)
   const resolved = await savedSettings(page)
   expect(resolved).toEqual({
