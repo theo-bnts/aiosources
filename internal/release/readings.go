@@ -45,10 +45,22 @@ func Read(raw string) Readings {
 	if len(b.years) > 0 {
 		end = min(end, b.years[0][0])
 	}
+	longer := func(title string) {
+		if alternative, ok := reading(title, p.Year); ok {
+			r.Longer = append(r.Longer, alternative)
+		}
+	}
 	// "The French Orchard 2021", "Arden English S01"
 	if b.technical < end && end < len(b.text) {
-		if longer, ok := reading(b.text[:end], p.Year); ok {
-			r.Longer = append(r.Longer, longer)
+		longer(b.text[:end])
+	}
+	// "The French Orchard 1080p"
+	if languageWordRE.MatchString(b.text[b.technical:]) {
+		for _, at := range technicalRE.FindAllStringIndex(b.text[:end], 2) {
+			if at[0] > b.technical {
+				longer(b.text[:at[0]])
+				break
+			}
 		}
 	}
 	if len(b.years) > 0 && b.years[0][0] == min(end, b.technical) {
