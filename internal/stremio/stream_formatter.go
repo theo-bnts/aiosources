@@ -12,20 +12,13 @@ import (
 
 // Raw filenames and structured hints remain untouched for AIOStreams. These
 // labels are presentation only and never contribute matching evidence.
-var presentationTags = []struct{ icon, pattern string }{
-	{"🖼️", release.ResolutionPattern},
-	{"🎞️", `(?i)\b(?:WEB[- .]?DL|WEBRip|WEB|Blu[- .]?Ray|BDRip|BRRip|BDRemux|REMUX|HDRip|HDTV|DVDRip|DVD|HDCAM|CAM|TELESYNC|AV1|HEVC|[HX][ .]?26[45]|MPEG[ .-]?[24]|XVID|REPACK|PROPER)\b`},
-	{"🎨", `(?i)\b(?:HDR10\+?|HDR|SDR|DOLBY[ .-]?VISION|DV|HLG|10[ .-]?BIT|12[ .-]?BIT|3D|H[- .]?SBS|H[- .]?OU)\b`},
-	{"🔊", `(?i)\b(?:DTS[- .]?HD(?:[ .-]?MA)?|DTS[ .:]?X|DTS|TRUEHD|ATMOS|DDP|DD|EAC3|E-AC-3|AC3|AC-3|AAC|FLAC|OPUS|MP3|PCM|[257]\.1(?:\.\d)?|2\.0|MONO|STEREO)\b`},
-	{"✨", `(?i)\b(?:DIRECTOR.?S[ .-]?CUT|EXTENDED|UNRATED|UNCUT|REMASTERED|IMAX|THEATRICAL|CRITERION)\b`},
+var compiledPresentationTags = []*regexp.Regexp{
+	regexp.MustCompile(release.ResolutionPattern),
+	regexp.MustCompile(`(?i)\b(?:WEB[- .]?DL|WEBRip|WEB|Blu[- .]?Ray|BDRip|BRRip|BDRemux|REMUX|HDRip|HDTV|DVDRip|DVD|HDCAM|CAM|TELESYNC|AV1|HEVC|[HX][ .]?26[45]|MPEG[ .-]?[24]|XVID|REPACK|PROPER)\b`),
+	regexp.MustCompile(`(?i)\b(?:HDR10\+?|HDR|SDR|DOLBY[ .-]?VISION|DV|HLG|10[ .-]?BIT|12[ .-]?BIT|3D|H[- .]?SBS|H[- .]?OU)\b`),
+	regexp.MustCompile(`(?i)\b(?:DTS[- .]?HD(?:[ .-]?MA)?|DTS[ .:]?X|DTS|TRUEHD|ATMOS|DDP|DD|EAC3|E-AC-3|AC3|AC-3|AAC|FLAC|OPUS|MP3|PCM|[257]\.1(?:\.\d)?|2\.0|MONO|STEREO)\b`),
+	regexp.MustCompile(`(?i)\b(?:DIRECTOR.?S[ .-]?CUT|EXTENDED|UNRATED|UNCUT|REMASTERED|IMAX|THEATRICAL|CRITERION)\b`),
 }
-var compiledPresentationTags = func() []*regexp.Regexp {
-	out := []*regexp.Regexp{}
-	for _, tag := range presentationTags {
-		out = append(out, regexp.MustCompile(tag.pattern))
-	}
-	return out
-}()
 
 // Releases often glue channels to the codec ("DDP5.1") and shorten HDR names.
 var presentationSpellings = []struct {

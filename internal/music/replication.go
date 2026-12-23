@@ -20,7 +20,6 @@ var ErrIncompleteReplication = errors.New("incomplete MusicBrainz replication pa
 
 // ReplicationChange represents one row mutation from dbmirror2.pending_data.
 type ReplicationChange struct {
-	SeqID   int64
 	Schema  string         // "musicbrainz" or "cover_art_archive"
 	Table   string         // bare table name, e.g. "release_group", "cover_art"
 	Op      string         // "i", "u", "d"
@@ -32,10 +31,9 @@ type ReplicationChange struct {
 // hourly MusicBrainz Live Data Feed archive (replication-<SEQ>-v2.tar.bz2).
 type ReplicationPacket struct {
 	DumpHeader
-	DBMirrorVersion int
-	Changes         []ReplicationChange
-	Read            int64
-	Skipped         int64
+	Changes []ReplicationChange
+	Read    int64
+	Skipped int64
 }
 
 // ParseReplicationPacket streams a bzip2 replication packet archive and retains
@@ -99,7 +97,6 @@ func ParseReplicationPacket(ctx context.Context, r io.Reader, includeCovers bool
 			if err != nil || n < 2 {
 				return packet, errors.New("unsupported MusicBrainz replication format")
 			}
-			packet.DBMirrorVersion = n
 		case "mbdump/dbmirror2.pending_data", "mbdump/pending_data":
 			hasPendingData = true
 			if packet.SchemaSequence > 0 && !SupportedSchema(packet.SchemaSequence) {
@@ -170,7 +167,7 @@ func decodePendingDataLine(line string, includeCovers bool) (ReplicationChange, 
 	if len(cols) < 6 {
 		return ReplicationChange{}, false, false
 	}
-	seqID, ok := copyInt64(cols, 0)
+	_, ok := copyInt64(cols, 0)
 	rawTable, tableNull := copyField(cols, 1)
 	op, opNull := copyField(cols, 2)
 	if !ok || tableNull || opNull {
@@ -208,7 +205,6 @@ func decodePendingDataLine(line string, includeCovers bool) (ReplicationChange, 
 		return ReplicationChange{}, false, false
 	}
 	return ReplicationChange{
-		SeqID:   seqID,
 		Schema:  schema,
 		Table:   table,
 		Op:      op,

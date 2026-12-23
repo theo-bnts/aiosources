@@ -19,6 +19,11 @@ import (
 	"github.com/theo-bnts/aiosources/internal/music"
 )
 
+// defaultSelection matches the settings of a new installation.
+func defaultSelection() ImportSelection {
+	return SelectionFromConfig(model.AIOConfig{SoftwareIncludeNVD: true, SoftwareExcludePlugins: true, SoftwareIncludeIcons: true})
+}
+
 func TestIdentifiersAndCPEParsing(t *testing.T) {
 	c, ok := ParseCPE23(`cpe:2.3:a:example:pixelweave:26.0:*:*:*:*:windows:x64:*`)
 	if !ok {
@@ -269,7 +274,7 @@ func TestStreamImportersAndMeta(t *testing.T) {
 
 	// Cross-source merge across WinGet + Homebrew + NVD + CaskFlow icons.
 	allEntries := append(append(nvdEntries, wingetEntries...), brewEntries...)
-	merged, mStats := MergeCatalog(allEntries, icons, DefaultImportSelection())
+	merged, mStats := MergeCatalog(allEntries, icons, defaultSelection())
 	if len(merged) != 1 || mStats.IconsMatched != 1 {
 		t.Fatalf("expected 1 merged VLC entry with 1 icon, got len=%d stats=%+v merged=%+v", len(merged), mStats, merged)
 	}
@@ -315,7 +320,7 @@ func TestMergeCatalogFiltersAndNoFalseMerges(t *testing.T) {
 		},
 	}
 
-	sel := DefaultImportSelection()
+	sel := defaultSelection()
 	merged, stats := MergeCatalog(entries, nil, sel)
 	if len(merged) != 2 || stats.Filtered != 2 {
 		t.Fatalf("expected 2 entries (Pixelweave + Pageweave) and 2 filtered (plugin + OS), got len=%d stats=%+v", len(merged), stats)
@@ -359,10 +364,10 @@ func TestMergeCatalogKeepsPackagesWithRegistrySigns(t *testing.T) {
 		cask("example-browser", "Example Browser"),
 		nvd("sample-plus-plus", `sample\+\+`),
 		nvd("syntheticlab", `c\+\+_studio`),
-	}, nil, DefaultImportSelection())
+	}, nil, defaultSelection())
 	got := map[string]model.SoftwareInformation{}
 	for _, item := range merged {
-		if !ValidSoftwareKey(item.SoftwareKey) {
+		if CanonicalSoftwareKey(item.SoftwareKey) != item.SoftwareKey {
 			t.Error("invalid key", item.SoftwareKey)
 		}
 		got[item.SoftwareKey] = item.Info
@@ -386,7 +391,7 @@ func TestSoftwareCatalogDistinguishesProductsOnTheSameWebsite(t *testing.T) {
 		{Source: "winget", ExternalID: "Example.PixelbayPhoto", Name: "Pixelbay Photo", VendorNorm: "example", ProductNorm: "pixelbay photo", HomepageKey: "host:pixelbay.example"},
 		{Source: "nvd", ExternalID: "cpe:2.3:a:example:pixelbay_photo", Name: "Pixelbay Photo", VendorNorm: "example", ProductNorm: "pixelbay photo", HomepageKey: "host:pixelbay.example"},
 	}
-	works, _ := MergeCatalog(entries, nil, DefaultImportSelection())
+	works, _ := MergeCatalog(entries, nil, defaultSelection())
 	if len(works) != 2 || works[0].Info.NVDCPE != "" || works[1].Info.NVDCPE != entries[2].ExternalID {
 		t.Fatalf("the wrong product absorbed the NVD identifier: %+v", works)
 	}

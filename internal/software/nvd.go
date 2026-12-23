@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -36,9 +35,6 @@ const (
 type NVDMeta struct {
 	LastModifiedRaw string
 	LastModifiedAt  *time.Time
-	Size            int64
-	ZipSize         int64
-	GzSize          int64
 	SHA256          string
 }
 
@@ -63,12 +59,6 @@ func ParseNVDMeta(r io.Reader) (NVDMeta, error) {
 			if ts, ok := parseNVDTime(val); ok {
 				meta.LastModifiedAt = &ts
 			}
-		case "size":
-			meta.Size, _ = strconv.ParseInt(val, 10, 64)
-		case "zipsize":
-			meta.ZipSize, _ = strconv.ParseInt(val, 10, 64)
-		case "gzsize":
-			meta.GzSize, _ = strconv.ParseInt(val, 10, 64)
 		case "sha256":
 			low := strings.ToLower(val)
 			if len(low) == 64 && isHex(low) {

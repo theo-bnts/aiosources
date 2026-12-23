@@ -95,7 +95,6 @@ func (p *Client) requestData(ctx context.Context, service, key, method, path str
 		Success *bool           `json:"success"`
 		Demo    json.RawMessage `json:"demo"`
 		Data    json.RawMessage `json:"data"`
-		Error   json.RawMessage `json:"error"`
 	}
 	if json.Unmarshal(b, &envelope) != nil {
 		return nil, outbound.ErrInvalidResponse

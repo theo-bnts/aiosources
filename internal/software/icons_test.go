@@ -379,7 +379,7 @@ func TestMergeCatalogIconPriorityAndExactMatching(t *testing.T) {
 		{Provider: IconProviderWinGet, ExternalID: "7zip.7zip", IconRef: "winget:" + wgHash7z + ".ico"},
 	}
 
-	merged, stats := MergeCatalog(entries, icons, DefaultImportSelection())
+	merged, stats := MergeCatalog(entries, icons, defaultSelection())
 	if stats.IconsMatched != 3 {
 		t.Fatalf("expected exactly 3 matched icons (no fuzzy NVD match), got %d (%+v)", stats.IconsMatched, merged)
 	}

@@ -51,7 +51,3 @@ func RawStream(rec model.AIORecord, r release.Resource, sourceName string) Strea
 	hints.NotWebReady = true
 	return Stream{InfoHash: rec.Hash, Hints: hints}
 }
-
-func BaseStream(rec model.AIORecord, r release.Resource, sourceName string) Stream {
-	return FormatStream(RawStream(rec, r, sourceName), rec)
-}

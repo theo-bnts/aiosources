@@ -57,17 +57,6 @@ func SelectionFromConfig(c model.AIOConfig) ImportSelection {
 	}
 }
 
-// DefaultImportSelection returns the default Software catalog filter values.
-func DefaultImportSelection() ImportSelection {
-	return ImportSelection{
-		IncludeNVD:     true,
-		ExcludePlugins: true,
-		IncludeOS:      false,
-		IncludeIcons:   true,
-		Platforms:      slices.Clone(DefaultPlatforms),
-	}
-}
-
 // Key builds a deterministic fingerprint of the active Software catalog filter
 // configuration so changes trigger automatic re-projection or re-import.
 func (s ImportSelection) Key() string {
@@ -86,11 +75,6 @@ func (s ImportSelection) Key() string {
 // Normalize delegates to the shared catalog title normalizer.
 func Normalize(s string) string {
 	return model.NormalizeTitle(s)
-}
-
-// ValidSoftwareKey reports whether raw is a valid canonical software_key.
-func ValidSoftwareKey(raw string) bool {
-	return softwareKeyRE.MatchString(strings.ToLower(strings.TrimSpace(raw)))
 }
 
 // CanonicalSoftwareKey validates and lowercases a canonical software_key.
@@ -192,7 +176,6 @@ type CPE23 struct {
 	Product  string
 	Version  string
 	TargetSW string
-	TargetHW string
 	Language string
 }
 
@@ -238,9 +221,6 @@ func ParseCPE23(raw string) (CPE23, bool) {
 	}
 	if len(fields) > 10 {
 		out.TargetSW = cpeOptionalField(fields[10])
-	}
-	if len(fields) > 11 {
-		out.TargetHW = cpeOptionalField(fields[11])
 	}
 	return out, true
 }

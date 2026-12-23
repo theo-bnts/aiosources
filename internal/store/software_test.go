@@ -156,7 +156,7 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 
 func TestManualSoftwareChoicesFollowTheirProduct(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	sel := software.DefaultImportSelection()
+	sel := software.SelectionFromConfig(DefaultAIOConfig())
 	nvd := software.SourceEntry{Source: "nvd", ExternalID: "cpe:2.3:a:example:pixelweave", Name: "Example Pixelweave", Vendor: "Example", VendorNorm: "example", ProductNorm: "pixelweave", LatestVersion: "1.0"}
 	winget := software.SourceEntry{Source: "winget", ExternalID: "Example.Pixelweave", Name: "Pixelweave", Vendor: "Example", VendorNorm: "example", ProductNorm: "pixelweave", LatestVersion: "1.0"}
 	publish := func(entries ...software.SourceEntry) {
