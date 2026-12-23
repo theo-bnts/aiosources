@@ -36,7 +36,7 @@ func projectedCatalogTitles(display string, aliases []string) []string {
 	for _, alias := range aliases {
 		add(alias)
 	}
-	return titles
+	return append(titles, model.PlainTitles(titles)...)
 }
 
 // Only decision-relevant data advances the revision. A routine refresh, alias
@@ -123,6 +123,9 @@ func SaveBatch(ctx context.Context, tx pgx.Tx, inputs []AIOMetadataPublication, 
 		}
 		seen[keys[i]] = true
 		types, tmdbIDs = append(types, w.Type), append(tmdbIDs, w.TMDB)
+		for _, alias := range model.PlainTitles(w.Titles) {
+			w.Titles, inputs[i].Normalized = append(w.Titles, alias), append(inputs[i].Normalized, model.NormalizeTitle(alias))
+		}
 		if w.Years == nil {
 			w.Years = []int{}
 		}

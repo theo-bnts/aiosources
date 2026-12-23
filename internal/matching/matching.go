@@ -73,6 +73,12 @@ func releasedSeasons(seasons []int, aired map[int]int) seasonEvidence {
 	return seasonsAired
 }
 
+// airedEpisodes tells that the catalog knows every episode of the release.
+func airedEpisodes(p release.Parsed, aired map[string]int) bool {
+	return len(p.Seasons) == 1 && len(p.Episodes) > 0 &&
+		!slices.ContainsFunc(p.Episodes, func(episode int) bool { return aired[model.EpisodeKey(p.Seasons[0], episode)] == 0 })
+}
+
 func (ids SourceIDs) tmdb(c Candidate) bool {
 	return ids.TMDB != "" && c.Source == "tmdb" && ids.TMDB == c.SourceID
 }
@@ -153,7 +159,7 @@ func ChooseMatchWithPolicy(p release.Parsed, candidates []Candidate, ids SourceI
 	es := make([]evidence, 0, len(candidates))
 	numbers := extractNumbers(p.Normalized)
 	pNormRunes := utf8.RuneCountInString(p.Normalized)
-	short := utf8.RuneCountInString(strings.ReplaceAll(p.Normalized, " ", "")) < 5
+	short := !distinctiveTitle(p.Normalized)
 	pSingleChar := utf8.RuneCountInString(release.NFC(strings.TrimSpace(p.Title))) == 1
 	for _, c := range candidates {
 		e := evidence{c: c, seasons: releasedSeasons(p.Seasons, c.SeasonYears)}
@@ -216,7 +222,7 @@ func ChooseMatchWithPolicy(p release.Parsed, candidates []Candidate, ids SourceI
 		numberConflict := !hasCompatible || (!e.exact && e.titleScore >= .92 && compatible < .92)
 		identified := e.id && (e.year || e.seasons == seasonsAired)
 		e.eligible = (pNormRunes >= 2 || (exactChar && e.year && e.id)) && !sc && !ec && !wrongType && !wrongYear && !numberConflict && !idConflict && !unverified &&
-			((e.exact && (e.year || e.id || (p.Type != "" && (!short || e.seasons == seasonsAired)))) ||
+			((e.exact && (e.year || e.id || (p.Type != "" && (!short || e.seasons == seasonsAired || airedEpisodes(p, c.EpisodeYears))))) ||
 				(identified && (e.partial || (pNormRunes >= 10 && compatible >= minimum))))
 		switch {
 		case sc:

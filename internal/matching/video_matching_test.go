@@ -7,22 +7,28 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
-// catalogOf answers like the local catalog: exact titles, then close ones.
+// catalogOf answers like the query of the local catalog: exact normalized titles,
+// then close ones, in the requested year and up to 100 works.
 func catalogOf(works ...model.AIOWork) model.CandidateSearch {
+	for i := range works {
+		works[i].Titles = append(works[i].Titles, model.PlainTitles(works[i].Titles)...)
+	}
 	return func(filter model.AIOCandidateFilter) ([]model.AIOWork, bool, error) {
 		titles := append([]string{filter.Title}, filter.Titles...)
 		found := slices.DeleteFunc(slices.Clone(works), func(w model.AIOWork) bool {
 			if filter.Type != "" && filter.Type != w.Type {
 				return true
 			}
+			if filter.Year != nil && !slices.Contains(w.Years, *filter.Year) && !slices.ContainsFunc(filter.Seasons, func(season int) bool { return w.SeasonYears[season] == *filter.Year }) {
+				return true
+			}
 			identified := filter.TMDB != "" && filter.TMDB == w.TMDB || filter.IMDb != "" && filter.IMDb == w.IMDb
 			return !identified && !slices.ContainsFunc(w.Titles, func(alias string) bool {
-				return slices.ContainsFunc(titles, func(title string) bool {
-					return model.SameTitle(title, alias) || !filter.ExactOnly && model.TitleSimilarity(title, model.NormalizeTitle(alias)) >= .5
-				})
+				normalized := model.NormalizeTitle(alias)
+				return slices.Contains(titles, normalized) || !filter.ExactOnly && model.TitleSimilarity(filter.Title, normalized) >= .5
 			})
 		})
-		return found, false, nil
+		return found, len(found) > 100, nil
 	}
 }
 
@@ -40,6 +46,21 @@ func TestVideoReadingsAreDecidedByTheCatalog(t *testing.T) {
 	identified := func(w model.AIOWork, imdb string) model.AIOWork {
 		w.IMDb = imdb
 		return w
+	}
+	episodes := func(w model.AIOWork, known ...string) model.AIOWork {
+		w.EpisodeYears = map[string]int{}
+		for _, key := range known {
+			w.EpisodeYears[key] = w.Years[0]
+		}
+		return w
+	}
+	neighbours := func(works ...model.AIOWork) []model.AIOWork {
+		for i := range 120 {
+			w := series(1, 2010, 2, "Amber House "+string(rune('a'+i%26))+string(rune('a'+i/26)))
+			w.ID = int64(1000 + i)
+			works = append(works, w)
+		}
+		return works
 	}
 	year := 2021
 	for _, tc := range []struct {
@@ -81,6 +102,25 @@ func TestVideoReadingsAreDecidedByTheCatalog(t *testing.T) {
 		{"dated name without any numbering", model.AIORecord{Title: "Amber.Orchard.2021.1080p.BluRay"}, []model.AIOWork{series(1, 2020, 1, "Amber Orchard")}, "unmatched", 0},
 		{"dated name of a series", model.AIORecord{Title: "Amber.Orchard.2021.1080p.BluRay"}, []model.AIOWork{series(1, 2021, 1, "Amber Orchard")}, "matched", 1},
 		{"IMDb missing from the catalog", model.AIORecord{Title: "The.Amber.Orchard.2021.1080p.WEB", TMDB: "101", IMDb: "tt0000001"}, []model.AIOWork{movie(1, 2021, "The Amber Orchard")}, "matched", 1},
+		{"lost typography around a language word", model.AIORecord{Title: "The.French.Keepers.Orchard.2021.1080p.WEB"}, []model.AIOWork{movie(1, 2021, "The French Keeper's Orchard")}, "matched", 1},
+		{"lost typography around a number", model.AIORecord{Title: "Ambers.City.2049.2017.1080p.WEB"}, []model.AIOWork{movie(1, 2017, "Amber's City 2049")}, "matched", 1},
+		{"Roman sequel before an edition", model.AIORecord{Title: "Amber.Quest.2.Extended.Cut.2021.1080p.WEB"}, []model.AIOWork{movie(1, 2021, "Amber Quest II")}, "matched", 1},
+		{"lost typography and next year", model.AIORecord{Title: "The.Keepers.Orchard.2022.1080p.WEB"}, []model.AIOWork{movie(1, 2021, "The Keeper's Orchard")}, "matched", 1},
+		{"number of a film with another typography", model.AIORecord{Title: "Keepers 113 VOSTFR"}, []model.AIOWork{series(1, 2015, 5, "Keepers"), movie(2, 2021, "Keeper's 113")}, "unmatched", 0},
+		{"exact title among many close ones", model.AIORecord{Title: "Amber.House.S02E02.1080p.WEB"}, neighbours(series(1, 2015, 3, "Amber House")), "matched", 1},
+		{"two exact titles among many close ones", model.AIORecord{Title: "Amber.House.S02E02.1080p.WEB"}, neighbours(series(1, 2015, 3, "Amber House"), series(2, 2018, 3, "Amber House")), "ambiguous", 0},
+		{"short title and known episode", model.AIORecord{Title: "Vorn.S01E05.1080p.WEB"}, []model.AIOWork{episodes(series(1, 2015, 1, "Vorn"), "1:5")}, "matched", 1},
+		{"short title and unknown episode", model.AIORecord{Title: "Vorn.S01E15.1080p.WEB"}, []model.AIOWork{episodes(series(1, 2015, 1, "Vorn"), "1:5")}, "unmatched", 0},
+		{"short title of two series", model.AIORecord{Title: "Vorn.S01E05.1080p.WEB"}, []model.AIOWork{episodes(series(1, 2015, 1, "Vorn"), "1:5"), episodes(series(2, 2018, 1, "Vorn"), "1:5")}, "ambiguous", 0},
+		{"complete title of two kanji", model.AIORecord{Title: "[Group] 琥珀 - 05 [1080p]", VideoType: "tv"}, []model.AIOWork{series(1, 2015, 1, "琥珀")}, "matched", 1},
+		{"Polish letters", model.AIORecord{Title: "Bialy.Zolw.2021.1080p.WEB"}, []model.AIOWork{movie(1, 2021, "Biały Żółw")}, "matched", 1},
+		{"Danish letters", model.AIORecord{Title: "Det.Gronne.Traeskib.2021.1080p.WEB"}, []model.AIOWork{movie(1, 2021, "Det Grønne Træskib")}, "matched", 1},
+		{"German letters", model.AIORecord{Title: "Das.Maedchen.im.Muehlenhaus.2021.German.1080p"}, []model.AIOWork{movie(1, 2021, "Das Mädchen im Mühlenhaus")}, "matched", 1},
+		{"part in letters", model.AIORecord{Title: "Amber.Desert.Part.2.2021.1080p.WEB"}, []model.AIOWork{movie(1, 2021, "Amber Desert: Part Two")}, "matched", 1},
+		{"other kana", model.AIORecord{Title: "カラス 2021 1080p"}, []model.AIOWork{movie(1, 2021, "ガラス")}, "unmatched", 0},
+		{"language without a year", model.AIORecord{Title: "Amber.Orchard.German.DL.1080p.BluRay", VideoType: "movie"}, []model.AIOWork{movie(1, 2021, "Amber Orchard")}, "matched", 1},
+		{"title with a language and no year", model.AIORecord{Title: "The.French.Orchard.1080p.WEB", VideoType: "movie"}, []model.AIOWork{movie(1, 2021, "The French Orchard")}, "matched", 1},
+		{"title that ends with a language", model.AIORecord{Title: "Goodbye.German.1080p.WEB", VideoType: "movie"}, []model.AIOWork{movie(1, 2021, "Goodbye German")}, "matched", 1},
 		{"contradictory ID", model.AIORecord{Title: "The.Amber.Orchard.2021.1080p.WEB", TMDB: "999"}, []model.AIOWork{movie(1, 2021, "The Amber Orchard")}, "unmatched", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
