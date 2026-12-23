@@ -87,16 +87,17 @@ export function SessionGate({ children }: { children: ReactNode }) {
         />
       </Suspense>
     )
+  // Any other address belongs to the administrator: sign in without losing it.
   if (!session.data.authenticated)
-    return location.pathname === routes.login ? (
-      loginView
-    ) : (
+    return location.pathname === '/' ? (
       <Suspense fallback={visitorFallback}>
         <PublicEntry
           layout={(content) => <AppShell publicMode>{content}</AppShell>}
           loginFallback={loginView}
         />
       </Suspense>
+    ) : (
+      loginView
     )
   if (location.pathname === routes.login)
     return <Navigate to={routes.sources.indexers.torrents.statistics} replace />
