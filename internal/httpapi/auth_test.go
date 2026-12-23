@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -27,7 +28,7 @@ func (b *heldAuthenticationBody) Read(p []byte) (int, error) {
 
 func (*heldAuthenticationBody) Close() error { return nil }
 
-func TestLoginRejectsExcessRequestsBeforeReadingTheirBodies(t *testing.T) {
+func TestHeldLoginBodiesDoNotBlockASignIn(t *testing.T) {
 	f := newSecurityFixture(t)
 	started := make(chan struct{}, 8)
 	release := make(chan struct{})
@@ -62,9 +63,8 @@ func TestLoginRejectsExcessRequestsBeforeReadingTheirBodies(t *testing.T) {
 			t.Fatal("login requests did not reach their body-read boundary")
 		}
 	}
-	excess := f.request(http.MethodPost, "/api/login", map[string]string{"password": "synthetic-test-password"}, nil)
-	if excess.Code != http.StatusTooManyRequests || excess.Header().Get("Retry-After") == "" {
-		t.Fatalf("additional unauthenticated work was accepted while eight bodies were held: %d", excess.Code)
+	if owner := f.request(http.MethodPost, "/api/login", map[string]string{"password": "synthetic-test-password"}, nil); owner.Code != http.StatusOK {
+		t.Fatalf("eight held bodies blocked a sign-in: %d", owner.Code)
 	}
 	releasing.Do(func() { close(release) })
 }
@@ -151,10 +151,10 @@ func TestDirectHTTPDeploymentIgnoresForwardedIdentityAndKeepsMutationProtection(
 		r := request("http://admin.example.test")
 		r.RemoteAddr = "192.0.2.2:1234"
 		r.Header.Set("X-Forwarded-For", fmt.Sprintf("198.51.100.%d", attempt+1))
-		r.Body = http.NoBody
+		r.Body = io.NopCloser(strings.NewReader(`{"password":"incorrect-password"}`))
 		w := httptest.NewRecorder()
 		auth.loginHandler(w, r)
-		want := http.StatusBadRequest
+		want := http.StatusUnauthorized
 		if attempt == 10 {
 			want = http.StatusTooManyRequests
 		}

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -184,5 +186,68 @@ func TestUnlimitedPublicRequestsIgnoreBoundedVisitorCounterCapacity(t *testing.T
 	release()
 	if a.inflight != 0 || len(a.windows) != 8192 {
 		t.Fatal("unlimited traffic leaked slots or allocated visitor counters")
+	}
+}
+
+func TestHeldPublicSetupBodiesDoNotBlockOtherVisitors(t *testing.T) {
+	f, _, _ := addonAPI(t)
+	if saved := f.request("PUT", "/api/public-access", `{"revision":1,"enabled":true,"search_enabled":true,"stremio_enabled":true}`, true, ""); saved.Code != http.StatusNoContent {
+		t.Fatal(saved.Code, saved.Body)
+	}
+	started, release := make(chan struct{}, 50), make(chan struct{})
+	var held sync.WaitGroup
+	for i := range 50 {
+		held.Go(func() {
+			r := httptest.NewRequest("POST", "/api/public/install", nil).WithContext(f.ctx)
+			r.Body = &heldAuthenticationBody{started: started, release: release, reader: strings.NewReader("{}")}
+			r.RemoteAddr = fmt.Sprintf("198.51.100.%d:4000", i/10+1)
+			r.Header.Set("Origin", "https://addon.example")
+			r.Header.Set("Content-Type", "application/json")
+			f.handler.ServeHTTP(httptest.NewRecorder(), r)
+		})
+	}
+	defer held.Wait()
+	defer close(release)
+	for range 50 {
+		select {
+		case <-started:
+		case <-time.After(10 * time.Second):
+			t.Fatal("setup requests did not reach their body")
+		}
+	}
+	r := httptest.NewRequest("GET", "/api/public/config", nil).WithContext(f.ctx)
+	r.RemoteAddr = "203.0.113.7:4000"
+	w := httptest.NewRecorder()
+	f.handler.ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatal("held bodies used every public slot", w.Code, w.Body)
+	}
+}
+
+type readDeadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadlines []time.Time
+}
+
+func (w *readDeadlineRecorder) SetReadDeadline(deadline time.Time) error {
+	w.deadlines = append(w.deadlines, deadline)
+	return nil
+}
+
+func TestAdmittedBodiesHaveAShortReadDeadlineThatEndsWithTheBody(t *testing.T) {
+	for body, complete := range map[string]bool{"{}": true, "{": false} {
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		w := &readDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		if decodeAdmittedJSON(w, r, &struct{}{}, 1024) != complete {
+			t.Fatal("unexpected decoding result", body)
+		}
+		if remaining := time.Until(w.deadlines[0]); remaining <= 0 || remaining > admittedBodyTimeout {
+			t.Fatal("body read is not bounded", remaining)
+		}
+		// Discarding an incomplete body must stay bounded too.
+		if cleared := len(w.deadlines) == 2 && w.deadlines[1].IsZero(); cleared != complete {
+			t.Fatal("deadline does not match the state of the body", body, w.deadlines)
+		}
 	}
 }

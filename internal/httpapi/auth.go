@@ -328,6 +328,13 @@ func (a *authentication) loginHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "Request origin is not allowed")
 		return
 	}
+	// Read the body before taking a slot, which a slow client could hold.
+	var input struct {
+		Password string `json:"password"`
+	}
+	if !decodeJSONWithLimit(w, r, &input, maxPasswordProofBytes) {
+		return
+	}
 	release, ok := a.admitPasswordRequest(w)
 	if !ok {
 		return
@@ -336,12 +343,6 @@ func (a *authentication) loginHandler(w http.ResponseWriter, r *http.Request) {
 	if !a.allowAttempt(r) {
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "Authentication is temporarily unavailable or rate limited. Try again in one minute.")
-		return
-	}
-	var input struct {
-		Password string `json:"password"`
-	}
-	if !decodeJSONWithLimit(w, r, &input, maxPasswordProofBytes) {
 		return
 	}
 	valid, completed := a.checkPassword(r, input.Password)

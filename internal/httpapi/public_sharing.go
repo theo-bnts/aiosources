@@ -76,16 +76,13 @@ func (s *server) registerPublicSharingRoutes(mux *http.ServeMux) {
 	s.registerCatalogPolicyRoutes(mux, "/api/public-catalog", false)
 	s.registerCatalogPolicyRoutes(mux, "/api/trusted-catalog", true)
 	mux.HandleFunc("POST /api/public/catalogs/install", func(w http.ResponseWriter, r *http.Request) {
-		release, ok := s.enterPublicSetup(w, r)
+		var options model.PublicCatalogOptions
+		release, ok := s.enterPublicSetup(w, r, &options, 8192)
 		if !ok {
 			return
 		}
 		defer release()
 		if !s.requireCatalogHTTPS(w) {
-			return
-		}
-		var options model.PublicCatalogOptions
-		if !decodeJSONWithLimit(w, r, &options, 8192) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)

@@ -35,6 +35,22 @@ func withDeliveryDeadline(parent context.Context, controller *http.ResponseContr
 
 var statisticsDeliveryTimeout = 45 * time.Second
 
+// Visitor catalog routes already hold an admission slot when they read their
+// body. Bound that read so that a slow client cannot keep the slot.
+const admittedBodyTimeout = 5 * time.Second
+
+func decodeAdmittedJSON(w http.ResponseWriter, r *http.Request, destination any, maxBytes int64) bool {
+	controller := http.NewResponseController(w)
+	_ = controller.SetReadDeadline(time.Now().Add(admittedBodyTimeout))
+	if !decodeJSONWithLimit(w, r, destination, maxBytes) {
+		return false
+	}
+	// net/http cancels the request when a read deadline expires, even once the
+	// body is complete.
+	_ = controller.SetReadDeadline(time.Time{})
+	return true
+}
+
 // Keep heavy statistics reads inside proxy and server write timeouts so slow
 // cold scans return a clean 503 while allowing the shared scan to finish.
 func withStatisticsDeadline(w http.ResponseWriter, r *http.Request) (context.Context, context.CancelFunc, bool) {

@@ -27,13 +27,19 @@ func (s *server) publicOriginAllowed() bool {
 	ip := net.ParseIP(u.Hostname())
 	return u.Scheme == "http" && ip != nil && ip.IsLoopback()
 }
-func (s *server) enterPublicSetup(w http.ResponseWriter, r *http.Request) (func(), bool) {
+
+// enterPublicSetup reads the request body before taking a visitor slot, which a
+// slow client could otherwise hold.
+func (s *server) enterPublicSetup(w http.ResponseWriter, r *http.Request, input any, maxBytes int64) (func(), bool) {
 	if !s.publicOriginAllowed() {
 		writeError(w, http.StatusNotFound, "Public access is disabled")
 		return nil, false
 	}
 	if !s.hasPublicOrigin(r) {
 		writeError(w, http.StatusForbidden, "Request origin is not allowed")
+		return nil, false
+	}
+	if !decodeJSONWithLimit(w, r, input, maxBytes) {
 		return nil, false
 	}
 	return s.public.enter(w, r, publicSetup)
@@ -236,11 +242,6 @@ func (s *server) publicConfig(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) publicInstallHandler(stremio bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		release, ok := s.enterPublicSetup(w, r)
-		if !ok {
-			return
-		}
-		defer release()
 		var input struct {
 			aiosources.PublicCredentialChanges
 			Preferences model.StreamPreferences `json:"preferences"`
@@ -248,9 +249,11 @@ func (s *server) publicInstallHandler(stremio bool) http.HandlerFunc {
 		defer func() { clear(input.Services); clear(input.Announces) }()
 		// A remembered encrypted configuration and replacement values can be
 		// larger than either final URL. The sealed result keeps its own hard cap.
-		if !decodeJSONWithLimit(w, r, &input, 2*aiosources.MaxPublicInstallationSize) {
+		release, ok := s.enterPublicSetup(w, r, &input, 2*aiosources.MaxPublicInstallationSize)
+		if !ok {
 			return
 		}
+		defer release()
 		ctx, cancel := context.WithTimeout(outbound.WithActor(r.Context(), model.NetworkActor{Role: model.NetworkAudiencePublic}), 20*time.Second)
 		defer cancel()
 		if !aiosources.ValidStreamPreferences(input.Preferences) {

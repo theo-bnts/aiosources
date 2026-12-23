@@ -238,7 +238,7 @@ func (s *server) registerVisitorCatalogRoutes(mux *http.ServeMux, prefix string,
 			model.CatalogDownloadInput
 			AllFiles *bool `json:"all_files,omitempty"`
 		}
-		if !decodeJSONWithLimit(w, r, &payload, 16384) {
+		if !decodeAdmittedJSON(w, r, &payload, 16384) {
 			return nil, nil
 		}
 		input := payload.CatalogDownloadInput
