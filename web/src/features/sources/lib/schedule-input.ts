@@ -38,3 +38,9 @@ export function frequencyLabel(every?: string, cron?: string): string {
   }
   return every ? `Every ${intervalLabel(every)}` : 'Manual only'
 }
+
+// Remote catalogs store their interval as a number of minutes.
+export function minutesLabel(minutes: number): string {
+  const [count, unit] = minutes % 60 ? [minutes, 'minute'] : [minutes / 60, 'hour']
+  return `${count} ${unit}${count === 1 ? '' : 's'}`
+}

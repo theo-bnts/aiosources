@@ -58,6 +58,7 @@ export function IdentitySettings({ sourceID }: { sourceID?: string }) {
         <SelectField
           path={['adapter']}
           label="Source type"
+          required
           choices={['torznab', 'html', jsonAdapter]}
           labels={{ json: 'JSON', http_json: 'JSON', torznab: 'Torznab', html: 'HTML website' }}
         />

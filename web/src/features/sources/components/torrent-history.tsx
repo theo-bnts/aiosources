@@ -112,7 +112,11 @@ export function TorrentTable({
               </TableCell>
               <TableCell
                 className="font-mono text-xs"
-                title={`${exactField(torrent.fields?.size)} bytes`}
+                title={
+                  torrent.fields?.size != null
+                    ? `${exactField(torrent.fields.size)} bytes`
+                    : undefined
+                }
               >
                 {bytes(torrent.fields?.size)}
               </TableCell>
@@ -361,6 +365,8 @@ export function OccurrenceDialog({
         decodeSearchJSON<OccurrenceHistory>,
       ),
     enabled: valid,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[1] === id ? previousData : undefined,
   })
   const torrent = history.data ? history.data.current : initialTorrent
   const showFields =
@@ -386,6 +392,8 @@ export function OccurrenceDialog({
         decodeSearchJSON<Page<Torrent>>,
       ),
     enabled: valid && activeTab === 'related',
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[1] === id ? previousData : undefined,
   })
   return (
     <Dialog

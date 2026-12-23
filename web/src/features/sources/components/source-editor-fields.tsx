@@ -90,11 +90,13 @@ export function SelectField({
   label,
   help,
   choices,
-  fallback = 'Not set (use default)',
+  required = false,
+  fallback = required ? 'Choose a value' : 'Not set (use default)',
   labels = {},
   action,
 }: FieldProps & {
   choices: readonly string[]
+  required?: boolean
   fallback?: string
   labels?: Record<string, string>
   action?: ReactNode
@@ -114,7 +116,11 @@ export function SelectField({
         )
       }
     >
-      <option value="">{fallback}</option>
+      {(!required || !current) && (
+        <option value="" disabled={required}>
+          {fallback}
+        </option>
+      )}
       {current && !choices.includes(current) && (
         <option value={current}>{current} (current)</option>
       )}

@@ -1,7 +1,7 @@
 import { QUERY_KEYS } from '@/lib/query-keys'
 import { useProviders } from '@/lib/use-shared-queries'
 import { PlayIcon } from '@phosphor-icons/react'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 
@@ -14,6 +14,7 @@ import { useListViewState } from '@/app/navigation/detail-navigation'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { Disclosure } from '@/components/ui/disclosure'
+import { InfoTip } from '@/components/ui/info-tip'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -28,13 +29,30 @@ import { ErrorNotice, Loading } from '@/components/common'
 
 type ManualRunMode = Exclude<RunMode, 'metadata'>
 
+// Why this source cannot start an import now.
+export function importBlockedReason(
+  { valid, enabled, status }: { valid: boolean; enabled: boolean; status?: string },
+  remote = false,
+): string {
+  const name = remote ? 'remote catalog' : 'source'
+  if (!valid) return `Fix the configuration of this ${name} first.`
+  if (!enabled) return `Enable this ${name} first.`
+  if (status === 'queued' || status === 'running') return 'An import is already in progress.'
+  return remote && status === 'paused' ? 'Resume or cancel the paused import in History first.' : ''
+}
+
 export function CollectDialog({
   providerId,
-  trigger,
+  disabled = false,
+  blocked = '',
+  size,
   remote = false,
 }: {
   providerId: string
-  trigger?: ReactNode
+  disabled?: boolean
+  // The reason shown beside the button while an import cannot start.
+  blocked?: string
+  size?: 'sm'
   remote?: boolean
 }) {
   const [open, setOpen] = useState(false)
@@ -95,16 +113,13 @@ export function CollectDialog({
         incremental: modeLabels.incremental,
         full: modeLabels.full,
       }
-  const eligible = Boolean(
-    selected?.valid &&
-    selected.enabled &&
-    !(
-      selected.last_run &&
-      (remote ? ['queued', 'running', 'paused'] : ['queued', 'running']).includes(
-        selected.last_run.status,
+  const ineligible = selected
+    ? importBlockedReason(
+        { valid: selected.valid, enabled: selected.enabled, status: selected.last_run?.status },
+        remote,
       )
-    ),
-  )
+    : ''
+  const eligible = Boolean(selected) && !ineligible
   return (
     <Dialog
       open={open}
@@ -121,14 +136,15 @@ export function CollectDialog({
         }
       }}
     >
-      <DialogTrigger asChild>
-        {trigger ?? (
-          <Button>
+      <div className="inline-flex items-center gap-1.5">
+        <DialogTrigger asChild>
+          <Button size={size} disabled={disabled || Boolean(blocked)}>
             <PlayIcon aria-hidden="true" />
             Run manual import
           </Button>
-        )}
-      </DialogTrigger>
+        </DialogTrigger>
+        {blocked && <InfoTip label="Run manual import">{blocked}</InfoTip>}
+      </div>
       <DialogContent aria-describedby={undefined} showCloseButton={!mutation.isPending}>
         <DialogHeader>
           <DialogTitle>Run manual import</DialogTitle>
@@ -168,15 +184,7 @@ export function CollectDialog({
             <p id="collect-provider" className="break-words text-sm font-medium">
               {selected?.name || definition.data?.provider.name || provider}
             </p>
-            {selected && !eligible && (
-              <p className="help">
-                The {remote ? 'remote catalog' : 'source'} must be valid, enabled and have no run in
-                progress.
-                {remote && selected.last_run?.status === 'paused'
-                  ? ' Resume or cancel the paused import in History first.'
-                  : ''}
-              </p>
-            )}
+            {ineligible && <p className="help">{ineligible}</p>}
           </div>
           <div className="field">
             <Label
@@ -224,7 +232,7 @@ export function CollectDialog({
                 <div className="field">
                   <Label
                     htmlFor="collect-known-pages"
-                    helpLabel="Known pages (X)"
+                    helpLabel="Known-page boundary"
                     help={
                       <>
                         Empty = source schedule default
@@ -237,7 +245,7 @@ export function CollectDialog({
                       </>
                     }
                   >
-                    Known pages (X)
+                    Known-page boundary
                     {definition.isPending && <Spinner label="Loading source default" />}
                   </Label>
                   <Input

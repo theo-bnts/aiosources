@@ -449,7 +449,7 @@ export function CollectionSettings() {
           <BooleanField
             path={['options', 'replace_invalid_xml_controls']}
             label="Replace invalid XML control characters"
-            help="Torznab only: replace forbidden control characters with spaces when reading search responses. Original responses are preserved when retention is enabled. Other XML and pagination checks remain active. Disabled by default."
+            help="Torznab only: replace forbidden control characters with spaces when reading search responses. Other XML and pagination checks remain active. Disabled by default."
           />
         )}
         <MapField

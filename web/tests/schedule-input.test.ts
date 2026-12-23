@@ -5,6 +5,7 @@ import {
   dailyCron,
   timingMode,
   frequencyLabel,
+  minutesLabel,
   intervalLabel,
 } from '../src/features/sources/lib/schedule-input.ts'
 
@@ -49,4 +50,15 @@ test('elapsed intervals remain distinct from a daily wall-clock schedule and cus
   }
   assert.equal(timingMode(), 'manual')
   assert.equal(frequencyLabel(), 'Manual only')
+})
+
+test('a remote catalog interval in minutes reads as minutes or hours', () => {
+  for (const [minutes, label] of [
+    [1, '1 minute'],
+    [45, '45 minutes'],
+    [60, '1 hour'],
+    [90, '90 minutes'],
+    [1440, '24 hours'],
+  ] as const)
+    assert.equal(minutesLabel(minutes), label)
 })

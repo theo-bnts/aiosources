@@ -1,12 +1,6 @@
 import { QUERY_KEYS } from '@/lib/query-keys'
 import { useProviders } from '@/lib/use-shared-queries'
-import {
-  MagnifyingGlassIcon,
-  PencilSimpleIcon,
-  PlayIcon,
-  PlusIcon,
-  TrashIcon,
-} from '@phosphor-icons/react'
+import { MagnifyingGlassIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react'
 import { ImportLastRun } from '@/features/sources/components/import-last-run'
 import { toggleProvider } from '@/features/sources/lib/provider-state'
 import {
@@ -31,7 +25,7 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
-import { CollectDialog } from '@/features/sources/components/collect-dialog'
+import { CollectDialog, importBlockedReason } from '@/features/sources/components/collect-dialog'
 import { ListFilters, useListFilters } from '@/components/list-filters'
 import { compareListNames } from '@/lib/list-view'
 import { SourceImportSettings } from '@/features/sources/components/source-import-settings'
@@ -249,12 +243,12 @@ function SourceCard({
       <div className="card-actions mt-auto">
         <CollectDialog
           providerId={source.id}
-          trigger={
-            <Button size="sm" disabled={!source.valid || !source.enabled || active}>
-              <PlayIcon aria-hidden="true" />
-              Run manual import
-            </Button>
-          }
+          size="sm"
+          blocked={importBlockedReason({
+            valid: source.valid,
+            enabled: source.enabled,
+            status: active ? 'running' : undefined,
+          })}
         />
         <Button size="sm" variant="outline" asChild>
           <Link to={sourceSettingsPath(source.id)} state={listState}>
