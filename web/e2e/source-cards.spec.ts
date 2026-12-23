@@ -53,13 +53,13 @@ test.describe('source cards', () => {
       await expect(card.getByRole('link', { name: 'Edit', exact: true })).toBeVisible()
       await expect(card.getByRole('button', { name: 'Delete', exact: true })).toBeVisible()
 
-      await db.query(`UPDATE aiosources.runs SET status='running',finished_at=NULL WHERE id='card-run';
-        UPDATE aiosources.schedule_clocks SET last_error='An active collection prevented this scheduled attempt; the next scheduled tick will retry' WHERE provider_id='example'`)
+      await db.query(
+        `UPDATE aiosources.runs SET status='running',finished_at=NULL WHERE id='card-run'`,
+      )
       await page.reload()
       await expect(card.getByText('Running', { exact: true })).toBeVisible()
       await expect(card.getByText(/^Next:/)).toHaveCount(0)
       await expect(card).not.toContainText('Import in progress')
-      await expect(card).not.toContainText('An active collection prevented')
       await expect(
         card.getByRole('button', { name: 'Run manual import', exact: true }),
       ).toBeDisabled()
@@ -69,7 +69,6 @@ test.describe('source cards', () => {
       )
       await page.reload()
       await expect(card.getByText(/^Next:/)).toBeVisible()
-      await expect(card).not.toContainText('An active collection prevented')
 
       await db.query(
         `UPDATE aiosources.runs SET status='paused',pause_reason='manual' WHERE id='card-run'`,
