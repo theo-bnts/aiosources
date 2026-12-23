@@ -92,6 +92,23 @@ test('opening a secondary view directly reveals its active tab without scrolling
   }
 })
 
+test('a tab bar fades the side where more tabs can be reached', async ({ page }) => {
+  await page.goto('/remotes/settings')
+  const bar = page.locator('[data-slot="tabs-scroll"]').first()
+  await expect(bar.getByRole('tab').first()).toBeVisible()
+  await expect(bar).not.toHaveAttribute('data-more-right')
+  await expect(bar).toHaveCSS('mask-image', 'none')
+  await page.setViewportSize({ width: 320, height: 844 })
+  await expect(bar).toHaveCSS('mask-image', /linear-gradient/)
+  await bar.evaluate((element) => element.scrollTo({ left: 0, behavior: 'instant' }))
+  await expect(bar).toHaveAttribute('data-more-right')
+  await expect(bar).not.toHaveAttribute('data-more-left')
+  await expect(bar).toHaveCSS('mask-image', /linear-gradient/)
+  await bar.evaluate((element) => element.scrollTo({ left: 1000, behavior: 'instant' }))
+  await expect(bar).toHaveAttribute('data-more-left')
+  await expect(bar).not.toHaveAttribute('data-more-right')
+})
+
 test('switching page tabs keeps scroll position and keyboard focus while menu navigation resets', async ({
   page,
 }) => {

@@ -138,8 +138,19 @@ function TabsList({
       // Scroll only this bar: selecting a tab must not move the document.
       if (left < 0) scroller.scrollLeft += left
       else if (right > 0) scroller.scrollLeft += right
+      markHiddenTabs()
+    }
+    // Fade the side where more tabs can be reached.
+    const markHiddenTabs = () => {
+      const scroller = viewport.current
+      if (!scroller) return
+      const { scrollLeft, clientWidth, scrollWidth } = scroller
+      scroller.toggleAttribute('data-more-left', scrollLeft > 1)
+      scroller.toggleAttribute('data-more-right', scrollLeft + clientWidth < scrollWidth - 1)
     }
     revealActiveTab()
+    const scroller = viewport.current
+    scroller?.addEventListener('scroll', markHiddenTabs, { passive: true })
     const selection = new MutationObserver(revealActiveTab)
     selection.observe(element, {
       childList: true,
@@ -154,6 +165,7 @@ function TabsList({
     return () => {
       selection.disconnect()
       size.disconnect()
+      scroller?.removeEventListener('scroll', markHiddenTabs)
     }
   }, [orientation])
   const content = (
@@ -171,6 +183,7 @@ function TabsList({
       ref={viewport}
       data-slot="tabs-scroll"
       className={cn(
+        'data-more-left:mask-l-from-[calc(100%-2rem)] data-more-right:mask-r-from-[calc(100%-2rem)]',
         'min-w-0 max-w-full overflow-x-auto overflow-y-hidden select-none [@media(hover:none)_and_(pointer:coarse)]:touch-pan-x',
         containerClassName,
       )}
