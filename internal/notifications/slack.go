@@ -31,12 +31,16 @@ type slackField struct {
 	Short bool   `json:"short"`
 }
 
+// Slack builds links and mentions from these characters, so text coming from
+// sources must not contain them literally.
+var slackText = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
 func sendSlack(ctx context.Context, client *http.Client, _ model.NotificationChannel, secrets Secrets, msg Message) error {
 	u, err := validHTTPURL(secrets.Primary)
 	if err != nil {
 		return errors.New("Slack/Mattermost webhook URL is invalid")
 	}
-	heading := FormatHeading(msg)
+	heading := slackText.Replace(FormatHeading(msg))
 	color := "#6ee7b7"
 	if msg.Event == EventTest {
 		color = "#b2d3f0"
@@ -51,12 +55,12 @@ func sendSlack(ctx context.Context, client *http.Client, _ model.NotificationCha
 	if msg.Event == EventTest {
 		attachment.Text = "Your incoming webhook is configured and ready to receive release alerts."
 	} else {
-		attachment.Text = strings.Join(FormatSummaryLines(msg), "\n")
+		attachment.Text = slackText.Replace(strings.Join(FormatSummaryLines(msg), "\n"))
 		if sz := FormatSize(msg.ReleaseSize); sz != "" {
 			attachment.Fields = append(attachment.Fields, slackField{Title: "Size", Value: sz, Short: true})
 		}
 		if src := strings.TrimSpace(msg.SourceName); src != "" {
-			attachment.Fields = append(attachment.Fields, slackField{Title: "Source", Value: src, Short: true})
+			attachment.Fields = append(attachment.Fields, slackField{Title: "Source", Value: slackText.Replace(src), Short: true})
 		}
 	}
 	if cover := safeCoverURL(msg.CoverURL); cover != "" {
