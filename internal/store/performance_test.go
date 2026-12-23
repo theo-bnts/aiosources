@@ -70,7 +70,7 @@ func BenchmarkCatalogReadPaths(b *testing.B) {
 		b.Fatal(err)
 	}
 	for _, name := range []string{
-		"source-statistics", "metadata-statistics", "information-statistics", "metadata-controls",
+		"source-statistics", "metadata-statistics", "metadata-controls",
 		"file-statistics", "identification-summary", "identification-coverage", "video-schedule", "video-counts",
 		"identification", "identification-filtered", "search", "direct-search", "title-search", "review-search", "stremio", "shared-cache", "storage",
 	} {
@@ -81,8 +81,6 @@ func BenchmarkCatalogReadPaths(b *testing.B) {
 					_, err = db.SourceTorrentStats(ctx, []string{"synthetic-0", "synthetic-1", "synthetic-2"})
 				case "metadata-statistics":
 					_, err = db.AIOStatus(ctx)
-				case "information-statistics":
-					_, err = db.AIOInformationStatus(ctx)
 				case "metadata-controls":
 					_, err = db.Metadata.Automation.AIOControlStatus(ctx)
 				case "file-statistics":

@@ -32,7 +32,6 @@ func (s *server) registerVirusTotalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/settings/security/virustotal", s.auth.protect(s.updateVirusTotalSettings))
 	mux.HandleFunc("POST /api/settings/security/virustotal/cache/clear", s.auth.protect(s.clearVirusTotalCache))
 	mux.HandleFunc("POST /api/catalog-downloads/{token}/scan", s.auth.protect(s.startCatalogFileScan))
-	mux.HandleFunc("GET /api/security/scans", s.auth.protect(s.listAdminScans))
 	mux.HandleFunc("GET /api/security/scans/{id}", s.auth.protect(s.getAdminScan))
 	mux.HandleFunc("POST /api/public/catalog-downloads/{token}/scan", s.startPublicCatalogFileScan)
 	mux.HandleFunc("GET /api/public/scans/{token}", s.getPublicScan)
@@ -245,14 +244,6 @@ func (s *server) startCatalogFileScan(w http.ResponseWriter, r *http.Request) {
 		Scan: scan, DownloadURL: downloadURL, URLValidSeconds: validSeconds,
 		StatusURL: "/api/security/scans/" + scan.ID,
 	})
-}
-
-func (s *server) listAdminScans(w http.ResponseWriter, r *http.Request) {
-	if s.virustotal == nil {
-		writeItems(w, []model.VirusTotalScan{})
-		return
-	}
-	writeItems(w, s.virustotal.ListForOwner(adminScanOwnerKey(currentSession(r).id)))
 }
 
 func (s *server) getAdminScan(w http.ResponseWriter, r *http.Request) {

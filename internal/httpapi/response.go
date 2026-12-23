@@ -154,14 +154,3 @@ func positiveID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	}
 	return id, true
 }
-
-func (s *server) health(w http.ResponseWriter, r *http.Request) {
-	if err := s.options.Store.Ping(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "Database unavailable")
-		return
-	}
-	writeJSON(w, http.StatusOK, struct {
-		Database string `json:"database"`
-		Version  string `json:"version"`
-	}{"ok", s.options.Version})
-}

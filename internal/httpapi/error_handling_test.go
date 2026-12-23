@@ -313,7 +313,7 @@ func TestDatabaseMaintenanceGateAnswersHealthProbe(t *testing.T) {
 	handler := s.databaseMaintenanceGate(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
-	for path, code := range map[string]int{"/healthz": http.StatusOK, "/api/health": http.StatusServiceUnavailable} {
+	for path, code := range map[string]int{"/healthz": http.StatusOK, "/api/system-health": http.StatusServiceUnavailable} {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		if w.Code != code {

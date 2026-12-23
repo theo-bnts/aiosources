@@ -32,22 +32,16 @@ UPDATE aiosources.aio_state SET last_sync='2026-01-02',applied_through='2026-01-
 	// remain available during an unrelated source or identification operation.
 	read, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	info, err := db.AIOInformationStatus(read)
-	if err != nil || info.Works != 3 || info.VideoWorks != 2 || info.VideoMovies != 1 || info.Pending != full.Pending || info.MetadataDue != full.MetadataDue ||
-		info.InventoryDate != full.InventoryDate || info.LastSync == nil || info.AppliedThrough == nil ||
-		!info.LastSync.Equal(*full.LastSync) || !info.AppliedThrough.Equal(*full.AppliedThrough) {
-		t.Fatalf("information statistics depend on torrent decisions or lost a checkpoint: %+v, %v", info, err)
-	}
 	counts, err := db.VideoCounts(read)
-	if err != nil || counts.VideoWorks != info.VideoWorks || counts.VideoMovies != info.VideoMovies {
+	if err != nil || counts.VideoWorks != 2 || counts.VideoMovies != 1 {
 		t.Fatalf("unexpected video totals: %+v, %v", counts, err)
 	}
 	if _, err := lock.Exec(ctx, `LOCK TABLE aiosources.aio_works,aiosources.aio_cleanup IN ACCESS EXCLUSIVE MODE`); err != nil {
 		t.Fatal(err)
 	}
 	schedule, err := db.VideoSchedule(read)
-	if err != nil || schedule.Pending != info.Pending || schedule.InventoryDate != info.InventoryDate ||
-		schedule.LastSync == nil || !schedule.LastSync.Equal(*info.LastSync) || schedule.AppliedThrough == nil || !schedule.AppliedThrough.Equal(*info.AppliedThrough) {
+	if err != nil || schedule.Pending != full.Pending || schedule.InventoryDate != full.InventoryDate ||
+		schedule.LastSync == nil || !schedule.LastSync.Equal(*full.LastSync) || schedule.AppliedThrough == nil || !schedule.AppliedThrough.Equal(*full.AppliedThrough) {
 		t.Fatalf("video schedule waited on catalog or cleanup locks or lost a checkpoint: %+v, %v", schedule, err)
 	}
 }

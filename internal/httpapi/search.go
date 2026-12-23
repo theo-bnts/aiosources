@@ -14,14 +14,9 @@ func torrentListOptions(w http.ResponseWriter, r *http.Request) (model.ListOptio
 		return options, false
 	}
 	query := r.URL.Query()
-	for key, values := range query {
+	for key := range query {
 		switch key {
-		case "provider":
-		case "q", "category", "min_size", "max_size", "published_after", "published_before", "info_hash", "sort", "limit", "offset":
-			if len(values) != 1 {
-				writeError(w, http.StatusBadRequest, "Search filters must have a single value except provider")
-				return options, false
-			}
+		case "provider", "q", "category", "min_size", "max_size", "published_after", "published_before", "info_hash", "sort", "limit", "offset":
 		default:
 			writeError(w, http.StatusBadRequest, "Unknown search filter")
 			return options, false

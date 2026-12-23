@@ -15,7 +15,6 @@ func (s *server) registerAIOStatusRoutes(mux *http.ServeMux) {
 	s.handleAIOSources(mux, "GET", "/controls", s.aioStatus(controlStatus))
 	s.handleAIOSources(mux, "GET", "/identification", s.identificationSummary)
 	s.handleAIOSources(mux, "GET", "/identification/coverage", s.identificationCoverage)
-	s.handleAIOSources(mux, "GET", "/information", s.aioStatus(informationStatus))
 	s.handleAIOSources(mux, "GET", "/information/schedule", s.aioStatus(scheduleStatus))
 	s.handleAIOSources(mux, "GET", "/information/videos", s.videoCounts)
 	s.handleAIOSources(mux, "GET", "/information/games", s.gameInformation)
@@ -29,7 +28,6 @@ type statusView uint8
 const (
 	fullStatus statusView = iota
 	controlStatus
-	informationStatus
 	scheduleStatus
 )
 
@@ -50,18 +48,6 @@ type controlsProjection struct {
 	LastMatch      *time.Time       `json:"last_match"`
 	SyncError      string           `json:"sync_error"`
 	ReleaseAlerts  map[string]int64 `json:"release_alerts"`
-}
-
-type informationProjection struct {
-	videoCheckpoints
-	VideoWorks int64 `json:"video_works"`
-	Movies     int64 `json:"movies"`
-	Series     int64 `json:"series"`
-}
-
-type updatePlan struct {
-	Updates    string     `json:"updates"`
-	NextUpdate *time.Time `json:"next_update"`
 }
 
 type aioOverview struct {
@@ -95,8 +81,6 @@ func (s *server) aioStatus(view statusView) http.HandlerFunc {
 			state, err = db.Metadata.Automation.AIOControlStatus(ctx)
 		case scheduleStatus:
 			state, err = db.VideoSchedule(ctx)
-		case informationStatus:
-			state, err = db.AIOInformationStatus(ctx)
 		case fullStatus:
 			var cancel context.CancelFunc
 			var ok bool
@@ -165,13 +149,6 @@ func (s *server) aioStatus(view statusView) http.HandlerFunc {
 				Status     controlsProjection  `json:"status"`
 				Automation model.AIOAutomation `json:"automation"`
 			}{overview, controls, plan})
-		case informationStatus:
-			info := informationProjection{checkpoints, state.VideoWorks, state.VideoMovies, state.VideoWorks - state.VideoMovies}
-			writeJSON(w, http.StatusOK, struct {
-				aioOverview
-				Status     informationProjection `json:"status"`
-				Automation updatePlan            `json:"automation"`
-			}{overview, info, updatePlan{plan.Updates, plan.NextUpdate}})
 		case fullStatus:
 			writeJSON(w, http.StatusOK, struct {
 				aioOverview

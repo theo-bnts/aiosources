@@ -35,7 +35,7 @@ func (s *server) prepareDatabaseExport(w http.ResponseWriter, r *http.Request) {
 	}
 	filename := fmt.Sprintf("aiosources-backup-%s.dump", time.Now().UTC().Format("2006-01-02T15-04-05Z"))
 	expires := time.Now().Add(databaseExportTicketTTL).Unix()
-	ticketURL, validSeconds, err := s.sealDownloadTicket(databaseExportPurpose, "/api/settings/storage/database/export/", expires, databaseExportTicket{
+	ticketURL, _, err := s.sealDownloadTicket(databaseExportPurpose, "/api/settings/storage/database/export/", expires, databaseExportTicket{
 		Session:  currentSession(r).id,
 		Filename: filename,
 		Expires:  expires,
@@ -45,10 +45,9 @@ func (s *server) prepareDatabaseExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {
-		URL       string `json:"url"`
-		Filename  string `json:"filename"`
-		ExpiresIn int    `json:"expires_in"`
-	}{ticketURL, filename, validSeconds})
+		URL      string `json:"url"`
+		Filename string `json:"filename"`
+	}{ticketURL, filename})
 }
 
 func (s *server) downloadDatabaseExport(w http.ResponseWriter, r *http.Request) {
