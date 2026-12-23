@@ -51,7 +51,11 @@ import {
   TableRow,
 } from '@/components/ui/table'
 
-const origins = { private: 'Private installation', public: 'Public installation' } as const
+const origins = {
+  private: 'Private installation',
+  trusted: 'Trusted installation',
+  public: 'Public installation',
+} as const
 const kinds = { stream: 'Streams', manifest: 'Manifest', playback: 'Playback' } as const
 const outcomes = {
   results: 'Results returned',
@@ -62,6 +66,14 @@ const outcomes = {
   busy: 'Too many active requests',
   pending: 'Playback pending',
 } as const
+const outcomeNotes: Partial<Record<StremioRequest['outcome'], string>> = {
+  invalid:
+    'The player asked for a title or an episode in a format this instance does not recognize.',
+  failed: 'The request could not complete. Check the related service entries in Logs.',
+  cancelled: 'The player closed the connection before the answer was ready.',
+  busy: 'Too many requests were running at the same time. This limit is fixed. The player can try again shortly.',
+  pending: 'The selected torrent is not ready for playback. Try again shortly.',
+}
 const services = serviceNames
 const cacheLabels = {
   direct: 'Direct',
@@ -92,6 +104,7 @@ function Outcome({ item }: { item: StremioRequest }) {
 }
 
 export function StremioStatisticsPage() {
+  const date = useDate()
   const navigate = useNavigate()
   const [activeOutcome, setActiveOutcome] = useState<string | null>(null)
   const query = useQuery({
@@ -150,7 +163,10 @@ export function StremioStatisticsPage() {
           title="Request outcomes"
           action={
             requestCount ? (
-              <span className="text-sm text-muted-foreground tabular-nums">{requestCount}</span>
+              <span className="text-sm text-muted-foreground tabular-nums">
+                {requestCount}
+                {stats?.since && ` since ${date(stats.since)}`}
+              </span>
             ) : undefined
           }
           columns={4}
@@ -227,9 +243,17 @@ export function StremioStatisticsPage() {
                     id: 'private',
                     label: origins.private,
                     inlineLabel: 'Private',
-                    value: stats.requests - stats.public_requests,
+                    value: stats.requests - stats.trusted_requests - stats.public_requests,
                     detail,
                     onClick: () => navigate(`${history}?origin=private`),
+                  },
+                  {
+                    id: 'trusted',
+                    label: origins.trusted,
+                    inlineLabel: 'Trusted',
+                    value: stats.trusted_requests,
+                    detail,
+                    onClick: () => navigate(`${history}?origin=trusted`),
                   },
                   {
                     id: 'public',
@@ -592,9 +616,7 @@ export function StremioRequestPage() {
                     ? item.kind === 'playback'
                       ? 'Playback link resolved. The link is not stored in history.'
                       : 'Manifest returned.'
-                    : item.outcome === 'pending'
-                      ? 'The selected torrent is not ready for playback. Try again shortly.'
-                      : 'The request could not complete. Check the related service entries in Logs.'}
+                    : outcomeNotes[item.outcome]}
                 </p>
               </section>
             ) : (
@@ -690,7 +712,14 @@ export function StremioRequestPage() {
                   )}
                   {item.outcome === 'failed' && (
                     <p role="alert" className="notice notice-error">
-                      The request could not complete. Check the related service entries in Logs.
+                      {outcomeNotes.failed}
+                    </p>
+                  )}
+                  {(item.outcome === 'invalid' ||
+                    item.outcome === 'cancelled' ||
+                    item.outcome === 'busy') && (
+                    <p role="status" className="notice notice-warning">
+                      {outcomeNotes[item.outcome]}
                     </p>
                   )}
                 </section>

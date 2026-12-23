@@ -200,7 +200,8 @@ test('Stremio charts count requests once and open the matching history filters',
       FROM (VALUES
         ('stream','private','results',12),('manifest','public','results',0),
         ('stream','private','empty',0),('playback','public','pending',0),
-        ('playback','public','failed',0)
+        ('playback','public','failed',0),
+        ('stream','trusted','busy',0)
       ) AS fixture(kind,origin,outcome,returned)`)
   } finally {
     await db.end()
@@ -211,34 +212,39 @@ test('Stremio charts count requests once and open the matching history filters',
   await expect(page.getByRole('region', { name: 'Request outcomes' }).locator('dd')).toHaveText([
     '2',
     '1',
-    '1',
+    '2',
     '1',
   ])
   await expect(page.getByRole('region', { name: 'Performance' }).locator('dd').first()).toHaveText(
     '12',
   )
-  await expect(status.getByRole('button', { name: 'Completed: 2 (40%)' })).toBeVisible()
-  await expect(status.getByRole('button', { name: 'Pending: 1 (20%)' })).toBeVisible()
+  await expect(status.getByRole('button', { name: 'Completed: 2 (33.3%)' })).toBeVisible()
+  await expect(status.getByRole('button', { name: 'Pending: 1 (16.7%)' })).toBeVisible()
   const origin = page.getByRole('group', { name: 'Stremio requests by installation' })
   const kind = page.getByRole('group', { name: 'Stremio requests by type' })
-  await expectBarColors(origin, 'blue', 'lavender')
+  await expectBarColors(origin, 'blue', 'lavender', 'mint')
   await expectBarColors(kind, 'blue', 'lavender', 'mint')
   await expect(status.locator('[data-segment-id="results"]')).toHaveCSS(
     'background-color',
     'rgb(110, 231, 183)',
   )
   await expect(origin.getByText('Private', { exact: true })).toBeVisible()
+  await expect(page.getByText(/^6 requests since /)).toBeVisible()
   await expect(kind.getByText('Playback', { exact: true })).toBeVisible()
   for (const bar of [origin, kind])
     expect((await bar.boundingBox())!.height).toBeGreaterThan((await status.boundingBox())!.height)
-  await origin.getByRole('button', { name: 'Public installation: 3 (60%)' }).click()
+  await origin.getByRole('button', { name: 'Public installation: 3 (50%)' }).click()
   await expect(page).toHaveURL(/history\?origin=public$/)
   await expect(page.locator('main tbody tr')).toHaveCount(3)
+  await page.goto('/connections/stremio/history?origin=trusted')
+  await page.locator('main tbody tr').getByRole('link').first().click()
+  await expect(page.getByText(/Trusted installation/)).toBeVisible()
+  await expect(page.getByText(/This limit is fixed/)).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(path)
   await expect(kind).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await kind.getByRole('button', { name: 'Manifest: 1 (20%)' }).click()
+  await kind.getByRole('button', { name: 'Manifest: 1 (16.7%)' }).click()
   await expect(page).toHaveURL(/history\?kind=manifest$/)
   await expect(page.locator('main tbody tr')).toHaveCount(1)
 

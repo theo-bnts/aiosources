@@ -44,6 +44,19 @@ type PublicInstallation struct {
 	Announces         map[string]string       `json:"announces,omitempty"`
 }
 
+// origin names who made a request in the Stremio and operation histories.
+// A request without a visitor keeps the given administrator value.
+func (v *PublicInstallation) origin(administrator string) string {
+	switch {
+	case v == nil:
+		return administrator
+	case v.Trusted != nil:
+		return "trusted"
+	default:
+		return "public"
+	}
+}
+
 // This list contains source names, never a source definition or secret
 // reference. Unclassified sources are private, as in playback and the settings UI.
 type PublicPrivateSource struct {

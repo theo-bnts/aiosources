@@ -92,6 +92,14 @@ func TestTrustedPlaybackUsesCurrentInstanceCredentialsWithoutEmbeddingThem(t *te
 	if err != nil || len(streams) != 1 || checks.Load() != 1 {
 		t.Fatal("trusted Stremio did not check the instance account", err, len(streams), checks.Load())
 	}
+	requests, err := s.DB.Statistics.ListStremioRequestsFiltered(ctx, model.ListOptions{}, "trusted", "stream")
+	if err != nil || requests.Total != 1 {
+		t.Fatal("trusted request not recorded as trusted", err, requests.Total)
+	}
+	runs, err := s.DB.Operations.ListOperations(ctx, model.OperationFilter{Kind: "cache"})
+	if err != nil || runs.Total != 1 || runs.Items[0].Trigger != "trusted" {
+		t.Fatalf("trusted cache check not recorded as trusted: %+v %v", runs, err)
+	}
 	data, _ := json.Marshal(streams)
 	if strings.Contains(string(data), key) || strings.Contains(string(data), announce) || !strings.Contains(string(data), "Example Library") || !strings.Contains(streams[0].URL, "/trusted/stremio/") {
 		t.Fatal("trusted presentation exposed credentials or omitted its source name")

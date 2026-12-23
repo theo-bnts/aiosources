@@ -68,7 +68,7 @@ func TestPublicADOwnershipFailuresAndCancellationNeverBorrowAdministratorKey(t *
 			}))
 			defer upstream.Close()
 			s.Providers.ADBase = upstream.URL
-			items, err := s.Debrid.checkPublicService(request, "alldebrid", "visitor-owned-check", "example", []string{hash})
+			items, err := s.Debrid.checkPublicService(request, "alldebrid", "visitor-owned-check", "example", []string{hash}, "public")
 			wantError := scenario == "incomplete" || scenario == "cancelled" || scenario == "cleanup failure"
 			if (err != nil) != wantError {
 				t.Fatal("probe outcome", scenario, err)

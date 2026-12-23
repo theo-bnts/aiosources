@@ -160,7 +160,7 @@ func (s *playbackService) playbackWithPolicy(ctx context.Context, service, provi
 		if private {
 			items, e := s.DB.Availability.SharedAvailability(life, service, []string{rec.Hash}, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
 			if e == nil && len(items) == 0 && (service == "realdebrid" || service == "deepbrid") {
-				states, checkErr := s.cache.publicServiceAvailability(life, c, "playback:"+rec.Hash, []string{rec.Hash}, service, key)
+				states, checkErr := s.cache.publicServiceAvailability(life, c, "playback:"+rec.Hash, []string{rec.Hash}, service, key, visitor.origin("playback"))
 				e = checkErr
 				if state, known := states[rec.Hash]; known {
 					items = append(items, state)

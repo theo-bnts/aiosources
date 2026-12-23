@@ -17,12 +17,14 @@ type availabilityPlan struct {
 	states map[string]map[string]model.AIOAvailability
 	keys   map[string]string
 	public bool
+	// trigger names who asked, for the operation history.
+	trigger string
 }
 
 // Loading known observations never starts provider work. All selected hashes
 // participate, so a result limit can prioritize already-known cache hits.
 func (s *debridCache) planAvailability(ctx context.Context, c model.AIOConfig, hashes []string, visitor *PublicInstallation) (*availabilityPlan, error) {
-	p := &availabilityPlan{states: map[string]map[string]model.AIOAvailability{}, keys: map[string]string{}, public: visitor != nil}
+	p := &availabilityPlan{states: map[string]map[string]model.AIOAvailability{}, keys: map[string]string{}, public: visitor != nil, trigger: visitor.origin("playback")}
 	for _, service := range model.DebridServices() {
 		key := ""
 		if visitor != nil {
@@ -194,11 +196,11 @@ func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model
 				var items []model.AIOAvailability
 				var err error
 				if p.public {
-					items, err = s.checkPublicService(batchCtx, job.service, job.key, resource, job.todo)
+					items, err = s.checkPublicService(batchCtx, job.service, job.key, resource, job.todo, p.trigger)
 				} else {
 					if err = s.acquireCapacity(batchCtx, &s.slots, "cache_jobs", true); err == nil {
 						batchResource := resource + ":limited:" + fingerprint(strings.Join(job.todo, ","))
-						err = s.checkResourceTriggered(batchCtx, job.service, job.key, batchResource, job.todo, c, "playback")
+						err = s.checkResourceTriggered(batchCtx, job.service, job.key, batchResource, job.todo, c, p.trigger)
 						s.slots.release()
 					}
 				}
@@ -274,7 +276,7 @@ func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model
 					serviceErrors[service] = code
 				}
 			}
-			s.scheduleServiceAgingRefresh(service, key, resource, unique, p.states[service], c, p.public, target, "playback")
+			s.scheduleServiceAgingRefresh(service, key, resource, unique, p.states[service], c, p.public, target, p.trigger)
 		}
 	}
 	return p.states, serviceErrors, nil

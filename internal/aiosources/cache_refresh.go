@@ -204,7 +204,7 @@ func (s *debridCache) launchAgingRefresh(service, key, resource string, aging []
 			}
 			runCtx, stop := context.WithTimeout(flightCtx, timeout)
 			defer stop()
-			_, f.err = s.checkPublicServiceWithOptions(runCtx, service, keyCopy, resource, selected, time.Now().Add(-ttl/2), true)
+			_, f.err = s.checkPublicServiceWithOptions(runCtx, service, keyCopy, resource, selected, time.Now().Add(-ttl/2), true, trigger)
 			return
 		}
 		f.err = s.refreshAccountAvailability(flightCtx, service, keyCopy, resource, selected, c, trigger)

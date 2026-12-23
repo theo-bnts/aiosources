@@ -16,7 +16,7 @@ export type OperationRun = {
   id: string
   kind: OperationKind
   service: 'tmdb' | 'igdb' | 'software' | 'openlibrary' | 'musicbrainz' | 'local' | DebridService
-  trigger: 'manual' | 'automatic' | 'playback' | 'public'
+  trigger: 'manual' | 'automatic' | 'playback' | 'trusted' | 'public'
   resource?: string
   status: OperationStatus
   phase: string

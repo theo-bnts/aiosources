@@ -71,10 +71,11 @@ func (s *server) registerTrustedStremioRoutes(mux *http.ServeMux) {
 	}
 	s.registerVisitorStremioRoutes(mux, visitorStremioConfig{
 		prefix:          "/trusted/stremio",
-		historyOrigin:   "private",
+		historyOrigin:   "trusted",
 		configureTarget: "/trusted/connections/stremio",
 		originFn:        s.connectionOrigin,
-		onInvalidStream: func(w http.ResponseWriter, _ *http.Request) {
+		onInvalidStream: func(w http.ResponseWriter, r *http.Request) {
+			s.options.AIOSources.Player.RecordAddonRequest("trusted", "stream", r.PathValue("type"), "", time.Now(), model.ErrInvalid)
 			writeError(w, http.StatusBadRequest, "Invalid stream resource")
 		},
 		onAuthFail: trustedStremioAccessError,

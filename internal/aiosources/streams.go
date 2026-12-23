@@ -40,9 +40,7 @@ func (s *playbackService) streams(ctx context.Context, base, token, mediaType, i
 		return []stremio.Stream{}, model.ErrInvalid
 	}
 	history := newStremioHistory(mediaType, id)
-	if visitor != nil && visitor.Trusted == nil {
-		history.Origin = "public"
-	}
+	history.Origin = visitor.origin("private")
 	names := map[string]string{}
 	var preferences model.StreamPreferences
 	ranks := []resultRank{}

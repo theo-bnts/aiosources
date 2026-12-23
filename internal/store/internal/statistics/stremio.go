@@ -12,7 +12,7 @@ import (
 )
 
 func ValidStremioOrigin(value string) bool {
-	return value == "private" || value == "public"
+	return value == "private" || value == "trusted" || value == "public"
 }
 
 func ValidStremioKind(value string) bool {
@@ -115,11 +115,11 @@ func (s *Reports) StremioStatistics(ctx context.Context) (model.StremioStatistic
 	err := s.pool.QueryRow(ctx, `SELECT count(*),
  count(*) FILTER(WHERE outcome='results'), count(*) FILTER(WHERE outcome='empty'),
  count(*) FILTER(WHERE outcome IN ('failed','cancelled','invalid','busy')),
- count(*) FILTER(WHERE origin='public'), count(*) FILTER(WHERE kind='stream'), count(*) FILTER(WHERE kind='manifest'),
+ count(*) FILTER(WHERE origin='trusted'), count(*) FILTER(WHERE origin='public'), count(*) FILTER(WHERE kind='stream'), count(*) FILTER(WHERE kind='manifest'),
  COALESCE(sum(returned),0), COALESCE(avg(duration_ms),0)::bigint, min(created_at)
  FROM aiosources.stremio_requests WHERE `+stremioRetained).Scan(
 		&out.Requests, &out.Completed, &out.Empty, &out.Failed,
-		&out.PublicRequests, &out.StreamRequests, &out.ManifestRequests,
+		&out.TrustedRequests, &out.PublicRequests, &out.StreamRequests, &out.ManifestRequests,
 		&out.Results, &out.AverageMS, &out.Since,
 	)
 	return out, postgres.Wrap("read Stremio statistics", err)

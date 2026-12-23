@@ -57,7 +57,7 @@ func (s *catalogService) catalogDownload(ctx context.Context, workID int64, inpu
 		return result, model.ErrConflict
 	}
 	lock := "catalog-download:" + input.Service + ":" + selected.OccurrenceID
-	trigger := "manual"
+	trigger := visitor.origin("manual")
 	if visitor != nil {
 		feature := "browse"
 		if workID == 0 {
@@ -70,7 +70,6 @@ func (s *catalogService) catalogDownload(ctx context.Context, workID int64, inpu
 			return result, outbound.ErrAuth
 		}
 		lock = "public-" + lock + ":" + fingerprint(visitor.Services[input.Service])
-		trigger = "public"
 	}
 	unlock, locked, err := s.DB.AIOLock(ctx, lock)
 	if err != nil {

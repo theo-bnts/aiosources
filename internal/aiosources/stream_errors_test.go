@@ -217,7 +217,7 @@ func TestPublicCheckPreemptsBackgroundRefreshAndQueueWaitEmitsNoTimeoutNotice(t 
 	s.Providers.ADBase, s.Providers.Client = upstream.URL, upstream.Client()
 
 	// Start background aging refresh holding public_checks=1.
-	s.Debrid.launchAgingRefresh("alldebrid", "refresh-visitor-key", "movie:aging", []string{refreshHash}, c, true, "playback")
+	s.Debrid.launchAgingRefresh("alldebrid", "refresh-visitor-key", "movie:aging", []string{refreshHash}, c, true, "public")
 	select {
 	case <-refreshEntered:
 	case <-time.After(3 * time.Second):

@@ -174,8 +174,8 @@ func TestPublicAllDebridVisitorProbesRetainSharedEvidenceAndActualCleanupCalls(t
 		t.Fatal("account download link entered shared availability")
 	}
 	runs, _ := s.DB.Operations.ListOperations(ctx, model.OperationFilter{Kind: "cache"})
-	if len(runs.Items) != 1 {
-		t.Fatal("cache history missing")
+	if len(runs.Items) != 1 || runs.Items[0].Trigger != "public" {
+		t.Fatalf("cache history missing or not recorded as public: %+v", runs)
 	}
 	events, err := s.DB.Operations.OperationEvents(ctx, runs.Items[0].ID, model.ListOptions{})
 	if err != nil {

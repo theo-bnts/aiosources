@@ -11,7 +11,7 @@ export type StremioResult = {
   size: number
 }
 export type StremioRequest = {
-  origin: 'private' | 'public'
+  origin: 'private' | 'trusted' | 'public'
   kind: 'stream' | 'manifest' | 'playback'
   service: '' | DebridService
   calls?: {
@@ -40,6 +40,7 @@ export type StremioRequest = {
 export type StremioStatistics = {
   requests: number
   public_requests: number
+  trusted_requests: number
   stream_requests: number
   manifest_requests: number
   completed: number

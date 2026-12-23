@@ -229,8 +229,8 @@ func TestPublicCatalogDownloadContinuationCannotCrossVisitorAccounts(t *testing.
 	if _, err = s.Catalog.PublicCatalogDownload(ctx, visitor, work, model.CatalogDownloadInput{PreparationID: pending.PreparationID}); (!errors.Is(err, model.ErrConflict) && !errors.Is(err, model.ErrNotFound)) || calls != before {
 		t.Fatal("Stale preparation contacted provider", err)
 	}
-	var phase string
-	if err = conn.QueryRow(context.Background(), `SELECT phase FROM aiosources.operation_runs WHERE id=$1`, pending.OperationID).Scan(&phase); err != nil || phase != "failed" {
-		t.Fatal("Stale operation remains Preparing", phase, err)
+	var phase, trigger string
+	if err = conn.QueryRow(context.Background(), `SELECT phase,trigger FROM aiosources.operation_runs WHERE id=$1`, pending.OperationID).Scan(&phase, &trigger); err != nil || phase != "failed" || trigger != "public" {
+		t.Fatal("Stale operation remains Preparing or lost its origin", phase, trigger, err)
 	}
 }
