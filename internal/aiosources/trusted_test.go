@@ -126,3 +126,38 @@ func TestTrustedPlaybackUsesCurrentInstanceCredentialsWithoutEmbeddingThem(t *te
 		t.Fatal("disabled account retained permission")
 	}
 }
+
+func TestTrustedTorznabFiltersLiveOnlyInTheKeySuffix(t *testing.T) {
+	ctx, s, _ := testService(t)
+	user, err := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@example.invalid", Enabled: true, TrustedPermissions: model.TrustedPermissions{TorznabEnabled: true}}, "synthetic-opaque-password-hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const audience = "https://addon.example"
+	grant := model.TrustedGrant{UserID: user.ID, Generation: user.Generation}
+	movies := model.PublicTorznabOptions{MediaTypes: []string{"movie"}}
+	key, err := s.Access.CreateTrustedConnection(ctx, grant, audience, "torznab", model.StreamPreferences{}, movies, model.PublicCatalogOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keys issued by earlier versions carry their filters.
+	data, _ := json.Marshal(TrustedConnection{Version: 1, UserID: user.ID, Generation: user.Generation, Audience: audience, Feature: "torznab", Torznab: movies})
+	sealed, err := s.Vault.Seal(trustedConnectionPurpose, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filters, _ := json.Marshal(movies)
+	for name, test := range map[string]struct {
+		key  string
+		want int
+	}{
+		"new key":             {key, 0},
+		"new key with filter": {key + "~v1~" + base64.RawURLEncoding.EncodeToString(filters), 1},
+		"earlier key":         {base64.RawURLEncoding.EncodeToString(sealed), 1},
+	} {
+		opened, err := s.Access.OpenTrustedConnection(ctx, audience, "torznab", test.key)
+		if err != nil || len(opened.Torznab.MediaTypes) != test.want {
+			t.Errorf("%s: %+v %v", name, opened.Torznab, err)
+		}
+	}
+}

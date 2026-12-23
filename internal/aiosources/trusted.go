@@ -66,8 +66,6 @@ func (s *installations) CreateTrustedConnectionWithCredentials(ctx context.Conte
 	switch feature {
 	case "stremio":
 		value.Preferences = prefs
-	case "torznab":
-		value.Torznab = tz
 	case "catalog":
 		value.Catalog = catalog
 	}
