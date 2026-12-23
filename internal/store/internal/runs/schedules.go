@@ -26,6 +26,27 @@ func LockProviderQueue(ctx context.Context, tx pgx.Tx, providerID string) error 
 	return err
 }
 
+// Manual admissions hold the source definitions, which every page, search and
+// Stremio list reads, while a publication can keep the queue for minutes.
+func limitAdmissionWait(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SET LOCAL lock_timeout='2s'`)
+	return postgres.Wrap("limit collection queue wait", err)
+}
+
+func tryLockProviderQueue(ctx context.Context, tx pgx.Tx, providerID string) error {
+	if err := postgres.LockSourceData(ctx, tx); err != nil {
+		return err
+	}
+	var locked bool
+	if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1,$2)", queueLockNamespace, int32(postgres.ProviderLockKey(providerID))).Scan(&locked); err != nil {
+		return postgres.Wrap("lock scheduled collection queue", err)
+	}
+	if !locked {
+		return model.ErrBusy
+	}
+	return nil
+}
+
 type ScheduleClock struct {
 	ProviderID    string
 	Revision      string
@@ -175,6 +196,8 @@ ORDER BY provider_id,created_at,id`, providerIDs)
 // of a hot retry loop. Persistence failures roll back the entire slot.
 // Preparation must finish before this transaction begins. A continuation uses
 // its immutable snapshot, including after an adapter-only file rename.
+// ErrBusy leaves the slot due while another operation, such as a publication,
+// keeps the queue of this source.
 func (s *Queue) AttemptSchedule(ctx context.Context, source scheduling.Source, now time.Time, preparationErr error) (ScheduleClock, *model.Run, error) {
 	var resultClock ScheduleClock
 	var resultRun *model.Run
@@ -188,8 +211,8 @@ func (s *Queue) AttemptSchedule(ctx context.Context, source scheduling.Source, n
 		defer postgres.Rollback(tx)
 		// Acquire the shared source-data & queue lock before locking schedule_clocks
 		// to match DeleteSourceData's lock order and prevent AB-BA deadlocks.
-		if err := LockProviderQueue(ctx, tx, source.ID); err != nil {
-			return postgres.Wrap("lock scheduled collection queue", err)
+		if err := tryLockProviderQueue(ctx, tx, source.ID); err != nil {
+			return err
 		}
 		clock, err := scanClock(tx.QueryRow(ctx, "SELECT "+clockColumns+" FROM aiosources.schedule_clocks WHERE provider_id=$1 FOR UPDATE", source.ID))
 		if err != nil {

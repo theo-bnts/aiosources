@@ -168,7 +168,7 @@ func TestScheduledSlotIsUniqueAcrossInstancesAndRestart(t *testing.T) {
 	// A long outage consumes only one due slot, not one slot per missed minute.
 	due := start.Add(24 * time.Hour)
 	var group sync.WaitGroup
-	errors := make(chan error, 12)
+	attempts := make(chan error, 12)
 	for index := range 12 {
 		instance := db
 		if index%2 != 0 {
@@ -176,13 +176,14 @@ func TestScheduledSlotIsUniqueAcrossInstancesAndRestart(t *testing.T) {
 		}
 		group.Go(func() {
 			_, _, err := instance.Runs.AttemptSchedule(ctx, source, due, nil)
-			errors <- err
+			attempts <- err
 		})
 	}
 	group.Wait()
-	close(errors)
-	for err := range errors {
-		if err != nil {
+	close(attempts)
+	for err := range attempts {
+		// The other instance keeps the queue while it consumes the slot.
+		if err != nil && !errors.Is(err, model.ErrBusy) {
 			t.Fatal(err)
 		}
 	}

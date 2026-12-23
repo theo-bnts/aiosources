@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -46,7 +47,7 @@ func TestFailedScheduledImportRetriesItsImmutableCheckpointOnlyWhenEnabled(t *te
 			for range 8 {
 				wait.Go(func() {
 					_, run, err := db.Runs.AttemptSchedule(ctx, source, start.Add(2*time.Minute), nil)
-					if err != nil {
+					if err != nil && !errors.Is(err, model.ErrBusy) {
 						t.Error(err)
 						return
 					}

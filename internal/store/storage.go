@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strconv"
 	"time"
 
@@ -104,20 +103,12 @@ func limitResetLockWait(ctx context.Context, tx pgx.Tx) error {
 	return postgres.Wrap("limit reset lock wait", err)
 }
 
-func resetError(err error) error {
-	var state interface{ SQLState() string }
-	if errors.As(err, &state) && state.SQLState() == "55P03" {
-		return model.ErrBusy
-	}
-	return err
-}
-
 // ResetSourceData retains definitions (managed outside this database), secrets,
 // schedules, sharing permissions, metadata catalogs and the useful debrid cache.
 // Running collectors must be paused first. Queued and paused work is removed
 // with its checkpoints; a subsequent Incremental starts with a fresh Full.
 func (s *Store) ResetSourceData(ctx context.Context, revision int64) error {
-	return resetError(s.resetSourceData(ctx, revision))
+	return postgres.BusyOnLockTimeout(s.resetSourceData(ctx, revision))
 }
 
 func (s *Store) resetSourceData(ctx context.Context, revision int64) error {

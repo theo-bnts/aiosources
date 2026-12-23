@@ -1,17 +1,9 @@
 package aiosources
 
-import "strings"
-
+// sourceNames is for presentation only and must not be modified.
 func (s *serviceRuntime) sourceNames() map[string]string {
-	names := map[string]string{}
-	if s.sources != nil {
-		if sources, err := s.sources.List(); err == nil {
-			for _, source := range sources {
-				if name := strings.TrimSpace(source.Name); name != "" {
-					names[source.ID] = name
-				}
-			}
-		}
+	if s.sources == nil {
+		return nil
 	}
-	return names
+	return s.sources.Names()
 }

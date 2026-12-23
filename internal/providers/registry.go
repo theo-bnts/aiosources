@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -29,6 +30,7 @@ type Registry struct {
 	lock      *os.File
 	validate  func(model.Provider) error
 	fileCache map[string]cachedDefinition
+	names     atomic.Pointer[map[string]string]
 }
 
 type fileSignature struct {
@@ -158,6 +160,11 @@ func (r *Registry) acquireShared() error {
 
 func (r *Registry) acquireLock(mode int) error {
 	r.mu.Lock()
+	return r.lockFile(mode)
+}
+
+// The caller holds r.mu, which a failure releases.
+func (r *Registry) lockFile(mode int) error {
 	if r.root == nil {
 		r.mu.Unlock()
 		return fmt.Errorf("provider registry is closed")
@@ -214,6 +221,19 @@ func (r *Registry) List() ([]model.ProviderSummary, error) {
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
 	return items, nil
+}
+
+// Names returns the display name of every named source. It never waits for an
+// operation that holds the definitions: it then returns the last known names.
+func (r *Registry) Names() map[string]string {
+	if r.mu.TryLock() && r.lockFile(syscall.LOCK_SH|syscall.LOCK_NB) == nil {
+		_, _ = r.scan()
+		r.release()
+	}
+	if names := r.names.Load(); names != nil {
+		return *names
+	}
+	return nil
 }
 
 // WithDefinitions holds the definition lock through the callback so schedule
@@ -512,6 +532,13 @@ func (r *Registry) scan() ([]definition, error) {
 		}
 		used[item.key] = true
 	}
+	names := make(map[string]string, len(definitions))
+	for _, item := range definitions {
+		if name := strings.TrimSpace(item.document.Provider.Name); name != "" {
+			names[item.key] = name
+		}
+	}
+	r.names.Store(&names)
 	return definitions, nil
 }
 
