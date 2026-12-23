@@ -128,8 +128,7 @@ export type MusicStatus = {
   running: boolean
   complete: boolean
   phase: string
-  selection: string
-  snapshot: string
+  snapshot?: string
   snapshot_at: string | null
   works: number
   releases: number
