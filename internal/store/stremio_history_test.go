@@ -28,7 +28,7 @@ func TestStremioHistoryFiltersDetailsAndRetention(t *testing.T) {
 	if err != nil || stats.Requests != 5 || stats.Empty != 1 || stats.Failed != 3 || stats.Results != 1 || stats.AverageMS != 25 {
 		t.Fatalf("incorrect statistics: %+v %v", stats, err)
 	}
-	list, err := db.Statistics.ListStremioRequests(ctx, model.ListOptions{Query: "1234567", Status: "results", Limit: 1})
+	list, err := db.Statistics.ListStremioRequestsFiltered(ctx, model.ListOptions{Query: "1234567", Status: "results", Limit: 1}, "", "")
 	if err != nil || list.Total != 1 || len(list.Items) != 1 || list.Items[0].Results != nil {
 		t.Fatalf("list loads full result bodies: %+v %v", list, err)
 	}
@@ -40,7 +40,7 @@ func TestStremioHistoryFiltersDetailsAndRetention(t *testing.T) {
 	if strings.Contains(string(encoded), "url") || strings.Contains(string(encoded), "token") {
 		t.Fatal("history serializes forbidden fields")
 	}
-	if _, err = db.Statistics.ListStremioRequests(ctx, model.ListOptions{Status: "unknown"}); !errors.Is(err, model.ErrInvalid) {
+	if _, err = db.Statistics.ListStremioRequestsFiltered(ctx, model.ListOptions{Status: "unknown"}, "", ""); !errors.Is(err, model.ErrInvalid) {
 		t.Fatal("invalid history filter accepted")
 	}
 	if err = db.RecordStremioRequest(ctx, model.StremioRequest{MediaType: "movie", Resource: "https://synthetic.invalid/private-value", Outcome: "empty"}); !errors.Is(err, model.ErrInvalid) {
@@ -65,7 +65,7 @@ func TestStremioHistoryFiltersDetailsAndRetention(t *testing.T) {
 	if err = db.RecordStremioRequest(ctx, large); err != nil {
 		t.Fatal(err)
 	}
-	last, _ := db.Statistics.ListStremioRequests(ctx, model.ListOptions{Limit: 1})
+	last, _ := db.Statistics.ListStremioRequestsFiltered(ctx, model.ListOptions{Limit: 1}, "", "")
 	detail, err = db.Statistics.StremioRequest(ctx, last.Items[0].ID)
 	if err != nil || !detail.Truncated || detail.Returned != 1001 || len(detail.Results) != 1000 {
 		t.Fatal("result cap lost the returned count", err)

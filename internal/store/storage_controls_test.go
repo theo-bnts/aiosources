@@ -84,7 +84,7 @@ func TestRetentionOverridesDoNotErasePublishedDataOrBorrowOtherCutoffs(t *testin
 		t.Fatal(err)
 	}
 	drainHistory(t, ctx, db)
-	page, err := db.Statistics.ListStremioRequests(ctx, model.ListOptions{})
+	page, err := db.Statistics.ListStremioRequestsFiltered(ctx, model.ListOptions{}, "", "")
 	if err != nil || page.Total != 1 {
 		t.Fatal("default cutoff replaced request override", page.Total, err)
 	}
@@ -102,7 +102,7 @@ func TestRetentionOverridesDoNotErasePublishedDataOrBorrowOtherCutoffs(t *testin
 		t.Fatal(err)
 	}
 	drainHistory(t, ctx, db)
-	page, err = db.Statistics.ListStremioRequests(ctx, model.ListOptions{})
+	page, err = db.Statistics.ListStremioRequestsFiltered(ctx, model.ListOptions{}, "", "")
 	if err != nil || page.Total != 0 {
 		t.Fatal("zero retention did not clean requests", err)
 	}

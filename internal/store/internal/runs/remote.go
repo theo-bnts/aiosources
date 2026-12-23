@@ -16,17 +16,6 @@ func IsRemoteCatalog(p model.Provider) bool {
 	return p.IsRemoteCatalog()
 }
 
-// RemoteCheckpoint is endpoint-bound: changing a source URL must begin a new
-// snapshot, not apply another publisher's delta to the existing namespace.
-func (s *Queue) RemoteCheckpoint(ctx context.Context, providerID, endpoint string) (string, error) {
-	var checkpoint string
-	err := s.pool.QueryRow(ctx, "SELECT checkpoint FROM aiosources.remote_checkpoints WHERE provider_id=$1 AND endpoint=$2", providerID, endpoint).Scan(&checkpoint)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	return checkpoint, postgres.Wrap("read remote catalogue checkpoint", err)
-}
-
 // Initial state is captured once, under the provider lease and the run row lock.
 // It survives an interrupted first request as well as every subsequent resume.
 func InitializeRemoteCursor(ctx context.Context, tx pgx.Tx, run model.Run) error {

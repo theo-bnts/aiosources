@@ -164,10 +164,6 @@ func (s *Grants) CatalogInstanceID(ctx context.Context) (string, error) {
 	return id, postgres.Wrap("read catalogue installation identity", err)
 }
 
-func (s *Grants) Shares(ctx context.Context) ([]model.Share, error) {
-	return s.SharesByFormat(ctx, "catalog")
-}
-
 func (s *Grants) SharesByFormat(ctx context.Context, format string) ([]model.Share, error) {
 	if !slices.Contains(model.ConnectionFormats(), format) {
 		return nil, model.ErrInvalid

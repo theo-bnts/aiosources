@@ -114,7 +114,7 @@ func TestProviderDiagnosticsUseAllowlistedValuesAndConcurrentFixedCaps(t *testin
 	if err = db.RecordStremioRequest(ctx, request); err != nil {
 		t.Fatal(err)
 	}
-	list, _ := db.Statistics.ListStremioRequests(ctx, model.ListOptions{})
+	list, _ := db.Statistics.ListStremioRequestsFiltered(ctx, model.ListOptions{}, "", "")
 	if len(list.Items) != 1 || list.Items[0].Calls != nil {
 		t.Fatal("summary loads detailed diagnostics")
 	}

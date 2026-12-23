@@ -59,9 +59,6 @@ func scanStremioRequest(row pgx.Row, detail bool) (model.StremioRequest, error) 
 	return item, nil
 }
 
-func (s *Reports) ListStremioRequests(ctx context.Context, opts model.ListOptions) (model.List[model.StremioRequest], error) {
-	return s.ListStremioRequestsFiltered(ctx, opts, "", "")
-}
 func (s *Reports) ListStremioRequestsFiltered(ctx context.Context, opts model.ListOptions, origin, kind string) (model.List[model.StremioRequest], error) {
 	opts = postgres.PageOptions(opts)
 	out := model.List[model.StremioRequest]{Items: []model.StremioRequest{}, Limit: opts.Limit, Offset: opts.Offset}

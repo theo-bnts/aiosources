@@ -496,15 +496,8 @@ func TestManualAdmissionSerializesProviderDeletion(t *testing.T) {
 			awaitJobSignal(t, ctx, entered)
 			deleted := make(chan error, 1)
 			go func() {
-				deleted <- registry.Delete(provider.ID, doc.Revision, func() error {
-					active, err := db.Runs.HasActiveRun(ctx, provider.ID)
-					if err != nil {
-						return err
-					}
-					if active {
-						return model.ErrBusy
-					}
-					return nil
+				deleted <- registry.DeleteWithCleanup(provider.ID, doc.Revision, func(remove func() error) error {
+					return db.DeleteSourceData(ctx, provider.ID, remove)
 				})
 			}()
 			// Admission deliberately holds at secret resolution, before any

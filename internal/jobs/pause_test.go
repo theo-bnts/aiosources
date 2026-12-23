@@ -503,16 +503,8 @@ func TestAutomaticRecoveryCannotReadmitDeletedOrDisabledProvider(t *testing.T) {
 				t.Fatal(err)
 			}
 			if deleted {
-				if err := manager.registry.Delete(provider.ID, doc.Revision, func() error {
-					active, err := db.Runs.HasActiveRun(ctx, provider.ID)
-					if err != nil {
-						return err
-					}
-					if active {
-						return model.ErrBusy
-					}
-					return nil
-				}); err != nil {
+				// The definition disappears while its paused run stays recorded.
+				if err := manager.registry.DeleteWithCleanup(provider.ID, doc.Revision, func(remove func() error) error { return remove() }); err != nil {
 					t.Fatal(err)
 				}
 			} else {

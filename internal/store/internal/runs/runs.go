@@ -199,15 +199,9 @@ VALUES($1,$2,$3,$4,'queued',$5,$6,$7,$8,$9,$10,
 func captureSourceRetryPolicy(ctx context.Context, tx pgx.Tx, run *model.Run) error {
 	policy := *run.Policy
 	policy.SourceRetries = model.DefaultSourceRetryPolicy()
-	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT to_regclass('aiosources.runtime_settings') IS NOT NULL`).Scan(&exists); err != nil {
-		return postgres.Wrap("locate source retry settings", err)
-	}
-	if exists {
-		err := tx.QueryRow(ctx, `SELECT (values->>'retries')::int,(values->>'initial_seconds')::int,(values->>'maximum_seconds')::int FROM aiosources.runtime_settings WHERE section='source_retries'`).Scan(&policy.SourceRetries.Retries, &policy.SourceRetries.InitialSeconds, &policy.SourceRetries.MaximumSeconds)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return postgres.Wrap("capture source retry settings", err)
-		}
+	err := tx.QueryRow(ctx, `SELECT (values->>'retries')::int,(values->>'initial_seconds')::int,(values->>'maximum_seconds')::int FROM aiosources.runtime_settings WHERE section='source_retries'`).Scan(&policy.SourceRetries.Retries, &policy.SourceRetries.InitialSeconds, &policy.SourceRetries.MaximumSeconds)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return postgres.Wrap("capture source retry settings", err)
 	}
 	if !policy.SourceRetries.Valid() {
 		return model.ErrInvalid
@@ -226,12 +220,6 @@ OR EXISTS(SELECT 1 FROM aiosources.run_catalog_entities WHERE run_id=$1)`, id).S
 		return run, postgres.Wrap("check collection prepared data", err)
 	}
 	return run, nil
-}
-
-func (s *Queue) HasActiveRun(ctx context.Context, providerID string) (bool, error) {
-	var active bool
-	err := s.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM aiosources.runs WHERE provider_id=$1 AND status IN ('queued','running'))", providerID).Scan(&active)
-	return active, postgres.Wrap("check active provider collection", err)
 }
 
 func (s *Queue) LatestRuns(ctx context.Context, providerIDs []string) (map[string]model.Run, error) {

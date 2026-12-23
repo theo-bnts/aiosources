@@ -19,7 +19,6 @@ type (
 
 	CatalogPageRequest     = sharing.CatalogPageRequest
 	ScheduleClock          = runs.ScheduleClock
-	RemoteState            = runs.RemoteState
 	AIOMetadataPublication = metadata.AIOMetadataPublication
 	AIOJob                 = metadata.AIOJob
 	CatalogTorrentPolicy   = catalog.CatalogTorrentPolicy

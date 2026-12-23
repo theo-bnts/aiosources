@@ -54,9 +54,6 @@ catalog_book_authors AS MATERIALIZED(
  authors AS MATERIALIZED(SELECT id,normalized FROM aiosources.ol_authors WHERE id=ANY(ARRAY(SELECT DISTINCT id FROM keys)))
  SELECT DISTINCT k.work_id,a.id,a.normalized FROM keys k JOIN authors a ON a.id=k.id)`
 
-const BookScope = `WITH ` + catalogMatchedScope + `,
-` + catalogBookScopeCTE + ` `
-
 func BookCandidates(query, normalized, matching, anchor string, extraWordStarts ...string) string {
 	wordStarts := ""
 	if len(extraWordStarts) > 0 {
