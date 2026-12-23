@@ -211,6 +211,38 @@ func TestTorznabGUIDLessNativeLinksNeverMergeByHash(t *testing.T) {
 	}
 }
 
+// Seeder and peer counts are never stored, so an unreadable one loses nothing. An
+// unreadable size is refused, but its release must stay recognizable.
+func TestTorznabUnreadableNumbers(t *testing.T) {
+	body := `<rss xmlns:x="http://torznab.com/schemas/2015/feed"><channel><x:response offset="0" total="4"/>`
+	for index, value := range []string{"-1", "N/A", "1,234"} {
+		body += fmt.Sprintf(`<item><guid>counts-%d</guid><title>Example</title><x:attr name="seeders" value="4"/><x:attr name="seeders" value="%[2]s"/><x:attr name="peers" value="%[2]s"/></item>`, index, value)
+	}
+	body += `<item><guid>size</guid><title>Unreadable size</title><x:attr name="size" value="1.4 GB"/></item></channel></rss>`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("t") == "caps" {
+			_, _ = io.WriteString(w, strings.ReplaceAll(protocolCaps, `="2"`, `="100"`))
+			return
+		}
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(server.Close)
+	p := protocolProvider("torznab", server.URL)
+	p.PageSize = 100
+	page, err := protocolOpen(t, p, model.ModeFull, Environment{}).Fetch(t.Context(), nil)
+	if err != nil || !page.Done || len(page.Items) != 5 {
+		t.Fatalf("listing failed: page=%#v err=%v", page, err)
+	}
+	for index, record := range page.Items[1:4] {
+		if record.SourceID != fmt.Sprintf("counts-%d", index) || record.Error != "" {
+			t.Errorf("unreadable counts rejected a release: %#v", record)
+		}
+	}
+	if record := page.Items[4]; record.SourceID != "size" || record.Fields["title"] != "Unreadable size" || record.Error != "Torznab item contains invalid metadata" {
+		t.Errorf("invalid size hid the release it belongs to: %#v", record)
+	}
+}
+
 func TestTorznabConfiguredIdentityDoesNotInheritFallbackErrors(t *testing.T) {
 	body := `<rss xmlns:x="http://torznab.com/schemas/2015/feed"><channel><x:response offset="0" total="2"/>` +
 		`<item><link>https://tracker.example/torrents/first?passkey=private</link></item>` +

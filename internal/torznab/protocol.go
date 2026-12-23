@@ -415,25 +415,18 @@ func normalizeItem(raw rssItem, publishedAtUnit string) (Item, error) {
 		}
 	}
 	item.InfoHash = strings.ToLower(item.InfoHash)
-	for _, field := range []struct {
-		name        string
-		destination **int64
-	}{
-		{"size", &item.Size}, {"seeders", &item.Seeders}, {"peers", &item.Peers},
-	} {
-		for _, rawValue := range item.Attributes[field.name] {
-			value, err := optionalProtocolInt64(rawValue)
-			if err != nil {
-				return Item{}, err
-			}
-			if *field.destination == nil {
-				*field.destination = value
-			}
+	for _, rawValue := range item.Attributes["size"] {
+		size, err := optionalProtocolInt64(rawValue)
+		if err != nil {
+			return item, err
+		}
+		if item.Size == nil {
+			item.Size = size
 		}
 	}
 	inlineSize, err := optionalProtocolInt64(raw.Size)
 	if err != nil {
-		return Item{}, err
+		return item, err
 	}
 	if item.Size == nil {
 		item.Size = inlineSize
@@ -449,14 +442,14 @@ func normalizeItem(raw rssItem, publishedAtUnit string) (Item, error) {
 		}
 		id, err := protocolInt(category)
 		if err != nil {
-			return Item{}, err
+			return item, err
 		}
 		item.Categories = appendUniqueInt(item.Categories, id)
 	}
 	for _, category := range item.Attributes["category"] {
 		id, err := protocolInt(category)
 		if err != nil {
-			return Item{}, err
+			return item, err
 		}
 		item.Categories = appendUniqueInt(item.Categories, id)
 	}
@@ -470,7 +463,7 @@ func normalizeItem(raw rssItem, publishedAtUnit string) (Item, error) {
 		}
 		size, err := optionalProtocolInt64(enclosure.Length)
 		if err != nil {
-			return Item{}, err
+			return item, err
 		}
 		if item.Size == nil {
 			item.Size = size
