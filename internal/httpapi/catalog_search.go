@@ -252,7 +252,7 @@ func (s *server) catalogAvailability(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) streamCatalogAvailability(w http.ResponseWriter, r *http.Request, id int64, visitor *aiosources.PublicInstallation) {
 	var input model.CatalogAvailabilityInput
-	if !decodeJSONWithLimit(w, r, &input, 256*1024) {
+	if !decodeAdmittedJSON(w, r, &input, 256*1024) {
 		return
 	}
 	stream, err := s.options.AIOSources.Catalog.PrepareCatalogAvailability(r.Context(), id, input, visitor)

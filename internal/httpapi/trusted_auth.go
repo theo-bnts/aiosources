@@ -118,6 +118,14 @@ func (s *server) trustedLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "Request origin is not allowed")
 		return
 	}
+	// Read the body before taking a slot, which a slow client could hold.
+	var input struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if !decodeJSONWithLimit(w, r, &input, maxPasswordProofBytes) {
+		return
+	}
 	release, ok := a.admitPasswordRequestFor(w, true)
 	if !ok {
 		return
@@ -126,13 +134,6 @@ func (s *server) trustedLogin(w http.ResponseWriter, r *http.Request) {
 	if !a.allowRoleAttempt(r, true) {
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "Authentication is temporarily unavailable or rate limited. Try again in one minute.")
-		return
-	}
-	var input struct {
-		Email    string `json:"email"`
-		Password string `json:"password"`
-	}
-	if !decodeJSONWithLimit(w, r, &input, maxPasswordProofBytes) {
 		return
 	}
 	email, emailErr := store.NormalizeTrustedEmail(input.Email)

@@ -17,11 +17,6 @@ import (
 
 func (s *server) registerPublicTorznabRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/public/torznab/install", func(w http.ResponseWriter, r *http.Request) {
-		release, ok := s.enterPublicSetup(w, r)
-		if !ok {
-			return
-		}
-		defer release()
 		var input struct {
 			// Torznab only preserves previously validated service keys inside the
 			// browser credential. Its connection key never contains those keys.
@@ -31,9 +26,11 @@ func (s *server) registerPublicTorznabRoutes(mux *http.ServeMux) {
 			RemoveAnnounces []string                   `json:"remove_announces"`
 		}
 		defer func() { clear(input.Announces) }()
-		if !decodeJSONWithLimit(w, r, &input, 2*aiosources.MaxPublicInstallationSize) {
+		release, ok := s.enterPublicSetup(w, r, &input, 2*aiosources.MaxPublicInstallationSize)
+		if !ok {
 			return
 		}
+		defer release()
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		saved, err := s.options.AIOSources.Access.ResolvePublicCredential(ctx, s.auth.origin, aiosources.PublicCredentialChanges{Credential: input.Credential, Announces: input.Announces, RemoveAnnounces: input.RemoveAnnounces})
