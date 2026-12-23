@@ -53,7 +53,6 @@ export function SettingsDestination() {
     let finished = false
     let explainedFallback = false
     let clearHighlight: (() => void) | undefined
-    const start = performance.now()
     const entity = new URLSearchParams(location.search).get('configure')
     const opened = new WeakSet<HTMLElement>()
     const scan = () => {
@@ -159,8 +158,37 @@ export function SettingsDestination() {
         }
       })
     }
+    let quiet = 0
     const schedule = () => {
-      if (!frame && !finished) frame = requestAnimationFrame(scan)
+      if (finished) return
+      if (!frame) frame = requestAnimationFrame(scan)
+      // A page that stopped changing without the control will not show it later.
+      window.clearTimeout(quiet)
+      quiet = window.setTimeout(() => {
+        const page = document.getElementById('main-content')
+        if (
+          page &&
+          !queryClient.isFetching() &&
+          !page.querySelector('[role="status"][aria-label^="Loading"]')
+        )
+          conclude()
+      }, 1500)
+    }
+    function conclude() {
+      if (finished) return
+      finished = true
+      observer.disconnect()
+      unsubscribeQueries()
+      window.clearTimeout(timeout)
+      const root = document.getElementById('main-content')
+      const fallback = root?.querySelector<HTMLElement>('[role="tabpanel"]')
+      if (fallback) clearHighlight = highlightSetting(fallback)
+      notify({
+        message: queryClient.isFetching()
+          ? 'This setting is still loading. Try the search again when the page is ready.'
+          : 'This setting is not available in the current configuration. Review the selected source or connection.',
+        warning: true,
+      })
     }
     const observer = new MutationObserver(schedule)
     observer.observe(document.body, {
@@ -174,27 +202,14 @@ export function SettingsDestination() {
     })
     schedule()
     // No polling. A bounded observer follows lazy pages and their initial requests.
-    const timeout = window.setTimeout(() => {
-      observer.disconnect()
-      unsubscribeQueries()
-      if (!finished && performance.now() - start >= 14900) {
-        const root = document.getElementById('main-content')
-        const fallback = root?.querySelector<HTMLElement>('[role="tabpanel"]')
-        if (fallback) clearHighlight = highlightSetting(fallback)
-        notify({
-          message: queryClient.isFetching()
-            ? 'This setting is still loading. Try the search again when the page is ready.'
-            : 'This setting is not available in the current configuration. Review the selected source or connection.',
-          warning: true,
-        })
-      }
-    }, 15000)
+    const timeout = window.setTimeout(conclude, 15000)
     return () => {
       finished = true
       observer.disconnect()
       unsubscribeQueries()
       cancelAnimationFrame(frame)
       window.clearTimeout(timeout)
+      window.clearTimeout(quiet)
       clearHighlight?.()
     }
   }, [setting, location.key, location.search, notify])

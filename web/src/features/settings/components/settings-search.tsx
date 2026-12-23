@@ -487,9 +487,9 @@ export function SettingsSearch({
             className="border-t border-white/[0.06] px-5 py-3 text-xs text-muted-foreground"
           >
             {selected
-              ? `${choices.length} configurations`
+              ? `${choices.length} configuration${choices.length === 1 ? '' : 's'}`
               : hasQuery
-                ? `${matches.length} settings`
+                ? `${matches.length} setting${matches.length === 1 ? '' : 's'}`
                 : `Type to search ${index.length} settings`}
             {showResults && rows.length > shown ? ` · ${shown} shown` : ''}
           </p>

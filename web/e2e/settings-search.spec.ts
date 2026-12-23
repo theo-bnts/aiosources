@@ -265,6 +265,59 @@ test('source results select the source and stage, and field drafts cannot be dis
   await expect(budget).toBeFocused()
   await page.getByRole('tab', { name: 'Imports', exact: true }).click()
   await expect(page.getByLabel('Request timeout', { exact: true })).toHaveValue('60s')
+  // This source has no bounded traversal: its section explains the missing field.
+  await page.keyboard.press('Control+k')
+  await page.getByRole('combobox', { name: 'Find a setting' }).fill('discovery query')
+  await expect(page.getByRole('status').filter({ hasText: /^1 setting$/ })).toBeVisible()
+  await page.getByRole('option').first().click()
+  await expect(page.getByRole('status').filter({ hasText: /^1 configuration$/ })).toBeVisible()
+  await chooser.getByRole('option', { name: /Example archive/ }).click()
+  await expect(
+    page.getByText('Discovery query depends on this source’s configuration.').first(),
+  ).toBeVisible({ timeout: 5000 })
+})
+
+test('a setting hidden by the current choices is reported within seconds', async ({
+  page,
+  server,
+}) => {
+  const session = await (await page.request.get('/api/session')).json()
+  const headers = { Origin: server.origin, 'X-CSRF-Token': session.csrf_token }
+  await page.request.put('/api/secrets/remote-password', {
+    headers,
+    data: { value: 'synthetic-sharing-password', revision: 0 },
+  })
+  const source = {
+    version: 1,
+    id: 'remote-copy',
+    name: 'Remote copy',
+    adapter: 'http_json',
+    enabled: false,
+    url: 'https://catalog.example/api/catalogs/shared',
+    auth: { type: 'bearer', secret_ref: 'remote-password' },
+    http: { catalog: true, method: 'GET', items_path: '/items' },
+    pagination: {
+      type: 'cursor',
+      in: 'query',
+      cursor_param: 'cursor',
+      size_param: 'limit',
+      next_path: '/next_cursor',
+      start: 0,
+    },
+    mapping: { id: '/id', fields: {} },
+    catalog_sync: { enabled: false, interval_minutes: 60 },
+  }
+  const saved = await page.request.put('/api/providers/remote-copy', {
+    headers,
+    data: { json: JSON.stringify(source), revision: '' },
+  })
+  expect(saved.status()).toBe(200)
+  const setting = settingsCatalog.find((item) => item.id === 'remote.availability-services')!
+  await page.goto(`${setting.route}?configure=remote-copy${settingsHash(setting.id)}`)
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(
+    page.getByText('This setting is not available in the current configuration.').first(),
+  ).toBeVisible({ timeout: 6000 })
 })
 
 test('same-page navigation closes a proxy editor only after its draft is reviewed', async ({

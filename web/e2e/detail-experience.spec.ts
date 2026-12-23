@@ -341,6 +341,12 @@ test('sharing forms use common draft feedback and do not write reverted edits', 
   expect(generatedReference).toMatch(/^secret_[a-f0-9]{32}$/)
   await dialog.getByLabel('Reference name', { exact: true }).fill('example')
   await expect(dialog.getByRole('status')).toHaveText('Unsaved changes')
+  await dialog.getByLabel('Reference name', { exact: true }).fill('my tracker key')
+  expect(
+    await dialog
+      .getByLabel('Reference name', { exact: true })
+      .evaluate((input) => (input as HTMLInputElement).validity.patternMismatch),
+  ).toBe(true)
   await dialog.getByLabel('Reference name', { exact: true }).fill(generatedReference)
   await expect(dialog.getByRole('status')).toHaveText('No unsaved changes')
   await page.keyboard.press('Escape')
