@@ -188,6 +188,20 @@ func TestNtfyGotifyTelegramSlackWebhookAdapters(t *testing.T) {
 		if len(body.Attachments) != 1 || !strings.Contains(body.Attachments[0].Title, "S02E05") || body.Attachments[0].Color != "#6ee7b7" {
 			t.Fatalf("unexpected slack body: %+v", body)
 		}
+		hostile := tvMsg
+		hostile.Title, hostile.SourceName, hostile.ItemURL = "Fish & Chips <!channel>", "<https://site.example|open>", "https://instance.example/work?a=1&b=2"
+		if err := Send(context.Background(), Options{Client: srv.Client()}, ch, Secrets{Primary: srv.URL}, hostile); err != nil {
+			t.Fatalf("send slack: %v", err)
+		}
+		sent := body.Attachments[0]
+		if !strings.Contains(sent.Title, "Fish &amp; Chips &lt;!channel&gt;") || body.Text != sent.Title || sent.TitleLink != hostile.ItemURL {
+			t.Fatalf("unexpected slack title: %+v", body)
+		}
+		for _, text := range []string{sent.Text, sent.Fields[len(sent.Fields)-1].Value} {
+			if strings.ContainsAny(text, "<>") {
+				t.Fatalf("slack markup left in %q", text)
+			}
+		}
 		body = slackPayload{}
 		if err := Send(context.Background(), Options{Client: srv.Client()}, ch, Secrets{Primary: srv.URL}, TestMessage()); err != nil {
 			t.Fatalf("send slack test: %v", err)
