@@ -48,6 +48,7 @@ type Client struct {
 	returnEveryResponse                               bool
 	expectJSON                                        bool
 	expectCatalog                                     bool
+	userAgent                                         string // Empty keeps the header absent, as for ordinary sources.
 	maxQuotaRetries                                   int
 	sourceRetries                                     model.SourceRetryPolicy
 	rateLimited                                       func(context.Context, Response, time.Time, bool) error
@@ -571,7 +572,7 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 			}
 		}
 		if _, exists := request.Header["User-Agent"]; !exists {
-			request.Header["User-Agent"] = []string{""}
+			request.Header["User-Agent"] = []string{c.userAgent}
 		}
 		for name, values := range request.Header {
 			if !httpguts.ValidHeaderFieldName(name) {
