@@ -80,9 +80,9 @@ func mirrorRows(t *testing.T, ctx context.Context, db *Store, id string) map[str
 
 func mirrorCheckpoint(t *testing.T, ctx context.Context, db *Store, p model.Provider, expected string) {
 	t.Helper()
-	checkpoint, err := db.Runs.RemoteCheckpoint(ctx, p.ID, p.URL)
-	if err != nil || checkpoint != expected {
-		t.Fatalf("published checkpoint = %q, want %q: %v", checkpoint, expected, err)
+	states, err := db.Runs.RemoteStates(ctx, []string{p.ID})
+	if state := states[p.ID]; err != nil || state.Checkpoint != expected || expected != "" && state.Endpoint != p.URL {
+		t.Fatalf("published state = %+v, want checkpoint %q: %v", state, expected, err)
 	}
 }
 

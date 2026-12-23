@@ -22,6 +22,8 @@ func withFields(raw, fields string) string {
 	return strings.TrimSuffix(strings.TrimSpace(raw), "}") + ",\n" + fields + "\n}\n"
 }
 
+func removeOnly(remove func() error) error { return remove() }
+
 func TestRemoteCatalogIntervalValidation(t *testing.T) {
 	r := openRegistry(t, t.TempDir())
 	remote := withFields(definition("remote"), `"http":{"catalog":true},"auth":{"type":"bearer","secret_ref":"catalog_password"}`)
@@ -319,7 +321,7 @@ func TestConcurrentSaveRejectsLostUpdateAcrossRegistries(t *testing.T) {
 	if err != nil || doc.JSON != winner || doc.Revision == initial.Revision {
 		t.Fatalf("winning edit was not retained: doc=%+v, err=%v", doc, err)
 	}
-	if err := first.Delete("archive", initial.Revision, nil); !errors.Is(err, model.ErrConflict) {
+	if err := first.DeleteWithCleanup("archive", initial.Revision, removeOnly); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("stale deletion must not remove the winner: %v", err)
 	}
 	assertFile(t, filepath.Join(dir, "archive.json"), winner)
@@ -332,14 +334,14 @@ func TestDeleteGuardPreservesBlockedDefinition(t *testing.T) {
 		t.Fatal(err)
 	}
 	blocked := errors.New("collection admission prevents deletion")
-	if err := r.Delete("archive", saved.Revision, func() error { return blocked }); !errors.Is(err, blocked) {
+	if err := r.DeleteWithCleanup("archive", saved.Revision, func(func() error) error { return blocked }); !errors.Is(err, blocked) {
 		t.Fatalf("guarded deletion did not retain the admission error: %v", err)
 	}
 	document, err := r.Get("archive")
 	if err != nil || document.JSON != saved.JSON || document.Revision != saved.Revision {
 		t.Fatalf("guarded deletion changed the source: %v", err)
 	}
-	if err := r.Delete("archive", saved.Revision, func() error { return nil }); err != nil {
+	if err := r.DeleteWithCleanup("archive", saved.Revision, removeOnly); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.Get("archive"); !errors.Is(err, model.ErrNotFound) {
@@ -525,7 +527,7 @@ func TestLinkedDefinitionsCannotBeReadReplacedOrDeleted(t *testing.T) {
 			if _, err := r.Save(items[0].ID, original.JSON, original.Revision); !errors.Is(err, model.ErrInvalid) {
 				t.Fatalf("linked definition was replaceable: %v", err)
 			}
-			if err := r.Delete(items[0].ID, original.Revision, nil); !errors.Is(err, model.ErrInvalid) {
+			if err := r.DeleteWithCleanup(items[0].ID, original.Revision, removeOnly); !errors.Is(err, model.ErrInvalid) {
 				t.Fatalf("linked definition was deletable: %v", err)
 			}
 			assertFile(t, outside, foreign)

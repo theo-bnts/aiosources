@@ -370,22 +370,9 @@ func (r *Registry) Save(id, raw, expectedRevision string) (model.ProviderDocumen
 	return doc, nil
 }
 
-// Delete keeps the mutation lock through the optional admission guard and removal.
-// The guard runs only for a readable definition with a matching revision and must
-// not call another Registry method.
-func (r *Registry) Delete(id, expectedRevision string, before func() error) error {
-	return r.DeleteWithCleanup(id, expectedRevision, func(remove func() error) error {
-		if before != nil {
-			if err := before(); err != nil {
-				return err
-			}
-		}
-		return remove()
-	})
-}
-
 // DeleteWithCleanup keeps definition admission locked through data cleanup and
-// removal. Cleanup must call remove before committing; a failed cleanup restores
+// removal. Cleanup runs only for a readable definition with a matching revision,
+// must not call another Registry method, and must call remove before committing; a failed cleanup restores
 // the original definition, including when removal's directory sync failed.
 func (r *Registry) DeleteWithCleanup(id, expectedRevision string, cleanup func(func() error) error) error {
 	if !ValidID(id) {

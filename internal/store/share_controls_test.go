@@ -249,7 +249,7 @@ func TestShareMutationsRollBackWhenActivityCannotBeWritten(t *testing.T) {
 	if err := db.Sharing.DeleteShare(ctx, grant.Share.ID, grant.Share.Revision); err == nil {
 		t.Fatal("revoked an unlogged credential")
 	}
-	shares, err := db.Sharing.Shares(ctx)
+	shares, err := db.Sharing.SharesByFormat(ctx, "catalog")
 	if err != nil || len(shares) != 1 || shares[0].Revision != grant.Share.Revision || !shares[0].Enabled || shares[0].Name != grant.Share.Name {
 		t.Fatalf("failed activity left a partial share mutation: %+v %v", shares, err)
 	}

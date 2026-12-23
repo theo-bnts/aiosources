@@ -75,7 +75,7 @@ INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,rev
 	if err := db.pool.QueryRow(ctx, `SELECT enabled,(SELECT count(*) FROM aiosources.catalog_journal) FROM aiosources.catalog_tracking`).Scan(&tracking, &journal); err != nil || tracking || journal != 0 {
 		t.Fatal("Torznab enabled synchronization retention", tracking, journal, err)
 	}
-	if catalog, err := db.Sharing.Shares(ctx); err != nil || len(catalog) != 0 {
+	if catalog, err := db.Sharing.SharesByFormat(ctx, "catalog"); err != nil || len(catalog) != 0 {
 		t.Fatal("Torznab access leaked into catalog shares")
 	}
 	if _, err := db.BeginCatalogDownload(ctx, grant.Share.ID, grant.Password); !errors.Is(err, ErrCatalogAuthentication) {

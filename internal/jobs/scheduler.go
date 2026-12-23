@@ -27,7 +27,7 @@ func (m *Manager) scheduler() {
 		var next time.Time
 		if release, ok := m.beginDBWork(); ok {
 			var err error
-			next, err = m.rawScheduleDue(m.ctx, time.Now())
+			next, err = m.scheduleDue(m.ctx, time.Now())
 			release()
 			if err != nil {
 				if m.ctx.Err() != nil {
@@ -96,14 +96,6 @@ func (m *Manager) withSchedules(ctx context.Context, now time.Time, fn func([]sc
 // A wake comes from a persisted change, an editable-profile notice, or the next
 // deadline, checked at least every minute. No process-local retry state is needed.
 func (m *Manager) scheduleDue(ctx context.Context, now time.Time) (time.Time, error) {
-	next, err := m.rawScheduleDue(ctx, now)
-	if err != nil {
-		return time.Time{}, errors.New("scheduled collection state is unavailable")
-	}
-	return next, nil
-}
-
-func (m *Manager) rawScheduleDue(ctx context.Context, now time.Time) (time.Time, error) {
 	var next time.Time
 	err := m.withSchedules(ctx, now, func(sources []scheduling.Source, clocks map[string]store.ScheduleClock) error {
 		for _, source := range sources {

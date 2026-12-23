@@ -134,7 +134,7 @@ func TestSharingAPIAdminCSRFAndCredentialIsolation(t *testing.T) {
 	if response := fixture.request(http.MethodHead, feed, "", false, grant.Password); response.Code != http.StatusOK || response.Body.Len() != 0 {
 		t.Fatalf("HEAD response: %d %s", response.Code, response.Body.String())
 	}
-	shares, err := fixture.db.Sharing.Shares(fixture.ctx)
+	shares, err := fixture.db.Sharing.SharesByFormat(fixture.ctx, "catalog")
 	if err != nil || len(shares) != 1 || shares[0].LastSyncAt != nil {
 		t.Fatalf("HEAD claimed a completed download: %+v %v", shares, err)
 	}
@@ -250,7 +250,7 @@ func TestSharingAPICanDisableAfterSelectedProviderDisappears(t *testing.T) {
 		t.Fatalf("read provider: %d %s", provider.Code, provider.Body.String())
 	}
 	// An out-of-band file removal does not go through the destructive admin API.
-	if err := fixture.registry.Delete("fixture", definition.Revision, nil); err != nil {
+	if err := fixture.registry.DeleteWithCleanup("fixture", definition.Revision, func(remove func() error) error { return remove() }); err != nil {
 		t.Fatalf("remove provider file: %v", err)
 	}
 	input := model.ShareInput{Name: grant.Share.Name, Enabled: false, Scope: grant.Share.Scope, SourceIDs: grant.Share.SourceIDs, Fields: grant.Share.Fields, Revision: grant.Share.Revision, RequestsPerMinute: &grant.Share.RequestsPerMinute, MaxConcurrentDownloads: &grant.Share.MaxConcurrentDownloads}
