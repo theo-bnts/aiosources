@@ -106,6 +106,8 @@ type ImportSelection struct {
 	Languages    []string
 	Titles       map[string]bool
 	Identifiers  map[string]bool
+	// Reviewed books were chosen by hand and ignore every filter.
+	Reviewed map[string]bool
 }
 
 func SelectionFromConfig(c model.AIOConfig) ImportSelection {
@@ -123,7 +125,17 @@ func ImportLanguages(values []string) ([]string, bool) {
 
 func (s ImportSelection) Filtered() bool { return s.RelevantOnly || len(s.Languages) > 0 }
 
+func (s *ImportSelection) Review(keys []string) {
+	s.Reviewed = make(map[string]bool, len(keys))
+	for _, key := range keys {
+		s.Reviewed[key] = true
+	}
+}
+
 func (s ImportSelection) Allows(e Edition) bool {
+	if s.Reviewed[e.ID] || slices.ContainsFunc(e.Works, func(key string) bool { return s.Reviewed[key] }) {
+		return true
+	}
 	if len(s.Languages) > 0 && !slices.ContainsFunc(e.Languages, func(value string) bool { return slices.Contains(s.Languages, value) }) {
 		return false
 	}
