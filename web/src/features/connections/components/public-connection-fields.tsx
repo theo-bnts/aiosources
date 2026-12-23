@@ -12,7 +12,6 @@ export {
   pruneVisitorOptions,
   resolveVisitorSection,
   type PublicInfo,
-  type VisitorSection,
 } from '@/features/connections/lib/public-types'
 
 export function useVisitorConfig(trusted = false, enabled = true) {

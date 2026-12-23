@@ -42,7 +42,7 @@ export function VisitorEntry({
     )
   if (!trusted && !info.data?.enabled) return loginFallback
   const access = info.data!
-  const { section, available, validPath, fallbackTarget, canonicalPath } = resolveVisitorSection(
+  const { section, canonicalPath, fallbackTarget } = resolveVisitorSection(
     access,
     location.pathname,
     trusted ? '/trusted' : '/public',
@@ -59,8 +59,8 @@ export function VisitorEntry({
       </div>,
     )
   }
-  if (!validPath || !available) return <Navigate to={fallbackTarget} replace />
-  if (canonicalPath && canonicalPath !== location.pathname)
+  if (!canonicalPath) return <Navigate to={fallbackTarget} replace />
+  if (canonicalPath !== location.pathname)
     return (
       <Navigate
         to={`${canonicalPath}${location.search}${location.hash}`}
@@ -71,7 +71,7 @@ export function VisitorEntry({
   if (section === 'debrid') return layout(<PublicDebridEntry info={access} />)
   if (section === 'search' || section === 'trending')
     return layout(<PublicSearchEntry info={access} />)
-  if (section === 'catalog')
+  if (section === 'sharedCatalogs')
     return layout(
       <PublicSharedCatalogEntry key={access.catalog_revision} trusted={trusted} info={access} />,
     )
