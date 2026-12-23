@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
@@ -125,6 +126,28 @@ func TestUsefulProgressCountsNativeNoveltyNotCoverageRefresh(t *testing.T) {
 	alerts, err := db.Activity.Logs(ctx, model.LogOptions{ListOptions: model.ListOptions{RunID: run.ID, Query: "run.no_progress", Limit: 20}})
 	if err != nil || alerts.Total != 2 {
 		t.Fatalf("new warning streak not delivered: %+v %v", alerts, err)
+	}
+}
+
+// A source can announce a record it never shows: probing unused numeric IDs for
+// it must reach the same threshold as repeated listings.
+func TestUnusedRecoveryIDsReachTheUsefulProgressThreshold(t *testing.T) {
+	for _, action := range []string{"warn", "pause"} {
+		t.Run(action, func(t *testing.T) {
+			ctx, _, db := activityDatabase(t)
+			updatePolicySettings(t, ctx, db, func(s *model.CollectionSettings) { s.NoProgressRequests, s.NoProgressAction = 3, action })
+			run := mirrorClaim(t, ctx, db, model.Provider{ID: "unused-ids", Adapter: "http_json"}, model.ModeFull)
+			for index, reason := range []string{"recovery_hole", "recovery_unresolved", "recovery_hole"} {
+				var err error
+				run, err = db.SavePage(ctx, run, model.Page{Metadata: map[string]any{"auxiliary_response": true, reason: true}, Next: json.RawMessage(`{"next":` + strconv.Itoa(index) + `}`)}, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if reached := index == 2; run.ProgressWarningSent != reached || (run.PauseReason == model.PauseNoProgress) != (reached && action == "pause") {
+					t.Fatalf("probe %d: %+v", index, run)
+				}
+			}
+		})
 	}
 }
 
