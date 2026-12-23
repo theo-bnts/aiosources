@@ -157,6 +157,10 @@ func NewClient(ctx context.Context, p model.Provider, env Environment) (*Client,
 		}
 		c.secretHeaders.Set(name, value)
 	}
+	// Headers copied from a browser often include it, and Go then hands over the
+	// compressed bytes. Without it, responses are compressed and read normally.
+	c.headers.Del("Accept-Encoding")
+	c.secretHeaders.Del("Accept-Encoding")
 	c.authType, c.authName = p.Auth.Type, p.Auth.Name
 	if c.authType == "api_key" {
 		c.authType = p.Auth.In
@@ -227,7 +231,7 @@ func (c *Client) Close() error {
 func primaryRedirect(origin *url.URL) func(*http.Request, []*http.Request) error {
 	return func(request *http.Request, via []*http.Request) error {
 		if !sameOrigin(origin, request.URL) {
-			return errors.New("cross-origin redirect refused")
+			return &FailureError{code: "configuration"}
 		}
 		if len(via) >= 10 {
 			return errors.New("redirect limit exceeded")
@@ -527,7 +531,9 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 	quotaKey := originKey(origin)
 	var previous *http.Response
 	var rateLimited bool
-	for attempt := 0; ; attempt++ {
+	// A quota that the source announces must not use up the retries of failures.
+	var failures, quotaRetries int
+	for {
 		if err := c.wait(ctx, quotaKey); err != nil {
 			if previous != nil {
 				previous.Body.(*retainedBody).err = err
@@ -636,15 +642,16 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 			networkCancel()
 			if code := t.readFailure(ctx, request.Method, safeErr); code != "" {
 				c.mu.Lock()
-				retryAt, canRetry := c.scheduleReadRetry(quotaKey, nil, attempt+1)
+				retryAt, canRetry := c.scheduleReadRetry(quotaKey, nil, failures+1)
 				c.last = Response{}
 				c.mu.Unlock()
-				retry := canRetry && attempt < c.sourceRetries.Retries
+				retry := canRetry && failures < c.sourceRetries.Retries
 				previous = nil
-				if err := c.transientFailure(ctx, Response{ReadFailure: code}, retryAt, attempt+1, retry); err != nil {
+				if err := c.transientFailure(ctx, Response{ReadFailure: code}, retryAt, failures+1, retry); err != nil {
 					return nil, err
 				}
 				if retry {
+					failures++
 					continue
 				}
 			}
@@ -694,7 +701,7 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 		quota := c.quotas[quotaKey]
 		retryAt := quota.until
 		if transient {
-			retryAt, retry = c.scheduleReadRetry(quotaKey, response.Header, attempt+1)
+			retryAt, retry = c.scheduleReadRetry(quotaKey, response.Header, failures+1)
 		}
 		retained := Response{Body: data, StatusCode: response.StatusCode, Header: response.Header.Clone(), URL: request.URL.String(), UnexpectedHTML: unexpectedHTML, ReadFailure: readFailure}
 		if t.publicOrigin == nil {
@@ -706,11 +713,11 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 		}
 		archiveQuota := response.StatusCode == http.StatusTooManyRequests && c.rateLimited != nil
 		archiveTransient := transient && c.transientFailure != nil
-		limit := c.sourceRetries.Retries
+		attempts, limit := &failures, c.sourceRetries.Retries
 		if response.StatusCode == http.StatusTooManyRequests {
-			limit = c.maxQuotaRetries
+			attempts, limit = &quotaRetries, c.maxQuotaRetries
 		}
-		retry = (!c.returnEveryResponse || archiveQuota || archiveTransient) && (readErr == nil || readFailure != "") && retry && attempt < limit &&
+		retry = (!c.returnEveryResponse || archiveQuota || archiveTransient) && (readErr == nil || readFailure != "") && retry && *attempts < limit &&
 			(request.Method == http.MethodGet || request.Method == http.MethodHead || response.StatusCode == http.StatusTooManyRequests)
 		if archiveQuota || archiveTransient {
 			// The callback owns this response boundary, including archive/control
@@ -723,17 +730,18 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 				if err := c.rateLimited(ctx, retained, retryAt, retry); err != nil {
 					return nil, err
 				}
-			} else if err := c.transientFailure(ctx, retained, retryAt, attempt+1, retry); err != nil {
+			} else if err := c.transientFailure(ctx, retained, retryAt, failures+1, retry); err != nil {
 				return nil, err
 			}
 		} else {
 			previous = response
 		}
 		if retry {
+			*attempts++
 			continue
 		}
-		if transient && attempt >= c.sourceRetries.Retries {
-			response.Body.(*retainedBody).err = retained.TransientError(attempt + 1)
+		if transient && failures >= c.sourceRetries.Retries {
+			response.Body.(*retainedBody).err = retained.TransientError(failures + 1)
 		}
 		return response, nil
 	}
