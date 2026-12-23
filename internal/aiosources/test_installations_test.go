@@ -61,3 +61,19 @@ func testPrivateToken(t testing.TB, ctx context.Context, s *Service) string {
 	token, _ := testPrivateInstallation(t, ctx, s)
 	return token
 }
+
+// publicSources declares sources as public. Without a debrid service, an
+// unclassified source is treated as private and returns no direct stream.
+func publicSources(t testing.TB, ctx context.Context, s *Service, ids ...string) {
+	t.Helper()
+	c, err := s.DB.AIOConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		c.Trackers[id] = model.AIOTracker{}
+	}
+	if err := s.DB.SetAIOConfig(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+}

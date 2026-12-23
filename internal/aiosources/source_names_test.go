@@ -36,6 +36,7 @@ func TestStreamsUseCurrentSourceNamesWithoutChangingPlaybackIdentity(t *testing.
 				t.Fatal(err)
 			}
 			hash := strings.Repeat("a", 40)
+			publicSources(t, ctx, s, id)
 			seedMovie(t, ctx, s, conn, id, "1", hash)
 			if cached {
 				// Fresh local cache proof must suffice; no external request is needed.

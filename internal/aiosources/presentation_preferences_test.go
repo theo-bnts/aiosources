@@ -70,6 +70,7 @@ func TestFormatterPreservesStructuredMetadataAndOmitsMissingFields(t *testing.T)
 
 func TestCatalogAndStremioShareLanguageFilterAndLargestFirstOffline(t *testing.T) {
 	ctx, s, conn := testService(t)
+	publicSources(t, ctx, s, "source")
 	rows := []struct {
 		id, lang string
 		size     int64

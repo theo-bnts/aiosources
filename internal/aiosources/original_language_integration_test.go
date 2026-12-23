@@ -15,6 +15,7 @@ import (
 
 func TestOriginalLanguageTMDBSyncAndVOSTFRStreamFilteringAndPlayback(t *testing.T) {
 	ctx, s, conn := testService(t)
+	publicSources(t, ctx, s, "src")
 
 	// 1. Sync a Japanese movie from TMDB and confirm original_language is stored without bumping revision on refresh.
 	var body map[string]any

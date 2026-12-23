@@ -16,6 +16,7 @@ import (
 
 func TestSavedInstallationFiltersAreIndependentAndRejectURLOverrides(t *testing.T) {
 	ctx, s, conn := testService(t)
+	publicSources(t, ctx, s, "alpha", "beta")
 	seedMovie(t, ctx, s, conn, "alpha", "one", strings.Repeat("a", 40))
 	seedMovie(t, ctx, s, conn, "beta", "two", strings.Repeat("b", 40))
 	token, _ := testPrivateInstallation(t, ctx, s)
@@ -90,6 +91,7 @@ func TestPublicCachedOnlyURLNeverProvidesAnnounceOrStartsAnUncachedTorrent(t *te
 
 func TestInstallationFiltersNeverContactAnUnselectedProvider(t *testing.T) {
 	ctx, s, conn := testService(t)
+	publicSources(t, ctx, s, "alpha")
 	seedMovie(t, ctx, s, conn, "alpha", "one", strings.Repeat("a", 40))
 	if err := s.Vault.Put(ctx, "ad-key", "synthetic-ad-key"); err != nil {
 		t.Fatal(err)

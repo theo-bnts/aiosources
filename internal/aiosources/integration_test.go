@@ -106,6 +106,7 @@ func seedMovie(t *testing.T, ctx context.Context, s *Service, conn *pgx.Conn, pr
 }
 func TestLocalPublicationProvenanceAndStaleRevision(t *testing.T) {
 	ctx, s, conn := testService(t)
+	publicSources(t, ctx, s, "one", "two")
 	hash := strings.Repeat("a", 40)
 	seedMovie(t, ctx, s, conn, "one", "1", hash)
 	seedMovie(t, ctx, s, conn, "two", "1", hash)
@@ -146,6 +147,33 @@ func TestLocalPublicationProvenanceAndStaleRevision(t *testing.T) {
 	token, err = rotateTestInstallation(t, ctx, s, token)
 	if err != nil || token == old || s.Access.Authorized(ctx, old) || !s.Access.Authorized(ctx, token) {
 		t.Fatal("token revocation failed")
+	}
+}
+
+func TestDirectStreamsRequireASourceDeclaredPublic(t *testing.T) {
+	ctx, s, conn := testService(t)
+	hash := strings.Repeat("a", 40)
+	seedMovie(t, ctx, s, conn, "source", "1", hash)
+	token, _ := testPrivateInstallation(t, ctx, s)
+	for _, test := range []struct {
+		name    string
+		tracker *model.AIOTracker
+		want    int
+	}{{"unclassified", nil, 0}, {"private", &model.AIOTracker{Private: true}, 0}, {"public", &model.AIOTracker{}, 1}} {
+		c, err := s.DB.AIOConfig(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if test.tracker != nil {
+			c.Trackers["source"] = *test.tracker
+		}
+		if err := s.DB.SetAIOConfig(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		out, err := s.Player.Streams(ctx, "http://localhost", token, "movie", "tt1234567")
+		if err != nil || len(out) != test.want {
+			t.Fatalf("%s source: %+v %v", test.name, out, err)
+		}
 	}
 }
 

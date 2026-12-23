@@ -17,6 +17,7 @@ import (
 
 func TestMetadataRepeatedFailuresAndRestartRetainPublishedMapping(t *testing.T) {
 	ctx, s, conn := testService(t)
+	publicSources(t, ctx, s, "source")
 	seedMovie(t, ctx, s, conn, "source", "1", strings.Repeat("a", 40))
 	token, err := testPrivateInstallation(t, ctx, s)
 	if err != nil {

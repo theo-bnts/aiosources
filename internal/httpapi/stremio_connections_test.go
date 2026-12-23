@@ -172,6 +172,14 @@ func TestStremioConnectionsSaveIndependentSettingsAndPreserveLegacyLinks(t *test
 	if err := addon.Identification.Match(f.ctx); err != nil {
 		t.Fatal(err)
 	}
+	config, err := f.db.AIOConfig(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.Trackers["alpha"], config.Trackers["beta"] = model.AIOTracker{}, model.AIOTracker{}
+	if err := f.db.SetAIOConfig(f.ctx, config); err != nil {
+		t.Fatal(err)
+	}
 	input := model.ShareInput{Name: "Example installation", Enabled: true, Scope: "selected", SourceIDs: []string{"alpha"}, StreamPreferences: &model.StreamPreferences{Language: "fr", Mode: "preferred", Types: []string{"movie"}, Services: []string{"direct"}}}
 	grant := createStremioAccess(t, f, input)
 	path := stremioAccessPath(grant)

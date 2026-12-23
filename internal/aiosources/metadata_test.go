@@ -39,6 +39,7 @@ func TestTMDBTypedValidation(t *testing.T) {
 
 func TestTMDBSymbolOnlyTitleDoesNotBlockInformationUpdate(t *testing.T) {
 	ctx, s, conn := testService(t)
+	publicSources(t, ctx, s, "source")
 	seedMovie(t, ctx, s, conn, "source", "1", strings.Repeat("a", 40))
 	if err := s.Vault.Put(ctx, "tmdb", "synthetic-token"); err != nil {
 		t.Fatal(err)
@@ -131,6 +132,7 @@ func TestTMDBSymbolOnlyTitleDoesNotBlockInformationUpdate(t *testing.T) {
 
 func TestTMDBInventorySyncAndEpisodeYearPublication(t *testing.T) {
 	ctx, s, conn := testService(t)
+	publicSources(t, ctx, s, "series")
 	hash := strings.Repeat("a", 40)
 	fields := fmt.Sprintf(`{"title":"Example.Serial.S01E02.2020.1080p","info_hash":"%s","imdb_id":"tt7654321","tmdb_id":"202","size":100}`, hash)
 	if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('series','1',$1)`, fields); err != nil {
@@ -194,6 +196,7 @@ func TestTMDBInventorySyncAndEpisodeYearPublication(t *testing.T) {
 }
 func TestMetadataFailuresRetainQueueAndPublishedData(t *testing.T) {
 	ctx, s, conn := testService(t)
+	publicSources(t, ctx, s, "source")
 	seedMovie(t, ctx, s, conn, "source", "1", strings.Repeat("a", 40))
 	if err := s.DB.Metadata.Videos.QueueAIOMetadata(ctx, "movie", []string{"101"}, true); err != nil {
 		t.Fatal(err)
