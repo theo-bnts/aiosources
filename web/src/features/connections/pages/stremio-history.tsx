@@ -430,7 +430,7 @@ export function StremioHistoryPage() {
             <ResultCount total={query.data.total} label="requests" />
             {query.data.items?.length ? (
               <div className="table-frame">
-                <Table>
+                <Table stacked>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Request</TableHead>
@@ -446,7 +446,7 @@ export function StremioHistoryPage() {
                   <TableBody>
                     {query.data.items.map((item) => (
                       <TableRow key={item.id}>
-                        <TableCell>
+                        <TableCell className="min-w-52 max-w-xl wrap-anywhere whitespace-normal">
                           <Link
                             className="data-link mono"
                             to={stremioRequestPath(item.id)}
@@ -468,14 +468,16 @@ export function StremioHistoryPage() {
                         <TableCell>
                           <Outcome item={item} />
                         </TableCell>
-                        <TableCell className="mono">
+                        <TableCell label="Returned" className="mono">
                           {item.kind === 'stream' ? number(item.returned) : '—'}
                         </TableCell>
-                        <TableCell className="mono">{number(item.duration_ms)} ms</TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
+                        <TableCell label="Response time" className="mono">
+                          {number(item.duration_ms)} ms
+                        </TableCell>
+                        <TableCell label="Created" className="text-xs text-muted-foreground">
                           {date(item.created_at)}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="max-md:hidden">
                           <Button variant="ghost" size="icon-sm" asChild>
                             <Link
                               to={stremioRequestPath(item.id)}

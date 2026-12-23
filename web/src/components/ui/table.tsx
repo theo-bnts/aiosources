@@ -3,12 +3,23 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 
-function Table({ className, ...props }: React.ComponentProps<'table'>) {
+// `stacked` shows each row as a block on phones, for tables whose status or
+// actions would otherwise sit outside the screen.
+function Table({
+  className,
+  stacked = false,
+  ...props
+}: React.ComponentProps<'table'> & { stacked?: boolean }) {
   return (
     <div data-slot="table-container" className="relative w-full overflow-x-auto">
       <table
         data-slot="table"
-        className={cn('w-full caption-bottom text-sm', className)}
+        className={cn(
+          'w-full caption-bottom text-sm',
+          stacked &&
+            'max-md:block max-md:[&_tbody]:block max-md:[&_td]:block max-md:[&_td]:px-4! max-md:[&_td]:py-1! max-md:[&_td]:wrap-anywhere max-md:[&_td]:whitespace-normal! max-md:[&_thead]:sr-only max-md:[&_tr]:grid max-md:[&_tr]:grid-cols-1 max-md:[&_tr]:py-2.5',
+          className,
+        )}
         {...props}
       />
     </div>
@@ -74,12 +85,20 @@ function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
   )
 }
 
-function TableCell({ className, ...props }: React.ComponentProps<'td'>) {
+// `label` repeats the column name before the value once the row is stacked.
+function TableCell({
+  className,
+  label,
+  ...props
+}: React.ComponentProps<'td'> & { label?: string }) {
   return (
     <td
       data-slot="table-cell"
+      data-label={label}
       className={cn(
         'px-3 py-3.5 text-left align-middle whitespace-nowrap first:pl-5 last:pr-5 [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]',
+        label &&
+          'max-md:before:mr-2 max-md:before:font-sans max-md:before:text-xs max-md:before:text-muted-foreground max-md:before:content-[attr(data-label)]',
         className,
       )}
       {...props}

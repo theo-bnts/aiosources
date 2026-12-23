@@ -163,7 +163,7 @@ test('operation errors remain in their history and manual controls without appea
     .filter({ has: page.locator(':scope > summary', { hasText: /^Manual actions$/ }) })
   await expect(manual.getByText(message, { exact: false })).toBeHidden()
   await openDisclosure(page, 'Manual actions')
-  await expect(manual.getByRole('status')).toContainText(message)
+  await expect(manual.getByRole('status').filter({ hasText: message })).toBeVisible()
   await expect(manual.getByRole('link', { name: 'View history', exact: true })).toBeVisible()
   for (const path of ['/debrid', '/debrid/settings', '/addon', '/addon/settings']) {
     await page.goto(path)

@@ -596,7 +596,7 @@ export function SegmentedBar({
                 {item.to ? (
                   <Link
                     data-slot="chart-legend-item"
-                    className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground underline-offset-4 transition-colors hover:text-primary hover:underline"
+                    className="inline-flex max-w-full min-w-0 items-center gap-1.5 text-muted-foreground underline-offset-4 transition-colors hover:text-primary hover:underline"
                     to={item.to}
                   >
                     {contentNode}
@@ -606,7 +606,7 @@ export function SegmentedBar({
                     type="button"
                     data-slot="chart-legend-item"
                     aria-label={triggerLabel}
-                    className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-muted-foreground transition-colors hover:text-foreground"
+                    className="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-muted-foreground transition-colors hover:text-foreground"
                     onClick={item.onClick}
                   >
                     {contentNode}
@@ -617,7 +617,7 @@ export function SegmentedBar({
                     role="img"
                     data-slot="chart-legend-item"
                     aria-label={triggerLabel}
-                    className="inline-flex min-w-0 cursor-default items-center gap-1.5 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="inline-flex max-w-full min-w-0 cursor-default items-center gap-1.5 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {contentNode}
                   </span>

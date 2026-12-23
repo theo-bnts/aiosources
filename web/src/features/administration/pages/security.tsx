@@ -95,7 +95,7 @@ export function SecuritySessionsPage() {
           sessions.data &&
           (sessionItems.length ? (
             <div className="table-frame">
-              <Table>
+              <Table stacked>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Device</TableHead>
@@ -117,13 +117,13 @@ export function SecuritySessionsPage() {
                           {item.id.slice(0, 12)}
                         </p>
                       </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
+                      <TableCell label="Created" className="text-xs text-muted-foreground">
                         {date(item.created_at)}
                       </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
+                      <TableCell label="Last seen" className="text-xs text-muted-foreground">
                         {date(item.last_seen_at)}
                       </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
+                      <TableCell label="Expires" className="text-xs text-muted-foreground">
                         {date(item.expires_at)}
                       </TableCell>
                       <TableCell>

@@ -84,7 +84,7 @@ export function CatalogReleaseList({
         </p>
       )}
       <div className="table-frame">
-        <Table className="max-md:block max-md:[&_thead]:sr-only max-md:[&_tbody]:block max-md:[&_tr]:grid max-md:[&_tr]:grid-cols-1 max-md:[&_td]:block">
+        <Table stacked>
           <TableHeader>
             <TableRow>
               <TableHead>{discloseSources ? 'Version / source' : 'Version'}</TableHead>

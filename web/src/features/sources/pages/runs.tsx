@@ -42,7 +42,7 @@ function RunsTable({ runs, remote = false }: { runs: Run[]; remote?: boolean }) 
   const listState = useListViewState()
   return (
     <div className="table-frame">
-      <Table>
+      <Table stacked>
         <TableHeader>
           <TableRow>
             <TableHead>{remote ? 'Catalog / run' : 'Source / run'}</TableHead>
@@ -59,7 +59,7 @@ function RunsTable({ runs, remote = false }: { runs: Run[]; remote?: boolean }) 
         <TableBody>
           {runs.map((run) => (
             <TableRow key={run.id}>
-              <TableCell>
+              <TableCell className="min-w-52 max-w-xl wrap-anywhere whitespace-normal">
                 <Link
                   className="data-link font-medium"
                   to={runDetailPath(run.id, remote)}
@@ -76,8 +76,10 @@ function RunsTable({ runs, remote = false }: { runs: Run[]; remote?: boolean }) 
               <TableCell>
                 <RunStatusBadge run={run} />
               </TableCell>
-              <TableCell className="font-mono text-xs">{number(run.pages)}</TableCell>
-              <TableCell className="font-mono text-xs">
+              <TableCell label="Pages" className="font-mono text-xs">
+                {number(run.pages)}
+              </TableCell>
+              <TableCell label="Records" className="font-mono text-xs">
                 {number(run.distinct_records)}
                 {run.errors > 0 && (
                   <p className="mt-1 text-muted-foreground">
@@ -85,10 +87,10 @@ function RunsTable({ runs, remote = false }: { runs: Run[]; remote?: boolean }) 
                   </p>
                 )}
               </TableCell>
-              <TableCell className="text-xs text-muted-foreground">
+              <TableCell label="Created" className="text-xs text-muted-foreground">
                 {date(run.created_at)}
               </TableCell>
-              <TableCell>
+              <TableCell className="max-md:hidden">
                 <Button variant="ghost" size="icon-sm" asChild>
                   <Link
                     to={runDetailPath(run.id, remote)}
