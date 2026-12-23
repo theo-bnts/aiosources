@@ -17,7 +17,7 @@ func TestJSONReadRecoversHTMLAfterRateLimitWithinExistingAttemptLimit(t *testing
 		requests, htmlFailures                   int32
 	}{
 		{name: "recovery", quota: true, recover: true, requests: 3, htmlFailures: 1},
-		{name: "exhaustion", quota: true, requests: 4, htmlFailures: 3},
+		{name: "exhaustion", quota: true, requests: 5, htmlFailures: 4},
 		{name: "ordinary HTML", requests: 1},
 		{name: "JSON mislabeled as HTML", quota: true, body: `{"items":[]}`, requests: 2},
 		{name: "POST", quota: true, method: http.MethodPost, requests: 2},

@@ -326,19 +326,16 @@ func (c *Client) makeHTTPClient() (*http.Client, error) {
 	}
 	originalRedirect := client.CheckRedirect
 	client.CheckRedirect = func(request *http.Request, via []*http.Request) error {
+		if originalRedirect != nil {
+			if err := originalRedirect(request, via); err != nil {
+				return err
+			}
+		}
 		if !sameOrigin(c.origin, request.URL) {
 			return errors.New("torznab: cross-origin redirect refused")
 		}
 		if len(via) >= 10 {
 			return errors.New("torznab: redirect limit exceeded")
-		}
-		if originalRedirect != nil {
-			if err := originalRedirect(request, via); err != nil {
-				return err
-			}
-			if !sameOrigin(c.origin, request.URL) {
-				return errors.New("torznab: cross-origin redirect refused")
-			}
 		}
 		// A redirect must not select a different API key from its Location header.
 		query := request.URL.Query()

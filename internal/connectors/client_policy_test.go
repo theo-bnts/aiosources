@@ -2,6 +2,7 @@ package connectors
 
 import (
 	"bufio"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -604,5 +606,79 @@ func TestOnlyLiveCollectionReadsCanRetryRequestTimeouts(t *testing.T) {
 	transport.publicOrigin = &url.URL{}
 	if transport.readFailure(t.Context(), http.MethodGet, context.DeadlineExceeded) != "" {
 		t.Error("public redirect was eligible for a collection retry")
+	}
+}
+
+func TestAcceptEncodingHeaderDoesNotHideTheResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Accept-Encoding") != "gzip" {
+			t.Errorf("unexpected encodings: %q", r.Header.Get("Accept-Encoding"))
+		}
+		w.Header().Set("Content-Encoding", "gzip")
+		compressed := gzip.NewWriter(w)
+		_, _ = compressed.Write([]byte(`{"data":[{"id":1}]}`))
+		_ = compressed.Close()
+	}))
+	t.Cleanup(server.Close)
+	p := protocolProvider("http_json", server.URL)
+	p.HTTP.ItemsPath, p.Pagination = "/data", model.Pagination{Type: "none"}
+	p.HTTP.Headers = map[string]string{"accept-encoding": "gzip, deflate, br"}
+	page, err := protocolOpen(t, p, model.ModeFull, Environment{}).Fetch(t.Context(), nil)
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("compressed response was not read: %v", err)
+	}
+}
+
+func TestRefusedRedirectIsAConfigurationFailure(t *testing.T) {
+	foreign := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("refused redirect was followed")
+	}))
+	t.Cleanup(foreign.Close)
+	for _, adapter := range []string{"http_json", "torznab", "html"} {
+		var requests atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests.Add(1)
+			http.Redirect(w, r, foreign.URL, http.StatusMovedPermanently)
+		}))
+		t.Cleanup(server.Close)
+		p := protocolProvider(adapter, server.URL)
+		if adapter == "html" {
+			p = htmlProvider(server.URL)
+		}
+		page, err := protocolOpen(t, p, model.ModeFull, Environment{TransientFailure: func(context.Context, Response, time.Time, int, bool) error { return nil }}).Fetch(t.Context(), nil)
+		if code := FailureCode(err); code != "configuration" || page.Metadata["failure_code"] != code || requests.Load() != 1 {
+			t.Errorf("%s: failure %q %v after %d requests", adapter, code, page.Metadata, requests.Load())
+		}
+	}
+}
+
+func TestQuotaWaitsDoNotUseUpFailureRetries(t *testing.T) {
+	statuses := []int{429, 429, 503, 200}
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "0")
+		w.WriteHeader(statuses[min(int(requests.Add(1)), len(statuses))-1])
+	}))
+	t.Cleanup(server.Close)
+	var attempts []int
+	quotaRetries := 2
+	client, err := NewClient(t.Context(), protocolProvider("http_json", server.URL), Environment{
+		MaxQuotaRetries: &quotaRetries, SourceRetries: model.SourceRetryPolicy{Retries: 1, InitialSeconds: 1, MaximumSeconds: 1},
+		RateLimited: func(context.Context, Response, time.Time, bool) error { return nil },
+		TransientFailure: func(_ context.Context, _ Response, _ time.Time, attempt int, retry bool) error {
+			if !retry {
+				t.Error("failure was not retried")
+			}
+			attempts = append(attempts, attempt)
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	response, err := client.Do(t.Context(), Request{})
+	if err != nil || response.StatusCode != http.StatusOK || requests.Load() != 4 || !slices.Equal(attempts, []int{1}) {
+		t.Fatalf("got %d after %d requests, failures %v: %v", response.StatusCode, requests.Load(), attempts, err)
 	}
 }
