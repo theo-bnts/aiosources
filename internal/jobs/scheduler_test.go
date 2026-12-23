@@ -19,21 +19,18 @@ import (
 	"github.com/theo-bnts/aiosources/internal/providers"
 	"github.com/theo-bnts/aiosources/internal/scheduling"
 	"github.com/theo-bnts/aiosources/internal/store"
-	"github.com/theo-bnts/aiosources/internal/testutil"
+	"github.com/theo-bnts/aiosources/internal/store/storetest"
 	"github.com/theo-bnts/aiosources/internal/vault"
 )
 
 func schedulerDatabase(t testing.TB) (context.Context, string, *store.Store) {
 	t.Helper()
-	ctx, url := testutil.NewDatabase(t)
+	ctx, url := storetest.NewDatabase(t)
 	db, err := store.Open(ctx, url)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	return ctx, url, db
 }
 

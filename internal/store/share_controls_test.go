@@ -10,19 +10,15 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 func TestInvalidCatalogCredentialsDoNotWaitForAnActiveDownloadLock(t *testing.T) {
-	ctx, endpoint := testutil.NewDatabase(t)
+	ctx, endpoint := migratedDatabase(t)
 	db, err := Open(ctx, endpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	grant := sharingGrant(t, ctx, db)
 	control, err := pgx.Connect(ctx, endpoint)
 	if err != nil {
@@ -107,15 +103,12 @@ func TestCatalogAdmissionRechecksRevocationAfterWaitingForItsLock(t *testing.T) 
 }
 
 func TestCatalogAdmissionIsSharedAndOnlyChargesAuthenticatedRequests(t *testing.T) {
-	ctx, endpoint := testutil.NewDatabase(t)
+	ctx, endpoint := migratedDatabase(t)
 	first, err := Open(ctx, endpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(first.Close)
-	if err := first.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	second, err := Open(ctx, endpoint)
 	if err != nil {
 		t.Fatal(err)

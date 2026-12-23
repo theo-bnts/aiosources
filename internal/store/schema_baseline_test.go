@@ -221,7 +221,16 @@ func TestBaselineRejectsTamperedHistoryAtomically(t *testing.T) {
 func TestNewBaselineSeedsIndependentCatalogIdentitiesAndPolicies(t *testing.T) {
 	ids := map[string]bool{}
 	for range 2 {
-		ctx, db := sharingDatabase(t)
+		// The seeded identity is under test: a copied template would repeat it.
+		ctx, endpoint := testutil.NewDatabase(t)
+		db, err := Open(ctx, endpoint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(db.Close)
+		if err := db.Migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
 		var id string
 		if err := db.pool.QueryRow(ctx, `SELECT instance_id FROM aiosources.catalog_identity`).Scan(&id); err != nil || ids[id] {
 			t.Fatal("initial catalog identity is not independent", err)

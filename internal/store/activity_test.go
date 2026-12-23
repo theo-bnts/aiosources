@@ -10,20 +10,16 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 	"github.com/theo-bnts/aiosources/internal/store/internal/runs"
-	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 func activityDatabase(t *testing.T) (context.Context, string, *Store) {
 	t.Helper()
-	ctx, url := testutil.NewDatabase(t)
+	ctx, url := migratedDatabase(t)
 	db, err := Open(ctx, url)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	return ctx, url, db
 }
 

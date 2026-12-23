@@ -7,19 +7,15 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 func TestServiceActivityFiltersSeparateServicesFromIdenticallyNamedSources(t *testing.T) {
-	ctx, dsn := testutil.NewDatabase(t)
+	ctx, dsn := migratedDatabase(t)
 	db, err := Open(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	if err := db.Activity.RecordActivity(ctx, "info", "service.started", "not persisted", "tmdb", "", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -58,15 +54,12 @@ func TestServiceActivityFiltersSeparateServicesFromIdenticallyNamedSources(t *te
 }
 
 func TestInformationActivityRejectsUntrustedDiagnosticText(t *testing.T) {
-	ctx, dsn := testutil.NewDatabase(t)
+	ctx, dsn := migratedDatabase(t)
 	db, err := Open(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	const secret = "token-must-not-be-stored"
 	for _, d := range []model.ServiceDiagnostic{
 		{Operation: secret, FailureCode: "unknown"},

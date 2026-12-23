@@ -15,20 +15,17 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/providers"
 	"github.com/theo-bnts/aiosources/internal/store"
-	"github.com/theo-bnts/aiosources/internal/testutil"
+	"github.com/theo-bnts/aiosources/internal/store/storetest"
 	"github.com/theo-bnts/aiosources/internal/vault"
 )
 
 func TestRemoteSummaryUsesCurrentDefinitionsAndEndpointBoundCheckpoint(t *testing.T) {
-	ctx, databaseURL := testutil.NewDatabase(t)
+	ctx, databaseURL := storetest.NewDatabase(t)
 	db, err := store.Open(ctx, databaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	secrets, err := vault.New(ctx, db, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
@@ -113,15 +110,12 @@ func TestRemoteSummaryUsesCurrentDefinitionsAndEndpointBoundCheckpoint(t *testin
 }
 
 func TestRemoteSummarySkipsDatabaseQueriesWhenNoRemotesConfigured(t *testing.T) {
-	ctx, databaseURL := testutil.NewDatabase(t)
+	ctx, databaseURL := storetest.NewDatabase(t)
 	db, err := store.Open(ctx, databaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	registry, err := providers.New(t.TempDir(), connectors.Validate)
 	if err != nil {
 		t.Fatal(err)

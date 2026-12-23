@@ -16,7 +16,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/providers"
 	"github.com/theo-bnts/aiosources/internal/store"
-	"github.com/theo-bnts/aiosources/internal/testutil"
+	"github.com/theo-bnts/aiosources/internal/store/storetest"
 	"github.com/theo-bnts/aiosources/internal/vault"
 )
 
@@ -52,15 +52,12 @@ func waitForMatching(t *testing.T, ctx context.Context, s *Service) {
 
 func testService(t testing.TB) (context.Context, *Service, *pgx.Conn) {
 	t.Helper()
-	ctx, dsn := testutil.NewDatabase(t)
+	ctx, dsn := storetest.NewDatabase(t)
 	db, err := store.Open(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err = db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	v, err := vault.New(ctx, db, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)

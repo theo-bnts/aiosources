@@ -11,7 +11,6 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/providers"
 	"github.com/theo-bnts/aiosources/internal/scheduling"
-	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 func TestScheduledBudgetContinuationPreservesCheckpointAndExplainsItsCause(t *testing.T) {
@@ -120,15 +119,12 @@ func TestScheduledAdapterRenameContinuesTheOriginalCheckpoint(t *testing.T) {
 
 func scheduleDatabase(t *testing.T) (context.Context, string, *Store) {
 	t.Helper()
-	ctx, url := testutil.NewDatabase(t)
+	ctx, url := migratedDatabase(t)
 	db, err := Open(ctx, url)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	return ctx, url, db
 }
 

@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/store"
-	"github.com/theo-bnts/aiosources/internal/testutil"
+	"github.com/theo-bnts/aiosources/internal/store/storetest"
 	"github.com/theo-bnts/aiosources/internal/vault"
 )
 
@@ -29,15 +29,12 @@ type securityFixture struct {
 
 func newSecurityFixture(t *testing.T) *securityFixture {
 	t.Helper()
-	ctx, endpoint := testutil.NewDatabase(t)
+	ctx, endpoint := storetest.NewDatabase(t)
 	db, err := store.Open(ctx, endpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err = db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	secrets, err := vault.New(ctx, db, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)

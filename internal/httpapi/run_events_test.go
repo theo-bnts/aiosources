@@ -13,19 +13,16 @@ import (
 	"github.com/theo-bnts/aiosources/internal/jobs"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store"
-	"github.com/theo-bnts/aiosources/internal/testutil"
+	"github.com/theo-bnts/aiosources/internal/store/storetest"
 )
 
 func TestRunEventPagesShowRecentEventsAndKeepTotalsDuringCollection(t *testing.T) {
-	ctx, endpoint := testutil.NewDatabase(t)
+	ctx, endpoint := storetest.NewDatabase(t)
 	db, err := store.Open(ctx, endpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	run, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: "paged", Config: model.Provider{ID: "paged"}, Mode: model.ModePreview})
 	if err != nil {
 		t.Fatal(err)
@@ -128,15 +125,12 @@ func TestEventStreamHeadFinishesWithoutHoldingStreamAdmission(t *testing.T) {
 }
 
 func TestRunEventsPublishOnlyFinitePaginationDiagnostics(t *testing.T) {
-	ctx, endpoint := testutil.NewDatabase(t)
+	ctx, endpoint := storetest.NewDatabase(t)
 	db, err := store.Open(ctx, endpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	run, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: "diagnostics", Config: model.Provider{ID: "diagnostics"}, Mode: model.ModeFull})
 	if err != nil {
 		t.Fatal(err)

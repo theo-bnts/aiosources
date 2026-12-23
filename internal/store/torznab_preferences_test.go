@@ -11,11 +11,10 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
-	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 func TestTorznabCachedRequestsDoNotNeedAnExtraPoolConnection(t *testing.T) {
-	ctx, dsn := testutil.NewDatabase(t)
+	ctx, dsn := migratedDatabase(t)
 	endpoint, err := url.Parse(dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -28,9 +27,6 @@ func TestTorznabCachedRequestsDoNotNeedAnExtraPoolConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err = db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	grant, err := db.Sharing.CreateShare(ctx, model.ShareInput{Format: "torznab", Name: "Cached client", Scope: "all", Enabled: true, Fields: CatalogFields(), TorznabPreferences: &model.TorznabPreferences{CachedOnly: true}})
 	if err != nil {
 		t.Fatal(err)

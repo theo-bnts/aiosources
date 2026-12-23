@@ -13,7 +13,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/providers"
 	"github.com/theo-bnts/aiosources/internal/store"
-	"github.com/theo-bnts/aiosources/internal/testutil"
+	"github.com/theo-bnts/aiosources/internal/store/storetest"
 	"github.com/theo-bnts/aiosources/internal/vault"
 )
 
@@ -29,15 +29,12 @@ type sharingAPIFixture struct {
 
 func sharingAPI(t testing.TB, origin string) sharingAPIFixture {
 	t.Helper()
-	ctx, endpoint := testutil.NewDatabase(t)
+	ctx, endpoint := storetest.NewDatabase(t)
 	db, err := store.Open(ctx, endpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	registry, err := providers.New(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
