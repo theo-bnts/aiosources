@@ -164,19 +164,23 @@ func adminArchiveOwner(sessionID string) string {
 	return "admin:" + sessionID
 }
 
-func visitorArchiveOwner(trusted *model.TrustedGrant, sessionID, audience string, generation int64) string {
-	if trusted != nil {
-		return "trusted:" + trusted.UserID + ":" + sessionID
+func visitorArchiveOwner(ticket visitorTicket) string {
+	if ticket.Trusted != nil {
+		return "trusted:" + ticket.Trusted.UserID + ":" + ticket.Session
 	}
-	return "public:" + audience + ":" + strconv.FormatInt(generation, 10)
+	return "public:" + ticket.Audience + ":" + strconv.FormatInt(ticket.Generation, 10)
 }
 
 func visitorNetworkActor(visitor *aiosources.PublicInstallation) model.NetworkActor {
 	if visitor == nil {
 		return model.NetworkActor{Role: model.NetworkAudienceAdmin}
 	}
-	if visitor.Trusted != nil {
-		return model.NetworkActor{Role: model.NetworkAudienceTrusted, UserID: visitor.Trusted.UserID}
+	return grantNetworkActor(visitor.Trusted)
+}
+
+func grantNetworkActor(trusted *model.TrustedGrant) model.NetworkActor {
+	if trusted != nil {
+		return model.NetworkActor{Role: model.NetworkAudienceTrusted, UserID: trusted.UserID}
 	}
 	return model.NetworkActor{Role: model.NetworkAudiencePublic}
 }
