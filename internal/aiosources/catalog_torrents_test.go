@@ -83,7 +83,8 @@ func TestDirectPublicResultsUseOnlySharedCacheOrVisitorAnnouncements(t *testing.
 	if err := s.SaveConfig(ctx, config); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Exec(ctx, `INSERT INTO aiosources.aio_shared_availability(service,hash,cached,checked_at,files) VALUES('torbox',$1,true,now(),'[{"path":"Example.epub","size":10}]')`, strings.Repeat("a", 40)); err != nil {
+	if _, err := conn.Exec(ctx, `INSERT INTO aiosources.aio_shared_availability(service,hash,cached,checked_at,files) VALUES
+ ('torbox',$1,true,now(),'[{"path":"Example.epub","size":10}]'),('torbox',$2,true,now(),'[{"path":"sample.pdf","size":10}]')`, strings.Repeat("a", 40), strings.Repeat("b", 40)); err != nil {
 		t.Fatal(err)
 	}
 	visitor := &PublicInstallation{Services: map[string]string{"torbox": "synthetic-visitor-key"}, Generation: access.Generation, Audience: "https://addon.example"}

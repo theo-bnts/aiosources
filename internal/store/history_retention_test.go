@@ -756,3 +756,41 @@ FROM generate_series(1,4000) i;`); err != nil {
 		t.Fatalf("unexpected post-prune counts: pausedStaged=%d expiredFailed=%d entityLeft=%d scopeLeft=%d", pausedStaged, expiredFailed, entityLeft, scopeLeft)
 	}
 }
+
+func TestRetentionRemovesOutdatedAvailabilityAndConnectionRequests(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	hash := strings.Repeat("a", 40)
+	grant, err := db.Sharing.CreateShare(ctx, model.ShareInput{Format: "torznab", Name: "Client", Scope: "all", Enabled: true, Fields: CatalogFields()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.pool.Exec(ctx, `INSERT INTO aiosources.share_requests(id,share_id,requested_at,lease_until) VALUES
+ ('old',$1,now()-interval '2 days',NULL),('abandoned',$1,now()-interval '2 days',now()-interval '1 day'),
+ ('active',$1,now()-interval '2 days',now()+interval '1 minute'),('recent',$1,now(),NULL)`, grant.Share.ID); err != nil {
+		t.Fatal(err)
+	}
+	for age, key := range map[string]string{"32 days": "old", "29 days": "kept"} {
+		if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_availability(service,account,hash,cached,checked_at) VALUES('torbox',$1,$2,true,now()-$3::text::interval)`, key, hash, age); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_resources(service,account,resource,hashes,checked_at,last_attempt) VALUES('torbox',$1,'movie:1','{}',now()-$2::text::interval,now())`, key, age); err != nil {
+			t.Fatal(err)
+		}
+		service := map[string]string{"old": "torbox", "kept": "alldebrid"}[key]
+		if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_shared_availability(service,hash,cached,checked_at,files) VALUES($1,$2,true,now()-$3::text::interval,'[]')`, service, hash, age); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drainHistory(t, ctx, db)
+	for query, want := range map[string]string{
+		`SELECT string_agg(id,',' ORDER BY id) FROM aiosources.share_requests`:   "active,recent",
+		`SELECT string_agg(account,',') FROM aiosources.aio_availability`:        "kept",
+		`SELECT string_agg(account,',') FROM aiosources.aio_resources`:           "kept",
+		`SELECT string_agg(service,',') FROM aiosources.aio_shared_availability`: "alldebrid",
+	} {
+		var got string
+		if err := db.pool.QueryRow(ctx, query).Scan(&got); err != nil || got != want {
+			t.Errorf("%s: %q, %v", query, got, err)
+		}
+	}
+}

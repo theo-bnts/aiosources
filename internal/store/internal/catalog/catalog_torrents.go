@@ -78,11 +78,11 @@ func buildCatalogTorrentQuery(opts model.ListOptions, policy CatalogTorrentPolic
 		b.add(`length(t.search_info_hash)=40`)
 		// Private direct results require a verified file list. No provider or
 		// admin tracker credential is used to discover missing private entries.
-		publicCached := b.known(policy, ` AND a.cached AND aiosources.catalog_has_download_file(a.files)`)
+		publicCached := b.known(policy, ` AND a.cached AND a.has_download_file`)
 		b.add(`(t.provider_id=ANY(` + b.bind(policy.UncachedSources) + `::text[]) OR ` + publicCached + `)`)
 	}
 	if policy.CachedOnly {
-		b.add(b.known(policy, ` AND a.cached AND (jsonb_array_length(a.files)=0 OR aiosources.catalog_has_download_file(a.files))`))
+		b.add(b.known(policy, ` AND a.cached AND (jsonb_array_length(a.files)=0 OR a.has_download_file)`))
 	}
 	return b, nil
 }
