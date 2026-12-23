@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -49,7 +50,8 @@ func sendNtfy(ctx context.Context, client *http.Client, channel model.Notificati
 	}
 	req.Header.Set("Content-Type", "text/plain; charset=utf-8")
 	req.Header.Set("User-Agent", "AIOSources")
-	req.Header.Set("Title", sanitizeHeaderValue(FormatHeading(msg)))
+	// Headers carry ASCII only; ntfy decodes RFC 2047 words.
+	req.Header.Set("Title", mime.BEncoding.Encode("utf-8", sanitizeHeaderValue(FormatHeading(msg))))
 	req.Header.Set("Tags", ntfyTagForMedia(msg.MediaType, msg.Event == EventTest))
 	if channel.Config.Priority != "" {
 		req.Header.Set("Priority", channel.Config.Priority)
@@ -75,12 +77,8 @@ func sanitizeHeaderValue(value string) string {
 		if r == '\r' || r == '\n' || r < 0x20 || r == 0x7f {
 			return ' '
 		}
-		// HTTP header values in Go's net/http must be ASCII/latin1-safe bytes.
-		if r > 0x7e {
-			if r == '·' || r == '–' || r == '—' {
-				return '-'
-			}
-			return -1
+		if r == '·' || r == '–' || r == '—' {
+			return '-'
 		}
 		return r
 	}, value)

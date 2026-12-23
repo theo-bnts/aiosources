@@ -240,6 +240,15 @@ func TestReleaseAlertLifecycleFiltersRetryAndAutoDelete(t *testing.T) {
 	if retrying.Status != model.AlertStatusRetrying || retrying.Attempts != 1 || retrying.LastError == "" || strings.Contains(retrying.LastError, "secret-tok") {
 		t.Fatalf("unexpected retrying state: %+v", retrying)
 	}
+	// Only an alert that can still be sent schedules the next attempt.
+	for _, enabled := range []bool{false, true} {
+		if _, err := conn.Exec(f.ctx, `UPDATE aiosources.notification_channels SET enabled=$2 WHERE id=$1`, ch.ID, enabled); err != nil {
+			t.Fatal(err)
+		}
+		if next, err := f.db.NextReleaseAlertRetry(f.ctx); err != nil || (next != nil) != enabled {
+			t.Fatalf("next retry with the channel enabled=%t: %v %v", enabled, next, err)
+		}
+	}
 
 	// 3) Webhook recovers -> delivery succeeds, rich embed sent, alert auto-deletes!
 	mu.Lock()

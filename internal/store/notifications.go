@@ -435,6 +435,18 @@ func (s *Store) DeleteReleaseAlert(ctx context.Context, id, ownerType, ownerID s
 	return nil
 }
 
+// An alert can be sent while its work has a published matched torrent and its
+// channel and owner are still allowed to receive it.
+const sendableAlertsSQL = `
+ FROM aiosources.release_alerts a
+ JOIN aiosources.aio_works w ON w.id=a.work_id
+ JOIN aiosources.notification_channels c ON c.id=a.channel_id
+ LEFT JOIN aiosources.trusted_users u ON a.owner_type='trusted' AND u.id=a.owner_id
+ WHERE c.enabled
+  AND (a.owner_type='admin' OR (c.allow_trusted AND u.enabled AND COALESCE((u.permissions->>'alerts_enabled')::boolean,false)))
+  AND NOT w.adult
+  AND EXISTS(SELECT 1` + catalog.ReleaseSource + `)`
+
 // DueReleaseAlerts returns alerts whose watched work currently has at least one
 // published matched torrent and whose next_attempt is due. Unmatched works are
 // skipped purely inside PostgreSQL via release_alerts_work_idx.
@@ -442,16 +454,8 @@ func (s *Store) DueReleaseAlerts(ctx context.Context, now time.Time, limit int) 
 	if limit < 1 || limit > 200 {
 		limit = 50
 	}
-	rows, err := s.workerPool().Query(ctx, `SELECT `+releaseAlertColumns("'en'")+`
- FROM aiosources.release_alerts a
- JOIN aiosources.aio_works w ON w.id=a.work_id
- JOIN aiosources.notification_channels c ON c.id=a.channel_id
- LEFT JOIN aiosources.trusted_users u ON a.owner_type='trusted' AND u.id=a.owner_id
- WHERE a.next_attempt<=$1
-  AND c.enabled
-  AND (a.owner_type='admin' OR (c.allow_trusted AND u.enabled AND COALESCE((u.permissions->>'alerts_enabled')::boolean,false)))
-  AND NOT w.adult
-  AND EXISTS(SELECT 1`+catalog.ReleaseSource+`)
+	rows, err := s.workerPool().Query(ctx, `SELECT `+releaseAlertColumns("'en'")+sendableAlertsSQL+`
+  AND a.next_attempt<=$1
  ORDER BY a.next_attempt,a.created_at,a.id
  LIMIT $2`, now, limit)
 	if err != nil {
@@ -469,9 +473,11 @@ func (s *Store) DueReleaseAlerts(ctx context.Context, now time.Time, limit int) 
 	return out, postgres.Wrap("list due release alerts", rows.Err())
 }
 
+// NextReleaseAlertRetry ignores alerts that cannot be sent: a past date would
+// wake the alert loop every few seconds for nothing.
 func (s *Store) NextReleaseAlertRetry(ctx context.Context) (*time.Time, error) {
 	var next *time.Time
-	err := s.pool.QueryRow(ctx, `SELECT min(next_attempt) FROM aiosources.release_alerts WHERE status='retrying'`).Scan(&next)
+	err := s.pool.QueryRow(ctx, `SELECT min(a.next_attempt)`+sendableAlertsSQL+` AND a.status='retrying'`).Scan(&next)
 	return next, postgres.Wrap("read next release alert retry", err)
 }
 
