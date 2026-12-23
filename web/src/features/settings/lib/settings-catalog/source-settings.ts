@@ -234,7 +234,7 @@ export function buildSourceAndVisitorSettings(): Setting[] {
       ['query-param', 'Query parameter'],
       ['priority', 'Priority pointer'],
     ],
-    { adapters: ['json', 'http_json'], fallback: 'Discovered filter options' },
+    { adapters: ['json', 'http_json'], fallback: 'Bounded traversal' },
   )
   source(
     'collection',
@@ -248,7 +248,7 @@ export function buildSourceAndVisitorSettings(): Setting[] {
       ['detail-native', 'Detail native ID pointer'],
       ['detail-fields', 'Detail field mappings'],
     ],
-    { adapters: ['json', 'http_json'], fallback: 'ID recovery & detail mapping' },
+    { adapters: ['json', 'http_json'], fallback: 'Bounded traversal' },
   )
   source(
     'schedules',

@@ -176,7 +176,7 @@ function RemoteForm({
             <Input
               id="remote-id"
               required
-              pattern="[A-Za-z0-9][A-Za-z0-9_-]*"
+              pattern="[A-Za-z0-9][A-Za-z0-9_\-]*"
               maxLength={128}
               placeholder="catalog-main"
               readOnly={Boolean(original)}
