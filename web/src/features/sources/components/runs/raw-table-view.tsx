@@ -350,7 +350,7 @@ export function RawTableView({ runId, compact = false }: { runId: string; compac
                           {date(record.created_at)}
                         </TableCell>
                         <TableCell>
-                          <Button variant="ghost" size="icon-sm" asChild>
+                          <Button variant="ghost" size="icon" asChild>
                             <Link
                               to={rawRecordPath(record.id)}
                               state={listState}

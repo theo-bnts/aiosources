@@ -78,7 +78,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
               <Toast.Close asChild>
                 <Button
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon"
                   className="absolute top-2 right-2"
                   aria-label={
                     connection ? 'Dismiss connection notification' : 'Dismiss notification'
@@ -133,7 +133,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
                 <Toast.Close asChild>
                   <Button
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     className="absolute top-2 right-2"
                     aria-label="Dismiss notification"
                   >

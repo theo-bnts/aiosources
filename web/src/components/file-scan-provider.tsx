@@ -519,7 +519,7 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                   </button>
                   <Button
                     type="button"
-                    size="icon-xs"
+                    size="icon"
                     variant="ghost"
                     className="size-7 min-h-0 rounded-full text-muted-foreground hover:text-foreground"
                     aria-label={`${isScanActive(s.status) ? 'Hide scan status' : 'Dismiss scan result'} for ${s.filename || 'file'}`}

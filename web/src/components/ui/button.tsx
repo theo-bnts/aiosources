@@ -27,9 +27,6 @@ const buttonVariants = cva(
         sm: 'h-(--control-height) gap-1.5 px-3 has-[>svg]:px-2.5 has-[>[data-slot=button-content]>svg]:px-2.5',
         lg: 'h-(--control-height) px-6 has-[>svg]:px-4 has-[>[data-slot=button-content]>svg]:px-4',
         icon: 'size-(--control-height)',
-        'icon-xs': 'size-(--control-height)',
-        'icon-sm': 'size-(--control-height)',
-        'icon-lg': 'size-(--control-height)',
       },
     },
     defaultVariants: {
@@ -99,4 +96,4 @@ function Button({
   )
 }
 
-export { Button, buttonVariants }
+export { Button }

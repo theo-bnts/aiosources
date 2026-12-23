@@ -1,7 +1,6 @@
 import * as React from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
-import { Slot } from 'radix-ui'
 import { wrapTextNodes } from '@/lib/safe-text-children'
 
 const badgeVariants = cva(
@@ -9,16 +8,13 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground [a&]:hover:bg-primary/90',
-        secondary: 'bg-white/[0.08] text-secondary-foreground [a&]:hover:bg-white/[0.13]',
+        default: 'bg-primary text-primary-foreground',
+        secondary: 'bg-white/[0.08] text-secondary-foreground',
         success: 'bg-emerald-500/12 text-emerald-300',
         warning: 'bg-warning/12 text-warning-foreground',
         info: 'bg-sky-500/12 text-sky-300',
         destructive: 'bg-destructive/13 text-destructive focus-visible:ring-destructive/40',
-        outline:
-          'bg-white/[0.07] text-foreground [a&]:hover:bg-white/[0.12] [a&]:hover:text-accent-foreground',
-        ghost: '[a&]:hover:bg-white/[0.08] [a&]:hover:text-accent-foreground',
-        link: 'text-primary underline-offset-4 [a&]:hover:underline',
+        outline: 'bg-white/[0.07] text-foreground',
       },
     },
     defaultVariants: {
@@ -30,23 +26,9 @@ const badgeVariants = cva(
 function Badge({
   className,
   variant = 'default',
-  asChild = false,
   children,
   ...props
-}: React.ComponentProps<'span'> & VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
-  if (asChild) {
-    return (
-      <Slot.Root
-        data-slot="badge"
-        data-variant={variant}
-        className={cn(badgeVariants({ variant }), className)}
-        {...props}
-      >
-        {children}
-      </Slot.Root>
-    )
-  }
-
+}: React.ComponentProps<'span'> & VariantProps<typeof badgeVariants>) {
   return (
     <span
       data-slot="badge"
@@ -59,4 +41,4 @@ function Badge({
   )
 }
 
-export { Badge, badgeVariants }
+export { Badge }

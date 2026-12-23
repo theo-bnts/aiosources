@@ -364,7 +364,7 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
                                   <Button
                                     type="button"
                                     variant="ghost"
-                                    size="icon-sm"
+                                    size="icon"
                                     aria-label={`Discard prepared data for ${sourceName(run.provider_id, run.provider_name)} on ${date(run.created_at)}`}
                                     title="Discard prepared data"
                                   >
@@ -382,7 +382,7 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
                                 }}
                               />
                             )}
-                            <Button asChild variant="ghost" size="icon-sm">
+                            <Button asChild variant="ghost" size="icon">
                               <Link
                                 to={runDetailPath(run.run_id)}
                                 state={listState}

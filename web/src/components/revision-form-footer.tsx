@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { ArrowClockwiseIcon, FloppyDiskIcon, XIcon } from '@phosphor-icons/react'
 import { ErrorNotice } from '@/components/common'
 import { FormStatus } from '@/components/form-status'
@@ -68,7 +67,6 @@ export function RevisionFormFooter({
   saved,
   busy = saving || reloading,
   showStatusAlways = true,
-  extraActions,
 }: {
   conflict: boolean
   subject: string
@@ -83,7 +81,6 @@ export function RevisionFormFooter({
   saved: boolean
   busy?: boolean
   showStatusAlways?: boolean
-  extraActions?: ReactNode
 }) {
   return (
     <>
@@ -103,7 +100,6 @@ export function RevisionFormFooter({
           <FloppyDiskIcon aria-hidden="true" />
           Save
         </Button>
-        {extraActions}
         {(showStatusAlways || dirty || saving || saved) && (
           <FormStatus
             dirty={dirty}

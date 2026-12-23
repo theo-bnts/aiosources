@@ -9,17 +9,12 @@ import { selectionMatches } from '@/lib/filter-values'
 import { compareListLabels, matchesListQuery } from '@/lib/list-view'
 
 const directories = {
-  source: ['Source filters', 'Find a source', 'sources', 'Name or identifier'],
-  remote: [
-    'Remote catalog filters',
-    'Find a remote catalog',
-    'remote catalogs',
-    'Name or identifier',
-  ],
-  access: ['Access filters', 'Find an access key', 'access keys', 'Name or identifier'],
-  share: ['Share filters', 'Find a share', 'shares', 'Name or identifier'],
-  proxy: ['Proxy filters', 'Find a proxy', 'proxies', 'Name or address'],
-  secret: ['Secret filters', 'Find a secret', 'secrets', 'Reference name'],
+  source: ['Source', 'sources'],
+  remote: ['Remote catalog', 'remote catalogs'],
+  access: ['Access', 'access keys'],
+  share: ['Share', 'shares'],
+  proxy: ['Proxy', 'proxies'],
+  secret: ['Secret', 'secrets'],
 } as const
 
 export function useListFilters() {
@@ -64,26 +59,14 @@ export function ListFilters({
   total: number
   entries?: readonly { id: string; name?: string }[]
 }) {
-  const [label, queryLabel, resultLabel, placeholder] = directories[kind]
-  const entityLabel =
-    kind === 'source'
-      ? 'Source'
-      : kind === 'remote'
-        ? 'Remote catalog'
-        : kind === 'access'
-          ? 'Access'
-          : kind === 'share'
-            ? 'Share'
-            : kind === 'secret'
-              ? 'Secret'
-              : 'Proxy'
+  const [entityLabel, resultLabel] = directories[kind]
   return (
-    <section className="filter-panel space-y-3" aria-label={label}>
+    <section className="filter-panel space-y-3" aria-label={`${entityLabel} filters`}>
       <div className="flex flex-wrap items-end gap-3">
         <div
           className={entries ? 'field filter-field' : 'field min-w-0 w-full sm:max-w-md sm:flex-1'}
         >
-          <Label htmlFor={`${kind}-query`}>{entries ? entityLabel : queryLabel}</Label>
+          <Label htmlFor={`${kind}-query`}>{entries ? entityLabel : 'Find a secret'}</Label>
           {entries ? (
             <FilterSelect
               id={`${kind}-query`}
@@ -101,7 +84,7 @@ export function ListFilters({
               type="search"
               value={filters.query}
               onChange={(event) => filters.change('q', event.target.value)}
-              placeholder={placeholder}
+              placeholder="Reference name"
             />
           )}
         </div>

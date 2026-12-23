@@ -263,7 +263,7 @@ function HTMLFieldMap({ path, detail = false }: { path: ProviderPath; detail?: b
               <h4 className="min-w-0 break-words font-medium">{label}</h4>
               <Button
                 variant="warning"
-                size="icon-sm"
+                size="icon"
                 aria-label={`Remove ${label} mapping`}
                 onClick={() => change((next) => next.deleteIn([...path, key]))}
               >

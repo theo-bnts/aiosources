@@ -478,7 +478,7 @@ export function StremioHistoryPage() {
                           {date(item.created_at)}
                         </TableCell>
                         <TableCell className="max-md:hidden">
-                          <Button variant="ghost" size="icon-sm" asChild>
+                          <Button variant="ghost" size="icon" asChild>
                             <Link
                               to={stremioRequestPath(item.id)}
                               state={listState}

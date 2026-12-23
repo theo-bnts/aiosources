@@ -32,7 +32,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-  tabsListVariants,
+  tabsListClassName,
   tabsTriggerClassName,
 } from '@/components/ui/tabs'
 import { useNotification } from '@/lib/notifications'
@@ -206,8 +206,7 @@ export function SourceEditor({
             <div className="min-w-[180px] max-w-full flex-1 touch-pan-x overflow-x-auto overflow-y-hidden">
               <div
                 data-slot="tabs-list"
-                data-variant="default"
-                className={tabsListVariants({ variant: 'default' })}
+                className={tabsListClassName}
                 role="group"
                 aria-label="Definition editor mode"
               >
