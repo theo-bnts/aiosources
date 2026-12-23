@@ -30,6 +30,10 @@ const (
 	pgDumpMagic         = "PGDMP"
 )
 
+// restoreRollbackTimeout leaves PostgreSQL time to finish a crash recovery that
+// interrupted a restore.
+var restoreRollbackTimeout = 5 * time.Minute
+
 var (
 	// ErrBackupToolUnavailable indicates pg_dump or pg_restore is missing or
 	// incompatible with the connected PostgreSQL server major version.
@@ -37,6 +41,9 @@ var (
 	// ErrInvalidDatabaseArchive indicates the supplied file is not a valid
 	// PostgreSQL custom archive containing an AIOSources schema.
 	ErrInvalidDatabaseArchive = errors.New("invalid AIOSources database backup archive")
+	// ErrRestoreRollbackPending indicates a failed restore whose previous schema
+	// is preserved but only comes back at the next start.
+	ErrRestoreRollbackPending = errors.New("previous database schema is waiting for a restart")
 )
 
 // BackupError pairs a sentinel error with a safe, user-facing explanation that
@@ -489,10 +496,79 @@ ALTER SCHEMA `+restoreBackupSchema+` RENAME TO aiosources`); err != nil {
 	return nil
 }
 
+// rollBackDatabaseRestore reinstates the previous schema of a failed restore.
+// PostgreSQL may still refuse connections after the crash that caused the
+// failure, so attempts continue until restoreRollbackTimeout.
+func (s *Store) rollBackDatabaseRestore() error {
+	ctx, cancel := context.WithTimeout(context.Background(), restoreRollbackTimeout)
+	defer cancel()
+	config := s.pool.Config().ConnConfig.Copy()
+	config.RuntimeParams["application_name"] = "aiosources-database-restore"
+	config.ConnectTimeout = 10 * time.Second
+	attempt := func() error {
+		conn, err := pgx.ConnectConfig(ctx, config)
+		if err != nil {
+			return postgres.Wrap("connect for database restore rollback", err)
+		}
+		defer closeConnection(conn)
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			return postgres.Wrap("begin database restore rollback", err)
+		}
+		defer postgres.Rollback(tx)
+		if _, err = tx.Exec(ctx, `SET LOCAL lock_timeout='15s'`); err != nil {
+			return postgres.Wrap("configure database restore rollback", err)
+		}
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, postgres.MigrationLockNamespace, postgres.MigrationLockID); err != nil {
+			return postgres.Wrap("lock database restore rollback", err)
+		}
+		if err = recoverInterruptedDatabaseRestore(ctx, tx); err != nil {
+			return err
+		}
+		return postgres.Wrap("commit database restore rollback", tx.Commit(ctx))
+	}
+	for delay := 100 * time.Millisecond; ; delay = min(2*delay, 5*time.Second) {
+		s.ResetPools()
+		err := attempt()
+		if err == nil {
+			s.ResetPools()
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(delay):
+		}
+	}
+}
+
+// dropRestoreBackupSchema removes the previous schema of a committed restore.
+// Another session may still read its tables; a later start then tries again.
+func dropRestoreBackupSchema(ctx context.Context, db interface {
+	Begin(context.Context) (pgx.Tx, error)
+}) error {
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		return postgres.Wrap("begin previous schema cleanup", err)
+	}
+	defer postgres.Rollback(tx)
+	var removable bool
+	if err = tx.QueryRow(ctx, `SELECT to_regnamespace('`+restoreBackupSchema+`') IS NOT NULL
+ AND to_regclass('`+restoreBackupSchema+`._restore_in_progress') IS NULL
+ AND to_regclass('aiosources.schema_migrations') IS NOT NULL
+ AND pg_try_advisory_xact_lock($1,$2)`, postgres.MigrationLockNamespace, postgres.DatabaseRestoreLockID).Scan(&removable); err != nil || !removable {
+		return postgres.Wrap("inspect previous schema", err)
+	}
+	if _, err = tx.Exec(ctx, `SET LOCAL lock_timeout='2s'; DROP SCHEMA `+restoreBackupSchema+` CASCADE`); err != nil {
+		return postgres.Wrap("remove previous schema", err)
+	}
+	return postgres.Wrap("commit previous schema cleanup", tx.Commit(ctx))
+}
+
 // RestoreDatabase replaces the aiosources schema from a validated PostgreSQL
 // custom archive. The existing schema is renamed aside first so any restore,
 // migration, vault or authentication failure rolls back cleanly without data loss.
-func (s *Store) RestoreDatabase(ctx context.Context, archivePath, tempDir string, callbacks RestoreCallbacks) error {
+func (s *Store) RestoreDatabase(ctx context.Context, archivePath, tempDir string, callbacks RestoreCallbacks) (err error) {
 	reportPhase := func(phase string) {
 		if callbacks.OnPhase != nil {
 			callbacks.OnPhase(phase)
@@ -541,13 +617,15 @@ func (s *Store) RestoreDatabase(ctx context.Context, archivePath, tempDir string
 		return model.ErrBusy
 	}
 
-	// Guard against active imports or concurrent optional index changes.
-	var runningRuns, indexing bool
+	// Guard against active imports, concurrent optional index changes and a
+	// previous schema that an interrupted restore still has to reinstate.
+	var runningRuns, indexing, interrupted bool
 	if err := adminConn.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.runs WHERE status='running'),
- EXISTS(SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE l.locktype='advisory' AND l.classid=$1 AND l.objid=$2 AND l.granted AND a.datname=current_database() AND a.application_name='aiosources-storage-indexes')`, postgres.MigrationLockNamespace, postgres.SourceDataLockID).Scan(&runningRuns, &indexing); err != nil {
+ EXISTS(SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE l.locktype='advisory' AND l.classid=$1 AND l.objid=$2 AND l.granted AND a.datname=current_database() AND a.application_name='aiosources-storage-indexes'),
+ to_regclass('`+restoreBackupSchema+`._restore_in_progress') IS NOT NULL`, postgres.MigrationLockNamespace, postgres.SourceDataLockID).Scan(&runningRuns, &indexing, &interrupted); err != nil {
 		return postgres.Wrap("check restore preconditions", err)
 	}
-	if runningRuns || indexing {
+	if runningRuns || indexing || interrupted {
 		return model.ErrBusy
 	}
 
@@ -564,34 +642,20 @@ func (s *Store) RestoreDatabase(ctx context.Context, archivePath, tempDir string
 	}
 
 	swapped := false
-	rollbackSchema := func() {
-		if !swapped {
-			return
-		}
-		s.ResetPools()
-		rbCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		rbConn, connErr := pgx.ConnectConfig(rbCtx, adminConfig)
-		if connErr != nil {
-			slog.Error("Could not reconnect to roll back failed database restore")
-			return
-		}
-		defer closeConnection(rbConn)
-		_, _ = rbConn.Exec(rbCtx, `SET lock_timeout='15s'`)
-		if _, err := rbConn.Exec(rbCtx, `DROP SCHEMA IF EXISTS aiosources CASCADE;
-DROP TABLE IF EXISTS `+restoreBackupSchema+`._restore_in_progress;
-ALTER SCHEMA `+restoreBackupSchema+` RENAME TO aiosources`); err != nil {
-			slog.Error("Database restore rollback failed; previous schema remains in aiosources_restore_prev")
-			return
-		}
-		swapped = false
-		s.ResetPools()
-	}
-
 	setSwapped(true)
 	defer func() {
 		if swapped {
-			rollbackSchema()
+			// The rollback takes the restore lock held by this connection.
+			closeConnection(adminConn)
+			if rollbackErr := s.rollBackDatabaseRestore(); rollbackErr != nil {
+				slog.Error("Database restore rollback failed; the previous schema comes back at the next start")
+				// Requests stay blocked: this process must not use the restored schema.
+				err = &BackupError{
+					Sentinel: ErrRestoreRollbackPending,
+					Message:  "The database restore failed and the previous database could not be put back yet. Restart AIOSources to put it back; no data was lost.",
+				}
+				return
+			}
 		}
 		setSwapped(false)
 	}()
@@ -620,10 +684,12 @@ COMMENT ON SCHEMA aiosources IS 'AIOSources application data'`); err != nil {
 		postgres.Rollback(tx)
 		return postgres.Wrap("prepare target schema for restore", err)
 	}
+	// A lost connection can hide a successful commit, so any failure from here
+	// inspects the schemas again.
+	swapped = true
 	if err := tx.Commit(ctx); err != nil {
 		return postgres.Wrap("commit schema swap", err)
 	}
-	swapped = true
 
 	reportPhase("restoring")
 	if err := s.runPGRestore(ctx, restoreTool.path, archivePath, tempDir); err != nil {
@@ -640,6 +706,12 @@ COMMENT ON SCHEMA aiosources IS 'AIOSources application data'`); err != nil {
 			return err
 		}
 		if errors.Is(err, errUpgradeRequired) {
+			return &BackupError{
+				Sentinel: model.ErrInvalid,
+				Message:  "This backup was created before AIOSources 2.6 and cannot be restored here. Restore it with the latest 2.6 version and export it again; the previous database has been restored.",
+			}
+		}
+		if errors.Is(err, errNewerSchema) {
 			return &BackupError{
 				Sentinel: model.ErrInvalid,
 				Message:  "This backup was created by a newer AIOSources version and cannot be restored here. Update AIOSources first; the previous database has been restored.",
@@ -665,14 +737,18 @@ COMMENT ON SCHEMA aiosources IS 'AIOSources application data'`); err != nil {
 		}
 	}
 
-	// Commit point: drop the preserved previous schema once migration, vault and
-	// authentication checks have all succeeded.
+	// Commit point: once migration, vault and authentication checks have all
+	// succeeded, removing the marker stops any later start from reinstating the
+	// previous schema, even if its cleanup has to wait.
 	commitCtx, commitCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 	defer commitCancel()
-	if _, err := adminConn.Exec(commitCtx, `DROP SCHEMA IF EXISTS `+restoreBackupSchema+` CASCADE`); err != nil {
-		slog.Warn("Restored database committed, but cleanup of previous schema failed")
+	if _, err := adminConn.Exec(commitCtx, `DROP TABLE `+restoreBackupSchema+`._restore_in_progress`); err != nil {
+		return postgres.Wrap("commit restored database", err)
 	}
 	swapped = false
+	if err := dropRestoreBackupSchema(commitCtx, adminConn); err != nil {
+		slog.Warn("Restored database committed; cleanup of the previous schema will be retried at the next start")
+	}
 	s.ResetPools()
 
 	// Refresh planner statistics across restored application tables without

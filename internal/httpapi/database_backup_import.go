@@ -189,6 +189,11 @@ func (s *server) runDatabaseRestore(restoreCtx context.Context, cancel context.C
 			slog.Error("Database restore panicked", "panic_type", fmt.Sprintf("%T", recovered))
 			finish(errors.New("Database restore failed unexpectedly. The previous database was preserved."))
 		}
+		if s.backup.isSchemaSwapped() {
+			// The rollback is waiting for a restart: background work must not
+			// write to a schema that the next start removes.
+			return
+		}
 		resumeCtx, resumeCancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer resumeCancel()
 		if resumeAIO != nil {

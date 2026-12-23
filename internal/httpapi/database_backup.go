@@ -66,10 +66,21 @@ func (c *databaseBackupController) setSchemaSwapped(swapped bool) {
 	c.mu.Unlock()
 }
 
+// isRestoreActive stays true after a failed rollback: the caller can still read
+// its result, while the database remains unusable until a restart.
 func (c *databaseBackupController) isRestoreActive() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.uploading || c.restore.Status == "running"
+	return c.uploading || c.restore.Status == "running" || c.schemaSwapped
+}
+
+func (c *databaseBackupController) maintenanceMessage() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.restore.Status == "failed" {
+		return "Restart AIOSources to put the previous database back after a failed restore."
+	}
+	return "Database restore is in progress. Try again shortly."
 }
 
 func (c *databaseBackupController) matchRestoreSession(r *http.Request) (*restoreAuthSnapshot, bool) {
@@ -157,8 +168,9 @@ func (c *databaseBackupController) finishRestore(err error) {
 	now := time.Now().UTC()
 	c.mu.Lock()
 	c.uploading = false
-	c.schemaSwapped = false
-	c.activeSession = nil
+	if !c.schemaSwapped {
+		c.activeSession = nil
+	}
 	c.restoreCancel = nil
 	c.restore.Phase = ""
 	c.restore.FinishedAt = &now
@@ -245,13 +257,14 @@ func (s *server) databaseMaintenanceGate(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		message := s.backup.maintenanceMessage()
 		if r.Method == http.MethodGet && r.URL.Path == "/api/session" {
 			if snap, ok := s.backup.matchRestoreSession(r); ok {
 				writeJSON(w, http.StatusOK, sessionResponse{Authenticated: true, CSRFToken: snap.csrf})
 				return
 			}
 			w.Header().Set("Retry-After", "5")
-			writeError(w, http.StatusServiceUnavailable, "Database restore is in progress. Try again shortly.")
+			writeError(w, http.StatusServiceUnavailable, message)
 			return
 		}
 		if r.Method == http.MethodGet || r.Method == http.MethodHead {
@@ -262,10 +275,10 @@ func (s *server) databaseMaintenanceGate(next http.Handler) http.Handler {
 		}
 		w.Header().Set("Retry-After", "5")
 		if isTorznabPath(r.URL.Path) {
-			torznabError(w, http.StatusServiceUnavailable, 910, "Database restore is in progress. Try again shortly.")
+			torznabError(w, http.StatusServiceUnavailable, 910, message)
 			return
 		}
-		writeError(w, http.StatusServiceUnavailable, "Database restore is in progress. Try again shortly.")
+		writeError(w, http.StatusServiceUnavailable, message)
 	})
 }
 
@@ -273,8 +286,12 @@ func (s *server) databaseBackupStatusHandler(w http.ResponseWriter, r *http.Requ
 	if s.backup.isRestoreActive() {
 		if _, ok := s.backup.matchRestoreSession(r); ok {
 			exports, restore := s.backup.snapshot()
+			tools := model.DatabaseBackupTools{ExportAvailable: true, ImportAvailable: true}
+			if restore.Status == "failed" {
+				tools = model.DatabaseBackupTools{Reason: s.backup.maintenanceMessage()}
+			}
 			writeJSON(w, http.StatusOK, model.DatabaseBackupStatus{
-				Tools:         model.DatabaseBackupTools{ExportAvailable: true, ImportAvailable: true},
+				Tools:         tools,
 				ExportRunning: exports,
 				Restore:       restore,
 				Busy:          true,
