@@ -94,7 +94,7 @@ func enqueueDisplacedCorrespondencesTx(ctx context.Context, tx pgx.Tx, displaced
 SELECT scope,scope_key FROM unnest($1::text[],$2::text[]) AS d(scope,scope_key)
 ORDER BY scope DESC,scope_key
 ON CONFLICT(scope,scope_key) DO UPDATE SET version=aiosources.aio_release_correspondence_queue.version+1`, scopes, keys)
-	return postgres.Wrap("rebalance displaced hash correspondence", err)
+	return postgres.Wrap("rebalance displaced correspondence", err)
 }
 
 func (s *Store) QueueAllReleaseCorrespondences(ctx context.Context) error {
@@ -436,39 +436,37 @@ WHERE (provider_id,source_id) IN (SELECT * FROM unnest($1::text[],$2::text[]))`,
 		if len(g.Members) < 2 {
 			continue
 		}
-		// If any member belonged to a superseded scope (e.g. a hash-only group now superseded by work scope),
-		// detach it cleanly and return the old scope so the caller flushes queue updates after all torrent locks.
+		// A member may still belong to a hash-only group, or to the title it had before.
+		// Detach it cleanly and return the old scope so the caller flushes queue updates after all torrent locks.
 		mProviders := make([]string, len(g.Members))
 		mSources := make([]string, len(g.Members))
 		for i, m := range g.Members {
 			mProviders[i] = m.ProviderID
 			mSources[i] = m.SourceID
 		}
-		if scope == "work" {
-			dispRows, queryErr := tx.Query(ctx, `DELETE FROM aiosources.aio_release_group_members m
+		rows, err := tx.Query(ctx, `DELETE FROM aiosources.aio_release_group_members m
 USING aiosources.aio_release_groups old_g
-WHERE m.group_id=old_g.id AND old_g.scope='hash'
+WHERE m.group_id=old_g.id AND (old_g.scope='hash' OR $3='work') AND (old_g.scope,old_g.scope_key)<>($3,$4)
 AND (m.provider_id,m.source_id) IN (SELECT * FROM unnest($1::text[],$2::text[]))
-RETURNING old_g.scope,old_g.scope_key`, mProviders, mSources)
-			if queryErr != nil {
-				return 0, 0, 0, nil, postgres.Wrap("rebalance displaced hash correspondence", queryErr)
+RETURNING old_g.scope,old_g.scope_key`, mProviders, mSources, scope, scopeKey)
+		if err != nil {
+			return 0, 0, 0, nil, postgres.Wrap("rebalance displaced correspondence", err)
+		}
+		for rows.Next() {
+			var k correspondenceKey
+			if err = rows.Scan(&k.scope, &k.scopeKey); err != nil {
+				rows.Close()
+				return 0, 0, 0, nil, postgres.Wrap("rebalance displaced correspondence", err)
 			}
-			for dispRows.Next() {
-				var k correspondenceKey
-				if scanErr := dispRows.Scan(&k.scope, &k.scopeKey); scanErr != nil {
-					dispRows.Close()
-					return 0, 0, 0, nil, postgres.Wrap("rebalance displaced hash correspondence", scanErr)
-				}
-				if !seenDisplaced[k] {
-					seenDisplaced[k] = true
-					displaced = append(displaced, k)
-				}
+			if !seenDisplaced[k] {
+				seenDisplaced[k] = true
+				displaced = append(displaced, k)
 			}
-			dispErr := dispRows.Err()
-			dispRows.Close()
-			if dispErr != nil {
-				return 0, 0, 0, nil, postgres.Wrap("rebalance displaced hash correspondence", dispErr)
-			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return 0, 0, 0, nil, postgres.Wrap("rebalance displaced correspondence", err)
 		}
 
 		// Delete any stale conflicting match_key before inserting.
@@ -756,8 +754,7 @@ ORDER BY m.provider_id,m.source_id`, groupID)
 		return detail, postgres.Wrap("read correspondence members", err)
 	}
 
-	detail.Exclusions = []model.ReleaseCorrespondenceExclusion{}
-	exRows, err := tx.Query(ctx, `SELECT t.occurrence_id,e.provider_id,e.source_id,COALESCE(t.fields->>'title',''),e.match_key,e.reason,e.created_at
+	exRows, err := tx.Query(ctx, `SELECT t.occurrence_id,e.provider_id,e.source_id,COALESCE(t.fields->>'title',''),e.created_at
 FROM aiosources.aio_release_correspondence_exclusions e
 JOIN aiosources.torrents t USING(provider_id,source_id)
 WHERE e.match_key=$1
@@ -765,17 +762,7 @@ ORDER BY e.created_at DESC,e.provider_id,e.source_id`, detail.Group.MatchKey)
 	if err != nil {
 		return detail, postgres.Wrap("read correspondence exclusions", err)
 	}
-	for exRows.Next() {
-		var ex model.ReleaseCorrespondenceExclusion
-		if err = exRows.Scan(&ex.OccurrenceID, &ex.ProviderID, &ex.SourceID, &ex.Title, &ex.MatchKey, &ex.Reason, &ex.CreatedAt); err != nil {
-			exRows.Close()
-			return detail, postgres.Wrap("scan correspondence exclusion", err)
-		}
-		detail.Exclusions = append(detail.Exclusions, ex)
-	}
-	err = exRows.Err()
-	exRows.Close()
-	if err != nil {
+	if detail.Exclusions, err = pgx.CollectRows(exRows, scanCorrespondenceExclusion); err != nil {
 		return detail, postgres.Wrap("read correspondence exclusions", err)
 	}
 	return detail, postgres.Wrap("finish correspondence detail", tx.Commit(ctx))
@@ -857,13 +844,51 @@ VALUES('correspondence-unlink-'||gen_random_uuid()::text,'info','metadata.corres
 	return nextGroupID, nil
 }
 
-func (s *Store) RestoreReleaseCorrespondenceExclusion(ctx context.Context, groupID int64, occurrenceID string, build CorrespondenceBuilder) (int64, error) {
-	if groupID < 1 || !ValidOccurrenceID(occurrenceID) || build == nil {
+// ListReleaseCorrespondenceExclusions lists the unlinked torrents. Unlinking the
+// last pair of a group removes the group, so this is the only view of them.
+func (s *Store) ListReleaseCorrespondenceExclusions(ctx context.Context, opts model.ListOptions) (model.List[model.ReleaseCorrespondenceExclusion], error) {
+	opts = postgres.PageOptions(opts)
+	result := model.List[model.ReleaseCorrespondenceExclusion]{Items: []model.ReleaseCorrespondenceExclusion{}, Limit: opts.Limit, Offset: opts.Offset}
+	if !catalog.ValidSearchText(opts.Query, 200) {
+		return result, model.ErrInvalid
+	}
+	search := ""
+	if q := strings.ToLower(strings.TrimSpace(opts.Query)); q != "" {
+		search = "%" + catalog.EscapeSearchFragment.Replace(q) + "%"
+	}
+	const excluded = ` FROM (
+ SELECT DISTINCT ON (e.provider_id,e.source_id) t.occurrence_id,e.provider_id,e.source_id,COALESCE(t.fields->>'title','') AS title,e.created_at
+ FROM aiosources.aio_release_correspondence_exclusions e JOIN aiosources.torrents t USING(provider_id,source_id)
+ WHERE ($1='' OR e.provider_id=ANY(string_to_array($1,',')))
+  AND ($2='' OR lower(COALESCE(t.fields->>'title','')) LIKE $2 ESCAPE '\' OR lower(e.source_id) LIKE $2 ESCAPE '\' OR t.search_info_hash LIKE $2 ESCAPE '\')
+ ORDER BY e.provider_id,e.source_id,e.created_at DESC
+) excluded`
+	if err := s.pool.QueryRow(ctx, `SELECT count(*)`+excluded, opts.ProviderID, search).Scan(&result.Total); err != nil {
+		return result, postgres.Wrap("count correspondence exclusions", err)
+	}
+	rows, err := s.pool.Query(ctx, `SELECT *`+excluded+` ORDER BY created_at DESC,provider_id,source_id LIMIT $3 OFFSET $4`, opts.ProviderID, search, opts.Limit, opts.Offset)
+	if err != nil {
+		return result, postgres.Wrap("list correspondence exclusions", err)
+	}
+	result.Items, err = pgx.CollectRows(rows, scanCorrespondenceExclusion)
+	return result, postgres.Wrap("list correspondence exclusions", err)
+}
+
+func scanCorrespondenceExclusion(row pgx.CollectableRow) (model.ReleaseCorrespondenceExclusion, error) {
+	var e model.ReleaseCorrespondenceExclusion
+	err := row.Scan(&e.OccurrenceID, &e.ProviderID, &e.SourceID, &e.Title, &e.CreatedAt)
+	return e, err
+}
+
+// RestoreReleaseCorrespondence forgets every unlink of a torrent, computes its
+// groups again and returns the one it joined, if any.
+func (s *Store) RestoreReleaseCorrespondence(ctx context.Context, occurrenceID string, build CorrespondenceBuilder) (int64, error) {
+	if !ValidOccurrenceID(occurrenceID) || build == nil {
 		return 0, model.ErrInvalid
 	}
-	var nextGroupID int64
+	var groupID int64
 	err := postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
-		nextGroupID = 0
+		groupID = 0
 		tx, err := s.pool.Begin(ctx)
 		if err != nil {
 			return postgres.Wrap("begin restore correspondence", err)
@@ -872,61 +897,52 @@ func (s *Store) RestoreReleaseCorrespondenceExclusion(ctx context.Context, group
 		if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`); err != nil {
 			return postgres.Wrap("lock restore correspondence", err)
 		}
-		var scope, scopeKey string
-		err = tx.QueryRow(ctx, `SELECT g.scope,g.scope_key
-FROM aiosources.aio_release_groups g
-JOIN aiosources.aio_release_correspondence_exclusions e ON e.match_key=g.match_key
-JOIN aiosources.torrents t USING(provider_id,source_id)
-WHERE g.id=$1 AND t.occurrence_id=$2`, groupID, occurrenceID).Scan(&scope, &scopeKey)
+		var providerID, sourceID, hash string
+		var workID *int64
+		err = tx.QueryRow(ctx, `SELECT t.provider_id,t.source_id,COALESCE(t.search_info_hash,''),(SELECT m.work_id FROM aiosources.aio_matches m
+ WHERE m.provider_id=t.provider_id AND m.source_id=t.source_id AND m.status='matched')
+FROM aiosources.torrents t WHERE t.occurrence_id=$1`, occurrenceID).Scan(&providerID, &sourceID, &hash, &workID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return model.ErrNotFound
 		}
 		if err != nil {
-			return postgres.Wrap("load correspondence exclusion", err)
+			return postgres.Wrap("load excluded torrent", err)
 		}
-		// Match ProcessCorrespondenceBatch: lock candidate torrents FOR KEY SHARE
-		// in canonical (provider_id, source_id) order before locking aio_release_groups.
-		if err = lockCorrespondenceCandidatesTx(ctx, tx, []model.CorrespondenceScope{{Scope: scope, ScopeKey: scopeKey}}); err != nil {
+		// Work groups claim their members before hash groups.
+		scopes := []model.CorrespondenceScope{}
+		if workID != nil {
+			scopes = append(scopes, model.CorrespondenceScope{Scope: "work", ScopeKey: strconv.FormatInt(*workID, 10)})
+		}
+		scopes = append(scopes, model.CorrespondenceScope{Scope: "hash", ScopeKey: hash})
+		if err = lockCorrespondenceCandidatesTx(ctx, tx, scopes); err != nil {
 			return err
 		}
-		var lockedScope, lockedScopeKey, matchKey, providerID, sourceID string
-		err = tx.QueryRow(ctx, `SELECT g.scope,g.scope_key,g.match_key,e.provider_id,e.source_id
-FROM aiosources.aio_release_groups g
-JOIN aiosources.aio_release_correspondence_exclusions e ON e.match_key=g.match_key
-JOIN aiosources.torrents t USING(provider_id,source_id)
-WHERE g.id=$1 AND t.occurrence_id=$2 FOR UPDATE OF g,e`, groupID, occurrenceID).Scan(&lockedScope, &lockedScopeKey, &matchKey, &providerID, &sourceID)
-		if errors.Is(err, pgx.ErrNoRows) {
+		tag, err := tx.Exec(ctx, `DELETE FROM aiosources.aio_release_correspondence_exclusions WHERE provider_id=$1 AND source_id=$2`, providerID, sourceID)
+		if err != nil {
+			return postgres.Wrap("delete correspondence exclusions", err)
+		}
+		if tag.RowsAffected() == 0 {
 			return model.ErrNotFound
 		}
-		if err != nil {
-			return postgres.Wrap("load correspondence exclusion", err)
-		}
-		if lockedScope != scope || lockedScopeKey != scopeKey {
-			return model.ErrConflict
-		}
-		if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_release_correspondence_exclusions WHERE provider_id=$1 AND source_id=$2 AND match_key=$3`, providerID, sourceID, matchKey); err != nil {
-			return postgres.Wrap("delete correspondence exclusion", err)
-		}
-		var displaced []correspondenceKey
-		if _, _, _, displaced, err = recomputeCorrespondenceScopeTx(ctx, tx, scope, scopeKey, build); err != nil {
-			return err
+		displaced := []correspondenceKey{}
+		for _, item := range scopes {
+			_, _, _, old, err := recomputeCorrespondenceScopeTx(ctx, tx, item.Scope, item.ScopeKey, build)
+			if err != nil {
+				return err
+			}
+			displaced = append(displaced, old...)
 		}
 		if err = enqueueDisplacedCorrespondencesTx(ctx, tx, displaced); err != nil {
 			return err
 		}
-		if err = tx.QueryRow(ctx, `SELECT id FROM aiosources.aio_release_groups WHERE match_key=$1`, matchKey).Scan(&nextGroupID); errors.Is(err, pgx.ErrNoRows) {
-			nextGroupID = 0
-		} else if err != nil {
+		if err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT group_id FROM aiosources.aio_release_group_members WHERE provider_id=$1 AND source_id=$2),0)`, providerID, sourceID).Scan(&groupID); err != nil {
 			return postgres.Wrap("read restored correspondence group", err)
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,service,data)
-VALUES('correspondence-restore-'||gen_random_uuid()::text,'info','metadata.correspondence_restored','Release returned to automatic cross-source correspondence.',$2,'',jsonb_build_object('match_key',$3::text,'occurrence_id',$1::text))`, occurrenceID, providerID, matchKey); err != nil {
+VALUES('correspondence-restore-'||gen_random_uuid()::text,'info','metadata.correspondence_restored','Release returned to automatic cross-source correspondence.',$2,'',jsonb_build_object('occurrence_id',$1::text))`, occurrenceID, providerID); err != nil {
 			return postgres.Wrap("record correspondence restore", err)
 		}
 		return postgres.Wrap("commit correspondence restore", tx.Commit(ctx))
 	})
-	if err != nil {
-		return 0, err
-	}
-	return nextGroupID, nil
+	return groupID, err
 }

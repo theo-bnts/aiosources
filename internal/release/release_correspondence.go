@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -269,6 +270,15 @@ func memberExclusionKey(provider, sourceID string) string {
 	return provider + "\x00" + sourceID
 }
 
+// exclusionApplies reports whether an unlink saved under matchKey also holds in
+// this scope. The same torrents share a hash, a size and a name: unlinked under
+// one rule, a torrent must not come back under the next one. Only an unlink made
+// for another title does not count.
+func exclusionApplies(scope, scopeKey, matchKey string) bool {
+	parts := strings.Split(matchKey, ":")
+	return scope == "hash" || len(parts) == 2 || parts[1] == scopeKey
+}
+
 // BuildCorrespondences computes verified cross-source release equivalence
 // groups for a single scope ('work' or 'hash'). Every group spans at least 2 distinct
 // sources, respects manual exclusions, and rejects ambiguous/conflicting buckets.
@@ -276,8 +286,16 @@ func BuildCorrespondences(scope, scopeKey string, workID *int64, records []model
 	if len(records) < 2 {
 		return nil
 	}
+	excluded := map[string]bool{}
+	for matchKey, unlinked := range exclusions {
+		if exclusionApplies(scope, scopeKey, matchKey) {
+			maps.Copy(excluded, unlinked)
+		}
+	}
 	// Work on a deterministically ordered copy so group keys and canonical fields are reproducible.
-	ordered := append([]model.AIORecord(nil), records...)
+	ordered := slices.DeleteFunc(slices.Clone(records), func(record model.AIORecord) bool {
+		return excluded[memberExclusionKey(record.Provider, record.SourceID)]
+	})
 	slices.SortFunc(ordered, func(a, b model.AIORecord) int {
 		if c := strings.Compare(a.Provider, b.Provider); c != 0 {
 			return c
@@ -347,16 +365,6 @@ func BuildCorrespondences(scope, scopeKey string, workID *int64, records []model
 		}
 	}
 
-	isExcluded := func(matchKey string, idx int) bool {
-		if len(exclusions) == 0 {
-			return false
-		}
-		byKey := exclusions[matchKey]
-		if len(byKey) == 0 {
-			return false
-		}
-		return byKey[memberExclusionKey(ordered[idx].Provider, ordered[idx].SourceID)]
-	}
 	hasMultipleProviders := func(indices []int) bool {
 		if len(indices) < 2 {
 			return false
@@ -383,18 +391,8 @@ func BuildCorrespondences(scope, scopeKey string, workID *int64, records []model
 	}
 	slices.Sort(hashKeys)
 	for _, h := range hashKeys {
-		matchKey := "hash:" + h
-		if scope == "work" {
-			matchKey = "hash:" + scopeKey + ":" + h
-		}
-		eligible := []int{}
-		for _, idx := range byHash[h] {
-			if !isExcluded(matchKey, idx) {
-				eligible = append(eligible, idx)
-			}
-		}
-		if hasMultipleProviders(eligible) {
-			unionBucket(eligible, model.CorrespondenceRuleInfoHash, false)
+		if hasMultipleProviders(byHash[h]) {
+			unionBucket(byHash[h], model.CorrespondenceRuleInfoHash, false)
 		}
 	}
 
@@ -412,18 +410,11 @@ func BuildCorrespondences(scope, scopeKey string, workID *int64, records []model
 		}
 		slices.Sort(sizeKeys)
 		for _, sz := range sizeKeys {
-			matchKey := "size:" + scopeKey + ":" + strconv.FormatInt(sz, 10)
-			eligible := []int{}
-			for _, idx := range bySize[sz] {
-				if !isExcluded(matchKey, idx) {
-					eligible = append(eligible, idx)
-				}
-			}
-			if !hasMultipleProviders(eligible) {
+			if !hasMultipleProviders(bySize[sz]) {
 				continue
 			}
 			// Reject entire bucket on any technical, episode, group or non-multi language conflict.
-			unionBucket(eligible, model.CorrespondenceRuleExactSize, true)
+			unionBucket(bySize[sz], model.CorrespondenceRuleExactSize, true)
 		}
 
 		// Tier 3: Same work_id + exact canonical release name (>=16 chars with tech marker)
@@ -449,14 +440,7 @@ func BuildCorrespondences(scope, scopeKey string, workID *int64, records []model
 			return strings.Compare(a.group, b.group)
 		})
 		for _, k := range nameKeys {
-			sum := sha256.Sum256([]byte(k.name + "|" + k.group))
-			matchKey := "name:" + scopeKey + ":" + hex.EncodeToString(sum[:8])
-			eligible := []int{}
-			for _, idx := range byName[k] {
-				if !isExcluded(matchKey, idx) {
-					eligible = append(eligible, idx)
-				}
-			}
+			eligible := byName[k]
 			if !hasMultipleProviders(eligible) {
 				continue
 			}
@@ -491,17 +475,7 @@ func BuildCorrespondences(scope, scopeKey string, workID *int64, records []model
 			continue
 		}
 		matchRule, matchKey := resolveClusterIdentity(scope, scopeKey, indices, sigs, memberRule)
-		// Apply exclusions keyed by the resolved cluster matchKey as well.
-		filtered := make([]int, 0, len(indices))
-		for _, idx := range indices {
-			if !isExcluded(matchKey, idx) {
-				filtered = append(filtered, idx)
-			}
-		}
-		if !hasMultipleProviders(filtered) {
-			continue
-		}
-		out = append(out, buildComputedGroup(scope, scopeKey, workID, matchRule, matchKey, filtered, ordered, sigs, memberRule))
+		out = append(out, buildComputedGroup(scope, scopeKey, workID, matchRule, matchKey, indices, ordered, sigs, memberRule))
 	}
 
 	slices.SortFunc(out, func(a, b model.ComputedReleaseGroup) int {

@@ -1,10 +1,14 @@
 package aiosources
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 )
@@ -151,5 +155,108 @@ func TestCrossSourceCorrespondencePropagationAndUnlinkLifecycle(t *testing.T) {
 	}
 	if afterRecompute.CorrespondenceGroups != 0 {
 		t.Fatalf("manual exclusion was not respected on recompute: %+v", afterRecompute)
+	}
+}
+
+// correspondenceFixture publishes one torrent per source with the same content.
+func correspondenceFixture(t *testing.T, ctx context.Context, s *Service, conn *pgx.Conn, sources ...string) (occurrences map[string]string) {
+	t.Helper()
+	publicSources(t, ctx, s, sources...)
+	for _, id := range []string{"101", "102"} {
+		if err := s.DB.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: id, DisplayTitle: "Example Film", Titles: []string{"Example Film"}, Years: []int{2024}}, []string{"example film"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	occurrences = map[string]string{}
+	for _, source := range sources {
+		var occurrence string
+		if err := conn.QueryRow(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields)
+ VALUES($1,'item',jsonb_build_object('title','Example.Film.2024.1080p.BluRay.x264-EXGRP','info_hash',repeat('1',40),'size',8431912347,'tmdb_id','101')) RETURNING occurrence_id`, source).Scan(&occurrence); err != nil {
+			t.Fatal(err)
+		}
+		occurrences[source] = occurrence
+	}
+	if err := s.Identification.Match(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return occurrences
+}
+
+// correspondenceGroups describes every group by its title, sources and count.
+func correspondenceGroups(t *testing.T, ctx context.Context, conn *pgx.Conn) []string {
+	t.Helper()
+	rows, err := conn.Query(ctx, `SELECT concat_ws(' ',COALESCE(w.tmdb_id,g.scope),(SELECT string_agg(m.provider_id,',' ORDER BY m.provider_id) FROM aiosources.aio_release_group_members m WHERE m.group_id=g.id),g.member_count)
+ FROM aiosources.aio_release_groups g LEFT JOIN aiosources.aio_works w ON w.id=g.work_id ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return groups
+}
+
+func TestUnlinkedTorrentStaysApartUntilItIsRestored(t *testing.T) {
+	ctx, s, conn := testService(t)
+	occurrences := correspondenceFixture(t, ctx, s, conn, "source_a", "source_b")
+	if got := correspondenceGroups(t, ctx, conn); !slices.Equal(got, []string{"101 source_a,source_b 2"}) {
+		t.Fatalf("fixture: %q", got)
+	}
+	var group int64
+	if err := conn.QueryRow(ctx, `SELECT id FROM aiosources.aio_release_groups`).Scan(&group); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Identification.UnlinkCorrespondenceMember(ctx, group, occurrences["source_a"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.QueueAllReleaseCorrespondences(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Identification.Match(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := correspondenceGroups(t, ctx, conn); len(got) != 0 {
+		t.Fatalf("one unlink did not hold: %q", got)
+	}
+	excluded, err := s.DB.ListReleaseCorrespondenceExclusions(ctx, model.ListOptions{ProviderID: "source_a", Query: "example.film"})
+	if err != nil || excluded.Total != 1 || len(excluded.Items) != 1 || excluded.Items[0].OccurrenceID != occurrences["source_a"] {
+		t.Fatalf("the unlinked torrent cannot be found: %+v %v", excluded, err)
+	}
+	if restored, err := s.Identification.RestoreCorrespondence(ctx, occurrences["source_a"]); err != nil || restored == 0 {
+		t.Fatalf("restore: group %d, %v", restored, err)
+	}
+	if got := correspondenceGroups(t, ctx, conn); !slices.Equal(got, []string{"101 source_a,source_b 2"}) {
+		t.Fatalf("restored groups: %q", got)
+	}
+	if _, err := s.Identification.RestoreCorrespondence(ctx, occurrences["source_a"]); !errors.Is(err, model.ErrNotFound) {
+		t.Fatalf("restoring a linked torrent: %v", err)
+	}
+}
+
+func TestReidentifiedTorrentJoinsItsNewCorrespondence(t *testing.T) {
+	ctx, s, conn := testService(t)
+	correspondenceFixture(t, ctx, s, conn, "source_a", "source_b", "source_c", "source_d", "source_e")
+	move := func(title string, sources ...string) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, `UPDATE aiosources.torrents SET fields=fields||jsonb_build_object('tmdb_id',$1::text) WHERE provider_id=ANY($2::text[])`, title, sources); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Identification.Match(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	move("102", "source_d", "source_e")
+	for _, step := range []struct {
+		title string
+		want  []string
+	}{
+		{"102", []string{"101 source_a,source_b 2", "102 source_c,source_d,source_e 3"}},
+		{"101", []string{"101 source_a,source_b,source_c 3", "102 source_d,source_e 2"}},
+	} {
+		move(step.title, "source_c")
+		if got := correspondenceGroups(t, ctx, conn); !slices.Equal(got, step.want) {
+			t.Errorf("after the move to %s: got %q, want %q", step.title, got, step.want)
+		}
 	}
 }

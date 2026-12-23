@@ -34,6 +34,7 @@ import type {
   CorrespondenceConfidence,
   CorrespondenceRule,
   ReleaseCorrespondenceDetail,
+  ReleaseCorrespondenceExclusion,
   ReleaseCorrespondenceGroup,
 } from '@/features/metadata/lib/types'
 import type { Page } from '@/lib/types'
@@ -136,6 +137,7 @@ export function ReleaseCorrespondences() {
   const rule = search.get('corr_rule') ?? ''
   const provider = search.get('corr_provider') ?? ''
   const enrichedOnly = search.get('corr_enriched') === 'true'
+  const excludedOnly = search.get('corr_excluded') === 'true'
   const q = search.get('corr_q') ?? ''
   const language = browserLanguage()
   const pagination = useURLPagination({ limitKey: 'corr_limit', offsetKey: 'corr_offset' })
@@ -163,6 +165,7 @@ export function ReleaseCorrespondences() {
       ),
     refetchInterval: AUTO_REFRESH_INTERVAL,
     placeholderData: keepPreviousData,
+    enabled: !excludedOnly,
   })
 
   function filter(patch: Record<string, string>) {
@@ -174,6 +177,7 @@ export function ReleaseCorrespondences() {
   }
 
   const filtered = Boolean(rule || provider || enrichedOnly || q)
+  const ruleOptions = Object.entries(ruleMeta) as [CorrespondenceRule, { label: string }][]
 
   return (
     <div className="page" id="release-correspondences">
@@ -204,19 +208,19 @@ export function ReleaseCorrespondences() {
         </div>
         <Disclosure title="Filters">
           <div className="form-grid">
-            <div className="field min-w-0">
-              <Label htmlFor="correspondence-rule">Match rule</Label>
-              <FilterSelect
-                id="correspondence-rule"
-                name="rule"
-                label="Match rule"
-                allLabel="All rules"
-                defaultValue={rule}
-                options={(
-                  Object.entries(ruleMeta) as [CorrespondenceRule, { label: string }][]
-                ).map(([value, meta]) => ({ value, label: meta.label }))}
-              />
-            </div>
+            {!excludedOnly && (
+              <div className="field min-w-0">
+                <Label htmlFor="correspondence-rule">Match rule</Label>
+                <FilterSelect
+                  id="correspondence-rule"
+                  name="rule"
+                  label="Match rule"
+                  allLabel="All rules"
+                  defaultValue={rule}
+                  options={ruleOptions.map(([value, meta]) => ({ value, label: meta.label }))}
+                />
+              </div>
+            )}
             <div className="field min-w-0">
               <Label htmlFor="correspondence-source">Source</Label>
               <FilterSelect
@@ -231,12 +235,29 @@ export function ReleaseCorrespondences() {
               />
             </div>
           </div>
+          {!excludedOnly && (
+            <div className="switch-row">
+              <Label htmlFor="correspondence-enriched">Enriched groups only</Label>
+              <Switch
+                id="correspondence-enriched"
+                checked={enrichedOnly}
+                onCheckedChange={(checked) => filter({ corr_enriched: checked ? 'true' : '' })}
+              />
+            </div>
+          )}
           <div className="switch-row">
-            <Label htmlFor="correspondence-enriched">Enriched groups only</Label>
+            <Label
+              htmlFor="correspondence-excluded"
+              help="Show the torrents you unlinked instead of the correspondence groups."
+            >
+              Excluded torrents
+            </Label>
             <Switch
-              id="correspondence-enriched"
-              checked={enrichedOnly}
-              onCheckedChange={(checked) => filter({ corr_enriched: checked ? 'true' : '' })}
+              id="correspondence-excluded"
+              checked={excludedOnly}
+              onCheckedChange={(checked) =>
+                filter({ corr_excluded: checked ? 'true' : '', corr_rule: '', corr_enriched: '' })
+              }
             />
           </div>
         </Disclosure>
@@ -247,7 +268,13 @@ export function ReleaseCorrespondences() {
           </Button>
           <ClearFiltersButton
             onClear={() =>
-              filter({ corr_rule: '', corr_provider: '', corr_enriched: '', corr_q: '' })
+              filter({
+                corr_rule: '',
+                corr_provider: '',
+                corr_enriched: '',
+                corr_excluded: '',
+                corr_q: '',
+              })
             }
           />
         </div>
@@ -259,7 +286,9 @@ export function ReleaseCorrespondences() {
           void providers.refetch()
         }}
       />
-      {groups.isPending ? (
+      {excludedOnly ? (
+        <ExcludedTorrents provider={provider} q={q} pagination={pagination} />
+      ) : groups.isPending ? (
         <Loading />
       ) : (
         groups.data && (
@@ -456,6 +485,123 @@ export function ReleaseCorrespondences() {
   )
 }
 
+function ExcludedTorrents({
+  provider,
+  q,
+  pagination,
+}: {
+  provider: string
+  q: string
+  pagination: ReturnType<typeof useURLPagination>
+}) {
+  const { limit, offset } = pagination
+  const excluded = useQuery({
+    queryKey: [...QUERY_KEYS.releaseCorrespondences, 'excluded', { provider, q, limit, offset }],
+    queryFn: ({ signal }) =>
+      api<Page<ReleaseCorrespondenceExclusion>>(
+        `/aiosources/correspondence-exclusions?${params({ provider, q, limit, offset })}`,
+        { signal },
+      ),
+    refetchInterval: AUTO_REFRESH_INTERVAL,
+    placeholderData: keepPreviousData,
+  })
+  const restore = useMutation({ mutationFn: restoreTorrent, onSuccess: () => refreshData() })
+  if (excluded.isPending) return <Loading />
+  return (
+    <div className="space-y-7">
+      <ErrorNotice
+        error={excluded.error ?? restore.error}
+        retry={excluded.error ? () => void excluded.refetch() : undefined}
+      />
+      {excluded.data && (
+        <>
+          <ResultCount
+            total={excluded.data.total}
+            label="excluded torrents"
+            help="Torrents you unlinked. They are not linked to other copies of the same title until you restore them."
+          />
+          {excluded.data.items?.length ? (
+            <ExclusionCards
+              items={excluded.data.items}
+              busy={restore.isPending}
+              onRestore={(occurrenceId) => restore.mutate(occurrenceId)}
+            />
+          ) : (
+            <ListEmpty
+              title="No excluded torrents"
+              description="Torrents you unlink from a correspondence appear here."
+              filtered={Boolean(provider || q)}
+              offset={offset}
+              onFirstPage={() => pagination.setOffset(0)}
+            />
+          )}
+          <Pager
+            total={excluded.data.total}
+            limit={excluded.data.limit}
+            offset={offset}
+            onChange={pagination.setOffset}
+            busy={excluded.isFetching}
+          />
+        </>
+      )}
+    </div>
+  )
+}
+
+function restoreTorrent(occurrenceId: string) {
+  return api<{ group_id: number }>(
+    `/aiosources/correspondence-exclusions/${encodeURIComponent(occurrenceId)}`,
+    { method: 'DELETE' },
+  )
+}
+
+function ExclusionCards({
+  items,
+  busy,
+  onRestore,
+}: {
+  items: ReleaseCorrespondenceExclusion[]
+  busy: boolean
+  onRestore: (occurrenceId: string) => void
+}) {
+  const sourceName = useSourceNames()
+  const date = useDate()
+  return (
+    <div className="space-y-2" role="list" aria-label="Excluded torrents">
+      {items.map((item) => (
+        <div
+          role="listitem"
+          key={item.occurrence_id}
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-black/25 p-3"
+        >
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <OccurrenceLink
+              className="data-link break-words text-sm font-medium"
+              occurrenceId={item.occurrence_id}
+            >
+              {item.title || item.source_id}
+            </OccurrenceLink>
+            <p className="help break-words">
+              {sourceName(item.provider_id)} · {item.source_id} · Excluded {date(item.created_at)}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => onRestore(item.occurrence_id)}
+            aria-label={`Restore ${item.title || item.source_id}`}
+          >
+            <ArrowCounterClockwiseIcon aria-hidden="true" />
+            Restore
+          </Button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function CorrespondenceDetailDialog({
   groupId,
   onSelectGroup,
@@ -466,7 +612,6 @@ function CorrespondenceDetailDialog({
   onClose: () => void
 }) {
   const sourceName = useSourceNames()
-  const date = useDate()
   const language = browserLanguage()
 
   const detail = useQuery({
@@ -507,11 +652,7 @@ function CorrespondenceDetailDialog({
   })
 
   const restore = useMutation({
-    mutationFn: (occurrenceId: string) =>
-      api<{ group_id: number }>(
-        `/aiosources/correspondences/${groupId}/exclusions/${encodeURIComponent(occurrenceId)}/restore`,
-        { method: 'POST' },
-      ),
+    mutationFn: restoreTorrent,
     onSuccess: async (res) => {
       await applyUpdatedGroup(res.group_id)
     },
@@ -655,13 +796,13 @@ function CorrespondenceDetailDialog({
                                     <span className="font-medium text-foreground">
                                       {member.title || member.source_id}
                                     </span>{' '}
-                                    ({sourceName(member.provider_id)}) from this correspondence
-                                    group.
+                                    ({sourceName(member.provider_id)}) from the correspondences of
+                                    this release.
                                   </p>
                                   <p className="mt-2">
                                     Its languages will no longer be shared with or inherited from
-                                    the other sources. This exclusion persists across recomputations
-                                    until restored.
+                                    the other sources until you restore it from the Excluded
+                                    torrents filter.
                                   </p>
                                 </>
                               }
@@ -704,38 +845,11 @@ function CorrespondenceDetailDialog({
                   <h3 className="text-sm font-semibold">
                     Excluded from this group ({number(detail.data.exclusions.length)})
                   </h3>
-                  <div className="space-y-2">
-                    {detail.data.exclusions.map((item) => (
-                      <div
-                        key={item.occurrence_id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-black/25 p-3"
-                      >
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <OccurrenceLink
-                            className="data-link break-words text-sm font-medium"
-                            occurrenceId={item.occurrence_id}
-                          >
-                            {item.title || item.source_id}
-                          </OccurrenceLink>
-                          <p className="help break-words">
-                            {sourceName(item.provider_id)} · {item.source_id} · Excluded{' '}
-                            {date(item.created_at)}
-                          </p>
-                        </div>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={busy}
-                          onClick={() => restore.mutate(item.occurrence_id)}
-                          aria-label={`Restore ${item.title || item.source_id}`}
-                        >
-                          <ArrowCounterClockwiseIcon aria-hidden="true" />
-                          Restore
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
+                  <ExclusionCards
+                    items={detail.data.exclusions}
+                    busy={busy}
+                    onRestore={(occurrenceId) => restore.mutate(occurrenceId)}
+                  />
                 </section>
               )}
             </div>
