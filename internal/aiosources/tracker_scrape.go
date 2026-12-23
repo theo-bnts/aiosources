@@ -67,15 +67,24 @@ func (s *trackerService) scrapeSeederGroup(
 		go func() {
 			defer waiterWg.Done()
 			batch := make(map[string]model.CatalogSeeders, len(existingWaiters))
+			resumed := *g
+			resumed.hashes = nil
 			for hash, w := range existingWaiters {
 				select {
 				case <-w.done:
+					if w.interrupted && ctx.Err() == nil {
+						resumed.hashes = append(resumed.hashes, hash)
+						continue
+					}
 					batch[hash] = w.result
 				case <-ctx.Done():
 					batch[hash] = model.CatalogSeeders{State: "unknown"}
 				}
 			}
 			emit(batch)
+			if len(resumed.hashes) > 0 {
+				s.scrapeSeederGroup(ctx, &resumed, persistPrivateDB, generation, knownTTL, emit)
+			}
 		}()
 	}
 
@@ -87,6 +96,7 @@ func (s *trackerService) scrapeSeederGroup(
 		for hash, res := range results {
 			if w, ok := ownWaiters[hash]; ok {
 				w.result = res
+				w.interrupted = res.State != "known" && ctx.Err() != nil
 				delete(ownWaiters, hash)
 				delete(s.seederFlights, g.scope+"\x00"+hash)
 				close(w.done)
@@ -101,6 +111,7 @@ func (s *trackerService) scrapeSeederGroup(
 		}
 		s.seederFlightsMu.Lock()
 		for hash, w := range ownWaiters {
+			w.interrupted = ctx.Err() != nil
 			delete(s.seederFlights, g.scope+"\x00"+hash)
 			close(w.done)
 		}
