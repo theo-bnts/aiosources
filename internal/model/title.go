@@ -12,6 +12,7 @@ import (
 )
 
 // NormalizeTitle gives local and imported metadata the same alias spelling.
+// The SQL function music_term_norm follows the same rules.
 func NormalizeTitle(s string) string {
 	ascii := true
 	for i := 0; i < len(s); i++ {

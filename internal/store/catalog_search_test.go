@@ -474,6 +474,83 @@ func TestMusicSearchKeepsArtistAliasAndLabelRanking(t *testing.T) {
 	}
 }
 
+func TestMusicSearchFindsPartOfANameInAnyScript(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	if _, err := db.pool.Exec(ctx, `
+ INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','one','{"title":"Sample"}');
+ INSERT INTO aiosources.aio_works(media_type,musicbrainz_id,display_title,music_data,years)
+ VALUES('music','11111111-2222-3333-4444-555555555555','Sample',
+ '{"artists":["Éloïse Dumontière","ドラゴンの森","하늘나무","Йолкин Хор","Plain Singer"]}','{}');
+ INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason,music_kind)
+ SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched','fixture','music'
+ FROM aiosources.torrents t CROSS JOIN aiosources.aio_works w;
+ DELETE FROM aiosources.aio_match_queue;`); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"Dumontière", "dumontiere", "eloise", "ドラゴン", "하늘", "Йолкин", "plain"} {
+		page, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: q}, model.NormalizeTitle(q), model.CatalogSearchFilters{Type: "music"})
+		if err != nil || page.Total != 1 {
+			t.Errorf("music search %q: %+v, %v", q, page, err)
+		}
+	}
+	for _, name := range []string{"Éloïse Dumontière", "ドラゴンの森", "하늘나무", "Йолкин Хор", "Sample.Name", "Paper—Moon"} {
+		var normalized string
+		if err := db.pool.QueryRow(ctx, `SELECT aiosources.music_term_norm($1)`, name).Scan(&normalized); err != nil || normalized != model.NormalizeTitle(name) {
+			t.Errorf("%q is normalized as %q, not %q: %v", name, normalized, model.NormalizeTitle(name), err)
+		}
+	}
+}
+
+func TestSearchRanksIdentifiersAndCatalogNumbers(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	if _, err := db.pool.Exec(ctx, `
+ INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','one','{"title":"Sample"}'),('source','two','{"title":"Sample"}'),('source','three','{"title":"Sample"}');
+ INSERT INTO aiosources.aio_works(media_type,tmdb_id,musicbrainz_id,display_title,years) VALUES
+ ('movie','4711','','Unrelated Story','{2020}'),('movie','8123','','4711','{2021}'),
+ ('music',NULL,'11111111-2222-3333-4444-555555555555','Sample Album','{2022}');
+ INSERT INTO aiosources.aio_titles(work_id,title,normalized) SELECT id,display_title,lower(display_title) FROM aiosources.aio_works;
+ INSERT INTO aiosources.mb_release_groups(id,gid,name,artist_credit) VALUES(1,'11111111-2222-3333-4444-555555555555','Sample Album',1);
+ INSERT INTO aiosources.mb_releases(id,gid,release_group_id,name) VALUES(1,'11111111-2222-3333-4444-555555555556',1,'Sample Album');
+ INSERT INTO aiosources.mb_release_labels(id,release_id,label_id,catalog_number,catalog_normalized) VALUES(1,1,1,'EXA CD-92','exacd92'),(2,1,2,'4711','4711');
+ INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason)
+ SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched','fixture'
+ FROM (SELECT *,row_number() OVER (ORDER BY source_id) n FROM aiosources.torrents) t JOIN (SELECT *,row_number() OVER (ORDER BY id) n FROM aiosources.aio_works) w USING(n);
+ DELETE FROM aiosources.aio_match_queue;`); err != nil {
+		t.Fatal(err)
+	}
+	titles := func(q string, unavailable bool) (out []string) {
+		t.Helper()
+		page, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: q}, model.NormalizeTitle(q), model.CatalogSearchFilters{IncludeUnavailable: unavailable})
+		if err != nil {
+			t.Fatal(q, err)
+		}
+		for _, item := range page.Items {
+			out = append(out, item.Title)
+		}
+		return out
+	}
+	for _, unavailable := range []bool{false, true} {
+		if got := titles("4711", unavailable); len(got) != 3 || got[0] != "4711" {
+			t.Errorf("an identifier came before the title itself: %q", got)
+		}
+		if got := titles("8123", unavailable); len(got) != 1 || got[0] != "4711" {
+			t.Errorf("a number no longer finds its identifier: %q", got)
+		}
+		for _, q := range []string{"EXA CD-92", "EXA CD 92", "EXACD92", "exacd92"} {
+			if got := titles(q, unavailable); len(got) != 1 || got[0] != "Sample Album" {
+				t.Errorf("catalog number %q: %q", q, got)
+			}
+		}
+	}
+	works, err := db.AIOReviewCandidates(ctx, "4711", "4711", "")
+	if err != nil || len(works) != 3 || works[0].DisplayTitle != "4711" {
+		t.Error("the review ranks an identifier before the title itself", works, err)
+	}
+	if works, err = db.AIOReviewCandidates(ctx, "EXA CD-92", "exa cd 92", "music"); err != nil || len(works) != 1 {
+		t.Error("the review does not find a catalog number", works, err)
+	}
+}
+
 func TestCatalogSearchRanksTVSeriesByAverageTorrentsPerEpisodeAndFormatsRates(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	insertWork := func(kind, tmdb, title string) int64 {

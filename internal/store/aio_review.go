@@ -125,12 +125,14 @@ func (s *Store) AIOReviewCandidates(ctx context.Context, query, normalized, kind
 	}
 	musicExtras := ""
 	if kind == "" || slices.Contains(model.SelectionValues(kind), "music") {
-		musicExtras = catalog.MusicCatalogCandidates("$1", "$2")
+		var ids catalog.MusicIdentifiers
+		ids, args = catalog.BindMusicIdentifiers("$1", query, args)
+		musicExtras = catalog.MusicCatalogCandidates(ids, "$2")
 	}
 	alias := catalog.QueryAlias(matching, "$2")
 	columns := strings.Replace(metadata.WorkColumns, "w.display_title", catalog.TitleLabel("$5", alias), 1)
 	rows, err := s.pool.Query(ctx, `WITH candidates AS (
- SELECT id,9 AS precision,1::real AS relevance FROM aiosources.aio_works WHERE (imdb_id<>'' AND imdb_id=$1) OR tmdb_id=$1 OR (tvdb_id<>'' AND tvdb_id=$1) OR (igdb_id<>'' AND igdb_id=$1)
+ `+catalog.WorkIdentifierCandidates("$1", query)+`
  UNION ALL SELECT work_id,`+catalog.TitlePrecisionSQL("normalized", "$2", "")+`,public.similarity($2,normalized) FROM aiosources.aio_titles WHERE `+matching+bookExtras+softwareExtras+musicExtras+`
 ), ranked AS(SELECT id,max(precision) AS precision,max(relevance) AS relevance FROM candidates GROUP BY id)
  SELECT `+columns+` FROM (

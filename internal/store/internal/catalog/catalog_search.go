@@ -171,6 +171,20 @@ func catalogWordStartFilter(normalized string, args []any) ([]any, string) {
 	return args, strings.Join(terms, " AND ")
 }
 
+// identifierPrecision ranks an identifier above every title. A plain number is
+// as likely a title ("300"), so an exact title comes before that identifier.
+func identifierPrecision(identity string) string {
+	if strings.Trim(identity, "0123456789") == "" {
+		return "7"
+	}
+	return "9"
+}
+
+// WorkIdentifierCandidates finds a film, series or game by its identifier.
+func WorkIdentifierCandidates(queryArg, identity string) string {
+	return strings.ReplaceAll(`SELECT id,`+identifierPrecision(identity)+` AS precision,1::real AS relevance FROM aiosources.aio_works WHERE (imdb_id<>'' AND imdb_id=$1) OR tmdb_id=$1 OR (tvdb_id<>'' AND tvdb_id=$1) OR (igdb_id<>'' AND igdb_id=$1)`, "$1", queryArg)
+}
+
 // TitlePrecisionSQL scores a normalized candidate title from highest to
 // lowest match closeness without widening candidate discovery or adding extra scans:
 //
@@ -448,12 +462,14 @@ func availableCatalogCandidates(identity, normalized string, media []string, loc
 		musicExtras := ""
 		if includeMusic {
 			ctes = append(ctes, catalogMatchedMusicScopeCTE)
-			musicExtras = musicIndexedCatalogCandidates("$1", "$3", matching, wordPattern)
+			var ids MusicIdentifiers
+			ids, args = BindMusicIdentifiers("$1", identity, args)
+			musicExtras = musicIndexedCatalogCandidates(ids, "$3", matching, wordPattern)
 		}
 		ctes = append(ctes, `matched_candidates AS MATERIALIZED(
  SELECT candidates.id,candidates.precision,candidates.text_sim,cm.match_count FROM (
   SELECT id,max(precision) AS precision,max(relevance) AS text_sim FROM (
-   SELECT id,9 AS precision,1::real AS relevance FROM aiosources.aio_works WHERE (imdb_id<>'' AND imdb_id=$1) OR tmdb_id=$1 OR (tvdb_id<>'' AND tvdb_id=$1) OR (igdb_id<>'' AND igdb_id=$1)
+   `+WorkIdentifierCandidates("$1", identity)+`
    UNION ALL SELECT t.work_id,`+TitlePrecisionSQL("t.normalized", "$3", wordStarts)+`,
    public.similarity($3,t.normalized) FROM aiosources.aio_titles t WHERE `+titleMatching+bookExtras+softwareExtras+musicExtras+`
   ) matches GROUP BY id
@@ -488,11 +504,13 @@ func availableCatalogCandidates(identity, normalized string, media []string, loc
 		musicExtras := ""
 		if includeMusic {
 			scopeCTEs = append(scopeCTEs, catalogMusicScopeCTE)
-			musicExtras = catalogMusicCandidates("$1", "$3", matching)
+			var ids MusicIdentifiers
+			ids, args = BindMusicIdentifiers("$1", identity, args)
+			musicExtras = catalogMusicCandidates(ids, "$3", matching)
 		}
 		scopePrefix = "WITH " + strings.Join(scopeCTEs, ",\n") + " "
 		filter = ` FROM (SELECT ranked.id,ranked.precision,ranked.text_sim,cm.match_count FROM (SELECT id,max(precision) AS precision,max(relevance) AS text_sim FROM (
- SELECT id,9 AS precision,1::real AS relevance FROM aiosources.aio_works WHERE (imdb_id<>'' AND imdb_id=$1) OR tmdb_id=$1 OR (tvdb_id<>'' AND tvdb_id=$1) OR (igdb_id<>'' AND igdb_id=$1)
+ ` + WorkIdentifierCandidates("$1", identity) + `
  UNION ALL SELECT t.work_id,` + TitlePrecisionSQL("t.normalized", "$3", wordStarts) + `,
  public.similarity($3,t.normalized) FROM catalog_matched_works cm JOIN aiosources.aio_titles t ON t.work_id=cm.id WHERE ` + titleMatching + bookExtras + softwareExtras + musicExtras + `) matches GROUP BY id) ranked JOIN catalog_matched_ids cm ON cm.id=ranked.id) candidates
  JOIN aiosources.aio_works w ON w.id=candidates.id WHERE NOT w.adult AND (cardinality($2::text[])=0 OR w.media_type=ANY($2))
@@ -525,11 +543,13 @@ func allCatalogCandidates(identity, normalized string, media []string) catalogTi
 	}
 	musicExtras := ""
 	if includeMusic {
-		musicExtras = MusicCatalogCandidates("$1", "$3")
+		var ids MusicIdentifiers
+		ids, args = BindMusicIdentifiers("$1", identity, args)
+		musicExtras = MusicCatalogCandidates(ids, "$3")
 	}
 	titleMatching := strings.ReplaceAll(matching, "normalized ", "t.normalized ")
 	filter := ` FROM (SELECT id,max(precision) AS precision,max(relevance) AS text_sim FROM (
- SELECT id,9 AS precision,1::real AS relevance FROM aiosources.aio_works WHERE (imdb_id<>'' AND imdb_id=$1) OR tmdb_id=$1 OR (tvdb_id<>'' AND tvdb_id=$1) OR (igdb_id<>'' AND igdb_id=$1)
+ ` + WorkIdentifierCandidates("$1", identity) + `
  UNION ALL SELECT t.work_id,` + TitlePrecisionSQL("t.normalized", "$3", wordStarts) + `,
  public.similarity($3,t.normalized) FROM aiosources.aio_titles t WHERE ` + titleMatching + bookExtras + softwareExtras + musicExtras + `) matches GROUP BY id) candidates
  JOIN aiosources.aio_works w ON w.id=candidates.id
