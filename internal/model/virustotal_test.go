@@ -3,7 +3,7 @@ package model
 import "testing"
 
 func TestVirusTotalSettingsValidationAndPolicy(t *testing.T) {
-	cfg := DefaultVirusTotalSettings()
+	cfg := VirusTotalSettings{Revision: 1, MaxFileMiB: VirusTotalMaxFileMiB, RequestsPerMinute: 4, DailyLimit: 500, MonthlyLimit: 15500, CacheHours: 168}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("default settings invalid: %v", err)
 	}

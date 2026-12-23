@@ -3,13 +3,40 @@ package matching
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"reflect"
 	"slices"
 	"testing"
 
+	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/release"
 )
+
+// ChooseMatch decides with the settings of a new installation.
+func ChooseMatch(p release.Parsed, candidates []Candidate, ids SourceIDs, overflow bool, observed release.SourceEpisode) Decision {
+	return ChooseMatchWithPolicy(p, candidates, ids, overflow, observed, model.DefaultMatchingPolicy())
+}
+
+// sourceNumbering reads a recorded observation as the catalog does: a number
+// that is not whole is kept as an impossible one.
+func sourceNumbering(t *testing.T, recorded []byte) release.SourceEpisode {
+	t.Helper()
+	var values struct{ Season, Episode *float64 }
+	if err := json.Unmarshal(recorded, &values); err != nil {
+		t.Fatal(err)
+	}
+	whole := func(value *float64) *int {
+		if value == nil {
+			return nil
+		}
+		if *value != math.Trunc(*value) {
+			return new(-1)
+		}
+		return new(int(*value))
+	}
+	return release.SourceEpisode{Season: whole(values.Season), Episode: whole(values.Episode)}
+}
 
 func TestUnmatchedExplanationPreservesConservativeDecision(t *testing.T) {
 	candidate := Candidate{EntryID: "1", WorkID: "1", Source: "tmdb", SourceID: "1", Type: "movie", Titles: []string{"Example Film"}, Years: []int{2020}, IDs: map[string]string{"imdb": "tt1234567"}}
@@ -80,7 +107,11 @@ func TestV1CorrespondenceConformance(t *testing.T) {
 			var ids SourceIDs
 			var overflow bool
 			var observed release.SourceEpisode
-			dest := []any{&p, &c, &ids, &overflow, &observed}
+			dest := []any{&p, &c, &ids, &overflow}
+			if len(g.Args) > len(dest) {
+				observed = sourceNumbering(t, g.Args[len(dest)])
+				g.Args = g.Args[:len(dest)]
+			}
 			for i, b := range g.Args {
 				if err := json.Unmarshal(b, dest[i]); err != nil {
 					t.Fatal(err)

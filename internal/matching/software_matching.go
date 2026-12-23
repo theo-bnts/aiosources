@@ -56,15 +56,14 @@ func decideSoftware(r model.AIORecord, p software.Release, find model.CandidateS
 		}
 	}
 	filter := model.AIOCandidateFilter{
-		Type:           "software",
-		Title:          r.Normalized,
-		Titles:         titles,
-		SoftwareKey:    p.SoftwareKey,
-		WinGetID:       p.WinGetID,
-		HomebrewCask:   p.HomebrewCask,
-		NVDCPE:         p.NVDCPE,
-		SoftwareVendor: p.Vendor,
-		ExactOnly:      true,
+		Type:         "software",
+		Title:        r.Normalized,
+		Titles:       titles,
+		SoftwareKey:  p.SoftwareKey,
+		WinGetID:     p.WinGetID,
+		HomebrewCask: p.HomebrewCask,
+		NVDCPE:       p.NVDCPE,
+		ExactOnly:    true,
 	}
 	eligible := []softwareCandidate{}
 	for {

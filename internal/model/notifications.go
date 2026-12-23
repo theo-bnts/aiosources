@@ -91,15 +91,6 @@ type NotificationChannelSummary struct {
 	IsDefault bool   `json:"is_default"`
 }
 
-func (c NotificationChannel) Summary() NotificationChannelSummary {
-	return NotificationChannelSummary{
-		ID:        c.ID,
-		Name:      c.Name,
-		Type:      c.Type,
-		IsDefault: c.IsDefault,
-	}
-}
-
 func (c NotificationChannel) SecretReferences() []string {
 	refs := []string{}
 	if c.SecretRef != "" {
@@ -290,10 +281,6 @@ func (f *ReleaseAlertFilters) NormalizeAndValidate() error {
 		return NewValidationError("Minimum size must not exceed maximum size")
 	}
 	return nil
-}
-
-func (f ReleaseAlertFilters) Active() bool {
-	return len(f.Providers) > 0 || (f.LanguageMode != "" && f.LanguageMode != "all") || f.MinSize != nil || f.MaxSize != nil || f.CachedOnly
 }
 
 type ReleaseAlert struct {

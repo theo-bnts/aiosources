@@ -159,7 +159,10 @@ func enableArchiveScanner(t *testing.T, s *server, public bool) <-chan []byte {
 	if err := s.options.Vault.Put(ctx, "vt_key", "synthetic-vt-key"); err != nil {
 		t.Fatal(err)
 	}
-	settings := model.DefaultVirusTotalSettings()
+	settings, err := s.options.Store.Connections.VirusTotalSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	settings.Enabled = true
 	settings.AllowPublic = public
 	settings.APIKeySecret = "vt_key"

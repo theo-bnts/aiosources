@@ -27,7 +27,10 @@ func TestCatalogDownloadDualStreamVirusTotalAndClientDirect(t *testing.T) {
 	if err := addon.Vault.PutAtRevision(f.ctx, "vt-api-key", "fake-vt-secret-key", 0); err != nil {
 		t.Fatal(err)
 	}
-	vtCfg := model.DefaultVirusTotalSettings()
+	vtCfg, err := f.db.Connections.VirusTotalSettings(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	vtCfg.Enabled = true
 	vtCfg.APIKeySecret = "vt-api-key"
 	vtCfg.RequestsPerMinute = 60

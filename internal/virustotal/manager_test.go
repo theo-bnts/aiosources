@@ -32,12 +32,11 @@ type fakeStore struct {
 }
 
 func newFakeStore() *fakeStore {
-	cfg := model.DefaultVirusTotalSettings()
-	cfg.Enabled = true
-	cfg.APIKeySecret = "vt-key"
-	cfg.RequestsPerMinute = 60
 	return &fakeStore{
-		settings:       cfg,
+		settings: model.VirusTotalSettings{
+			Revision: 1, Enabled: true, APIKeySecret: "vt-key", MaxFileMiB: model.VirusTotalMaxFileMiB,
+			RequestsPerMinute: 60, DailyLimit: 500, MonthlyLimit: 15500, CacheHours: 168, AllowAdmin: true,
+		},
 		cacheBySHA:     map[string]model.VirusTotalReport{},
 		cacheByRelease: map[string]model.VirusTotalReport{},
 	}
@@ -288,7 +287,7 @@ func TestDualStreamSmallAndLargeUploadWithExactContentLength(t *testing.T) {
 	if gotName != "setup.exe" || !bytes.Equal(gotData, payload) {
 		t.Fatal("uploaded multipart file mismatch")
 	}
-	if done.Report.Verdict != "suspicious" || done.Report.Stats.Clean() != 67 || done.Report.Stats.Unscanned() != 4 || done.Report.SHA256 != wantSHA {
+	if done.Report.Verdict != "suspicious" || done.Report.Stats.Clean() != 67 || done.Report.Stats.TypeUnsupported != 3 || done.Report.Stats.Timeout != 1 || done.Report.SHA256 != wantSHA {
 		t.Fatalf("unexpected report: %+v", done.Report)
 	}
 

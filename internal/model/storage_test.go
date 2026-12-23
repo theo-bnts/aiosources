@@ -14,7 +14,7 @@ func TestCompactStoragePreservesEvidenceAndNeverMutatesSourceData(t *testing.T) 
 		"description":  "large unused data", "peers": 7,
 	}
 	before, _ := json.Marshal(fields)
-	compact := StoredTorrentFields(fields, StorageCompact)
+	compact := Run{StorageMode: StorageCompact}.StoredFields(fields)
 	if compact["description"] != nil || compact["peers"] != nil || compact["size"] != fields["size"] {
 		t.Fatalf("compact storage lost exact values or retained unused fields: %#v", compact)
 	}
@@ -23,10 +23,10 @@ func TestCompactStoragePreservesEvidenceAndNeverMutatesSourceData(t *testing.T) 
 		t.Fatalf("identifier/language evidence was changed: %#v", compact)
 	}
 	after, _ := json.Marshal(fields)
-	if string(before) != string(after) || StoredTorrentFields(fields, StorageFull)["description"] != fields["description"] {
+	if string(before) != string(after) || (Run{StorageMode: StorageFull}).StoredFields(fields)["description"] != fields["description"] {
 		t.Fatal("source data was modified, or full mode discarded a selected field")
 	}
-	if StoredTorrentFields(nil, StorageCompact) != nil {
+	if (Run{StorageMode: StorageCompact}).StoredFields(nil) != nil {
 		t.Fatal("nil fields were fabricated")
 	}
 }
@@ -44,13 +44,13 @@ func TestCompactMetadataRequirementsDoNotRequestDiscardedFieldsForever(t *testin
 func TestCompactStorageProjectsTypedTorznabAttributesAndIdentifiers(t *testing.T) {
 	attributes := map[string][]string{"imdbid": {"tt1", "tt2"}, "language": {"fr", "en"}, "description": {"unused"}}
 	ids := map[string]string{"tmdb": "42", "poster": "unused"}
-	compact := StoredTorrentFields(map[string]any{"attributes": attributes, "external_ids": ids}, StorageCompact)
+	compact := Run{StorageMode: StorageCompact}.StoredFields(map[string]any{"attributes": attributes, "external_ids": ids})
 	if !reflect.DeepEqual(compact["attributes"], map[string][]string{"imdbid": {"tt1", "tt2"}, "language": {"fr", "en"}}) ||
 		!reflect.DeepEqual(compact["external_ids"], map[string]string{"tmdb": "42"}) || attributes["description"] == nil || ids["poster"] == "" {
 		t.Fatal("typed attributes retained unused payloads or changed identifier evidence")
 	}
 	for _, missing := range []any{map[string]any(nil), map[string][]string(nil), map[string]string(nil)} {
-		fields := StoredTorrentFields(map[string]any{"external_ids": missing}, StorageCompact)
+		fields := Run{StorageMode: StorageCompact}.StoredFields(map[string]any{"external_ids": missing})
 		encoded, err := json.Marshal(fields)
 		if err != nil || string(encoded) != `{"external_ids":null}` {
 			t.Fatalf("unknown metadata became a known empty object: %s %v", encoded, err)
@@ -66,7 +66,7 @@ func TestCompactStorageAlsoProjectsNestedMetadataWithoutChangingEvidence(t *test
 		"metadata":     map[string]any{"season": 2, "description": "unused inner detail"},
 	}}
 	before, _ := json.Marshal(fields)
-	compact := StoredTorrentFields(fields, StorageCompact)
+	compact := Run{StorageMode: StorageCompact}.StoredFields(fields)
 	want := map[string]any{"metadata": map[string]any{
 		"attributes":   map[string]any{"language": []string{"fr", "en"}},
 		"external_ids": map[string]any{"imdb": []string{"tt1", "tt2"}},
@@ -76,14 +76,14 @@ func TestCompactStorageAlsoProjectsNestedMetadataWithoutChangingEvidence(t *test
 		t.Fatal("nested metadata retained unused payloads or changed useful evidence")
 	}
 	after, _ := json.Marshal(fields)
-	if string(before) != string(after) || !reflect.DeepEqual(StoredTorrentFields(fields, StorageFull), fields) {
+	if string(before) != string(after) || !reflect.DeepEqual(Run{StorageMode: StorageFull}.StoredFields(fields), fields) {
 		t.Fatal("nested projection mutated the source or full storage")
 	}
 }
 
 func TestCompactBooksRetainUsefulBibliographicEvidence(t *testing.T) {
 	fields := map[string]any{"title": "Morgan Vale - The Amber Orchard EPUB", "author": "Morgan Vale", "isbn": "9780000000422", "openlibrary": "OL100W", "categories": []int{7020}, "description": "unneeded", "attributes": map[string][]string{"isbn13": {"9780000000422", "9780000000423"}, "booktitle": {"The Amber Orchard"}, "book_format": {"epub"}, "password": {"private"}}}
-	stored := StoredTorrentFields(fields, StorageCompact)
+	stored := Run{StorageMode: StorageCompact}.StoredFields(fields)
 	if stored["description"] != nil || stored["author"] != fields["author"] || stored["openlibrary"] != fields["openlibrary"] {
 		t.Fatal("book evidence lost in compact storage")
 	}
