@@ -5,10 +5,6 @@ import { useBrowserPreferences } from '@/lib/browser-preferences'
 import {
   defaultTrendingPeriod,
   parseTrendingPeriod,
-  trendingItemSubtitle,
-  trendingItemSummary,
-  trendingMetricLabel,
-  trendingMetricTitle,
   trendingPeriodLabel,
   trendingPeriods,
   type CatalogTrendingItem,
@@ -19,6 +15,12 @@ import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { browserLanguage } from '@/lib/language-preferences'
 import { catalogSearchPath, usePublicSearch } from '@/features/catalog/lib/public-search'
 import { useCatalogTrending } from '@/features/catalog/lib/use-catalog-trending'
+import {
+  catalogCardSubtitle,
+  catalogCardSummary,
+  catalogMetricLabel,
+  catalogMetricTitle,
+} from '@/lib/catalog-cards'
 import { cn } from '@/lib/utils'
 import { CatalogPosterRail } from '@/features/catalog/components/catalog-poster-rail'
 import { Empty, ErrorNotice } from '@/components/common'
@@ -97,11 +99,11 @@ export function CatalogTrendingPage() {
               items={section.items.map((item: CatalogTrendingItem) => ({
                 id: item.id,
                 title: item.title,
-                subtitle: trendingItemSubtitle(item),
+                subtitle: catalogCardSubtitle(item),
                 cover: item.cover,
-                summary: trendingItemSummary(item),
-                metric: trendingMetricLabel(item),
-                metricTitle: trendingMetricTitle(item),
+                summary: catalogCardSummary(item),
+                metric: catalogMetricLabel(item),
+                metricTitle: catalogMetricTitle(item),
                 to: `${searchPath}/${item.id}`,
                 unavailable: item.torrents === 0,
               }))}
