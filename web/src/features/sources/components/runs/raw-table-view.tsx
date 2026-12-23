@@ -1,3 +1,4 @@
+import { FiltersDisclosure } from '@/components/filters-disclosure'
 import { QUERY_KEYS } from '@/lib/query-keys'
 import { ArrowRightIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { useRef, useState } from 'react'
@@ -27,7 +28,6 @@ import {
 import { FilterSelect } from '@/components/filter-select'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Disclosure } from '@/components/ui/disclosure'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -75,14 +75,14 @@ function ProcessedRecordFilters({
           placeholder="Search record data…"
         />
       </div>
-      <Disclosure
-        title="Filters"
+      <FiltersDisclosure
+        active={processing ? 1 : 0}
         help={
           <>
             {compact && (
               <p>
                 Storage saving retains record errors here. Successful records are omitted; response
-                errors remain in Events, and imported torrents remain in Search.
+                errors remain in Events, and imported torrents remain in Files → Explorer.
               </p>
             )}
             <p>
@@ -119,7 +119,7 @@ function ProcessedRecordFilters({
             ]}
           />
         </div>
-      </Disclosure>
+      </FiltersDisclosure>
       <div className="flex flex-wrap gap-2">
         <Button id="raw-submit" type="submit">
           <MagnifyingGlassIcon aria-hidden="true" />

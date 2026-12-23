@@ -8,7 +8,7 @@ export async function openDisclosure(page: Page | Locator, title: string) {
     .locator('summary')
     .filter({
       hasText: new RegExp(
-        `^${escaped}\\s*(?:Configured|\\d+ overrides?(?:\\s*·\\s*\\d+ custom users?)?)?$`,
+        `^${escaped}\\s*(?:Configured|\\d+ active|\\d+ overrides?(?:\\s*·\\s*\\d+ custom users?)?)?$`,
       ),
     })
     .or(page.locator(`details[data-settings-section=${JSON.stringify(title)}] > summary`))
