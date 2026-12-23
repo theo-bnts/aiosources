@@ -14,6 +14,7 @@ type (
 	BookChangesState   = metadata.BookChangesState
 	BookChangeJob      = metadata.BookChangeJob
 	SoftwareCursors    = metadata.SoftwareCursors
+	SoftwareWarnings   = metadata.SoftwareWarnings
 	StoredSoftwareIcon = metadata.StoredSoftwareIcon
 
 	CatalogPageRequest     = sharing.CatalogPageRequest

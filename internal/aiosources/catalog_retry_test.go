@@ -2,6 +2,7 @@ package aiosources
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 // catalogFixture serves small game, software and music catalogs. A test can make
@@ -20,6 +23,8 @@ type catalogFixture struct {
 	failures   map[string]int
 	retryAfter string
 	downloads  map[string]int
+	files      map[string][]byte
+	onRequest  func()
 	requests   int
 }
 
@@ -46,7 +51,7 @@ func newCatalogFixture(t *testing.T, ctx context.Context, s *Service) *catalogFi
 	})
 	icons := buildSoftwareWinGetMSIX(t, []testWinGetIndexEntry{{id: "Example.Notes", version: "1.0", path: "manifests/e/Example/Notes/1.0/16cd", hash: "notes-1.0"}})
 	changed := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
-	files := map[string][]byte{
+	f.files = map[string][]byte{
 		"/nvd/dump":          nvd,
 		"/winget":            winget,
 		"/brew":              []byte(`[{"token":"synthetic-paint","name":["Synthetic Paint"],"version":"2.0","disabled":false}]`),
@@ -57,6 +62,9 @@ func newCatalogFixture(t *testing.T, ctx context.Context, s *Service) *catalogFi
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.requests++
+		if f.onRequest != nil {
+			f.onRequest()
+		}
 		if status := f.failures[r.URL.Path]; status != 0 {
 			if f.retryAfter != "" {
 				w.Header().Set("Retry-After", f.retryAfter)
@@ -64,7 +72,7 @@ func newCatalogFixture(t *testing.T, ctx context.Context, s *Service) *catalogFi
 			w.WriteHeader(status)
 			return
 		}
-		if body, ok := files[r.URL.Path]; ok {
+		if body, ok := f.files[r.URL.Path]; ok {
 			etag := `"` + r.URL.Path + `"`
 			if r.Header.Get("If-None-Match") == etag {
 				w.WriteHeader(http.StatusNotModified)
@@ -82,6 +90,10 @@ func newCatalogFixture(t *testing.T, ctx context.Context, s *Service) *catalogFi
 			fmt.Fprint(w, `{"resultsPerPage":0,"startIndex":0,"totalResults":0,"products":[]}`)
 		case "/cache/manifests/e/Example/Notes/1.0/16cd":
 			fmt.Fprintf(w, "PackageIdentifier: Example.Notes\nIcons:\n- IconFileType: ico\n  IconUrl: https://cdn.winget.microsoft.com/icons/%s.ico\n", strings.Repeat("cc", 32))
+		case "/games/count":
+			fmt.Fprint(w, `{"count":0}`)
+		case "/games":
+			fmt.Fprint(w, `[]`)
 		case "/token":
 			fmt.Fprint(w, `{"access_token":"synthetic-bearer","token_type":"bearer","expires_in":3600}`)
 		default:
@@ -279,5 +291,132 @@ func TestCatalogFailuresUseTheSharedRetrySettings(t *testing.T) {
 			f.retryAfter = ""
 			f.mu.Unlock()
 		})
+	}
+}
+
+func TestAnUnknownNVDKeyIsReportedAndTheArchiveIsUsed(t *testing.T) {
+	ctx, s, conn := testService(t)
+	f := newCatalogFixture(t, ctx, s)
+	if err := s.Software.SyncSoftware(ctx, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	f.fail("/nvd/api", http.StatusNotFound)
+	for _, step := range []struct {
+		secret, activity string
+		downloads        int
+	}{{"", "software.sync_completed", 2}, {"igdb_fixture", "software.nvd_key_unrecognized", 3}} {
+		c, err := s.DB.AIOConfig(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.SoftwareNVDSecret = step.secret
+		if err = s.SaveConfig(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = conn.Exec(ctx, `UPDATE aiosources.sw_sync_state SET nvd_changes_through=now()-interval '1 day'`); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.Software.SyncSoftware(ctx, "manual"); err != nil {
+			t.Fatal("a missing change list blocked the software catalog", err)
+		}
+		if kind := softwareActivity(t, ctx, conn); kind != step.activity || f.count("/nvd/dump") != step.downloads {
+			t.Fatal("unexpected report or number of archive downloads", step, kind, f.count("/nvd/dump"))
+		}
+	}
+}
+
+func TestSkippedRecordsAreReportedOnce(t *testing.T) {
+	ctx, s, conn := testService(t)
+	f := newCatalogFixture(t, ctx, s)
+	f.mu.Lock()
+	f.files["/caskflow"] = []byte(`{"version":1,"hashes":{"synthetic-paint":"` + strings.Repeat("a", 40) + `","../unusable":"` + strings.Repeat("a", 40) + `"}}`)
+	f.mu.Unlock()
+	for _, want := range []string{"software.records_skipped", "software.sync_completed", "software.sync_completed"} {
+		if err := s.Software.SyncSoftware(ctx, "manual"); err != nil {
+			t.Fatal(err)
+		}
+		if kind := softwareActivity(t, ctx, conn); kind != want {
+			t.Fatalf("got %s, want %s", kind, want)
+		}
+	}
+}
+
+func TestGameUpdatesAppearInTheActivityLog(t *testing.T) {
+	ctx, s, conn := testService(t)
+	f := newCatalogFixture(t, ctx, s)
+	last := func() (level, kind, message string) {
+		t.Helper()
+		if err := conn.QueryRow(ctx, `SELECT level,kind,message FROM aiosources.activity_logs WHERE service='igdb' ORDER BY id DESC LIMIT 1`).Scan(&level, &kind, &message); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(message, "synthetic") {
+			t.Fatal("a credential entered the activity log", message)
+		}
+		return level, kind, message
+	}
+	if err := s.Games.SyncGames(ctx, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if level, kind, message := last(); level != "info" || kind != "igdb.sync_completed" {
+		t.Fatal("the completed update was not recorded", level, kind, message)
+	}
+	s.Games.gameToken = igdbToken{}
+	f.fail("/token", http.StatusBadRequest)
+	if err := s.Games.SyncGames(ctx, "manual"); err == nil {
+		t.Fatal("rejected credentials were ignored")
+	}
+	if level, kind, message := last(); level != "error" || kind != "igdb.sync_failed" || !strings.Contains(message, "Check the Twitch client ID") {
+		t.Fatal("rejected credentials were not reported", level, kind, message)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	f.mu.Lock()
+	f.failures = map[string]int{}
+	f.onRequest = cancel
+	f.mu.Unlock()
+	if err := s.Games.SyncGames(cancelled, "manual"); err == nil {
+		t.Fatal("the stopped update continued")
+	}
+	if level, kind, message := last(); level != "warn" || kind != "igdb.sync_interrupted" {
+		t.Fatal("the interruption was not recorded", level, kind, message)
+	}
+}
+
+// Two installations can share a database while one of them imports for hours.
+func TestAutomationWaitsWhileAnotherInstanceUpdates(t *testing.T) {
+	ctx, s, _ := testService(t)
+	for _, job := range []struct {
+		kind jobKind
+		lock string
+		run  func(context.Context) error
+	}{
+		{jobBooks, "openlibrary", func(ctx context.Context) error { return s.Books.SyncBooks(ctx, "manual") }},
+		{jobGames, "igdb", func(ctx context.Context) error { return s.Games.SyncGames(ctx, "manual") }},
+		{jobSoftware, "software", func(ctx context.Context) error { return s.Software.SyncSoftware(ctx, "manual") }},
+		{jobMusic, "musicbrainz", func(ctx context.Context) error { return s.Music.SyncMusic(ctx, "manual") }},
+	} {
+		release, locked, err := s.DB.AIOLock(ctx, job.lock)
+		if err != nil || !locked {
+			t.Fatal("the update lock is unavailable", err)
+		}
+		result := make(chan error, 1)
+		if err = s.startJob(job.kind, func(ctx context.Context) error {
+			err := job.run(ctx)
+			result <- err
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err = <-result; !errors.Is(err, model.ErrBusy) {
+			t.Fatal("the update ran beside another one", err)
+		}
+		for s.jobRunning(job.kind) {
+			time.Sleep(time.Millisecond)
+		}
+		select {
+		case <-s.automationWake:
+			t.Fatal("a refused update started the automation again at once", job.lock)
+		default:
+		}
+		release()
 	}
 }

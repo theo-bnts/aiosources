@@ -250,3 +250,13 @@ func (s *Games) SetGameTotal(ctx context.Context, total int64) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.igdb_state SET total=$1 WHERE singleton`, total)
 	return err
 }
+
+func (s *Games) RecordGameInformationActivity(ctx context.Context, updateErr error, message string, processed int64) error {
+	level, kind := "info", "igdb.sync_completed"
+	if updateErr != nil {
+		level, kind = failedInformationActivity("igdb", updateErr)
+	} else {
+		message = "Game information is up to date."
+	}
+	return s.recordInformationActivity(ctx, level, kind, message, "Game information update", "igdb", "record game information activity", processed)
+}

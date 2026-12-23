@@ -16,6 +16,8 @@ import (
 
 const catalogAgent = "AIOSources/" + buildinfo.Release + " (+https://github.com/theo-bnts/aiosources)"
 
+const progressPreserved = "Saved progress is preserved."
+
 // catalogError is a game, software or music update failure that is safe to show.
 // Its date is set only when the provider asked for a wait.
 type catalogError struct {
@@ -37,14 +39,14 @@ func (s *serviceRuntime) updateRetryDelay(ctx context.Context, attempt int) time
 
 // catalogFailure returns what a failed update leaves for the next one: a message,
 // a date, and whether the provider asked for that date.
-func (s *serviceRuntime) catalogFailure(ctx context.Context, subject string, err error, attempt int) (string, time.Time, bool) {
+func (s *serviceRuntime) catalogFailure(ctx context.Context, subject, kept string, err error, attempt int) (string, time.Time, bool) {
 	retryAt := time.Now().Add(s.updateRetryDelay(ctx, max(attempt, 1)))
 	var known *catalogError
 	switch {
 	case errors.Is(err, context.Canceled):
-		return subject + " information update interrupted. Saved progress is preserved.", retryAt, false
+		return subject + " information update interrupted. " + kept, retryAt, false
 	case !errors.As(err, &known):
-		return subject + " information update failed. Saved progress is preserved.", retryAt, false
+		return subject + " information update failed. " + kept, retryAt, false
 	case known.retryAt.IsZero():
 		return known.message, retryAt, false
 	}
@@ -77,6 +79,8 @@ type catalogRequest struct {
 	label    string
 	endpoint string
 	header   http.Header
+	// kept says in failure messages what the next attempt starts from.
+	kept string
 	// archive downloads last as long as data keeps arriving.
 	archive bool
 }
@@ -85,6 +89,7 @@ type catalogRequest struct {
 type catalogResponse struct {
 	*http.Response
 	label  string
+	kept   string
 	ctx    context.Context
 	cancel context.CancelFunc
 	body   io.Reader
@@ -112,9 +117,9 @@ func (r *catalogResponse) readFailure(ctx context.Context) error {
 		return ctx.Err()
 	}
 	if r.ctx.Err() != nil {
-		return &catalogError{message: r.label + " timed out while downloading. Saved progress is preserved."}
+		return &catalogError{message: r.label + " timed out while downloading. " + r.kept}
 	}
-	return &catalogError{message: r.label + " could not be processed. Saved progress is preserved."}
+	return &catalogError{message: r.label + " could not be processed. " + r.kept}
 }
 
 // openCatalog sends a request again after a connection failure or a temporary
@@ -174,7 +179,7 @@ func (s *serviceRuntime) openCatalog(ctx context.Context, h *operationHistory, q
 		recordCatalogProviderCall(ctx, requestCtx, h, q.phase, status, started, err)
 		if err == nil && status != http.StatusTooManyRequests && status < http.StatusInternalServerError {
 			opened = true
-			response := &catalogResponse{Response: res, label: q.label, ctx: requestCtx, cancel: cancel, body: res.Body}
+			response := &catalogResponse{Response: res, label: q.label, kept: q.kept, ctx: requestCtx, cancel: cancel, body: res.Body}
 			if q.archive {
 				response.body = &archiveReader{reader: res.Body, timer: idle}
 			}
@@ -192,9 +197,9 @@ func (s *serviceRuntime) openCatalog(ctx context.Context, h *operationHistory, q
 			case ctx.Err() != nil:
 				return nil, ctx.Err()
 			case err == nil:
-				return nil, s.catalogUnavailable(ctx, q.label+" is temporarily unavailable. Saved progress is preserved.", status, retryAfter)
+				return nil, s.catalogUnavailable(ctx, q.label+" is temporarily unavailable. "+q.kept, status, retryAfter)
 			case requestCtx.Err() != nil:
-				return nil, &catalogError{message: q.label + " timed out while connecting. Saved progress is preserved."}
+				return nil, &catalogError{message: q.label + " timed out while connecting. " + q.kept}
 			}
 			return nil, &catalogError{message: q.label + " could not be reached. Check network settings."}
 		}

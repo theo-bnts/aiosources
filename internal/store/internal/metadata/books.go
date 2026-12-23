@@ -18,12 +18,12 @@ import (
 func (s *Books) RecordBookInformationActivity(ctx context.Context, updateErr error, processed, errorsCount int64) error {
 	level, kind, message := "info", "openlibrary.sync_completed", "Book information is up to date."
 	if updateErr != nil {
-		level, kind, message = "error", "openlibrary.sync_failed", "Book information update failed. Saved progress is preserved."
+		level, kind = failedInformationActivity("openlibrary", updateErr)
+		message = "Book information update failed. Saved progress is preserved."
 		if errors.Is(updateErr, context.Canceled) {
-			level, kind, message = "warn", "openlibrary.sync_interrupted", "Book information update interrupted. Saved progress is preserved."
+			message = "Book information update interrupted. Saved progress is preserved."
 		}
-	}
-	if updateErr == nil {
+	} else {
 		state, err := s.openLibraryStatus(ctx, s.worker)
 		if err != nil {
 			return err
@@ -35,7 +35,7 @@ func (s *Books) RecordBookInformationActivity(ctx context.Context, updateErr err
 			if errorsCount > 0 || state.Error != "" {
 				level = "warn"
 			}
-		} else if state.Skipped > 0 {
+		} else if errorsCount > 0 {
 			level, kind, message = "warn", "openlibrary.records_skipped", "Book information updated. Unreadable or oversized export records were skipped; review the update history."
 		}
 	}

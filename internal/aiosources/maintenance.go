@@ -3,6 +3,7 @@ package aiosources
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/debrid"
@@ -22,6 +23,7 @@ func (s *Service) WakeCatalogSeed() {
 }
 
 func (s *Service) catalogSeeder() {
+	failed := false
 	drain := func() {
 		for s.ctx.Err() == nil {
 			release, ok := s.beginBackgroundTick()
@@ -30,6 +32,10 @@ func (s *Service) catalogSeeder() {
 			}
 			more, err := s.DB.SeedCatalogTrackingBatch(s.ctx, 0)
 			release()
+			if err != nil && s.ctx.Err() == nil && !failed {
+				slog.Warn("Catalog tracking could not be prepared")
+			}
+			failed = err != nil
 			if err != nil || !more {
 				return
 			}
@@ -58,21 +64,22 @@ func (s *Service) warmTrending() {
 		return
 	case <-initial.C:
 	}
-	if release, ok := s.beginBackgroundTick(); ok {
-		_ = s.DB.RefreshStaleCatalogTrending(s.ctx)
-		release()
-	}
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
+	failed := false
 	for {
+		if release, ok := s.beginBackgroundTick(); ok {
+			err := s.DB.RefreshStaleCatalogTrending(s.ctx)
+			release()
+			if err != nil && s.ctx.Err() == nil && !failed {
+				slog.Warn("Trending titles could not be refreshed")
+			}
+			failed = err != nil
+		}
 		select {
 		case <-s.ctx.Done():
 			return
 		case <-ticker.C:
-		}
-		if release, ok := s.beginBackgroundTick(); ok {
-			_ = s.DB.RefreshStaleCatalogTrending(s.ctx)
-			release()
 		}
 	}
 }

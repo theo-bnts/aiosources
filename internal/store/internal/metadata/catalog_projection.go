@@ -3,6 +3,7 @@ package metadata
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 
@@ -82,6 +83,14 @@ func replaceChangedCatalogTitles(ctx context.Context, tx pgx.Tx, target catalogP
 	}
 	_, err := tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`)
 	return err
+}
+
+// failedInformationActivity describes an update that stopped before its end.
+func failedInformationActivity(prefix string, err error) (level, kind string) {
+	if errors.Is(err, context.Canceled) {
+		return "warn", prefix + ".sync_interrupted"
+	}
+	return "error", prefix + ".sync_failed"
 }
 
 func (s *repository) recordInformationActivity(ctx context.Context, level, kind, message, title, service, op string, processed int64) error {

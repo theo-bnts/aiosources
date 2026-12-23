@@ -9,6 +9,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/software"
+	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 type softwareSync struct {
@@ -142,7 +143,7 @@ func (s *softwareSync) softwareRedirect() func(*http.Request, []*http.Request) e
 }
 
 func (s *softwareSync) softwareRequest(phase, label, endpoint string) catalogRequest {
-	return catalogRequest{client: s.SoftwareHTTP, redirect: s.softwareRedirect(), phase: phase, label: label, endpoint: endpoint, header: http.Header{}}
+	return catalogRequest{client: s.SoftwareHTTP, redirect: s.softwareRedirect(), phase: phase, label: label, endpoint: endpoint, header: http.Header{}, kept: progressPreserved}
 }
 
 func (s *softwareSync) softwareNVDPace(hasKey bool) time.Duration {
@@ -198,7 +199,7 @@ func (s *softwareSync) SyncSoftware(ctx context.Context, trigger string) (syncEr
 		return err
 	}
 	attempt := 0
-	iconsUnavailable := false
+	var warnings store.SoftwareWarnings
 	defer func() {
 		h.finish(ctx, syncErr)
 		final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -207,10 +208,10 @@ func (s *softwareSync) SyncSoftware(ctx context.Context, trigger string) (syncEr
 		if syncErr != nil {
 			var retryAt time.Time
 			var requested bool
-			message, retryAt, requested = s.catalogFailure(final, "Software", syncErr, attempt)
+			message, retryAt, requested = s.catalogFailure(final, "Software", progressPreserved, syncErr, attempt)
 			_ = s.DB.Metadata.Software.FailSoftwareUpdate(final, message, retryAt, requested)
 		}
-		_ = s.DB.Metadata.Software.RecordSoftwareInformationActivity(final, syncErr, message, h.run.Processed, iconsUnavailable)
+		_ = s.DB.Metadata.Software.RecordSoftwareInformationActivity(final, syncErr, message, h.run.Processed, warnings)
 	}()
 
 	state, err := s.DB.Metadata.Software.SoftwareStatus(ctx)
@@ -242,13 +243,13 @@ func (s *softwareSync) SyncSoftware(ctx context.Context, trigger string) (syncEr
 		if err := s.DB.Metadata.Software.BeginSoftwareStaging(ctx); err != nil {
 			return err
 		}
-		staged = true
+		staged, warnings.Imported = true, true
 		return nil
 	}
 
 	// 1. NIST NVD Official CPE Dictionary 2.0 (optional, ON by default).
 	if c.SoftwareIncludeNVD {
-		updated, err := s.syncSoftwareNVD(ctx, h, state, gen, nvdAPIKey, markImporting)
+		updated, err := s.syncSoftwareNVD(ctx, h, state, gen, nvdAPIKey, &warnings, markImporting)
 		if err != nil {
 			return err
 		}
@@ -278,7 +279,7 @@ func (s *softwareSync) SyncSoftware(ctx context.Context, trigger string) (syncEr
 			if errors.As(err, &unavailable) {
 				// Icons are decorative: keep the known ones, publish the software
 				// and read this index again at the next update.
-				iconsUnavailable = true
+				warnings.IconsUnavailable = true
 				h.run.Errors++
 				continue
 			}
