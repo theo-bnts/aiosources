@@ -532,7 +532,6 @@ function ReleaseAlertForm({
                 )}
 
                 <LanguageFilter
-                  layout="stacked"
                   value={languagePrefs}
                   onChange={(next) => {
                     setLanguagePrefs(next)

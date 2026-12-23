@@ -289,7 +289,6 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                   />
                 </div>
                 <LanguageFilter
-                  layout="stacked"
                   value={preferences}
                   sorting={sorting.some((rule) => rule.field === 'language')}
                   onChange={(next) => {
