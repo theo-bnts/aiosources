@@ -78,7 +78,7 @@ func TestMusicSourceHintsAndCompactStorage(t *testing.T) {
 		"external_ids": map[string]any{
 			"mbid": "https://evil.example/mbid",
 		},
-	}, CatalogEntities{Identifiers: true})
+	}, CatalogEntities{Identifiers: true}, CatalogProtocol)
 	if projected["mbid"] != "11111111-2222-3333-4444-555555555555" || projected["discogs_id"] != "990000042" || projected["wikidata_id"] != "Q990000042" || projected["barcode"] != "0123456789012" {
 		t.Fatalf("catalog details dropped valid music identifiers: %+v", projected)
 	}

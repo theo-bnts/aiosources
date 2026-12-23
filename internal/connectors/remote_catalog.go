@@ -20,7 +20,7 @@ import (
 
 func validateRemoteCatalog(p model.Provider) error {
 	for name := range p.HTTP.Headers {
-		if strings.EqualFold(name, model.CatalogEntitiesHeader) || strings.EqualFold(name, model.CatalogDetailsHeader) || strings.EqualFold(name, model.CatalogAvailabilityServicesHeader) {
+		if strings.EqualFold(name, model.CatalogEntitiesHeader) || strings.EqualFold(name, model.CatalogDetailsHeader) || strings.EqualFold(name, model.CatalogAvailabilityServicesHeader) || strings.EqualFold(name, model.CatalogProtocolHeader) {
 			return errors.New("catalog data permissions must use catalog_entities, not a custom header")
 		}
 	}
@@ -106,7 +106,7 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 	} else if state.Checkpoint != "" {
 		query.Set("checkpoint", state.Checkpoint)
 	}
-	headers := http.Header{"Accept": {"application/json"}}
+	headers := http.Header{"Accept": {"application/json"}, http.CanonicalHeaderKey(model.CatalogProtocolHeader): {strconv.Itoa(model.CatalogProtocol)}}
 	if selection := c.provider.CatalogEntities.Header(); selection != "" {
 		headers.Set(model.CatalogEntitiesHeader, selection)
 	}
@@ -168,7 +168,7 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 		return fail("invalid remote catalogue envelope")
 	}
 	expected := c.provider.CatalogEntities.Normalize()
-	if envelope.Version == 2 || envelope.Version == 3 || envelope.Version == 4 {
+	if envelope.Version >= 2 && envelope.Version <= model.CatalogProtocol {
 		if expected.Empty() || !envelope.Entities.Valid() || !envelope.Entities.Intersect(expected).Equal(envelope.Entities) {
 			return fail("Remote catalog returned unrequested data permissions")
 		}
@@ -188,7 +188,7 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 		}
 		now := time.Now()
 		page.CatalogSupplement.LimitDates(now)
-		if (envelope.Version == 2 && (envelope.Entities.HasTorrentDetails() || len(page.CatalogSupplement.Torrents) > 0)) || len(envelope.Items)+len(page.CatalogSupplement.Metadata)+len(page.CatalogSupplement.Availability)+len(page.CatalogSupplement.Torrents) > c.provider.PageSize || !page.CatalogSupplement.Valid(envelope.Entities, now) {
+		if (envelope.Version == 2 && (envelope.Entities.HasTorrentDetails() || len(page.CatalogSupplement.Torrents) > 0)) || len(envelope.Items)+len(page.CatalogSupplement.Metadata)+len(page.CatalogSupplement.Availability)+len(page.CatalogSupplement.Torrents) > c.provider.PageSize || !page.CatalogSupplement.Valid(envelope.Entities, envelope.Version, now) {
 			return fail("Invalid shared catalog data")
 		}
 	} else if envelope.Version == 1 && !expected.IncludesTorrents() {
@@ -220,7 +220,7 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 	for _, raw := range envelope.Items {
 		record := model.Record{Raw: raw, ContentType: "application/json"}
 		var item model.CatalogItem
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || decodeJSON(raw, &item) != nil || !catalogText(item.Origin.InstanceID) || !catalogText(item.Origin.ProviderID) || !catalogText(item.Origin.SourceID) || !model.MatchesCatalogItemID(item.ID, item.Origin) || !catalogFields(item.Fields) || !model.ValidCatalogDetails(item.Details, envelope.Entities) || (len(item.Details) > 0 && envelope.Version < 3) || (item.Deleted && (envelope.Mode != "incremental" || len(item.Fields) != 0 || len(item.Details) > 0)) {
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || decodeJSON(raw, &item) != nil || !catalogText(item.Origin.InstanceID) || !catalogText(item.Origin.ProviderID) || !catalogText(item.Origin.SourceID) || !model.MatchesCatalogItemID(item.ID, item.Origin) || !catalogFields(item.Fields) || !model.ValidCatalogDetails(item.Details, envelope.Entities, envelope.Version) || (len(item.Details) > 0 && envelope.Version < 3) || (item.Deleted && (envelope.Mode != "incremental" || len(item.Fields) != 0 || len(item.Details) > 0)) {
 			record.Error = "invalid remote catalogue identity or fields"
 			invalidItem = true
 		} else {
@@ -233,7 +233,7 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 		}
 		page.Items = append(page.Items, record)
 	}
-	if envelope.Version > 4 {
+	if envelope.Version > model.CatalogProtocol {
 		return failPage(page, model.ErrInvalid, "catalog_protocol_unsupported")
 	}
 	if envelope.Version < 1 || !catalogText(envelope.InstanceID) || (envelope.Mode != "full" && envelope.Mode != "incremental") || envelope.Items == nil || len(envelope.Items) > c.provider.PageSize || (envelope.NextCursor == "") == (envelope.Checkpoint == "") || (envelope.NextCursor != "" && len(envelope.Items) == 0 && envelope.Version == 1) || len(envelope.NextCursor) > 16384 || len(envelope.Checkpoint) > 16384 {

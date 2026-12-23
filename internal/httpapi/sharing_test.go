@@ -199,6 +199,29 @@ func TestSharingAPIRejectsPermissionExpansionAndUnconfiguredHTTPS(t *testing.T) 
 	}
 }
 
+func TestSharingAPINegotiatesTheCatalogProtocol(t *testing.T) {
+	fixture := sharingAPI(t, "https://owner.example.test")
+	created := fixture.request(http.MethodPost, "/api/shares", `{"name":"Friend","enabled":true,"scope":"all","fields":["title"],"catalog_entities":{"identifiers":true}}`, true, "")
+	var grant model.ShareCredential
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &grant) != nil {
+		t.Fatalf("create share failed: %d %s", created.Code, created.Body.String())
+	}
+	for protocol, version := range map[string]int{"": 3, "unreadable": 3, "4": 3, "5": 5, "6": 5} {
+		r := httptest.NewRequest(http.MethodGet, "/api/catalogs/"+grant.Share.ID, nil).WithContext(fixture.ctx)
+		r.Header.Set("Authorization", "Bearer "+grant.Password)
+		r.Header.Set(model.CatalogDetailsHeader, "identifiers")
+		if protocol != "" {
+			r.Header.Set(model.CatalogProtocolHeader, protocol)
+		}
+		w := httptest.NewRecorder()
+		fixture.handler.ServeHTTP(w, r)
+		var page model.CatalogEnvelope
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &page) != nil || page.Version != version {
+			t.Fatalf("protocol %q got %d with version %d, want %d", protocol, w.Code, page.Version, version)
+		}
+	}
+}
+
 func TestSharingAPIRejectsFieldProviderAndPaginationOverrides(t *testing.T) {
 	fixture := sharingAPI(t, "https://owner.example.test")
 	created := fixture.request(http.MethodPost, "/api/shares", `{"name":"Friend","enabled":true,"scope":"all","fields":["title"]}`, true, "")

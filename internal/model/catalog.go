@@ -10,6 +10,12 @@ import (
 const CatalogSnapshotExpiredCode = "catalog_snapshot_expired"
 const CatalogSelectionMismatchCode = "catalog_selection_mismatch"
 
+// CatalogProtocol is the newest envelope version this build reads. Receivers
+// announce it, because version 5 shares identifiers that earlier ones refuse
+// along with the whole page.
+const CatalogProtocol = 5
+const CatalogProtocolHeader = "X-AIOSources-Catalog-Protocol"
+
 // CatalogOrigin preserves identity across imports without confusing it with the
 // local source that owns an imported copy.
 // Native source identifiers are opaque: raw GUIDs can contain tracker secrets.

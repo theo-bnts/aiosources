@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -22,8 +23,8 @@ func TestCatalogDetailsPreserveEvidenceAndExcludePrivatePayloads(t *testing.T) {
 	if err := decoder.Decode(&source); err != nil {
 		t.Fatal(err)
 	}
-	projected := ProjectCatalogDetails(source, allCatalogDetails)
-	if !ValidCatalogDetails(projected, allCatalogDetails) {
+	projected := ProjectCatalogDetails(source, allCatalogDetails, CatalogProtocol)
+	if !ValidCatalogDetails(projected, allCatalogDetails, CatalogProtocol) {
 		t.Fatal("projected source information is not a valid bounded payload")
 	}
 	if projected["tmdb_id"] != json.Number("1234567890123456") || projected["file_size"] != json.Number("9007199254740993") || projected["imdb_id"] != "null" {
@@ -54,14 +55,14 @@ func TestCatalogDetailsConsentAndStrictValidation(t *testing.T) {
 		t.Fatal("new permissions would break old peers")
 	}
 	fields := map[string]any{"language": "fr", "duration": json.Number("7200"), "tmdb_id": "101"}
-	if ValidCatalogDetails(fields, CatalogEntities{Languages: true}) || ValidCatalogDetails(map[string]any{"attributes": map[string]any{"password": "hidden"}}, allCatalogDetails) || ValidCatalogDetails(map[string]any{"filename": "../private/file"}, allCatalogDetails) {
+	if ValidCatalogDetails(fields, CatalogEntities{Languages: true}, CatalogProtocol) || ValidCatalogDetails(map[string]any{"attributes": map[string]any{"password": "hidden"}}, allCatalogDetails, CatalogProtocol) || ValidCatalogDetails(map[string]any{"filename": "../private/file"}, allCatalogDetails, CatalogProtocol) {
 		t.Fatal("unrequested or unsafe details accepted")
 	}
-	if got := ProjectCatalogDetails(fields, CatalogEntities{Languages: true}); len(got) != 1 || got["language"] != "fr" {
+	if got := ProjectCatalogDetails(fields, CatalogEntities{Languages: true}, CatalogProtocol); len(got) != 1 || got["language"] != "fr" {
 		t.Fatal("one permission granted unrelated fields")
 	}
 	for _, malicious := range []string{"https://private.invalid/file", "magnet:?xt=private", "file?apikey=private", "Bearer private", "file\nsecret", "/private/file", "Folder/../file"} {
-		if ValidCatalogDetails(map[string]any{"filename": malicious}, allCatalogDetails) {
+		if ValidCatalogDetails(map[string]any{"filename": malicious}, allCatalogDetails, CatalogProtocol) {
 			t.Fatalf("unsafe file information accepted: %q", malicious)
 		}
 	}
@@ -84,8 +85,27 @@ func TestCatalogDetailsRemainBoundedWithLargeSourceArrays(t *testing.T) {
 	for key, value := range fields {
 		source[key] = value
 	}
-	projected := ProjectCatalogDetails(source, allCatalogDetails)
-	if !ValidCatalogDetails(projected, allCatalogDetails) {
+	projected := ProjectCatalogDetails(source, allCatalogDetails, CatalogProtocol)
+	if !ValidCatalogDetails(projected, allCatalogDetails, CatalogProtocol) {
 		t.Fatal("pathological arrays generated an invalid or oversized export")
+	}
+}
+
+func TestCatalogDetailsShareWorkIdentifiersSinceProtocolFive(t *testing.T) {
+	permissions := CatalogEntities{Identifiers: true}
+	source := map[string]any{"tmdb_id": "101", "isbn": "0-19-852663-X", "isbn_13": "not a number", "author": "Example Author", "album": "https://private.invalid/album",
+		"attributes": map[string]any{"openlibrary": "https://books.invalid/works/OL101W", "openlibrary_id": "unknown", "artist": "Example Duo"}}
+	earlier := ProjectCatalogDetails(source, permissions, CatalogProtocol-1)
+	if len(earlier) != 1 || earlier["tmdb_id"] != "101" {
+		t.Fatalf("an earlier receiver would refuse %v", earlier)
+	}
+	projected := ProjectCatalogDetails(source, permissions, CatalogProtocol)
+	want := map[string]any{"tmdb_id": "101", "isbn": "0-19-852663-X", "isbn_13": catalogConflicting, "author": "Example Author", "album": "",
+		"attributes": map[string]any{"openlibrary": "OL101W", "openlibrary_id": catalogConflicting, "artist": "Example Duo"}}
+	if !reflect.DeepEqual(projected, want) {
+		t.Fatalf("got %v, want %v", projected, want)
+	}
+	if !ValidCatalogDetails(projected, permissions, CatalogProtocol) || ValidCatalogDetails(projected, permissions, CatalogProtocol-1) {
+		t.Fatal("work identifiers are not tied to their protocol version")
 	}
 }

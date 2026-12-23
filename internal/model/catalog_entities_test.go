@@ -124,10 +124,10 @@ func TestCatalogEntitiesModularValidationNormalizationAndServices(t *testing.T) 
 	}
 	// Supplement validation rejects disallowed debrid services.
 	obs := CatalogCacheObservation{Service: "alldebrid", Hash: strings.Repeat("b", 40), CheckedAt: time.Now(), Files: []AIOFile{{Path: "movie.mkv", Size: 1}}}
-	if (CatalogSupplement{Availability: []CatalogCacheObservation{obs}}).Valid(partial, time.Now()) {
+	if (CatalogSupplement{Availability: []CatalogCacheObservation{obs}}).Valid(partial, CatalogProtocol, time.Now()) {
 		t.Fatal("supplement accepted disallowed debrid service")
 	}
-	if !(CatalogSupplement{Availability: []CatalogCacheObservation{obs}}).Valid(cacheOnly, time.Now()) {
+	if !(CatalogSupplement{Availability: []CatalogCacheObservation{obs}}).Valid(cacheOnly, CatalogProtocol, time.Now()) {
 		t.Fatal("supplement rejected allowed debrid service")
 	}
 }

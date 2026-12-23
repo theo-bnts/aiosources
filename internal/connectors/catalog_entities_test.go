@@ -96,21 +96,24 @@ func TestRemoteCatalogAdditionalDataRejectsSecretsAndUnrequestedEntities(t *test
 }
 
 func TestRemoteCatalogTorrentDetailsVersionNegotiationAndSafety(t *testing.T) {
-	for _, version := range []int{1, 2, 3} {
+	for _, version := range []int{1, 2, 3, 5} {
 		t.Run(string(rune('0'+version)), func(t *testing.T) {
 			origin := model.CatalogOrigin{InstanceID: "owner", ProviderID: "source", SourceID: "opaque"}
 			item := model.CatalogItem{ID: model.CatalogItemID(origin), Origin: origin, Fields: map[string]any{"title": "Example Series"}}
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Header.Get(model.CatalogEntitiesHeader) != "metadata" || r.Header.Get(model.CatalogDetailsHeader) != "identifiers,languages,technical,files" {
+				if r.Header.Get(model.CatalogEntitiesHeader) != "metadata" || r.Header.Get(model.CatalogDetailsHeader) != "identifiers,languages,technical,files" || r.Header.Get(model.CatalogProtocolHeader) != "5" {
 					t.Error("new details broke backward-compatible negotiation")
 				}
 				e := model.CatalogEnvelope{Version: version, InstanceID: "owner", Mode: "full", Items: []model.CatalogItem{item}, Checkpoint: "done"}
 				if version >= 2 {
 					e.Entities.Metadata = true
 				}
-				if version == 3 {
+				if version >= 3 {
 					e.Entities.Identifiers = true
 					e.Items[0].Details = map[string]any{"tmdb_id": json.Number("9007199254740993"), "season": "1", "episode": "2"}
+				}
+				if version == 5 {
+					e.Items[0].Details["isbn"] = "9780306406157"
 				}
 				_ = json.NewEncoder(w).Encode(e)
 			}))
@@ -121,7 +124,10 @@ func TestRemoteCatalogTorrentDetailsVersionNegotiationAndSafety(t *testing.T) {
 			if err != nil || len(page.Items) != 1 || !page.Done {
 				t.Fatal("compatible import failed", err)
 			}
-			if version == 3 && page.Items[0].Fields["tmdb_id"] != json.Number("9007199254740993") {
+			if version == 5 && page.Items[0].Fields["isbn"] != "9780306406157" {
+				t.Fatal("the book identifier was dropped")
+			}
+			if version >= 3 && page.Items[0].Fields["tmdb_id"] != json.Number("9007199254740993") {
 				t.Fatal("inline details were dropped or rounded")
 			}
 		})
@@ -132,6 +138,7 @@ func TestRemoteCatalogTorrentDetailsVersionNegotiationAndSafety(t *testing.T) {
 		permissions model.CatalogEntities
 	}{
 		{"not requested", map[string]any{"language": "fr"}, model.CatalogEntities{}},
+		{"identifier of a later version", map[string]any{"isbn": "9780306406157"}, model.CatalogEntities{Identifiers: true}},
 		{"nested secret", map[string]any{"attributes": map[string]any{"api_key": "private"}}, model.CatalogEntities{Identifiers: true}},
 		{"subtitle url", map[string]any{"subtitles": []any{map[string]any{"language": "fr", "url": "https://private.invalid/"}}}, model.CatalogEntities{Languages: true}},
 	} {

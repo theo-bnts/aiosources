@@ -21,7 +21,7 @@ func DecodeCatalogFields(raw []byte) (map[string]any, error) {
 	return fields, err
 }
 
-func enrichCatalogItems(ctx context.Context, tx pgx.Tx, share model.Share, permissions model.CatalogEntities, items []model.CatalogItem, keys []catalogLocalKey) error {
+func enrichCatalogItems(ctx context.Context, tx pgx.Tx, share model.Share, permissions model.CatalogEntities, protocol int, items []model.CatalogItem, keys []catalogLocalKey) error {
 	providers, sources := make([]string, len(keys)), make([]string, len(keys))
 	indices := make(map[catalogLocalKey]int, len(keys))
 	for i, key := range keys {
@@ -55,7 +55,7 @@ FROM aiosources.torrents t JOIN unnest($1::text[],$2::text[]) k(provider_id,sour
 		if model.CatalogFieldsFingerprint(base) != model.CatalogFieldsFingerprint(item.Fields) {
 			continue // The immutable base changed; its next delta carries the facts.
 		}
-		item.Details = model.ProjectCatalogDetails(fields, permissions)
+		item.Details = model.ProjectCatalogDetails(fields, permissions, protocol)
 	}
 	return postgres.Wrap("read shared torrent information", rows.Err())
 }
@@ -92,7 +92,7 @@ ORDER BY t.catalog_details_tx,t.occurrence_id LIMIT $7`, state.DetailsLow, state
 			return false, err
 		}
 		base := projectCatalogFieldsFromMap(fields, share.Fields)
-		entry.ID, entry.BaseFingerprint, entry.Fields = model.CatalogItemID(entry.Origin), model.CatalogFieldsFingerprint(base), model.ProjectCatalogDetails(fields, state.Entities)
+		entry.ID, entry.BaseFingerprint, entry.Fields = model.CatalogItemID(entry.Origin), model.CatalogFieldsFingerprint(base), model.ProjectCatalogDetails(fields, state.Entities, result.Version)
 		if index, exists := indices[entry.ID]; exists {
 			result.Supplement.Torrents[index] = entry
 		} else {

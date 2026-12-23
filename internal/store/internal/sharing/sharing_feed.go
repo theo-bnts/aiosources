@@ -22,6 +22,7 @@ import (
 // are caller-selectable. Zero Limit means the initial default or a cursor's size.
 type CatalogPageRequest struct {
 	Entities   model.CatalogEntities
+	Protocol   int // Newest envelope version the receiver announced.
 	Limit      int
 	Cursor     string
 	Checkpoint string
@@ -41,6 +42,7 @@ const pageVersion = 3
 type Token struct {
 	Requested   model.CatalogEntities `json:"requested,omitzero"`
 	Entities    model.CatalogEntities `json:"entities,omitzero"`
+	Protocol    int                   `json:"protocol,omitempty"`
 	Phase       string                `json:"phase,omitempty"`
 	AuxLow      int64                 `json:"aux_low,omitempty"`
 	DetailsLow  int64                 `json:"details_low,omitempty"`
@@ -221,10 +223,27 @@ WHERE NOT EXISTS (
 ORDER BY touched.sequence
 LIMIT $5`
 
+// Version 5 shares identifiers that earlier receivers refuse, so it is used only
+// for a receiver that announced it.
+func envelopeVersion(requested, effective model.CatalogEntities, protocol int) int {
+	switch {
+	case effective.Identifiers && protocol >= 5:
+		return 5
+	case requested.UsesV4() || effective.UsesV4():
+		return 4
+	case requested.HasTorrentDetails():
+		return 3
+	case !requested.Empty() || !effective.Empty():
+		return 2
+	default:
+		return 1
+	}
+}
+
 // One projection and continuation contract serves named and public catalogs.
 // Authentication and admission remain the caller's responsibility.
 func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, cacheRequiresTorrent bool, request CatalogPageRequest) (model.CatalogEnvelope, error) {
-	result := model.CatalogEnvelope{Version: 1, Items: []model.CatalogItem{}}
+	result := model.CatalogEnvelope{Items: []model.CatalogItem{}}
 	if request.Limit < 0 || request.Limit > 1000 || (request.Cursor != "" && request.Checkpoint != "") {
 		return result, ErrCatalogCursor
 	}
@@ -234,14 +253,8 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, cacheRequires
 	if !effective.HasAny() {
 		return result, ErrCatalogSelection
 	}
-	if !requested.Empty() || !effective.Empty() {
-		result.Version = 2
-		if requested.HasTorrentDetails() {
-			result.Version = 3
-		}
-		if requested.UsesV4() || effective.UsesV4() {
-			result.Version = 4
-		}
+	result.Version = envelopeVersion(requested, effective, request.Protocol)
+	if result.Version > 1 {
 		result.Entities = effective
 	}
 	var signingKey []byte
@@ -257,7 +270,7 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, cacheRequires
 	if (effective.IncludesTorrents() && !initialized) || (effective.Metadata && entitySeedPending) {
 		return result, ErrCatalogPreparing
 	}
-	state := Token{Version: pageVersion, InstanceID: result.InstanceID, ShareID: share.ID, Revision: share.Revision, Kind: "page", Mode: "full", Limit: request.Limit, Requested: requested, Entities: result.Entities}
+	state := Token{Version: pageVersion, InstanceID: result.InstanceID, ShareID: share.ID, Revision: share.Revision, Kind: "page", Mode: "full", Limit: request.Limit, Requested: requested, Entities: result.Entities, Protocol: result.Version}
 	if state.Limit == 0 {
 		state.Limit = 100
 	}
@@ -269,6 +282,8 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, cacheRequires
 		if state.Version < TokenVersion || (state.Version < pageVersion && state.Mode == "incremental" && state.Phase == "") {
 			return result, ErrCatalogExpired
 		}
+		// A traversal keeps the version of its first page.
+		result.Version = envelopeVersion(requested, effective, min(request.Protocol, state.Protocol))
 	} else {
 		if request.Checkpoint != "" {
 			checkpoint, parseErr := ParseToken(signingKey, request.Checkpoint)
@@ -284,10 +299,10 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, cacheRequires
 				if checkpoint.Requested.Equal(state.Requested) && checkpoint.Entities.Equal(state.Entities) {
 					state.AuxLow = checkpoint.AuxHigh
 				}
-				// Detail permissions and torrent inclusion govern the exact local
+				// Detail permissions, their version and torrent inclusion govern the exact local
 				// torrent mirror. Refresh it when these choices change so deselected
 				// facts or removed records cannot remain.
-				if checkpoint.Entities.IncludesTorrents() != state.Entities.IncludesTorrents() || !checkpoint.Requested.TorrentDetails().Equal(state.Requested.TorrentDetails()) || !checkpoint.Entities.TorrentDetails().Equal(state.Entities.TorrentDetails()) {
+				if checkpoint.Entities.IncludesTorrents() != state.Entities.IncludesTorrents() || !checkpoint.Requested.TorrentDetails().Equal(state.Requested.TorrentDetails()) || !checkpoint.Entities.TorrentDetails().Equal(state.Entities.TorrentDetails()) || (checkpoint.Protocol >= 5) != (state.Protocol >= 5) {
 					state.Mode, state.Low, state.AuxLow = "full", 0, 0
 				} else if state.Entities.HasTorrentDetails() {
 					state.DetailsLow = checkpoint.AuxHigh
@@ -403,7 +418,7 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, cacheRequires
 			return result, postgres.Wrap("read catalogue page", err)
 		}
 		if state.Entities.HasTorrentDetails() {
-			if err = enrichCatalogItems(ctx, tx, share, state.Entities, result.Items, keys); err != nil {
+			if err = enrichCatalogItems(ctx, tx, share, state.Entities, result.Version, result.Items, keys); err != nil {
 				return result, err
 			}
 		}
@@ -414,7 +429,7 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, cacheRequires
 	if more {
 		result.NextCursor, err = SignToken(signingKey, state)
 	} else {
-		result.Checkpoint, err = SignToken(signingKey, Token{Version: TokenVersion, InstanceID: result.InstanceID, ShareID: share.ID, Revision: share.Revision, Kind: "checkpoint", High: state.High, Requested: state.Requested, Entities: state.Entities, AuxHigh: state.AuxHigh})
+		result.Checkpoint, err = SignToken(signingKey, Token{Version: TokenVersion, InstanceID: result.InstanceID, ShareID: share.ID, Revision: share.Revision, Kind: "checkpoint", High: state.High, Requested: state.Requested, Entities: state.Entities, Protocol: result.Version, AuxHigh: state.AuxHigh})
 	}
 	if err != nil {
 		return result, err

@@ -17,7 +17,7 @@ const torrentOptions = [
   [
     'identifiers',
     'Identifiers and episodes',
-    'Media identifiers, categories, years, seasons and episodes. Your instance checks identification locally.',
+    'Media, book and music identifiers, authors, artists, categories, years, seasons and episodes. Your instance checks identification locally.',
   ],
   [
     'languages',
