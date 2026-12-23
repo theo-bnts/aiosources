@@ -103,7 +103,7 @@ func (s *musicSync) SyncMusic(ctx context.Context, trigger string) (syncErr erro
 		return err
 	}
 
-	h, err := s.beginOperation(ctx, "metadata", "musicbrainz", trigger, "music", "musicbrainz")
+	h, err := s.beginOperation(ctx, "metadata", "musicbrainz", trigger, "", "musicbrainz")
 	if err != nil {
 		return err
 	}

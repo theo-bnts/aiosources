@@ -433,7 +433,8 @@ export function OperationDetailPage({
       : routes.debrid.history
     : currentHistoryPath
   const events = useQuery({
-    queryKey: [...QUERY_KEYS.operationEvents(id), offset, limit],
+    // The end of the operation asks once more: its last events carry the reason.
+    queryKey: [...QUERY_KEYS.operationEvents(id), run.data?.status === 'running', offset, limit],
     queryFn: ({ signal }) =>
       api<Page<OperationEvent>>(
         `/operations/${encodeURIComponent(id!)}/events?${params({ offset, limit })}`,

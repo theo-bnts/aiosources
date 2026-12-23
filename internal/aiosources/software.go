@@ -194,7 +194,7 @@ func (s *softwareSync) SyncSoftware(ctx context.Context, trigger string) (syncEr
 		}
 	}
 
-	h, err := s.beginOperation(ctx, "metadata", "software", trigger, "software", "software")
+	h, err := s.beginOperation(ctx, "metadata", "software", trigger, "", "software")
 	if err != nil {
 		return err
 	}
