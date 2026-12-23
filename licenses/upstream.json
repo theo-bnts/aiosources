@@ -4,14 +4,14 @@
     "source": "https://github.com/moodiness/ingest/tree/b8332d4d1fc0236071cc6ddaa6f20cae5241f017",
     "sha256": "cfa66421eb1a19c7e926fe8f4548a9a6d7409202ced7c7b3dc886890682473f0"
   },
-  "@uiw/codemirror-extensions-basic-setup 4.25.14": {
+  "@uiw/codemirror-extensions-basic-setup 4.25.15": {
     "file": "uiw-codemirror.txt",
-    "source": "https://github.com/uiwjs/react-codemirror/blob/571ab4c47d8d606116f149708caa2a01bd57992a/LICENSE",
+    "source": "https://github.com/uiwjs/react-codemirror/blob/c5eaadb910c999289b4b4b366ecde519fa09238a/LICENSE",
     "sha256": "fd1f049b3bb5cbaf5143516b72dbc6805cd30cca0cda94edb37160e37662fd17"
   },
-  "@uiw/react-codemirror 4.25.14": {
+  "@uiw/react-codemirror 4.25.15": {
     "file": "uiw-codemirror.txt",
-    "source": "https://github.com/uiwjs/react-codemirror/blob/571ab4c47d8d606116f149708caa2a01bd57992a/LICENSE",
+    "source": "https://github.com/uiwjs/react-codemirror/blob/c5eaadb910c999289b4b4b366ecde519fa09238a/LICENSE",
     "sha256": "fd1f049b3bb5cbaf5143516b72dbc6805cd30cca0cda94edb37160e37662fd17"
   },
   "react-remove-scroll-bar 2.3.9": {
