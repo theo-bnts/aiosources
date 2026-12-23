@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/books"
+	"github.com/theo-bnts/aiosources/internal/games"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/catalog"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
@@ -171,11 +172,15 @@ func (s *Store) storeTorznabCount(key string, gen uint64, total int64, elapsed t
 	s.torznabCounts[key] = torznabCountEntry{total: total, computedAt: time.Now()}
 }
 
-var torznabCategorySQL = `CASE w.media_type WHEN 'movie' THEN 2000 WHEN 'tv' THEN 5000 WHEN 'game' THEN CASE WHEN t.fields->>'title' ~* '\m(PS[1-5]|Switch|NSW|Wii|XBOX)\M' OR EXISTS(SELECT 1 FROM unnest(t.search_categories) c WHERE c ~ '^1[0-9]{3}$') THEN 1000 ELSE 4050 END WHEN 'software' THEN CASE m.software_kind WHEN '0day' THEN 4010 WHEN 'iso' THEN 4020 WHEN 'mac' THEN 4030 WHEN 'mobile' THEN 4040 WHEN 'ios' THEN 4060 WHEN 'android' THEN 4070 ELSE 4000 END WHEN 'book' THEN CASE WHEN ` + catalog.BookReleaseKindSQL("m") + `='audiobook' THEN 3030 WHEN t.fields->>'title' ~* '\m(cbz|cbr|cb7|cba|cbt)\M' THEN 7030 WHEN ` + catalog.BookReleaseKindSQL("m") + `='ebook' THEN 7020 ELSE 7000 END WHEN 'music' THEN CASE WHEN m.music_kind='lossless' THEN 3040 WHEN m.music_kind='mp3' THEN 3010 ELSE 3000 END ELSE 8000 END`
+// The feed shows, sorts and filters by one date, so that a record without a
+// source date is never older for a filter than it looks.
+const torznabDateSQL = "COALESCE(t.search_published_at,t.first_seen_at)"
+
+var torznabCategorySQL = `CASE w.media_type WHEN 'movie' THEN 2000 WHEN 'tv' THEN 5000 WHEN 'game' THEN CASE WHEN t.fields->>'title' ~* '(?:^|[^[:alnum:]])(?:` + games.ConsolePlatforms + `|X360|XBOX(?:SX)?)(?:[^[:alnum:]]|$)' OR EXISTS(SELECT 1 FROM unnest(t.search_categories) c WHERE c ~ '^1[0-9]{3}$') THEN 1000 ELSE 4050 END WHEN 'software' THEN CASE m.software_kind WHEN '0day' THEN 4010 WHEN 'iso' THEN 4020 WHEN 'mac' THEN 4030 WHEN 'mobile' THEN 4040 WHEN 'ios' THEN 4060 WHEN 'android' THEN 4070 ELSE 4000 END WHEN 'book' THEN CASE WHEN ` + catalog.BookReleaseKindSQL("m") + `='audiobook' THEN 3030 WHEN t.fields->>'title' ~* '\m(cbz|cbr|cb7|cba|cbt)\M' THEN 7030 WHEN ` + catalog.BookReleaseKindSQL("m") + `='ebook' THEN 7020 ELSE 7000 END WHEN 'music' THEN CASE WHEN m.music_kind='lossless' THEN 3040 WHEN m.music_kind='mp3' THEN 3010 ELSE 3050 END ELSE 8000 END`
 
 // Project only fields understood by the shared record decoder. No arbitrary
 // JSON, source links, announce URLs, raw identities or secrets cross this boundary.
-var torznabSelectColumns = `t.provider_id,''::text,jsonb_build_object('author',CASE WHEN w.media_type='book' THEN (SELECT string_agg(a.name,', ' ORDER BY a.id) FROM aiosources.ol_authors a WHERE a.id=ANY(ARRAY(SELECT aiosources.ol_resolve(jsonb_array_elements_text(COALESCE(w.book_data->'author_keys','[]')))))) END,'book_title',CASE WHEN w.media_type='book' THEN w.display_title END,'isbn',CASE WHEN w.media_type='book' AND m.reason='verified ISBN' THEN COALESCE(t.fields->>'isbn',t.fields->>'isbn_13',t.fields->>'isbn_10',t.fields#>>'{attributes,isbn,0}') END,'software_key',CASE WHEN w.media_type='software' THEN w.software_key END,'vendor',CASE WHEN w.media_type='software' THEN w.software_data->>'vendor' END,'artist',CASE WHEN w.media_type='music' THEN COALESCE(NULLIF(w.music_data->>'artist_credit',''),w.music_data->'artists'->>0) END,'album',CASE WHEN w.media_type='music' THEN w.display_title END,'label',CASE WHEN w.media_type='music' THEN w.music_data->'labels'->>0 END,'musicbrainz_id',CASE WHEN w.media_type='music' THEN w.musicbrainz_id END,'title',left(t.fields->>'title',4096),'info_hash',t.search_info_hash,'size',t.search_size,'published_at',COALESCE(t.search_published_at,t.first_seen_at),
+var torznabSelectColumns = `t.provider_id,''::text,jsonb_build_object('author',CASE WHEN w.media_type='book' THEN (SELECT string_agg(a.name,', ' ORDER BY a.id) FROM aiosources.ol_authors a WHERE a.id=ANY(ARRAY(SELECT aiosources.ol_resolve(jsonb_array_elements_text(COALESCE(w.book_data->'author_keys','[]')))))) END,'book_title',CASE WHEN w.media_type='book' THEN w.display_title END,'isbn',CASE WHEN w.media_type='book' AND m.reason='verified ISBN' THEN COALESCE(t.fields->>'isbn',t.fields->>'isbn_13',t.fields->>'isbn_10',t.fields#>>'{attributes,isbn,0}') END,'software_key',CASE WHEN w.media_type='software' THEN w.software_key END,'vendor',CASE WHEN w.media_type='software' THEN w.software_data->>'vendor' END,'artist',CASE WHEN w.media_type='music' THEN COALESCE(NULLIF(w.music_data->>'artist_credit',''),w.music_data->'artists'->>0) END,'album',CASE WHEN w.media_type='music' THEN w.display_title END,'label',CASE WHEN w.media_type='music' THEN w.music_data->'labels'->>0 END,'musicbrainz_id',CASE WHEN w.media_type='music' THEN w.musicbrainz_id END,'title',left(t.fields->>'title',4096),'info_hash',t.search_info_hash,'size',t.search_size,'published_at',` + torznabDateSQL + `,
 'season',CASE WHEN review.provider_id IS NOT NULL THEN to_jsonb(review.season) ELSE COALESCE(t.fields->'season',t.fields#>'{attributes,season}') END,'episode',CASE WHEN review.provider_id IS NOT NULL THEN to_jsonb(review.episode) ELSE COALESCE(t.fields->'episode',t.fields#>'{attributes,episode}') END,
 'languages',CASE WHEN pg_column_size(t.fields->'languages')<=4096 THEN t.fields->'languages' END,'language',CASE WHEN pg_column_size(t.fields->'language')<=256 THEN t.fields->'language' END,
 'audiolangs',CASE WHEN pg_column_size(t.fields->'audiolangs')<=4096 THEN t.fields->'audiolangs' END,
@@ -227,7 +232,7 @@ func torznabMediaTypeCategories(mediaTypes []string) ([]int, error) {
 		case "audiobook":
 			types = append(types, 3030)
 		case "music":
-			types = append(types, 3000, 3010, 3040, 3050, 3060)
+			types = append(types, 3010, 3040, 3050)
 		case "other":
 			types = append(types, 8000)
 		default:
@@ -337,7 +342,7 @@ func buildTorznabQueryPlan(q model.TorznabQuery, filters model.SearchFilters, sc
 	if filters.Query != "" && q.IMDb == "" && q.TMDB == "" && q.TVDB == "" {
 		plan.clauses = append(plan.clauses, catalog.TorrentTextSearchSQLFor("t", filters.Query, plan.bind))
 	}
-	for _, f := range []struct{ column, op, value string }{{"t.search_size", ">=", filters.MinSize}, {"t.search_size", "<=", filters.MaxSize}, {"t.search_published_at", ">=", filters.PublishedAfter}, {"t.search_published_at", "<=", filters.PublishedBefore}} {
+	for _, f := range []struct{ column, op, value string }{{"t.search_size", ">=", filters.MinSize}, {"t.search_size", "<=", filters.MaxSize}, {torznabDateSQL, ">=", filters.PublishedAfter}, {torznabDateSQL, "<=", filters.PublishedBefore}} {
 		if f.value == "" {
 			continue
 		}
@@ -394,7 +399,7 @@ func (p *torznabQueryPlan) buildOrderBy(q model.TorznabQuery, policy TorznabVisi
 			}
 			column = "lower(COALESCE(" + p.bind(string(names)) + "::jsonb->>t.provider_id,t.provider_id))"
 		case "published", "age":
-			column = "COALESCE(t.search_published_at,t.first_seen_at)"
+			column = torznabDateSQL
 			if rule.Field == "age" {
 				if direction == "ASC" {
 					direction = "DESC"
@@ -408,7 +413,7 @@ func (p *torznabQueryPlan) buildOrderBy(q model.TorznabQuery, policy TorznabVisi
 		order = append(order, column+" "+direction+" NULLS LAST")
 	}
 	if len(order) == 0 {
-		order = append(order, "COALESCE(t.search_published_at,t.first_seen_at) DESC")
+		order = append(order, torznabDateSQL+" DESC")
 	}
 	order = append(order, "t.provider_id", "t.source_id")
 	return strings.Join(order, ","), nil
