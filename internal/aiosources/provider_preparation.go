@@ -50,6 +50,19 @@ func (s *debridCache) preparationID(ctx context.Context, service, key, hash stri
 	return s.DB.Availability.AIOPreparation(ctx, service, fingerprint(key), hash)
 }
 
+// preparedFiles returns the files last listed for a Deepbrid item, the only
+// service whose file names cost one request each.
+func (s *debridCache) preparedFiles(ctx context.Context, key, hash string, public bool) ([]model.AIOFile, error) {
+	if public {
+		return s.visitorPreparation("deepbrid", key, hash).Files, nil
+	}
+	saved, err := s.DB.Availability.AIOAvailability(ctx, "deepbrid", fingerprint(key), []string{hash}, time.Time{})
+	if err != nil || len(saved) == 0 {
+		return nil, err
+	}
+	return saved[0].Files, nil
+}
+
 func (s *debridCache) rememberVisitorPreparation(service, key, hash, id string, files []model.AIOFile, generation int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -141,12 +154,19 @@ func (s *playbackService) prepareProviderOwned(ctx context.Context, service, key
 		}
 		return s.DB.Availability.SaveAIOPreparation(ctx, service, fingerprint(key), rec.Hash, id)
 	}
+	var known []model.AIOFile
 	if id != "" {
+		if service == "deepbrid" {
+			known, err = s.cache.preparedFiles(ctx, key, rec.Hash, public)
+			if err != nil {
+				return "", err
+			}
+		}
 		if err := saveID(id); err != nil {
 			return "", err
 		}
 	}
-	result, err := s.Providers.Prepare(ctx, service, key, rec.Hash, magnet, r, cachedOnly, id, saveID)
+	result, err := s.Providers.Prepare(ctx, service, key, rec.Hash, magnet, r, cachedOnly, id, known, saveID)
 	if errors.Is(err, debrid.ErrUnsupportedPreparation) {
 		return "", model.ErrInvalid
 	}

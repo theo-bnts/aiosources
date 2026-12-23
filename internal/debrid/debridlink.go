@@ -157,39 +157,8 @@ func (p *Client) dlPrepare(ctx context.Context, key, hash, magnet string, r rele
 	if err != nil {
 		return result, err
 	}
-	if r.AllFiles && IsMultiFileResource(r.Type) {
-		if len(release.DownloadFiles(all, r)) == 0 {
-			return result, NewError("not_found", "")
-		}
-		if len(ready) != len(all) {
-			return result, ErrPending
-		}
-		entries, total, err := SelectArchiveEntries(ready, r, false)
-		if err != nil {
-			return result, err
-		}
-		if len(entries) > 1 {
-			result.ArchiveEntries, result.ArchiveSize, result.Files = entries, total, ready
-			return result, nil
-		}
-		if entries[0].Link == "" {
-			return result, outbound.ErrInvalidResponse
-		}
-		result.URL, result.Files = entries[0].Link, ready
-		return result, nil
-	}
-	selected, ok := release.SelectFile(all, r)
-	if !ok {
-		return result, FileSelectionError(all, r)
-	}
 	if len(ready) != len(all) {
 		return result, ErrPending
 	}
-	for _, file := range ready {
-		if file.Path == selected.Path && file.Size == selected.Size {
-			result.URL, result.Files = file.Link, ready
-			return result, nil
-		}
-	}
-	return result, ErrPending
+	return selectDirectPlayback(ready, r)
 }

@@ -3,11 +3,15 @@ package aiosources
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 func TestProviderPreparationIsBoundToServiceAccountAndTorrent(t *testing.T) {
@@ -60,5 +64,39 @@ func TestVisitorPreparationIsBoundedAndStripsDownloadCredentials(t *testing.T) {
 	var count int
 	if err := conn.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_preparations`).Scan(&count); err != nil || count != 0 {
 		t.Fatal("visitor preparation persisted in PostgreSQL")
+	}
+}
+
+func TestDeepbridPlaybackReusesTheFileNamesAlreadyRead(t *testing.T) {
+	for _, public := range []bool{false, true} {
+		t.Run(fmt.Sprintf("public=%t", public), func(t *testing.T) {
+			ctx, s, _ := testService(t)
+			hash := strings.Repeat("a", 40)
+			var generated atomic.Int32
+			s.Providers = extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/torrents/info" {
+					fmt.Fprint(w, `{"error":0,"id":"17","status":"downloaded","filename":"Example.S01","links":["https://www.deepbrid.example/file/1","https://www.deepbrid.example/file/2","https://www.deepbrid.example/file/3"]}`)
+					return
+				}
+				generated.Add(1)
+				_ = r.ParseForm()
+				episode := strings.TrimPrefix(r.Form.Get("link"), "https://www.deepbrid.example/file/")
+				fmt.Fprintf(w, `{"error":0,"filename":"Example.S01E0%s.mkv","size":"100 MB","link":"https://files.example/%s"}`, episode, episode)
+			})
+			if public {
+				s.Debrid.rememberVisitorPreparation("deepbrid", "synthetic-key", hash, "17", nil, 0)
+			} else if err := s.DB.Availability.SaveAIOPreparation(ctx, "deepbrid", fingerprint("synthetic-key"), hash, "17"); err != nil {
+				t.Fatal(err)
+			}
+			generation, _ := s.DB.Availability.AIOCacheGeneration(ctx)
+			for attempt, want := range []int32{3, 1, 1} {
+				generated.Store(0)
+				r, _ := release.ParseID(fmt.Sprintf("tt1234567:1:%d", attempt+1), "series")
+				link, err := s.Player.prepareProvider(ctx, "deepbrid", "synthetic-key", model.AIORecord{Hash: hash}, "unused", r, true, playbackPolicy{}, generation, public)
+				if err != nil || link != fmt.Sprintf("https://files.example/%d", attempt+1) || generated.Load() != want {
+					t.Fatalf("playback %d: %q after %d link requests, %v", attempt+1, link, generated.Load(), err)
+				}
+			}
+		})
 	}
 }

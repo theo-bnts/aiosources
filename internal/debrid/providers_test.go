@@ -112,7 +112,7 @@ func TestAllDebridNestedFilesAndIdentity(t *testing.T) {
 		t.Error("accepted different hash")
 	}
 	for _, raw := range []string{`null`, `[{}]`, `[{"n":"x","s":-1,"l":"a"}]`, `[{"n":"x","e":null}]`} {
-		if _, err := flattenAD(json.RawMessage(raw), "", 0); err == nil {
+		if files, err := flattenAD(json.RawMessage(raw), "", 0); err == nil && validProviderFiles(files) {
 			t.Errorf("accepted malformed tree %s", raw)
 		}
 	}

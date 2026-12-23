@@ -50,7 +50,11 @@ func (s *debridCache) checkProviderAvailability(ctx context.Context, service, ke
 			if id == "" {
 				continue
 			}
-			files, err := s.Providers.DBFiles(ctx, key, id)
+			known, err := s.preparedFiles(ctx, key, hash, public)
+			if err != nil {
+				return items, err
+			}
+			files, err := s.Providers.DBFiles(ctx, key, id, known)
 			if err != nil {
 				if ctx.Err() != nil {
 					if len(items) > 0 || errors.Is(ctx.Err(), context.Canceled) {
