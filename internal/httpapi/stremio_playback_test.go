@@ -96,13 +96,13 @@ func TestStremioTrustedProxyFailureNeverExposesLink(t *testing.T) {
 	}
 	settings.Proxies = []model.NetworkProxy{{ID: "gateway", Name: "Gateway", URL: proxy.URL, Enabled: true}}
 	settings.UserRouting = map[string]map[string]string{"alice": {"debrid:torbox": "gateway"}}
-	settings.Overrides["downloads"] = model.NetworkClientDirect
+	settings.Overrides["download:torbox"] = model.NetworkClientDirect
 	if err := f.db.Connections.UpdateNetworkSettings(f.ctx, settings); err != nil {
 		t.Fatal(err)
 	}
 	s := &server{options: Options{Store: f.db}, fileClient: newCatalogFileClient(), files: make(chan struct{}, 1)}
 	router := &outbound.Router{Settings: f.db.Connections.NetworkSettingsCached}
-	s.fileClient.Transport = router.Transport("downloads", s.fileClient.Transport.(*http.Transport))
+	s.fileClient.Transport = router.Transport("", s.fileClient.Transport.(*http.Transport))
 	defer s.fileClient.CloseIdleConnections()
 	send := func(actor model.NetworkActor, link string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", "/play", nil).WithContext(f.ctx)
