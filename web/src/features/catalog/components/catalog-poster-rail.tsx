@@ -409,12 +409,13 @@ export const CatalogPosterRail = memo(function CatalogPosterRail({
             <div className="w-36 shrink-0 snap-start sm:w-40">
               <button
                 type="button"
-                disabled={loadingMore}
+                // A disabled button would lose the keyboard focus while it loads.
+                aria-disabled={loadingMore || undefined}
                 aria-busy={loadingMore || undefined}
                 aria-label={`Show more ${category.label}`}
-                onClick={onLoadMore}
+                onClick={loadingMore ? undefined : onLoadMore}
                 className={cn(
-                  'glass-surface flex w-full flex-col items-center justify-center gap-2 rounded-2xl px-3 text-center text-sm font-medium text-muted-foreground transition-colors hover:bg-white/[0.08] hover:text-foreground disabled:pointer-events-none disabled:opacity-50',
+                  'glass-surface flex w-full flex-col items-center justify-center gap-2 rounded-2xl px-3 text-center text-sm font-medium text-muted-foreground transition-colors hover:bg-white/[0.08] hover:text-foreground aria-disabled:pointer-events-none aria-disabled:opacity-50',
                   category.frame === 'portrait' ? 'aspect-[2/3]' : 'aspect-square',
                 )}
               >

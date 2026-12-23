@@ -1,7 +1,7 @@
 import { catalogQueryKey } from '@/lib/query-keys'
 import { useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
-import { params } from '@/lib/api'
+import { params, queryClient } from '@/lib/api'
 import { catalogAPI, usePublicSearch } from '@/features/catalog/lib/public-search'
 import {
   catalogSearchCategories,
@@ -73,43 +73,33 @@ export function useCatalogSearch({
   const queries = useQueries({
     queries: categories.map((category) => {
       const limit = limits[category.id] ?? initialLimit
+      const rail = [
+        ...prefix,
+        'rail',
+        q,
+        category.type,
+        year,
+        language,
+        includeUnavailable,
+      ] as const
       return {
-        queryKey: [
-          ...prefix,
-          'rail',
-          q,
-          category.type,
-          year,
-          language,
-          includeUnavailable,
-          limit,
-        ] as const,
+        queryKey: [...rail, limit] as const,
         queryFn: ({ signal }: { signal: AbortSignal }) => read(category.type, limit, signal),
         enabled,
         refetchInterval: false as const,
-        // Keep currently rendered cards only while expanding the exact same category
-        // via "Show more"; changing query, type, or year clears stale results immediately.
-        placeholderData: (
-          previousData: Page<CatalogTitle> | undefined,
-          previousQuery: { queryKey: readonly unknown[] } | undefined,
-        ) => {
-          const prev = previousQuery?.queryKey
-          if (!prev) return undefined
-          const base = prefix.length
-          if (
-            prev.length === base + 7 &&
-            prefix.every((part, i) => prev[i] === part) &&
-            prev[base] === 'rail' &&
-            prev[base + 1] === q &&
-            prev[base + 2] === category.type &&
-            prev[base + 3] === year &&
-            prev[base + 4] === language &&
-            prev[base + 5] === includeUnavailable
-          ) {
-            return previousData
-          }
-          return undefined
-        },
+        // "Show more" keeps the cards already loaded for the exact same category.
+        // useQueries starts a new observer per key, so they come from the cache.
+        placeholderData: () =>
+          limit > initialLimit
+            ? queryClient
+                .getQueriesData<Page<CatalogTitle>>({ queryKey: rail })
+                .map(([, page]) => page)
+                .reduce<Page<CatalogTitle> | undefined>(
+                  (longest, page) =>
+                    (page?.items?.length ?? 0) > (longest?.items?.length ?? 0) ? page : longest,
+                  undefined,
+                )
+            : undefined,
       }
     }),
   })
@@ -129,7 +119,7 @@ export function useCatalogSearch({
       isPlaceholderData: query.isPlaceholderData,
       isError: query.isError,
       error: query.error,
-      hasMore: total > items.length && limit < MAX_SEARCH_RAIL_LIMIT,
+      hasMore: total > items.length && (limit < MAX_SEARCH_RAIL_LIMIT || query.isPlaceholderData),
       loadMore: () => {
         setExtraLimits((current) => {
           const baseValues = current.scope === scopeKey ? current.values : {}

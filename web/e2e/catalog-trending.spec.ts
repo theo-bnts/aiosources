@@ -627,3 +627,49 @@ test('trending loads category by category, retries only failed categories, and f
     await page.unroute('**/api/catalog/trending**')
   }
 })
+
+test('trending keeps the posters of the previous period until the new one answers', async ({
+  page,
+}) => {
+  let release!: () => void
+  const monthReady = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/catalog/trending**', async (route) => {
+    const url = new URL(route.request().url())
+    const category = url.searchParams.get('category')
+    const period = url.searchParams.get('period')
+    if (period === 'month') await monthReady
+    await route.fulfill({
+      json: {
+        period,
+        categories: [
+          {
+            id: category,
+            items:
+              category === 'videos'
+                ? [
+                    {
+                      id: period === 'month' ? 2 : 1,
+                      type: 'movie',
+                      title: period === 'month' ? 'Film Of The Month' : 'Film Of The Week',
+                      years: [2026],
+                      torrents: 5,
+                    },
+                  ]
+                : [],
+          },
+        ],
+      },
+    })
+  })
+  await page.goto('/trending')
+  await expect(page.getByText('Film Of The Week', { exact: true })).toBeVisible()
+  await page.getByLabel('Period', { exact: true }).selectOption('month')
+  await expect(page).toHaveURL(/period=month/)
+  await expect(page.getByText('Film Of The Week', { exact: true })).toBeVisible()
+  await expect(page.getByLabel(/^Loading trending/)).toHaveCount(0)
+  release()
+  await expect(page.getByText('Film Of The Month', { exact: true })).toBeVisible()
+  await expect(page.getByText('Film Of The Week', { exact: true })).toHaveCount(0)
+})

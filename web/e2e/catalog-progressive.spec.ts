@@ -176,12 +176,17 @@ test('Show more expands only the requested category rail without refetching othe
   page,
 }) => {
   const requests: { type: string; limit: string }[] = []
+  let releaseMore!: () => void
+  const moreReady = new Promise<void>((resolve) => {
+    releaseMore = resolve
+  })
   await page.route('**/api/catalog/search?**', async (route) => {
     const url = new URL(route.request().url())
     const type = url.searchParams.get('type') || ''
     const limit = Number(url.searchParams.get('limit') || '50')
     requests.push({ type, limit: String(limit) })
     if (type === 'movie,tv') {
+      if (limit === 100) await moreReady
       const count = Math.min(limit, 60)
       return route.fulfill({
         json: {
@@ -212,8 +217,20 @@ test('Show more expands only the requested category rail without refetching othe
   const showMore = videosRail.getByRole('button', { name: 'Show more Videos', exact: true })
   await expect(showMore).toBeVisible()
   requests.length = 0
-  await showMore.click()
+  const scrollLeft = () =>
+    videosRail.locator('.overflow-x-auto').evaluate((element) => element.scrollLeft)
+  await showMore.focus()
+  await page.keyboard.press('Enter')
+  // The cards and their position stay while the longer list is on its way.
+  await expect.poll(() => requests.length).toBe(1)
+  await expect(videosRail.locator('[data-slot="catalog-card"]')).toHaveCount(50)
+  await expect(showMore).toBeFocused()
+  const position = await scrollLeft()
+  expect(position).toBeGreaterThan(0)
+  releaseMore()
   await expect(videosRail.locator('[data-slot="catalog-card"]')).toHaveCount(60)
+  // At most half a card: the last visible one aligns with the edge.
+  expect(Math.abs((await scrollLeft()) - position)).toBeLessThan(100)
   await expect(showMore).toHaveCount(0)
   expect(requests).toEqual([{ type: 'movie,tv', limit: '100' }])
 
