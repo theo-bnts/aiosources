@@ -353,7 +353,7 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
                   : section === 'books'
                     ? 'Open Library supplies book and audiobook information without an API key. The first import can take hours; later updates follow recent changes. Cover images stay remote.'
                     : section === 'music'
-                      ? 'MusicBrainz supplies album, artist, label, Discogs and Wikidata metadata, plus optional Cover Art Archive front-cover flags. Twice-weekly CC0 exports work without any token; adding an optional free MetaBrainz Live Data Feed token enables hourly global updates (CC BY-NC-SA 3.0) without querying external APIs per torrent. Cover images stay remote.'
+                      ? 'MusicBrainz supplies album, artist, label, Discogs and Wikidata metadata, plus optional Cover Art Archive front-cover flags (CC BY-NC-SA 3.0, non-commercial use). Twice-weekly CC0 core exports work without any token; adding an optional free MetaBrainz Live Data Feed token enables hourly global updates (CC BY-NC-SA 3.0) without querying external APIs per torrent. Cover images stay remote.'
                       : undefined
             }
           >
@@ -393,7 +393,7 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
                 {secret(
                   'MetaBrainz Live Data Feed token (optional)',
                   'musicbrainz_secret',
-                  'Optional. Leave blank to stay on twice-weekly public CC0 full exports. With a free non-commercial MetaBrainz Live Data Feed token, AIOSources applies hourly global replication packets (CC BY-NC-SA 3.0) and automatically recovers via a full export after long pauses.',
+                  'Optional. Leave blank to stay on twice-weekly full exports. With a free non-commercial MetaBrainz Live Data Feed token, AIOSources applies hourly global replication packets (CC BY-NC-SA 3.0) and automatically recovers via a full export after long pauses.',
                 )}
                 <CredentialPageLink href="https://metabrainz.org/profile">
                   Get MetaBrainz Live Data Feed token

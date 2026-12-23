@@ -133,7 +133,7 @@ export function MusicStatisticsPage() {
                 ? music.replication_sequence > 0
                   ? `Live Data Feed (#${number(music.replication_sequence)})`
                   : 'Live Data Feed (waiting for dump)'
-                : 'Full exports (CC0)'
+                : 'Full exports'
               : 'Not available'
           }
           loadingLabel={scheduleLoading}

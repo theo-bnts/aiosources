@@ -69,7 +69,7 @@ export function MusicImportFilters({
       <div className="switch-row">
         <Label
           htmlFor="musicbrainz_include_covers"
-          help="Imports the lightweight Cover Art Archive metadata dump (only front-cover presence flags are stored; cover images themselves are never downloaded to disk and stay remote)."
+          help="Imports the lightweight Cover Art Archive metadata dump, licensed under CC BY-NC-SA 3.0 for non-commercial use (only front-cover presence flags are stored; cover images themselves are never downloaded to disk and stay remote)."
         >
           Import Cover Art Archive index
         </Label>
