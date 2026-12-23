@@ -86,6 +86,9 @@ export function TorznabCapabilitiesProvider({
   children: ReactNode
 }) {
   const { document, change, readOnly } = useSourceEditor()
+  // The form stays editable during a request: its answer applies to the latest text.
+  const editorRef = useRef({ document, change })
+  editorRef.current = { document, change }
   const notify = useNotification()
   const isTorznab = document.get('adapter') === 'torznab'
 
@@ -202,6 +205,7 @@ export function TorznabCapabilitiesProvider({
         notify({ message: torznabCapabilityMissingMessage(field), warning: true })
         return
       }
+      const { document, change } = editorRef.current
       const current = readTorznabCapabilityFieldValue(document, field)
       if (current === resolved.value) {
         notify(`${resolved.label} already matches capabilities.`)
@@ -210,7 +214,7 @@ export function TorznabCapabilitiesProvider({
       change((next) => applyTorznabCapabilityField(next, field, resolved.value))
       notify(`${resolved.label} updated from capabilities.`)
     },
-    [ensureCapabilities, document, change, notify],
+    [ensureCapabilities, notify],
   )
 
   const loadCategories = useCallback(async () => {

@@ -377,3 +377,39 @@ test('Torznab capability fetch surfaces safe inline errors without leaking secre
     await mock.close()
   }
 })
+
+test('fields edited while capabilities load are kept', async ({ page }) => {
+  const apiKey = 'torznab-e2e-held-key'
+  const mock = await startMockTorznabServer(apiKey)
+  try {
+    await page.goto('/providers/new')
+    await page
+      .getByRole('row')
+      .filter({ has: page.getByText('torznab', { exact: true }) })
+      .getByRole('button', { name: 'Use this template', exact: true })
+      .click()
+    await page.getByRole('tab', { name: 'Connection', exact: true }).click()
+    await page.getByLabel('Source URL', { exact: true }).fill(`${mock.origin}/api`)
+    await addCredentialSecret(page, apiKey)
+    await page.getByRole('tab', { name: 'Identity', exact: true }).click()
+    let release!: () => void
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route('**/api/providers/torznab-capabilities', async (route) => {
+      await held
+      await route.continue()
+    })
+    await page
+      .getByRole('button', { name: 'Get source identifier from capabilities', exact: true })
+      .click()
+    await page.getByLabel('Display name', { exact: true }).fill('My archive')
+    release()
+    await expect(page.getByLabel('Source identifier', { exact: true })).toHaveValue(
+      'cinema_archive',
+    )
+    await expect(page.getByLabel('Display name', { exact: true })).toHaveValue('My archive')
+  } finally {
+    await mock.close()
+  }
+})

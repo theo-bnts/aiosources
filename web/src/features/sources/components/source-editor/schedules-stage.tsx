@@ -83,7 +83,7 @@ export function SourceScheduleSettings() {
           timing={timing}
           every={every}
           cron={cron}
-          timezone={text('timezone') || 'UTC'}
+          timezone={text('timezone')}
           onValidityChange={reportTiming}
           onChange={(patch) => {
             setTiming(patch.timing ?? timing)

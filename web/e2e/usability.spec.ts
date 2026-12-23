@@ -400,6 +400,17 @@ test('source schedule conflicts merge untouched controls while preserving local 
     max_pages: 12,
     every: '1h30m',
   })
+
+  // An emptied timezone stays empty while another one is typed.
+  const timezone = page.getByLabel('Timezone', { exact: true })
+  await timezone.press('ControlOrMeta+a')
+  await timezone.press('Backspace')
+  await expect(timezone).toHaveValue('')
+  await timezone.pressSequentially('Europe/Paris')
+  await saveSource(page, 'schedule-conflict')
+  expect((await readSource(page, 'schedule-conflict')).provider.schedule).toMatchObject({
+    timezone: 'Europe/Paris',
+  })
 })
 
 test('remote catalogs belong to Sources and use simple intervals with safe concurrent edits', async ({
