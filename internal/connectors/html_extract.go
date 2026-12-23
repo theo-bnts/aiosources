@@ -220,29 +220,6 @@ func htmlURL(base *url.URL, value string, credentials bool) (*url.URL, error) {
 	return target, nil
 }
 
-func (c *htmlConnector) containsSecret(text string) bool {
-	if text == "" {
-		return false
-	}
-	values := []string{c.client.password}
-	if c.client.authType != "cookie" {
-		values = append(values, c.client.authValue)
-	}
-	for _, headers := range c.client.secretHeaders {
-		values = append(values, headers...)
-	}
-	for _, cookie := range c.client.jar.Cookies(c.client.origin) {
-		name := strings.ToLower(cookie.Name)
-		// Websites also set harmless short preferences such as consent=1.
-		// Treating every such value as a secret would reject ordinary IDs,
-		// titles and next-page URLs containing that digit.
-		if len(cookie.Value) >= 16 || model.CredentialParameter(name) || strings.Contains(name, "session") || strings.Contains(name, "auth") || strings.Contains(name, "sid") {
-			values = append(values, cookie.Value)
-		}
-	}
-	return textContainsSecret(text, values)
-}
-
 func (c *htmlConnector) continuationURL(base *url.URL, value string) (*url.URL, error) {
 	target, err := htmlURL(base, value, true)
 	if err != nil {
@@ -254,8 +231,4 @@ func (c *htmlConnector) continuationURL(base *url.URL, value string) (*url.URL, 
 	// Managed query authentication is reapplied by Client, never saved inside
 	// a checkpoint. Other credential parameters are still refused.
 	return htmlURL(base, target.String(), false)
-}
-
-func (c *htmlConnector) containsURLSecret(target *url.URL) bool {
-	return c != nil && urlContains(target, c.containsSecret)
 }
