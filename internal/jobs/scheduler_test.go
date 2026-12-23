@@ -71,6 +71,17 @@ func collectScheduledAttempt(t testing.TB, ctx context.Context, manager *Manager
 	return finished
 }
 
+func TestScheduleWaitFollowsTheSystemClock(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct{ until, want time.Duration }{
+		{-time.Hour, 0}, {5 * time.Second, 5 * time.Second}, {24 * time.Hour, time.Minute},
+	} {
+		if got := scheduleWait(now.Add(tc.until), now); got != tc.want {
+			t.Errorf("%v: got %v, want %v", tc.until, got, tc.want)
+		}
+	}
+}
+
 func TestScheduledBudgetContinuesSnapshotAfterRestart(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
