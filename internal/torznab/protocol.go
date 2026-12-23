@@ -76,7 +76,12 @@ type xmlTokens struct {
 	declared bool
 }
 
-const maxXMLDepth = 128
+const (
+	maxXMLDepth = 128
+	// Real feeds use a few attributes per element. The bound keeps the duplicate
+	// check cheap on a hostile document.
+	maxXMLAttributes = 256
+)
 
 func (r *xmlTokens) Token() (xml.Token, error) {
 	token, err := r.decoder.Token()
@@ -90,6 +95,9 @@ func (r *xmlTokens) Token() (xml.Token, error) {
 				return nil, errProtocol
 			}
 			r.root = t.Name
+		}
+		if len(t.Attr) > maxXMLAttributes {
+			return nil, errProtocol
 		}
 		for i := 1; i < len(t.Attr); i++ {
 			for j := 0; j < i; j++ {
