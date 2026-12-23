@@ -354,3 +354,41 @@ func TestEnabledPublicInstallationCannotReadOrChangeAdministration(t *testing.T)
 		t.Fatal("unauthorized public requests changed administration state", err)
 	}
 }
+
+func TestSearchEnginesFollowPublicAccess(t *testing.T) {
+	f, _, _ := addonAPI(t)
+	excluded := func(path string) bool {
+		return f.request("GET", path, "", false, "").Header().Get("X-Robots-Tag") == "noindex, nofollow"
+	}
+	setPublic := func(enabled bool) {
+		t.Helper()
+		access, err := f.db.PublicAccess(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		access.Enabled = enabled
+		if err := f.db.SetPublicAccess(f.ctx, access); err != nil {
+			t.Fatal(err)
+		}
+	}
+	public := []string{"/", "/public", "/public/search"}
+	private := []string{
+		"/login", "/administration/users", "/unknown", "/publicity", "/api/session", "/healthz",
+		"/public/stremio/", "/public/stremio/incomplete", "/public/stremio/invalid/manifest.json",
+		"/public/torznab/api", "/public/catalogs/", "/public/catalogs/invalid",
+		"/trusted/search", "/trusted/stremio/invalid/manifest.json", "/stremio/invalid/manifest.json",
+	}
+	for _, enabled := range []bool{false, true, false} {
+		setPublic(enabled)
+		for _, path := range public {
+			if excluded(path) == enabled {
+				t.Errorf("public access %t: wrong indexing for %s", enabled, path)
+			}
+		}
+		for _, path := range private {
+			if !excluded(path) {
+				t.Errorf("public access %t: %s can be indexed", enabled, path)
+			}
+		}
+	}
+}

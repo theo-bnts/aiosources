@@ -95,7 +95,8 @@ func serveCachedStaticAsset(w http.ResponseWriter, r *http.Request, name string,
 	http.ServeContent(w, r, name, modTime, bytes.NewReader(asset.raw))
 }
 
-func staticFrontend(frontend fs.FS, origin, version string) http.Handler {
+// indexable, when set, lifts the search engine exclusion set by securityHeaders.
+func staticFrontend(frontend fs.FS, origin, version string, indexable func(*http.Request) bool) http.Handler {
 	origin = sharePreviewOrigin(origin)
 	if version == "" {
 		version = "dev"
@@ -123,6 +124,9 @@ func staticFrontend(frontend fs.FS, origin, version string) http.Handler {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
+		}
+		if indexable != nil && indexable(r) {
+			w.Header().Del("X-Robots-Tag")
 		}
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		if name == "" || name == "." {

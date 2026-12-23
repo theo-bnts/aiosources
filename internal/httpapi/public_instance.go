@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/aiosources"
@@ -15,6 +16,20 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store"
 	"github.com/theo-bnts/aiosources/internal/stremio"
 )
+
+// publicPageIndexable reports whether search engines may list an interface page:
+// the home page and public pages, while public access is on. Encrypted links
+// share the /public/ prefix and stay excluded, like any page in doubt.
+func (s *server) publicPageIndexable(r *http.Request) bool {
+	page := r.URL.Path
+	if (page != "/" && page != "/public" && !strings.HasPrefix(page, "/public/")) || noStorePath(page) || !s.publicOriginAllowed() {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	access, err := s.options.Store.PublicAccessCached(ctx)
+	return err == nil && access.Enabled
+}
 
 func (s *server) publicOriginAllowed() bool {
 	u, err := url.Parse(s.auth.origin)
