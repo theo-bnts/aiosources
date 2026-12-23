@@ -6,6 +6,10 @@ function remediation(reason: string) {
     return 'Choose at least one data type the owner shares under Shared data. For cache-only syncs, both instances must also select a common debrid service. Start a new sync after changing the settings.'
   if (reason === 'catalog_torrents_required')
     return 'Ask the owner to update their instance to support syncing without torrent records.'
+  if (reason === 'catalog_protocol_unsupported')
+    return 'Update both instances to the latest version, then start a new sync.'
+  if (reason === 'catalog_permissions_changed')
+    return 'Start a new sync. Resume keeps the shared data selected when this sync started.'
   if (reason === 'torznab_api_error')
     return 'Check that the indexer still exists at this URL, that it works and that its request limit is not reached. Resume retries the rejected page.'
   if (reason.startsWith('html_'))

@@ -127,6 +127,7 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 		query.Del("cursor")
 		response, err = c.client.Do(ctx, Request{Method: http.MethodGet, Query: query, DisableRedirects: true, Headers: headers})
 		state.Mode, state.Cursor, state.Checkpoint = "", "", ""
+		state.Protocol, state.Entities = 0, model.CatalogEntities{}
 		state.Generation++
 		restarted = true
 	}
@@ -172,7 +173,7 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 			return fail("Remote catalog returned unrequested data permissions")
 		}
 		if (envelope.Version == 2 || envelope.Version == 3) && envelope.Entities.UsesV4() {
-			return fail("Shared data requires a compatible catalog protocol")
+			return failPage(page, model.ErrInvalid, "catalog_protocol_unsupported")
 		}
 		if !envelope.Entities.IncludesTorrents() && len(envelope.Items) > 0 {
 			return fail("Remote catalog returned unrequested torrent records")
@@ -185,16 +186,18 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 				return fail("Invalid shared catalog data")
 			}
 		}
-		if (envelope.Version == 2 && (envelope.Entities.HasTorrentDetails() || len(page.CatalogSupplement.Torrents) > 0)) || len(envelope.Items)+len(page.CatalogSupplement.Metadata)+len(page.CatalogSupplement.Availability)+len(page.CatalogSupplement.Torrents) > c.provider.PageSize || !page.CatalogSupplement.Valid(envelope.Entities, time.Now()) {
+		now := time.Now()
+		page.CatalogSupplement.LimitDates(now)
+		if (envelope.Version == 2 && (envelope.Entities.HasTorrentDetails() || len(page.CatalogSupplement.Torrents) > 0)) || len(envelope.Items)+len(page.CatalogSupplement.Metadata)+len(page.CatalogSupplement.Availability)+len(page.CatalogSupplement.Torrents) > c.provider.PageSize || !page.CatalogSupplement.Valid(envelope.Entities, now) {
 			return fail("Invalid shared catalog data")
 		}
 	} else if envelope.Version == 1 && !expected.IncludesTorrents() {
 		return failPage(page, model.ErrInvalid, "catalog_torrents_required")
 	} else if !envelope.Entities.Empty() || len(envelope.Supplement) > 0 {
-		return fail("Shared data requires a compatible catalog protocol")
+		return failPage(page, model.ErrInvalid, "catalog_protocol_unsupported")
 	}
 	if state.Protocol != 0 && (state.Protocol != envelope.Version || !state.Entities.Equal(envelope.Entities)) {
-		return fail("Remote catalog data permissions changed during traversal")
+		return failPage(page, model.ErrInvalid, "catalog_permissions_changed")
 	}
 	// Match the loop protection used for ordinary torrent items. Validation still
 	// runs first, so a self-origin marker cannot conceal a malformed payload.
@@ -230,7 +233,10 @@ func (c *httpJSONConnector) fetchCatalog(ctx context.Context, checkpoint json.Ra
 		}
 		page.Items = append(page.Items, record)
 	}
-	if (envelope.Version != 1 && envelope.Version != 2 && envelope.Version != 3 && envelope.Version != 4) || !catalogText(envelope.InstanceID) || (envelope.Mode != "full" && envelope.Mode != "incremental") || envelope.Items == nil || len(envelope.Items) > c.provider.PageSize || (envelope.NextCursor == "") == (envelope.Checkpoint == "") || (envelope.NextCursor != "" && len(envelope.Items) == 0 && envelope.Version == 1) || len(envelope.NextCursor) > 16384 || len(envelope.Checkpoint) > 16384 {
+	if envelope.Version > 4 {
+		return failPage(page, model.ErrInvalid, "catalog_protocol_unsupported")
+	}
+	if envelope.Version < 1 || !catalogText(envelope.InstanceID) || (envelope.Mode != "full" && envelope.Mode != "incremental") || envelope.Items == nil || len(envelope.Items) > c.provider.PageSize || (envelope.NextCursor == "") == (envelope.Checkpoint == "") || (envelope.NextCursor != "" && len(envelope.Items) == 0 && envelope.Version == 1) || len(envelope.NextCursor) > 16384 || len(envelope.Checkpoint) > 16384 {
 		return fail("unsupported or inconsistent remote catalogue envelope")
 	}
 	if (state.InstanceID != "" && envelope.InstanceID != state.InstanceID) || (state.Mode != "" && envelope.Mode != state.Mode) || (state.Mode == "" && state.Checkpoint == "" && envelope.Mode != "full") || (envelope.NextCursor != "" && envelope.NextCursor == state.Cursor) {
