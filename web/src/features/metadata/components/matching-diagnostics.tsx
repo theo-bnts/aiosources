@@ -19,6 +19,8 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { OccurrenceLink } from '@/app/navigation/occurrence-navigation'
 import { api, AUTO_REFRESH_INTERVAL, params } from '@/lib/api'
+import { catalogPrimaryYear, catalogSubtypeLabel } from '@/lib/catalog-cards'
+import { browserLanguage } from '@/lib/language-preferences'
 import { useMediaQuery } from '@/lib/use-media-query'
 import { useSourceNames } from '@/lib/source-names'
 import type { MatchDiagnostic } from '@/features/metadata/lib/types'
@@ -42,8 +44,21 @@ import {
   TableCell,
 } from '@/components/ui/table'
 
+function IdentifiedTitle({ item }: { item: MatchDiagnostic }) {
+  if (!item.work_type) return null
+  return (
+    <p className="mt-1 break-words text-sm">
+      Identified as {item.work_title} ·{' '}
+      {[catalogSubtypeLabel({ type: item.work_type }), catalogPrimaryYear(item.work_years)]
+        .filter(Boolean)
+        .join(' · ')}
+    </p>
+  )
+}
+
 export function MatchingDiagnostics() {
   const sourceName = useSourceNames()
+  const language = browserLanguage()
   const isDesktop = useMediaQuery('(min-width: 768px)')
   const [reviewing, setReviewing] = useState<MatchDiagnostic | null>(null)
   const [search, setSearch] = useViewSearchParams()
@@ -55,10 +70,10 @@ export function MatchingDiagnostics() {
   const date = useDate()
   const providers = useProviders()
   const records = useQuery({
-    queryKey: [...QUERY_KEYS.matchingDiagnostics, { status, provider, q, limit, offset }],
+    queryKey: [...QUERY_KEYS.matchingDiagnostics, { status, provider, q, limit, offset, language }],
     queryFn: ({ signal }) =>
       api<Page<MatchDiagnostic>>(
-        `/aiosources/matches?${params({ status: status === 'all' ? '' : status, provider, q, limit, offset })}`,
+        `/aiosources/matches?${params({ status: status === 'all' ? '' : status, provider, q, limit, offset, language })}`,
         { signal },
       ),
     refetchInterval: AUTO_REFRESH_INTERVAL,
@@ -174,6 +189,7 @@ export function MatchingDiagnostics() {
                         <p className="help mt-1 break-words">
                           {sourceName(item.provider_id)} · {item.source_id}
                         </p>
+                        <IdentifiedTitle item={item} />
                       </div>
                       <p className="text-sm font-medium">
                         <Badge variant={identificationResults[item.status].variant}>
@@ -226,6 +242,7 @@ export function MatchingDiagnostics() {
                             <p className="help mt-1">
                               {sourceName(item.provider_id)} · {item.source_id}
                             </p>
+                            <IdentifiedTitle item={item} />
                           </TableCell>
                           <TableCell className="whitespace-normal">
                             <Badge variant={identificationResults[item.status].variant}>
