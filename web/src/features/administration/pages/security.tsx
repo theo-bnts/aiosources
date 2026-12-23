@@ -38,7 +38,7 @@ export function SecuritySecretsPage() {
     <div className="page">
       <PageHeaderVisibility.Provider value={{ title: false, description: false }}>
         <section id="secrets" aria-label="Secrets" className="min-w-0 scroll-mt-20">
-          <SecretsManager embedded />
+          <SecretsManager />
         </section>
       </PageHeaderVisibility.Provider>
     </div>

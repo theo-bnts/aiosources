@@ -2,7 +2,7 @@ import { debridProviders } from '../../../../lib/debrid-providers.ts'
 import { routes } from '../../../../app/navigation/routes.ts'
 import { runtimeSections, type RuntimeSection } from '../runtime-settings-definitions.ts'
 import { importNumberFields } from '../import-settings-definitions.ts'
-import { addSettings, type Setting } from './types.ts'
+import { addSettings, providerSettingSuffix, type Setting } from './types.ts'
 
 export function buildAppSettings(): Setting[] {
   const settings: Setting[] = []
@@ -45,8 +45,6 @@ export function buildAppSettings(): Setting[] {
       : key.startsWith('max_quota')
         ? 'Quota handling'
         : 'Useful progress'
-  const providerSettingSuffix = (id: string) =>
-    id === 'alldebrid' ? 'ad' : id === 'torbox' ? 'tb' : id
   const runtimeLocations: Record<RuntimeSection, [string, string]> = {
     debrid: [routes.debrid.settings, 'Debrid'],
     debrid_retries: [routes.debrid.settings, 'Debrid'],

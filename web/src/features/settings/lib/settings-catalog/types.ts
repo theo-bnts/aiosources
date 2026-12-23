@@ -37,3 +37,7 @@ export function addSettings(
       label: title,
     })
 }
+
+export function providerSettingSuffix(id: string) {
+  return id === 'alldebrid' ? 'ad' : id === 'torbox' ? 'tb' : id
+}

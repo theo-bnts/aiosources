@@ -10,11 +10,8 @@ import {
   NETWORK_SYSTEM,
   resolveRouteFor,
   routeLabel,
-  summarizeServiceDownloads,
 } from '../src/features/administration/lib/network-routing.ts'
 import type { NetworkSettings } from '../src/features/administration/lib/network-types.ts'
-
-const services = ['alldebrid', 'debridlink', 'deepbrid', 'premiumize', 'realdebrid', 'torbox']
 
 const sample: NetworkSettings = {
   revision: 3,
@@ -87,15 +84,7 @@ test('inheritedCellFallback marks Public downloads as Default (Direct to browser
   )
 })
 
-test('summarizeServiceDownloads, countScopedOverrides and proxy inspection stay accurate', () => {
-  assert.equal(
-    summarizeServiceDownloads(sample, { role: 'public' }, services),
-    '5 direct · 1 relayed',
-  )
-  assert.equal(
-    summarizeServiceDownloads({ ...sample, role_routing: {} }, { role: 'public' }, services),
-    'Direct to browser',
-  )
+test('countScopedOverrides and proxy inspection stay accurate', () => {
   assert.equal(countScopedOverrides(sample.user_routing?.bob, 'debrid:'), 1)
   assert.equal(countScopedOverrides(sample.user_routing?.bob, 'download:'), 1)
   assert.equal(isProxyInUse(sample, 'warp'), true)

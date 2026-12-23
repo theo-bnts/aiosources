@@ -167,13 +167,10 @@ for (const width of [1440, 390]) {
         contentType: 'application/json',
         body: JSON.stringify({
           checked_at: now,
-          next_check_at: now,
-          status: 'healthy',
           database: {
             available: true,
             measured_at: now,
             total_bytes: 2000000000,
-            relation_bytes: 1900000000,
             other_database_bytes: 100000000,
             categories: [
               {
@@ -192,11 +189,9 @@ for (const width of [1440, 390]) {
           },
           disk: {
             available: true,
-            scope: 'synthetic',
             measured_at: now,
             total_bytes: 10000000000,
             available_bytes: 8000000000,
-            free_bytes: 8000000000,
           },
           source_storage: [{ provider_id: 'local-synthetic', bytes: 1500000000 }],
           metadata_storage: [
@@ -205,35 +200,30 @@ for (const width of [1440, 390]) {
               bytes: 180000000,
               table_bytes: 130000000,
               index_bytes: 50000000,
-              estimated: true,
             },
             {
               type: 'music',
               bytes: 100000000,
               table_bytes: 75000000,
               index_bytes: 25000000,
-              estimated: true,
             },
             {
               type: 'software',
               bytes: 60000000,
               table_bytes: 45000000,
               index_bytes: 15000000,
-              estimated: true,
             },
             {
               type: 'videos',
               bytes: 40000000,
               table_bytes: 30000000,
               index_bytes: 10000000,
-              estimated: true,
             },
             {
               type: 'games',
               bytes: 20000000,
               table_bytes: 15000000,
               index_bytes: 5000000,
-              estimated: true,
             },
           ],
           import_storage_available: true,

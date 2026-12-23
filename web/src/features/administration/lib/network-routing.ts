@@ -14,7 +14,7 @@ export const NETWORK_SYSTEM = 'system'
 export const NETWORK_DIRECT = 'direct'
 export const NETWORK_CLIENT_DIRECT = 'client_direct'
 
-export type RoutingActor = {
+type RoutingActor = {
   role?: NetworkAudience
   userID?: string
 }
@@ -162,27 +162,6 @@ export function inheritedCellFallback(
     ),
     isDefault: false,
   }
-}
-
-export function summarizeServiceDownloads(
-  settings: Pick<
-    NetworkSettings,
-    'default' | 'proxies' | 'overrides' | 'role_routing' | 'user_routing'
-  >,
-  actor: RoutingActor,
-  serviceIDs: readonly string[],
-): string {
-  const routes = serviceIDs.map((id) => resolveRouteFor(settings, actor, `download:${id}`))
-  const unique = [...new Set(routes)]
-  if (unique.length === 1) {
-    return routeLabel(unique[0], settings.proxies, { compact: true })
-  }
-  const directCount = routes.filter((r) => r === NETWORK_CLIENT_DIRECT).length
-  const relayedCount = routes.length - directCount
-  if (directCount > 0 && relayedCount > 0) {
-    return `${directCount} direct · ${relayedCount} relayed`
-  }
-  return `Mixed (${unique.length} routes)`
 }
 
 export function isProxyInUse(settings: NetworkSettings, proxyID: string): boolean {

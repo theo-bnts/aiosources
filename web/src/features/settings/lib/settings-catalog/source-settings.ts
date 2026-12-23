@@ -1,9 +1,6 @@
 import { debridProviders } from '../../../../lib/debrid-providers.ts'
 import { routes } from '../../../../app/navigation/routes.ts'
-import { addSettings, type Setting } from './types.ts'
-
-const providerSettingSuffix = (id: string) =>
-  id === 'alldebrid' ? 'ad' : id === 'torbox' ? 'tb' : id
+import { addSettings, providerSettingSuffix, type Setting } from './types.ts'
 
 export function buildSourceAndVisitorSettings(): Setting[] {
   const settings: Setting[] = []

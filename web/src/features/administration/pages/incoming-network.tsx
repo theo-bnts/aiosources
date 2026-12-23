@@ -14,6 +14,12 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useNetworkSettings, useSaveNetwork } from '@/features/administration/lib/network-settings'
 
+const proxyList = (text: string) =>
+  text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+
 export default function IncomingNetworkPage() {
   const query = useNetworkSettings()
   const status = useQuery({
@@ -32,10 +38,7 @@ export default function IncomingNetworkPage() {
   const trusted = draft?.trusted ?? current?.trusted_proxies.join('\n') ?? ''
   const value = current && {
     ...current,
-    trusted_proxies: trusted
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter(Boolean),
+    trusted_proxies: proxyList(trusted),
   }
   const dirty = Boolean(draft && JSON.stringify(value) !== JSON.stringify(query.data?.incoming))
   const activeDraft = dirty ? draft : null
@@ -52,10 +55,7 @@ export default function IncomingNetworkPage() {
     const nextTrusted = text ?? trusted
     const nextNormalized = {
       ...nextValue,
-      trusted_proxies: nextTrusted
-        .split(/\r?\n/)
-        .map((s) => s.trim())
-        .filter(Boolean),
+      trusted_proxies: proxyList(nextTrusted),
     }
     if (
       base.revision === query.data.revision &&
