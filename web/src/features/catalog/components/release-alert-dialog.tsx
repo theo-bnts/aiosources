@@ -3,7 +3,7 @@ import { useNotificationChannels, useProviders } from '@/lib/use-shared-queries'
 import { BellIcon, FloppyDiskIcon, GearSixIcon, TrashIcon } from '@phosphor-icons/react'
 import { useId, useMemo, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 
 import { api, queryClient } from '@/lib/api'
 import { catalogCardSubtitle, catalogCardSummary } from '@/lib/catalog-cards'

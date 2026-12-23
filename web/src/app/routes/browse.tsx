@@ -1,4 +1,4 @@
-import { Route } from 'react-router-dom'
+import { Route } from 'react-router'
 import { SearchWorkspace } from '@/features/catalog/components/search-workspace'
 import { routes } from '@/app/navigation/routes'
 import {

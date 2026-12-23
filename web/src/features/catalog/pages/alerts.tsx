@@ -10,7 +10,7 @@ import {
 } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 
 import { api, AUTO_REFRESH_INTERVAL, ConnectionError, queryClient } from '@/lib/api'
 import { useListViewState } from '@/app/navigation/detail-navigation'

@@ -28,7 +28,7 @@ import {
   type RefObject,
 } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { Link, Outlet } from 'react-router-dom'
+import { Link, Outlet } from 'react-router'
 import { UnsavedChangesScope } from '@/lib/unsaved-changes'
 import { isPageTabNavigation } from '@/app/navigation/page-tabs'
 import { routes } from '@/app/navigation/routes'

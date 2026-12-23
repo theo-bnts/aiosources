@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { usePublicSearch } from '@/features/catalog/lib/public-search'
 import { routes, visitorRoutes } from '@/app/navigation/routes'
 import { serviceNames } from '@/lib/debrid-providers'

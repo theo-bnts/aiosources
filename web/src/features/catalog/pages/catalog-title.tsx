@@ -20,7 +20,7 @@ import {
   browserLanguage,
 } from '@/lib/language-preferences'
 import { useQuery } from '@tanstack/react-query'
-import { useParams } from 'react-router-dom'
+import { useParams } from 'react-router'
 
 import { params } from '@/lib/api'
 import { findAlert, formatAlertEpisode, ownAlerts } from '@/lib/alerts'

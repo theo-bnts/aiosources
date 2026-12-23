@@ -10,7 +10,7 @@ import {
 } from '@/features/sources/lib/provider-state'
 import { ResultCount, Empty, ErrorNotice, Loading, PageHeader } from '@/components/common'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { routes, runDetailPath } from '@/app/navigation/routes'
 import { filesExplorerPath, sourceSettingsPath } from '@/app/navigation/source-navigation'
 

@@ -1,4 +1,4 @@
-import { Route } from 'react-router-dom'
+import { Route } from 'react-router'
 import { paramRedirects, staticRedirects } from '@/app/navigation/redirect-paths'
 import { OperationDetailPage } from '@/app/navigation/route-prefetch'
 import {

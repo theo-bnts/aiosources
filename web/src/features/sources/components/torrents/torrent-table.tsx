@@ -1,5 +1,5 @@
 import { ArrowRightIcon } from '@phosphor-icons/react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { useSourceNames } from '@/lib/source-names'
 import type { Torrent } from '@/lib/types'
 import { OccurrenceLink } from '@/app/navigation/occurrence-navigation'

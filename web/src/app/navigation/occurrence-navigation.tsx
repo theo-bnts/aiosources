@@ -1,5 +1,5 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate, type LinkProps } from 'react-router-dom'
+import { Link, useLocation, useNavigate, type LinkProps } from 'react-router'
 import { useViewSearchParams } from '@/lib/use-view-search-params'
 import type { Torrent } from '@/lib/types'
 

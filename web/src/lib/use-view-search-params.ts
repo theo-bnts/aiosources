@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { useLocation, useSearchParams, type SetURLSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams, type SetURLSearchParams } from 'react-router'
 
 // Updating a detail tab or its filters must keep the originating list view.
 // The state contains only the list's existing path and public search parameters.

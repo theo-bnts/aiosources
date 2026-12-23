@@ -1,7 +1,7 @@
 import { WorkspaceTabs } from '@/app/navigation/workspace-layout'
 import { DownloadSimpleIcon, GearSixIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { Suspense, useRef, type ReactNode } from 'react'
-import { Outlet, useLocation } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router'
 import { routes } from '@/app/navigation/routes'
 import { params } from '@/lib/api'
 import { usePageTabNavigate } from '@/app/navigation/page-tabs'

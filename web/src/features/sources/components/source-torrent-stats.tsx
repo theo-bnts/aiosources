@@ -1,7 +1,7 @@
 import { QUERY_KEYS } from '@/lib/query-keys'
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router'
 import { api, params, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
 import { chartColors, groupTopSegments } from '@/lib/charts'
 import { identificationColors } from '@/lib/chart-categories'

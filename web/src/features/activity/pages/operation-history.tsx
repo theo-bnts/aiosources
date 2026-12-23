@@ -13,7 +13,7 @@ import {
 } from '@/components/common'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { ArrowRightIcon, GearSixIcon } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { api, AUTO_REFRESH_INTERVAL, params, LIVE_REFRESH_INTERVAL } from '@/lib/api'

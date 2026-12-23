@@ -15,7 +15,7 @@ import { sourceStates, toggleProvider } from '@/features/sources/lib/provider-st
 import { useNotification } from '@/lib/notifications'
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 
 import { api, refreshData } from '@/lib/api'
 import { messageText } from '@/lib/format'

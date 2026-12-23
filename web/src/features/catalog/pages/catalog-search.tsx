@@ -22,7 +22,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { FilterSelect } from '@/components/filter-select'
 import { catalogMediaTypes } from '@/features/connections/lib/connection-options'
 import { browserLanguage } from '@/lib/language-preferences'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 
 import { params } from '@/lib/api'
 import { useReleaseAlerts } from '@/features/catalog/lib/use-release-alerts'

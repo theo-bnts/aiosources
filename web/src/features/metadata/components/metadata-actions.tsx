@@ -1,7 +1,7 @@
 import { metadataSections } from '@/app/navigation/metadata-navigation'
 import { ArrowClockwiseIcon, LinkIcon, MagnifyingGlassIcon, StopIcon } from '@phosphor-icons/react'
 import { messageText, number as formatNumber } from '@/lib/format'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Disclosure } from '@/components/ui/disclosure'
 import {

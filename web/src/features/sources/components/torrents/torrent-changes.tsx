@@ -1,5 +1,5 @@
 import { ArrowRightIcon } from '@phosphor-icons/react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router'
 import type { CatalogOrigin } from '@/lib/types'
 import type { TorrentChange } from '@/features/activity/lib/history-types'
 import { exactJSON, fieldChanges } from '@/features/sources/lib/lossless-json'

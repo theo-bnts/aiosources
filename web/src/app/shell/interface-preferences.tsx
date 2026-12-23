@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router'
 import { highlightSetting, useSettingDestination } from '@/app/navigation/settings-navigation'
 import { GearSixIcon, ShuffleIcon } from '@phosphor-icons/react'
 import { accentPresets } from '@/lib/accent-colors'

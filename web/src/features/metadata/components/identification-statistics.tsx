@@ -1,7 +1,7 @@
 import { QUERY_KEYS } from '@/lib/query-keys'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router'
 import { api, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
 import type { Status } from '@/features/metadata/lib/types'
 import { catalogCategories } from '@/lib/catalog-cards'

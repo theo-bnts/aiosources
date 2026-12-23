@@ -2,7 +2,7 @@ import { QUERY_KEYS } from '@/lib/query-keys'
 import { serviceNames } from '@/lib/debrid-providers'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import {
   ArrowRightIcon,
   DownloadSimpleIcon,

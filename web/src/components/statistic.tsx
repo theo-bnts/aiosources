@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { number } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'

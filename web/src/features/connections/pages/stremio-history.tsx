@@ -14,7 +14,7 @@ import {
 } from '@/components/common'
 import { useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router'
 import { cn } from '@/lib/utils'
 
 import { api, params, AUTO_REFRESH_INTERVAL } from '@/lib/api'

@@ -1,6 +1,6 @@
 import { CloudCheckIcon, LinkIcon, PlusIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { api } from '@/lib/api'
 import { buildStremioInstallURL } from '@/features/connections/lib/connection-options'
 import { serviceNames } from '@/lib/debrid-providers'

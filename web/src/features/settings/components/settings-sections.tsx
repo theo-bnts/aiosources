@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router'
 import { revealSettingParents } from '@/app/navigation/settings-navigation'
 
 // Independent forms and actions belong in sibling disclosures. This container

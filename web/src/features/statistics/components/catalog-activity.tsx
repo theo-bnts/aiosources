@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { SegmentedBar, type ChartSegment } from '@/components/charts'
 import { Badge } from '@/components/ui/badge'
 import { StatisticGroup, StatisticItem } from '@/components/statistic'

@@ -1,6 +1,6 @@
 import { PencilSimpleIcon, XIcon } from '@phosphor-icons/react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useBlocker } from 'react-router-dom'
+import { useBlocker } from 'react-router'
 import { useSessionExpired } from '@/lib/session-events'
 import {
   changesSettingsEditor,

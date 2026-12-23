@@ -7,7 +7,7 @@ import { SettingsSections } from '@/features/settings/components/settings-sectio
 import { RuntimeSettingsPanel } from '@/features/settings/components/runtime-settings'
 import { routes } from '@/app/navigation/routes'
 import { Suspense, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { Loading, ErrorNotice } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Disclosure } from '@/components/ui/disclosure'
