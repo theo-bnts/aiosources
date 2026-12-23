@@ -29,6 +29,8 @@ Under **Administration → Storage**, inspect disk allocation across imported so
 
 Always back up **both** PostgreSQL and `DATA_DIR` (`vault.key` + `providers`) together. Never copy a running PostgreSQL data directory as plain files; either stop the stack first or use **Administration → Storage → Settings → Database backup** to export a consistent `pg_dump -Fc` archive directly from the browser (validating `pg_restore` with automatic rollback on failure). Keep `vault.key` / `MASTER_KEY` and `providers` alongside every database dump, and avoid `docker compose down -v`, which deletes named volumes. After a restore, subscribers of your shared catalogs run one full synchronization, and trusted users sign in again.
 
+If **PostgreSQL reports corruption** (`XX001` or `XX002`), AIOSources stops serving requests and running jobs. The container stays `unhealthy` to avoid a restart loop. Stop the stack with `docker compose stop`, copy both volumes to separate storage and follow the [PostgreSQL recovery guidance](https://wiki.postgresql.org/wiki/Corruption). Restart AIOSources only after resolving the underlying issue and verifying the database.
+
 ## Upgrades & channels
 
 Images are published under `:stable` (also `:latest`), a tag for each stable version such as `:2.7.0`, `:preview`, and the full 40-character commit SHA. To pin a stable release, use its version tag. To pin any other build, use `ghcr.io/theo-bnts/aiosources:<full-commit-sha>` with the SHA copied from GitHub. Select the build ID in **About AIOSources** to open the corresponding commit. Only stable versions have a GitHub release. Back up before updating or downgrading, and update any replicas sharing a database together.

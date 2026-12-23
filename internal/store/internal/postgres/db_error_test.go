@@ -9,9 +9,44 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 )
+
+func TestStopOnCorruption(t *testing.T) {
+	for _, code := range []string{"XX001", "XX002"} {
+		t.Run(code, func(t *testing.T) {
+			config, err := pgxpool.ParseConfig("postgresql://test@db.example/test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var reports []error
+			StopOnCorruption(config, func(err error) { reports = append(reports, err) })
+			worker := config.Copy()
+			for _, other := range []string{"40P01", "23514", "XX000", "58030"} {
+				worker.ConnConfig.OnPgError(nil, &pgconn.PgError{Code: other, Message: "invalid page in block"})
+			}
+			if ok, err := config.PrepareConn(t.Context(), nil); !ok || err != nil || len(reports) != 0 {
+				t.Fatal("an unrelated error stopped the service")
+			}
+			worker.ConnConfig.OnPgError(nil, &pgconn.PgError{Code: code, Message: "private details"})
+			if config.ConnConfig.OnPgError(nil, &pgconn.PgError{Code: "XX002", Severity: "FATAL"}) {
+				t.Fatal("pgx must still close fatal connections")
+			}
+			if len(reports) != 1 {
+				t.Fatalf("got %d corruption reports, want one", len(reports))
+			}
+			var cause *DatabaseError
+			if !errors.As(reports[0], &cause) || cause.SQLState() != code || strings.Contains(cause.Error(), "private") {
+				t.Fatalf("expected a safe report of the first SQLSTATE, got %v", reports[0])
+			}
+			if _, err := config.PrepareConn(t.Context(), nil); err != cause {
+				t.Fatalf("another pool admitted work after corruption: %v", err)
+			}
+		})
+	}
+}
 
 func TestWrap(t *testing.T) {
 	if err := Wrap("op", nil); err != nil {
