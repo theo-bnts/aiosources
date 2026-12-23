@@ -364,3 +364,36 @@ func TestSOCKS5RoutesHostnamesWithAuthentication(t *testing.T) {
 		t.Fatal("SOCKS5 did not receive the intended hostname")
 	}
 }
+
+func TestSilentSOCKS5ProxyReleasesItsConnection(t *testing.T) {
+	previous := proxyHandshakeTimeout
+	proxyHandshakeTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { proxyHandshakeTimeout = previous })
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	closed := make(chan struct{})
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = io.Copy(io.Discard, conn)
+		close(closed)
+	}()
+	dial, err := proxyDialer(&url.URL{Scheme: "socks5h", Host: listener.Addr().String()}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dial(t.Context(), "tcp", "origin.example:443"); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("unexpected result from a silent proxy:", err)
+	}
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the connection to a silent proxy stayed open")
+	}
+}

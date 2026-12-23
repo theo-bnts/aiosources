@@ -15,6 +15,9 @@ import (
 	"golang.org/x/net/proxy"
 )
 
+// Bounds the exchange with a proxy that accepts connections but never answers.
+var proxyHandshakeTimeout = 10 * time.Second
+
 func proxyDialer(endpoint *url.URL, username, password string) (DialFunc, error) {
 	port := endpoint.Port()
 	if port == "" {
@@ -46,7 +49,11 @@ func proxyDialer(endpoint *url.URL, username, password string) (DialFunc, error)
 		if !ok {
 			return nil, ErrUnavailable
 		}
-		connect = contextDialer.DialContext
+		connect = func(ctx context.Context, network, target string) (net.Conn, error) {
+			ctx, cancel := context.WithTimeout(ctx, proxyHandshakeTimeout)
+			defer cancel()
+			return contextDialer.DialContext(ctx, network, target)
+		}
 	} else {
 		if strings.Contains(username, ":") {
 			return nil, ErrUnavailable
@@ -69,7 +76,7 @@ func proxyDialer(endpoint *url.URL, username, password string) (DialFunc, error)
 			raw := conn
 			stop := context.AfterFunc(ctx, func() { raw.Close() })
 			defer stop()
-			deadline := time.Now().Add(10 * time.Second)
+			deadline := time.Now().Add(proxyHandshakeTimeout)
 			if limit, ok := ctx.Deadline(); ok && limit.Before(deadline) {
 				deadline = limit
 			}
