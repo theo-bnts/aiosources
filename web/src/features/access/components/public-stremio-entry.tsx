@@ -20,6 +20,7 @@ import {
 } from '@/features/connections/lib/public-credentials'
 import {
   hasVisitorDebridTab,
+  hasVisitorPersonalAnnounces,
   pruneVisitorOptions,
   type PublicInfo,
 } from '@/features/connections/lib/public-types'
@@ -41,11 +42,18 @@ import { InfoTip } from '@/components/ui/info-tip'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
-export function PublicStremioEntry({ info }: { info: PublicInfo }) {
+export function PublicStremioEntry({
+  info,
+  options: installationOptions,
+  setOptions: setInstallationOptions,
+}: {
+  info: PublicInfo
+  options: InstallationOptions
+  setOptions: (options: InstallationOptions) => void
+}) {
   const location = useLocation()
   const credential = usePublicCredential(info.credential_scope)
   const [preferences, setPreferences] = useLanguagePreferences()
-  const [installationOptions, setInstallationOptions] = useState<InstallationOptions>({})
   const [manifest, setManifest] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -54,6 +62,13 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
   const r = visitorRoutes(info.trusted ? '/trusted' : '/public')
   const needsDebrid = !info.use_instance_debrid && !credential?.services.length
   const showDebridLink = hasVisitorDebridTab(info)
+  const announces = credential?.announces?.length ?? 0
+  const using = [
+    info.use_instance_debrid
+      ? ''
+      : (credential?.services ?? []).map((id) => serviceNames[id] ?? id).join(', '),
+    announces && `${announces} private ${announces === 1 ? 'announce' : 'announces'}`,
+  ].filter(Boolean)
   const availableServices =
     info.use_instance_debrid || !credential?.services.length
       ? (info.providers ?? [])
@@ -81,7 +96,7 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
       setInstallationOptions(next)
       setManifest((current) => (current ? preferenceManifest(current, preferences, next) : ''))
     }
-  }, [info, installationOptions, preferences])
+  }, [info, installationOptions, setInstallationOptions, preferences])
   async function create() {
     if (request.current || needsDebrid) return
     const controller = new AbortController()
@@ -137,7 +152,7 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
         <Empty
           icon={CloudCheckIcon}
           title="Connect your debrid services"
-          description="Connect at least one debrid service first to create a Stremio installation link. Your keys are stored only on this browser and reused across tabs."
+          description="Connect at least one debrid service first to create a Stremio installation link. Your keys are encrypted and stored only on this browser, then reused across tabs."
           action={
             <Button asChild variant="outline">
               <Link to={r.debrid}>
@@ -215,15 +230,10 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
             />
             {showDebridLink && (
               <p className="text-sm text-muted-foreground">
-                {!info.use_instance_debrid && credential?.services.length
-                  ? `Using ${credential.services.map((id) => serviceNames[id] ?? id).join(', ')}${
-                      credential.announces?.length
-                        ? ` · ${credential.announces.length} private ${credential.announces.length === 1 ? 'announce' : 'announces'}`
-                        : ''
-                    }. `
-                  : credential?.announces?.length
-                    ? `Using ${credential.announces.length} private ${credential.announces.length === 1 ? 'announce' : 'announces'}. `
-                    : 'Private sources without your own announce URL are limited to known cached results. '}
+                {using.length > 0 && `Using ${using.join(' · ')}. `}
+                {!announces &&
+                  hasVisitorPersonalAnnounces(info) &&
+                  'Private sources without your own announce URL are limited to known cached results. '}
                 <Link className="data-link" to={r.debrid}>
                   Manage in Debrid
                 </Link>

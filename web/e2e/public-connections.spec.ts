@@ -120,6 +120,7 @@ test('public connections share the shell and encrypted Torznab filters without v
     expect(await result.text()).toContain('tr=' + encodeURIComponent(own))
     const encryptedBase = credential.split('~')[0]
     await visitor.locator('summary', { hasText: 'Filters' }).click()
+    await expect(visitor.getByLabel('Services', { exact: true })).toHaveText('TorBox, AllDebrid')
     await selectMultiple(visitor, 'Services', ['alldebrid'])
     credential = await key.inputValue()
     expect(credential.split('~')[0]).toBe(encryptedBase)

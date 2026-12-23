@@ -39,6 +39,13 @@ export function Disclosure({
         }
         onToggle?.(event)
       }}
+      // The browser refuses to submit a form without a word when the invalid field
+      // is folded away: unfold it so that the field and its message can be seen.
+      onInvalidCapture={(event) => {
+        if (event.currentTarget.open) return
+        if (onOpenChange) onOpenChange(true)
+        else event.currentTarget.open = true
+      }}
       data-slot="disclosure"
       data-variant={variant}
       className={cn(
