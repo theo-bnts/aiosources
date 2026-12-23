@@ -66,7 +66,7 @@ httpsTest('trusted users have no admin access', async ({ page, server, browser }
     'Allow shared catalogs',
   ])
     await dialog.getByRole('switch', { name, exact: true }).check()
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Create user', exact: true }).click()
   await expect(dialog).toBeHidden()
   await expect(
     page.getByRole('heading', { name: 'reader@example.invalid', exact: true }),
@@ -208,7 +208,7 @@ test('trusted account controls fit on mobile and saved permissions remain explic
   } catch {
     throw new Error('Could not populate the isolated trusted-user credential.')
   }
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Create user', exact: true }).click()
   await expect(dialog).toBeHidden()
   await page
     .locator('section')
@@ -280,7 +280,7 @@ test('trusted personal credentials reuse the public forms and remember announces
     await expect(option).toBeChecked()
     await option.uncheck()
   }
-  await editor.getByRole('button', { name: 'Save', exact: true }).click()
+  await editor.getByRole('button', { name: 'Create user', exact: true }).click()
   await expect(editor).toBeHidden()
   const context = await browser.newContext({ baseURL: server.origin })
   const visitor = await context.newPage()
@@ -650,7 +650,7 @@ test('a new account keeps its form usable when a later step or the account itsel
   await page.goto('/administration/users')
   await page.getByRole('button', { name: 'Add user', exact: true }).click()
   const editor = page.getByRole('dialog', { name: /^(Add|Edit) trusted user$/ })
-  const save = editor.getByRole('button', { name: 'Save', exact: true })
+  const save = editor.getByRole('button', { name: /^(Create user|Save)$/ })
   const conflict = editor.getByText('This account changed elsewhere.', { exact: false })
   await editor.getByLabel('Email', { exact: true }).fill('reader@example.invalid')
   await editor.getByLabel('Password', { exact: true }).fill('synthetic reader password')

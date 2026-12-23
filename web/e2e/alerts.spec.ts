@@ -91,7 +91,7 @@ test('a release alert opened from a title is the own one of the person signed in
   await poster('Example Voyage Series').click()
   await expect(dialog.getByLabel('Season', { exact: true })).toHaveValue('2')
   await expect(dialog.getByLabel('Episode', { exact: true })).toHaveValue('1')
-  await expect(dialog.getByRole('button', { name: 'Save alert', exact: true })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Remove', exact: true })).toBeVisible()
   await dialog.getByLabel('Season', { exact: true }).fill('1')
   await expect(dialog.getByRole('button', { name: 'Create alert', exact: true })).toBeVisible()
@@ -135,7 +135,7 @@ test('a release alert opened from a title is the own one of the person signed in
   await page.clock.runFor(30_001)
   await refreshed
   const saved = page.waitForResponse((response) => response.request().method() === 'PUT')
-  await dialog.getByRole('button', { name: 'Save alert', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   expect((await saved).status()).toBe(409)
   expect((await alert(own.id)).filters).toEqual({ min_size: 5_000_000_000 })
   expect([await alert('reader-1'), await alert('reader-2')]).toEqual(readerAlerts)

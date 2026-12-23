@@ -55,10 +55,10 @@ export function VerdictBarCard({
           <Icon aria-hidden="true" className={`size-5 shrink-0 ${iconClass}`} />
           <span className="text-sm font-medium text-foreground">{presentation.headline}</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {report.cached && (
-            <span className="text-xs text-muted-foreground" title={formatDate(report.scanned_at)}>
-              Cached
+            <span className="text-xs text-muted-foreground">
+              Cached · {formatDate(report.scanned_at)}
             </span>
           )}
           <Badge variant={presentation.badgeVariant}>{presentation.label}</Badge>

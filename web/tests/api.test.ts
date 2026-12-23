@@ -257,7 +257,7 @@ test('refresh covers mutable source data and diagnostics without invalidating im
   assert.equal(queryClient.getQueryState(['raw-page', 'fixture'])?.isInvalidated, false)
 })
 
-test('frequent progress events honor statistics pacing while controls and explicit writes stay immediate', async () => {
+test('frequent progress events honor statistics and search pacing while controls and explicit writes stay immediate', async () => {
   const originalNow = Date.now
   let now = originalNow()
   Date.now = () => now
@@ -274,6 +274,8 @@ test('frequent progress events honor statistics pacing while controls and explic
     ['aiosources', 'identification'],
     ['aiosources', 'identification', 'coverage'],
     ['source-torrent-stats', 'files'],
+    ['catalog-search', 'rail'],
+    ['catalog-torrents', 'example'],
   ]
   const observers = [
     ...sections.map((key) => {

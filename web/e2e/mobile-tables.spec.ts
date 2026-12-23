@@ -90,3 +90,58 @@ test('statuses and actions stay on screen on phones and beside long names', asyn
     }
   }
 })
+
+test('the torrents of a correspondence stay readable at 320 px', async ({ page }) => {
+  const title = 'Example.Film.2026.1080p.WEB.x264-EXAMPLE'
+  const group = {
+    id: 7,
+    scope: 'hash',
+    scope_key: 'example',
+    match_rule: 'exact_info_hash',
+    match_key: 'example',
+    confidence: 'exact',
+    canonical_size: 100,
+    canonical_title: title,
+    member_count: 1,
+    provider_count: 1,
+    enriched_count: 0,
+    providers: ['example'],
+    propagated_audio: [],
+    propagated_subtitles: [],
+    updated_at: '2026-01-01T00:00:00Z',
+  }
+  const record = { provider_id: 'example', source_id: 'one', title }
+  await page.route('**/api/aiosources/correspondences?**', (route) =>
+    route.fulfill({ json: { items: [group], total: 1, limit: 50, offset: 0 } }),
+  )
+  await page.route('**/api/aiosources/correspondences/7?**', (route) =>
+    route.fulfill({
+      json: {
+        group,
+        members: [
+          {
+            ...record,
+            group_id: 7,
+            occurrence_id: 'linked',
+            fingerprint: 'example',
+            size: 100,
+            match_rule: 'exact_info_hash',
+            own_audio: [],
+            own_subtitles: [],
+            contributed_audio: [],
+            contributed_subtitles: [],
+          },
+        ],
+        exclusions: [{ ...record, occurrence_id: 'excluded', created_at: '2026-01-01T00:00:00Z' }],
+      },
+    }),
+  )
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto('/metadata/identification/correspondences')
+  await page.getByRole('button', { name: `Inspect correspondence ${title}`, exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  const titles = dialog.locator('.data-link', { hasText: title })
+  await expect(titles).toHaveCount(2)
+  for (const link of await titles.all())
+    expect((await link.locator('..').boundingBox())!.width).toBeGreaterThan(160)
+})

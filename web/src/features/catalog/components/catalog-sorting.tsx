@@ -1,3 +1,4 @@
+import { ArrowLeftIcon } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
 import { useAIOSourcesControls } from '@/features/metadata/lib/use-controls'
 import { usePublicSearch } from '@/features/catalog/lib/public-search'
@@ -90,7 +91,10 @@ export function useCatalogSorting(
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>
+            <ArrowLeftIcon aria-hidden="true" />
+            Back
+          </AlertDialogCancel>
           <Button type="button" onClick={confirm}>
             Check and sort
           </Button>

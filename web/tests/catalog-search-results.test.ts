@@ -155,6 +155,7 @@ test('catalogSearchCategories matches Trending category order and frames while p
   assert.equal(nextSearchRailLimit(100, 100), MAX_SEARCH_RAIL_LIMIT)
   assert.equal(nextSearchRailLimit(175, 50), MAX_SEARCH_RAIL_LIMIT)
   assert.equal(catalogMetricLabel({ type: 'movie', torrents: 5 }), '5 torrents')
+  assert.equal(catalogMetricLabel({ type: 'movie', torrents: 1234 }), '1,234 torrents')
   assert.equal(
     catalogMetricLabel({ type: 'tv', torrents: 12, episodes: 4, torrents_per_episode: 3 }),
     '3 torrents/episode',

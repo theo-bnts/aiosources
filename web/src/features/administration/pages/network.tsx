@@ -170,7 +170,7 @@ export function NetworkPage() {
                     </Button>
                     <ConfirmAction
                       title={`Delete proxy “${proxy.name}”?`}
-                      description="The proxy profile will be removed. Stored secrets are kept."
+                      description="The proxy profile will be deleted. Stored secrets are kept."
                       label="Delete proxy"
                       variant="destructive"
                       trigger={
@@ -201,7 +201,7 @@ export function NetworkPage() {
                           queryKey: QUERY_KEYS.networkIncomingStatus,
                         })
                         void refreshData()
-                        notify(`Proxy “${proxy.name}” removed.`)
+                        notify(`Proxy “${proxy.name}” deleted.`)
                       }}
                     />
                   </div>

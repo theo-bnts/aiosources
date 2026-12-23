@@ -214,7 +214,7 @@ export function ProxyEditor({
               loading={save.isPending}
             >
               <FloppyDiskIcon aria-hidden="true" />
-              Save
+              {existing ? 'Save' : 'Create proxy'}
             </Button>
           </DialogFooter>
         </form>

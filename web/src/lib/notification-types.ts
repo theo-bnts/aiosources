@@ -1,3 +1,4 @@
+import { bytes } from './format.ts'
 import type {
   AlertOwner,
   AlertStatus,
@@ -186,21 +187,8 @@ export function formatAlertEpisode(season?: number, episode?: number): string {
   return `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`
 }
 
-export function formatAlertByteSize(bytes?: number): string {
-  if (!bytes || bytes <= 0) return ''
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let value = bytes
-  let unit = 0
-  while (value >= 1000 && unit < units.length - 1) {
-    value /= 1000
-    unit++
-  }
-  const rounded = value >= 100 || unit === 0 ? Math.round(value) : Number(value.toFixed(2))
-  return `${rounded} ${units[unit]}`
-}
-
-export function formatAlertSizeInput(bytes?: number): string {
-  if (!bytes || bytes <= 0) return ''
+export function formatAlertSize(size?: number): string {
+  if (!size || size <= 0) return ''
   // Largest unit first across both families: 2 GB is also a whole number of KiB.
   const units: [number, string][] = [
     [1024 ** 4, 'TiB'],
@@ -213,11 +201,11 @@ export function formatAlertSizeInput(bytes?: number): string {
     [1000, 'KB'],
   ]
   for (const [factor, suffix] of units) {
-    if (bytes >= factor && bytes % factor === 0) {
-      return `${bytes / factor} ${suffix}`
+    if (size >= factor && size % factor === 0) {
+      return `${size / factor} ${suffix}`
     }
   }
-  return formatAlertByteSize(bytes)
+  return bytes(size).replaceAll(',', '')
 }
 
 const alertSizeRE = /^([0-9]+(?:[.,][0-9]+)?)\s*(B|O|bytes|octets|[KMGTPE](?:i?[BO])?)$/i
@@ -282,13 +270,11 @@ export function formatAlertFiltersSummary(
     parts.push(`${lang}${suffix}`)
   }
   if (filters.min_size && filters.max_size) {
-    parts.push(
-      `${formatAlertByteSize(filters.min_size)} – ${formatAlertByteSize(filters.max_size)}`,
-    )
+    parts.push(`${formatAlertSize(filters.min_size)} – ${formatAlertSize(filters.max_size)}`)
   } else if (filters.min_size) {
-    parts.push(`Min ${formatAlertByteSize(filters.min_size)}`)
+    parts.push(`Min ${formatAlertSize(filters.min_size)}`)
   } else if (filters.max_size) {
-    parts.push(`Max ${formatAlertByteSize(filters.max_size)}`)
+    parts.push(`Max ${formatAlertSize(filters.max_size)}`)
   }
   if (filters.cached_only) {
     parts.push('Cached only')
