@@ -133,7 +133,9 @@ func (p *Client) dbInfo(ctx context.Context, key, id string) (deepbridTorrent, e
 	case "downloaded":
 	case "queued", "magnet_conversion", "waiting_files_selection", "downloading", "compressing", "uploading":
 		return item, ErrPending
-	case "error", "dead", "magnet_error", "virus":
+	case "error", "dead":
+		return item, NewError("transfer_failed", "")
+	case "magnet_error", "virus":
 		return item, NewError("invalid_torrent", "")
 	default:
 		return item, outbound.ErrInvalidResponse

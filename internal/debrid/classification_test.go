@@ -46,60 +46,67 @@ func TestPremiumizeHTTP200MessageClassification(t *testing.T) {
 	}
 }
 
-func TestTorBoxDownloadStateAndAllDebridValidateKey(t *testing.T) {
+func TestTransferStatesMeanTheSameForEveryService(t *testing.T) {
 	const hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	t.Run("torbox_download_states", func(t *testing.T) {
-		for _, tc := range []struct {
-			state    string
-			wantCode string
-			wantPend bool
-		}{
-			{"error", "transfer_failed", false},
-			{"failed", "transfer_failed", false},
-			{"dead", "transfer_failed", false},
-			{"downloading", "", true},
-		} {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				switch r.URL.Path {
-				case "/torrents/createtorrent":
-					fmt.Fprintf(w, `{"success":true,"data":{"torrent_id":42,"hash":%q}}`, hash)
-				case "/torrents/mylist":
-					fmt.Fprintf(w, `{"success":true,"data":{"hash":%q,"download_state":%q,"download_finished":false,"download_present":false,"files":[]}}`, hash, tc.state)
-				default:
-					w.WriteHeader(http.StatusNotFound)
+	const failed, refused = "transfer_failed", "invalid_torrent"
+	for service, states := range map[string]map[string]string{
+		"torbox": {
+			"failed": failed, "failed (processing)": failed, "Failed (uploading)": failed, "error": failed, "dead": failed, "missingFiles": failed,
+			"downloading": "", "processing": "", "stalled (no seeds)": "", "a state added later": "",
+		},
+		"realdebrid": {"error": failed, "dead": failed, "magnet_error": refused, "virus": refused, "downloading": ""},
+		"deepbrid":   {"error": failed, "dead": failed, "magnet_error": refused, "virus": refused, "downloading": ""},
+		"premiumize": {"error": failed, "running": ""},
+	} {
+		for state, code := range states {
+			t.Run(service+"/"+state, func(t *testing.T) {
+				p := providerTest(t, func(w http.ResponseWriter, r *http.Request) {
+					if r.Method != http.MethodGet {
+						t.Error("a readiness check changed the account")
+					}
+					switch service {
+					case "torbox":
+						fmt.Fprintf(w, `{"success":true,"data":{"hash":%q,"download_state":%q,"download_finished":true,"download_present":false,"files":[]}}`, hash, state)
+					case "realdebrid":
+						fmt.Fprintf(w, `{"id":"17","hash":%q,"status":%q}`, hash, state)
+					case "deepbrid":
+						fmt.Fprintf(w, `{"error":0,"id":"17","status":%q}`, state)
+					case "premiumize":
+						fmt.Fprintf(w, `{"status":"success","transfers":[{"id":"17","status":%q}]}`, state)
+					}
+				})
+				p.TBBase, p.RDBase, p.PMBase, p.DBBase = p.ADBase, p.ADBase, p.ADBase, p.ADBase
+				r := release.Resource{Type: "movie"}
+				var err error
+				if service == "torbox" {
+					_, _, _, err = p.TBPrepare(t.Context(), "synthetic-key", hash, "unused", r, false, "17")
+				} else {
+					_, err = p.Prepare(t.Context(), service, "synthetic-key", hash, "unused", r, false, "17", nil, nil)
 				}
-			}))
-			p := New()
-			p.TBBase, p.Client = srv.URL, srv.Client()
-			_, _, _, err := p.TBPrepare(context.Background(), "tb-key", hash, "magnet:?xt=urn:btih:"+hash, release.Resource{Type: "movie"}, false, "")
-			srv.Close()
-			if tc.wantPend {
-				if !errors.Is(err, ErrPending) {
-					t.Fatalf("state %q: expected ErrPending unwrap, got %v", tc.state, err)
+				if errors.Is(err, ErrPending) != (code == "") || code != "" && FailureCode(err) != code {
+					t.Fatalf("got %v, want %q", err, code)
 				}
-			} else if got := FailureCode(err); got != tc.wantCode {
-				t.Fatalf("state %q: got code %q, want %q (err=%v)", tc.state, got, tc.wantCode, err)
-			}
+			})
 		}
-	})
+	}
+}
 
-	t.Run("alldebrid_validate_key", func(t *testing.T) {
-		var body string
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			fmt.Fprint(w, body)
-		}))
-		defer srv.Close()
-		p := New()
-		p.ADBase, p.Client = srv.URL, srv.Client()
+func TestAllDebridValidateKey(t *testing.T) {
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, body)
+	}))
+	defer srv.Close()
+	p := New()
+	p.ADBase, p.Client = srv.URL, srv.Client()
 
-		body = `{"status":"success","data":{"user":{"isPremium":false}}}`
-		if err := p.ValidateKey(context.Background(), "alldebrid", "valid-key"); FailureCode(err) != "subscription" {
-			t.Fatalf("expected subscription for non-premium user, got %v", err)
-		}
+	body = `{"status":"success","data":{"user":{"isPremium":false}}}`
+	if err := p.ValidateKey(context.Background(), "alldebrid", "valid-key"); FailureCode(err) != "subscription" {
+		t.Fatalf("expected subscription for non-premium user, got %v", err)
+	}
 
-		body = `{"status":"success","demo":true,"data":{"user":{"isPremium":true}}}`
-		if err := p.ValidateKey(context.Background(), "alldebrid", "valid-key"); FailureCode(err) != "authentication" {
-			t.Fatalf("expected authentication for demo flag, got %v", err)
-		}
-	})
+	body = `{"status":"success","demo":true,"data":{"user":{"isPremium":true}}}`
+	if err := p.ValidateKey(context.Background(), "alldebrid", "valid-key"); FailureCode(err) != "authentication" {
+		t.Fatalf("expected authentication for demo flag, got %v", err)
+	}
 }

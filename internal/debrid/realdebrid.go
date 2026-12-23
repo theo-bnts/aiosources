@@ -246,7 +246,9 @@ func (p *Client) rdPrepare(ctx context.Context, key, hash, magnet string, r rele
 	}
 	switch item.Status {
 	case "downloaded":
-	case "error", "dead", "magnet_error", "virus":
+	case "error", "dead":
+		return result, NewError("transfer_failed", "")
+	case "magnet_error", "virus":
 		return result, NewError("invalid_torrent", "")
 	case "queued", "magnet_conversion", "waiting_files_selection", "downloading", "compressing", "uploading":
 		return result, ErrPending
