@@ -33,9 +33,13 @@ test('new shares select all data, persist filters and fit on mobile', async ({ p
   await expect(
     dialog.getByRole('switch', { name: 'Debrid cache observations', exact: true }),
   ).toBeChecked()
-  await dialog.getByRole('button', { name: 'Debrid services', exact: true }).click()
+  const debridServices = dialog.getByRole('button', { name: 'Debrid services', exact: true })
+  await expect(debridServices).not.toHaveAccessibleDescription(/TorBox/)
+  await debridServices.click()
   await page.getByRole('menuitemcheckbox', { name: 'TorBox', exact: true }).check()
   await page.keyboard.press('Escape')
+  // Screen readers hear the selection with the name of the field.
+  await expect(debridServices).toHaveAccessibleDescription(/TorBox/)
   await dialog.getByRole('button', { name: 'Published fields', exact: true }).click()
   await page.getByRole('menuitemcheckbox', { name: 'Info hash', exact: true }).check()
   await page.keyboard.press('Escape')
