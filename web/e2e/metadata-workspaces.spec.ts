@@ -37,7 +37,10 @@ async function seedInformation(page: Page, server: TestServer) {
       INSERT INTO aiosources.operation_runs(id,kind,service,trigger,lock_key,status,processed,finished_at) VALUES
       ('video-update','metadata','tmdb','manual',0,'succeeded',2,now()),
       ('book-update','metadata','openlibrary','manual',0,'succeeded',1,now()),
-      ('identification-update','matching','local','manual',0,'succeeded',3,now());`)
+      ('identification-update','matching','local','manual',0,'succeeded',3,now());
+      INSERT INTO aiosources.notification_channels(id,name,type) VALUES('alerts','Example channel','ntfy');
+      INSERT INTO aiosources.release_alerts(id,owner_type,work_id,media_type,channel_id)
+        SELECT 'alert-'||id,'admin',id,media_type,'alerts' FROM aiosources.aio_works WHERE media_type IN ('movie','book');`)
   } finally {
     await db.end()
   }
@@ -377,7 +380,7 @@ test('maintenance remains available during identification and acknowledges reset
       .toBe(true)
     for (const [section, label] of [
       ['videos', 'Reset video information'],
-      ['identification', 'Reset matches'],
+      ['identification', 'Reset identifications'],
       ['books', 'Reset book information'],
     ]) {
       await page.goto(`/metadata/${section}/settings#maintenance`)
@@ -426,7 +429,7 @@ test('maintenance remains available during identification and acknowledges reset
     resumeStatus()
     await expect(page.getByLabel('Maintenance status')).toContainText('being reset')
     await db.query('ROLLBACK')
-    await expect(page.getByLabel('Maintenance status')).toContainText('reset completed.')
+    await expect(page.getByLabel('Maintenance status')).toContainText('reset completed on')
     await expect(reset).toBeEnabled()
     const data = await (await page.request.get('/api/aiosources')).json()
     expect(data.status.video_works).toBe(2)
@@ -455,7 +458,10 @@ for (const section of ['videos', 'books'] as const) {
     const confirmation = page.getByRole('alertdialog', { name: `${label}?`, exact: true })
     await expect(confirmation).toContainText('related automatic and manual identifications')
     await expect(confirmation).toContainText('availability observations')
-    await expect(confirmation).toContainText('files in your debrid accounts are retained')
+    await expect(confirmation).toContainText('along with 1 active alert.')
+    await expect(confirmation).toContainText(
+      'Other information catalogs, sources, settings and files in your debrid accounts are retained',
+    )
     await confirmation.getByRole('button', { name: label, exact: true }).click()
     await expect(confirmation).toBeHidden()
     await expect
@@ -464,7 +470,7 @@ for (const section of ['videos', 'books'] as const) {
         return state.maintenance?.status
       })
       .toBe('succeeded')
-    await expect(page.getByLabel('Maintenance status')).toContainText('reset completed.')
+    await expect(page.getByLabel('Maintenance status')).toContainText('reset completed on')
     const data = await (await page.request.get('/api/aiosources')).json()
     expect(data.status.video_works).toBe(books ? 2 : 0)
     expect(data.status.works).toBe(books ? 2 : 1)

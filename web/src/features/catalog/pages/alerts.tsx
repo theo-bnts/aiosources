@@ -14,7 +14,7 @@ import { Link } from 'react-router-dom'
 
 import { api, AUTO_REFRESH_INTERVAL, ConnectionError, queryClient } from '@/lib/api'
 import { useListViewState } from '@/app/navigation/detail-navigation'
-import { number } from '@/lib/format'
+import { activeAlerts, number } from '@/lib/format'
 import { browserLanguage } from '@/lib/language-preferences'
 import { compareListNames } from '@/lib/list-view'
 import {
@@ -358,7 +358,7 @@ export function NotificationChannelsPage() {
                         title="Delete notification channel?"
                         description={
                           channel.active_alerts
-                            ? `Deleting “${channel.name}” will also permanently remove ${channel.active_alerts} active ${channel.active_alerts === 1 ? 'alert' : 'alerts'} using this channel. Secrets in the vault are kept.`
+                            ? `Deleting “${channel.name}” will also permanently remove ${activeAlerts(channel.active_alerts)} using this channel. Secrets in the vault are kept.`
                             : `Delete “${channel.name}”? Stored secrets in the vault are kept.`
                         }
                         label="Delete channel"

@@ -30,6 +30,7 @@ Private-source downloads require an authorized announce URL. Public Torznab conn
 
 Under **Connections → Alerts**, subscribe to release availability notifications for identified **movies, series (whole show, season, or episode), games, software, music, and books**, filtered optionally by source, language, file size, and cached-only status.
 
+- **Lifetime:** An alert follows its title when two catalog entries are merged. It is deleted with the title when that information is reset or excluded by a catalog filter.
 - **Notification channels:** Supports **Discord, ntfy, Gotify, Telegram, Slack, and custom webhooks**, with optional outgoing proxy routing.
 - **Trusted user access:** Administrators choose which notification channels are available to trusted users.
 

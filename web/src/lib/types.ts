@@ -343,6 +343,7 @@ export type TrustedUser = TrustedPermissions & {
   id: string
   email: string
   enabled: boolean
+  active_alerts?: number
   revision: number
   created_at: string
   updated_at: string

@@ -36,7 +36,7 @@ export function MusicImportFilters({
     <ImportFilters
       busy={busy}
       footer={footer}
-      help="Only selected release groups are kept in the local catalog. Changing filters triggers a fresh projection or export import; entries outside the selection are removed after it finishes. Source records and other metadata catalogs are retained."
+      help="Only selected release groups are kept in the local catalog. Changing filters triggers a fresh projection or export import; entries outside the selection are removed, with their release alerts, after it finishes. Sources and other information catalogs are retained."
     >
       <div className="switch-row">
         <Label

@@ -11,7 +11,7 @@ export const matchingReasons: Record<string, string> = {
   'invalid Open Library identifier': 'The supplied Open Library identifier is invalid.',
   'verified Open Library identifier': 'The supplied Open Library identifier resolves to this work.',
   'insufficient bibliographic evidence':
-    'The book title, author or ISBN does not establish a reliable correspondence. Review the book information.',
+    'The book title, author or ISBN does not establish a reliable identification. Review the book information.',
   'book collection requires review':
     'This release may contain several books. Review it before associating it with a single work.',
   'conflicting or invalid ISBN evidence':
@@ -22,14 +22,14 @@ export const matchingReasons: Record<string, string> = {
     'The title and its bibliographic information agree.',
   'verified ISBN': 'A validated ISBN identifies an edition of this work.',
   'insufficient game evidence':
-    'The title or platform does not establish a reliable correspondence. Review the game information.',
+    'The title or platform does not establish a reliable identification. Review the game information.',
   'game collection requires review':
     'This release may contain several games. Review it before associating it with a single entry.',
   'multiple plausible games':
     'Several games are plausible. Check the title, year and platform; a match will not be forced.',
   'exact game alias with compatible evidence': 'The game title and supporting information agree.',
   'insufficient music evidence':
-    'The artist, album or identifier does not establish a reliable correspondence. Review the music information.',
+    'The artist, album or identifier does not establish a reliable identification. Review the music information.',
   'music information not ready':
     'Import music information before automatic music identification can finish.',
   'conflicting or invalid music identifier':
@@ -49,7 +49,7 @@ export const matchingReasons: Record<string, string> = {
   'exact artist and album': 'Artist and album title agree.',
   'similar album title with artist': 'A close album title is confirmed by its artist.',
   'insufficient software evidence':
-    'The title, vendor or platform does not establish a reliable correspondence. Review the software information.',
+    'The title, vendor or platform does not establish a reliable identification. Review the software information.',
   'software information not ready':
     'Import software information before automatic software identification can finish.',
   'conflicting or invalid software identifier':
@@ -78,7 +78,7 @@ export const matchingReasons: Record<string, string> = {
   'multiple plausible works':
     'Several films or series are plausible. Check the title, year and source identifiers; a match will not be forced.',
   'no supported correspondence':
-    'No reliable correspondence in the downloaded information. Update it, then check the source title, year and identifiers.',
+    'No reliable identification in the downloaded information. Update it, then check the source title, year and identifiers.',
   'source season conflict': 'The source season disagrees with the release title.',
   'source episode conflict': 'The source episode disagrees with the release title.',
   'media type conflict': 'The media type disagrees with the source.',

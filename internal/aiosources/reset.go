@@ -17,6 +17,8 @@ type ResetState struct {
 	Status string `json:"status"`
 	Phase  string `json:"phase,omitempty"`
 	Error  string `json:"error,omitempty"`
+	// FinishedAt tells an earlier reset from the one just started.
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
 func (s *Service) ResetState() ResetState {
@@ -269,6 +271,8 @@ func (s *Service) finishReset(scope string, err error) {
 	if logErr := s.DB.Activity.RecordActivity(final, level, "maintenance."+scope+"_"+outcome, "", "", "", nil); logErr != nil {
 		slog.Error("Could not save maintenance activity", "scope", scope)
 	}
+	now := time.Now()
+	state.FinishedAt = &now
 	s.mu.Lock()
 	s.reset = state
 	s.mu.Unlock()

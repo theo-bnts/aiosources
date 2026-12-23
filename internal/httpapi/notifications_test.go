@@ -405,6 +405,14 @@ func TestTrustedUserAlertPermissionsChannelIsolationAndCleanup(t *testing.T) {
 		t.Fatalf("trusted user should only see their own alert: %d %s", tList.Code, tList.Body.String())
 	}
 
+	// The confirmations tell how many alerts a deletion removes.
+	if users := f.request("GET", "/api/trusted-users", "", true, ""); users.Code != 200 || strings.Count(users.Body.String(), `"active_alerts":1`) != 1 {
+		t.Fatalf("account list without the alert count: %d %s", users.Code, users.Body.String())
+	}
+	if controls := f.request("GET", "/api/aiosources/controls", "", true, ""); controls.Code != 200 || !strings.Contains(controls.Body.String(), `"release_alerts":{"movie":2}`) {
+		t.Fatalf("controls without the alert count: %d %s", controls.Code, controls.Body.String())
+	}
+
 	// Deleting the trusted user cleans up their alerts while keeping admin's alert.
 	if del := f.request("DELETE", "/api/trusted-users/"+u1.ID, fmt.Sprintf(`{"revision":%d}`, u1.Revision), true, ""); del.Code != 204 {
 		t.Fatalf("delete trusted user failed: %d %s", del.Code, del.Body.String())

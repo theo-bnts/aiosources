@@ -4,7 +4,43 @@ import { ConfirmAction } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Disclosure } from '@/components/ui/disclosure'
 import type { MainScope, useSourceSettings } from '@/features/metadata/lib/use-source-settings'
+import { activeAlerts } from '@/lib/format'
 import type { Controls } from '@/features/metadata/lib/types'
+
+const informationResets: Partial<
+  Record<MainScope | 'stremio', { name: string; removed: string; history: string; media: string[] }>
+> = {
+  videos: {
+    name: 'video',
+    removed: 'Film and series information',
+    history: 'video operation and Stremio request history',
+    media: ['movie', 'tv'],
+  },
+  games: {
+    name: 'game',
+    removed: 'IGDB information',
+    history: 'game operation history',
+    media: ['game'],
+  },
+  software: {
+    name: 'software',
+    removed: 'NVD CPE, WinGet, Homebrew Cask and icon information',
+    history: 'software operation history',
+    media: ['software'],
+  },
+  music: {
+    name: 'music',
+    removed: 'MusicBrainz and Cover Art Archive information',
+    history: 'music operation history',
+    media: ['music'],
+  },
+  books: {
+    name: 'book',
+    removed: 'Open Library information',
+    history: 'book operation history',
+    media: ['book'],
+  },
+}
 
 export function SourceMaintenance({
   section,
@@ -18,6 +54,11 @@ export function SourceMaintenance({
   const { maintenanceOpen, setMaintenanceOpen, metadata, action } = settings
   const resetting = status.maintenance?.status === 'running'
   const maintenanceBusy = resetting || action.isPending
+  const reset = informationResets[section]
+  const alerts = (reset?.media ?? []).reduce(
+    (total, type) => total + (status.status.release_alerts[type] ?? 0),
+    0,
+  )
   return (
     <Disclosure
       id="maintenance"
@@ -42,92 +83,32 @@ export function SourceMaintenance({
       />
       {metadata && (
         <div className="flex flex-wrap gap-3">
-          {section === 'videos' && (
+          {reset && (
             <ConfirmAction
-              title="Reset video information?"
-              description="Information updates and identification will be stopped first. Film and series information, related automatic and manual identifications, availability observations and video operation history will be removed. Torrent records, book information, settings and files in your debrid accounts are retained. Automatic video updates can import the catalog again."
-              label="Reset video information"
+              title={`Reset ${reset.name} information?`}
+              description={`Information updates and identification will be stopped first. ${reset.removed}, related automatic and manual identifications, torrents excluded from correspondences, availability observations and ${reset.history} will be removed${alerts ? `, along with ${activeAlerts(alerts)}` : ''}. Other information catalogs, sources, settings and files in your debrid accounts are retained. Automatic ${reset.name} updates can import the catalog again.`}
+              label={`Reset ${reset.name} information`}
               variant="destructive"
-              action={() => action.mutateAsync('reset-videos')}
+              action={() => action.mutateAsync(`reset-${section}`)}
               trigger={
                 <Button variant="destructive" disabled={maintenanceBusy}>
                   <TrashIcon aria-hidden="true" />
-                  Reset video information
-                </Button>
-              }
-            />
-          )}
-          {section === 'games' && (
-            <ConfirmAction
-              title="Reset game information?"
-              description="Information updates and identification will be stopped first. IGDB information, related automatic and manual identifications, availability observations and game operation history will be removed. Source files, video, software, music and book information, settings and files in your debrid accounts are retained. Automatic game updates can import the catalog again."
-              label="Reset game information"
-              variant="destructive"
-              action={() => action.mutateAsync('reset-games')}
-              trigger={
-                <Button variant="destructive" disabled={maintenanceBusy}>
-                  <TrashIcon aria-hidden="true" />
-                  Reset game information
-                </Button>
-              }
-            />
-          )}
-          {section === 'software' && (
-            <ConfirmAction
-              title="Reset software information?"
-              description="Information updates and identification will be stopped first. NVD CPE, WinGet, Homebrew Cask, and WinGet and CaskFlow icon metadata, related automatic and manual identifications, availability observations and software operation history will be removed. Source records, video, game, music and book information, settings and files in your debrid accounts are retained. Automatic software updates can import the catalog again."
-              label="Reset software information"
-              variant="destructive"
-              action={() => action.mutateAsync('reset-software')}
-              trigger={
-                <Button variant="destructive" disabled={maintenanceBusy}>
-                  <TrashIcon aria-hidden="true" />
-                  Reset software information
-                </Button>
-              }
-            />
-          )}
-          {section === 'books' && (
-            <ConfirmAction
-              title="Reset book information?"
-              description="Information updates and identification will be stopped first. Open Library information, related automatic and manual identifications, availability observations and book operation history will be removed. Torrent records, film & series information, settings and files in your debrid accounts are retained. Automatic book updates can import the catalog again."
-              label="Reset book information"
-              variant="destructive"
-              action={() => action.mutateAsync('reset-books')}
-              trigger={
-                <Button variant="destructive" disabled={maintenanceBusy}>
-                  <TrashIcon aria-hidden="true" />
-                  Reset book information
-                </Button>
-              }
-            />
-          )}
-          {section === 'music' && (
-            <ConfirmAction
-              title="Reset music information?"
-              description="Information updates and identification will be stopped first. MusicBrainz and Cover Art Archive metadata, related automatic and manual identifications, availability observations and music operation history will be removed. Source records, video, game and book information, settings and files in your debrid accounts are retained. Automatic music updates can import the catalog again."
-              label="Reset music information"
-              variant="destructive"
-              action={() => action.mutateAsync('reset-music')}
-              trigger={
-                <Button variant="destructive" disabled={maintenanceBusy}>
-                  <TrashIcon aria-hidden="true" />
-                  Reset music information
+                  Reset {reset.name} information
                 </Button>
               }
             />
           )}
           {section === 'identification' && (
             <ConfirmAction
-              title="Reset title matches?"
-              description="Information updates and identification will be stopped first. Automatic correspondences will be recomputed from the local information catalog. Manual choices are retained. No metadata download is needed."
-              label="Reset matches"
+              title="Reset identifications?"
+              description={`Information updates and identification will be stopped first. Every torrent, including those you identified by hand, leaves search and your apps until it is identified again from the local information catalogs, without any download. Manual choices are retained and applied again.${status.config.auto_match ? '' : ' Automatic identification is off: run Identify torrents afterwards.'}`}
+              label="Reset identifications"
               variant="destructive"
               action={() => action.mutateAsync('reset-mapping')}
               trigger={
                 <Button variant="destructive" disabled={maintenanceBusy}>
                   <TrashIcon aria-hidden="true" />
-                  Reset matches
+                  Reset identifications
                 </Button>
               }
             />

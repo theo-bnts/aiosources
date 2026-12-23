@@ -259,7 +259,7 @@ export function StorageSettingsPanel() {
             variant="destructive"
             title="Reset all source data?"
             label="Reset source data"
-            description="All imported torrents, remote catalog copies, source history, resume points and manual identifications will be removed. Source definitions, secrets, schedules, sharing permissions, film, series and book information, and debrid caches are retained. The next import starts from scratch using the saved storage settings. This cannot be undone."
+            description="All imported torrents, remote catalog copies, source history, resume points, import logs, manual identifications and torrents excluded from correspondences will be removed. Source definitions, secrets, schedules, sharing permissions, all information catalogs and debrid caches are retained. The next import starts from scratch using the saved storage settings. This cannot be undone."
             action={reset}
             trigger={
               <Button

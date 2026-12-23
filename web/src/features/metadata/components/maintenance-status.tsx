@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { ErrorNotice } from '@/components/common'
 import type { Status } from '@/features/metadata/lib/types'
+import { useDate } from '@/lib/format'
 import { routes } from '@/app/navigation/routes'
 
 const labels = {
@@ -10,7 +11,7 @@ const labels = {
   books: 'Book information',
   videos: 'Video information',
   metadata: 'Video, game, software, music and book information',
-  mapping: 'Automatic identifications',
+  mapping: 'Identifications',
   cache: 'Cache observations',
 }
 
@@ -21,9 +22,11 @@ export function MaintenanceStatus({
   value: Status['maintenance']
   scope: Exclude<NonNullable<Status['maintenance']>['scope'], ''>
 }) {
+  const date = useDate()
   if (!value?.scope || !value.status || (value.status !== 'running' && value.scope !== scope))
     return null
   const stopping = value.status === 'running' && value.phase === 'stopping'
+  const finished = value.finished_at ? ` on ${date(value.finished_at)}` : ''
   const failed = value.status !== 'running' && value.status !== 'succeeded'
   return (
     <div className="space-y-2" aria-label="Maintenance status">
@@ -34,8 +37,8 @@ export function MaintenanceStatus({
               value.status === 'running'
                 ? `${value.scope === 'mapping' || value.scope === 'cache' ? 'are' : 'is'} being reset. You can leave this page while the reset completes.`
                 : value.status === 'succeeded'
-                  ? 'reset completed.'
-                  : 'reset did not complete.'
+                  ? `reset completed${finished}.`
+                  : `reset did not complete${finished}.`
             }`}{' '}
         <Link to={routes.administration.logs} className="data-link">
           View logs

@@ -165,6 +165,7 @@ export type Status = {
     status: 'running' | 'succeeded' | 'failed' | ''
     phase?: 'stopping' | 'resetting'
     error?: string
+    finished_at?: string
   }
   config: Config
   status: {
@@ -209,6 +210,7 @@ export type Controls = Omit<Status, 'status'> & {
     'cleanup_pending' | 'cleanup_failed' | 'last_sync' | 'last_match' | 'sync_error'
   > & {
     has_information: boolean
+    release_alerts: Record<string, number>
   }
 }
 
