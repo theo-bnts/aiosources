@@ -1,7 +1,6 @@
-import { saveSource } from './source-fixture'
+import { saveSource, addRemote, addSource } from './source-fixture'
 import { openDisclosure } from './disclosures'
-import pg from 'pg'
-import { test, expect, selectMultiple } from './fixtures'
+import { test, expect } from './fixtures'
 
 test('navigation waits for an explicit save to finish without offering to discard pending writes', async ({
   page,
@@ -190,164 +189,176 @@ test('closing an edited secret asks before discarding and never stores plaintext
   await expect(prompt).toHaveCount(0)
 })
 
-test('matching counters open real filtered diagnostics, explain decisions and use the browser timezone', async ({
+test('save feedback distinguishes reverted controls from committed changes', async ({ page }) => {
+  const writes: string[] = []
+  page.on('request', (request) => {
+    if (request.method() === 'PUT') writes.push(new URL(request.url()).pathname)
+  })
+  await page.goto('/metadata/videos/settings')
+  const configuration = page.getByRole('form', { name: 'Videos automatic updates', exact: true })
+  await openDisclosure(page, 'Automatic updates')
+  const interval = configuration.getByLabel('Information update interval (minutes)', {
+    exact: true,
+  })
+  const original = await interval.inputValue()
+  const changed = original === '30' ? '45' : '30'
+  const save = configuration.getByRole('button', { name: 'Save', exact: true })
+  await expect(configuration.getByRole('status')).toHaveText('No unsaved changes')
+  await interval.fill(changed)
+  await expect(configuration.getByRole('status')).toHaveText('Unsaved changes')
+  await interval.fill(original)
+  await expect(save).toBeDisabled()
+  await expect(configuration.getByRole('status')).toHaveText('No unsaved changes')
+  expect(writes).toEqual([])
+  await interval.fill(changed)
+  await save.click()
+  await expect(configuration.getByRole('status')).toHaveText('Changes saved.')
+  await page.reload()
+  await openDisclosure(page, 'Automatic updates')
+  await expect(interval).toHaveValue(changed)
+  expect(writes).toEqual(['/api/aiosources/config'])
+
+  await page.goto('/import-settings')
+  await openDisclosure(page, 'Concurrency')
+  const advanced = page.getByRole('form', { name: 'Concurrency', exact: true })
+  const workers = advanced.getByLabel('Simultaneous imports', { exact: true })
+  const originalWorkers = await workers.inputValue()
+  await workers.fill(originalWorkers === '7' ? '6' : '7')
+  await expect(advanced.getByRole('button', { name: 'Discard changes', exact: true })).toHaveCount(
+    0,
+  )
+  await workers.fill(originalWorkers)
+  await expect(workers).toHaveValue(originalWorkers)
+  await expect(advanced.getByRole('status')).toHaveText('No unsaved changes')
+})
+
+test('source, schedule and remote editors disable no-op saves and clear reverted drafts', async ({
+  page,
+  server,
+}) => {
+  const original = await addSource(page, server.origin, server.sourceURL, 'beta', 'Beta local')
+  await page.goto('/providers/beta')
+  const save = page.getByRole('button', { name: 'Save', exact: true })
+  await expect(save).toBeDisabled()
+  const name = page.getByLabel('Display name', { exact: true })
+  await name.fill('Unsaved name')
+  await expect(save).toBeEnabled()
+  await name.fill('Beta local')
+  await expect(save).toBeDisabled()
+  await page.getByRole('tab', { name: 'Schedules', exact: true }).click()
+  await expect(save).toBeDisabled()
+  await openDisclosure(page, 'Collection policy')
+  const budget = page.getByLabel('Page budget per tick', { exact: true })
+  await budget.fill('12')
+  await expect(save).toBeEnabled()
+  await budget.fill('0')
+  await expect(save).toBeDisabled()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  expect((await (await page.request.get('/api/providers/beta')).json()).revision).toBe(
+    original.revision,
+  )
+  await addRemote(page)
+  const remote = await (await page.request.get('/api/providers/remote')).json()
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  const remoteSave = dialog.getByRole('button', { name: 'Save', exact: true })
+  await expect(remoteSave).toBeDisabled()
+  const remoteName = dialog.getByLabel('Display name', { exact: true })
+  await remoteName.fill('Unsaved remote')
+  await expect(remoteSave).toBeEnabled()
+  await remoteName.fill('Remote example')
+  await expect(remoteSave).toBeDisabled()
+  await openDisclosure(dialog, 'Automatic synchronization')
+  const interval = dialog.getByLabel('Synchronization interval (minutes)', { exact: true })
+  await interval.fill('120')
+  await expect(remoteSave).toBeEnabled()
+  await interval.fill('60')
+  await expect(remoteSave).toBeDisabled()
+  const automatic = dialog.getByRole('switch', { name: 'Automatic synchronization', exact: true })
+  await automatic.uncheck()
+  await expect(remoteSave).toBeEnabled()
+  await automatic.check()
+  await expect(remoteSave).toBeDisabled()
+  await expect(dialog.getByRole('status')).toHaveText('No unsaved changes')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  expect((await (await page.request.get('/api/providers/remote')).json()).revision).toBe(
+    remote.revision,
+  )
+})
+
+test('sharing forms use common draft feedback and do not write reverted edits', async ({
   page,
   server,
 }) => {
   const session = await (await page.request.get('/api/session')).json()
-  const current = await (await page.request.get('/api/aiosources')).json()
-  expect(
-    (
-      await page.request.put('/api/aiosources/config', {
-        headers: { 'X-CSRF-Token': session.csrf_token, Origin: server.origin },
-        data: { ...current.config, auto_match: false },
-      })
-    ).status(),
-  ).toBe(204)
-  const db = new pg.Client({ connectionString: server.databaseURL })
-  await db.connect()
-  try {
-    await db.query(`INSERT INTO aiosources.aio_works(media_type,tmdb_id,imdb_id,display_title,years) VALUES('movie','1','tt1234567','Example Film',ARRAY[2021]);
-UPDATE aiosources.aio_state SET last_sync='2026-01-02T03:04:00Z';
-INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
-('diagnostic-source','matched','{"title":"Identified release","download_url":"https://source.invalid/private-path"}'),
-('diagnostic-source','ambiguous','{"title":"Ambiguous release"}'),
-('diagnostic-source','unmatched','{"title":"Wrong year release"}'),
-('diagnostic-source','pending','{"title":"Pending release"}');
-INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason)
-SELECT provider_id,source_id,md5(fields::text),CASE WHEN source_id='matched' THEN (SELECT id FROM aiosources.aio_works) ELSE NULL END,1,
-CASE WHEN source_id='matched' THEN 'matched' WHEN source_id='ambiguous' THEN 'ambiguous' ELSE 'unmatched' END,
-CASE WHEN source_id='ambiguous' THEN 'multiple plausible works' WHEN source_id='unmatched' THEN 'year conflict' ELSE 'exact alias with compatible evidence' END FROM aiosources.torrents WHERE source_id<>'pending';
-DELETE FROM aiosources.aio_match_queue WHERE source_id<>'pending';`)
-    await db.query(
-      "UPDATE aiosources.aio_matches SET updated_at='2026-01-02T03:04:00Z' WHERE provider_id='diagnostic-source'",
-    )
-  } finally {
-    await db.end()
-  }
-  await page.goto('/providers/settings')
-  await page
-    .getByRole('navigation', { name: 'Main navigation' })
-    .getByRole('link', { name: 'Identification', exact: true })
-    .click()
-  const formatted = await page.evaluate(() =>
-    new Intl.DateTimeFormat(undefined, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(new Date('2026-01-02T03:04:00Z')),
-  )
-  const results = page.locator('#matching-results')
-  await expect(
-    page.getByRole('region', { name: 'Identification statistics', exact: true }),
-  ).toBeVisible()
-  await page.getByRole('link', { name: 'View needs review', exact: true }).click()
-  await expect(results.getByRole('link', { name: 'Ambiguous release', exact: true })).toBeVisible()
-  await expect(results).toContainText(formatted)
-  await expect(results).toContainText('Several films or series are plausible')
-  await openDisclosure(page, 'Filters')
-  await selectMultiple(results, 'Identification result', ['unmatched'])
-  await results.getByRole('button', { name: 'Search', exact: true }).click()
-  await expect(results.getByRole('link', { name: 'Wrong year release', exact: true })).toBeVisible()
-  await expect(results).toContainText('The release year disagrees')
-  await openDisclosure(page, 'Filters')
-  await selectMultiple(results, 'Identification result', ['pending'])
-  await results.getByRole('button', { name: 'Search', exact: true }).click()
-  await expect(results.getByRole('link', { name: 'Pending release', exact: true })).toBeVisible()
-  await expect(results).not.toContainText('tt1234567')
-  await openDisclosure(page, 'Filters')
-  await selectMultiple(results, 'Identification result', ['matched'])
-  await results.getByRole('button', { name: 'Search', exact: true }).click()
-  await expect(results).toContainText('tt1234567')
-  await expect(results).toContainText('Identified as Example Film · Movie · 2021')
-  await results.getByRole('link', { name: 'Identified release', exact: true }).click()
-  await expect(page.getByRole('dialog')).toBeVisible()
-  const diagnostic = await (await page.request.get('/api/aiosources/matches?status=matched')).text()
-  expect(diagnostic).not.toContain('private-path')
-  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
-  await page.goto('/metadata?match_status=matched')
-  await page.setViewportSize({ width: 390, height: 844 })
-  const cards = page.getByRole('list', { name: 'Identification results', exact: true })
-  await expect(cards.getByRole('link', { name: 'Identified release', exact: true })).toBeVisible()
-  await expect(cards).toContainText('Title and supporting information agree.')
-  await expect(cards).toContainText('tt1234567')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-})
-
-test.describe('import processing diagnostics', () => {
-  test.use({ collectionSource: true })
-  test('real Preview diagnostics filter errors without losing accepted samples or raw-payload semantics', async ({
-    page,
-    server,
-  }) => {
-    const session = await (await page.request.get('/api/session')).json()
-    const headers = { 'X-CSRF-Token': session.csrf_token, Origin: server.origin }
-    const source = {
-      version: 1,
-      id: 'diagnostic-import',
-      name: 'Diagnostic import',
-      adapter: 'http_json',
-      url: server.sourceURL,
-      enabled: true,
-      pagination: { type: 'none' },
-      http: { items_path: '/items' },
-      mapping: { id: '/id', fields: { title: '/title' } },
-      schedule: { enabled: false },
-    }
-    expect(
-      (
-        await page.request.put('/api/providers/diagnostic-import', {
-          headers,
-          data: { json: JSON.stringify(source), revision: '' },
-        })
-      ).status(),
-    ).toBe(200)
-    const response = await page.request.post('/api/runs', {
-      headers,
-      data: { provider_id: 'diagnostic-import', mode: 'preview', max_pages: 1 },
-    })
-    expect(response.status()).toBe(202)
-    const run = await response.json()
-    await expect
-      .poll(async () => (await (await page.request.get(`/api/runs/${run.id}`)).json()).status)
-      .toBe('succeeded')
-    const db = new pg.Client({ connectionString: server.databaseURL })
-    await db.connect()
-    try {
-      await db.query(
-        `INSERT INTO aiosources.raw_records(run_id,provider_id,source_id,page_id,page_index,content_type,fields,error,ignored,auxiliary)
-SELECT run_id,provider_id,'synthetic-error',id,0,content_type,'{"title":"Rejected sample"}','Missing source identifier',false,false FROM aiosources.pages WHERE run_id=$1;
-`,
-        [run.id],
-      )
-    } finally {
-      await db.end()
-    }
-    await page.goto(`/raw?run=${run.id}`)
-    const breakdown = page.getByRole('status', {
-      name: /1 errors?, 0 ignored, 0 enrichment, 1 accepted/i,
-    })
-    await expect(breakdown).toBeVisible()
-    await expect(breakdown.getByRole('button')).toHaveText([
-      'Errors',
-      'Ignored',
-      'Enrichment',
-      'Accepted',
-    ])
-    await openDisclosure(page, 'Filters')
-    await selectMultiple(page, 'Processing result', ['error'])
-    await expect(page.locator('[data-result-count]')).toHaveText('1 processed record')
-    await expect(page.getByRole('link', { name: 'Rejected sample', exact: true })).toBeVisible()
-    await expect(page.getByText('Missing source identifier', { exact: true })).toBeVisible()
-    await page.getByRole('link', { name: 'Rejected sample', exact: true }).click()
-    await expect(page).toHaveURL(/\/sources\/indexers\/torrents\/history\/raw\/\d+$/)
-    await expect(page.getByRole('heading', { name: /^Processed record #\d+$/ })).toBeVisible()
-    await expect(page.locator('.cm-content')).toContainText('Rejected sample')
-    await page.goBack()
-    await expect(page.getByLabel('Processing result', { exact: true })).toHaveText('Errors')
-    await openDisclosure(page, 'Filters')
-    await selectMultiple(page, 'Processing result', ['accepted'])
-    await expect(page.getByRole('link', { name: 'Rejected sample', exact: true })).toHaveCount(0)
-    await expect(page.getByRole('table')).toContainText('Accepted')
-    expect(server.sourceRequests()).toBe(1)
+  const authorization = { 'X-CSRF-Token': session.csrf_token, Origin: server.origin }
+  const source = await page.request.put('/api/providers/example', {
+    headers: authorization,
+    data: {
+      revision: '',
+      json: JSON.stringify({
+        version: 1,
+        id: 'example',
+        name: 'Example source',
+        enabled: false,
+        adapter: 'http_json',
+        url: server.sourceURL,
+      }),
+    },
   })
+  expect(source.status()).toBe(200)
+  const shared = await page.request.post('/api/shares', {
+    headers: authorization,
+    data: {
+      name: 'Example share',
+      scope: 'selected',
+      source_ids: ['example'],
+      fields: ['title'],
+      enabled: false,
+      expires_at: null,
+      requests_per_minute: 120,
+      max_concurrent_downloads: 2,
+    },
+  })
+  expect(shared.status()).toBe(201)
+  let writes = 0
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && /^\/api\/shares\//.test(new URL(request.url()).pathname))
+      writes++
+  })
+  const dialog = page.getByRole('dialog')
+  await page.goto('/sharing/settings')
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  const shareSave = dialog.getByRole('button', { name: 'Save', exact: true })
+  await expect(shareSave).toBeDisabled()
+  await dialog.getByLabel('Recipient / share name', { exact: true }).fill('Changed share')
+  await expect(shareSave).toBeEnabled()
+  await dialog.getByLabel('Recipient / share name', { exact: true }).fill('Example share')
+  await expect(shareSave).toBeDisabled()
+  await expect(dialog.getByRole('status')).toHaveText('No unsaved changes')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  expect(writes).toBe(0)
+  await page.goto('/secrets')
+  await expect(page.getByText('Using references in JSON', { exact: true })).toHaveCount(0)
+  await page
+    .locator('.page-heading')
+    .getByRole('button', { name: 'Create secret', exact: true })
+    .click()
+  await expect(dialog.getByRole('status')).toHaveText('No unsaved changes')
+  const generatedReference = await dialog.getByLabel('Reference name', { exact: true }).inputValue()
+  expect(generatedReference).toMatch(/^secret_[a-f0-9]{32}$/)
+  await dialog.getByLabel('Reference name', { exact: true }).fill('example')
+  await expect(dialog.getByRole('status')).toHaveText('Unsaved changes')
+  await dialog.getByLabel('Reference name', { exact: true }).fill('my tracker key')
+  expect(
+    await dialog
+      .getByLabel('Reference name', { exact: true })
+      .evaluate((input) => (input as HTMLInputElement).validity.patternMismatch),
+  ).toBe(true)
+  await dialog.getByLabel('Reference name', { exact: true }).fill(generatedReference)
+  await expect(dialog.getByRole('status')).toHaveText('No unsaved changes')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
 })

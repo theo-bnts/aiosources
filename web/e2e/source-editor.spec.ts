@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { findNodeAtLocation, parseTree } from 'jsonc-parser'
 import type { ProviderDocument } from '../src/lib/types'
 import { test, expect } from './fixtures'
-import { readSource, saveSource } from './source-fixture'
+import { readSource, saveSource, createSource } from './source-fixture'
 
 const hugeInteger = '900719925474099312345678901234567890'
 const longDecimal = '0.123456789012345678901234567890123456789'
@@ -478,4 +478,152 @@ test('a refused or abandoned import leaves no trace and the source type cannot b
   await expect(page.getByLabel('Request timeout', { exact: true })).toBeVisible()
   await expect(refused).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Import synthetic-source.json?' })).toHaveCount(0)
+})
+
+test('adaptive authentication, pagination and adapter controls retain hidden values and exact JSON', async ({
+  page,
+  server,
+}) => {
+  const originalJSON = await createSource(
+    page,
+    server.sourceURL,
+    'adaptive-source',
+    {
+      schedule: { enabled: false, every: '1h30m', timezone: 'Europe/Paris', max_pages: 7 },
+      auth: {
+        type: 'basic',
+        username_ref: 'user_ref',
+        password_ref: 'password_ref',
+        secret_ref: 'token_ref',
+        in: 'header',
+        name: 'X-Key',
+      },
+      http: { method: 'POST', body: { untouched: 'body' }, query: { untouched: 'query' } },
+      pagination: {
+        type: 'page',
+        page_param: 'p',
+        offset_param: 'offset',
+        cursor_param: 'cursor',
+        size_param: 'size',
+      },
+    },
+    false,
+  )
+  const original = { json: originalJSON }
+  await page.getByRole('tab', { name: /^Connection/ }).click()
+  await expect(page.getByLabel('Username reference', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Secret reference', { exact: true })).toBeHidden()
+  await page.getByLabel('Authentication type', { exact: true }).selectOption('api_key')
+  await expect(page.getByLabel('Secret reference', { exact: true })).toHaveValue('token_ref')
+  await expect(page.getByLabel('Credential parameter name', { exact: true })).toHaveValue('X-Key')
+  await expect(page.getByLabel('Password reference', { exact: true })).toBeHidden()
+  await page.getByRole('tab', { name: /^Pagination/ }).click()
+  await expect(page.getByLabel('Page parameter', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Cursor parameter', { exact: true })).toBeHidden()
+  await page.getByLabel('Pagination type', { exact: true }).selectOption('cursor')
+  await expect(page.getByLabel('Cursor parameter', { exact: true })).toHaveValue('cursor')
+  await page.getByRole('tab', { name: /^Identity/ }).click()
+  await page.getByLabel('Source type', { exact: true }).selectOption('torznab')
+  await page.getByRole('tab', { name: /^Source fields/ }).click()
+  await page.getByRole('button', { name: 'About Native identity', exact: true }).click()
+  await expect(
+    page.getByRole('dialog', { name: 'About Native identity', exact: true }),
+  ).toContainText('Torznab reads torrent fields')
+  await page.keyboard.press('Escape')
+  await page.getByRole('tab', { name: /^Identity/ }).click()
+  await page.getByLabel('Source type', { exact: true }).selectOption('json')
+  await page.getByRole('tab', { name: /^Connection/ }).click()
+  await page.getByLabel('Authentication type', { exact: true }).selectOption('basic')
+  await page.getByRole('tab', { name: /^Pagination/ }).click()
+  await page.getByLabel('Pagination type', { exact: true }).selectOption('page')
+  await page.getByRole('button', { name: 'JSON', exact: true }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export JSON', exact: true }).click()
+  const exported = await download
+  const stream = await exported.createReadStream()
+  expect(stream).not.toBeNull()
+  const chunks = []
+  for await (const chunk of stream!) chunks.push(Buffer.from(chunk))
+  await exported.delete()
+  expect(Buffer.concat(chunks).toString('utf8')).toBe(
+    original.json.replace(/("adapter"\s*:\s*)"http_json"/, '$1"json"'),
+  )
+  await page.getByRole('button', { name: 'Visual stages', exact: true }).click()
+  await page.getByRole('tab', { name: /^Imports/ }).click()
+  for (const label of ['Timing', 'Daily time', 'Schedule enabled', 'Scheduled collection mode']) {
+    await expect(page.getByLabel(label, { exact: true })).toHaveCount(0)
+  }
+  await page.getByLabel('Request interval', { exact: true }).selectOption('2s')
+  await page.getByRole('button', { name: 'JSON', exact: true }).click()
+  const settingsDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export JSON', exact: true }).click()
+  const settings = await settingsDownload
+  const settingsStream = await settings.createReadStream()
+  const settingsChunks = []
+  for await (const chunk of settingsStream!) settingsChunks.push(Buffer.from(chunk))
+  await settings.delete()
+  const edited = JSON.parse(Buffer.concat(settingsChunks).toString('utf8'))
+  expect(edited.schedule).toEqual(JSON.parse(original.json).schedule)
+  expect(edited.request_interval).toBe('2s')
+  expect(edited.http).toEqual(JSON.parse(original.json).http)
+})
+
+test('source setup keeps essentials visible and advanced configuration lossless', async ({
+  page,
+  server,
+}) => {
+  await page.goto('/providers/new')
+  const source = {
+    version: 1,
+    id: 'example-options',
+    name: 'Example options',
+    adapter: 'torznab',
+    enabled: false,
+    url: server.sourceURL,
+    page_size: 100,
+    auth: { type: 'none' },
+    options: {
+      search_mode: 'tvsearch',
+      category_scope: 'each',
+      id_source: 'link',
+      id_pattern: '/items/([0-9]+)',
+    },
+    search: { categories: [5000] },
+    output: { fields: ['title', 'info_hash'] },
+  }
+  await page.getByRole('button', { name: 'Use JSON', exact: true }).click()
+  await page.getByLabel('Import a source JSON definition', { exact: true }).setInputFiles({
+    name: 'example-source.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(source)),
+  })
+  await page.getByRole('button', { name: 'Replace editor content', exact: true }).click()
+  await page.getByRole('button', { name: 'Visual stages', exact: true }).click()
+  await page.getByRole('tab', { name: /^Connection/ }).click()
+  await expect(page.getByLabel('Search mode', { exact: true })).toHaveValue('tvsearch')
+  await expect(page.getByLabel('Category requests', { exact: true })).toHaveValue('each')
+  await expect(page.getByLabel('Normalized catalog', { exact: true })).toBeHidden()
+  await page.getByRole('tab', { name: /^Pagination/ }).click()
+  await expect(page.getByLabel('Page size', { exact: true })).toHaveValue('100')
+  await page.getByRole('tab', { name: /^Source fields/ }).click()
+  await expect(page.getByLabel('Native ID pattern', { exact: true })).toBeHidden()
+  await openDisclosure(page, 'Native identity')
+  await expect(page.getByLabel('Native ID pattern', { exact: true })).toHaveValue('/items/([0-9]+)')
+  await page.getByLabel('Native ID pattern', { exact: true }).fill('/entries/([0-9]+)')
+  await page.getByRole('button', { name: 'JSON', exact: true }).click()
+  const downloading = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export JSON', exact: true }).click()
+  const download = await downloading
+  try {
+    const stream = await download.createReadStream()
+    const chunks: Buffer[] = []
+    for await (const chunk of stream!) chunks.push(Buffer.from(chunk))
+    const exported = JSON.parse(Buffer.concat(chunks).toString())
+    expect(exported.options.id_pattern).toBe('/entries/([0-9]+)')
+    expect(exported.options.search_mode).toBe('tvsearch')
+    expect(exported.output).toEqual(source.output)
+  } finally {
+    await download.delete()
+  }
+  expect(server.sourceRequests()).toBe(0)
 })

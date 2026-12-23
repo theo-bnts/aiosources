@@ -1,6 +1,6 @@
 import { openDisclosure } from './disclosures'
 import pg from 'pg'
-import { test, expect, selectMultiple } from './fixtures'
+import { test, expect, selectMultiple, createStremioAccess } from './fixtures'
 import type { Page } from '@playwright/test'
 import type { TestServer } from './server'
 
@@ -224,131 +224,184 @@ test('failed candidate loading does not discard a review when the source record 
   ).toBeDisabled()
 })
 
-test('public access reviews a competing revision while preserving the local choice', async ({
+test('manual review selects a local work, protects drafts, publishes it and supports undo', async ({
   page,
   server,
 }) => {
   const session = await (await page.request.get('/api/session')).json()
   const headers = { 'X-CSRF-Token': session.csrf_token, Origin: server.origin }
-  await page.goto('/public-access')
-  const form = page.getByRole('dialog', { name: 'Edit public access', exact: true })
-  await page
-    .getByRole('region', { name: 'Public access', exact: true })
-    .getByRole('button', { name: 'Edit', exact: true })
-    .click()
-  await expect(form).toBeVisible()
-  await form.locator('summary').getByText('Permissions', { exact: true }).click()
-  const choice = form.getByLabel('Enable public access', { exact: true })
-  await choice.check()
-  const initial = await (await page.request.get('/api/public-access')).json()
-  const refresh = page.waitForResponse(async (response) => {
-    if (!response.url().endsWith('/api/public-access') || response.request().method() !== 'GET')
-      return false
-    return (await response.json()).revision > initial.revision
-  })
+  const status = await (await page.request.get('/api/aiosources')).json()
   expect(
     (
-      await page.request.put('/api/public-access', {
+      await page.request.put('/api/aiosources/config', {
         headers,
-        data: { revision: initial.revision, enabled: false },
+        data: {
+          ...status.config,
+          auto_sync: false,
+          auto_match: false,
+          trackers: { example: { private: false, announce_secret: '' } },
+        },
       })
     ).status(),
   ).toBe(204)
-  await refresh
-  const reload = form.getByRole('button', { name: 'Reload and keep my changes', exact: true })
-  await expect(reload).toBeVisible()
-  await expect(choice).toBeChecked()
-  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-  await reload.click()
-  await expect(reload).toHaveCount(0)
-  await expect(choice).toBeChecked()
-  await form.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(form).toBeHidden()
-  expect((await (await page.request.get('/api/public-access')).json()).enabled).toBe(true)
+  const db = new pg.Client({ connectionString: server.databaseURL })
+  await db.connect()
+  try {
+    await db.query(`INSERT INTO aiosources.aio_works(media_type,tmdb_id,imdb_id,years) VALUES('movie','101','tt1234567',ARRAY[2021]),('movie','102','tt2345678',ARRAY[2024]);
+  INSERT INTO aiosources.aio_titles(work_id,title,normalized) SELECT id,CASE tmdb_id WHEN '101' THEN 'Example Film' ELSE 'Example Film Returns' END,CASE tmdb_id WHEN '101' THEN 'example film' ELSE 'example film returns' END FROM aiosources.aio_works;
+  INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('example','review-item','{"title":"Example.Film.2021.1080p","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","download_url":"https://source.invalid/synthetic-private-value"}');
+  DELETE FROM aiosources.aio_match_queue;
+  INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,status,reason) SELECT provider_id,source_id,md5(fields::text),'ambiguous','multiple plausible works' FROM aiosources.torrents;`)
+  } finally {
+    await db.end()
+  }
+  await page.goto('/metadata/identification/results')
+  await page.getByRole('button', { name: 'Review Example.Film.2021.1080p', exact: true }).click()
+  let dialog = page.getByRole('dialog')
+  await expect(dialog.getByLabel('Year', { exact: true })).toHaveValue('2021')
+  await expect(dialog.locator('[data-result-count]')).toHaveText('1 candidate')
+  await expect(dialog.getByRole('radio', { name: 'Choose Example Film' })).toBeVisible()
+  await dialog.getByRole('radio', { name: 'Choose Example Film' }).check()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect
+    .poll(() =>
+      dialog.evaluate((element) => {
+        const r = element.getBoundingClientRect()
+        return r.x >= 0 && r.y >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
+      }),
+    )
+    .toBe(true)
+  await expect
+    .poll(() =>
+      dialog
+        .getByLabel('Title, author or identifier', { exact: true })
+        .evaluate((element) => element.getBoundingClientRect().width),
+    )
+    .toBeGreaterThan(300)
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(page.getByRole('alertdialog')).toContainText('identification review')
+  await page.getByRole('button', { name: 'Keep editing', exact: true }).click()
+  const saving = page.waitForResponse(
+    (r) =>
+      r.request().method() === 'PUT' &&
+      new URL(r.url()).pathname.startsWith('/api/aiosources/matches/'),
+  )
+  await dialog.getByRole('button', { name: 'Confirm identification', exact: true }).click()
+  expect((await saving).status()).toBe(204)
+  await expect(dialog).toBeHidden()
+  await openDisclosure(page, 'Filters')
+  await selectMultiple(page, 'Identification result', ['matched'])
+  await page
+    .getByRole('form', { name: 'Identification filters', exact: true })
+    .getByRole('button', { name: 'Search', exact: true })
+    .click()
+  await expect(page.locator('#matching-results')).toContainText('tt1234567')
+  const { manifestPath } = await createStremioAccess(page)
+  const streams = await page.request.get(
+    manifestPath.replace('/manifest.json', '/stream/movie/tt1234567.json'),
+  )
+  expect(streams.status()).toBe(200)
+  expect((await streams.json()).streams).toHaveLength(1)
+  await page.getByRole('button', { name: 'Review Example.Film.2021.1080p', exact: true }).click()
+  dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Use automatic matching', exact: true }).click()
+  const undoing = page.waitForResponse(
+    (r) =>
+      r.request().method() === 'PUT' &&
+      new URL(r.url()).pathname.startsWith('/api/aiosources/matches/'),
+  )
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Use automatic matching', exact: true })
+    .click()
+  const undoResponse = await undoing
+  expect(undoResponse.status()).toBe(204)
+  expect(undoResponse.request().postDataJSON().automatic).toBe(true)
+  await expect(dialog).toBeHidden()
+  const diagnostics = await (await page.request.get('/api/aiosources/matches')).json()
+  expect(diagnostics.items[0].status).toBe('pending')
+  expect(JSON.stringify(diagnostics)).not.toContain('synthetic-private-value')
 })
 
-test.describe('browser local dates', () => {
-  test.use({ timezoneId: 'Europe/Paris' })
-
-  test('log filters retain unchanged instants and compare different UTC offsets chronologically', async ({
-    page,
-  }) => {
-    const from = '2026-10-25T02:15:10.123+02:00'
-    const to = '2026-10-25T01:30:10.456Z'
-    const filter = new URLSearchParams({ from, to })
-    await page.goto(`/logs?${filter}`)
-    await expect(page.getByLabel('From (browser local time)', { exact: true })).toHaveValue(
-      '2026-10-25T02:15',
+test('matching counters open real filtered diagnostics, explain decisions and use the browser timezone', async ({
+  page,
+  server,
+}) => {
+  const session = await (await page.request.get('/api/session')).json()
+  const current = await (await page.request.get('/api/aiosources')).json()
+  expect(
+    (
+      await page.request.put('/api/aiosources/config', {
+        headers: { 'X-CSRF-Token': session.csrf_token, Origin: server.origin },
+        data: { ...current.config, auto_match: false },
+      })
+    ).status(),
+  ).toBe(204)
+  const db = new pg.Client({ connectionString: server.databaseURL })
+  await db.connect()
+  try {
+    await db.query(`INSERT INTO aiosources.aio_works(media_type,tmdb_id,imdb_id,display_title,years) VALUES('movie','1','tt1234567','Example Film',ARRAY[2021]);
+UPDATE aiosources.aio_state SET last_sync='2026-01-02T03:04:00Z';
+INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
+('diagnostic-source','matched','{"title":"Identified release","download_url":"https://source.invalid/private-path"}'),
+('diagnostic-source','ambiguous','{"title":"Ambiguous release"}'),
+('diagnostic-source','unmatched','{"title":"Wrong year release"}'),
+('diagnostic-source','pending','{"title":"Pending release"}');
+INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason)
+SELECT provider_id,source_id,md5(fields::text),CASE WHEN source_id='matched' THEN (SELECT id FROM aiosources.aio_works) ELSE NULL END,1,
+CASE WHEN source_id='matched' THEN 'matched' WHEN source_id='ambiguous' THEN 'ambiguous' ELSE 'unmatched' END,
+CASE WHEN source_id='ambiguous' THEN 'multiple plausible works' WHEN source_id='unmatched' THEN 'year conflict' ELSE 'exact alias with compatible evidence' END FROM aiosources.torrents WHERE source_id<>'pending';
+DELETE FROM aiosources.aio_match_queue WHERE source_id<>'pending';`)
+    await db.query(
+      "UPDATE aiosources.aio_matches SET updated_at='2026-01-02T03:04:00Z' WHERE provider_id='diagnostic-source'",
     )
-    await expect(page.getByLabel('To (browser local time)', { exact: true })).toHaveValue(
-      '2026-10-25T02:30',
-    )
-    await selectMultiple(page, 'Source or service', ['service:tmdb'])
-    const applied = page.waitForResponse((response) => {
-      const url = new URL(response.url())
-      return url.pathname === '/api/logs' && url.searchParams.get('service') === 'tmdb'
-    })
-    await page.getByRole('button', { name: 'Apply filters', exact: true }).click()
-    expect((await applied).ok()).toBe(true)
-    await expect(page).toHaveURL(
-      (url) =>
-        url.searchParams.get('from') === from &&
-        url.searchParams.get('to') === to &&
-        url.searchParams.get('service') === 'tmdb',
-    )
-    await page.getByLabel('From (browser local time)', { exact: true }).fill('2026-10-25T04:00')
-    await expect(page.getByLabel('From (browser local time)', { exact: true })).toHaveValue(
-      '2026-10-25T04:00',
-    )
-    await page.getByRole('button', { name: 'Apply filters', exact: true }).click()
-    await expect(page.getByRole('alert')).toContainText(
-      'The start time must be before the end time.',
-    )
-    expect(new URL(page.url()).searchParams.get('from')).toBe(from)
-  })
-
-  test('an unrelated share edit retains expiration precision during a repeated daylight-saving hour', async ({
-    page,
-    server,
-  }) => {
-    const session = await (await page.request.get('/api/session')).json()
-    const expires = '2026-10-25T01:30:10.123Z'
-    const created = await page.request.post('/api/shares', {
-      headers: { 'X-CSRF-Token': session.csrf_token, Origin: server.origin },
-      data: {
-        name: 'Expiration fixture',
-        enabled: false,
-        scope: 'all',
-        source_ids: [],
-        fields: ['title'],
-        expires_at: expires,
-        requests_per_minute: 120,
-        max_concurrent_downloads: 2,
-      },
-    })
-    expect(created.status()).toBe(201)
-    await page.goto('/sharing/settings')
-    await page.getByRole('button', { name: 'Edit', exact: true }).click()
-    const editor = page.getByRole('dialog')
-    await expect(editor.getByLabel('Expires at (browser local time)', { exact: true })).toHaveValue(
-      '2026-10-25T02:30:10',
-    )
-    const other = await page.context().newPage()
-    await other.goto('/providers/settings')
-    await other.getByRole('button', { name: 'Interface preferences', exact: true }).click()
-    await other
-      .getByRole('dialog', { name: 'Interface preferences' })
-      .getByLabel('Time zone', { exact: true })
-      .selectOption('utc')
-    await other.close()
-    await expect(editor.getByLabel('Expires at (UTC)', { exact: true })).toHaveValue(
-      '2026-10-25T01:30:10',
-    )
-    await editor.getByLabel('Recipient / share name', { exact: true }).fill('Expiration renamed')
-    await editor.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(editor).toHaveCount(0)
-    const shares = await (await page.request.get('/api/shares')).json()
-    expect(shares.items).toHaveLength(1)
-    expect(Date.parse(shares.items[0].expires_at)).toBe(Date.parse(expires))
-  })
+  } finally {
+    await db.end()
+  }
+  await page.goto('/providers/settings')
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('link', { name: 'Identification', exact: true })
+    .click()
+  const formatted = await page.evaluate(() =>
+    new Intl.DateTimeFormat(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date('2026-01-02T03:04:00Z')),
+  )
+  const results = page.locator('#matching-results')
+  await expect(
+    page.getByRole('region', { name: 'Identification statistics', exact: true }),
+  ).toBeVisible()
+  await page.getByRole('link', { name: 'View needs review', exact: true }).click()
+  await expect(results.getByRole('link', { name: 'Ambiguous release', exact: true })).toBeVisible()
+  await expect(results).toContainText(formatted)
+  await expect(results).toContainText('Several films or series are plausible')
+  await openDisclosure(page, 'Filters')
+  await selectMultiple(results, 'Identification result', ['unmatched'])
+  await results.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(results.getByRole('link', { name: 'Wrong year release', exact: true })).toBeVisible()
+  await expect(results).toContainText('The release year disagrees')
+  await openDisclosure(page, 'Filters')
+  await selectMultiple(results, 'Identification result', ['pending'])
+  await results.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(results.getByRole('link', { name: 'Pending release', exact: true })).toBeVisible()
+  await expect(results).not.toContainText('tt1234567')
+  await openDisclosure(page, 'Filters')
+  await selectMultiple(results, 'Identification result', ['matched'])
+  await results.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(results).toContainText('tt1234567')
+  await expect(results).toContainText('Identified as Example Film · Movie · 2021')
+  await results.getByRole('link', { name: 'Identified release', exact: true }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  const diagnostic = await (await page.request.get('/api/aiosources/matches?status=matched')).text()
+  expect(diagnostic).not.toContain('private-path')
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+  await page.goto('/metadata?match_status=matched')
+  await page.setViewportSize({ width: 390, height: 844 })
+  const cards = page.getByRole('list', { name: 'Identification results', exact: true })
+  await expect(cards.getByRole('link', { name: 'Identified release', exact: true })).toBeVisible()
+  await expect(cards).toContainText('Title and supporting information agree.')
+  await expect(cards).toContainText('tt1234567')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })

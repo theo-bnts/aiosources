@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises'
 import { test, expect } from './fixtures'
+import { openDisclosure } from './disclosures'
 
 // Existing directory editors are exercised through their ordinary actions;
 // no source data or external service account is needed for layout checks.
@@ -69,4 +70,29 @@ test('directory editors and shared preferences use consistent, accessible mobile
     await expect(page.locator('main')).not.toContainText('Each session keeps the expiry')
   }
   expect(failures).toEqual([])
+})
+
+test('menus respect the application header and remain usable inside dialogs', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 })
+  await page.goto('/search')
+  await openDisclosure(page, 'Filters')
+  const trigger = page.getByRole('button', { name: 'Type', exact: true })
+  await trigger.scrollIntoViewIfNeeded()
+  await trigger.click()
+  const menu = page.getByRole('menu', { name: 'Type', exact: true })
+  await expect(menu).toBeVisible()
+  const header = await page.locator('[data-app-header]').boundingBox()
+  const rect = await menu.boundingBox()
+  expect(rect!.y).toBeGreaterThanOrEqual(header!.y + header!.height)
+  expect(await menu.evaluate((element) => getComputedStyle(element).fontSize)).toBe('14px')
+  await page.keyboard.press('Escape')
+  await page.goto('/addon/settings')
+  await page.getByRole('button', { name: 'Create access', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await openDisclosure(dialog, 'Filters')
+  await dialog.getByRole('button', { name: 'Services', exact: true }).click()
+  const services = page.getByRole('menu', { name: 'Services', exact: true })
+  await expect(services).toBeVisible()
+  await services.getByRole('menuitem', { name: 'All services', exact: true }).click()
+  await expect(dialog).toBeVisible()
 })
