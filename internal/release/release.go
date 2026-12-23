@@ -164,7 +164,15 @@ var numberedPieceRE = regexp.MustCompile(`(?i)(?:parts?|pt|chapter|vol(?:ume)?|d
 var packMarkerRE = regexp.MustCompile(`(?i)\b(?:complete|integrale|intégrale|pack)\b`)
 var fullDateRE = regexp.MustCompile(`\b(?:(?:19|20)\d{2}[ -](?:0[1-9]|1[0-2])[ -](?:0[1-9]|[12]\d|3[01])|(?:0[1-9]|[12]\d|3[01])[ -](?:0[1-9]|1[0-2])[ -](?:19|20)\d{2})\b`)
 var yearRE = regexp.MustCompile(`\b(?:18|19|20|21)\d{2}\b`)
-var technicalRE = regexp.MustCompile(`(?i)\b(?:2160p|1080[pi]|720p|576p|480p|4k|web[ ._-]?(?:dl|rip)?|bluray|blu[ ._-]?ray|bdrip|brrip|dvdrip|hdtv|remux|x26[45]|h[ .]?26[45]|hevc|avc|av1|dts(?:[ ._-]?hd)?|aac|e?ac3|ddp|flac|xvid|divx|french|vff|vfq|vostfr|multi|truefrench|english|complete|integrale|intégrale)\b`)
+
+const technicalTerms = `4320p|2160p|1440p|1080[pi]|720p|576p|480p|4k|4klight|hdlight|web[ ._-]?(?:dl|rip)?|bluray|blu[ ._-]?ray|bdmv|bdrip|brrip|hdrip|dvdrip|dvdscr|hdtv|sdtv|pdtv|tvrip|satrip|remux|x26[45]|h[ .]?26[45]|hevc|avc|av1|dts(?:[ ._-]?hd)?|aac|e?ac3|ddp|flac|xvid|divx|french|vff|vfq|vostfr|multi|truefrench|english|complete|integrale|intégrale`
+const otherLanguages = `arabic|castellano|chinese|czech|danish|dutch|finnish|german|greek|hebrew|hindi|hungarian|italian|japanese|korean|latino|norwegian|polish|portuguese|romanian|russian|spanish|swedish|thai|turkish|ukrainian|vietnamese`
+
+var technicalRE = regexp.MustCompile(`(?i)\b(?:` + technicalTerms + `)\b`)
+
+// Titles often have one of these words: it is a label only before another one.
+var languageLabelRE = regexp.MustCompile(`(?i)\b(?:` + otherLanguages + `)(?:[ -]+(?:dl|ml|dubbed|subbed))*[ -]+(?:` + technicalTerms + `|` + otherLanguages + `)\b`)
+var languageWordRE = regexp.MustCompile(`(?i)^(?:french|english|` + otherLanguages + `)\b`)
 var leadingGroupRE = regexp.MustCompile(`^\s*\[[^\]]+\]\s*`)
 
 func ints(matches [][]string) []int {
@@ -466,10 +474,12 @@ func parseName(raw string) (Parsed, boundaries) {
 		year, _ := strconv.Atoi(date[:4])
 		p.Year = &year
 	}
-	if at := technicalRE.FindStringIndex(s); at != nil {
-		b.technical = at[0]
-		cut = min(cut, at[0])
+	for _, label := range []*regexp.Regexp{technicalRE, languageLabelRE} {
+		if at := label.FindStringIndex(s); at != nil {
+			b.technical = min(b.technical, at[0])
+		}
 	}
+	cut = min(cut, b.technical)
 	title := strings.Trim(s[:cut], " []()-")
 	p.Title = NFC(title)
 	p.Normalized = Normalize(title)
