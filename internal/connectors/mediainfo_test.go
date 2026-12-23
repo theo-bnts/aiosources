@@ -438,3 +438,14 @@ func TestParseMediaInfoNFDLanguageTokens(t *testing.T) {
 		t.Fatalf("NFD MediaInfo languages = audio %v sub %v, want [fr] / [es]", got.AudioLanguages, got.SubtitleLanguages)
 	}
 }
+
+func TestParseMediaInfoDurationForms(t *testing.T) {
+	for raw, want := range map[string]int64{
+		"1h42min": 6120, "1h30m": 5400, "2h05m12s": 7512, "1h42": 6120, "1 h 42": 6120,
+		"1 h 42 min": 6120, "01:42:33": 6153, "52mn 10s": 3130, "2 ч 5 мин": 7500,
+	} {
+		if got := parseMediaInfoDuration(raw); got != want {
+			t.Errorf("%q: got %d, want %d", raw, got, want)
+		}
+	}
+}

@@ -186,6 +186,8 @@ var (
 	hmsColonDurationRE = regexp.MustCompile(`\b(\d{1,2}):(\d{2}):(\d{2})(?:\.\d+)?\b`)
 	unitDurationRE     = regexp.MustCompile(`(?i)(\d+)\s*(h(?:ours?|eures?|oras?|rs?)?\b|std\b\.?|stunden?\b|godz\b\.?|ч(?:ас(?:а|ов)?)?|min(?:utes?|s?)?\b\.?|мин(?:ут[аы]?)?|mn\b|m\b|s(?:ec(?:onds?|ondes?)?|ek(?:unden?)?)?\b\.?|сек(?:унд[аы]?)?)`)
 	bitrateValueRE     = regexp.MustCompile(`(?i)(\d+(?:[\s\x{00a0}]\d{3})*(?:[.,]\d+)?)\s*(mb/s|mbps|mbit/s|мбит/с|kb/s|kbps|kbit/s|кбит/с|b/s|bps|бит/с)`)
+	gluedDurationRE    = regexp.MustCompile(`(\p{L})(\d)`)
+	hourMinutesRE      = regexp.MustCompile(`(?i)^(\d{1,2})\s*h\s*(\d{2})$`)
 	digitsRE           = regexp.MustCompile(`\d+`)
 )
 
@@ -212,6 +214,11 @@ func parseMediaInfoDuration(raw string) int64 {
 		}
 		return 0
 	}
+	if m := hourMinutesRE.FindStringSubmatch(raw); m != nil {
+		raw = m[1] + "h " + m[2] + "min"
+	}
+	// "1h42min" has no word boundary after its first unit.
+	raw = gluedDurationRE.ReplaceAllString(raw, "$1 $2")
 	matches := unitDurationRE.FindAllStringSubmatch(raw, -1)
 	if len(matches) == 0 {
 		return 0
