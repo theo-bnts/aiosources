@@ -1,0 +1,37 @@
+name: Bug report
+description: Something does not work as expected
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove passwords, API keys, installation links, private announce URLs and personal data from everything you paste, screenshots included.
+        Report vulnerabilities through the [private security process](https://github.com/theo-bnts/aiosources/security/policy) instead.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown in **About AIOSources**.
+      placeholder: 2.7.0.0123456789ab
+    validations:
+      required: true
+  - type: input
+    id: installation
+    attributes:
+      label: Installation
+      description: Docker Compose or other, image tag, PostgreSQL version and reverse proxy if any.
+      placeholder: Docker Compose, :stable, PostgreSQL 19, Caddy
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The page, what you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant lines from **Administration → Logs** or the container, without secrets.
+      render: text

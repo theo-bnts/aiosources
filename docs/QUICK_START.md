@@ -19,7 +19,7 @@ Once signed in at your instance URL with `ADMIN_PASSWORD`:
 3. **Configure debrid & proxies (optional)** under **Debrid → Settings** and **Administration → Network** if you want cached availability checks, browser downloads, VirusTotal scanning, or proxy routing.
 4. **Create app connections or users** under **Connections** (Stremio/AIOStreams, Torznab, Shared catalogs, Alerts) and **Administration → Users** (Trusted users or Public access).
 
-> **Tip:** Use the **Settings search** bar at the top of the interface to jump directly to any option (including collapsed sections), and hover or tap the **i** icon next to any setting for inline explanations.
+> **Tip:** Use the **Search settings** bar at the top of the interface to jump directly to any option (including collapsed sections), and hover or tap the **i** icon next to any setting for inline explanations.
 
 ## Using a public instance
 
