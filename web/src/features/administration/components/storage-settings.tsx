@@ -1,3 +1,4 @@
+import { useNotification } from '@/lib/notifications'
 import { QUERY_KEYS } from '@/lib/query-keys'
 import { TrashIcon } from '@phosphor-icons/react'
 import { RuntimeSettingsPanel } from '@/features/settings/components/runtime-settings'
@@ -38,6 +39,7 @@ type StorageOverview = {
 }
 
 export function StorageSettingsPanel() {
+  const notify = useNotification()
   const location = useLocation()
   const [maintenanceOpen, setMaintenanceOpen] = useState(location.hash === '#maintenance')
   useEffect(() => {
@@ -98,6 +100,7 @@ export function StorageSettingsPanel() {
       method: 'POST',
       body: JSON.stringify({ revision: query.data.settings.revision, confirm: true }),
     })
+    notify('Source data reset.')
     await queryClient.invalidateQueries()
   }
 

@@ -1,4 +1,5 @@
 import { InfoTip } from '@/components/ui/info-tip'
+import { useNotification } from '@/lib/notifications'
 import { ConfirmAction, RunStatusBadge } from '@/components/common'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -227,7 +228,14 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
       ),
     [sources, names, sourceName],
   )
-  const retainedCount = report.retained_import_count ?? 0
+  // The report is measured again after a discard: hide the import until then.
+  const [discarded, setDiscarded] = useState<string[]>([])
+  const notify = useNotification()
+  const retainedImports = report.retained_imports?.filter((run) => !discarded.includes(run.run_id))
+  const hidden = report.retained_imports?.filter((run) => discarded.includes(run.run_id)) ?? []
+  const retainedCount = (report.retained_import_count ?? 0) - hidden.length
+  const cancelledCount =
+    (report.cancelled_import_count ?? 0) - hidden.filter((run) => run.status === 'cancelled').length
   const showPreparedImports = !report.import_storage_available || retainedCount > 0
   return (
     <div className="space-y-4">
@@ -276,7 +284,7 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
               Imports with prepared data
             </h4>
             {report.import_storage_available && (
-              <Badge variant={report.cancelled_import_count ? 'warning' : 'secondary'}>
+              <Badge variant={cancelledCount > 0 ? 'warning' : 'secondary'}>
                 {number(retainedCount)}
               </Badge>
             )}
@@ -297,10 +305,10 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
             </p>
           ) : (
             <>
-              {(report.cancelled_import_count ?? 0) > 0 && (
+              {cancelledCount > 0 && (
                 <p className="notice notice-warning" role="status">
-                  {number(report.cancelled_import_count ?? 0)} cancelled import
-                  {report.cancelled_import_count === 1 ? ' retains' : 's retain'} prepared data.
+                  {number(cancelledCount)} cancelled import
+                  {cancelledCount === 1 ? ' retains' : 's retain'} prepared data.
                 </p>
               )}
               <div className="table-frame">
@@ -317,7 +325,7 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {report.retained_imports?.map((run) => (
+                    {retainedImports?.map((run) => (
                       <TableRow key={run.run_id}>
                         <TableCell className="whitespace-normal">
                           <Link
@@ -368,6 +376,8 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
                                     `/runs/${encodeURIComponent(run.run_id)}/discard-preparation`,
                                     { method: 'POST' },
                                   )
+                                  setDiscarded((current) => [...current, run.run_id])
+                                  notify('Prepared data discarded.')
                                   await refreshData()
                                 }}
                               />
@@ -449,7 +459,8 @@ export function StorageBreakdown({
         <InfoTip label="Where storage is used">
           <p>
             Measured PostgreSQL allocation includes tables, indexes and reusable space. It is
-            separate from torrent file sizes.
+            separate from torrent file sizes and leaves out the write-ahead log (WAL), which can
+            take about 1 GB more after a large import.
           </p>
           <p>
             Deleting records makes PostgreSQL space reusable without necessarily shrinking database
@@ -482,7 +493,7 @@ export function StorageBreakdown({
                   color: storageCategoryColor(category.key),
                   detail:
                     category.key === 'overhead'
-                      ? 'System catalogs, WAL and reusable overhead'
+                      ? 'System catalogs and other schemas'
                       : `Data ${bytes(category.table_bytes)} · Indexes ${bytes(category.index_bytes)}`,
                   onClick: detailed
                     ? () =>

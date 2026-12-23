@@ -366,6 +366,20 @@ for (const width of [1440, 390]) {
         .evaluate((table) => table.scrollWidth <= table.clientWidth + 1),
     ).toBe(true)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    // The report above keeps listing the import until the next measurement.
+    await page.route('**/api/runs/synthetic-cancelled/discard-preparation', (route) =>
+      route.fulfill({ json: {} }),
+    )
+    await sourcesPanel.getByRole('button', { name: /^Discard prepared data for/ }).click()
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Discard prepared data', exact: true })
+      .click()
+    await expect(page.getByText('Prepared data discarded.', { exact: true })).toBeVisible()
+    await expect(cancelledNotice).toHaveCount(0)
+    await expect(
+      sourcesPanel.getByRole('heading', { name: 'Imports with prepared data', exact: true }),
+    ).toHaveCount(0)
     await metadataPanel.getByRole('button', { name: /^Books: / }).click()
     await expect(page).toHaveURL(/\/metadata\/catalogs\/books\/statistics$/)
   })

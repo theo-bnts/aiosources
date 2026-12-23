@@ -92,6 +92,7 @@ func (s *server) discardRunPreparation(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
+	s.options.Health.Refresh()
 	writeJSON(w, http.StatusOK, run)
 }
 

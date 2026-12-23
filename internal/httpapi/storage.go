@@ -140,6 +140,7 @@ func (s *server) resetSourceData(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
+	s.options.Health.Refresh()
 	s.notify("reset", "")
 	s.storageSettings(w, r)
 }
