@@ -269,7 +269,7 @@ export function NetworkRoutingPage() {
                     including newly added sources, unsaved Torznab checks and public tracker seeder
                     scraping. “System connection” preserves host HTTP_PROXY / HTTPS_PROXY settings;
                     “Direct from server” connects from the server while ignoring host proxy
-                    variables.
+                    variables. UDP trackers are always contacted directly.
                   </InfoTip>
                 </div>
                 <ConnectionSelect
