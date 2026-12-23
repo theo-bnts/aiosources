@@ -38,7 +38,7 @@ func catalogTVReleaseSummary(workAlias, guardCond string) string {
   FROM aiosources.aio_matches m
   JOIN aiosources.torrents t USING(provider_id,source_id)
   LEFT JOIN aiosources.torrent_episode_keys ek ON ek.provider_id=t.provider_id AND ek.source_id=t.source_id
-  LEFT JOIN aiosources.aio_match_reviews rev ON rev.provider_id=t.provider_id AND rev.source_id=t.source_id AND rev.active AND rev.override_episode
+  LEFT JOIN (` + CurrentEpisodeReviewsSQL + `) rev ON rev.provider_id=t.provider_id AND rev.source_id=t.source_id
   WHERE ` + guardCond + ` AND m.work_id=` + workAlias + `.id AND ` + publishedMatch + `
  ) tv`
 }

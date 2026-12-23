@@ -43,3 +43,16 @@ func TestRunHistoryKeepsSourceAndRemoteSnapshotsSeparate(t *testing.T) {
 		t.Fatalf("queue statistics mixed origins: %+v %v", overview, err)
 	}
 }
+
+func TestLatestRunsKeepsTheNewestImportOfEachSource(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config,cursor,created_at)
+ SELECT v.id,v.provider,'Example','full','succeeded','','{}','{}',now()-v.age::interval FROM (VALUES
+ ('one-old','one','2 hours'),('one-a','one','1 hour'),('one-b','one','1 hour'),('two','two','3 hours'),('other','other','0')) v(id,provider,age)`); err != nil {
+		t.Fatal(err)
+	}
+	latest, err := db.Runs.LatestRuns(ctx, []string{"one", "two", "never"})
+	if err != nil || len(latest) != 2 || latest["one"].ID != "one-b" || latest["two"].ID != "two" {
+		t.Fatalf("latest imports: %+v %v", latest, err)
+	}
+}

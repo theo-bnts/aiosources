@@ -239,7 +239,8 @@ func (s *Queue) LatestRuns(ctx context.Context, providerIDs []string) (map[strin
 	if len(providerIDs) == 0 {
 		return result, nil
 	}
-	rows, err := s.pool.Query(ctx, "SELECT DISTINCT ON (provider_id) "+Columns+" FROM aiosources.runs WHERE provider_id=ANY($1::text[]) ORDER BY provider_id,created_at DESC,id DESC", providerIDs)
+	rows, err := s.pool.Query(ctx, `SELECT latest.* FROM unnest($1::text[]) source(id) CROSS JOIN LATERAL (
+SELECT `+Columns+` FROM aiosources.runs WHERE provider_id=source.id ORDER BY created_at DESC,id DESC LIMIT 1) latest`, providerIDs)
 	if err != nil {
 		return nil, postgres.Wrap("list latest provider collections", err)
 	}
