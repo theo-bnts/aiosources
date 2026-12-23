@@ -1,3 +1,4 @@
+import { FiltersDisclosure } from '@/components/filters-disclosure'
 import { DetailPageHeader } from '@/app/navigation/detail-page-header'
 import { catalogQueryKey } from '@/lib/query-keys'
 import { BellIcon, CaretDoubleLeftIcon, TelevisionIcon } from '@phosphor-icons/react'
@@ -10,8 +11,7 @@ import { useMemo, useState } from 'react'
 import { useCatalogSorting } from '@/features/catalog/components/catalog-sorting'
 import { CatalogReleaseList } from '@/features/catalog/components/catalog-release-list'
 import { FilterSelect } from '@/components/filter-select'
-import { Disclosure } from '@/components/ui/disclosure'
-import { ResultSorting, ResponseTimeout } from '@/components/result-controls'
+import { ResultSorting, ResponseTimeoutFilter } from '@/components/result-controls'
 import { readResponseSeconds, readResultSorting } from '@/lib/result-preferences'
 import { LanguageFilter } from '@/components/language-filter'
 import {
@@ -20,7 +20,7 @@ import {
   browserLanguage,
 } from '@/lib/language-preferences'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 
 import { params } from '@/lib/api'
 import { findAlert, formatAlertEpisode, ownAlerts } from '@/lib/notification-types'
@@ -33,10 +33,10 @@ import {
   usePublicSearch,
 } from '@/features/catalog/lib/public-search'
 import { hasVisitorPersonalAnnounces } from '@/features/connections/lib/public-types'
-import { routes, visitorRoutes } from '@/app/navigation/routes'
 import { useSourceNames } from '@/lib/source-names'
 import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { useURLPagination } from '@/lib/pagination'
+import { cn } from '@/lib/utils'
 import type { Page } from '@/lib/types'
 import type {
   CatalogTitle,
@@ -122,15 +122,22 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
     limit: pagination.limit,
     offset: pagination.offset,
   })
+  const releasesOf = JSON.stringify([id, selection.season, selection.episode])
   const releasesQueryKey = useMemo(
-    () => catalogQueryKey(visitor, 'releases', id, query),
-    [visitor, id, query],
+    () => catalogQueryKey(visitor, 'releases', releasesOf, query),
+    [visitor, releasesOf, query],
   )
   const releases = useQuery({
     queryKey: releasesQueryKey,
     queryFn: ({ signal }) =>
       catalogAPI<Page<CatalogRelease>>(`/catalog/${id}/releases?${query}`, visitor, { signal }),
     enabled: Boolean(title.data) && !seederSort.blocked,
+    // Another page or filter keeps the versions on screen while it loads. Never
+    // those of another title or episode: their links would open the wrong file.
+    placeholderData: (previous, previousQuery) =>
+      !seederSort.skipSeeders && previousQuery?.queryKey.includes(releasesOf)
+        ? previous
+        : undefined,
   })
   const { items: resolvedItems, serviceErrors } = useCatalogAvailabilityStream({
     workID: id,
@@ -140,6 +147,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
     responseSeconds,
     skipSeeders: seederSort.skipSeeders,
     visitor,
+    isPlaceholderData: releases.isPlaceholderData,
   })
   const canAlert = !visitor || (Boolean(visitor.trusted) && Boolean(visitor.info.alerts_enabled))
   const [episodeAlertOpen, setEpisodeAlertOpen] = useState(false)
@@ -265,7 +273,13 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                 </form>
               )}
 
-              <Disclosure title="Filters">
+              <FiltersDisclosure
+                active={
+                  [cachedOnly, preferences.mode !== 'all', provider, responseSeconds].filter(
+                    Boolean,
+                  ).length
+                }
+              >
                 <div className="switch-row">
                   <Label htmlFor="catalog-cached">Cached results only</Label>
                   <Switch
@@ -300,12 +314,12 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                       />
                     </div>
                   )}
-                  <ResponseTimeout
+                  <ResponseTimeoutFilter
                     value={responseSeconds}
                     onChange={(value) => filter('response_seconds', value ? String(value) : '')}
                   />
                 </div>
-              </Disclosure>
+              </FiltersDisclosure>
             </section>
             {seederSort.confirmation}
             <ResultSorting
@@ -320,31 +334,13 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
               <Loading label="Checking source releases" />
             ) : (
               releases.data && (
-                <>
+                <div
+                  className={cn(
+                    'space-y-7 transition-opacity duration-150',
+                    releases.isPlaceholderData && releases.isFetching && 'opacity-70',
+                  )}
+                >
                   <ResultCount total={releases.data.total} label="source releases" />
-                  {(!visitor || hasVisitorPersonalAnnounces(visitor.info)) &&
-                    resolvedItems.some((release) =>
-                      release.services.some(
-                        (service) =>
-                          !service.can_add && ['unknown', 'uncached'].includes(service.state),
-                      ),
-                    ) && (
-                      <p className="notice notice-compact">
-                        Private sources without an announce URL allow cached downloads only. Add
-                        your announce URL in{' '}
-                        <Link
-                          className="data-link"
-                          to={
-                            visitor
-                              ? visitorRoutes(visitor.trusted ? '/trusted' : '/public').debrid
-                              : routes.debrid.settings
-                          }
-                        >
-                          Debrid settings
-                        </Link>{' '}
-                        to enable uncached downloads.
-                      </p>
-                    )}
                   {resolvedItems.length ? (
                     <CatalogReleaseList
                       items={resolvedItems}
@@ -371,7 +367,9 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                               ? 'No available versions match these filters. Private sources require verified cached files or your own permitted announce URL.'
                               : title.data.type === 'tv'
                                 ? 'No releases match this episode and the selected filters. Try another episode or disable the language filter.'
-                                : 'No releases match the selected source and language filters. Adjust them to see other versions.'
+                                : noNarrowingFilters
+                                  ? 'No source has a version of this title at the moment.'
+                                  : 'No releases match the selected source and language filters. Adjust them to see other versions.'
                       }
                       action={
                         releases.data.total > 0 ? (
@@ -415,7 +413,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                       ownAlerts={alerts}
                     />
                   )}
-                </>
+                </div>
               )
             )}
           </>

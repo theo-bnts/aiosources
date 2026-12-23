@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { ArrowDownIcon, ArrowUpIcon } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Disclosure } from '@/components/ui/disclosure'
@@ -150,6 +150,35 @@ export function ResponseTimeout({
   )
 }
 
+// In a page of results every value starts a search: wait until the number is
+// complete instead of searching at each digit.
+export function ResponseTimeoutFilter({
+  value,
+  onChange,
+}: {
+  value?: number
+  onChange: (value?: number) => void
+}) {
+  const [draft, setDraft] = useState(value)
+  useEffect(() => setDraft(value), [value])
+  const apply = () => {
+    if (draft !== value) onChange(draft)
+  }
+  return (
+    <div
+      className="min-w-0"
+      onBlur={apply}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter') return
+        event.preventDefault()
+        apply()
+      }}
+    >
+      <ResponseTimeout value={draft} onChange={setDraft} />
+    </div>
+  )
+}
+
 // Native query forms keep a scalar sort in their URL. Present the same neutral
 // field names and direction control without introducing a second query format.
 export function QuerySorting({
@@ -246,7 +275,7 @@ export function ResultLimits<T extends ResultPreferences & { cached_only?: boole
             localOnly
               ? 'Only saved checks are used. The cached limit applies with Cached results only. Leave empty to use the instance default.'
               : cache
-                ? 'Stops new checks after reaching the cached target; local observations are reused and unchecked results stay Unknown. Leave empty to use the instance default.'
+                ? 'Stops new checks after reaching the cached target; local observations are reused and unchecked results stay Cache unverified. Leave empty to use the instance default.'
                 : 'The cached limit applies only with Cached results only.'
           }
         >

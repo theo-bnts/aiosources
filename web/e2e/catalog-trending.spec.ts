@@ -500,7 +500,7 @@ test('public and trusted trending use the dedicated Trending permission under Br
     'Allow shared catalogs',
   ])
     await dialog.getByRole('switch', { name, exact: true }).uncheck()
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Create user', exact: true }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByText('Trending', { exact: true }).first()).toBeVisible()
 

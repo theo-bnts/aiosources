@@ -695,6 +695,104 @@ test('ready download actions expire with the link lifetime supplied by the serve
   await expect(page.getByRole('button', { name: 'Download file', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeVisible()
   expect(preparations).toBe(1)
+  // Once prepared, a file that was not cached before no longer has to be added.
+  const row = page.getByRole('row').filter({ hasText: '2160p' })
+  await row.getByRole('button', { name: 'Add to debrid', exact: true }).click()
+  await expect(row.getByRole('button', { name: 'Download file', exact: true })).toBeVisible()
+  await page.clock.fastForward(61_000)
+  await expect(row.getByRole('button', { name: 'Download', exact: true })).toBeVisible()
+  await expect(row.getByRole('button', { name: 'Add to debrid', exact: true })).toHaveCount(0)
+  await expect(row).toContainText('Cached')
+})
+
+test('releases explain once why they cannot be downloaded', async ({ page, server }) => {
+  const ids = await seedCatalog(page, server)
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 1000 })
+    for (const path of [
+      `/search/${ids.movie}?cached_only=false`,
+      '/search/torrents?q=example+film',
+    ]) {
+      await page.goto(path)
+      await expect(page.getByText('2160p').first()).toBeVisible()
+      await expect(page.getByText('to download these versions.')).toHaveCount(1)
+      await expect(
+        page.getByRole('link', { name: 'Configure a debrid service', exact: true }),
+      ).toHaveCount(1)
+      await expect(page.getByRole('columnheader', { name: 'Download', exact: true })).toHaveCount(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      )
+    }
+  }
+  // The last version disappears while its page is open.
+  await page.goto(`/search/${ids.movie}?cached_only=true`)
+  await openDisclosure(page, 'Filters')
+  await expect(page.getByText('No cached versions match these filters.')).toBeVisible()
+  const db = new pg.Client({ connectionString: server.databaseURL })
+  await db.connect()
+  try {
+    await db.query(`DELETE FROM aiosources.torrents WHERE source_id LIKE 'film-%'`)
+  } finally {
+    await db.end()
+  }
+  await page.getByRole('switch', { name: 'Cached results only', exact: true }).click()
+  await expect(page.getByText('No source has a version of this title at the moment.')).toBeVisible()
+})
+
+test('a private source without an announce URL is explained in both searches', async ({
+  page,
+  server,
+}) => {
+  const ids = await seedCatalog(page, server, true)
+  const db = new pg.Client({ connectionString: server.databaseURL })
+  await db.connect()
+  try {
+    await db.query(`UPDATE aiosources.aio_shared_availability SET cached=false,files='[]'`)
+  } finally {
+    await db.end()
+  }
+  for (const path of [
+    `/search/${ids.movie}?cached_only=false`,
+    '/search/torrents?q=example+film',
+  ]) {
+    await page.goto(path)
+    await expect(page.getByText('2160p').first()).toBeVisible()
+    await expect(
+      page.getByText('Private sources without an announce URL allow cached downloads only.'),
+    ).toHaveCount(1)
+  }
+})
+
+test('a time limit is searched once complete and results stay while filters load', async ({
+  page,
+  server,
+}) => {
+  const ids = await seedCatalog(page, server, true)
+  await page.goto(`/search/${ids.movie}?cached_only=false`)
+  const rows = page.getByText('2160p')
+  await expect(rows.first()).toBeVisible()
+  await openDisclosure(page, 'Filters')
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const requests: string[] = []
+  await page.route('**/api/catalog/*/releases?**', async (route) => {
+    requests.push(new URL(route.request().url()).searchParams.get('response_seconds') ?? '')
+    await held
+    await route.continue()
+  })
+  const history = await page.evaluate(() => window.history.length)
+  const seconds = page.getByLabel('Stream response timeout (seconds)', { exact: true })
+  await seconds.pressSequentially('25')
+  expect(requests).toEqual([])
+  await seconds.press('Enter')
+  await expect.poll(() => requests).toEqual(['25'])
+  expect(await page.evaluate(() => window.history.length)).toBeLessThanOrEqual(history + 1)
+  await expect(rows.first()).toBeVisible()
+  release()
+  await expect(page.getByText('1 active', { exact: true })).toBeVisible()
+  await expect(rows.first()).toBeVisible()
+  await page.unrouteAll({ behavior: 'wait' })
 })
 
 test('an uncached download starts automatically when the provider becomes ready', async ({

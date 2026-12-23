@@ -1,3 +1,4 @@
+import { FiltersDisclosure } from '@/components/filters-disclosure'
 import { catalogQueryKey } from '@/lib/query-keys'
 import { useProviders } from '@/lib/use-shared-queries'
 import { useMemo, useRef } from 'react'
@@ -28,7 +29,7 @@ import type { Page } from '@/lib/types'
 import { useCatalogSorting } from '@/features/catalog/components/catalog-sorting'
 import { CatalogReleaseList } from '@/features/catalog/components/catalog-release-list'
 import { SourceMultiSelect } from '@/components/source-multi-select'
-import { ResultSorting, ResponseTimeout } from '@/components/result-controls'
+import { ResultSorting, ResponseTimeoutFilter } from '@/components/result-controls'
 import {
   ClearFiltersButton,
   Empty,
@@ -37,7 +38,6 @@ import {
   Pager,
   ResultCount,
 } from '@/components/common'
-import { Disclosure } from '@/components/ui/disclosure'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -139,7 +139,9 @@ export function CatalogTorrentsPage() {
             placeholder="Search torrent titles or info hashes"
           />
         </div>
-        <Disclosure title="Filters">
+        <FiltersDisclosure
+          active={[providers.length > 0, responseSeconds, cachedOnly].filter(Boolean).length}
+        >
           <div className="form-grid">
             {discloseSources && (
               <div className="field">
@@ -152,7 +154,7 @@ export function CatalogTorrentsPage() {
                 />
               </div>
             )}
-            <ResponseTimeout
+            <ResponseTimeoutFilter
               value={responseSeconds}
               onChange={(value) => filter('response_seconds', value ? String(value) : '')}
             />
@@ -165,7 +167,7 @@ export function CatalogTorrentsPage() {
               onCheckedChange={(checked) => filter('cached_only', checked ? 'true' : '')}
             />
           </div>
-        </Disclosure>
+        </FiltersDisclosure>
         <div className="flex flex-wrap gap-2">
           <Button id="direct-torrent-submit" type="submit">
             <MagnifyingGlassIcon aria-hidden="true" />
