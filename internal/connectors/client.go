@@ -308,12 +308,21 @@ func (c *Client) containsSecret(text string) bool {
 	if text == "" {
 		return false
 	}
-	values := []string{c.authValue, c.username, c.password}
+	values := []string{c.password}
+	if c.authType != "cookie" {
+		values = append(values, c.authValue)
+	}
 	for _, entries := range c.secretHeaders {
 		values = append(values, entries...)
 	}
 	for _, cookie := range c.jar.Cookies(c.origin) {
-		values = append(values, cookie.Value)
+		name := strings.ToLower(cookie.Name)
+		// Websites also set harmless short preferences such as consent=1.
+		// Treating every such value as a secret would reject ordinary IDs,
+		// titles and next-page URLs containing that digit.
+		if len(cookie.Value) >= 16 || model.CredentialParameter(name) || strings.Contains(name, "session") || strings.Contains(name, "auth") || strings.Contains(name, "sid") {
+			values = append(values, cookie.Value)
+		}
 	}
 	return textContainsSecret(text, values)
 }

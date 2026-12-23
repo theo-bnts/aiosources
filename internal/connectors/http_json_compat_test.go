@@ -1,6 +1,7 @@
 package connectors
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -231,6 +232,56 @@ func TestHTTPJSONBlankTypedFieldsAreAbsent(t *testing.T) {
 		if want := map[string]any{"title": blank, "description": blank}; err != nil || !reflect.DeepEqual(fields, want) {
 			t.Fatalf("blank values rejected the record or changed its text: fields=%v err=%v", fields, err)
 		}
+	}
+}
+
+// A site can set preferences such as lang=en, which ordinary links contain too.
+func TestShortCookiesAreNotSecrets(t *testing.T) {
+	const session = "0123456789abcdef-session"
+	for _, tc := range []struct {
+		name, cookie, value string
+		refused             bool
+	}{
+		{"preference", "lang", "en", false},
+		{"session", "remember", session, true},
+		{"short session", "PHPSESSID", "k9f3", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			next := "/api/torrents?page=2&view=" + tc.value
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.SetCookie(w, &http.Cookie{Name: tc.cookie, Value: tc.value, Path: "/"})
+				switch {
+				case r.URL.Query().Get("t") == "caps":
+					_, _ = io.WriteString(w, protocolCaps)
+				case r.URL.Query().Get("t") != "":
+					_, _ = fmt.Fprintf(w, `<rss><channel><item><guid>https://torrents.example/%s/1</guid><title>Example</title></item></channel></rss>`, tc.value)
+				default:
+					_, _ = fmt.Fprintf(w, `{"data":[{"id":1}],"next":%q}`, next)
+				}
+			}))
+			t.Cleanup(server.Close)
+			p := protocolProvider("http_json", server.URL+"/api/torrents")
+			p.Auth = model.Auth{Type: "basic", UsernameRef: "short", PasswordRef: "example_key"}
+			p.HTTP.ItemsPath, p.Pagination = "/data", model.Pagination{Type: "page", Start: 1, NextPath: "/next"}
+			secrets := func(ctx context.Context, name string) (string, error) {
+				if name == "short" {
+					return "api", nil
+				}
+				return protocolSecrets(ctx, name)
+			}
+			page, err := protocolOpen(t, p, model.ModeFull, Environment{Secrets: secrets}).Fetch(t.Context(), nil)
+			if tc.refused != (err != nil) || tc.refused && page.Metadata["failure_reason"] != "invalid_continuation" {
+				t.Fatalf("next page decision ignored the cookie kind: %v %v", err, page.Metadata)
+			}
+			indexer := protocolProvider("torznab", server.URL+"/indexer")
+			page, err = protocolOpen(t, indexer, model.ModeFull, Environment{}).Fetch(t.Context(), nil)
+			if err != nil || len(page.Items) == 0 {
+				t.Fatalf("Torznab page failed: %v", err)
+			}
+			if identity := page.Items[len(page.Items)-1].SourceID; (identity == "") != tc.refused {
+				t.Fatalf("Torznab identity decision ignored the cookie kind: %q", identity)
+			}
+		})
 	}
 }
 

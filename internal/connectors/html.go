@@ -187,7 +187,7 @@ func (c *htmlConnector) Fetch(ctx context.Context, checkpoint json.RawMessage) (
 		}
 		if state.URL != "" {
 			target, err := htmlURL(c.client.origin, state.URL, false)
-			if err != nil || !sameOrigin(c.client.origin, target) || c.containsURLSecret(target) {
+			if err != nil || !sameOrigin(c.client.origin, target) || c.client.containsURLSecret(target) {
 				return fail("invalid_continuation")
 			}
 		}
@@ -270,7 +270,7 @@ func (c *htmlConnector) Fetch(ctx context.Context, checkpoint json.RawMessage) (
 				continue
 			}
 			target, err := c.continuationURL(base, htmlAttribute(node, "href"))
-			if err != nil || !sameOrigin(c.client.origin, target) || c.containsURLSecret(target) {
+			if err != nil || !sameOrigin(c.client.origin, target) || c.client.containsURLSecret(target) {
 				return fail("invalid_continuation")
 			}
 			if target.String() == base.String() || target.String() == state.URL {
@@ -327,12 +327,12 @@ func (c *htmlConnector) Fetch(ctx context.Context, checkpoint json.RawMessage) (
 		}
 		identity, err := c.id.convert(values[0], base, c.unit)
 		id := FieldString(identity)
-		if err != nil || id == "" || len(id) > 2048 || c.containsSecret(id) || identities[id] {
+		if err != nil || id == "" || len(id) > 2048 || c.client.containsSecret(id) || identities[id] {
 			return fail("html_identity_invalid")
 		}
 		// URL-shaped native identities must be safe to retain and share too.
 		if strings.HasPrefix(id, "http:") || strings.HasPrefix(id, "https:") || strings.Contains(id, "?") {
-			if target, err := htmlURL(base, id, false); err != nil || c.containsURLSecret(target) {
+			if target, err := htmlURL(base, id, false); err != nil || c.client.containsURLSecret(target) {
 				return fail("html_identity_invalid")
 			}
 		}
@@ -503,19 +503,19 @@ func (operation *htmlFetch) fields(ctx context.Context, root *html.Node, base *u
 					return &htmlFieldValueError{cause: &FailureError{code: "parse"}}
 				}
 			} else {
-				if field.config.Format != "info_hash" && c.containsSecret(value) {
+				if field.config.Format != "info_hash" && c.client.containsSecret(value) {
 					return errors.New("HTML field contains a source credential")
 				}
 				result, err = field.convert(value, base, c.unit)
 				if err != nil {
 					return &htmlFieldValueError{}
 				}
-				if field.config.Format == "info_hash" && c.containsSecret(FieldString(result)) {
+				if field.config.Format == "info_hash" && c.client.containsSecret(FieldString(result)) {
 					return errors.New("HTML hash field contains a source credential")
 				}
 				if field.config.Format == "url" {
 					target, _ := url.Parse(FieldString(result))
-					if c.containsURLSecret(target) {
+					if c.client.containsURLSecret(target) {
 						return errors.New("HTML URL field contains a source credential")
 					}
 				}
@@ -537,7 +537,7 @@ func (operation *htmlFetch) fields(ctx context.Context, root *html.Node, base *u
 
 func (c *htmlConnector) check(field htmlField, root *html.Node) (int64, error) {
 	values, err := field.read(root)
-	if err != nil || len(values) != 1 || c.containsSecret(values[0]) {
+	if err != nil || len(values) != 1 || c.client.containsSecret(values[0]) {
 		return 0, errors.New("HTML pagination check is missing")
 	}
 	count, err := htmlNumber(values[0])
@@ -592,14 +592,14 @@ func (c *htmlConnector) document(ctx context.Context, response Response, request
 	// propagated into extracted links. It is reapplied at each request instead.
 	query := base.Query()
 	for name, values := range query {
-		if model.CredentialParameter(name) || c.client.authType == "query" && strings.EqualFold(name, c.client.authName) || slices.ContainsFunc(values, c.containsSecret) {
+		if model.CredentialParameter(name) || c.client.authType == "query" && strings.EqualFold(name, c.client.authName) || slices.ContainsFunc(values, c.client.containsSecret) {
 			delete(query, name)
 		}
 	}
 	base.RawQuery = query.Encode()
 	if element := cascadia.Query(root, baseHrefSelector); element != nil {
 		target, err := htmlURL(base, htmlAttribute(element, "href"), false)
-		if err != nil || !sameOrigin(c.client.origin, target) || c.containsURLSecret(target) {
+		if err != nil || !sameOrigin(c.client.origin, target) || c.client.containsURLSecret(target) {
 			return nil, nil, errors.New("HTML base element changes the source origin")
 		}
 		base = target
