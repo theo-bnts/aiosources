@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { PlusIcon, TrashIcon } from '@phosphor-icons/react'
 import type { ProviderPath } from '@/features/sources/lib/provider-json'
 import { responseChecksHelp } from '@/features/sources/lib/source-adapters'
@@ -414,10 +414,26 @@ export function HTMLDetailSettings() {
 }
 
 export function HTMLPaginationSettings() {
-  const { document, change } = useSourceEditor()
+  const { document, change, reportDraft } = useSourceEditor()
   const strategy = document.getIn(['pagination', 'type']) || 'next'
+  const id = useId()
+  const endless =
+    (strategy === 'page' || strategy === 'offset') &&
+    !document.getIn(['html', 'empty_selector']) &&
+    !document.getIn(['html', 'next_selector']) &&
+    document.kindIn(['html', 'total']) === undefined
+  useEffect(() => {
+    reportDraft(id, endless)
+    return () => reportDraft(id, false)
+  }, [id, endless, reportDraft])
   return (
     <>
+      {endless && (
+        <p className="notice notice-error notice-compact" role="alert">
+          Nothing marks the last page. Add an empty-result selector, a next-page link selector or a
+          total records check.
+        </p>
+      )}
       <FieldSection title="Page strategy">
         <SelectField
           path={['pagination', 'type']}
