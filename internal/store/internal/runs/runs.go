@@ -74,8 +74,11 @@ func (s *Queue) createRun(ctx context.Context, run model.Run, resolveInitial boo
 			return postgres.Wrap("begin collection", err)
 		}
 		defer postgres.Rollback(tx)
+		if err := limitAdmissionWait(ctx, tx); err != nil {
+			return err
+		}
 		if err := LockProviderQueue(ctx, tx, attemptRun.ProviderID); err != nil {
-			return postgres.Wrap("lock collection queue", err)
+			return postgres.BusyOnLockTimeout(postgres.Wrap("lock collection queue", err))
 		}
 		if resolveInitial {
 			attemptRun.Mode, attemptRun.InitialFull, err = initialCollectionMode(ctx, tx, attemptRun.Config, attemptRun.Mode)

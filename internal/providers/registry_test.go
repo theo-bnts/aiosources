@@ -388,6 +388,26 @@ func TestDuplicateIDsRemainIndividuallyRepairable(t *testing.T) {
 	}
 }
 
+// Search and Stremio lists only need display names: they must not wait for a
+// long operation, such as deleting a large source, that holds the definitions.
+func TestNamesRemainAvailableWhileDefinitionsAreHeld(t *testing.T) {
+	r := openRegistry(t, t.TempDir())
+	if names := r.Names(); len(names) != 0 {
+		t.Fatalf("empty registry has names: %v", names)
+	}
+	if _, err := r.Save("example", definition("example"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.WithDefinitions(func(map[string]model.ProviderDocument) error {
+		if names := r.Names(); names["example"] == "" {
+			t.Fatalf("held definitions hid their names: %v", names)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCleanupFailureRestoresDeletedDefinition(t *testing.T) {
 	r, err := providers.New(t.TempDir(), nil)
 	if err != nil {
@@ -637,6 +657,7 @@ func TestValidateURLChecksLiteralIPPolicy(t *testing.T) {
 	}
 	for _, allowed := range []string{
 		"http://127.0.0.1:9117/api",
+		"http://[::1]:9117/api",
 		"http://192.168.1.10:9117/api",
 		"https://indexer.example/api",
 	} {

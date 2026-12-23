@@ -12,6 +12,10 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
+// The completion of the operation that keeps a source busy already wakes the
+// scheduler; this delay only covers a lost notification.
+const busySourceRetry = 30 * time.Second
+
 func (m *Manager) scheduler() {
 	defer m.workers.Done()
 	backoff := time.Second
@@ -111,6 +115,10 @@ func (m *Manager) rawScheduleDue(ctx context.Context, now time.Time) (time.Time,
 					_, preparationErr = m.secrets(ctx, source.Provider)
 				}
 				updated, run, err := m.db.Runs.AttemptSchedule(ctx, source, now, preparationErr)
+				if errors.Is(err, model.ErrBusy) {
+					retry := now.Add(busySourceRetry)
+					updated.NextRunAt, err = &retry, nil
+				}
 				if err != nil {
 					return err
 				}

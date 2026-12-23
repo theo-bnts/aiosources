@@ -223,9 +223,12 @@ func (s *Queue) ResumeRun(ctx context.Context, id string) (model.Run, error) {
 			return postgres.Wrap("begin collection resume", err)
 		}
 		defer postgres.Rollback(tx)
+		if err := limitAdmissionWait(ctx, tx); err != nil {
+			return err
+		}
 		run, err := LockRunInQueue(ctx, tx, id, "read collection resume")
 		if err != nil {
-			return err
+			return postgres.BusyOnLockTimeout(err)
 		}
 		if run.Status != model.StatusPaused && run.Status != model.StatusFailed && run.Status != model.StatusCancelled {
 			return model.ErrConflict

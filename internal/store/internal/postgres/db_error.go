@@ -29,6 +29,16 @@ func (e *DatabaseError) Error() string {
 
 func (e *DatabaseError) SQLState() string { return e.sqlState }
 
+// BusyOnLockTimeout reports a lock that another operation kept for too long as
+// that operation being busy, which also ends the automatic retries.
+func BusyOnLockTimeout(err error) error {
+	var state interface{ SQLState() string }
+	if errors.As(err, &state) && state.SQLState() == "55P03" {
+		return model.ErrBusy
+	}
+	return err
+}
+
 func Wrap(operation string, err error) error {
 	if err == nil {
 		return nil

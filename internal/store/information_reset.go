@@ -21,7 +21,7 @@ import (
 // hash, not a source occurrence or a metadata provider, so every copy of a
 // selected hash must be invalidated without clearing unrelated observations.
 func (s *Store) resetInformation(ctx context.Context, scope string) (err error) {
-	defer func() { err = resetError(err) }()
+	defer func() { err = postgres.BusyOnLockTimeout(err) }()
 	types, services, resources := []string{"book"}, []string{"openlibrary"}, []string{"book", "ebook", "audiobook", "openlibrary"}
 	if scope == "videos" || scope == "metadata" {
 		videoResources := []string{"movie", "tv", "series", "anime", "imdb", "tmdb", "tvdb", "mal", "kitsu", "anilist"}
