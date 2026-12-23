@@ -1,8 +1,11 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -137,5 +140,28 @@ func TestRoleSwitchReplacesOnlyTheCurrentBrowserSession(t *testing.T) {
 	var administrators, trustedSessions int
 	if err := conn.QueryRow(f.ctx, `SELECT (SELECT count(*) FROM aiosources.admin_sessions), (SELECT count(*) FROM aiosources.trusted_sessions)`).Scan(&administrators, &trustedSessions); err != nil || administrators != 1 || trustedSessions != 1 {
 		t.Fatal("role switches retained obsolete sessions", administrators, trustedSessions, err)
+	}
+}
+
+func TestTrustedConfigurationAndLinksShareTheRequestCapacity(t *testing.T) {
+	s := &server{options: Options{PublicURL: "https://addon.example"}, trustedStreams: make(chan struct{}, 1)}
+	s.trustedStreams <- struct{}{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /config", s.trustedConfig)
+	mux.HandleFunc("POST /connections/{feature}", s.trustedConnection)
+	session := trustedSession{User: model.TrustedUser{Enabled: true, TrustedPermissions: model.TrustedPermissions{SearchEnabled: true}}}
+	for _, request := range []*http.Request{
+		httptest.NewRequest("GET", "/config", nil),
+		httptest.NewRequest("POST", "/connections/search", strings.NewReader(`{}`)),
+	} {
+		request.Header.Set("Content-Type", "application/json")
+		out := httptest.NewRecorder()
+		mux.ServeHTTP(out, request.WithContext(context.WithValue(request.Context(), trustedSessionKey{}, session)))
+		if out.Code != 429 || out.Header().Get("Retry-After") == "" {
+			t.Error(request.URL.Path, "ignored the trusted capacity", out.Code)
+		}
+	}
+	if len(s.trustedStreams) != 1 {
+		t.Error("a refused request changed the capacity")
 	}
 }
