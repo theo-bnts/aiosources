@@ -197,6 +197,18 @@ test('public access is opt-in and visitors get a private link without administra
     await visitor.getByRole('link', { name: 'Login', exact: true }).click()
     await visitor.getByRole('tab', { name: 'Administrator', exact: true }).click()
     await expect(visitor.getByLabel('Administrator password', { exact: true })).toBeVisible()
+    // A link to an administration page keeps its address through the sign-in.
+    await visitor.goto('/browse/search?q=Example#results')
+    await visitor.getByRole('tab', { name: 'Administrator', exact: true }).click()
+    try {
+      await visitor.getByLabel('Administrator password', { exact: true }).fill(server.password)
+    } catch {
+      throw new Error('Could not fill the isolated administrator credential.')
+    }
+    await visitor.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(visitor.getByRole('heading', { name: 'Search', exact: true })).toBeVisible()
+    await expect(visitor).toHaveURL(`${server.origin}/browse/search?q=Example#results`)
+    await context.clearCookies()
     await visitor.goto('/')
     const reopened = await openPublicAccessEditor(page)
     await reopened.getByLabel('Enable public access', { exact: true }).uncheck()

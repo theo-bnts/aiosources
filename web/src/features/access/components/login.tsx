@@ -3,7 +3,7 @@ import { ShieldCheckIcon, SignInIcon, UsersThreeIcon } from '@phosphor-icons/rea
 
 import { useState } from 'react'
 
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { api, queryClient, setCSRF } from '@/lib/api'
 import { routes } from '@/app/navigation/routes'
 import type { Session } from '@/lib/types'
@@ -18,7 +18,9 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { ErrorNotice } from '@/components/common'
 
 export function Login() {
-  const [search, setSearch] = useSearchParams()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const search = new URLSearchParams(location.search)
   const role = search.get('role') === 'administrator' ? 'administrator' : 'trusted'
   return (
     <div className="grid min-h-[calc(100dvh-5.5rem-var(--safe-top)-var(--safe-bottom))] place-items-center px-4 py-10 sm:px-6 lg:min-h-[calc(100dvh-var(--safe-top)-var(--safe-bottom))] lg:py-16">
@@ -26,9 +28,12 @@ export function Login() {
         <h2 className="text-xl font-semibold tracking-tight">Sign in</h2>
         <Tabs
           value={role}
-          onValueChange={(value) =>
-            setSearch(value === 'administrator' ? { role: value } : {}, { replace: true })
-          }
+          onValueChange={(value) => {
+            // The rest of the address leads back to the requested page.
+            if (value === 'administrator') search.set('role', value)
+            else search.delete('role')
+            navigate({ search: search.toString(), hash: location.hash }, { replace: true })
+          }}
         >
           <TabsList aria-label="Login">
             <TabsTrigger value="trusted">
