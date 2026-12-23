@@ -98,7 +98,7 @@ func New(db *store.Store, v *vault.Vault, sources *providers.Registry) (*Service
 	s.catalogSeedWake = make(chan struct{}, 1)
 	s.Debrid.flights = make(map[string]*flight)
 	s.Debrid.probes = make(map[string]*adProbe)
-	s.Debrid.hashLocks = make(map[string]chan struct{})
+	s.Debrid.localLocks = make(map[string]chan struct{})
 	s.Trackers.seederSem = make(chan struct{}, trackerConcurrencyLimit)
 	s.Trackers.PublicTrackers = trackers.DefaultPublic()
 	s.Videos.TMDBBase, s.Videos.ExportBase = "https://api.themoviedb.org/3", "https://files.tmdb.org/p/exports"

@@ -7,7 +7,6 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 type publicAvailabilityStreamKey struct{}
@@ -197,20 +196,9 @@ func (s *debridCache) checkPublicServiceWithOptions(ctx context.Context, service
 	if service == "realdebrid" {
 		lock += ":" + fingerprint(key)
 	}
-	var release func()
-	for {
-		var locked bool
-		var err error
-		release, locked, err = s.DB.AIOLock(ctx, lock)
-		if err != nil {
-			return nil, err
-		}
-		if locked {
-			break
-		}
-		if err := outbound.Wait(ctx, 50*time.Millisecond); err != nil {
-			return nil, err
-		}
+	release, err := s.waitLock(ctx, lock)
+	if err != nil {
+		return nil, err
 	}
 	defer release()
 	c, err := s.DB.AIOConfig(ctx)

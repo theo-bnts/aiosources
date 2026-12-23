@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -228,6 +229,52 @@ func TestPublicProvidersCheckIndependentlyWithoutBackgroundVisitorKeys(t *testin
 	states, err := s.Debrid.publicAvailability(ctx, c, "movie:imdb:1234567", []string{hash}, &PublicInstallation{Services: map[string]string{"alldebrid": "visitor-ad-key", "torbox": "visitor-tb-key"}})
 	if err != nil || !states["torbox"][hash].Cached || len(states["alldebrid"]) != 0 {
 		t.Fatal("one provider failure hid the other provider", err)
+	}
+}
+
+func TestIdenticalPublicChecksShareOneCallWithoutPollingPostgreSQL(t *testing.T) {
+	ctx, s, conn := testService(t)
+	hash := strings.Repeat("e", 40)
+	limits, err := s.DB.Runtime.RuntimeSection(ctx, "debrid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits.Values["public_checks"] = 4
+	if err = s.DB.Runtime.UpdateRuntimeSection(ctx, "debrid", limits); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		time.Sleep(time.Second)
+		fmt.Fprintf(w, `{"success":true,"data":{"%s":{"hash":"%s","name":"Example","size":100,"files":[{"id":99,"name":"Example.Movie.mp4","size":100}]}}}`, hash, hash)
+	}))
+	defer upstream.Close()
+	s.Providers.TBBase = upstream.URL
+	sessions := func() (n int) {
+		t.Helper()
+		if err := conn.QueryRow(ctx, `SELECT sessions FROM pg_stat_database WHERE datname=current_database()`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := sessions()
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() {
+			if _, err := s.Debrid.checkPublicService(ctx, "torbox", "visitor-key", "movie:shared", []string{hash}, "public"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := calls.Load(); n != 1 {
+		t.Errorf("identical checks called the service %d times", n)
+	}
+	time.Sleep(100 * time.Millisecond)
+	opened := sessions() - before
+	if opened > 12 {
+		t.Errorf("waiting opened %d connections", opened)
 	}
 }
 
