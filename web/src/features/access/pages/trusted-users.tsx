@@ -205,7 +205,7 @@ function UserEditor({
   const vtQuery = useVirusTotalSettings()
   const saveVT = useSaveVirusTotal()
   const vtSettings = vtQuery.data?.settings
-  const savedAntivirus = isTrustedUserAntivirusAllowed(original.id, vtSettings)
+  const savedAntivirus = isTrustedUserAntivirusAllowed(value.id, vtSettings)
   const [antivirusDraft, setAntivirusDraft] = useState<boolean | null>(null)
   const currentAntivirus = antivirusDraft ?? savedAntivirus
 
@@ -213,7 +213,7 @@ function UserEditor({
   const vtChanged = Boolean(
     vtSettings && antivirusDraft !== null && antivirusDraft !== savedAntivirus,
   )
-  const dirty = !original.id || coreChanged || vtChanged
+  const dirty = !value.id || coreChanged || vtChanged
   const changed = coreChanged || vtChanged
   async function save(formElement: HTMLFormElement) {
     if (pending) return
@@ -226,12 +226,12 @@ function UserEditor({
       // Native form values support password managers. Credentials never enter
       // the query/mutation cache or browser storage.
       const proof = String(form.get('password') ?? '')
-      let savedUserID = original.id
-      if (!original.id || coreChanged) {
+      let savedUserID = value.id
+      if (!value.id || coreChanged) {
         const result = await api<TrustedUser>(
-          `/trusted-users${original.id ? '/' + encodeURIComponent(original.id) : ''}`,
+          `/trusted-users${value.id ? '/' + encodeURIComponent(value.id) : ''}`,
           {
-            method: original.id ? 'PUT' : 'POST',
+            method: value.id ? 'PUT' : 'POST',
             signal: controller.signal,
             body: JSON.stringify({
               email: String(form.get('email') ?? ''),
@@ -251,6 +251,8 @@ function UserEditor({
           },
         )
         savedUserID = result.id
+        clearPublicCredentials(formElement)
+        setPassword('')
         setValue((prev) => ({ ...prev, id: result.id, revision: result.revision }))
         await saved()
       }
@@ -269,11 +271,7 @@ function UserEditor({
       if (!controller.signal.aborted) setError(error)
     } finally {
       form.delete('password')
-      clearPublicCredentials(formElement)
-      if (!controller.signal.aborted) {
-        setPassword('')
-        setPending(false)
-      }
+      if (!controller.signal.aborted) setPending(false)
     }
   }
   return (
@@ -287,7 +285,7 @@ function UserEditor({
       <DialogContent aria-describedby={undefined} showCloseButton={!pending}>
         <DialogHeader>
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <DialogTitle>{original.id ? 'Edit trusted user' : 'Add trusted user'}</DialogTitle>
+            <DialogTitle>{value.id ? 'Edit trusted user' : 'Add trusted user'}</DialogTitle>
             <Switch
               aria-label="Enable account"
               checked={value.enabled}
@@ -328,12 +326,12 @@ function UserEditor({
               <Label
                 htmlFor="trusted-password"
                 help={
-                  original.id
+                  value.id
                     ? 'Leave empty to keep the current password. Replacing it revokes all sessions and connection links. There is no email recovery; the administrator sets a new password here.'
                     : 'Use at least 12 characters. Share the credentials with the user yourself; no email is sent.'
                 }
               >
-                {original.id ? 'Replace password' : 'Password'}
+                {value.id ? 'Replace password' : 'Password'}
               </Label>
               <Input
                 id="trusted-password"
@@ -341,11 +339,11 @@ function UserEditor({
                 type="password"
                 revealLabel="user password"
                 autoComplete="new-password"
-                required={!original.id}
+                required={!value.id}
                 minLength={12}
                 maxLength={1024}
                 placeholder={
-                  original.id ? 'Leave empty to keep current password' : 'At least 12 characters'
+                  value.id ? 'Leave empty to keep current password' : 'At least 12 characters'
                 }
                 value={password}
                 onChange={(e) => {

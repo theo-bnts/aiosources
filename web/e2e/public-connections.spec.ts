@@ -139,6 +139,10 @@ test('public connections share the shell and encrypted Torznab filters without v
     await expect(announceField).toHaveAttribute('placeholder', /Saved on this browser/)
     await expect(visitor.getByLabel('TorBox API key', { exact: true })).toHaveValue('')
     await visitor.getByRole('button', { name: 'Forget saved credentials', exact: true }).click()
+    await visitor
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Forget credentials', exact: true })
+      .click()
     await expect(announceField).toHaveAttribute(
       'placeholder',
       'https://tracker.example/announce?passkey=…',

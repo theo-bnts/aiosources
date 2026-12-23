@@ -330,7 +330,61 @@ test('trusted personal credentials reuse the public forms and remember announces
     expect(
       await visitor.evaluate(() => localStorage.getItem('aiosources.public.credentials')),
     ).toBeNull()
+    // A credential that the instance can no longer read must not block a new entry.
+    await visitor.evaluate(() => {
+      const name = Object.keys(localStorage).find((key) => key.includes('.trusted:'))!
+      const saved = JSON.parse(localStorage.getItem(name)!)
+      localStorage.setItem(name, JSON.stringify({ ...saved, credential: 'x'.repeat(64) }))
+    })
+    await visitor.goto('/trusted/debrid')
+    const refusal = playbackForm.getByText(
+      'Your saved credentials are no longer available. Enter them again.',
+      { exact: true },
+    )
+    await announce.fill(own)
+    await playbackForm.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(refusal).toBeVisible()
+    await expect(announce).toHaveValue(own)
+    await playbackForm.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(playbackForm.getByText('Changes saved.', { exact: true })).toBeVisible()
+    await expect(announce).toHaveValue('')
+    // A refused key stays in the form next to the message that names its service.
+    const torbox = debridForm.getByLabel('TorBox API key', { exact: true })
+    await visitor.route('**/api/trusted/credentials', (route) =>
+      route.fulfill({
+        status: 502,
+        json: { error: 'TorBox: The provider refused the credential.', code: 'authentication' },
+      }),
+    )
+    await torbox.fill('synthetic-refused-key')
+    await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(visitor.getByText(/^TorBox: The provider refused/)).toBeVisible()
+    await expect(torbox).toHaveValue('synthetic-refused-key')
+    await expect(debridForm.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
+    await torbox.fill('')
+    // Without a configured address, the pages say so before anything is typed.
+    await visitor.route('**/api/trusted/config', async (route) => {
+      const response = await route.fetch()
+      const info = await response.json()
+      expect(info.connection_ready).toBe(true)
+      await route.fulfill({ response, json: { ...info, connection_ready: false } })
+    })
+    const missingAddress = visitor.getByRole('heading', {
+      name: 'Instance address required',
+      exact: true,
+    })
+    await visitor.reload()
+    await expect(missingAddress).toBeVisible()
+    await torbox.fill('synthetic-unsaved-key')
+    await expect(debridForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    await torbox.fill('')
+    await navigation.getByRole('link', { name: 'Torznab', exact: true }).click()
+    await expect(missingAddress).toBeVisible()
+    await expect(
+      visitor.getByRole('button', { name: 'Create connection link', exact: true }),
+    ).toBeDisabled()
     await navigation.getByRole('link', { name: 'Stremio', exact: true }).click()
+    await expect(missingAddress).toBeVisible()
     await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
     await expect(
       visitor.getByRole('heading', { name: 'Create installation link', exact: true }),
@@ -577,4 +631,44 @@ test('turning access off warns and asks before revoking links', async ({ page })
   await confirmation.getByRole('button', { name: 'Disable access', exact: true }).click()
   await expect(visitors).not.toBeChecked()
   expect((await publicAccess()).enabled).toBe(false)
+})
+
+test('a new account keeps its form usable when a later step or the account itself is refused', async ({
+  page,
+}) => {
+  let refusals = 1
+  await page.route('**/api/settings/security/virustotal', async (route) => {
+    if (route.request().method() !== 'PUT' || !refusals) return route.fallback()
+    refusals--
+    await route.fulfill({
+      status: 409,
+      json: { error: 'The state has changed. Reload before trying again.' },
+    })
+  })
+  await page.goto('/administration/users')
+  await page.getByRole('button', { name: 'Add user', exact: true }).click()
+  const editor = page.getByRole('dialog', { name: /^(Add|Edit) trusted user$/ })
+  const save = editor.getByRole('button', { name: 'Save', exact: true })
+  const conflict = editor.getByText('The state has changed. Reload before trying again.')
+  await editor.getByLabel('Email', { exact: true }).fill('reader@example.invalid')
+  await editor.getByLabel('Password', { exact: true }).fill('synthetic reader password')
+  await editor.locator('summary').getByText('Permissions', { exact: true }).click()
+  await editor.getByRole('switch', { name: 'Allow antivirus scanning', exact: true }).click()
+  await save.click()
+  await expect(conflict).toBeVisible()
+  await expect(
+    editor.getByRole('heading', { name: 'Edit trusted user', exact: true }),
+  ).toBeVisible()
+  await save.click()
+  await expect(editor).toBeHidden()
+  const users = await (await page.request.get('/api/trusted-users')).json()
+  expect(users.items).toHaveLength(1)
+
+  await page.getByRole('button', { name: 'Add user', exact: true }).click()
+  await editor.getByLabel('Email', { exact: true }).fill('reader@example.invalid')
+  const password = editor.getByLabel('Password', { exact: true })
+  await password.fill('synthetic second password')
+  await save.click()
+  await expect(editor.getByRole('alert')).toBeVisible()
+  await expect(password).toHaveValue('synthetic second password')
 })

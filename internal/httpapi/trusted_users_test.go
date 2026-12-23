@@ -253,3 +253,34 @@ func TestNewTrustedAccountsDefaultToAllFeaturesWithoutEnablingAccount(t *testing
 		t.Fatal("inconsistent account defaults", created.Code, user)
 	}
 }
+
+func TestTrustedPagesLearnAboutMissingAddressesAndUnreadableCredentials(t *testing.T) {
+	f, addon, _ := addonAPI(t)
+	if created := f.request("POST", "/api/trusted-users", `{"email":"reader@example.invalid","password":"synthetic trusted password","enabled":true,"use_instance_debrid":false}`, true, ""); created.Code != 201 {
+		t.Fatal("create account", created.Code)
+	}
+	login := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"reader@example.invalid","password":"synthetic trusted password"}`)
+	cookie := cookieFrom(t, login.Result(), trustedSessionCookie)
+	if got := trustedRequest(f, cookie, "GET", "/api/trusted/config", ""); got.Code != 200 || !strings.Contains(got.Body.String(), `"connection_ready":true`) {
+		t.Fatal("a configured address was reported missing", got.Code, got.Body)
+	}
+	auth, err := newAuthentication("synthetic-admin-password", "", f.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &server{auth: auth, options: Options{Store: f.db, AIOSources: addon}, streams: make(chan struct{}, 1)}
+	request := httptest.NewRequest("GET", "/api/trusted/config", nil).WithContext(f.ctx)
+	request.AddCookie(cookie)
+	out := httptest.NewRecorder()
+	auth.protectTrusted("", s.trustedConfig)(out, request)
+	if out.Code != 200 || !strings.Contains(out.Body.String(), `"connection_ready":false`) {
+		t.Fatal("a missing address was not reported", out.Code, out.Body)
+	}
+	body := `{"services":{},"credential":"` + strings.Repeat("x", 64) + `"}`
+	if got := trustedRequest(f, cookie, "POST", "/api/trusted/connections/torznab", body); got.Code != 401 || !strings.Contains(got.Body.String(), `"code":"credentials_unavailable"`) {
+		t.Fatal("an unreadable credential was not named", got.Code, got.Body)
+	}
+	if got := trustedRequest(f, nil, "POST", "/api/trusted/connections/torznab", body); got.Code != 401 || strings.Contains(got.Body.String(), "credentials_unavailable") {
+		t.Fatal("an expired session was reported as an unreadable credential", got.Code, got.Body)
+	}
+}

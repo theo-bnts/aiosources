@@ -2,8 +2,10 @@ package aiosources
 
 import (
 	"context"
+	"errors"
 	"sort"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 )
@@ -42,7 +44,13 @@ func browserCredentialSummary(visitor *PublicInstallation, instanceServices bool
 func (s *installations) validateServiceKeys(ctx context.Context, services map[string]string) error {
 	for _, provider := range PublicProviders {
 		if key := services[provider.ID]; key != "" {
-			if err := s.Providers.ValidateKey(ctx, provider.ID, key); err != nil {
+			err := s.Providers.ValidateKey(ctx, provider.ID, key)
+			if failure, ok := errors.AsType[*debrid.Error](err); ok {
+				named := *failure
+				named.Service = provider.Name
+				return &named
+			}
+			if err != nil {
 				return err
 			}
 		}

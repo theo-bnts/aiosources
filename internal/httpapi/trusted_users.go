@@ -187,6 +187,7 @@ func (s *server) trustedConfig(w http.ResponseWriter, r *http.Request) {
 		Enabled:              true,
 		Trusted:              true,
 		CredentialScope:      "trusted:" + user.ID + ":" + strconv.FormatInt(user.Revision, 10),
+		ConnectionReady:      new(s.connectionOrigin() != ""),
 		UseInstanceDebrid:    user.UseInstanceDebrid,
 		UseInstanceAnnounces: user.UseInstanceAnnounces,
 		Providers:            availablePublicProviders(config, !user.UseInstanceDebrid),

@@ -14,6 +14,7 @@ type visitorConfig struct {
 	Enabled              bool                              `json:"enabled"`
 	Trusted              bool                              `json:"trusted,omitempty"`
 	CredentialScope      string                            `json:"credential_scope,omitempty"`
+	ConnectionReady      *bool                             `json:"connection_ready,omitempty"`
 	UseInstanceDebrid    bool                              `json:"use_instance_debrid"`
 	UseInstanceAnnounces bool                              `json:"use_instance_announces"`
 	Providers            []aiosources.PublicProvider       `json:"providers"`

@@ -52,6 +52,10 @@ for (const change of ['forget', 'replace'] as const) {
       )
       if (change === 'forget') {
         await other.getByRole('button', { name: 'Forget saved credentials', exact: true }).click()
+        await other
+          .getByRole('alertdialog')
+          .getByRole('button', { name: 'Forget credentials', exact: true })
+          .click()
       } else {
         await other.evaluate(() => {
           localStorage.setItem(

@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { PublicInfo } from '@/features/connections/lib/public-types'
-import { api, ApiError, apiStreamNDJSON } from '@/lib/api'
-import { forgetPublicCredential } from '@/features/connections/lib/public-credentials'
+import { api, apiStreamNDJSON } from '@/lib/api'
+import { forgetRejectedCredential } from '@/features/connections/lib/public-credentials'
 import { routes } from '@/app/navigation/routes'
 
 export type PublicSearchAccess = {
@@ -52,14 +52,7 @@ export async function visitorAPI<T>(
       cache: 'no-store',
     })
   } catch (error) {
-    if (
-      error instanceof ApiError &&
-      error.status === 401 &&
-      visitor.credential &&
-      !visitor.trusted
-    ) {
-      forgetPublicCredential(visitor.credential, visitor.info.credential_scope)
-    }
+    forgetRejectedCredential(error, visitor.credential, visitor.info)
     throw error
   }
 }
@@ -94,14 +87,7 @@ export async function catalogStreamNDJSON<T>(
       onMessage,
     )
   } catch (error) {
-    if (
-      error instanceof ApiError &&
-      error.status === 401 &&
-      visitor.credential &&
-      !visitor.trusted
-    ) {
-      forgetPublicCredential(visitor.credential, visitor.info.credential_scope)
-    }
+    forgetRejectedCredential(error, visitor.credential, visitor.info)
     throw error
   }
 }

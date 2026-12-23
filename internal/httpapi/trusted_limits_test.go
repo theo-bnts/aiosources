@@ -12,6 +12,17 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
+func cookieFrom(t *testing.T, response *http.Response, name string) *http.Cookie {
+	t.Helper()
+	for _, cookie := range response.Cookies() {
+		if cookie.Name == name && cookie.MaxAge > 0 {
+			return cookie
+		}
+	}
+	t.Fatalf("missing %s session cookie", name)
+	return nil
+}
+
 func TestTrustedSessionDurationCapacityAndReauthentication(t *testing.T) {
 	f, _, _ := addonAPI(t)
 	created := f.request("POST", "/api/trusted-users", `{"email":"reader@example.invalid","password":"synthetic trusted password","enabled":true,"search_enabled":true}`, true, "")
@@ -98,28 +109,18 @@ func TestRoleSwitchReplacesOnlyTheCurrentBrowserSession(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cookieFrom := func(response *http.Response, name string) *http.Cookie {
-		t.Helper()
-		for _, cookie := range response.Cookies() {
-			if cookie.Name == name && cookie.MaxAge > 0 {
-				return cookie
-			}
-		}
-		t.Fatalf("missing %s session cookie", name)
-		return nil
-	}
 	trustedProof := `{"email":"reader@example.invalid","password":"synthetic trusted password"}`
 	adminProof := `{"password":"synthetic-admin-password"}`
 	trustedLogin := trustedRequest(f, nil, "POST", "/api/trusted/login", trustedProof)
 	if trustedLogin.Code != http.StatusOK {
 		t.Fatal("trusted sign-in", trustedLogin.Code, trustedLogin.Body)
 	}
-	oldTrusted := cookieFrom(trustedLogin.Result(), trustedSessionCookie)
+	oldTrusted := cookieFrom(t, trustedLogin.Result(), trustedSessionCookie)
 	adminLogin := trustedRequest(f, oldTrusted, "POST", "/api/login", adminProof)
 	if adminLogin.Code != http.StatusOK {
 		t.Fatal("switch to administrator", adminLogin.Code, adminLogin.Body)
 	}
-	admin := cookieFrom(adminLogin.Result(), sessionCookie)
+	admin := cookieFrom(t, adminLogin.Result(), sessionCookie)
 	if got := trustedRequest(f, oldTrusted, "GET", "/api/trusted/config", ""); got.Code != http.StatusUnauthorized {
 		t.Fatal("previous trusted session remains authorized", got.Code)
 	}
@@ -127,7 +128,7 @@ func TestRoleSwitchReplacesOnlyTheCurrentBrowserSession(t *testing.T) {
 	if trustedLogin.Code != http.StatusOK {
 		t.Fatal("switch back to trusted", trustedLogin.Code, trustedLogin.Body)
 	}
-	trusted := cookieFrom(trustedLogin.Result(), trustedSessionCookie)
+	trusted := cookieFrom(t, trustedLogin.Result(), trustedSessionCookie)
 	if got := trustedRequest(f, trusted, "GET", "/api/trusted/config", ""); got.Code != http.StatusOK {
 		t.Fatal("new trusted session is not usable", got.Code)
 	}

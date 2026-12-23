@@ -16,7 +16,9 @@ import (
 // Error retains a fixed category, never an upstream message, URL or key.
 // RetryAfter is bounded and only meaningful for temporary provider failures.
 type Error struct {
-	Code       string
+	Code string
+	// Service is the provider's display name when one request checks several.
+	Service    string
 	HTTPCode   int
 	RetryAfter int
 	cause      error
@@ -31,7 +33,13 @@ func (e *CleanupError) Error() string { return e.Cause.Error() }
 
 func (e *CleanupError) Unwrap() error { return e.Cause }
 
-func (e *Error) Error() string { return model.ProviderFailureMessage(e.Code) }
+func (e *Error) Error() string {
+	message := model.ProviderFailureMessage(e.Code)
+	if e.Service != "" {
+		return e.Service + ": " + message
+	}
+	return message
+}
 
 func (e *Error) Unwrap() error { return e.cause }
 

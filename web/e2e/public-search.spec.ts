@@ -329,6 +329,10 @@ test('Search is opt-in and remembers encrypted services across Stremio, reloads 
     await second.goto('/public/search')
     await expect(second.getByLabel('Title, author or identifier', { exact: true })).toBeVisible()
     await visitor.getByRole('button', { name: 'Forget saved credentials', exact: true }).click()
+    await visitor
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Forget credentials', exact: true })
+      .click()
     await expect(second.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
     await second.close()
     await visitor.setViewportSize({ width: 390, height: 844 })

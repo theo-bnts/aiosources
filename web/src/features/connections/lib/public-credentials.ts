@@ -1,7 +1,8 @@
 import { QUERY_KEYS } from '@/lib/query-keys'
 import { debridProviders, isDebridService } from '@/lib/debrid-providers'
 import { useSyncExternalStore } from 'react'
-import { queryClient } from '@/lib/api'
+import { ApiError, queryClient } from '@/lib/api'
+import type { PublicInfo } from '@/features/connections/lib/public-types'
 
 export type PublicCredential = {
   credential: string
@@ -141,4 +142,20 @@ export function forgetPublicCredential(expected?: string, scope = '') {
   }
   clearPublicSearch()
   notify()
+}
+
+// A trusted visitor also receives 401 when the session expires. Only the named
+// refusal means that the saved credential itself can no longer be read.
+export function forgetRejectedCredential(
+  error: unknown,
+  credential: string | undefined,
+  info: PublicInfo,
+) {
+  if (
+    credential &&
+    error instanceof ApiError &&
+    error.status === 401 &&
+    (!info.trusted || error.code === 'credentials_unavailable')
+  )
+    forgetPublicCredential(credential, info.credential_scope)
 }
