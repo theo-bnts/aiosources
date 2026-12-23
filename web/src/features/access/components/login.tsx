@@ -7,10 +7,8 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { api, queryClient, setCSRF } from '@/lib/api'
 import { routes } from '@/app/navigation/routes'
 import type { Session } from '@/lib/types'
-import {
-  clearPublicCredentials,
-  useRequestController,
-} from '@/features/connections/components/public-connection-fields'
+import { clearPublicCredentials } from '@/features/connections/lib/public-credentials'
+import { useRequestController } from '@/lib/use-request-controller'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'

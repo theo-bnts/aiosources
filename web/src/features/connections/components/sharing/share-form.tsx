@@ -341,7 +341,6 @@ export function ShareForm({
                   setTorznabPreferences(torznabCachePreferences(options))
                 }}
                 sources={sourceOptions}
-                showSources
               />
             </Disclosure>
             <ResultSorting

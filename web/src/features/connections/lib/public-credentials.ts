@@ -159,3 +159,11 @@ export function forgetRejectedCredential(
   )
     forgetPublicCredential(credential, info.credential_scope)
 }
+
+// Clear personal inputs without resetting the controlled, non-secret filters.
+export function clearPublicCredentials(form: HTMLFormElement) {
+  for (const input of form.querySelectorAll<HTMLInputElement>('input[data-sensitive][name]')) {
+    input.value = ''
+    input.dispatchEvent(new Event('reset-sensitive'))
+  }
+}

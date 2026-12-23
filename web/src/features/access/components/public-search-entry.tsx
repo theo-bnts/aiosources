@@ -14,7 +14,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Empty, Loading } from '@/components/common'
 import { SearchWorkspace } from '@/features/catalog/components/search-workspace'
-import type { PublicInfo } from '@/features/connections/components/public-connection-fields'
+import type { PublicInfo } from '@/features/connections/lib/public-types'
 
 export function PublicSearchEntry({ info }: { info: PublicInfo }) {
   const saved = usePublicCredential(info.credential_scope)

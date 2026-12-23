@@ -1,6 +1,6 @@
 import { CloudCheckIcon, LinkIcon, PlusIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { api } from '@/lib/api'
 import { buildStremioInstallURL } from '@/features/connections/lib/connection-options'
 import { serviceNames } from '@/lib/debrid-providers'
@@ -51,7 +51,6 @@ export function PublicStremioEntry({
   options: InstallationOptions
   setOptions: (options: InstallationOptions) => void
 }) {
-  const location = useLocation()
   const credential = usePublicCredential(info.credential_scope)
   const [preferences, setPreferences] = useLanguagePreferences()
   const [manifest, setManifest] = useState('')
@@ -74,9 +73,6 @@ export function PublicStremioEntry({
       ? (info.providers ?? [])
       : (info.providers ?? []).filter((provider) => credential.services.includes(provider.id))
   const manifestError = preferenceManifestError(manifest, installationOptions, preferences)
-  useEffect(() => {
-    setManifest('')
-  }, [location.pathname])
   useSessionExpired(() => {
     request.current?.abort()
     setPending(false)
@@ -87,11 +83,7 @@ export function PublicStremioEntry({
     if (credential?.credential !== manifestCredential.current) setManifest('')
   }, [credential])
   useEffect(() => {
-    const next = pruneVisitorOptions(
-      installationOptions,
-      info.sources ?? info.private_sources,
-      Boolean(info.sources),
-    )
+    const next = pruneVisitorOptions(installationOptions, info.sources)
     if (next) {
       setInstallationOptions(next)
       setManifest((current) => (current ? preferenceManifest(current, preferences, next) : ''))
@@ -181,7 +173,7 @@ export function PublicStremioEntry({
           }}
           sources={info.sources}
           selectedSourceIDs={installationOptions.sources}
-          showSources={Boolean(info.sources)}
+          showSources
         />
         <form
           aria-label="Create installation link"
@@ -200,9 +192,8 @@ export function PublicStremioEntry({
                   current ? preferenceManifest(current, preferences, next) : '',
                 )
               }}
-              sources={info.sources ?? info.private_sources ?? []}
+              sources={info.sources ?? []}
               services={availableServices}
-              showSources={Boolean(info.sources)}
             >
               <LanguageFilter
                 value={preferences}
@@ -218,7 +209,6 @@ export function PublicStremioEntry({
             <ResultSorting
               value={installationOptions.sorting}
               language
-              sources={Boolean(info.sources)}
               onChange={(sorting) => {
                 const next = { ...installationOptions, sorting }
                 setInstallationOptions(next)

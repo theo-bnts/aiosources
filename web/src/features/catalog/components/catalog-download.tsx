@@ -32,10 +32,8 @@ import type {
   CatalogDownload,
 } from '@/features/catalog/lib/catalog-search-types'
 import { ErrorNotice } from '@/components/common'
-import {
-  useRequestController,
-  useSessionExpired,
-} from '@/features/connections/components/public-connection-fields'
+import { useSessionExpired } from '@/lib/session-events'
+import { useRequestController } from '@/lib/use-request-controller'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'

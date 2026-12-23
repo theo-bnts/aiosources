@@ -7,7 +7,7 @@ import {
   hasVisitorPersonalAnnounces,
   hasVisitorPersonalDebrid,
   type PublicInfo,
-} from '@/features/connections/components/public-connection-fields'
+} from '@/features/connections/lib/public-types'
 import { ConnectionAddressNotice } from '@/features/access/components/connection-address-notice'
 import {
   VisitorDebridSettingsCard,

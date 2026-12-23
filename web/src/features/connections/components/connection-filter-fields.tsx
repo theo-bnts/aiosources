@@ -47,7 +47,6 @@ export function ConnectionFilterFields({
   onServicesChange,
   cachedOnly,
   onCachedChange,
-  showSources = false,
   serviceHelp,
 }: {
   id: string
@@ -62,7 +61,6 @@ export function ConnectionFilterFields({
   onServicesChange: (value: string[]) => void
   cachedOnly: boolean
   onCachedChange: (value: boolean) => void
-  showSources?: boolean
   serviceHelp?: ReactNode
 }) {
   return (
@@ -74,14 +72,12 @@ export function ConnectionFilterFields({
           options={mediaOptions}
           onChange={onMediaChange}
         />
-        {(showSources || sources.length > 0) && (
-          <SourceFilter
-            id={`${id}-sources`}
-            value={sourceIDs}
-            sources={sources}
-            onChange={onSourcesChange}
-          />
-        )}
+        <SourceFilter
+          id={`${id}-sources`}
+          value={sourceIDs}
+          sources={sources}
+          onChange={onSourcesChange}
+        />
         {services.length > 0 && (
           <div className="field">
             <Label htmlFor={`${id}-services`} help={serviceHelp}>

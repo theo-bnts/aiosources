@@ -103,23 +103,12 @@ export function resolveVisitorSection(info: PublicInfo, pathname: string, prefix
   }
 }
 
-export function pruneVisitorOptions<
-  T extends { sources?: string[]; sorting?: Array<{ field: string; direction: 'asc' | 'desc' }> },
->(
+export function pruneVisitorOptions<T extends { sources?: string[] }>(
   options: T,
   sources: { id: string; name: string }[] | undefined,
-  allowSourceSort = true,
 ): T | null {
   const allowed = new Set((sources ?? []).map((source) => source.id))
   const selected = options.sources ?? []
-  const nextSources = selected.filter((id) => allowed.has(id))
-  const nextSorting = options.sorting?.filter((rule) => allowSourceSort || rule.field !== 'source')
-  if (selected.length === nextSources.length && nextSorting?.length === options.sorting?.length) {
-    return null
-  }
-  return {
-    ...options,
-    sources: nextSources,
-    ...(options.sorting ? { sorting: nextSorting } : {}),
-  }
+  const next = selected.filter((id) => allowed.has(id))
+  return selected.length === next.length ? null : { ...options, sources: next }
 }

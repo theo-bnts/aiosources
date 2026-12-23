@@ -17,7 +17,6 @@ export function InstallationFilters({
   services,
   children,
   showHelp = true,
-  showSources = false,
 }: {
   value: InstallationOptions
   onChange: (value: InstallationOptions) => void
@@ -25,7 +24,6 @@ export function InstallationFilters({
   services: { id: string; name: string }[]
   children?: ReactNode
   showHelp?: boolean
-  showSources?: boolean
 }) {
   const id = useId()
   const unavailableServices = useRef(new Set<string>())
@@ -56,7 +54,6 @@ export function InstallationFilters({
         onServicesChange={(services) => onChange({ ...value, services })}
         cachedOnly={value.cached_only ?? false}
         onCachedChange={(cached_only) => onChange({ ...value, cached_only })}
-        showSources={showSources}
       />
       <div className="switch-row">
         <Label

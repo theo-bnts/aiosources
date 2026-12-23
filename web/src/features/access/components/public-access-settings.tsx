@@ -6,7 +6,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { api, isRevisionConflict, LIVE_REFRESH_INTERVAL, queryClient } from '@/lib/api'
 import { routes } from '@/app/navigation/routes'
 import { useSettingDestination } from '@/app/navigation/settings-navigation'
-import { trustedPermissionControls } from '@/features/access/lib/trusted-users'
+import { summarizePermissions } from '@/features/access/lib/trusted-users'
 import {
   useSaveVirusTotal,
   useVirusTotalSettings,
@@ -67,19 +67,6 @@ function revokesPublicLinks(base: PublicAccess, value: PublicAccess): boolean {
       base.use_instance_debrid !== value.use_instance_debrid ||
       base.use_instance_announces !== value.use_instance_announces)
   )
-}
-
-function summarizePublicPermissions(access: PublicAccess, allowAntivirus: boolean): string {
-  const names = trustedPermissionControls
-    .filter(([key]) => key !== 'alerts_enabled' && access[key])
-    .map(([, label]) =>
-      label
-        .replace(/^Allow /, '')
-        .replace(/ connections$/, '')
-        .replace(/^./, (value) => value.toUpperCase()),
-    )
-  if (allowAntivirus) names.push('Antivirus')
-  return names.join(' · ') || 'No features enabled'
 }
 
 async function savePublicAccess(value: PublicAccess): Promise<PublicAccess> {
@@ -162,7 +149,7 @@ export function PublicAccessCard() {
                   disable={() => savePublicAccess({ ...current, enabled: false })}
                 />
               </div>
-              <p className="help">{summarizePublicPermissions(current, allowAntivirus)}</p>
+              <p className="help">{summarizePermissions(current, allowAntivirus)}</p>
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" onClick={() => setEditing(true)}>
                   <PencilSimpleIcon aria-hidden="true" />
