@@ -460,10 +460,7 @@ func serve(ctx context.Context, c config, db *store.Store, registry *providers.R
 	// Cancellation stops every producer before the HTTP server and database close.
 	managerError := manager.Close(shutdown)
 	operationsError := closeOperations(shutdown)
-	httpError := httpServer.Shutdown(shutdown)
-	if httpError != nil {
-		_ = httpServer.Close()
-	}
+	httpError := stopHTTP(shutdown, httpServer, 10*time.Second)
 	var apiError error
 	if shutdownHandler, ok := handler.(interface{ Shutdown(context.Context) error }); ok {
 		apiError = shutdownHandler.Shutdown(shutdown)
@@ -476,6 +473,18 @@ func serve(ctx context.Context, c config, db *store.Store, registry *providers.R
 		slog.Warn("Could not record shutdown activity")
 	}
 	return errors.Join(servingError, managerError, operationsError, httpError, apiError)
+}
+
+// stopHTTP lets requests in progress finish briefly, then ends them: a relayed
+// download can last for hours and must not use up the time the rest needs.
+func stopHTTP(ctx context.Context, server *http.Server, grace time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, grace)
+	defer cancel()
+	err := server.Shutdown(ctx)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return server.Close()
+	}
+	return err
 }
 
 func validateDefinitions(directory string) error {
