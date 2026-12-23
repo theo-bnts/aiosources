@@ -205,6 +205,43 @@ func TestInformationResetRefusesALiveDownloadAndRollsBack(t *testing.T) {
 	}
 }
 
+// An export reads every table until it ends. A reset must give up instead of
+// queueing behind it, where it would block all new reads.
+func TestResetsGiveUpBehindAnExport(t *testing.T) {
+	ctx, db := informationResetFixture(t)
+	defer func(previous time.Duration) { resetLockTimeout = previous }(resetLockTimeout)
+	resetLockTimeout = 100 * time.Millisecond
+	export, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer postgres.Rollback(export)
+	if _, err = export.Exec(ctx, `LOCK TABLE aiosources.torrents,aiosources.ol_authors IN ACCESS SHARE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	overview, err := db.StorageOverview(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := func() (values [3]int) {
+		t.Helper()
+		if err := db.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM aiosources.torrents),(SELECT count(*) FROM aiosources.aio_works),(SELECT count(*) FROM aiosources.aio_matches)`).Scan(&values[0], &values[1], &values[2]); err != nil {
+			t.Fatal(err)
+		}
+		return values
+	}
+	before := counts()
+	if err = db.ResetSourceData(ctx, overview.Settings.Revision); !errors.Is(err, model.ErrBusy) {
+		t.Fatalf("source reset during an export: %v", err)
+	}
+	if err = db.ResetBookInformation(ctx); !errors.Is(err, model.ErrBusy) {
+		t.Fatalf("information reset during an export: %v", err)
+	}
+	if after := counts(); after != before {
+		t.Fatalf("a refused reset changed data: got %v, want %v", after, before)
+	}
+}
+
 func TestInformationResetRollsBackEveryDependentDeletion(t *testing.T) {
 	ctx, db := informationResetFixture(t)
 	if _, err := db.pool.Exec(ctx, `ALTER TABLE aiosources.aio_state ADD CONSTRAINT reset_failure CHECK(cache_generation=1)`); err != nil {

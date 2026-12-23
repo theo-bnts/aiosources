@@ -3,6 +3,11 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/auditlog"
@@ -90,11 +95,32 @@ func (s *Store) UpdateStorageSettings(ctx context.Context, settings model.Storag
 	return postgres.Wrap("commit data selection", tx.Commit(ctx))
 }
 
+// resetLockTimeout bounds how long a reset queues behind another reader, such as
+// a database export: every new read of the same tables waits behind it.
+var resetLockTimeout = 15 * time.Second
+
+func limitResetLockWait(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT set_config('lock_timeout',$1,TRUE)`, strconv.FormatInt(resetLockTimeout.Milliseconds(), 10))
+	return postgres.Wrap("limit reset lock wait", err)
+}
+
+func resetError(err error) error {
+	var state interface{ SQLState() string }
+	if errors.As(err, &state) && state.SQLState() == "55P03" {
+		return model.ErrBusy
+	}
+	return err
+}
+
 // ResetSourceData retains definitions (managed outside this database), secrets,
 // schedules, sharing permissions, metadata catalogs and the useful debrid cache.
 // Running collectors must be paused first. Queued and paused work is removed
 // with its checkpoints; a subsequent Incremental starts with a fresh Full.
 func (s *Store) ResetSourceData(ctx context.Context, revision int64) error {
+	return resetError(s.resetSourceData(ctx, revision))
+}
+
+func (s *Store) resetSourceData(ctx context.Context, revision int64) error {
 	if revision < 1 {
 		return model.ErrInvalid
 	}
@@ -103,6 +129,9 @@ func (s *Store) ResetSourceData(ctx context.Context, revision int64) error {
 		return postgres.Wrap("begin source data reset", err)
 	}
 	defer postgres.Rollback(tx)
+	if err := limitResetLockWait(ctx, tx); err != nil {
+		return err
+	}
 	if err := postgres.LockSourceDataExclusive(ctx, tx, "lock source data reset"); err != nil {
 		return err
 	}
