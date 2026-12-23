@@ -2,6 +2,7 @@ package aiosources
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
@@ -64,7 +65,8 @@ type PublicPrivateSource struct {
 	Name string `json:"name"`
 }
 
-func (s *installations) publicPrivateSources(c model.AIOConfig) ([]PublicPrivateSource, error) {
+// validSources names every valid source definition, sorted for display.
+func (s *installations) validSources() ([]PublicPrivateSource, error) {
 	out := []PublicPrivateSource{}
 	if s.sources == nil {
 		return out, nil
@@ -74,7 +76,7 @@ func (s *installations) publicPrivateSources(c model.AIOConfig) ([]PublicPrivate
 		return nil, err
 	}
 	for _, source := range sources {
-		if tracker, configured := c.Trackers[source.ID]; source.Valid && (!configured || tracker.Private) {
+		if source.Valid {
 			name := strings.TrimSpace(source.Name)
 			if name == "" {
 				name = source.ID
@@ -92,26 +94,27 @@ func (s *installations) publicPrivateSources(c model.AIOConfig) ([]PublicPrivate
 	return out, nil
 }
 
+func (s *installations) publicPrivateSources(c model.AIOConfig) ([]PublicPrivateSource, error) {
+	sources, err := s.validSources()
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(sources, func(source PublicPrivateSource) bool {
+		tracker, configured := c.Trackers[source.ID]
+		return configured && !tracker.Private
+	}), nil
+}
+
 // PublicSources returns source names for enabled public features, never definitions.
 func (s *installations) PublicSources(ctx context.Context) ([]PublicPrivateSource, error) {
 	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if !access.Enabled || s.sources == nil {
+	if !access.Enabled {
 		return nil, nil
 	}
-	list, err := s.sources.List()
-	if err != nil {
-		return nil, nil
-	}
-	out := []PublicPrivateSource{}
-	for _, source := range list {
-		if source.Valid {
-			out = append(out, PublicPrivateSource{ID: source.ID, Name: source.Name})
-		}
-	}
-	return out, nil
+	return s.validSources()
 }
 
 func (s *installations) PublicPrivateSources(ctx context.Context) ([]PublicPrivateSource, error) {

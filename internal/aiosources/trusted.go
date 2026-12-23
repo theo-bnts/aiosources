@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"sort"
 	"strings"
 
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -192,12 +191,7 @@ func (s *installations) TrustedSources(ctx context.Context, grant model.TrustedG
 	if err != nil {
 		return nil, trustedAccessError(err)
 	}
-	items := []PublicPrivateSource{}
-	for id, name := range s.sourceNames() {
-		items = append(items, PublicPrivateSource{ID: id, Name: name})
-	}
-	sort.Slice(items, func(i, j int) bool { return strings.ToLower(items[i].Name) < strings.ToLower(items[j].Name) })
-	return items, nil
+	return s.validSources()
 }
 
 func (s *installations) TrustedPrivateSources(ctx context.Context, grant model.TrustedGrant) ([]PublicPrivateSource, error) {

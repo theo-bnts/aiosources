@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -583,4 +584,40 @@ func TestCompactImportsAndSourceResetPreservePublicPermissionAndSharedPlayback(t
 		t.Fatal("reimported compact record cannot resolve public cached playback", err)
 	}
 	assertNoVisitorData(t, ctx, conn, key, own, "visitor-reset-passkey", configuration)
+}
+
+func TestVisitorSourceListsShareValidityAndReportReadFailures(t *testing.T) {
+	ctx, s, _ := testService(t)
+	directory := visitorSourceRegistry(t, s)
+	access, _ := s.DB.PublicAccess(ctx)
+	access.Enabled = true
+	if err := s.DB.SetPublicAccess(ctx, access); err != nil {
+		t.Fatal(err)
+	}
+	user, err := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@example.invalid", Enabled: true, TrustedPermissions: model.TrustedPermissions{SearchEnabled: true}}, "synthetic-opaque-password-hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := model.TrustedGrant{UserID: user.ID, Generation: user.Generation}
+	if err := os.WriteFile(filepath.Join(directory, "private-two.json"), []byte(`{"version":1,"id":"private-two","name":"Another Library","adapter":"unsupported","url":"https://source.example.invalid/api"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	want := []PublicPrivateSource{{"private-one", "Example Library"}, {"public-one", "Public Library"}, {"unspecified", "Unspecified Library"}}
+	public, err := s.Access.PublicSources(ctx)
+	if err != nil || !slices.Equal(public, want) {
+		t.Fatalf("public sources: %+v %v", public, err)
+	}
+	trusted, err := s.Access.TrustedSources(ctx, grant)
+	if err != nil || !slices.Equal(trusted, want) {
+		t.Fatalf("trusted sources: %+v %v", trusted, err)
+	}
+	if err := s.sources.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Access.PublicSources(ctx); err == nil {
+		t.Error("unreadable public sources reported as an empty list")
+	}
+	if _, err := s.Access.TrustedSources(ctx, grant); err == nil {
+		t.Error("unreadable trusted sources reported as an empty list")
+	}
 }
