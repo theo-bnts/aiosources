@@ -205,7 +205,7 @@ func (s *server) runDatabaseRestore(restoreCtx context.Context, cancel context.C
 		if s.policies != nil {
 			s.policies.invalidate()
 		}
-		if restored && s.options.Health != nil {
+		if restored {
 			s.options.Health.Refresh()
 		}
 	}()

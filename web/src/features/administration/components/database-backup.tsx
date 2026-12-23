@@ -5,7 +5,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, AUTO_REFRESH_INTERVAL, queryClient, refreshData, uploadBinary } from '@/lib/api'
 import { prepareBrowserDownload } from '@/lib/browser-download'
-import { bytes } from '@/lib/format'
+import { bytes, useDate } from '@/lib/format'
 import { useNotification } from '@/lib/notifications'
 import { routes } from '@/app/navigation/routes'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
@@ -97,6 +97,7 @@ function restorePhaseMessage(restore: DatabaseRestoreState): string {
 export function DatabaseBackupPanel() {
   const location = useLocation()
   const notify = useNotification()
+  const date = useDate()
   const [open, setOpen] = useState(location.hash === '#database-backup')
   useEffect(() => {
     if (location.hash === '#database-backup') setOpen(true)
@@ -425,7 +426,8 @@ export function DatabaseBackupPanel() {
           {status?.restore.status === 'succeeded' && !uploading && (
             <p role="status" className="help">
               Database backup restored
-              {status.restore.filename ? ` from ${status.restore.filename}` : ''}.{' '}
+              {status.restore.filename ? ` from ${status.restore.filename}` : ''}
+              {status.restore.finished_at ? ` on ${date(status.restore.finished_at)}` : ''}.{' '}
               <Link to={routes.administration.logs} className="data-link">
                 View logs
               </Link>
