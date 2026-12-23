@@ -98,7 +98,6 @@ interface DetailBody {
   id: number | string
   type?: string
   selection?: Record<string, string | number | boolean>
-  record?: { id?: number | string }
 }
 
 interface StreamEntry {
@@ -503,8 +502,7 @@ try {
       5000,
       () => get<DetailBody>('/api/raw/' + rawId),
       (body) => {
-        if (String(body.id) !== String(rawId) && String(body.record?.id) !== String(rawId))
-          throw new Error('wrong_result')
+        if (String(body.id) !== String(rawId)) throw new Error('wrong_result')
         return 'record'
       },
     )

@@ -317,11 +317,11 @@ test.describe('return navigation', () => {
       await db.query(`INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config,finished_at)
         VALUES('search-origin','search-source','Search example','preview','succeeded','','{}',now());
         WITH saved_page AS (
-          INSERT INTO aiosources.pages(run_id,provider_id,page_index,body,content_type)
-          VALUES('search-origin','search-source',1,''::bytea,'application/json') RETURNING id
+          INSERT INTO aiosources.pages(run_id,provider_id,page_index,content_type)
+          VALUES('search-origin','search-source',1,'application/json') RETURNING id
         ), saved_record AS (
-          INSERT INTO aiosources.raw_records(run_id,provider_id,source_id,page_id,page_index,raw,content_type,fields)
-          SELECT 'search-origin','search-source','record',id,1,''::bytea,'application/json','{"title":"Search example release"}'
+          INSERT INTO aiosources.raw_records(run_id,provider_id,source_id,page_id,page_index,content_type,fields)
+          SELECT 'search-origin','search-source','record',id,1,'application/json','{"title":"Search example release"}'
           FROM saved_page RETURNING id,fields
         )
         INSERT INTO aiosources.torrents(provider_id,source_id,fields,raw_id)

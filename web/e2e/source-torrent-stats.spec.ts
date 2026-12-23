@@ -76,10 +76,10 @@ FROM aiosources.torrents WHERE source_id<>'pending';
 DELETE FROM aiosources.aio_match_queue WHERE source_id NOT IN ('pending','queued');
 INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config,pause_reason)
 VALUES('synthetic-full','alpha','Alpha source','full','paused','fixture','{"id":"alpha","adapter":"http_json"}','manual');
-INSERT INTO aiosources.pages(run_id,provider_id,page_index,body,content_type,payload_retained)
-VALUES('synthetic-full','alpha',1,''::bytea,'application/json',false);
-INSERT INTO aiosources.raw_records(run_id,provider_id,source_id,page_id,page_index,raw,content_type,payload_retained)
-SELECT 'synthetic-full','alpha',source_id,id,1,''::bytea,'application/json',false
+INSERT INTO aiosources.pages(run_id,provider_id,page_index,content_type)
+VALUES('synthetic-full','alpha',1,'application/json');
+INSERT INTO aiosources.raw_records(run_id,provider_id,source_id,page_id,page_index,content_type)
+SELECT 'synthetic-full','alpha',source_id,id,1,'application/json'
 FROM aiosources.pages CROSS JOIN (VALUES('matched'),('new')) AS items(source_id) WHERE run_id='synthetic-full';
 INSERT INTO aiosources.staged_torrents(run_id,provider_id,source_id,fields,raw_id)
 SELECT run_id,provider_id,source_id,'{}'::jsonb,id FROM aiosources.raw_records WHERE run_id='synthetic-full';`)

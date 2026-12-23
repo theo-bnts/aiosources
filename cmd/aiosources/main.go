@@ -74,13 +74,11 @@ func runCommand(ctx context.Context, name string, args []string, onCorruption ..
   init           Create private local state and initial administrator password
   password       Print the configured administrator password to this terminal
   validate       Validate all provider JSON definitions, without any HTTP call
-  migrate-sources  Convert legacy source YAML offline; retain private originals
   enqueue        Queue a provider for the running service (--provider ID|all)
   pause          Hold a collection after its in-flight page commits (--run ID)
   resume         Resume a saved collection from its checkpoint (--run ID)
   cancel         Interrupt a queued or running collection (--run ID)
   secret set     Read a named secret from stdin and store it encrypted
-  import-legacy  Import public.torrents additively into the new aiosources schema
   healthcheck    Probe the local service without database writes
   version        Print the build version
 
@@ -96,9 +94,6 @@ Database commands require DATABASE_URL. Run <command> --help for flags.
 		fmt.Println(buildinfo.Display(version))
 		return nil
 	}
-	if name == "migrate-sources" {
-		return migrateSourcesCommand(ctx, args)
-	}
 	if name == "secret" {
 		if len(args) == 0 || args[0] != "set" {
 			return errors.New("usage: aiosources secret set [options] NAME < secret-file")
@@ -106,7 +101,7 @@ Database commands require DATABASE_URL. Run <command> --help for flags.
 		args = args[1:]
 	}
 	switch name {
-	case "serve", "init", "password", "validate", "enqueue", "pause", "resume", "cancel", "secret", "import-legacy":
+	case "serve", "init", "password", "validate", "enqueue", "pause", "resume", "cancel", "secret":
 	default:
 		return errors.New("unknown command; run aiosources help")
 	}
@@ -170,9 +165,6 @@ Database commands require DATABASE_URL. Run <command> --help for flags.
 	if name == "pause" || name == "cancel" {
 		return runControlCommand(ctx, db, name, runID)
 	}
-	if name == "import-legacy" {
-		return runImportLegacy(ctx, db)
-	}
 	finishStage := startupStage(name == "serve", "local state and sources")
 	secretVault, err := openVault(ctx, db, c.dataDir)
 	if err != nil {
@@ -186,13 +178,6 @@ Database commands require DATABASE_URL. Run <command> --help for flags.
 		return err
 	}
 	defer registry.Close()
-	if name == "serve" {
-		if _, err := registry.UpgradeDefinitions(); err != nil {
-			// The old adapter remains supported if the filesystem cannot be
-			// updated. A cosmetic rename must not prevent collection recovery.
-			slog.Warn("Source adapter names could not be updated; existing definitions remain supported")
-		}
-	}
 	manager := jobs.New(db, registry, secretVault.Resolve, c.workers)
 	finishStage()
 	switch name {
@@ -298,14 +283,6 @@ func runControlCommand(ctx context.Context, db *store.Store, name, runID string)
 		return err
 	}
 	return printJSON(run)
-}
-
-func runImportLegacy(ctx context.Context, db *store.Store) error {
-	count, err := db.ImportLegacy(ctx)
-	if err != nil {
-		return err
-	}
-	return printJSON(map[string]any{"imported": count, "source": "public.torrents", "destination": "aiosources.torrents", "source_unchanged": true})
 }
 
 func runSecretSet(ctx context.Context, secretVault *vault.Vault, name string) error {

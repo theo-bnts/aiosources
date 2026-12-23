@@ -112,10 +112,6 @@ func TestManualPauseCommitsInFlightResponseAndResumesWithoutRefetch(t *testing.T
 			if err != nil || raw.Total != 1 {
 				t.Fatalf("pause lost original record: %+v %v", raw, err)
 			}
-			body, _, err := db.Catalog.RawPage(ctx, raw.Items[0].PageID)
-			if !errors.Is(err, model.ErrNotFound) || len(body) != 0 || raw.Items[0].PayloadRetained {
-				t.Fatalf("pause retained an unwanted source payload: %v", err)
-			}
 			if live, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID}); err != nil || live.Total != 0 {
 				t.Fatalf("held traversal published early: %+v %v", live, err)
 			}

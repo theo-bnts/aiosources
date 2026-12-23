@@ -127,9 +127,7 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 		`DELETE FROM aiosources.activity_logs WHERE provider_id=$1 OR run_id IN (SELECT id FROM aiosources.runs WHERE provider_id=$1)`,
 		`DELETE FROM aiosources.events WHERE run_id IN (SELECT id FROM aiosources.runs WHERE provider_id=$1)`,
 		`DELETE FROM aiosources.staged_torrents WHERE provider_id=$1 OR run_id IN (SELECT id FROM aiosources.runs WHERE provider_id=$1)`,
-		`UPDATE aiosources.raw_records SET payload_id=NULL,payload_retained=FALSE WHERE payload_id IN (SELECT id FROM aiosources.raw_records WHERE provider_id=$1)`,
 		`DELETE FROM aiosources.raw_records WHERE provider_id=$1`,
-		`UPDATE aiosources.pages SET payload_id=NULL,payload_retained=FALSE WHERE payload_id IN (SELECT id FROM aiosources.pages WHERE provider_id=$1)`,
 		`DELETE FROM aiosources.pages WHERE provider_id=$1`,
 	}
 	for _, table := range []string{"run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates", "run_record_identities", "run_progress_identities"} {
@@ -142,7 +140,6 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 		`DELETE FROM aiosources.provider_requests WHERE provider_id=$1`,
 		`DELETE FROM aiosources.collection_state WHERE provider_id=$1`,
 		`DELETE FROM aiosources.remote_checkpoints WHERE provider_id=$1`,
-		`DELETE FROM aiosources.legacy_imports WHERE provider_id=$1`,
 		`UPDATE aiosources.settings SET value=jsonb_set(jsonb_set(value::jsonb,'{trackers}',(value::jsonb->'trackers')-$1),'{revision}',to_jsonb((value::jsonb->>'revision')::bigint+1))::text WHERE key='aiosources.config.v2' AND (value::jsonb->'trackers') ? $1`,
 	)
 	for _, query := range queries {

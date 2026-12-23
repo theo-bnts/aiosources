@@ -308,7 +308,6 @@ test('catalog keys isolate visitors, administrators and live refreshes', () => {
   for (const key of [
     QUERY_KEYS.session,
     QUERY_KEYS.publicCatalog,
-    QUERY_KEYS.rawPage,
     QUERY_KEYS.publicConfig,
     QUERY_KEYS.trustedConfig,
   ]) {

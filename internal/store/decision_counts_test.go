@@ -687,7 +687,7 @@ INSERT INTO aiosources.aio_works(media_type,tmdb_id,openlibrary_id,igdb_id,years
  ('book',NULL,'OL3003W','','{2025}');
 INSERT INTO aiosources.aio_trending_snapshots(period,category,rank,work_id,revision,torrents,episodes,seasons,score,score_unit)
 SELECT 'week','videos',1,id,revision,5,0,0,5,'' FROM aiosources.aio_works WHERE tmdb_id='3001';
-INSERT INTO aiosources.aio_trending_state(period,computed_at,duration_ms) VALUES('week',now(),10);
+INSERT INTO aiosources.aio_trending_state(period,computed_at) VALUES('week',now());
 INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
  ('alpha','m-1','{"title":"Alpha Movie"}'),
  ('alpha','b-1','{"title":"Alpha Book"}'),

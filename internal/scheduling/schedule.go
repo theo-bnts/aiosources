@@ -203,7 +203,7 @@ func (s Source) matchesSnapshot(run model.Run) bool {
 	if s.Provider.Adapter != "json" || run.Config.Adapter != "http_json" {
 		return false
 	}
-	// An automatic adapter rename changes file revisions, but must not strand
+	// Renaming the adapter changes the file revision, but must not strand
 	// a budgeted traversal. All functional settings still have to match; the
 	// original snapshot, revision and checkpoint continue to own that run.
 	normalize := func(p model.Provider) (model.Provider, error) {

@@ -15,19 +15,12 @@ import (
 )
 
 const rawColumns = `record.id,record.run_id,record.provider_id,record.source_id,record.page_index,record.content_type,
-COALESCE(payload.fields,record.fields),record.error,record.ignored,record.auxiliary,record.created_at,record.page_id,record.payload_retained`
+record.fields,record.error,record.ignored,record.auxiliary,record.created_at,record.page_id`
 
-const RawSource = ` FROM aiosources.raw_records AS record
-LEFT JOIN aiosources.raw_records AS payload ON payload.id=record.payload_id`
-
-func scanRaw(row pgx.Row, includeBytes bool) (model.RawRecord, error) {
+func scanRaw(row pgx.Row) (model.RawRecord, error) {
 	var record model.RawRecord
 	var fields []byte
-	values := []any{&record.ID, &record.RunID, &record.ProviderID, &record.SourceID, &record.Page, &record.ContentType, &fields, &record.Error, &record.Ignored, &record.Auxiliary, &record.CreatedAt, &record.PageID, &record.PayloadRetained}
-	if includeBytes {
-		values = append(values, &record.Raw)
-	}
-	if err := row.Scan(values...); err != nil {
+	if err := row.Scan(&record.ID, &record.RunID, &record.ProviderID, &record.SourceID, &record.Page, &record.ContentType, &fields, &record.Error, &record.Ignored, &record.Auxiliary, &record.CreatedAt, &record.PageID); err != nil {
 		return record, err
 	}
 	var err error
@@ -65,15 +58,14 @@ func (s *Reader) ListRaw(ctx context.Context, opts model.ListOptions) (model.Raw
 	}
 	args = append(args, opts.Limit, opts.Offset)
 	page := "SELECT id FROM (" + selection + ") AS record" + statusFilter + " ORDER BY id DESC LIMIT $" + strconv.Itoa(len(args)-1) + " OFFSET $" + strconv.Itoa(len(args))
-	// Resolve archived fields only for the selected page, rather than joining
-	// every observation to its payload before searching and counting.
-	rows, err := tx.Query(ctx, "SELECT "+rawColumns+RawSource+" JOIN ("+page+") AS selected ON selected.id=record.id ORDER BY record.id DESC", args...)
+	// Read fields only for the selected page.
+	rows, err := tx.Query(ctx, "SELECT "+rawColumns+" FROM aiosources.raw_records AS record JOIN ("+page+") AS selected ON selected.id=record.id ORDER BY record.id DESC", args...)
 	if err != nil {
 		return result, postgres.Wrap("list raw records", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		record, err := scanRaw(rows, false)
+		record, err := scanRaw(rows)
 		if err != nil {
 			return result, postgres.Wrap("read raw record metadata", err)
 		}
@@ -101,42 +93,21 @@ func RawSelection(opts model.ListOptions) (string, []any) {
 	if opts.RunID != "" {
 		filters = append(filters, "record.run_id="+bind(opts.RunID))
 	}
-	const columns = "SELECT record.id,record.error,record.ignored,record.auxiliary FROM aiosources.raw_records AS record"
-	where := func(extra string) string {
-		terms := append([]string{}, filters...)
-		if extra != "" {
-			terms = append(terms, extra)
-		}
-		if len(terms) == 0 {
-			return ""
-		}
-		return " WHERE " + strings.Join(terms, " AND ")
+	if opts.Query != "" {
+		pattern, literal := bind("%"+EscapeSearchFragment.Replace(opts.Query)+"%"), bind(opts.Query)
+		filters = append(filters, "aiosources.raw_search_text(record.source_id,record.fields,record.error) ILIKE "+pattern+` ESCAPE '\'`+
+			" AND (strpos(lower(record.source_id),lower("+literal+"))>0 OR strpos(lower(record.fields::text),lower("+literal+"))>0 OR strpos(lower(record.error),lower("+literal+"))>0)")
 	}
-	if opts.Query == "" {
-		return columns + where(""), args
+	selection := "SELECT record.id,record.error,record.ignored,record.auxiliary FROM aiosources.raw_records AS record"
+	if len(filters) > 0 {
+		selection += " WHERE " + strings.Join(filters, " AND ")
 	}
-	pattern, literal := bind("%"+EscapeSearchFragment.Replace(opts.Query)+"%"), bind(opts.Query)
-	direct := "aiosources.raw_search_text(record.source_id,record.fields,record.error) ILIKE " + pattern + ` ESCAPE '\'` +
-		" AND (strpos(lower(record.source_id),lower(" + literal + "))>0 OR (record.payload_id IS NULL AND strpos(lower(record.fields::text),lower(" + literal + "))>0) OR strpos(lower(record.error),lower(" + literal + "))>0)"
-	referenced := "record.payload_id IS NOT NULL AND aiosources.raw_search_text(payload.source_id,payload.fields,payload.error) ILIKE " + pattern + ` ESCAPE '\'` +
-		" AND strpos(lower(payload.fields::text),lower(" + literal + "))>0"
-	// UNION preserves one observation when its own identity/error and the
-	// referenced fields both match. Source/run filters apply to the observation.
-	return columns + where(direct) + " UNION " + columns + " JOIN aiosources.raw_records AS payload ON payload.id=record.payload_id" + where(referenced), args
+	return selection, args
 }
 
 func (s *Reader) Raw(ctx context.Context, id int64) (model.RawRecord, error) {
-	record, err := scanRaw(s.pool.QueryRow(ctx, "SELECT "+rawColumns+",COALESCE(payload.raw,record.raw)"+RawSource+" WHERE record.id=$1", id), true)
+	record, err := scanRaw(s.pool.QueryRow(ctx, "SELECT "+rawColumns+" FROM aiosources.raw_records AS record WHERE record.id=$1", id))
 	return record, postgres.Wrap("read raw record", err)
-}
-
-func (s *Reader) RawPage(ctx context.Context, id int64) ([]byte, string, error) {
-	var body []byte
-	var contentType string
-	err := s.pool.QueryRow(ctx, `SELECT COALESCE(payload.body,page.body),page.content_type
-FROM aiosources.pages AS page LEFT JOIN aiosources.pages AS payload ON payload.id=page.payload_id
-WHERE page.id=$1 AND page.payload_retained`, id).Scan(&body, &contentType)
-	return body, contentType, postgres.Wrap("read response page", err)
 }
 
 const torrentColumns = `provider_id,source_id,fields,raw_id,first_seen_at,last_seen_at,historical,origin,occurrence_id`

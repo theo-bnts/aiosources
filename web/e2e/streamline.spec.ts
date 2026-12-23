@@ -1,4 +1,3 @@
-import pg from 'pg'
 import { test, expect } from './fixtures'
 
 test('connection errors stay opaque on desktop and mobile and recover automatically', async ({
@@ -92,40 +91,4 @@ test('lists update without refresh controls and empty pages keep a single create
     await page.goto(route)
     await expect(page.getByRole('button', { name: /refresh/i })).toHaveCount(0)
   }
-})
-
-test.describe('historical response archives', () => {
-  test.use({ collectionSource: true })
-
-  test('automatic updates do not repeatedly download immutable response bytes', async ({
-    page,
-    server,
-  }) => {
-    const db = new pg.Client({ connectionString: server.databaseURL })
-    await db.connect()
-    let pageID: string
-    try {
-      await db.query(
-        "INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config) VALUES('archive-fixture','fixture','Synthetic archive','preview','succeeded','','{}')",
-      )
-      const result = await db.query(
-        "INSERT INTO aiosources.pages(run_id,provider_id,page_index,body,content_type) VALUES('archive-fixture','fixture',1,$1,'application/json') RETURNING id",
-        [Buffer.from('{"title":"Synthetic immutable response"}')],
-      )
-      pageID = String(result.rows[0].id)
-    } finally {
-      await db.end()
-    }
-    let downloads = 0
-    page.on('request', (request) => {
-      if (new URL(request.url()).pathname === `/api/pages/${pageID}/download`) downloads++
-    })
-    await page.clock.install()
-    await page.goto(`/pages/${pageID}`)
-    await expect(page.locator('.cm-content')).toContainText('Synthetic immutable response')
-    expect(downloads).toBe(1)
-    await page.clock.runFor(90_001)
-    await expect(page.locator('.cm-content')).toContainText('Synthetic immutable response')
-    expect(downloads).toBe(1)
-  })
 })

@@ -36,13 +36,13 @@ test('source display names stay consistent while routes and historical identity 
       [source.id, source.name, JSON.stringify(source)],
     )
     const response = await db.query(
-      `INSERT INTO aiosources.pages(run_id,provider_id,page_index,body,content_type,payload_retained)
-       VALUES('display-run',$1,1,''::bytea,'application/json',false) RETURNING id`,
+      `INSERT INTO aiosources.pages(run_id,provider_id,page_index,content_type)
+       VALUES('display-run',$1,1,'application/json') RETURNING id`,
       [source.id],
     )
     const record = await db.query(
-      `INSERT INTO aiosources.raw_records(run_id,provider_id,source_id,page_id,page_index,raw,content_type,payload_retained,fields)
-       VALUES('display-run',$1,'release-1',$2,1,''::bytea,'application/json',false,'{"title":"Example Release"}') RETURNING id`,
+      `INSERT INTO aiosources.raw_records(run_id,provider_id,source_id,page_id,page_index,content_type,fields)
+       VALUES('display-run',$1,'release-1',$2,1,'application/json','{"title":"Example Release"}') RETURNING id`,
       [source.id, response.rows[0].id],
     )
     rawID = String(record.rows[0].id)

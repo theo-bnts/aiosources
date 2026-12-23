@@ -136,7 +136,7 @@ func TestRunEventsPublishOnlyFinitePaginationDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, data := range []map[string]any{
-		{"failure_reason": "total_changed", "expected_total": 3, "actual_total": 4, "http_status": 200, "offset": 1, "payload_retained": false},
+		{"failure_reason": "total_changed", "expected_total": 3, "actual_total": 4, "http_status": 200, "offset": 1},
 		{"failure_reason": "credential-secret", "expected_total": "credential-secret", "actual_total": json.Number("9007199254740993"), "expected_position": -1, "actual_position": 1.5, "http_status": 999, "offset": "credential-secret"},
 	} {
 		if _, err := db.Runs.AddEvent(ctx, run.ID, "page_error", "Response rejected", data); err != nil {
@@ -158,7 +158,7 @@ func TestRunEventsPublishOnlyFinitePaginationDiagnostics(t *testing.T) {
 	if len(result.Items) != 3 {
 		t.Fatalf("event history changed: %+v", result)
 	}
-	want := map[string]any{"failure_reason": "total_changed", "expected_total": float64(3), "actual_total": float64(4), "http_status": float64(200), "offset": float64(1), "payload_retained": false}
+	want := map[string]any{"failure_reason": "total_changed", "expected_total": float64(3), "actual_total": float64(4), "http_status": float64(200), "offset": float64(1)}
 	if !reflect.DeepEqual(result.Items[1].Data, want) || len(result.Items[0].Data) != 0 {
 		t.Fatalf("public diagnostic boundary lost safe values or leaked unsafe ones: %+v", result.Items)
 	}

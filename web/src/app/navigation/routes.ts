@@ -13,7 +13,6 @@ export const routes = {
         newSource: '/sources/indexers/torrents/settings/new',
         history: '/sources/indexers/torrents/history',
         raw: '/sources/indexers/torrents/history/raw',
-        pages: '/sources/indexers/torrents/history/pages',
       },
     },
     remoteCatalogs: {
@@ -172,10 +171,6 @@ export function runDetailPath(id: string, remote = false): string {
 
 export function rawRecordPath(id: string | number): string {
   return `${routes.sources.indexers.torrents.raw}/${encodeURIComponent(String(id))}`
-}
-
-export function rawPagePath(id: string | number): string {
-  return `${routes.sources.indexers.torrents.pages}/${encodeURIComponent(String(id))}`
 }
 
 export function stremioRequestPath(id: string | number): string {

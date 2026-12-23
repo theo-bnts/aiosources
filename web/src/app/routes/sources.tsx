@@ -13,7 +13,6 @@ import {
   ProviderEditor,
   ProvidersPage,
   RawDetailPage,
-  RawPageView,
   RemotesPage,
   RemoteStatisticsPage,
   RunDetailPage,
@@ -69,7 +68,6 @@ export const sourceRoutes = (
       <Route path={routes.sources.indexers.torrents.history} element={<RunsPage />} />
       <Route path={`${routes.sources.indexers.torrents.history}/:id`} element={<RunDetailPage />} />
       <Route path={`${routes.sources.indexers.torrents.raw}/:id`} element={<RawDetailPage />} />
-      <Route path={`${routes.sources.indexers.torrents.pages}/:id`} element={<RawPageView />} />
     </Route>
 
     {/* Sources -> Remote catalogs */}

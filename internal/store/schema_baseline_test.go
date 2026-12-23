@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 	"github.com/theo-bnts/aiosources/internal/testutil"
 )
@@ -69,7 +70,7 @@ func releasedDatabase(t *testing.T, version int) (context.Context, *Store) {
 
 func baselineTableState(t *testing.T, ctx context.Context, db *Store) map[string]string {
 	t.Helper()
-	rows, err := db.pool.Query(ctx, `SELECT relname,oid,relfilenode FROM pg_class WHERE relnamespace=$1::regnamespace AND relkind='r' AND relname NOT IN ('schema_migrations','sw_icons') ORDER BY relname`, applicationSchema)
+	rows, err := db.pool.Query(ctx, `SELECT relname,oid,relfilenode FROM pg_class WHERE relnamespace=$1::regnamespace AND relkind='r' AND relname NOT IN ('schema_migrations','sw_icons','legacy_imports') ORDER BY relname`, applicationSchema)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,11 +95,13 @@ func baselineTableState(t *testing.T, ctx context.Context, db *Store) map[string
 		if err = db.pool.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(j ORDER BY j::text),'[]'::jsonb)::text FROM (SELECT to_jsonb(t)`+map[string]string{
 			"aio_public_access":       "-'seeders_enabled'",
 			"aio_shared_availability": "-'has_download_file'",
-			"aio_state":               "-'matching_policy'",
+			"aio_state":               "-'matching_policy'-'cache_generation'",
 			"igdb_state":              "-'main_games'-'dlc'-'expansions'-'sync_failures'-'provider_retry_at'",
 			"mb_state":                "-'sync_failures'-'provider_retry_at'",
 			"collection_state":        "-'last_full_succeeded_at'",
 			"network_settings":        "-'role_routing'-'user_routing'",
+			"pages":                   "-'body'-'payload_id'-'payload_retained'-'require_unique_ids'-'reset_staging'",
+			"raw_records":             "-'raw'-'payload_id'-'payload_retained'",
 			"sw_sync_state":           "-'winget_icons_indexed'-'caskflow_icons_indexed'-'winget_icons_etag'-'winget_icons_synced_at'-'caskflow_icons_etag'-'caskflow_icons_synced_at'-'sync_failures'-'provider_retry_at'",
 		}[name]+` AS j FROM `+pgx.Identifier{applicationSchema, name}.Sanitize()+` t WHERE NOT ('`+name+`'='runtime_settings' AND to_jsonb(t)->>'section'='stremio')) items`).Scan(&data); err != nil {
 			t.Fatal(err)
@@ -115,6 +118,11 @@ func TestUpgradesFromEvery26SchemaPreservePublishedDataAndCheckpoints(t *testing
 			if _, err := db.pool.Exec(ctx, `UPDATE aiosources.aio_public_access SET search_enabled=false,stremio_enabled=false,torznab_enabled=false,catalog_enabled=false,trending_enabled=false WHERE singleton;
 UPDATE aiosources.runtime_settings SET values='{"stremio_seconds":7,"torznab_seconds":8,"catalog_seconds":9}' WHERE section='connections';
 INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config,cursor) VALUES('saved','fixture','Example','full','paused','','{"version":1,"id":"fixture","adapter":"json"}','{"page":12}');
+INSERT INTO aiosources.pages(run_id,provider_id,page_index,body,content_type,fingerprint) VALUES('saved','fixture',1,'archived response','application/json','first');
+INSERT INTO aiosources.pages(run_id,provider_id,page_index,body,content_type,payload_id) VALUES('saved','fixture',2,'','application/json',1);
+INSERT INTO aiosources.raw_records(run_id,provider_id,source_id,page_id,page_index,raw,content_type,fields) VALUES('saved','fixture','published',1,1,'archived record','application/json','{"title":"Example film"}');
+INSERT INTO aiosources.raw_records(run_id,provider_id,source_id,page_id,page_index,raw,content_type,payload_id) VALUES('saved','fixture','repeated',2,2,'','application/json',1);
+INSERT INTO aiosources.legacy_imports(provider_id,source_id) VALUES('fixture','published');
 INSERT INTO aiosources.staged_torrents(run_id,provider_id,source_id,fields) VALUES('saved','fixture','pending','{"title":"Pending example"}');
 INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('fixture','published','{"title":"Example film"}');
 INSERT INTO aiosources.aio_metadata_jobs(media_type,tmdb_id,version,attempts,next_attempt) VALUES('movie','101',5,2,now()+interval '1 hour');
@@ -135,6 +143,10 @@ INSERT INTO aiosources.secrets(name,ciphertext) VALUES('example-secret',decode('
 				if after[name] != state {
 					t.Errorf("upgrade changed protected table %s", name)
 				}
+			}
+			records, err := db.Catalog.ListRaw(ctx, model.ListOptions{RunID: "saved", Query: "example film"})
+			if err != nil || records.Total != 1 || records.Items[0].SourceID != "published" {
+				t.Fatal("upgrade lost the processed records", records, err)
 			}
 			if err := db.Migrate(ctx); err != nil {
 				t.Fatal("upgrade is not idempotent", err)

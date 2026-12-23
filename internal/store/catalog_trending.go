@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -227,7 +226,6 @@ func (s *Store) computeAndStoreTrending(ctx context.Context, period string) erro
 	if !ok {
 		return model.ErrInvalid
 	}
-	started := time.Now()
 	pool := s.workerPool()
 
 	readTx, err := beginBackgroundReadTx(ctx, pool, "trending snapshot computation")
@@ -339,18 +337,8 @@ JOIN aiosources.aio_works w ON w.id=u.work_id AND w.revision=u.revision AND NOT 
 			return postgres.Wrap("save trending snapshot", err)
 		}
 	}
-	elapsed := time.Since(started).Milliseconds()
-	if elapsed < 0 {
-		elapsed = 0
-	}
-	if elapsed > math.MaxInt32 {
-		elapsed = math.MaxInt32
-	}
-	if _, err := writeTx.Exec(ctx, `INSERT INTO aiosources.aio_trending_state(period,computed_at,duration_ms)
- VALUES($1,now(),$2)
- ON CONFLICT(period) DO UPDATE SET computed_at=EXCLUDED.computed_at,duration_ms=EXCLUDED.duration_ms`,
-		period, int32(elapsed),
-	); err != nil {
+	if _, err := writeTx.Exec(ctx, `INSERT INTO aiosources.aio_trending_state(period,computed_at) VALUES($1,now())
+ ON CONFLICT(period) DO UPDATE SET computed_at=EXCLUDED.computed_at`, period); err != nil {
 		return postgres.Wrap("save trending snapshot state", err)
 	}
 	return postgres.Wrap("commit trending snapshot", writeTx.Commit(ctx))

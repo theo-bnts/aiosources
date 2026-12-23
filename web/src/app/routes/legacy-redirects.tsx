@@ -1,12 +1,6 @@
 import { Navigate, useLocation, useParams } from 'react-router-dom'
 import { settingFromHash } from '@/features/settings/lib/settings-catalog'
-import {
-  rawPagePath,
-  rawRecordPath,
-  routes,
-  runDetailPath,
-  stremioRequestPath,
-} from '@/app/navigation/routes'
+import { rawRecordPath, routes, runDetailPath, stremioRequestPath } from '@/app/navigation/routes'
 import { sourceSettingsPath } from '@/app/navigation/source-navigation'
 import {
   identificationResultsPath,
@@ -84,7 +78,6 @@ export const paramRedirects: readonly (readonly [string, (id: string) => string]
   ['providers/:id', sourceSettingsPath],
   ['runs/:id', (id) => runDetailPath(id)],
   ['raw/:id', rawRecordPath],
-  ['pages/:id', rawPagePath],
   ['remotes/history/:id', (id) => runDetailPath(id, true)],
   ['search/:id', (id) => `${routes.browse.search}/${encodeURIComponent(id)}`],
   ['addon/history/:id', stremioRequestPath],

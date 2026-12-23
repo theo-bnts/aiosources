@@ -185,7 +185,7 @@ func TestRemoteMalformedTimestampPublicationPreservesFieldsAndSemanticHistory(t 
 		t.Fatal("remote publication lost raw record reference")
 	}
 	raw, err := db.Catalog.Raw(ctx, *row.RawID)
-	if err != nil || len(raw.Raw) != 0 || len(raw.Fields) != 0 || raw.PayloadRetained || raw.SourceID != changed.SourceID {
+	if err != nil || len(raw.Fields) != 0 || raw.SourceID != changed.SourceID {
 		t.Fatalf("remote publication lost its observation or duplicated its payload: %+v %v", raw, err)
 	}
 	changes, err := db.Catalog.RunChanges(ctx, delta.ID, model.ListOptions{})

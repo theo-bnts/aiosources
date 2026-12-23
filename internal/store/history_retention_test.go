@@ -211,8 +211,8 @@ func TestHistoryRetentionIsBoundedAndCancellationRollsBack(t *testing.T) {
 	if _, err = db.FinishRun(ctx, run.ID, model.StatusPaused, "", model.PauseBudget); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.pool.Exec(ctx, `INSERT INTO aiosources.raw_records(run_id,provider_id,source_id,page_id,page_index,raw,content_type,created_at)
- SELECT $1,'bounded',n::text,(SELECT id FROM aiosources.pages WHERE run_id=$1 LIMIT 1),1,'','application/json',now() FROM generate_series(1,$2::int) n`, run.ID, historyBatchSize); err != nil {
+	if _, err = db.pool.Exec(ctx, `INSERT INTO aiosources.raw_records(run_id,provider_id,source_id,page_id,page_index,content_type,created_at)
+ SELECT $1,'bounded',n::text,(SELECT id FROM aiosources.pages WHERE run_id=$1 LIMIT 1),1,'application/json',now() FROM generate_series(1,$2::int) n`, run.ID, historyBatchSize); err != nil {
 		t.Fatal(err)
 	}
 	ageCollectionHistory(t, ctx, db, run.ID)
@@ -405,55 +405,6 @@ func TestHistoryRetentionExpiresOperationsLogsAndIdleStremioRequests(t *testing.
 	stats, e := db.Statistics.StremioStatistics(ctx)
 	if e != nil || stats.Requests != 1 {
 		t.Fatalf("idle requests were not purged: %+v %v", stats, e)
-	}
-}
-
-func TestHistoryRetentionDetachesRecentReferencesToExpiredArchives(t *testing.T) {
-	ctx, _, db := activityDatabase(t)
-	// This scenario verifies the optional complete processing history.
-	setStorageMode(t, ctx, db, model.StorageFull)
-	provider := model.Provider{ID: "archive-reference", Adapter: "http_json"}
-	old := mirrorClaim(t, ctx, db, provider, model.ModeFull)
-	old, err := db.SavePage(ctx, old, model.Page{Items: []model.Record{coverageRecord("same")}, Done: true}, "old-page")
-	if err != nil {
-		t.Fatal(err)
-	}
-	mirrorFinish(t, ctx, db, old, model.StatusSucceeded)
-	var oldRaw, oldPage int64
-	if err = db.pool.QueryRow(ctx, `SELECT id,page_id FROM aiosources.raw_records WHERE run_id=$1`, old.ID).Scan(&oldRaw, &oldPage); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = db.pool.Exec(ctx, `UPDATE aiosources.raw_records SET raw='original',fields='{"title":"Original"}',payload_retained=TRUE WHERE id=$1`, oldRaw); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = db.pool.Exec(ctx, `UPDATE aiosources.pages SET body='original',payload_retained=TRUE WHERE id=$1`, oldPage); err != nil {
-		t.Fatal(err)
-	}
-	ageCollectionHistory(t, ctx, db, old.ID)
-	recent := mirrorClaim(t, ctx, db, provider, model.ModePreview)
-	recent, err = db.SavePage(ctx, recent, model.Page{Items: []model.Record{coverageRecord("same")}, Done: true}, "recent-page")
-	if err != nil {
-		t.Fatal(err)
-	}
-	mirrorFinish(t, ctx, db, recent, model.StatusSucceeded)
-	if _, err = db.pool.Exec(ctx, `UPDATE aiosources.raw_records SET fields='{}',payload_id=$2,payload_retained=TRUE WHERE run_id=$1`, recent.ID, oldRaw); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = db.pool.Exec(ctx, `UPDATE aiosources.pages SET payload_id=$2,payload_retained=TRUE WHERE run_id=$1`, recent.ID, oldPage); err != nil {
-		t.Fatal(err)
-	}
-	drainHistory(t, ctx, db)
-	for _, table := range []string{"raw_records", "pages"} {
-		var count int
-		if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.`+table+` WHERE run_id=$1 AND payload_id IS NULL AND NOT payload_retained`, recent.ID).Scan(&count); err != nil || count != 1 {
-			t.Fatalf("recent %s lost its identity or retained an expired reference: %d %v", table, count, err)
-		}
-	}
-	if _, err = db.Runs.GetRun(ctx, recent.ID); err != nil {
-		t.Fatal("recent run expired", err)
-	}
-	if _, err = db.Runs.GetRun(ctx, old.ID); !errors.Is(err, model.ErrNotFound) {
-		t.Fatal("expired run remains", err)
 	}
 }
 
