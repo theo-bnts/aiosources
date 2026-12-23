@@ -41,11 +41,11 @@ const swLabels = `(?:windows|win(?:[ ._-]?(?:x?64|x?32|x86))?|mac[ ._-]?os(?:[ .
 
 var (
 	// Strict anti-collision patterns for non-software media.
-	swVideoRE = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:2160p|1080p|720p|480p|576p|4k|uhd|x264|x265|h\.?264|h\.?265|hevc|xvid|divx|av1|bluray|bdrip|brrip|webrip|web-dl|hdtv|dvdrip|remux|hdr10\+?|dolby\.?vision|s\d{1,2}e\d{1,3}|s\d{1,2}|saison|season|vostfr|truefrench|subfrench|french\.?sub|multi\.?sub|ova|oav)(?:\b|[\]\)\._-])|\.(?:mkv|mp4|avi|webm|m4v|ts)$`)
-	swGameRE  = regexp.MustCompile(`(?i)(?:-[\[(]?|[\[\(\._-])GOG(?:\b|[\]\)\._-])`)
+	swVideoRE = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:2160p|1080p|720p|480p|576p|uhd|x264|x265|h\.?264|h\.?265|hevc|xvid|divx|av1|bluray|bdrip|brrip|webrip|web-dl|hdtv|dvdrip|remux|hdr10\+?|dolby\.?vision|s\d{1,2}e\d{1,3}|s\d{1,2}|saison|season|vostfr|truefrench|subfrench|french\.?sub|multi\.?sub|ova|oav)(?:\b|[\]\)\._-])|\.(?:mkv|mp4|avi|webm|m4v|ts)$`)
+	swGameRE  = regexp.MustCompile(`(?i)(?:-[\[(]?|[\[(])GOG(?:\b|[\]\)\._-])`)
 	swConsole = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:PS[1-5]|PSP|PS[ ._-]?Vita|PlayStation[ ._-]?(?:[1-5]|Portable|Vita)|Nintendo[ ._-]?(?:Switch(?:[ ._-]?2)?|3DS|DS)|N3DS|NDS|3DS|WiiU?|XBOX[ ._-]?(?:360|ONE|SERIES[ ._-]?[XS])|NSW|NSP|NSZ|XCI|XCZ)(?:\b|[\]\)\._-])`)
 	swBookRE  = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:epub|pdf|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|audiobooks?|e[ ._-]?books?|livres?[ ._-]?audio|narrated\s+by|unabridged)(?:\b|[\]\)\._-])`)
-	swMusicRE = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:FLAC|ALAC|AIFF|DSD(?:64|128|256)?|SACD|LOSSLESS|MP3|320\s?kbps|CBR\s?320|V0|V2|24[ ._-]?bit|16[ ._-]?bit|24-?96|24-?192|Qobuz|Tidal|Bandcamp|CDRIP|CD[ ._-]?RIP|VINYL[ ._-]?RIP|CUE\+LOG|LOG\+CUE)(?:\b|[\]\)\._-])`)
+	swMusicRE = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:FLAC|ALAC|AIFF|DSD(?:64|128|256)?|SACD|LOSSLESS|MP3|320\s?kbps|CBR\s?320|24[ ._-]?bit|16[ ._-]?bit|24-?96|24-?192|Qobuz|Tidal|Bandcamp|CDRIP|CD[ ._-]?RIP|VINYL[ ._-]?RIP|CUE\+LOG|LOG\+CUE)(?:\b|[\]\)\._-])`)
 
 	// Software-specific technical signal patterns.
 	swStrongRE       = regexp.MustCompile(`(?i)(?:\b|[\[\(\._-])(?:Win64|Win32|Windows|macOS|Mac[ ._-]?OS[ ._-]?X?|OSX|AppImage|DEB|RPM|DMG|PKG|MSI|APK|IPA|VST3?|AAX|Incl\.?Patch|x86[ ._-]?64|amd64|Win[ ._-]?x(?:64|86)|Installer|Setup\.exe)(?:\b|[\]\)\._-])`)
@@ -114,7 +114,13 @@ func ParseRecord(r model.AIORecord) Release {
 			return Release{}
 		}
 	}
-	if swVideoRE.MatchString(rawTitle) || swGameRE.MatchString(rawTitle) || swConsole.MatchString(rawTitle) || swBookRE.MatchString(rawTitle) || swMusicRE.MatchString(rawTitle) {
+	hasSoftwareCat = hasSoftwareCat || slices.ContainsFunc(h.CategoryNames, isSoftwareCategoryName)
+	foreign := rawTitle
+	if hasSoftwareCat || h.Kind != "" {
+		// "Example PDF Editor v9" is a product, "Example Editor v9 PDF" its manual.
+		foreign = afterVersion(rawTitle)
+	}
+	if swVideoRE.MatchString(rawTitle) || swGameRE.MatchString(rawTitle) || swConsole.MatchString(foreign) || swBookRE.MatchString(foreign) || swMusicRE.MatchString(foreign) {
 		return Release{}
 	}
 	// Bare "AAX" without software/audio-plugin context belongs to Audible audiobooks.
@@ -162,12 +168,6 @@ func ParseRecord(r model.AIORecord) Release {
 	}
 
 	// Check independent software evidence.
-	hasSoftwareCatName := false
-	for _, name := range h.CategoryNames {
-		if isSoftwareCategoryName(name) {
-			hasSoftwareCatName = true
-		}
-	}
 	hasExplicitHint := h.Kind != "" || out.SoftwareKey != "" || out.WinGetID != "" || out.HomebrewCask != "" || out.NVDCPE != "" || out.Vendor != ""
 	hasStrongTitleToken := swStrongRE.MatchString(rawTitle)
 	modSignals := 0
@@ -183,7 +183,7 @@ func ParseRecord(r model.AIORecord) Release {
 	if swModTagRE.MatchString(rawTitle) {
 		modSignals++
 	}
-	isSoftware := hasSoftwareCat || hasSoftwareCatName || hasExplicitHint || hasStrongTitleToken || modSignals >= 2
+	isSoftware := hasSoftwareCat || hasExplicitHint || hasStrongTitleToken || modSignals >= 2
 	if !isSoftware {
 		return Release{}
 	}
@@ -524,7 +524,18 @@ func (r *Release) readTitle(rawTitle, shortVer string) {
 	}
 }
 
+// afterVersion returns what follows the version, which describes the file.
+func afterVersion(title string) string {
+	for _, version := range []*regexp.Regexp{swVersionRE, swShortVerRE, swShortCutRE} {
+		if at := version.FindStringIndex(title); at != nil {
+			return title[at[1]:]
+		}
+	}
+	return ""
+}
+
 var swMajorRE = regexp.MustCompile(`^\d+`)
+var swMinorRE = regexp.MustCompile(`^\d+\.\d+`)
 
 func swTrim(s string) string {
 	return strings.TrimRight(strings.Trim(strings.Join(strings.Fields(s), " "), " -–—.|/"), " -–—.|/&([")

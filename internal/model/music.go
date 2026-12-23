@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"strings"
 	"time"
 )
@@ -75,6 +76,28 @@ type MusicStatus struct {
 	RecoveryReason      string     `json:"recovery_reason,omitempty"`
 	SchemaUnsupported   bool       `json:"schema_unsupported"`
 	Error               string     `json:"error,omitempty"`
+}
+
+// MusicKind reports whether a source's media type is music.
+func MusicKind(kind string) bool {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "music", "audio", "album", "mp3", "flac", "lossless":
+		return true
+	}
+	return false
+}
+
+// DeclaresMusic reports whether a source files a record under music.
+func DeclaresMusic(kind string, categories []int, names []string) bool {
+	if slices.Contains(categories, 3030) {
+		return false
+	}
+	return MusicKind(kind) || slices.ContainsFunc(categories, func(c int) bool { return c == 3000 || c == 3010 || c == 3040 || c == 3050 || c == 3060 }) ||
+		slices.ContainsFunc(names, func(name string) bool {
+			n := NormalizeTitle(name)
+			return slices.Contains([]string{"audio", "flac", "mp3", "lossless", "album", "albums", "singles", "vinyle", "vinyl"}, n) ||
+				strings.Contains(n, "musique") || strings.Contains(n, "music")
+		})
 }
 
 // MusicSourceHints reads only music metadata fields understood by the matcher
