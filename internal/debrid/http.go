@@ -197,7 +197,11 @@ func decodeProviderError(service string, raw []byte, paths ...string) *Error {
 	}
 	value := string(envelope.Error)
 	failed := value != "" && value != "null" && value != "false" && value != "0" && value != `""`
-	if !failed && envelope.ErrorCode == 0 && envelope.Status != "error" && (envelope.Success == nil || *envelope.Success) {
+	// Real-Debrid and Deepbrid report the state of the torrent in this field.
+	if envelope.Status == "error" && service != "realdebrid" && service != "deepbrid" {
+		failed = true
+	}
+	if !failed && envelope.ErrorCode == 0 && (envelope.Success == nil || *envelope.Success) {
 		return nil
 	}
 	if service == "alldebrid" || service == "torbox" {

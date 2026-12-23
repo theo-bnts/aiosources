@@ -83,6 +83,14 @@ func (p *Client) TBCheck(ctx context.Context, key string, hashes []string) ([]mo
 	return out, nil
 }
 
+// tbAbandoned reports a download TorBox gave up on. TorBox can name the failed
+// step, as in "failed (processing)", and does not document every state, so any
+// other one still counts as in progress.
+func tbAbandoned(state string) bool {
+	state = strings.ToLower(strings.TrimSpace(state))
+	return strings.HasPrefix(state, "failed") || state == "error" || state == "dead" || state == "missingfiles"
+}
+
 func (p *Client) TBPlay(ctx context.Context, key, hash, magnet string, r release.Resource) (link string, playErr error) {
 	link, _, _, playErr = p.TBPrepare(ctx, key, hash, magnet, r, false, "")
 	return
@@ -163,8 +171,7 @@ func (p *Client) TBPrepare(ctx context.Context, key, hash, magnet string, r rele
 		return "", prepared, archive, outbound.ErrInvalidResponse
 	}
 	if !item.Finished || !item.Present {
-		switch strings.ToLower(strings.TrimSpace(item.State)) {
-		case "error", "failed", "dead":
+		if tbAbandoned(item.State) {
 			return "", prepared, archive, NewError("transfer_failed", "")
 		}
 		return "", prepared, archive, ErrPending
