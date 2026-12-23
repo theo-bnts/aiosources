@@ -262,7 +262,7 @@ func decodeProviderError(service string, raw []byte, paths ...string) *Error {
 			category = "provider_unavailable"
 		case "badId", "fileNotFound", "infringingFile", "not_found":
 			category = "not_found"
-		case "badTorrentFile":
+		case "notAddTorrent", "badTorrentFile":
 			category = "invalid_torrent"
 		case "torrentTooBig":
 			category = "file_too_large"

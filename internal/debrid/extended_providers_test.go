@@ -188,6 +188,7 @@ func TestExtendedProviderErrorsRetainCategoriesAndRetryHints(t *testing.T) {
 		{"debridlink", `{"success":false,"error":"badToken"}`, "authentication", 401},
 		{"debridlink", `{"success":false,"error":"maxTorrent"}`, "account_limit", 429},
 		{"debridlink", `{"success":false,"error":"torrentTooBig"}`, "file_too_large", 400},
+		{"debridlink", `{"success":false,"error":"notAddTorrent"}`, "invalid_torrent", 422},
 		{"debridlink", `{"success":false,"error":"floodDetected"}`, "rate_limit", 400},
 		{"premiumize", `{"status":"error","code":"authentication_failed","message":"private upstream detail"}`, "authentication", 200},
 		{"premiumize", `{"status":"error","code":"account_limit_reached"}`, "account_limit", 200},

@@ -2,7 +2,6 @@ package debrid
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -100,15 +99,11 @@ func (p *Client) dlAdd(ctx context.Context, key, hash, source string) (dlTorrent
 	return item, nil
 }
 
-// dlBareHashUncached reports whether Debrid-Link rejected a bare-hash
-// seedbox/add probe with HTTP 422 because the torrent is not cached (rather
-// than an authentication, rate-limit, subscription, account-limit or server error).
+// dlBareHashUncached reports whether Debrid-Link refused a bare hash because it
+// is not cached: it then answers notAddTorrent. Any other refusal may concern
+// the account and says nothing about the torrent.
 func dlBareHashUncached(err error) bool {
-	var failure *Error
-	if !errors.As(err, &failure) || failure.HTTPCode != http.StatusUnprocessableEntity {
-		return false
-	}
-	return failure.Code == "provider_error" || failure.Code == "invalid_torrent" || failure.Code == "not_cached"
+	return FailureCode(err) == "invalid_torrent"
 }
 
 func (p *Client) dlPrepare(ctx context.Context, key, hash, magnet string, r release.Resource, cachedOnly bool, id string, saveID func(string) error) (result Playback, playErr error) {

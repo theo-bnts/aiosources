@@ -38,7 +38,7 @@ func TestDebridLinkRecordsUncachedOnBareHash422AndIncompletePercent(t *testing.T
 		switch calls {
 		case 1:
 			w.WriteHeader(http.StatusUnprocessableEntity)
-			fmt.Fprint(w, `{"success":false,"error":"badMagnet"}`)
+			fmt.Fprint(w, `{"success":false,"error":"notAddTorrent"}`)
 		case 2:
 			fmt.Fprintf(w, `{"success":true,"value":{"id":"partial","hashString":"%s","downloadPercent":42,"files":[{"name":"Example.mkv","size":100,"downloadUrl":"","downloadPercent":42}]}}`, hashes[1])
 		case 3:
@@ -67,11 +67,27 @@ func TestDebridLinkRecordsUncachedOnBareHash422AndIncompletePercent(t *testing.T
 	}
 }
 
+func TestDebridLinkDoesNotReadAnotherRefusalAsUncached(t *testing.T) {
+	hash := strings.Repeat("d", 40)
+	p := extendedProviderTest(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		fmt.Fprint(w, `{"success":false,"error":"accountLocked"}`)
+	})
+	items, err := p.DLCheck(t.Context(), "synthetic-key", hash, func(string) bool { return false })
+	if len(items) != 0 || FailureCode(err) != "provider_error" {
+		t.Fatalf("an account refusal was recorded as availability: items=%+v err=%v", items, err)
+	}
+	_, err = p.dlPrepare(t.Context(), "synthetic-key", hash, "magnet:?xt=urn:btih:"+hash, release.Resource{Type: "movie"}, true, "", func(string) error { return nil })
+	if FailureCode(err) != "provider_error" {
+		t.Fatalf("an account refusal was reported as not cached: %v", err)
+	}
+}
+
 func TestDebridLinkCachedOnlyPrepareMapsBareHash422ToNotCached(t *testing.T) {
 	hash := strings.Repeat("d", 40)
 	p := extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
-		fmt.Fprint(w, `{"success":false,"error":"badMagnet"}`)
+		fmt.Fprint(w, `{"success":false,"error":"notAddTorrent"}`)
 	})
 	_, err := p.dlPrepare(t.Context(), "synthetic-key", hash, "magnet:?xt=urn:btih:"+hash, release.Resource{Type: "movie"}, true, "", func(string) error { return nil })
 	var pe *Error

@@ -111,7 +111,7 @@ func TestDebridLinkProbeRecordsUncachedOn422WithoutAborting(t *testing.T) {
 			fmt.Fprint(w, `{"success":true,"value":[]}`)
 		case "/seedbox/add":
 			w.WriteHeader(http.StatusUnprocessableEntity)
-			fmt.Fprint(w, `{"success":false,"error":"badMagnet"}`)
+			fmt.Fprint(w, `{"success":false,"error":"notAddTorrent"}`)
 		default:
 			deletes++
 			w.WriteHeader(404)
