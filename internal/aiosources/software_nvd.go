@@ -16,7 +16,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
-func (s *softwareSync) syncSoftwareNVD(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, apiKey string, markImporting func() error) (bool, error) {
+func (s *softwareSync) syncSoftwareNVD(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, apiKey string, warnings *store.SoftwareWarnings, markImporting func() error) (bool, error) {
 	if err := s.DB.Metadata.Software.SetSoftwarePhase(ctx, "nvd_meta"); err != nil {
 		return false, err
 	}
@@ -42,7 +42,7 @@ func (s *softwareSync) syncSoftwareNVD(ctx context.Context, h *operationHistory,
 			return false, err
 		}
 		h.checkpoint(ctx, "software_nvd_incremental")
-		changed, err := s.syncSoftwareNVDIncremental(ctx, h, *state.NVDChangesThrough, now, gen, apiKey, markImporting)
+		changed, err := s.syncSoftwareNVDIncremental(ctx, h, *state.NVDChangesThrough, now, gen, apiKey, warnings, markImporting)
 		if err == nil {
 			if changed {
 				h.run.Results["nvd_incremental"] = 1
@@ -139,7 +139,7 @@ func (s *softwareSync) streamSoftwareNVDDump(ctx context.Context, h *operationHi
 	return stats, res.readFailure(ctx)
 }
 
-func (s *softwareSync) syncSoftwareNVDIncremental(ctx context.Context, h *operationHistory, since, until time.Time, gen int64, apiKey string, markImporting func() error) (bool, error) {
+func (s *softwareSync) syncSoftwareNVDIncremental(ctx context.Context, h *operationHistory, since, until time.Time, gen int64, apiKey string, warnings *store.SoftwareWarnings, markImporting func() error) (bool, error) {
 	pace := s.softwareNVDPace(apiKey != "")
 	startIndex := 0
 	pages := 0
@@ -182,6 +182,9 @@ func (s *softwareSync) syncSoftwareNVDIncremental(ctx context.Context, h *operat
 			if apiKey != "" && (res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden) {
 				return false, &catalogError{message: "NIST NVD rejected the configured API key. Check the secret."}
 			}
+			// NVD also answers 404 to a key it does not know. The full archive keeps
+			// the catalog current, but the administrator must hear about the key.
+			warnings.KeyUnrecognized = apiKey != "" && res.StatusCode == http.StatusNotFound
 			return false, errSoftwareIncrementalFallback
 		}
 		limited := &io.LimitedReader{R: res.body, N: (64 << 20) + 1}

@@ -395,6 +395,12 @@ func TestTMDBClosedDayRetriesInconsistentChangePages(t *testing.T) {
 }
 
 func TestTMDBFeedFailureDrainsMultipleBatchesWithoutAdvancingFreshness(t *testing.T) {
+	for _, failing := range []string{"changes", "export"} {
+		t.Run(failing, func(t *testing.T) { testTMDBFeedFailure(t, failing) })
+	}
+}
+
+func testTMDBFeedFailure(t *testing.T, failing string) {
 	ctx, s, conn := testService(t)
 	if err := s.Vault.Put(ctx, "tmdb", "synthetic-token"); err != nil {
 		t.Fatal(err)
@@ -419,6 +425,10 @@ func TestTMDBFeedFailureDrainsMultipleBatchesWithoutAdvancingFreshness(t *testin
 	var details atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case failing == "export" && strings.HasSuffix(r.URL.Path, "/changes"):
+			fmt.Fprint(w, `{"page":1,"total_pages":0,"results":[]}`)
+		case failing == "export" && strings.HasSuffix(r.URL.Path, ".json.gz"):
+			w.WriteHeader(http.StatusBadGateway)
 		case r.URL.Path == "/movie/changes":
 			fmt.Fprint(w, `{"page":1,"total_pages":2,"results":[]}`)
 		case strings.HasPrefix(r.URL.Path, "/movie/"):
@@ -431,16 +441,18 @@ func TestTMDBFeedFailureDrainsMultipleBatchesWithoutAdvancingFreshness(t *testin
 		}
 	}))
 	defer server.Close()
-	s.Videos.TMDBBase, s.Videos.MetadataHTTP = server.URL, server.Client()
-	if err := s.Videos.Sync(ctx, c); !errors.Is(err, outbound.ErrInvalidResponse) {
-		t.Fatalf("expected ErrInvalidResponse, got %v", err)
+	s.Videos.TMDBBase, s.Videos.ExportBase, s.Videos.MetadataHTTP = server.URL, server.URL, server.Client()
+	var remote *metadataError
+	if err := s.Videos.Sync(ctx, c); !errors.Is(err, outbound.ErrInvalidResponse) && !errors.As(err, &remote) {
+		t.Fatalf("the feed failure was hidden: %v", err)
 	}
 	var saved, pending int
 	if err := conn.QueryRow(ctx, `SELECT (SELECT count(*) FROM aiosources.aio_works WHERE media_type='movie'),(SELECT count(*) FROM aiosources.aio_metadata_jobs)`).Scan(&saved, &pending); err != nil || saved != 5 || pending != 0 || details.Load() != 5 {
 		t.Fatalf("feed failure starved multi-batch backlog: saved=%d pending=%d details=%d err=%v", saved, pending, details.Load(), err)
 	}
 	after, err := s.DB.Metadata.Automation.AIOAutomationStatus(ctx)
-	if err != nil || after.ChangesThrough == nil || !after.ChangesThrough.Equal(*before.ChangesThrough) || after.AppliedThrough == nil || !after.AppliedThrough.Equal(*before.AppliedThrough) || after.LastSync == nil || !after.LastSync.Equal(*before.LastSync) {
+	changesKept := failing == "export" || after.ChangesThrough != nil && after.ChangesThrough.Equal(*before.ChangesThrough)
+	if err != nil || !changesKept || after.InventoryDate != before.InventoryDate || after.AppliedThrough == nil || !after.AppliedThrough.Equal(*before.AppliedThrough) || after.LastSync == nil || !after.LastSync.Equal(*before.LastSync) {
 		t.Fatal("feed-only drain advanced freshness checkpoints", before, after, err)
 	}
 }

@@ -3,7 +3,6 @@ package metadata
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"time"
 
@@ -737,21 +736,34 @@ func (s *Software) FailSoftwareUpdate(ctx context.Context, message string, retry
 	return postgres.Wrap("retain software update retry", err)
 }
 
-func (s *Software) RecordSoftwareInformationActivity(ctx context.Context, updateErr error, errorMessage string, processed int64, iconsUnavailable bool) error {
-	level, kind, message := "info", "software.sync_completed", "Software information is up to date."
+// SoftwareWarnings lists what an update skipped without failing.
+type SoftwareWarnings struct {
+	IconsUnavailable bool
+	KeyUnrecognized  bool
+	// Imported tells that this update read source records, and not an earlier one.
+	Imported bool
+}
+
+func (s *Software) RecordSoftwareInformationActivity(ctx context.Context, updateErr error, message string, processed int64, warnings SoftwareWarnings) error {
+	level, kind := "info", "software.sync_completed"
 	if updateErr != nil {
-		level, kind, message = "error", "software.sync_failed", errorMessage
-		if errors.Is(updateErr, context.Canceled) {
-			level, kind = "warn", "software.sync_interrupted"
-		}
+		level, kind = failedInformationActivity("software", updateErr)
 	} else {
-		state, err := s.SoftwareStatus(ctx)
-		if err != nil {
-			return err
+		message = "Software information is up to date."
+		skipped := int64(0)
+		if warnings.Imported {
+			state, err := s.SoftwareStatus(ctx)
+			if err != nil {
+				return err
+			}
+			skipped = state.Skipped
 		}
-		if iconsUnavailable {
+		switch {
+		case warnings.KeyUnrecognized:
+			level, kind, message = "warn", "software.nvd_key_unrecognized", "NIST NVD did not recognize the configured API key, so its full archive was used. Check the secret."
+		case warnings.IconsUnavailable:
 			level, kind, message = "warn", "software.icons_unavailable", "Software information updated without one of its icon indexes. Known icons are kept and the index is read again at the next update."
-		} else if state.Skipped > 0 {
+		case skipped > 0:
 			level, kind, message = "warn", "software.records_skipped", "Software information updated. Deprecated or unreadable source records were skipped."
 		}
 	}

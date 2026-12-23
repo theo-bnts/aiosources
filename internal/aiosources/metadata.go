@@ -133,38 +133,7 @@ func (s *videoSync) syncMetadata(ctx context.Context, c model.AIOConfig, automat
 		if isBlockingMetadataError(ctx, err) {
 			return err
 		}
-		// A feed-only failure must not starve details already saved in the
-		// queue. Drain queued jobs for one bounded slice while retaining the
-		// failed feed checkpoint and deferring inventory reconciliation.
-		feedErr := err
-		deadline := time.Now().Add(feedFailureDrainWindow(c.SyncMinutes))
-		progress := metadataProgress{}
-		for {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			stage = "storage"
-			jobs, err := s.nextMetadataJobs(ctx, status.RecoveryStartedAt != nil)
-			if err != nil {
-				return err
-			}
-			if len(jobs) == 0 {
-				break
-			}
-			stage = "details"
-			history.checkpoint(ctx, stage)
-			if err = s.processMetadataJobs(ctx, key, jobs, history, &progress, c.AutoMatch); err != nil {
-				return err
-			}
-			if !time.Now().Before(deadline) {
-				break
-			}
-		}
-		if progress.deferred > 0 {
-			_ = s.DB.Activity.RecordInformationActivity(ctx, metadataDiagnostic("details", progress.firstDeferred), progress.deferred)
-		}
-		stage = "changes"
-		return feedErr
+		return s.drainAfterFeedFailure(ctx, key, c, status, history, &stage, "changes", err)
 	}
 	date := now.Add(-24 * time.Hour).Format("2006-01-02")
 	if status.InventoryDate != date {
@@ -172,7 +141,10 @@ func (s *videoSync) syncMetadata(ctx context.Context, c model.AIOConfig, automat
 		history.checkpoint(ctx, stage)
 		for _, typ := range []string{"movie", "tv"} {
 			if err = s.inventory(ctx, typ, date); err != nil {
-				return err
+				if isBlockingMetadataError(ctx, err) {
+					return err
+				}
+				return s.drainAfterFeedFailure(ctx, key, c, status, history, &stage, "inventory", err)
 			}
 		}
 		if err = s.DB.Metadata.Videos.ReconcileAIOInventory(ctx, date); err != nil {
@@ -243,6 +215,40 @@ func (s *videoSync) syncMetadata(ctx context.Context, c model.AIOConfig, automat
 	}
 	stage = "storage"
 	return s.DB.Metadata.Videos.AIOCompletedSync(ctx, time.Now().Add(syncInterval))
+}
+
+// drainAfterFeedFailure keeps an unavailable change list or export from starving
+// details already saved in the queue: they are fetched for one bounded slice, and
+// the update still fails without advancing the checkpoint of that feed.
+func (s *videoSync) drainAfterFeedFailure(ctx context.Context, key string, c model.AIOConfig, status model.AIOStatus, history *operationHistory, stage *string, failed string, feedErr error) error {
+	deadline := time.Now().Add(feedFailureDrainWindow(c.SyncMinutes))
+	progress := metadataProgress{}
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		*stage = "storage"
+		jobs, err := s.nextMetadataJobs(ctx, status.RecoveryStartedAt != nil)
+		if err != nil {
+			return err
+		}
+		if len(jobs) == 0 {
+			break
+		}
+		*stage = "details"
+		history.checkpoint(ctx, *stage)
+		if err = s.processMetadataJobs(ctx, key, jobs, history, &progress, c.AutoMatch); err != nil {
+			return err
+		}
+		if !time.Now().Before(deadline) {
+			break
+		}
+	}
+	if progress.deferred > 0 {
+		_ = s.DB.Activity.RecordInformationActivity(ctx, metadataDiagnostic("details", progress.firstDeferred), progress.deferred)
+	}
+	*stage = failed
+	return feedErr
 }
 
 var errMetadataStorage = errors.New("metadata storage unavailable")

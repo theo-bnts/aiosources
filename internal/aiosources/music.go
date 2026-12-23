@@ -28,6 +28,7 @@ const (
 	musicBrainzReplicationBase      = "https://metabrainz.org/api/musicbrainz"
 	musicReplicationMaxLag          = 7 * 24 * time.Hour
 	musicReplicationMaxPacketsInRun = 168
+	musicImportRestarts             = "The current catalog is preserved; the import will start again."
 	musicSchemaMessage              = "MusicBrainz updated its database schema. Update AIOSources to resume updates."
 )
 
@@ -111,16 +112,23 @@ func (s *musicSync) SyncMusic(ctx context.Context, trigger string) (syncErr erro
 		h.finish(ctx, syncErr)
 		final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
+		message := musicSchemaMessage
 		if errors.Is(syncErr, music.ErrUnsupportedSchema) {
 			_ = s.DB.Metadata.Music.MarkMusicNeedsExport(final, "schema_unsupported", musicSchemaMessage, true, time.Now().Add(6*time.Hour))
 		} else if syncErr != nil {
-			message, retryAt, requested := s.catalogFailure(final, "Music", syncErr, attempt)
+			kept := musicImportRestarts
+			if h.run.Phase == "music_replication" {
+				kept = progressPreserved
+			}
+			var retryAt time.Time
+			var requested bool
+			message, retryAt, requested = s.catalogFailure(final, "Music", kept, syncErr, attempt)
 			_ = s.DB.Metadata.Music.FailMusicUpdate(final, message, retryAt, requested)
 		}
-		_ = s.DB.Metadata.Music.RecordMusicInformationActivity(final, syncErr, h.run.Processed)
+		_ = s.DB.Metadata.Music.RecordMusicInformationActivity(final, syncErr, message, h.run.Processed, h.run.Results["full_import"] > 0)
 	}()
 	if state.ProviderRetryAt != nil && state.ProviderRetryAt.After(time.Now()) {
-		return &catalogError{message: "MusicBrainz requested a waiting period. Saved progress is preserved.", retryAt: *state.ProviderRetryAt}
+		return &catalogError{message: "MusicBrainz requested a waiting period. The current catalog is preserved.", retryAt: *state.ProviderRetryAt}
 	}
 	attempt, err = s.DB.Metadata.Music.BeginMusicSync(ctx)
 	if err != nil {
@@ -173,7 +181,7 @@ func (s *musicSync) musicReplicationBaseURL() string {
 }
 
 func (s *musicSync) musicRequest(phase, label, endpoint string) catalogRequest {
-	request := catalogRequest{client: s.MusicHTTP, wait: s.musicRate.wait, phase: phase, label: label, endpoint: endpoint}
+	request := catalogRequest{client: s.MusicHTTP, wait: s.musicRate.wait, phase: phase, label: label, endpoint: endpoint, kept: musicImportRestarts}
 	if s.MusicExportBase == "" {
 		request.redirect = trustedMusicExport
 	}
@@ -232,6 +240,8 @@ func (s *musicSync) importMusicSnapshot(ctx context.Context, h *operationHistory
 		return err
 	}
 
+	h.run.Results["full_import"] = 1
+
 	// Phase 1: Stream mbdump.tar.bz2 (Core CC0 tables only).
 	h.checkpoint(ctx, "music_dump")
 	coreURL := s.musicExportBaseURL() + "/" + snapshot + "/mbdump.tar.bz2"
@@ -251,7 +261,7 @@ func (s *musicSync) importMusicSnapshot(ctx context.Context, h *operationHistory
 			return err
 		}
 		if covers.SchemaSequence != header.SchemaSequence || (covers.ReplicationSequence > 0 && covers.ReplicationSequence != header.ReplicationSequence) {
-			return &catalogError{message: "The MusicBrainz and cover art archives describe different snapshots. Saved progress is preserved."}
+			return &catalogError{message: "The MusicBrainz and cover art archives describe different snapshots. " + musicImportRestarts}
 		}
 	}
 
@@ -386,6 +396,7 @@ func (s *musicSync) fetchReplicationPacket(ctx context.Context, h *operationHist
 	request := s.musicRequest("music_replication", "MusicBrainz Live Data Feed", endpoint)
 	// The token in this address must not follow a redirect to another host.
 	request.redirect = nil
+	request.kept = progressPreserved
 	res, err := s.openCatalog(ctx, h, request)
 	if err != nil {
 		return music.ReplicationPacket{}, 0, err

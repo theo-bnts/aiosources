@@ -232,13 +232,16 @@ func (s *gameSync) SyncGames(ctx context.Context, trigger string) (syncErr error
 	attempt := 0
 	defer func() {
 		h.finish(ctx, syncErr)
-		if syncErr == nil {
-			return
-		}
 		final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		message, retryAt, requested := s.catalogFailure(final, "Game", syncErr, attempt)
-		_ = s.DB.Metadata.Games.GameUpdateFailure(final, message, retryAt, requested)
+		message := ""
+		if syncErr != nil {
+			var retryAt time.Time
+			var requested bool
+			message, retryAt, requested = s.catalogFailure(final, "Game", progressPreserved, syncErr, attempt)
+			_ = s.DB.Metadata.Games.GameUpdateFailure(final, message, retryAt, requested)
+		}
+		_ = s.DB.Metadata.Games.RecordGameInformationActivity(final, syncErr, message, h.run.Processed)
 	}()
 	s.gameRate.setRate(c.IGDBRequestsPerSecond)
 	state, err := s.DB.Metadata.Games.GameStatus(ctx)

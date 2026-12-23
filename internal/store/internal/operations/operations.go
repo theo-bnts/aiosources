@@ -108,7 +108,11 @@ func (s *Journal) SaveOperation(ctx context.Context, run model.OperationRun) err
 			if run.Kind != "metadata" || run.Service != "musicbrainz" {
 				return model.ErrInvalid
 			}
-		case "sources_synced", "nvd_checked", "nvd_incremental", "full_import":
+		case "full_import":
+			if run.Kind != "metadata" || run.Service != "musicbrainz" && run.Service != "software" {
+				return model.ErrInvalid
+			}
+		case "sources_synced", "nvd_checked", "nvd_incremental":
 			if run.Kind != "metadata" || run.Service != "software" {
 				return model.ErrInvalid
 			}

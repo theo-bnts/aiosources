@@ -60,7 +60,7 @@ func (h *operationHistory) finish(ctx context.Context, err error) {
 			case "software":
 				h.run.Error = "Software information update failed. Saved progress is preserved." + operationStorageDetail(err)
 			case "musicbrainz":
-				h.run.Error = "Music information update failed. Saved progress is preserved." + operationStorageDetail(err)
+				h.run.Error = "Music information update failed. The current catalog is preserved." + operationStorageDetail(err)
 				if errors.Is(err, music.ErrUnsupportedSchema) {
 					h.run.Error = musicSchemaMessage
 				}

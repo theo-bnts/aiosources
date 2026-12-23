@@ -2,7 +2,6 @@ package metadata
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -96,24 +95,26 @@ func (s *Music) FailMusicUpdate(ctx context.Context, message string, retryAt tim
 	return postgres.Wrap("retain music update retry", err)
 }
 
-func (s *Music) RecordMusicInformationActivity(ctx context.Context, updateErr error, processed int64) error {
-	level, kind, message := "info", "musicbrainz.sync_completed", "Music information is up to date."
+// RecordMusicInformationActivity reports skipped records only for the update
+// that read them.
+func (s *Music) RecordMusicInformationActivity(ctx context.Context, updateErr error, message string, processed int64, imported bool) error {
+	level, kind := "info", "musicbrainz.sync_completed"
 	if updateErr != nil {
-		level, kind, message = "error", "musicbrainz.sync_failed", "Music information update failed. Saved progress is preserved."
-		if errors.Is(updateErr, context.Canceled) {
-			level, kind, message = "warn", "musicbrainz.sync_interrupted", "Music information update interrupted. Saved progress is preserved."
-		}
+		level, kind = failedInformationActivity("musicbrainz", updateErr)
 	} else {
 		state, err := s.MusicStatus(ctx)
 		if err != nil {
 			return err
 		}
-		if state.SchemaUnsupported {
+		switch {
+		case state.SchemaUnsupported:
 			level, kind, message = "error", "musicbrainz.schema_unsupported", "MusicBrainz updated its database schema. Update AIOSources to resume music updates."
-		} else if state.NeedsExport {
+		case state.NeedsExport:
 			level, kind, message = "warn", "musicbrainz.recovery_pending", "A newer MusicBrainz export is needed to recover missing changes. Existing music information is preserved."
-		} else if state.Skipped > 0 {
+		case imported && state.Skipped > 0:
 			level, kind, message = "warn", "musicbrainz.records_skipped", "Music information updated. Unreadable or oversized export records were skipped; review the update history."
+		default:
+			message = "Music information is up to date."
 		}
 	}
 	return s.recordInformationActivity(ctx, level, kind, message, "Music information update", "musicbrainz", "record music information activity", processed)
