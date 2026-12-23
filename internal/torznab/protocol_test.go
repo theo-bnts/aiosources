@@ -78,7 +78,7 @@ func TestParsePageNamespaceAndMultiValueNormalization(t *testing.T) {
 			if item.GUID != "urn:provider:release:alpha/suffix" || item.Title != "A & B" || item.Link != "https://example.invalid/get?id=alpha" || item.Comments != "https://example.invalid/discuss/alpha" {
 				t.Fatalf("identity = %#v", item)
 			}
-			if item.Size == nil || *item.Size != 4294967296 || item.Seeders == nil || *item.Seeders != 0 || item.Peers != nil {
+			if item.Size == nil || *item.Size != 4294967296 {
 				t.Fatalf("counts = %#v", item)
 			}
 			if !reflect.DeepEqual(item.Categories, []int{5000, 5040}) {
@@ -95,7 +95,7 @@ func TestParsePageNamespaceAndMultiValueNormalization(t *testing.T) {
 				t.Fatalf("date = %v", item.PublishedAt)
 			}
 			missing := page.Items[1]
-			if missing.GUID != "another-nonnumeric-guid" || missing.Size != nil || missing.Seeders != nil || missing.Peers != nil || missing.InfoHash != "" {
+			if missing.GUID != "another-nonnumeric-guid" || missing.Size != nil || missing.InfoHash != "" {
 				t.Fatalf("missing metadata invented: %#v", missing)
 			}
 		})
@@ -134,7 +134,7 @@ func TestParsePageEnclosureAndMagnetFallbacks(t *testing.T) {
 		t.Fatalf("explicit hash precedence = %#v", item)
 	}
 	item = page.Items[4]
-	if item.Link != "" || item.MagnetURL != "" || item.InfoHash != "" || item.Size != nil || item.Seeders != nil || item.PublishedAt != nil {
+	if item.Link != "" || item.MagnetURL != "" || item.InfoHash != "" || item.Size != nil || item.PublishedAt != nil {
 		t.Fatalf("empty values invented metadata: %#v", item)
 	}
 }
@@ -231,24 +231,21 @@ func TestParsePageRejectsMalformedDocumentsAndNumbers(t *testing.T) {
 		"missing channel": `<rss/>`, "nested channel": `<rss><html><channel/></html></rss>`,
 		"multiple channels": `<rss><channel/><channel/></rss>`,
 		"unclosed":          `<rss><channel>`, "mismatched": `<rss><channel></rss>`,
-		"extra root":             `<rss><channel/></rss><rss><channel/></rss>`,
-		"trailing content":       `<rss><channel/></rss>secret`,
-		"leading content":        `secret<rss><channel/></rss>`,
-		"duplicate attributes":   `<rss><channel><response total="1" total="2"/></channel></rss>`,
-		"duplicate response":     `<rss><channel><response/><response/></channel></rss>`,
-		"negative offset":        `<rss><channel><response offset="-1"/></channel></rss>`,
-		"overflow total":         `<rss><channel><response total="9223372036854775808"/></channel></rss>`,
-		"invalid size":           `<rss><channel><item><attr name="size" value="secret"/></item></channel></rss>`,
-		"negative seeders":       `<rss><channel><item><attr name="seeders" value="-1"/></item></channel></rss>`,
-		"overflow peers":         `<rss><channel><item><attr name="peers" value="9223372036854775808"/></item></channel></rss>`,
-		"invalid repeated count": `<rss><channel><item><attr name="seeders" value="0"/><attr name="seeders" value="-1"/></item></channel></rss>`,
-		"negative category":      `<rss><channel><item><attr name="category" value="-1"/></item></channel></rss>`,
-		"negative enclosure":     `<rss><channel><item><enclosure length="-1"/></item></channel></rss>`,
-		"negative quota":         `<rss><channel><apilimits apiMax="-1"/></channel></rss>`,
-		"overflow usage":         `<rss><channel><apilimits apiCurrent="9223372036854775808"/></channel></rss>`,
-		"invalid quota reset":    `<rss><channel><apilimits apiNextAvailable="secret-invalid-date"/></channel></rss>`,
-		"external entity":        `<!DOCTYPE rss [<!ENTITY private SYSTEM "file:///private/secret">]><rss><channel><item><title>&private;</title></item></channel></rss>`,
-		"unknown entity":         `<rss><channel><item><title>&private;</title></item></channel></rss>`,
+		"extra root":           `<rss><channel/></rss><rss><channel/></rss>`,
+		"trailing content":     `<rss><channel/></rss>secret`,
+		"leading content":      `secret<rss><channel/></rss>`,
+		"duplicate attributes": `<rss><channel><response total="1" total="2"/></channel></rss>`,
+		"duplicate response":   `<rss><channel><response/><response/></channel></rss>`,
+		"negative offset":      `<rss><channel><response offset="-1"/></channel></rss>`,
+		"overflow total":       `<rss><channel><response total="9223372036854775808"/></channel></rss>`,
+		"invalid size":         `<rss><channel><item><attr name="size" value="secret"/></item></channel></rss>`,
+		"negative category":    `<rss><channel><item><attr name="category" value="-1"/></item></channel></rss>`,
+		"negative enclosure":   `<rss><channel><item><enclosure length="-1"/></item></channel></rss>`,
+		"negative quota":       `<rss><channel><apilimits apiMax="-1"/></channel></rss>`,
+		"overflow usage":       `<rss><channel><apilimits apiCurrent="9223372036854775808"/></channel></rss>`,
+		"invalid quota reset":  `<rss><channel><apilimits apiNextAvailable="secret-invalid-date"/></channel></rss>`,
+		"external entity":      `<!DOCTYPE rss [<!ENTITY private SYSTEM "file:///private/secret">]><rss><channel><item><title>&private;</title></item></channel></rss>`,
+		"unknown entity":       `<rss><channel><item><title>&private;</title></item></channel></rss>`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := parsePage([]byte(body), 0, "")

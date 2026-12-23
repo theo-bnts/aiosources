@@ -108,8 +108,9 @@ type Category struct {
 	Subcategories []Category
 }
 
-// Item is a normalized RSS release. Missing optional counts remain nil rather
-// than becoming zero. Attributes preserves all unique extended values, including
+// Item is a normalized RSS release. A missing size remains nil rather than
+// becoming zero. Seeder and peer counts are transient and left uninterpreted in
+// Attributes, so an unreadable one never rejects a release. Attributes preserves all unique extended values, including
 // provider-specific metadata and external IDs. URLs may contain private keys.
 type Item struct {
 	GUID        string              `json:"guid,omitempty"`
@@ -121,8 +122,6 @@ type Item struct {
 	InfoHash    string              `json:"info_hash,omitempty"`
 	MagnetURL   string              `json:"magnet_url,omitempty"`
 	Categories  []int               `json:"categories,omitempty"`
-	Seeders     *int64              `json:"seeders,omitempty"`
-	Peers       *int64              `json:"peers,omitempty"`
 	Attributes  map[string][]string `json:"attributes,omitempty"`
 }
 
