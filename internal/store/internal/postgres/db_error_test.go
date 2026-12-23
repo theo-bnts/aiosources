@@ -68,7 +68,7 @@ func TestIsRetryableAndIsTransient(t *testing.T) {
 			t.Fatalf("SQLSTATE %s must be retryable and transient", code)
 		}
 	}
-	for _, code := range []string{"55P03", "53300", "57P01", "57P02", "57P03", "08000", "08006"} {
+	for _, code := range []string{"55P03", "53100", "53200", "53300", "57P01", "57P02", "57P03", "08000", "08006"} {
 		err := Wrap("tx", &pgconn.PgError{Code: code})
 		if IsRetryable(err) {
 			t.Fatalf("SQLSTATE %s must not be retryable", code)

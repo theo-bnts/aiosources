@@ -97,8 +97,8 @@ func IsRetryable(err error) bool {
 }
 
 // IsTransient reports whether err represents a temporary database failure
-// (deadlock, serialization failure, lock/statement timeout, connection drop, or
-// server shutdown/restart) rather than a deterministic constraint or data error.
+// (deadlock, serialization failure, lock/statement timeout, exhausted disk,
+// memory or connections, connection drop, or server shutdown/restart) rather than a deterministic constraint or data error.
 func IsTransient(err error) bool {
 	if err == nil {
 		return false
@@ -110,7 +110,7 @@ func IsTransient(err error) bool {
 	if errors.As(err, &state) {
 		code := state.SQLState()
 		switch code {
-		case "55P03", "53300", "57P01", "57P02", "57P03":
+		case "55P03", "53100", "53200", "53300", "57P01", "57P02", "57P03":
 			return true
 		}
 		if strings.HasPrefix(code, "08") {

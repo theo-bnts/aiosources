@@ -182,6 +182,9 @@ func (m *Manager) runClaim(run model.Run) {
 		// provider lease. Reconcile once more after its durable finish; the
 		// observer retains this wake-up while its subscription is reconnecting.
 		m.signalRecovery()
+	} else if err == nil && reason == model.PauseInterrupted && m.ctx.Err() == nil {
+		// The change subscription survived, so nothing else would resume this run.
+		m.signalDelayedRecovery()
 	}
 	m.notifyRun(run.ID)
 }
@@ -203,7 +206,7 @@ func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunS
 		// The empty detail selection is still a completed durable traversal.
 		// Commit it before FinishRun, without requesting discarded information.
 		if _, err := m.db.SavePage(ctx, attempt.run, model.Page{Done: true, Next: attempt.run.Cursor}, ""); err != nil {
-			return stopReason(ctx, errPersistence)
+			return stopReason(ctx, attempt.persistenceFailure(ctx, err))
 		}
 		return model.StatusSucceeded, "", ""
 	}
@@ -220,7 +223,7 @@ func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunS
 	}
 	retryAt, err := m.db.Runs.RunRetryAt(ctx, attempt.run.ID)
 	if err != nil {
-		return stopReason(ctx, errPersistence)
+		return stopReason(ctx, attempt.persistenceFailure(ctx, err))
 	}
 	// Explicit Resume accepts the existing cooldown; the long-wait threshold
 	// applies only to newly received quota responses, not this durable hold.
@@ -336,7 +339,7 @@ func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunS
 			return model.StatusFailed, "Pagination repeated source identities", ""
 		}
 		if err != nil {
-			return stopReason(ctx, errPersistence)
+			return stopReason(ctx, attempt.persistenceFailure(ctx, err))
 		}
 		if attempt.run.Mode == model.ModeMetadata && committed.Errors > attempt.run.Errors {
 			return model.StatusFailed, "Metadata records could not be represented in database fields; correct the source data before resuming", ""
@@ -363,7 +366,7 @@ func (m *Manager) checkControl(ctx context.Context, id string, pauseBoundary boo
 	}
 	run, err := m.db.Runs.GetRun(ctx, id)
 	if err != nil {
-		return errPersistence
+		return persistenceFailure(ctx, err, "run_id", id)
 	}
 	if run.CancelRequested || run.Status != model.StatusRunning {
 		return errCancelled
@@ -477,7 +480,7 @@ func (m *Manager) archiveFailure(ctx context.Context, run model.Run, page model.
 		return m.event(ctx, run.ID, "source_error", "Source request failed before a response could be retained", data)
 	}
 	if _, err := m.db.SavePage(ctx, run, page, ""); err != nil {
-		return errPersistence
+		return persistenceFailure(ctx, err, "run_id", run.ID, "provider_id", run.ProviderID)
 	}
 	m.Notify("run", run.ID)
 	return nil
@@ -485,10 +488,24 @@ func (m *Manager) archiveFailure(ctx context.Context, run model.Run, page model.
 
 func (m *Manager) event(ctx context.Context, id, kind, message string, data map[string]any) error {
 	if _, err := m.db.Runs.AddEvent(ctx, id, kind, message, data); err != nil {
-		return errPersistence
+		return persistenceFailure(ctx, err, "run_id", id)
 	}
 	m.Notify("run", id)
 	return nil
+}
+
+// persistenceFailure logs the safe detail of a database error, which the run
+// history never shows. It separates an outage, which automatic recovery can
+// outlast, from an error that every new attempt would meet again.
+func persistenceFailure(ctx context.Context, err error, attributes ...any) error {
+	if ctx.Err() != nil {
+		return errPersistence
+	}
+	slog.Warn("Collection database operation failed", append(attributes, "error", store.ErrorDetail(err))...)
+	if store.IsTransientError(err) || errors.Is(err, model.ErrBusy) || errors.Is(err, model.ErrConflict) {
+		return errPersistence
+	}
+	return errUnsaved
 }
 
 func interrupted(ctx context.Context) (model.RunStatus, string, model.PauseReason) {
