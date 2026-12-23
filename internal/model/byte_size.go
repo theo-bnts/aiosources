@@ -9,7 +9,12 @@ import (
 )
 
 var byteInteger = regexp.MustCompile(`^(?:[0-9]+|[0-9]{1,3}(?:[ ,.\x{00a0}\x{202f}][0-9]{3})+)$`)
-var byteSize = regexp.MustCompile(`(?i)^([0-9]+(?:[.,][0-9]+)?)\s*(B|O|bytes|octets|[KMGTPE](?:i?[BO])?)$`)
+var byteDecimal = regexp.MustCompile(`^[0-9]+(?:[.,][0-9]+)?$`)
+
+// Only separators that cannot be a decimal one group thousands: a space, a
+// repeated separator, or a separator followed by the other one.
+var byteThousands = regexp.MustCompile(`^[0-9]{1,3}(?:(?: [0-9]{3})+(?:[.,][0-9]+)?|(?:,[0-9]{3}){2,}|(?:\.[0-9]{3}){2,}|(?:,[0-9]{3})+\.[0-9]+|(?:\.[0-9]{3})+,[0-9]+)$`)
+var byteSize = regexp.MustCompile(`(?i)^([0-9][0-9 .,]*?)\s*(B|O|bytes|octets|[KMGTPE](?:i?[BO])?)$`)
 
 // ParseByteSize accepts exact byte counts or displayed decimal/binary sizes.
 func ParseByteSize(value string) (int64, error) {
@@ -32,10 +37,10 @@ func ParseByteSize(value string) (int64, error) {
 		return n, nil
 	}
 	match := byteSize.FindStringSubmatch(value)
-	if len(match) == 0 {
+	if len(match) == 0 || !byteDecimal.MatchString(match[1]) && !byteThousands.MatchString(match[1]) {
 		return 0, NewValidationError("Size must be bytes or a value such as 1.5 GiB")
 	}
-	amount, ok := new(big.Rat).SetString(strings.ReplaceAll(match[1], ",", "."))
+	amount, ok := new(big.Rat).SetString(decimalAmount(match[1]))
 	if !ok {
 		return 0, NewValidationError("Invalid size")
 	}
@@ -60,4 +65,14 @@ func ParseByteSize(value string) (int64, error) {
 		return 0, NewValidationError("Size exceeds the supported range")
 	}
 	return rounded.Int64(), nil
+}
+
+// decimalAmount keeps the last separator as the decimal one, unless it repeats.
+func decimalAmount(text string) string {
+	text = strings.ReplaceAll(text, " ", "")
+	whole, fraction := text, ""
+	if last := strings.LastIndexAny(text, ",."); last >= 0 && strings.Count(text, text[last:last+1]) == 1 {
+		whole, fraction = text[:last], "."+text[last+1:]
+	}
+	return strings.NewReplacer(",", "", ".", "").Replace(whole) + fraction
 }

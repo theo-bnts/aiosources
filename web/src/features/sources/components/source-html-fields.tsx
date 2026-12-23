@@ -221,7 +221,9 @@ function HTMLFieldSettings({
           help={
             hash
               ? 'Magnet links retain only the hash. Torrent-file links read metadata only, using the source connection.'
-              : undefined
+              : size
+                ? 'A single comma or point is a decimal separator: 1,234 MB is read as 1.234 MB.'
+                : undefined
           }
         />
       )}
