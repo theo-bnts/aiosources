@@ -126,7 +126,7 @@ func TestPublicRoutesResolveCachedPlaybackEndToEndWithoutSavingVisitorData(t *te
 		t.Fatal("playback missing from history", err)
 	}
 	detail, err := f.db.Statistics.StremioRequest(f.ctx, requests.Items[0].ID)
-	if err != nil || len(detail.Calls) != 4 || detail.Outcome != "results" {
+	if err != nil || len(detail.Calls) != 3 || detail.Outcome != "results" {
 		t.Fatal("playback calls or outcome missing", err)
 	}
 	network, err := f.db.Connections.NetworkSettings(f.ctx)
