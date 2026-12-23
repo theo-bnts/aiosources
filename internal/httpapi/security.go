@@ -14,7 +14,6 @@ import (
 func (s *server) registerSecurityRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/security/sessions", s.auth.protect(s.securitySessions))
 	mux.HandleFunc("DELETE /api/security/sessions/{id}", s.auth.protect(s.securityRevokeSession))
-	mux.HandleFunc("POST /api/security/sessions/revoke-others", s.auth.protect(s.securityRevokeOthers))
 }
 
 func securityError(w http.ResponseWriter, err error) {
@@ -56,20 +55,12 @@ func (s *server) securityRevokeSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	value := currentSession(r)
-	if err := s.options.Store.RevokeAdminSessions(r.Context(), value.id, id, false); err != nil {
+	if err := s.options.Store.RevokeAdminSession(r.Context(), value.id, id); err != nil {
 		securityError(w, err)
 		return
 	}
 	if id == value.id {
 		s.auth.cookie(w, "", time.Unix(1, 0), -1)
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *server) securityRevokeOthers(w http.ResponseWriter, r *http.Request) {
-	if err := s.options.Store.RevokeAdminSessions(r.Context(), currentSession(r).id, "", true); err != nil {
-		securityError(w, err)
-		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

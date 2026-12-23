@@ -35,10 +35,6 @@ func TestTrustedSessionDurationCapacityAndReauthentication(t *testing.T) {
 	if cookie == nil || cookie.MaxAge < 7198 || cookie.MaxAge > 7200 || time.Until(cookie.Expires) < 7198*time.Second {
 		t.Fatal("trusted sign-in ignores its own duration", cookie)
 	}
-	blocked := trustedRequest(f, nil, "POST", "/api/trusted/login", proof)
-	if blocked.Code != 409 {
-		t.Fatal("session capacity not reported correctly", blocked.Code, blocked.Body)
-	}
 	replacement := trustedRequest(f, cookie, "POST", "/api/trusted/login", proof)
 	if replacement.Code != 200 {
 		t.Fatal("same browser cannot replace its session", replacement.Code, replacement.Body)
@@ -54,6 +50,12 @@ func TestTrustedSessionDurationCapacityAndReauthentication(t *testing.T) {
 	}
 	if next == nil || trustedRequest(f, next, "GET", "/api/trusted/config", "").Code != 200 {
 		t.Fatal("new session unavailable")
+	}
+	if other := trustedRequest(f, nil, "POST", "/api/trusted/login", proof); other.Code != 200 {
+		t.Fatal("session limit refused a valid sign-in", other.Code, other.Body)
+	}
+	if old := trustedRequest(f, next, "GET", "/api/trusted/config", ""); old.Code != 401 {
+		t.Fatal("session opened first survived the limit", old.Code)
 	}
 }
 
@@ -77,7 +79,7 @@ func TestTrustedSignInDoesNotConsumeAdministratorAttempts(t *testing.T) {
 	}
 }
 
-func TestRoleSwitchReplacesOnlyTheCurrentBrowserSessionAndRollsBackOnFailure(t *testing.T) {
+func TestRoleSwitchReplacesOnlyTheCurrentBrowserSession(t *testing.T) {
 	f, _, conn := addonAPI(t)
 	created := f.request("POST", "/api/trusted-users", `{"email":"reader@example.invalid","password":"synthetic trusted password","enabled":true,"search_enabled":true}`, true, "")
 	if created.Code != http.StatusCreated {
@@ -123,6 +125,9 @@ func TestRoleSwitchReplacesOnlyTheCurrentBrowserSessionAndRollsBackOnFailure(t *
 		t.Fatal("switch back to trusted", trustedLogin.Code, trustedLogin.Body)
 	}
 	trusted := cookieFrom(trustedLogin.Result(), trustedSessionCookie)
+	if got := trustedRequest(f, trusted, "GET", "/api/trusted/config", ""); got.Code != http.StatusOK {
+		t.Fatal("new trusted session is not usable", got.Code)
+	}
 	if got := trustedRequest(f, admin, "GET", "/api/security/sessions", ""); got.Code != http.StatusUnauthorized {
 		t.Fatal("previous administrator session remains authorized", got.Code)
 	}
@@ -132,20 +137,5 @@ func TestRoleSwitchReplacesOnlyTheCurrentBrowserSessionAndRollsBackOnFailure(t *
 	var administrators, trustedSessions int
 	if err := conn.QueryRow(f.ctx, `SELECT (SELECT count(*) FROM aiosources.admin_sessions), (SELECT count(*) FROM aiosources.trusted_sessions)`).Scan(&administrators, &trustedSessions); err != nil || administrators != 1 || trustedSessions != 1 {
 		t.Fatal("role switches retained obsolete sessions", administrators, trustedSessions, err)
-	}
-	policy, err := f.db.Runtime.RuntimeSection(f.ctx, "security")
-	if err != nil {
-		t.Fatal(err)
-	}
-	policy.Values["session_limit"] = 1
-	if err := f.db.Runtime.UpdateRuntimeSection(f.ctx, "security", policy); err != nil {
-		t.Fatal(err)
-	}
-	blocked := trustedRequest(f, trusted, "POST", "/api/login", adminProof)
-	if blocked.Code != http.StatusConflict {
-		t.Fatal("administrator capacity was bypassed", blocked.Code, blocked.Body)
-	}
-	if got := trustedRequest(f, trusted, "GET", "/api/trusted/config", ""); got.Code != http.StatusOK {
-		t.Fatal("failed role switch revoked the working trusted session", got.Code)
 	}
 }
