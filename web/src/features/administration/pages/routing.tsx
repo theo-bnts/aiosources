@@ -5,7 +5,7 @@ import { DebridRoutingMatrix } from '@/features/administration/components/networ
 import { useProviders, useTrustedUsers } from '@/lib/use-shared-queries'
 import { SettingsSections } from '@/features/settings/components/settings-sections'
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { routes } from '@/app/navigation/routes'
 import { compareListNames } from '@/lib/list-view'
 import type { NetworkSettings } from '@/features/administration/lib/network-types'

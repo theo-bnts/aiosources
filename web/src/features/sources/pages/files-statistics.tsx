@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { CloudArrowDownIcon, PlugsConnectedIcon } from '@phosphor-icons/react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router'
 import { SegmentedBar } from '@/components/charts'
 import { Empty, ErrorNotice } from '@/components/common'
 import { useFileStatistics } from '@/features/sources/components/source-torrent-stats'

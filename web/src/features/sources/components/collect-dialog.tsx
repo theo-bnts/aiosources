@@ -3,7 +3,7 @@ import { useProviders } from '@/lib/use-shared-queries'
 import { PlayIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 
 import { api, refreshData } from '@/lib/api'
 import type { ProviderDocument, Run, RunMode, StartRun } from '@/lib/types'

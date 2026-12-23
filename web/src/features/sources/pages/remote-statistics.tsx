@@ -3,7 +3,7 @@ import { ProgressMeter, SegmentedBar, TooltipMetric } from '@/components/charts'
 import { StatisticGroup, StatisticItem } from '@/components/statistic'
 import { chartColors } from '@/lib/charts'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 
 import { number, percentage, useDate } from '@/lib/format'
 import { routes } from '@/app/navigation/routes'

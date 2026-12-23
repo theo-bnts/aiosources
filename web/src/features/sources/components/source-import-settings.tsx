@@ -1,4 +1,4 @@
-import { useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router'
 import { ImportSettingsSections } from '@/features/sources/components/import-settings'
 import { RuntimeSettingsPanel } from '@/features/settings/components/runtime-settings'
 import { SettingsSections } from '@/features/settings/components/settings-sections'

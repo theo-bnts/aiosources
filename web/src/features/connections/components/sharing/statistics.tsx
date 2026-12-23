@@ -14,7 +14,7 @@ import {
 import { ResultCount, Empty, ErrorNotice } from '@/components/common'
 import { ListFilters, useListFilters } from '@/components/list-filters'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { routes } from '@/app/navigation/routes'
 import { number, percentage, useDate } from '@/lib/format'
 import { Button } from '@/components/ui/button'

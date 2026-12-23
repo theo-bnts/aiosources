@@ -22,7 +22,7 @@ import {
 } from 'react'
 
 import { useDocumentTitle } from '@/lib/document-title'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { ApiError } from '@/lib/api'
 import { RequestNotices } from '@/lib/request-notices'
 import { messageText, number, statusLabels } from '@/lib/format'

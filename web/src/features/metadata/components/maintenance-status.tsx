@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { ErrorNotice } from '@/components/common'
 import type { Status } from '@/features/metadata/lib/types'
 import { useDate } from '@/lib/format'

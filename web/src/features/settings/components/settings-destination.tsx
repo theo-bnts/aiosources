@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router'
 import { queryClient } from '@/lib/api'
 import { useNotification } from '@/lib/notifications'
 import {

@@ -23,7 +23,7 @@ import {
   WarningCircleIcon,
 } from '@phosphor-icons/react'
 import type { Icon } from '@phosphor-icons/react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 
 import {
   resolveCatalogCardRatio,

@@ -1,4 +1,4 @@
-import { Navigate, useLocation, useParams } from 'react-router-dom'
+import { Navigate, useLocation, useParams } from 'react-router'
 import { settingFromHash } from '@/features/settings/lib/settings-catalog'
 import { routes, runDetailPath } from '@/app/navigation/routes'
 import {

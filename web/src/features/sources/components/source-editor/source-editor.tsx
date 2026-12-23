@@ -9,7 +9,7 @@ import {
   TimerIcon,
 } from '@phosphor-icons/react'
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router'
 
 import { CodeEditor } from '@/components/lazy-code-editor'
 import { SourceEditorContext } from '@/features/sources/components/source-editor/source-editor-fields'

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { TrashIcon } from '@phosphor-icons/react'
 import { isRevisionConflict } from '@/lib/api'
 import { isWholeNumberString, number, useDate } from '@/lib/format'

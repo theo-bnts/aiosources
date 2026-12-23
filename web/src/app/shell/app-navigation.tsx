@@ -1,6 +1,6 @@
 import { CaretDownIcon } from '@phosphor-icons/react'
 import { useEffect, useId, useRef, type MouseEvent, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { prefetchRoute } from '@/app/navigation/route-prefetch'
 import {
   navigationGroups,

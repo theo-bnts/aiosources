@@ -9,7 +9,7 @@ import {
   ResultCount,
 } from '@/components/common'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
 import type { Page, Torrent } from '@/lib/types'

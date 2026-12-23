@@ -1,7 +1,7 @@
 import { QUERY_KEYS } from '@/lib/query-keys'
 import { Suspense, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useLocation, Navigate } from 'react-router-dom'
+import { useLocation, Navigate } from 'react-router'
 import { routes } from '@/app/navigation/routes'
 import { api, queryClient, setCSRF, AUTO_REFRESH_INTERVAL } from '@/lib/api'
 import type { Session } from '@/lib/types'

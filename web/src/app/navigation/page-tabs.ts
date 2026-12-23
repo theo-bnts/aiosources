@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router'
 
 // Tab changes stay within the current page. Keep public return-view state, but
 // let ordinary page/detail navigation retain its normal focus and scroll reset.

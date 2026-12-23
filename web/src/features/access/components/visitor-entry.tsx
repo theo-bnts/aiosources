@@ -1,6 +1,6 @@
 import { ShieldCheckIcon } from '@phosphor-icons/react'
 import { Suspense, useState, type ReactNode } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router'
 import { ActiveAlertsPage } from '@/app/navigation/route-prefetch'
 import { resolveVisitorSection } from '@/features/connections/lib/public-types'
 import { useVisitorConfig } from '@/features/connections/lib/use-visitor-config'

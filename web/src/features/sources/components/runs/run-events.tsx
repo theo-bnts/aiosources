@@ -3,7 +3,7 @@ import { ArrowRightIcon } from '@phosphor-icons/react'
 import { runDetailPath } from '@/app/navigation/routes'
 import { ResultCount, ErrorNotice, Loading, Pager, ListEmpty } from '@/components/common'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { cn } from '@/lib/utils'
 
 import { api, params } from '@/lib/api'

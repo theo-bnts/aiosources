@@ -4,7 +4,7 @@ import { useSecrets, useProviders } from '@/lib/use-shared-queries'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { useEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router'
 import {
   api,
   commitRevisionQueryData,

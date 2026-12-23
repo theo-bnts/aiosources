@@ -1,5 +1,5 @@
 import { MagnifyingGlassIcon, TrendUpIcon } from '@phosphor-icons/react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 
 import { useBrowserPreferences } from '@/lib/browser-preferences'
 import {

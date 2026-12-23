@@ -1,5 +1,5 @@
 import { BugIcon, InfoIcon, WarningIcon, WarningCircleIcon } from '@phosphor-icons/react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { activityServices, type ActivityLevel } from '@/features/activity/lib/activity-types'
 import { useListViewState } from '@/app/navigation/detail-navigation'
 import { routes, runDetailPath } from '@/app/navigation/routes'

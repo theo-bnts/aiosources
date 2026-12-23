@@ -1,7 +1,7 @@
 import { QUERY_KEYS } from '@/lib/query-keys'
 import { ArrowLeftIcon, DownloadSimpleIcon, UploadSimpleIcon, XIcon } from '@phosphor-icons/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, AUTO_REFRESH_INTERVAL, queryClient, refreshData, uploadBinary } from '@/lib/api'
 import { prepareBrowserDownload } from '@/lib/browser-download'

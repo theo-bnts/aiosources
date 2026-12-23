@@ -7,7 +7,7 @@ import {
 } from '@phosphor-icons/react'
 import { ResultCount, ListEmpty, ErrorNotice, Loading, Pager } from '@/components/common'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { api, params } from '@/lib/api'
 import { useSourceNames } from '@/lib/source-names'
 import type { Page, Torrent } from '@/lib/types'

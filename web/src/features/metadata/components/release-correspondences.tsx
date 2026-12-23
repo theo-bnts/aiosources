@@ -10,7 +10,7 @@ import {
   XIcon,
 } from '@phosphor-icons/react'
 import { useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { routes } from '@/app/navigation/routes'
 import { cn } from '@/lib/utils'

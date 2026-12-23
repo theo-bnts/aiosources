@@ -15,7 +15,7 @@ import {
 } from '@/components/common'
 import { FilterSelect } from '@/components/filter-select'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { cn } from '@/lib/utils'
 
 import { api, params } from '@/lib/api'

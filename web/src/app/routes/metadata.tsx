@@ -4,7 +4,7 @@ import {
   GearSixIcon,
   ListChecksIcon,
 } from '@phosphor-icons/react'
-import { Route } from 'react-router-dom'
+import { Route } from 'react-router'
 import { IdentificationMatchesLayout } from '@/features/metadata/components/identification-matches'
 import { WorkspaceLayout } from '@/app/navigation/workspace-layout'
 import { routes } from '@/app/navigation/routes'

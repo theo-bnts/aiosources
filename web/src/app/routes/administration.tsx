@@ -1,5 +1,5 @@
 import { ChartBarIcon, GearSixIcon, GlobeIcon, PathIcon } from '@phosphor-icons/react'
-import { Route } from 'react-router-dom'
+import { Route } from 'react-router'
 import { WorkspaceLayout } from '@/app/navigation/workspace-layout'
 import { routes } from '@/app/navigation/routes'
 import {

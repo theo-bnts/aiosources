@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router'
 import { debridProviders } from '@/lib/debrid-providers'
 import { routes } from './routes'
 import { settingFromHash, type Setting } from '@/features/settings/lib/settings-catalog'

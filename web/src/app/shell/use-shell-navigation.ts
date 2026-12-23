@@ -5,7 +5,7 @@ import {
   publicNavigationGroups,
 } from '@/app/shell/navigation-config'
 import { useEffect, useMemo, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router'
 import { useDiscardChanges } from '@/lib/unsaved-changes'
 import { schedulePrimaryRoutePrefetch } from '@/app/navigation/route-prefetch'
 import { usePublicCredential } from '@/features/connections/lib/public-credentials'

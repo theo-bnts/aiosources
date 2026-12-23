@@ -1,4 +1,4 @@
-import { useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router'
 import { routes } from './routes.ts'
 import { filesExplorerPath, isSourceSettingsPath } from './source-navigation.ts'
 import {

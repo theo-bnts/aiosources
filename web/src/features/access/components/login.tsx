@@ -3,7 +3,7 @@ import { ShieldCheckIcon, SignInIcon, UsersThreeIcon } from '@phosphor-icons/rea
 
 import { useState } from 'react'
 
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router'
 import { api, queryClient, setCSRF } from '@/lib/api'
 import { routes } from '@/app/navigation/routes'
 import type { Session } from '@/lib/types'

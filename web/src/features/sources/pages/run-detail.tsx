@@ -6,7 +6,7 @@ import { routes, runDetailPath } from '@/app/navigation/routes'
 import { sourceSettingsPath } from '@/app/navigation/source-navigation'
 import { ErrorNotice, Loading, RunStatusBadge } from '@/components/common'
 import { useQuery } from '@tanstack/react-query'
-import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useParams } from 'react-router'
 
 import { api, params, AUTO_REFRESH_INTERVAL, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
 import { useSourceNames } from '@/lib/source-names'

@@ -8,7 +8,7 @@ import {
 } from '@phosphor-icons/react'
 
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useMediaQuery } from '@/lib/use-media-query'
 

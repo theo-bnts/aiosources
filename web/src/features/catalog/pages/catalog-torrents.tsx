@@ -3,7 +3,7 @@ import { catalogQueryKey } from '@/lib/query-keys'
 import { useProviders } from '@/lib/use-shared-queries'
 import { useMemo, useRef } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import {
   CaretDoubleLeftIcon,
   GearSixIcon,

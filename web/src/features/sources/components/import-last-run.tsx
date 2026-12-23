@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import type { Run } from '@/lib/types'
 import { messageText, useDate } from '@/lib/format'
 import { runDetailPath } from '@/app/navigation/routes'

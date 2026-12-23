@@ -1,7 +1,7 @@
 import { useCollectionOverview } from '@/features/sources/lib/use-collection-overview'
 import { useProviders } from '@/lib/use-shared-queries'
 import { useMemo, useState } from 'react'
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { chartColors } from '@/lib/charts'
 import { useListViewState } from '@/app/navigation/detail-navigation'
 import { routes } from '@/app/navigation/routes'
