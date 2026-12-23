@@ -110,10 +110,10 @@ DELETE FROM aiosources.` + table.Name + ` WHERE ctid=ANY(ARRAY(
  LIMIT $1))`
 }
 
-const supersededPreparedRunsSQL = `SELECT r.id FROM aiosources.runs r
+var supersededPreparedRunsSQL = `SELECT r.id FROM aiosources.runs r
  WHERE r.id=ANY($2::text[])
  AND r.finished_at<$1 AND r.status IN ('failed','cancelled')
- AND NOT ` + runs.RetryableScheduledFailureSQL + `
+ AND NOT ` + runs.RetryableScheduledFailureSQL("r") + `
  AND (
   EXISTS(SELECT 1 FROM aiosources.collection_state cs
    WHERE cs.provider_id=r.provider_id
@@ -180,7 +180,7 @@ func (s *Cleanup) PruneHistory(ctx context.Context) (int64, error) {
 		// Skip row locks held by workers or Resume, rather than blocking either.
 		rows, err := tx.Query(ctx, `SELECT r.id FROM aiosources.runs r
  WHERE r.finished_at<$1 AND r.status IN ('succeeded','failed','cancelled')
- AND NOT `+runs.RetryableScheduledFailureSQL+`
+ AND NOT `+runs.RetryableScheduledFailureSQL("r")+`
  AND NOT (r.id=ANY($2::text[]))
  AND NOT EXISTS(SELECT 1 FROM aiosources.runs child WHERE child.metadata_parent_run_id=r.id)
  ORDER BY r.finished_at,r.id LIMIT 64 FOR UPDATE OF r SKIP LOCKED`, cutoff, preparedIDs)

@@ -2,6 +2,7 @@ package runs
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -38,14 +39,28 @@ type ScheduleClock struct {
 
 const clockColumns = `provider_id,revision,active,next_run_at,full_due_at,last_attempt_at,last_error,profile`
 
-const RetryableScheduledFailureSQL = `(status='failed' AND trigger='scheduled' AND NOT cancel_requested AND config @> '{"schedule":{"retry_failed":true}}'::jsonb)`
+// Publication refusals that no retry of the same collection can lift.
+const (
+	EmptyFullRefusal      = "Source returned no records; the published catalog was kept. Start a new Full to try again"
+	RemoteBaselineRefusal = "Remote catalogue baseline changed; start a new sync"
+)
+
+// RetryableScheduledFailureSQL selects the failed collections, under the given
+// runs alias, that a scheduled tick continues from their checkpoint. A total
+// that changed or a refused publication would fail the same way forever, so the
+// next tick starts a new collection instead.
+func RetryableScheduledFailureSQL(alias string) string {
+	return strings.ReplaceAll(`(run.status='failed' AND run.trigger='scheduled' AND NOT run.cancel_requested AND run.config @> '{"schedule":{"retry_failed":true}}'::jsonb
+ AND run.error NOT IN ('`+EmptyFullRefusal+`','`+RemoteBaselineRefusal+`')
+ AND COALESCE((SELECT p.metadata->>'failure_reason' FROM aiosources.pages p WHERE p.run_id=run.id ORDER BY p.id DESC LIMIT 1),'')<>'total_changed')`, "run.", alias+".")
+}
 
 // A newer manual sync can supersede an automatic mirror while it is paused.
 // Keep explicit holds, but never schedule an obsolete snapshot for publication.
-const scheduleContinuationFilter = `(status IN ('queued','running') OR pause_requested OR pause_reason IN ('manual','quota','no_progress')
+var scheduleContinuationFilter = `(status IN ('queued','running') OR pause_requested OR pause_reason IN ('manual','quota','no_progress')
  OR (status='paused' AND trigger='scheduled' AND NOT (remote_catalog AND pause_reason='budget' AND EXISTS (
    SELECT 1 FROM aiosources.remote_checkpoints rc WHERE rc.provider_id=runs.provider_id AND rc.last_synced_at>runs.finished_at)))
- OR ` + RetryableScheduledFailureSQL + `)`
+ OR ` + RetryableScheduledFailureSQL("runs") + `)`
 
 func scanClock(row pgx.Row) (ScheduleClock, error) {
 	var clock ScheduleClock
