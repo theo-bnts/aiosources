@@ -29,7 +29,7 @@ When configuring an **HTML** source, keep these constraints in mind:
 Each source supports four run types:
 
 - **Preview:** Inspects parsed fields and pagination without saving records to the published catalog.
-- **Full:** Rebuilds the source catalog and swaps it in atomically on success; existing published records remain searchable throughout the rebuild.
+- **Full:** Rebuilds the source catalog and swaps it in atomically on success; existing published records remain searchable throughout the rebuild. A Full that returns no records never replaces an existing catalog; delete the source data to empty it.
 - **Incremental:** Fetches recent updates after the initial full catalog is built.
 - **Source details:** Enriches existing records (optionally scoped to specific categories or unresolved items, or queued automatically after successful imports).
 
