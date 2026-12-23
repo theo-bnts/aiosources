@@ -1,5 +1,5 @@
 import type { CatalogEntities } from './catalog-types.ts'
-import { visitorRoutes, type VisitorPrefix } from '../../../app/navigation/routes.ts'
+import { visitorRoutes, type routes, type VisitorPrefix } from '../../../app/navigation/routes.ts'
 
 export type PublicInfo = {
   trusted?: boolean
@@ -26,9 +26,6 @@ export type PublicInfo = {
   private_sources?: { id: string; name: string }[]
 }
 
-export type VisitorSection =
-  'debrid' | 'stremio' | 'trending' | 'search' | 'torznab' | 'catalog' | 'alerts'
-
 export function hasVisitorPersonalDebrid(info: PublicInfo): boolean {
   return (
     !info.use_instance_debrid &&
@@ -50,105 +47,60 @@ export function hasVisitorDebridTab(info: PublicInfo): boolean {
   return hasVisitorPersonalDebrid(info) || hasVisitorPersonalAnnounces(info)
 }
 
-export function resolveVisitorSection(
-  info: PublicInfo,
-  pathname: string,
-  prefix: VisitorPrefix,
-): {
-  section: VisitorSection
-  available: boolean
-  validPath: boolean
-  fallbackTarget: string
-  canonicalPath?: string
-} {
+type VisitorSection = Exclude<keyof typeof routes.public, 'base' | 'searchTorrents'>
+
+// Visitor sections with their former address and what makes them available, in the order
+// tried when the requested page is not.
+const visitorSections: readonly {
+  id: VisitorSection
+  formerPath: string
+  enabled: (info: PublicInfo, prefix: VisitorPrefix) => boolean | undefined
+}[] = [
+  { id: 'stremio', formerPath: '', enabled: (info) => info.stremio_enabled },
+  { id: 'trending', formerPath: '/trending', enabled: (info) => info.trending_enabled },
+  { id: 'search', formerPath: '/search', enabled: (info) => info.search_enabled },
+  { id: 'torznab', formerPath: '/torznab', enabled: (info) => info.torznab_enabled },
+  { id: 'sharedCatalogs', formerPath: '/sharing', enabled: (info) => info.catalog_enabled },
+  {
+    id: 'alerts',
+    formerPath: '/alerts',
+    enabled: (info, prefix) => prefix === '/trusted' && info.alerts_enabled,
+  },
+  { id: 'debrid', formerPath: '/debrid/settings', enabled: hasVisitorDebridTab },
+]
+
+/** Addresses of the sections a visitor can open. */
+export function visitorSectionPaths(info: PublicInfo, prefix: VisitorPrefix): string[] {
   const r = visitorRoutes(prefix)
-  const titleMatch = new RegExp(`^${prefix}/(?:browse/)?search/([0-9]+)$`).exec(pathname)
-  const isTitleDetail = Boolean(titleMatch)
-  const isDebrid = pathname === r.debrid || pathname === `${prefix}/debrid/settings`
-  const isTrending = pathname === r.trending || pathname === `${prefix}/trending`
-  const isSearchTorrents = pathname === r.searchTorrents || pathname === `${prefix}/search/torrents`
-  const isSearch = pathname === r.search || pathname === `${prefix}/search` || isSearchTorrents
-  const isTorznab = pathname === r.torznab || pathname === `${prefix}/torznab`
-  const isCatalog = pathname === r.sharedCatalogs || pathname === `${prefix}/sharing`
-  const isAlerts =
-    prefix === '/trusted' && (pathname === r.alerts || pathname === `${prefix}/alerts`)
-  const isStremio = pathname === r.stremio || pathname === prefix
-  const validPath =
-    isDebrid ||
-    isStremio ||
-    isTorznab ||
-    isCatalog ||
-    isTrending ||
-    isTitleDetail ||
-    isSearch ||
-    isAlerts
-  const section: VisitorSection = isDebrid
-    ? 'debrid'
-    : isTrending
-      ? 'trending'
-      : isTitleDetail
-        ? info.search_enabled
-          ? 'search'
-          : 'trending'
-        : isSearch
-          ? 'search'
-          : isTorznab
-            ? 'torznab'
-            : isCatalog
-              ? 'catalog'
-              : isAlerts
-                ? 'alerts'
-                : 'stremio'
-  const available = Boolean(
-    isTitleDetail
-      ? info.search_enabled || info.trending_enabled
-      : section === 'debrid'
-        ? hasVisitorDebridTab(info)
-        : section === 'trending'
-          ? info.trending_enabled
-          : section === 'search'
-            ? info.search_enabled
-            : section === 'stremio'
-              ? info.stremio_enabled
-              : section === 'torznab'
-                ? info.torznab_enabled
-                : section === 'alerts'
-                  ? prefix === '/trusted' && info.alerts_enabled
-                  : info.catalog_enabled,
+  return visitorSections.filter(({ enabled }) => enabled(info, prefix)).map(({ id }) => r[id])
+}
+
+/** Section and exact address behind a visitor path. There is no address when it is unavailable. */
+export function resolveVisitorSection(info: PublicInfo, pathname: string, prefix: VisitorPrefix) {
+  const r = visitorRoutes(prefix)
+  const title = new RegExp(`^${prefix}/(?:browse/)?search/([0-9]+)$`).exec(pathname)
+  const torrents = pathname === r.searchTorrents || pathname === `${prefix}/search/torrents`
+  const subpage: VisitorSection | undefined = title
+    ? info.search_enabled
+      ? 'search'
+      : 'trending'
+    : torrents
+      ? 'search'
+      : undefined
+  const section = visitorSections.find(({ id, formerPath }) =>
+    subpage ? id === subpage : pathname === r[id] || pathname === prefix + formerPath,
   )
-  const fallbackTarget = info.stremio_enabled
-    ? r.stremio
-    : info.trending_enabled
-      ? r.trending
-      : info.search_enabled
-        ? r.search
-        : info.torznab_enabled
-          ? r.torznab
-          : info.catalog_enabled
-            ? r.sharedCatalogs
-            : prefix === '/trusted' && info.alerts_enabled
-              ? r.alerts
-              : ''
-  const canonicalPath = isDebrid
-    ? r.debrid
-    : isTrending
-      ? r.trending
-      : titleMatch
-        ? `${r.search}/${titleMatch[1]}`
-        : isSearchTorrents
+  return {
+    section: section?.id,
+    canonicalPath: !section?.enabled(info, prefix)
+      ? undefined
+      : title
+        ? `${r.search}/${title[1]}`
+        : torrents
           ? r.searchTorrents
-          : isSearch
-            ? r.search
-            : isTorznab
-              ? r.torznab
-              : isCatalog
-                ? r.sharedCatalogs
-                : isAlerts
-                  ? r.alerts
-                  : isStremio
-                    ? r.stremio
-                    : undefined
-  return { section, available, validPath, fallbackTarget, canonicalPath }
+          : r[section.id],
+    fallbackTarget: visitorSectionPaths(info, prefix)[0] ?? '',
+  }
 }
 
 export function pruneVisitorOptions<
