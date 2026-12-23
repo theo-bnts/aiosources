@@ -14,6 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/theo-bnts/aiosources/internal/buildinfo"
 	"github.com/theo-bnts/aiosources/internal/diagnostics"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
@@ -70,6 +71,9 @@ func newHTTPJSON(ctx context.Context, p model.Provider, mode model.RunMode, env 
 		client.httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		// Archive each failed response before a durable run resume can retry it.
 		client.returnEveryResponse = true
+		// Protections in front of a shared catalog commonly refuse requests that
+		// do not identify their client.
+		client.userAgent = "AIOSources/" + buildinfo.Release
 	}
 	return &httpJSONConnector{provider: p, client: client, localInstanceID: env.LocalInstanceID, localCategories: categories, preserveQuery: preserveQuery, incremental: mode == model.ModeIncremental}, nil
 }

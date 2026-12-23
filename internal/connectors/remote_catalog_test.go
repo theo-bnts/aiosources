@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/buildinfo"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -30,6 +32,36 @@ func trustedCatalog(t *testing.T, server *httptest.Server) *httpJSONConnector {
 	roots.AddCert(server.Certificate())
 	c.client.transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
 	return c
+}
+
+// Shared catalogs identify AIOSources; an ordinary source is contacted without
+// any client name unless its definition sets one.
+func TestUserAgentIdentifiesOnlyRemoteCatalogs(t *testing.T) {
+	var agent atomic.Value
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		agent.Store(strings.Join(r.Header.Values("User-Agent"), ","))
+		_, _ = w.Write([]byte(`[]`))
+	})
+	catalog := httptest.NewTLSServer(handler)
+	t.Cleanup(catalog.Close)
+	_, _ = trustedCatalog(t, catalog).Fetch(t.Context(), protocolCursor(t, model.CatalogCursor{Version: 1}))
+	if got := agent.Load(); got != "AIOSources/"+buildinfo.Release {
+		t.Fatalf("remote catalog agent = %q", got)
+	}
+	source := httptest.NewServer(handler)
+	t.Cleanup(source.Close)
+	for _, configured := range []string{"", "Example client"} {
+		p := protocolProvider("http_json", source.URL)
+		if configured != "" {
+			p.HTTP.Headers = map[string]string{"User-Agent": configured}
+		}
+		if _, err := protocolOpen(t, p, model.ModeFull, Environment{}).Fetch(t.Context(), nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := agent.Load(); got != configured {
+			t.Fatalf("source agent = %q, want %q", got, configured)
+		}
+	}
 }
 
 func TestRemoteCatalogScopeResetResumeAndExactValues(t *testing.T) {
