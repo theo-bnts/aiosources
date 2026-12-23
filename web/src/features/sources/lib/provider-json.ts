@@ -9,6 +9,9 @@ import {
   type ParseError,
 } from 'jsonc-parser'
 
+export const sourceIDTakenMessage =
+  'A source already uses this ID. Choose a different ID, or open the existing source to edit it.'
+
 export type ProviderPath = (string | number)[]
 export interface ProviderJSON {
   readonly errors: string[]
