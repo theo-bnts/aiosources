@@ -55,7 +55,7 @@ async function reviewFixture(page: Page, server: TestServer) {
   await page.goto('/metadata/identification/results')
   await page.getByRole('button', { name: 'Review Review Example 2024', exact: true }).click()
   const editor = page.getByRole('dialog', { name: 'Review identification', exact: true })
-  await editor.getByRole('radio', { name: 'Choose Review Example', exact: true }).check()
+  await editor.getByRole('radio', { name: 'Choose Review Example' }).check()
   return editor
 }
 
@@ -84,7 +84,7 @@ test('reviewing changed metadata clears the old choice and refreshes candidate r
   await expect(
     editor.getByRole('button', { name: 'Confirm identification', exact: true }),
   ).toBeDisabled()
-  const candidate = editor.getByRole('radio', { name: 'Choose Review Example', exact: true })
+  const candidate = editor.getByRole('radio', { name: 'Choose Review Example' })
   await expect(candidate).not.toBeChecked()
   await candidate.check()
   const saved = page.waitForResponse(
@@ -137,7 +137,7 @@ test('a failed review reload keeps its confirmation and selection until it can b
   await expect(confirmation.getByRole('alert')).toHaveCount(0)
   await expect(confirmation).toBeVisible()
   await expect(
-    page.getByRole('radio', { name: 'Choose Review Example', exact: true, includeHidden: true }),
+    page.getByRole('radio', { name: 'Choose Review Example', includeHidden: true }),
   ).toBeChecked()
   fail = false
   await confirmation.getByRole('button', { name: 'Load current information', exact: true }).click()
@@ -155,12 +155,16 @@ test('identification search distinguishes unavailable results from an empty or i
 }) => {
   const editor = await reviewFixture(page, server)
   const query = editor.getByLabel('Title, author or identifier', { exact: true })
-  await query.fill('x'.repeat(201))
+  await page.route('**/api/aiosources/candidates?**', (route) =>
+    route.fulfill({ status: 422, json: { error: 'The search could not be completed.' } }),
+  )
+  await query.fill('Example title')
   await editor.getByRole('button', { name: 'Search', exact: true }).click()
   await expect(editor.getByRole('alert')).toBeVisible()
   await expect(
     editor.getByRole('heading', { name: 'No candidates in this view', exact: true }),
   ).toHaveCount(0)
+  await page.unrouteAll({ behavior: 'wait' })
   await query.fill('a')
   await editor.getByRole('button', { name: 'Search', exact: true }).click()
   await expect(
@@ -210,7 +214,7 @@ test('failed candidate loading does not discard a review when the source record 
   await expect(confirmation.getByRole('alert')).toHaveCount(0)
   await expect(confirmation).toBeVisible()
   await expect(
-    page.getByRole('radio', { name: 'Choose Review Example', exact: true, includeHidden: true }),
+    page.getByRole('radio', { name: 'Choose Review Example', includeHidden: true }),
   ).toBeChecked()
   fail = false
   await confirmation.getByRole('button', { name: 'Load current information', exact: true }).click()

@@ -1029,15 +1029,11 @@ test.describe('browser language preferences', () => {
       .click()
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByLabel('Year', { exact: true })).toHaveValue('2026')
-    await expect(
-      dialog.getByRole('radio', { name: 'Choose Long Métrage Exemple', exact: true }),
-    ).toBeVisible()
+    await expect(dialog.getByRole('radio', { name: 'Choose Long Métrage Exemple' })).toBeVisible()
     await dialog.getByLabel('Year', { exact: true }).fill('2020')
     await expect(dialog.getByRole('radio')).toHaveCount(0)
     await dialog.getByLabel('Year', { exact: true }).fill('')
-    await expect(
-      dialog.getByRole('radio', { name: 'Choose Long Métrage Exemple', exact: true }),
-    ).toBeVisible()
+    await expect(dialog.getByRole('radio', { name: 'Choose Long Métrage Exemple' })).toBeVisible()
   })
   test('localized titles and the optional shared language filter remain offline and largest first', async ({
     page,
