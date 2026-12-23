@@ -437,7 +437,7 @@ for (const format of ['stremio', 'torznab'] as const) {
     })
     expect(widened.status()).toBe(200)
     await editor.getByRole('button', { name: 'Save', exact: true }).click()
-    await editor.getByRole('button', { name: 'Reload revision, keep draft', exact: true }).click()
+    await editor.getByRole('button', { name: 'Reload and keep my changes', exact: true }).click()
     await expect(editor.getByRole('button', { name: 'Sources', exact: true })).toContainText(
       'Alpha library',
     )

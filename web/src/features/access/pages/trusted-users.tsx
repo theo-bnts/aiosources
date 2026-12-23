@@ -4,9 +4,9 @@ import { FloppyDiskIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from '@phosphor
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 
-import { api, queryClient } from '@/lib/api'
+import { api, queryClient, isConflictError, ApiError } from '@/lib/api'
 import { activeAlerts } from '@/lib/format'
-import type { TrustedUser } from '@/lib/types'
+import type { TrustedUser, Items } from '@/lib/types'
 import { trustedPermissionControls } from '@/features/access/lib/trusted-users'
 import {
   useSaveVirusTotal,
@@ -40,6 +40,8 @@ import {
   TrustedCatalogSettings,
 } from '@/features/access/components/public-catalog-settings'
 import { SettingsSections } from '@/features/settings/components/settings-sections'
+import { rebaseDraft } from '@/lib/rebase-draft'
+import { RevisionConflict } from '@/components/revision-form-footer'
 
 const emptyUser: TrustedUser = {
   id: '',
@@ -198,6 +200,7 @@ function UserEditor({
   close: () => void
   saved: () => Promise<unknown>
 }) {
+  const [base, setBase] = useState(original)
   const [value, setValue] = useState(original)
   const [password, setPassword] = useState('')
   const [pending, setPending] = useState(false)
@@ -210,14 +213,30 @@ function UserEditor({
   const [antivirusDraft, setAntivirusDraft] = useState<boolean | null>(null)
   const currentAntivirus = antivirusDraft ?? savedAntivirus
 
-  const coreChanged = password !== '' || JSON.stringify(value) !== JSON.stringify(original)
+  const coreChanged = password !== '' || JSON.stringify(value) !== JSON.stringify(base)
   const vtChanged = Boolean(
     vtSettings && antivirusDraft !== null && antivirusDraft !== savedAntivirus,
   )
   const dirty = !value.id || coreChanged || vtChanged
   const changed = coreChanged || vtChanged
+  const conflict = isConflictError(error)
+  const reload = useMutation({
+    mutationFn: async () => {
+      const { items } = await api<Items<TrustedUser>>('/trusted-users')
+      const latest = items?.find((user) => user.id === value.id)
+      if (!latest) throw new ApiError(404, 'This account no longer exists.')
+      return latest
+    },
+    onSuccess: async (latest) => {
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.virustotalSettings })
+      setValue((draft) => rebaseDraft(draft, base, latest))
+      setBase(latest)
+      setError(undefined)
+    },
+  })
+  const busy = pending || reload.isPending
   async function save(formElement: HTMLFormElement) {
-    if (pending) return
+    if (busy) return
     const form = new FormData(formElement)
     const controller = new AbortController()
     request.current = controller
@@ -254,7 +273,8 @@ function UserEditor({
         savedUserID = result.id
         clearPublicCredentials(formElement)
         setPassword('')
-        setValue((prev) => ({ ...prev, id: result.id, revision: result.revision }))
+        setBase(result)
+        setValue(result)
         await saved()
       }
       if (vtChanged && vtSettings && savedUserID) {
@@ -305,7 +325,7 @@ function UserEditor({
             void save(event.currentTarget)
           }}
         >
-          <fieldset className="min-w-0 space-y-4" disabled={pending}>
+          <fieldset className="min-w-0 space-y-4" disabled={busy}>
             <div className="field">
               <Label htmlFor="trusted-email">Email</Label>
               <Input
@@ -382,14 +402,28 @@ function UserEditor({
               />
             </Disclosure>
           </fieldset>
-          {original.id && original.enabled && coreChanged && (
+          {base.id && base.enabled && coreChanged && (
             <p role="status" className="notice notice-warning">
               Saving signs this user out and revokes their links and saved keys.
             </p>
           )}
-          <ErrorNotice error={error} />
+          <ErrorNotice error={reload.error} />
+          {conflict ? (
+            <RevisionConflict
+              subject="This account"
+              reload="keep"
+              reloading={reload.isPending}
+              onReload={() => reload.mutate()}
+            />
+          ) : (
+            <ErrorNotice error={error} />
+          )}
           <DialogFooter>
-            <Button type="submit" disabled={!dirty} loading={pending}>
+            <Button
+              type="submit"
+              disabled={!dirty || conflict || reload.isPending}
+              loading={pending}
+            >
               <FloppyDiskIcon aria-hidden="true" />
               Save
             </Button>

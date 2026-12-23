@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FilterSelect } from '@/components/filter-select'
 import { reviewMediaTypes } from '@/features/connections/lib/connection-options'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { api, ApiError, params, queryClient, refreshData } from '@/lib/api'
+import { api, params, queryClient, refreshData, isConflictError } from '@/lib/api'
 import { browserLanguage } from '@/lib/language-preferences'
 import { useSourceNames } from '@/lib/source-names'
 import { catalogMusicTypeLabel } from '@/lib/catalog-cards'
@@ -503,7 +503,7 @@ function ReviewForm({
         </Disclosure>
       )}
       <ErrorNotice error={save.error} />
-      {save.error instanceof ApiError && save.error.status === 409 && (
+      {isConflictError(save.error) && (
         <ConfirmAction
           title="Review the latest data?"
           description="The source, metadata or review changed. Your previous selection will be cleared so you can check the latest information."

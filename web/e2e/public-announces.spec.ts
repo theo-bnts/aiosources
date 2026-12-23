@@ -178,7 +178,7 @@ test('reviewing concurrent public settings preserves only fields edited locally'
   // Saving with the earlier revision must fail, then review merges the other
   // administrator's optional field instead of silently reverting it to false.
   await access.getByRole('button', { name: 'Save', exact: true }).click()
-  await access.getByRole('button', { name: 'Load latest settings', exact: true }).click()
+  await access.getByRole('button', { name: 'Reload and keep my changes', exact: true }).click()
   await expect(access.getByLabel('Allow Torznab connections', { exact: true })).not.toBeChecked()
   await expect(access.getByLabel('Enable public access', { exact: true })).toBeChecked()
   await savePublicAccessEditor(access)

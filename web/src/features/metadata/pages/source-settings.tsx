@@ -29,6 +29,7 @@ import {
 
 import { MetadataActions } from '../components/metadata-actions'
 import { SourceMaintenance } from '../components/source-maintenance'
+import { RevisionConflict } from '@/components/revision-form-footer'
 
 function Panel({
   title,
@@ -238,13 +239,17 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
   }
   const footer = (form: FormScope) => (
     <>
-      <ErrorNotice error={feedback[form]?.error} />
       {review.variables === form && <ErrorNotice error={review.error} />}
-      {conflict(form) && (
-        <p role="status" className="notice notice-warning">
-          These settings changed elsewhere. Load the latest settings to review them; your edits will
-          be kept.
-        </p>
+      {conflict(form) ? (
+        <RevisionConflict
+          subject="These settings"
+          reload="keep"
+          reloading={review.isPending && review.variables === form}
+          disabled={save.isPending || review.isPending}
+          onReload={() => review.mutate(form)}
+        />
+      ) : (
+        <ErrorNotice error={feedback[form]?.error} />
       )}
       <div className="flex flex-wrap items-center gap-4">
         <Button
@@ -264,18 +269,6 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
           <FloppyDiskIcon aria-hidden="true" />
           Save
         </Button>
-        {conflict(form) && (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={save.isPending || review.isPending}
-            loading={review.isPending && review.variables === form}
-            onClick={() => review.mutate(form)}
-          >
-            <ArrowClockwiseIcon aria-hidden="true" />
-            Load latest settings
-          </Button>
-        )}
         <FormStatus
           dirty={Boolean(drafts[form])}
           saving={save.isPending && save.variables?.scope === form}
@@ -444,7 +437,8 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
               <SoftwareImportFilters
                 value={formConfig('software-catalog')!}
                 onChange={(patch) => update('software-catalog', patch)}
-                busy={Boolean(status.software?.running) || resetting || save.isPending}
+                busy={Boolean(status.software?.running) || resetting}
+                saving={save.isPending}
                 footer={footer('software-catalog')}
               />
             </form>
@@ -460,7 +454,8 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
               <BookImportFilters
                 value={formConfig('book-catalog')!}
                 onChange={(patch) => update('book-catalog', patch)}
-                busy={Boolean(status.books?.running) || resetting || save.isPending}
+                busy={Boolean(status.books?.running) || resetting}
+                saving={save.isPending}
                 footer={footer('book-catalog')}
               />
             </form>
@@ -476,7 +471,8 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
               <MusicImportFilters
                 value={formConfig('music-catalog')!}
                 onChange={(patch) => update('music-catalog', patch)}
-                busy={Boolean(status.music?.running) || resetting || save.isPending}
+                busy={Boolean(status.music?.running) || resetting}
+                saving={save.isPending}
                 footer={footer('music-catalog')}
               />
             </form>

@@ -115,9 +115,8 @@ export function NetworkRoutingPage() {
     return (
       <RevisionFormFooter
         conflict={conflict}
-        conflictMessage="Network settings changed. Your draft is preserved; discard it to load the saved settings."
-        reloadLabel="Discard changes and reload"
-        reloadInToolbar
+        subject="Network settings"
+        reload="discard"
         onReload={() => discardScope(scope)}
         error={error}
         dirty={dirty}

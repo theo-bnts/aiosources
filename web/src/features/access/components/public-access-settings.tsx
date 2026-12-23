@@ -26,6 +26,8 @@ import { ErrorNotice, Loading } from '@/components/common'
 import { AccessSwitch } from '@/features/access/components/access-switch'
 import { AccessPermissions } from '@/features/access/components/access-permissions'
 import { CredentialPolicyControls } from '@/features/connections/components/credential-policy-controls'
+import { rebaseDraft } from '@/lib/rebase-draft'
+import { RevisionConflict } from '@/components/revision-form-footer'
 
 export type PublicAccess = {
   revision: number
@@ -226,40 +228,7 @@ function PublicAccessEditor({
       await queryClient.cancelQueries({ queryKey: QUERY_KEYS.publicAccess })
       queryClient.setQueryData(QUERY_KEYS.publicAccess, latest)
       void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.virustotalSettings })
-      setValue((prev) => ({
-        ...latest,
-        enabled: prev.enabled !== base.enabled ? prev.enabled : latest.enabled,
-        trending_enabled:
-          prev.trending_enabled !== base.trending_enabled
-            ? prev.trending_enabled
-            : latest.trending_enabled,
-        seeders_enabled:
-          prev.seeders_enabled !== base.seeders_enabled
-            ? prev.seeders_enabled
-            : latest.seeders_enabled,
-        search_enabled:
-          prev.search_enabled !== base.search_enabled ? prev.search_enabled : latest.search_enabled,
-        stremio_enabled:
-          prev.stremio_enabled !== base.stremio_enabled
-            ? prev.stremio_enabled
-            : latest.stremio_enabled,
-        torznab_enabled:
-          prev.torznab_enabled !== base.torznab_enabled
-            ? prev.torznab_enabled
-            : latest.torznab_enabled,
-        catalog_enabled:
-          prev.catalog_enabled !== base.catalog_enabled
-            ? prev.catalog_enabled
-            : latest.catalog_enabled,
-        use_instance_debrid:
-          prev.use_instance_debrid !== base.use_instance_debrid
-            ? prev.use_instance_debrid
-            : latest.use_instance_debrid,
-        use_instance_announces:
-          prev.use_instance_announces !== base.use_instance_announces
-            ? prev.use_instance_announces
-            : latest.use_instance_announces,
-      }))
+      setValue((prev) => rebaseDraft(prev, base, latest))
       setBase(latest)
     } catch (err) {
       setError(err)
@@ -369,25 +338,19 @@ function PublicAccessEditor({
               Saving revokes existing public links.
             </p>
           )}
-          {conflict && (
-            <p role="status" className="notice notice-warning">
-              Public access changed elsewhere. Reload the latest settings to review before saving.
-            </p>
+          {conflict ? (
+            <RevisionConflict
+              subject="Public access"
+              reload="keep"
+              reloading={reloading}
+              disabled={pending}
+              onReload={() => void reloadLatest()}
+            />
+          ) : (
+            <ErrorNotice error={error} />
           )}
-          <ErrorNotice error={error} />
           <ErrorNotice error={vtError} />
           <DialogFooter>
-            {conflict && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={pending}
-                loading={reloading}
-                onClick={() => void reloadLatest()}
-              >
-                Load latest settings
-              </Button>
-            )}
             <Button type="submit" disabled={reloading || !dirty || conflict} loading={pending}>
               <FloppyDiskIcon aria-hidden="true" />
               Save

@@ -113,7 +113,7 @@ test('Storage settings report stale edits without silently overwriting another a
   await expect(page.locator('#source-data-reset-status')).toHaveText(
     'Reload the saved storage settings before resetting source data.',
   )
-  await page.getByRole('button', { name: 'Reload saved value', exact: true }).click()
+  await page.getByRole('button', { name: 'Discard changes and reload', exact: true }).click()
   await expect(mode).not.toBeChecked()
   await expect(page.getByText('Storage settings changed elsewhere.', { exact: false })).toBeHidden()
   await expect(

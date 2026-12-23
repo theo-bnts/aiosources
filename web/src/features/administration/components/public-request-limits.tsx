@@ -138,9 +138,8 @@ export function PublicRequestLimitsPanel() {
             </div>
             <RevisionFormFooter
               conflict={conflict}
-              conflictMessage="Settings changed elsewhere. Your draft is preserved; reload the saved settings before saving."
-              reloadLabel="Discard changes and reload"
-              reloadInToolbar
+              subject="Public request limits"
+              reload="discard"
               onReload={() => {
                 setDraft(null)
                 save.reset()

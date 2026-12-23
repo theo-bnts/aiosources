@@ -27,6 +27,7 @@ export function MusicImportFilters({
   value,
   onChange,
   busy,
+  saving,
   footer,
 }: ImportFilterProps<Selection>) {
   const types = value.musicbrainz_types.length
@@ -35,6 +36,7 @@ export function MusicImportFilters({
   return (
     <ImportFilters
       busy={busy}
+      saving={saving}
       footer={footer}
       help="Only selected release groups are kept in the local catalog."
     >

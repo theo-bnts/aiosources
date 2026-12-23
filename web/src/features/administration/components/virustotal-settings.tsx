@@ -364,9 +364,8 @@ export function VirusTotalSettingsPanel() {
         conflict={Boolean(
           draft && isRevisionConflict(draft.base.revision, saved.revision, scopeError),
         )}
-        conflictMessage="Antivirus settings changed elsewhere. Discard your draft to load the latest values."
-        reloadLabel="Discard changes and reload"
-        reloadInToolbar
+        subject="Antivirus settings"
+        reload="discard"
         onReload={() => resetScope(scope)}
         error={scopeError}
         dirty={scopeDirty(scope)}

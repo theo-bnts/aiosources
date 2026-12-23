@@ -6,7 +6,13 @@ import { useMutation } from '@tanstack/react-query'
 import { importNumberFields as numberFields } from '@/features/settings/lib/import-settings-definitions'
 import { Switch } from '@/components/ui/switch'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
-import { api, ApiError, commitRevisionQueryData, isRevisionConflict, queryClient } from '@/lib/api'
+import {
+  api,
+  commitRevisionQueryData,
+  isRevisionConflict,
+  queryClient,
+  isConflictError,
+} from '@/lib/api'
 import { isWholeNumberString } from '@/lib/format'
 import type {
   CollectionOverview,
@@ -18,6 +24,7 @@ import { Disclosure } from '@/components/ui/disclosure'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { FormStatus } from '@/components/form-status'
+import { reloadChoices } from '@/components/revision-form-footer'
 
 type NumberField = keyof typeof numberFields
 type FormValues = Record<NumberField, string> & {
@@ -127,8 +134,7 @@ export function ImportSettingsSections({ legacyBookmark }: { legacyBookmark: boo
     },
     onError: (error, submitted) => {
       setFeedback((current) => ({ ...current, [submitted.scope]: { error } }))
-      if (error instanceof ApiError && error.status === 409)
-        void queryClient.invalidateQueries({ queryKey })
+      if (isConflictError(error)) void queryClient.invalidateQueries({ queryKey })
     },
   })
   const data = overview.data
@@ -163,7 +169,7 @@ export function ImportSettingsSections({ legacyBookmark }: { legacyBookmark: boo
         const values = data ? (draft?.values ?? formValues(data.settings)) : undefined
         const dirty = changed(scope, draft)
         const error = feedback[scope]?.error
-        const rejected = error instanceof ApiError && error.status === 409
+        const rejected = isConflictError(error)
         const conflict = Boolean(
           data && draft && isRevisionConflict(draft.base.revision, data.settings.revision, error),
         )
@@ -315,7 +321,7 @@ export function ImportSettingsSections({ legacyBookmark }: { legacyBookmark: boo
                                     }}
                                   >
                                     <ArrowClockwiseIcon aria-hidden="true" />
-                                    Use saved values
+                                    {reloadChoices.discard.label}
                                   </Button>
                                   <Button
                                     type="button"
@@ -333,7 +339,7 @@ export function ImportSettingsSections({ legacyBookmark }: { legacyBookmark: boo
                                     }}
                                   >
                                     <PencilSimpleIcon aria-hidden="true" />
-                                    Keep my draft
+                                    {reloadChoices.keep.label}
                                   </Button>
                                 </>
                               ) : (

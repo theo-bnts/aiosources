@@ -217,7 +217,7 @@ export function DownloadAction({
       if (
         error instanceof ApiError &&
         (['not_found', 'not_cached'].includes(error.code || '') ||
-          (error.status === 409 && !error.code))
+          (error.status === 409 && (!error.code || error.code === 'busy')))
       ) {
         setWaiting(false)
         setNotReady(true)

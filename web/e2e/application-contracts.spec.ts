@@ -126,9 +126,9 @@ test('secret forms and open deletion confirmations cannot adopt a competing rota
   expect((await rejected).status()).toBe(409)
   await expect(editor.getByLabel('New value', { exact: true })).toHaveValue('synthetic-local-draft')
   expect((await metadata()).revision).toBe(rotated.revision)
-  await editor.getByRole('button', { name: 'Load latest revision', exact: true }).click()
+  await editor.getByRole('button', { name: 'Reload and keep my changes', exact: true }).click()
   await expect(
-    editor.getByRole('button', { name: 'Load latest revision', exact: true }),
+    editor.getByRole('button', { name: 'Reload and keep my changes', exact: true }),
   ).toHaveCount(0)
   await expect(editor.getByLabel('New value', { exact: true })).toHaveValue('synthetic-local-draft')
   const ownRefresh = page.waitForResponse(async (response) => {
@@ -302,12 +302,14 @@ test('debrid drafts require review before adopting another writer after a separa
   })
   await playback.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(
-    configuration.getByRole('button', { name: 'Load latest settings', exact: true }),
+    configuration.getByRole('button', { name: 'Reload and keep my changes', exact: true }),
   ).toBeVisible()
   expect(changed).toBe(true)
   await expect(page.getByLabel('Cache validity (minutes)')).toHaveValue('1500')
   await expect(configuration.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-  await configuration.getByRole('button', { name: 'Load latest settings', exact: true }).click()
+  await configuration
+    .getByRole('button', { name: 'Reload and keep my changes', exact: true })
+    .click()
   await expect(page.getByLabel('Cache validity (minutes)')).toHaveValue('1500')
   await expect(page.getByLabel('Stream response timeout (seconds)')).toHaveCount(0)
   await saveSettings(configuration, '/api/aiosources/config')

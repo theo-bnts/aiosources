@@ -6,10 +6,17 @@ import type { Config } from '@/features/metadata/lib/types'
 
 type Selection = Pick<Config, 'openlibrary_relevant_only' | 'openlibrary_languages'>
 
-export function BookImportFilters({ value, onChange, busy, footer }: ImportFilterProps<Selection>) {
+export function BookImportFilters({
+  value,
+  onChange,
+  busy,
+  saving,
+  footer,
+}: ImportFilterProps<Selection>) {
   return (
     <ImportFilters
       busy={busy}
+      saving={saving}
       footer={footer}
       help="Only selected books are kept in the local catalog. The new import resumes after an interruption."
     >

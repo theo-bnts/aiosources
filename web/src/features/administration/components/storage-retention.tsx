@@ -237,8 +237,8 @@ export function StorageRetentionPanel() {
               </div>
               <RevisionFormFooter
                 conflict={conflict}
-                conflictMessage="Retention overrides changed elsewhere."
-                reloadLabel="Reload saved value"
+                subject="Retention overrides"
+                reload="discard"
                 onReload={() => {
                   setDraft(null)
                   save.reset()

@@ -432,6 +432,12 @@ export function refreshLiveData(kinds?: Iterable<string>) {
   return invalidateData(false, kinds)
 }
 
+// A 409 with its own code says something else than a value saved elsewhere,
+// such as an operation in progress or an email address already in use.
+export function isConflictError(error: unknown) {
+  return error instanceof ApiError && error.status === 409 && !error.code
+}
+
 export function isRevisionConflict(
   baseRevision: number | undefined,
   currentRevision: number | undefined,
@@ -441,7 +447,7 @@ export function isRevisionConflict(
     (baseRevision !== undefined &&
       currentRevision !== undefined &&
       baseRevision !== currentRevision) ||
-    (error instanceof ApiError && error.status === 409)
+    isConflictError(error)
   )
 }
 

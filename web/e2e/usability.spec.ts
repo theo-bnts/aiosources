@@ -481,7 +481,7 @@ test('remote catalogs belong to Sources and use simple intervals with safe concu
   expect(updated.status()).toBe(200)
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-  await dialog.getByRole('button', { name: 'Reload source, keep edits', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Reload and keep my changes', exact: true }).click()
   await expect(dialog.getByLabel('Display name', { exact: true })).toHaveValue(
     'Synthetic renamed remote',
   )
@@ -538,7 +538,7 @@ test('adding a remote catalog with a used ID never offers to overwrite the exist
   await add('Synthetic second remote', 'second')
   await expect(dialog.getByRole('alert')).toContainText('A source already uses this ID.')
   await expect(
-    dialog.getByRole('button', { name: 'Reload source, keep edits', exact: true }),
+    dialog.getByRole('button', { name: 'Reload and keep my changes', exact: true }),
   ).toHaveCount(0)
   expect(await readSource(page, 'shared-remote')).toEqual(existing)
   await dialog.getByLabel('Local source identifier', { exact: true }).fill('second-remote')

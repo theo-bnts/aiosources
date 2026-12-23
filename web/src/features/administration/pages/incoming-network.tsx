@@ -200,9 +200,8 @@ export default function IncomingNetworkPage() {
               </div>
               <RevisionFormFooter
                 conflict={conflict}
-                conflictMessage="Network settings changed. Your draft is preserved; discard it to load the saved settings."
-                reloadLabel="Discard changes and reload"
-                reloadInToolbar
+                subject="Network settings"
+                reload="discard"
                 onReload={() => {
                   setDraft(null)
                   save.reset()

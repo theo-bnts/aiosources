@@ -1,5 +1,5 @@
 import { InfoTip } from '@/components/ui/info-tip'
-import { ArrowClockwiseIcon, FloppyDiskIcon, PlusIcon } from '@phosphor-icons/react'
+import { FloppyDiskIcon, PlusIcon } from '@phosphor-icons/react'
 import {
   catalogEntitiesKey,
   catalogIncludesTorrents,
@@ -29,7 +29,7 @@ import { ErrorNotice } from '@/components/common'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { api, ApiError, refreshData } from '@/lib/api'
+import { api, refreshData, isConflictError } from '@/lib/api'
 import type {
   CatalogShare,
   CatalogShares,
@@ -44,6 +44,7 @@ import { FormStatus } from '@/components/form-status'
 import { Badge } from '@/components/ui/badge'
 import { DialogFooter } from '@/components/ui/dialog'
 import { shareExpired, connectionEndpoint } from '@/features/connections/lib/share-state'
+import { RevisionConflict } from '@/components/revision-form-footer'
 
 export function ShareForm({
   format,
@@ -210,7 +211,7 @@ export function ShareForm({
       save.reset()
     },
   })
-  const conflict = save.error instanceof ApiError && save.error.status === 409
+  const conflict = isConflictError(save.error)
   const busy = save.isPending || reload.isPending
   const dirty =
     (torznab &&
@@ -408,26 +409,17 @@ export function ShareForm({
             : `Access starts disabled. Save the generated ${stremio ? 'manifest URL' : connection ? 'API key' : 'password'} securely; enable access separately when ready.`}
         </InfoTip>
       </div>
-      <ErrorNotice error={save.error} />
       <ErrorNotice error={reload.error} />
-      {conflict && (
-        <div className="notice notice-warning space-y-3" role="status">
-          <p>
-            This {connection ? 'access' : 'share'} changed on the server. Your settings draft is
-            preserved. Reload its current revision, then review before saving. Its current enabled
-            state will be kept.
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            loading={reload.isPending}
-            onClick={() => reload.mutate()}
-          >
-            <ArrowClockwiseIcon aria-hidden="true" />
-            Reload revision, keep draft
-          </Button>
-        </div>
+      {conflict ? (
+        <RevisionConflict
+          subject={`This ${connection ? 'access' : 'share'}`}
+          reload="keep"
+          reloading={reload.isPending}
+          disabled={busy}
+          onReload={() => reload.mutate()}
+        />
+      ) : (
+        <ErrorNotice error={save.error} />
       )}
       {reloaded && !conflict && (
         <p className="notice" role="status">

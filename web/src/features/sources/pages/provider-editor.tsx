@@ -30,7 +30,14 @@ import {
   sourceIDTakenMessage,
 } from '@/features/sources/lib/provider-json'
 
-import { api, ApiError, queryClient, refreshData, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
+import {
+  api,
+  ApiError,
+  queryClient,
+  refreshData,
+  COLLECTION_REFRESH_INTERVAL,
+  isConflictError,
+} from '@/lib/api'
 import type { AdapterInfo, Items, ProviderDocument, Validation } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { InfoTip } from '@/components/ui/info-tip'
@@ -309,12 +316,7 @@ function ProviderForm({
     },
   })
   useEffect(() => {
-    if (
-      document &&
-      document.revision !== revision &&
-      !dirty &&
-      !(save.error instanceof ApiError && save.error.status === 409)
-    ) {
+    if (document && document.revision !== revision && !dirty && !isConflictError(save.error)) {
       setJSON(document.json)
       setSavedJSON(document.json)
       setRevision(document.revision)
@@ -347,6 +349,7 @@ function ProviderForm({
       if (sourceID) queryClient.setQueryData(QUERY_KEYS.provider(sourceID), current)
     },
   })
+  const conflict = Boolean(sourceID) && (isConflictError(save.error) || externallyChanged)
   const busy = validate.isPending || save.isPending
   const blocked = busy || locallyInvalid || fieldDraft
   const issues =
@@ -389,29 +392,28 @@ function ProviderForm({
         }
       />
       <ErrorNotice error={validate.error} scope="action" />
-      <ErrorNotice error={save.error} />
+      {!conflict && <ErrorNotice error={save.error} />}
       <ErrorNotice error={loadRemote.error} />
       <ErrorNotice error={importError} />
-      {sourceID &&
-        ((save.error instanceof ApiError && save.error.status === 409) || externallyChanged) && (
-          <section className="notice notice-warning space-y-3" role="status">
-            <h2 className="font-medium">Revision conflict</h2>
-            <p>
-              The server definition changed. Your edits are preserved. Load the current version,
-              compare it, and merge your changes before trying again.
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              loading={loadRemote.isPending}
-              onClick={() => loadRemote.mutate()}
-            >
-              <ArrowClockwiseIcon aria-hidden="true" />
-              Compare server version
-            </Button>
-          </section>
-        )}
+      {conflict && (
+        <section className="notice notice-warning space-y-3" role="status">
+          <h2 className="font-medium">Revision conflict</h2>
+          <p>
+            The server definition changed. Your edits are preserved. Load the current version,
+            compare it, and merge your changes before trying again.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            loading={loadRemote.isPending}
+            onClick={() => loadRemote.mutate()}
+          >
+            <ArrowClockwiseIcon aria-hidden="true" />
+            Compare server version
+          </Button>
+        </section>
+      )}
       {sourceID && remote && (
         <section className="space-y-3">
           {mergeError && (
@@ -586,10 +588,7 @@ function ProviderForm({
         onChange={(value) => {
           setJSON(value)
           if (mergeError) setMergeError('')
-          if (
-            save.error &&
-            (!(save.error instanceof ApiError && save.error.status === 409) || !sourceID)
-          ) {
+          if (save.error && (!isConflictError(save.error) || !sourceID)) {
             save.reset()
           }
         }}

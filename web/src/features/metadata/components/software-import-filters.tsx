@@ -26,6 +26,7 @@ export function SoftwareImportFilters({
   value,
   onChange,
   busy,
+  saving,
   footer,
 }: ImportFilterProps<Selection>) {
   const platforms = value.software_platforms.length
@@ -34,6 +35,7 @@ export function SoftwareImportFilters({
   return (
     <ImportFilters
       busy={busy}
+      saving={saving}
       footer={footer}
       help="Only selected software sources, categories and operating systems are kept in the local catalog."
     >
