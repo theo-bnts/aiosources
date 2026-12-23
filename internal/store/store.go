@@ -107,9 +107,18 @@ type runLease struct {
 }
 
 func Open(ctx context.Context, databaseURL string) (*Store, error) {
+	return OpenWithCorruptionHandler(ctx, databaseURL, nil)
+}
+
+// OpenWithCorruptionHandler stops admitting pooled work on a corruption report
+// and calls stop once from the driver. The callback must not wait for shutdown.
+func OpenWithCorruptionHandler(ctx context.Context, databaseURL string, stop func(error)) (*Store, error) {
 	config, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, errors.New("invalid database connection configuration")
+	}
+	if stop != nil {
+		postgres.StopOnCorruption(config, stop)
 	}
 	// Short queries retain their own budget, independently of collection leases
 	// and long-running background metadata/matching workers. Give default

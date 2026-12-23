@@ -57,6 +57,16 @@ func command(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		name, args = args[0], args[1:]
 	}
+	if name != "serve" {
+		return runCommand(ctx, name, args, nil)
+	}
+	service, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	err := runCommand(service, name, args, stop)
+	return serverExit(ctx, service, err)
+}
+
+func runCommand(ctx context.Context, name string, args []string, stopOnCorruption context.CancelCauseFunc) error {
 	if name == "help" || name == "--help" || name == "-h" {
 		fmt.Print(`Usage: aiosources <command> [options]
 
@@ -150,7 +160,7 @@ Database commands require DATABASE_URL. Run <command> --help for flags.
 	case "validate":
 		return validateDefinitions(c.providersDir)
 	}
-	db, err := openMigratedStore(ctx, name == "serve")
+	db, err := openMigratedStore(ctx, stopOnCorruption)
 	if err != nil {
 		return err
 	}
@@ -235,13 +245,14 @@ func runPassword(dataDir string) error {
 	return nil
 }
 
-func openMigratedStore(ctx context.Context, verbose bool) (*store.Store, error) {
+func openMigratedStore(ctx context.Context, stopOnCorruption context.CancelCauseFunc) (*store.Store, error) {
 	if os.Getenv("DATABASE_URL") == "" {
 		return nil, errors.New("DATABASE_URL is required")
 	}
 	startup, stopStartup := context.WithTimeout(ctx, 30*time.Second)
+	verbose := stopOnCorruption != nil
 	finishStage := startupStage(verbose, "database connection")
-	db, err := store.Open(startup, os.Getenv("DATABASE_URL"))
+	db, err := store.OpenWithCorruptionHandler(startup, os.Getenv("DATABASE_URL"), stopOnCorruption)
 	stopStartup()
 	if err != nil {
 		return nil, err
@@ -464,6 +475,10 @@ func serve(ctx context.Context, c config, db *store.Store, registry *providers.R
 	var apiError error
 	if shutdownHandler, ok := handler.(interface{ Shutdown(context.Context) error }); ok {
 		apiError = shutdownHandler.Shutdown(shutdown)
+	}
+	if cause, ok := context.Cause(ctx).(*store.DatabaseError); ok {
+		// The pools no longer accept writes, including shutdown activity.
+		return cause
 	}
 	level, kind := "info", "service.stopped"
 	if servingError != nil || managerError != nil || operationsError != nil || httpError != nil || apiError != nil {
