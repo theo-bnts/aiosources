@@ -215,6 +215,60 @@ func TestDurationBudgetCommitsInflightResponseAndRenewsOnResume(t *testing.T) {
 	}
 }
 
+func TestPauseRemainsResponsiveDuringAnAnnouncedQuotaWait(t *testing.T) {
+	for _, adapter := range []string{"http_json", "torznab"} {
+		t.Run(adapter, func(t *testing.T) {
+			var requests atomic.Int32
+			waiting := make(chan struct{}, 2)
+			ctx, db, manager, provider := policyManager(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("t") == "caps" {
+					_, _ = w.Write([]byte(`<caps><limits max="1" default="1"/><searching><search available="yes" supportedParams="q"/></searching></caps>`))
+					return
+				}
+				requests.Add(1)
+				w.Header().Set("RateLimit-Remaining", "0")
+				w.Header().Set("RateLimit-Reset", "30")
+				if adapter == "torznab" {
+					_, _ = w.Write([]byte(`<rss><channel><item><guid>1</guid><title>Release</title></item></channel></rss>`))
+				} else {
+					_, _ = w.Write([]byte(`{"items":[{"id":"1","title":"Release"}],"total":2}`))
+				}
+				waiting <- struct{}{}
+			}, func(p *model.Provider) {
+				if adapter == "torznab" {
+					p.Adapter, p.HTTP.ItemsPath = "torznab", ""
+					p.Mapping, p.Pagination = model.Mapping{}, model.Pagination{}
+				}
+			})
+			run, err := manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: model.ModeFull})
+			if err != nil {
+				t.Fatal(err)
+			}
+			claimed, err := db.ClaimNext(ctx)
+			if err != nil || claimed == nil {
+				t.Fatalf("claim: %+v %v", claimed, err)
+			}
+			finished := make(chan model.PauseReason, 1)
+			go func() {
+				_, _, reason := manager.collect(ctx, *claimed)
+				finished <- reason
+			}()
+			awaitJobSignal(t, ctx, waiting)
+			if _, err := manager.Pause(ctx, run.ID); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case reason := <-finished:
+				if reason != model.PauseManual || requests.Load() != 1 {
+					t.Fatalf("stopped with %q after %d requests", reason, requests.Load())
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("pause waited for the quota reset")
+			}
+		})
+	}
+}
+
 // A listing and its details are only saved together. A limit shorter than that
 // one page must still advance by a page per attempt.
 func TestDurationShorterThanOneDetailedPageStillAdvances(t *testing.T) {

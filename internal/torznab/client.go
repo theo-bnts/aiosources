@@ -677,6 +677,11 @@ func (c *Client) waitForTurn(ctx context.Context) error {
 		if !until.After(now) {
 			return nil
 		}
+		if c.config.BeforeWait != nil {
+			if err := c.config.BeforeWait(ctx, until); err != nil {
+				return err
+			}
+		}
 		timer := time.NewTimer(time.Until(until))
 		select {
 		case <-ctx.Done():
