@@ -109,6 +109,10 @@ func (p *Client) TBPrepare(ctx context.Context, key, hash, magnet string, r rele
 				return "", prepared, archive, err
 			}
 		}
+		// Large packs are zipped by default, which hides the files to play.
+		if err := form.WriteField("allow_zip", "false"); err != nil {
+			return "", prepared, archive, err
+		}
 		if err := form.WriteField("magnet", magnet); err != nil {
 			return "", prepared, archive, err
 		}
@@ -120,10 +124,17 @@ func (p *Client) TBPrepare(ctx context.Context, key, hash, magnet string, r rele
 			return "", prepared, archive, err
 		}
 		var created struct {
-			ID   *int64 `json:"torrent_id"`
-			Hash string `json:"hash"`
+			ID       *int64 `json:"torrent_id"`
+			QueuedID *int64 `json:"queued_id"`
+			Hash     string `json:"hash"`
 		}
-		if json.Unmarshal(b, &created) != nil || created.ID == nil || *created.ID < 0 || !strings.EqualFold(created.Hash, hash) {
+		if json.Unmarshal(b, &created) != nil || !strings.EqualFold(created.Hash, hash) {
+			return "", prepared, archive, outbound.ErrInvalidResponse
+		}
+		if created.ID == nil && created.QueuedID != nil {
+			return "", prepared, archive, NewError("account_limit", "")
+		}
+		if created.ID == nil || *created.ID < 0 {
 			return "", prepared, archive, outbound.ErrInvalidResponse
 		}
 		preparationID = strconv.FormatInt(*created.ID, 10)
