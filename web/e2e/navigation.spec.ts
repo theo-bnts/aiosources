@@ -250,7 +250,8 @@ test('mobile navigation and horizontal page tabs retain their current section', 
   await page.goto('/addon')
   const header = page.locator('[data-app-header]')
   const collapsedHeaderBox = (await header.boundingBox())!
-  const logo = header.getByText('AIOSources', { exact: true })
+  // The bar names the open page: nothing else does on a phone.
+  const logo = header.getByText('Stremio', { exact: true }).first()
   const collapsedLogoBox = (await logo.boundingBox())!
   // Logo sits on the right side of the collapsed mobile header and stays anchored when unfolded.
   expect(collapsedLogoBox.x).toBeGreaterThan(collapsedHeaderBox.x + collapsedHeaderBox.width / 3)
@@ -331,4 +332,33 @@ test('mobile navigation and horizontal page tabs retain their current section', 
   ).toBeVisible()
   await expect(page.getByText('Security audit', { exact: true })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('the phone header and the browser title tell pages, tabs and records apart', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const header = page.locator('[data-app-header]')
+  for (const name of ['Videos', 'Games']) {
+    await page.goto(`/metadata/catalogs/${name.toLowerCase()}/statistics`)
+    await expect(header.getByText(name, { exact: true }).first()).toBeInViewport()
+    await expect(page).toHaveTitle(`Statistics · ${name} · AIOSources`)
+  }
+  await page.getByRole('tab', { name: 'History', exact: true }).click()
+  await expect(page).toHaveTitle('History · Games · AIOSources')
+  await page.goto('/sources/indexers/torrents/history/missing')
+  await expect(page).toHaveTitle('Run details · History · Torrents · AIOSources')
+  await page.goto('/administration/users')
+  await expect(page).toHaveTitle('Users · AIOSources')
+})
+
+test('a page that fails to load keeps the menu and the other pages usable', async ({ page }) => {
+  await page.route('**/assets/incoming-network-*.js', (route) => route.fulfill({ status: 404 }))
+  await page.goto('/administration/network')
+  await expect(page.getByText('Unable to open this page', { exact: true })).toBeVisible()
+  const navigation = page.getByRole('navigation', { name: 'Main navigation', exact: true })
+  await navigation.getByRole('link', { name: 'Users', exact: true }).click()
+  await expect(page).toHaveURL(/\/administration\/users$/)
+  await expect(page.getByText('Unable to open this page', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Users', exact: true, level: 1 })).toBeAttached()
 })

@@ -182,7 +182,7 @@ test('public connections share the shell and encrypted Torznab filters without v
         .getByRole('link'),
     ).toHaveText(['Debrid', 'Trending', 'Search', 'Torznab', 'Stremio', 'Shared catalogs'])
     await expect(
-      visitor.getByRole('dialog').getByRole('link', { name: 'Login', exact: true }),
+      visitor.getByRole('dialog').getByRole('link', { name: 'Sign in', exact: true }),
     ).toBeVisible()
     await visitor.getByRole('button', { name: 'Close navigation', exact: true }).click()
     await visitor.screenshot({

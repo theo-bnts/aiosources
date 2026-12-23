@@ -76,7 +76,7 @@ test('public access preserves the access proxy cookie without an administrator s
       visitor.getByRole('heading', { name: 'Connect your debrid services' }),
     ).toBeVisible()
     await expect(visitor.getByRole('heading', { name: 'Create installation link' })).toHaveCount(0)
-    await expect(visitor.getByRole('link', { name: 'Login', exact: true })).toBeVisible()
+    await expect(visitor.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible()
     await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
     await visitor.getByLabel('TorBox API key', { exact: true }).fill('synthetic-visitor-key')
     await visitor.getByRole('button', { name: 'Save', exact: true }).click()
@@ -159,7 +159,7 @@ test('public access is opt-in and visitors get a private link without administra
       visitor.getByRole('heading', { name: 'Connect your debrid services' }),
     ).toBeVisible()
     await expect(visitor.getByRole('heading', { name: 'Create installation link' })).toHaveCount(0)
-    await expect(visitor.getByRole('link', { name: 'Login', exact: true })).toBeVisible()
+    await expect(visitor.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible()
     await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
     await expect(visitor.getByLabel('AllDebrid API key', { exact: true })).toHaveAttribute(
       'type',
@@ -194,7 +194,7 @@ test('public access is opt-in and visitors get a private link without administra
       true,
     )
     await visitor.getByRole('button', { name: 'Open navigation', exact: true }).click()
-    await visitor.getByRole('link', { name: 'Login', exact: true }).click()
+    await visitor.getByRole('link', { name: 'Sign in', exact: true }).click()
     await visitor.getByRole('tab', { name: 'Administrator', exact: true }).click()
     await expect(visitor.getByLabel('Administrator password', { exact: true })).toBeVisible()
     // A link to an administration page keeps its address through the sign-in.

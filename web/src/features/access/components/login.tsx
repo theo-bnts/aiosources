@@ -35,7 +35,7 @@ export function Login() {
             navigate({ search: search.toString(), hash: location.hash }, { replace: true })
           }}
         >
-          <TabsList aria-label="Login">
+          <TabsList aria-label="Account type">
             <TabsTrigger value="trusted">
               <UsersThreeIcon aria-hidden="true" />
               Trusted user
