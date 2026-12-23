@@ -23,6 +23,7 @@ type trackerService struct {
 	visitorSeeders   map[string]visitorSeederEntry
 	trackerCapsMu    sync.Mutex
 	trackerCaps      map[string]trackerCapability
+	silentTrackers   map[string]time.Time
 	seederFlightsMu  sync.Mutex
 	seederFlights    map[string]*seederWaiter
 	seederSem        chan struct{}

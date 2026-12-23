@@ -231,3 +231,20 @@ func TestUDPTrackerScrapeBatchingSSRFAndProxyBypassGuard(t *testing.T) {
 		t.Fatalf("unexpected UDP scrape values: first=%+v last=%+v", entries[hashes[0]], entries[hashes[79]])
 	}
 }
+
+func TestUDPTrackerScrapeSendsLostDatagramsAgain(t *testing.T) {
+	hashes := make([]string, 2*UDPBatchSize)
+	counts := make(map[string]trackertest.UDPCounts, len(hashes))
+	for i := range hashes {
+		hashes[i] = fmt.Sprintf("%040x", i+1)
+		counts[hashes[i]] = trackertest.UDPCounts{Seeders: int32(i)}
+	}
+	// The first connection request and the second batch are lost once each.
+	announce := trackertest.StartLossyUDP(t, counts, 1, 4)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	entries, ok := ScrapeUDP(ctx, nil, func(netip.Addr) bool { return true }, "", announce, hashes)
+	if !ok || len(entries) != len(hashes) || entries[hashes[UDPBatchSize]].Seeders != UDPBatchSize {
+		t.Fatalf("a lost datagram hid seeders: ok=%v entries=%d", ok, len(entries))
+	}
+}

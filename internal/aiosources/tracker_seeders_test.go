@@ -3,6 +3,7 @@ package aiosources
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -836,5 +837,51 @@ func TestSharedSeederCheckSurvivesTheDepartureOfItsFirstCaller(t *testing.T) {
 	<-left
 	if result.State != "known" || result.Seeders == nil || *result.Seeders != 7 {
 		t.Fatal("a departure hid the seeders from another caller", result)
+	}
+}
+
+func TestSilentPublicTrackerDelaysOnlyTheFirstBatches(t *testing.T) {
+	ctx, s, _ := testService(t)
+	configureLoopbackTrackerClient(s)
+	hashes := make([]string, 6*trackers.HTTPBatchSize)
+	counts := make(map[string]trackertest.UDPCounts, len(hashes))
+	for i := range hashes {
+		hashes[i] = fmt.Sprintf("%040x", i+1)
+		counts[hashes[i]] = trackertest.UDPCounts{Seeders: 3}
+	}
+	silent, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	silentURL := "udp://" + silent.LocalAddr().String() + "/announce"
+	s.Trackers.PublicTrackers = []string{silentURL, trackertest.StartUDP(t, counts)}
+
+	var mu sync.Mutex
+	known := 0
+	started := time.Now()
+	s.Trackers.scrapePublicHashes(ctx, hashes, func(batch map[string]model.CatalogSeeders, _ bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, item := range batch {
+			if item.State == "known" {
+				known++
+			}
+		}
+	})
+	if elapsed := time.Since(started); known != len(hashes) || elapsed >= 2*publicTrackerTimeout {
+		t.Fatalf("a silent tracker delayed every batch: %d known in %s", known, elapsed)
+	}
+
+	// It is asked again once the delay is over, or when no other tracker is left.
+	endpoints := s.Trackers.publicTrackers()
+	if got := s.Trackers.answeringTrackers(endpoints, time.Now()); len(got) != 1 || got[0] == silentURL {
+		t.Fatal("the silent tracker was kept", got)
+	}
+	if got := s.Trackers.answeringTrackers(endpoints, time.Now().Add(trackerSeederUnknownTTL)); len(got) != 2 {
+		t.Fatal("the silent tracker was not asked again", got)
+	}
+	if got := s.Trackers.answeringTrackers([]string{silentURL}, time.Now()); len(got) != 1 {
+		t.Fatal("no tracker left to ask", got)
 	}
 }
