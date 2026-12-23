@@ -282,6 +282,28 @@ func TestStartMetadataRunWithFiltersAPI(t *testing.T) {
 	}
 }
 
+func TestStartRunExplainsWhatToCorrect(t *testing.T) {
+	fixture := sharingAPI(t, "https://owner.example.test")
+	for _, tc := range []struct{ id, fields, message string }{
+		{"missing-secret", `"enabled": true, "auth": {"type": "bearer", "secret_ref": "not_created"}`, "A secret used by this source is missing. Add it in Administration → Security → Secrets."},
+		{"switched-off", `"enabled": false`, "This source is disabled. Enable it before importing."},
+	} {
+		definition := `{"version": 1, "id": "` + tc.id + `", "name": "Example", "adapter": "json", "url": "https://source.invalid/list", "http": {"items_path": "/items"}, "mapping": {"id": "/id", "fields": {"title": "/title"}}, ` + tc.fields + `}`
+		body, err := json.Marshal(map[string]string{"json": definition})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if response := fixture.request(http.MethodPut, "/api/providers/"+tc.id, string(body), true, ""); response.Code != http.StatusOK {
+			t.Fatalf("create source: status %d body=%s", response.Code, response.Body.String())
+		}
+		response := fixture.request(http.MethodPost, "/api/runs", `{"provider_id":"`+tc.id+`","mode":"preview"}`, true, "")
+		var failure errorResponse
+		if response.Code != http.StatusUnprocessableEntity || json.Unmarshal(response.Body.Bytes(), &failure) != nil || failure.Message != tc.message {
+			t.Errorf("%s: status %d body=%s", tc.id, response.Code, response.Body.String())
+		}
+	}
+}
+
 func TestDiscardRunPreparationEndpointRequiresAuthAndReleasesStaging(t *testing.T) {
 	fixture := sharingAPI(t, "https://owner.example.test")
 	provider := model.Provider{ID: "discard-api", Name: "Discard API", Adapter: "http_json"}
