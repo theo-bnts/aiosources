@@ -1,0 +1,38 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // Correctness only: Prettier owns the style.
+  "plugins": ["react", "jsx-a11y"],
+  "categories": { "correctness": "error" },
+  "options": { "reportUnusedDisableDirectives": "error" },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+
+    // Constraints of the React Compiler, which this project does not use.
+    "react/immutability": "off",
+    "react/preserve-manual-memoization": "off",
+    "react/purity": "off",
+    "react/refs": "off",
+    "react/set-state-in-effect": "off",
+    "react/use-memo": "off",
+
+    // Style: `condition && action()` is common here, and roles are explicit.
+    "no-unused-expressions": "off",
+    "jsx-a11y/prefer-tag-over-role": "off",
+
+    // Chart segments and values take the focus to show their tooltip.
+    "jsx-a11y/no-noninteractive-element-interactions": "off",
+    "jsx-a11y/no-noninteractive-tabindex": "off",
+    "jsx-a11y/no-static-element-interactions": "off",
+
+    // Sign-in forms and dialogs focus their first field.
+    "jsx-a11y/no-autofocus": "off",
+
+    // Reports the options of a datalist, whose value is their label.
+    "jsx-a11y/control-has-associated-label": "off"
+  },
+  "overrides": [
+    // Playwright fixtures receive a callback named "use".
+    { "files": ["e2e/**"], "rules": { "react/rules-of-hooks": "off" } }
+  ]
+}

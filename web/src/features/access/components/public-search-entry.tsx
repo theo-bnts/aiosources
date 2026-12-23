@@ -25,6 +25,8 @@ export function PublicSearchEntry({ info }: { info: PublicInfo }) {
   const sourceScope = (info.sources ?? []).map((s) => s.id).join(',')
   const scope = useMemo(
     () => randomID(),
+    // Any change to these permissions or credentials starts a new search scope.
+    // oxlint-disable-next-line react/exhaustive-deps
     [
       configuration,
       info.credential_scope,

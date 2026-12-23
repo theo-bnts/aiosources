@@ -70,7 +70,7 @@ export function InterfacePreferences({
       cancelAnimationFrame(frame)
       cleanup?.()
     }
-  }, [setting, location.key])
+  }, [setting, location.key, onOpenChange])
   function change<K extends keyof BrowserPreferences>(key: K, value: BrowserPreferences[K]) {
     saveBrowserPreferences({ ...preferences, [key]: value })
   }

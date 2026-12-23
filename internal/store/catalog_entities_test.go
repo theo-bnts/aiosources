@@ -180,7 +180,7 @@ func TestCatalogEntitiesPublishAtomicallyDeduplicateAndPreserveLocalWork(t *test
 			t.Fatal("uncommitted shared data became visible")
 		}
 	}
-	run = mirrorFinish(t, ctx, receiver, run, model.StatusSucceeded)
+	mirrorFinish(t, ctx, receiver, run, model.StatusSucceeded)
 	if w, c := catalogEntityCounts(t, ctx, receiver); w != 1 || c != 1 {
 		t.Fatalf("published data missing: %d %d", w, c)
 	}

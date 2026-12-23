@@ -243,7 +243,7 @@ export function AppShell({
             ...Object.fromEntries(activeKeys.map((key) => [key, true])),
           },
     )
-  }, [location.pathname, activeGroupId, activeSectionKey])
+  }, [location.pathname, activeGroupId, activeSectionKey, setOpenGroups])
   useEffect(() => {
     if (loginMode) return
     try {

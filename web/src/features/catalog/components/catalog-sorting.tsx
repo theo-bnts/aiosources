@@ -54,6 +54,8 @@ export function useCatalogSorting(
     if (!allowed && active) removeSeederSort()
     if (!allowed || automatic) setPending(null)
     if (!allowed || automatic || !active || approved !== scope) setApproved(null)
+    // Permission and consent decide; editing the other sorting rules does not.
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [allowed, automatic, active, approved, scope])
 
   function change(rules: SortRule[], nextScope = scope) {
