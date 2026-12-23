@@ -619,49 +619,47 @@ func TestTorznabContradictoryResponseRetainsOriginalItems(t *testing.T) {
 	}
 }
 
-func TestProtocolChangedAdvertisedTotalFailsWithoutAdvancing(t *testing.T) {
+func TestProtocolLowerAdvertisedTotalFailsWithoutAdvancing(t *testing.T) {
 	for _, adapter := range []string{"http_json", "torznab"} {
-		for _, returnedTotal := range []int{2, 4} {
-			t.Run(fmt.Sprintf("%s/total=%d", adapter, returnedTotal), func(t *testing.T) {
-				item := `{ "id":"retained", "vendor":1.00 }`
-				body := fmt.Sprintf(`{"items":[%s],"total":%d}`, item, returnedTotal)
-				if adapter == "torznab" {
-					item = `<item><guid>retained</guid><vendor> original </vendor></item>`
-					body = fmt.Sprintf(`<rss xmlns:x="http://torznab.com/schemas/2015/feed"><channel><x:response offset="1" total="%d"/>%s</channel></rss>`, returnedTotal, item)
+		t.Run(adapter, func(t *testing.T) {
+			previousTotal, returnedTotal := 3, 2
+			item := `{ "id":"retained", "vendor":1.00 }`
+			body := fmt.Sprintf(`{"items":[%s],"total":%d}`, item, returnedTotal)
+			if adapter == "torznab" {
+				item = `<item><guid>retained</guid><vendor> original </vendor></item>`
+				body = fmt.Sprintf(`<rss xmlns:x="http://torznab.com/schemas/2015/feed"><channel><x:response offset="1" total="%d"/>%s</channel></rss>`, returnedTotal, item)
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("t") == "caps" {
+					_, _ = io.WriteString(w, protocolCaps)
+					return
 				}
-				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					if r.URL.Query().Get("t") == "caps" {
-						_, _ = io.WriteString(w, protocolCaps)
-						return
-					}
-					_, _ = io.WriteString(w, body)
-				}))
-				t.Cleanup(server.Close)
-				p := protocolProvider(adapter, server.URL+"/api")
-				previousTotal := 3
-				var cursor json.RawMessage
-				fragments := []string{item}
-				var wantExpected, wantActual any = previousTotal, returnedTotal
-				if adapter == "http_json" {
-					previousTotal64 := int64(previousTotal)
-					wantExpected, wantActual = previousTotal64, int64(returnedTotal)
-					p.HTTP.ItemsPath = "/items"
-					p.Pagination = model.Pagination{Type: "offset", TotalPath: "/total"}
-					cursor = protocolCursor(t, jsonCursor{Version: 1, Offset: 1, Total: &previousTotal64})
-				} else {
-					cursor = protocolCursor(t, torznabCursor{Version: 1, Scopes: [][]int{{}}, Offset: 1, Total: &previousTotal})
-					fragments = []string{protocolCaps, item}
-				}
-				page, err := protocolOpen(t, p, model.ModeFull, Environment{}).Fetch(t.Context(), cursor)
-				if !errors.Is(err, model.ErrStalled) || page.Error == "" || page.Done || !bytes.Equal(page.Next, cursor) {
-					t.Fatalf("changed advertised total accepted or progressed: %#v, %v", page, err)
-				}
-				if page.Metadata["failure_reason"] != "total_changed" || page.Metadata["expected_total"] != wantExpected || page.Metadata["actual_total"] != wantActual || page.Metadata["http_status"] != http.StatusOK {
-					t.Fatalf("total rejection lost safe HTTP 200 diagnostics: %+v", page.Metadata)
-				}
-				protocolRaw(t, page, body, fragments...)
-			})
-		}
+				_, _ = io.WriteString(w, body)
+			}))
+			t.Cleanup(server.Close)
+			p := protocolProvider(adapter, server.URL+"/api")
+			var cursor json.RawMessage
+			fragments := []string{item}
+			var wantExpected, wantActual any = previousTotal, returnedTotal
+			if adapter == "http_json" {
+				previousTotal64 := int64(previousTotal)
+				wantExpected, wantActual = previousTotal64, int64(returnedTotal)
+				p.HTTP.ItemsPath = "/items"
+				p.Pagination = model.Pagination{Type: "offset", TotalPath: "/total"}
+				cursor = protocolCursor(t, jsonCursor{Version: 1, Offset: 1, Total: &previousTotal64})
+			} else {
+				cursor = protocolCursor(t, torznabCursor{Version: 1, Scopes: [][]int{{}}, Offset: 1, Total: &previousTotal})
+				fragments = []string{protocolCaps, item}
+			}
+			page, err := protocolOpen(t, p, model.ModeFull, Environment{}).Fetch(t.Context(), cursor)
+			if !errors.Is(err, model.ErrStalled) || page.Error == "" || page.Done || !bytes.Equal(page.Next, cursor) {
+				t.Fatalf("changed advertised total accepted or progressed: %#v, %v", page, err)
+			}
+			if page.Metadata["failure_reason"] != "total_changed" || page.Metadata["expected_total"] != wantExpected || page.Metadata["actual_total"] != wantActual || page.Metadata["http_status"] != http.StatusOK {
+				t.Fatalf("total rejection lost safe HTTP 200 diagnostics: %+v", page.Metadata)
+			}
+			protocolRaw(t, page, body, fragments...)
+		})
 	}
 }
 

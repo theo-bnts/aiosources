@@ -299,7 +299,7 @@ func TestHTTPJSONNullItemsOnlyWithExplicitCompatibility(t *testing.T) {
 	}
 }
 
-func TestHTTPJSONTotalGrowthRequiresExplicitAscendingFeedPolicy(t *testing.T) {
+func TestHTTPJSONTotalGrowthFollowsTheLatestTotal(t *testing.T) {
 	for _, tc := range []struct {
 		name                  string
 		allowGrowth           bool
@@ -307,8 +307,8 @@ func TestHTTPJSONTotalGrowthRequiresExplicitAscendingFeedPolicy(t *testing.T) {
 		nextItems             string
 		wantError             bool
 	}{
-		{name: "strict rejects growth", firstTotal: 3, nextTotal: 4, nextItems: `[{"id":3},{"id":4}]`, wantError: true},
-		{name: "growth follows latest total", allowGrowth: true, firstTotal: 3, nextTotal: 4, nextItems: `[{"id":3},{"id":4}]`},
+		{name: "growth follows latest total", firstTotal: 3, nextTotal: 4, nextItems: `[{"id":3},{"id":4}]`},
+		{name: "former option is still accepted", allowGrowth: true, firstTotal: 3, nextTotal: 4, nextItems: `[{"id":3},{"id":4}]`},
 		{name: "decrease remains unsafe", allowGrowth: true, firstTotal: 4, nextTotal: 3, nextItems: `[{"id":3}]`, wantError: true},
 		{name: "empty page cannot satisfy growth", allowGrowth: true, firstTotal: 3, nextTotal: 4, nextItems: `[]`, wantError: true},
 	} {

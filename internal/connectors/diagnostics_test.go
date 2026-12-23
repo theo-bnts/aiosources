@@ -20,7 +20,7 @@ func TestHTTPJSONPaginationDiagnosticsNeverExposeUntrustedValues(t *testing.T) {
 		{"position mismatch", `{"items":[{"id":"one"}],"current":8,"total":12}`, "position_mismatch", map[string]any{"expected_position": int64(2), "actual_position": int64(8)}},
 		{"invalid position", `{"items":[],"current":"credential-secret","total":12}`, "invalid_position", nil},
 		{"invalid total", `{"items":[],"current":2,"total":"https://private.example/?token=credential-secret"}`, "invalid_total", nil},
-		{"unsafe numeric total", `{"items":[],"current":2,"total":9007199254740993}`, "total_changed", map[string]any{"expected_total": int64(12)}},
+		{"unsafe numeric total", `{"items":[],"current":2,"total":9007199254740993}`, "empty_before_total", map[string]any{"actual_position": int64(2)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,7 +42,7 @@ func TestHTTPJSONPaginationDiagnosticsNeverExposeUntrustedValues(t *testing.T) {
 					t.Fatalf("missing %s: %+v", key, page.Metadata)
 				}
 			}
-			if tc.name == "unsafe numeric total" && page.Metadata["actual_total"] != nil {
+			if tc.name == "unsafe numeric total" && page.Metadata["expected_total"] != nil {
 				t.Fatalf("unsafe browser integer published: %+v", page.Metadata)
 			}
 			encoded, err := json.Marshal(page.Metadata)

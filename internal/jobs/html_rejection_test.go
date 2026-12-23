@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/connectors"
@@ -51,5 +52,57 @@ func TestHTMLRejectedRecordRemainsDiagnosableAndDoesNotBlockPublication(t *testi
 	raw, err := db.Catalog.ListRaw(ctx, model.ListOptions{RunID: run.ID, Status: "error"})
 	if err != nil || raw.Total != 1 || len(raw.Items) != 1 || raw.Items[0].SourceID != "bad" || raw.Items[0].Error == "" {
 		t.Fatal("rejected record was not retained in run diagnostics", err)
+	}
+}
+
+// A rejected record is still listed: its published version and corrections stay
+// until the source really removes it.
+func TestFullKeepsThePublishedVersionOfARejectedRecord(t *testing.T) {
+	ctx, dsn, db := schedulerDatabase(t)
+	var phase atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			if phase.Load() == 1 && r.URL.Path == "/detail/b" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(`<main id="detail"><span class="hash">` + strings.Repeat("a", 40) + `</span></main>`))
+			return
+		}
+		ids := []string{"a", "b", "new"}
+		if phase.Load() == 2 {
+			ids = []string{"a", "new"}
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<main id="catalog">`))
+		for _, id := range ids {
+			_, _ = w.Write([]byte(`<article data-id="` + id + `"><span class="title">Record ` + id + `</span><a class="detail" href="/detail/` + id + `">Details</a></article>`))
+		}
+		_, _ = w.Write([]byte(`</main>`))
+	}))
+	t.Cleanup(server.Close)
+	registry, err := providers.New(t.TempDir(), connectors.Validate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = registry.Close() })
+	p := listingProvider("html", server.URL)
+	p.Pagination = model.Pagination{Type: "none"}
+	p.HTML.Total, p.HTML.InvalidRecordPolicy = nil, "reject"
+	p.HTML.Details = &model.HTMLDetails{URL: model.HTMLField{Selector: ".detail", Attribute: "href"}, PageSelector: "#detail", Fields: map[string]model.HTMLField{"info_hash": {Selector: ".hash", Format: "info_hash", Required: true}}}
+	saveScheduledProvider(t, registry, p, "")
+	manager := New(db, registry, nil, 1)
+	fullInOnePagePasses(t, ctx, manager, db, p.ID, model.StatusSucceeded)
+	initial := publishedOccurrences(t, ctx, dsn, p.ID)
+	phase.Store(1)
+	rejected, _ := fullInOnePagePasses(t, ctx, manager, db, p.ID, model.StatusSucceeded)
+	if kept := publishedOccurrences(t, ctx, dsn, p.ID); rejected.Errors != 1 || len(kept) != 3 || kept["b"] != initial["b"] {
+		t.Fatalf("rejected record lost its published version: errors=%d %v", rejected.Errors, kept)
+	}
+	phase.Store(2)
+	fullInOnePagePasses(t, ctx, manager, db, p.ID, model.StatusSucceeded)
+	if left := publishedOccurrences(t, ctx, dsn, p.ID); len(left) != 2 || left["b"] != "" {
+		t.Fatalf("record removed from the source is still published: %v", left)
 	}
 }

@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { PlusIcon, TrashIcon } from '@phosphor-icons/react'
 import type { ProviderPath } from '@/features/sources/lib/provider-json'
+import { responseChecksHelp } from '@/features/sources/lib/source-adapters'
 import { ConfirmAction } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -471,7 +472,7 @@ export function HTMLPaginationSettings() {
           choices={['fail', 'reject']}
           fallback="Stop the page (default)"
           labels={{ fail: 'Stop the page', reject: 'Reject the invalid record and continue' }}
-          help="Reject records with missing or invalid fields and report them in processed records. Pages with no valid records, missing identities, connection errors or unrecognized layouts still stop safely."
+          help="Reject records with missing or invalid fields, a removed detail page or an unreadable torrent file, and report them in processed records. An earlier published version is kept. Pages with no valid records, missing identities, connection errors or unrecognized layouts still stop safely."
         />
       </OptionalSection>
 
@@ -497,6 +498,7 @@ export function HTMLPaginationSettings() {
       </OptionalSection>
       <OptionalSection
         title="Response checks"
+        description={responseChecksHelp}
         configuredPaths={[
           ['html', 'total'],
           ['html', 'current'],

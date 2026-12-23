@@ -35,6 +35,8 @@ type jsonCursor struct {
 	URL     string `json:"url,omitempty"`
 	Total   *int64 `json:"total,omitempty"`
 	Done    bool   `json:"done,omitempty"`
+
+	TotalIncreased bool `json:"total_increased,omitempty"`
 }
 
 func newHTTPJSON(ctx context.Context, p model.Provider, mode model.RunMode, env Environment) (Connector, error) {
@@ -357,12 +359,14 @@ func (c *httpJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMessag
 			}
 			return fail(errors.New("total_path must select a nonnegative integer"), "invalid_total")
 		}
-		allowGrowth, _ := p.Options["allow_total_growth"].(bool)
-		// Incremental merges records, while exhaustive traversal still requires monotonic growth.
-		if state.Total != nil && total != *state.Total && (!allowGrowth || total < *state.Total && !c.incremental) {
+		// Records added during the traversal shift the others forward and are read
+		// twice, while a removal can hide one. Incremental never deletes a record.
+		variable, _ := p.Options["allow_total_growth"].(bool)
+		if state.Total != nil && total < *state.Total && !(variable && c.incremental) {
 			page.Metadata["expected_total"], page.Metadata["actual_total"] = *state.Total, total
 			return fail(fmt.Errorf("%w: advertised total changed during traversal", model.ErrStalled), "total_changed")
 		}
+		next.TotalIncreased = state.TotalIncreased || state.Total != nil && total > *state.Total
 		next.Total = &total
 	}
 	if int64(len(items)) > math.MaxInt64-state.Offset {

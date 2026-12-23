@@ -28,6 +28,8 @@ type listingsCursor struct {
 	Cursor     json.RawMessage `json:"cursor,omitempty"`
 	KnownPages int             `json:"known_pages,omitempty"`
 	Done       bool            `json:"done,omitempty"`
+
+	TotalIncreased bool `json:"total_increased,omitempty"`
 }
 
 func validateListings(p model.Provider) error {
@@ -108,12 +110,15 @@ func (c *listingsConnector) Fetch(ctx context.Context, checkpoint json.RawMessag
 	page.Metadata["listing_index"], page.Metadata["listing_count"] = state.Listing, len(c.urls)
 	page.Metadata["known_pages_managed"] = true
 	page.Metadata["fingerprint_scope"] = "listing:" + strconv.Itoa(state.Listing)
+	// The same record can belong to several listings of one source.
+	page.RequireUniqueIDs = false
 	if err != nil || page.Error != "" {
 		page.Next, page.Done = checkpoint, false
 		return page, err
 	}
 	next := state
 	next.Cursor = page.Next
+	next.TotalIncreased = state.TotalIncreased || model.TotalIncreased(page.Next)
 	if c.incremental && c.knownPages > 0 && c.knownIDs != nil && !page.Done {
 		ids, complete := listingIDs(page.Items)
 		allKnown := complete && len(ids) > 0

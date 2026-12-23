@@ -15,6 +15,7 @@ import {
   TextField,
   useSourceEditor,
 } from '@/features/sources/components/source-editor-fields'
+import { responseChecksHelp } from '@/features/sources/lib/source-adapters'
 
 const fieldMappingSuggestions = [
   'title',
@@ -119,6 +120,7 @@ export function PaginationSettings() {
       </OptionalSection>
       <OptionalSection
         title="Response checks"
+        description={responseChecksHelp}
         configuredPaths={[
           ['pagination', 'current_path'],
           ['pagination', 'total_path'],
