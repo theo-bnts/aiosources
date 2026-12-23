@@ -121,6 +121,16 @@ func TestPublicSearchCredentialReusePrivacyAndDownloadReadiness(t *testing.T) {
 			t.Fatal("Direct Search accepted invalid credential", got.Code)
 		}
 	}
+	for name, short := range map[string]*httptest.ResponseRecorder{
+		"public torrents": send("GET", "/api/public/catalog/torrents?q=c%23", "", installed.Credential),
+		"public titles":   send("GET", "/api/public/catalog/search?q=c%23", "", installed.Credential),
+		"torrents":        f.request("GET", "/api/catalog/torrents?q=c%23", "", true, ""),
+		"titles":          f.request("GET", "/api/catalog/search?q=c%23", "", true, ""),
+	} {
+		if short.Code != 422 || !strings.Contains(short.Body.String(), "Enter at least two letters or digits to search.") {
+			t.Errorf("%s: a short search is not explained: %d %s", name, short.Code, short.Body)
+		}
+	}
 	direct := send("GET", "/api/public/catalog/torrents?q=Example", "", installed.Credential)
 	var directRows model.List[model.CatalogRelease]
 	if direct.Code != 200 || json.Unmarshal(direct.Body.Bytes(), &directRows) != nil || directRows.Total != 1 || len(directRows.Items) != 1 {

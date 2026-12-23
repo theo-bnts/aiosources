@@ -26,4 +26,7 @@ func SuggestReview(detail *model.AIOReviewDetail) {
 		}
 		detail.MusicEvidence = detail.Record.MusicHints
 	}
+	if query := []rune(detail.SuggestedQuery); len(query) > model.ReviewQueryLimit {
+		detail.SuggestedQuery = string(query[:model.ReviewQueryLimit])
+	}
 }

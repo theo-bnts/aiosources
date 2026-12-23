@@ -1,3 +1,4 @@
+import { InfoTip } from '@/components/ui/info-tip'
 import {
   memo,
   useCallback,
@@ -245,6 +246,10 @@ export const CatalogPosterCard = memo(function CatalogPosterCard({
   )
 })
 
+// Coming back from a title finds each rail where it was left. Another search or
+// period starts from the first card.
+const railPositions = { view: '', left: new Map<string, number>() }
+
 export const CatalogPosterRail = memo(function CatalogPosterRail({
   category,
   items,
@@ -252,6 +257,7 @@ export const CatalogPosterRail = memo(function CatalogPosterRail({
   loadingLabel,
   emptyMessage,
   countLabel,
+  countHelp,
   eagerRow,
   listState,
   resetScrollKey,
@@ -266,6 +272,7 @@ export const CatalogPosterRail = memo(function CatalogPosterRail({
   loadingLabel: string
   emptyMessage?: string
   countLabel?: string
+  countHelp?: string
   eagerRow: boolean
   listState: unknown
   resetScrollKey: string
@@ -294,20 +301,20 @@ export const CatalogPosterRail = memo(function CatalogPosterRail({
     )
   }, [])
 
+  const shown = !loading && items.length > 0
   useEffect(() => {
     const node = railRef.current
     if (!node) return
-    node.scrollLeft = 0
+    if (railPositions.view !== resetScrollKey) {
+      railPositions.view = resetScrollKey
+      railPositions.left.clear()
+    }
+    node.scrollLeft = railPositions.left.get(category.id) ?? 0
     measureScroll()
-  }, [resetScrollKey, measureScroll])
-
-  useEffect(() => {
-    const node = railRef.current
-    if (!node) return
     const observer = new ResizeObserver(measureScroll)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [measureScroll])
+  }, [resetScrollKey, category.id, shown, measureScroll])
 
   useEffect(() => {
     measureScroll()
@@ -341,6 +348,11 @@ export const CatalogPosterRail = memo(function CatalogPosterRail({
           </h2>
           {countLabel && !loading && (
             <span className="text-xs text-muted-foreground tabular-nums">{countLabel}</span>
+          )}
+          {countHelp && !loading && (
+            <InfoTip label={`${category.label} count`} size="sm">
+              {countHelp}
+            </InfoTip>
           )}
         </div>
         {!loading && canScroll && (
@@ -388,7 +400,10 @@ export const CatalogPosterRail = memo(function CatalogPosterRail({
       ) : items.length > 0 ? (
         <div
           ref={railRef}
-          onScroll={measureScroll}
+          onScroll={(event) => {
+            railPositions.left.set(category.id, event.currentTarget.scrollLeft)
+            measureScroll()
+          }}
           className={cn(
             '-mx-2 -mt-2 flex min-w-0 snap-x snap-mandatory scroll-px-2 gap-4 overflow-x-auto overscroll-x-contain px-2 pt-2 pb-2 transition-opacity duration-150 [scrollbar-width:thin]',
             dimmed && 'opacity-70',

@@ -225,11 +225,14 @@ export function Empty({
 export function ResultCount({
   total,
   shown,
+  first = false,
   label = 'results',
   help,
 }: {
   total: number
   shown?: number
+  // The list stops at a limit: more results may exist.
+  first?: boolean
   label?: string
   help?: ReactNode
 }) {
@@ -240,7 +243,7 @@ export function ResultCount({
     .replace(/s$/, '')
   const content = (
     <p className="help" role="status" data-result-count>
-      {`${shown !== undefined ? `Showing ${number(shown)} of ` : ''}${number(total)} ${total === 1 ? singular : label}`}
+      {`${first ? 'First ' : ''}${shown !== undefined ? `Showing ${number(shown)} of ` : ''}${number(total)} ${total === 1 ? singular : label}`}
     </p>
   )
   return help ? (

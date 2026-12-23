@@ -1,3 +1,4 @@
+import { FiltersDisclosure } from '@/components/filters-disclosure'
 import {
   DownloadSimpleIcon,
   ListChecksIcon,
@@ -20,7 +21,6 @@ import { useCatalogSearch } from '@/features/catalog/lib/use-catalog-search'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { FilterSelect } from '@/components/filter-select'
 import { catalogMediaTypes } from '@/features/connections/lib/connection-options'
-import { Disclosure } from '@/components/ui/disclosure'
 import { browserLanguage } from '@/lib/language-preferences'
 import { Link } from 'react-router-dom'
 
@@ -54,6 +54,7 @@ export function CatalogSearchPage() {
   const listState = useListViewState()
   const q = search.get('q') || ''
   const draftQueryRef = useRef(q)
+  const formRef = useRef<HTMLFormElement>(null)
   // Synchronize the shortcut before the next input event. The form keeps its
   // own draft in a ref so typing never re-renders the poster rails below.
   useLayoutEffect(() => {
@@ -86,29 +87,27 @@ export function CatalogSearchPage() {
   )
   const hasMatches = query.sections.some((section) => section.items.length > 0)
   const resetScrollKey = `${q}\0${kind}\0${year}\0${includeUnavailable}\0${preferences.pageSize}`
-  function toggleUnavailable(enabled: boolean) {
-    const next = new URLSearchParams(search)
-    const trimmed = draftQueryRef.current.trim()
-    if (trimmed.length >= 2) next.set('q', trimmed)
-    if (enabled) next.set('unavailable', 'true')
-    else next.delete('unavailable')
+  // The switch applies at once, with everything typed or chosen around it.
+  function apply(form: HTMLFormElement, unavailable: boolean) {
+    const data = new FormData(form)
+    const next = new URLSearchParams()
+    const typed = String(data.get('q') || '').trim()
+    const query = typed.length >= 2 ? typed : q
+    draftQueryRef.current = query
+    if (query) next.set('q', query)
+    if (data.get('type')) next.set('type', String(data.get('type')))
+    if (data.get('year')) next.set('year', String(data.get('year')))
+    if (unavailable) next.set('unavailable', 'true')
     setSearch(next, { flushSync: true })
   }
   return (
     <div className="min-w-0 space-y-6">
       <form
+        ref={formRef}
         className="filter-panel space-y-4"
         onSubmit={(event) => {
           event.preventDefault()
-          const data = new FormData(event.currentTarget)
-          const next = new URLSearchParams()
-          const trimmed = String(data.get('q') || '').trim()
-          draftQueryRef.current = trimmed
-          next.set('q', trimmed)
-          if (data.get('type')) next.set('type', String(data.get('type')))
-          if (data.get('year')) next.set('year', String(data.get('year')))
-          if (includeUnavailable) next.set('unavailable', 'true')
-          setSearch(next, { flushSync: true })
+          apply(event.currentTarget, includeUnavailable)
         }}
       >
         <div className="field min-w-48 flex-1">
@@ -128,7 +127,7 @@ export function CatalogSearchPage() {
             placeholder="Search movies, series, games, software, music and books"
           />
         </div>
-        <Disclosure title="Filters">
+        <FiltersDisclosure active={[kind, year, includeUnavailable].filter(Boolean).length}>
           <div className="form-grid">
             <div className="field">
               <Label htmlFor="catalog-type">Type</Label>
@@ -169,11 +168,15 @@ export function CatalogSearchPage() {
               <Switch
                 id="catalog-unavailable"
                 checked={includeUnavailable}
-                onCheckedChange={toggleUnavailable}
+                onCheckedChange={(checked) => {
+                  const form = formRef.current!
+                  if ((form.elements.namedItem('year') as HTMLInputElement).reportValidity())
+                    apply(form, checked)
+                }}
               />
             </div>
           )}
-        </Disclosure>
+        </FiltersDisclosure>
         <div className="flex flex-wrap gap-2">
           <Button id="catalog-submit" type="submit">
             <MagnifyingGlassIcon aria-hidden="true" />
@@ -213,7 +216,7 @@ export function CatalogSearchPage() {
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <ResultCount total={query.total} label="titles" />
+            {query.completedCategories > 0 && <ResultCount total={query.total} label="titles" />}
             <p
               className="help"
               role="status"
@@ -221,7 +224,8 @@ export function CatalogSearchPage() {
               data-search-complete={query.complete}
               title={query.categoryStatus}
             >
-              · {query.completedCategories}/{query.totalCategories}{' '}
+              {query.completedCategories > 0 && '· '}
+              {query.completedCategories}/{query.totalCategories}{' '}
               {query.totalCategories === 1 ? 'category' : 'categories'} complete
             </p>
           </div>
@@ -279,6 +283,11 @@ export function CatalogSearchPage() {
                     section.items.length < section.total
                       ? `${number(section.items.length)} of ${number(section.total)}`
                       : number(section.total)
+                  }
+                  countHelp={
+                    section.total > section.items.length && !section.hasMore
+                      ? `Only the first ${number(section.items.length)} titles are listed. Refine the search to find the others.`
+                      : undefined
                   }
                   eagerRow={index === 0}
                   listState={listState}

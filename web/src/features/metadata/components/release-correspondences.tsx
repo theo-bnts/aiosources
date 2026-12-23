@@ -1,3 +1,4 @@
+import { FiltersDisclosure } from '@/components/filters-disclosure'
 import { QUERY_KEYS } from '@/lib/query-keys'
 import { useProviders } from '@/lib/use-shared-queries'
 import {
@@ -8,12 +9,11 @@ import {
   PlugsConnectedIcon,
   XIcon,
 } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { routes } from '@/app/navigation/routes'
 import { cn } from '@/lib/utils'
-import { Disclosure } from '@/components/ui/disclosure'
 import { FilterSelect } from '@/components/filter-select'
 import { compareListNames } from '@/lib/list-view'
 import {
@@ -134,6 +134,7 @@ export function ReleaseCorrespondences() {
   const sourceName = useSourceNames()
   const [inspectingId, setInspectingId] = useState<number | null>(null)
   const [search, setSearch] = useViewSearchParams()
+  const formRef = useRef<HTMLFormElement>(null)
   const rule = search.get('corr_rule') ?? ''
   const provider = search.get('corr_provider') ?? ''
   const enrichedOnly = search.get('corr_enriched') === 'true'
@@ -176,23 +177,29 @@ export function ReleaseCorrespondences() {
     setSearch(next, { flushSync: true })
   }
 
+  // The switches apply at once, with everything typed or chosen around them.
+  function draft() {
+    const values = new FormData(formRef.current!)
+    return {
+      corr_q: String(values.get('q') ?? '').trim(),
+      corr_rule: String(values.get('rule') ?? ''),
+      corr_provider: String(values.get('provider') ?? ''),
+    }
+  }
+
   const filtered = Boolean(rule || provider || enrichedOnly || q)
   const ruleOptions = Object.entries(ruleMeta) as [CorrespondenceRule, { label: string }][]
 
   return (
     <div className="page" id="release-correspondences">
       <form
+        ref={formRef}
         key={`${rule}:${provider}:${q}`}
         className="filter-panel space-y-4"
         aria-label="Correspondence filters"
         onSubmit={(event) => {
           event.preventDefault()
-          const values = new FormData(event.currentTarget)
-          filter({
-            corr_q: String(values.get('q') ?? '').trim(),
-            corr_rule: String(values.get('rule') ?? ''),
-            corr_provider: String(values.get('provider') ?? ''),
-          })
+          filter(draft())
         }}
       >
         <div className="field min-w-0">
@@ -206,7 +213,9 @@ export function ReleaseCorrespondences() {
             placeholder="Search release titles, source IDs, info hashes, IMDb or TMDB IDs"
           />
         </div>
-        <Disclosure title="Filters">
+        <FiltersDisclosure
+          active={[rule, provider, enrichedOnly, excludedOnly].filter(Boolean).length}
+        >
           <div className="form-grid">
             {!excludedOnly && (
               <div className="field min-w-0">
@@ -241,7 +250,9 @@ export function ReleaseCorrespondences() {
               <Switch
                 id="correspondence-enriched"
                 checked={enrichedOnly}
-                onCheckedChange={(checked) => filter({ corr_enriched: checked ? 'true' : '' })}
+                onCheckedChange={(checked) =>
+                  filter({ ...draft(), corr_enriched: checked ? 'true' : '' })
+                }
               />
             </div>
           )}
@@ -256,11 +267,16 @@ export function ReleaseCorrespondences() {
               id="correspondence-excluded"
               checked={excludedOnly}
               onCheckedChange={(checked) =>
-                filter({ corr_excluded: checked ? 'true' : '', corr_rule: '', corr_enriched: '' })
+                filter({
+                  ...draft(),
+                  corr_excluded: checked ? 'true' : '',
+                  corr_rule: '',
+                  corr_enriched: '',
+                })
               }
             />
           </div>
-        </Disclosure>
+        </FiltersDisclosure>
         <div className="flex flex-wrap gap-2">
           <Button id="correspondence-submit" type="submit">
             <MagnifyingGlassIcon aria-hidden="true" />

@@ -43,8 +43,8 @@ func (s *server) catalogTorrents(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if len([]rune(release.Normalize(opts.Query))) < 2 || selection.Season != nil || selection.Episode != nil || selection.File != "" {
-		respondError(w, model.ErrInvalid)
+	if err := validTorrentSearch(opts, selection); err != nil {
+		respondError(w, err)
 		return
 	}
 	result, err := s.options.AIOSources.Catalog.CatalogTorrents(r.Context(), opts, filters, nil)
@@ -55,14 +55,31 @@ func (s *server) catalogTorrents(w http.ResponseWriter, r *http.Request) {
 	s.annotateReleaseArchiveSupport(r.Context(), model.NetworkActor{Role: model.NetworkAudienceAdmin}, result.Items)
 	writeJSON(w, http.StatusOK, result)
 }
+
+var errShortSearch = model.NewValidationError("Enter at least two letters or digits to search.")
+
+func shortSearch(query string) bool {
+	return len([]rune(release.Normalize(query))) < 2
+}
+
+func validTorrentSearch(opts model.ListOptions, selection model.CatalogSelection) error {
+	if shortSearch(opts.Query) {
+		return errShortSearch
+	}
+	if selection.Season != nil || selection.Episode != nil || selection.File != "" {
+		return model.ErrInvalid
+	}
+	return nil
+}
+
 func catalogSearchInput(w http.ResponseWriter, r *http.Request) (model.ListOptions, model.CatalogSearchFilters, bool) {
 	opts, ok := listOptions(w, r)
 	filters := model.CatalogSearchFilters{Type: r.URL.Query().Get("type"), Language: catalogLanguage(r)}
 	if !ok {
 		return opts, filters, false
 	}
-	if len([]rune(release.Normalize(opts.Query))) < 2 {
-		writeError(w, http.StatusUnprocessableEntity, "Enter at least two letters or digits to search.")
+	if shortSearch(opts.Query) {
+		respondError(w, errShortSearch)
 		return opts, filters, false
 	}
 	if raw := r.URL.Query().Get("year"); raw != "" {

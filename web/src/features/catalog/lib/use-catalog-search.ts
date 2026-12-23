@@ -26,6 +26,9 @@ export type CatalogSearchSection = CatalogSearchCategoryRequest & {
   loadMore: () => void
 }
 
+// Coming back from a title finds the longer rails of the last search.
+let lastLimits: { scope: string; values: Record<string, number> } = { scope: '', values: {} }
+
 export function useCatalogSearch({
   q,
   type,
@@ -46,12 +49,7 @@ export function useCatalogSearch({
   const categories = catalogSearchCategories(type)
   const prefix = catalogQueryKey(visitor, 'search')
   const scopeKey = `${prefix.join('\0')}\0${q}\0${type}\0${year}\0${language}\0${includeUnavailable}\0${initialLimit}`
-  const [extraLimits, setExtraLimits] = useState<{ scope: string; values: Record<string, number> }>(
-    {
-      scope: scopeKey,
-      values: {},
-    },
-  )
+  const [extraLimits, setExtraLimits] = useState(lastLimits)
   const limits = extraLimits.scope === scopeKey ? extraLimits.values : {}
 
   function read(categoryType: string, limit: number, signal: AbortSignal) {
@@ -121,17 +119,11 @@ export function useCatalogSearch({
       error: query.error,
       hasMore: total > items.length && (limit < MAX_SEARCH_RAIL_LIMIT || query.isPlaceholderData),
       loadMore: () => {
-        setExtraLimits((current) => {
-          const baseValues = current.scope === scopeKey ? current.values : {}
-          const nextLimit = nextSearchRailLimit(
-            baseValues[category.id] ?? initialLimit,
-            initialLimit,
-          )
-          return {
-            scope: scopeKey,
-            values: { ...baseValues, [category.id]: nextLimit },
-          }
-        })
+        lastLimits = {
+          scope: scopeKey,
+          values: { ...limits, [category.id]: nextSearchRailLimit(limit, initialLimit) },
+        }
+        setExtraLimits(lastLimits)
       },
     }
   })

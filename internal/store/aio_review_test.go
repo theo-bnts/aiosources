@@ -146,8 +146,17 @@ func TestReviewedMetadataDeletionAndRestorationRemainSafe(t *testing.T) {
 	if err != nil || len(results) != 1 || results[0].Status != "matched" {
 		t.Fatalf("restored information did not preserve review: %+v %v", results, err)
 	}
-	if _, err = db.AIOReviewCandidates(ctx, "ex", "ex", ""); !errors.Is(err, model.ErrInvalid) {
-		t.Fatal("unbounded short search accepted")
+	var validation *model.ValidationError
+	if _, err = db.AIOReviewCandidates(ctx, "ex", "ex", ""); !errors.As(err, &validation) {
+		t.Fatal("a short search is not explained", err)
+	}
+	// The limit counts characters: two hundred Cyrillic letters take twice as many bytes.
+	long := strings.Repeat("д", model.ReviewQueryLimit)
+	if _, err = db.AIOReviewCandidates(ctx, long, long, ""); err != nil {
+		t.Fatal("a long title in another alphabet was refused", err)
+	}
+	if _, err = db.AIOReviewCandidates(ctx, long+"д", long+"д", ""); !errors.As(err, &validation) {
+		t.Fatal("an oversized search is not explained", err)
 	}
 }
 

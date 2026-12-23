@@ -12,6 +12,7 @@ import { reviewMediaTypes } from '@/features/connections/lib/connection-options'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, params, queryClient, refreshData, isConflictError } from '@/lib/api'
 import { browserLanguage } from '@/lib/language-preferences'
+import { reviewSearch } from '@/lib/contracts.generated'
 import { useSourceNames } from '@/lib/source-names'
 import { catalogMusicTypeLabel } from '@/lib/catalog-cards'
 import type { MatchDiagnostic, ReviewDetail, ReviewWork } from '@/features/metadata/lib/types'
@@ -222,6 +223,7 @@ function ReviewForm({
     refetchInterval: false,
     staleTime: 30_000,
   })
+  const candidatesCut = candidates.data?.items?.length === reviewSearch.maxCandidates
   const save = useMutation({
     mutationFn: (automatic: boolean) =>
       api(`/aiosources/matches/${encodeURIComponent(occurrence)}`, {
@@ -349,6 +351,7 @@ function ReviewForm({
             id="review-query"
             name="q"
             defaultValue={q}
+            maxLength={reviewSearch.maxQuery}
             placeholder="At least 3 characters, or an identifier"
           />
         </div>
@@ -392,7 +395,16 @@ function ReviewForm({
       <ErrorNotice error={candidates.error} retry={() => void candidates.refetch()} />
       {candidates.isLoading && <Loading label="Searching local information" />}
       {candidates.data && (
-        <ResultCount total={candidates.data.items?.length ?? 0} label="candidates" />
+        <ResultCount
+          total={candidates.data.items?.length ?? 0}
+          first={candidatesCut}
+          label="candidates"
+          help={
+            candidatesCut
+              ? `Only the first ${reviewSearch.maxCandidates} candidates are listed. Refine the search to find the others.`
+              : undefined
+          }
+        />
       )}
       <div
         className="max-h-72 space-y-2 overflow-y-auto"
