@@ -266,7 +266,7 @@ func storageError(ctx context.Context, err error, message string) error {
 		return fmt.Errorf("%w: secret is unavailable", model.ErrNotFound)
 	}
 	if errors.Is(err, model.ErrConflict) {
-		return model.ErrConflict
+		return err
 	}
 	return errors.New(message)
 }

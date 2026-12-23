@@ -168,7 +168,7 @@ export function SecretsManager({ embedded = false }: { embedded?: boolean }) {
                       </Button>
                       <ConfirmAction
                         title={`Delete secret “${secret.name}”?`}
-                        description="The encrypted value will be permanently deleted. The server refuses deletion while a source or resumable run still references it."
+                        description="The encrypted value will be permanently deleted. Deletion is refused while a source, a resumable import, a service, a proxy or an alert channel still uses it."
                         label="Delete secret"
                         variant="destructive"
                         trigger={

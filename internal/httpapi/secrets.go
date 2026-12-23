@@ -79,14 +79,14 @@ func (s *server) deleteSecret(w http.ResponseWriter, r *http.Request) {
 			}
 			for _, reference := range references {
 				if reference == name {
-					return model.ErrConflict
+					return &model.SecretInUseError{UsedBy: "the source “" + document.Provider.Name + "”"}
 				}
 			}
 		}
 		return s.options.Vault.DeleteAtRevision(r.Context(), name, revision)
 	})
-	if errors.Is(err, model.ErrConflict) {
-		writeError(w, http.StatusConflict, "This secret changed or is still referenced by a source, active run or AIOSources configuration. Refresh before trying again.")
+	if inUse, ok := errors.AsType[*model.SecretInUseError](err); ok {
+		writeError(w, http.StatusConflict, inUse.Error())
 		return
 	}
 	if err != nil {
