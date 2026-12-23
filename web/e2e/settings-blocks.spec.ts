@@ -208,7 +208,7 @@ test('hover help inside a modal never intercepts its save action', async ({ page
   const help = page.getByRole('dialog', { name: 'About Proxy URL', exact: true })
   await expect(help).toBeVisible()
   await expect(help).toHaveCSS('pointer-events', 'none')
-  await editor.getByRole('button', { name: 'Save', exact: true }).click()
+  await editor.getByRole('button', { name: 'Create proxy', exact: true }).click()
   await expect(editor).toBeHidden()
   await expect(
     page.getByRole('region', { name: 'Proxy Example gateway', exact: true }),
