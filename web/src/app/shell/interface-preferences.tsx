@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import { useLocation } from 'react-router-dom'
 import { highlightSetting, useSettingDestination } from '@/app/navigation/settings-navigation'
 import { GearSixIcon, ShuffleIcon } from '@phosphor-icons/react'
@@ -12,13 +12,7 @@ import {
 } from '@/lib/browser-preferences'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
 export function InterfacePreferencesTrigger({
   active = false,
@@ -49,30 +43,22 @@ export function InterfacePreferencesTrigger({
 }
 
 export function InterfacePreferences({
-  open: controlledOpen,
+  open,
   onOpenChange,
-  hideTrigger = false,
   returnFocusRef,
 }: {
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
-  hideTrigger?: boolean
-  returnFocusRef?: RefObject<HTMLButtonElement | null>
-} = {}) {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  returnFocusRef: RefObject<HTMLButtonElement | null>
+}) {
   const preferences = useBrowserPreferences()
   const activeAccent = useActiveAccentPreset()
   const setting = useSettingDestination()
   const location = useLocation()
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
-  const open = controlledOpen ?? uncontrolledOpen
-  const setOpen = (next: boolean) => {
-    if (controlledOpen === undefined) setUncontrolledOpen(next)
-    onOpenChange?.(next)
-  }
   const title = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     if (setting?.public !== 'interface') return
-    setOpen(true)
+    onOpenChange(true)
     let cleanup: (() => void) | undefined
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
@@ -90,34 +76,17 @@ export function InterfacePreferences({
   }
   const randomSelected = preferences.accentColor === 'random'
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      {!hideTrigger && (
-        <DialogTrigger asChild>
-          <Button
-            variant="outline"
-            size="icon"
-            className="rounded-2xl bg-black/25 hover:bg-white/10"
-            aria-label="Interface preferences"
-            title="Interface preferences"
-          >
-            <GearSixIcon aria-hidden="true" />
-          </Button>
-        </DialogTrigger>
-      )}
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         aria-describedby={undefined}
         onOpenAutoFocus={(event) => {
           event.preventDefault()
           title.current?.focus({ preventScroll: true })
         }}
-        onCloseAutoFocus={
-          hideTrigger && returnFocusRef
-            ? (event) => {
-                event.preventDefault()
-                returnFocusRef.current?.focus({ preventScroll: true })
-              }
-            : undefined
-        }
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          returnFocusRef.current?.focus({ preventScroll: true })
+        }}
       >
         <DialogHeader>
           <DialogTitle ref={title} tabIndex={-1} className="outline-none">
