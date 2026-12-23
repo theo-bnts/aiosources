@@ -182,7 +182,7 @@ export default function RemotesPage() {
                   )}
                   <ConfirmAction
                     title={`Delete remote catalog “${remote.name || remote.id}”?`}
-                    description="The connection, imported torrents, synchronization history, saved progress and local identifications will be permanently deleted. Secrets, shared metadata and debrid caches are kept. This cannot be undone."
+                    description="The connection, imported torrents, synchronization history, saved progress and local identifications will be permanently deleted. Secrets, shared metadata and debrid caches are kept. Access configured only for this source is revoked. This cannot be undone."
                     label="Delete remote catalog"
                     variant="destructive"
                     trigger={
