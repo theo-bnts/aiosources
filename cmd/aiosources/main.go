@@ -425,7 +425,7 @@ func serve(ctx context.Context, c config, db *store.Store, registry *providers.R
 		collections, startupError = db.CollectionOverview(ctx)
 		if startupError == nil {
 			startupError = db.Activity.RecordActivity(ctx, "info", "service.started", "", "", "", map[string]any{
-				"version": version, "workers": collections.Settings.Workers,
+				"version": buildinfo.Display(version), "workers": collections.Settings.Workers,
 			})
 		}
 	}
@@ -439,7 +439,7 @@ func serve(ctx context.Context, c config, db *store.Store, registry *providers.R
 	httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 32 << 10}
 	result := make(chan error, 1)
 	go func() { result <- httpServer.Serve(listener) }()
-	fmt.Printf("AIOSources ready at http://%s (version %s)\n", listener.Addr(), version)
+	fmt.Printf("AIOSources ready at http://%s (version %s)\n", listener.Addr(), buildinfo.Display(version))
 	if os.Getenv("ADMIN_PASSWORD") == "" {
 		fmt.Printf("Initial administrator password file: %s\n", filepath.Join(c.dataDir, "admin-password"))
 	}

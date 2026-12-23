@@ -32,8 +32,9 @@ For browser tests, install Playwright Chromium and run `make build` followed by 
 
 ## Publishing a stable release
 
-1. Wait for CI to pass on `main`. Test `ghcr.io/theo-bnts/aiosources:<full-commit-sha>` and keep that commit SHA. The `:preview` tag can move while you test.
-2. In GitHub Releases, create a tag such as `v2.8.0` on that exact commit, add the release notes and publish the release as stable. Leave **Set as a pre-release** unchecked.
-3. Check **Promote stable image** in Actions. It verifies the source repository and commit on both Linux architectures, then promotes that image by digest to `:2.8.0`, `:stable` and `:latest` without rebuilding it.
+1. Set `Release` in `internal/buildinfo/version.go` to the new version and push it to `main`. Promotion fails when the tag does not match it.
+2. Wait for CI to pass on `main`. Test `ghcr.io/theo-bnts/aiosources:<full-commit-sha>` and keep that commit SHA. The `:preview` tag can move while you test.
+3. In GitHub Releases, create a tag such as `2.8.0` on that exact commit, add the release notes and publish the release as stable. Leave **Set as a pre-release** unchecked.
+4. Check **Promote stable image** in Actions. It verifies the source repository and commit on both Linux architectures, then promotes that image by digest to `:2.8.0`, `:stable` and `:latest` without rebuilding it.
 
 Builds on `main` publish Docker images only. GitHub releases and Git tags are reserved for stable versions.

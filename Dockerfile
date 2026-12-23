@@ -13,7 +13,7 @@ COPY internal/ ./internal/
 COPY cmd/ ./cmd/
 COPY web/assets_embed.go ./web/assets_embed.go
 COPY --from=panel /build/web/dist/ ./web/dist/
-ARG VERSION=2.7.0
+ARG VERSION=dev
 ARG TARGETOS
 ARG TARGETARCH
 # Keep the old executable link for health checks in existing Compose deployments.
