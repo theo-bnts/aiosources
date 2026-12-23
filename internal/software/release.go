@@ -493,7 +493,11 @@ func (r *Release) readTitle(rawTitle, shortVer string) {
 	shortened := false
 	for {
 		if major != "" && !swYearRE.MatchString(major) {
-			// "Example Editor v4.2" may be listed as "Example Editor 4".
+			// "Example Editor v4.2" may be listed as "Example Editor 4.2" or
+			// "Example Editor 4".
+			if minor := swMinorRE.FindString(r.Version); minor != "" {
+				r.Readings = append(r.Readings, Reading{title + " " + minor, shortened})
+			}
 			r.Readings = append(r.Readings, Reading{title + " " + major, shortened})
 		}
 		r.Readings = append(r.Readings, Reading{title, shortened})

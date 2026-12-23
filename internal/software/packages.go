@@ -9,17 +9,17 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
-var packageVersionRE = regexp.MustCompile(`^winget:.*\.v?(\d+(?:\.\d+)*)$`)
-var nameVersionRE = regexp.MustCompile(` (\d+)$`)
+var packageVersionRE = regexp.MustCompile(`^winget:.*?\.v?(\d+(?:\.\d+)*)$`)
+var nameVersionRE = regexp.MustCompile(`[^\p{L}\p{N}.](\d+(?:\.\d+)*)[^\p{L}\p{N}]*$`)
 
-// PackageVersion is the major version that a package is limited to. Registries
-// publish one package per major version of some products, all with one name.
+// PackageVersion is the version that a package is limited to. Registries publish
+// one package per major or minor version of some products, all with one name.
 // Vulnerability databases only quote an arbitrary version in their names.
 func PackageVersion(w model.AIOWork) string {
 	if match := packageVersionRE.FindStringSubmatch(w.SoftwareKey); match != nil {
 		return match[1]
 	}
-	if match := nameVersionRE.FindStringSubmatch(Normalize(w.DisplayTitle)); match != nil && !strings.HasPrefix(w.SoftwareKey, "cpe:") {
+	if match := nameVersionRE.FindStringSubmatch(w.DisplayTitle); match != nil && !strings.HasPrefix(w.SoftwareKey, "cpe:") {
 		return match[1]
 	}
 	return ""
