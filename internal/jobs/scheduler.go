@@ -168,11 +168,11 @@ func (m *Manager) schedules(ctx context.Context, catalogs bool) ([]model.Schedul
 		}
 		latest, err := m.db.Runs.LatestRuns(ctx, ids)
 		if err != nil {
-			return errPersistence
+			return publicStoreError(err)
 		}
 		runs, err := m.db.Runs.ScheduleRuns(ctx, ids)
 		if err != nil {
-			return errPersistence
+			return publicStoreError(err)
 		}
 		for _, source := range filtered {
 			clock := clocks[source.ID]

@@ -1,9 +1,14 @@
 package jobs
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -229,6 +234,102 @@ FOR EACH ROW EXECUTE FUNCTION aiosources.reject_failing_finish();`); err != nil 
 	default:
 	}
 }
+
+// A database failure during collection is logged with its SQLSTATE. An outage
+// resumes by itself from the checkpoint; an error that every attempt would meet
+// again stops the run without asking the source for the same page.
+func TestSavePageFailureIsLoggedAndResumedWhenTransient(t *testing.T) {
+	for _, tc := range []struct {
+		name, state string
+		failures    int
+		want        model.RunStatus
+		requests    int32
+	}{
+		// More failures than the retries of one save.
+		{"outage", "40P01", 5, model.StatusSucceeded, 2},
+		{"refused data", "23514", 1000, model.StatusFailed, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, dsn, db := schedulerDatabase(t)
+			var logs bytes.Buffer
+			var logsMu sync.Mutex
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(writerFunc(func(p []byte) (int, error) {
+				logsMu.Lock()
+				defer logsMu.Unlock()
+				return logs.Write(p)
+			}), nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				_, _ = w.Write([]byte(`{"items":[{"id":"one","title":"Synthetic release"}],"total":1}`))
+			}))
+			t.Cleanup(server.Close)
+			registry, err := providers.New(t.TempDir(), connectors.Validate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = registry.Close() })
+			p := schedulerProvider("save-failure", server.URL)
+			p.Schedule = model.Schedule{}
+			saveScheduledProvider(t, registry, p, "")
+			conn, err := pgx.Connect(ctx, dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = conn.Close(context.Background()) })
+			if _, err := conn.Exec(ctx, fmt.Sprintf(`CREATE SEQUENCE aiosources.test_save_seq START 1;
+CREATE FUNCTION aiosources.fail_page_saves() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF nextval('aiosources.test_save_seq') <= %d THEN
+  RAISE EXCEPTION 'private record text' USING ERRCODE = '%s';
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER fail_page_saves BEFORE INSERT ON aiosources.pages
+FOR EACH ROW EXECUTE FUNCTION aiosources.fail_page_saves();`, tc.failures, tc.state)); err != nil {
+				t.Fatal(err)
+			}
+			manager := New(db, registry, nil, 1)
+			if err := manager.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_ = manager.Close(cleanup)
+			})
+			run, err := manager.Enqueue(ctx, model.StartRun{ProviderID: p.ID, Mode: model.ModeFull})
+			if err != nil {
+				t.Fatal(err)
+			}
+			deadline, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			for run.Status != tc.want {
+				if run.Status == model.StatusFailed || deadline.Err() != nil {
+					t.Fatalf("run ended as %s, want %s: %s", run.Status, tc.want, run.Error)
+				}
+				time.Sleep(15 * time.Millisecond)
+				if run, err = db.Runs.GetRun(ctx, run.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if requests.Load() != tc.requests {
+				t.Errorf("source served %d requests, want %d", requests.Load(), tc.requests)
+			}
+			logsMu.Lock()
+			defer logsMu.Unlock()
+			if text := logs.String(); !strings.Contains(text, "SQLSTATE "+tc.state) || !strings.Contains(text, "provider_id=save-failure") || !strings.Contains(text, "run_id="+run.ID) || strings.Contains(text+run.Error, "private record text") {
+				t.Errorf("database failure was not logged safely: %s\n%s", run.Error, text)
+			}
+		})
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 func TestObserveChangesRemainsResponsiveDuringRecoveryBackoff(t *testing.T) {
 	ctx, _, db := schedulerDatabase(t)

@@ -46,6 +46,10 @@ func (a *collectionAttempt) checkQuotaBoundary(ctx context.Context, retryAt time
 	return nil
 }
 
+func (a *collectionAttempt) persistenceFailure(ctx context.Context, err error) error {
+	return persistenceFailure(ctx, err, "run_id", a.run.ID, "provider_id", a.run.ProviderID)
+}
+
 func (a *collectionAttempt) saveResponseBoundary(ctx context.Context, page model.Page) error {
 	page.Next = a.run.Cursor
 	saveCtx := ctx
@@ -56,7 +60,7 @@ func (a *collectionAttempt) saveResponseBoundary(ctx context.Context, page model
 	}
 	saved, err := a.m.db.SavePage(saveCtx, a.run, page, "")
 	if err != nil {
-		return errPersistence
+		return a.persistenceFailure(ctx, err)
 	}
 	a.run = saved
 	a.pendingResponse, a.responseRetryAt = connectors.Response{}, time.Time{}
@@ -71,7 +75,7 @@ func (a *collectionAttempt) reserveRequestQuota(ctx context.Context, limits mode
 		}
 		until, err := a.m.db.Runs.ReserveProviderRequest(ctx, a.run.ProviderID, limits)
 		if err != nil {
-			return errPersistence
+			return a.persistenceFailure(ctx, err)
 		}
 		if until.IsZero() {
 			return nil
@@ -188,7 +192,7 @@ func (a *collectionAttempt) buildEnvironment(ctx context.Context, resolved model
 	environment.KnownIDs = func(ctx context.Context, ids []string) (map[string]bool, error) {
 		known, err := a.m.db.Known(ctx, a.run.ProviderID, ids, a.run.CreatedAt)
 		if err != nil {
-			a.boundaryErr = errPersistence
+			a.boundaryErr = a.persistenceFailure(ctx, err)
 		}
 		return known, err
 	}
@@ -227,7 +231,7 @@ func (a *collectionAttempt) buildEnvironment(ctx context.Context, resolved model
 		var err error
 		environment.CoverageAttempt, err = a.m.db.Runs.CoverageAttempt(ctx, a.run.ID)
 		if err != nil {
-			return connectors.Environment{}, errPersistence
+			return connectors.Environment{}, a.persistenceFailure(ctx, err)
 		}
 		environment.ScopeCounts = func(ctx context.Context) (map[string]int64, error) {
 			return a.m.db.Runs.ScopeCounts(ctx, a.run.ID)
@@ -246,7 +250,7 @@ func (a *collectionAttempt) buildEnvironment(ctx context.Context, resolved model
 		var err error
 		environment.LocalInstanceID, err = a.m.db.Sharing.CatalogInstanceID(ctx)
 		if err != nil {
-			return connectors.Environment{}, errPersistence
+			return connectors.Environment{}, a.persistenceFailure(ctx, err)
 		}
 	}
 	return environment, nil
@@ -264,7 +268,7 @@ func (a *collectionAttempt) updateKnownPageStreak(ctx context.Context, page *mod
 			if archiveErr := a.m.archiveFailure(ctx, a.run, *page, "Known-record lookup failed", "unknown"); archiveErr != nil {
 				return knownPages, archiveErr
 			}
-			return knownPages, errPersistence
+			return knownPages, a.persistenceFailure(ctx, err)
 		}
 		for _, id := range ids {
 			if !known[id] {

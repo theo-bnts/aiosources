@@ -20,6 +20,7 @@ import (
 
 var (
 	errPersistence   = errors.New("collection persistence is unavailable")
+	errUnsaved       = errors.New("Collection data could not be saved; review logs and resume")
 	errSecrets       = fmt.Errorf("%w: a required secret is unavailable", model.ErrInvalid)
 	errCancelled     = errors.New("collection cancellation requested")
 	errPaused        = errors.New("collection manual pause requested")
@@ -661,6 +662,8 @@ func (m *Manager) observeChanges(changes <-chan struct{}, unsubscribe func()) {
 	backoff := 250 * time.Millisecond
 	recoveryBackoff := 250 * time.Millisecond
 	lastRecoveryErr := ""
+	var interruptionDelay time.Duration
+	var lastInterruption time.Time
 	var recoveryTimer *time.Timer
 	var recoveryRetry <-chan time.Time
 	stopRecoveryTimer := func() {
@@ -720,7 +723,14 @@ func (m *Manager) observeChanges(changes <-chan struct{}, unsubscribe func()) {
 			}
 		case <-m.recoveryDelayed:
 			if recoveryRetry == nil {
-				scheduleRecoveryTimer(2 * time.Second)
+				// A database failure that outlasts each recovery must not make a
+				// source serve the same page in a tight loop.
+				if time.Since(lastInterruption) > 5*time.Minute {
+					interruptionDelay = 2 * time.Second
+				}
+				scheduleRecoveryTimer(interruptionDelay)
+				interruptionDelay = min(interruptionDelay*2, time.Minute)
+				lastInterruption = time.Now()
 			}
 			continue
 		case <-recoveryRetry:
@@ -813,6 +823,9 @@ func (m *Manager) reconcileCancellations() {
 	for id, cancel := range active {
 		run, err := m.db.Runs.GetRun(m.ctx, id)
 		if err != nil {
+			if m.ctx.Err() == nil {
+				slog.Warn("Could not check collection controls", "run_id", id, "error", store.ErrorDetail(err))
+			}
 			cancel(errPersistence)
 		} else if run.CancelRequested || run.Status != model.StatusRunning {
 			cancel(errCancelled)
