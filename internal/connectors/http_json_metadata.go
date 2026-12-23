@@ -139,11 +139,13 @@ func (c *metadataJSONConnector) checkMetadataDetail(page *model.Page, candidate 
 		page.Metadata["detail_skip_reason"] = "native_id_mismatch"
 		return nil
 	}
+	// One torrent with a different or incomplete detail must not end the
+	// enrichment of every torrent that follows it.
 	if FieldString(record.Fields["info_hash"]) != candidate.InfoHash {
-		return errors.New("JSON detail info_hash differs from the catalogue candidate")
-	}
-	if !fieldsComplete(record.Fields, c.provider.MetadataFields()) {
-		return errors.New("JSON detail is missing required metadata fields")
+		record.Auxiliary, record.Ignored = true, true
+		page.Metadata["detail_skip_reason"] = "hash_mismatch"
+	} else if !fieldsComplete(record.Fields, c.provider.MetadataFields()) {
+		page.Metadata["detail_skip_reason"] = "metadata_missing"
 	}
 	return nil
 }
