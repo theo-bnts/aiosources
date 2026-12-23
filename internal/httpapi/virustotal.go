@@ -4,27 +4,21 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
-	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 const publicScanReadPurpose = "public-virustotal-scan-v1"
 
 type publicScanReadTicket struct {
-	ScanID     string              `json:"scan_id"`
-	OwnerKey   string              `json:"owner_key"`
-	Trusted    *model.TrustedGrant `json:"trusted,omitempty"`
-	Session    string              `json:"session,omitempty"`
-	Feature    string              `json:"feature,omitempty"`
-	Audience   string              `json:"audience"`
-	Generation int64               `json:"generation"`
-	Expires    int64               `json:"expires"`
+	visitorTicket
+	ScanID   string `json:"scan_id"`
+	OwnerKey string `json:"owner_key"`
+	Expires  int64  `json:"expires"`
 }
 
 func (s *server) registerVirusTotalRoutes(mux *http.ServeMux) {
@@ -272,15 +266,11 @@ func (s *server) startPublicCatalogFileScan(w http.ResponseWriter, r *http.Reque
 	}
 	var ticket publicCatalogFileTicket
 	now := time.Now().Unix()
-	if !s.openDownloadTicket("public-catalog-file-v1", r.PathValue("token"), &ticket) {
+	if !s.openDownloadTicket(publicCatalogFilePurpose, r.PathValue("token"), &ticket) {
 		respondError(w, model.ErrNotFound)
 		return
 	}
-	expectedAudience := s.auth.origin
-	if ticket.Trusted != nil {
-		expectedAudience = s.trustedSearchAudience()
-	}
-	if expectedAudience == "" || ticket.Audience != expectedAudience || !model.IsDebridService(ticket.Service) || !validCatalogFileTicket(ticket.URL, ticket.BundleID, ticket.Expires, now) {
+	if !s.validVisitorAudience(ticket.visitorTicket) || !model.IsDebridService(ticket.Service) || !validCatalogFileTicket(ticket.URL, ticket.BundleID, ticket.Expires, now) {
 		respondError(w, model.ErrNotFound)
 		return
 	}
@@ -294,56 +284,25 @@ func (s *server) startPublicCatalogFileScan(w http.ResponseWriter, r *http.Reque
 	}
 	defer release()
 
-	feature := ticket.Feature
-	if feature == "" {
-		feature = "search"
+	session, err := s.authorizeVisitorTicket(r, ticket.visitorTicket)
+	if err != nil {
+		respondError(w, err)
+		return
 	}
-	var actor model.NetworkActor
 	var ownerKey string
 	if ticket.Trusted != nil {
-		ts, err := s.auth.lookupTrusted(r)
-		if err != nil {
-			if !errors.Is(err, store.ErrAuthentication) {
-				respondError(w, err)
-				return
-			}
-			respondError(w, model.ErrNotFound)
-			return
-		}
-		if ts.ID == "" || ts.ID != ticket.Session || ts.User.ID != ticket.Trusted.UserID || ts.User.Generation != ticket.Trusted.Generation || !ts.User.Allows(feature) {
-			respondError(w, model.ErrNotFound)
-			return
-		}
-		if !s.auth.validCSRF(r, ts.CSRF) {
+		if !s.auth.validCSRF(r, session.CSRF) {
 			writeError(w, http.StatusForbidden, "Invalid form session. Reload the page.")
 			return
 		}
-		actor = model.NetworkActor{Role: model.NetworkAudienceTrusted, UserID: ts.User.ID}
-		ownerKey = trustedScanOwnerKey(ts.User.ID, ts.ID)
-	} else {
-		if !s.publicOriginAllowed() {
-			respondError(w, model.ErrNotFound)
-			return
-		}
-		access, err := s.options.Store.PublicAccess(r.Context())
-		if err != nil {
-			respondError(w, err)
-			return
-		}
-		if !access.Enabled || !access.Allows(feature) || access.Generation != ticket.Generation {
-			respondError(w, model.ErrNotFound)
-			return
-		}
-		actor = model.NetworkActor{Role: model.NetworkAudiencePublic}
-		ownerKey, err = newPublicScanOwnerKey()
-		if err != nil {
-			respondError(w, err)
-			return
-		}
+		ownerKey = trustedScanOwnerKey(session.User.ID, session.ID)
+	} else if ownerKey, err = newPublicScanOwnerKey(); err != nil {
+		respondError(w, err)
+		return
 	}
+	actor := grantNetworkActor(ticket.Trusted)
 	ctx := outbound.WithActor(r.Context(), actor)
-	archiveOwner := visitorArchiveOwner(ticket.Trusted, ticket.Session, ticket.Audience, ticket.Generation)
-	eligibility, err := s.evaluateTicketScan(ctx, actor, ticket.downloadTicket(), archiveOwner)
+	eligibility, err := s.evaluateTicketScan(ctx, actor, ticket.downloadTicket(), visitorArchiveOwner(ticket.visitorTicket))
 	if err != nil {
 		respondError(w, err)
 		return
@@ -371,21 +330,17 @@ func (s *server) startPublicCatalogFileScan(w http.ResponseWriter, r *http.Reque
 	if ticket.BundleID == "" {
 		ticket.Expires = max(ticket.Expires, expires)
 	}
-	downloadURL, validSeconds, err := s.sealDownloadTicket("public-catalog-file-v1", "/api/public/catalog-downloads/", ticket.Expires, ticket)
+	downloadURL, validSeconds, err := s.sealDownloadTicket(publicCatalogFilePurpose, "/api/public/catalog-downloads/", ticket.Expires, ticket)
 	if err != nil {
 		respondError(w, err)
 		return
 	}
 	readExpires := time.Now().Add(45 * time.Minute).Unix()
 	statusURL, _, err := s.sealDownloadTicket(publicScanReadPurpose, "/api/public/scans/", readExpires, publicScanReadTicket{
-		ScanID:     scan.ID,
-		OwnerKey:   ownerKey,
-		Trusted:    ticket.Trusted,
-		Session:    ticket.Session,
-		Feature:    feature,
-		Audience:   expectedAudience,
-		Generation: ticket.Generation,
-		Expires:    readExpires,
+		visitorTicket: ticket.visitorTicket,
+		ScanID:        scan.ID,
+		OwnerKey:      ownerKey,
+		Expires:       readExpires,
 	})
 	if err != nil {
 		respondError(w, err)
@@ -408,11 +363,7 @@ func (s *server) getPublicScan(w http.ResponseWriter, r *http.Request) {
 		respondError(w, model.ErrNotFound)
 		return
 	}
-	expectedAudience := s.auth.origin
-	if ticket.Trusted != nil {
-		expectedAudience = s.trustedSearchAudience()
-	}
-	if expectedAudience == "" || ticket.Audience != expectedAudience {
+	if !s.validVisitorAudience(ticket.visitorTicket) {
 		respondError(w, model.ErrNotFound)
 		return
 	}
@@ -421,38 +372,9 @@ func (s *server) getPublicScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	feature := ticket.Feature
-	if feature == "" {
-		feature = "search"
-	}
-	if ticket.Trusted != nil {
-		ts, err := s.auth.lookupTrusted(r)
-		if err != nil {
-			if !errors.Is(err, store.ErrAuthentication) {
-				respondError(w, err)
-				return
-			}
-			respondError(w, model.ErrNotFound)
-			return
-		}
-		if ts.ID == "" || ts.ID != ticket.Session || ts.User.ID != ticket.Trusted.UserID || ts.User.Generation != ticket.Trusted.Generation || !ts.User.Allows(feature) {
-			respondError(w, model.ErrNotFound)
-			return
-		}
-	} else {
-		if !s.publicOriginAllowed() {
-			respondError(w, model.ErrNotFound)
-			return
-		}
-		access, err := s.options.Store.PublicAccess(r.Context())
-		if err != nil {
-			respondError(w, err)
-			return
-		}
-		if !access.Enabled || !access.Allows(feature) || access.Generation != ticket.Generation {
-			respondError(w, model.ErrNotFound)
-			return
-		}
+	if _, err := s.authorizeVisitorTicket(r, ticket.visitorTicket); err != nil {
+		respondError(w, err)
+		return
 	}
 	scan, ok := s.virustotal.Get(ticket.ScanID, ticket.OwnerKey)
 	if !ok {

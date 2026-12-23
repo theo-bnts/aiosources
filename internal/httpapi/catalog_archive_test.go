@@ -599,7 +599,8 @@ func TestPublicVisitorArchiveDownloadRespectsRevocationAndSealsKey(t *testing.T)
 	}
 	uploads := enableArchiveScanner(t, s, true)
 	latestAccess, _ := f.db.PublicAccess(f.ctx)
-	owner := visitorArchiveOwner(nil, "", auth.origin, latestAccess.Generation)
+	visitor := visitorTicket{Feature: "browse", Audience: auth.origin, Generation: latestAccess.Generation}
+	owner := visitorArchiveOwner(visitor)
 	expires := time.Now().Add(5 * time.Minute).Unix()
 	item := model.CatalogDownload{
 		Service:   "alldebrid",
@@ -625,18 +626,7 @@ func TestPublicVisitorArchiveDownloadRespectsRevocationAndSealsKey(t *testing.T)
 	if strings.Contains(sealed, "synthetic-visitor-ad-key") {
 		t.Fatal("visitor API key stored in plaintext inside archive bundle")
 	}
-	ticketURL, _, err := s.sealDownloadTicket("public-catalog-file-v1", "/api/public/catalog-downloads/", expires, publicCatalogFileTicket{
-		Feature:    "browse",
-		Service:    "alldebrid",
-		BundleID:   bundleID,
-		Filename:   item.Filename,
-		Size:       item.Size,
-		MediaType:  item.MediaType,
-		Audience:   auth.origin,
-		Generation: latestAccess.Generation,
-		Expires:    expires,
-	})
-	if err != nil {
+	if err := s.sealVisitorDownload(visitor, &item, "", bundleID, expires); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
@@ -650,7 +640,7 @@ func TestPublicVisitorArchiveDownloadRespectsRevocationAndSealsKey(t *testing.T)
 		mux.ServeHTTP(rec, req)
 		return rec
 	}
-	start := request(http.MethodPost, ticketURL+"/scan")
+	start := request(http.MethodPost, item.URL+"/scan")
 	var started archiveScanResponse
 	if start.Code != http.StatusOK || json.Unmarshal(start.Body.Bytes(), &started) != nil || started.DownloadURL == "" {
 		t.Fatalf("visitor scan failed: %d %s", start.Code, start.Body.String())
@@ -673,11 +663,11 @@ func TestPublicVisitorArchiveDownloadRespectsRevocationAndSealsKey(t *testing.T)
 	if err := f.db.SetPublicAccess(f.ctx, latestAccess); err != nil {
 		t.Fatal(err)
 	}
-	if request(http.MethodPost, ticketURL+"/scan").Code != http.StatusNotFound || request(http.MethodGet, started.StatusURL).Code != http.StatusNotFound {
+	if request(http.MethodPost, item.URL+"/scan").Code != http.StatusNotFound || request(http.MethodGet, started.StatusURL).Code != http.StatusNotFound {
 		t.Fatal("visitor could still start or read scans after revocation")
 	}
 	revoked := httptest.NewRecorder()
-	mux.ServeHTTP(revoked, httptest.NewRequest(http.MethodGet, ticketURL, nil).WithContext(f.ctx))
+	mux.ServeHTTP(revoked, httptest.NewRequest(http.MethodGet, item.URL, nil).WithContext(f.ctx))
 	if revoked.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 after revoking public access, got %d", revoked.Code)
 	}

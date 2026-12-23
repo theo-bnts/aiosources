@@ -307,7 +307,7 @@ func TestPublicSearchFileTicketsExpireAndRecheckAccessWithoutForwardingKeys(t *t
 		}
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Disposition": []string{`inline; filename="example.mkv"`}, "Set-Cookie": []string{"private-cookie=never-share"}}, Body: io.NopCloser(strings.NewReader("file-body"))}, nil
 	})}}
-	ticket := publicCatalogFileTicket{Service: "torbox", URL: "https://cdn.example/visitor-secret-download", Audience: "https://addon.example", Generation: access.Generation, Expires: time.Now().Add(time.Minute).Unix()}
+	ticket := publicCatalogFileTicket{visitorTicket: visitorTicket{Feature: "search", Audience: "https://addon.example", Generation: access.Generation}, Service: "torbox", URL: "https://cdn.example/visitor-secret-download", Expires: time.Now().Add(time.Minute).Unix()}
 	request := func(value publicCatalogFileTicket, purpose string) *httptest.ResponseRecorder {
 		data, _ := json.Marshal(value)
 		ciphertext, e := addon.Vault.Seal(purpose, data)
@@ -323,7 +323,7 @@ func TestPublicSearchFileTicketsExpireAndRecheckAccessWithoutForwardingKeys(t *t
 		return out
 	}
 	// By default (no override), public browser downloads redirect directly to keep bandwidth off the server.
-	direct := request(ticket, "public-catalog-file-v1")
+	direct := request(ticket, publicCatalogFilePurpose)
 	if direct.Code != http.StatusTemporaryRedirect || direct.Header().Get("Location") != "https://cdn.example/visitor-secret-download" || calls != 0 {
 		t.Fatal("Default public browser download did not redirect directly", direct.Code, calls)
 	}
@@ -337,12 +337,12 @@ func TestPublicSearchFileTicketsExpireAndRecheckAccessWithoutForwardingKeys(t *t
 	if err := f.db.Connections.UpdateNetworkSettings(f.ctx, netCfg); err != nil {
 		t.Fatal(err)
 	}
-	good := request(ticket, "public-catalog-file-v1")
+	good := request(ticket, publicCatalogFilePurpose)
 	if good.Code != 200 || good.Body.String() != "file-body" || !strings.HasPrefix(good.Header().Get("Content-Disposition"), "attachment;") || good.Header().Get("Set-Cookie") != "" {
 		t.Fatal("Public browser attachment failed", good.Code)
 	}
 	for _, value := range []publicCatalogFileTicket{func() publicCatalogFileTicket { v := ticket; v.Expires = 1; return v }(), func() publicCatalogFileTicket { v := ticket; v.Generation++; return v }(), func() publicCatalogFileTicket { v := ticket; v.Audience = "https://other.example"; return v }()} {
-		if got := request(value, "public-catalog-file-v1"); got.Code != 404 {
+		if got := request(value, publicCatalogFilePurpose); got.Code != 404 {
 			t.Fatal("Invalid file ticket accepted", got.Code)
 		}
 	}
@@ -350,10 +350,10 @@ func TestPublicSearchFileTicketsExpireAndRecheckAccessWithoutForwardingKeys(t *t
 		t.Fatal("File capability crossed purposes", got.Code, calls)
 	}
 	withdraw = true
-	if got := request(ticket, "public-catalog-file-v1"); got.Code != 404 || strings.Contains(got.Body.String(), "file-body") {
+	if got := request(ticket, publicCatalogFilePurpose); got.Code != 404 || strings.Contains(got.Body.String(), "file-body") {
 		t.Fatal("File delivery outlived access", got.Code)
 	}
-	if got := request(ticket, "public-catalog-file-v1"); got.Code != 404 || calls != 2 {
+	if got := request(ticket, publicCatalogFilePurpose); got.Code != 404 || calls != 2 {
 		t.Fatal("Revoked download contacted the file host", got.Code, calls)
 	}
 }

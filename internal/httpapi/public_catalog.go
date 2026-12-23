@@ -12,7 +12,6 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/release"
-	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 type publicCatalogAction func(http.ResponseWriter, *http.Request, *aiosources.PublicInstallation) (any, error)
@@ -292,39 +291,18 @@ func (s *server) registerVisitorCatalogRoutes(mux *http.ServeMux, prefix string,
 				result.ArchiveEntries = nil
 				return nil, e
 			}
-			audience := s.auth.origin
-			sessionID := ""
-			if visitor.Trusted != nil {
-				ts, ok := r.Context().Value(trustedSessionKey{}).(trustedSession)
-				if !ok || ts.ID == "" {
-					clear(result.ArchiveEntries)
-					result.ArchiveEntries = nil
-					return nil, outbound.ErrAuth
-				}
-				audience = s.trustedSearchAudience()
-				sessionID = ts.ID
+			ticket, e := s.newVisitorTicket(r, visitor, ticketFeature)
+			if e != nil {
+				clear(result.ArchiveEntries)
+				result.ArchiveEntries = nil
+				return nil, e
 			}
 			s.evaluateArchiveDownloadScan(outbound.WithActor(r.Context(), actor), actor, &result)
-			owner := visitorArchiveOwner(visitor.Trusted, sessionID, audience, visitor.Generation)
-			bundleID, e := s.storeArchiveBundle(owner, &result, visitor.Services[result.Service], true, expires)
+			bundleID, e := s.storeArchiveBundle(visitorArchiveOwner(ticket), &result, visitor.Services[result.Service], true, expires)
 			if e != nil {
 				return nil, e
 			}
-			result.URL, result.URLValidSeconds, e = s.sealDownloadTicket("public-catalog-file-v1", "/api/public/catalog-downloads/", expires, publicCatalogFileTicket{
-				Trusted:    visitor.Trusted,
-				Session:    sessionID,
-				Feature:    ticketFeature,
-				Service:    result.Service,
-				BundleID:   bundleID,
-				Filename:   result.Filename,
-				Size:       result.Size,
-				MediaType:  result.MediaType,
-				ReleaseKey: result.ReleaseKey,
-				Audience:   audience,
-				Generation: visitor.Generation,
-				Expires:    expires,
-			})
-			if e != nil {
+			if e = s.sealVisitorDownload(ticket, &result, "", bundleID, expires); e != nil {
 				return nil, e
 			}
 			return result, err
@@ -337,32 +315,12 @@ func (s *server) registerVisitorCatalogRoutes(mux *http.ServeMux, prefix string,
 			if e != nil {
 				return nil, e
 			}
-			audience := s.auth.origin
-			sessionID := ""
-			if visitor.Trusted != nil {
-				ts, ok := r.Context().Value(trustedSessionKey{}).(trustedSession)
-				if !ok || ts.ID == "" {
-					return nil, outbound.ErrAuth
-				}
-				audience = s.trustedSearchAudience()
-				sessionID = ts.ID
+			ticket, e := s.newVisitorTicket(r, visitor, ticketFeature)
+			if e != nil {
+				return nil, e
 			}
 			s.evaluateDownloadScan(outbound.WithActor(r.Context(), actor), actor, &result)
-			result.URL, result.URLValidSeconds, e = s.sealDownloadTicket("public-catalog-file-v1", "/api/public/catalog-downloads/", expires, publicCatalogFileTicket{
-				Trusted:    visitor.Trusted,
-				Session:    sessionID,
-				Feature:    ticketFeature,
-				Service:    result.Service,
-				URL:        result.URL,
-				Filename:   result.Filename,
-				Size:       result.Size,
-				MediaType:  result.MediaType,
-				ReleaseKey: result.ReleaseKey,
-				Audience:   audience,
-				Generation: visitor.Generation,
-				Expires:    expires,
-			})
-			if e != nil {
+			if e = s.sealVisitorDownload(ticket, &result, result.URL, "", expires); e != nil {
 				return nil, e
 			}
 		}
@@ -370,22 +328,37 @@ func (s *server) registerVisitorCatalogRoutes(mux *http.ServeMux, prefix string,
 	}))
 }
 
+const publicCatalogFilePurpose = "public-catalog-file-v1"
+
 type publicCatalogFileTicket struct {
-	Trusted    *model.TrustedGrant `json:"trusted,omitempty"`
-	Session    string              `json:"session,omitempty"`
-	Feature    string              `json:"feature,omitempty"`
-	Service    string              `json:"service"`
-	URL        string              `json:"url,omitempty"`
-	BundleID   string              `json:"bundle_id,omitempty"`
-	Filename   string              `json:"filename,omitempty"`
-	Size       int64               `json:"size,omitempty"`
-	MediaType  string              `json:"media_type,omitempty"`
-	ReleaseKey string              `json:"release_key,omitempty"`
-	ScanID     string              `json:"scan_id,omitempty"`
-	ScanOwner  string              `json:"scan_owner,omitempty"`
-	Audience   string              `json:"audience"`
-	Generation int64               `json:"generation"`
-	Expires    int64               `json:"expires"`
+	visitorTicket
+	Service    string `json:"service"`
+	URL        string `json:"url,omitempty"`
+	BundleID   string `json:"bundle_id,omitempty"`
+	Filename   string `json:"filename,omitempty"`
+	Size       int64  `json:"size,omitempty"`
+	MediaType  string `json:"media_type,omitempty"`
+	ReleaseKey string `json:"release_key,omitempty"`
+	ScanID     string `json:"scan_id,omitempty"`
+	ScanOwner  string `json:"scan_owner,omitempty"`
+	Expires    int64  `json:"expires"`
+}
+
+// sealVisitorDownload replaces the host link of a prepared download with a
+// ticket for this visitor.
+func (s *server) sealVisitorDownload(visitor visitorTicket, result *model.CatalogDownload, link, bundleID string, expires int64) (err error) {
+	result.URL, result.URLValidSeconds, err = s.sealDownloadTicket(publicCatalogFilePurpose, "/api/public/catalog-downloads/", expires, publicCatalogFileTicket{
+		visitorTicket: visitor,
+		Service:       result.Service,
+		URL:           link,
+		BundleID:      bundleID,
+		Filename:      result.Filename,
+		Size:          result.Size,
+		MediaType:     result.MediaType,
+		ReleaseKey:    result.ReleaseKey,
+		Expires:       expires,
+	})
+	return err
 }
 
 func (ticket publicCatalogFileTicket) downloadTicket() catalogFileTicket {
@@ -406,15 +379,11 @@ func (ticket publicCatalogFileTicket) downloadTicket() catalogFileTicket {
 func (s *server) publicCatalogFile(w http.ResponseWriter, r *http.Request) {
 	var ticket publicCatalogFileTicket
 	now := time.Now().Unix()
-	if !s.openDownloadTicket("public-catalog-file-v1", r.PathValue("token"), &ticket) {
+	if !s.openDownloadTicket(publicCatalogFilePurpose, r.PathValue("token"), &ticket) {
 		respondError(w, model.ErrNotFound)
 		return
 	}
-	expectedAudience := s.auth.origin
-	if ticket.Trusted != nil {
-		expectedAudience = s.trustedSearchAudience()
-	}
-	if expectedAudience == "" || ticket.Audience != expectedAudience || !model.IsDebridService(ticket.Service) || !validCatalogFileTicket(ticket.URL, ticket.BundleID, ticket.Expires, now) {
+	if !s.validVisitorAudience(ticket.visitorTicket) || !model.IsDebridService(ticket.Service) || !validCatalogFileTicket(ticket.URL, ticket.BundleID, ticket.Expires, now) {
 		respondError(w, model.ErrNotFound)
 		return
 	}
@@ -423,51 +392,17 @@ func (s *server) publicCatalogFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	feature := ticket.Feature
-	if feature == "" {
-		feature = "search"
-	}
 	authorize := func(ctx context.Context) error {
-		if ticket.Trusted != nil {
-			if ticket.Session == "" {
-				return model.ErrNotFound
-			}
-			ts, err := s.auth.lookupTrusted(r.WithContext(ctx))
-			if errors.Is(err, store.ErrAuthentication) {
-				return model.ErrNotFound
-			}
-			if err != nil {
-				return err
-			}
-			if ts.ID != ticket.Session || ts.User.ID != ticket.Trusted.UserID || ts.User.Generation != ticket.Trusted.Generation || !ts.User.Allows(feature) {
-				return model.ErrNotFound
-			}
-			return nil
-		}
-		if !s.publicOriginAllowed() {
-			return model.ErrNotFound
-		}
-		access, e := s.options.Store.PublicAccess(ctx)
-		if e != nil {
-			return e
-		}
-		if !access.Enabled || !access.Allows(feature) || access.Generation != ticket.Generation {
-			return model.ErrNotFound
-		}
-		return nil
+		_, err := s.authorizeVisitorTicket(r.WithContext(ctx), ticket.visitorTicket)
+		return err
 	}
 	if err := authorize(r.Context()); err != nil {
 		respondError(w, err)
 		return
 	}
-	actor := model.NetworkActor{Role: model.NetworkAudiencePublic}
-	if ticket.Trusted != nil {
-		actor = model.NetworkActor{Role: model.NetworkAudienceTrusted, UserID: ticket.Trusted.UserID}
-	}
-	r = r.WithContext(outbound.WithActor(r.Context(), actor))
+	r = r.WithContext(outbound.WithActor(r.Context(), grantNetworkActor(ticket.Trusted)))
 	if ticket.BundleID != "" {
-		owner := visitorArchiveOwner(ticket.Trusted, ticket.Session, ticket.Audience, ticket.Generation)
-		s.deliverCatalogArchive(w, r, ticket.downloadTicket(), owner, authorize)
+		s.deliverCatalogArchive(w, r, ticket.downloadTicket(), visitorArchiveOwner(ticket.visitorTicket), authorize)
 		return
 	}
 	s.deliverCatalogFile(w, r, ticket.downloadTicket(), authorize)
