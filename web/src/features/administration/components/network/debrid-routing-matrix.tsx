@@ -11,6 +11,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { useMediaQuery } from '@/lib/use-media-query'
 import { debridProviders } from '@/lib/debrid-providers'
 import type { TrustedUser } from '@/lib/types'
 import {
@@ -80,6 +81,8 @@ export function DebridRoutingMatrix({
     return { name, target, cells }
   })
 
+  const isDesktop = useMediaQuery('(min-width: 768px)')
+
   function inheritLabel(scope: MatrixCellScope, target: string) {
     const fallback = inheritedCellFallback(settings, scope, target)
     const label = routeLabel(fallback.route, settings.proxies, {
@@ -90,15 +93,13 @@ export function DebridRoutingMatrix({
   }
 
   type Row = (typeof rows)[number]
-  function select(row: Row, cell: Row['cells'][number], mobile = false) {
-    const audience = mobile
-      ? `${cell.label} (mobile)`
-      : cell.label === 'Trusted'
-        ? (trusted?.email ?? 'Trusted default')
-        : cell.label
+  const controlID = (row: Row, cell: Row['cells'][number]) =>
+    `network-${row.target}${cell.label === 'Admin' ? '' : `-${cell.label.toLowerCase()}`}`
+  function select(row: Row, cell: Row['cells'][number]) {
+    const audience = cell.label === 'Trusted' ? (trusted?.email ?? 'Trusted default') : cell.label
     return (
       <select
-        id={!mobile && cell.label === 'Admin' ? `network-${row.target}` : undefined}
+        id={controlID(row, cell)}
         aria-label={`${row.name} ${title} for ${audience}`}
         className={cn('native-select w-full', cell.value && 'font-medium ring-1 ring-primary/50')}
         value={cell.value}
@@ -139,50 +140,53 @@ export function DebridRoutingMatrix({
         </div>
       </div>
 
-      <div className="table-frame hidden md:block">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-36">Service</TableHead>
-              <TableHead>Admin</TableHead>
-              <TableHead className="w-[34%] py-2">{selector}</TableHead>
-              <TableHead>Public</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow key={row.target}>
-                <TableCell className="font-medium text-foreground">{row.name}</TableCell>
-                {row.cells.map((cell) => (
-                  <TableCell key={cell.label}>{select(row, cell)}</TableCell>
-                ))}
+      {isDesktop ? (
+        <div className="table-frame">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-36">Service</TableHead>
+                <TableHead>Admin</TableHead>
+                <TableHead className="w-[34%] py-2">{selector}</TableHead>
+                <TableHead>Public</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-      <div className="space-y-3 md:hidden">
-        {rows.map((row) => (
-          <div
-            key={row.target}
-            className="space-y-2.5 rounded-xl bg-white/[0.03] p-3.5 ring-1 ring-inset ring-white/[0.08]"
-          >
-            <div className="text-sm font-medium text-foreground">{row.name}</div>
-            <div className="grid gap-2.5 sm:grid-cols-3">
-              {row.cells.map((cell) => (
-                <div className="field" key={cell.label}>
-                  {cell.label === 'Trusted' ? (
-                    <Label className="truncate">{trusted?.email ?? 'Trusted (default)'}</Label>
-                  ) : (
-                    <Label>{cell.label}</Label>
-                  )}
-                  {select(row, cell, true)}
-                </div>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.target}>
+                  <TableCell className="font-medium text-foreground">{row.name}</TableCell>
+                  {row.cells.map((cell) => (
+                    <TableCell key={cell.label}>{select(row, cell)}</TableCell>
+                  ))}
+                </TableRow>
               ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {rows.map((row) => (
+            <div
+              key={row.target}
+              className="space-y-2.5 rounded-xl bg-white/[0.03] p-3.5 ring-1 ring-inset ring-white/[0.08]"
+            >
+              <div className="text-sm font-medium text-foreground">{row.name}</div>
+              <div className="grid gap-2.5 sm:grid-cols-3">
+                {row.cells.map((cell) => (
+                  <div className="field" key={cell.label}>
+                    <Label htmlFor={controlID(row, cell)} className="truncate">
+                      {cell.label === 'Trusted'
+                        ? (trusted?.email ?? 'Trusted (default)')
+                        : cell.label}
+                    </Label>
+                    {select(row, cell)}
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

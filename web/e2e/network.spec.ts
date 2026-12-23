@@ -305,22 +305,25 @@ test('MediaFlow uses an encrypted secret reference and only appears in debrid AP
   for (const label of [
     'Outgoing connections',
     'TMDB',
-    'AllDebrid Downloads for Admin (mobile)',
-    'AllDebrid Stremio playback for Admin (mobile)',
+    'AllDebrid Downloads for Admin',
+    'AllDebrid Stremio playback for Admin',
   ])
     await expect(
       page.getByLabel(label, { exact: true }).locator(`option[value="${proxy.id}"]`),
     ).toHaveCount(0)
   const debridForm = page.getByRole('form', { name: 'Debrid', exact: true })
-  await debridForm
-    .getByLabel('AllDebrid API for Admin (mobile)', { exact: true })
-    .selectOption(proxy.id)
+  // On a phone each visible label opens its own list.
+  for (const label of await debridForm.locator('label').all())
+    expect(await label.evaluate((element) => (element as HTMLLabelElement).control?.tagName)).toBe(
+      'SELECT',
+    )
+  await debridForm.getByLabel('AllDebrid API for Admin', { exact: true }).selectOption(proxy.id)
   await saveSettings(debridForm, '/api/settings/network', 200)
   await page.reload()
   await openDisclosure(page, 'Debrid')
-  await expect(
-    debridForm.getByLabel('AllDebrid API for Admin (mobile)', { exact: true }),
-  ).toHaveValue(proxy.id)
+  await expect(debridForm.getByLabel('AllDebrid API for Admin', { exact: true })).toHaveValue(
+    proxy.id,
+  )
 })
 
 test('incoming proxy trust and public quotas use coherent forms and apply to both public protocols', async ({

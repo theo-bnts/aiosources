@@ -81,7 +81,7 @@ export function NetworkRoutingPage() {
   const query = useNetworkSettings()
   const providers = useProviders()
   const trustedQuery = useTrustedUsers()
-  // Shared Trusted column selector across both Debrid API and Debrid downloads cards.
+  // Shared trusted user selector across both Debrid API and Debrid downloads cards.
   // Empty string means "Trusted · Default"; otherwise a trusted user ID.
   const [selectedTrustedUser, setSelectedTrustedUser] = useState('')
 
@@ -147,7 +147,7 @@ export function NetworkRoutingPage() {
     return { total, customUsers }
   }
 
-  function renderTrustedSelector(ariaLabel: string, kind?: MatrixKind, showLabel = true) {
+  function renderTrustedSelector(ariaLabel: string, kind?: MatrixKind) {
     if (!previewSettings) return null
     const prefix = kind ? matrixPrefixes[kind] : undefined
     const selectedUserOverrideCount = activeTrustedID
@@ -158,9 +158,10 @@ export function NetworkRoutingPage() {
       : 'debrid'
     return (
       <div className="flex min-w-0 items-center gap-2">
-        {showLabel && <span className="shrink-0">Trusted</span>}
+        {kind && <span className="shrink-0">Trusted</span>}
         {trustedUsers.length > 0 && (
           <select
+            id={kind ? undefined : 'debrid-trusted-user'}
             aria-label={ariaLabel}
             className={cn(
               'native-select min-w-0 flex-1',
@@ -387,19 +388,15 @@ export function NetworkRoutingPage() {
                 >
                   {trustedUsers.length > 0 && (
                     <div className="field md:hidden">
-                      <Label>Trusted column</Label>
-                      {renderTrustedSelector(
-                        'Debrid trusted user selector (mobile)',
-                        undefined,
-                        false,
-                      )}
+                      <Label htmlFor="debrid-trusted-user">Trusted user</Label>
+                      {renderTrustedSelector('Debrid trusted user selector')}
                     </div>
                   )}
 
                   <DebridRoutingMatrix
                     kind="api"
                     title="API"
-                    help="Server-side API requests for availability checks and download link preparation. Background checks use the route of the person whose search started them. Admin serves as the baseline (also used by alerts and maintenance). Switch the Trusted column dropdown to override an individual trusted user without revoking their session. MediaFlow Proxy applies to API requests only."
+                    help="Server-side API requests for availability checks and download link preparation. Background checks use the route of the person whose search started them. Admin serves as the baseline (also used by alerts and maintenance). Choose a trusted user in the Trusted list to override their routes without revoking their session. MediaFlow Proxy applies to API requests only."
                     counts={apiCounts}
                     settings={previewSettings}
                     routing={routing}
@@ -485,7 +482,7 @@ export function NetworkRoutingPage() {
                     onChange={(value) => setSimpleRoute('antivirus', 'security:virustotal', value)}
                   />
                   <p className="help">
-                    Server-side antivirus uploads, status polling and API key checks.{' '}
+                    Server-side antivirus uploads and status polling.{' '}
                     <Link
                       to={routes.administration.security.antivirus.settings}
                       className="data-link"

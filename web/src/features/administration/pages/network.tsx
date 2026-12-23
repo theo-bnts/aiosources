@@ -227,7 +227,7 @@ export function NetworkPage() {
             description={
               filtered
                 ? 'Clear the filters to see your other proxies.'
-                : 'Add a WARP, VPN or other HTTP(S) or SOCKS5 proxy, then choose where to use it in Routing.'
+                : 'Add a WARP, VPN or other HTTP(S) or SOCKS5 proxy, test it, enable it, then choose where to use it in Routing.'
             }
           />
         ))
