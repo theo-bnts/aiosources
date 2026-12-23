@@ -252,7 +252,7 @@ func TestBookTitlesCompareTheirVolume(t *testing.T) {
 }
 
 func TestBookVolumeIsNotACollection(t *testing.T) {
-	for _, raw := range []string{"Morgan Vale - Amber Tales Tome 3 - 2017.epub", "Morgan Vale - Block 46.epub", "Morgan Vale - Amber Tales T03 - CBZ",
+	for _, raw := range []string{"Morgan Vale - Amber Tales Tome 3 - 2017.epub", "Morgan Vale - Gate 46.epub", "Morgan Vale - Amber Tales T03 - CBZ",
 		"Amber Tales T03 - 13 Nights (2015).epub", "Amber Tales, Book 2 - 100 Nights.epub", "Samplepress.Example.Guide.Mar.2019.eBook"} {
 		if p := Parse(raw, Hints{}); p.Kind == "" || p.Collection {
 			t.Error("one volume was treated as a collection", raw, p)

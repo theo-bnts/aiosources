@@ -172,7 +172,7 @@ func catalogWordStartFilter(normalized string, args []any) ([]any, string) {
 }
 
 // identifierPrecision ranks an identifier above every title. A plain number is
-// as likely a title ("300"), so an exact title comes before that identifier.
+// as likely a title ("113"), so an exact title comes before that identifier.
 func identifierPrecision(identity string) string {
 	if strings.Trim(identity, "0123456789") == "" {
 		return "7"
