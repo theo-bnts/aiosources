@@ -45,6 +45,7 @@ type StremioStatistics struct {
 	Failed           int64      `json:"failed"`
 	Results          int64      `json:"results"` // Individual streams returned across all requests.
 	Completed        int64      `json:"completed"`
+	TrustedRequests  int64      `json:"trusted_requests"`
 	PublicRequests   int64      `json:"public_requests"`
 	StreamRequests   int64      `json:"stream_requests"`
 	ManifestRequests int64      `json:"manifest_requests"`

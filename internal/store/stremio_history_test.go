@@ -83,13 +83,14 @@ FROM (VALUES
  ('stream','private','empty',0,interval '0'),
  ('playback','public','pending',0,interval '0'),
  ('playback','public','failed',0,interval '0'),
+ ('stream','trusted','busy',0,interval '0'),
  ('stream','public','results',8,interval '500 days')
 ) AS fixture(kind,origin,outcome,returned,age)`); err != nil {
 		t.Fatal(err)
 	}
 	stats, err := db.Statistics.StremioStatistics(ctx)
-	if err != nil || stats.Requests != 5 || stats.Completed != 2 || stats.Results != 12 || stats.Empty != 1 || stats.Failed != 1 ||
-		stats.PublicRequests != 3 || stats.StreamRequests != 2 || stats.ManifestRequests != 1 {
+	if err != nil || stats.Requests != 6 || stats.Completed != 2 || stats.Results != 12 || stats.Empty != 1 || stats.Failed != 2 ||
+		stats.PublicRequests != 3 || stats.TrustedRequests != 1 || stats.StreamRequests != 3 || stats.ManifestRequests != 1 {
 		t.Fatalf("unexpected retained request counts: %+v, %v", stats, err)
 	}
 }

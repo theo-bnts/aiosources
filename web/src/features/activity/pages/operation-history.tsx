@@ -81,7 +81,8 @@ const triggers = {
   manual: 'Manual',
   automatic: 'Automatic',
   playback: 'Playback request',
-  public: 'Public Search',
+  trusted: 'Trusted user',
+  public: 'Public visitor',
 }
 const phases: Record<string, string> = {
   ...providerSteps,

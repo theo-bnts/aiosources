@@ -114,7 +114,7 @@ func RecordTx(ctx context.Context, tx pgx.Tx, level, kind, message, providerID, 
 	}
 	if !isAccessActivityKind(kind) {
 		switch kind {
-		case "catalog.trusted_exported", "catalog.trusted_failed":
+		case "catalog.trusted_link_created", "catalog.trusted_exported", "catalog.trusted_failed":
 		case "maintenance.books_completed", "maintenance.books_failed", "maintenance.books_interrupted",
 			"maintenance.games_completed", "maintenance.games_failed", "maintenance.games_interrupted",
 			"maintenance.software_completed", "maintenance.software_failed", "maintenance.software_interrupted",
@@ -186,6 +186,7 @@ var activityCustomMessages = map[string]string{
 	"security.trusted_user_changed":        "Trusted user account updated",
 	"security.trusted_user_deleted":        "Trusted user account deleted",
 	"security.virustotal_settings_changed": "VirusTotal file scanning settings changed",
+	"catalog.trusted_link_created":         "Trusted user catalog connection created",
 	"catalog.trusted_exported":             "Trusted user catalog exported",
 	"catalog.trusted_failed":               "Trusted user catalog export failed",
 	"storage.database_exported":            "Database backup exported",

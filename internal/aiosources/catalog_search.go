@@ -448,7 +448,7 @@ func (s *catalogService) catalogReleasePage(ctx context.Context, workID int64, r
 			pageRecords = append(pageRecords, row.AIORecord)
 		}
 		if len(pageHashes) > 0 {
-			s.cache.scheduleAgingCacheRefresh(ctx, c, "catalog:"+stremio.ResourceKey(r, pageRecords), pageHashes, availability, filteredVisitor, 0, "manual")
+			s.cache.scheduleAgingCacheRefresh(ctx, c, "catalog:"+stremio.ResourceKey(r, pageRecords), pageHashes, availability, filteredVisitor, 0, filteredVisitor.origin("manual"))
 		}
 	}
 

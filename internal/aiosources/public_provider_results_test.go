@@ -31,7 +31,7 @@ func TestPublicProviderDeadlineRetainsOnlyAlreadyVerifiedEvidence(t *testing.T) 
 		}
 	})
 	service.Providers = p
-	items, err := service.Debrid.checkPublicService(request, "premiumize", "synthetic-key", "example-deadline", hashes)
+	items, err := service.Debrid.checkPublicService(request, "premiumize", "synthetic-key", "example-deadline", hashes, "public")
 	if err == nil || len(items) != 1 || items[0].Hash != hashes[0] || !items[0].Cached || len(items[0].Files) != 1 {
 		t.Fatalf("verified partial result lost or failed request presented as evidence: %+v %v", items, err)
 	}
@@ -59,7 +59,7 @@ func TestPublicProviderResetFencesOutInFlightRequestResults(t *testing.T) {
 		}
 	})
 	service.Providers = p
-	items, err := service.Debrid.checkPublicService(ctx, "premiumize", "synthetic-key", "example-reset", []string{hash})
+	items, err := service.Debrid.checkPublicService(ctx, "premiumize", "synthetic-key", "example-reset", []string{hash}, "public")
 	if err != nil || len(items) != 0 {
 		t.Fatalf("an observation from before the reset was returned: %+v %v", items, err)
 	}

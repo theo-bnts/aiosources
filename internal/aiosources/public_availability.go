@@ -35,7 +35,7 @@ func (s *debridCache) publicAvailabilityWithErrors(ctx context.Context, c model.
 		}
 		checks++
 		go func(service, key string) {
-			states, probeErr, err := s.publicServiceAvailabilityWithError(ctx, c, resource, hashes, service, key)
+			states, probeErr, err := s.publicServiceAvailabilityWithError(ctx, c, resource, hashes, service, key, visitor.origin("playback"))
 			results <- checkResult{service, states, probeErr, err}
 		}(provider.ID, key)
 	}
@@ -60,12 +60,12 @@ func (s *debridCache) publicAvailabilityWithErrors(ctx context.Context, c model.
 	return out, serviceErrors, checkErr
 }
 
-func (s *debridCache) publicServiceAvailability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, service, key string) (map[string]model.AIOAvailability, error) {
-	states, _, err := s.publicServiceAvailabilityWithError(ctx, c, resource, hashes, service, key)
+func (s *debridCache) publicServiceAvailability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, service, key, trigger string) (map[string]model.AIOAvailability, error) {
+	states, _, err := s.publicServiceAvailabilityWithError(ctx, c, resource, hashes, service, key, trigger)
 	return states, err
 }
 
-func (s *debridCache) publicServiceAvailabilityWithError(ctx context.Context, c model.AIOConfig, resource string, hashes []string, service, key string) (map[string]model.AIOAvailability, error, error) {
+func (s *debridCache) publicServiceAvailabilityWithError(ctx context.Context, c model.AIOConfig, resource string, hashes []string, service, key, trigger string) (map[string]model.AIOAvailability, error, error) {
 	states := map[string]model.AIOAvailability{}
 	items, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
 	if err != nil {
@@ -81,7 +81,7 @@ func (s *debridCache) publicServiceAvailabilityWithError(ctx context.Context, c 
 		}
 	}
 	if len(missing) == 0 {
-		s.scheduleServiceAgingRefresh(service, key, resource, hashes, states, c, true, 0, "playback")
+		s.scheduleServiceAgingRefresh(service, key, resource, hashes, states, c, true, 0, trigger)
 		return states, nil, nil
 	}
 	var probeErr error
@@ -102,7 +102,7 @@ func (s *debridCache) publicServiceAvailabilityWithError(ctx context.Context, c 
 		if len(pending) > 0 {
 			check, cancel := responseWorkContext(ctx, time.Duration(c.ResponseSeconds)*time.Second)
 			var observed []model.AIOAvailability
-			observed, probeErr = s.checkPublicService(check, service, key, resource, pending)
+			observed, probeErr = s.checkPublicService(check, service, key, resource, pending, trigger)
 			cancel()
 			for _, item := range observed {
 				states[item.Hash] = item
@@ -112,7 +112,7 @@ func (s *debridCache) publicServiceAvailabilityWithError(ctx context.Context, c 
 	} else {
 		check, cancel := responseWorkContext(ctx, time.Duration(c.ResponseSeconds)*time.Second)
 		var observed []model.AIOAvailability
-		observed, probeErr = s.checkPublicService(check, service, key, resource, missing)
+		observed, probeErr = s.checkPublicService(check, service, key, resource, missing, trigger)
 		cancel()
 		for _, item := range observed {
 			states[item.Hash] = item
@@ -125,6 +125,6 @@ func (s *debridCache) publicServiceAvailabilityWithError(ctx context.Context, c 
 	for _, a := range items {
 		states[a.Hash] = a
 	}
-	s.scheduleServiceAgingRefresh(service, key, resource, hashes, states, c, true, 0, "playback")
+	s.scheduleServiceAgingRefresh(service, key, resource, hashes, states, c, true, 0, trigger)
 	return states, probeErr, nil
 }

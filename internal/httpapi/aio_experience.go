@@ -59,7 +59,7 @@ func (s *server) stremioRequests(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	origin, kind := r.URL.Query().Get("origin"), r.URL.Query().Get("kind")
-	if !model.ValidSelection(origin, func(value string) bool { return value == "private" || value == "public" }) || !model.ValidSelection(kind, func(value string) bool { return value == "stream" || value == "manifest" || value == "playback" }) {
+	if !model.ValidSelection(origin, func(value string) bool { return value == "private" || value == "trusted" || value == "public" }) || !model.ValidSelection(kind, func(value string) bool { return value == "stream" || value == "manifest" || value == "playback" }) {
 		writeError(w, http.StatusBadRequest, "Invalid request filters")
 		return
 	}

@@ -81,7 +81,9 @@ func (s *Journal) BeginOperation(ctx context.Context, run model.OperationRun, lo
 
 func validOperation(run model.OperationRun) bool {
 	serviceOK := (run.Kind == "metadata" && (run.Service == "igdb" || run.Service == "tmdb" || run.Service == "software" || run.Service == "openlibrary" || run.Service == "musicbrainz")) || (run.Kind == "matching" && run.Service == "local") || ((run.Kind == "cache" || run.Kind == "download") && model.IsDebridService(run.Service)) || (run.Kind == "cleanup" && run.Service == "alldebrid")
-	return serviceOK && (run.Trigger == "manual" || run.Trigger == "automatic" || run.Trigger == "playback" || (run.Trigger == "public" && run.Kind == "download")) && len(run.Resource) <= 256
+	visitor := run.Trigger == "trusted" || run.Trigger == "public"
+	triggerOK := run.Trigger == "manual" || run.Trigger == "automatic" || run.Trigger == "playback" || (visitor && (run.Kind == "cache" || run.Kind == "download"))
+	return serviceOK && triggerOK && len(run.Resource) <= 256
 }
 
 func (s *Journal) SaveOperation(ctx context.Context, run model.OperationRun) error {

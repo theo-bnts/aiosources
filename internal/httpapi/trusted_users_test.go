@@ -113,6 +113,17 @@ func TestTrustedUsersIsolationConnectionsAndRevocation(t *testing.T) {
 	if got := f.request("GET", manifest.Path, "", false, ""); got.Code != 200 {
 		t.Fatal("trusted manifest depends on public mode", got.Code, got.Body)
 	}
+	if got := f.request("GET", strings.Replace(manifest.Path, "manifest.json", "stream/movie/"+strings.Repeat("a", 161)+".json", 1), "", false, ""); got.Code != 400 {
+		t.Fatal("invalid resource accepted", got.Code)
+	}
+	requests, err := f.db.Statistics.ListStremioRequestsFiltered(f.ctx, model.ListOptions{Status: "invalid"}, "trusted", "stream")
+	if err != nil || requests.Total != 1 {
+		t.Fatal("invalid trusted request missing from history", err, requests.Total)
+	}
+	var linkActivity int
+	if err := conn.QueryRow(f.ctx, `SELECT count(*) FROM aiosources.activity_logs WHERE kind='catalog.trusted_link_created'`).Scan(&linkActivity); err != nil || linkActivity != 1 {
+		t.Fatal("trusted catalog connection missing from activity", err, linkActivity)
+	}
 	feed := torznab["url"].(string) + "?t=caps&apikey=" + url.QueryEscape(torznab["api_key"].(string))
 	if got := f.request("GET", feed, "", false, ""); got.Code != 200 {
 		t.Fatal("trusted Torznab is not usable", got.Code, got.Body)

@@ -139,15 +139,11 @@ func (s *debridCache) acquirePublicProbe(ctx context.Context, service string, ga
 	return s.acquireCapacity(ctx, gate, "public_checks", true)
 }
 
-func (s *debridCache) checkPublicService(ctx context.Context, service, key, resource string, hashes []string) (observed []model.AIOAvailability, checkErr error) {
-	return s.checkPublicServiceWithOptions(ctx, service, key, resource, hashes, time.Time{}, false)
+func (s *debridCache) checkPublicService(ctx context.Context, service, key, resource string, hashes []string, trigger string) (observed []model.AIOAvailability, checkErr error) {
+	return s.checkPublicServiceWithOptions(ctx, service, key, resource, hashes, time.Time{}, false, trigger)
 }
 
-func (s *debridCache) checkPublicServiceSince(ctx context.Context, service, key, resource string, hashes []string, freshAfter time.Time) (observed []model.AIOAvailability, checkErr error) {
-	return s.checkPublicServiceWithOptions(ctx, service, key, resource, hashes, freshAfter, false)
-}
-
-func (s *debridCache) checkPublicServiceWithOptions(ctx context.Context, service, key, resource string, hashes []string, freshAfter time.Time, background bool) (observed []model.AIOAvailability, checkErr error) {
+func (s *debridCache) checkPublicServiceWithOptions(ctx context.Context, service, key, resource string, hashes []string, freshAfter time.Time, background bool, trigger string) (observed []model.AIOAvailability, checkErr error) {
 	if !model.IsDebridService(service) {
 		return nil, model.ErrInvalid
 	}
@@ -210,7 +206,7 @@ func (s *debridCache) checkPublicServiceWithOptions(ctx context.Context, service
 	if len(todo) == 0 {
 		return nil, nil
 	}
-	h, err := s.beginOperation(ctx, "cache", service, "playback", resource, lock)
+	h, err := s.beginOperation(ctx, "cache", service, trigger, resource, lock)
 	if err != nil {
 		return nil, err
 	}
