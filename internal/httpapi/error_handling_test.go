@@ -307,6 +307,20 @@ func TestDatabaseMaintenanceGateTorznabXML(t *testing.T) {
 	}
 }
 
+func TestDatabaseMaintenanceGateAnswersHealthProbe(t *testing.T) {
+	s := &server{backup: databaseBackupController{schemaSwapped: true}}
+	handler := s.databaseMaintenanceGate(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	for path, code := range map[string]int{"/healthz": http.StatusOK, "/api/health": http.StatusServiceUnavailable} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != code {
+			t.Fatalf("%s during restore: got %d, want %d", path, w.Code, code)
+		}
+	}
+}
+
 func TestRecoverRequests(t *testing.T) {
 	t.Run("pre_header_json_panic", func(t *testing.T) {
 		handler := recoverRequests(compressResponses(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {

@@ -253,7 +253,8 @@ func (s *server) databaseMaintenanceGate(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if r.Method == http.MethodGet && r.URL.Path == "/api/settings/storage/database" {
+		// The probe only checks that PostgreSQL answers, which a restore needs too.
+		if r.URL.Path == "/healthz" || r.Method == http.MethodGet && r.URL.Path == "/api/settings/storage/database" {
 			next.ServeHTTP(w, r)
 			return
 		}
