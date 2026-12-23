@@ -17,7 +17,7 @@ import (
 // PostgreSQL ANALYZE distributions on aio_works.media_type so measurement never
 // scans catalog rows or takes collection leases.
 const (
-	CatalogQueueRelations       = `'aio_inventory','aio_metadata_jobs','aio_metadata_changes','aio_title_variants','aio_season_requests'`
+	CatalogQueueRelations       = `'aio_inventory','aio_metadata_jobs','aio_metadata_changes','aio_season_requests'`
 	IdentificationRelations     = `'aio_matches','aio_match_queue','aio_match_reviews','aio_trending_snapshots','aio_trending_state','aio_release_correspondence_queue','aio_release_groups','aio_release_group_members','aio_release_correspondence_exclusions','aio_correspondence_counts','decision_epochs'`
 	CatalogInformationRelations = gameMetadataRelations + "," + softwareMetadataRelations + "," + musicMetadataRelations + "," + bookMetadataRelations + "," + sharedMetadataRelations + "," + videoInformationRelations
 	sharedMetadataRelations     = `'aio_works','aio_titles'`

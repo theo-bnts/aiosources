@@ -76,7 +76,7 @@ func TestRetentionOverridesDoNotErasePublishedDataOrBorrowOtherCutoffs(t *testin
 	if err = db.Retention.UpdateStorageRetention(ctx, settings); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Activity.RecordActivity(ctx, "info", "service.started", "", "", "", nil); err != nil {
+	if err = db.Activity.RecordActivity(ctx, "info", "service.started", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	item := model.StremioRequest{CreatedAt: time.Now().Add(-15 * 24 * time.Hour), MediaType: "movie", Resource: "imdb:tt1234567", Outcome: "results", Returned: 1, Results: []model.StremioResult{{Title: "Example", Service: "direct", Cache: "direct", Size: 100}}}

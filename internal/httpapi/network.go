@@ -138,7 +138,7 @@ func (s *server) testNetworkProxy(w http.ResponseWriter, r *http.Request) {
 		kind, level = "network.test_failed", "warn"
 	}
 	logCtx, stopLog := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
-	logErr := s.options.Store.Activity.RecordActivity(logCtx, level, kind, "", "", "", nil)
+	logErr := s.options.Store.Activity.RecordActivity(logCtx, level, kind, "", "", nil)
 	stopLog()
 	if logErr != nil {
 		respondError(w, logErr)

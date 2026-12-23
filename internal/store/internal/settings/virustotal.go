@@ -99,7 +99,7 @@ func (s *Connections) UpdateVirusTotalSettings(ctx context.Context, input model.
 	); err != nil {
 		return postgres.Wrap("update VirusTotal settings", err)
 	}
-	if err := auditlog.RecordTx(ctx, tx, "info", "security.virustotal_settings_changed", "", "", "", nil); err != nil {
+	if err := auditlog.RecordTx(ctx, tx, "info", "security.virustotal_settings_changed", "", "", nil); err != nil {
 		return err
 	}
 	if err := postgres.Notify(ctx, tx); err != nil {

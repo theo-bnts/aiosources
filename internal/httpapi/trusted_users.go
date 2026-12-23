@@ -314,7 +314,7 @@ func (s *server) trustedConnection(w http.ResponseWriter, r *http.Request) {
 			respondError(w, e)
 			return
 		}
-		if err = s.options.Store.Activity.RecordActivity(ctx, "debug", "catalog.trusted_link_created", "", "", "", map[string]any{"records": 0}); err != nil {
+		if err = s.options.Store.Activity.RecordActivity(ctx, "debug", "catalog.trusted_link_created", "", "", map[string]any{"records": 0}); err != nil {
 			respondError(w, err)
 			return
 		}

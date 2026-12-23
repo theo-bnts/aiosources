@@ -435,7 +435,7 @@ func serve(ctx context.Context, c config, db *store.Store, registry *providers.R
 		var collections model.CollectionOverview
 		collections, startupError = db.CollectionOverview(ctx)
 		if startupError == nil {
-			startupError = db.Activity.RecordActivity(ctx, "info", "service.started", "", "", "", map[string]any{
+			startupError = db.Activity.RecordActivity(ctx, "info", "service.started", "", "", map[string]any{
 				"version": buildinfo.Display(version), "workers": collections.Settings.Workers,
 			})
 		}
@@ -484,7 +484,7 @@ func serve(ctx context.Context, c config, db *store.Store, registry *providers.R
 	if servingError != nil || managerError != nil || operationsError != nil || httpError != nil || apiError != nil {
 		level, kind = "error", "service.failed"
 	}
-	if err := db.Activity.RecordActivity(shutdown, level, kind, "", "", "", nil); err != nil {
+	if err := db.Activity.RecordActivity(shutdown, level, kind, "", "", nil); err != nil {
 		slog.Warn("Could not record shutdown activity")
 	}
 	return errors.Join(servingError, managerError, operationsError, httpError, apiError)

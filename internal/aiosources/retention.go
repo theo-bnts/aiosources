@@ -43,9 +43,9 @@ func (s *Service) retainHistory() {
 			} else {
 				slog.Warn("History cleanup will be retried")
 			}
-			_ = s.DB.Activity.RecordActivity(activity, "warn", "history.retention_failed", "", "", "", nil)
+			_ = s.DB.Activity.RecordActivity(activity, "warn", "history.retention_failed", "", "", nil)
 		} else if err == nil && failed {
-			_ = s.DB.Activity.RecordActivity(activity, "info", "history.retention_recovered", "", "", "", nil)
+			_ = s.DB.Activity.RecordActivity(activity, "info", "history.retention_recovered", "", "", nil)
 		}
 		failed = err != nil
 		stop()

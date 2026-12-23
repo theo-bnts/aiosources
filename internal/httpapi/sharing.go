@@ -333,7 +333,7 @@ func (s *server) recordFeedFailure(r *http.Request, kind string, started time.Ti
 	if status != 0 {
 		data["status_code"] = status
 	}
-	_ = s.options.Store.Activity.RecordActivity(ctx, "warn", kind, "", "", "", data)
+	_ = s.options.Store.Activity.RecordActivity(ctx, "warn", kind, "", "", data)
 }
 
 func writeCatalogFeedJSON(w http.ResponseWriter, controller *http.ResponseController, head bool, payload any, encodeErrorMessage string, validate func() bool) {

@@ -92,7 +92,7 @@ func (s *server) registerPublicSharingRoutes(mux *http.ServeMux) {
 			respondError(w, err)
 			return
 		}
-		if err = s.options.Store.Activity.RecordActivity(ctx, "debug", "catalog.public_link_created", "", "", "", map[string]any{"records": 0}); err != nil {
+		if err = s.options.Store.Activity.RecordActivity(ctx, "debug", "catalog.public_link_created", "", "", map[string]any{"records": 0}); err != nil {
 			respondError(w, err)
 			return
 		}
@@ -172,7 +172,7 @@ func (s *server) publicCatalogFeed(w http.ResponseWriter, r *http.Request) {
 		if trusted {
 			kind = "catalog.trusted_exported"
 		}
-		if err = s.options.Store.Activity.RecordActivity(ctx, "debug", kind, "", "", "", map[string]any{"records": records, "duration_ms": time.Since(start).Milliseconds(), "done": result.NextCursor == ""}); err != nil {
+		if err = s.options.Store.Activity.RecordActivity(ctx, "debug", kind, "", "", map[string]any{"records": records, "duration_ms": time.Since(start).Milliseconds(), "done": result.NextCursor == ""}); err != nil {
 			respondError(w, err)
 			return false
 		}
