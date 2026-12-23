@@ -392,7 +392,7 @@ func (a CatalogCacheObservation) Valid(now time.Time) bool {
 	return err == nil && len(b) <= 512*1024
 }
 
-func (s CatalogSupplement) Valid(permissions CatalogEntities, now time.Time) bool {
+func (s CatalogSupplement) Valid(permissions CatalogEntities, protocol int, now time.Time) bool {
 	if (!permissions.Metadata && len(s.Metadata) > 0) || (!permissions.Availability && len(s.Availability) > 0) || len(s.Metadata)+len(s.Availability)+len(s.Torrents) > 100 {
 		return false
 	}
@@ -413,7 +413,7 @@ func (s CatalogSupplement) Valid(permissions CatalogEntities, now time.Time) boo
 	}
 	for _, t := range s.Torrents {
 		key := "torrent:" + t.ID
-		if seen[key] || !t.Valid(permissions) {
+		if seen[key] || !t.Valid(permissions, protocol) {
 			return false
 		}
 		seen[key] = true

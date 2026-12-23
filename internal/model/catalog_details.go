@@ -76,6 +76,9 @@ var catalogDetailGroups = map[string]string{
 	"tvdb": "identifiers", "tvdb_id": "identifiers", "tvdbid": "identifiers",
 	"mal": "identifiers", "mal_id": "identifiers", "malid": "identifiers", "igdb_id": "identifiers", "igdb": "identifiers", "igdbid": "identifiers", "platform": "identifiers", "platforms": "identifiers", "game_platform": "identifiers",
 	"software_key": "identifiers", "winget_id": "identifiers", "winget": "identifiers", "homebrew_cask": "identifiers", "brew_cask": "identifiers", "nvd_cpe": "identifiers", "cpe": "identifiers", "vendor": "identifiers", "publisher": "identifiers", "os": "identifiers",
+	"isbn": "identifiers", "isbn10": "identifiers", "isbn13": "identifiers", "isbn_10": "identifiers", "isbn_13": "identifiers", "openlibrary": "identifiers", "openlibrary_id": "identifiers",
+	"author": "identifiers", "authors": "identifiers", "book_title": "identifiers", "booktitle": "identifiers",
+	"artist": "identifiers", "artists": "identifiers", "album_artist": "identifiers", "album": "identifiers", "album_title": "identifiers",
 	"mbid": "identifiers", "musicbrainz": "identifiers", "musicbrainz_id": "identifiers", "musicbrainz_release_group_id": "identifiers", "musicbrainz_release_id": "identifiers",
 	"discogs": "identifiers", "discogs_id": "identifiers", "wikidata": "identifiers", "wikidata_id": "identifiers", "barcode": "identifiers", "upc": "identifiers", "ean": "identifiers",
 	"category_id": "identifiers", "subcategory_id": "identifiers", "category_name": "identifiers",
@@ -92,9 +95,17 @@ var catalogDetailGroups = map[string]string{
 	"folder_name": "files", "folder_size": "files",
 }
 
+// Shared since protocol version 5 only.
+var catalogWorkIdentifiers = makeKeySet([]string{
+	"isbn", "isbn10", "isbn13", "isbn_10", "isbn_13", "openlibrary", "openlibrary_id", "author", "authors", "book_title", "booktitle",
+	"artist", "artists", "album_artist", "album", "album_title",
+})
+
 const catalogConflicting = "invalid conflicting values"
 
 var catalogEvidence = regexp.MustCompile(`(?i)^(?:(?:tt)?[0-9]{1,16}|Q[1-9][0-9]{0,14}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`)
+var catalogISBN = regexp.MustCompile(`^[0-9][0-9 -]{8,15}[0-9Xx]$`)
+var catalogOpenLibrary = regexp.MustCompile(`(?i)^(?:.*/)?(OL[1-9][0-9]{0,14}[WMA])$`)
 var catalogSecretText = regexp.MustCompile(`(?i)(?:bearer\s|(?:api[_-]?key|passkey|password|token|secret|signature|auth)=|[a-f0-9]{32,}|eyJ[A-Za-z0-9_-]+\.)`)
 
 func safeDetailText(value string, maximum int) bool {
@@ -108,7 +119,8 @@ func catalogEvidenceKey(key string) bool {
 		return false
 	}
 	switch key {
-	case "category_name", "type", "media_type", "software_key", "winget_id", "winget", "homebrew_cask", "brew_cask", "nvd_cpe", "cpe", "vendor", "publisher", "os":
+	case "category_name", "type", "media_type", "software_key", "winget_id", "winget", "homebrew_cask", "brew_cask", "nvd_cpe", "cpe", "vendor", "publisher", "os",
+		"author", "authors", "book_title", "booktitle", "artist", "artists", "album_artist", "album", "album_title":
 		return false
 	default:
 		return true
@@ -157,6 +169,13 @@ func safeDetailValueAt(key string, value any, depth int) any {
 			if v == "" || v == "null" || catalogEvidence.MatchString(v) || v == catalogConflicting {
 				return v
 			}
+			if strings.HasPrefix(key, "isbn") && catalogISBN.MatchString(v) {
+				return v
+			}
+			// The matcher reads the key at the end of an Open Library address.
+			if reference := catalogOpenLibrary.FindStringSubmatch(v); reference != nil && strings.HasPrefix(key, "openlibrary") {
+				return reference[1]
+			}
 			return catalogConflicting
 		}
 		maximum := 128
@@ -176,14 +195,14 @@ func safeDetailValueAt(key string, value any, depth int) any {
 	}
 }
 
-func projectCatalogDetails(source map[string]any, permissions CatalogEntities, depth int) map[string]any {
+func projectCatalogDetails(source map[string]any, permissions CatalogEntities, protocol, depth int) map[string]any {
 	result := map[string]any{}
 	for key, value := range source {
-		if group := catalogDetailGroups[key]; permissions.detailPermission(group) {
+		if group := catalogDetailGroups[key]; permissions.detailPermission(group) && (protocol >= 5 || !catalogWorkIdentifiers[key]) {
 			result[key] = safeDetailValue(key, value)
 		} else if depth == 0 && (key == "attributes" || key == "external_ids" || key == "metadata") {
 			if nested, ok := value.(map[string]any); ok {
-				if fields := projectCatalogDetails(nested, permissions, depth+1); len(fields) > 0 {
+				if fields := projectCatalogDetails(nested, permissions, protocol, depth+1); len(fields) > 0 {
 					result[key] = fields
 				}
 			}
@@ -210,12 +229,12 @@ func projectCatalogDetails(source map[string]any, permissions CatalogEntities, d
 
 // Decode with UseNumber before calling: numeric source evidence must not pass
 // through float64. This projection is also used for receiver validation.
-func ProjectCatalogDetails(source map[string]any, permissions CatalogEntities) map[string]any {
-	result := projectCatalogDetails(source, permissions, 0)
+func ProjectCatalogDetails(source map[string]any, permissions CatalogEntities, protocol int) map[string]any {
+	result := projectCatalogDetails(source, permissions, protocol, 0)
 	// Keep bounded pages even with pathological arrays in free-text fields.
 	data, _ := json.Marshal(result)
 	if len(data) > 32<<10 {
-		result = projectCatalogDetails(source, permissions.Intersect(CatalogEntities{Identifiers: true}), 0)
+		result = projectCatalogDetails(source, permissions.Intersect(CatalogEntities{Identifiers: true}), protocol, 0)
 		data, _ = json.Marshal(result)
 		if len(data) > 32<<10 {
 			compactCatalogEvidence(result)
@@ -235,12 +254,12 @@ func compactCatalogEvidence(fields map[string]any) {
 	}
 }
 
-func ValidCatalogDetails(fields map[string]any, permissions CatalogEntities) bool {
+func ValidCatalogDetails(fields map[string]any, permissions CatalogEntities, protocol int) bool {
 	actual, err := json.Marshal(fields)
 	if err != nil || len(actual) > 32<<10 {
 		return false
 	}
-	expected, err := json.Marshal(ProjectCatalogDetails(fields, permissions))
+	expected, err := json.Marshal(ProjectCatalogDetails(fields, permissions, protocol))
 	return err == nil && (len(fields) == 0 || bytes.Equal(actual, expected))
 }
 
@@ -259,11 +278,11 @@ func CatalogFieldsFingerprint(fields map[string]any) string {
 	return hex.EncodeToString(digest[:])
 }
 
-func (d CatalogTorrentDetails) Valid(permissions CatalogEntities) bool {
+func (d CatalogTorrentDetails) Valid(permissions CatalogEntities, protocol int) bool {
 	return permissions.HasTorrentDetails() && MatchesCatalogItemID(d.ID, d.Origin) &&
 		catalogLabel(d.Origin.InstanceID, 1024) && catalogLabel(d.Origin.ProviderID, 1024) && catalogLabel(d.Origin.SourceID, 1024) &&
 		len(d.BaseFingerprint) == 64 && strings.Trim(d.BaseFingerprint, "0123456789abcdef") == "" && d.Fields != nil &&
-		ValidCatalogDetails(d.Fields, permissions)
+		ValidCatalogDetails(d.Fields, permissions, protocol)
 }
 
 // Replace only the known optional vocabulary. Unknown/local fields and the six

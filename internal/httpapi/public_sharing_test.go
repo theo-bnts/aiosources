@@ -254,8 +254,8 @@ func TestTrustedCatalogPolicyAndPublicCacheOnlyV4Feed(t *testing.T) {
 	if fw.Code != 200 || json.Unmarshal(fw.Body.Bytes(), &env) != nil || env.Version != 4 || len(env.Items) != 0 || len(env.Supplement.Availability) != 1 || env.Supplement.Availability[0].Service != "torbox" {
 		t.Fatalf("unexpected v4 cache-only feed response: code=%d body=%s", fw.Code, fw.Body.String())
 	}
-	if !strings.Contains(fw.Header().Get("Vary"), model.CatalogAvailabilityServicesHeader) {
-		t.Fatal("Vary header missing availability services header")
+	if vary := fw.Header().Get("Vary"); !strings.Contains(vary, model.CatalogAvailabilityServicesHeader) || !strings.Contains(vary, model.CatalogProtocolHeader) {
+		t.Fatalf("Vary header misses a negotiation header: %q", vary)
 	}
 	// Invalid service header is rejected with 400.
 	bad := httptest.NewRequest("GET", endpoint.Path, nil).WithContext(f.ctx)

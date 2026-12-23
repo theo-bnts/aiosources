@@ -181,7 +181,7 @@ func TestPublicSharingDataUsesExistingSafeProjectionsAndSeedsMetadata(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		if page.Version != 3 || !page.Entities.Equal(all) || !page.Supplement.Valid(all, time.Now()) {
+		if page.Version != 3 || !page.Entities.Equal(all) || !page.Supplement.Valid(all, page.Version, time.Now()) {
 			t.Fatal("public supplement contract changed")
 		}
 		metadata += len(page.Supplement.Metadata)
@@ -234,7 +234,7 @@ func TestPublicSharingDataUsesExistingSafeProjectionsAndSeedsMetadata(t *testing
 	// Receiver cannot request data the visitor left out of the issued capability.
 	grant.CatalogEntities = model.CatalogEntities{}
 	page, _, err := db.PublicCatalogPage(ctx, grant, CatalogPageRequest{Entities: all})
-	if err != nil || !page.Entities.Empty() || !page.Supplement.Valid(model.CatalogEntities{}, time.Now()) {
+	if err != nil || !page.Entities.Empty() || !page.Supplement.Valid(model.CatalogEntities{}, page.Version, time.Now()) {
 		t.Fatal("receiver widened the issued capability", err)
 	}
 	// Reuse a service-specific link and its checkpoint after cache access is withdrawn.

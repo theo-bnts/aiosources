@@ -295,7 +295,7 @@ func (s *server) decodeShare(w http.ResponseWriter, r *http.Request, input *mode
 
 func (s *server) prepareCatalogFeedRequest(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Vary", "Authorization, "+model.CatalogEntitiesHeader+", "+model.CatalogDetailsHeader+", "+model.CatalogAvailabilityServicesHeader)
+	w.Header().Set("Vary", "Authorization, "+model.CatalogEntitiesHeader+", "+model.CatalogDetailsHeader+", "+model.CatalogAvailabilityServicesHeader+", "+model.CatalogProtocolHeader)
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		writeError(w, http.StatusMethodNotAllowed, "Shared catalogs are read-only")
@@ -466,7 +466,9 @@ func catalogPageInput(w http.ResponseWriter, r *http.Request) (store.CatalogPage
 		writeError(w, http.StatusBadRequest, "Invalid catalog data selection")
 		return store.CatalogPageRequest{}, false
 	}
-	request := store.CatalogPageRequest{Entities: requestedEntities, Cursor: query.Get("cursor"), Checkpoint: query.Get("checkpoint"), Head: r.Method == http.MethodHead}
+	// Receivers older than this header, or an unreadable value, get protocol 0.
+	protocol, _ := strconv.Atoi(r.Header.Get(model.CatalogProtocolHeader))
+	request := store.CatalogPageRequest{Entities: requestedEntities, Protocol: protocol, Cursor: query.Get("cursor"), Checkpoint: query.Get("checkpoint"), Head: r.Method == http.MethodHead}
 	if query.Has("limit") {
 		request.Limit, err = strconv.Atoi(query.Get("limit"))
 		if err != nil || request.Limit < 1 || request.Limit > 1000 {

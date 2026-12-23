@@ -23,11 +23,13 @@ The receiver gets only the data selected on both sides. If a sync reports no mat
 | Shared when enabled | Never shared |
 | --- | --- |
 | Torrent records with selected published fields (titles, hashes, sizes, categories, dates) | API keys, passwords, and Secrets |
-| Media identifiers, years, and season/episode tags (with Torrents) | Private announce URLs or passkeys |
+| Media, book and music identifiers, authors, artists, years, and season/episode tags (with Torrents) | Private announce URLs or passkeys |
 | Audio/subtitle languages and video/audio quality tags (with Torrents) | Personal debrid playback or download links |
 | Relative file trees, sizes, and positions (with Torrents) | Source definitions (HTML/JSON/Torznab configs) |
 | Film/series TMDB metadata (independent of Torrents) | Administrator settings, user lists, and history |
 | Recent debrid cache observations, including hashes, file paths and sizes, even when Torrents is off | Personal debrid account libraries |
+
+Book and music identifiers (ISBN, Open Library, author, artist, album) travel only when both instances run a version that shares them. The first sync after both are updated downloads the full catalog again.
 
 When the administrator enables **Torrent records** or limits the sources, the host shares cache observations only for hashes in the permitted catalog. Deselecting torrent records on a visitor link or receiver keeps that limit in place.
 

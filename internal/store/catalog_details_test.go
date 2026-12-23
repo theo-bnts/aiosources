@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,13 +25,17 @@ func TestCatalogDetailsKeepIdentifierConflictSemantics(t *testing.T) {
 		`{"tvdb_id":[null,""],"tvdb":"202"}`,
 		`{"tmdb_id":{"secret":"must-not-travel"},"tmdb":"202"}`,
 		`{"season":[["1"]],"episode":["1","2"]}`,
+		`{"isbn":"978-0-00-000042-2","author":"Example Author","book_title":"Example Book"}`,
+		`{"isbn":["9780000000422","0-00-000037-X"],"openlibrary":"null"}`,
+		`{"isbn_10":"000000037X","attributes":{"isbn13":9780000000422,"openlibrary_id":"OL101W","author":["Example Author"]}}`,
+		`{"artist":"Example Duo","attributes":{"artist":"Example Trio"},"external_ids":{"album":"Example Album"}}`,
 	} {
 		t.Run(raw, func(t *testing.T) {
 			fields, err := sharing.DecodeCatalogFields([]byte(raw))
 			if err != nil {
 				t.Fatal(err)
 			}
-			projected, _ := json.Marshal(model.ProjectCatalogDetails(fields, detailedCatalogEntities))
+			projected, _ := json.Marshal(model.ProjectCatalogDetails(fields, detailedCatalogEntities, model.CatalogProtocol))
 			native, err := catalog.ScanRecord(aioFakeRow{raw})
 			if err != nil {
 				t.Fatal(err)
@@ -327,5 +332,64 @@ count(*) FILTER(WHERE provider_id='remote' AND fields->>'language'='fr'),
 count(*) FILTER(WHERE provider_id='unrelated' AND fields->>'language'='fr') FROM aiosources.torrents`).Scan(&updated, &unchanged, &unrelated)
 	if err != nil || updated != 104 || unchanged != 1 || unrelated != 1 {
 		t.Fatalf("batch lost boundaries, version fences or provider isolation: %d %d %d %v", updated, unchanged, unrelated, err)
+	}
+}
+
+func TestCatalogWorkIdentifiersRequireAnAnnouncedProtocol(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	publishSharingRow(t, ctx, db, "source", "one", `{"title":"Example Book","isbn":"9780000000422","tmdb_id":"101"}`, nil)
+	publishSharingRow(t, ctx, db, "source", "two", `{"title":"Example Album","artist":"Example Duo","tmdb_id":"102"}`, nil)
+	grant := detailedCatalogGrant(t, ctx, db)
+	// Follows one receiver to its next checkpoint. Its protocol can change
+	// between two pages, as when the receiver is updated during a sync.
+	sync := func(checkpoint string, protocols ...int) (mode string, versions []int, shared int, next string) {
+		t.Helper()
+		request := CatalogPageRequest{Limit: 1, Checkpoint: checkpoint, Entities: detailedCatalogEntities}
+		for i := range 30 {
+			request.Protocol = protocols[min(i, len(protocols)-1)]
+			page, err := db.CatalogPage(ctx, grant.Share.ID, grant.Password, request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mode, versions = page.Mode, append(versions, page.Version)
+			details := []map[string]any{}
+			for _, item := range page.Items {
+				details = append(details, item.Details)
+			}
+			for _, entry := range page.Supplement.Torrents {
+				details = append(details, entry.Fields)
+			}
+			for _, fields := range details {
+				if fields["tmdb_id"] == nil {
+					t.Fatal("known identifiers were withheld")
+				}
+				if fields["isbn"] != nil || fields["artist"] != nil {
+					shared++
+				}
+			}
+			if page.Checkpoint != "" {
+				return mode, versions, shared, page.Checkpoint
+			}
+			request.Checkpoint, request.Cursor = "", page.NextCursor
+		}
+		t.Fatal("traversal did not finish")
+		return
+	}
+	_, versions, shared, earlier := sync("", 0, model.CatalogProtocol)
+	if shared != 0 || slices.Max(versions) != 3 {
+		t.Fatalf("an earlier receiver got %d unknown identifiers in versions %v", shared, versions)
+	}
+	if mode, _, shared, _ := sync(earlier, 0); mode != "incremental" || shared != 0 {
+		t.Fatalf("an earlier receiver no longer resumes: %s, %d", mode, shared)
+	}
+	mode, versions, shared, updated := sync(earlier, model.CatalogProtocol)
+	if mode != "full" || shared != 2 || slices.Min(versions) != model.CatalogProtocol {
+		t.Fatalf("an updated receiver got %d identifiers in a %s sync of versions %v", shared, mode, versions)
+	}
+	if mode, _, _, _ := sync(updated, model.CatalogProtocol); mode != "incremental" {
+		t.Fatal("an updated receiver downloads everything again")
+	}
+	if mode, _, shared, _ := sync(updated, 0); mode != "full" || shared != 0 {
+		t.Fatalf("an earlier receiver reused a newer checkpoint: %s, %d", mode, shared)
 	}
 }

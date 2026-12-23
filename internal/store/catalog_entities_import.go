@@ -15,7 +15,7 @@ import (
 )
 
 func stageCatalogEntities(ctx context.Context, tx pgx.Tx, run model.Run, supplement model.CatalogSupplement, reset bool) error {
-	if !supplement.Valid(run.Config.CatalogEntities, time.Now()) || (!run.Config.IsRemoteCatalog() && (len(supplement.Metadata)+len(supplement.Availability)+len(supplement.Torrents) > 0)) {
+	if !supplement.Valid(run.Config.CatalogEntities, model.CatalogProtocol, time.Now()) || (!run.Config.IsRemoteCatalog() && (len(supplement.Metadata)+len(supplement.Availability)+len(supplement.Torrents) > 0)) {
 		return model.ErrInvalid
 	}
 	if reset {
