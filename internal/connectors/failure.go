@@ -45,6 +45,9 @@ func FailureCode(err error) string {
 		}
 		return "http"
 	}
+	if apiError != nil {
+		return "http"
+	}
 	var verification *tls.CertificateVerificationError
 	var invalid x509.CertificateInvalidError
 	var hostname x509.HostnameError
