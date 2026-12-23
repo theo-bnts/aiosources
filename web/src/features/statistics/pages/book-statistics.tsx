@@ -5,13 +5,13 @@ import { routes } from '@/app/navigation/routes'
 import type { BookInformation } from '@/features/metadata/lib/types'
 import { ErrorNotice } from '@/components/common'
 import { Disclosure } from '@/components/ui/disclosure'
-import { StatisticGroup, StatisticItem } from '@/components/statistic'
-import { number, useDate } from '@/lib/format'
+import { StatisticItem } from '@/components/statistic'
+import { useDate } from '@/lib/format'
 import { bookSyncLabel } from '@/features/metadata/lib/information-sync'
 import {
-  nextUpdateText,
-  CatalogActivityBadge,
   CatalogBreakdown,
+  CatalogImportCounts,
+  CatalogSchedule,
 } from '@/features/statistics/components/catalog-activity'
 
 export function BookStatisticsPage() {
@@ -34,7 +34,6 @@ export function BookStatisticsPage() {
     (status.maintenance.scope === 'books' || status.maintenance.scope === 'metadata')
   const automatic = Boolean(status?.openlibrary_enabled)
   const needsAttention = Boolean(books?.error || books?.needs_export)
-  const scheduleLoading = query.isPending ? 'Loading book schedule' : undefined
   return (
     <div className="page">
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
@@ -70,104 +69,36 @@ export function BookStatisticsPage() {
           to={books ? `${path}/history` : undefined}
         />
       </CatalogBreakdown>
-      <StatisticGroup
-        title="Synchronization & schedule"
-        columns="meta"
-        action={
-          books ? (
-            <CatalogActivityBadge
-              historyTo={`${path}/history`}
-              resetting={resetting}
-              running={running}
-              needsAttention={needsAttention}
-            />
-          ) : undefined
+      <CatalogSchedule
+        name="book"
+        paths={routes.metadata.catalogs.books}
+        loading={query.isPending}
+        resetting={resetting}
+        status={
+          books && {
+            label: bookSyncLabel(books, automatic),
+            running,
+            automatic,
+            needsAttention,
+            lastSync: books.last_sync,
+            changesThrough: books.changes_through,
+            nextUpdate: books.next_update,
+          }
         }
-      >
-        <StatisticItem
-          label="Synchronization"
-          value={
-            books
-              ? resetting
-                ? 'Resetting information'
-                : bookSyncLabel(books, automatic)
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={books ? `${path}/settings` : undefined}
-        />
-        <StatisticItem
-          label="Last successful update"
-          value={
-            books
-              ? books.last_sync
-                ? date(books.last_sync)
-                : 'No completed update'
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={books ? `${path}/history` : undefined}
-        />
-        <StatisticItem
-          label="Changes applied through"
-          value={
-            books
-              ? books.changes_through
-                ? date(books.changes_through)
-                : 'Not established'
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={books ? `${path}/history` : undefined}
-        />
-        <StatisticItem
-          label="Export date"
-          value={
-            books
-              ? books.snapshot_at
-                ? date(books.snapshot_at, 'date')
-                : 'Not established'
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-        />
-        <StatisticItem
-          label="Next automatic update"
-          value={
-            books
-              ? nextUpdateText(date, {
-                  resetting,
-                  running,
-                  automatic,
-                  nextUpdate: books.next_update,
-                })
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={books ? `${path}/settings` : undefined}
-        />
-      </StatisticGroup>
-      {books && books.position > 0 && (
+        details={[
+          {
+            label: 'Export date',
+            value: books?.snapshot_at ? date(books.snapshot_at, 'date') : undefined,
+          },
+        ]}
+      />
+      {books && (
         <Disclosure title="Import details">
-          <dl className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <dt className="text-sm text-muted-foreground">Records read from exports</dt>
-              <dd className="mt-1 font-medium tabular-nums">{number(books.position)}</dd>
-            </div>
-            <div>
-              <dt className="text-sm text-muted-foreground">Excluded by catalog filters</dt>
-              <dd className="mt-1 font-medium tabular-nums">{number(books.filtered ?? 0)}</dd>
-            </div>
-            <div>
-              <dt className="text-sm text-muted-foreground">Unreadable records</dt>
-              <dd className="mt-1 font-medium tabular-nums">{number(books.skipped)}</dd>
-            </div>
-          </dl>
+          <CatalogImportCounts
+            read={books.position}
+            filtered={books.filtered ?? 0}
+            unreadable={books.skipped}
+          />
         </Disclosure>
       )}
     </div>

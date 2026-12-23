@@ -4,12 +4,11 @@ import { api, LIVE_REFRESH_INTERVAL, COLLECTION_REFRESH_INTERVAL } from '@/lib/a
 import { routes } from '@/app/navigation/routes'
 import type { VideoSchedule } from '@/features/metadata/lib/types'
 import { ErrorNotice } from '@/components/common'
-import { StatisticGroup, StatisticItem } from '@/components/statistic'
+import { StatisticItem } from '@/components/statistic'
 import { useDate } from '@/lib/format'
 import { metadataSyncLabel } from '@/features/metadata/lib/information-sync'
 import {
-  nextUpdateText,
-  CatalogActivityBadge,
+  CatalogSchedule,
   CatalogBreakdown,
 } from '@/features/statistics/components/catalog-activity'
 
@@ -43,7 +42,6 @@ export function VideoStatisticsPage() {
     gcTime: 0,
     refetchInterval: running || resetting ? LIVE_REFRESH_INTERVAL() : COLLECTION_REFRESH_INTERVAL(),
   })
-  const scheduleLoading = query.isPending ? 'Loading video schedule' : undefined
   return (
     <div className="page">
       <ErrorNotice error={counts.error} retry={() => void counts.refetch()} />
@@ -68,88 +66,31 @@ export function VideoStatisticsPage() {
           to={status ? `${path}/history` : undefined}
         />
       </CatalogBreakdown>
-      <StatisticGroup
-        title="Synchronization & schedule"
-        columns="meta"
-        action={
-          status ? (
-            <CatalogActivityBadge
-              historyTo={`${path}/history`}
-              resetting={resetting}
-              running={running}
-              needsAttention={needsAttention}
-            />
-          ) : undefined
+      <CatalogSchedule
+        name="video"
+        paths={routes.metadata.catalogs.videos}
+        loading={query.isPending}
+        resetting={resetting}
+        status={
+          status && {
+            label: metadataSyncLabel(status.status, running, automatic, status.recovery_required),
+            running,
+            automatic,
+            needsAttention,
+            lastSync: status.status.last_sync,
+            changesThrough: status.status.applied_through,
+            nextUpdate: status.next_update,
+          }
         }
-      >
-        <StatisticItem
-          label="Synchronization"
-          value={
-            status
-              ? resetting
-                ? 'Resetting information'
-                : metadataSyncLabel(status.status, running, automatic, status.recovery_required)
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={status ? `${path}/settings` : undefined}
-        />
-        <StatisticItem
-          label="Last successful update"
-          value={
-            status
-              ? status.status.last_sync
-                ? date(status.status.last_sync)
-                : 'No completed update'
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={status ? `${path}/history` : undefined}
-        />
-        <StatisticItem
-          label="Changes applied through"
-          value={
-            status
-              ? status.status.applied_through
-                ? date(status.status.applied_through)
-                : 'Not established'
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={status ? `${path}/history` : undefined}
-        />
-        <StatisticItem
-          label="Export date"
-          value={
-            status
-              ? status.status.inventory_date
-                ? date(status.status.inventory_date, 'date')
-                : 'Not established'
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-        />
-        <StatisticItem
-          label="Next automatic update"
-          value={
-            status
-              ? nextUpdateText(date, {
-                  resetting,
-                  running,
-                  automatic,
-                  nextUpdate: status.next_update,
-                })
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={status ? `${path}/settings` : undefined}
-        />
-      </StatisticGroup>
+        details={[
+          {
+            label: 'Export date',
+            value: status?.status.inventory_date
+              ? date(status.status.inventory_date, 'date')
+              : undefined,
+          },
+        ]}
+      />
     </div>
   )
 }

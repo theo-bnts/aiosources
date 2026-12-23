@@ -2,13 +2,19 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   bookSyncLabel,
+  gameSyncLabel,
   metadataSyncLabel,
   musicRecoveryMessage,
   musicSyncLabel,
   softwareRecoveryMessage,
   softwareSyncLabel,
 } from '../src/features/metadata/lib/information-sync.ts'
-import type { BookStatus, MusicStatus, SoftwareStatus } from '../src/features/metadata/lib/types.ts'
+import type {
+  BookStatus,
+  GameStatus,
+  MusicStatus,
+  SoftwareStatus,
+} from '../src/features/metadata/lib/types.ts'
 
 const following: BookStatus = {
   snapshot_at: '2026-01-01T00:00:00Z',
@@ -201,4 +207,33 @@ test('software freshness distinguishes phases, recovery, errors and disabled aut
   )
   assert.equal(softwareSyncLabel({ ...base, complete: false, position: 0 }), 'Not started')
   assert.equal(softwareSyncLabel({ ...base, complete: false, position: 10 }), 'Import interrupted')
+})
+
+test('game freshness uses the words of the other catalogs and says when updates are off', () => {
+  const status: GameStatus = {
+    main_games: 1,
+    dlc: 0,
+    expansions: 0,
+    pending: false,
+    running: false,
+    complete: true,
+    works: 1,
+    processed: 1,
+    total: 1,
+    phase: '',
+    last_sync: following.last_sync,
+    changes_through: following.changes_through ?? null,
+    last_reconciliation: following.last_sync,
+    next_update: null,
+    retry_at: null,
+  }
+  assert.equal(gameSyncLabel(status), bookSyncLabel(following))
+  assert.equal(gameSyncLabel(status, false), 'Automatic updates disabled')
+  assert.equal(gameSyncLabel({ ...status, running: true }), 'Checking changes')
+  assert.equal(gameSyncLabel({ ...status, pending: true }), 'Changes pending')
+  assert.equal(gameSyncLabel({ ...status, error: 'A retry is scheduled.' }), 'Retry pending')
+  const empty = { ...status, complete: false, works: 0 }
+  assert.equal(gameSyncLabel(empty), 'Not started')
+  assert.equal(gameSyncLabel({ ...empty, running: true }), 'Importing catalog')
+  assert.equal(gameSyncLabel({ ...empty, pending: true }), 'Import interrupted')
 })
