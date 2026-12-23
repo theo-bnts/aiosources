@@ -33,13 +33,9 @@ func (c *orderedJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMes
 	if len(checkpoint) == 0 {
 		state = orderedJSONCursor{Version: 2, Phase: "incremental", Page: p.Pagination.Start, MinimumRemaining: int64(t.MinimumTotal)}
 	} else {
-		// Version 1 persisted a timestamp frontier. Read it for checkpoint
-		// migration, but never use dates to discard unseen native identities.
-		stored := struct {
-			*orderedJSONCursor
-			LastPublishedAt string `json:"last_published_at,omitempty"`
-		}{orderedJSONCursor: &state}
-		if err := decodeJSON(checkpoint, &stored); err != nil || (state.Version != 1 && state.Version != 2) ||
+		// Version 1 also persisted a timestamp frontier. It is ignored: dates never
+		// discard unseen native identities.
+		if err := decodeJSON(checkpoint, &state); err != nil || (state.Version != 1 && state.Version != 2) ||
 			(state.Phase != "incremental" && state.Phase != "done") || state.Scope < 0 || state.Scope > len(t.Scopes) ||
 			(state.Phase == "incremental" && state.Scope == len(t.Scopes)) || state.Page < p.Pagination.Start ||
 			state.Page-p.Pagination.Start >= t.WindowPages || state.KnownPages < 0 || state.KnownPages >= p.Schedule.KnownPages || state.LastID < 0 ||

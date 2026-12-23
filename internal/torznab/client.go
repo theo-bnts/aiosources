@@ -2,52 +2,36 @@ package torznab
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"net/netip"
 	"net/url"
 	"path"
-	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/outbound"
 
 	"golang.org/x/net/html"
-	"golang.org/x/net/publicsuffix"
 )
 
 const (
 	maxDiscoveryProbes = 16
 	maxResponseBytes   = 16 << 20
-	maxHTTPRetries     = 3
 )
 
-var defaultPeerTransport = func() *http.Transport {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.DialContext = outbound.DialPeer
-	return transport
-}()
-
-// Client discovers and queries a single origin. Its methods may be used concurrently.
+// Client discovers and queries a single origin, one request at a time.
 type Client struct {
-	config             Config
-	endpoint           *url.URL
-	caps               Capabilities
-	mu                 sync.Mutex
-	observedAttributes map[string]struct{}
-
-	httpClient     *http.Client
-	origin         *url.URL
-	gate           chan struct{}
-	nextRequest    time.Time
-	quota          RateLimit
-	quotaWaitUntil time.Time
+	config     Config
+	endpoint   *url.URL
+	caps       Capabilities
+	httpClient *http.Client
+	origin     *url.URL
+	quota      RateLimit
 }
 
 // Open finds a Torznab endpoint using a bounded set of same-origin GET requests.
@@ -56,20 +40,12 @@ func Open(ctx context.Context, config Config) (*Client, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	initial, err := validateConfig(&config)
+	initial, err := validateConfig(config)
 	if err != nil {
 		return nil, err
 	}
-	client := &Client{
-		config:             config,
-		origin:             initial,
-		gate:               make(chan struct{}, 1),
-		observedAttributes: make(map[string]struct{}),
-	}
-	client.httpClient, err = client.makeHTTPClient()
-	if err != nil {
-		return nil, err
-	}
+	client := &Client{config: config, origin: initial}
+	client.httpClient = client.makeHTTPClient()
 	candidates := discoveryCandidates(initial)
 	seen := make(map[string]struct{})
 	var failures []error
@@ -87,7 +63,7 @@ func Open(ctx context.Context, config Config) (*Client, error) {
 		first := probes == 0
 		probes++
 		var found bool
-		err := client.fetchResponse(ctx, candidate, url.Values{"t": {"caps"}}, func(data []byte, responseURL *url.URL) error {
+		err := client.fetch(ctx, candidate, url.Values{"t": {"caps"}}, func(data []byte, responseURL *url.URL) error {
 			caps, parseErr := parseCapabilities(data)
 			if parseErr == nil {
 				client.caps = caps
@@ -101,7 +77,7 @@ func Open(ctx context.Context, config Config) (*Client, error) {
 				candidates = append(links, candidates...)
 			}
 			return parseErr
-		})
+		}, nil)
 		if found {
 			return client, nil
 		}
@@ -120,7 +96,7 @@ func Open(ctx context.Context, config Config) (*Client, error) {
 			if first && !answeredOtherPage(err) ||
 				errors.Is(err, ErrRateLimited) ||
 				errors.Is(err, outbound.ErrDestinationBlocked) ||
-				(errors.As(err, &apiErr) && isAuthenticationError(apiErr)) ||
+				(errors.As(err, &apiErr) && apiErr.Authentication()) ||
 				(errors.As(err, &httpErr) && (httpErr.StatusCode == 401 || httpErr.StatusCode == 403 || httpErr.StatusCode == 429 || httpErr.StatusCode == 503)) {
 				break
 			}
@@ -166,48 +142,17 @@ func cloneCategories(categories []Category) []Category {
 	return result
 }
 
-// RateLimit returns a defensive snapshot of the last observed server quota.
-func (c *Client) RateLimit() RateLimit {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return cloneRateLimit(c.quota)
-}
+// RateLimit returns the last quota announced in response headers.
+func (c *Client) RateLimit() RateLimit { return c.quota }
 
-func cloneRateLimit(rate RateLimit) RateLimit {
-	if rate.Limit != nil {
-		value := *rate.Limit
-		rate.Limit = &value
-	}
-	if rate.Remaining != nil {
-		value := *rate.Remaining
-		rate.Remaining = &value
-	}
-	if rate.ResetAt != nil {
-		value := *rate.ResetAt
-		rate.ResetAt = &value
-	}
-	return rate
-}
-
-func validateConfig(config *Config) (*url.URL, error) {
+func validateConfig(config Config) (*url.URL, error) {
 	switch config.PublishedAtUnit {
 	case "", "seconds", "milliseconds":
 	default:
 		return nil, errors.New("torznab: published_at_unit must be seconds or milliseconds")
 	}
-	if config.PageSize < 0 || config.RequestInterval < 0 {
-		return nil, errors.New("torznab: page size and request interval must not be negative")
-	}
-	if strings.Contains(config.Username, ":") {
-		return nil, errors.New("torznab: HTTP Basic username must not contain a colon")
-	}
-	if config.Password != "" && config.Username == "" {
-		return nil, errors.New("torznab: HTTP Basic password requires a username")
-	}
-	if config.Cookie != "" {
-		if _, err := http.ParseCookie(config.Cookie); err != nil || strings.ContainsAny(config.Cookie, "\r\n") {
-			return nil, errors.New("torznab: invalid Cookie header")
-		}
+	if config.PageSize < 0 {
+		return nil, errors.New("torznab: page size must not be negative")
 	}
 	u, err := url.Parse(config.URL)
 	if err != nil || !validHTTPURL(u) || strings.Contains(config.URL, "#") {
@@ -216,25 +161,8 @@ func validateConfig(config *Config) (*url.URL, error) {
 	if addr, err := netip.ParseAddr(u.Hostname()); err == nil && (addr.Zone() != "" || !outbound.AllowPeerIP(addr.AsSlice())) {
 		return nil, outbound.ErrDestinationBlocked
 	}
-	query, err := url.ParseQuery(u.RawQuery)
-	if err != nil {
+	if _, err := url.ParseQuery(u.RawQuery); err != nil {
 		return nil, errors.New("torznab: invalid endpoint query")
-	}
-	if config.APIKey == "" {
-		keys := make([]string, 0, len(query))
-		for key := range query {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		for _, key := range keys {
-			if strings.EqualFold(key, "apikey") && query.Get(key) != "" {
-				config.APIKey = query.Get(key)
-				break
-			}
-		}
-	}
-	if config.RequestInterval == 0 {
-		config.RequestInterval = time.Second
 	}
 	u.Scheme = strings.ToLower(u.Scheme)
 	return cleanEndpoint(u), nil
@@ -300,30 +228,8 @@ func cleanEndpoint(u *url.URL) *url.URL {
 	return &result
 }
 
-func (c *Client) makeHTTPClient() (*http.Client, error) {
-	client := &http.Client{Timeout: 30 * time.Second}
-	if c.config.HTTPClient != nil {
-		*client = *c.config.HTTPClient
-	}
-	if client.Transport == nil {
-		client.Transport = defaultPeerTransport
-	}
-	if client.Jar == nil {
-		jar, err := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
-		if err != nil {
-			return nil, errors.New("torznab: could not initialize session cookies")
-		}
-		client.Jar = jar
-	}
-	if c.config.Cookie != "" {
-		request := &http.Request{Header: http.Header{"Cookie": {c.config.Cookie}}}
-		cookies := request.Cookies()
-		for _, cookie := range cookies {
-			cookie.Path = "/"
-			cookie.Secure = strings.EqualFold(c.origin.Scheme, "https")
-		}
-		client.Jar.SetCookies(c.origin, cookies)
-	}
+func (c *Client) makeHTTPClient() *http.Client {
+	client := *c.config.HTTPClient
 	originalRedirect := client.CheckRedirect
 	client.CheckRedirect = func(request *http.Request, via []*http.Request) error {
 		if originalRedirect != nil {
@@ -344,16 +250,10 @@ func (c *Client) makeHTTPClient() (*http.Client, error) {
 				delete(query, key)
 			}
 		}
-		if c.config.APIKey != "" {
-			query.Set("apikey", c.config.APIKey)
-		}
 		request.URL.RawQuery = query.Encode()
-		if c.config.Username != "" {
-			request.SetBasicAuth(c.config.Username, c.config.Password)
-		}
 		return nil
 	}
-	return client, nil
+	return &client
 }
 
 // answeredOtherPage reports that the supplied address works but is not the API.
@@ -485,26 +385,12 @@ func advertisedEndpoints(data []byte, responseURL, initial *url.URL) []*url.URL 
 	return links
 }
 
-func (c *Client) fetch(ctx context.Context, target *url.URL, params url.Values, consume func([]byte) error) error {
-	return c.fetchResponse(ctx, target, params, func(data []byte, _ *url.URL) error {
-		return consume(data)
-	})
-}
-
-func (c *Client) fetchResponse(ctx context.Context, target *url.URL, params url.Values, consume func([]byte, *url.URL) error) error {
-	return c.fetchResponseObserved(ctx, target, params, consume, nil)
-}
-
-func (c *Client) fetchResponseObserved(ctx context.Context, target *url.URL, params url.Values, consume func([]byte, *url.URL) error, observe func([]byte)) error {
+// fetch hands a successful document to consume. A nil observe is allowed; otherwise
+// it receives the bytes of every response, including refused ones.
+func (c *Client) fetch(ctx context.Context, target *url.URL, params url.Values, consume func([]byte, *url.URL) error, observe func([]byte)) error {
 	if !sameOrigin(c.origin, target) {
 		return errors.New("torznab: cross-origin request refused")
 	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case c.gate <- struct{}{}:
-	}
-	defer func() { <-c.gate }()
 	u := cleanEndpoint(target)
 	query := u.Query()
 	for key, values := range params {
@@ -513,90 +399,67 @@ func (c *Client) fetchResponseObserved(ctx context.Context, target *url.URL, par
 		}
 		query[key] = append([]string(nil), values...)
 	}
-	delete(query, "apikey")
-	if c.config.APIKey != "" {
-		query.Set("apikey", c.config.APIKey)
-	}
 	u.RawQuery = query.Encode()
-	for retries := 0; ; retries++ {
-		if err := c.waitForTurn(ctx); err != nil {
-			return err
-		}
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-		if err != nil {
-			return errors.New("torznab: could not construct HTTP request")
-		}
-		request.Header.Set("Accept", "application/rss+xml, application/xml, text/xml, text/html;q=0.5")
-		if c.config.Username != "" {
-			request.SetBasicAuth(c.config.Username, c.config.Password)
-		}
-		c.mu.Lock()
-		c.nextRequest = time.Now().Add(c.config.RequestInterval)
-		c.mu.Unlock()
-		response, err := c.httpClient.Do(request)
-		if err != nil {
-			if response != nil && response.Body != nil {
-				if observe != nil {
-					data, _ := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
-					observe(data)
-				}
-				response.Body.Close()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return errors.New("torznab: could not construct HTTP request")
+	}
+	request.Header.Set("Accept", "application/rss+xml, application/xml, text/xml, text/html;q=0.5")
+	response, err := c.httpClient.Do(request)
+	if err != nil {
+		if response != nil && response.Body != nil {
+			if observe != nil {
+				data, _ := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+				observe(data)
 			}
-			return safeRequestError(ctx, err)
+			response.Body.Close()
 		}
-		rate, retryAfter, retryValid := headerRateLimit(response.Header, time.Now())
-		c.observeRate(rate)
-		if retryValid {
-			c.mu.Lock()
-			deadline := time.Now().Add(retryAfter)
-			if deadline.After(c.quotaWaitUntil) {
-				c.quotaWaitUntil = deadline
-			}
-			c.quota.RetryAfter = retryAfter
-			c.mu.Unlock()
-		}
-		var httpErr error
-		if response.StatusCode < 200 || response.StatusCode >= 300 {
-			httpErr = &HTTPError{StatusCode: response.StatusCode, RetryAfter: retryAfter}
-		}
-		data, readErr := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
-		if observe != nil {
-			observe(data[:min(len(data), maxResponseBytes)])
-		}
-		response.Body.Close()
-		if readErr != nil {
-			return errors.Join(httpErr, safeRequestError(ctx, readErr))
-		}
-		if len(data) > maxResponseBytes {
-			return errors.Join(httpErr, errors.New("torznab: response exceeds the size limit"))
-		}
-		data = utf8Document(data)
-		apiErr := parseAPIError(data)
-		if httpErr != nil {
-			var authentication *APIError
-			if errors.As(apiErr, &authentication) && isAuthenticationError(authentication) {
-				return errors.Join(httpErr, apiErr)
-			}
-			if !c.config.DisableRetries && (response.StatusCode == 429 || response.StatusCode == 503) && retryValid && retries < maxHTTPRetries {
-				continue
-			}
-			if !retryValid && (response.StatusCode == 429 || (rate.Remaining != nil && *rate.Remaining == 0 && rate.ResetAt == nil)) {
-				return errors.Join(httpErr, apiErr, ErrRateLimited)
-			}
+		return safeRequestError(ctx, err)
+	}
+	now := time.Now()
+	rate := headerRateLimit(response.Header, now)
+	c.quota.Limit = cmp.Or(rate.Limit, c.quota.Limit)
+	c.quota.Remaining = cmp.Or(rate.Remaining, c.quota.Remaining)
+	c.quota.ResetAt = cmp.Or(rate.ResetAt, c.quota.ResetAt)
+	var httpErr error
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		httpErr = &HTTPError{StatusCode: response.StatusCode}
+	}
+	data, readErr := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	if observe != nil {
+		observe(data[:min(len(data), maxResponseBytes)])
+	}
+	response.Body.Close()
+	if readErr != nil {
+		return errors.Join(httpErr, safeRequestError(ctx, readErr))
+	}
+	if len(data) > maxResponseBytes {
+		return errors.Join(httpErr, errors.New("torznab: response exceeds the size limit"))
+	}
+	data = utf8Document(data)
+	apiErr := parseAPIError(data)
+	if httpErr != nil {
+		var authentication *APIError
+		if errors.As(apiErr, &authentication) && authentication.Authentication() {
 			return errors.Join(httpErr, apiErr)
 		}
-		if apiErr != nil {
-			return apiErr
+		_, retryValid := outbound.RetryAfter(response.Header.Get("Retry-After"), now)
+		if !retryValid && (response.StatusCode == http.StatusTooManyRequests || (rate.Remaining != nil && *rate.Remaining == 0 && rate.ResetAt == nil)) {
+			return errors.Join(httpErr, apiErr, ErrRateLimited)
 		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		responseURL := request.URL
-		if response.Request != nil {
-			responseURL = response.Request.URL
-		}
-		return consume(data, responseURL)
+		return errors.Join(httpErr, apiErr)
 	}
+	if apiErr != nil {
+		return apiErr
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	responseURL := request.URL
+	if response.Request != nil {
+		responseURL = response.Request.URL
+	}
+	return consume(data, responseURL)
 }
 
 type requestError struct{ cause error }
@@ -619,81 +482,7 @@ func safeRequestError(ctx context.Context, err error) error {
 	return &requestError{cause: err}
 }
 
-func isAuthenticationError(err *APIError) bool {
-	return err.Code >= 100 && err.Code <= 102
-}
-
-func (c *Client) observeRate(rate RateLimit) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	rate = cloneRateLimit(rate)
-	if rate.Limit != nil {
-		c.quota.Limit = rate.Limit
-	}
-	if rate.Remaining != nil {
-		c.quota.Remaining = rate.Remaining
-	}
-	if rate.ResetAt != nil {
-		c.quota.ResetAt = rate.ResetAt
-	}
-	if rate.RetryAfter > 0 {
-		c.quota.RetryAfter = rate.RetryAfter
-		deadline := time.Now().Add(rate.RetryAfter)
-		if deadline.After(c.quotaWaitUntil) {
-			c.quotaWaitUntil = deadline
-		}
-	}
-	if c.quota.Remaining != nil && *c.quota.Remaining == 0 && c.quota.ResetAt != nil && c.quota.ResetAt.After(c.quotaWaitUntil) {
-		c.quotaWaitUntil = *c.quota.ResetAt
-	}
-}
-
-func (c *Client) waitForTurn(ctx context.Context) error {
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		c.mu.Lock()
-		now := time.Now()
-		if !c.quotaWaitUntil.IsZero() && !c.quotaWaitUntil.After(now) {
-			// Reset metadata permits another request, but does not prove a replenished quota.
-			if c.quota.Remaining != nil && *c.quota.Remaining == 0 {
-				c.quota.Remaining = nil
-			}
-			if c.quota.ResetAt != nil && !c.quota.ResetAt.After(now) {
-				c.quota.ResetAt = nil
-			}
-			c.quota.RetryAfter = 0
-			c.quotaWaitUntil = time.Time{}
-		}
-		if c.quota.Remaining != nil && *c.quota.Remaining == 0 && c.quotaWaitUntil.IsZero() {
-			c.mu.Unlock()
-			return ErrRateLimited
-		}
-		until := c.nextRequest
-		if c.quotaWaitUntil.After(until) {
-			until = c.quotaWaitUntil
-		}
-		c.mu.Unlock()
-		if !until.After(now) {
-			return nil
-		}
-		if c.config.BeforeWait != nil {
-			if err := c.config.BeforeWait(ctx, until); err != nil {
-				return err
-			}
-		}
-		timer := time.NewTimer(time.Until(until))
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
-		}
-	}
-}
-
-func headerRateLimit(header http.Header, now time.Time) (RateLimit, time.Duration, bool) {
+func headerRateLimit(header http.Header, now time.Time) RateLimit {
 	var rate RateLimit
 	rate.Limit = headerNonnegativeInteger(header, "RateLimit-Limit", "X-RateLimit-Limit")
 	rate.Remaining = headerNonnegativeInteger(header, "RateLimit-Remaining", "X-RateLimit-Remaining")
@@ -704,11 +493,7 @@ func headerRateLimit(header http.Header, now time.Time) (RateLimit, time.Duratio
 		reset := time.Unix(*epoch, 0)
 		rate.ResetAt = &reset
 	}
-	delay, valid := outbound.RetryAfter(header.Get("Retry-After"), now)
-	if valid {
-		rate.RetryAfter = delay
-	}
-	return rate, delay, valid
+	return rate
 }
 
 func headerNonnegativeInteger(header http.Header, names ...string) *int64 {

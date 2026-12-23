@@ -22,6 +22,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/torznab"
 )
 
 const (
@@ -61,7 +62,7 @@ type Client struct {
 	gate                                              chan struct{}
 	mu                                                sync.Mutex
 	next                                              time.Time
-	quotas                                            map[string]clientQuota
+	quota                                             clientQuota
 	last                                              Response
 	closed                                            bool
 	closeContext                                      context.Context
@@ -72,10 +73,7 @@ type clientQuota struct {
 	until     time.Time
 	exhausted bool
 }
-type connectorTransport struct {
-	client       *Client
-	publicOrigin *url.URL
-}
+type connectorTransport struct{ client *Client }
 
 var errMissingSecret = errors.New("required provider secret is unavailable")
 
@@ -95,7 +93,7 @@ func NewClient(ctx context.Context, p model.Provider, env Environment) (*Client,
 	interval, _ := time.ParseDuration(p.RequestInterval)
 	timeout, _ := time.ParseDuration(p.RequestTimeout)
 	closeContext, cancel := context.WithCancel(context.Background())
-	c := &Client{origin: origin, jar: jar, headers: make(http.Header), secretHeaders: make(http.Header), interval: interval, gate: make(chan struct{}, 1), quotas: make(map[string]clientQuota), closeContext: closeContext, cancel: cancel}
+	c := &Client{origin: origin, jar: jar, headers: make(http.Header), secretHeaders: make(http.Header), interval: interval, gate: make(chan struct{}, 1), closeContext: closeContext, cancel: cancel}
 	c.timeout = timeout
 	c.expectJSON = p.IsJSON()
 	c.expectCatalog = p.IsRemoteCatalog()
@@ -245,51 +243,7 @@ func (c *Client) Do(ctx context.Context, request Request) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
-	return c.do(ctx, request, target, c.httpClient)
-}
-
-// DoPublic never inherits primary query parameters, headers, cookies or secrets.
-// The hostname must be explicitly allowed; redirects additionally stay on the
-// original scheme and port so an allowlisted hostname cannot downgrade HTTPS.
-func (c *Client) DoPublic(ctx context.Context, request Request, allowedHosts []string) (Response, error) {
-	target, err := url.Parse(request.URL)
-	if err != nil || !validHTTPURL(target) {
-		return Response{}, errors.New("public request requires an absolute HTTP(S) URL")
-	}
-	allowed := false
-	for _, host := range allowedHosts {
-		if host != "" && !strings.ContainsAny(host, "/@*?#") && strings.EqualFold(host, target.Hostname()) {
-			allowed = true
-		}
-	}
-	if !allowed {
-		return Response{}, errors.New("public request host is not allowed")
-	}
-	for name, values := range request.Headers {
-		if sensitiveName(name) || strings.EqualFold(name, "Referer") || strings.EqualFold(name, "Origin") {
-			return Response{}, errors.New("public request cannot include private headers")
-		}
-		for _, value := range values {
-			if c.containsSecret(value) {
-				return Response{}, errors.New("public request contains a provider secret")
-			}
-		}
-	}
-	for name := range target.Query() {
-		if sensitiveName(name) {
-			return Response{}, errors.New("public request cannot include credential parameters")
-		}
-	}
-	for name := range request.Query {
-		if sensitiveName(name) {
-			return Response{}, errors.New("public request cannot include credential parameters")
-		}
-	}
-	if c.containsURLSecret(target) || c.containsSecret(request.Query.Encode()) || c.containsSecret(string(request.Body)) {
-		return Response{}, errors.New("public request contains a provider secret")
-	}
-	client := &http.Client{Transport: &connectorTransport{client: c, publicOrigin: target}, CheckRedirect: primaryRedirect(target)}
-	return c.do(ctx, request, target, client)
+	return c.do(ctx, request, target)
 }
 
 func textContainsSecret(text string, values []string) bool {
@@ -420,7 +374,7 @@ func (c *Client) target(value string) (*url.URL, error) {
 	return target, nil
 }
 
-func (c *Client) do(ctx context.Context, input Request, target *url.URL, client *http.Client) (Response, error) {
+func (c *Client) do(ctx context.Context, input Request, target *url.URL) (Response, error) {
 	if len(input.Body) > maxRequestBytes {
 		return Response{}, errors.New("request body exceeds the size limit")
 	}
@@ -441,6 +395,7 @@ func (c *Client) do(ctx context.Context, input Request, target *url.URL, client 
 	if request.Header == nil {
 		request.Header = make(http.Header)
 	}
+	client := c.httpClient
 	if input.DisableRedirects {
 		copyClient := *client
 		copyClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -502,11 +457,7 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	origin := c.origin
-	if t.publicOrigin != nil {
-		origin = t.publicOrigin
-	}
-	if !sameOrigin(origin, original.URL) {
+	if !sameOrigin(c.origin, original.URL) {
 		return nil, errors.New("cross-origin request refused")
 	}
 	select {
@@ -528,13 +479,12 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 			return nil, errors.New("request body exceeds the size limit")
 		}
 	}
-	quotaKey := originKey(origin)
 	var previous *http.Response
 	var rateLimited bool
 	// A quota that the source announces must not use up the retries of failures.
 	var failures, quotaRetries int
 	for {
-		if err := c.wait(ctx, quotaKey); err != nil {
+		if err := c.wait(ctx); err != nil {
 			if previous != nil {
 				previous.Body.(*retainedBody).err = err
 				return previous, nil
@@ -552,50 +502,34 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 		if len(body) > 0 {
 			request.Body = io.NopCloser(bytes.NewReader(body))
 		}
-		if t.publicOrigin == nil {
-			for name, values := range c.headers {
-				if _, exists := request.Header[name]; !exists {
-					request.Header[name] = append([]string(nil), values...)
-				}
-			}
-			for name, values := range c.secretHeaders {
+		for name, values := range c.headers {
+			if _, exists := request.Header[name]; !exists {
 				request.Header[name] = append([]string(nil), values...)
 			}
-			switch c.authType {
-			case "query":
-				query := request.URL.Query()
-				for name := range query {
-					if strings.EqualFold(name, c.authName) {
-						delete(query, name)
-					}
-				}
-				query.Set(c.authName, c.authValue)
-				request.URL.RawQuery = query.Encode()
-			case "header":
-				request.Header.Set(c.authName, c.authValue)
-			case "bearer":
-				request.Header.Set("Authorization", "Bearer "+c.authValue)
-			case "basic":
-				request.SetBasicAuth(c.username, c.password)
-			}
-			request.Header.Del("Cookie")
-			for _, cookie := range c.jar.Cookies(request.URL) {
-				request.AddCookie(cookie)
-			}
-		} else {
-			for name := range request.Header {
-				if sensitiveName(name) || strings.EqualFold(name, "Referer") || strings.EqualFold(name, "Origin") {
-					request.Header.Del(name)
+		}
+		for name, values := range c.secretHeaders {
+			request.Header[name] = append([]string(nil), values...)
+		}
+		switch c.authType {
+		case "query":
+			query := request.URL.Query()
+			for name := range query {
+				if strings.EqualFold(name, c.authName) {
+					delete(query, name)
 				}
 			}
-			for name := range request.URL.Query() {
-				if sensitiveName(name) {
-					return nil, errors.New("public redirect contains credential parameters")
-				}
-			}
-			if c.containsURLSecret(request.URL) {
-				return nil, errors.New("public redirect contains a provider secret")
-			}
+			query.Set(c.authName, c.authValue)
+			request.URL.RawQuery = query.Encode()
+		case "header":
+			request.Header.Set(c.authName, c.authValue)
+		case "bearer":
+			request.Header.Set("Authorization", "Bearer "+c.authValue)
+		case "basic":
+			request.SetBasicAuth(c.username, c.password)
+		}
+		request.Header.Del("Cookie")
+		for _, cookie := range c.jar.Cookies(request.URL) {
+			request.AddCookie(cookie)
 		}
 		if _, exists := request.Header["User-Agent"]; !exists {
 			request.Header["User-Agent"] = []string{c.userAgent}
@@ -610,7 +544,7 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 				}
 			}
 		}
-		if t.publicOrigin == nil && c.beforeRequest != nil {
+		if c.beforeRequest != nil {
 			if err := c.beforeRequest(ctx); err != nil {
 				if previous != nil {
 					previous.Body.(*retainedBody).err = err
@@ -624,11 +558,7 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 			c.next = time.Now().Add(c.interval)
 			c.mu.Unlock()
 		}
-		timeout := c.timeout
-		if t.publicOrigin != nil {
-			timeout = 30 * time.Second
-		}
-		networkContext, networkCancel := context.WithTimeout(ctx, timeout)
+		networkContext, networkCancel := context.WithTimeout(ctx, c.timeout)
 		request = request.WithContext(networkContext)
 		var response *http.Response
 		var err error
@@ -642,7 +572,7 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 			networkCancel()
 			if code := t.readFailure(ctx, request.Method, safeErr); code != "" {
 				c.mu.Lock()
-				retryAt, canRetry := c.scheduleReadRetry(quotaKey, nil, failures+1)
+				retryAt, canRetry := c.scheduleReadRetry(nil, failures+1)
 				c.last = Response{}
 				c.mu.Unlock()
 				retry := canRetry && failures < c.sourceRetries.Retries
@@ -661,9 +591,7 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 			}
 			return nil, safeErr
 		}
-		if t.publicOrigin == nil {
-			c.jar.SetCookies(request.URL, response.Cookies())
-		}
+		c.jar.SetCookies(request.URL, response.Cookies())
 		data, readErr := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 		response.Body.Close()
 		if len(data) > maxResponseBytes {
@@ -676,20 +604,20 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 		networkCancel()
 		response.Body = &retainedBody{Reader: bytes.NewReader(data), data: data, err: readErr}
 		response.ContentLength = int64(len(data))
-		retry := c.observe(quotaKey, response.Header, response.StatusCode)
+		retry := c.observe(response.Header, response.StatusCode)
 		if response.StatusCode == http.StatusTooManyRequests {
 			rateLimited = true
 		}
 		// A quota response can be followed by a temporary HTML page carrying
 		// HTTP 200. Replay only this observed JSON-read failure, within the
 		// existing attempt limit; ordinary parse failures remain terminal.
-		unexpectedHTML := readErr == nil && rateLimited && c.expectJSON && t.publicOrigin == nil &&
+		unexpectedHTML := readErr == nil && rateLimited && c.expectJSON &&
 			request.Method == http.MethodGet && response.StatusCode == http.StatusOK &&
 			invalidHTMLResponse(response.Header, data)
 		readFailure := ""
 		if response.StatusCode >= 200 && response.StatusCode < 300 && readErr != nil {
 			readFailure = t.readFailure(ctx, request.Method, readErr)
-		} else if readErr == nil && c.expectCatalog && t.publicOrigin == nil && c.transientFailure != nil &&
+		} else if readErr == nil && c.expectCatalog && c.transientFailure != nil &&
 			request.Method == http.MethodGet && response.StatusCode == http.StatusOK && len(data) == 0 && ctx.Err() == nil {
 			// Even an empty catalog needs an envelope and a checkpoint. Only
 			// retry a missing body, never malformed records or protocol errors.
@@ -698,15 +626,12 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 		transient := (request.Method == http.MethodGet || request.Method == http.MethodHead) &&
 			((readErr == nil && (transientHTTPStatus(response.StatusCode) || unexpectedHTML)) || readFailure != "")
 		c.mu.Lock()
-		quota := c.quotas[quotaKey]
-		retryAt := quota.until
+		retryAt := c.quota.until
 		if transient {
-			retryAt, retry = c.scheduleReadRetry(quotaKey, response.Header, failures+1)
+			retryAt, retry = c.scheduleReadRetry(response.Header, failures+1)
 		}
 		retained := Response{Body: data, StatusCode: response.StatusCode, Header: response.Header.Clone(), URL: request.URL.String(), UnexpectedHTML: unexpectedHTML, ReadFailure: readFailure}
-		if t.publicOrigin == nil {
-			c.last = retained
-		}
+		c.last = retained
 		c.mu.Unlock()
 		if c.responseObserved != nil {
 			c.responseObserved(retained, retryAt)
@@ -750,7 +675,7 @@ func (t *connectorTransport) RoundTrip(original *http.Request) (*http.Response, 
 func (t *connectorTransport) readFailure(ctx context.Context, method string, err error) string {
 	// A per-request deadline can expire while the collection is still live.
 	// Never replay a cancelled collection or an unarchived read.
-	if t.publicOrigin != nil || t.client.transientFailure == nil || ctx.Err() != nil || (method != http.MethodGet && method != http.MethodHead) {
+	if t.client.transientFailure == nil || ctx.Err() != nil || (method != http.MethodGet && method != http.MethodHead) {
 		return ""
 	}
 	if errors.Is(err, outbound.ErrUnavailable) || errors.Is(err, outbound.ErrSettings) {
@@ -763,17 +688,16 @@ func (t *connectorTransport) readFailure(ctx context.Context, method string, err
 }
 
 // Caller holds c.mu. Honor both pacing and any upstream quota deadline.
-func (c *Client) scheduleReadRetry(key string, header http.Header, attempt int) (time.Time, bool) {
+func (c *Client) scheduleReadRetry(header http.Header, attempt int) (time.Time, bool) {
 	now := time.Now()
 	if deadline := now.Add(c.transientRetryDelay(header, now, attempt)); deadline.After(c.next) {
 		c.next = deadline
 	}
-	quota := c.quotas[key]
-	if quota.exhausted && quota.until.IsZero() {
+	if c.quota.exhausted && c.quota.until.IsZero() {
 		return time.Time{}, false
 	}
-	if quota.until.After(c.next) {
-		return quota.until, true
+	if c.quota.until.After(c.next) {
+		return c.quota.until, true
 	}
 	return c.next, true
 }
@@ -874,7 +798,7 @@ func (r *retainedBody) Read(p []byte) (int, error) {
 }
 func (r *retainedBody) Close() error { return nil }
 
-func (c *Client) wait(ctx context.Context, key string) error {
+func (c *Client) wait(ctx context.Context) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -884,12 +808,11 @@ func (c *Client) wait(ctx context.Context, key string) error {
 			c.mu.Unlock()
 			return errors.New("HTTP client is closed")
 		}
-		quota := c.quotas[key]
 		now := time.Now()
-		if !quota.until.IsZero() && !quota.until.After(now) {
-			quota = clientQuota{}
-			delete(c.quotas, key)
+		if !c.quota.until.IsZero() && !c.quota.until.After(now) {
+			c.quota = clientQuota{}
 		}
+		quota := c.quota
 		if quota.exhausted && quota.until.IsZero() {
 			c.mu.Unlock()
 			return errQuota
@@ -919,11 +842,25 @@ func (c *Client) wait(ctx context.Context, key string) error {
 	}
 }
 
-func (c *Client) observe(key string, header http.Header, status int) bool {
+// observeDocumentQuota applies the quota that a Torznab document announces to the
+// next request. Without a reset time, an exhausted quota ends the collection.
+func (c *Client) observeDocumentQuota(rate torznab.RateLimit) {
+	if rate.Remaining == nil || *rate.Remaining > 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.quota.exhausted = true
+	if rate.ResetAt != nil && rate.ResetAt.After(c.quota.until) {
+		c.quota.until = *rate.ResetAt
+	}
+}
+
+func (c *Client) observe(header http.Header, status int) bool {
 	now := time.Now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	quota := c.quotas[key]
+	quota := c.quota
 	remaining, hasRemaining := headerInteger(header, "RateLimit-Remaining", "X-RateLimit-Remaining")
 	if hasRemaining {
 		quota.exhausted = remaining == 0
@@ -957,7 +894,7 @@ func (c *Client) observe(key string, header http.Header, status int) bool {
 	if status >= 200 && status < 300 && quota.until.IsZero() {
 		quota.exhausted = false
 	}
-	c.quotas[key] = quota
+	c.quota = quota
 	return status == http.StatusTooManyRequests && (retryValid || (!quota.until.IsZero() && quota.exhausted))
 }
 

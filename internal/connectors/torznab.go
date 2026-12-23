@@ -109,8 +109,7 @@ func validateTorznab(p model.Provider) error {
 		return errors.New("unsupported Torznab search_mode")
 	}
 	for name := range p.HTTP.Query {
-		switch strings.ToLower(name) {
-		case "t", "apikey", "q", "cat", "offset", "limit", "extended", "o":
+		if torznab.ManagedParameter(name) {
 			return errors.New("static Torznab query cannot override reserved parameters")
 		}
 	}
@@ -225,13 +224,7 @@ func (c *torznabConnector) open(ctx context.Context) error {
 	target.RawQuery = parameters.Encode()
 	unit, _ := publishedAtUnit(c.provider)
 	replaceControls, _ := c.provider.Options["replace_invalid_xml_controls"].(bool)
-	beforeWait := func(ctx context.Context, until time.Time) error {
-		if c.client.beforeWait == nil {
-			return nil
-		}
-		return c.client.beforeWait(ctx, until, true)
-	}
-	client, err := torznab.Open(ctx, torznab.Config{URL: target.String(), HTTPClient: c.client.HTTPClient(), PageSize: c.provider.PageSize, RequestInterval: time.Nanosecond, DisableRetries: true, BeforeWait: beforeWait, PublishedAtUnit: unit, AdvisoryTotals: c.advisoryTotals, ReplaceInvalidXMLControls: replaceControls})
+	client, err := torznab.Open(ctx, torznab.Config{URL: target.String(), HTTPClient: c.client.HTTPClient(), PageSize: c.provider.PageSize, PublishedAtUnit: unit, AdvisoryTotals: c.advisoryTotals, ReplaceInvalidXMLControls: replaceControls})
 	if err != nil {
 		return err
 	}
@@ -321,6 +314,9 @@ func (c *torznabConnector) Fetch(ctx context.Context, checkpoint json.RawMessage
 	}
 	query := torznab.Query{Mode: torznab.SearchMode(mode), Text: c.queries[state.QueryIndex], Categories: state.Scopes[state.Scope], Offset: state.Offset, Limit: c.provider.PageSize, Params: params}
 	raw, err := c.indexer.SearchRaw(ctx, query)
+	if raw.Page.RateLimit != nil {
+		c.client.observeDocumentQuota(*raw.Page.RateLimit)
+	}
 	fingerprintScope := strconv.Itoa(state.Scope)
 	if len(c.queries) > 1 {
 		fingerprintScope = strconv.Itoa(state.QueryIndex) + ":" + fingerprintScope

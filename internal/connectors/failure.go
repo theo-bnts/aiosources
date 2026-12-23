@@ -36,7 +36,7 @@ func FailureCode(err error) string {
 	}
 	var httpError *torznab.HTTPError
 	var apiError *torznab.APIError
-	if errors.As(err, &apiError) && apiError.Code >= 100 && apiError.Code <= 102 {
+	if errors.As(err, &apiError) && apiError.Authentication() {
 		return "authentication"
 	}
 	if errors.As(err, &httpError) {

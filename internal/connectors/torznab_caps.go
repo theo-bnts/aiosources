@@ -86,7 +86,7 @@ func InspectTorznabCapabilities(ctx context.Context, p model.Provider, env Envir
 		replaceControls = flag
 	}
 	for name := range p.HTTP.Query {
-		if isReservedTorznabParam(name) {
+		if torznab.ManagedParameter(name) {
 			return model.TorznabCapabilitiesResult{}, &TorznabCapabilityError{
 				Status:  http.StatusUnprocessableEntity,
 				Code:    "configuration",
@@ -165,8 +165,6 @@ func InspectTorznabCapabilities(ctx context.Context, p model.Provider, env Envir
 		URL:                       target.String(),
 		HTTPClient:                client.HTTPClient(),
 		PageSize:                  100,
-		RequestInterval:           time.Nanosecond,
-		DisableRetries:            true,
 		ReplaceInvalidXMLControls: replaceControls,
 	})
 	if err != nil {
@@ -246,14 +244,6 @@ func buildTorznabProbeProvider(p model.Provider, rawURL string, replaceControls 
 	}
 }
 
-func isReservedTorznabParam(name string) bool {
-	switch strings.ToLower(name) {
-	case "t", "apikey", "q", "cat", "offset", "limit", "extended", "o":
-		return true
-	}
-	return false
-}
-
 func classifyTorznabCapabilityError(err error) error {
 	if errors.Is(err, context.Canceled) {
 		return context.Canceled
@@ -274,7 +264,7 @@ func classifyTorznabCapabilityError(err error) error {
 		}
 	}
 	var apiErr *torznab.APIError
-	if errors.As(err, &apiErr) && apiErr.Code >= 100 && apiErr.Code <= 102 {
+	if errors.As(err, &apiErr) && apiErr.Authentication() {
 		return &TorznabCapabilityError{
 			Status:  http.StatusBadGateway,
 			Code:    "authentication",
@@ -353,7 +343,7 @@ func resolveDiscoveredEndpoint(original *url.URL, discovered string) string {
 	if original != nil && original.RawQuery != "" && strings.EqualFold(original.Host, parsed.Host) && original.Path == parsed.Path {
 		kept := url.Values{}
 		for name, values := range original.Query() {
-			if isReservedTorznabParam(name) || sensitiveName(name) {
+			if torznab.ManagedParameter(name) || sensitiveName(name) {
 				continue
 			}
 			kept[name] = values

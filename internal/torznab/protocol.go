@@ -164,8 +164,7 @@ func parseAPIError(data []byte) error {
 			return nil
 		}
 		var raw struct {
-			Code        string `xml:"code,attr"`
-			Description string `xml:"description,attr"`
+			Code string `xml:"code,attr"`
 		}
 		if err := decodeProtocol(data, "error", &raw); err != nil {
 			return err
@@ -174,7 +173,7 @@ func parseAPIError(data []byte) error {
 		if err != nil {
 			return err
 		}
-		return &APIError{Code: code, Description: raw.Description}
+		return &APIError{Code: code}
 	}
 }
 
@@ -375,51 +374,6 @@ func parseQuota(quota rssQuota) (*RateLimit, error) {
 		rate.Remaining = &remaining
 	}
 	return rate, nil
-}
-
-func parsePage(data []byte, requestedOffset int, publishedAtUnit string) (Page, error) {
-	if requestedOffset < 0 {
-		return Page{}, errProtocol
-	}
-	if err := parseAPIError(data); err != nil {
-		return Page{}, err
-	}
-	var raw struct {
-		Channels []struct {
-			Items     []rssItem     `xml:"item"`
-			Responses []rssResponse `xml:"response"`
-			Quotas    []rssQuota    `xml:"apilimits"`
-		} `xml:"channel"`
-	}
-	if err := decodeProtocol(data, "rss", &raw); err != nil {
-		return Page{}, err
-	}
-	if len(raw.Channels) != 1 {
-		return Page{}, errProtocol
-	}
-	channel := raw.Channels[0]
-	if len(channel.Quotas) > 1 {
-		return Page{}, errProtocol
-	}
-	offset, total, err := parsePagination(channel.Responses, requestedOffset)
-	if err != nil {
-		return Page{}, err
-	}
-	page := Page{Offset: offset, Total: total, Items: make([]Item, 0, len(channel.Items))}
-	if len(channel.Quotas) == 1 {
-		page.RateLimit, err = parseQuota(channel.Quotas[0])
-		if err != nil {
-			return Page{}, err
-		}
-	}
-	for _, source := range channel.Items {
-		item, err := normalizeItem(source, publishedAtUnit)
-		if err != nil {
-			return Page{}, err
-		}
-		page.Items = append(page.Items, item)
-	}
-	return page, nil
 }
 
 func normalizeItem(raw rssItem, publishedAtUnit string) (Item, error) {

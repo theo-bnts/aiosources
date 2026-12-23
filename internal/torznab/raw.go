@@ -16,7 +16,7 @@ import (
 // RawItem keeps the exact XML fragment separately from normalization, converted
 // to UTF-8 when the response declares another encoding. Namespace
 // declarations may be inherited from RawPage.Body. Error never includes source
-// text. Existing Item and Search JSON representations remain unchanged.
+// text.
 type RawItem struct {
 	Body  []byte
 	Item  Item
@@ -32,9 +32,10 @@ type RawPage struct {
 	Items []RawItem
 }
 
-// SearchRaw is the archival counterpart of Search. Unlike Search, invalid item
-// values become individual RawItem errors, rather than discarding sibling items.
-// Invalid XML or inconsistent pagination still fails the page, retaining bytes.
+// SearchRaw fetches one page using the capabilities discovered by Open, with every
+// extended attribute. Invalid item values become individual RawItem errors, rather
+// than discarding sibling items. Invalid XML or inconsistent pagination fails the
+// page, retaining bytes. A quota announced by the document is only reported.
 func (c *Client) SearchRaw(ctx context.Context, query Query) (RawPage, error) {
 	params, err := c.searchParameters(query)
 	if err != nil {
@@ -42,16 +43,13 @@ func (c *Client) SearchRaw(ctx context.Context, query Query) (RawPage, error) {
 	}
 	var result RawPage
 	var body []byte
-	err = c.fetchResponseObserved(ctx, c.endpoint, params, func(data []byte, _ *url.URL) error {
+	err = c.fetch(ctx, c.endpoint, params, func(data []byte, _ *url.URL) error {
 		var parseErr error
-		result, parseErr = parseRawPageBytes(data, c.searchXML(data), query.Offset, c.config.PublishedAtUnit)
+		result, parseErr = parseRawPage(data, c.searchXML(data), query.Offset, c.config.PublishedAtUnit)
 		if parseErr != nil {
 			return parseErr
 		}
 		page := result.Page
-		if page.RateLimit != nil {
-			c.observeRate(*page.RateLimit)
-		}
 		if page.Offset != query.Offset {
 			return fmt.Errorf("%w: response offset differs from request", ErrPaginationStalled)
 		}
@@ -61,33 +59,19 @@ func (c *Client) SearchRaw(ctx context.Context, query Query) (RawPage, error) {
 		if !c.config.AdvisoryTotals && page.Total != nil && query.Offset+len(result.Items) > *page.Total {
 			return fmt.Errorf("%w: items exceed the advertised total", ErrPaginationStalled)
 		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		for _, item := range result.Items {
-			for name := range item.Item.Attributes {
-				if c.observedAttributes == nil {
-					c.observedAttributes = make(map[string]struct{})
-				}
-				c.observedAttributes[name] = struct{}{}
-			}
-		}
 		return nil
 	}, func(data []byte) { body = data })
 	if err != nil && len(result.Items) == 0 && len(body) > 0 && len(body) <= maxResponseBytes {
 		document := utf8Document(body)
-		result, _ = parseRawPageBytes(document, c.searchXML(document), query.Offset, c.config.PublishedAtUnit)
+		result, _ = parseRawPage(document, c.searchXML(document), query.Offset, c.config.PublishedAtUnit)
 	}
 	result.Body = body
 	return result, err
 }
 
-func parseRawPage(data []byte, offset int, publishedAtUnit string) (RawPage, error) {
-	return parseRawPageBytes(data, data, offset, publishedAtUnit)
-}
-
-func parseRawPageBytes(original, data []byte, offset int, publishedAtUnit string) (RawPage, error) {
+func parseRawPage(original, data []byte, offset int, publishedAtUnit string) (RawPage, error) {
 	result := RawPage{Body: original, Page: Page{Offset: offset}}
-	fragments, fragmentErr := rawItemFragmentsBytes(original, data)
+	fragments, fragmentErr := rawItemFragments(original, data)
 	result.Items = make([]RawItem, len(fragments))
 	for index, fragment := range fragments {
 		result.Items[index] = RawItem{Body: fragment, Error: errProtocol}
@@ -155,7 +139,7 @@ func parseRawPageBytes(original, data []byte, offset int, publishedAtUnit string
 	return result, nil
 }
 
-func rawItemFragmentsBytes(original, data []byte) ([][]byte, error) {
+func rawItemFragments(original, data []byte) ([][]byte, error) {
 	decoder := xml.NewDecoder(bytes.NewReader(data))
 	var path []string
 	var result [][]byte

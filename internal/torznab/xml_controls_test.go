@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 )
 
 func TestSearchControlReplacementIsOptInAndRetainsOriginalBytes(t *testing.T) {
@@ -21,25 +20,24 @@ func TestSearchControlReplacementIsOptInAndRetainsOriginalBytes(t *testing.T) {
 	}))
 	defer server.Close()
 	for _, enabled := range []bool{false, true} {
-		client, err := Open(t.Context(), Config{URL: server.URL, RequestInterval: time.Nanosecond, ReplaceInvalidXMLControls: enabled})
+		client, err := Open(t.Context(), Config{URL: server.URL, HTTPClient: server.Client(), ReplaceInvalidXMLControls: enabled})
 		if err != nil {
 			t.Fatal(err)
 		}
-		page, searchErr := client.Search(t.Context(), Query{})
-		raw, rawErr := client.SearchRaw(t.Context(), Query{})
+		raw, err := client.SearchRaw(t.Context(), Query{})
 		if !bytes.Equal(raw.Body, body) {
 			t.Fatal("search replaced the archival response")
 		}
 		if !enabled {
-			if searchErr == nil || rawErr == nil {
+			if err == nil {
 				t.Fatal("strict XML parsing changed without explicit authorization")
 			}
 			continue
 		}
-		if searchErr != nil || rawErr != nil || len(page.Items) != 1 || len(raw.Items) != 1 || raw.Items[0].Error != nil {
-			t.Fatal("control replacement did not recover the complete response", searchErr, rawErr)
+		if err != nil || len(raw.Items) != 1 || raw.Items[0].Error != nil {
+			t.Fatal("control replacement did not recover the complete response", err)
 		}
-		if page.Items[0].Title != "Example Release" || raw.Items[0].Item.Title != page.Items[0].Title || !bytes.Equal(raw.Items[0].Body, []byte(fragment)) {
+		if raw.Items[0].Item.Title != "Example Release" || !bytes.Equal(raw.Items[0].Body, []byte(fragment)) {
 			t.Fatal("normalization diverged or archival item bytes changed")
 		}
 	}
@@ -61,15 +59,14 @@ func TestControlReplacementKeepsEveryOtherXMLAndPaginationCheck(t *testing.T) {
 				_, _ = io.WriteString(w, body)
 			}
 		}))
-		client, err := Open(t.Context(), Config{URL: server.URL, RequestInterval: time.Nanosecond, ReplaceInvalidXMLControls: true})
+		client, err := Open(t.Context(), Config{URL: server.URL, HTTPClient: server.Client(), ReplaceInvalidXMLControls: true})
 		if err != nil {
 			server.Close()
 			t.Fatal(err)
 		}
-		_, err = client.Search(t.Context(), Query{})
-		_, rawErr := client.SearchRaw(t.Context(), Query{})
+		_, err = client.SearchRaw(t.Context(), Query{})
 		server.Close()
-		if err == nil || rawErr == nil {
+		if err == nil {
 			t.Fatal("control replacement bypassed a document or pagination check")
 		}
 	}

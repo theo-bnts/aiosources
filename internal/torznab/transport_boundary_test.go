@@ -26,16 +26,14 @@ func TestDiscoveryPreservesCertificateFailureWithoutDisclosure(t *testing.T) {
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: x509.NewCertPool()}}
 	defer transport.CloseIdleConnections()
 	_, err := Open(context.Background(), Config{
-		URL: server.URL + "/private-endpoint", APIKey: "private-key",
-		Username: "private-user", Password: "private-password", Cookie: "session=private-cookie",
-		HTTPClient: &http.Client{Transport: transport, Timeout: time.Second}, RequestInterval: time.Nanosecond,
+		URL: server.URL + "/private-endpoint", HTTPClient: &http.Client{Transport: transport, Timeout: time.Second},
 	})
 	var verification *tls.CertificateVerificationError
 	var authority x509.UnknownAuthorityError
 	if !errors.Is(err, ErrNotFound) || !errors.As(err, &verification) || !errors.As(err, &authority) {
 		t.Fatal("discovery discarded the transport certificate failure")
 	}
-	transportAssertRedacted(t, err, server.URL, "private-endpoint", "private-key", "private-user", "private-password", "private-cookie")
+	transportAssertRedacted(t, err, server.URL, "private-endpoint")
 }
 
 func TestDiscoveryPreservesRedirectFailureWithoutDisclosure(t *testing.T) {
@@ -45,15 +43,14 @@ func TestDiscoveryPreservesRedirectFailureWithoutDisclosure(t *testing.T) {
 	defer server.Close()
 	cause := errors.New("private-redirect-failure: " + server.URL + "?apikey=private-key&password=private-password")
 	_, err := Open(context.Background(), Config{
-		URL: server.URL + "/private-endpoint", APIKey: "private-key", Username: "private-user", Password: "private-password",
-		HTTPClient:      &http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return cause }},
-		RequestInterval: time.Nanosecond,
+		URL:        server.URL + "/private-endpoint",
+		HTTPClient: &http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return cause }},
 	})
 	var request *url.Error
 	if !errors.Is(err, ErrNotFound) || !errors.Is(err, cause) || !errors.As(err, &request) {
 		t.Fatal("discovery discarded the HTTP redirect failure cause")
 	}
-	transportAssertRedacted(t, err, server.URL, "private-endpoint", "private-redirect", "private-key", "private-user", "private-password")
+	transportAssertRedacted(t, err, server.URL, "private-endpoint", "private-redirect", "private-key", "private-password")
 }
 
 func TestFetchPreservesTruncatedHTTPFailureWithoutDisclosure(t *testing.T) {
@@ -67,19 +64,16 @@ func TestFetchPreservesTruncatedHTTPFailureWithoutDisclosure(t *testing.T) {
 		io.WriteString(w, "private-response-body")
 	}))
 	defer server.Close()
-	client, err := Open(context.Background(), Config{
-		URL: server.URL + "/private-endpoint", APIKey: "private-key", Username: "private-user", Password: "private-password",
-		RequestInterval: time.Nanosecond,
-	})
+	client, err := Open(context.Background(), Config{URL: server.URL + "/private-endpoint", HTTPClient: server.Client()})
 	if err != nil {
 		t.Fatal("could not discover the fixture endpoint")
 	}
-	_, err = client.Search(context.Background(), Query{})
+	_, err = client.SearchRaw(context.Background(), Query{})
 	var status *HTTPError
 	if !errors.Is(err, io.ErrUnexpectedEOF) || !errors.As(err, &status) || status.StatusCode != http.StatusBadGateway {
 		t.Fatal("truncated response lost its HTTP status or transport cause")
 	}
-	transportAssertRedacted(t, err, server.URL, "private-endpoint", "private-key", "private-user", "private-password", "private-response-body")
+	transportAssertRedacted(t, err, server.URL, "private-endpoint", "private-response-body")
 }
 
 func TestOpenRejectsBlockedLiteralIPs(t *testing.T) {
@@ -89,7 +83,7 @@ func TestOpenRejectsBlockedLiteralIPs(t *testing.T) {
 		"http://[fe80::1%25en0]/api",
 	} {
 		t.Run(blocked, func(t *testing.T) {
-			_, err := Open(context.Background(), Config{URL: blocked, RequestInterval: time.Nanosecond})
+			_, err := Open(context.Background(), Config{URL: blocked, HTTPClient: &http.Client{}})
 			if !errors.Is(err, outbound.ErrDestinationBlocked) {
 				t.Fatalf("Open(%q) err = %v, want ErrDestinationBlocked", blocked, err)
 			}
