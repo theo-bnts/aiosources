@@ -2,7 +2,10 @@ package torznab
 
 import (
 	"errors"
+	"io"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -342,5 +345,73 @@ func TestPublicationDateOptionPreservesMetadataErrors(t *testing.T) {
 	}
 	if string(raw.Body) != string(body) {
 		t.Fatal("metadata failure changed raw response")
+	}
+}
+
+func TestDeclaredEncodingsAndByteOrderMarks(t *testing.T) {
+	caps := func(declaration string) string {
+		return declaration + `<caps><server title="caf\xe9"/><searching><search available="yes" supportedParams="q"/></searching></caps>`
+	}
+	feed := func(declaration string) string {
+		return declaration + `<rss><channel><item><guid>1</guid><title>caf\xe9</title></item></channel></rss>`
+	}
+	latin := func(text string) string { return strings.ReplaceAll(text, "é", "\xe9") }
+	for _, tc := range []struct {
+		name, declaration string
+		encode            func(string) string
+		fails             bool
+	}{
+		{"byte order mark", "\xef\xbb\xbf" + `<?xml version="1.0" encoding="UTF-8"?>`, nil, false},
+		{"latin 1", `<?xml version="1.0" encoding="ISO-8859-1"?>`, latin, false},
+		{"windows", `<?xml version='1.0' encoding='windows-1252' standalone='yes'?>`, latin, false},
+		{"unknown", `<?xml version="1.0" encoding="example-9"?>`, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			encode := func(text string) string {
+				text = strings.ReplaceAll(text, `\xe9`, "é")
+				if tc.encode != nil {
+					text = tc.encode(text)
+				}
+				return text
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				document := feed
+				if r.URL.Query().Get("t") == "caps" {
+					document = caps
+				}
+				_, _ = io.WriteString(w, encode(document(tc.declaration)))
+			}))
+			t.Cleanup(server.Close)
+			client, err := Open(t.Context(), Config{URL: server.URL + "/api", RequestInterval: time.Nanosecond})
+			if tc.fails {
+				if !errors.Is(err, errProtocol) {
+					t.Fatalf("unknown encoding was read: %v", err)
+				}
+				return
+			}
+			if err != nil || client.Capabilities().Title != "café" {
+				t.Fatalf("capabilities were not read: %v", err)
+			}
+			page, err := client.SearchRaw(t.Context(), Query{Mode: ModeSearch})
+			if err != nil || len(page.Items) != 1 || page.Items[0].Item.Title != "café" {
+				t.Fatalf("search was not read: %+v %v", page.Items, err)
+			}
+			if string(page.Body) != encode(feed(tc.declaration)) || string(page.Items[0].Body) != "<item><guid>1</guid><title>café</title></item>" {
+				t.Fatalf("archived response changed: %q %q", page.Body, page.Items[0].Body)
+			}
+		})
+	}
+}
+
+func TestParsePageKeepsTheFeedLinkAndIgnoresCategoryNames(t *testing.T) {
+	page, err := parsePage([]byte(`<rss xmlns:atom="http://www.w3.org/2005/Atom"><channel><item>
+		<link>https://example.invalid/1</link><atom:link href="https://example.invalid/feed" rel="self"/>
+		<category>Movies</category><attr name="category" value="Movies"/><attr name="category" value="2040"/>
+		</item></channel></rss>`), 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item := page.Items[0]; item.Link != "https://example.invalid/1" || !reflect.DeepEqual(item.Categories, []int{2040}) {
+		t.Fatalf("item = %#v", item)
 	}
 }

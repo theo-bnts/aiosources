@@ -13,7 +13,8 @@ import (
 	"strings"
 )
 
-// RawItem keeps the exact XML fragment separately from normalization. Namespace
+// RawItem keeps the exact XML fragment separately from normalization, converted
+// to UTF-8 when the response declares another encoding. Namespace
 // declarations may be inherited from RawPage.Body. Error never includes source
 // text. Existing Item and Search JSON representations remain unchanged.
 type RawItem struct {
@@ -40,6 +41,7 @@ func (c *Client) SearchRaw(ctx context.Context, query Query) (RawPage, error) {
 		return RawPage{}, err
 	}
 	var result RawPage
+	var body []byte
 	err = c.fetchResponseObserved(ctx, c.endpoint, params, func(data []byte, _ *url.URL) error {
 		var parseErr error
 		result, parseErr = parseRawPageBytes(data, c.searchXML(data), query.Offset, c.config.PublishedAtUnit)
@@ -70,11 +72,12 @@ func (c *Client) SearchRaw(ctx context.Context, query Query) (RawPage, error) {
 			}
 		}
 		return nil
-	}, func(data []byte) { result.Body = data })
-	if err != nil && len(result.Items) == 0 && len(result.Body) > 0 && len(result.Body) <= maxResponseBytes {
-		parsed, _ := parseRawPageBytes(result.Body, c.searchXML(result.Body), query.Offset, c.config.PublishedAtUnit)
-		result = parsed
+	}, func(data []byte) { body = data })
+	if err != nil && len(result.Items) == 0 && len(body) > 0 && len(body) <= maxResponseBytes {
+		document := utf8Document(body)
+		result, _ = parseRawPageBytes(document, c.searchXML(document), query.Offset, c.config.PublishedAtUnit)
 	}
+	result.Body = body
 	return result, err
 }
 
