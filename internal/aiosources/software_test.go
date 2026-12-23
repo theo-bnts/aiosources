@@ -846,10 +846,13 @@ func TestBuildWinGetManifestURLAndTransient404Preservation(t *testing.T) {
 		t.Fatalf("stage 1 dropped icon on transient 404: %q err=%v", poster, err)
 	}
 
-	// Stage 3: sustained 503 after retry fails with safe retryable error and keeps v1 icon intact.
+	// Stage 3: sustained 503 after retry updates the software, reports the missing icons and keeps v1 icon intact.
 	stage.Store(3)
-	if err := s.Software.SyncSoftware(ctx, "manual"); err == nil {
-		t.Fatal("expected sustained 503 manifest error to fail sync")
+	if err := s.Software.SyncSoftware(ctx, "manual"); err != nil {
+		t.Fatalf("stage 3 sync failed: %v", err)
+	}
+	if kind := softwareActivity(t, ctx, conn); kind != "software.icons_unavailable" {
+		t.Fatalf("stage 3 activity = %q", kind)
 	}
 	if err := conn.QueryRow(ctx, `SELECT poster_path FROM aiosources.aio_works WHERE software_key='winget:7zip.7zip'`).Scan(&poster); err != nil || poster != "winget:"+iconV1+".ico" {
 		t.Fatalf("stage 3 corrupted live icon after 503: %q err=%v", poster, err)
