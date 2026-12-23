@@ -41,8 +41,9 @@ type Environment struct {
 	ResponseObserved func(response Response, retryAt time.Time)
 	Checkpoint       func(context.Context, model.Page) error
 	// BeforeWait may stop a request at its safe pre-network boundary. The
-	// transport still enforces the full source interval and quota deadline.
-	BeforeWait func(context.Context, time.Time) error
+	// transport still enforces the full source interval and quota deadline. A held
+	// request waits longer than that interval, for a quota or after a failure.
+	BeforeWait func(ctx context.Context, until time.Time, held bool) error
 	// BeforeRequest durably admits each primary-origin network attempt. It may
 	// wait for a rolling quota; request timeouts start only after admission.
 	BeforeRequest func(context.Context) error

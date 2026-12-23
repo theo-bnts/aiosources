@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"time"
@@ -19,6 +20,18 @@ type collectionAttempt struct {
 	boundaryErr     error
 	pendingResponse connectors.Response
 	responseRetryAt time.Time
+	pageSaved       bool
+}
+
+// pageDeadline lifts the duration limit until this attempt has saved a page. A
+// listing and its details are only saved together, so a page longer than the
+// limit would otherwise start over on every attempt. Waits that the source imposes
+// keep the limit.
+func (a *collectionAttempt) pageDeadline() time.Time {
+	if !a.pageSaved {
+		return time.Time{}
+	}
+	return a.deadline
 }
 
 func (a *collectionAttempt) applyResponseMetadata(page *model.Page) {
@@ -37,10 +50,17 @@ func (a *collectionAttempt) applyResponseMetadata(page *model.Page) {
 }
 
 func (a *collectionAttempt) checkQuotaBoundary(ctx context.Context, retryAt time.Time) error {
-	if err := a.m.checkAttempt(ctx, a.run.ID, a.deadline); err != nil {
+	deadline := a.pageDeadline()
+	if retryAt.After(time.Now()) {
+		deadline = a.deadline
+	}
+	if err := a.m.checkAttempt(ctx, a.run.ID, deadline); err != nil {
 		return err
 	}
-	if a.policy.MaxQuotaWaitSeconds > 0 && time.Until(retryAt) > time.Duration(a.policy.MaxQuotaWaitSeconds)*time.Second {
+	// Even without a configured threshold, a wait beyond the longest one allowed
+	// must not occupy a worker: servers can announce a reset in another unit.
+	threshold := cmp.Or(a.policy.MaxQuotaWaitSeconds, model.MaxQuotaWaitSeconds)
+	if time.Until(retryAt) > time.Duration(threshold)*time.Second {
 		return errQuotaPaused
 	}
 	return nil
@@ -70,7 +90,7 @@ func (a *collectionAttempt) saveResponseBoundary(ctx context.Context, page model
 
 func (a *collectionAttempt) reserveRequestQuota(ctx context.Context, limits model.RequestLimits) error {
 	for {
-		if err := a.m.checkAttempt(ctx, a.run.ID, a.deadline); err != nil {
+		if err := a.m.checkAttempt(ctx, a.run.ID, a.pageDeadline()); err != nil {
 			return err
 		}
 		until, err := a.m.db.Runs.ReserveProviderRequest(ctx, a.run.ProviderID, limits)
@@ -199,9 +219,13 @@ func (a *collectionAttempt) buildEnvironment(ctx context.Context, resolved model
 	environment.ResponseObserved = func(response connectors.Response, retryAt time.Time) {
 		a.pendingResponse, a.responseRetryAt = response, retryAt
 	}
-	environment.BeforeWait = func(ctx context.Context, until time.Time) (err error) {
+	environment.BeforeWait = func(ctx context.Context, until time.Time, held bool) (err error) {
 		defer func() { a.boundaryErr = err }()
-		return a.m.waitRateLimit(ctx, a.run.ID, until, a.deadline)
+		deadline := a.pageDeadline()
+		if held {
+			deadline = a.deadline
+		}
+		return a.m.waitRateLimit(ctx, a.run.ID, until, deadline)
 	}
 	if limits := a.run.Config.RequestLimits; limits != nil {
 		limitCopy := *limits

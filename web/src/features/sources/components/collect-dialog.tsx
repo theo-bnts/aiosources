@@ -309,8 +309,9 @@ export function CollectDialog({
                   htmlFor="collect-duration"
                   help={
                     <>
-                      Empty or 0 = unlimited duration. Pauses at a safe response boundary or during
-                      a cooldown wait, without interrupting atomic Full publication.
+                      Empty or 0 = unlimited duration. Each attempt completes at least one page, then
+                      pauses at a safe response boundary. It can also pause during a cooldown wait,
+                      but never interrupts atomic Full publication.
                     </>
                   }
                 >
