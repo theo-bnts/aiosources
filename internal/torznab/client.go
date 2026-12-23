@@ -570,6 +570,7 @@ func (c *Client) fetchResponseObserved(ctx context.Context, target *url.URL, par
 		if len(data) > maxResponseBytes {
 			return errors.Join(httpErr, errors.New("torznab: response exceeds the size limit"))
 		}
+		data = utf8Document(data)
 		apiErr := parseAPIError(data)
 		if httpErr != nil {
 			var authentication *APIError

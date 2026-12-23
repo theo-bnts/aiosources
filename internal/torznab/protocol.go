@@ -2,6 +2,7 @@ package torznab
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base32"
 	"encoding/hex"
 	"encoding/xml"
@@ -9,9 +10,13 @@ import (
 	"io"
 	"net/mail"
 	"net/url"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/net/html/charset"
 )
 
 var errProtocol = errors.New("torznab: invalid XML protocol response")
@@ -31,6 +36,27 @@ func replaceInvalidXMLControls(data []byte) []byte {
 		return data
 	}
 	return cleaned
+}
+
+var xmlEncoding = regexp.MustCompile(`^<\?xml[^>]*\sencoding\s*=\s*["']([A-Za-z0-9._:-]+)["'][^>]*\?>`)
+
+// utf8Document removes a byte order mark and converts the encoding declared by
+// the document: encoding/xml reads neither. An unknown encoding stays invalid.
+func utf8Document(data []byte) []byte {
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	declaration := xmlEncoding.FindSubmatch(data[:min(len(data), 256)])
+	if declaration == nil || strings.EqualFold(string(declaration[1]), "utf-8") {
+		return data
+	}
+	reader, err := charset.NewReaderLabel(string(declaration[1]), bytes.NewReader(data[len(declaration[0]):]))
+	if err != nil {
+		return data
+	}
+	converted, err := io.ReadAll(reader)
+	if err != nil {
+		return data
+	}
+	return converted
 }
 
 func (c *Client) searchXML(data []byte) []byte {
@@ -242,7 +268,7 @@ func normalizeCategories(raw []capsCategory) ([]Category, error) {
 type rssItem struct {
 	GUID       string   `xml:"guid"`
 	Title      string   `xml:"title"`
-	Link       string   `xml:"link"`
+	Links      []string `xml:"link"` // Includes <atom:link>, which has no text.
 	Comments   string   `xml:"comments"`
 	Date       string   `xml:"pubDate"`
 	Size       string   `xml:"size"`
@@ -392,10 +418,13 @@ func normalizeItem(raw rssItem, publishedAtUnit string) (Item, error) {
 	publishedAt, dateErr := publicationDate(raw.Date, publishedAtUnit)
 	item := Item{
 		GUID: strings.TrimSpace(raw.GUID), Title: strings.TrimSpace(raw.Title),
-		Link: strings.TrimSpace(raw.Link), Comments: strings.TrimSpace(raw.Comments),
+		Comments:    strings.TrimSpace(raw.Comments),
 		PublishedAt: publishedAt, MagnetURL: strings.TrimSpace(raw.Magnet),
 		InfoHash:   strings.ToLower(strings.TrimSpace(raw.InfoHash)),
 		Attributes: make(map[string][]string),
+	}
+	for _, link := range raw.Links {
+		item.Link = cmp.Or(item.Link, strings.TrimSpace(link))
 	}
 	for _, attr := range raw.Attributes {
 		name, value := strings.TrimSpace(attr.Name), strings.TrimSpace(attr.Value)
@@ -431,22 +460,15 @@ func normalizeItem(raw rssItem, publishedAtUnit string) (Item, error) {
 	if item.Size == nil {
 		item.Size = inlineSize
 	}
-	for _, category := range raw.Categories {
+	for _, category := range slices.Concat(raw.Categories, item.Attributes["category"]) {
 		category = strings.TrimSpace(category)
 		if category == "" {
 			continue
 		}
-		// RSS also permits category names; only numeric values are category IDs.
+		// Feeds also carry category names; only numeric values are category IDs.
 		if !protocolDigits(category) && !((category[0] == '-' || category[0] == '+') && protocolDigits(category[1:])) {
 			continue
 		}
-		id, err := protocolInt(category)
-		if err != nil {
-			return item, err
-		}
-		item.Categories = appendUniqueInt(item.Categories, id)
-	}
-	for _, category := range item.Attributes["category"] {
 		id, err := protocolInt(category)
 		if err != nil {
 			return item, err
