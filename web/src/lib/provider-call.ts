@@ -13,6 +13,7 @@ export const providerSteps: Record<string, string> = {
   software_homebrew: 'Download Homebrew Cask catalog',
   software_winget_icons: 'Download Microsoft WinGet icon index',
   software_caskflow_icons: 'Download CaskFlow icon index',
+  // Kept for the history of versions up to 2.6.
   software_icons: 'Download software icons index',
   provider_availability: 'Check availability',
   provider_inventory: 'Check account torrents',

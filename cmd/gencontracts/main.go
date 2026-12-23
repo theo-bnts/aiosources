@@ -49,8 +49,6 @@ func generate() []byte {
 	fmt.Fprintln(&out, "export type ActivityLevel = (typeof activityLevels)[number]")
 	fmt.Fprintln(&out)
 	fmt.Fprintln(&out, "export const importSettings = {")
-	fmt.Fprintf(&out, "  maxMetadataFilterCategories: %d,\n", model.MaxMetadataFilterCategories)
-	fmt.Fprintf(&out, "  maxMetadataFilterCategoryBytes: %d,\n", model.MaxMetadataFilterCategoryBytes)
 	fmt.Fprintf(&out, "  defaultWorkers: %d,\n", model.DefaultCollectionWorkers)
 	fmt.Fprintf(&out, "  maxWorkers: %d,\n", model.MaxCollectionWorkers)
 	fmt.Fprintf(&out, "  maxQuotaRetries: %d,\n", model.MaxQuotaRetries)

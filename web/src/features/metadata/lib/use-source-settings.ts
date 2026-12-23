@@ -52,7 +52,6 @@ const resetScopes = {
   'reset-books': 'books',
   'reset-music': 'music',
   'reset-videos': 'videos',
-  'reset-metadata': 'metadata',
   'reset-mapping': 'mapping',
   'reset-cache': 'cache',
 } as const

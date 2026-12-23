@@ -79,7 +79,7 @@ func TestInformationRecoveryRefillsBoundedJobsAndKeepsAcknowledgedProgress(t *te
 	if err = db.Metadata.Videos.BeginAIOMetadataRecovery(ctx, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.ResetAIOMetadata(ctx); err != nil {
+	if err = db.ResetVideoInformation(ctx); err != nil {
 		t.Fatal(err)
 	}
 	after, err = db.Metadata.Automation.AIOAutomationStatus(ctx)

@@ -8,7 +8,7 @@ import { DurationSelect, ScheduleTimingFields } from '@/features/sources/compone
 import { timingMode, type TimingMode } from '@/features/sources/lib/schedule-input'
 import { Switch } from '@/components/ui/switch'
 import { MultiSelect } from '@/components/ui/multi-select'
-import { metadataIdentificationOptions } from '@/features/metadata/lib/metadata-filters'
+import { metadataIdentificationOptions } from '@/features/sources/lib/metadata-filters'
 import { Label } from '@/components/ui/label'
 import {
   BooleanField,

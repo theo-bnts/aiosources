@@ -307,7 +307,7 @@ func TestMatchingQueueFollowsSourceTransactionsAndResets(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertQueue(0)
-	if err = s.Reset(ctx, "metadata"); err != nil {
+	if err = s.Reset(ctx, "videos"); err != nil {
 		t.Fatal(err)
 	}
 	assertQueue(1)

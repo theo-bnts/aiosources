@@ -114,6 +114,7 @@ const phases: Record<string, string> = {
   software_homebrew: 'Importing Homebrew Casks',
   software_winget_icons: 'Importing Microsoft WinGet icons',
   software_caskflow_icons: 'Importing CaskFlow icons',
+  // Kept for the history of versions up to 2.6.
   software_icons: 'Importing software icons index',
   software_merging: 'Merging software sources',
   software_projecting: 'Building software catalog',
@@ -220,7 +221,7 @@ export function OperationHistoryPage({
   function filter(key: string, value: string) {
     const next = new URLSearchParams(search)
     value ? next.set(key, value) : next.delete(key)
-    if (key !== 'offset') next.delete('offset')
+    next.delete('offset')
     setSearch(next, { flushSync: true, preventScrollReset: true })
   }
   return (

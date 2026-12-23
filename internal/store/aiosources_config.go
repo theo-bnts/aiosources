@@ -262,9 +262,6 @@ func (s *Store) ResetAIOMapping(ctx context.Context) error {
 	s.invalidateDecisionCounts()
 	return nil
 }
-func (s *Store) ResetAIOMetadata(ctx context.Context) error {
-	return s.resetInformation(ctx, "metadata")
-}
 
 // A dedicated connection holds the session lock for the whole worker pass.
 func (s *Store) AIOLock(ctx context.Context, name string) (func(), bool, error) {

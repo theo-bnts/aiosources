@@ -10,7 +10,6 @@ const labels = {
   music: 'Music information',
   books: 'Book information',
   videos: 'Video information',
-  metadata: 'Video, game, software, music and book information',
   mapping: 'Identifications',
   cache: 'Cache observations',
 }

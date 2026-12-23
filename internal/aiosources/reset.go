@@ -121,7 +121,7 @@ func (s *Service) PauseForDatabaseMaintenance(ctx context.Context) (func(ctx con
 
 func (s *Service) reserveReset(scope string) ([]<-chan struct{}, error) {
 	switch scope {
-	case "books", "videos", "games", "software", "music", "metadata", "mapping", "cache":
+	case "books", "videos", "games", "software", "music", "mapping", "cache":
 	default:
 		return nil, model.ErrInvalid
 	}
@@ -181,16 +181,16 @@ func (s *Service) runReset(ctx context.Context, scope string, waiting []<-chan s
 		if scope == "books" {
 			names = append(names, "openlibrary")
 		}
-		if scope == "metadata" || scope == "games" {
+		if scope == "games" {
 			names = append(names, "igdb")
 		}
-		if scope == "metadata" || scope == "software" {
+		if scope == "software" {
 			names = append(names, "software")
 		}
-		if scope == "metadata" || scope == "music" {
+		if scope == "music" {
 			names = append(names, "musicbrainz")
 		}
-		if scope == "metadata" || scope == "videos" {
+		if scope == "videos" {
 			names = append(names, "metadata", "openlibrary")
 		}
 		for _, name := range names {
@@ -217,8 +217,6 @@ func (s *Service) runReset(ctx context.Context, scope string, waiting []<-chan s
 		return s.DB.ResetBookInformation(ctx)
 	case "videos":
 		return s.DB.ResetVideoInformation(ctx)
-	case "metadata":
-		return s.DB.ResetAIOMetadata(ctx)
 	case "cache":
 		s.mu.Lock()
 		for _, f := range s.Debrid.flights {

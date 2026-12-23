@@ -55,7 +55,6 @@ export function softwareSyncLabel(status: SoftwareStatus, automatic = true): str
     if (status.phase === 'homebrew') return 'Importing Homebrew Casks'
     if (status.phase === 'caskflow_icons') return 'Importing CaskFlow icons'
     if (status.phase === 'winget_icons') return 'Importing WinGet icons'
-    if (status.phase === 'icons') return 'Importing icon index'
     if (status.phase === 'merging' || status.phase === 'projecting' || status.phase === 'cleanup')
       return 'Building software catalog'
     return 'Importing catalog'

@@ -47,7 +47,7 @@ func BenchmarkMetadataRetrieval(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		b.StopTimer()
-		if err := s.DB.ResetAIOMetadata(ctx); err != nil {
+		if err := s.DB.ResetVideoInformation(ctx); err != nil {
 			b.Fatal(err)
 		}
 		if _, err := conn.Exec(ctx, `UPDATE aiosources.aio_state SET inventory_date=$1,changes_through=now()`, time.Now().UTC().Add(-24*time.Hour).Format("2006-01-02")); err != nil {

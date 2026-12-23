@@ -106,7 +106,7 @@ export function IdentificationStatistics() {
 
   const coverageSegments: ChartSegment[] = identificationStatuses.map((decision) => {
     const count = counts?.[decision === 'pending' ? 'matching_pending' : decision] ?? 0
-    const label = decision === 'matched' ? 'Identified' : identificationResults[decision].label
+    const { label } = identificationResults[decision]
     return {
       id: decision,
       label,
@@ -162,8 +162,7 @@ export function IdentificationStatistics() {
       >
         {identificationStatuses.map((decision) => {
           const count = counts?.[decision === 'pending' ? 'matching_pending' : decision] ?? 0
-          const label =
-            decision === 'matched' ? 'Identified' : identificationResults[decision].label
+          const { label } = identificationResults[decision]
           const color = identificationColors[decision]
           return (
             <StatisticItem

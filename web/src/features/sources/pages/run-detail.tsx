@@ -17,7 +17,7 @@ import { ProgressMeter, TooltipMetric } from '@/components/charts'
 import {
   formatIdentificationStatuses,
   formatMetadataFiltersSummary,
-} from '@/features/metadata/lib/metadata-filters'
+} from '@/features/sources/lib/metadata-filters'
 import { useURLPagination } from '@/lib/pagination'
 import { useListViewState } from '@/app/navigation/detail-navigation'
 import { useViewSearchParams } from '@/lib/use-view-search-params'

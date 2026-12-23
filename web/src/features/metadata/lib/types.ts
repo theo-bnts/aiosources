@@ -159,8 +159,7 @@ export type Status = {
   books?: BookStatus
   music?: MusicStatus
   maintenance?: {
-    scope:
-      'books' | 'videos' | 'games' | 'software' | 'music' | 'metadata' | 'mapping' | 'cache' | ''
+    scope: 'books' | 'videos' | 'games' | 'software' | 'music' | 'mapping' | 'cache' | ''
     status: 'running' | 'succeeded' | 'failed' | ''
     phase?: 'stopping' | 'resetting'
     error?: string
@@ -380,13 +379,9 @@ export type MatchReview = {
   fingerprint: string
   type: 'movie' | 'tv' | 'book' | 'game' | 'software' | 'music'
   igdb?: string
-  game?: { platforms?: { id: number; name: string; slug: string }[] }
   software_key?: string
-  software?: SoftwareInformation
   openlibrary?: string
-  book?: { authors?: string[]; cover?: number }
   musicbrainz?: string
-  music?: MusicInformation
   tmdb: string
   override_episode: boolean
   season: number | null

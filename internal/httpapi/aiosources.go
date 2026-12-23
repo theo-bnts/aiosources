@@ -263,8 +263,6 @@ func (s *server) aioAction(w http.ResponseWriter, r *http.Request) {
 		err = s.options.AIOSources.StartReset("books")
 	case "reset-videos":
 		err = s.options.AIOSources.StartReset("videos")
-	case "reset-metadata":
-		err = s.options.AIOSources.StartReset("metadata")
 	case "reset-mapping":
 		err = s.options.AIOSources.StartReset("mapping")
 	case "reset-cache":

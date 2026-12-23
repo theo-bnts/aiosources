@@ -110,7 +110,7 @@ func TestInformationResetForeignKeyLookupIsIndexedWithoutAStatusFilter(t *testin
 }
 
 func TestInformationResetRemovesOnlyItsDependentData(t *testing.T) {
-	for _, scope := range []string{"books", "videos", "metadata"} {
+	for _, scope := range []string{"books", "videos"} {
 		t.Run(scope, func(t *testing.T) {
 			ctx, db := informationResetFixture(t)
 			if err := db.resetInformation(ctx, scope); err != nil {
@@ -129,9 +129,8 @@ func TestInformationResetRemovesOnlyItsDependentData(t *testing.T) {
 			}
 			got := []int{works, reviews, queue, accounts, shared, operations, events, continuations, logs, requests, torrents, ownership, preparations}
 			want := map[string][]int{
-				"books":    {2, 3, 5, 10, 5, 4, 4, 1, 6, 2, 10, 1, 1},
-				"videos":   {1, 3, 4, 10, 5, 5, 5, 1, 7, 1, 10, 1, 1},
-				"metadata": {0, 0, 10, 2, 1, 0, 0, 0, 1, 1, 10, 1, 1},
+				"books":  {2, 3, 5, 10, 5, 4, 4, 1, 6, 2, 10, 1, 1},
+				"videos": {1, 3, 4, 10, 5, 5, 5, 1, 7, 1, 10, 1, 1},
 			}[scope]
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("reset %s did not preserve independent data: got %v, want %v", scope, got, want)
@@ -145,7 +144,7 @@ func TestInformationResetRemovesOnlyItsDependentData(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantDecisions := map[string][]string{
-				"books": {"movie", "tv", "unmatched-video"}, "videos": {"ambiguous-book", "book"}, "metadata": {},
+				"books": {"movie", "tv", "unmatched-video"}, "videos": {"ambiguous-book", "book"},
 			}[scope]
 			if !reflect.DeepEqual(decisions, wantDecisions) {
 				t.Fatal("reset retained automatic decisions from the removed category", decisions, wantDecisions)
@@ -155,7 +154,7 @@ func TestInformationResetRemovesOnlyItsDependentData(t *testing.T) {
 				t.Fatal("unrelated availability was removed", err)
 			}
 			// The two copies and two accounts must not retain a book observation.
-			if scope != "videos" {
+			if scope == "books" {
 				var remaining int
 				if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_availability WHERE hash=repeat('a',40)`).Scan(&remaining); err != nil || remaining != 0 {
 					t.Fatal("a source/account copy retained reset availability", remaining, err)

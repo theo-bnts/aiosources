@@ -17,8 +17,6 @@ export const activityLevels = ['debug', 'info', 'warn', 'error'] as const
 export type ActivityLevel = (typeof activityLevels)[number]
 
 export const importSettings = {
-  maxMetadataFilterCategories: 100,
-  maxMetadataFilterCategoryBytes: 256,
   defaultWorkers: 5,
   maxWorkers: 32,
   maxQuotaRetries: 10,

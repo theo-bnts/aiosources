@@ -30,8 +30,7 @@ export function BookStatisticsPage() {
   const path = routes.metadata.catalogs.books.base
   const running = Boolean(books?.running)
   const resetting =
-    status?.maintenance?.status === 'running' &&
-    (status.maintenance.scope === 'books' || status.maintenance.scope === 'metadata')
+    status?.maintenance?.status === 'running' && status.maintenance.scope === 'books'
   const automatic = Boolean(status?.openlibrary_enabled)
   const needsAttention = Boolean(books?.error || books?.needs_export)
   return (
