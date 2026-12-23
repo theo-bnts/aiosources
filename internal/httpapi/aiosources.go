@@ -270,21 +270,7 @@ func (s *server) aioAction(w http.ResponseWriter, r *http.Request) {
 	case "reset-cache":
 		err = s.options.AIOSources.StartReset("cache")
 	case "retry-cleanup":
-		c, e := s.options.Store.AIOConfig(r.Context())
-		if e != nil {
-			err = e
-			break
-		}
-		if c.AllDebridSecret == "" {
-			err = model.ErrInvalid
-			break
-		}
-		key, e := s.options.Vault.Resolve(r.Context(), c.AllDebridSecret)
-		if e != nil {
-			err = e
-			break
-		}
-		err = s.options.AIOSources.Debrid.RecoverCleanup(r.Context(), key, true)
+		err = s.options.AIOSources.Debrid.RetryCleanup(r.Context())
 	default:
 		writeError(w, http.StatusNotFound, "AIOSources action not found")
 		return

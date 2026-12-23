@@ -682,3 +682,25 @@ func TestCachedOnlyAlertsCheckAvailabilityWithoutAutomaticRechecks(t *testing.T)
 		t.Fatal("an alert missed a cached release", states, err)
 	}
 }
+
+func TestManualCleanupRetryUsesTheSameAccountAsTheChecks(t *testing.T) {
+	ctx, s, _ := testService(t)
+	configureDebrid(t, ctx, s, "alldebrid")
+	if err := s.Vault.Put(ctx, "debrid", "synthetic-key\n"); err != nil {
+		t.Fatal(err)
+	}
+	hash := strings.Repeat("a", 40)
+	account := newAllDebridAccount()
+	account.magnets[77] = hash
+	s.Providers = providerTest(t, func(w http.ResponseWriter, r *http.Request) { account.serve(w, r) })
+	if err := s.DB.Availability.AddAIOCleanup(ctx, model.AIOCleanup{Account: fingerprint("synthetic-key"), Hash: hash, ID: 77}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Debrid.RetryCleanup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := s.DB.Availability.AIOCleanup(ctx, fingerprint("synthetic-key"))
+	if err != nil || len(jobs) != 0 || account.left() != 0 {
+		t.Fatal("the retry reported a success without removing anything", jobs, account.left(), err)
+	}
+}

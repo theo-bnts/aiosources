@@ -206,6 +206,24 @@ func temporaryCleanupFailure(err error) bool {
 	}
 	return false
 }
+
+// RetryCleanup removes every temporary item still registered for the
+// configured account, including those that need the administrator's attention.
+func (s *debridCache) RetryCleanup(ctx context.Context) error {
+	c, err := s.DB.AIOConfig(ctx)
+	if err != nil {
+		return err
+	}
+	if c.AllDebridSecret == "" {
+		return model.ErrInvalid
+	}
+	key, err := s.key(ctx, c.AllDebridSecret)
+	if err != nil {
+		return err
+	}
+	return s.RecoverCleanup(ctx, key, true)
+}
+
 func (s *debridCache) RecoverCleanup(ctx context.Context, key string, retry bool) (cleanupResult error) {
 	jobs, err := s.DB.Availability.AIOCleanup(ctx, fingerprint(key))
 	if err != nil || len(jobs) == 0 {
