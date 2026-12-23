@@ -66,12 +66,13 @@ export function MultiSelect({
             id={id}
             ref={trigger}
             aria-label={label}
+            aria-describedby={`${id}-value`}
             type="button"
             disabled={disabled}
             variant="outline"
             className="min-w-0 w-full max-w-full justify-between bg-black/32 px-3.5 py-1 font-normal hover:bg-black/44"
           >
-            <span className="min-w-0 flex-1 truncate text-left" title={selected}>
+            <span id={`${id}-value`} className="min-w-0 flex-1 truncate text-left" title={selected}>
               {selected}
             </span>
             <CaretDownIcon className="shrink-0" aria-hidden="true" />
