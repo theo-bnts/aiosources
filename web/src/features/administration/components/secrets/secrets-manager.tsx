@@ -132,7 +132,7 @@ export function SecretsManager({ embedded = false }: { embedded?: boolean }) {
         <Loading />
       ) : visible.length ? (
         <div className="table-frame">
-          <Table>
+          <Table stacked>
             <TableHeader>
               <TableRow>
                 <TableHead>
@@ -156,8 +156,10 @@ export function SecretsManager({ embedded = false }: { embedded?: boolean }) {
             <TableBody>
               {visible.map((secret) => (
                 <TableRow key={secret.name}>
-                  <TableCell className="font-mono text-xs">{secret.name}</TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
+                  <TableCell className="min-w-52 max-w-xl wrap-anywhere whitespace-normal font-mono text-xs">
+                    {secret.name}
+                  </TableCell>
+                  <TableCell label="Last updated" className="text-xs text-muted-foreground">
                     {date(secret.updated_at)}
                   </TableCell>
                   <TableCell>

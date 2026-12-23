@@ -289,7 +289,7 @@ export function OperationHistoryPage({
             <ResultCount total={query.data.total} label="operations" />
             {query.data.items?.length ? (
               <div className="table-frame">
-                <Table>
+                <Table stacked>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Operation / run</TableHead>
@@ -306,7 +306,7 @@ export function OperationHistoryPage({
                   <TableBody>
                     {query.data.items.map((run) => (
                       <TableRow key={run.id}>
-                        <TableCell>
+                        <TableCell className="min-w-52 max-w-xl wrap-anywhere whitespace-normal">
                           <Link
                             className="data-link font-medium"
                             to={`${historyPath}/${encodeURIComponent(run.id)}`}
@@ -333,12 +333,16 @@ export function OperationHistoryPage({
                             </p>
                           )}
                         </TableCell>
-                        <TableCell className="font-mono text-xs">{number(run.processed)}</TableCell>
-                        <TableCell className="font-mono text-xs">{number(run.errors)}</TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
+                        <TableCell label="Records" className="font-mono text-xs">
+                          {number(run.processed)}
+                        </TableCell>
+                        <TableCell label="Errors" className="font-mono text-xs">
+                          {number(run.errors)}
+                        </TableCell>
+                        <TableCell label="Created" className="text-xs text-muted-foreground">
                           {date(run.created_at)}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="max-md:hidden">
                           <Button variant="ghost" size="icon-sm" asChild>
                             <Link
                               to={`${historyPath}/${encodeURIComponent(run.id)}`}
