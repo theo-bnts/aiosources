@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 )
@@ -511,5 +512,30 @@ func TestTorznabQueryPlanRejectsInvalidStateBeforeNetwork(t *testing.T) {
 	}
 	if requests.Load() != 0 {
 		t.Fatalf("invalid configuration or cursor contacted upstream %d times", requests.Load())
+	}
+}
+
+// An unavailable server must cost one retry budget, not one per known route.
+func TestTorznabOutageUsesOneRetryBudget(t *testing.T) {
+	var requests, exhausted atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Retry-After", "0")
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(server.Close)
+	provider := protocolProvider("torznab", server.URL+"/indexers/example/torznab")
+	source := protocolOpen(t, provider, model.ModeFull, Environment{
+		SourceRetries: model.SourceRetryPolicy{Retries: 1, InitialSeconds: 1, MaximumSeconds: 1},
+		TransientFailure: func(_ context.Context, response Response, _ time.Time, attempt int, retry bool) error {
+			if retry {
+				return nil
+			}
+			exhausted.Add(1)
+			return response.TransientError(attempt)
+		},
+	})
+	if _, err := source.Fetch(t.Context(), nil); err == nil || requests.Load() != 2 || exhausted.Load() != 1 {
+		t.Fatalf("outage replayed its retries: err=%v requests=%d budgets=%d", err, requests.Load(), exhausted.Load())
 	}
 }

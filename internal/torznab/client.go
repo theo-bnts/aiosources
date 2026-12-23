@@ -115,7 +115,10 @@ func Open(ctx context.Context, config Config) (*Client, error) {
 			failures = append(failures, err)
 			var apiErr *APIError
 			var httpErr *HTTPError
-			if errors.Is(err, ErrRateLimited) ||
+			// An unavailable, removed or refused API is not another page of its site:
+			// a sibling route could answer for different indexers.
+			if first && !answeredOtherPage(err) ||
+				errors.Is(err, ErrRateLimited) ||
 				errors.Is(err, outbound.ErrDestinationBlocked) ||
 				(errors.As(err, &apiErr) && isAuthenticationError(apiErr)) ||
 				(errors.As(err, &httpErr) && (httpErr.StatusCode == 401 || httpErr.StatusCode == 403 || httpErr.StatusCode == 429 || httpErr.StatusCode == 503)) {
@@ -356,6 +359,23 @@ func (c *Client) makeHTTPClient() (*http.Client, error) {
 	return client, nil
 }
 
+// answeredOtherPage reports that the supplied address works but is not the API.
+func answeredOtherPage(err error) bool {
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		return false
+	}
+	var httpErr *HTTPError
+	if errors.As(err, &httpErr) {
+		switch httpErr.StatusCode {
+		case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusGone:
+			return true
+		}
+		return false
+	}
+	return errors.Is(err, errProtocol)
+}
+
 func discoveryCandidates(initial *url.URL) []*url.URL {
 	routes := []string{"/api", "/api/torznab/all", "/api/torznab", "/torznab/api", "/torznab", "/api/v2.0/indexers/all/results/torznab/api"}
 	candidates := []*url.URL{initial}
@@ -369,6 +389,10 @@ func discoveryCandidates(initial *url.URL) []*url.URL {
 			u.Path = prefix + route
 			u.RawPath = ""
 			candidates = append(candidates, &u)
+		}
+		// The root routes of a deeper API address can belong to other indexers.
+		if apiLooking(initial) {
+			return candidates
 		}
 	}
 	for _, route := range routes {

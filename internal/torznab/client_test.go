@@ -225,6 +225,48 @@ func TestDiscoveryStopsAtDefiniteAuthenticationFailure(t *testing.T) {
 	}
 }
 
+// A configured indexer that was removed must not be replaced by the aggregate
+// of every other indexer of the same server.
+func TestDiscoveryNeverReplacesAnAPIAddressWithAnotherIndexer(t *testing.T) {
+	const configured = "/api/v2.0/indexers/example/results/torznab"
+	for _, test := range []struct {
+		name     string
+		path     string
+		status   int
+		body     string
+		apiCode  int
+		requests int32
+	}{
+		{"API error", configured, http.StatusOK, `<error code="201" description="Indexer is not configured"/>`, 201, 1},
+		{"API error with HTTP 404", configured + "/", http.StatusNotFound, `<error code="201" description="Indexer is not configured"/>`, 201, 1},
+		{"server failure", configured, http.StatusBadGateway, "<html></html>", 0, 1},
+		{"missing address", configured + "/api", http.StatusNotFound, "not found", 0, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if !strings.HasPrefix(r.URL.Path, configured) {
+					t.Errorf("discovery left the configured indexer: %s", r.URL.Path)
+					io.WriteString(w, transportCapsXML)
+					return
+				}
+				w.WriteHeader(test.status)
+				io.WriteString(w, test.body)
+			}))
+			defer server.Close()
+			_, err := Open(context.Background(), Config{URL: server.URL + test.path, RequestInterval: time.Nanosecond})
+			if !errors.Is(err, ErrNotFound) || test.requests > 0 && calls.Load() != test.requests {
+				t.Fatalf("discovery did not stop at the configured address: %v requests=%d", err, calls.Load())
+			}
+			var apiErr *APIError
+			if errors.As(err, &apiErr) != (test.apiCode != 0) || apiErr != nil && apiErr.Code != test.apiCode {
+				t.Fatalf("API error was lost: %v", err)
+			}
+		})
+	}
+}
+
 func TestRedirectCannotForwardCredentialsAcrossOrigins(t *testing.T) {
 	var externalCalls atomic.Int32
 	external := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
