@@ -444,5 +444,9 @@ func deleteMusicWorksByGIDs(ctx context.Context, tx pgx.Tx, gids []string, lockS
 }
 
 func musicSignature(w model.AIOWork) string {
-	return catalogWorkSignature(w, true, w.Music)
+	return catalogWorkSignature(w, w.DisplayTitle, model.MusicInformation{
+		ArtistCredit: w.Music.ArtistCredit, Artists: w.Music.Artists, ArtistAliases: w.Music.ArtistAliases,
+		PrimaryType: w.Music.PrimaryType, SecondaryTypes: w.Music.SecondaryTypes, TrackCounts: w.Music.TrackCounts,
+		CatalogNumbers: w.Music.CatalogNumbers, Barcodes: w.Music.Barcodes, DiscogsIDs: w.Music.DiscogsIDs, WikidataID: w.Music.WikidataID,
+	})
 }

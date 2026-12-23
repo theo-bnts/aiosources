@@ -28,17 +28,16 @@ type catalogTitleRow struct {
 	Normalized string `json:"normalized"`
 }
 
-func catalogWorkSignature(w model.AIOWork, includeDisplayAndPoster bool, extra any) string {
+// catalogWorkSignature adds the fields that internal/matching reads to the
+// common ones. A field left out is still saved, but its changes keep existing
+// matches: pass every field that a new matching rule uses, and no other.
+func catalogWorkSignature(w model.AIOWork, decision ...any) string {
 	aliases := make([]string, 0, len(w.Titles))
 	for _, t := range w.Titles {
 		aliases = append(aliases, model.NormalizeTitle(t))
 	}
-	base := workSignature(w, aliases)
-	data, _ := json.Marshal(extra)
-	if includeDisplayAndPoster {
-		return base + "|" + w.DisplayTitle + "|" + w.PosterPath + "|" + string(data)
-	}
-	return base + string(data)
+	data, _ := json.Marshal(decision)
+	return workSignature(w, aliases) + string(data)
 }
 
 func appendNormalizedAliases(dst []string, groups ...[]string) []string {

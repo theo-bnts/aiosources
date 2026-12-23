@@ -662,7 +662,10 @@ ON CONFLICT(software_key) DO UPDATE SET
 }
 
 func softwareSignature(w model.AIOWork) string {
-	return catalogWorkSignature(w, true, w.Software)
+	return catalogWorkSignature(w, w.DisplayTitle, model.SoftwareInformation{
+		Vendor: w.Software.Vendor, Platforms: w.Software.Platforms,
+		NVDCPE: w.Software.NVDCPE, WinGetID: w.Software.WinGetID, HomebrewCask: w.Software.HomebrewCask,
+	})
 }
 
 // FinishSoftwareSync swaps/prunes stale software works and catalog rows after

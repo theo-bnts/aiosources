@@ -189,7 +189,7 @@ UPDATE aiosources.igdb_state s SET after_id=$1,processed=processed+$2,
 }
 
 func gameSignature(w model.AIOWork) string {
-	return catalogWorkSignature(w, false, w.Game)
+	return catalogWorkSignature(w, model.GameInformation{Platforms: w.Game.Platforms})
 }
 
 func (s *Games) CompleteGameUpdate(ctx context.Context, state model.GameStatus) error {
