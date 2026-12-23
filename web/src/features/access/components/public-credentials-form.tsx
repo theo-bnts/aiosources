@@ -9,14 +9,12 @@ import {
   savePublicCredential,
   usePublicCredential,
   type PublicInstallation,
+  clearPublicCredentials,
 } from '@/features/connections/lib/public-credentials'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
-import {
-  clearPublicCredentials,
-  useRequestController,
-  useSessionExpired,
-  type PublicInfo,
-} from '@/features/connections/components/public-connection-fields'
+import type { PublicInfo } from '@/features/connections/lib/public-types'
+import { useSessionExpired } from '@/lib/session-events'
+import { useRequestController } from '@/lib/use-request-controller'
 import { ConfirmAction, ErrorNotice } from '@/components/common'
 import { connectionReady } from '@/features/access/components/connection-address-notice'
 import { CredentialPageLink } from '@/features/connections/components/credential-page-link'

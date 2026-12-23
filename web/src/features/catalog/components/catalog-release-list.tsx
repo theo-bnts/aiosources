@@ -7,7 +7,7 @@ import { providerErrors } from '@/lib/provider-call'
 import {
   hasVisitorPersonalAnnounces,
   hasVisitorPersonalDebrid,
-} from '@/features/connections/components/public-connection-fields'
+} from '@/features/connections/lib/public-types'
 import { ReleasePresentation } from '@/features/catalog/components/release-presentation'
 import { DownloadAction } from '@/features/catalog/components/catalog-download'
 import { Badge } from '@/components/ui/badge'

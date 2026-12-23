@@ -11,7 +11,7 @@ import { schedulePrimaryRoutePrefetch } from '@/app/navigation/route-prefetch'
 import { usePublicCredential } from '@/features/connections/lib/public-credentials'
 import { routes, visitorRoutes } from '@/app/navigation/routes'
 import { resolveVisitorSection, visitorSectionPaths } from '@/features/connections/lib/public-types'
-import { useVisitorConfig } from '@/features/connections/components/public-connection-fields'
+import { useVisitorConfig } from '@/features/connections/lib/use-visitor-config'
 import { navigationStorageKey } from '@/app/shell/app-navigation'
 import { useLiveUpdates } from '../use-live-updates'
 

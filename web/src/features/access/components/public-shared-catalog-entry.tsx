@@ -8,12 +8,9 @@ import {
   normalizeCatalogEntities,
   type CatalogEntities,
 } from '@/features/connections/lib/catalog-types'
-import {
-  pruneVisitorOptions,
-  useRequestController,
-  useSessionExpired,
-  type PublicInfo,
-} from '@/features/connections/components/public-connection-fields'
+import { pruneVisitorOptions, type PublicInfo } from '@/features/connections/lib/public-types'
+import { useSessionExpired } from '@/lib/session-events'
+import { useRequestController } from '@/lib/use-request-controller'
 import {
   CatalogDataControls,
   CatalogPublishedFields,

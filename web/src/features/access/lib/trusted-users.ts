@@ -29,3 +29,19 @@ export const trustedPermissionControls = [
     'Export read-only catalog data within the shared catalog data permissions. Source definitions and credentials remain private.',
   ],
 ] as const satisfies readonly (readonly [keyof TrustedPermissions, string, string | undefined])[]
+
+export function summarizePermissions(
+  permissions: Partial<TrustedPermissions>,
+  allowAntivirus: boolean,
+): string {
+  const names = trustedPermissionControls
+    .filter(([key]) => permissions[key])
+    .map(([, label]) =>
+      label
+        .replace(/^Allow /, '')
+        .replace(/ connections$/, '')
+        .replace(/^./, (value) => value.toUpperCase()),
+    )
+  if (allowAntivirus) names.push('Antivirus')
+  return names.join(' · ') || 'No features enabled'
+}

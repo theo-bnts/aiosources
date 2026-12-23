@@ -12,7 +12,7 @@ import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { BAR_HEIGHT_CLASS } from '@/components/charts'
 import { ErrorNotice, Loading } from '@/components/common'
 import { cn } from '@/lib/utils'
-import { useSessionExpired } from '@/features/connections/components/public-connection-fields'
+import { useSessionExpired } from '@/lib/session-events'
 import {
   AlertDialog,
   AlertDialogCancel,

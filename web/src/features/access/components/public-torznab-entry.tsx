@@ -16,6 +16,7 @@ import { visitorRoutes } from '@/app/navigation/routes'
 import {
   torznabPreferenceKey,
   torznabPreferenceError,
+  type TorznabOptions,
 } from '@/features/connections/lib/torznab-preferences'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -23,10 +24,7 @@ import { Label } from '@/components/ui/label'
 import { CopyButton } from '@/components/copy-button'
 import { Disclosure } from '@/components/ui/disclosure'
 import { ErrorNotice } from '@/components/common'
-import {
-  TorznabFilters,
-  type TorznabOptions,
-} from '@/features/connections/components/torznab-filters'
+import { TorznabFilters } from '@/features/connections/components/torznab-filters'
 import {
   ConnectionAddressNotice,
   connectionReady,
@@ -36,10 +34,10 @@ import { ResultSorting } from '@/components/result-controls'
 import {
   hasVisitorPersonalAnnounces,
   pruneVisitorOptions,
-  useRequestController,
-  useSessionExpired,
   type PublicInfo,
-} from '@/features/connections/components/public-connection-fields'
+} from '@/features/connections/lib/public-types'
+import { useSessionExpired } from '@/lib/session-events'
+import { useRequestController } from '@/lib/use-request-controller'
 
 export function PublicTorznabEntry({
   info,
@@ -74,13 +72,9 @@ export function PublicTorznabEntry({
     }
   }, [info.torznab_enabled, request])
   useEffect(() => {
-    const next = pruneVisitorOptions(
-      options,
-      info.sources ?? info.private_sources,
-      Boolean(info.sources),
-    )
+    const next = pruneVisitorOptions(options, info.sources)
     if (next) setOptions(next)
-  }, [info.sources, info.private_sources, options, setOptions])
+  }, [info.sources, options, setOptions])
   async function create() {
     if (request.current) return
     const controller = new AbortController()
@@ -141,7 +135,7 @@ export function PublicTorznabEntry({
           }}
           sources={info.sources}
           selectedSourceIDs={options.sources}
-          showSources={Boolean(info.sources)}
+          showSources
         />
         <form
           aria-label="Create a Torznab connection"
@@ -156,15 +150,13 @@ export function PublicTorznabEntry({
               <TorznabFilters
                 value={options}
                 onChange={setOptions}
-                sources={info.sources ?? info.private_sources ?? []}
-                showSources={Boolean(info.sources)}
+                sources={info.sources ?? []}
                 id="public-torznab"
               />
             </Disclosure>
             <ResultSorting
               value={options.sorting}
               onChange={(sorting) => setOptions({ ...options, sorting })}
-              sources={Boolean(info.sources)}
               defaultOrder="newest first"
             />
           </fieldset>

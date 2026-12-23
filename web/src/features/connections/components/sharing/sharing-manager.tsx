@@ -256,9 +256,7 @@ export default function SharingPage({
                   {share.expires_at && (
                     <div>
                       <dt className="text-muted-foreground">Expiration</dt>
-                      <dd className="mt-1">
-                        {share.expires_at ? date(share.expires_at) : 'No expiration'}
-                      </dd>
+                      <dd className="mt-1">{date(share.expires_at)}</dd>
                       {shareExpired(share) && (
                         <p className="notice notice-warning notice-compact mt-1.5" role="status">
                           Access is blocked. Edit the expiration to restore access.

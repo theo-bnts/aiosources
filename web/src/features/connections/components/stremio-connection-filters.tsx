@@ -48,7 +48,6 @@ export function StremioConnectionFilters({
         sources={sources}
         services={services}
         showHelp={false}
-        showSources
       >
         <LanguageFilter
           value={value}

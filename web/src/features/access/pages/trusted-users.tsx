@@ -7,7 +7,7 @@ import { useMutation } from '@tanstack/react-query'
 import { api, queryClient, isConflictError, ApiError } from '@/lib/api'
 import { activeAlerts } from '@/lib/format'
 import type { TrustedUser, Items } from '@/lib/types'
-import { trustedPermissionControls } from '@/features/access/lib/trusted-users'
+import { summarizePermissions } from '@/features/access/lib/trusted-users'
 import {
   useSaveVirusTotal,
   useVirusTotalSettings,
@@ -30,10 +30,8 @@ import { PageActions } from '@/components/page-actions'
 import { AccessSwitch } from '@/features/access/components/access-switch'
 import { AccessPermissions } from '@/features/access/components/access-permissions'
 import { CredentialPolicyControls } from '@/features/connections/components/credential-policy-controls'
-import {
-  clearPublicCredentials,
-  useRequestController,
-} from '@/features/connections/components/public-connection-fields'
+import { clearPublicCredentials } from '@/features/connections/lib/public-credentials'
+import { useRequestController } from '@/lib/use-request-controller'
 import { PublicAccessCard } from '@/features/access/components/public-access-settings'
 import {
   PublicCatalogSettings,
@@ -70,19 +68,6 @@ function isTrustedUserAntivirusAllowed(
   if (override === 'allow') return true
   if (override === 'deny') return false
   return settings.allow_trusted
-}
-
-function summarizeUserPermissions(user: TrustedUser, allowAntivirus: boolean): string {
-  const names = trustedPermissionControls
-    .filter(([key]) => user[key])
-    .map(([, label]) =>
-      label
-        .replace(/^Allow /, '')
-        .replace(/ connections$/, '')
-        .replace(/^./, (value) => value.toUpperCase()),
-    )
-  if (allowAntivirus) names.push('Antivirus')
-  return names.join(' · ') || 'No features enabled'
 }
 
 export default function TrustedUsersPage() {
@@ -141,7 +126,7 @@ export default function TrustedUsersPage() {
                           disable={() => setEnabled(user, false)}
                         />
                       </div>
-                      <p className="help">{summarizeUserPermissions(user, allowAntivirus)}</p>
+                      <p className="help">{summarizePermissions(user, allowAntivirus)}</p>
                       <div className="flex flex-wrap gap-2">
                         <Button variant="outline" onClick={() => setEditing(user)}>
                           <PencilSimpleIcon aria-hidden="true" />
