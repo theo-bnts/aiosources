@@ -204,7 +204,8 @@ export function ScheduleTimingFields({
           htmlFor={`${id}-zone`}
           help={
             <>
-              Daily and Cron schedules follow this timezone, including daylight-saving changes.
+              Daily and Cron schedules follow this timezone, including daylight-saving changes: a
+              time skipped in spring does not run that day, and one repeated in autumn runs twice.
               Empty uses UTC. Fixed intervals measure elapsed time. The server runs schedules even
               when this page is closed.
             </>
