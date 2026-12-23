@@ -28,6 +28,8 @@ type Release struct {
 	// sourceAuthor tells an author that the source declares from a guess.
 	sourceAuthor, joined bool
 	parts                []bookPart
+	// labelled holds the readings that keep a last word glued to the name.
+	labelled []model.BookReading
 }
 
 var isbnRE = regexp.MustCompile(`(?i)\b(?:ISBN(?:[- ]?1[03])?\s*[:=]?\s*)?((?:97[89][- ]?)?[0-9](?:[- ]?[0-9]){8}[- ]?[0-9X])\b`)
@@ -280,7 +282,12 @@ func Parse(raw string, hints Hints) Release {
 		}
 		return " " + inner + " "
 	})
+	author := r.Author
 	r.readName(text)
+	if shorter, ok := model.WithoutPackageLabel(strings.TrimSpace(text), nil); ok {
+		r.labelled, r.Author = r.Readings(), author
+		r.readName(shorter)
+	}
 	if strconv.Itoa(r.Year) == r.Title {
 		r.Year = 0
 	}

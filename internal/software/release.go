@@ -62,7 +62,7 @@ var (
 	swLeadingLabelRE = regexp.MustCompile(`(?i)^(?:\s*[\[(](?:[ ._/&,+-]*` + swLabels + `)+[ ._-]*[\])][ ._-]*)+`)
 	swTailLabelRE    = regexp.MustCompile(`(?i)[ ._-]+(?:final|full|retail|vl|with|avec|incl|x32|fr|fra|french|fran[cç]ais|en|eng|english|anglais|us|uk|multi\w*|(?:19|20)\d{2})$`)
 	swTailOSRE       = regexp.MustCompile(`(?i)[ ._-]+(?:win(?:dows)?|mac|linux|android|ios|ipados|au)$`)
-	swExtraRE        = regexp.MustCompile(`(?i)\s\+\s*(?:patch\w*|updates?|hotfix|fix)\b`)
+	swExtraRE        = regexp.MustCompile(`[\s._]\+[^+]`)
 	swShortCutRE     = regexp.MustCompile(`(?i)[\s(\[_-]v(?:er(?:sion)?)?[ .]?\d`)
 	swBracketRE      = regexp.MustCompile(`[\[\(\{][^\]\)\}]*[\]\)\}]`)
 	swGroupTail      = regexp.MustCompile(`(?i)-[A-Za-z0-9_]{2,20}$`)
@@ -286,6 +286,13 @@ func ParseRecord(r model.AIORecord) Release {
 	out.Collection = swCollRE.MatchString(rawTitle)
 
 	out.readTitle(rawTitle, shortVer)
+	// The end of a name may also belong to the product, so it is read again
+	// without what comes with the product or labels the package.
+	if at := swExtraRE.FindStringIndex(rawTitle); at != nil {
+		out.readTitle(rawTitle[:at[0]], shortVer)
+	} else if name, ok := model.WithoutPackageLabel(rawTitle, nil); ok {
+		out.readTitle(name, shortVer)
+	}
 	out.Normalized = Normalize(out.Title)
 	return out
 }
@@ -467,7 +474,7 @@ func (r *Release) readTitle(rawTitle, shortVer string) {
 	// Truncate at the earliest technical marker (version, OS/arch/tag)
 	// after at least 2 characters of product name.
 	cutAt := len(cleaned)
-	markers := []*regexp.Regexp{swVersionRE, swStripTagRE, swShortCutRE, swExtraRE}
+	markers := []*regexp.Regexp{swVersionRE, swStripTagRE, swShortCutRE}
 	if shortVer != "" {
 		markers = append(markers, swShortVerRE)
 	}
