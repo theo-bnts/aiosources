@@ -127,6 +127,9 @@ func (s *Service) runAutomation() time.Duration {
 			_ = start()
 		}
 	}
+	if status.MatchingPolicyDue {
+		_ = s.startJob(jobMatchingPolicy, s.DB.ApplyMatchingPolicy)
+	}
 	next, err := s.Books.nextBookUpdate(s.ctx, c, s.Books.BookState())
 	admit(next, err, func() error { return s.Books.StartBooks("automatic") })
 	next, err = s.Games.nextGameUpdate(s.ctx, c, s.Games.GameState(), nil)

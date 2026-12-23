@@ -14,6 +14,7 @@ type jobKind uint8
 const (
 	jobVideo jobKind = iota
 	jobMatching
+	jobMatchingPolicy
 	jobBooks
 	jobGames
 	jobSoftware

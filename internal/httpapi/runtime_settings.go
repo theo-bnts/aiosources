@@ -50,5 +50,8 @@ func (s *server) saveRuntimeSettings(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
+	if r.PathValue("section") == "matching" && s.options.AIOSources != nil {
+		s.options.AIOSources.Identification.PolicyChanged()
+	}
 	s.runtimeSettings(w, r)
 }

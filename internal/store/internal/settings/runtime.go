@@ -52,37 +52,12 @@ func (s *Runtime) UpdateRuntimeSection(ctx context.Context, section string, inpu
 			return postgres.Wrap("begin runtime settings update", err)
 		}
 		defer postgres.Rollback(tx)
-		matchingChanged := false
-		if section == "matching" {
-			// Fence publication before changing the decision policy. Existing manual
-			// reviews remain authoritative; automatic results are queued afresh.
-			if _, err := tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-				return postgres.Wrap("lock identification policy", err)
-			}
-			if err := tx.QueryRow(ctx, `SELECT values<>$1::jsonb FROM aiosources.runtime_settings WHERE section='matching'`, encoded).Scan(&matchingChanged); err != nil {
-				return postgres.Wrap("read previous identification policy", err)
-			}
-		}
 		result, err := tx.Exec(ctx, `UPDATE aiosources.runtime_settings SET values=$2,revision=revision+1 WHERE section=$1 AND revision=$3`, section, encoded, input.Revision)
 		if err != nil {
 			return postgres.Wrap("save runtime settings", err)
 		}
 		if result.RowsAffected() != 1 {
 			return model.ErrConflict
-		}
-		if matchingChanged {
-			if _, err := tx.Exec(ctx, `
-DELETE FROM aiosources.aio_release_groups;
-DELETE FROM aiosources.aio_release_correspondence_queue;
-DELETE FROM aiosources.aio_matches m WHERE NOT EXISTS(SELECT 1 FROM aiosources.aio_match_reviews r WHERE r.provider_id=m.provider_id AND r.source_id=m.source_id AND r.active);
-INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
- SELECT t.provider_id,t.source_id FROM aiosources.torrents t WHERE NOT EXISTS(
- SELECT 1 FROM aiosources.aio_match_reviews r WHERE r.provider_id=t.provider_id AND r.source_id=t.source_id AND r.active)
- ORDER BY t.provider_id,t.source_id
- ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1;
-UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1,last_match=NULL;`); err != nil {
-				return postgres.Wrap("queue identification policy review", err)
-			}
 		}
 		if err := postgres.Notify(ctx, tx); err != nil {
 			return err

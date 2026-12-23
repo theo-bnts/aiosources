@@ -202,3 +202,52 @@ func TestSourceDefinitionLimitDoesNotInvalidateSavedDefinitions(t *testing.T) {
 		}
 	}
 }
+
+// Queueing a large catalog again can outlast a proxy: the answer must not wait
+// for it, and the work must finish without the request.
+func TestSavedMatchingThresholdsAreAppliedAfterTheResponse(t *testing.T) {
+	f, _, conn := addonAPI(t)
+	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('synthetic','1','{"title":"Example Film"}');
+DELETE FROM aiosources.aio_match_queue`); err != nil {
+		t.Fatal(err)
+	}
+	policy, err := f.db.Runtime.RuntimeSection(f.ctx, "matching")
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy.Values["minimum_similarity"] = 100
+	body, err := json.Marshal(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch, err := conn.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = batch.Rollback(context.Background()) }()
+	if _, err = batch.Exec(f.ctx, `SELECT 1 FROM aiosources.aio_state FOR SHARE`); err != nil {
+		t.Fatal(err)
+	}
+	request, cancel := context.WithTimeout(f.ctx, 5*time.Second)
+	f.ctx = request
+	w := f.request(http.MethodPut, "/api/settings/runtime/matching", string(body), true, "")
+	cancel()
+	if w.Code != http.StatusOK {
+		t.Fatal("saving waited for identification", w.Code, w.Body.String())
+	}
+	if err = batch.Rollback(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var queued int
+		if err = conn.QueryRow(context.Background(), `SELECT count(*) FROM aiosources.aio_match_queue`).Scan(&queued); err != nil {
+			t.Fatal(err)
+		}
+		if queued == 1 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("saved thresholds were never applied")
+		}
+	}
+}

@@ -299,6 +299,7 @@ type AIOStatus struct {
 	RecoveryStartedAt      *time.Time       `json:"recovery_started_at"`
 	AppliedThrough         *time.Time       `json:"applied_through"`
 	MetadataDue            bool             `json:"-"`
+	MatchingPolicyDue      bool             `json:"-"` // Saved thresholds are not applied yet.
 	Works                  int64            `json:"works"`
 	VideoWorks             int64            `json:"video_works"`
 	VideoMovies            int64            `json:"-"` // Only calculated for the video statistics projection.

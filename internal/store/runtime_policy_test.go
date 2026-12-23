@@ -41,6 +41,12 @@ func TestMatchingPolicyRechecksAutomaticResultsAndKeepsManualReviews(t *testing.
 	if err := db.Runtime.UpdateRuntimeSection(ctx, "matching", policy); err != nil {
 		t.Fatal(err)
 	}
+	if status, err := db.Metadata.Automation.AIOAutomationStatus(ctx); err != nil || !status.MatchingPolicyDue || status.MatchingPending != 0 {
+		t.Fatal("saved thresholds are not waiting for the background job", status, err)
+	}
+	if err := db.ApplyMatchingPolicy(ctx); err != nil {
+		t.Fatal(err)
+	}
 	streams, err := db.Catalog.AIOStreams(ctx, "imdb", "tt1234567", "movie")
 	if err != nil || len(streams) != 1 || streams[0].Provider != "reviewed" {
 		t.Fatal("policy change lost a manual review or retained an old automatic result", err)
@@ -49,16 +55,12 @@ func TestMatchingPolicyRechecksAutomaticResultsAndKeepsManualReviews(t *testing.
 	if err != nil || len(rows) != 1 || rows[0].Provider != "automatic" {
 		t.Fatal("automatic result was not queued", err)
 	}
-	var before, after int64
-	if err := db.pool.QueryRow(ctx, `SELECT metadata_generation FROM aiosources.aio_state`).Scan(&before); err != nil {
-		t.Fatal(err)
-	}
 	policy, _ = db.Runtime.RuntimeSection(ctx, "matching")
 	if err := db.Runtime.UpdateRuntimeSection(ctx, "matching", policy); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.pool.QueryRow(ctx, `SELECT metadata_generation FROM aiosources.aio_state`).Scan(&after); err != nil || after != before {
-		t.Fatal("saving unchanged thresholds requeued the catalog", err)
+	if status, err := db.Metadata.Automation.AIOAutomationStatus(ctx); err != nil || status.MatchingPolicyDue {
+		t.Fatal("applied or unchanged thresholds would queue the catalog again", err)
 	}
 }
 
@@ -99,10 +101,13 @@ func TestMatchingPolicyIsFencedWithPublicationAndBypassesStaleRuntimeSnapshots(t
 	}
 	policy, _ := peer.Runtime.RuntimeSection(ctx, "matching")
 	policy.Values["minimum_similarity"] = 100
-	saved := make(chan error, 1)
-	go func() { saved <- peer.Runtime.UpdateRuntimeSection(ctx, "matching", policy) }()
+	if err := peer.Runtime.UpdateRuntimeSection(ctx, "matching", policy); err != nil {
+		t.Fatal(err)
+	}
+	applied := make(chan error, 1)
+	go func() { applied <- peer.ApplyMatchingPolicy(ctx) }()
 	select {
-	case err := <-saved:
+	case err := <-applied:
 		t.Fatal("policy bypassed publication fence", err)
 	case <-time.After(100 * time.Millisecond):
 	}
@@ -111,7 +116,7 @@ func TestMatchingPolicyIsFencedWithPublicationAndBypassesStaleRuntimeSnapshots(t
 	if err := <-finished; err != nil {
 		t.Fatal(err)
 	}
-	if err := <-saved; err != nil {
+	if err := <-applied; err != nil {
 		t.Fatal(err)
 	}
 	rows, _ = db.AIOMatchBatch(ctx, 10)
