@@ -1,6 +1,5 @@
-import React from 'react'
 import { Route } from 'react-router-dom'
-import { metadataSections } from '@/app/navigation/metadata-navigation'
+import { paramRedirects, staticRedirects } from '@/app/navigation/redirect-paths'
 import { OperationDetailPage } from '@/app/navigation/route-prefetch'
 import {
   LegacyActivity,
@@ -13,8 +12,6 @@ import {
   LegacySecurityLimits,
   LegacySecuritySettings,
   PreserveRedirect,
-  paramRedirects,
-  staticRedirects,
 } from '@/app/routes/legacy-redirects'
 
 export const redirectRoutes = (
@@ -29,34 +26,6 @@ export const redirectRoutes = (
         path={path}
         element={<LegacyParamRedirect build={build} />}
       />
-    ))}
-    {(['videos', 'games', 'software', 'music', 'books'] as const).map((section) => (
-      <React.Fragment key={`metadata-redirects-${section}`}>
-        <Route
-          path={`metadata/catalogs/${section}`}
-          element={<PreserveRedirect to={metadataSections[section].statistics} />}
-        />
-        <Route
-          path={`metadata/${section}`}
-          element={<PreserveRedirect to={metadataSections[section].statistics} />}
-        />
-        <Route
-          path={`metadata/${section}/settings`}
-          element={<PreserveRedirect to={metadataSections[section].settings} />}
-        />
-        <Route
-          path={`metadata/${section}/history`}
-          element={<PreserveRedirect to={metadataSections[section].history} />}
-        />
-        <Route
-          path={`metadata/${section}/history/:id`}
-          element={
-            <LegacyParamRedirect
-              build={(id) => `${metadataSections[section].history}/${encodeURIComponent(id)}`}
-            />
-          }
-        />
-      </React.Fragment>
     ))}
     <Route path="metadata/identification" element={<LegacyIdentificationRoot />} />
     <Route path="administration/security" element={<LegacySecuritySettings />} />

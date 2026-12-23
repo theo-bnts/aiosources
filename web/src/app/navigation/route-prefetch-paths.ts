@@ -1,3 +1,4 @@
+import { paramRedirects, staticRedirects } from './redirect-paths.ts'
 import { routes } from './routes.ts'
 
 export type RouteChunkKey =
@@ -50,256 +51,133 @@ function normalizePathname(rawPath: string): string {
     : withoutQuery
 }
 
-export function resolveRouteChunkKey(rawPath: string): RouteChunkKey | null {
-  const path = normalizePathname(rawPath)
+// Visitor browsing and alert pages load the same files as the administrator pages.
+const visitorPrefix =
+  /^\/(?:public|trusted)(?=\/(?:browse|trending|search|(?:connections\/)?alerts)(?:\/|$))/
 
-  // Sources -> Indexers -> Torrents
-  if (
-    path === '/' ||
-    path === routes.sources.base ||
-    path === routes.sources.indexers.base ||
-    path === routes.sources.indexers.torrents.base ||
-    path === routes.sources.indexers.torrents.statistics ||
-    path === '/providers' ||
-    path === '/indexers'
-  ) {
-    return 'statistics'
+function followRedirect(path: string): string {
+  const target = staticRedirects.find(([from]) => path === `/${from}`)
+  if (target) return target[1]
+  for (const [from, build] of paramRedirects) {
+    const prefix = `/${from.replace(':id', '')}`
+    const id = path.startsWith(prefix) ? path.slice(prefix.length) : ''
+    if (id && !id.includes('/')) return build(id)
   }
+  return path
+}
+
+export function resolveRouteChunkKey(rawPath: string): RouteChunkKey | null {
+  const path = followRedirect(normalizePathname(rawPath).replace(visitorPrefix, ''))
+
+  // Sources
+  if (path === '/' || path === routes.sources.indexers.torrents.statistics) return 'statistics'
   if (
     path === routes.sources.indexers.torrents.settings ||
     path.startsWith(`${routes.sources.indexers.torrents.settings}/`) ||
-    path.startsWith('/providers/') ||
-    path === '/settings' ||
-    path === '/schedules' ||
     path === '/import-settings'
   ) {
     return 'providers'
   }
-  if (path.startsWith(`${routes.sources.indexers.torrents.raw}/`) || path.startsWith('/raw/')) {
-    return 'library'
-  }
+  if (path.startsWith(`${routes.sources.indexers.torrents.raw}/`)) return 'library'
   if (
     path === routes.sources.indexers.torrents.history ||
     path.startsWith(`${routes.sources.indexers.torrents.history}/`) ||
     path === routes.sources.remoteCatalogs.history ||
     path.startsWith(`${routes.sources.remoteCatalogs.history}/`) ||
-    path === '/runs' ||
-    path.startsWith('/runs/') ||
-    path === '/raw' ||
-    path === '/remotes/history' ||
-    path.startsWith('/remotes/history/')
+    path === '/raw'
   ) {
     return 'runs'
   }
-
-  // Sources -> Remote catalogs
   if (
-    path === routes.sources.remoteCatalogs.base ||
     path === routes.sources.remoteCatalogs.statistics ||
-    path === routes.sources.remoteCatalogs.settings ||
-    path === '/remotes' ||
-    path === '/remotes/settings' ||
-    path === '/sharing/remotes'
+    path === routes.sources.remoteCatalogs.settings
   ) {
     return 'remotes'
   }
+  if (path === routes.sources.files.statistics) return 'files-statistics'
+  if (path === routes.sources.files.explorer) return 'library'
 
-  // Sources -> Files
-  if (
-    path === routes.sources.files.base ||
-    path === routes.sources.files.statistics ||
-    path === '/files'
-  ) {
-    return 'files-statistics'
-  }
-  if (
-    path === routes.sources.files.explorer ||
-    path === '/sources/files/results' ||
-    path === '/files/results' ||
-    path === '/torrents'
-  ) {
-    return 'library'
-  }
-
-  // Browse -> Trending & Search (admin, public, trusted)
-  if (
-    path === routes.browse.base ||
-    path === routes.browse.trending ||
-    path === routes.public.trending ||
-    path === routes.trusted.trending ||
-    path === '/trending' ||
-    path === '/public/trending' ||
-    path === '/trusted/trending'
-  ) {
-    return 'catalog-trending'
-  }
-  if (
-    path === routes.browse.searchTorrents ||
-    path === routes.public.searchTorrents ||
-    path === routes.trusted.searchTorrents ||
-    path === '/search/torrents' ||
-    path === '/public/search/torrents' ||
-    path === '/trusted/search/torrents'
-  ) {
-    return 'catalog-torrents'
-  }
+  // Browse
+  if (path === routes.browse.trending) return 'catalog-trending'
+  if (path === routes.browse.searchTorrents) return 'catalog-torrents'
   if (path === routes.browse.searchSettings) return 'aiosources'
-  if (
-    path === routes.browse.search ||
-    path.startsWith(`${routes.browse.search}/`) ||
-    path === routes.public.search ||
-    path.startsWith(`${routes.public.search}/`) ||
-    path === routes.trusted.search ||
-    path.startsWith(`${routes.trusted.search}/`) ||
-    path === '/search' ||
-    path.startsWith('/search/') ||
-    path === '/public/search' ||
-    path.startsWith('/public/search/') ||
-    path === '/trusted/search' ||
-    path.startsWith('/trusted/search/')
-  ) {
+  if (path === routes.browse.search || path.startsWith(`${routes.browse.search}/`)) {
     return 'catalog-search'
   }
 
-  // Metadata -> Identification
+  // Metadata, Debrid and Stremio settings
+  if (
+    path === routes.metadata.identification.settings ||
+    path === routes.debrid.settings ||
+    path === routes.connections.stremio.settings ||
+    /^\/metadata\/catalogs\/[a-z]+\/settings$/.test(path) ||
+    path === '/metadata/settings'
+  ) {
+    return 'aiosources'
+  }
+
+  // Metadata and Debrid history
+  if (
+    /^\/(?:debrid|metadata(?:\/catalogs\/[a-z]+|\/identification)?)\/history(?:\/|$)/.test(path)
+  ) {
+    return 'operation-history'
+  }
+
+  // Metadata
   if (
     path === routes.metadata.identification.base ||
     path === routes.metadata.identification.statistics
   ) {
     return 'identification-statistics'
   }
-  if (
-    path === routes.metadata.identification.results ||
-    path === '/metadata/identification/matches'
-  )
-    return 'matching-diagnostics'
+  if (path === routes.metadata.identification.results) return 'matching-diagnostics'
   if (path === routes.metadata.identification.correspondences) return 'release-correspondences'
-
-  // Metadata / Debrid / Stremio settings
   if (
-    path === routes.metadata.identification.settings ||
-    path === routes.debrid.settings ||
-    path === routes.connections.stremio.settings ||
-    path === '/addon/settings' ||
-    /^\/metadata\/(?:catalogs\/)?(videos|games|software|music|books)\/settings$/.test(path) ||
-    path === '/metadata/settings'
-  ) {
-    return 'aiosources'
-  }
-
-  // Metadata / Debrid history
-  if (
-    path === routes.debrid.history ||
-    path.startsWith(`${routes.debrid.history}/`) ||
-    path === '/metadata/history' ||
-    path.startsWith('/metadata/history/') ||
-    /^\/metadata\/(?:catalogs\/)?(videos|games|software|music|books)\/history(\/|$)/.test(path) ||
-    path === routes.metadata.identification.history ||
-    path.startsWith(`${routes.metadata.identification.history}/`)
-  ) {
-    return 'operation-history'
-  }
-
-  // Metadata / Debrid statistics
-  if (
-    path === routes.debrid.base ||
     path === routes.debrid.statistics ||
     path === routes.metadata.base ||
-    path === routes.metadata.catalogs.base ||
-    /^\/metadata\/(?:catalogs\/)?(videos|games|software|music|books)(?:\/statistics)?$/.test(path)
+    /^\/metadata\/catalogs\/[a-z]+\/statistics$/.test(path)
   ) {
     return 'statistics'
   }
 
   // Connections
   if (
-    path === routes.connections.stremio.base ||
     path === routes.connections.stremio.statistics ||
     path === routes.connections.stremio.history ||
-    path.startsWith(`${routes.connections.stremio.history}/`) ||
-    path === '/addon' ||
-    path === '/addon/history' ||
-    path.startsWith('/addon/history/')
+    path.startsWith(`${routes.connections.stremio.history}/`)
   ) {
     return 'stremio-history'
   }
   if (
-    path === routes.connections.sharedCatalogs.base ||
     path === routes.connections.sharedCatalogs.statistics ||
-    path === routes.connections.sharedCatalogs.settings ||
-    path === '/sharing' ||
-    path === '/sharing/settings'
+    path === routes.connections.sharedCatalogs.settings
   ) {
     return 'sharing'
   }
-  if (
-    path === routes.connections.alerts.base ||
-    path === routes.connections.alerts.active ||
-    path === routes.connections.alerts.settings ||
-    path === routes.trusted.alerts ||
-    path === routes.public.alerts ||
-    path === '/alerts' ||
-    path === '/trusted/alerts'
-  ) {
+  if (path === routes.connections.alerts.active || path === routes.connections.alerts.settings) {
     return 'alerts'
   }
-  if (
-    path === routes.connections.base ||
-    path === routes.connections.torznab ||
-    path === '/torznab'
-  ) {
-    return 'torznab'
-  }
+  if (path === routes.connections.torznab) return 'torznab'
 
   // Administration
   if (
-    path === routes.administration.storage.base ||
     path === routes.administration.storage.statistics ||
-    path === routes.administration.storage.settings ||
-    path === '/health' ||
-    path === '/health/settings'
+    path === routes.administration.storage.settings
   ) {
     return 'health'
   }
-  if (
-    path === routes.administration.logs ||
-    path === '/logs' ||
-    path === '/notifications' ||
-    path === '/webhooks'
-  ) {
+  if (path === routes.administration.logs || path === '/notifications' || path === '/webhooks') {
     return 'logs'
   }
   if (
-    path === routes.administration.network.outgoing.base ||
     path === routes.administration.network.outgoing.proxies ||
-    path === routes.administration.network.outgoing.routing ||
-    path === '/network/outgoing' ||
-    path === '/network/outgoing/routing' ||
-    path === '/network/proxies' ||
-    path === '/network/routing'
+    path === routes.administration.network.outgoing.routing
   ) {
     return 'network'
   }
+  if (path === routes.administration.network.incoming) return 'incoming-network'
+  if (path === routes.administration.users) return 'trusted-users'
   if (
-    path === routes.administration.network.base ||
-    path === routes.administration.network.incoming ||
-    path === '/network/incoming' ||
-    path === '/network'
-  ) {
-    return 'incoming-network'
-  }
-  if (
-    path === routes.administration.users ||
-    path === '/administration/users/trusted' ||
-    path === '/administration/users/public' ||
-    path === '/users' ||
-    path === '/trusted-users' ||
-    path === '/public-access'
-  ) {
-    return 'trusted-users'
-  }
-  if (
-    path === routes.administration.base ||
     path === routes.administration.security.base ||
     path.startsWith(`${routes.administration.security.base}/`) ||
     path === '/security' ||

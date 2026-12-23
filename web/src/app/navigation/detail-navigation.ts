@@ -39,62 +39,22 @@ const viewLabels: Record<string, string> = {
   [routes.debrid.history]: 'Debrid history',
   [routes.administration.storage.statistics]: 'Storage',
   [routes.administration.logs]: 'Logs',
-  // Legacy views retained for in-flight browser history state across upgrades.
-  '/providers': 'Torrent statistics',
-  '/providers/settings': 'All sources',
-  '/runs': 'Torrent history',
-  '/torrents': 'Files',
-  '/files': 'Files',
-  '/files/results': 'Files',
-  '/sources/files/results': 'Files',
-  '/trending': 'Trending',
-  '/public/trending': 'Trending',
-  '/trusted/trending': 'Trending',
-  '/search': 'Search',
-  '/public/search': 'Search',
-  '/trusted/search': 'Search',
-  '/search/torrents': 'Search torrents',
-  '/public/search/torrents': 'Search torrents',
-  '/trusted/search/torrents': 'Search torrents',
-  '/remotes': 'Remote catalogs',
-  '/remotes/settings': 'Remote catalogs',
-  '/remotes/history': 'Remote catalog history',
-  '/sharing/settings': 'Shared catalog settings',
-  '/sharing/remotes': 'Remote catalogs',
-  '/addon/history': 'Stremio history',
-  '/metadata/history': 'Metadata history',
-  '/metadata/identification': 'Identification',
-  '/metadata/videos/history': 'Video history',
-  '/metadata/games/history': 'Game history',
-  '/metadata/software/history': 'Software history',
-  '/metadata/music/history': 'Music history',
-  '/metadata/books/history': 'Book history',
-  '/health': 'Storage',
-  '/logs': 'Logs',
 }
 type ListView = { pathname: string; search: string; returnView?: ListView }
 export type BackLink = { to: string; label: string; state?: { returnView: ListView } }
 
-function isLegacySourceSettingsPath(pathname: string) {
-  return (
-    !/^\/providers\/(?:new|settings)$/i.test(pathname) &&
-    /^\/providers\/(?:id\/)?[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/i.test(pathname)
-  )
-}
-
 function viewLabel(pathname: string) {
   if (Object.hasOwn(viewLabels, pathname)) return viewLabels[pathname]
   if (
-    /^\/(?:sources\/(?:indexers\/torrents|remote-catalogs)\/history|runs|remotes\/history)\/[A-Za-z0-9_-]{1,128}$/.test(
+    /^\/sources\/(?:indexers\/torrents|remote-catalogs)\/history\/[A-Za-z0-9_-]{1,128}$/.test(
       pathname,
     )
   )
     return 'Processed records'
-  if (/^\/(?:sources\/indexers\/torrents\/history\/raw|raw)\/[1-9][0-9]{0,15}$/.test(pathname))
+  if (/^\/sources\/indexers\/torrents\/history\/raw\/[1-9][0-9]{0,15}$/.test(pathname))
     return 'Processed record'
-  if (isSourceSettingsPath(pathname) || isLegacySourceSettingsPath(pathname))
-    return 'Source settings'
-  if (/^\/(?:(?:public|trusted)\/)?(?:browse\/)?search\/[1-9][0-9]{0,15}$/.test(pathname))
+  if (isSourceSettingsPath(pathname)) return 'Source settings'
+  if (/^\/(?:(?:public|trusted)\/)?browse\/search\/[1-9][0-9]{0,15}$/.test(pathname))
     return 'Source releases'
   return undefined
 }
