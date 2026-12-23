@@ -247,6 +247,7 @@ export function NetworkRoutingPage() {
     <div className="page">
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
       <ErrorNotice error={providers.error} retry={() => void providers.refetch()} />
+      <ErrorNotice error={trustedQuery.error} retry={() => void trustedQuery.refetch()} />
       {query.isPending ? (
         <Loading label="Loading network routing" />
       ) : (
