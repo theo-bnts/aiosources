@@ -24,7 +24,11 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { routes } from '@/app/navigation/routes'
 import { sourceSettingsPath } from '@/app/navigation/source-navigation'
 import { downloadBlob } from '@/lib/browser-download'
-import { parseProviderJSON, rebaseProviderJSON } from '@/features/sources/lib/provider-json'
+import {
+  parseProviderJSON,
+  rebaseProviderJSON,
+  sourceIDTakenMessage,
+} from '@/features/sources/lib/provider-json'
 
 import { api, ApiError, queryClient, refreshData, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
 import type { AdapterInfo, Items, ProviderDocument, Validation } from '@/lib/types'
@@ -281,10 +285,7 @@ function ProviderForm({
         )
       } catch (error) {
         if (!sourceID && error instanceof ApiError && error.status === 409)
-          throw new ApiError(
-            409,
-            'A source already uses this ID. Choose a different ID, or open the existing source to edit it.',
-          )
+          throw new ApiError(409, sourceIDTakenMessage)
         throw error
       }
     },

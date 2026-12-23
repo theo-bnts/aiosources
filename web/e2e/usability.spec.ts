@@ -516,6 +516,38 @@ test('remote catalogs belong to Sources and use simple intervals with safe concu
   )
 })
 
+test('adding a remote catalog with a used ID never offers to overwrite the existing one', async ({
+  page,
+}) => {
+  await page.goto('/sharing/remotes')
+  const dialog = page.getByRole('dialog')
+  const add = async (name: string, share: string) => {
+    await page.getByRole('button', { name: 'Add remote catalog', exact: true }).first().click()
+    await dialog.getByLabel('Local source identifier', { exact: true }).fill('shared-remote')
+    await dialog.getByLabel('Display name', { exact: true }).fill(name)
+    await dialog
+      .getByLabel('HTTPS catalog URL', { exact: true })
+      .fill(`https://catalog.example/api/catalogs/${share}`)
+    await addRemotePassword(page, `synthetic-${share}-password`)
+    await dialog.getByRole('switch', { name: 'Connection enabled', exact: true }).uncheck()
+    await dialog.getByRole('button', { name: 'Create remote catalog', exact: true }).click()
+  }
+  await add('Synthetic first remote', 'first')
+  await expect(dialog).toBeHidden()
+  const existing = await readSource(page, 'shared-remote')
+  await add('Synthetic second remote', 'second')
+  await expect(dialog.getByRole('alert')).toContainText('A source already uses this ID.')
+  await expect(
+    dialog.getByRole('button', { name: 'Reload source, keep edits', exact: true }),
+  ).toHaveCount(0)
+  expect(await readSource(page, 'shared-remote')).toEqual(existing)
+  await dialog.getByLabel('Local source identifier', { exact: true }).fill('second-remote')
+  await dialog.getByRole('button', { name: 'Create remote catalog', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  expect((await readSource(page, 'second-remote')).provider.name).toBe('Synthetic second remote')
+  expect(await readSource(page, 'shared-remote')).toEqual(existing)
+})
+
 test('legacy remote schedules convert to intervals without changing credentials or manual activation', async ({
   page,
   server,

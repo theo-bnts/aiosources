@@ -10,6 +10,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, ApiError, ConnectionError, refreshData } from '@/lib/api'
 import type { RemoteCatalog } from '@/features/connections/lib/catalog-types'
 import type { ProviderDocument, Validation } from '@/lib/types'
+import { sourceIDTakenMessage } from '@/features/sources/lib/provider-json'
 import {
   mergeRemoteDraft,
   remoteDraft,
@@ -121,6 +122,8 @@ function RemoteForm({
           { method: 'PUT', body: JSON.stringify({ json, revision: original?.revision ?? '' }) },
         )
       } catch (error) {
+        if (!original && error instanceof ApiError && error.status === 409)
+          throw new ApiError(409, sourceIDTakenMessage)
         throw safeConfigurationError(error)
       }
       await refreshData()
@@ -132,9 +135,7 @@ function RemoteForm({
   })
   const reload = useMutation({
     mutationFn: () =>
-      api<ProviderDocument>(
-        `/providers/${encodeURIComponent(original?.provider.id ?? draft.id.trim())}`,
-      ),
+      api<ProviderDocument>(`/providers/${encodeURIComponent(original!.provider.id)}`),
     onSuccess: (latest) => {
       setDraft((current) => mergeRemoteDraft(current, remoteDraft(original), remoteDraft(latest)))
       setOriginal(latest)
@@ -142,7 +143,7 @@ function RemoteForm({
       save.reset()
     },
   })
-  const conflict = save.error instanceof ApiError && save.error.status === 409
+  const conflict = Boolean(original) && save.error instanceof ApiError && save.error.status === 409
   const busy = save.isPending || reload.isPending
   const dirty = remoteDraftKey(draft) !== remoteDraftKey(remoteDraft(original))
   useUnsavedChanges(dirty, 'remote catalog', busy)
