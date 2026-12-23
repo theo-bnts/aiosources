@@ -10,6 +10,8 @@ import (
 	"os"
 	"regexp"
 	"strings"
+
+	"github.com/theo-bnts/aiosources/internal/buildinfo"
 )
 
 const component = `[a-z0-9]+(?:[._-][a-z0-9]+)*`
@@ -69,13 +71,17 @@ func promotion(data []byte, revision string) (imageNames, error) {
 	}
 	tag := r.text("tag_name")
 	if len(tag) > 128 || !stableVersion.MatchString(tag) {
-		return imageNames{}, errors.New("use a stable version tag such as v2.8.0")
+		return imageNames{}, errors.New("use a stable version tag such as 2.8.0")
 	}
 	names, err := images(event.object("repository").text("full_name"), revision)
 	if err != nil {
 		return imageNames{}, err
 	}
 	names.tag = strings.TrimPrefix(tag, "v")
+	// The image already exists and displays this constant, not the tag.
+	if names.tag != buildinfo.Release {
+		return imageNames{}, fmt.Errorf("tag %s does not match version %s in internal/buildinfo", names.tag, buildinfo.Release)
+	}
 	return names, nil
 }
 

@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/theo-bnts/aiosources/internal/buildinfo"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -12,7 +13,7 @@ func TestAddonManifestsAdvertiseTheSamePublicLogoAndVersion(t *testing.T) {
 	base := Manifest()
 	filtered := InstallationManifest(model.StreamPreferences{Types: []string{"movie"}, Services: []string{"torbox"}})
 	for _, manifest := range []map[string]any{base, filtered} {
-		if manifest["version"] != Version || Version != "2.7.0" || manifest["logo"] != LogoURL || manifest["background"] != BackgroundURL {
+		if manifest["version"] != Version || Version != buildinfo.Release || manifest["logo"] != LogoURL || manifest["background"] != BackgroundURL {
 			t.Fatal("addon identity does not include the current version, logo, and background")
 		}
 		logo, err := url.Parse(manifest["logo"].(string))
