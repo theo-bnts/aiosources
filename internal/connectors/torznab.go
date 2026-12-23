@@ -224,7 +224,13 @@ func (c *torznabConnector) open(ctx context.Context) error {
 	target.RawQuery = parameters.Encode()
 	unit, _ := publishedAtUnit(c.provider)
 	replaceControls, _ := c.provider.Options["replace_invalid_xml_controls"].(bool)
-	client, err := torznab.Open(ctx, torznab.Config{URL: target.String(), HTTPClient: c.client.HTTPClient(), PageSize: c.provider.PageSize, RequestInterval: time.Nanosecond, DisableRetries: true, PublishedAtUnit: unit, AdvisoryTotals: c.advisoryTotals, ReplaceInvalidXMLControls: replaceControls})
+	beforeWait := func(ctx context.Context, until time.Time) error {
+		if c.client.beforeWait == nil {
+			return nil
+		}
+		return c.client.beforeWait(ctx, until, true)
+	}
+	client, err := torznab.Open(ctx, torznab.Config{URL: target.String(), HTTPClient: c.client.HTTPClient(), PageSize: c.provider.PageSize, RequestInterval: time.Nanosecond, DisableRetries: true, BeforeWait: beforeWait, PublishedAtUnit: unit, AdvisoryTotals: c.advisoryTotals, ReplaceInvalidXMLControls: replaceControls})
 	if err != nil {
 		return err
 	}

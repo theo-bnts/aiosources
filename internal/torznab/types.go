@@ -1,6 +1,7 @@
 package torznab
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -28,6 +29,8 @@ type Config struct {
 	// HTTPClient defaults to a client with a 30-second timeout. Cross-origin
 	// redirects are refused, including when a custom HTTPClient is supplied.
 	HTTPClient *http.Client
+	// BeforeWait may stop a request instead of waiting for a quota reset.
+	BeforeWait func(ctx context.Context, until time.Time) error
 	// PageSize is the preferred number of results per request. Zero uses the
 	// indexer's advertised default. The advertised maximum is always respected.
 	PageSize int
