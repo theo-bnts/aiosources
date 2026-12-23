@@ -77,6 +77,8 @@ func FailureReasonMessage(reason string) string {
 		return "Source pagination position exceeds the supported integer range"
 	case "publication_order_invalid":
 		return "Source publication dates are not in descending order"
+	case "torznab_api_error":
+		return "Source reported a Torznab API error. Check the indexer URL, status and limits"
 	case "html_listing_missing":
 		return "Source listing was not found. Check the HTML page selector, authentication and Preview"
 	case "html_empty_unconfirmed":
@@ -98,7 +100,7 @@ func FailureReasonMessage(reason string) string {
 	}
 }
 
-var diagnosticCountKeys = [...]string{"expected_total", "actual_total", "expected_position", "actual_position", "offset", "page", "requested_page", "record_index", "listing_index", "listing_count", "http_status"}
+var diagnosticCountKeys = [...]string{"expected_total", "actual_total", "expected_position", "actual_position", "offset", "page", "requested_page", "record_index", "listing_index", "listing_count", "http_status", "api_error_code"}
 
 // SanitizeFailureDiagnostics removes unsafe values in the diagnostic namespace
 // without changing unrelated page metadata or historical event contracts.

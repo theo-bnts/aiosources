@@ -14,6 +14,7 @@ export const runDiagnosticReasons: Record<string, string> = {
   unexpected_continuation: 'Continuation contradicts page completion',
   pagination_overflow: 'Pagination position exceeds the supported range',
   publication_order_invalid: 'Publication dates are not in descending order',
+  torznab_api_error: 'Torznab API error reported by the indexer',
   html_listing_missing: 'HTML listing not found',
   html_empty_unconfirmed: 'HTML listing has no confirmed results',
   html_field_invalid: 'HTML field missing or invalid',

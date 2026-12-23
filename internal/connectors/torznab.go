@@ -298,8 +298,7 @@ func (c *torznabConnector) Fetch(ctx context.Context, checkpoint json.RawMessage
 	}
 	if err := c.open(ctx); err != nil {
 		response := c.client.lastResponse()
-		failure := safeFailure(err, "parse")
-		return model.Page{Body: response.Body, ContentType: response.Header.Get("Content-Type"), Next: checkpoint, Error: failure.Error(), Metadata: map[string]any{"failure_code": FailureCode(failure)}}, failure
+		return failTorznabPage(model.Page{Body: response.Body, ContentType: response.Header.Get("Content-Type"), Next: checkpoint, Metadata: map[string]any{}}, err)
 	}
 	if len(state.Scopes) == 0 {
 		state.Scopes = c.scopes
@@ -360,7 +359,7 @@ func (c *torznabConnector) Fetch(ctx context.Context, checkpoint json.RawMessage
 				return fail(err, "records_exceed_total")
 			}
 		}
-		return fail(err)
+		return failTorznabPage(page, err)
 	}
 	next := state
 	if c.advisoryTotals {
@@ -450,6 +449,17 @@ func (c *torznabConnector) Fetch(ctx context.Context, checkpoint json.RawMessage
 		return fail(errors.New("could not encode Torznab continuation"))
 	}
 	return page, nil
+}
+
+// failTorznabPage tells an error document, usually sent with HTTP 200, apart from
+// unreadable XML. Its description comes from the server and stays private.
+func failTorznabPage(page model.Page, err error) (model.Page, error) {
+	var apiError *torznab.APIError
+	if !errors.As(err, &apiError) || FailureCode(err) != "http" {
+		return failPage(page, err)
+	}
+	page.Metadata["api_error_code"] = apiError.Code
+	return failPage(page, err, "torznab_api_error")
 }
 
 func (c *torznabConnector) record(source torznab.RawItem) model.Record {

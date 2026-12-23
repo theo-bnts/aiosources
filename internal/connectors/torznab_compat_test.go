@@ -243,6 +243,45 @@ func TestTorznabUnreadableNumbers(t *testing.T) {
 	}
 }
 
+func TestTorznabAPIErrorsAreNotParseFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name, operation string
+		status, code    int
+		failure         string
+	}{
+		{"missing indexer", "caps", 200, 201, "http"},
+		{"request limit", "search", 200, 500, "http"},
+		{"refused request", "search", 400, 201, "http"},
+		{"refused key", "search", 200, 100, "authentication"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if operation := r.URL.Query().Get("t"); operation != tc.operation {
+					_, _ = io.WriteString(w, protocolCaps)
+					return
+				}
+				w.WriteHeader(tc.status)
+				_, _ = fmt.Fprintf(w, `<error code="%d" description="private-upstream-text"/>`, tc.code)
+			}))
+			t.Cleanup(server.Close)
+			page, err := protocolOpen(t, protocolProvider("torznab", server.URL), model.ModeFull, Environment{}).Fetch(t.Context(), nil)
+			if err == nil || FailureCode(err) != tc.failure || page.Metadata["failure_code"] != tc.failure {
+				t.Fatalf("API error was misclassified: %v %v", err, page.Metadata)
+			}
+			var reason, code any = "torznab_api_error", tc.code
+			if tc.failure == "authentication" {
+				reason, code = nil, nil
+			}
+			if page.Metadata["failure_reason"] != reason || page.Metadata["api_error_code"] != code {
+				t.Fatalf("API error lost its explanation: %v", page.Metadata)
+			}
+			if strings.Contains(fmt.Sprint(err, page.Error, page.Metadata), "private-upstream-text") {
+				t.Fatal("diagnostics expose the server description")
+			}
+		})
+	}
+}
+
 func TestTorznabConfiguredIdentityDoesNotInheritFallbackErrors(t *testing.T) {
 	body := `<rss xmlns:x="http://torznab.com/schemas/2015/feed"><channel><x:response offset="0" total="2"/>` +
 		`<item><link>https://tracker.example/torrents/first?passkey=private</link></item>` +

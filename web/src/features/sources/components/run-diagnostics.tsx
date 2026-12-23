@@ -6,6 +6,8 @@ function remediation(reason: string) {
     return 'Choose at least one data type the owner shares under Shared data. For cache-only syncs, both instances must also select a common debrid service. Start a new sync after changing the settings.'
   if (reason === 'catalog_torrents_required')
     return 'Ask the owner to update their instance to support syncing without torrent records.'
+  if (reason === 'torznab_api_error')
+    return 'Check that the indexer still exists at this URL, that it works and that its request limit is not reached. Resume retries the rejected page.'
   if (reason.startsWith('html_'))
     return 'Check the HTML selectors, authentication, page size and Preview before starting a new run.'
   return 'Check the source pagination fields, ordering and total policy. If the upstream response is corrected, Resume retries the rejected page. If source JSON must change, start a new run. Resume keeps the original configuration.'
@@ -16,6 +18,7 @@ export function RunFailureDiagnostic({ data }: { data: Record<string, unknown> |
   if (typeof reason !== 'string' || !Object.hasOwn(runDiagnosticReasons, reason)) return null
   const context = [
     ['http_status', 'HTTP'],
+    ['api_error_code', 'API error code'],
     ['page', 'Page'],
     ['requested_page', 'Requested page'],
     ['listing_index', 'Listing position'],
