@@ -341,5 +341,8 @@ type AIOMatchDiagnostic struct {
 	Status       string     `json:"status"`
 	Reason       string     `json:"reason"`
 	IMDb         string     `json:"imdb"`
+	WorkType     string     `json:"work_type,omitempty"`
+	WorkTitle    string     `json:"work_title,omitempty"`
+	WorkYears    []int      `json:"work_years,omitempty"`
 	UpdatedAt    *time.Time `json:"updated_at"`
 }

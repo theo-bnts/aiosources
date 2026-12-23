@@ -2,7 +2,7 @@ import type {
   CorrespondenceRule,
   CorrespondenceConfidence,
 } from '../../../lib/contracts.generated.ts'
-import type { CatalogCategoryID } from '@/lib/catalog-cards'
+import type { CatalogCardKind, CatalogCategoryID } from '@/lib/catalog-cards'
 
 export type { CorrespondenceRule, CorrespondenceConfidence }
 
@@ -268,6 +268,9 @@ export type MatchDiagnostic = {
   status: 'matched' | 'ambiguous' | 'unmatched' | 'pending'
   reason: string
   imdb: string
+  work_type?: CatalogCardKind
+  work_title?: string
+  work_years?: number[]
   updated_at: string | null
 }
 
@@ -430,5 +433,6 @@ export type ReviewDetail = {
     episode: number | null
   }
   work: ReviewWork | null
+  previous_work?: ReviewWork
   review: MatchReview | null
 }

@@ -154,3 +154,34 @@ DELETE FROM aiosources.aio_match_queue WHERE source_id<>'queued';`); err != nil 
 		}
 	}
 }
+
+func TestIdentificationResultsNameTheChosenTitle(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	publishSharingRow(t, ctx, db, "books", "matched", `{"title":"Le.Verger.Ambre.EPUB"}`, nil)
+	publishSharingRow(t, ctx, db, "books", "unknown", `{"title":"Something else"}`, nil)
+	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_works(media_type,openlibrary_id,display_title,years) VALUES('book','OL100W','The Amber Orchard','{}');
+INSERT INTO aiosources.ol_editions(id,work_keys,title,normalized,languages,year) VALUES('OL300M','{OL100W}','Le Verger Ambré','le verger ambre','{fr}',2024);
+INSERT INTO aiosources.aio_matches(provider_id,source_id,status,reason,work_id,revision,fingerprint)
+ SELECT t.provider_id,t.source_id,CASE t.source_id WHEN 'matched' THEN 'matched' ELSE 'unmatched' END,'fixture',CASE t.source_id WHEN 'matched' THEN w.id END,w.revision,t.fields_fingerprint
+ FROM aiosources.torrents t CROSS JOIN aiosources.aio_works w;
+DELETE FROM aiosources.aio_match_queue`); err != nil {
+		t.Fatal(err)
+	}
+	// Each filter reads its page through another query.
+	for _, opts := range []model.ListOptions{{}, {Status: "matched"}, {Status: "matched", Query: "verger"}, {Status: "matched,unmatched"}} {
+		opts.Limit = 10
+		page, err := db.ListAIOMatchDiagnostics(ctx, opts, "fr")
+		if err != nil || len(page.Items) == 0 {
+			t.Fatal(opts, page, err)
+		}
+		item := page.Items[0]
+		if item.WorkType != "book" || item.WorkTitle != "Le Verger Ambré" || !slices.Equal(item.WorkYears, []int{2024}) {
+			t.Errorf("%+v: %+v", opts, item)
+		}
+		for _, other := range page.Items[1:] {
+			if other.WorkTitle != "" || other.WorkType != "" {
+				t.Errorf("%+v: title on an unidentified row: %+v", opts, other)
+			}
+		}
+	}
+}

@@ -29,6 +29,7 @@ type AIOReviewDetail struct {
 	Record           AIORecord       `json:"record"`
 	Review           *AIOMatchReview `json:"review"`
 	Work             *AIOWork        `json:"work"`
+	PreviousWork     *AIOWork        `json:"previous_work,omitempty"`
 }
 
 type AIOReviewInput struct {

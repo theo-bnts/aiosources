@@ -59,7 +59,7 @@ func decisionCountForStatus(snap decisionCountsSnapshot, providers []string, sta
 	return total
 }
 
-func (s *Store) ListAIOMatchDiagnostics(ctx context.Context, opts model.ListOptions) (model.List[model.AIOMatchDiagnostic], error) {
+func (s *Store) ListAIOMatchDiagnostics(ctx context.Context, opts model.ListOptions, locales ...string) (model.List[model.AIOMatchDiagnostic], error) {
 	status := opts.Status
 	opts, err := catalog.TorrentSearchOptions(opts)
 	opts.Status = status
@@ -109,7 +109,7 @@ func (s *Store) ListAIOMatchDiagnostics(ctx context.Context, opts model.ListOpti
 		if err != nil {
 			return result, err
 		}
-		return result, postgres.Wrap("finish identification diagnostics", tx.Commit(ctx))
+		return result, finishDecisionPage(ctx, tx, &result, locales)
 	}
 	selected := `SELECT occurrence_id,provider_id,source_id,fields,fields_fingerprint` + sourceFilter
 	projection := `WITH selected AS (` + selected + `), diagnostics AS (SELECT t.occurrence_id,t.provider_id,t.source_id,
@@ -220,7 +220,41 @@ SELECT ` + diagnosticColumns + ` FROM diagnostics ORDER BY provider_id,source_id
 	if err = rows.Err(); err != nil {
 		return result, postgres.Wrap("list identification diagnostics", err)
 	}
-	return result, postgres.Wrap("finish identification diagnostics", tx.Commit(ctx))
+	return result, finishDecisionPage(ctx, tx, &result, locales)
+}
+
+// finishDecisionPage names the title chosen for each identified row of the page.
+func finishDecisionPage(ctx context.Context, tx pgx.Tx, result *model.List[model.AIOMatchDiagnostic], locales []string) error {
+	items := map[string]*model.AIOMatchDiagnostic{}
+	var occurrences []string
+	for i := range result.Items {
+		if item := &result.Items[i]; item.Status == "matched" {
+			items[item.OccurrenceID] = item
+			occurrences = append(occurrences, item.OccurrenceID)
+		}
+	}
+	if len(occurrences) > 0 {
+		rows, err := tx.Query(ctx, `SELECT t.occurrence_id,w.media_type,`+catalog.TitleLabel("$2", "NULL")+`,`+catalog.BookWorkYears+`
+ FROM aiosources.torrents t JOIN aiosources.aio_matches m USING(provider_id,source_id) JOIN aiosources.aio_works w ON w.id=m.work_id
+ WHERE t.occurrence_id=ANY($1::text[])`, occurrences, reviewLocale(locales))
+		if err != nil {
+			return postgres.Wrap("read identified titles", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var occurrence, workType, workTitle string
+			var years []int
+			if err = rows.Scan(&occurrence, &workType, &workTitle, &years); err != nil {
+				return postgres.Wrap("read identified titles", err)
+			}
+			item := items[occurrence]
+			item.WorkType, item.WorkTitle, item.WorkYears = workType, workTitle, years
+		}
+		if err = rows.Err(); err != nil {
+			return postgres.Wrap("read identified titles", err)
+		}
+	}
+	return postgres.Wrap("finish identification diagnostics", tx.Commit(ctx))
 }
 
 func filteredDecisionPage(ctx context.Context, tx pgx.Tx, selectedKeys string, args []any, opts model.ListOptions, result *model.List[model.AIOMatchDiagnostic]) error {

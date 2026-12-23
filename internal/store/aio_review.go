@@ -5,6 +5,7 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -48,19 +49,38 @@ func (s *Store) AIOReviewDetail(ctx context.Context, occurrence string, locales 
 	if detail.Review, err = readAIOReview(ctx, tx, detail.Record); err != nil {
 		return detail, err
 	}
-	locale := "en"
-	if len(locales) > 0 && locales[0] != "" {
-		locale = locales[0]
+	args := []any{detail.Record.Provider, detail.Record.SourceID, detail.Record.Fingerprint}
+	if detail.Work, err = readReviewWork(ctx, tx, `aiosources.aio_matches m JOIN aiosources.aio_works w ON w.id=m.work_id WHERE m.provider_id=$1 AND m.source_id=$2 AND NOT w.adult AND m.status='matched' AND m.fingerprint=$3 AND m.revision=w.revision AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_queue q WHERE q.provider_id=m.provider_id AND q.source_id=m.source_id)`, args, locales); err != nil {
+		return detail, err
 	}
-	columns := strings.Replace(metadata.WorkColumns, "w.display_title", catalog.TitleLabel("$4", "NULL"), 1)
-	w, err := metadata.ScanWork(tx.QueryRow(ctx, `SELECT `+columns+` FROM aiosources.aio_matches m JOIN aiosources.aio_works w ON w.id=m.work_id WHERE m.provider_id=$1 AND m.source_id=$2 AND NOT w.adult AND m.status='matched' AND m.fingerprint=$3 AND m.revision=w.revision AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_queue q WHERE q.provider_id=m.provider_id AND q.source_id=m.source_id)`, detail.Record.Provider, detail.Record.SourceID, detail.Record.Fingerprint, locale))
-	if err == nil {
-		detail.Work = &w
-		compactReviewWork(detail.Work)
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return detail, postgres.Wrap("read identified work", err)
+	// A changed source suspends the manual choice: show what it was.
+	if detail.Work == nil && detail.Review != nil && detail.Review.Active && detail.Review.SourceChanged {
+		if detail.PreviousWork, err = readReviewWork(ctx, tx, reviewedWorkSQL, reviewedWorkArgs(detail.Review), locales); err != nil {
+			return detail, err
+		}
 	}
 	return detail, postgres.Wrap("finish identification review", tx.Commit(ctx))
+}
+
+// readReviewWork reads one work with its title in the requested language.
+func readReviewWork(ctx context.Context, tx pgx.Tx, from string, args []any, locales []string) (*model.AIOWork, error) {
+	columns := strings.Replace(metadata.WorkColumns, "w.display_title", catalog.TitleLabel("$"+strconv.Itoa(len(args)+1), "NULL"), 1)
+	w, err := metadata.ScanWork(tx.QueryRow(ctx, `SELECT `+columns+` FROM `+from, append(args, reviewLocale(locales))...))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, postgres.Wrap("read identified work", err)
+	}
+	compactReviewWork(&w)
+	return &w, nil
+}
+
+func reviewLocale(locales []string) string {
+	if len(locales) > 0 && locales[0] != "" {
+		return locales[0]
+	}
+	return "en"
 }
 
 // Episodes and season years are used internally, but the chooser needs only
@@ -133,6 +153,13 @@ func (s *Store) AIOReviewCandidates(ctx context.Context, query, normalized, kind
 	return out, postgres.Wrap("search review candidates", rows.Err())
 }
 
+// The saved identifier may have been merged into another entry since the review.
+const reviewedWorkSQL = `aiosources.aio_works w WHERE media_type=$1 AND ((media_type='book' AND (openlibrary_id=aiosources.ol_resolve($3) OR openlibrary_id=(SELECT aiosources.ol_resolve(e.work_keys[1]) FROM aiosources.ol_editions e WHERE e.id=aiosources.ol_resolve($3) AND cardinality(e.work_keys)=1)) AND openlibrary_id<>'') OR (media_type IN ('movie','tv') AND tmdb_id=$2) OR (media_type='game' AND igdb_id=$4 AND igdb_id<>'') OR (media_type='software' AND software_key=aiosources.sw_resolve_key($6) AND software_key<>'') OR (media_type='music' AND musicbrainz_id=aiosources.mb_resolve_rg($5) AND musicbrainz_id<>'')) AND NOT adult`
+
+func reviewedWorkArgs(review *model.AIOMatchReview) []any {
+	return []any{review.Type, review.TMDB, review.OpenLibrary, review.IGDB, review.MusicBrainz, review.SoftwareKey}
+}
+
 // Caller owns the metadata generation lock and the torrent row lock. A source
 // edit never silently carries a reviewed decision over to different evidence.
 func reviewedAIOResult(ctx context.Context, tx pgx.Tx, record model.AIORecord, review *model.AIOMatchReview) (*model.AIOMatchResult, error) {
@@ -144,7 +171,7 @@ func reviewedAIOResult(ctx context.Context, tx pgx.Tx, record model.AIORecord, r
 		result.Reason = "reviewed source changed"
 		return result, nil
 	}
-	w, err := metadata.ScanWork(tx.QueryRow(ctx, `SELECT `+metadata.WorkColumns+` FROM aiosources.aio_works w WHERE media_type=$1 AND ((media_type='book' AND (openlibrary_id=aiosources.ol_resolve($3) OR openlibrary_id=(SELECT aiosources.ol_resolve(e.work_keys[1]) FROM aiosources.ol_editions e WHERE e.id=aiosources.ol_resolve($3) AND cardinality(e.work_keys)=1)) AND openlibrary_id<>'') OR (media_type IN ('movie','tv') AND tmdb_id=$2) OR (media_type='game' AND igdb_id=$4 AND igdb_id<>'') OR (media_type='software' AND software_key=aiosources.sw_resolve_key($6) AND software_key<>'') OR (media_type='music' AND musicbrainz_id=aiosources.mb_resolve_rg($5) AND musicbrainz_id<>'')) AND NOT adult`, review.Type, review.TMDB, review.OpenLibrary, review.IGDB, review.MusicBrainz, review.SoftwareKey))
+	w, err := metadata.ScanWork(tx.QueryRow(ctx, `SELECT `+metadata.WorkColumns+` FROM `+reviewedWorkSQL, reviewedWorkArgs(review)...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return result, nil
 	}

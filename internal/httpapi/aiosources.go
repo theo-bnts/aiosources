@@ -116,7 +116,7 @@ func (s *server) aioMatches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer cancel()
-	result, err := s.options.Store.ListAIOMatchDiagnostics(ctx, opts)
+	result, err := s.options.Store.ListAIOMatchDiagnostics(ctx, opts, catalogLanguage(r))
 	if err != nil {
 		respondError(w, err)
 		return

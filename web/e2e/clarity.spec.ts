@@ -207,7 +207,7 @@ test('matching counters open real filtered diagnostics, explain decisions and us
   const db = new pg.Client({ connectionString: server.databaseURL })
   await db.connect()
   try {
-    await db.query(`INSERT INTO aiosources.aio_works(media_type,tmdb_id,imdb_id,years) VALUES('movie','1','tt1234567',ARRAY[2021]);
+    await db.query(`INSERT INTO aiosources.aio_works(media_type,tmdb_id,imdb_id,display_title,years) VALUES('movie','1','tt1234567','Example Film',ARRAY[2021]);
 UPDATE aiosources.aio_state SET last_sync='2026-01-02T03:04:00Z';
 INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
 ('diagnostic-source','matched','{"title":"Identified release","download_url":"https://source.invalid/private-path"}'),
@@ -258,6 +258,7 @@ DELETE FROM aiosources.aio_match_queue WHERE source_id<>'pending';`)
   await selectMultiple(results, 'Identification result', ['matched'])
   await results.getByRole('button', { name: 'Search', exact: true }).click()
   await expect(results).toContainText('tt1234567')
+  await expect(results).toContainText('Identified as Example Film · Movie · 2021')
   await results.getByRole('link', { name: 'Identified release', exact: true }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   const diagnostic = await (await page.request.get('/api/aiosources/matches?status=matched')).text()

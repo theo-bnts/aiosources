@@ -280,6 +280,11 @@ function ReviewForm({
           </div>
           {detail.work ? (
             <WorkSummary work={detail.work} />
+          ) : detail.previous_work ? (
+            <>
+              <p className="help">Previously selected title</p>
+              <WorkSummary work={detail.previous_work} />
+            </>
           ) : (
             <p className="help">No current title selected.</p>
           )}

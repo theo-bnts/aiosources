@@ -38,6 +38,9 @@ func TestManualIdentificationSurvivesMetadataUpdatesButRequiresReviewOfChangedSo
 	if err = db.SaveAIOReview(ctx, occurrence, input); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("concurrent review was accepted: %v", err)
 	}
+	if detail, err = db.AIOReviewDetail(ctx, occurrence); err != nil || detail.Work == nil || detail.PreviousWork != nil {
+		t.Fatalf("the current choice is missing: %+v %v", detail, err)
+	}
 	streams, err := db.Catalog.AIOStreams(ctx, "imdb", "tt1234567", "movie")
 	if err != nil || len(streams) != 1 || streams[0].Provider != "one" {
 		t.Fatalf("review crossed source identities: %+v %v", streams, err)
@@ -90,8 +93,8 @@ func TestManualIdentificationSurvivesMetadataUpdatesButRequiresReviewOfChangedSo
 		t.Fatal("obsolete manual correspondence published", err)
 	}
 	detail, err = db.AIOReviewDetail(ctx, occurrence)
-	if err != nil || detail.Work != nil {
-		t.Fatal("outdated work shown as current", err)
+	if err != nil || detail.Work != nil || detail.PreviousWork == nil || detail.PreviousWork.TMDB != "101" {
+		t.Fatalf("the suspended choice is current or unknown: %+v %v", detail, err)
 	}
 	if err = db.SaveAIOReview(ctx, occurrence, model.AIOReviewInput{Fingerprint: detail.Record.Fingerprint, Revision: detail.Review.Revision, Automatic: true}); err != nil {
 		t.Fatal(err)
