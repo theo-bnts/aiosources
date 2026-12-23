@@ -98,7 +98,7 @@ export function FileScanDialog({
       : activeModalScan.status === 'completed'
         ? 'Antivirus result'
         : activeModalScan.status === 'canceled'
-          ? 'Scan canceled'
+          ? 'Scan cancelled'
           : activeModalScan.status === 'failed'
             ? 'Scan failed'
             : 'Scan unavailable'

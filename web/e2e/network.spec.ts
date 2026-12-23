@@ -112,7 +112,7 @@ test('proxy profiles use Secrets and route services independently without activa
     ).toBeEnabled()
     await expect(editor.getByRole('button', { name: `Add ${label}`, exact: true })).toHaveCount(0)
   }
-  await editor.getByRole('button', { name: 'Save', exact: true }).click()
+  await editor.getByRole('button', { name: 'Create proxy', exact: true }).click()
   await expect(editor).toBeHidden()
   const card = page.getByRole('region', { name: 'Proxy Personal gateway', exact: true })
   await expect(card.getByRole('switch', { name: 'Enable Personal gateway' })).not.toBeChecked()
@@ -237,7 +237,7 @@ test('network drafts survive concurrent changes and mobile proxy forms keep shar
   await expect(discard).toBeVisible()
   await discard.getByRole('button', { name: 'Keep editing', exact: true }).click()
   await expect(editor.getByLabel('Name', { exact: true })).toHaveValue('WARP gateway')
-  await editor.getByRole('button', { name: 'Save', exact: true }).click()
+  await editor.getByRole('button', { name: 'Create proxy', exact: true }).click()
   await expect(editor).toBeHidden()
   await page.getByRole('tab', { name: 'Routing', exact: true }).click()
   const defaultForm = page.getByRole('form', { name: 'Default connection', exact: true })
@@ -288,7 +288,7 @@ test('MediaFlow uses an encrypted secret reference and only appears in debrid AP
   await secret.getByRole('button', { name: 'Store and select', exact: true }).click()
   await expect(secret).toBeHidden()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await editor.getByRole('button', { name: 'Save', exact: true }).click()
+  await editor.getByRole('button', { name: 'Create proxy', exact: true }).click()
   await expect(editor).toBeHidden()
   const current = await settings(page)
   const proxy = current.proxies[0]

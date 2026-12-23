@@ -425,7 +425,7 @@ function UserEditor({
               loading={pending}
             >
               <FloppyDiskIcon aria-hidden="true" />
-              Save
+              {value.id ? 'Save' : 'Create user'}
             </Button>
           </DialogFooter>
         </form>

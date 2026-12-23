@@ -1,3 +1,5 @@
+import { number } from './format.ts'
+
 export type CatalogCategoryID = 'videos' | 'games' | 'software' | 'music' | 'books'
 
 export type CatalogCardKind = 'movie' | 'tv' | 'game' | 'software' | 'music' | 'book'
@@ -134,7 +136,7 @@ export function catalogCardSummary(item: {
 }
 
 export function catalogTorrentCount(torrents: number): string {
-  return `${torrents.toLocaleString()} ${torrents === 1 ? 'torrent' : 'torrents'}`
+  return `${number(torrents)} ${torrents === 1 ? 'torrent' : 'torrents'}`
 }
 
 export type CatalogMetricInput = {
@@ -169,7 +171,7 @@ export function catalogMetricTitle(item: CatalogMetricInput): string | undefined
     item.episodes &&
     item.episodes > 0
   ) {
-    const episodes = `${item.episodes.toLocaleString()} ${item.episodes === 1 ? 'episode' : 'episodes'}`
+    const episodes = `${number(item.episodes)} ${item.episodes === 1 ? 'episode' : 'episodes'}`
     return `${catalogTorrentCount(item.torrents)} · ${episodes} (${formatCatalogRate(item.torrents_per_episode, 'episode')})`
   }
   if (
@@ -179,7 +181,7 @@ export function catalogMetricTitle(item: CatalogMetricInput): string | undefined
     item.seasons &&
     item.seasons > 0
   ) {
-    const seasons = `${item.seasons.toLocaleString()} ${item.seasons === 1 ? 'season' : 'seasons'}`
+    const seasons = `${number(item.seasons)} ${item.seasons === 1 ? 'season' : 'seasons'}`
     return `${catalogTorrentCount(item.torrents)} · ${seasons} (${formatCatalogRate(item.torrents_per_season, 'season')})`
   }
   return undefined

@@ -54,7 +54,16 @@ function StatisticBody({
       {text}
     </Link>
   ) : (
-    <span className={tooltip ? 'cursor-default' : undefined}>{text}</span>
+    <span
+      tabIndex={tooltip ? 0 : undefined}
+      className={
+        tooltip
+          ? 'cursor-default rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
+          : undefined
+      }
+    >
+      {text}
+    </span>
   )
   return (
     <>
@@ -98,7 +107,7 @@ function StatisticBody({
           <span className="text-sm font-normal text-muted-foreground">{detail}</span>
         )}
       </dd>
-      {footer && <div className="mt-2.5">{footer}</div>}
+      {footer && <dd className="mt-2.5">{footer}</dd>}
     </>
   )
 }

@@ -6,10 +6,9 @@ import {
   alertCardSubtitle,
   alertCardSummary,
   findAlert,
-  formatAlertByteSize,
   formatAlertEpisode,
   formatAlertFiltersSummary,
-  formatAlertSizeInput,
+  formatAlertSize,
   groupAlertsByCategory,
   hasActiveAlertFilters,
   notificationChannelTypeGroups,
@@ -32,14 +31,18 @@ test('parseAlertSizeInput accepts human decimal/binary sizes and exact byte coun
   assert.ok(parseAlertSizeInput('lots').error)
 })
 
-test('formatAlertSizeInput and formatAlertByteSize preserve clean round-trip units', () => {
-  assert.equal(formatAlertSizeInput(1_000_000_000), '1 GB')
-  assert.equal(formatAlertSizeInput(1024 ** 3), '1 GiB')
-  assert.equal(formatAlertSizeInput(2_000_000_000), '2 GB')
-  assert.equal(formatAlertSizeInput(1536 * 1024 ** 2), '1536 MiB')
-  assert.equal(formatAlertSizeInput(512_000_000), '512 MB')
-  assert.equal(formatAlertByteSize(1_500_000_000), '1.5 GB')
-  assert.equal(formatAlertByteSize(0), '')
+test('formatAlertSize preserves clean round-trip units', () => {
+  assert.equal(formatAlertSize(1_000_000_000), '1 GB')
+  assert.equal(formatAlertSize(1024 ** 3), '1 GiB')
+  assert.equal(formatAlertSize(2_000_000_000), '2 GB')
+  assert.equal(formatAlertSize(1536 * 1024 ** 2), '1536 MiB')
+  assert.equal(formatAlertSize(512_000_000), '512 MB')
+  assert.equal(formatAlertSize(0), '')
+  // The card of the alert shows the size with the unit it was typed in.
+  assert.deepEqual(formatAlertFiltersSummary({ min_size: 1024 ** 3 }), ['Min 1 GiB'])
+  // A size that is no whole number of units still reads back as typed.
+  const typed = parseAlertSizeInput('1023.4 MiB').bytes
+  assert.equal(formatAlertSize(typed), '1023.4 MiB')
 })
 
 test('an alert found outside the Alerts page is always the one of the person signed in', () => {

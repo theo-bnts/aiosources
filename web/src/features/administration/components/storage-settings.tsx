@@ -170,7 +170,7 @@ export function StorageSettingsPanel() {
                     ],
                   ] as const
                 ).map(([key, label, storage, performance, help]) => (
-                  <div key={key} className="switch-row items-start">
+                  <div key={key} className="switch-row">
                     <div className="min-w-0 space-y-1">
                       <Label
                         htmlFor={`storage-${key}`}

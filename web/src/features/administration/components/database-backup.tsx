@@ -1,5 +1,5 @@
 import { QUERY_KEYS } from '@/lib/query-keys'
-import { DownloadSimpleIcon, UploadSimpleIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowLeftIcon, DownloadSimpleIcon, UploadSimpleIcon, XIcon } from '@phosphor-icons/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -472,7 +472,10 @@ export function DatabaseBackupPanel() {
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>Back</AlertDialogCancel>
+                <AlertDialogCancel>
+                  <ArrowLeftIcon aria-hidden="true" />
+                  Back
+                </AlertDialogCancel>
                 <Button
                   type="button"
                   variant="destructive"

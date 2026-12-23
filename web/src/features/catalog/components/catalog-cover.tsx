@@ -31,7 +31,7 @@ export function CatalogCover({
   large?: boolean
 }) {
   const [failed, setFailed] = useState('')
-  const allowed = isAllowedCoverURL(src)
+  const shown = isAllowedCoverURL(src) && failed !== src
   const Icon = music
     ? MusicNotesIcon
     : software
@@ -47,10 +47,11 @@ export function CatalogCover({
       className={cn(
         'flex shrink-0 items-center justify-center text-muted-foreground',
         large ? 'size-36' : 'size-18',
+        !shown && 'rounded-2xl bg-muted',
       )}
       aria-hidden="true"
     >
-      {allowed && failed !== src ? (
+      {shown ? (
         <img
           src={src}
           alt=""

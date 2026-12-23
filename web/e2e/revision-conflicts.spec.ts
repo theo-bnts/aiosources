@@ -66,7 +66,7 @@ test('a value changed elsewhere always says what reloading does to the draft', a
   const added = page.getByRole('dialog', { name: 'Add trusted user', exact: true })
   await added.getByLabel('Email', { exact: true }).fill('renamed@example.invalid')
   await added.getByLabel('Password', { exact: true }).fill('synthetic second password')
-  await added.getByRole('button', { name: 'Save', exact: true }).click()
+  await added.getByRole('button', { name: 'Create user', exact: true }).click()
   await expect(added.getByRole('alert')).toContainText('already uses this email address')
   await expect(added.getByRole('button', { name: keep, exact: true })).toHaveCount(0)
 })
@@ -93,11 +93,11 @@ test('a notification channel changed elsewhere can be saved after reloading', as
     allow_trusted: true,
     revision,
   })
-  await dialog.getByRole('button', { name: 'Save channel', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(dialog).toContainText('This channel changed elsewhere.')
   await dialog.getByRole('button', { name: keep, exact: true }).click()
   await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('Renamed channel')
-  await dialog.getByRole('button', { name: 'Save channel', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(dialog).toBeHidden()
   const { items } = await (await page.request.get('/api/notifications/channels')).json()
   expect(items[0]).toMatchObject({ name: 'Renamed channel', allow_trusted: true })

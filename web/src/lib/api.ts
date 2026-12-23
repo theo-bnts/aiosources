@@ -402,11 +402,16 @@ async function invalidateData(cancelRefetch: boolean, kinds?: Iterable<string>) 
               key === QUERY_KEYS.sourceTorrentStats[0] ||
               key === QUERY_KEYS.debridStatistics[0] ||
               key === QUERY_KEYS.catalogTrending[0] ||
+              key === QUERY_KEYS.catalogSearch[0] ||
+              key === QUERY_KEYS.catalogTitle[0] ||
+              key === QUERY_KEYS.catalogReleases[0] ||
+              key === QUERY_KEYS.catalogTorrents[0] ||
               (key === QUERY_KEYS.aiosources[0] &&
                 (query.queryKey.length === 1 ||
                   query.queryKey[1] === QUERY_KEYS.aiosourcesInformation[1] ||
                   query.queryKey[1] === QUERY_KEYS.aiosourcesIdentification[1]))
-            // Progress events must not turn a slower statistics read into a five-second scan.
+            // Progress events must not turn a slower statistics or catalog read into a
+            // five-second scan.
             // Explicit writes still refresh immediately; settings and controls stay live.
             return (
               cancelRefetch ||

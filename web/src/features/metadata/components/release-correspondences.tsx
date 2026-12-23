@@ -574,7 +574,7 @@ function ExclusionCards({
           key={item.occurrence_id}
           className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-black/25 p-3"
         >
-          <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="min-w-0 flex-1 basis-full space-y-0.5 sm:basis-0">
             <OccurrenceLink
               className="data-link break-words text-sm font-medium"
               occurrenceId={item.occurrence_id}
@@ -749,7 +749,7 @@ function CorrespondenceDetailDialog({
                         className="space-y-2.5 rounded-2xl bg-white/[0.04] p-3.5"
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1 space-y-1">
+                          <div className="min-w-0 flex-1 basis-full space-y-1 sm:basis-0">
                             <OccurrenceLink
                               className="data-link break-words text-sm font-medium"
                               occurrenceId={member.occurrence_id}

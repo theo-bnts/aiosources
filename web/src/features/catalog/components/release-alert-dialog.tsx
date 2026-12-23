@@ -16,7 +16,7 @@ import {
 import {
   findAlert,
   formatAlertEpisode,
-  formatAlertSizeInput,
+  formatAlertSize,
   hasActiveAlertFilters,
   notificationChannelTypeLabel,
   parseAlertSizeInput,
@@ -163,10 +163,10 @@ function ReleaseAlertForm({
     initialLanguagePrefs(initialAlert?.filters),
   )
   const [minSizeText, setMinSizeText] = useState(() =>
-    formatAlertSizeInput(initialAlert?.filters?.min_size),
+    formatAlertSize(initialAlert?.filters?.min_size),
   )
   const [maxSizeText, setMaxSizeText] = useState(() =>
-    formatAlertSizeInput(initialAlert?.filters?.max_size),
+    formatAlertSize(initialAlert?.filters?.max_size),
   )
   const [cachedOnly, setCachedOnly] = useState(() => Boolean(initialAlert?.filters?.cached_only))
   const [filtersEdited, setFiltersEdited] = useState(false)
@@ -190,8 +190,8 @@ function ReleaseAlertForm({
     setChannelID(matched?.channel_id ?? '')
     setSelectedSources(matched?.filters?.providers ?? [])
     setLanguagePrefs(initialLanguagePrefs(matched?.filters))
-    setMinSizeText(formatAlertSizeInput(matched?.filters?.min_size))
-    setMaxSizeText(formatAlertSizeInput(matched?.filters?.max_size))
+    setMinSizeText(formatAlertSize(matched?.filters?.min_size))
+    setMaxSizeText(formatAlertSize(matched?.filters?.max_size))
     setCachedOnly(Boolean(matched?.filters?.cached_only))
   }
 
@@ -630,7 +630,7 @@ function ReleaseAlertForm({
                 ) : (
                   <BellIcon aria-hidden="true" />
                 )}
-                {editingAlert ? 'Save alert' : 'Create alert'}
+                {editingAlert ? 'Save' : 'Create alert'}
               </Button>
             </DialogFooter>
           </form>

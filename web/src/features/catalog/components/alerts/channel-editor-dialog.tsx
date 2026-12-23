@@ -557,7 +557,7 @@ export function ChannelEditorDialog({
               loading={mutation.isPending}
             >
               <FloppyDiskIcon aria-hidden="true" />
-              Save channel
+              {original.id ? 'Save' : 'Create channel'}
             </Button>
           </DialogFooter>
         </form>

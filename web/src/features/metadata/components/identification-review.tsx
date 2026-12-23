@@ -270,7 +270,7 @@ function ReviewForm({
         {sourceName(detail.record.provider)} · {detail.record.source_id}
       </p>
       <div className="grid gap-4 sm:grid-cols-2">
-        <section className="glass-surface space-y-3 rounded-2xl p-4">
+        <section className="glass-surface min-w-0 space-y-3 rounded-2xl p-4 break-words">
           <div className="flex min-w-0 items-center gap-1.5">
             <h3 className="font-medium">Current identification</h3>
             <InfoTip label="Current identification">
@@ -297,7 +297,7 @@ function ReviewForm({
             </p>
           )}
         </section>
-        <section className="glass-surface space-y-3 rounded-2xl p-4">
+        <section className="glass-surface min-w-0 space-y-3 rounded-2xl p-4 break-words">
           <div className="flex min-w-0 items-center gap-1.5">
             <h3 className="font-medium">Source identifiers</h3>
             <InfoTip label="Source identifiers">
