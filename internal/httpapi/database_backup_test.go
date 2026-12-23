@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store"
 	"github.com/theo-bnts/aiosources/internal/testutil"
 	"github.com/theo-bnts/aiosources/internal/vault"
 )
@@ -224,5 +226,41 @@ func TestDatabaseBackupExportImportAuthAndRollback(t *testing.T) {
 	}
 	if err := mismatchFixture.vault.VerifyRestoredDatabase(mismatchFixture.ctx); err != nil {
 		t.Fatalf("expected zero-secret foreign backup to adopt running master key, got %v", err)
+	}
+}
+
+// A rollback that waits for a restart keeps the application closed, while the
+// administrator who started the restore can still read what to do next.
+func TestDatabaseRestoreRollbackPendingKeepsApplicationClosed(t *testing.T) {
+	token := strings.Repeat("a", 43)
+	hash := sha256.Sum256([]byte(token))
+	s := &server{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/settings/storage/database", s.databaseBackupStatusHandler)
+	handler := s.databaseMaintenanceGate(mux)
+	if _, ok := s.backup.startRestore("backup.dump", 1, &restoreAuthSnapshot{tokenHash: hash[:], csrf: "synthetic"}, func() {}); !ok {
+		t.Fatal("restore did not start")
+	}
+	s.backup.setSchemaSwapped(true)
+	s.backup.finishRestore(&store.BackupError{Sentinel: store.ErrRestoreRollbackPending, Message: "Restart AIOSources to put it back."})
+	request := func(method, path string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://admin.example.test"+path, nil)
+		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	var status model.DatabaseBackupStatus
+	if w := request(http.MethodGet, "/api/settings/storage/database"); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &status) != nil {
+		t.Fatalf("restore status: %d %s", w.Code, w.Body.String())
+	}
+	if status.Restore.Status != "failed" || status.Restore.Error != "Restart AIOSources to put it back." || status.Tools.ExportAvailable || status.Tools.ImportAvailable || !strings.Contains(status.Tools.Reason, "Restart AIOSources") {
+		t.Fatalf("unexpected restore status: %+v", status)
+	}
+	if w := request(http.MethodGet, "/api/session"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"authenticated":true`) {
+		t.Fatalf("restore session: %d %s", w.Code, w.Body.String())
+	}
+	if w := request(http.MethodPost, "/api/settings/storage/database/import"); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "Restart AIOSources") {
+		t.Fatalf("import while waiting for a restart: %d %s", w.Code, w.Body.String())
 	}
 }

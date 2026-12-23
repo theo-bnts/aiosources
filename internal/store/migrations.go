@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -18,6 +19,8 @@ const applicationSchema = "aiosources"
 const minimumSchemaVersion = 112 // The first AIOSources 2.6.0 release.
 
 var errUpgradeRequired = errors.New("AIOSources 2.6 or later is required before upgrading to 2.7. Upgrade this installation to the latest 2.6 build first, then retry. Your existing data has not been changed")
+
+var errNewerSchema = errors.New("the database was upgraded by a newer application version")
 
 type migration struct {
 	version int
@@ -118,7 +121,7 @@ CREATE TABLE IF NOT EXISTS aiosources.schema_migrations(version INTEGER PRIMARY 
 		return postgres.Wrap("read installed schema version", err)
 	}
 	if installed > LatestSchemaVersion() {
-		return errors.New("the database was upgraded by a newer application version")
+		return errNewerSchema
 	}
 	if metadata && installed < minimumSchemaVersion {
 		return errUpgradeRequired
@@ -162,6 +165,11 @@ CREATE TABLE IF NOT EXISTS aiosources.schema_migrations(version INTEGER PRIMARY 
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return postgres.Wrap("commit schema migration", err)
+	}
+	if recoverRestore {
+		if err := dropRestoreBackupSchema(ctx, s.pool); err != nil {
+			slog.Warn("Cleanup of the schema replaced by a database restore will be retried at the next start")
+		}
 	}
 	s.invalidateConfigCaches()
 	return nil

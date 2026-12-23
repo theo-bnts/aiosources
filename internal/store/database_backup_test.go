@@ -4,10 +4,18 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/testutil"
@@ -240,5 +248,236 @@ func TestParseBackupTOCAndBuildPostgresEnv(t *testing.T) {
 	}
 	if strings.Contains(joined, "pool_max_conns") {
 		t.Fatalf("pgx pool params must not be passed to libpq: %v", env)
+	}
+}
+
+// exportToFile stages the current database as an archive that can be restored.
+func exportToFile(t *testing.T, ctx context.Context, db *Store) string {
+	t.Helper()
+	var dump bytes.Buffer
+	if err := db.ExportDatabase(ctx, &dump, nil); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "backup.dump")
+	if err := os.WriteFile(path, dump.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func openBackupStore(t *testing.T, ctx context.Context, endpoint string) *Store {
+	t.Helper()
+	db, err := Open(ctx, endpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	tools := db.DatabaseBackupTools(ctx)
+	testutil.SkipWithoutPostgresTools(t, tools.ExportAvailable && tools.ImportAvailable, tools.Reason)
+	return db
+}
+
+func assertSetting(t *testing.T, ctx context.Context, db *Store, key, want string) {
+	t.Helper()
+	if got, err := db.Setting(ctx, key); err != nil || got != want {
+		t.Fatalf("setting %s: got %q %v, want %q", key, got, err, want)
+	}
+}
+
+// A reader of the previous tables delays their removal. The restored database
+// must survive the next start, which finishes the cleanup once they are free.
+func TestDatabaseRestoreSurvivesDelayedCleanup(t *testing.T) {
+	ctx, endpoint := migratedDatabase(t)
+	db := openBackupStore(t, ctx, endpoint)
+	if err := db.SetSetting(ctx, "probe", "in-backup"); err != nil {
+		t.Fatal(err)
+	}
+	archive := exportToFile(t, ctx, db)
+	if err := db.SetSetting(ctx, "probe", "previous"); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := pgx.Connect(ctx, endpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close(ctx)
+	tx, err := reader.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `SELECT count(*) FROM aiosources.torrents`); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.RestoreDatabase(ctx, archive, t.TempDir(), RestoreCallbacks{}); err != nil {
+		t.Fatal(err)
+	}
+	assertSetting(t, ctx, db, "probe", "in-backup")
+	if err = db.SetSetting(ctx, "after-restore", "kept"); err != nil {
+		t.Fatal(err)
+	}
+	leftover := func() (exists bool) {
+		t.Helper()
+		if err := db.pool.QueryRow(ctx, `SELECT to_regnamespace($1) IS NOT NULL`, restoreBackupSchema).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		return exists
+	}
+	for _, blocked := range []bool{true, false} {
+		if !blocked {
+			if err = tx.Rollback(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		db.ResetPools()
+		if err = db.Migrate(ctx); err != nil {
+			t.Fatalf("start with blocked cleanup=%v: %v", blocked, err)
+		}
+		assertSetting(t, ctx, db, "probe", "in-backup")
+		assertSetting(t, ctx, db, "after-restore", "kept")
+		if leftover() != blocked {
+			t.Fatalf("previous schema present=%v with blocked cleanup=%v", !blocked, blocked)
+		}
+	}
+}
+
+// databaseProxy forwards PostgreSQL connections until it is stopped, which
+// closes them and refuses new ones as a restarting server does.
+type databaseProxy struct {
+	mu      sync.Mutex
+	address string
+	target  string
+	listen  net.Listener
+	conns   []net.Conn
+}
+
+func (p *databaseProxy) start() error {
+	listener, err := net.Listen("tcp", p.address)
+	if err != nil {
+		return err
+	}
+	p.mu.Lock()
+	p.listen, p.address = listener, listener.Addr().String()
+	p.mu.Unlock()
+	go func() {
+		for {
+			client, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			server, err := net.Dial("tcp", p.target)
+			if err != nil {
+				client.Close()
+				continue
+			}
+			p.mu.Lock()
+			p.conns = append(p.conns, client, server)
+			p.mu.Unlock()
+			for _, pair := range [][2]net.Conn{{client, server}, {server, client}} {
+				go func() {
+					_, _ = io.Copy(pair[0], pair[1])
+					pair[0].Close()
+				}()
+			}
+		}
+	}()
+	return nil
+}
+
+func (p *databaseProxy) stop() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.listen.Close()
+	for _, conn := range p.conns {
+		conn.Close()
+	}
+	p.conns = nil
+}
+
+func TestDatabaseRestoreRollbackWaitsForPostgreSQL(t *testing.T) {
+	ctx, endpoint := migratedDatabase(t)
+	target, err := url.Parse(endpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := &databaseProxy{address: "127.0.0.1:0", target: target.Host}
+	if err = proxy.start(); err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.stop()
+	proxied := *target
+	proxied.Host = proxy.address
+	db := openBackupStore(t, ctx, proxied.String())
+	if err = db.SetSetting(ctx, "probe", "in-backup"); err != nil {
+		t.Fatal(err)
+	}
+	archive := exportToFile(t, ctx, db)
+	if err = db.SetSetting(ctx, "probe", "previous"); err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("simulated verification failure")
+
+	var swaps []bool
+	restarted := make(chan error, 1)
+	err = db.RestoreDatabase(ctx, archive, t.TempDir(), RestoreCallbacks{
+		OnSchemaSwapped: func(swapped bool) { swaps = append(swaps, swapped) },
+		VerifyVault: func(context.Context) error {
+			proxy.stop()
+			time.AfterFunc(time.Second, func() { restarted <- proxy.start() })
+			return failure
+		},
+	})
+	if restartErr := <-restarted; restartErr != nil {
+		t.Fatal(restartErr)
+	}
+	if !errors.Is(err, failure) || !slices.Equal(swaps, []bool{true, false}) {
+		t.Fatalf("temporary outage: err=%v swaps=%v", err, swaps)
+	}
+	assertSetting(t, ctx, db, "probe", "previous")
+
+	// When PostgreSQL stays away, the caller must keep the application closed
+	// and the next start finishes the rollback.
+	defer func(previous time.Duration) { restoreRollbackTimeout = previous }(restoreRollbackTimeout)
+	restoreRollbackTimeout = time.Second
+	swaps = nil
+	err = db.RestoreDatabase(ctx, archive, t.TempDir(), RestoreCallbacks{
+		OnSchemaSwapped: func(swapped bool) { swaps = append(swaps, swapped) },
+		VerifyVault:     func(context.Context) error { proxy.stop(); return failure },
+	})
+	if !errors.Is(err, ErrRestoreRollbackPending) || !strings.Contains(err.Error(), "Restart AIOSources") || !slices.Equal(swaps, []bool{true}) {
+		t.Fatalf("lasting outage: err=%v swaps=%v", err, swaps)
+	}
+	if err = proxy.start(); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.RestoreDatabase(ctx, archive, t.TempDir(), RestoreCallbacks{}); !errors.Is(err, model.ErrBusy) {
+		t.Fatalf("another restore replaced the preserved schema: %v", err)
+	}
+	if err = db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	assertSetting(t, ctx, db, "probe", "previous")
+}
+
+func TestDatabaseRestoreExplainsIncompatibleVersions(t *testing.T) {
+	ctx, endpoint := migratedDatabase(t)
+	db := openBackupStore(t, ctx, endpoint)
+	exportWith := func(change, undo string) string {
+		t.Helper()
+		if _, err := db.pool.Exec(ctx, change); err != nil {
+			t.Fatal(err)
+		}
+		archive := exportToFile(t, ctx, db)
+		if _, err := db.pool.Exec(ctx, undo); err != nil {
+			t.Fatal(err)
+		}
+		return archive
+	}
+	for _, test := range []struct{ name, archive, message string }{
+		{"newer", exportWith(`INSERT INTO aiosources.schema_migrations VALUES(999,'future')`, `DELETE FROM aiosources.schema_migrations WHERE version=999`), "created by a newer AIOSources version"},
+		{"older", exportWith(`UPDATE aiosources.schema_migrations SET version=version-1000`, `UPDATE aiosources.schema_migrations SET version=version+1000`), "created before AIOSources 2.6"},
+	} {
+		if err := db.RestoreDatabase(ctx, test.archive, t.TempDir(), RestoreCallbacks{}); !errors.Is(err, model.ErrInvalid) || !strings.Contains(err.Error(), test.message) {
+			t.Fatalf("%s backup: %v", test.name, err)
+		}
 	}
 }
