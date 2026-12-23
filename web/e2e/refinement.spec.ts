@@ -118,18 +118,17 @@ test('debrid statistics summarize shared observations without counting them as u
   await expect(shared.getByRole('img', { name: 'Cached: 50 (50%)', exact: true })).toBeVisible()
   await expect(shared.getByRole('img', { name: 'Not cached: 50 (50%)', exact: true })).toBeVisible()
   const accounts = page.getByRole('region', { name: 'Instance accounts', exact: true })
-  await expect(accounts).toContainText('Account observations10')
+  await expect(accounts).toContainText('Account checks10')
   const statistics = page.getByRole('region', { name: 'Availability checks', exact: true })
   await expect(statistics.getByRole('heading', { level: 3 })).toHaveText(['AllDebrid', 'TorBox'])
   const allDebrid = statistics
     .locator('section')
     .filter({ has: page.getByRole('heading', { name: 'AllDebrid', exact: true }) })
-  await expect(allDebrid).toContainText('Observed checks')
+  await expect(allDebrid).toContainText('Account checks')
   await expect(allDebrid).toContainText('Reusable cache')
-  await expect(allDebrid).not.toContainText('account checks')
   await expect(allDebrid).not.toContainText('Last check:')
   const observedGroup = allDebrid.getByRole('group', {
-    name: 'AllDebrid observed checks',
+    name: 'AllDebrid account checks',
     exact: true,
   })
   await expect(

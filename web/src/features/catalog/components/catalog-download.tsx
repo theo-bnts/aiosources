@@ -68,6 +68,7 @@ export function DownloadAction({
   const preparation = useRef('')
   const preparationOperation = useRef(operationID ?? '')
   const [ready, setReady] = useState<CatalogDownload | null>(null)
+  const [prepared, setPrepared] = useState(false)
   const [bookFiles, setBookFiles] = useState<Array<{ path: string; size: number }>>([])
   const [archiveFeedback, setArchiveFeedback] = useState<CatalogArchiveFeedback>({})
   const [selectedFile, setSelectedFile] = useState(selection.file ?? '')
@@ -177,6 +178,7 @@ export function DownloadAction({
           setSelectedFile('')
         }
         setReady(result)
+        setPrepared(true)
         if (result.url && result.scan?.allowed) {
           download.current?.cancel()
           download.current = null
@@ -221,6 +223,7 @@ export function DownloadAction({
       ) {
         setWaiting(false)
         setNotReady(true)
+        setPrepared(false)
         setReady(null)
         setBookFiles([])
         setArchiveFeedback({})
@@ -281,7 +284,8 @@ export function DownloadAction({
   const fileID = `book-file-${workID}-${release.occurrence_id}-${service.service}`
   const blocked = service.state === 'invalid' || service.state === 'unavailable'
   const checking = service.state === 'checking'
-  const cached = service.state === 'cached' && !notReady
+  // A prepared file stays ready after its link expires: another one is asked for.
+  const cached = (service.state === 'cached' || prepared) && !notReady
   const serviceName = serviceNames[service.service] ?? service.service
   const canArchive =
     fileCount > 1 && archiveAvailable && !blocked && !checking && !waiting && (cached || chooseFile)
@@ -306,7 +310,7 @@ export function DownloadAction({
                 ? 'Preparing'
                 : notReady
                   ? 'Not ready'
-                  : cacheLabels[service.state]}
+                  : cacheLabels[prepared ? 'cached' : service.state]}
           </Badge>
         )}
         {fileCount > 1 && !notReady && (

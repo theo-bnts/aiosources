@@ -181,8 +181,8 @@ function ProviderCacheCard({
 
       {accountTotal > 0 && (
         <CacheAvailabilityRow
-          title="Observed checks"
-          ariaLabel={`${name} observed checks`}
+          title="Account checks"
+          ariaLabel={`${name} account checks`}
           cached={accountCached}
           uncached={accountUncached}
           positiveOnly={isPositiveOnly(provider, accountUncached)}
@@ -490,7 +490,7 @@ export function DebridStatistics({
               }
             />
             <StatisticItem
-              label="Account observations"
+              label="Account checks"
               value={query.data ? totals.account : 'Not available'}
               loadingLabel={cacheLoading}
             />

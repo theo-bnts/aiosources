@@ -73,7 +73,7 @@ test('Identification is a separate sidebar page and shared cache statistics matc
     .locator('section')
     .filter({ has: page.getByRole('heading', { name: 'TorBox', exact: true }) })
   await expect(card).toContainText('Reusable cache')
-  await expect(card).not.toContainText('Observed checks')
+  await expect(card).not.toContainText('Account checks')
   await expect(card).not.toContainText('shared observations')
   await expect(card).not.toContainText('Last check:')
   await expect(card.locator('dd')).toHaveCount(0)

@@ -10,9 +10,9 @@ AIOSources integrates with **AllDebrid, Debrid-Link, Deepbrid, Premiumize, Real-
 | --- | --- |
 | **Cached** | A valid cached-availability observation exists for this release. |
 | **Not cached** | The service explicitly confirmed the release was not cached when checked. |
-| **Unknown** | Not checked yet, unable to verify, or the cached observation expired. |
+| **Cache unverified** | Not checked yet, unable to verify, or the cached observation expired. |
 
-Availability capabilities vary by provider: **AllDebrid, Debrid-Link, Premiumize, and TorBox** expose reusable cache checks (some checks temporarily probe an item in your account), while **Deepbrid and Real-Debrid** rely on ready items already present in your account when global cache checks are unavailable (leaving absent items **Unknown**).
+Availability capabilities vary by provider: **AllDebrid, Debrid-Link, Premiumize, and TorBox** expose reusable cache checks (some checks temporarily probe an item in your account), while **Deepbrid and Real-Debrid** rely on ready items already present in your account when global cache checks are unavailable (leaving absent items **Cache unverified**).
 
 ## Browser downloads & streamed archives
 
