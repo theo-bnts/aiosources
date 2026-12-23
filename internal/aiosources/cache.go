@@ -20,7 +20,7 @@ type debridCache struct {
 	refreshActive       map[string]bool
 	refreshCooldown     map[string]time.Time
 	probes              map[string]*adProbe
-	hashLocks           map[string]chan struct{}
+	localLocks          map[string]chan struct{}
 	visitorPreparations map[string]visitorPreparation
 	recentVisitorMisses map[string]model.AIOAvailability
 	serviceNotices      map[string]serviceNotice
@@ -348,45 +348,55 @@ func (s *debridCache) checkResourceTriggered(ctx context.Context, service, key, 
 	return checkErr
 }
 func (s *debridCache) withHash(ctx context.Context, account, hash string, work func() error) error {
-	lockKey := "magnet:" + account + ":" + hash
-	// Serialize same-process callers in memory first so concurrent requests for
-	// the same hash never hammer PostgreSQL with 100ms advisory-lock polls.
+	release, err := s.waitLock(ctx, "magnet:"+account+":"+hash)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return work()
+}
+
+// waitLock waits for a lock shared by every instance. Callers of this process
+// queue in memory first: each attempt on PostgreSQL opens a connection.
+func (s *debridCache) waitLock(ctx context.Context, lockKey string) (func(), error) {
 	for {
 		s.mu.Lock()
-		if s.hashLocks == nil {
-			s.hashLocks = map[string]chan struct{}{}
+		if s.localLocks == nil {
+			s.localLocks = map[string]chan struct{}{}
 		}
-		if wait, busy := s.hashLocks[lockKey]; busy {
+		if wait, busy := s.localLocks[lockKey]; busy {
 			s.mu.Unlock()
 			select {
 			case <-ctx.Done():
-				return ctx.Err()
+				return nil, ctx.Err()
 			case <-wait:
 			}
 			continue
 		}
-		done := make(chan struct{})
-		s.hashLocks[lockKey] = done
+		s.localLocks[lockKey] = make(chan struct{})
 		s.mu.Unlock()
-		defer func() {
-			s.mu.Lock()
-			delete(s.hashLocks, lockKey)
-			close(done)
-			s.mu.Unlock()
-		}()
 		break
+	}
+	leave := func() {
+		s.mu.Lock()
+		close(s.localLocks[lockKey])
+		delete(s.localLocks, lockKey)
+		s.mu.Unlock()
 	}
 	for {
 		release, locked, err := s.DB.AIOLock(ctx, lockKey)
+		if err == nil && locked {
+			return func() {
+				release()
+				leave()
+			}, nil
+		}
+		if err == nil {
+			err = outbound.Wait(ctx, 100*time.Millisecond)
+		}
 		if err != nil {
-			return err
-		}
-		if locked {
-			defer release()
-			return work()
-		}
-		if err := outbound.Wait(ctx, 100*time.Millisecond); err != nil {
-			return err
+			leave()
+			return nil, err
 		}
 	}
 }

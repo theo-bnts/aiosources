@@ -182,12 +182,14 @@ func (s *playbackService) streams(ctx context.Context, base, token, mediaType, i
 		}
 	}
 	var plan *availabilityPlan
+	choices := fileChoices{}
 	if preferences.SkipCacheCheck || preferences.MaxResults > 0 || preferences.MaxCached > 0 || slices.ContainsFunc(preferences.Sorting, func(rule model.ResultSort) bool { return rule.Field == "cached" }) {
 		plan, err = s.cache.planAvailability(ctx, c, hashes, filtered)
 		if err != nil {
 			return nil, err
 		}
 		defer clear(plan.keys)
+		choices = plan.choices
 	}
 	keys := make(map[string]resultRank, len(eligible))
 	for _, rec := range eligible {
@@ -289,7 +291,7 @@ func (s *playbackService) streams(ctx context.Context, base, token, mediaType, i
 				history.PrivateUnavailable++
 				continue
 			}
-			selected, hasFile := release.SelectFile(observed.Files, r)
+			selected, hasFile := choices.selectFile(observed.Files, r)
 			if visitor != nil && cachedOnly && !hasFile {
 				history.FileUnavailable++
 				continue

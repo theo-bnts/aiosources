@@ -19,12 +19,40 @@ type availabilityPlan struct {
 	public bool
 	// trigger names who asked, for the operation history.
 	trigger string
+	choices fileChoices
+}
+
+// fileChoices remembers the files chosen for one request, which always asks for
+// the same title. Large packs are slow to read and are examined several times.
+type fileChoices map[fileList]fileChoice
+
+type fileList struct {
+	first *model.AIOFile
+	count int
+}
+
+type fileChoice struct {
+	file  model.AIOFile
+	found bool
+}
+
+func (c fileChoices) selectFile(files []model.AIOFile, r release.Resource) (model.AIOFile, bool) {
+	if len(files) == 0 {
+		return model.AIOFile{}, false
+	}
+	key := fileList{first: &files[0], count: len(files)}
+	choice, known := c[key]
+	if !known {
+		choice.file, choice.found = release.SelectFile(files, r)
+		c[key] = choice
+	}
+	return choice.file, choice.found
 }
 
 // Loading known observations never starts provider work. All selected hashes
 // participate, so a result limit can prioritize already-known cache hits.
 func (s *debridCache) planAvailability(ctx context.Context, c model.AIOConfig, hashes []string, visitor *PublicInstallation) (*availabilityPlan, error) {
-	p := &availabilityPlan{states: map[string]map[string]model.AIOAvailability{}, keys: map[string]string{}, public: visitor != nil, trigger: visitor.origin("playback")}
+	p := &availabilityPlan{states: map[string]map[string]model.AIOAvailability{}, keys: map[string]string{}, choices: fileChoices{}, public: visitor != nil, trigger: visitor.origin("playback")}
 	for _, service := range model.DebridServices() {
 		key := ""
 		if visitor != nil {
@@ -126,7 +154,7 @@ func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model
 		for _, states := range p.states {
 			for _, hash := range unique {
 				if a, ok := states[hash]; ok && a.Cached {
-					if _, file := release.SelectFile(a.Files, r); file || ((r.Type == "book" || r.Type == "game" || r.Type == "software" || r.Type == "music") && len(release.DownloadFiles(a.Files, r)) > 0) || (r.Episode == nil && len(a.Files) == 0 && allowNoFiles[hash]) {
+					if _, file := p.choices.selectFile(a.Files, r); file || (r.Episode == nil && len(a.Files) == 0 && allowNoFiles[hash]) {
 						n++
 					}
 				}
