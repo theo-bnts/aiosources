@@ -299,12 +299,12 @@ test.describe('return navigation', () => {
     })
     await dialog.getByRole('button', { name: 'Run manual import', exact: true }).click()
     await expect(page).toHaveURL(/\/sources\/indexers\/torrents\/history\//)
+    // Released requests pass through: removing the route would race with those in flight.
     release()
-    await page.unrouteAll({ behavior: 'wait' })
     await page.reload()
     await page.getByRole('link', { name: 'Source settings', exact: true }).click()
     await expect(page).toHaveURL(/\/sources\/indexers\/torrents\/settings\/manual-return$/)
-    expect(server.sourceRequests()).toBeGreaterThan(0)
+    await expect.poll(() => server.sourceRequests()).toBeGreaterThan(0)
   })
 
   test('processed records opened from Search return to the same filters after reload', async ({
