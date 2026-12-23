@@ -1,7 +1,9 @@
 package books
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -53,6 +55,8 @@ func TestBookReleaseEvidence(t *testing.T) {
 		{"Morgan Vale - 1963 EPUB", Hints{}, "ebook", "1963", "Morgan Vale"},
 		{"The Amber Orchard", Hints{Categories: []int{7020}, Author: "Morgan Vale"}, "ebook", "The Amber Orchard", "Morgan Vale"},
 		{"Morgan Vale - The Amber Orchard.m4b", Hints{}, "audiobook", "The Amber Orchard", "Morgan Vale"},
+		{"Morgan Vale - The Amber Orchard (2015) 320p.epub", Hints{Categories: []int{7020}}, "ebook", "The Amber Orchard", "Morgan Vale"},
+		{"Example Movie (2015) 480p epub", Hints{}, "", "", ""},
 		{"Example.Movie.2024.1080p.WEB.H264.mkv", Hints{}, "", "", ""},
 		{"Example.Series.S01E02.1080p.WEB.mkv", Hints{Categories: []int{7000}}, "", "", ""},
 		{"Example Album 2024 MP3", Hints{}, "", "", ""},
@@ -130,7 +134,7 @@ func TestBookParsingDoesNotMutateSharedEvidence(t *testing.T) {
 }
 
 func TestBookTechnicalAnnotationsKeepCountsAndYearsSeparate(t *testing.T) {
-	for _, raw := range []string{"Morgan.Vale.The.Orchard.2024.EPUB", "Morgan Vale - The Orchard 2024.epub"} {
+	for _, raw := range []string{"Morgan.Vale.The.Orchard.2024.EPUB", "Morgan Vale - The Orchard 2024.epub", "Morgan Vale - The Orchard 2024 eBook", "Morgan Vale - The Orchard 2024 e-book"} {
 		p := Parse(raw, Hints{})
 		if p.Collection || p.Year != 2024 || !reads(p, "The Orchard", "Morgan Vale") {
 			t.Error(raw, p)
@@ -248,14 +252,33 @@ func TestBookTitlesCompareTheirVolume(t *testing.T) {
 }
 
 func TestBookVolumeIsNotACollection(t *testing.T) {
-	for _, raw := range []string{"Morgan Vale - Amber Tales Tome 3 - 2017.epub", "Morgan Vale - Block 46.epub", "Morgan Vale - Amber Tales T03 - CBZ"} {
+	for _, raw := range []string{"Morgan Vale - Amber Tales Tome 3 - 2017.epub", "Morgan Vale - Block 46.epub", "Morgan Vale - Amber Tales T03 - CBZ",
+		"Amber Tales T03 - 13 Nights (2015).epub", "Amber Tales, Book 2 - 100 Nights.epub", "Samplepress.Example.Guide.Mar.2019.eBook"} {
 		if p := Parse(raw, Hints{}); p.Kind == "" || p.Collection {
 			t.Error("one volume was treated as a collection", raw, p)
 		}
 	}
-	for _, raw := range []string{"Amber Tales T01 à T15 CBR", "Morgan Vale - 12 tomes EPUB", "Amber Tales - T01 T02 T03 - CBZ"} {
+	for _, raw := range []string{"Amber Tales T01 à T15 CBR", "Morgan Vale - 12 tomes EPUB", "Amber Tales - T01 T02 T03 - CBZ",
+		"Amber Tales T03-13 epub", "Amber Tales T03 - T13 epub", "Amber Tales Tomes 1 - 3 epub", "Amber Tales Tome 1-3 epub", "Morgan Vale - Amber Tales 24 ebooks"} {
 		if p := Parse(raw, Hints{}); !p.Collection {
 			t.Error("several volumes were treated as one book", raw, p)
 		}
+	}
+}
+
+// Anyone who names a release decides how many parts it has.
+func TestBookReadingsOfALongNameStayBounded(t *testing.T) {
+	volumes := strings.Builder{}
+	for i := range 250 {
+		fmt.Fprintf(&volumes, " T%03d", i+1)
+	}
+	for _, raw := range []string{"Morgan Vale - Amber Tales" + volumes.String() + " CBZ", strings.Repeat("1 - ", 400) + "a.epub"} {
+		if n := len(Parse(raw, Hints{}).Readings()); n > 100 {
+			t.Errorf("%d readings of %d characters", n, len(raw))
+		}
+	}
+	p := Parse("Amber Tales"+volumes.String()+" CBZ", Hints{Author: "Morgan Vale"})
+	if readings := p.Readings(); len(readings) == 0 || !slices.Equal(readings[0].Authors, []string{"Morgan Vale"}) {
+		t.Errorf("the complete name was not read: %+v", readings)
 	}
 }

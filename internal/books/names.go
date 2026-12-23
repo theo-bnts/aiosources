@@ -12,7 +12,7 @@ import (
 
 const (
 	bookLanguages = `(?:true)?french|fran[cç]ais|english|german|spanish|italian|portuguese|dutch|russian|japanese|chinese|korean|arabic|polish|swedish|danish|norwegian|finnish`
-	bookTags      = `fr|en|eng|fre|fra|multi|vf|vff|vfq|retail|ocr|scan|hybrid|digital|web|hd|ebook|\d{2,3} ?kbps`
+	bookTags      = `fr|en|eng|fre|fra|multi|vf|vff|vfq|retail|ocr|scan|hybrid|digital|web|hd|ebook|\d{2,3} ?kbps|\d{2,4} ?p(?:ages?)?`
 	bookYear      = `(?:18|19|20|21)\d{2}`
 )
 
@@ -150,10 +150,19 @@ func (r Release) nameReadings() readingList {
 	return readings
 }
 
+// A longer name lists many volumes. Its splits multiply without naming a book.
+const maxSeparatedParts = 12
+
 // separatedReadings trusts the separators of the name.
 func (r Release) separatedReadings() readingList {
 	readings := readingList{}
 	last := len(r.parts)
+	if last > maxSeparatedParts {
+		if r.sourceAuthor {
+			readings.add(joinParts(r.parts), r.Author)
+		}
+		return readings
+	}
 	if r.sourceAuthor {
 		for from := range r.parts {
 			readings.add(joinParts(r.parts[from:]), r.Author)
