@@ -12,6 +12,7 @@ import {
   useVirusTotalSettings,
 } from '@/features/administration/lib/virustotal-settings'
 import { Button } from '@/components/ui/button'
+import { InfoTip } from '@/components/ui/info-tip'
 import { Switch } from '@/components/ui/switch'
 import { Disclosure } from '@/components/ui/disclosure'
 import {
@@ -22,6 +23,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { ErrorNotice, Loading } from '@/components/common'
+import { AccessSwitch } from '@/features/access/components/access-switch'
 import { AccessPermissions } from '@/features/access/components/access-permissions'
 import { CredentialPolicyControls } from '@/features/connections/components/credential-policy-controls'
 
@@ -49,6 +51,19 @@ function samePublicAccess(a: PublicAccess, b: PublicAccess): boolean {
     a.catalog_enabled === b.catalog_enabled &&
     a.use_instance_debrid === b.use_instance_debrid &&
     a.use_instance_announces === b.use_instance_announces
+  )
+}
+
+// Mirrors the generations changed by SetPublicAccess in internal/store/public_access.go.
+function revokesPublicLinks(base: PublicAccess, value: PublicAccess): boolean {
+  return (
+    base.enabled &&
+    (!value.enabled ||
+      (base.stremio_enabled && !value.stremio_enabled) ||
+      (base.torznab_enabled && !value.torznab_enabled) ||
+      (base.catalog_enabled && !value.catalog_enabled) ||
+      base.use_instance_debrid !== value.use_instance_debrid ||
+      base.use_instance_announces !== value.use_instance_announces)
   )
 }
 
@@ -108,14 +123,14 @@ export function PublicAccessCard() {
     setEditing(true)
   }, [needsDialog, query.data, location.key, location.hash])
 
-  const toggle = useMutation({ mutationFn: savePublicAccess })
+  const enable = useMutation({ mutationFn: savePublicAccess })
 
   const current = query.data
   const allowAntivirus = Boolean(vtQuery.data?.settings.allow_public)
 
   return (
     <>
-      <ErrorNotice error={toggle.error} scope="action" />
+      <ErrorNotice error={enable.error} scope="action" />
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
       {query.isPending ? (
         <Loading label="Loading public access" />
@@ -124,13 +139,24 @@ export function PublicAccessCard() {
           <div className="grid items-stretch gap-4 xl:grid-cols-2">
             <section className="section-card" aria-label="Public access">
               <div className="flex min-w-0 items-center justify-between gap-4">
-                <h2 className="section-title min-w-0">Public access</h2>
-                <Switch
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <h2 className="section-title min-w-0">Public access</h2>
+                  <InfoTip label="Public access">
+                    Visitors can use the selected features without an account. While this is on,
+                    search engines can also list the home page and public pages, without guarantee.
+                    Personal links never appear there. Search engines take from a few days to
+                    several weeks, sometimes longer, to follow a change.
+                  </InfoTip>
+                </div>
+                <AccessSwitch
                   id="public-access-enabled"
-                  aria-label="Enable public access"
-                  checked={current.enabled}
-                  disabled={toggle.isPending}
-                  onCheckedChange={(enabled) => toggle.mutate({ ...current, enabled })}
+                  label="Enable public access"
+                  enabled={current.enabled}
+                  pending={enable.isPending}
+                  title="Disable public access?"
+                  description="This revokes every public link. Enabling public access again does not restore them."
+                  enable={() => enable.mutate({ ...current, enabled: true })}
+                  disable={() => savePublicAccess({ ...current, enabled: false })}
                 />
               </div>
               <p className="help">{summarizePublicPermissions(current, allowAntivirus)}</p>
@@ -309,7 +335,7 @@ function PublicAccessEditor({
           <fieldset className="min-w-0 space-y-4" disabled={pending || reloading}>
             <Disclosure
               title="Permissions"
-              help="Visitors can use these features without an account. Administration and source definitions stay protected. Disabling public access revokes public links."
+              help="Visitors can use these features without an account. Administration and source definitions stay protected."
             >
               <AccessPermissions
                 id="public"
@@ -336,6 +362,11 @@ function PublicAccessEditor({
               />
             </Disclosure>
           </fieldset>
+          {revokesPublicLinks(base, value) && (
+            <p role="status" className="notice notice-warning">
+              Saving revokes existing public links.
+            </p>
+          )}
           {conflict && (
             <p role="status" className="notice notice-warning">
               Public access changed elsewhere. Reload the latest settings to review before saving.

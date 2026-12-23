@@ -4,6 +4,7 @@ import {
   catalogVisitor,
   expect,
   createVisitorCatalog,
+  mutationHeaders,
   saveSettings,
 } from './fixtures'
 import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
@@ -506,4 +507,74 @@ test('a failed third Search category preserves a trusted session and completed r
     releaseBooks()
     await context.close()
   }
+})
+
+test('turning access off warns and asks before revoking links', async ({ page }) => {
+  await page.goto('/administration/users')
+  const created = await page.request.post('/api/trusted-users', {
+    headers: await mutationHeaders(page),
+    data: {
+      email: 'reader@example.invalid',
+      password: 'synthetic reader password',
+      enabled: true,
+      stremio_enabled: true,
+    },
+  })
+  expect(created.status()).toBe(201)
+  const user = async () => (await (await page.request.get('/api/trusted-users')).json()).items[0]
+  const publicAccess = async () => (await page.request.get('/api/public-access')).json()
+  const { revision } = await user()
+  await page.reload()
+  const confirmation = page.getByRole('alertdialog')
+
+  const account = page.getByRole('switch', { name: 'Enable reader@example.invalid', exact: true })
+  await account.click()
+  await confirmation.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(account).toBeChecked()
+  expect(await user()).toMatchObject({ enabled: true, revision })
+
+  await page.getByRole('button', { name: 'Edit', exact: true }).last().click()
+  const editor = page.getByRole('dialog', { name: 'Edit trusted user', exact: true })
+  const warning = editor.getByText(
+    'Saving signs this user out and revokes their links and saved keys.',
+    { exact: true },
+  )
+  await expect(warning).toHaveCount(0)
+  await editor.getByLabel('Email', { exact: true }).fill('renamed@example.invalid')
+  await expect(warning).toBeVisible()
+  await editor.getByLabel('Email', { exact: true }).fill('reader@example.invalid')
+  await expect(warning).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  await account.click()
+  await confirmation.getByRole('button', { name: 'Disable access', exact: true }).click()
+  await expect(confirmation).toBeHidden()
+  await expect(account).not.toBeChecked()
+  expect((await user()).enabled).toBe(false)
+  await account.click()
+  await expect(account).toBeChecked()
+  await expect(confirmation).toBeHidden()
+
+  const visitors = page.getByRole('switch', { name: 'Enable public access', exact: true })
+  await visitors.click()
+  await expect(visitors).toBeChecked()
+  const publicEditor = await openPublicAccessEditor(page)
+  const publicWarning = publicEditor.getByText('Saving revokes existing public links.', {
+    exact: true,
+  })
+  await openDisclosure(page, 'Permissions')
+  await publicEditor.getByRole('switch', { name: 'Allow Trending', exact: true }).click()
+  await expect(publicWarning).toHaveCount(0)
+  await publicEditor.getByRole('switch', { name: 'Enable public access', exact: true }).click()
+  await expect(publicWarning).toBeVisible()
+  await publicEditor.getByRole('switch', { name: 'Enable public access', exact: true }).click()
+  await publicEditor.getByRole('switch', { name: 'Allow Trending', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await visitors.click()
+  await confirmation.getByRole('button', { name: 'Back', exact: true }).click()
+  expect((await publicAccess()).enabled).toBe(true)
+  await visitors.click()
+  await confirmation.getByRole('button', { name: 'Disable access', exact: true }).click()
+  await expect(visitors).not.toBeChecked()
+  expect((await publicAccess()).enabled).toBe(false)
 })

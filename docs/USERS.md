@@ -31,7 +31,7 @@ Trusted accounts let specific users sign in with email and password (minimum 12 
 
 - **Per-account isolation:** Permissions (Search, Torznab, Stremio, Shared catalogs, seeder checks) and credential policies are configured per account.
 - **Separate catalog data ceilings:** **Public shared catalog data** and **Trusted shared catalog data** are configured independently under **Administration → Users**, so public visitors can be restricted (for example, to debrid cache observations only, optionally scoped to specific services) while trusted users keep broader catalog access.
-- **Immediate revocation:** Editing an account's permissions, credential policy, or password immediately revokes its active browser sessions and connection links (re-enabling never restores revoked links). Signing out ends only the browser session.
+- **Immediate revocation:** Editing an account's email address, permissions, credential policy, or password, or disabling it, immediately revokes its active browser sessions, connection links and saved keys (re-enabling never restores them). Signing out ends only the browser session.
 
 ## Private sources across audiences
 

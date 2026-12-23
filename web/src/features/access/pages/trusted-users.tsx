@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/dialog'
 import { ConfirmAction, Empty, ErrorNotice, Loading, ResultCount } from '@/components/common'
 import { PageActions } from '@/components/page-actions'
+import { AccessSwitch } from '@/features/access/components/access-switch'
 import { AccessPermissions } from '@/features/access/components/access-permissions'
 import { CredentialPolicyControls } from '@/features/connections/components/credential-policy-controls'
 import {
@@ -86,14 +87,14 @@ export default function TrustedUsersPage() {
   const vtQuery = useVirusTotalSettings()
   const [editing, setEditing] = useState<TrustedUser | null>(null)
   const refresh = () => queryClient.invalidateQueries({ queryKey: QUERY_KEYS.trustedUsers })
-  const toggle = useMutation({
-    mutationFn: ({ user, enabled }: { user: TrustedUser; enabled: boolean }) =>
-      api(`/trusted-users/${encodeURIComponent(user.id)}`, {
-        method: 'PUT',
-        body: JSON.stringify({ ...user, enabled }),
-      }),
-    onSuccess: refresh,
-  })
+  const setEnabled = async (user: TrustedUser, enabled: boolean) => {
+    await api(`/trusted-users/${encodeURIComponent(user.id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ ...user, enabled }),
+    })
+    await refresh()
+  }
+  const enable = useMutation({ mutationFn: (user: TrustedUser) => setEnabled(user, true) })
   return (
     <div className="page">
       <PageActions>
@@ -103,7 +104,7 @@ export default function TrustedUsersPage() {
         </Button>
       </PageActions>
       <PublicAccessCard />
-      <ErrorNotice error={toggle.error} scope="action" />
+      <ErrorNotice error={enable.error} scope="action" />
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
       {query.isPending ? (
         <Loading label="Loading trusted users" />
@@ -127,11 +128,14 @@ export default function TrustedUsersPage() {
                     <section className="section-card" key={user.id}>
                       <div className="flex min-w-0 items-center justify-between gap-4">
                         <h2 className="section-title min-w-0 break-all">{user.email}</h2>
-                        <Switch
-                          aria-label={`Enable ${user.email}`}
-                          checked={user.enabled}
-                          disabled={toggle.isPending}
-                          onCheckedChange={(enabled) => toggle.mutate({ user, enabled })}
+                        <AccessSwitch
+                          label={`Enable ${user.email}`}
+                          enabled={user.enabled}
+                          pending={enable.isPending}
+                          title="Disable trusted user?"
+                          description="This signs the user out and revokes their links and saved keys. Enabling the account again does not restore them."
+                          enable={() => enable.mutate(user)}
+                          disable={() => setEnabled(user, false)}
                         />
                       </div>
                       <p className="help">{summarizeUserPermissions(user, allowAntivirus)}</p>
@@ -352,7 +356,7 @@ function UserEditor({
             </div>
             <Disclosure
               title="Permissions"
-              help="Accounts never have administration access. Saving account permission changes revokes existing sessions and connection links; antivirus scanning changes apply immediately."
+              help="Accounts never have administration access. Antivirus scanning changes keep existing sessions and links."
             >
               <AccessPermissions
                 id="trusted"
@@ -378,6 +382,11 @@ function UserEditor({
               />
             </Disclosure>
           </fieldset>
+          {original.id && original.enabled && coreChanged && (
+            <p role="status" className="notice notice-warning">
+              Saving signs this user out and revokes their links and saved keys.
+            </p>
+          )}
           <ErrorNotice error={error} />
           <DialogFooter>
             <Button type="submit" disabled={!dirty} loading={pending}>
