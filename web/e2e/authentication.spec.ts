@@ -68,6 +68,9 @@ test('switching login tabs clears credentials and keeps the trusted tab as defau
     await visitor.getByRole('tab', { name: 'Trusted user', exact: true }).click()
     await expect(visitor.getByLabel('Email', { exact: true })).toHaveValue('')
     await expect(visitor.getByLabel('Password', { exact: true })).toHaveValue('')
+    await visitor.keyboard.press('Shift')
+    await visitor.getByRole('tabpanel').focus()
+    await expect(visitor.getByRole('tabpanel')).toHaveCSS('outline-style', 'solid')
     await expect(visitor.getByLabel('Authenticator or recovery code', { exact: true })).toHaveCount(
       0,
     )
