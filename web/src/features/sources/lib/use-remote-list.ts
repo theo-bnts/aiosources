@@ -5,24 +5,9 @@ import { useQuery } from '@tanstack/react-query'
 import { api, AUTO_REFRESH_INTERVAL } from '@/lib/api'
 import type { RemoteCatalog } from '@/features/connections/lib/catalog-types'
 import type { Items } from '@/lib/types'
+import { matchingSourceStates } from '@/features/sources/lib/provider-state'
 import { useListFilters } from '@/components/list-filters'
 import { compareListNames } from '@/lib/list-view'
-
-export const remoteStates = [
-  { value: 'enabled', label: 'Enabled' },
-  { value: 'disabled', label: 'Disabled' },
-  { value: 'invalid', label: 'Needs fixing' },
-]
-
-function matchesRemoteFilters(remote: RemoteCatalog, filters: ReturnType<typeof useListFilters>) {
-  return (
-    filters.matchesItem(remote.id, remote.name, remote.id) &&
-    filters.matchesState(
-      remote.enabled ? 'enabled' : 'disabled',
-      ...(!remote.valid ? ['invalid'] : []),
-    )
-  )
-}
 
 export function useRemoteList() {
   const remotes = useQuery({
@@ -35,7 +20,11 @@ export function useRemoteList() {
     () => [...(remotes.data?.items ?? [])].sort(compareListNames),
     [remotes.data],
   )
-  const visible = items.filter((remote) => matchesRemoteFilters(remote, filters))
+  const visible = items.filter(
+    (remote) =>
+      filters.matchesItem(remote.id, remote.name, remote.id) &&
+      filters.matchesState(...matchingSourceStates(remote)),
+  )
   const filtered = Boolean(filters.query || filters.selection || filters.state)
   return { remotes, filters, items, visible, filtered }
 }

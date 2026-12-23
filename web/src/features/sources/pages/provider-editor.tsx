@@ -50,6 +50,7 @@ import {
   TableCell,
 } from '@/components/ui/table'
 import { CodeEditor } from '@/components/lazy-code-editor'
+import { DeleteSource } from '@/features/sources/components/delete-source'
 import { SourceEditor } from '@/features/sources/components/source-editor'
 import { CollectDialog, importBlockedReason } from '@/features/sources/components/collect-dialog'
 import { FormStatus } from '@/components/form-status'
@@ -646,25 +647,20 @@ function ProviderForm({
                   document?.provider.http.catalog === true,
                 )}
               />
-              <ConfirmAction
+              <DeleteSource
+                id={sourceID}
+                revision={revision}
                 title="Delete this source?"
-                description="The source, imported torrents, import history and identifications will be permanently deleted. Stored secrets and shared metadata and debrid caches are kept. Access configured only for this source is revoked. This cannot be undone."
                 label="Delete"
-                variant="destructive"
                 trigger={
                   <Button variant="destructive" disabled={busy}>
                     <TrashIcon aria-hidden="true" />
                     Delete source
                   </Button>
                 }
-                action={async () => {
-                  await api<void>(`/providers/${encodeURIComponent(sourceID)}`, {
-                    method: 'DELETE',
-                    body: JSON.stringify({ revision }),
-                  })
+                onDeleted={() => {
                   markSaved()
                   navigate(deletionTarget, { replace: true, flushSync: true })
-                  await refreshData()
                 }}
               />
             </div>

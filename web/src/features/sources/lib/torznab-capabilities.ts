@@ -1,13 +1,13 @@
 import type { ProviderJSON } from './provider-json.ts'
 
-export type TorznabSearchMode = 'search' | 'tvsearch' | 'movie' | 'music' | 'book'
+type TorznabSearchMode = 'search' | 'tvsearch' | 'movie' | 'music' | 'book'
 
-export interface TorznabLimits {
+interface TorznabLimits {
   default?: number
   max?: number
 }
 
-export interface TorznabSearchModeCapability {
+interface TorznabSearchModeCapability {
   mode: TorznabSearchMode
   available: boolean
   supported_params: string[]
@@ -19,7 +19,7 @@ export interface TorznabCategoryCapability {
   subcategories?: TorznabCategoryCapability[]
 }
 
-export interface TorznabRateLimitHint {
+interface TorznabRateLimitHint {
   limit?: number
   remaining?: number
   reset_at?: string

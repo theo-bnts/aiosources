@@ -1,4 +1,4 @@
-export type TorrentSort =
+type TorrentSort =
   | 'recent'
   | 'oldest'
   | 'size_desc'

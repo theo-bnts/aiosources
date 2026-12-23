@@ -16,42 +16,7 @@ import {
   useSourceEditor,
 } from '@/features/sources/components/source-editor-fields'
 import { responseChecksHelp } from '@/features/sources/lib/source-adapters'
-
-const fieldMappingSuggestions = [
-  'title',
-  'info_hash',
-  'size',
-  'published_at',
-  'imdb_id',
-  'tmdb_id',
-  'igdb_id',
-  'platform',
-  'tvdb_id',
-  'isbn',
-  'author',
-  'book_title',
-  'book_format',
-  'software_key',
-  'winget_id',
-  'homebrew_cask',
-  'nvd_cpe',
-  'vendor',
-  'version',
-  'architecture',
-  'mbid',
-  'artist',
-  'album',
-  'label',
-  'barcode',
-  'catno',
-  'discogs_id',
-  'wikidata_id',
-  'category_name',
-  'season',
-  'episode',
-  'audiolangs',
-  'categories',
-]
+import { sourceFieldLabels } from '@/features/sources/lib/source-fields'
 
 export function PaginationSettings() {
   const { document } = useSourceEditor()
@@ -255,7 +220,7 @@ export function MappingSettings() {
         path={['mapping', 'fields']}
         label="Field mappings"
         strings
-        suggestions={fieldMappingSuggestions}
+        suggestions={Object.keys(sourceFieldLabels)}
         keyPlaceholder="Field name (e.g. title)"
         valuePlaceholder="/name"
         help="Map catalog field names to pointers relative to each item, such as title → /name."

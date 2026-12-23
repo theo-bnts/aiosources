@@ -18,7 +18,8 @@ import {
 import { Button } from '@/components/ui/button'
 import { Empty, ErrorNotice, ResultCount } from '@/components/common'
 
-import { useRemoteList, remoteStates } from '@/features/sources/lib/use-remote-list'
+import { sourceStates } from '@/features/sources/lib/provider-state'
+import { useRemoteList } from '@/features/sources/lib/use-remote-list'
 
 export function RemoteStatisticsPage() {
   const [activeCardStatus, setActiveCardStatus] = useState<string | null>(null)
@@ -152,7 +153,7 @@ export function RemoteStatisticsPage() {
               kind="remote"
               filters={filters}
               entries={items}
-              states={remoteStates}
+              states={sourceStates}
               count={visible.length}
               total={items.length}
             />

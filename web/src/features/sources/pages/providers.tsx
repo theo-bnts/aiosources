@@ -2,15 +2,13 @@ import { QUERY_KEYS } from '@/lib/query-keys'
 import { useProviders } from '@/lib/use-shared-queries'
 import { MagnifyingGlassIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react'
 import { ImportLastRun } from '@/features/sources/components/import-last-run'
-import { toggleProvider } from '@/features/sources/lib/provider-state'
+import { DeleteSource } from '@/features/sources/components/delete-source'
 import {
-  ResultCount,
-  ConfirmAction,
-  Empty,
-  ErrorNotice,
-  Loading,
-  PageHeader,
-} from '@/components/common'
+  matchingSourceStates,
+  sourceStates,
+  toggleProvider,
+} from '@/features/sources/lib/provider-state'
+import { ResultCount, Empty, ErrorNotice, Loading, PageHeader } from '@/components/common'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { routes, runDetailPath } from '@/app/navigation/routes'
@@ -47,10 +45,7 @@ export function ProvidersPage() {
   const visible = items.filter(
     (source) =>
       filters.matchesItem(source.id, source.name, source.id, source.adapter) &&
-      filters.matchesState(
-        source.enabled ? 'enabled' : 'disabled',
-        ...(!source.valid ? ['invalid'] : []),
-      ),
+      filters.matchesState(...matchingSourceStates(source)),
   )
   const filtered = Boolean(filters.query || filters.selection || filters.state)
   const toggle = useMutation({
@@ -83,11 +78,7 @@ export function ProvidersPage() {
         <ListFilters
           filters={filters}
           entries={items}
-          states={[
-            { value: 'enabled', label: 'Enabled' },
-            { value: 'disabled', label: 'Disabled' },
-            { value: 'invalid', label: 'Needs fixing' },
-          ]}
+          states={sourceStates}
           count={visible.length}
           total={items.length}
         />
@@ -265,24 +256,17 @@ function SourceCard({
             View imported data
           </Link>
         </Button>
-        <ConfirmAction
+        <DeleteSource
+          id={source.id}
+          revision={source.revision}
           title={`Delete source “${name}”?`}
-          description="The source, imported torrents, import history and identifications will be permanently deleted. Stored secrets and shared metadata and debrid caches are kept. Access configured only for this source is revoked. This cannot be undone."
           label="Delete source"
-          variant="destructive"
           trigger={
             <Button size="sm" variant="destructive" disabled={active}>
               <TrashIcon aria-hidden="true" />
               Delete
             </Button>
           }
-          action={async () => {
-            await api<void>(`/providers/${encodeURIComponent(source.id)}`, {
-              method: 'DELETE',
-              body: JSON.stringify({ revision: source.revision }),
-            })
-            await refreshData()
-          }}
         />
       </div>
     </section>

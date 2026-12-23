@@ -20,7 +20,9 @@ import {
   StringArrayField,
   useSourceEditor,
 } from '@/features/sources/components/source-editor-fields'
-import { isConfiguredPath, supportsMetadataEnrichment } from './helpers'
+import { supportsMetadata } from '@/features/sources/lib/collection-types'
+import type { Provider } from '@/lib/types'
+import { isConfiguredPath } from './helpers'
 
 export function SourceScheduleSettings() {
   const { document, savedDocument, change, reportDraft } = useSourceEditor()
@@ -40,7 +42,7 @@ export function SourceScheduleSettings() {
   const storedEnabled = document.getIn(['schedule', 'enabled'])
   const enabled = typeof storedEnabled === 'boolean' ? storedEnabled : configured
   const mode = text('mode') || 'incremental'
-  const metadataSupported = supportsMetadataEnrichment(document)
+  const metadataSupported = supportsMetadata(document.getIn([]) as Partial<Provider>)
   const hasMetadataFilters = isConfiguredPath(document, ['schedule', 'metadata_filters'])
   const rawStatuses = document.getIn(['schedule', 'metadata_filters', 'identification_statuses'])
   const selectedStatuses = Array.isArray(rawStatuses)

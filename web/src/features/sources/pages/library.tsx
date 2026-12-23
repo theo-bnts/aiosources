@@ -38,7 +38,6 @@ export function TorrentsPage() {
   const [search, setSearch] = useViewSearchParams()
   const filters = readTorrentFilters(search)
   const filterKey = torrentFilterParams(filters).toString()
-  const explicitLimit = search.get('limit')
   const pagination = useURLPagination()
   const { limit, offset } = pagination
   const query = torrentFilterParams(filters)
@@ -55,7 +54,6 @@ export function TorrentsPage() {
   )
   function applyFilters(nextFilters: TorrentFilters) {
     const next = torrentFilterParams(nextFilters)
-    if (explicitLimit) next.set('limit', explicitLimit)
     // Commit the applied form before accepting a new draft. A delayed navigation
     // must not replace text entered while the previous results are still loading.
     setSearch(next, { flushSync: true })
