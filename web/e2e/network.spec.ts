@@ -1,7 +1,7 @@
 import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 import type { Page } from '@playwright/test'
 import type { NetworkSettings } from '../src/features/administration/lib/network-types'
-import { test, expect, saveSettings } from './fixtures'
+import { test, expect, mutationHeaders, saveSettings } from './fixtures'
 
 test('Public permissions share one optional section, while Network expands into Incoming and Outgoing', async ({
   page,
@@ -85,11 +85,6 @@ async function settings(page: Page): Promise<NetworkSettings> {
   const response = await page.request.get('/api/settings/network')
   expect(response.status()).toBe(200)
   return response.json()
-}
-
-async function mutationHeaders(page: Page) {
-  const session = await (await page.request.get('/api/session')).json()
-  return { Origin: new URL(page.url()).origin, 'X-CSRF-Token': session.csrf_token }
 }
 
 test('proxy profiles use Secrets and route services independently without activating on test', async ({

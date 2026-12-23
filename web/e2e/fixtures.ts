@@ -104,6 +104,11 @@ export function statisticValue(scope: Page | Locator, label: RegExp) {
   return scope.locator('dt', { hasText: label }).locator('..').locator('dd')
 }
 
+export async function mutationHeaders(page: Page) {
+  const session = await (await page.request.get('/api/session')).json()
+  return { Origin: new URL(page.url()).origin, 'X-CSRF-Token': session.csrf_token }
+}
+
 export async function saveSettings(form: Locator | Page, endpoint: string, expectedStatus = 204) {
   const save = form.getByRole('button', { name: 'Save', exact: true })
   // The button is already disabled while the write is still in flight.
