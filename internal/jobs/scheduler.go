@@ -56,11 +56,7 @@ func (m *Manager) scheduler() {
 		var timer *time.Timer
 		var due <-chan time.Time
 		if !next.IsZero() {
-			delay := time.Until(next)
-			if delay < 0 {
-				delay = 0
-			}
-			timer = time.NewTimer(delay)
+			timer = time.NewTimer(scheduleWait(next, time.Now()))
 			due = timer.C
 		}
 		select {
@@ -78,6 +74,12 @@ func (m *Manager) scheduler() {
 	}
 }
 
+// scheduleWait bounds the sleep, because a timer neither advances while the
+// machine is suspended nor follows a corrected system clock.
+func scheduleWait(next, now time.Time) time.Duration {
+	return min(max(next.Sub(now), 0), time.Minute)
+}
+
 // A single registry snapshot stays locked until reconciliation and due attempts
 // commit. Both the API and dispatcher read exactly these persistent clocks.
 func (m *Manager) withSchedules(ctx context.Context, now time.Time, fn func([]scheduling.Source, map[string]store.ScheduleClock) error) error {
@@ -91,8 +93,8 @@ func (m *Manager) withSchedules(ctx context.Context, now time.Time, fn func([]sc
 	})
 }
 
-// Every wake comes from a persisted change, an editable-profile notice, or the
-// next actual deadline. No queue polling or process-local retry state is needed.
+// A wake comes from a persisted change, an editable-profile notice, or the next
+// deadline, checked at least every minute. No process-local retry state is needed.
 func (m *Manager) scheduleDue(ctx context.Context, now time.Time) (time.Time, error) {
 	next, err := m.rawScheduleDue(ctx, now)
 	if err != nil {
