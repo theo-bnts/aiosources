@@ -27,6 +27,9 @@ func TestProviderFailuresKeepSafeCategoriesAndNeverRetainPayloads(t *testing.T) 
 		{"alldebrid", "MAGNET_INVALID_ID", "not_found", 200},
 		{"alldebrid", "MAINTENANCE", "provider_unavailable", 503},
 		{"alldebrid", "AUTH_BAD_APIKEY", "authentication", 200},
+		{"alldebrid", "AUTH_BLOCKED", "address_blocked", 200},
+		{"alldebrid", "NO_SERVER", "address_blocked", 200},
+		{"alldebrid", "MAGNET_NO_SERVER", "address_blocked", 200},
 		{"alldebrid", "AUTH_BAD_APIKEY", "rate_limit", 429},
 		{"torbox", "ACTIVE_LIMIT", "account_limit", 400},
 		{"torbox", "MONTHLY_LIMIT", "account_limit", 400},
@@ -41,6 +44,7 @@ func TestProviderFailuresKeepSafeCategoriesAndNeverRetainPayloads(t *testing.T) 
 		{"torbox", "DOWNLOAD_NOT_CACHED", "not_cached", 200},
 		{"torbox", "BAD_TOKEN", "authentication", 403},
 		{"torbox", "DATABASE_ERROR", "provider_unavailable", 500},
+		{"torbox", "ITEM_NOT_FOUND", "provider_unavailable", 500},
 		{"torbox", "DOWNLOAD_SERVER_ERROR", "provider_unavailable", 200},
 		{"torbox", "synthetic-private-key https://private.example/announce", "provider_error", 400},
 	} {

@@ -8,8 +8,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
@@ -204,8 +206,10 @@ func decodeProviderError(service string, raw []byte, paths ...string) *Error {
 	category := "provider_error"
 	if service == "realdebrid" {
 		switch envelope.ErrorCode {
-		case 8, 9, 10, 11, 12, 13, 14, 15, 22:
+		case 8, 9, 10, 11, 12, 13, 14, 15:
 			category = "authentication"
+		case 22:
+			category = "address_blocked"
 		case 18, 21, 23, 36:
 			category = "account_limit"
 		case 20:
@@ -253,7 +257,7 @@ func decodeProviderError(service string, raw []byte, paths ...string) *Error {
 			category = "subscription"
 		case "floodDetected", "rate_limit_reached":
 			category = "rate_limit"
-		case "maxTorrent", "maxTransfer", "maxData", "maxLink", "account_limit_reached", "service_limit_reached":
+		case "maxTorrent", "maxTransfer", "maxData", "maxLink", "account_limit_reached", "service_limit_reached", "semi_permanent_error":
 			category = "account_limit"
 		case "internalError", "freeServerOverload", "maintenanceHost", "service_down", "transient_error", "unknown_error", "link_generation_failed":
 			category = "provider_unavailable"
@@ -264,42 +268,38 @@ func decodeProviderError(service string, raw []byte, paths ...string) *Error {
 		case "torrentTooBig":
 			category = "file_too_large"
 		}
-		if service == "premiumize" && category == "provider_error" && envelope.Message != "" {
+		if service == "premiumize" && code == "" {
 			category = classifyPremiumizeMessage(envelope.Message)
 		}
 	}
 	return NewError(category, "")
 }
 
+// classifyPremiumizeMessage looks for whole words in replies without a code:
+// "generate" is not a rate limit and the service's own name is not a plan.
 func classifyPremiumizeMessage(message string) string {
-	lower := strings.ToLower(message)
+	text := " " + strings.Join(strings.FieldsFunc(strings.ToLower(message), func(r rune) bool { return !unicode.IsLetter(r) }), " ") + " "
+	says := func(phrases ...string) bool {
+		return slices.ContainsFunc(phrases, func(phrase string) bool { return strings.Contains(text, " "+phrase+" ") })
+	}
 	switch {
-	case containsAny(lower, "not logged in", "invalid api", "apikey", "auth"):
+	case says("not logged in", "invalid api", "apikey", "auth", "authentication", "authorization", "unauthorized"):
 		return "authentication"
-	case containsAny(lower, "premium", "subscription", "expired"):
+	case says("premium", "subscription", "expired"):
 		return "subscription"
-	case containsAny(lower, "rate", "too many", "slow down"):
+	case says("rate", "too many", "slow down"):
 		return "rate_limit"
-	case containsAny(lower, "fair use", "limit", "storage", "quota"):
+	case says("fair use", "limit", "limits", "storage", "quota"):
 		return "account_limit"
-	case containsAny(lower, "too large", "too big"):
+	case says("too large", "too big"):
 		return "file_too_large"
-	case containsAny(lower, "not found", "deleted"):
+	case says("not found", "deleted"):
 		return "not_found"
-	case containsAny(lower, "maintenance", "unavailable", "temporarily"):
+	case says("maintenance", "unavailable", "temporarily"):
 		return "provider_unavailable"
-	case containsAny(lower, "invalid", "magnet", "torrent"):
+	case says("invalid", "magnet", "torrent"):
 		return "invalid_torrent"
 	default:
 		return "provider_error"
 	}
-}
-
-func containsAny(s string, subs ...string) bool {
-	for _, sub := range subs {
-		if strings.Contains(s, sub) {
-			return true
-		}
-	}
-	return false
 }

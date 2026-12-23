@@ -154,6 +154,17 @@ func TestStremioErrorStreamAudienceAndFormat(t *testing.T) {
 		t.Fatalf("expected instance guidance, got %q", httpStream.Title)
 	}
 
+	for _, code := range []string{"account_limit", "address_blocked"} {
+		instance := ErrorStream("https://addon.example", "realdebrid", code, "instance")
+		if !strings.Contains(instance.Title, "ontact the instance administrator") || strings.Contains(instance.Title, "your") {
+			t.Fatalf("a visitor was asked to act on the instance's account: %q", instance.Title)
+		}
+	}
+	blocked := ErrorStream("https://addon.example", "alldebrid", "address_blocked", "admin")
+	if !strings.Contains(blocked.Title, "Network → Outgoing") || !strings.HasSuffix(blocked.URL, "/provider_unavailable.mp4") {
+		t.Fatalf("expected routing guidance, got %q %q", blocked.Title, blocked.URL)
+	}
+
 	personal := ErrorStream("https://addon.example", "realdebrid", "subscription", "personal")
 	if !strings.Contains(personal.Title, "update your key in AIOSources") {
 		t.Fatalf("expected personal guidance, got %q", personal.Title)
@@ -179,6 +190,8 @@ func TestServiceErrorCodeClassification(t *testing.T) {
 		{name: "cleanup_timeout", err: &debrid.CleanupError{Cause: debrid.NewError("timeout", "")}, want: ""},
 		{name: "cleanup_authentication", err: &debrid.CleanupError{Cause: debrid.NewError("authentication", "")}, want: "authentication"},
 		{name: "cleanup_subscription", err: &debrid.CleanupError{Cause: debrid.NewError("subscription", "")}, want: "subscription"},
+		{name: "address_blocked", err: debrid.NewError("address_blocked", ""), want: "address_blocked"},
+		{name: "packed_archive", err: debrid.NewError("packed_archive", ""), want: ""},
 		{name: "cleanup_nil", err: &debrid.CleanupError{}, want: ""},
 		{name: "auth_sentinel", err: outbound.ErrAuth, want: "authentication"},
 		{name: "invalid_response_sentinel", err: outbound.ErrInvalidResponse, want: "invalid_response"},
@@ -190,7 +203,7 @@ func TestServiceErrorCodeClassification(t *testing.T) {
 			}
 		})
 	}
-	for _, code := range []string{"authentication", "subscription"} {
+	for _, code := range []string{"authentication", "address_blocked", "subscription"} {
 		if !IsAccountServiceError(code) {
 			t.Fatalf("expected %q to be an account service error", code)
 		}
