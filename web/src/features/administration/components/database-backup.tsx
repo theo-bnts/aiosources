@@ -106,6 +106,7 @@ export function DatabaseBackupPanel() {
   const uploadAbort = useRef<AbortController | null>(null)
   const [pendingFile, setPendingFile] = useState<File | null>(null)
   const [fileError, setFileError] = useState<Error | null>(null)
+  const [exportRefused, setExportRefused] = useState(false)
   const [uploadState, setUploadState] = useState<{
     filename: string
     loaded: number
@@ -146,7 +147,7 @@ export function DatabaseBackupPanel() {
         body: JSON.stringify({}),
       }),
     onSuccess: (ticket) => {
-      const started = prepareBrowserDownload().start(ticket.url)
+      const started = prepareBrowserDownload().start(ticket.url, () => setExportRefused(true))
       if (!started) {
         notify({
           message: 'Could not start the database backup download.',
@@ -313,6 +314,7 @@ export function DatabaseBackupPanel() {
                 aria-describedby={exportDisabledReason ? 'database-export-status' : undefined}
                 onClick={() => {
                   setFileError(null)
+                  setExportRefused(false)
                   exportMutation.mutate()
                 }}
               >
@@ -431,6 +433,7 @@ export function DatabaseBackupPanel() {
           )}
 
           <ErrorNotice error={exportMutation.error} />
+          <ErrorNotice error={exportRefused && 'The database export could not be completed.'} />
           <ErrorNotice error={fileError} />
           <ErrorNotice
             error={

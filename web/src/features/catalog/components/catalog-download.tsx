@@ -110,6 +110,9 @@ export function DownloadAction({
     setOperation('')
   })
 
+  const reportRefusal = () =>
+    notify({ message: 'The file could not be downloaded. Try again.', warning: true })
+
   const openReadyPrompt = (item: CatalogDownload) => {
     promptDownload({
       downloadURL: item.url!,
@@ -119,7 +122,7 @@ export function DownloadAction({
       archive: Boolean(item.archive),
       fileCount: item.file_count,
       scan: item.scan!,
-      onStartDownload: (url) => prepareBrowserDownload().start(url),
+      onStartDownload: (url) => prepareBrowserDownload().start(url, reportRefusal),
     })
   }
 
@@ -179,7 +182,7 @@ export function DownloadAction({
           download.current = null
           openReadyPrompt(result)
         } else {
-          const started = result.url && download.current?.start(result.url)
+          const started = result.url && download.current?.start(result.url, reportRefusal)
           if (!started) download.current?.cancel()
           download.current = null
           notify(
@@ -347,7 +350,7 @@ export function DownloadAction({
                   openReadyPrompt(ready)
                   return
                 }
-                prepareBrowserDownload().start(ready.url!)
+                prepareBrowserDownload().start(ready.url!, reportRefusal)
               }}
             >
               <DownloadSimpleIcon aria-hidden="true" />
