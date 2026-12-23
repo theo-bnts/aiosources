@@ -56,31 +56,30 @@ function formatWorkTitle(work: ReviewWork) {
   )
 }
 
+// What tells two works of the same name apart.
+function workDetail(work: ReviewWork) {
+  const type =
+    work.type === 'music'
+      ? catalogMusicTypeLabel(work.music?.primary_type)
+      : work.type === 'software' && work.software?.part === 'o'
+        ? 'Operating System'
+        : { movie: 'Movie', tv: 'Series', book: 'Book', game: 'Game', software: 'Software' }[
+            work.type
+          ]
+  const origin =
+    work.type === 'software'
+      ? work.software?.vendor || 'Vendor unknown'
+      : work.years.join(', ') || 'Year unknown'
+  return `${type} · ${origin}`
+}
+
 function WorkSummary({ work }: { work: ReviewWork }) {
   const title = formatWorkTitle(work)
   const aliases = work.titles.filter((alias) => alias !== title).slice(0, 2)
   return (
     <div className="min-w-0 space-y-1">
       <p className="break-words font-medium">{title}</p>
-      <p className="help">
-        {work.type === 'movie'
-          ? 'Movie'
-          : work.type === 'book'
-            ? 'Book'
-            : work.type === 'game'
-              ? 'Game'
-              : work.type === 'software'
-                ? work.software?.part === 'o'
-                  ? 'Operating System'
-                  : 'Software'
-                : work.type === 'music'
-                  ? catalogMusicTypeLabel(work.music?.primary_type)
-                  : 'Series'}{' '}
-        ·{' '}
-        {work.type === 'software'
-          ? work.software?.vendor || 'Vendor unknown'
-          : work.years.join(', ') || 'Year unknown'}
-      </p>
+      <p className="help">{workDetail(work)}</p>
       <p className="mono break-words text-xs">
         {[
           work.type === 'game'
@@ -426,7 +425,7 @@ function ReviewForm({
                 checked={selected?.id === work.id}
                 onChange={() => setSelected(work)}
                 disabled={save.isPending}
-                aria-label={`Choose ${title}`}
+                aria-label={`Choose ${title}, ${workDetail(work)}`}
               />
               <WorkSummary work={work} />
             </label>

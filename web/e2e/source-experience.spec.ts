@@ -38,10 +38,8 @@ test('manual review selects a local work, protects drafts, publishes it and supp
   let dialog = page.getByRole('dialog')
   await expect(dialog.getByLabel('Year', { exact: true })).toHaveValue('2021')
   await expect(dialog.locator('[data-result-count]')).toHaveText('1 candidate')
-  await expect(
-    dialog.getByRole('radio', { name: 'Choose Example Film', exact: true }),
-  ).toBeVisible()
-  await dialog.getByRole('radio', { name: 'Choose Example Film', exact: true }).check()
+  await expect(dialog.getByRole('radio', { name: 'Choose Example Film' })).toBeVisible()
+  await dialog.getByRole('radio', { name: 'Choose Example Film' }).check()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect
     .poll(() =>
