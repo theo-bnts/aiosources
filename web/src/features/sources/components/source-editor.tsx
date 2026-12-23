@@ -117,6 +117,8 @@ export function SourceEditor({
     if (!initialStage) return
     const index = sourceStages.findIndex((stage) => stage.id === initialStage)
     if (index >= 0) setSelected(index)
+    // Later stage changes keep the stage chosen by the administrator.
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [initialStage])
   useEffect(() => {
     setSelected((previous) => Math.min(previous, sourceStages.length - 1))
@@ -141,6 +143,7 @@ export function SourceEditor({
     setSelected(stage)
     onModeChange('visual')
     // Run once per requested destination; normal stage clicks keep their behavior.
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [destination, location.key])
   const id = useId()
   const reportDraft = useCallback((key: string, invalid: boolean) => {

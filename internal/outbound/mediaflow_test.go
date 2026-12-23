@@ -81,7 +81,7 @@ func TestMediaFlowForwardsProviderRequestsAndKeepsOtherRoutesProtected(t *testin
 			t.Fatal("Relay status, retry policy, body or original response URL was not preserved")
 		}
 	}
-	if <-received == <-received {
+	if first, second := <-received, <-received; first == second {
 		t.Fatal("Two independent requests reused a relay token")
 	}
 	if _, err := client.Do(request("download:torbox")); !errors.Is(err, ErrUnavailable) {

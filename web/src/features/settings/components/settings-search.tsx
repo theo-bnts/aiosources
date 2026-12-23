@@ -13,7 +13,6 @@ import { useQuery } from '@tanstack/react-query'
 import { useMediaQuery } from '@/lib/use-media-query'
 
 import { api } from '@/lib/api'
-import { catalogEntitiesKey } from '@/features/connections/lib/catalog-types'
 import { randomID } from '@/lib/random-id'
 import { useDiscardChanges } from '@/lib/unsaved-changes'
 import {
@@ -143,23 +142,12 @@ export function SettingsSearch({
   const id = useId()
   // Only static labels enter the index, and indexing is deferred until the
   // search dialog is opened so normal page mounts avoid indexing work.
+  const visibilityKey = JSON.stringify(visibility)
   const index = useMemo(
     () => (open ? createSettingsIndex(visibleSettings(visibility)) : []),
-    [
-      open,
-      visibility.admin,
-      visibility.debrid,
-      visibility.trending,
-      visibility.search,
-      visibility.stremio,
-      visibility.torznab,
-      visibility.catalog,
-      catalogEntitiesKey(visibility.catalogEntities),
-      visibility.sources,
-      visibility.announces,
-      visibility.services?.join(','),
-      trusted,
-    ],
+    // The key stands for the visibility object, rebuilt at every render.
+    // oxlint-disable-next-line react/exhaustive-deps
+    [open, visibilityKey],
   )
   const matches = useMemo(() => (open ? searchSettings(index, query) : []), [open, index, query])
   const entities = useQuery({
@@ -229,6 +217,7 @@ export function SettingsSearch({
       onOpenChange(false)
     }
     // Navigation, session changes and the Back button close stale search results.
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [location.key, visibility.admin])
   useEffect(() => {
     if (!open || !keyboardSelection.current) return

@@ -434,6 +434,7 @@ func (m *Manager) PauseForDatabaseMaintenance() (func(ctx context.Context, resto
 
 	// Wait for any in-flight ClaimNext / scheduleDue / reconcile tick to finish.
 	m.dbWork.Lock()
+	//lint:ignore SA2001 taking the lock is the wait
 	m.dbWork.Unlock()
 
 	m.mu.Lock()

@@ -1,11 +1,13 @@
 GO ?= go
 NPM ?= npm
 VERSION ?= dev
+STATICCHECK_VERSION := 2026.2.2
+DEADCODE_VERSION := v0.54.0
 GOVULNCHECK_VERSION := v1.11.0
 GITLEAKS_VERSION := v8.30.1
 TRIVY_IMAGE := aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
-.PHONY: build web generate dev check go-format-check e2e security vulncheck compose-check image-check image-security release-check performance-check performance-if-configured
+.PHONY: build web generate dev check go-format-check lint go-lint e2e security vulncheck compose-check image-check image-security release-check performance-check performance-if-configured
 
 web:
 	$(NPM) --prefix web ci --no-audit --no-fund
@@ -32,12 +34,25 @@ check: web go-format-check
 	$(NPM) --prefix web test
 	$(GO) test -race -timeout 20m ./...
 	$(GO) vet ./...
+	$(MAKE) lint
 	$(MAKE) performance-if-configured
 
 go-format-check:
 	@unformatted=$$(gofmt -l cmd internal tools web/*.go); \
 	if [ -n "$$unformatted" ]; then \
 		printf 'Run gofmt on these files\n%s\n' "$$unformatted"; \
+		exit 1; \
+	fi
+
+# Correctness and dead code only: gofmt and Prettier own the style.
+lint: go-lint
+	$(NPM) --prefix web run lint
+
+go-lint:
+	$(GO) run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) -checks 'SA*,U1000' ./...
+	@unreachable=$$($(GO) run golang.org/x/tools/cmd/deadcode@$(DEADCODE_VERSION) ./cmd/...) || exit 1; \
+	if [ -n "$$unreachable" ]; then \
+		printf 'No command reaches these functions\n%s\n' "$$unreachable"; \
 		exit 1; \
 	fi
 

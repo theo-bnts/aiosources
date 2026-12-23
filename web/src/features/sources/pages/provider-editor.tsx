@@ -333,6 +333,8 @@ function ProviderForm({
     validate.reset()
     save.reset()
     setEditorKey((key) => key + 1)
+    // Runs once per navigation, with the values saved at that time.
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [navigationState, navigationKey])
 
   const loadRemote = useMutation({

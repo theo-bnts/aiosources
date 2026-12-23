@@ -92,6 +92,7 @@ func (s *Service) PauseForDatabaseMaintenance(ctx context.Context) (func(ctx con
 	drained := make(chan struct{})
 	go func() {
 		s.bgWork.Lock()
+		//lint:ignore SA2001 taking the lock waits for the running work
 		s.bgWork.Unlock()
 		close(drained)
 	}()

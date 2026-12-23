@@ -7,6 +7,7 @@ export function downloadBlob(blob: Blob, filename: string) {
   const link = document.createElement('a')
   link.href = url
   link.rel = 'noopener noreferrer'
+  // oxlint-disable-next-line no-control-regex
   link.download = filename.replace(/[\u0000-\u001f\u007f/\\]+/g, '_').trim() || 'download'
   document.body.appendChild(link)
   link.click()

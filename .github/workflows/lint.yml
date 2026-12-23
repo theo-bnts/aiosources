@@ -31,9 +31,13 @@ jobs:
         run: npm --prefix web run typecheck
       - name: Go analysis
         run: go vet ./...
+      - name: Go correctness and dead code
+        run: make go-lint
       - name: Check Go formatting
         run: make go-format-check
       - name: Check frontend formatting
         run: npm --prefix web run format:check
+      - name: Frontend correctness
+        run: npm --prefix web run lint
       - name: Frontend dependency audit
         run: npm --prefix web audit --audit-level=high

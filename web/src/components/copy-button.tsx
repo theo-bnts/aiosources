@@ -25,6 +25,8 @@ export function CopyButton({
     setCopying(false)
     setFeedback('idle')
     return () => {
+      // A counter, not an element: its latest value is the right one.
+      // oxlint-disable-next-line react/exhaustive-deps
       generation.current++
     }
   }, [value])

@@ -348,6 +348,8 @@ export function TorznabFieldCapabilityButton({
   )
 }
 
+const noCategories: TorznabCapabilitiesResult['categories'] = []
+
 export function TorznabCategoryPicker({ fallback }: { fallback: ReactNode }) {
   const { document, change, readOnly } = useSourceEditor()
   const { enabled, capabilities, busyTarget, blocked, loadCategories } = useTorznabCapabilities()
@@ -363,7 +365,7 @@ export function TorznabCategoryPicker({ fallback }: { fallback: ReactNode }) {
       ? String(document.getIn(['options', 'category_scope']))
       : 'combined'
 
-  const categories = capabilities?.categories ?? []
+  const categories = capabilities?.categories ?? noCategories
   const totalCount = useMemo(() => countTorznabCategories(categories), [categories])
   const filtered = useMemo(() => filterTorznabCategories(categories, query), [categories, query])
   const unknownIDs = useMemo(
