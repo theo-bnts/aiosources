@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -34,7 +35,7 @@ func TestCatalogDownloadDualStreamVirusTotalAndClientDirect(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Secret referenced by VirusTotal must be protected against deletion.
-	if err := addon.Vault.DeleteAtRevision(f.ctx, "vt-api-key", 1); err != model.ErrConflict {
+	if err := addon.Vault.DeleteAtRevision(f.ctx, "vt-api-key", 1); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("expected ErrConflict deleting referenced VT secret, got %v", err)
 	}
 

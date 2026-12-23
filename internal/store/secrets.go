@@ -2,7 +2,11 @@ package store
 
 import (
 	"context"
+	"errors"
+	"maps"
+	"slices"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 	"github.com/theo-bnts/aiosources/internal/store/internal/runs"
@@ -98,28 +102,66 @@ func (s *Store) deleteSecret(ctx context.Context, name string, expected *int64) 
 	}
 	// Admissions hold KEY SHARE until their immutable snapshot commits. This
 	// separate statement sees admissions that committed while the lock waited.
-	var referenced bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (
-SELECT 1 FROM aiosources.runs WHERE (status IN ('queued','running','paused') OR `+runs.RetryableScheduledFailureSQL("runs")+`) AND (
-$1 IN (config#>>'{auth,secret_ref}',config#>>'{auth,username_ref}',config#>>'{auth,password_ref}')
-OR EXISTS (SELECT 1 FROM jsonb_each_text(CASE WHEN jsonb_typeof(config#>'{http,secret_headers}')='object'
-THEN config#>'{http,secret_headers}' ELSE '{}'::jsonb END) AS headers WHERE headers.value=$1)))
-OR EXISTS(SELECT 1 FROM aiosources.settings WHERE key='aiosources.config.v2' AND (
-$1 IN (value::jsonb->>'tmdb_secret',value::jsonb->>'igdb_client_id_secret',value::jsonb->>'igdb_secret',value::jsonb->>'software_nvd_secret',value::jsonb->>'musicbrainz_secret',value::jsonb->>'alldebrid_secret',value::jsonb->>'torbox_secret',value::jsonb->>'debridlink_secret',value::jsonb->>'deepbrid_secret',value::jsonb->>'premiumize_secret',value::jsonb->>'realdebrid_secret')
-OR EXISTS(SELECT 1 FROM jsonb_each(COALESCE(value::jsonb->'trackers','{}'::jsonb)) t WHERE $1 IN (t.value->>'announce_secret',t.value->>'passkey_secret'))))
-OR EXISTS(SELECT 1 FROM aiosources.network_settings n CROSS JOIN LATERAL jsonb_array_elements(n.proxies) p
-WHERE $1 IN (p->>'username_ref',p->>'password_ref',p->>'api_password_ref'))
-OR EXISTS(SELECT 1 FROM aiosources.virustotal_settings vt WHERE vt.api_key_secret=$1)
-OR EXISTS(SELECT 1 FROM aiosources.notification_channels nc WHERE $1 IN (nc.secret_ref,nc.header_secret_ref))`, name).Scan(&referenced); err != nil {
-		return postgres.Wrap("check encrypted secret dependencies", err)
+	usedBy, err := secretUser(ctx, tx, name)
+	if err != nil {
+		return err
 	}
-	if referenced {
-		return model.ErrConflict
+	if usedBy != "" {
+		return &model.SecretInUseError{UsedBy: usedBy}
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM aiosources.secrets WHERE name=$1", name); err != nil {
 		return postgres.Wrap("delete encrypted secret", err)
 	}
 	return postgres.Wrap("commit encrypted secret deletion", tx.Commit(ctx))
+}
+
+// secretUser describes the first setting that still references a secret, or
+// returns an empty string when nothing does.
+func secretUser(ctx context.Context, tx pgx.Tx, name string) (string, error) {
+	settings := map[string]string{
+		"tmdb_secret":           "TMDB in Metadata → Videos",
+		"igdb_client_id_secret": "IGDB in Metadata → Games",
+		"igdb_secret":           "IGDB in Metadata → Games",
+		"software_nvd_secret":   "NVD in Metadata → Software",
+		"musicbrainz_secret":    "MusicBrainz in Metadata → Music",
+	}
+	for _, provider := range model.DebridProviders() {
+		settings[provider.ID+"_secret"] = provider.Name + " in Debrid"
+	}
+	var kind, label string
+	err := tx.QueryRow(ctx, `SELECT 'run',provider_name FROM aiosources.runs WHERE (status IN ('queued','running','paused') OR `+runs.RetryableScheduledFailureSQL("runs")+`) AND (
+$1 IN (config#>>'{auth,secret_ref}',config#>>'{auth,username_ref}',config#>>'{auth,password_ref}')
+OR EXISTS (SELECT 1 FROM jsonb_each_text(CASE WHEN jsonb_typeof(config#>'{http,secret_headers}')='object'
+THEN config#>'{http,secret_headers}' ELSE '{}'::jsonb END) AS headers WHERE headers.value=$1))
+UNION ALL SELECT 'setting',field.key FROM aiosources.settings CROSS JOIN LATERAL jsonb_each_text(value::jsonb) field
+WHERE settings.key='aiosources.config.v2' AND field.key=ANY($2) AND field.value=$1
+UNION ALL SELECT 'announce',t.key FROM aiosources.settings CROSS JOIN LATERAL jsonb_each(COALESCE(value::jsonb->'trackers','{}'::jsonb)) t
+WHERE settings.key='aiosources.config.v2' AND $1 IN (t.value->>'announce_secret',t.value->>'passkey_secret')
+UNION ALL SELECT 'proxy',p->>'name' FROM aiosources.network_settings n CROSS JOIN LATERAL jsonb_array_elements(n.proxies) p
+WHERE $1 IN (p->>'username_ref',p->>'password_ref',p->>'api_password_ref')
+UNION ALL SELECT 'antivirus','' FROM aiosources.virustotal_settings WHERE api_key_secret=$1
+UNION ALL SELECT 'channel',nc.name FROM aiosources.notification_channels nc WHERE $1 IN (nc.secret_ref,nc.header_secret_ref)
+LIMIT 1`, name, slices.Collect(maps.Keys(settings))).Scan(&kind, &label)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", postgres.Wrap("check encrypted secret dependencies", err)
+	}
+	switch kind {
+	case "run":
+		return "an import of “" + label + "” that is active or can resume", nil
+	case "setting":
+		return settings[label], nil
+	case "announce":
+		return "the announce URL of source “" + label + "” in Debrid", nil
+	case "proxy":
+		return "the proxy “" + label + "” in Network → Outgoing", nil
+	case "antivirus":
+		return "VirusTotal in Security → Antivirus", nil
+	default:
+		return "the alert channel “" + label + "” in Connections → Alerts", nil
+	}
 }
 
 func (s *Store) Setting(ctx context.Context, key string) (string, error) {

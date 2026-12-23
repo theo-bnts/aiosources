@@ -121,3 +121,57 @@ func TestSecretReferencesSurviveActiveRunTransitions(t *testing.T) {
 		t.Fatalf("failed resume changed durable run state: status=%s error=%v", stored.Status, err)
 	}
 }
+
+func TestDeleteSecretNamesTheRemainingUse(t *testing.T) {
+	ctx, _, db := activityDatabase(t)
+	if err := db.PutSecret(ctx, "credential", []byte("ciphertext")); err != nil {
+		t.Fatal(err)
+	}
+	secrets, err := db.ListSecrets(ctx)
+	if err != nil || len(secrets) != 1 {
+		t.Fatal(secrets, err)
+	}
+	remaining := func(revision int64) string {
+		t.Helper()
+		err := db.DeleteSecretAtRevision(ctx, "credential", revision)
+		if !errors.Is(err, model.ErrConflict) {
+			t.Fatalf("protected secret was removed: %v", err)
+		}
+		if inUse, ok := errors.AsType[*model.SecretInUseError](err); ok {
+			return inUse.UsedBy
+		}
+		return ""
+	}
+	if got := remaining(secrets[0].Revision + 1); got != "" {
+		t.Fatalf("an outdated revision was reported as a use: %q", got)
+	}
+	for _, use := range []struct{ insert, remove, want string }{
+		{`INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config) VALUES('queued','sample','Sample Library','full','queued','','{"id":"sample","auth":{"secret_ref":"credential"}}')`,
+			`DELETE FROM aiosources.runs`, "an import of “Sample Library” that is active or can resume"},
+		{`INSERT INTO aiosources.settings(key,value) VALUES('aiosources.config.v2','{"igdb_secret":"credential","trackers":null}') ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`,
+			`DELETE FROM aiosources.settings WHERE key='aiosources.config.v2'`, "IGDB in Metadata → Games"},
+		{`INSERT INTO aiosources.settings(key,value) VALUES('aiosources.config.v2','{"torbox_secret":"credential"}') ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`,
+			`DELETE FROM aiosources.settings WHERE key='aiosources.config.v2'`, "TorBox in Debrid"},
+		{`INSERT INTO aiosources.settings(key,value) VALUES('aiosources.config.v2','{"trackers":{"sample":{"private":true,"announce_secret":"credential"}}}') ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`,
+			`DELETE FROM aiosources.settings WHERE key='aiosources.config.v2'`, "the announce URL of source “sample” in Debrid"},
+		{`UPDATE aiosources.network_settings SET proxies='[{"id":"exit","name":"Example exit","password_ref":"credential"}]'`,
+			`UPDATE aiosources.network_settings SET proxies='[]'`, "the proxy “Example exit” in Network → Outgoing"},
+		{`UPDATE aiosources.virustotal_settings SET api_key_secret='credential'`,
+			`UPDATE aiosources.virustotal_settings SET api_key_secret=''`, "VirusTotal in Security → Antivirus"},
+		{`INSERT INTO aiosources.notification_channels(id,name,type,secret_ref) VALUES('team','Example channel','ntfy','credential')`,
+			`DELETE FROM aiosources.notification_channels`, "the alert channel “Example channel” in Connections → Alerts"},
+	} {
+		if _, err := db.pool.Exec(ctx, use.insert); err != nil {
+			t.Fatal(use.want, err)
+		}
+		if got := remaining(secrets[0].Revision); got != use.want {
+			t.Errorf("remaining use = %q, want %q", got, use.want)
+		}
+		if _, err := db.pool.Exec(ctx, use.remove); err != nil {
+			t.Fatal(use.want, err)
+		}
+	}
+	if err := db.DeleteSecretAtRevision(ctx, "credential", secrets[0].Revision); err != nil {
+		t.Fatal(err)
+	}
+}

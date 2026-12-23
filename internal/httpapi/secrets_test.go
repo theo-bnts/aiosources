@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -37,16 +38,19 @@ func TestSecretDeletionProtectsDefinitionsAndImmutableRunSnapshots(t *testing.T)
 		return document
 	}
 	document := save(definition[:len(definition)-1]+`,"http":{"secret_headers":{"X-Token":"source-token"}}}`, "")
-	if response := fixture.request(http.MethodDelete, secretPath, string(deleteBody), true, ""); response.Code != http.StatusConflict {
-		t.Fatalf("referenced provider secret was removed: status %d", response.Code)
+	if response := fixture.request(http.MethodDelete, secretPath, string(deleteBody), true, ""); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "still used by the source “Secret fixture”") {
+		t.Fatalf("referenced provider secret was removed or its use was not named: %d %s", response.Code, response.Body)
 	}
 	run, err := fixture.db.Runs.CreateRun(fixture.ctx, model.Run{ProviderID: document.Provider.ID, Config: document.Provider, Mode: model.ModePreview})
 	if err != nil {
 		t.Fatal(err)
 	}
 	save(definition, document.Revision)
-	if response := fixture.request(http.MethodDelete, secretPath, string(deleteBody), true, ""); response.Code != http.StatusConflict {
-		t.Fatalf("queued snapshot lost its secret after a definition edit: status %d", response.Code)
+	if response := fixture.request(http.MethodDelete, secretPath, `{"revision":9999}`, true, ""); response.Code != http.StatusConflict || strings.Contains(response.Body.String(), "still used") {
+		t.Fatalf("an outdated revision was not reported as such: %d %s", response.Code, response.Body)
+	}
+	if response := fixture.request(http.MethodDelete, secretPath, string(deleteBody), true, ""); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "still used by an import of “Secret fixture”") {
+		t.Fatalf("queued snapshot lost its secret after a definition edit: %d %s", response.Code, response.Body)
 	}
 	if response := fixture.request(http.MethodPost, "/api/runs/"+run.ID+"/pause", "{}", true, ""); response.Code != http.StatusOK {
 		t.Fatalf("pause snapshot: status %d", response.Code)

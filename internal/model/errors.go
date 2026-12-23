@@ -14,3 +14,13 @@ func (e *ValidationError) Unwrap() error { return ErrInvalid }
 func NewValidationError(message string) error {
 	return &ValidationError{Message: message}
 }
+
+// SecretInUseError names the setting that still needs a secret. It matches
+// ErrConflict like any other refused change.
+type SecretInUseError struct{ UsedBy string }
+
+func (e *SecretInUseError) Error() string {
+	return "This secret is still used by " + e.UsedBy + ". Remove it there before deleting it."
+}
+
+func (e *SecretInUseError) Unwrap() error { return ErrConflict }
