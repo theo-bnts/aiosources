@@ -245,32 +245,6 @@ func (s NetworkSettings) RouteFor(actor NetworkActor, target string) string {
 	return s.Default
 }
 
-func (s NetworkSettings) UsesProxy(id string) bool {
-	if s.Default == id {
-		return true
-	}
-	for _, route := range s.Overrides {
-		if route == id {
-			return true
-		}
-	}
-	for _, routes := range s.RoleRouting {
-		for _, route := range routes {
-			if route == id {
-				return true
-			}
-		}
-	}
-	for _, routes := range s.UserRouting {
-		for _, route := range routes {
-			if route == id {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 type PublicLimits struct {
 	SetupPerMinute    int `json:"setup_per_minute"`
 	RequestsPerMinute int `json:"requests_per_minute"`

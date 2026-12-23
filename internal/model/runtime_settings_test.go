@@ -5,9 +5,17 @@ import (
 	"time"
 )
 
+func defaultRuntimeSection(section string) RuntimeSection {
+	result := RuntimeSection{Revision: 1, Values: map[string]int{}}
+	for key, field := range RuntimeFields(section) {
+		result.Values[key] = field.Default
+	}
+	return result
+}
+
 func TestRuntimeRelationshipsRejectContradictorySettings(t *testing.T) {
 	for _, section := range RuntimeSections() {
-		if !DefaultRuntimeSection(section).Valid(section) {
+		if !defaultRuntimeSection(section).Valid(section) {
 			t.Fatal("invalid recommended settings", section)
 		}
 	}
@@ -23,7 +31,7 @@ func TestRuntimeRelationshipsRejectContradictorySettings(t *testing.T) {
 		{"security", "login_global_per_minute", 1},
 		{"source_retries", "maximum_seconds", 1},
 	} {
-		v := DefaultRuntimeSection(test.section)
+		v := defaultRuntimeSection(test.section)
 		if test.section == "metadata_retries" && test.key == "detail_retry_max_seconds" {
 			v.Values["detail_retry_seconds"] = 120
 		}

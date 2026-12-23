@@ -14,24 +14,6 @@ const (
 
 var validVirusTotalCategories = []string{"movie", "tv", "game", "software", "music", "book", "other"}
 
-func DefaultVirusTotalSettings() VirusTotalSettings {
-	return VirusTotalSettings{
-		Revision:          1,
-		Enabled:           false,
-		APIKeySecret:      "",
-		MaxFileMiB:        VirusTotalMaxFileMiB,
-		RequestsPerMinute: 4,
-		DailyLimit:        500,
-		MonthlyLimit:      15500,
-		CacheHours:        168,
-		AllowAdmin:        true,
-		AllowTrusted:      false,
-		AllowPublic:       false,
-		UserOverrides:     map[string]string{},
-		Categories:        []string{},
-	}
-}
-
 type VirusTotalSettings struct {
 	Revision          int64             `json:"revision"`
 	Enabled           bool              `json:"enabled"`
@@ -175,10 +157,6 @@ func (st VirusTotalStats) Clean() int {
 
 func (st VirusTotalStats) Scanned() int {
 	return max(0, st.Malicious) + max(0, st.Suspicious) + st.Clean()
-}
-
-func (st VirusTotalStats) Unscanned() int {
-	return max(0, st.Timeout) + max(0, st.ConfirmedTimeout) + max(0, st.Failure) + max(0, st.TypeUnsupported)
 }
 
 func (st VirusTotalStats) Verdict() string {

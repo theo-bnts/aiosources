@@ -289,14 +289,6 @@ func compactObject(value any, keys map[string]bool) any {
 	return value
 }
 
-func StoredTorrentFields(fields map[string]any, mode StorageMode) map[string]any {
-	fields = WithoutSwarmCounts(fields)
-	if mode != StorageCompact || fields == nil {
-		return fields
-	}
-	return compactTorrentFields(fields)
-}
-
 func compactTorrentFields(fields map[string]any) map[string]any {
 	if fields == nil {
 		return nil

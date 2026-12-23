@@ -49,14 +49,6 @@ func RuntimeFields(section string) map[string]RuntimeField {
 	return nil
 }
 
-func DefaultRuntimeSection(section string) RuntimeSection {
-	result := RuntimeSection{Revision: 1, Values: map[string]int{}}
-	for key, field := range RuntimeFields(section) {
-		result.Values[key] = field.Default
-	}
-	return result
-}
-
 func (s RuntimeSection) Valid(section string) bool {
 	fields := RuntimeFields(section)
 	if fields == nil || s.Revision < 1 || len(s.Values) != len(fields) {

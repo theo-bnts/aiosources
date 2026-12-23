@@ -11,6 +11,14 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
+func defaultRuntimeSection(section string) model.RuntimeSection {
+	result := model.RuntimeSection{Revision: 1, Values: map[string]int{}}
+	for key, field := range model.RuntimeFields(section) {
+		result.Values[key] = field.Default
+	}
+	return result
+}
+
 func TestTimeoutDefaultsUpgrade(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -129,13 +137,13 @@ func TestRuntimeSectionsRejectIncompleteAndUnboundedPolicies(t *testing.T) {
 	for _, section := range model.RuntimeSections() {
 		for key, field := range model.RuntimeFields(section) {
 			for _, invalid := range []int{field.Min - 1, field.Max + 1} {
-				value := model.DefaultRuntimeSection(section)
+				value := defaultRuntimeSection(section)
 				value.Values[key] = invalid
 				if value.Valid(section) {
 					t.Fatal(section, key, invalid)
 				}
 			}
-			value := model.DefaultRuntimeSection(section)
+			value := defaultRuntimeSection(section)
 			delete(value.Values, key)
 			if value.Valid(section) {
 				t.Fatal("missing field accepted", section, key)

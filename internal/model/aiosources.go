@@ -148,7 +148,6 @@ type AIOCandidateFilter struct {
 	WinGetID                      string
 	HomebrewCask                  string
 	NVDCPE                        string
-	SoftwareVendor                string
 	Titles                        []string
 	BookReadings                  []BookReading
 	ISBN, OpenLibrary             string
@@ -276,7 +275,6 @@ type AIOResource struct {
 	CheckedAt   time.Time
 	LastAttempt time.Time
 	Retry       int
-	Results     []AIOAvailability
 }
 type AIOCleanup struct {
 	Account string

@@ -146,9 +146,6 @@ func TestScopedNetworkRoutingAndClientDirectDownloads(t *testing.T) {
 			t.Errorf("RouteFor(%+v, %q) = %q, want %q", tc.actor, tc.target, got, tc.want)
 		}
 	}
-	if !s.UsesProxy("flow") || !s.UsesProxy("vpn") || s.UsesProxy("unused") {
-		t.Fatal("UsesProxy failed to scan role/user scoped routing")
-	}
 
 	// client_direct must be rejected outside download targets.
 	bad := s

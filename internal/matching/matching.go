@@ -135,10 +135,6 @@ func extractNumbers(s string) string { return strings.Join(model.TitleNumbers(s)
 func similarity(a, b string) float64 {
 	return model.TitleSimilarity(a, b)
 }
-func ChooseMatch(p release.Parsed, candidates []Candidate, ids SourceIDs, overflow bool, observed release.SourceEpisode) Decision {
-	return ChooseMatchWithPolicy(p, candidates, ids, overflow, observed, model.DefaultMatchingPolicy())
-}
-
 func ChooseMatchWithPolicy(p release.Parsed, candidates []Candidate, ids SourceIDs, overflow bool, observed release.SourceEpisode, policy model.MatchingPolicy) Decision {
 	if policy == (model.MatchingPolicy{}) {
 		policy = model.DefaultMatchingPolicy()
@@ -313,18 +309,5 @@ func ChooseMatchWithPolicy(p release.Parsed, candidates []Candidate, ids SourceI
 	return Decision{Status: "matched", Reason: reason, Winner: &winner.c, partial: !winner.exact}
 }
 func WorkCandidate(w model.AIOWork) Candidate {
-	source, id := "tmdb", w.TMDB
-	if w.Type == "game" {
-		source, id = "igdb", w.IGDB
-	}
-	if w.Type == "software" {
-		source, id = "software", w.SoftwareKey
-	}
-	if w.Type == "book" {
-		source, id = "openlibrary", w.OpenLibrary
-	}
-	if w.Type == "music" {
-		source, id = "musicbrainz", w.MusicBrainz
-	}
-	return Candidate{EntryID: strconv.FormatInt(w.ID, 10), WorkID: strconv.FormatInt(w.ID, 10), Source: source, SourceID: id, Type: w.Type, Titles: w.Titles, Years: w.Years, SeasonYears: w.SeasonYears, EpisodeYears: w.EpisodeYears, IDs: map[string]string{"imdb": w.IMDb, "tvdb": w.TVDB}}
+	return Candidate{EntryID: strconv.FormatInt(w.ID, 10), WorkID: strconv.FormatInt(w.ID, 10), Source: "tmdb", SourceID: w.TMDB, Type: w.Type, Titles: w.Titles, Years: w.Years, SeasonYears: w.SeasonYears, EpisodeYears: w.EpisodeYears, IDs: map[string]string{"imdb": w.IMDb, "tvdb": w.TVDB}}
 }
