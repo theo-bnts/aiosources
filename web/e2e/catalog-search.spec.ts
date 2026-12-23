@@ -792,7 +792,6 @@ test('a time limit is searched once complete and results stay while filters load
   release()
   await expect(page.getByText('1 active', { exact: true })).toBeVisible()
   await expect(rows.first()).toBeVisible()
-  await page.unrouteAll({ behavior: 'wait' })
 })
 
 test('an uncached download starts automatically when the provider becomes ready', async ({
