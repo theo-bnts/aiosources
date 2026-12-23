@@ -468,7 +468,8 @@ func (s *server) hasPublicOrigin(r *http.Request) bool {
 
 func publicCredentialError(w http.ResponseWriter, err error) {
 	if errors.Is(err, outbound.ErrAuth) {
-		writeError(w, http.StatusUnauthorized, "Your saved credentials are no longer available. Enter them again.")
+		// The code separates an unreadable credential from an expired session.
+		writeJSON(w, http.StatusUnauthorized, errorResponse{Message: "Your saved credentials are no longer available. Enter them again.", Code: "credentials_unavailable"})
 	} else if errors.Is(err, model.ErrInvalid) {
 		writeError(w, http.StatusBadRequest, "Check the service keys and complete announce URLs for the permitted private sources.")
 	} else {

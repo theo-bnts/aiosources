@@ -8,6 +8,7 @@ import {
   hasVisitorPersonalDebrid,
   type PublicInfo,
 } from '@/features/connections/components/public-connection-fields'
+import { ConnectionAddressNotice } from '@/features/access/components/connection-address-notice'
 import {
   VisitorDebridSettingsCard,
   VisitorPrivatePlaybackCard,
@@ -37,6 +38,7 @@ export function PublicDebridEntry({ info }: { info: PublicInfo }) {
 
   return (
     <div className="page">
+      <ConnectionAddressNotice info={info} />
       {showDebridKeys && (
         <VisitorDebridSettingsCard
           info={info}

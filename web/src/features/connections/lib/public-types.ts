@@ -4,6 +4,7 @@ import { visitorRoutes, type VisitorPrefix } from '../../../app/navigation/route
 export type PublicInfo = {
   trusted?: boolean
   credential_scope?: string
+  connection_ready?: boolean
   use_instance_debrid?: boolean
   use_instance_announces?: boolean
   stremio_enabled?: boolean

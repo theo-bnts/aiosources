@@ -2,11 +2,12 @@ import { InfoTip } from '@/components/ui/info-tip'
 import { LinkIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, ApiError } from '@/lib/api'
+import { api } from '@/lib/api'
 import {
   usePublicCredential,
   savePublicCredential,
   forgetPublicCredential,
+  forgetRejectedCredential,
   isCurrentPublicCredential,
   type PublicCredential,
 } from '@/features/connections/lib/public-credentials'
@@ -26,6 +27,10 @@ import {
   TorznabFilters,
   type TorznabOptions,
 } from '@/features/connections/components/torznab-filters'
+import {
+  ConnectionAddressNotice,
+  connectionReady,
+} from '@/features/access/components/connection-address-notice'
 import { ConnectionSummaryPreview } from '@/features/connections/components/connection-summary'
 import { ResultSorting } from '@/components/result-controls'
 import {
@@ -104,8 +109,7 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
         !controller.signal.aborted &&
         isCurrentPublicCredential(saved?.credential, info.credential_scope)
       ) {
-        if (e instanceof ApiError && e.status === 401 && !info.trusted)
-          forgetPublicCredential(saved?.credential, info.credential_scope)
+        forgetRejectedCredential(e, saved?.credential, info)
         setError(e)
       }
     } finally {
@@ -120,6 +124,7 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
     endpoint && connection ? `${connection.url}?apikey=${encodeURIComponent(credential)}` : ''
   return (
     <div className="page">
+      <ConnectionAddressNotice info={info} />
       <section className="section-card">
         <h2 className="section-title">Create a Torznab connection</h2>
         <ConnectionSummaryPreview
@@ -188,7 +193,11 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
             </p>
           )}
           <div className="flex flex-wrap gap-3">
-            <Button type="submit" disabled={Boolean(preferenceError)} loading={pending}>
+            <Button
+              type="submit"
+              disabled={Boolean(preferenceError) || !connectionReady(info)}
+              loading={pending}
+            >
               <LinkIcon aria-hidden="true" />
               Create connection link
             </Button>
@@ -208,6 +217,10 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
                 The connection key carries your URL filters and encrypted personal announce URLs.
                 Changing filters updates this link without changing existing connections. No visitor
                 profile is saved.
+              </p>
+              <p>
+                Creating another connection does not revoke this one. If its key leaks, ask the
+                administrator to revoke it, or replace your announce URLs at the tracker.
               </p>
             </InfoTip>
           </div>

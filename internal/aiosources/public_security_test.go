@@ -97,3 +97,20 @@ func TestPublicKeyValidationNeverFollowsProviderRedirects(t *testing.T) {
 		t.Fatal("visitor credentials followed an upstream redirect")
 	}
 }
+
+func TestRefusedServiceKeyNamesItsService(t *testing.T) {
+	ctx, s, _ := testService(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer synthetic-valid-key" {
+			fmt.Fprint(w, `{"status":"success","data":{"user":{"isPremium":true}}}`)
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer upstream.Close()
+	s.Providers.ADBase, s.Providers.TBBase = upstream.URL, upstream.URL
+	err := s.Access.validateServiceKeys(ctx, map[string]string{"alldebrid": "synthetic-valid-key", "torbox": "synthetic-refused-key"})
+	if err == nil || err.Error() != "TorBox: "+model.ProviderFailureMessage("authentication") || !errors.Is(err, outbound.ErrAuth) {
+		t.Fatalf("refused key does not name its service: %v", err)
+	}
+}

@@ -1,7 +1,7 @@
 import { CloudCheckIcon, LinkIcon, PlusIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { api, ApiError } from '@/lib/api'
+import { api } from '@/lib/api'
 import { buildStremioInstallURL } from '@/features/connections/lib/connection-options'
 import { serviceNames } from '@/lib/debrid-providers'
 import {
@@ -12,7 +12,7 @@ import {
   type InstallationOptions,
 } from '@/lib/language-preferences'
 import {
-  forgetPublicCredential,
+  forgetRejectedCredential,
   isCurrentPublicCredential,
   savePublicCredential,
   usePublicCredential,
@@ -27,6 +27,10 @@ import { visitorRoutes } from '@/app/navigation/routes'
 import { useSessionExpired } from '@/lib/session-events'
 import { useRequestController } from '@/lib/use-request-controller'
 import { Empty, ErrorNotice } from '@/components/common'
+import {
+  ConnectionAddressNotice,
+  connectionReady,
+} from '@/features/access/components/connection-address-notice'
 import { ConnectionSummaryPreview } from '@/features/connections/components/connection-summary'
 import { CopyButton } from '@/components/copy-button'
 import { InstallationFilters } from '@/features/connections/components/installation-filters'
@@ -116,8 +120,7 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
         !controller.signal.aborted &&
         isCurrentPublicCredential(credential?.credential, info.credential_scope)
       ) {
-        if (caught instanceof ApiError && caught.status === 401 && !info.trusted)
-          forgetPublicCredential(credential?.credential, info.credential_scope)
+        forgetRejectedCredential(caught, credential?.credential, info)
         setError(caught)
       }
     } finally {
@@ -129,6 +132,7 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
   if (needsDebrid)
     return (
       <div className="page">
+        <ConnectionAddressNotice info={info} />
         {error ? <ErrorNotice error={error} /> : null}
         <Empty
           icon={CloudCheckIcon}
@@ -147,6 +151,7 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
     )
   return (
     <div className="page">
+      <ConnectionAddressNotice info={info} />
       <section className="section-card">
         <h2 className="section-title">Create installation link</h2>
         <ConnectionSummaryPreview
@@ -232,7 +237,11 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
           </fieldset>
           <ErrorNotice error={error} />
           <div className="flex flex-wrap gap-3">
-            <Button type="submit" disabled={Boolean(manifestError)} loading={pending}>
+            <Button
+              type="submit"
+              disabled={Boolean(manifestError) || !connectionReady(info)}
+              loading={pending}
+            >
               <LinkIcon aria-hidden="true" />
               Create installation link
             </Button>
@@ -244,8 +253,14 @@ export function PublicStremioEntry({ info }: { info: PublicInfo }) {
           <div className="flex min-w-0 items-center gap-1.5">
             <h2 className="section-title">Connect your client</h2>
             <InfoTip label="Connect your client">
-              Install this manifest in Stremio, Nuvio, or AIOStreams. This encrypted link gives
-              access to your service configuration. Keep it private.
+              <p>
+                Install this manifest in Stremio, Nuvio, or AIOStreams. This encrypted link gives
+                access to your service configuration. Keep it private.
+              </p>
+              <p>
+                Creating another link does not revoke this one. If it leaks, ask the administrator
+                to revoke it, or replace your key at the debrid service.
+              </p>
             </InfoTip>
           </div>
           <div className="field">

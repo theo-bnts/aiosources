@@ -1,9 +1,10 @@
 import { EraserIcon, FloppyDiskIcon, TrashIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { api, ApiError } from '@/lib/api'
+import { api } from '@/lib/api'
 import { debridProviders, serviceNames } from '@/lib/debrid-providers'
 import {
   forgetPublicCredential,
+  forgetRejectedCredential,
   isCurrentPublicCredential,
   savePublicCredential,
   usePublicCredential,
@@ -16,7 +17,8 @@ import {
   useSessionExpired,
   type PublicInfo,
 } from '@/features/connections/components/public-connection-fields'
-import { ErrorNotice } from '@/components/common'
+import { ConfirmAction, ErrorNotice } from '@/components/common'
+import { connectionReady } from '@/features/access/components/connection-address-notice'
 import { CredentialPageLink } from '@/features/connections/components/credential-page-link'
 import { FormStatus } from '@/components/form-status'
 import { Badge } from '@/components/ui/badge'
@@ -194,6 +196,7 @@ function VisitorCredentialCard({
         isCurrentPublicCredential(saved?.credential, info.credential_scope)
       ) {
         savePublicCredential(result, info.credential_scope)
+        clearPublicCredentials(form)
         setHasDraft(false)
         setRemoved([])
         setSavedFeedback(true)
@@ -204,19 +207,14 @@ function VisitorCredentialCard({
         !controller.signal.aborted &&
         isCurrentPublicCredential(saved?.credential, info.credential_scope)
       ) {
-        if (caught instanceof ApiError && caught.status === 401 && !info.trusted)
-          forgetPublicCredential(saved?.credential, info.credential_scope)
+        forgetRejectedCredential(caught, saved?.credential, info)
         setError(caught)
       }
     } finally {
       for (const key of Object.keys(entries)) delete entries[key]
       for (const key of [...values.keys()]) values.delete(key)
-      clearPublicCredentials(form)
       if (request.current === controller) request.current = null
-      if (!controller.signal.aborted) {
-        setHasDraft(false)
-        onPendingChange(false)
-      }
+      if (!controller.signal.aborted) onPendingChange(false)
     }
   }
 
@@ -262,15 +260,28 @@ function VisitorCredentialCard({
           )}
           <ErrorNotice error={error} />
           <div className="flex flex-wrap items-center gap-4">
-            <Button type="submit" disabled={!isDirty || busy} loading={saving}>
+            <Button
+              type="submit"
+              disabled={!isDirty || busy || !connectionReady(info)}
+              loading={saving}
+            >
               <FloppyDiskIcon aria-hidden="true" />
               Save
             </Button>
             {showForget && (
-              <Button type="button" variant="warning" disabled={busy} onClick={onForget}>
-                <EraserIcon aria-hidden="true" />
-                Forget saved credentials
-              </Button>
+              <ConfirmAction
+                title="Forget saved credentials?"
+                description="Removes every debrid key and announce URL saved on this browser. Links already installed keep working."
+                label="Forget credentials"
+                variant="warning"
+                trigger={
+                  <Button type="button" variant="warning" disabled={busy}>
+                    <EraserIcon aria-hidden="true" />
+                    Forget saved credentials
+                  </Button>
+                }
+                action={async () => onForget()}
+              />
             )}
             <FormStatus dirty={isDirty} saving={saving} saved={savedFeedback} />
           </div>
@@ -330,7 +341,7 @@ export function VisitorDebridSettingsCard(props: CredentialCardProps) {
               </Label>
               <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
                 <Input
-                  key={retained ? 'remembered' : 'new'}
+                  key={removed ? 'removed' : 'current'}
                   id={`public-${provider.id}`}
                   name={provider.id}
                   type="password"
@@ -418,7 +429,7 @@ export function VisitorPrivatePlaybackCard(
           <Label htmlFor={`public-announce-${source.id}`}>{source.name} announce URL</Label>
           <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
             <Input
-              key={retained ? 'remembered' : 'new'}
+              key={removed ? 'removed' : 'current'}
               id={`public-announce-${source.id}`}
               name={`announce:${source.id}`}
               type="password"
