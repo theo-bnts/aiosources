@@ -189,9 +189,6 @@ func TestJSONMetadataFailedDetailRetainsResponseAndContinuation(t *testing.T) {
 		{"quota", http.StatusTooManyRequests, `{"retry":"later"}`, "http"},
 		{"authentication", http.StatusUnauthorized, `{"error":"denied"}`, "authentication"},
 		{"parse", http.StatusOK, `{"id":`, "parse"},
-		{"hash_mismatch", http.StatusOK, metadataItem(9, strings.Repeat("b", 40), `[]`), "parse"},
-		{"missing_metadata", http.StatusOK, windowItem(9, 1), "parse"},
-		{"null_metadata", http.StatusOK, metadataItem(9, hash, `null`), "parse"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			details := 0
@@ -220,6 +217,41 @@ func TestJSONMetadataFailedDetailRetainsResponseAndContinuation(t *testing.T) {
 			finished, err := fetchConnectorPage(t, p, model.ModeMetadata, env, resumed.Next)
 			if err != nil || !finished.Done || details != 2 {
 				t.Fatalf("successful candidate was refetched: page=%#v error=%v calls=%d", finished, err, details)
+			}
+		})
+	}
+}
+
+func TestJSONMetadataIncompleteDetailDoesNotBlockLaterCandidates(t *testing.T) {
+	hash := strings.Repeat("a", 40)
+	for _, tc := range []struct {
+		name, body, reason string
+		published          bool
+	}{
+		{"different hash", metadataItem(1, strings.Repeat("b", 40), `[]`), "hash_mismatch", false},
+		{"missing field", windowItem(1, 1), "metadata_missing", true},
+		{"null field", metadataItem(1, hash, `null`), "metadata_missing", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				if requests == 1 {
+					_, _ = fmt.Fprint(w, tc.body)
+					return
+				}
+				_, _ = fmt.Fprint(w, metadataItem(2, hash, `[]`))
+			}))
+			defer server.Close()
+			p := metadataFixture(server.URL)
+			env := metadataEnvironment(t, model.MetadataCandidate{SourceID: "1", InfoHash: hash}, model.MetadataCandidate{SourceID: "2", InfoHash: hash})
+			first, err := fetchConnectorPage(t, p, model.ModeMetadata, env, nil)
+			if err != nil || first.Metadata["detail_skip_reason"] != tc.reason || len(first.Items) != 1 || first.Items[0].Ignored == tc.published || first.Items[0].Auxiliary == tc.published {
+				t.Fatalf("incomplete detail was not skipped with its reason: page=%#v error=%v", first, err)
+			}
+			second, err := fetchConnectorPage(t, p, model.ModeMetadata, env, first.Next)
+			if err != nil || requests != 2 || second.Items[0].SourceID != "2" || second.Metadata["detail_skip_reason"] != nil {
+				t.Fatalf("incomplete detail blocked the next candidate: page=%#v error=%v", second, err)
 			}
 		})
 	}
