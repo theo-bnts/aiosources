@@ -2,7 +2,7 @@
 
 [Back to README](../README.md) · [Debrid & downloads](DEBRID.md) · [Network & proxies](NETWORK.md) · [Security policy](../.github/SECURITY.md)
 
-AIOSources separates **Administrators**, **Trusted users** (**Administration → Users → Trusted**), and **Public visitors** (**Administration → Users → Public**). Neither trusted accounts nor public visitors can access administration, logs, storage, or Secrets.
+AIOSources separates **Administrators**, **Trusted users**, and **Public visitors**. The last two are managed under **Administration → Users**: the **Public access** card, then the trusted accounts. Neither trusted accounts nor public visitors can access administration, logs, storage, or Secrets.
 
 ## Using a public instance
 
@@ -18,7 +18,7 @@ Public instances let visitors browse Search and Trending, or generate Stremio, T
 
 To open visitor access safely:
 
-1. Set an external HTTPS `PUBLIC_URL` and enable public access under **Administration → Users → Public**.
+1. Set an external HTTPS `PUBLIC_URL` and turn on **Public access** under **Administration → Users**.
 2. Choose allowed features under **Permissions** (Search, Stremio, Torznab, Shared catalogs). Source names and filters remain visible in enabled visitor features, while source definitions and admin secrets stay hidden.
 3. Configure **Credentials** independently: visitors default to personal debrid keys and personal announce URLs. Enabling **Use instance debrid accounts** keeps admin keys server-side, while **Use instance announce URLs** permits Torznab to return private announce URLs (including passkeys) to clients. Changing either policy revokes existing public configurations.
 4. Configure **Administration → Security → Limits** and [trusted incoming proxies](NETWORK.md#incoming-proxies) so visitors behind Cloudflare or a reverse proxy are rate-limited individually rather than grouped as one IP.

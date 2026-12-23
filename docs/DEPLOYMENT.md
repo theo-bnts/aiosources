@@ -31,7 +31,7 @@ Always back up **both** PostgreSQL and `DATA_DIR` (`vault.key` + `providers`) to
 
 ## Upgrades & channels
 
-Images are published under `:stable`, `:preview`, and the full 40-character commit SHA. To pin a build, use `ghcr.io/theo-bnts/aiosources:<full-commit-sha>` with the SHA copied from GitHub. Select the build ID in **About AIOSources** to open the corresponding commit. Only stable versions have a GitHub release. Back up before updating or downgrading, and update any replicas sharing a database together.
+Images are published under `:stable` (also `:latest`), a tag for each stable version such as `:2.7.0`, `:preview`, and the full 40-character commit SHA. To pin a stable release, use its version tag. To pin any other build, use `ghcr.io/theo-bnts/aiosources:<full-commit-sha>` with the SHA copied from GitHub. Select the build ID in **About AIOSources** to open the corresponding commit. Only stable versions have a GitHub release. Back up before updating or downgrading, and update any replicas sharing a database together.
 
 - **Upgrading to 2.7:** Instances older than 2.6 must upgrade to the latest 2.6 build before moving to 2.7 (the database guard blocks unsupported skips). Fresh deployments start directly on 2.7.
 - **PostgreSQL 18 to 19:** Changing the image tag alone will not upgrade an existing database. [Migrate your data](https://www.postgresql.org/docs/19/upgrading.html) with `pg_upgrade` or a dump and restore.
