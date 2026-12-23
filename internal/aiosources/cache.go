@@ -487,7 +487,7 @@ func (s *debridCache) availabilityWithErrors(ctx context.Context, c model.AIOCon
 			return nil, nil, err
 		}
 		mergeAccountAvailability(out[service], service, items)
-		s.scheduleServiceAgingRefresh(service, key, resource, hashes, out[service], c, false, 0, trigger)
+		s.scheduleServiceAgingRefresh(ctx, service, key, resource, hashes, out[service], c, false, 0, trigger)
 	}
 	return out, serviceErrors, nil
 }

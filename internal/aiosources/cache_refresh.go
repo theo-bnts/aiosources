@@ -8,6 +8,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 const (
@@ -100,11 +101,11 @@ func (s *debridCache) scheduleAgingCacheRefresh(ctx context.Context, c model.AIO
 		if key == "" {
 			continue
 		}
-		s.launchAgingRefresh(service, key, resource, aging, c, public, trigger)
+		s.launchAgingRefresh(ctx, service, key, resource, aging, c, public, trigger)
 	}
 }
 
-func (s *debridCache) scheduleServiceAgingRefresh(service, key, resource string, orderedHashes []string, states map[string]model.AIOAvailability, c model.AIOConfig, public bool, maxCached int, trigger string) {
+func (s *debridCache) scheduleServiceAgingRefresh(ctx context.Context, service, key, resource string, orderedHashes []string, states map[string]model.AIOAvailability, c model.AIOConfig, public bool, maxCached int, trigger string) {
 	if !c.AutoCache || key == "" || !canProactivelyRefresh(service, public) || c.CacheMinutes <= 0 {
 		return
 	}
@@ -113,10 +114,10 @@ func (s *debridCache) scheduleServiceAgingRefresh(service, key, resource string,
 	if len(aging) == 0 {
 		return
 	}
-	s.launchAgingRefresh(service, key, resource, aging, c, public, trigger)
+	s.launchAgingRefresh(ctx, service, key, resource, aging, c, public, trigger)
 }
 
-func (s *debridCache) launchAgingRefresh(service, key, resource string, aging []string, c model.AIOConfig, public bool, trigger string) {
+func (s *debridCache) launchAgingRefresh(ctx context.Context, service, key, resource string, aging []string, c model.AIOConfig, public bool, trigger string) {
 	ttl := time.Duration(c.CacheMinutes) * time.Minute
 	now := time.Now()
 	scope := "shared"
@@ -163,7 +164,8 @@ func (s *debridCache) launchAgingRefresh(service, key, resource string, aging []
 	for _, rk := range refreshKeys {
 		s.refreshActive[rk] = true
 	}
-	flightCtx, cancel := context.WithCancel(s.ctx)
+	// The check outlives its caller but keeps using that person's route.
+	flightCtx, cancel := context.WithCancel(outbound.WithActor(s.ctx, outbound.ActorFrom(ctx)))
 	f := &flight{done: make(chan struct{}), cancel: cancel, warm: true}
 	if public {
 		f.publicRefreshService = service
