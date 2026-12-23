@@ -70,8 +70,12 @@ func (s *Books) PruneBookSnapshot(ctx context.Context) (bool, int64, error) {
 			return false, 0, err
 		}
 		if len(config.OpenLibraryLanguages) > 0 {
-			extra = "NOT(languages && $2::text[])"
-			args = append(args, config.OpenLibraryLanguages)
+			reviewed, err := reviewedBookKeys(ctx, tx)
+			if err != nil {
+				return false, 0, err
+			}
+			extra = "NOT(languages && $2::text[] OR id=ANY($3::text[]) OR work_keys && $3::text[])"
+			args = append(args, config.OpenLibraryLanguages, reviewed)
 		}
 	}
 	query := fmt.Sprintf(`SELECT %s,ol_revision,ol_seen,ol_modified_at,%s FROM aiosources.%s WHERE %s>$1%s ORDER BY %s LIMIT 1000`, table.key, extra, table.table, table.key, where, table.key)
@@ -107,10 +111,14 @@ func (s *Books) PruneBookSnapshot(ctx context.Context) (bool, int64, error) {
 		return false, 0, err
 	}
 	if len(keys) > 0 {
-		if _, err = tx.Exec(ctx, `WITH affected AS (
- UPDATE aiosources.aio_works w SET revision=revision+1,updated_at=now() WHERE media_type='book' AND openlibrary_id<>'' AND (
- openlibrary_id=ANY($1::text[]) OR (book_data->'author_keys') ?| $1::text[]
- OR openlibrary_id IN(SELECT aiosources.ol_resolve(unnest(e.work_keys)) FROM aiosources.ol_editions e WHERE e.id=ANY($1::text[]))) RETURNING id
+		// One index per relationship: a single OR would scan all works.
+		if _, err = tx.Exec(ctx, `WITH related_works AS (
+ SELECT id FROM aiosources.aio_works WHERE media_type='book' AND openlibrary_id<>'' AND openlibrary_id=ANY($1::text[])
+ UNION SELECT id FROM aiosources.aio_works WHERE media_type='book' AND openlibrary_id<>'' AND (book_data->'author_keys') ?| $1::text[]
+ UNION SELECT w.id FROM (SELECT DISTINCT aiosources.ol_resolve(unnest(e.work_keys)) AS key FROM aiosources.ol_editions e WHERE e.id=ANY($1::text[])) edition_works
+  JOIN aiosources.aio_works w ON w.openlibrary_id=edition_works.key WHERE w.media_type='book' AND w.openlibrary_id<>''
+ ), affected AS (
+ UPDATE aiosources.aio_works w SET revision=revision+1,updated_at=now() FROM related_works r WHERE w.id=r.id RETURNING w.id
  ) INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT m.provider_id,m.source_id FROM aiosources.aio_matches m JOIN affected a ON a.id=m.work_id
  ORDER BY m.provider_id,m.source_id
  ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, keys); err != nil {

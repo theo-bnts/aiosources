@@ -80,6 +80,20 @@ func (s *Music) ApplyMusicReplicationPacket(ctx context.Context, packet music.Re
 		return 0, err
 	}
 
+	rgList := make([]int, 0, len(repl.affectedRGs))
+	for id := range repl.affectedRGs {
+		rgList = append(rgList, id)
+	}
+	slices.Sort(rgList)
+	// The first write locks shared metadata until the commit: read everything before.
+	projected := [][]projectedReleaseGroup{}
+	for chunk := range slices.Chunk(rgList, 500) {
+		ordered, err := readProjectedMusicChunk(ctx, tx, sel.IncludeCovers, chunk)
+		if err != nil {
+			return 0, err
+		}
+		projected = append(projected, ordered)
+	}
 	// Remove explicitly deleted release groups from aio_works.
 	if len(repl.deletedRGGIDs) > 0 {
 		gids := make([]string, 0, len(repl.deletedRGGIDs))
@@ -94,17 +108,7 @@ func (s *Music) ApplyMusicReplicationPacket(ctx context.Context, packet music.Re
 		repl.delta.covers -= delCovers
 	}
 
-	rgList := make([]int, 0, len(repl.affectedRGs))
-	for id := range repl.affectedRGs {
-		rgList = append(rgList, id)
-	}
-	slices.Sort(rgList)
-	for start := 0; start < len(rgList); start += 500 {
-		chunk := rgList[start:min(start+500, len(rgList))]
-		ordered, err := readProjectedMusicChunk(ctx, tx, sel.IncludeCovers, chunk)
-		if err != nil {
-			return 0, err
-		}
+	for _, ordered := range projected {
 		_, _, _, wd, cd, err := writeProjectedMusicTx(ctx, tx, gen, sel, ordered, true)
 		if err != nil {
 			return 0, err

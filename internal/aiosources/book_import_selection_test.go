@@ -2,10 +2,12 @@ package aiosources
 
 import (
 	"errors"
-	"github.com/theo-bnts/aiosources/internal/model"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 func TestSelectedBookChangesImportAnEditionThatBecomesDigitalAfterExclusion(t *testing.T) {
@@ -248,5 +250,40 @@ func TestSelectedBookImportAcceptsAnEmptyLanguageSelectionResult(t *testing.T) {
 	state, _ := s.DB.Metadata.Books.OpenLibraryStatus(ctx)
 	if !state.Complete || state.Works != 0 || state.Editions != 0 || state.Authors != 0 {
 		t.Fatal(state)
+	}
+}
+
+func TestLanguageSelectionKeepsAManuallyChosenBook(t *testing.T) {
+	for _, relevantOnly := range []bool{true, false} {
+		ctx, s, conn := testService(t)
+		selectedBookFixture(t, s)
+		c, _ := s.DB.AIOConfig(ctx)
+		c.OpenLibraryRelevantOnly, c.OpenLibraryLanguages = relevantOnly, []string{"en", "fr"}
+		if err := s.SaveConfig(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Books.SyncBooks(ctx, "manual"); err != nil {
+			t.Fatal(err)
+		}
+		// The paper edition has no language and the selection would exclude it.
+		if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('fixture','chosen','{"title":"Opaque name"}');
+INSERT INTO aiosources.aio_match_reviews(provider_id,source_id,fingerprint,evidence_fingerprint,media_type,tmdb_id,openlibrary_id) VALUES('fixture','chosen','fixture','fixture','book','','OL500W')`); err != nil {
+			t.Fatal(err)
+		}
+		c, _ = s.DB.AIOConfig(ctx)
+		c.OpenLibraryLanguages = []string{"fr"}
+		if err := s.SaveConfig(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Books.SyncBooks(ctx, "manual"); err != nil {
+			t.Fatal(err)
+		}
+		var works, editions []string
+		if err := conn.QueryRow(ctx, `SELECT ARRAY(SELECT openlibrary_id FROM aiosources.aio_works WHERE media_type='book' ORDER BY 1),ARRAY(SELECT id FROM aiosources.ol_editions ORDER BY 1)`).Scan(&works, &editions); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(works, []string{"OL100W", "OL500W"}) || !slices.Equal(editions, []string{"OL301M", "OL700M"}) {
+			t.Fatal(relevantOnly, works, editions)
+		}
 	}
 }

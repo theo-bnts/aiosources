@@ -24,6 +24,11 @@ func (s *Books) BookChangeRelevant(ctx context.Context, record books.Record) (bo
 	}
 	if record.Edition != nil {
 		e := record.Edition
+		reviewed, err := reviewedBookKeys(ctx, s.worker)
+		if err != nil {
+			return false, err
+		}
+		selection.Review(reviewed)
 		if selection.Allows(*e) {
 			return true, nil
 		}
@@ -43,8 +48,7 @@ func (s *Books) BookChangeRelevant(ctx context.Context, record books.Record) (bo
 		}
 		var local bool
 		err = s.worker.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.aio_matches WHERE normalized=$1 AND normalized<>'')
- OR EXISTS(SELECT 1 FROM aiosources.torrents WHERE (`+NativeBookAssertionPredicate+`) AND aiosources.aio_native_book_candidates(fields) && $2::text[])
- OR EXISTS(SELECT 1 FROM aiosources.aio_match_reviews WHERE active AND media_type='book' AND (openlibrary_id=ANY($3::text[]) OR aiosources.ol_resolve(openlibrary_id)=ANY($3::text[])))`, e.Normalized, ids, append([]string{e.ID}, e.Works...)).Scan(&local)
+ OR EXISTS(SELECT 1 FROM aiosources.torrents WHERE (`+NativeBookAssertionPredicate+`) AND aiosources.aio_native_book_candidates(fields) && $2::text[])`, e.Normalized, ids).Scan(&local)
 		return local, err
 	}
 	var selected bool
