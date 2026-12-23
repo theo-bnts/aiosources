@@ -29,9 +29,9 @@ When configuring an **HTML** source, keep these constraints in mind:
 Each source supports four run types:
 
 - **Preview:** Inspects parsed fields and pagination without saving records to the published catalog.
-- **Full:** Rebuilds the source catalog and swaps it in atomically on success; existing published records remain searchable throughout the rebuild. A Full that returns no records never replaces an existing catalog; delete the source to remove its records. When the source announces a total, a rise during a Full means that new records are arriving: the import completes, but published records missing from the listing are kept until another Full; a lower total stops the import.
-- **Incremental:** Fetches recent updates after the initial full catalog is built.
-- **Source details:** Enriches existing records (optionally scoped to specific categories or unresolved items, or queued automatically after successful imports).
+- **(Re)build:** Rebuilds the source catalog and swaps it in atomically on success; existing published records remain searchable throughout the rebuild. A (Re)build that returns no records never replaces an existing catalog; delete the source to remove its records. When the source announces a total, a rise during a (Re)build means that new records are arriving: the import completes, but published records missing from the listing are kept until another (Re)build; a lower total stops the import.
+- **Update:** Fetches new torrents after the initial complete catalog is built.
+- **Fetch source details:** Enriches existing records (optionally scoped to specific categories or unresolved items, or queued automatically after successful imports).
 
 A new source becomes searchable only after its first complete import publishes. Long imports respect page and duration budgets: paused runs checkpoint progress and resume cleanly, and **Retry failed scheduled imports** (off by default) retries transient failures from the last committed page. Saving an updated source definition never mutates a run already in progress.
 

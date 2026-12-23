@@ -25,9 +25,10 @@ export const modeLabels: Record<RunMode, string> = {
   full: '(Re)build',
   metadata: 'Fetch source details',
 }
+export const remoteModeLabels = { incremental: 'Sync changes', full: 'Full sync' } as const
 export function runModeLabel(run: Pick<Run, 'mode' | 'remote_catalog'>) {
-  if (run.remote_catalog && run.mode === 'full') return 'Full sync'
-  if (run.remote_catalog && run.mode === 'incremental') return 'Sync changes'
+  if (run.remote_catalog && (run.mode === 'full' || run.mode === 'incremental'))
+    return remoteModeLabels[run.mode]
   return modeLabels[run.mode]
 }
 export const statusLabels: Record<RunStatus, string> = {

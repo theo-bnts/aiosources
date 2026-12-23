@@ -23,7 +23,7 @@ import {
 import { isConfiguredPath, supportsMetadataEnrichment } from './helpers'
 
 export function SourceScheduleSettings() {
-  const { document, change, reportDraft } = useSourceEditor()
+  const { document, savedDocument, change, reportDraft } = useSourceEditor()
   const id = useId()
   const text = (key: string) => {
     const value = document.getIn(['schedule', key])
@@ -32,8 +32,10 @@ export function SourceScheduleSettings() {
   const every = text('every'),
     cron = text('cron'),
     fullEvery = text('full_every')
-  const [selectedTiming, setTiming] = useState<TimingMode | null>(null)
-  const timing = selectedTiming ?? timingMode(every, cron)
+  // The choice made here holds until another saved definition is loaded.
+  const [selected, setSelected] = useState<{ timing: TimingMode; saved: unknown } | null>(null)
+  const timing =
+    selected && selected.saved === savedDocument ? selected.timing : timingMode(every, cron)
   const configured = Boolean(every || cron)
   const storedEnabled = document.getIn(['schedule', 'enabled'])
   const enabled = typeof storedEnabled === 'boolean' ? storedEnabled : configured
@@ -86,7 +88,7 @@ export function SourceScheduleSettings() {
           timezone={text('timezone')}
           onValidityChange={reportTiming}
           onChange={(patch) => {
-            setTiming(patch.timing ?? timing)
+            setSelected({ timing: patch.timing ?? timing, saved: savedDocument })
             change((next) => {
               for (const key of ['every', 'cron', 'timezone'] as const) {
                 const value = patch[key]

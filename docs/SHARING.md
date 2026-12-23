@@ -37,7 +37,7 @@ When the administrator disables **Torrent records**, the host skips torrent entr
 
 ## Sync & local identification
 
-The first sync downloads the shared catalog. Scheduled syncs then fetch incremental updates. During a **Full resync**, existing records stay searchable until the new catalog is ready.
+The first sync downloads the shared catalog. Scheduled syncs then fetch incremental updates. During a **Full sync**, existing records stay searchable until the new catalog is ready.
 
 To continue a paused sync from its last checkpoint, choose **Resume** in the run details. If the sync is set to resume automatically, choose **Keep paused** to put it on hold.
 

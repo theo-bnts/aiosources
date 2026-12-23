@@ -76,7 +76,10 @@ test.describe('source cards', () => {
       await page.reload()
       await expect(card.getByText('Paused', { exact: true })).toBeVisible()
       await expect(card.getByText(/^Next:/)).toHaveCount(0)
-      await expect(card).toContainText('Existing run needs review in History')
+      await expect(
+        card.getByRole('link', { name: 'Existing run needs review in History', exact: true }),
+      ).toHaveAttribute('href', '/sources/indexers/torrents/history/card-run')
+      await expect(card).not.toContainText('explicit resume')
       await page.setViewportSize({ width: 390, height: 844 })
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
