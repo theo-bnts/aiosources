@@ -16,6 +16,8 @@ export const runDiagnosticReasons: Record<string, string> = {
   publication_order_invalid: 'Publication dates are not in descending order',
   torznab_api_error: 'Torznab API error reported by the indexer',
   html_listing_missing: 'HTML listing not found',
+  html_content_type: 'Response is not an HTML page',
+  html_document_limit: 'HTML page too large to process',
   html_empty_unconfirmed: 'HTML listing has no confirmed results',
   html_field_invalid: 'HTML field missing or invalid',
   html_identity_invalid: 'HTML record has an invalid or duplicate identity',

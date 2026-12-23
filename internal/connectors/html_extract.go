@@ -17,6 +17,8 @@ import (
 const maxHTMLValueBytes = 64 << 10
 
 var errHTMLFieldLimit = errors.New("HTML extracted fields exceed the page text limit")
+var errHTMLDocumentLimit = errors.New("HTML document exceeds the processing limit")
+var errHTMLContentType = errors.New("source did not return HTML")
 
 var htmlInteger = regexp.MustCompile(`^(?:[0-9]+|[0-9]{1,3}(?:[ ,.\x{00a0}\x{202f}][0-9]{3})+)$`)
 
