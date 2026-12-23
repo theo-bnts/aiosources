@@ -16,7 +16,6 @@ func (s *server) registerSystemHealthRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, statusResponse{Status: "ok"})
 	})
-	mux.HandleFunc("GET /api/health", s.auth.protect(s.health))
 	mux.HandleFunc("GET /api/system-health", s.auth.protect(s.systemHealth))
 }
 

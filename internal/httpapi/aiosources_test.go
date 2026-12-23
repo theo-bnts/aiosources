@@ -476,7 +476,7 @@ func TestTMDBRateConfigurationIsBoundedAndLegacyRequestsStillWork(t *testing.T) 
 
 func TestIdentificationIntervalValidationAndLightweightControls(t *testing.T) {
 	f, _, conn := addonAPI(t)
-	for _, path := range []string{"/api/aiosources/controls", "/api/aiosources/information", "/api/aiosources/information/schedule", "/api/aiosources/information/videos"} {
+	for _, path := range []string{"/api/aiosources/controls", "/api/aiosources/information/schedule", "/api/aiosources/information/videos"} {
 		if response := f.request("GET", path, "", false, ""); response.Code != 401 {
 			t.Fatal("status projection lacks authentication", path, response.Code)
 		}
@@ -519,19 +519,9 @@ INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','o
 	if json.Unmarshal(b["status"], &flags) != nil || flags["has_information"] != true || flags["works"] != nil || flags["matching_pending"] != nil {
 		t.Fatal("controls exposed substitute catalog counts", string(b["status"]))
 	}
-	information := f.request("GET", "/api/aiosources/information", "", true, "")
-	var info map[string]json.RawMessage
-	if information.Code != 200 || json.Unmarshal(information.Body.Bytes(), &info) != nil {
-		t.Fatal("information statistics unavailable", information.Code)
-	}
-	for _, key := range []string{"config", "books", "syncing", "matching", "error", "recovery_required"} {
-		if string(a[key]) != string(info[key]) {
-			t.Fatal("information statistics diverge from full status", key)
-		}
-	}
-	var fullCounts, infoCounts map[string]json.RawMessage
-	if json.Unmarshal(a["status"], &fullCounts) != nil || json.Unmarshal(info["status"], &infoCounts) != nil {
-		t.Fatal("invalid information counters")
+	var fullCounts, fullAutomation map[string]json.RawMessage
+	if json.Unmarshal(a["status"], &fullCounts) != nil || json.Unmarshal(a["automation"], &fullAutomation) != nil {
+		t.Fatal("invalid status counters")
 	}
 	videos := f.request("GET", "/api/aiosources/information/videos", "", true, "")
 	var videoCounts map[string]json.RawMessage
@@ -539,40 +529,19 @@ INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','o
 		t.Fatal("invalid video breakdown", videos.Code)
 	}
 	for key, want := range map[string]string{"movies": "1", "series": "0"} {
-		if string(videoCounts[key]) != want || string(infoCounts[key]) != want || fullCounts[key] != nil || flags[key] != nil {
+		if string(videoCounts[key]) != want || fullCounts[key] != nil || flags[key] != nil {
 			t.Fatal("unexpected video breakdown in status projections", key)
-		}
-		delete(infoCounts, key)
-	}
-	for key, value := range infoCounts {
-		if string(value) != string(fullCounts[key]) {
-			t.Fatal("information count or checkpoint changed", key)
-		}
-	}
-	for _, key := range []string{"matched", "ambiguous", "unmatched", "matching_pending"} {
-		if _, exists := infoCounts[key]; exists {
-			t.Fatal("uncalculated identification counter exposed", key)
-		}
-	}
-	var fullAutomation, infoAutomation map[string]json.RawMessage
-	if json.Unmarshal(a["automation"], &fullAutomation) != nil || json.Unmarshal(info["automation"], &infoAutomation) != nil || len(infoAutomation) != 2 {
-		t.Fatal("invalid information automation")
-	}
-	for _, key := range []string{"updates", "next_update"} {
-		if string(infoAutomation[key]) != string(fullAutomation[key]) {
-			t.Fatal("information automation changed", key)
 		}
 	}
 	schedule := f.request("GET", "/api/aiosources/information/schedule", "", true, "")
 	var videoSchedule, checkpoints map[string]json.RawMessage
 	if schedule.Code != 200 || json.Unmarshal(schedule.Body.Bytes(), &videoSchedule) != nil ||
 		json.Unmarshal(videoSchedule["status"], &checkpoints) != nil || checkpoints["video_works"] != nil ||
-		videoSchedule["books"] != nil || string(videoSchedule["next_update"]) != string(infoAutomation["next_update"]) {
+		videoSchedule["books"] != nil || string(videoSchedule["next_update"]) != string(fullAutomation["next_update"]) {
 		t.Fatal("invalid video schedule", schedule.Code)
 	}
-	delete(infoCounts, "video_works")
-	for key, value := range infoCounts {
-		if string(value) != string(checkpoints[key]) {
+	for key, value := range checkpoints {
+		if string(value) != string(fullCounts[key]) {
 			t.Fatal("video schedule changed", key)
 		}
 	}

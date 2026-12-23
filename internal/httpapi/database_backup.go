@@ -36,7 +36,6 @@ type databaseExportTicket struct {
 }
 
 type restoreAuthSnapshot struct {
-	sessionID string
 	tokenHash []byte
 	csrf      string
 	record    store.AdminSessionRecord
@@ -379,22 +378,11 @@ func userFacingBackupError(err error) string {
 func respondBackupError(w http.ResponseWriter, err error) {
 	var backupErr *store.BackupError
 	if errors.As(err, &backupErr) {
-		switch {
-		case errors.Is(err, store.ErrBackupToolUnavailable):
-			writeError(w, http.StatusServiceUnavailable, backupErr.Message)
-		case errors.Is(err, store.ErrInvalidDatabaseArchive):
-			writeError(w, http.StatusUnprocessableEntity, backupErr.Message)
-		default:
-			writeError(w, http.StatusUnprocessableEntity, backupErr.Message)
+		status := http.StatusUnprocessableEntity
+		if errors.Is(err, store.ErrBackupToolUnavailable) {
+			status = http.StatusServiceUnavailable
 		}
-		return
-	}
-	if errors.Is(err, store.ErrBackupToolUnavailable) {
-		writeError(w, http.StatusServiceUnavailable, "PostgreSQL backup tools are unavailable on this server.")
-		return
-	}
-	if errors.Is(err, store.ErrInvalidDatabaseArchive) {
-		writeError(w, http.StatusUnprocessableEntity, "The uploaded file is not a valid AIOSources database backup archive.")
+		writeError(w, status, backupErr.Message)
 		return
 	}
 	respondError(w, err)

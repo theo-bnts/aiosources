@@ -123,32 +123,6 @@ func (m *Manager) Get(scanID, ownerKey string) (model.VirusTotalScan, bool) {
 	return cloneScan(entry.scan), true
 }
 
-func (m *Manager) ListForOwner(ownerKey string) []model.VirusTotalScan {
-	if ownerKey == "" {
-		return []model.VirusTotalScan{}
-	}
-	now := m.now()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.sweepScansLocked(now)
-	items := make([]model.VirusTotalScan, 0, 4)
-	for _, entry := range m.scans {
-		if entry.ownerKey == ownerKey {
-			items = append(items, cloneScan(entry.scan))
-		}
-	}
-	slices.SortFunc(items, func(a, b model.VirusTotalScan) int {
-		if a.StartedAt.After(b.StartedAt) {
-			return -1
-		}
-		if a.StartedAt.Before(b.StartedAt) {
-			return 1
-		}
-		return 0
-	})
-	return items
-}
-
 func (m *Manager) MarkUnavailable(scanID, ownerKey, code, message string) {
 	now := m.now()
 	m.mu.Lock()

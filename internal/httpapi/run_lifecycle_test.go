@@ -192,34 +192,6 @@ func TestProviderDeletionRejectsActiveRunsAndPurgesPausedSnapshots(t *testing.T)
 	}
 }
 
-func TestProviderSchemaDoesNotShadowSourceIdentity(t *testing.T) {
-	fixture := sharingAPI(t, "https://owner.example.test")
-	definition := `{"version":1,"id":"schema","name":"Schema-named source","adapter":"http_json","url":"https://source.invalid/api","enabled":false}`
-	body, err := json.Marshal(map[string]string{"json": definition})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if response := fixture.request(http.MethodPut, "/api/providers/schema", string(body), true, ""); response.Code != http.StatusOK {
-		t.Fatalf("create schema-named source: status %d", response.Code)
-	}
-	response := fixture.request(http.MethodGet, "/api/providers/schema", "", true, "")
-	var document model.ProviderDocument
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &document) != nil || document.Provider.ID != "schema" {
-		t.Fatal("schema endpoint shadowed a valid source identity")
-	}
-	response = fixture.request(http.MethodGet, "/api/provider-schema", "", false, "")
-	if response.Code != http.StatusUnauthorized {
-		t.Fatalf("schema exposed without authentication: status %d", response.Code)
-	}
-	response = fixture.request(http.MethodGet, "/api/provider-schema", "", true, "")
-	var schema struct {
-		Type string `json:"type"`
-	}
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &schema) != nil || schema.Type != "object" {
-		t.Fatal("authenticated schema endpoint did not return an object schema")
-	}
-}
-
 func TestStartMetadataRunWithFiltersAPI(t *testing.T) {
 	fixture := sharingAPI(t, "https://owner.example.test")
 	definition := `{

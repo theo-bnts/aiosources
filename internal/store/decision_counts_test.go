@@ -647,10 +647,6 @@ VALUES ('hash','hk-'||$1::int,'exact_info_hash','mk-'||$1::int,'exact',2,2,1)`, 
 	if err != nil || vc.VideoWorks != countVideos || vc.VideoMovies != countVideoMovies {
 		t.Fatalf("VideoCounts=%+v want works=%d movies=%d err=%v", vc, countVideos, countVideoMovies, err)
 	}
-	info, err := db.AIOInformationStatus(ctx)
-	if err != nil || info.VideoWorks != countVideos || info.VideoMovies != countVideoMovies {
-		t.Fatalf("AIOInformationStatus=%+v want works=%d movies=%d err=%v", info, countVideos, countVideoMovies, err)
-	}
 	books, err := db.Metadata.Books.OpenLibraryStatus(ctx)
 	if err != nil || books.Pending != countJobs {
 		t.Fatalf("OpenLibraryStatus.Pending=%d want %d err=%v", books.Pending, countJobs, err)

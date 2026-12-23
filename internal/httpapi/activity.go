@@ -12,19 +12,8 @@ func (s *server) registerActivityRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/logs", s.auth.protect(s.activityLogs))
 }
 
-func activityOptions(w http.ResponseWriter, r *http.Request, defaultLimit int) (model.ListOptions, bool) {
-	options, ok := listOptions(w, r)
-	if !ok {
-		return options, false
-	}
-	if r.URL.Query().Get("limit") == "" {
-		options.Limit = defaultLimit
-	}
-	return options, true
-}
-
 func (s *server) activityLogs(w http.ResponseWriter, r *http.Request) {
-	page, ok := activityOptions(w, r, 50)
+	page, ok := listOptions(w, r)
 	if !ok {
 		return
 	}

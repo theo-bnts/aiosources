@@ -54,7 +54,6 @@ type DatabaseBackupStatus = {
 type DatabaseExportTicket = {
   url: string
   filename: string
-  expires_in: number
 }
 
 const PG_DUMP_MAGIC = 'PGDMP'

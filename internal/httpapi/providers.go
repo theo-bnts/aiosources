@@ -6,16 +6,12 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/connectors"
 	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/providers"
 	"github.com/theo-bnts/aiosources/internal/scheduling"
 )
 
 func (s *server) registerProviderRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/providers", s.auth.protect(s.listProviders))
 	mux.HandleFunc("GET /api/schedules", s.auth.protect(s.listSchedules))
-	mux.HandleFunc("GET /api/provider-schema", s.auth.protect(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, providers.JSONSchema())
-	}))
 	mux.HandleFunc("GET /api/providers/{id}", s.auth.protect(s.getProvider))
 	mux.HandleFunc("PUT /api/providers/{id}", s.auth.protect(s.saveProvider))
 	mux.HandleFunc("DELETE /api/providers/{id}", s.auth.protect(s.deleteProvider))

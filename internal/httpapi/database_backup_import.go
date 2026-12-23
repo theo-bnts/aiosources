@@ -141,7 +141,6 @@ func (s *server) importDatabaseBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap := &restoreAuthSnapshot{
-		sessionID: sess.id,
 		tokenHash: slices.Clone(record.TokenHash),
 		csrf:      sess.csrf,
 		record:    record,
@@ -187,7 +186,7 @@ func (s *server) runDatabaseRestore(restoreCtx context.Context, cancel context.C
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			slog.Error("Database restore panicked", "panic_type", fmt.Sprintf("%T", recovered))
-			finish(errors.New("Database restore failed unexpectedly. The previous database was preserved."))
+			finish(errors.New("database restore panicked"))
 		}
 		if s.backup.isSchemaSwapped() {
 			// The rollback is waiting for a restart: background work must not

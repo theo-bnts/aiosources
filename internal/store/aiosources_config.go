@@ -204,18 +204,6 @@ func (s *Store) AIOStatus(ctx context.Context) (model.AIOStatus, error) {
 	return v, postgres.Wrap("read AIOSources status", err)
 }
 
-// Information pages need exact metadata counts and checkpoints, without deriving
-// identification decisions for every imported torrent. Keep those scans scoped
-// to Identification, which actually displays their results.
-func (s *Store) AIOInformationStatus(ctx context.Context) (model.AIOStatus, error) {
-	var v model.AIOStatus
-	targets := append([]any{&v.Works, &v.VideoWorks, &v.VideoMovies}, aioUpdateStatusTargets(&v)...)
-	err := s.pool.QueryRow(ctx, `WITH video_counts AS (`+videoBreakdownQuery+`)
-SELECT video_counts.total+(SELECT works FROM aiosources.ol_import_state WHERE singleton)+(SELECT works FROM aiosources.igdb_state WHERE singleton)+(SELECT works FROM aiosources.sw_sync_state WHERE singleton)+(SELECT works FROM aiosources.mb_state WHERE singleton),video_counts.total,video_counts.movies,`+aioUpdateStatusColumns+`
-FROM aiosources.aio_state CROSS JOIN video_counts`).Scan(targets...)
-	return v, postgres.Wrap("read information statistics", err)
-}
-
 // Every automatic identification starts again under the saved thresholds.
 const restartMatchingSQL = `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1,last_match=NULL,
  matching_policy=(SELECT values FROM aiosources.runtime_settings WHERE section='matching')`
