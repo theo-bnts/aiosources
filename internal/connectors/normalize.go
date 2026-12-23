@@ -328,7 +328,7 @@ func FieldsFromJSON(raw []byte, mapping model.Mapping, publishedAtUnit string) (
 	}
 	id := FieldString(idValue)
 	var issues []error
-	if !found || id == "" || strings.IndexByte(id, 0) >= 0 || !utf8.ValidString(id) {
+	if !found || id == "" || len(id) > maxSourceIDBytes || strings.IndexByte(id, 0) >= 0 || !utf8.ValidString(id) {
 		id = ""
 		issues = append(issues, errors.New("record has no stable source identity"))
 	}

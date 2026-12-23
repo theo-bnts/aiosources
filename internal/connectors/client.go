@@ -28,6 +28,8 @@ const (
 	maxRequestBytes  = 1 << 20
 	maxResponseBytes = 16 << 20
 	maxHTTPRetries   = 3
+	// Longer identities exceed what a database index accepts.
+	maxSourceIDBytes = 2048
 )
 
 var errQuota = errors.New("provider quota exhausted without a reset time")
@@ -302,6 +304,15 @@ func textContainsSecret(text string, values []string) bool {
 		}
 	}
 	return false
+}
+
+// acceptHeader leaves the format of listings and details to the source headers
+// when they choose one, for example a versioned API media type.
+func (c *Client) acceptHeader(standard string) http.Header {
+	if len(c.headers["Accept"]) > 0 {
+		return make(http.Header)
+	}
+	return http.Header{"Accept": {standard}}
 }
 
 func (c *Client) containsSecret(text string) bool {

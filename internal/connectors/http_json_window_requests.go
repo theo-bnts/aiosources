@@ -19,7 +19,7 @@ import (
 
 func (c *windowJSONConnector) request(state windowCursor) (Request, error) {
 	p, t := c.provider, c.provider.Traversal
-	request := Request{Method: http.MethodGet, Headers: http.Header{"Accept": {"application/json"}}, DisableRedirects: true}
+	request := Request{Method: http.MethodGet, Headers: c.client.acceptHeader("application/json"), DisableRedirects: true}
 	switch state.Phase {
 	case "options":
 		value, err := windowURL(p, t.Options.URL, windowScopeValues(p, t.Scopes[state.Scope]))

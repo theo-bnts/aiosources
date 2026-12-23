@@ -87,7 +87,7 @@ func (c *metadataJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMe
 	if err != nil {
 		return windowFail(page, err)
 	}
-	response, requestErr := c.client.Do(ctx, Request{Method: http.MethodGet, URL: target, Headers: http.Header{"Accept": {"application/json"}}, DisableRedirects: true})
+	response, requestErr := c.client.Do(ctx, Request{Method: http.MethodGet, URL: target, Headers: c.client.acceptHeader("application/json"), DisableRedirects: true})
 	page.Body, page.ContentType = response.Body, response.Header.Get("Content-Type")
 	page.Metadata["http_status"] = response.StatusCode
 	hole := (response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusGone) && FailureCode(requestErr) == "http"

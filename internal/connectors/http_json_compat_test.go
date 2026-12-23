@@ -285,6 +285,76 @@ func TestShortCookiesAreNotSecrets(t *testing.T) {
 	}
 }
 
+func TestSourceIdentityLengthIsLimited(t *testing.T) {
+	longest := strings.Repeat("a", maxSourceIDBytes)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("t") {
+		case "":
+			_, _ = fmt.Fprintf(w, `{"data":[{"id":%q},{"id":%q}]}`, longest, longest+"a")
+		case "caps":
+			_, _ = io.WriteString(w, strings.ReplaceAll(protocolCaps, `="2"`, `="100"`))
+		default:
+			_, _ = fmt.Fprintf(w, `<rss><channel><item><guid>%s</guid></item><item><guid>%s</guid></item></channel></rss>`, longest, longest+"a")
+		}
+	}))
+	t.Cleanup(server.Close)
+	for _, adapter := range []string{"http_json", "torznab"} {
+		p := protocolProvider(adapter, server.URL)
+		if adapter == "http_json" {
+			p.HTTP.ItemsPath, p.Pagination = "/data", model.Pagination{Type: "none"}
+		}
+		page, err := protocolOpen(t, p, model.ModeFull, Environment{}).Fetch(t.Context(), nil)
+		if err != nil || len(page.Items) < 2 {
+			t.Fatalf("%s: %v", adapter, err)
+		}
+		accepted, refused := page.Items[len(page.Items)-2], page.Items[len(page.Items)-1]
+		if accepted.SourceID != longest || accepted.Error != "" || refused.SourceID != "" || !strings.Contains(refused.Error, "no stable source identity") {
+			t.Errorf("%s: limit not applied: %d %q %d %q", adapter, len(accepted.SourceID), accepted.Error, len(refused.SourceID), refused.Error)
+		}
+	}
+}
+
+func TestConfiguredAcceptHeaderReplacesTheDefault(t *testing.T) {
+	const custom = "application/vnd.example.v2+json"
+	for _, configured := range []string{"", custom} {
+		accepted := map[string]string{}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			accepted[r.URL.Path] = r.Header.Get("Accept")
+			switch r.URL.Path {
+			case "/json":
+				_, _ = io.WriteString(w, `{"data":[{"id":1}]}`)
+			case "/html":
+				htmlResponse(w, htmlListing(`<article data-id="1"><span class="title">Example</span><a href="/detail">Details</a></article>`))
+			case "/detail":
+				htmlResponse(w, `<main id="details"><a href="/file">File</a></main>`)
+			default:
+				_, _ = io.WriteString(w, "d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee")
+			}
+		}))
+		t.Cleanup(server.Close)
+		p := protocolProvider("http_json", server.URL+"/json")
+		p.HTTP.ItemsPath, p.Pagination = "/data", model.Pagination{Type: "none"}
+		h := htmlProvider(server.URL + "/html")
+		h.HTML.Details = &model.HTMLDetails{URL: model.HTMLField{Selector: "a", Attribute: "href"}, PageSelector: "#details", Fields: map[string]model.HTMLField{"info_hash": {Selector: "a", Attribute: "href", Format: "torrent"}}}
+		delete(h.HTML.Fields, "info_hash")
+		for _, source := range []*model.Provider{&p, &h} {
+			if configured != "" {
+				source.HTTP.Headers = map[string]string{"accept": configured}
+			}
+			if _, err := protocolOpen(t, *source, model.ModeFull, Environment{}).Fetch(t.Context(), nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := map[string]string{"/json": "application/json", "/html": "text/html, application/xhtml+xml", "/detail": "text/html, application/xhtml+xml", "/file": "application/x-bittorrent"}
+		if configured != "" {
+			want["/json"], want["/html"], want["/detail"] = configured, configured, configured
+		}
+		if !reflect.DeepEqual(accepted, want) {
+			t.Errorf("configured %q: got %v, want %v", configured, accepted, want)
+		}
+	}
+}
+
 func TestHTTPJSONLocalCategoriesPreserveRawAndContinuation(t *testing.T) {
 	const included = `{"id":11,"category":1,"vendor":{"keep":"original"}}`
 	const excluded = `{"id":12,"category":5,"vendor":{"keep":"excluded"}}`
