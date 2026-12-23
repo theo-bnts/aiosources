@@ -37,7 +37,7 @@ func (s videoSearch) filter(p release.Parsed) model.AIOCandidateFilter {
 	for i, part := range parts {
 		parts[i] = release.Normalize(part)
 	}
-	filter := model.AIOCandidateFilter{Title: p.Normalized, Titles: parts, TMDB: s.ids.TMDB, IMDb: model.CanonicalIMDb(s.ids.IMDb), TVDB: s.ids.TVDB, Type: p.Type, Seasons: p.Seasons}
+	filter := model.AIOCandidateFilter{Title: p.Normalized, Titles: append(parts, model.TitleSpellings(p.Title)...), TMDB: s.ids.TMDB, IMDb: model.CanonicalIMDb(s.ids.IMDb), TVDB: s.ids.TVDB, Type: p.Type, Seasons: p.Seasons}
 	if p.Date == "" {
 		filter.Year = p.Year
 	}
@@ -48,6 +48,11 @@ func (s videoSearch) filter(p release.Parsed) model.AIOCandidateFilter {
 		filter.Episode = &p.Episodes[0]
 	}
 	return filter
+}
+
+// titled finds the works that have the complete title, whatever else they are.
+func titled(p release.Parsed) model.AIOCandidateFilter {
+	return model.AIOCandidateFilter{Title: p.Normalized, Titles: model.TitleSpellings(p.Title), ExactOnly: true}
 }
 
 func (s videoSearch) choose(p release.Parsed, works []model.AIOWork, overflow bool) (Decision, *model.AIOWork) {
@@ -109,6 +114,12 @@ func (s videoSearch) literal(p release.Parsed) (Decision, *model.AIOWork, error)
 	if err != nil {
 		return Decision{}, nil, err
 	}
+	// Close titles can fill the whole answer when only one work has this one.
+	if overflow {
+		if d, work, err := s.complete(p); err != nil || work != nil {
+			return d, work, err
+		}
+	}
 	d, work := s.choose(p, works, overflow)
 	return d, work, nil
 }
@@ -122,7 +133,7 @@ func (s videoSearch) onlyTitle(p release.Parsed) (Decision, *model.AIOWork, erro
 	if p.Year == nil {
 		return Decision{}, nil, nil
 	}
-	works, overflow, err := s.find(model.AIOCandidateFilter{Title: p.Normalized, ExactOnly: true})
+	works, overflow, err := s.find(titled(p))
 	if i := slices.IndexFunc(works, func(w model.AIOWork) bool {
 		agrees, conflicts, _ := s.ids.compare(WorkCandidate(w))
 		return w.Type == "movie" && agrees && !conflicts
@@ -154,7 +165,7 @@ func (s videoSearch) absolute(literal release.Parsed, p *release.Parsed) (Decisi
 	if p == nil || s.record.VideoType == "movie" {
 		return Decision{}, nil, nil
 	}
-	works, overflow, err := s.find(model.AIOCandidateFilter{Title: literal.Normalized, ExactOnly: true})
+	works, overflow, err := s.find(titled(literal))
 	if err != nil || overflow || len(works) > 0 {
 		return Decision{}, nil, err
 	}

@@ -18,6 +18,15 @@ func TestSameTitleOnlyIgnoresTypography(t *testing.T) {
 		{"Le désert, chapitre III", "Le desert chapitre three"},
 		{"Le Cœur d'ambre", "Le coeur d ambre"},
 		{"Élan d'été", "elan dete"},
+		{"Biały Żółw", "Bialy Zolw"},
+		{"Det Grønne Træskib", "Det Gronne Traeskib"},
+		{"Kırmızı Balık", "Kirmizi Balik"},
+		{"Das Mädchen im Mühlenhaus", "Das.Maedchen.im.Muehlenhaus"},
+		{"Das Mädchen", "Das Madchen"},
+		{"Йолка дома", "Иолка дома"},
+		{"ガラスの庭", "ガラスの庭"},
+		{"أحمد", "احمد"},
+		{"Øde", "Ode"},
 	} {
 		if !SameTitle(pair[0], pair[1]) {
 			t.Error("two spellings of one title differ", pair)
@@ -32,6 +41,9 @@ func TestSameTitleOnlyIgnoresTypography(t *testing.T) {
 		{"A B C", "AB C"},
 		{"Glass Garden", "Glass Gardens"},
 		{"Two Gardens", "2 Gardens"},
+		{"ガラス", "カラス"},
+		{"दिल", "दाल"},
+		{"มือ", "มอ"},
 	} {
 		if SameTitle(pair[0], pair[1]) {
 			t.Error("two titles were merged", pair)
@@ -86,5 +98,12 @@ func TestTitleSpellingsFindTheCatalogTypography(t *testing.T) {
 		if spellings := TitleSpellings(tc.title); spellings[0] != NormalizeTitle(tc.title) || !slices.Contains(spellings, NormalizeTitle(tc.catalog)) || !SameTitle(tc.title, tc.catalog) {
 			t.Error("the catalog spelling is not looked up", tc, spellings)
 		}
+	}
+}
+
+func TestPlainTitlesAreTheOnesReleaseNamesWrite(t *testing.T) {
+	got := PlainTitles([]string{"Biały Żółw", "BIAŁY ŻÓŁW", "Ørn", "Orn", "Élan", "Þing"})
+	if !slices.Equal(got, []string{"Bialy Żólw", "Thing"}) {
+		t.Fatal(got)
 	}
 }

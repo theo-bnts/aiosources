@@ -58,6 +58,7 @@ func (s *Games) PublishGames(ctx context.Context, state model.GameStatus, works 
 		}
 		last = id
 		ids[i] = w.IGDB
+		w.Titles = append(w.Titles, model.PlainTitles(w.Titles)...)
 		if w.LocalizedTitles == nil {
 			w.LocalizedTitles = map[string]string{"en": w.DisplayTitle}
 		}

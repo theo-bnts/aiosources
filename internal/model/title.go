@@ -62,10 +62,39 @@ func NormalizeTitle(s string) string {
 // Release names lose apostrophes and hyphens, write "&" as a word and mix Roman
 // with Arabic sequel numbers; catalogs keep the original typography.
 func SameTitle(a, b string) bool {
-	return NormalizeTitle(a) == NormalizeTitle(b) || titleKey(a) == titleKey(b)
+	return (NormalizeTitle(a) == NormalizeTitle(b) || titleKey(a) == titleKey(b) || sameUmlauts(a, b) || sameUmlauts(b, a)) &&
+		letterMarks(a) == letterMarks(b)
 }
 
-var titleLigatures = strings.NewReplacer("œ", "oe", "æ", "ae", "ß", "ss")
+// "Mädchen" is written "Madchen" or "Maedchen".
+func sameUmlauts(a, b string) bool {
+	return strings.ContainsAny(a, "äöüÄÖÜ") && titleKey(writtenUmlauts.Replace(a)) == titleKey(b)
+}
+
+// Accents and vowel points are optional in these scripts. Elsewhere a mark makes
+// another letter: "ガラス" and "カラス" are two words.
+func letterMarks(s string) string {
+	if !strings.ContainsFunc(s, func(r rune) bool { return r > unicode.MaxLatin1 && !unicode.In(r, accentedScripts...) }) {
+		return ""
+	}
+	var b strings.Builder
+	accent := false
+	for _, r := range norm.NFKD.String(s) {
+		if !unicode.Is(unicode.M, r) {
+			accent = unicode.In(r, accentedScripts...)
+		} else if !accent {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+var accentedScripts = []*unicode.RangeTable{unicode.Latin, unicode.Greek, unicode.Cyrillic, unicode.Arabic, unicode.Hebrew}
+
+// Letters that no accent rule decomposes. Release names write them plainly.
+var titleLigatures = strings.NewReplacer("œ", "oe", "æ", "ae", "ß", "ss", "ł", "l", "ø", "o", "đ", "d", "ð", "d", "þ", "th", "ı", "i",
+	"Œ", "Oe", "Æ", "Ae", "ẞ", "SS", "Ł", "L", "Ø", "O", "Đ", "D", "Ð", "D", "Þ", "Th")
+var writtenUmlauts = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "Ä", "Ae", "Ö", "Oe", "Ü", "Ue")
 var writtenLigatures = strings.NewReplacer("oe", "œ")
 
 var romanNumerals = func() map[string]string {
@@ -126,7 +155,7 @@ func titleKey(s string) string {
 	}
 	key := titleLigatures.Replace(b.String())
 	if utf8.RuneCountInString(key) < 5 {
-		return strings.Join(words, " ")
+		return titleLigatures.Replace(strings.Join(words, " "))
 	}
 	return key
 }
@@ -182,6 +211,25 @@ func TitleSpellings(title string) []string {
 		}
 	}
 	return spellings
+}
+
+// PlainTitles lists the titles that release names write with other letters
+// ("Biały Żółw", "Bialy Zolw"). Catalogs store them as aliases: a search cannot
+// guess which letters were lost.
+func PlainTitles(titles []string) []string {
+	known := map[string]bool{}
+	for _, title := range titles {
+		known[NormalizeTitle(title)] = true
+	}
+	plain := []string{}
+	for _, title := range titles {
+		alias := titleLigatures.Replace(title)
+		if normalized := NormalizeTitle(alias); alias != title && !known[normalized] {
+			known[normalized] = true
+			plain = append(plain, alias)
+		}
+	}
+	return plain
 }
 
 func swapWords(words []string, other map[string]string) []string {
