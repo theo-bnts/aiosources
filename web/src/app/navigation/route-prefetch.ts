@@ -101,7 +101,8 @@ const runsModule = createModuleLoader(() => import('@/features/sources/pages/run
 const filesStatisticsModule = createModuleLoader(
   () => import('@/features/sources/pages/files-statistics'),
 )
-const libraryModule = createModuleLoader(() => import('@/features/sources/pages/library'))
+const explorerModule = createModuleLoader(() => import('@/features/sources/pages/explorer'))
+const rawRecordModule = createModuleLoader(() => import('@/features/sources/pages/raw-record'))
 const matchingDiagnosticsModule = createModuleLoader(
   () => import('@/features/metadata/components/matching-diagnostics'),
 )
@@ -165,7 +166,8 @@ const routeLoaders: Record<RouteChunkKey, () => void> = {
     runDetailModule.preload()
   },
   'files-statistics': filesStatisticsModule.preload,
-  library: libraryModule.preload,
+  explorer: explorerModule.preload,
+  'raw-record': rawRecordModule.preload,
   'matching-diagnostics': matchingDiagnosticsModule.preload,
   'release-correspondences': releaseCorrespondencesModule.preload,
   'identification-statistics': identificationStatisticsModule.preload,
@@ -205,8 +207,8 @@ export const ProviderEditor = preloadableComponent(editorModule, 'ProviderEditor
 export const RunsPage = preloadableComponent(runsModule, 'RunsPage')
 export const RunDetailPage = preloadableComponent(runDetailModule, 'RunDetailPage')
 export const FilesStatisticsPage = statisticsPage(filesStatisticsModule, 'default')
-export const TorrentsPage = preloadableComponent(libraryModule, 'TorrentsPage')
-export const RawDetailPage = preloadableComponent(libraryModule, 'RawDetailPage')
+export const TorrentsPage = preloadableComponent(explorerModule, 'TorrentsPage')
+export const RawDetailPage = preloadableComponent(rawRecordModule, 'RawDetailPage')
 export const MatchingDiagnostics = preloadableComponent(
   matchingDiagnosticsModule,
   'MatchingDiagnostics',

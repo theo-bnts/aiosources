@@ -6,7 +6,7 @@ import {
   resultPreferences,
   type SortRule,
 } from '../src/lib/result-preferences.ts'
-import { preferenceManifest } from '../src/lib/language-preferences.ts'
+import { preferenceManifest } from '../src/lib/stremio-manifest.ts'
 import { torznabPreferenceKey } from '../src/features/connections/lib/torznab-preferences.ts'
 
 test('empty result controls stay optional and sorting priorities round-trip in both URL formats', () => {

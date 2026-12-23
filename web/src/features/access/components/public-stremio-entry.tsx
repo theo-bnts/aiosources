@@ -4,13 +4,12 @@ import { Link } from 'react-router-dom'
 import { api } from '@/lib/api'
 import { buildStremioInstallURL } from '@/features/connections/lib/connection-options'
 import { serviceNames } from '@/lib/debrid-providers'
+import { resolvedLanguage, useLanguagePreferences } from '@/lib/language-preferences'
 import {
   preferenceManifest,
   preferenceManifestError,
-  resolvedLanguage,
-  useLanguagePreferences,
   type InstallationOptions,
-} from '@/lib/language-preferences'
+} from '@/lib/stremio-manifest'
 import {
   forgetRejectedCredential,
   isCurrentPublicCredential,

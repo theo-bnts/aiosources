@@ -12,7 +12,7 @@ import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from
 import { useLocation } from 'react-router-dom'
 
 import { CodeEditor } from '@/components/lazy-code-editor'
-import { SourceEditorContext } from '@/features/sources/components/source-editor-fields'
+import { SourceEditorContext } from '@/features/sources/components/source-editor/source-editor-fields'
 import { CollectionSettings } from '@/features/sources/components/source-editor/collection-stage'
 import {
   ConnectionSettings,
@@ -26,7 +26,7 @@ import { SourceScheduleSettings } from '@/features/sources/components/source-edi
 import {
   TorznabCapabilitiesErrorNotice,
   TorznabCapabilitiesProvider,
-} from '@/features/sources/components/torznab-capabilities'
+} from '@/features/sources/components/source-editor/torznab-capabilities'
 import {
   Tabs,
   TabsContent,

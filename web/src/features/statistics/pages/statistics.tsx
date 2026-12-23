@@ -1,4 +1,4 @@
-export { SourceStatisticsPage } from './source-statistics'
+export { SourceStatisticsPage } from '@/features/sources/pages/indexer-statistics'
 import { VideoStatisticsPage } from './video-statistics'
 import { BookStatisticsPage } from './book-statistics'
 import { DebridStatisticsPage } from '@/features/debrid/pages/statistics'

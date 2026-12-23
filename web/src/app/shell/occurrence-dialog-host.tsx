@@ -2,7 +2,7 @@ import { Suspense, lazy } from 'react'
 import { useOccurrenceNavigation } from '@/app/navigation/occurrence-navigation'
 
 const OccurrenceDialog = lazy(() =>
-  import('@/features/sources/components/torrent-history').then((module) => ({
+  import('@/features/sources/components/torrents/occurrence-dialog').then((module) => ({
     default: module.OccurrenceDialog,
   })),
 )

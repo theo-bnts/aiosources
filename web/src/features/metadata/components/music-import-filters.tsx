@@ -3,7 +3,7 @@ import { ImportFilters, type ImportFilterProps } from './import-filters'
 import { Switch } from '@/components/ui/switch'
 import { MultiSelect } from '@/components/ui/multi-select'
 import { Label } from '@/components/ui/label'
-import { CatalogLanguageFilter } from '@/components/catalog-language-filter'
+import { CatalogLanguageFilter } from '@/features/metadata/components/import-language-filter'
 import type { Config } from '@/features/metadata/lib/types'
 
 type Selection = Pick<

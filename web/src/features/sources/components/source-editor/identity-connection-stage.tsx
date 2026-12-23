@@ -5,12 +5,12 @@ import { ConfirmAction } from '@/components/common'
 import { SecretPicker } from '@/features/administration/components/secret-picker'
 import { sourceCredentialPurpose } from '@/features/administration/lib/secret-reference'
 import { torznabSearchModeOptionLabels } from '@/features/sources/lib/torznab-capabilities'
-import { SourceHTMLCompatibility } from '@/features/sources/components/source-html-fields'
+import { SourceHTMLCompatibility } from '@/features/sources/components/source-editor/source-html-fields'
 import {
   TorznabCategoryPicker,
   TorznabFieldCapabilityButton,
   useTorznabCapabilities,
-} from '@/features/sources/components/torznab-capabilities'
+} from '@/features/sources/components/source-editor/torznab-capabilities'
 import {
   ArrayField,
   BooleanField,
@@ -23,7 +23,7 @@ import {
   StringArrayField,
   TextField,
   useSourceEditor,
-} from '@/features/sources/components/source-editor-fields'
+} from '@/features/sources/components/source-editor/source-editor-fields'
 
 export function IdentitySettings({ sourceID }: { sourceID?: string }) {
   const { document } = useSourceEditor()

@@ -22,7 +22,7 @@ import {
   parseAlertSizeInput,
   type ReleaseAlert,
   type ReleaseAlertFilters,
-} from '@/lib/notification-types'
+} from '@/lib/alerts'
 import { useNotification } from '@/lib/notifications'
 import { routes } from '@/app/navigation/routes'
 import { CatalogCover } from '@/features/catalog/components/catalog-cover'

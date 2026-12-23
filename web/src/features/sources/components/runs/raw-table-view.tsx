@@ -15,7 +15,7 @@ import { resetListView } from '@/lib/list-view'
 import { identificationResultsPath } from '@/app/navigation/metadata-navigation'
 import { useURLPagination } from '@/lib/pagination'
 import { rawRecordPath } from '@/app/navigation/routes'
-import { decodeSearchJSON, exactField } from '@/features/sources/lib/search-json'
+import { decodeSearchJSON, exactField } from '@/features/sources/lib/lossless-json'
 import type { Page, RawRecord } from '@/lib/types'
 import {
   ClearFiltersButton,

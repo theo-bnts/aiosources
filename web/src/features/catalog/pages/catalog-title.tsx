@@ -23,7 +23,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useParams } from 'react-router-dom'
 
 import { params } from '@/lib/api'
-import { findAlert, formatAlertEpisode, ownAlerts } from '@/lib/notification-types'
+import { findAlert, formatAlertEpisode, ownAlerts } from '@/lib/alerts'
 import { useReleaseAlerts } from '@/features/catalog/lib/use-release-alerts'
 import { isWholeNumberString } from '@/lib/format'
 import {

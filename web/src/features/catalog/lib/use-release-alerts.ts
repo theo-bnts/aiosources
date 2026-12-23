@@ -1,7 +1,7 @@
 import { QUERY_KEYS } from '@/lib/query-keys'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import type { ReleaseAlert } from '@/lib/notification-types'
+import type { ReleaseAlert } from '@/lib/alerts'
 import type { Items } from '@/lib/types'
 
 export function useReleaseAlerts({

@@ -15,12 +15,12 @@ test('resolveRouteChunkKey maps canonical and legacy admin/visitor routes, tabs,
     ['/sources/indexers/torrents/settings/id/src-1', 'providers'],
     ['/sources/indexers/torrents/history', 'runs'],
     ['/sources/indexers/torrents/history/run-123?tab=raw', 'runs'],
-    ['/sources/indexers/torrents/history/raw/42', 'library'],
+    ['/sources/indexers/torrents/history/raw/42', 'raw-record'],
     ['/sources/remote-catalogs/statistics', 'remotes'],
     ['/sources/remote-catalogs/settings', 'remotes'],
     ['/sources/remote-catalogs/history', 'runs'],
     ['/sources/files/statistics', 'files-statistics'],
-    ['/sources/files/explorer?q=show', 'library'],
+    ['/sources/files/explorer?q=show', 'explorer'],
     ['/metadata/catalogs/videos/statistics', 'statistics'],
     ['/metadata/catalogs/books/settings', 'aiosources'],
     ['/metadata/catalogs/games/history', 'operation-history'],
@@ -69,10 +69,10 @@ test('resolveRouteChunkKey maps canonical and legacy admin/visitor routes, tabs,
     ['/providers', 'statistics'],
     ['/providers/settings', 'providers'],
     ['/runs/run-123', 'runs'],
-    ['/raw/42', 'library'],
+    ['/raw/42', 'raw-record'],
     ['/files', 'files-statistics'],
-    ['/files/results', 'library'],
-    ['/sources/files/results', 'library'],
+    ['/files/results', 'explorer'],
+    ['/sources/files/results', 'explorer'],
     ['/metadata/videos', 'statistics'],
     ['/addon', 'stremio-history'],
     ['/health', 'health'],
@@ -92,7 +92,8 @@ test('PRIMARY_ADMIN_ROUTE_CHUNKS excludes heavy editor modules and avoids duplic
   const unique = new Set(PRIMARY_ADMIN_ROUTE_CHUNKS)
   assert.equal(unique.size, PRIMARY_ADMIN_ROUTE_CHUNKS.length)
   assert.equal(unique.has('providers'), false)
-  assert.equal(unique.has('library'), false)
+  assert.equal(unique.has('explorer'), false)
+  assert.equal(unique.has('raw-record'), false)
   assert.equal(unique.has('catalog-trending'), true)
   assert.equal(unique.has('health'), true)
 })

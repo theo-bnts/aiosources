@@ -4,10 +4,9 @@ import {
   defaultLanguagePreferences,
   normalizeLanguageCode,
   normalizeLanguageMode,
-  preferenceManifest,
-  preferenceManifestError,
   resolvedLanguage,
 } from '../src/lib/language-preferences.ts'
+import { preferenceManifest, preferenceManifestError } from '../src/lib/stremio-manifest.ts'
 import { buildStremioInstallURL } from '../src/features/connections/lib/connection-options.ts'
 
 test('installation preferences use the browser locale and replace prior choices without touching credentials', () => {

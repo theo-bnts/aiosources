@@ -1,5 +1,5 @@
 import { serviceNames } from '@/lib/debrid-providers'
-import type { InstallationOptions } from '@/lib/language-preferences'
+import type { InstallationOptions } from '@/lib/stremio-manifest'
 import {
   ConnectionFilterFields,
   stremioMediaTypes,
