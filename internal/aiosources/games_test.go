@@ -42,7 +42,7 @@ func TestGamesPreserveSymbolOnlyNamesAndNestedReviewEvidence(t *testing.T) {
 		t.Fatal("a valid symbol-only title stopped catalog decoding", err)
 	}
 	for pass := 0; pass < 2; pass++ {
-		state, err := s.DB.Metadata.Games.BeginGameUpdate(ctx, 7)
+		state, _, err := s.DB.Metadata.Games.BeginGameUpdate(ctx, 7)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -462,7 +462,7 @@ func BenchmarkGameMatching(b *testing.B) {
 
 func TestGamesBackfillOlderCatalogsOnceWithoutRepeatingIdentification(t *testing.T) {
 	ctx, s, conn := testService(t)
-	state, err := s.DB.Metadata.Games.BeginGameUpdate(ctx, 7)
+	state, _, err := s.DB.Metadata.Games.BeginGameUpdate(ctx, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,7 +478,7 @@ func TestGamesBackfillOlderCatalogsOnceWithoutRepeatingIdentification(t *testing
 		t.Fatal(err)
 	}
 	for pass := 0; pass < 2; pass++ {
-		state, err = s.DB.Metadata.Games.BeginGameUpdate(ctx, 7)
+		state, _, err = s.DB.Metadata.Games.BeginGameUpdate(ctx, 7)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -138,8 +138,7 @@ func (s *Music) ApplyMusicReplicationPacket(ctx context.Context, packet music.Re
  needs_export=FALSE,
  recovery_reason='',
  schema_unsupported=FALSE,
- retry_at=NULL,
- error=''
+ `+catalogSettledSQL+`
  WHERE singleton`, packet.ReplicationSequence, packet.SchemaSequence, ts, repl.delta.works, repl.delta.releases, repl.delta.artists, repl.delta.labels, repl.delta.covers)
 	if err != nil {
 		return 0, postgres.Wrap("advance music replication cursor", err)

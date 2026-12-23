@@ -81,6 +81,7 @@ type SoftwareStatus struct {
 	LastSync              *time.Time `json:"last_sync"`
 	NextUpdate            *time.Time `json:"next_update"`
 	RetryAt               *time.Time `json:"retry_at"`
+	ProviderRetryAt       *time.Time `json:"-"`
 	NVDKeyConfigured      bool       `json:"nvd_key_configured"`
 	NeedsFullImport       bool       `json:"needs_full_import"`
 	RecoveryReason        string     `json:"recovery_reason,omitempty"`

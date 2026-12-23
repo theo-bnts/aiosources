@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/books"
-	"github.com/theo-bnts/aiosources/internal/buildinfo"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 )
@@ -26,7 +25,6 @@ type bookSync struct {
 }
 
 const openLibraryExport = "https://openlibrary.org/data/ol_dump_latest.txt.gz"
-const openLibraryAgent = "AIOSources/" + buildinfo.Release + " (+https://github.com/theo-bnts/aiosources)"
 
 func trustedBookExport(r *http.Request, via []*http.Request) error {
 	host := r.URL.Hostname()
@@ -177,7 +175,7 @@ func (s *bookSync) syncBookExportPart(ctx context.Context, h *operationHistory, 
 	if err = s.bookRate.wait(ctx); err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", openLibraryAgent)
+	req.Header.Set("User-Agent", catalogAgent)
 	req.Header.Set("Accept-Encoding", "identity")
 	client := s.BookHTTP
 	if client == nil {
@@ -214,8 +212,8 @@ func (s *bookSync) syncBookExportPart(ctx context.Context, h *operationHistory, 
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		if response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusServiceUnavailable && strings.TrimSpace(response.Header.Get("Retry-After")) != "" {
-			return s.bookProviderFailure(ctx, response.Header.Get("Retry-After"))
+		if delay, ok := requestedWait(response.StatusCode, response.Header.Get("Retry-After"), s.updateRetryDelay(ctx, 1)); ok {
+			return s.bookProviderFailure(ctx, delay)
 		}
 		if resumed && (response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusGone) {
 			return errBookExportReplaced

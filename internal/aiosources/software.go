@@ -7,10 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/buildinfo"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/software"
-	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 type softwareSync struct {
@@ -35,7 +33,6 @@ const (
 	softwareWinGetCacheBase     = "https://cdn.winget.microsoft.com/cache"
 	softwareHomebrewURL         = "https://formulae.brew.sh/api/cask.json"
 	softwareCaskFlowIconsURL    = "https://raw.githubusercontent.com/alielsokary/CaskFlow/icons/icons.json"
-	softwareAgent               = "AIOSources/" + buildinfo.Release + " (+https://github.com/theo-bnts/aiosources)"
 	softwareNVDPaceNoKey        = 6200 * time.Millisecond // NIST limit: 5 requests per 30s without API key
 	softwareNVDPaceWithKey      = 650 * time.Millisecond  // NIST limit: 50 requests per 30s with API key
 	softwareNVDPageSize         = 2000
@@ -56,13 +53,6 @@ func trustedSoftwareExport(r *http.Request, via []*http.Request) error {
 	}
 	return nil
 }
-
-type softwareError struct {
-	message string
-	retryAt time.Time
-}
-
-func (e *softwareError) Error() string { return e.message }
 
 var errSoftwareIncrementalFallback = errors.New("nvd incremental fallback required")
 
@@ -142,10 +132,17 @@ func (s *softwareSync) softwareCaskFlowIconsEndpoint() string {
 	return softwareCaskFlowIconsURL
 }
 
-func (s *softwareSync) softwareUsingCustomURLs() bool {
-	return s.SoftwareNVDMetaURL != "" || s.SoftwareNVDDumpURL != "" || s.SoftwareNVDAPIBase != "" ||
+func (s *softwareSync) softwareRedirect() func(*http.Request, []*http.Request) error {
+	if s.SoftwareNVDMetaURL != "" || s.SoftwareNVDDumpURL != "" || s.SoftwareNVDAPIBase != "" ||
 		s.SoftwareWinGetURL != "" || s.SoftwareWinGetIndexURL != "" || s.SoftwareWinGetCacheBase != "" ||
-		s.SoftwareHomebrewURL != "" || s.SoftwareCaskFlowIconsURL != ""
+		s.SoftwareHomebrewURL != "" || s.SoftwareCaskFlowIconsURL != "" {
+		return nil
+	}
+	return trustedSoftwareExport
+}
+
+func (s *softwareSync) softwareRequest(phase, label, endpoint string) catalogRequest {
+	return catalogRequest{client: s.SoftwareHTTP, redirect: s.softwareRedirect(), phase: phase, label: label, endpoint: endpoint, header: http.Header{}}
 }
 
 func (s *softwareSync) softwareNVDPace(hasKey bool) time.Duration {
@@ -157,6 +154,9 @@ func (s *softwareSync) softwareNVDPace(hasKey bool) time.Duration {
 	}
 	return softwareNVDPaceNoKey
 }
+
+// softwareSourceSync reads one source and tells whether its staged entries changed.
+type softwareSourceSync func(context.Context, *operationHistory, model.SoftwareStatus, int64, func() error) (bool, error)
 
 func (s *softwareSync) SyncSoftware(ctx context.Context, trigger string) (syncErr error) {
 	if trigger != "manual" && trigger != "automatic" {
@@ -193,46 +193,32 @@ func (s *softwareSync) SyncSoftware(ctx context.Context, trigger string) (syncEr
 		}
 	}
 
-	if trigger == "automatic" {
-		initialState, err := s.DB.Metadata.Software.SoftwareStatus(ctx)
-		if err != nil {
-			return err
-		}
-		if initialState.RetryAt != nil && initialState.RetryAt.After(time.Now()) {
-			return nil
-		}
-	}
-
 	h, err := s.beginOperation(ctx, "metadata", "software", trigger, "software", "software")
 	if err != nil {
 		return err
 	}
+	attempt := 0
+	iconsUnavailable := false
 	defer func() {
 		h.finish(ctx, syncErr)
 		final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		errMsg := ""
-		if syncErr != nil && !errors.Is(syncErr, context.Canceled) {
-			var se *softwareError
-			retryAt := time.Now().Add(15 * time.Minute)
-			msg := "Software information update failed. Saved progress is preserved."
-			if errors.As(syncErr, &se) && se.message != "" {
-				msg = se.message
-				if !se.retryAt.IsZero() {
-					retryAt = se.retryAt
-				}
-			}
-			errMsg = msg
-			_ = s.DB.Metadata.Software.FailSoftwareUpdate(final, msg, retryAt)
-		} else if errors.Is(syncErr, context.Canceled) {
-			_ = s.DB.Metadata.Software.FailSoftwareUpdate(final, "Software information update interrupted. Saved progress is preserved.", time.Now().Add(5*time.Minute))
+		message := ""
+		if syncErr != nil {
+			var retryAt time.Time
+			var requested bool
+			message, retryAt, requested = s.catalogFailure(final, "Software", syncErr, attempt)
+			_ = s.DB.Metadata.Software.FailSoftwareUpdate(final, message, retryAt, requested)
 		}
-		_ = s.DB.Metadata.Software.RecordSoftwareInformationActivity(final, syncErr, errMsg, h.run.Processed)
+		_ = s.DB.Metadata.Software.RecordSoftwareInformationActivity(final, syncErr, message, h.run.Processed, iconsUnavailable)
 	}()
 
 	state, err := s.DB.Metadata.Software.SoftwareStatus(ctx)
 	if err != nil {
 		return err
+	}
+	if state.ProviderRetryAt != nil && state.ProviderRetryAt.After(time.Now()) {
+		return &catalogError{message: "A software source requested a waiting period. Saved progress is preserved.", retryAt: *state.ProviderRetryAt}
 	}
 
 	sel := software.SelectionFromConfig(c)
@@ -242,28 +228,27 @@ func (s *softwareSync) SyncSoftware(ctx context.Context, trigger string) (syncEr
 		recoveryReason = "nvd_window_exceeded"
 	}
 
-	gen, err := s.DB.Metadata.Software.BeginSoftwareSync(ctx, sel, recoveryReason)
+	gen, attempt, err := s.DB.Metadata.Software.BeginSoftwareSync(ctx, sel, recoveryReason)
 	if err != nil {
 		return err
 	}
 
-	var syncMeta store.SoftwareSyncMeta
 	sourcesUpdated := 0
-	progressReset := false
+	staged := false
 	markImporting := func() error {
-		if progressReset {
+		if staged {
 			return nil
 		}
 		if err := s.DB.Metadata.Software.BeginSoftwareStaging(ctx); err != nil {
 			return err
 		}
-		progressReset = true
+		staged = true
 		return nil
 	}
 
 	// 1. NIST NVD Official CPE Dictionary 2.0 (optional, ON by default).
 	if c.SoftwareIncludeNVD {
-		updated, err := s.syncSoftwareNVD(ctx, h, state, gen, nvdAPIKey, &syncMeta, markImporting)
+		updated, err := s.syncSoftwareNVD(ctx, h, state, gen, nvdAPIKey, markImporting)
 		if err != nil {
 			return err
 		}
@@ -273,39 +258,36 @@ func (s *softwareSync) SyncSoftware(ctx context.Context, trigger string) (syncEr
 	}
 
 	// 2. Microsoft WinGet (microsoft/winget-pkgs, streaming tar.gz).
-	wingetUpdated, err := s.syncSoftwareWinGet(ctx, h, state, gen, &syncMeta, markImporting)
-	if err != nil {
-		return err
-	}
-	if wingetUpdated {
-		sourcesUpdated++
-	}
-
 	// 3. Homebrew Cask (formulae.brew.sh/api/cask.json).
-	brewUpdated, err := s.syncSoftwareHomebrew(ctx, h, state, gen, &syncMeta, markImporting)
-	if err != nil {
-		return err
-	}
-	if brewUpdated {
-		sourcesUpdated++
+	for _, sync := range []softwareSourceSync{s.syncSoftwareWinGet, s.syncSoftwareHomebrew} {
+		updated, err := sync(ctx, h, state, gen, markImporting)
+		if err != nil {
+			return err
+		}
+		if updated {
+			sourcesUpdated++
+		}
 	}
 
 	// 4. Optional lightweight remote icon indexes: CaskFlow (256x256 PNG) and
 	// Microsoft WinGet (official CDN icon references). Zero image bytes stored.
 	if c.SoftwareIncludeIcons {
-		caskFlowUpdated, err := s.syncSoftwareCaskFlowIcons(ctx, h, state, gen, &syncMeta, markImporting)
-		if err != nil {
-			return err
-		}
-		if caskFlowUpdated {
-			sourcesUpdated++
-		}
-		winGetIconsUpdated, err := s.syncSoftwareWinGetIcons(ctx, h, state, gen, &syncMeta, markImporting)
-		if err != nil {
-			return err
-		}
-		if winGetIconsUpdated {
-			sourcesUpdated++
+		for _, sync := range []softwareSourceSync{s.syncSoftwareCaskFlowIcons, s.syncSoftwareWinGetIcons} {
+			updated, err := sync(ctx, h, state, gen, markImporting)
+			var unavailable *catalogError
+			if errors.As(err, &unavailable) {
+				// Icons are decorative: keep the known ones, publish the software
+				// and read this index again at the next update.
+				iconsUnavailable = true
+				h.run.Errors++
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if updated {
+				sourcesUpdated++
+			}
 		}
 	} else if state.IconsIndexed > 0 || state.WinGetIconsIndexed > 0 || state.CaskFlowIconsIndexed > 0 ||
 		state.Icons > 0 || state.WinGetIconsSyncedAt != nil || state.CaskFlowIconsSyncedAt != nil ||
@@ -316,15 +298,14 @@ func (s *softwareSync) SyncSoftware(ctx context.Context, trigger string) (syncEr
 		if err = s.DB.Metadata.Software.ClearSoftwareIcons(ctx); err != nil {
 			return err
 		}
-		needReproject = true
 	}
 
 	if sourcesUpdated > 0 {
 		h.run.Results["sources_synced"] = int64(sourcesUpdated)
 	}
-	if sourcesUpdated == 0 && !needReproject {
+	if !staged && !needReproject {
 		h.checkpoint(ctx, "up_to_date")
-		return s.DB.Metadata.Software.TouchSoftwareCheck(ctx, syncMeta)
+		return s.DB.Metadata.Software.TouchSoftwareCheck(ctx)
 	}
 
 	// Phase: Deterministic cross-source fusion and projection into aio_works.
@@ -358,7 +339,7 @@ func (s *softwareSync) SyncSoftware(ctx context.Context, trigger string) (syncEr
 		return err
 	}
 	h.checkpoint(ctx, "software_cleanup")
-	if err = s.DB.Metadata.Software.FinishSoftwareSync(ctx, gen, syncMeta, sel); err != nil {
+	if err = s.DB.Metadata.Software.FinishSoftwareSync(ctx, gen, sel); err != nil {
 		return err
 	}
 	h.checkpoint(ctx, "completed")

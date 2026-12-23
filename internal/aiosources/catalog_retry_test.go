@@ -1,0 +1,283 @@
+package aiosources
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// catalogFixture serves small game, software and music catalogs. A test can make
+// any address fail and count the complete downloads.
+type catalogFixture struct {
+	mu         sync.Mutex
+	failures   map[string]int
+	retryAfter string
+	downloads  map[string]int
+	requests   int
+}
+
+func (f *catalogFixture) fail(path string, status int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failures[path] = status
+}
+
+func (f *catalogFixture) count(path string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.downloads[path]
+}
+
+func newCatalogFixture(t *testing.T, ctx context.Context, s *Service) *catalogFixture {
+	t.Helper()
+	f := &catalogFixture{failures: map[string]int{}, downloads: map[string]int{}}
+	nvd, sum := buildSoftwareTarGz(t, map[string]string{
+		"nvdcpe-2.0-chunks/nvdcpe-2.0-chunk-00001.json": `{"resultsPerPage":1,"startIndex":0,"totalResults":1,"products":[{"cpe":{"deprecated":false,"cpeName":"cpe:2.3:a:example:pixelweave:26.0:*:*:*:*:windows:*:*","lastModified":"2026-11-19T10:00:00.000","titles":[{"title":"Example Pixelweave 26.0","lang":"en"}]}}]}`,
+	})
+	winget, _ := buildSoftwareTarGz(t, map[string]string{
+		"winget-pkgs-master/manifests/e/Example/Notes/1.0/Example.Notes.locale.en-US.yaml": "PackageIdentifier: Example.Notes\nPackageVersion: 1.0\nPackageLocale: en-US\nPublisher: Example\nPackageName: Synthetic Notes\nManifestType: defaultLocale\n",
+	})
+	icons := buildSoftwareWinGetMSIX(t, []testWinGetIndexEntry{{id: "Example.Notes", version: "1.0", path: "manifests/e/Example/Notes/1.0/16cd", hash: "notes-1.0"}})
+	changed := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
+	files := map[string][]byte{
+		"/nvd/dump":          nvd,
+		"/winget":            winget,
+		"/brew":              []byte(`[{"token":"synthetic-paint","name":["Synthetic Paint"],"version":"2.0","disabled":false}]`),
+		"/caskflow":          []byte(`{"version":1,"hashes":{"synthetic-paint":"` + strings.Repeat("a", 40) + `"}}`),
+		"/cache/source.msix": icons,
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.requests++
+		if status := f.failures[r.URL.Path]; status != 0 {
+			if f.retryAfter != "" {
+				w.Header().Set("Retry-After", f.retryAfter)
+			}
+			w.WriteHeader(status)
+			return
+		}
+		if body, ok := files[r.URL.Path]; ok {
+			etag := `"` + r.URL.Path + `"`
+			if r.Header.Get("If-None-Match") == etag {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			f.downloads[r.URL.Path]++
+			w.Header().Set("ETag", etag)
+			_, _ = w.Write(body)
+			return
+		}
+		switch r.URL.Path {
+		case "/nvd/meta":
+			fmt.Fprintf(w, "lastModifiedDate:%s\nsize:%d\nsha256:%s\n", changed, len(nvd), sum)
+		case "/nvd/api":
+			fmt.Fprint(w, `{"resultsPerPage":0,"startIndex":0,"totalResults":0,"products":[]}`)
+		case "/cache/manifests/e/Example/Notes/1.0/16cd":
+			fmt.Fprintf(w, "PackageIdentifier: Example.Notes\nIcons:\n- IconFileType: ico\n  IconUrl: https://cdn.winget.microsoft.com/icons/%s.ico\n", strings.Repeat("cc", 32))
+		case "/token":
+			fmt.Fprint(w, `{"access_token":"synthetic-bearer","token_type":"bearer","expires_in":3600}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+	s.Software.SoftwareNVDMetaURL = server.URL + "/nvd/meta"
+	s.Software.SoftwareNVDDumpURL = server.URL + "/nvd/dump"
+	s.Software.SoftwareNVDAPIBase = server.URL + "/nvd/api"
+	s.Software.SoftwareWinGetURL = server.URL + "/winget"
+	s.Software.SoftwareWinGetIndexURL = server.URL + "/cache/source.msix"
+	s.Software.SoftwareWinGetCacheBase = server.URL + "/cache"
+	s.Software.SoftwareHomebrewURL = server.URL + "/brew"
+	s.Software.SoftwareCaskFlowIconsURL = server.URL + "/caskflow"
+	s.Software.SoftwareHTTP = server.Client()
+	s.Music.MusicExportBase, s.Music.MusicHTTP = server.URL+"/fullexport", server.Client()
+	s.Games.IGDBBase, s.Games.IGDBTokenURL, s.Games.GameHTTP = server.URL, server.URL+"/token", server.Client()
+	for _, name := range []string{"igdb_client_fixture", "igdb_fixture"} {
+		if err := s.Vault.Put(ctx, name, "synthetic-"+strings.ReplaceAll(name, "_", "-")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := s.DB.AIOConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.IGDBClientIDSecret, c.IGDBSecret = "igdb_client_fixture", "igdb_fixture"
+	if err = s.SaveConfig(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	setRetryPolicy(t, ctx, s, map[string]int{"request_attempts": 1})
+	return f
+}
+
+func setRetryPolicy(t *testing.T, ctx context.Context, s *Service, values map[string]int) {
+	t.Helper()
+	policy, err := s.DB.Runtime.RuntimeSection(ctx, "metadata_retries")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range values {
+		policy.Values[key] = value
+	}
+	if err = s.DB.Runtime.UpdateRuntimeSection(ctx, "metadata_retries", policy); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func softwareActivity(t *testing.T, ctx context.Context, conn *pgx.Conn) string {
+	t.Helper()
+	var kind string
+	if err := conn.QueryRow(ctx, `SELECT kind FROM aiosources.activity_logs WHERE kind LIKE 'software.%' ORDER BY id DESC LIMIT 1`).Scan(&kind); err != nil {
+		t.Fatal(err)
+	}
+	return kind
+}
+
+func TestUnavailableIconIndexesDoNotBlockSoftware(t *testing.T) {
+	for _, failing := range []struct {
+		path   string
+		status int
+		icons  int64
+	}{{"/caskflow", http.StatusNotFound, 1}, {"/cache/source.msix", http.StatusServiceUnavailable, 1}} {
+		t.Run(failing.path, func(t *testing.T) {
+			ctx, s, conn := testService(t)
+			f := newCatalogFixture(t, ctx, s)
+			f.fail(failing.path, failing.status)
+			if err := s.Software.SyncSoftware(ctx, "manual"); err != nil {
+				t.Fatal("an icon index blocked the software catalog", err)
+			}
+			status, err := s.DB.Metadata.Software.SoftwareStatus(ctx)
+			if err != nil || !status.Complete || status.NeedsFullImport || status.Works != 3 || status.Icons != failing.icons || status.Error != "" {
+				t.Fatalf("software was not published without its icons: %+v %v", status, err)
+			}
+			if kind := softwareActivity(t, ctx, conn); kind != "software.icons_unavailable" {
+				t.Fatal("the missing icon index was not reported", kind)
+			}
+			f.fail(failing.path, 0)
+			if err := s.Software.SyncSoftware(ctx, "manual"); err != nil {
+				t.Fatal(err)
+			}
+			status, err = s.DB.Metadata.Software.SoftwareStatus(ctx)
+			if err != nil || status.Icons != 2 || f.count(failing.path) != 1 || f.count("/nvd/dump") != 1 || f.count("/winget") != 1 || f.count("/brew") != 1 {
+				t.Fatalf("the returning index was not read alone: %+v %v %v", status, f.downloads, err)
+			}
+			if kind := softwareActivity(t, ctx, conn); kind != "software.sync_completed" {
+				t.Fatal("the recovered index is still reported", kind)
+			}
+		})
+	}
+}
+
+func TestSoftwareFailureOnlyRepeatsTheMissingSource(t *testing.T) {
+	ctx, s, _ := testService(t)
+	f := newCatalogFixture(t, ctx, s)
+	f.fail("/brew", http.StatusBadGateway)
+	for range 3 {
+		if err := s.Software.SyncSoftware(ctx, "manual"); err == nil {
+			t.Fatal("the unavailable source was ignored")
+		}
+	}
+	status, err := s.DB.Metadata.Software.SoftwareStatus(ctx)
+	if err != nil || status.Complete || !status.NeedsFullImport || status.Works != 0 {
+		t.Fatalf("an incomplete catalog was published: %+v %v", status, err)
+	}
+	f.fail("/brew", 0)
+	if err := s.Software.SyncSoftware(ctx, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	status, err = s.DB.Metadata.Software.SoftwareStatus(ctx)
+	if err != nil || !status.Complete || status.NeedsFullImport || status.Works != 3 {
+		t.Fatalf("the finished sources were lost: %+v %v", status, err)
+	}
+	for _, path := range []string{"/nvd/dump", "/winget", "/brew"} {
+		if f.count(path) != 1 {
+			t.Fatalf("%s was downloaded %d times", path, f.count(path))
+		}
+	}
+}
+
+func TestCatalogRequestsFollowTheRetrySettings(t *testing.T) {
+	ctx, s, _ := testService(t)
+	f := newCatalogFixture(t, ctx, s)
+	setRetryPolicy(t, ctx, s, map[string]int{"request_attempts": 2, "request_retry_seconds": 1})
+	f.fail("/fullexport/LATEST", http.StatusBadGateway)
+	if err := s.Music.SyncMusic(ctx, "manual"); err == nil {
+		t.Fatal("the unavailable export was ignored")
+	}
+	if f.requests != 2 {
+		t.Fatal("the export was not requested as often as the settings allow", f.requests)
+	}
+}
+
+func TestCatalogFailuresUseTheSharedRetrySettings(t *testing.T) {
+	ctx, s, conn := testService(t)
+	f := newCatalogFixture(t, ctx, s)
+	setRetryPolicy(t, ctx, s, map[string]int{"sync_retry_seconds": 120, "sync_retry_max_seconds": 300})
+	c, err := s.DB.AIOConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, catalog := range []struct {
+		name, table, path string
+		sync              func(context.Context, string) error
+		next              func() (time.Time, error)
+	}{
+		{"games", "igdb_state", "/games/count", s.Games.SyncGames, func() (time.Time, error) {
+			state, err := s.DB.Metadata.Games.GameStatus(ctx)
+			return NextGameUpdate(state, c.IGDBMinutes, time.Now()), err
+		}},
+		{"software", "sw_sync_state", "/nvd/meta", s.Software.SyncSoftware, func() (time.Time, error) {
+			return s.DB.Metadata.Software.NextSoftwareUpdate(ctx, c.SoftwareMinutes)
+		}},
+		{"music", "mb_state", "/fullexport/LATEST", s.Music.SyncMusic, func() (time.Time, error) {
+			return s.DB.Metadata.Music.NextMusicUpdate(ctx, c.MusicBrainzMinutes, false)
+		}},
+	} {
+		t.Run(catalog.name, func(t *testing.T) {
+			// A published catalog retries on the same clock as a first import.
+			if _, err := conn.Exec(ctx, `UPDATE aiosources.`+catalog.table+` SET complete=TRUE,last_sync=now()`); err != nil {
+				t.Fatal(err)
+			}
+			f.fail(catalog.path, http.StatusBadGateway)
+			for attempt := 1; attempt <= 2; attempt++ {
+				if err := catalog.sync(ctx, "manual"); err == nil {
+					t.Fatal("the provider failure was ignored")
+				}
+				next, err := catalog.next()
+				if wait := time.Until(next); err != nil || wait < time.Duration(attempt*120-10)*time.Second || wait > time.Duration(attempt*120+1)*time.Second {
+					t.Fatal("the update ignored the common retry policy", attempt, wait, err)
+				}
+			}
+			f.mu.Lock()
+			f.failures[catalog.path], f.retryAfter = http.StatusTooManyRequests, "3600"
+			f.mu.Unlock()
+			if err := catalog.sync(ctx, "manual"); err == nil {
+				t.Fatal("the provider wait was ignored")
+			}
+			f.mu.Lock()
+			before := f.requests
+			f.mu.Unlock()
+			if err := catalog.sync(ctx, "manual"); err == nil || !strings.Contains(err.Error(), "requested a waiting period") {
+				t.Fatal("a manual update bypassed the provider wait", err)
+			}
+			if f.requests != before {
+				t.Fatal("a refused update still called the provider")
+			}
+			var failures int
+			next, nextErr := catalog.next()
+			if err := conn.QueryRow(ctx, `SELECT sync_failures FROM aiosources.`+catalog.table).Scan(&failures); err != nil || nextErr != nil || failures != 3 || time.Until(next) < 59*time.Minute {
+				t.Fatal("the provider wait was lost or a refused update was counted", failures, next, err, nextErr)
+			}
+			f.mu.Lock()
+			f.retryAfter = ""
+			f.mu.Unlock()
+		})
+	}
+}

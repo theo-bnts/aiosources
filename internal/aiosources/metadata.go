@@ -76,11 +76,7 @@ func (s *videoSync) syncMetadata(ctx context.Context, c model.AIOConfig, automat
 		recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		message := metadataDiagnostic(stage, syncErr).Message()
-		delay := syncRetryDelay(attempt)
-		if policy, err := s.DB.Runtime.RuntimeValues(recovery, "metadata_retries"); err == nil {
-			delay = model.RetryBackoff(attempt-1, time.Duration(policy["sync_retry_seconds"])*time.Second, time.Duration(policy["sync_retry_max_seconds"])*time.Second)
-		}
-		_ = s.DB.Metadata.Automation.AIOFailedSync(recovery, time.Now().Add(delay), message)
+		_ = s.DB.Metadata.Automation.AIOFailedSync(recovery, time.Now().Add(s.updateRetryDelay(recovery, attempt)), message)
 	}()
 	trigger := "manual"
 	if automatic {

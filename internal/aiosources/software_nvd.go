@@ -1,9 +1,9 @@
 package aiosources
 
 import (
+	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -16,7 +16,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
-func (s *softwareSync) syncSoftwareNVD(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, apiKey string, syncMeta *store.SoftwareSyncMeta, markImporting func() error) (bool, error) {
+func (s *softwareSync) syncSoftwareNVD(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, apiKey string, markImporting func() error) (bool, error) {
 	if err := s.DB.Metadata.Software.SetSoftwarePhase(ctx, "nvd_meta"); err != nil {
 		return false, err
 	}
@@ -28,9 +28,7 @@ func (s *softwareSync) syncSoftwareNVD(ctx context.Context, h *operationHistory,
 	h.run.Results["nvd_checked"] = 1
 
 	now := time.Now().UTC()
-	canIncremental := state.NVDEntries > 0 &&
-		state.NVDChangesThrough != nil &&
-		!state.NeedsFullImport &&
+	canIncremental := state.NVDChangesThrough != nil &&
 		now.Sub(*state.NVDChangesThrough) <= software.MaxNVDIncrementalWindow
 
 	// Skip NVD download when both meta hash and timestamp confirm no upstream changes.
@@ -46,20 +44,15 @@ func (s *softwareSync) syncSoftwareNVD(ctx context.Context, h *operationHistory,
 		h.checkpoint(ctx, "software_nvd_incremental")
 		changed, err := s.syncSoftwareNVDIncremental(ctx, h, *state.NVDChangesThrough, now, gen, apiKey, markImporting)
 		if err == nil {
-			syncMeta.NVDChangesThrough = &now
-			if meta.LastModifiedRaw != "" {
-				syncMeta.NVDSnapshot = meta.LastModifiedRaw
-			}
-			if meta.SHA256 != "" {
-				syncMeta.NVDSnapshotSHA256 = meta.SHA256
-			}
-			if meta.LastModifiedAt != nil {
-				syncMeta.NVDSnapshotAt = meta.LastModifiedAt
-			}
 			if changed {
 				h.run.Results["nvd_incremental"] = 1
 			}
-			return changed, nil
+			return changed, s.DB.Metadata.Software.SaveSoftwareCursors(ctx, store.SoftwareCursors{
+				NVDSnapshot:       meta.LastModifiedRaw,
+				NVDSnapshotSHA256: meta.SHA256,
+				NVDSnapshotAt:     meta.LastModifiedAt,
+				NVDChangesThrough: &now,
+			})
 		}
 		if !errors.Is(err, errSoftwareIncrementalFallback) {
 			return false, err
@@ -78,132 +71,55 @@ func (s *softwareSync) syncSoftwareNVD(ctx context.Context, h *operationHistory,
 	if err = s.DB.Metadata.Software.PruneSoftwareSourceEntries(ctx, "nvd", gen); err != nil {
 		return false, err
 	}
-	syncMeta.NVDSnapshot = meta.LastModifiedRaw
-	syncMeta.NVDSnapshotSHA256 = meta.SHA256
-	if syncMeta.NVDSnapshotSHA256 == "" {
-		syncMeta.NVDSnapshotSHA256 = stats.ContentSHA256
+	cursors := store.SoftwareCursors{
+		NVDSnapshot:       meta.LastModifiedRaw,
+		NVDSnapshotSHA256: cmp.Or(meta.SHA256, stats.ContentSHA256, stats.TarSHA256),
+		NVDSnapshotAt:     meta.LastModifiedAt,
+		NVDChangesThrough: cmp.Or(stats.LatestModified, meta.LastModifiedAt, &now),
+		FullImport:        true,
 	}
-	if syncMeta.NVDSnapshotSHA256 == "" {
-		syncMeta.NVDSnapshotSHA256 = stats.TarSHA256
-	}
-	syncMeta.NVDSnapshotAt = meta.LastModifiedAt
-	if stats.LatestModified != nil {
-		syncMeta.NVDChangesThrough = stats.LatestModified
-	} else if meta.LastModifiedAt != nil {
-		syncMeta.NVDChangesThrough = meta.LastModifiedAt
-	} else {
-		syncMeta.NVDChangesThrough = &now
-	}
-	syncMeta.FullImport = true
 	h.run.Results["full_import"] = 1
-	return true, nil
+	return true, s.DB.Metadata.Software.SaveSoftwareCursors(ctx, cursors)
 }
 
 func (s *softwareSync) fetchNVDMeta(ctx context.Context, h *operationHistory) (software.NVDMeta, error) {
-	endpoint := s.softwareNVDMetaEndpoint()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return software.NVDMeta{}, outbound.ErrInvalidResponse
-	}
-	req.Header.Set("User-Agent", softwareAgent)
-	client, err := s.prepareOutgoingClient(ctx, s.SoftwareHTTP, "metadata_seconds", false)
+	res, err := s.openCatalog(ctx, h, s.softwareRequest("software_nvd_meta", "NIST NVD feed metadata", s.softwareNVDMetaEndpoint()))
 	if err != nil {
 		return software.NVDMeta{}, err
 	}
-	if !s.softwareUsingCustomURLs() {
-		client.CheckRedirect = trustedSoftwareExport
-	}
-	started := time.Now()
-	res, err := client.Do(req)
-	status := 0
-	if res != nil {
-		status = res.StatusCode
-	}
-	recordCatalogProviderCall(ctx, nil, h, "software_nvd_meta", status, started, err)
-	if err != nil {
-		if ctx.Err() != nil {
-			return software.NVDMeta{}, ctx.Err()
-		}
-		return software.NVDMeta{}, &softwareError{message: "NIST NVD feed metadata could not be reached. Check network settings."}
-	}
-	defer res.Body.Close()
-	if res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
-		wait := metadataRetryAfter(res.Header.Get("Retry-After"), 5*time.Minute, time.Now())
-		return software.NVDMeta{}, &softwareError{message: "NIST NVD feed is temporarily unavailable. Saved progress is preserved.", retryAt: time.Now().Add(wait)}
-	}
+	defer res.close()
 	if res.StatusCode != http.StatusOK {
-		return software.NVDMeta{}, &softwareError{message: fmt.Sprintf("NIST NVD feed metadata returned HTTP %d.", res.StatusCode)}
+		return software.NVDMeta{}, res.rejected()
 	}
-	meta, err := software.ParseNVDMeta(res.Body)
+	meta, err := software.ParseNVDMeta(res.body)
 	if err != nil {
-		if ctx.Err() != nil {
-			return software.NVDMeta{}, ctx.Err()
-		}
-		return software.NVDMeta{}, &softwareError{message: "NIST NVD feed metadata could not be processed. Saved progress is preserved."}
+		return software.NVDMeta{}, res.readFailure(ctx)
 	}
 	return meta, nil
 }
 
 func (s *softwareSync) streamSoftwareNVDDump(ctx context.Context, h *operationHistory, expectedSHA256 string, gen int64, markImporting func() error) (software.NVDDumpStats, error) {
-	endpoint := s.softwareNVDDumpEndpoint()
-	client, err := s.prepareOutgoingClient(ctx, s.SoftwareHTTP, "inventory_seconds", false)
+	request := s.softwareRequest("software_nvd_dump", "NIST NVD CPE archive", s.softwareNVDDumpEndpoint())
+	request.archive = true
+	res, err := s.openCatalog(ctx, h, request)
 	if err != nil {
 		return software.NVDDumpStats{}, err
 	}
-	headerTimeout := client.Timeout
-	if headerTimeout <= 0 {
-		headerTimeout = 2 * time.Minute
-	}
-	requestCtx, requestCancel := context.WithCancel(ctx)
-	defer requestCancel()
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return software.NVDDumpStats{}, outbound.ErrInvalidResponse
-	}
-	req.Header.Set("User-Agent", softwareAgent)
-	streamClient := client
-	streamClient.Timeout = 0
-	if !s.softwareUsingCustomURLs() {
-		streamClient.CheckRedirect = trustedSoftwareExport
-	}
-	idle := time.AfterFunc(headerTimeout, requestCancel)
-	defer idle.Stop()
-
-	started := time.Now()
-	res, err := streamClient.Do(req)
-	idle.Stop()
-	status := 0
-	if res != nil {
-		status = res.StatusCode
-	}
-	recordCatalogProviderCall(ctx, requestCtx, h, "software_nvd_dump", status, started, err)
-	if err != nil {
-		if ctx.Err() != nil {
-			return software.NVDDumpStats{}, ctx.Err()
-		}
-		if requestCtx.Err() != nil {
-			return software.NVDDumpStats{}, &softwareError{message: "NIST NVD CPE archive timed out while connecting. Saved progress is preserved.", retryAt: time.Now().Add(5 * time.Minute)}
-		}
-		return software.NVDDumpStats{}, &softwareError{message: "NIST NVD CPE archive could not be reached. Check network settings."}
-	}
-	defer res.Body.Close()
-	if res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
-		wait := metadataRetryAfter(res.Header.Get("Retry-After"), 5*time.Minute, time.Now())
-		return software.NVDDumpStats{}, &softwareError{message: "NIST NVD CPE archive is temporarily unavailable. Saved progress is preserved.", retryAt: time.Now().Add(wait)}
-	}
+	defer res.close()
 	if res.StatusCode != http.StatusOK {
-		return software.NVDDumpStats{}, &softwareError{message: fmt.Sprintf("NIST NVD CPE archive returned HTTP %d.", res.StatusCode)}
+		return software.NVDDumpStats{}, res.rejected()
 	}
 	if err = markImporting(); err != nil {
 		return software.NVDDumpStats{}, err
 	}
-	body := &archiveReader{reader: res.Body, timer: idle}
+	if err = s.DB.Metadata.Software.RestartSoftwareSource(ctx, "nvd"); err != nil {
+		return software.NVDDumpStats{}, err
+	}
 	lastHistory := time.Now()
 	var batchErr error
-	stats, err := software.StreamNVDDump(requestCtx, body, expectedSHA256, 1000, func(batch []software.SourceEntry) error {
-		if err := s.DB.Metadata.Software.SaveSoftwareSourceBatch(ctx, gen, batch, int64(len(batch)), 0, false); err != nil {
-			batchErr = err
-			return err
+	stats, err := software.StreamNVDDump(res.ctx, res.body, expectedSHA256, 1000, func(batch []software.SourceEntry) error {
+		if batchErr = s.DB.Metadata.Software.SaveSoftwareSourceBatch(ctx, gen, batch, int64(len(batch)), 0, false); batchErr != nil {
+			return batchErr
 		}
 		h.run.Processed += int64(len(batch))
 		if time.Since(lastHistory) >= 5*time.Second {
@@ -212,22 +128,15 @@ func (s *softwareSync) streamSoftwareNVDDump(ctx context.Context, h *operationHi
 		}
 		return nil
 	})
-	if err != nil {
-		if ctx.Err() != nil {
-			return stats, ctx.Err()
-		}
-		if batchErr != nil {
-			return stats, batchErr
-		}
-		if requestCtx.Err() != nil {
-			return stats, &softwareError{message: "NIST NVD CPE archive timed out while streaming. Saved progress is preserved.", retryAt: time.Now().Add(5 * time.Minute)}
-		}
-		if errors.Is(err, software.ErrNVDChecksumMismatch) {
-			return stats, &softwareError{message: "NIST NVD CPE archive integrity verification failed. Saved progress is preserved.", retryAt: time.Now().Add(15 * time.Minute)}
-		}
-		return stats, &softwareError{message: "NIST NVD CPE archive could not be processed. Saved progress is preserved."}
+	switch {
+	case err == nil:
+		return stats, nil
+	case batchErr != nil:
+		return stats, batchErr
+	case errors.Is(err, software.ErrNVDChecksumMismatch):
+		return stats, &catalogError{message: "NIST NVD CPE archive integrity verification failed. Saved progress is preserved."}
 	}
-	return stats, nil
+	return stats, res.readFailure(ctx)
 }
 
 func (s *softwareSync) syncSoftwareNVDIncremental(ctx context.Context, h *operationHistory, since, until time.Time, gen int64, apiKey string, markImporting func() error) (bool, error) {
@@ -257,56 +166,27 @@ func (s *softwareSync) syncSoftwareNVDIncremental(ctx context.Context, h *operat
 			"resultsPerPage":   {strconv.Itoa(softwareNVDPageSize)},
 			"startIndex":       {strconv.Itoa(startIndex)},
 		}
-		endpoint := s.softwareNVDAPIEndpoint() + "?" + params.Encode()
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-		if err != nil {
-			return false, outbound.ErrInvalidResponse
-		}
-		req.Header.Set("User-Agent", softwareAgent)
+		request := s.softwareRequest("software_nvd_incremental", "NIST NVD CPE API", s.softwareNVDAPIEndpoint()+"?"+params.Encode())
+		// The API key must not follow a redirect to another host.
+		request.redirect = nil
 		if apiKey != "" {
 			// Send the optional NVD API key exclusively in the apiKey header.
-			req.Header.Set("apiKey", apiKey)
+			request.header.Set("apiKey", apiKey)
 		}
-		client, err := s.prepareOutgoingClient(ctx, s.SoftwareHTTP, "metadata_seconds", false)
+		res, err := s.openCatalog(ctx, h, request)
 		if err != nil {
 			return false, err
 		}
-		started := time.Now()
-		res, err := client.Do(req)
-		status := 0
-		if res != nil {
-			status = res.StatusCode
-		}
-		recordCatalogProviderCall(ctx, nil, h, "software_nvd_incremental", status, started, err)
-		if err != nil {
-			if ctx.Err() != nil {
-				return false, ctx.Err()
-			}
-			return false, &softwareError{message: "NIST NVD CPE API could not be reached. Check network settings."}
-		}
-		if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
-			drainAndClose(res.Body)
-			if apiKey != "" {
-				return false, &softwareError{message: "NIST NVD rejected the configured API key. Check the secret.", retryAt: time.Now().Add(15 * time.Minute)}
-			}
-			return false, errSoftwareIncrementalFallback
-		}
-		if res.StatusCode == http.StatusBadRequest || res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone {
-			drainAndClose(res.Body)
-			return false, errSoftwareIncrementalFallback
-		}
-		if res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
-			wait := metadataRetryAfter(res.Header.Get("Retry-After"), 5*time.Minute, time.Now())
-			drainAndClose(res.Body)
-			return false, &softwareError{message: "NIST NVD CPE API requested a waiting period. Saved progress is preserved.", retryAt: time.Now().Add(wait)}
-		}
 		if res.StatusCode != http.StatusOK {
-			drainAndClose(res.Body)
+			res.close()
+			if apiKey != "" && (res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden) {
+				return false, &catalogError{message: "NIST NVD rejected the configured API key. Check the secret."}
+			}
 			return false, errSoftwareIncrementalFallback
 		}
-		limited := &io.LimitedReader{R: res.Body, N: (64 << 20) + 1}
+		limited := &io.LimitedReader{R: res.body, N: (64 << 20) + 1}
 		page, parseErr := software.ParseNVDAPIResponse(limited)
-		res.Body.Close()
+		res.close()
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}

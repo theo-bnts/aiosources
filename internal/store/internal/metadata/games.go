@@ -21,25 +21,33 @@ func (s *Games) GameStatus(ctx context.Context) (model.GameStatus, error) {
 func (s *Games) gameStatus(ctx context.Context, pool *pgxpool.Pool) (model.GameStatus, error) {
 	var v model.GameStatus
 	err := pool.QueryRow(ctx, `SELECT complete,works,main_games,dlc,expansions,processed,total,phase,
- after_id,generation,started_at,last_sync,changes_through,last_reconciliation,retry_at,error
+ after_id,generation,started_at,last_sync,changes_through,last_reconciliation,retry_at,provider_retry_at,error
  FROM aiosources.igdb_state WHERE singleton`).Scan(
 		&v.Complete, &v.Works, &v.MainGames, &v.DLC, &v.Expansions, &v.Processed, &v.Total, &v.Phase,
-		&v.After, &v.Generation, &v.StartedAt, &v.LastSync, &v.ChangesThrough, &v.LastReconciliation, &v.RetryAt, &v.Error,
+		&v.After, &v.Generation, &v.StartedAt, &v.LastSync, &v.ChangesThrough, &v.LastReconciliation, &v.RetryAt, &v.ProviderRetryAt, &v.Error,
 	)
 	v.Pending = v.StartedAt != nil
 	return v, postgres.Wrap("read game information status", err)
 }
 
-// A fixed time boundary and an ID cursor avoid both offset drift and a lossy
-// timestamp-only checkpoint when several hundred games change in one second.
-func (s *Games) BeginGameUpdate(ctx context.Context, reconcileDays int) (model.GameStatus, error) {
-	_, err := s.worker.Exec(ctx, `UPDATE aiosources.igdb_state SET
- phase=CASE WHEN NOT complete THEN 'initial' WHEN last_reconciliation IS NULL OR last_reconciliation<now()-make_interval(days=>$1) THEN 'reconciliation' ELSE 'changes' END,
- started_at=date_trunc('second',clock_timestamp()-interval '2 minutes'),after_id=0,processed=0,generation=generation+1,error='',retry_at=NULL WHERE singleton AND started_at IS NULL`, reconcileDays)
+// BeginGameUpdate starts an update or resumes the unfinished one. A fixed time
+// boundary and an ID cursor avoid both offset drift and a lossy timestamp-only
+// checkpoint when several hundred games change in one second.
+func (s *Games) BeginGameUpdate(ctx context.Context, reconcileDays int) (model.GameStatus, int, error) {
+	var attempt int
+	err := s.worker.QueryRow(ctx, `UPDATE aiosources.igdb_state SET
+ phase=CASE WHEN started_at IS NOT NULL THEN phase WHEN NOT complete THEN 'initial' WHEN last_reconciliation IS NULL OR last_reconciliation<now()-make_interval(days=>$1) THEN 'reconciliation' ELSE 'changes' END,
+ after_id=CASE WHEN started_at IS NULL THEN 0 ELSE after_id END,
+ processed=CASE WHEN started_at IS NULL THEN 0 ELSE processed END,
+ generation=generation+CASE WHEN started_at IS NULL THEN 1 ELSE 0 END,
+ started_at=COALESCE(started_at,date_trunc('second',clock_timestamp()-interval '2 minutes')),
+ error='',`+catalogAttemptSQL+`
+ WHERE singleton RETURNING sync_failures`, reconcileDays).Scan(&attempt)
 	if err != nil {
-		return model.GameStatus{}, postgres.Wrap("begin game information update", err)
+		return model.GameStatus{}, 0, postgres.Wrap("begin game information update", err)
 	}
-	return s.gameStatus(ctx, s.worker)
+	state, err := s.gameStatus(ctx, s.worker)
+	return state, attempt, err
 }
 
 // Work publication, affected identifications and the provider cursor commit
@@ -222,7 +230,7 @@ func (s *Games) CompleteGameUpdate(ctx context.Context, state model.GameStatus) 
 		}
 	}
 	tag, err := tx.Exec(ctx, `UPDATE aiosources.igdb_state SET complete=TRUE,works=(SELECT count(*) FROM aiosources.aio_works WHERE media_type='game' AND igdb_id<>''),last_sync=now(),changes_through=started_at,
- last_reconciliation=CASE WHEN phase<>'changes' THEN now() ELSE last_reconciliation END,started_at=NULL,after_id=0,error='',retry_at=NULL
+ last_reconciliation=CASE WHEN phase<>'changes' THEN now() ELSE last_reconciliation END,started_at=NULL,after_id=0,`+catalogSettledSQL+`
  WHERE singleton AND generation=$1 AND after_id=$2 AND started_at=$3`, state.Generation, state.After, state.StartedAt)
 	if err != nil {
 		return err
@@ -233,10 +241,11 @@ func (s *Games) CompleteGameUpdate(ctx context.Context, state model.GameStatus) 
 	return postgres.Wrap("finish game information update", tx.Commit(ctx))
 }
 
-func (s *Games) GameUpdateFailure(ctx context.Context, message string, retry time.Time) error {
-	_, err := s.worker.Exec(ctx, `UPDATE aiosources.igdb_state SET error=$1,retry_at=GREATEST(retry_at,$2) WHERE singleton`, message, retry)
+func (s *Games) GameUpdateFailure(ctx context.Context, message string, retryAt time.Time, requested bool) error {
+	_, err := s.worker.Exec(ctx, `UPDATE aiosources.igdb_state SET `+catalogFailureSQL+` WHERE singleton`, message, retryAt, requested)
 	return postgres.Wrap("retain game information retry", err)
 }
+
 func (s *Games) SetGameTotal(ctx context.Context, total int64) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.igdb_state SET total=$1 WHERE singleton`, total)
 	return err

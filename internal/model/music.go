@@ -69,6 +69,7 @@ type MusicStatus struct {
 	LastPacketAt        *time.Time `json:"last_packet_at"`
 	NextUpdate          *time.Time `json:"next_update"`
 	RetryAt             *time.Time `json:"retry_at"`
+	ProviderRetryAt     *time.Time `json:"-"`
 	ReplicationSequence int64      `json:"replication_sequence"`
 	SchemaSequence      int        `json:"schema_sequence"`
 	LiveEnabled         bool       `json:"live_enabled"`

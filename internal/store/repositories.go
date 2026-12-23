@@ -13,7 +13,7 @@ import (
 type (
 	BookChangesState   = metadata.BookChangesState
 	BookChangeJob      = metadata.BookChangeJob
-	SoftwareSyncMeta   = metadata.SoftwareSyncMeta
+	SoftwareCursors    = metadata.SoftwareCursors
 	StoredSoftwareIcon = metadata.StoredSoftwareIcon
 
 	CatalogPageRequest     = sharing.CatalogPageRequest

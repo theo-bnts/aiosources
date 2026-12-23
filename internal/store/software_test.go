@@ -20,7 +20,7 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 	if _, err = db.pool.Exec(ctx, `UPDATE aiosources.sw_sync_state SET selection='legacy-selection',complete=TRUE WHERE singleton`); err != nil {
 		t.Fatal(err)
 	}
-	gen, err := db.Metadata.Software.BeginSoftwareSync(ctx, sel, "")
+	gen, _, err := db.Metadata.Software.BeginSoftwareSync(ctx, sel, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 	if err = db.Metadata.Software.ProjectSoftwareCatalog(ctx, gen, merged, stats.Filtered, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Metadata.Software.FinishSoftwareSync(ctx, gen, SoftwareSyncMeta{
+	if err = db.Metadata.Software.SaveSoftwareCursors(ctx, SoftwareCursors{
 		NVDSnapshot:           "2026-11-20T05:00:00Z",
 		NVDSnapshotAt:         &now,
 		NVDChangesThrough:     &now,
@@ -117,7 +117,10 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 		CaskFlowIconsETag:     `"cf-icons-v1"`,
 		CaskFlowIconsSyncedAt: &now,
 		FullImport:            true,
-	}, sel); err != nil {
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Metadata.Software.FinishSoftwareSync(ctx, gen, sel); err != nil {
 		t.Fatal(err)
 	}
 

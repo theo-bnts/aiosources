@@ -52,7 +52,7 @@ export function softwareSyncLabel(status: SoftwareStatus, automatic = true): str
     return 'Importing catalog'
   }
   if (!status.complete) return status.position > 0 ? 'Import interrupted' : 'Not started'
-  if (status.needs_full_import) return 'Full re-import pending'
+  if (status.needs_full_import) return 'Update incomplete'
   if (status.error) return 'Retry pending'
   if (!automatic) return 'Automatic updates disabled'
   return status.last_sync ? 'Following updates' : 'Not started'
@@ -95,5 +95,5 @@ export function gameSyncLabel(status?: GameStatus, resetting = false): string {
 
 export function softwareRecoveryMessage(status?: SoftwareStatus): string | undefined {
   if (!status?.needs_full_import || status.running) return
-  return 'The next software update will recheck its sources before updating the catalog. Existing entries remain searchable.'
+  return 'The next software update will finish reading the missing sources. Existing entries remain searchable.'
 }

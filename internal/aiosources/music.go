@@ -11,10 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/buildinfo"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/music"
-	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 type musicSync struct {
@@ -28,7 +26,6 @@ type musicSync struct {
 const (
 	musicBrainzExportBase           = "https://data.metabrainz.org/pub/musicbrainz/data/fullexport"
 	musicBrainzReplicationBase      = "https://metabrainz.org/api/musicbrainz"
-	musicBrainzAgent                = "AIOSources/" + buildinfo.Release + " (+https://github.com/theo-bnts/aiosources)"
 	musicReplicationMaxLag          = 7 * 24 * time.Hour
 	musicReplicationMaxPacketsInRun = 168
 	musicSchemaMessage              = "MusicBrainz updated its database schema. Update AIOSources to resume updates."
@@ -45,13 +42,6 @@ func trustedMusicExport(r *http.Request, via []*http.Request) error {
 	}
 	return nil
 }
-
-type musicError struct {
-	message string
-	retryAt time.Time
-}
-
-func (e *musicError) Error() string { return e.message }
 
 func (s *musicSync) MusicState() bool { return s.jobRunning(jobMusic) }
 
@@ -111,38 +101,31 @@ func (s *musicSync) SyncMusic(ctx context.Context, trigger string) (syncErr erro
 	if err != nil {
 		return err
 	}
-	if trigger == "automatic" && state.RetryAt != nil && state.RetryAt.After(time.Now()) {
-		return nil
-	}
 
 	h, err := s.beginOperation(ctx, "metadata", "musicbrainz", trigger, "music", "musicbrainz")
 	if err != nil {
 		return err
 	}
+	attempt := 0
 	defer func() {
 		h.finish(ctx, syncErr)
 		final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		if syncErr != nil && !errors.Is(syncErr, context.Canceled) {
-			var me *musicError
-			retryAt := time.Now().Add(15 * time.Minute)
-			msg := "Music information update failed. Saved progress is preserved."
-			if errors.As(syncErr, &me) {
-				msg = me.message
-				if !me.retryAt.IsZero() {
-					retryAt = me.retryAt
-				}
-			}
-			if errors.Is(syncErr, music.ErrUnsupportedSchema) {
-				_ = s.DB.Metadata.Music.MarkMusicNeedsExport(final, "schema_unsupported", musicSchemaMessage, true, time.Now().Add(6*time.Hour))
-			} else {
-				_ = s.DB.Metadata.Music.FailMusicUpdate(final, msg, retryAt)
-			}
-		} else if errors.Is(syncErr, context.Canceled) {
-			_ = s.DB.Metadata.Music.FailMusicUpdate(final, "Music information update interrupted. Saved progress is preserved.", time.Now().Add(5*time.Minute))
+		if errors.Is(syncErr, music.ErrUnsupportedSchema) {
+			_ = s.DB.Metadata.Music.MarkMusicNeedsExport(final, "schema_unsupported", musicSchemaMessage, true, time.Now().Add(6*time.Hour))
+		} else if syncErr != nil {
+			message, retryAt, requested := s.catalogFailure(final, "Music", syncErr, attempt)
+			_ = s.DB.Metadata.Music.FailMusicUpdate(final, message, retryAt, requested)
 		}
 		_ = s.DB.Metadata.Music.RecordMusicInformationActivity(final, syncErr, h.run.Processed)
 	}()
+	if state.ProviderRetryAt != nil && state.ProviderRetryAt.After(time.Now()) {
+		return &catalogError{message: "MusicBrainz requested a waiting period. Saved progress is preserved.", retryAt: *state.ProviderRetryAt}
+	}
+	attempt, err = s.DB.Metadata.Music.BeginMusicSync(ctx)
+	if err != nil {
+		return err
+	}
 
 	// Case 1: Initial import, changed catalog filters, or pending export recovery.
 	if !state.Complete || state.NeedsExport || (state.Selection != "" && state.Selection != music.SelectionFromConfig(c).Key()) {
@@ -189,21 +172,30 @@ func (s *musicSync) musicReplicationBaseURL() string {
 	return musicBrainzReplicationBase
 }
 
+func (s *musicSync) musicRequest(phase, label, endpoint string) catalogRequest {
+	request := catalogRequest{client: s.MusicHTTP, wait: s.musicRate.wait, phase: phase, label: label, endpoint: endpoint}
+	if s.MusicExportBase == "" {
+		request.redirect = trustedMusicExport
+	}
+	return request
+}
+
 func (s *musicSync) fetchLatestMusicSnapshot(ctx context.Context, h *operationHistory) (string, error) {
-	endpoint := s.musicExportBaseURL() + "/LATEST"
-	body, status, retryAfter, err := s.musicGETBytes(ctx, h, "music_snapshot", endpoint, 256)
+	res, err := s.openCatalog(ctx, h, s.musicRequest("music_snapshot", "MusicBrainz export index", s.musicExportBaseURL()+"/LATEST"))
 	if err != nil {
 		return "", err
 	}
-	if status == 429 || status >= 500 {
-		return "", &musicError{message: "MusicBrainz exports are temporarily unavailable. Saved progress is preserved.", retryAt: time.Now().Add(max(retryAfter, 5*time.Minute))}
+	defer res.close()
+	if res.StatusCode != http.StatusOK {
+		return "", res.rejected()
 	}
-	if status != http.StatusOK {
-		return "", &musicError{message: "Could not read the latest MusicBrainz export index."}
+	body, err := io.ReadAll(io.LimitReader(res.body, 256))
+	if err != nil {
+		return "", res.readFailure(ctx)
 	}
 	snapshot, ok := music.ExportSnapshot(string(body))
 	if !ok {
-		return "", &musicError{message: "The MusicBrainz export index returned an unexpected snapshot identifier."}
+		return "", &catalogError{message: "The MusicBrainz export index returned an unexpected snapshot identifier."}
 	}
 	return snapshot, nil
 }
@@ -259,7 +251,7 @@ func (s *musicSync) importMusicSnapshot(ctx context.Context, h *operationHistory
 			return err
 		}
 		if covers.SchemaSequence != header.SchemaSequence || (covers.ReplicationSequence > 0 && covers.ReplicationSequence != header.ReplicationSequence) {
-			return &musicError{message: "The MusicBrainz and cover art archives describe different snapshots. Saved progress is preserved."}
+			return &catalogError{message: "The MusicBrainz and cover art archives describe different snapshots. Saved progress is preserved."}
 		}
 	}
 
@@ -292,63 +284,18 @@ func (s *musicSync) importMusicSnapshot(ctx context.Context, h *operationHistory
 }
 
 func (s *musicSync) streamMusicArchive(ctx context.Context, h *operationHistory, callName, endpoint string, watched map[string]bool, gen int64) (music.DumpHeader, error) {
-	if err := s.musicRate.wait(ctx); err != nil {
-		return music.DumpHeader{}, err
-	}
-	client, err := s.prepareOutgoingClient(ctx, s.MusicHTTP, "inventory_seconds", false)
+	request := s.musicRequest(callName, "MusicBrainz export", endpoint)
+	request.archive = true
+	res, err := s.openCatalog(ctx, h, request)
 	if err != nil {
 		return music.DumpHeader{}, err
 	}
-	headerTimeout := client.Timeout
-	if headerTimeout <= 0 {
-		headerTimeout = 2 * time.Minute
-	}
-	requestCtx, requestCancel := context.WithCancel(ctx)
-	defer requestCancel()
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return music.DumpHeader{}, outbound.ErrInvalidResponse
-	}
-	req.Header.Set("User-Agent", musicBrainzAgent)
-	// Streaming multi-gigabyte dumps relies on an idle read timer rather than a
-	// short whole-request deadline, while preserving connection/header timeouts
-	// and trusted MusicBrainz/Archive.org redirect validation.
-	streamClient := client
-	streamClient.Timeout = 0
-	if s.MusicExportBase == "" {
-		streamClient.CheckRedirect = trustedMusicExport
-	}
-	idle := time.AfterFunc(headerTimeout, requestCancel)
-	defer idle.Stop()
-
-	started := time.Now()
-	res, err := streamClient.Do(req)
-	idle.Stop()
-	status := 0
-	if res != nil {
-		status = res.StatusCode
-	}
-	recordCatalogProviderCall(ctx, requestCtx, h, callName, status, started, err)
-	if err != nil {
-		if ctx.Err() != nil {
-			return music.DumpHeader{}, ctx.Err()
-		}
-		if requestCtx.Err() != nil {
-			return music.DumpHeader{}, &musicError{message: "MusicBrainz export timed out. Saved progress is preserved.", retryAt: time.Now().Add(5 * time.Minute)}
-		}
-		return music.DumpHeader{}, &musicError{message: "MusicBrainz export could not be reached. Check network settings."}
-	}
-	defer res.Body.Close()
-	if res.StatusCode == 429 || res.StatusCode >= 500 {
-		wait := metadataRetryAfter(res.Header.Get("Retry-After"), 5*time.Minute, time.Now())
-		return music.DumpHeader{}, &musicError{message: "MusicBrainz exports are temporarily unavailable. Saved progress is preserved.", retryAt: time.Now().Add(wait)}
-	}
+	defer res.close()
 	if res.StatusCode != http.StatusOK {
-		return music.DumpHeader{}, &musicError{message: fmt.Sprintf("MusicBrainz export returned HTTP %d.", res.StatusCode)}
+		return music.DumpHeader{}, res.rejected()
 	}
-	body := &archiveReader{reader: res.Body, timer: idle}
 	lastHistory := time.Now()
-	header, err := music.StreamDumpArchive(requestCtx, body, watched, 2000, func(batch music.DumpTableBatch) error {
+	header, err := music.StreamDumpArchive(res.ctx, res.body, watched, 2000, func(batch music.DumpTableBatch) error {
 		if err := s.DB.Metadata.Music.SaveMusicDumpBatch(ctx, gen, batch); err != nil {
 			return err
 		}
@@ -359,16 +306,10 @@ func (s *musicSync) streamMusicArchive(ctx context.Context, h *operationHistory,
 		}
 		return nil
 	})
-	if err != nil {
-		if ctx.Err() != nil {
-			return music.DumpHeader{}, ctx.Err()
-		}
-		if requestCtx.Err() != nil {
-			return music.DumpHeader{}, &musicError{message: "MusicBrainz export timed out while streaming. Saved progress is preserved.", retryAt: time.Now().Add(5 * time.Minute)}
-		}
-		return music.DumpHeader{}, err
+	if err != nil && res.ctx.Err() != nil {
+		return music.DumpHeader{}, res.readFailure(ctx)
 	}
-	return header, nil
+	return header, err
 }
 
 func (s *musicSync) syncMusicReplication(ctx context.Context, h *operationHistory, c model.AIOConfig, state model.MusicStatus, token string) error {
@@ -391,7 +332,7 @@ func (s *musicSync) syncMusicReplication(ctx context.Context, h *operationHistor
 		// Keep the token strictly inside the outbound HTTP request; never log or
 		// include the request URL in errors or diagnostics.
 		endpoint := s.musicReplicationBaseURL() + "/replication-" + strconv.FormatInt(nextSeq, 10) + "-v2.tar.bz2?token=" + url.QueryEscape(token)
-		packet, status, retryAfter, err := s.fetchReplicationPacket(ctx, h, endpoint, c.MusicBrainzIncludeCovers)
+		packet, status, err := s.fetchReplicationPacket(ctx, h, endpoint, c.MusicBrainzIncludeCovers)
 		if err != nil {
 			if errors.Is(err, music.ErrIncompleteReplication) {
 				return s.syncMusicExport(ctx, h, c, state, "packet_invalid")
@@ -400,9 +341,7 @@ func (s *musicSync) syncMusicReplication(ctx context.Context, h *operationHistor
 		}
 		switch status {
 		case http.StatusUnauthorized, http.StatusForbidden:
-			return &musicError{message: "MusicBrainz Live Data Feed rejected the token. Check the secret.", retryAt: time.Now().Add(15 * time.Minute)}
-		case http.StatusTooManyRequests:
-			return &musicError{message: "MusicBrainz Live Data Feed requested a waiting period. Saved progress is preserved.", retryAt: time.Now().Add(max(retryAfter, 5*time.Minute))}
+			return &catalogError{message: "MusicBrainz Live Data Feed rejected the token. Check the secret."}
 		case http.StatusNotFound, http.StatusGone:
 			// Distinguish between being caught up at the live tip vs. missing an
 			// expired packet after a long pause (e.g. 3 months offline).
@@ -438,111 +377,23 @@ func (s *musicSync) syncMusicReplication(ctx context.Context, h *operationHistor
 			state.ReplicationSequence = seq
 			state.SchemaSequence = packet.SchemaSequence
 		default:
-			if status >= 500 {
-				return &musicError{message: "MusicBrainz Live Data Feed is temporarily unavailable. Saved progress is preserved.", retryAt: time.Now().Add(max(retryAfter, 5*time.Minute))}
-			}
-			return &musicError{message: fmt.Sprintf("MusicBrainz Live Data Feed returned HTTP %d.", status)}
+			return &catalogError{message: fmt.Sprintf("MusicBrainz Live Data Feed returned HTTP %d.", status)}
 		}
 	}
 }
 
-func (s *musicSync) fetchReplicationPacket(ctx context.Context, h *operationHistory, endpoint string, includeCovers bool) (music.ReplicationPacket, int, time.Duration, error) {
-	policy, err := s.DB.Runtime.RuntimeValues(ctx, "metadata_retries")
+func (s *musicSync) fetchReplicationPacket(ctx context.Context, h *operationHistory, endpoint string, includeCovers bool) (music.ReplicationPacket, int, error) {
+	request := s.musicRequest("music_replication", "MusicBrainz Live Data Feed", endpoint)
+	// The token in this address must not follow a redirect to another host.
+	request.redirect = nil
+	res, err := s.openCatalog(ctx, h, request)
 	if err != nil {
-		return music.ReplicationPacket{}, 0, 0, err
+		return music.ReplicationPacket{}, 0, err
 	}
-	attempts := max(1, policy["request_attempts"])
-	for attempt := 0; attempt < attempts; attempt++ {
-		if err := s.musicRate.wait(ctx); err != nil {
-			return music.ReplicationPacket{}, 0, 0, err
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-		if err != nil {
-			return music.ReplicationPacket{}, 0, 0, outbound.ErrInvalidResponse
-		}
-		req.Header.Set("User-Agent", musicBrainzAgent)
-		client, err := s.prepareOutgoingClient(ctx, s.MusicHTTP, "metadata_seconds", false)
-		if err != nil {
-			return music.ReplicationPacket{}, 0, 0, err
-		}
-		started := time.Now()
-		res, err := client.Do(req)
-		status := 0
-		if res != nil {
-			status = res.StatusCode
-		}
-		recordCatalogProviderCall(ctx, nil, h, "music_replication", status, started, err)
-		if err != nil {
-			if ctx.Err() != nil {
-				return music.ReplicationPacket{}, 0, 0, ctx.Err()
-			}
-			return music.ReplicationPacket{}, 0, 0, &musicError{message: "MusicBrainz Live Data Feed could not be reached. Check network settings."}
-		}
-		if res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
-			wait := metadataRetryAfter(res.Header.Get("Retry-After"), time.Duration(max(1, policy["request_retry_seconds"]))*time.Second, time.Now())
-			drainAndClose(res.Body)
-			if wait > time.Minute || attempt >= attempts-1 {
-				return music.ReplicationPacket{}, res.StatusCode, wait, nil
-			}
-			if err := outbound.Wait(ctx, wait); err != nil {
-				return music.ReplicationPacket{}, 0, 0, err
-			}
-			continue
-		}
-		if res.StatusCode != http.StatusOK {
-			drainAndClose(res.Body)
-			return music.ReplicationPacket{}, res.StatusCode, 0, nil
-		}
-		packet, parseErr := music.ParseReplicationPacket(ctx, io.LimitReader(res.Body, 128<<20), includeCovers)
-		res.Body.Close()
-		if parseErr != nil {
-			return music.ReplicationPacket{}, http.StatusOK, 0, parseErr
-		}
-		return packet, http.StatusOK, 0, nil
+	defer res.close()
+	if res.StatusCode != http.StatusOK {
+		return music.ReplicationPacket{}, res.StatusCode, nil
 	}
-	return music.ReplicationPacket{}, http.StatusServiceUnavailable, 5 * time.Minute, nil
-}
-
-func (s *musicSync) musicGETBytes(ctx context.Context, h *operationHistory, callName, endpoint string, maxBytes int64) ([]byte, int, time.Duration, error) {
-	if err := s.musicRate.wait(ctx); err != nil {
-		return nil, 0, 0, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, 0, 0, outbound.ErrInvalidResponse
-	}
-	req.Header.Set("User-Agent", musicBrainzAgent)
-	client, err := s.prepareOutgoingClient(ctx, s.MusicHTTP, "metadata_seconds", false)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	if s.MusicExportBase == "" {
-		client.CheckRedirect = trustedMusicExport
-	}
-	started := time.Now()
-	res, err := client.Do(req)
-	status := 0
-	if res != nil {
-		status = res.StatusCode
-	}
-	recordCatalogProviderCall(ctx, nil, h, callName, status, started, err)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, 0, 0, ctx.Err()
-		}
-		return nil, 0, 0, &musicError{message: "MusicBrainz could not be reached. Check network settings."}
-	}
-	defer res.Body.Close()
-	if res.StatusCode == 429 || res.StatusCode >= 500 {
-		wait := metadataRetryAfter(res.Header.Get("Retry-After"), 5*time.Minute, time.Now())
-		return nil, res.StatusCode, wait, nil
-	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxBytes+1))
-	if err != nil || int64(len(data)) > maxBytes {
-		if ctx.Err() != nil {
-			return nil, res.StatusCode, 0, ctx.Err()
-		}
-		return nil, res.StatusCode, 0, outbound.ErrInvalidResponse
-	}
-	return data, res.StatusCode, 0, nil
+	packet, err := music.ParseReplicationPacket(ctx, io.LimitReader(res.body, 128<<20), includeCovers)
+	return packet, http.StatusOK, err
 }

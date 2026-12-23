@@ -22,61 +22,31 @@ const (
 	softwareWinGetIconBatchSize    = 250
 	softwareWinGetMaxMSIXBytes     = 256 << 20 // 256 MiB archive guard
 	softwareWinGetMaxManifestBytes = 2 << 20   // 2 MiB per compiled manifest YAML guard
-	softwareWinGetRetryBackoff     = 250 * time.Millisecond
-	softwareWinGetMaxRetryWait     = 2 * time.Second
 )
 
-func (s *softwareSync) syncSoftwareCaskFlowIcons(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, syncMeta *store.SoftwareSyncMeta, markImporting func() error) (bool, error) {
+func (s *softwareSync) syncSoftwareCaskFlowIcons(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, markImporting func() error) (bool, error) {
 	if err := s.DB.Metadata.Software.SetSoftwarePhase(ctx, "caskflow_icons"); err != nil {
 		return false, err
 	}
 	h.checkpoint(ctx, "software_caskflow_icons")
-	endpoint := s.softwareCaskFlowIconsEndpoint()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return false, outbound.ErrInvalidResponse
+	request := s.softwareRequest("software_caskflow_icons", "CaskFlow icon index", s.softwareCaskFlowIconsEndpoint())
+	if state.CaskFlowIconsETag != "" {
+		request.header.Set("If-None-Match", state.CaskFlowIconsETag)
 	}
-	req.Header.Set("User-Agent", softwareAgent)
-	if state.CaskFlowIconsSyncedAt != nil && state.CaskFlowIconsETag != "" && !state.NeedsFullImport {
-		req.Header.Set("If-None-Match", state.CaskFlowIconsETag)
-	}
-	client, err := s.prepareOutgoingClient(ctx, s.SoftwareHTTP, "metadata_seconds", false)
+	res, err := s.openCatalog(ctx, h, request)
 	if err != nil {
 		return false, err
 	}
-	if !s.softwareUsingCustomURLs() {
-		client.CheckRedirect = trustedSoftwareExport
-	}
-	started := time.Now()
-	res, err := client.Do(req)
-	status := 0
-	if res != nil {
-		status = res.StatusCode
-	}
-	recordCatalogProviderCall(ctx, nil, h, "software_caskflow_icons", status, started, err)
-	if err != nil {
-		if ctx.Err() != nil {
-			return false, ctx.Err()
-		}
-		return false, &softwareError{message: "CaskFlow icon index could not be reached. Check network settings."}
-	}
-	defer res.Body.Close()
-	if res.StatusCode == http.StatusNotModified && req.Header.Get("If-None-Match") != "" {
+	defer res.close()
+	if res.StatusCode == http.StatusNotModified && state.CaskFlowIconsETag != "" {
 		return false, nil
 	}
-	if res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
-		wait := metadataRetryAfter(res.Header.Get("Retry-After"), 5*time.Minute, time.Now())
-		return false, &softwareError{message: "CaskFlow icon index is temporarily unavailable. Saved progress is preserved.", retryAt: time.Now().Add(wait)}
-	}
 	if res.StatusCode != http.StatusOK {
-		return false, &softwareError{message: fmt.Sprintf("CaskFlow icon index returned HTTP %d.", res.StatusCode)}
+		return false, res.rejected()
 	}
-	icons, skipped, err := software.ParseCaskFlowIcons(res.Body)
+	icons, skipped, err := software.ParseCaskFlowIcons(res.body)
 	if err != nil {
-		if ctx.Err() != nil {
-			return false, ctx.Err()
-		}
-		return false, &softwareError{message: "CaskFlow icon index could not be processed. Saved progress is preserved."}
+		return false, res.readFailure(ctx)
 	}
 	if err = markImporting(); err != nil {
 		return false, err
@@ -86,12 +56,10 @@ func (s *softwareSync) syncSoftwareCaskFlowIcons(ctx context.Context, h *operati
 	}
 	h.run.Processed += int64(len(icons))
 	now := time.Now().UTC()
-	syncMeta.CaskFlowIconsETag = strings.TrimSpace(res.Header.Get("ETag"))
-	syncMeta.CaskFlowIconsSyncedAt = &now
-	return true, nil
+	return true, s.DB.Metadata.Software.SaveSoftwareCursors(ctx, store.SoftwareCursors{CaskFlowIconsETag: res.etag(), CaskFlowIconsSyncedAt: &now})
 }
 
-func (s *softwareSync) syncSoftwareWinGetIcons(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, syncMeta *store.SoftwareSyncMeta, markImporting func() error) (bool, error) {
+func (s *softwareSync) syncSoftwareWinGetIcons(ctx context.Context, h *operationHistory, state model.SoftwareStatus, gen int64, markImporting func() error) (bool, error) {
 	if err := s.DB.Metadata.Software.SetSoftwarePhase(ctx, "winget_icons"); err != nil {
 		return false, err
 	}
@@ -144,77 +112,32 @@ func (s *softwareSync) syncSoftwareWinGetIcons(ctx context.Context, h *operation
 		anyIconChanged = true
 	}
 
-	now := time.Now().UTC()
-	syncMeta.WinGetIconsETag = etag
-	syncMeta.WinGetIconsSyncedAt = &now
-
 	updated := anyIconChanged || state.WinGetIconsSyncedAt == nil
 	if updated {
 		if err = markImporting(); err != nil {
 			return false, err
 		}
 	}
-	return updated, nil
+	now := time.Now().UTC()
+	return updated, s.DB.Metadata.Software.SaveSoftwareCursors(ctx, store.SoftwareCursors{WinGetIconsETag: etag, WinGetIconsSyncedAt: &now})
 }
 
 func (s *softwareSync) downloadWinGetIconIndex(ctx context.Context, h *operationHistory, state model.SoftwareStatus) ([]software.WinGetIndexManifest, int64, string, bool, error) {
-	client, err := s.prepareOutgoingClient(ctx, s.SoftwareHTTP, "inventory_seconds", false)
+	request := s.softwareRequest("software_winget_icons", "Microsoft WinGet icon index", s.softwareWinGetIndexEndpoint())
+	request.archive = true
+	if state.WinGetIconsETag != "" {
+		request.header.Set("If-None-Match", state.WinGetIconsETag)
+	}
+	res, err := s.openCatalog(ctx, h, request)
 	if err != nil {
 		return nil, 0, "", false, err
 	}
-	headerTimeout := client.Timeout
-	if headerTimeout <= 0 {
-		headerTimeout = 2 * time.Minute
-	}
-	requestCtx, requestCancel := context.WithCancel(ctx)
-	defer requestCancel()
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, s.softwareWinGetIndexEndpoint(), nil)
-	if err != nil {
-		return nil, 0, "", false, outbound.ErrInvalidResponse
-	}
-	req.Header.Set("User-Agent", softwareAgent)
-	if state.WinGetIconsSyncedAt != nil && state.WinGetIconsETag != "" && !state.NeedsFullImport {
-		req.Header.Set("If-None-Match", state.WinGetIconsETag)
-	}
-	streamClient := client
-	streamClient.Timeout = 0
-	if !s.softwareUsingCustomURLs() {
-		streamClient.CheckRedirect = trustedSoftwareExport
-	}
-	idle := time.AfterFunc(headerTimeout, requestCancel)
-	defer idle.Stop()
-
-	started := time.Now()
-	res, err := streamClient.Do(req)
-	idle.Stop()
-	status := 0
-	if res != nil {
-		status = res.StatusCode
-	}
-	recordCatalogProviderCall(ctx, requestCtx, h, "software_winget_icons", status, started, err)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, 0, "", false, ctx.Err()
-		}
-		if requestCtx.Err() != nil {
-			return nil, 0, "", false, &softwareError{message: "Microsoft WinGet icon index timed out while connecting. Saved progress is preserved.", retryAt: time.Now().Add(5 * time.Minute)}
-		}
-		return nil, 0, "", false, &softwareError{message: "Microsoft WinGet icon index could not be reached. Check network settings."}
-	}
-	if res.StatusCode != http.StatusOK {
-		defer drainAndClose(res.Body)
-	} else {
-		defer res.Body.Close()
-	}
-	if res.StatusCode == http.StatusNotModified && req.Header.Get("If-None-Match") != "" {
+	defer res.close()
+	if res.StatusCode == http.StatusNotModified && state.WinGetIconsETag != "" {
 		return nil, 0, "", true, nil
 	}
-	if res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
-		wait := metadataRetryAfter(res.Header.Get("Retry-After"), 5*time.Minute, time.Now())
-		return nil, 0, "", false, &softwareError{message: "Microsoft WinGet icon index is temporarily unavailable. Saved progress is preserved.", retryAt: time.Now().Add(wait)}
-	}
 	if res.StatusCode != http.StatusOK {
-		return nil, 0, "", false, &softwareError{message: fmt.Sprintf("Microsoft WinGet icon index returned HTTP %d.", res.StatusCode)}
+		return nil, 0, "", false, res.rejected()
 	}
 
 	tmp, err := os.CreateTemp("", "aiosources-winget-source-*.msix")
@@ -227,29 +150,19 @@ func (s *softwareSync) downloadWinGetIconIndex(ctx context.Context, h *operation
 		_ = os.Remove(tmpPath)
 	}()
 
-	body := &archiveReader{reader: res.Body, timer: idle}
-	written, err := io.Copy(tmp, io.LimitReader(body, softwareWinGetMaxMSIXBytes+1))
+	written, err := io.Copy(tmp, io.LimitReader(res.body, softwareWinGetMaxMSIXBytes+1))
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, 0, "", false, ctx.Err()
-		}
-		if requestCtx.Err() != nil {
-			return nil, 0, "", false, &softwareError{message: "Microsoft WinGet icon index timed out while downloading. Saved progress is preserved.", retryAt: time.Now().Add(5 * time.Minute)}
-		}
-		return nil, 0, "", false, &softwareError{message: "Microsoft WinGet icon index could not be downloaded. Saved progress is preserved."}
+		return nil, 0, "", false, res.readFailure(ctx)
 	}
 	if written > softwareWinGetMaxMSIXBytes {
-		return nil, 0, "", false, &softwareError{message: "Microsoft WinGet icon index exceeds maximum supported size."}
+		return nil, 0, "", false, &catalogError{message: "Microsoft WinGet icon index exceeds maximum supported size."}
 	}
 
 	manifests, skipped, err := software.ParseWinGetSourceMSIX(ctx, tmp, written)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, 0, "", false, ctx.Err()
-		}
-		return nil, 0, "", false, &softwareError{message: "Microsoft WinGet icon index could not be processed. Saved progress is preserved."}
+		return nil, 0, "", false, res.readFailure(ctx)
 	}
-	return manifests, skipped, strings.TrimSpace(res.Header.Get("ETag")), false, nil
+	return manifests, skipped, res.etag(), false, nil
 }
 
 type winGetManifestResult struct {
@@ -260,7 +173,7 @@ type winGetManifestResult struct {
 }
 
 type winGetManifestFailure struct {
-	err     *softwareError
+	message string
 	status  int
 	started time.Time
 	cause   error
@@ -283,11 +196,12 @@ func (s *softwareSync) scanWinGetManifestIcons(
 	if err != nil {
 		return false, err
 	}
-	if client.Timeout <= 0 {
-		client.Timeout = 15 * time.Second
+	if redirect := s.softwareRedirect(); redirect != nil {
+		client.CheckRedirect = redirect
 	}
-	if !s.softwareUsingCustomURLs() {
-		client.CheckRedirect = trustedSoftwareExport
+	policy, err := s.DB.Runtime.RuntimeValues(ctx, "metadata_retries")
+	if err != nil {
+		return false, err
 	}
 
 	scanCtx, scanCancel := context.WithCancel(ctx)
@@ -323,7 +237,7 @@ func (s *softwareSync) scanWinGetManifestIcons(
 					}
 					continue
 				}
-				iconRef, skipped, failure := fetchWinGetManifestIcon(scanCtx, &client, endpoint)
+				iconRef, skipped, failure := fetchWinGetManifestIcon(scanCtx, &client, policy, endpoint)
 				if failure != nil {
 					if scanCtx.Err() == nil {
 						recordFatal(*failure)
@@ -452,91 +366,60 @@ func (s *softwareSync) scanWinGetManifestIcons(
 	}
 	if fatal != nil {
 		recordCatalogProviderCall(ctx, nil, h, "software_winget_icons", fatal.status, fatal.started, fatal.cause)
-		return anyChanged, fatal.err
+		return anyChanged, &catalogError{message: fatal.message}
 	}
 	return anyChanged, nil
 }
 
-func fetchWinGetManifestIcon(ctx context.Context, client *http.Client, endpoint string) (iconRef string, skipped bool, failure *winGetManifestFailure) {
-	for attempt := 0; attempt < 2; attempt++ {
+func fetchWinGetManifestIcon(ctx context.Context, client *http.Client, policy map[string]int, endpoint string) (iconRef string, skipped bool, failure *winGetManifestFailure) {
+	for attempt := 1; ; attempt++ {
 		started := time.Now()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 		if err != nil {
 			return "", true, nil
 		}
-		req.Header.Set("User-Agent", softwareAgent)
+		req.Header.Set("User-Agent", catalogAgent)
+		failure = &winGetManifestFailure{started: started, message: "Microsoft WinGet manifests could not be reached. Saved progress is preserved."}
 		res, err := client.Do(req)
+		wait := time.Duration(policy["request_retry_seconds"]*(1<<(attempt-1))) * time.Second
 		if err != nil {
-			if ctx.Err() != nil {
-				return "", false, nil
-			}
-			if attempt == 0 {
-				if outbound.Wait(ctx, softwareWinGetRetryBackoff) != nil {
-					return "", false, nil
+			failure.cause = err
+		} else {
+			failure.status = res.StatusCode
+			switch {
+			case res.StatusCode == http.StatusOK:
+				data, err := io.ReadAll(io.LimitReader(res.Body, softwareWinGetMaxManifestBytes+1))
+				res.Body.Close()
+				if err == nil {
+					if len(data) > softwareWinGetMaxManifestBytes {
+						return "", true, nil
+					}
+					return software.ParseWinGetManifestIcon(data), false, nil
 				}
-				continue
-			}
-			return "", false, &winGetManifestFailure{
-				err:     &softwareError{message: "Microsoft WinGet manifests could not be reached. Saved progress is preserved.", retryAt: time.Now().Add(5 * time.Minute)},
-				started: started,
-				cause:   err,
-			}
-		}
-		status := res.StatusCode
-		if status == http.StatusNotFound || status == http.StatusGone {
-			drainAndClose(res.Body)
-			return "", true, nil
-		}
-		if status == http.StatusTooManyRequests || status >= 500 {
-			retryAfterHeader := res.Header.Get("Retry-After")
-			drainAndClose(res.Body)
-			if attempt == 0 {
-				wait := min(metadataRetryAfter(retryAfterHeader, softwareWinGetRetryBackoff, time.Now()), softwareWinGetMaxRetryWait)
-				if outbound.Wait(ctx, wait) != nil {
-					return "", false, nil
-				}
-				continue
-			}
-			wait := metadataRetryAfter(retryAfterHeader, 5*time.Minute, time.Now())
-			return "", false, &winGetManifestFailure{
-				err:     &softwareError{message: "Microsoft WinGet manifest CDN is temporarily unavailable. Saved progress is preserved.", retryAt: time.Now().Add(wait)},
-				status:  status,
-				started: started,
+				failure.message, failure.cause = "Microsoft WinGet manifest stream was interrupted. Saved progress is preserved.", err
+			case res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone:
+				drainAndClose(res.Body)
+				return "", true, nil
+			case res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= http.StatusInternalServerError:
+				wait = metadataRetryAfter(res.Header.Get("Retry-After"), wait, time.Now())
+				drainAndClose(res.Body)
+				failure.message = "Microsoft WinGet manifest CDN is temporarily unavailable. Saved progress is preserved."
+			default:
+				drainAndClose(res.Body)
+				failure.message = fmt.Sprintf("Microsoft WinGet manifest CDN returned HTTP %d. Saved progress is preserved.", res.StatusCode)
+				return "", false, failure
 			}
 		}
-		if status != http.StatusOK {
-			drainAndClose(res.Body)
-			return "", false, &winGetManifestFailure{
-				err:     &softwareError{message: fmt.Sprintf("Microsoft WinGet manifest CDN returned HTTP %d. Saved progress is preserved.", status)},
-				status:  status,
-				started: started,
-			}
+		if ctx.Err() != nil {
+			return "", false, nil
 		}
-		data, readErr := io.ReadAll(io.LimitReader(res.Body, softwareWinGetMaxManifestBytes+1))
-		res.Body.Close()
-		if readErr != nil {
-			if ctx.Err() != nil {
-				return "", false, nil
-			}
-			if attempt == 0 {
-				if outbound.Wait(ctx, softwareWinGetRetryBackoff) != nil {
-					return "", false, nil
-				}
-				continue
-			}
-			return "", false, &winGetManifestFailure{
-				err:     &softwareError{message: "Microsoft WinGet manifest stream was interrupted. Saved progress is preserved.", retryAt: time.Now().Add(5 * time.Minute)},
-				status:  status,
-				started: started,
-				cause:   readErr,
-			}
+		if attempt >= policy["request_attempts"] || wait > time.Minute {
+			return "", false, failure
 		}
-		if len(data) > softwareWinGetMaxManifestBytes {
-			return "", true, nil
+		if outbound.Wait(ctx, wait) != nil {
+			return "", false, nil
 		}
-		return software.ParseWinGetManifestIcon(data), false, nil
 	}
-	return "", true, nil
 }
 
 func buildWinGetManifestURL(base *url.URL, manifestPath string) (string, bool) {

@@ -154,14 +154,14 @@ test('software freshness distinguishes phases, recovery, errors and disabled aut
   }
   assert.equal(softwareSyncLabel(base), 'Following updates')
   assert.equal(softwareSyncLabel(base, false), 'Automatic updates disabled')
-  assert.equal(softwareSyncLabel({ ...base, needs_full_import: true }), 'Full re-import pending')
+  assert.equal(softwareSyncLabel({ ...base, needs_full_import: true }), 'Update incomplete')
   assert.equal(
     softwareRecoveryMessage({ ...base, needs_full_import: true, running: true }),
     undefined,
   )
   assert.match(
     softwareRecoveryMessage({ ...base, needs_full_import: true }) ?? '',
-    /recheck its sources/,
+    /finish reading the missing sources/,
   )
   assert.equal(softwareSyncLabel({ ...base, error: 'NVD unavailable' }), 'Retry pending')
   assert.equal(

@@ -227,8 +227,7 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
  needs_export=FALSE,
  recovery_reason='',
  schema_unsupported=FALSE,
- retry_at=NULL,
- error=''
+ `+catalogSettledSQL+`
  WHERE singleton AND selection=$6 AND generation=$7`, snapshot, snapshotAt, header.ReplicationSequence, header.SchemaSequence, changesThrough, sel.Key(), generation)
 	if err != nil {
 		return postgres.Wrap("complete music catalog import", err)

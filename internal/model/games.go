@@ -41,6 +41,7 @@ type GameStatus struct {
 	LastReconciliation *time.Time `json:"last_reconciliation"`
 	NextUpdate         *time.Time `json:"next_update"`
 	RetryAt            *time.Time `json:"retry_at"`
+	ProviderRetryAt    *time.Time `json:"-"`
 	Error              string     `json:"error,omitempty"`
 	After              int64      `json:"-"`
 	StartedAt          *time.Time `json:"-"`

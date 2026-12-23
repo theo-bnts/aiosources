@@ -16,12 +16,12 @@ func (s *Music) MusicStatus(ctx context.Context) (model.MusicStatus, error) {
 	var v model.MusicStatus
 	err := s.pool.QueryRow(ctx, `SELECT complete,works,releases,artists,labels,covers,imported,position,filtered,skipped,
  phase,selection,snapshot,snapshot_at,replication_sequence,schema_sequence,generation,last_import,last_sync,
- changes_through,last_packet_at,needs_export,recovery_reason,schema_unsupported,retry_at,error
+ changes_through,last_packet_at,needs_export,recovery_reason,schema_unsupported,retry_at,provider_retry_at,error
  FROM aiosources.mb_state WHERE singleton`).Scan(
 		&v.Complete, &v.Works, &v.Releases, &v.Artists, &v.Labels, &v.Covers, &v.Imported, &v.Position, &v.Filtered, &v.Skipped,
 		&v.Phase, &v.Selection, &v.Snapshot, &v.SnapshotAt, &v.ReplicationSequence, &v.SchemaSequence, &v.Generation,
 		&v.LastImport, &v.LastSync, &v.ChangesThrough, &v.LastPacketAt, &v.NeedsExport, &v.RecoveryReason,
-		&v.SchemaUnsupported, &v.RetryAt, &v.Error,
+		&v.SchemaUnsupported, &v.RetryAt, &v.ProviderRetryAt, &v.Error,
 	)
 	return v, postgres.Wrap("read music information status", err)
 }
@@ -33,9 +33,8 @@ func (s *Music) NextMusicUpdate(ctx context.Context, minutes int, live bool) (ti
 	var next time.Time
 	// An export-only catalog follows the bulk polling interval until it has
 	// both a Live Data Feed token and a published replication sequence.
-	err := s.pool.QueryRow(ctx, `SELECT GREATEST(COALESCE(retry_at,to_timestamp(0)),
- CASE WHEN NOT complete THEN now()
-      WHEN needs_export THEN COALESCE(retry_at,now())
+	err := s.pool.QueryRow(ctx, `SELECT GREATEST(retry_at,provider_retry_at,
+ CASE WHEN NOT complete OR needs_export OR sync_failures>0 THEN now()
       WHEN $2 AND replication_sequence>0 THEN COALESCE(GREATEST(last_sync,checked_at)+make_interval(mins=>$1),now())
       ELSE COALESCE(GREATEST(last_sync,checked_at)+make_interval(mins=>GREATEST($1,360)),now())
  END) FROM aiosources.mb_state WHERE singleton`, minutes, live).Scan(&next)
@@ -52,14 +51,19 @@ func (s *Music) MusicDue(ctx context.Context, minutes int, live bool) (bool, err
 
 func PrepareMusicImportTx(ctx context.Context, tx pgx.Tx, c model.AIOConfig) error {
 	key := music.SelectionFromConfig(c).Key()
-	_, err := tx.Exec(ctx, `UPDATE aiosources.mb_state SET selection=$1,complete=FALSE,
- retry_at=NULL,error='' WHERE singleton`, key)
+	_, err := tx.Exec(ctx, `UPDATE aiosources.mb_state SET selection=$1,complete=FALSE,`+catalogSettledSQL+` WHERE singleton`, key)
 	return postgres.Wrap("prepare music catalog filters", err)
 }
 
 func (s *Music) TouchMusicCheck(ctx context.Context) error {
-	_, err := s.worker.Exec(ctx, `UPDATE aiosources.mb_state SET phase='idle',checked_at=now(),error='',retry_at=NULL WHERE singleton`)
+	_, err := s.worker.Exec(ctx, `UPDATE aiosources.mb_state SET phase='idle',checked_at=now(),`+catalogSettledSQL+` WHERE singleton`)
 	return postgres.Wrap("record music check time", err)
+}
+
+func (s *Music) BeginMusicSync(ctx context.Context) (int, error) {
+	var attempt int
+	err := s.worker.QueryRow(ctx, `UPDATE aiosources.mb_state SET `+catalogAttemptSQL+` WHERE singleton RETURNING sync_failures`).Scan(&attempt)
+	return attempt, postgres.Wrap("start music information update", err)
 }
 
 func (s *Music) BeginMusicDump(ctx context.Context, sel music.ImportSelection, recoveryReason string) (int64, error) {
@@ -71,7 +75,7 @@ func (s *Music) BeginMusicDump(ctx context.Context, sel music.ImportSelection, r
 	err := s.worker.QueryRow(ctx, `UPDATE aiosources.mb_state SET generation=generation+1,phase=$1,
  complete=complete AND (selection='' OR selection=$2),selection=$2,
  imported=0,position=0,filtered=0,skipped=0,needs_export=TRUE,
- recovery_reason=$3,schema_unsupported=FALSE,error='',retry_at=NULL,checked_at=now()
+ recovery_reason=$3,schema_unsupported=FALSE,error='',checked_at=now()
  WHERE singleton RETURNING generation`, phase, sel.Key(), recoveryReason).Scan(&gen)
 	return gen, postgres.Wrap("begin music catalog import", err)
 }
@@ -82,13 +86,13 @@ func (s *Music) SetMusicPhase(ctx context.Context, phase string) error {
 }
 
 func (s *Music) MarkMusicNeedsExport(ctx context.Context, reason, message string, schemaUnsupported bool, retryAt time.Time) error {
-	_, err := s.worker.Exec(ctx, `UPDATE aiosources.mb_state SET phase='idle',needs_export=TRUE,recovery_reason=$1,schema_unsupported=$2,error=$3,retry_at=$4,checked_at=now() WHERE singleton`,
+	_, err := s.worker.Exec(ctx, `UPDATE aiosources.mb_state SET phase='idle',needs_export=TRUE,recovery_reason=$1,schema_unsupported=$2,error=$3,retry_at=$4,sync_failures=0,checked_at=now() WHERE singleton`,
 		reason, schemaUnsupported, message, retryAt)
 	return postgres.Wrap("mark music recovery needed", err)
 }
 
-func (s *Music) FailMusicUpdate(ctx context.Context, message string, retryAt time.Time) error {
-	_, err := s.worker.Exec(ctx, `UPDATE aiosources.mb_state SET phase='idle',error=$1,retry_at=GREATEST(COALESCE(retry_at,to_timestamp(0)),$2),checked_at=now() WHERE singleton`, message, retryAt)
+func (s *Music) FailMusicUpdate(ctx context.Context, message string, retryAt time.Time, requested bool) error {
+	_, err := s.worker.Exec(ctx, `UPDATE aiosources.mb_state SET phase='idle',checked_at=now(),`+catalogFailureSQL+` WHERE singleton`, message, retryAt, requested)
 	return postgres.Wrap("retain music update retry", err)
 }
 
