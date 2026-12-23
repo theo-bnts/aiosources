@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 func TestDatabaseExportRestoreRollbackAndCrashRecovery(t *testing.T) {
@@ -21,9 +22,7 @@ func TestDatabaseExportRestoreRollbackAndCrashRecovery(t *testing.T) {
 	t.Cleanup(db.Close)
 
 	tools := db.DatabaseBackupTools(ctx)
-	if !tools.ExportAvailable || !tools.ImportAvailable {
-		t.Skipf("matching PostgreSQL client tools unavailable: %s", tools.Reason)
-	}
+	testutil.SkipWithoutPostgresTools(t, tools.ExportAvailable && tools.ImportAvailable, tools.Reason)
 
 	// Seed representative data across settings, torrents, works, matches and secrets.
 	if err := db.SetSetting(ctx, "backup.test.marker", "before-mutation"); err != nil {

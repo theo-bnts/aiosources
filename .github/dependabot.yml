@@ -1,0 +1,23 @@
+# Repository alerts already open security updates for Go modules and npm packages.
+# Pinned actions and base images are not covered by them. A new Go image also
+# needs a review of licenses/upstream.json, so its pull request fails until then.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ['*']
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci
+    groups:
+      images:
+        patterns: ['*']

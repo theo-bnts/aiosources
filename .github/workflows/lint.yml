@@ -32,12 +32,7 @@ jobs:
       - name: Go analysis
         run: go vet ./...
       - name: Check Go formatting
-        run: |
-          unformatted=$(gofmt -l cmd internal tools web/*.go)
-          if [[ -n "$unformatted" ]]; then
-            printf 'Run gofmt on these files\n%s\n' "$unformatted"
-            exit 1
-          fi
+        run: make go-format-check
       - name: Check frontend formatting
         run: npm --prefix web run format:check
       - name: Frontend dependency audit

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/testutil"
 	"github.com/theo-bnts/aiosources/internal/vault"
 )
 
@@ -57,9 +58,7 @@ func TestDatabaseBackupExportImportAuthAndRollback(t *testing.T) {
 	if err := json.Unmarshal(statusResp.Body.Bytes(), &status); err != nil {
 		t.Fatal(err)
 	}
-	if !status.Tools.ExportAvailable || !status.Tools.ImportAvailable {
-		t.Skipf("matching PostgreSQL client tools unavailable: %s", status.Tools.Reason)
-	}
+	testutil.SkipWithoutPostgresTools(t, status.Tools.ExportAvailable && status.Tools.ImportAvailable, status.Tools.Reason)
 
 	// Seed distinguishable setting & secret before exporting.
 	if err := fixture.db.SetSetting(fixture.ctx, "httpapi.backup.marker", "original-state"); err != nil {
