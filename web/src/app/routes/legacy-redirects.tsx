@@ -1,87 +1,11 @@
 import { Navigate, useLocation, useParams } from 'react-router-dom'
 import { settingFromHash } from '@/features/settings/lib/settings-catalog'
-import { rawRecordPath, routes, runDetailPath, stremioRequestPath } from '@/app/navigation/routes'
-import { sourceSettingsPath } from '@/app/navigation/source-navigation'
+import { routes, runDetailPath } from '@/app/navigation/routes'
 import {
   identificationResultsPath,
   legacyMetadataHistory,
 } from '@/app/navigation/metadata-navigation'
 import { IdentificationStatistics, SecurityLimitsPage } from '@/app/navigation/route-prefetch'
-
-export const staticRedirects: readonly (readonly [string, string])[] = [
-  ['sources', routes.sources.indexers.torrents.statistics],
-  ['sources/indexers', routes.sources.indexers.torrents.statistics],
-  ['sources/indexers/torrents', routes.sources.indexers.torrents.statistics],
-  ['sources/remote-catalogs', routes.sources.remoteCatalogs.statistics],
-  ['sources/files', routes.sources.files.statistics],
-  ['sources/files/results', routes.sources.files.explorer],
-  ['metadata/catalogs', routes.metadata.catalogs.videos.statistics],
-  ['metadata/identification/matches', identificationResultsPath],
-  ['debrid', routes.debrid.statistics],
-  ['browse', routes.browse.trending],
-  ['connections', routes.connections.torznab],
-  ['connections/stremio', routes.connections.stremio.statistics],
-  ['connections/shared-catalogs', routes.connections.sharedCatalogs.statistics],
-  ['connections/alerts', routes.connections.alerts.active],
-  ['alerts', routes.connections.alerts.active],
-  ['administration', routes.administration.security.secrets],
-  ['administration/security/antivirus', routes.administration.security.antivirus.statistics],
-  ['administration/security/sessions', routes.administration.security.activeSessions],
-  ['administration/network', routes.administration.network.incoming],
-  ['administration/network/outgoing', routes.administration.network.outgoing.proxies],
-  ['administration/users/trusted', routes.administration.users],
-  ['administration/users/public', routes.administration.users],
-  ['administration/storage', routes.administration.storage.statistics],
-  // Legacy bookmark redirects
-  ['indexers', routes.sources.indexers.torrents.statistics],
-  ['providers', routes.sources.indexers.torrents.statistics],
-  ['providers/settings', routes.sources.indexers.torrents.settings],
-  ['providers/new', routes.sources.indexers.torrents.newSource],
-  ['runs', routes.sources.indexers.torrents.history],
-  ['remotes', routes.sources.remoteCatalogs.statistics],
-  ['remotes/settings', routes.sources.remoteCatalogs.settings],
-  ['remotes/history', routes.sources.remoteCatalogs.history],
-  ['sharing/remotes', routes.sources.remoteCatalogs.settings],
-  ['files', routes.sources.files.statistics],
-  ['files/results', routes.sources.files.explorer],
-  ['torrents', routes.sources.files.explorer],
-  ['trending', routes.browse.trending],
-  ['search', routes.browse.search],
-  ['search/torrents', routes.browse.searchTorrents],
-  ['torznab', routes.connections.torznab],
-  ['addon', routes.connections.stremio.statistics],
-  ['addon/settings', routes.connections.stremio.settings],
-  ['addon/history', routes.connections.stremio.history],
-  ['sharing', routes.connections.sharedCatalogs.statistics],
-  ['sharing/settings', routes.connections.sharedCatalogs.settings],
-  ['health', routes.administration.storage.statistics],
-  ['health/settings', routes.administration.storage.settings],
-  ['security/secrets', routes.administration.security.secrets],
-  ['security/verification', routes.administration.security.limits],
-  ['security/sessions', routes.administration.security.activeSessions],
-  ['users', routes.administration.users],
-  ['trusted-users', routes.administration.users],
-  ['public-access', routes.administration.users],
-  ['network', routes.administration.network.incoming],
-  ['network/incoming', routes.administration.network.incoming],
-  ['network/outgoing', routes.administration.network.outgoing.proxies],
-  ['network/outgoing/routing', routes.administration.network.outgoing.routing],
-  ['network/proxies', routes.administration.network.outgoing.proxies],
-  ['network/routing', routes.administration.network.outgoing.routing],
-  ['logs', routes.administration.logs],
-  ['schedules', routes.sources.indexers.torrents.settings],
-  ['settings', routes.sources.indexers.torrents.settings],
-]
-
-export const paramRedirects: readonly (readonly [string, (id: string) => string])[] = [
-  ['providers/id/:id', sourceSettingsPath],
-  ['providers/:id', sourceSettingsPath],
-  ['runs/:id', (id) => runDetailPath(id)],
-  ['raw/:id', rawRecordPath],
-  ['remotes/history/:id', (id) => runDetailPath(id, true)],
-  ['search/:id', (id) => `${routes.browse.search}/${encodeURIComponent(id)}`],
-  ['addon/history/:id', stremioRequestPath],
-]
 
 export function PreserveRedirect({ to }: { to: string }) {
   const { search, hash, state } = useLocation()
