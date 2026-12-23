@@ -1,3 +1,4 @@
+import { TorznabAddressFields } from '@/features/connections/components/torznab-address-fields'
 import {
   ArrowClockwiseIcon,
   PencilSimpleIcon,
@@ -282,30 +283,29 @@ export default function SharingPage({
                     </div>
                   )}
                 </dl>
-                {!stremio && (
-                  <div className="field">
-                    <Label
-                      htmlFor={`share-url-${share.id}`}
-                      help={torznab ? 'No API key included.' : 'No password included.'}
-                    >
-                      {torznab ? 'Torznab URL' : 'Catalog URL'}
-                    </Label>
-                    <Input
-                      id={`share-url-${share.id}`}
-                      readOnly
-                      value={share.url}
-                      placeholder={
-                        torznab
-                          ? 'Available after the connection address is configured'
-                          : 'Available after HTTPS public origin is configured'
-                      }
-                      className="font-mono text-xs"
-                    />
-                    <CopyButton
-                      value={share.url}
-                      label={torznab ? 'Copy Torznab URL' : 'Copy catalog URL'}
-                    />
-                  </div>
+                {torznab ? (
+                  <TorznabAddressFields
+                    id={`share-${share.id}`}
+                    url={share.url}
+                    help="No API key included."
+                    placeholder="Available after the connection address is configured"
+                  />
+                ) : (
+                  !stremio && (
+                    <div className="field">
+                      <Label htmlFor={`share-url-${share.id}`} help="No password included.">
+                        Catalog URL
+                      </Label>
+                      <Input
+                        id={`share-url-${share.id}`}
+                        readOnly
+                        value={share.url}
+                        placeholder="Available after HTTPS public origin is configured"
+                        className="font-mono text-xs"
+                      />
+                      <CopyButton value={share.url} label="Copy catalog URL" />
+                    </div>
+                  )
                 )}
                 <div className="card-actions">
                   <Button variant="outline" size="sm" onClick={() => openEditor(share)}>

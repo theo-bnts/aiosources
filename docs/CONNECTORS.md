@@ -14,7 +14,7 @@ Under **Connections → Stremio**, create an access to generate a manifest URL f
 
 ## Torznab
 
-Under **Connections → Torznab**, create an access URL and API key to connect applications such as Prowlarr or Lidarr across **all six media categories**. Torznab returns torrent records and magnets for your download client; it does **not** act as a debrid streaming or download proxy.
+Under **Connections → Torznab**, create an access URL and API key to connect applications such as Prowlarr or Lidarr across **all six media categories**. These applications ask for the address and the path separately: copy **URL** and **API path** into their own fields, since the usual `/api` path is not enough. Torznab returns torrent records and magnets for your download client; it does **not** act as a debrid streaming or download proxy.
 
 | Media filter | Torznab categories & search support |
 | --- | --- |

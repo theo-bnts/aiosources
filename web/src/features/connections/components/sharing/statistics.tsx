@@ -63,7 +63,7 @@ export function SharedCatalogStatisticsPage() {
                 segments={[
                   {
                     id: 'active',
-                    label: 'Active',
+                    label: 'Enabled',
                     value: activeCount,
                     color: chartColors.positive,
                     detail: `of ${number(items.length)} shares`,
@@ -93,7 +93,7 @@ export function SharedCatalogStatisticsPage() {
             loadingLabel={loadingLabel}
           />
           <StatisticItem
-            label="Active"
+            label="Enabled"
             value={ready ? activeCount : 'Not available'}
             loadingLabel={loadingLabel}
             indicator={ready && items.length > 0 ? chartColors.positive : undefined}
@@ -107,7 +107,7 @@ export function SharedCatalogStatisticsPage() {
               ready && items.length > 0 ? (
                 <TooltipMetric
                   color={chartColors.positive}
-                  label="Active"
+                  label="Enabled"
                   value={number(activeCount)}
                   share={percentage(activeCount, items.length)}
                   detail={`of ${number(items.length)} shares`}

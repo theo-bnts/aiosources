@@ -11,7 +11,7 @@ import {
   isCurrentPublicCredential,
   type PublicCredential,
 } from '@/features/connections/lib/public-credentials'
-import { parseHttpEndpoint } from '@/features/connections/lib/connection-options'
+import { TorznabAddressFields } from '@/features/connections/components/torznab-address-fields'
 import { visitorRoutes } from '@/app/navigation/routes'
 import {
   torznabPreferenceKey,
@@ -41,9 +41,16 @@ import {
   type PublicInfo,
 } from '@/features/connections/components/public-connection-fields'
 
-export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
+export function PublicTorznabEntry({
+  info,
+  options,
+  setOptions,
+}: {
+  info: PublicInfo
+  options: TorznabOptions
+  setOptions: (options: TorznabOptions) => void
+}) {
   const saved = usePublicCredential(info.credential_scope)
-  const [options, setOptions] = useState<TorznabOptions>({})
   const [connection, setConnection] = useState<{ url: string; api_key: string }>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>()
@@ -73,7 +80,7 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
       Boolean(info.sources),
     )
     if (next) setOptions(next)
-  }, [info.sources, info.private_sources, options])
+  }, [info.sources, info.private_sources, options, setOptions])
   async function create() {
     if (request.current) return
     const controller = new AbortController()
@@ -119,9 +126,7 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
   }
   const credential = connection ? torznabPreferenceKey(connection.api_key, options) : ''
   const preferenceError = torznabPreferenceError(connection?.api_key ?? '', options)
-  const endpoint = connection ? parseHttpEndpoint(connection.url) : null
-  const full =
-    endpoint && connection ? `${connection.url}?apikey=${encodeURIComponent(credential)}` : ''
+  const full = connection ? `${connection.url}?apikey=${encodeURIComponent(credential)}` : ''
   return (
     <div className="page">
       <ConnectionAddressNotice info={info} />
@@ -224,28 +229,7 @@ export function PublicTorznabEntry({ info }: { info: PublicInfo }) {
               </p>
             </InfoTip>
           </div>
-          <div className="form-grid">
-            <div className="field">
-              <Label htmlFor="public-torznab-url">URL</Label>
-              <Input
-                id="public-torznab-url"
-                readOnly
-                value={endpoint?.origin ?? ''}
-                className="font-mono text-xs"
-              />
-              <CopyButton value={endpoint?.origin ?? ''} label="Copy URL" />
-            </div>
-            <div className="field">
-              <Label htmlFor="public-torznab-path">API path</Label>
-              <Input
-                id="public-torznab-path"
-                readOnly
-                value={endpoint?.pathname ?? ''}
-                className="font-mono text-xs"
-              />
-              <CopyButton value={endpoint?.pathname ?? ''} label="Copy API path" />
-            </div>
-          </div>
+          <TorznabAddressFields id="public-torznab" url={connection.url} />
           <div className="field">
             <Label htmlFor="public-torznab-key">API key</Label>
             <Input

@@ -1,5 +1,5 @@
 import { ShieldCheckIcon } from '@phosphor-icons/react'
-import { Suspense, type ReactNode } from 'react'
+import { Suspense, useState, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { ActiveAlertsPage } from '@/app/navigation/route-prefetch'
 import { resolveVisitorSection } from '@/features/connections/lib/public-types'
@@ -9,6 +9,8 @@ import { PublicSharedCatalogEntry } from '@/features/access/components/public-sh
 import { PublicStremioEntry } from '@/features/access/components/public-stremio-entry'
 import { PublicTorznabEntry } from '@/features/access/components/public-torznab-entry'
 import { PublicSearchEntry } from '@/features/access/components/public-search-entry'
+import type { TorznabOptions } from '@/features/connections/components/torznab-filters'
+import type { InstallationOptions } from '@/lib/language-preferences'
 import { Login } from '@/features/access/components/login'
 import { Empty, ErrorNotice, Loading } from '@/components/common'
 
@@ -23,6 +25,9 @@ export function VisitorEntry({
 }) {
   const location = useLocation()
   const info = useVisitorConfig(trusted)
+  // The filters of a link not created yet survive a detour through Debrid.
+  const [torznabOptions, setTorznabOptions] = useState<TorznabOptions>({})
+  const [stremioOptions, setStremioOptions] = useState<InstallationOptions>({})
   if (info.isPending)
     return (
       <main className="mx-auto max-w-lg px-6 py-24">
@@ -84,9 +89,9 @@ export function VisitorEntry({
     )
   return layout(
     section === 'torznab' ? (
-      <PublicTorznabEntry info={access} />
+      <PublicTorznabEntry info={access} options={torznabOptions} setOptions={setTorznabOptions} />
     ) : (
-      <PublicStremioEntry info={access} />
+      <PublicStremioEntry info={access} options={stremioOptions} setOptions={setStremioOptions} />
     ),
   )
 }

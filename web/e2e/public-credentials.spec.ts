@@ -110,12 +110,19 @@ test('personal announces follow encrypted services across public Search, Stremio
       'placeholder',
       /Saved on this browser/,
     )
+    const nav = visitor.getByRole('navigation', { name: 'Main navigation' })
+    await nav.getByRole('link', { name: 'Stremio', exact: true }).click()
+    await expect(
+      visitor.getByText(
+        'Using TorBox. Private sources without your own announce URL are limited to known cached results.',
+      ),
+    ).toBeVisible()
+    await nav.getByRole('link', { name: 'Debrid', exact: true }).click()
     const field = playbackForm.getByLabel('Example Library announce URL', { exact: true })
     await field.fill(announce)
     await playbackForm.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(field).toHaveValue('')
     await expect(field).toHaveAttribute('placeholder', /Saved on this browser/)
-    const nav = visitor.getByRole('navigation', { name: 'Main navigation' })
     await nav.getByRole('link', { name: 'Search', exact: true }).click()
     await expect(visitor.getByLabel('Title, author or identifier', { exact: true })).toBeVisible()
     await visitor.reload()

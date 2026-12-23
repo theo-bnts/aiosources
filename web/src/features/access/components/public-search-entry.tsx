@@ -57,7 +57,7 @@ export function PublicSearchEntry({ info }: { info: PublicInfo }) {
           title="Connect your debrid services"
           description={`Add at least one debrid API key in Debrid to ${
             isTrending ? 'browse trending titles' : 'search the catalog'
-          } and download releases. Your keys stay encrypted on this browser and are shared across tabs.`}
+          } and download releases. Your keys are encrypted and stored only on this browser, then reused across tabs.`}
           action={
             <Button asChild variant="outline">
               <Link to={r.debrid}>

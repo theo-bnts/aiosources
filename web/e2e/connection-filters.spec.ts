@@ -344,7 +344,24 @@ for (const format of ['stremio', 'torznab'] as const) {
     expect(bounds.right).toBeLessThanOrEqual(bounds.viewport)
     if (process.env.QA_DIRECTORY)
       await page.screenshot({ path: `${process.env.QA_DIRECTORY}/${format}-expiry-mobile.png` })
+    // A refused value inside a folded section is shown instead of blocking without a word.
+    const requests = editor.getByLabel('Requests per minute', { exact: true })
+    await requests.fill('5000')
+    await editor
+      .locator('summary', { hasText: /^Request limits$/ })
+      .click({ position: { x: 8, y: 12 } })
+    await expect(requests).toBeHidden()
     await editor.getByRole('button', { name: 'Create access', exact: true }).click()
+    await expect(requests).toBeFocused()
+    await requests.fill('')
+    await editor.getByRole('button', { name: 'Create access', exact: true }).click()
+    if (format === 'torznab') {
+      const created = page.getByRole('dialog')
+      await expect(created.getByLabel('URL', { exact: true })).toHaveValue(server.origin)
+      await expect(created.getByLabel('API path', { exact: true })).toHaveValue(
+        /^\/torznab\/[^/]+\/api$/,
+      )
+    }
     await page
       .getByRole('button', {
         name: format === 'stremio' ? 'I have saved the manifest URL' : 'I have saved the API key',

@@ -16,6 +16,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog'
+import { TorznabAddressFields } from '@/features/connections/components/torznab-address-fields'
 import { shareExpired } from '@/features/connections/lib/share-state'
 
 export function PasswordDialog({
@@ -98,22 +99,22 @@ export function PasswordDialog({
           {stremio
             ? 'Install this manifest in Stremio, Nuvio, or AIOStreams. Keep the link private.'
             : torznab
-              ? 'Enter the URL and API key in your Torznab client. Keep the key private.'
+              ? 'Enter the URL, API path and API key in your Torznab client. Keep the key private.'
               : 'Send the catalog URL and password securely. Never append the password to the URL.'}
         </p>
-        {!stremio && credential.share.url && (
+        {torznab && credential.share.url && (
+          <TorznabAddressFields id="created-share" url={credential.share.url} />
+        )}
+        {!stremio && !torznab && credential.share.url && (
           <div className="field">
-            <Label htmlFor="created-share-url">{torznab ? 'Torznab URL' : 'Catalog URL'}</Label>
+            <Label htmlFor="created-share-url">Catalog URL</Label>
             <Input
               id="created-share-url"
               readOnly
               value={credential.share.url}
               className="font-mono text-xs"
             />
-            <CopyButton
-              value={credential.share.url}
-              label={torznab ? 'Copy Torznab URL' : 'Copy catalog URL'}
-            />
+            <CopyButton value={credential.share.url} label="Copy catalog URL" />
           </div>
         )}
         <DialogFooter>
