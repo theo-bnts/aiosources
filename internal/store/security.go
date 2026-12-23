@@ -76,8 +76,9 @@ func (s *Store) AdminSessionSnapshot(ctx context.Context, id string) (AdminSessi
 }
 
 // SyncRestoredAdminAuth aligns the restored database with the running server's
-// configured administrator password verifier and restores only the calling
-// administrator's active session.
+// configured administrator password verifier and keeps only the calling
+// administrator's active session. Revocation counters never go back to the
+// backup, where a revoked connection link would become valid again.
 func (s *Store) SyncRestoredAdminAuth(ctx context.Context, passwordHash []byte, active *AdminSessionRecord) error {
 	if len(passwordHash) == 0 {
 		return model.ErrInvalid
@@ -98,6 +99,16 @@ func (s *Store) SyncRestoredAdminAuth(ctx context.Context, passwordHash []byte, 
  VALUES($1,$2,$3,$4,$5,$6)`, active.ID, active.TokenHash, active.UserAgent, active.CreatedAt, active.LastSeenAt, active.ExpiresAt); err != nil {
 			return postgres.Wrap("preserve calling administrator session", err)
 		}
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.trusted_sessions;
+UPDATE aiosources.trusted_users u SET generation=GREATEST(u.generation,previous.generation)
+ FROM `+restoreBackupSchema+`.trusted_users previous WHERE previous.id=u.id;
+UPDATE aiosources.aio_public_access a SET generation=GREATEST(a.generation,previous.generation),
+ torznab_generation=GREATEST(a.torznab_generation,previous.torznab_generation),
+ stremio_generation=GREATEST(a.stremio_generation,previous.stremio_generation),
+ catalog_generation=GREATEST(a.catalog_generation,previous.catalog_generation)
+ FROM `+restoreBackupSchema+`.aio_public_access previous WHERE a.singleton AND previous.singleton`); err != nil {
+		return postgres.Wrap("keep revoked access after a restore", err)
 	}
 	return postgres.Wrap("commit restored authentication sync", tx.Commit(ctx))
 }
