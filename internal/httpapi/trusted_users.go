@@ -171,6 +171,11 @@ func (s *server) enterConnection(w http.ResponseWriter, r *http.Request, trusted
 }
 
 func (s *server) trustedConfig(w http.ResponseWriter, r *http.Request) {
+	release, ok := s.enterConnection(w, r, true)
+	if !ok {
+		return
+	}
+	defer release()
 	user := currentTrustedSession(r).User
 	config, err := s.options.Store.AIOConfig(r.Context())
 	if err != nil {
@@ -246,6 +251,11 @@ func (s *server) trustedConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { clear(input.Services); clear(input.Announces) }()
+	release, ok := s.enterConnection(w, r, true)
+	if !ok {
+		return
+	}
+	defer release()
 	if (feature == "torznab" || feature == "catalog") && (len(input.Services) > 0 || len(input.RemoveServices) > 0) ||
 		feature == "catalog" && (len(input.Announces) > 0 || len(input.RemoveAnnounces) > 0) {
 		publicCredentialError(w, model.ErrInvalid)
