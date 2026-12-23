@@ -215,6 +215,40 @@ SELECT video_counts.total+(SELECT works FROM aiosources.ol_import_state WHERE si
 FROM aiosources.aio_state CROSS JOIN video_counts`).Scan(targets...)
 	return v, postgres.Wrap("read information statistics", err)
 }
+
+// Every automatic identification starts again under the saved thresholds.
+const restartMatchingSQL = `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1,last_match=NULL,
+ matching_policy=(SELECT values FROM aiosources.runtime_settings WHERE section='matching')`
+
+// ApplyMatchingPolicy queues the automatic identifications made with other
+// thresholds than the saved ones. Manual reviews remain authoritative.
+func (s *Store) ApplyMatchingPolicy(ctx context.Context) error {
+	err := postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		return postgres.WithTx(ctx, s.workerPool(), "apply identification policy", func(tx pgx.Tx) error {
+			// Wait for the running batch: it may still decide with the previous thresholds.
+			if _, err := tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
+				return postgres.Wrap("lock identification policy", err)
+			}
+			_, err := tx.Exec(ctx, `
+DELETE FROM aiosources.aio_release_groups;
+DELETE FROM aiosources.aio_release_correspondence_queue;
+DELETE FROM aiosources.aio_matches m WHERE NOT EXISTS(SELECT 1 FROM aiosources.aio_match_reviews r WHERE r.provider_id=m.provider_id AND r.source_id=m.source_id AND r.active);
+INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
+ SELECT t.provider_id,t.source_id FROM aiosources.torrents t WHERE NOT EXISTS(
+ SELECT 1 FROM aiosources.aio_match_reviews r WHERE r.provider_id=t.provider_id AND r.source_id=t.source_id AND r.active)
+ ORDER BY t.provider_id,t.source_id
+ ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1;
+`+restartMatchingSQL)
+			return postgres.Wrap("queue identification policy review", err)
+		})
+	})
+	if err != nil {
+		return err
+	}
+	s.invalidateDecisionCounts()
+	return nil
+}
+
 func (s *Store) ResetAIOMapping(ctx context.Context) error {
 	err := postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
 		return postgres.WithTx(ctx, s.workerPool(), "reset correspondence", func(tx pgx.Tx) error {
@@ -225,7 +259,7 @@ func (s *Store) ResetAIOMapping(ctx context.Context) error {
 				`DELETE FROM aiosources.aio_matches`,
 				`DELETE FROM aiosources.aio_match_queue`,
 				`INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.torrents ORDER BY provider_id,source_id`,
-				`UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1,last_match=NULL`,
+				restartMatchingSQL,
 			} {
 				if _, err := tx.Exec(ctx, statement); err != nil {
 					return postgres.Wrap("reset correspondence", err)

@@ -31,6 +31,10 @@ func (s *identifier) startMatch(trigger string) error {
 	return s.startJob(jobMatching, func(ctx context.Context) error { return s.match(ctx, trigger) })
 }
 
+// PolicyChanged applies the saved matching thresholds in the background: the
+// automation keeps trying until every automatic identification was queued.
+func (s *identifier) PolicyChanged() { s.wakeAutomation() }
+
 func (s *Service) Stop(syncJob, matchJob bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

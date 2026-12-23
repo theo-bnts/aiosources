@@ -90,6 +90,7 @@ func baselineTableState(t *testing.T, ctx context.Context, db *Store) map[string
 		var data string
 		if err = db.pool.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(j ORDER BY j::text),'[]'::jsonb)::text FROM (SELECT to_jsonb(t)`+map[string]string{
 			"aio_public_access": "-'seeders_enabled'",
+			"aio_state":         "-'matching_policy'",
 			"igdb_state":        "-'main_games'-'dlc'-'expansions'-'sync_failures'-'provider_retry_at'",
 			"mb_state":          "-'sync_failures'-'provider_retry_at'",
 			"collection_state":  "-'last_full_succeeded_at'",
