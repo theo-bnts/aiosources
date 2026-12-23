@@ -34,6 +34,10 @@ type CatalogPageRequest struct {
 // clean authoritative full sync rather than duplicate rows or missed deletes.
 const TokenVersion = 2
 
+// pageVersion marks page cursors whose After follows the changes of a delta.
+// Earlier delta cursors followed the returned copies and could repeat an item.
+const pageVersion = 3
+
 type Token struct {
 	Requested   model.CatalogEntities `json:"requested,omitzero"`
 	Entities    model.CatalogEntities `json:"entities,omitzero"`
@@ -93,7 +97,7 @@ func ParseToken(key []byte, raw string) (Token, error) {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&value); err != nil || (value.Version != 1 && value.Version != TokenVersion) || value.Revision < 1 || value.High < 0 || value.Low < 0 || value.Low > value.High || value.AuxLow < 0 || value.AuxHigh < value.AuxLow || value.DetailsLow < 0 || value.DetailsLow > value.AuxHigh || value.AuxAfter < 0 || value.AuxAfter > value.AuxUpper || (value.Phase != "" && value.Phase != "entities" && value.Phase != "availability" && value.Phase != "details") {
+	if err := decoder.Decode(&value); err != nil || value.Version < 1 || value.Version > pageVersion || value.Revision < 1 || value.High < 0 || value.Low < 0 || value.Low > value.High || value.AuxLow < 0 || value.AuxHigh < value.AuxLow || value.DetailsLow < 0 || value.DetailsLow > value.AuxHigh || value.AuxAfter < 0 || value.AuxAfter > value.AuxUpper || (value.Phase != "" && value.Phase != "entities" && value.Phase != "availability" && value.Phase != "details") {
 		return Token{}, ErrCatalogCursor
 	}
 	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
@@ -183,33 +187,38 @@ AND candidate.sequence = (
 ORDER BY candidate.sequence
 LIMIT $5`
 
-// Latest local copies are resolved at the immutable high-water mark. Picking a
-// live authorized copy before a tombstone prevents deleting an origin that is
-// still present through another permitted provider. The delta includes each
-// touched original identity exactly once, including an old identity on change.
-const catalogIncrementalPageSQL = `
-WITH touched AS MATERIALIZED (
-    SELECT DISTINCT origin FROM aiosources.catalog_journal
-    WHERE sequence>$6 AND sequence<=$1 AND ($2 OR provider_id=ANY($3::text[]))
-), states AS (
-    SELECT provider_id,source_id,origin,fields,deleted,sequence FROM aiosources.catalog_journal
-    WHERE sequence<=$1 AND ($2 OR provider_id=ANY($3::text[]))
-      AND origin IN (SELECT origin FROM touched)
-    UNION ALL
-    SELECT provider_id,source_id,origin,fields,deleted,sequence FROM aiosources.catalog_baselines
-    WHERE sequence<=$1 AND ($2 OR provider_id=ANY($3::text[]))
-      AND origin IN (SELECT origin FROM touched)
-), copies AS (
-    SELECT DISTINCT ON (provider_id,source_id,origin) provider_id,source_id,origin,fields,deleted,sequence
-    FROM states
-    ORDER BY provider_id,source_id,origin,sequence DESC
-), chosen AS (
-    SELECT DISTINCT ON (origin) provider_id,source_id,origin,fields,deleted,sequence
-    FROM copies ORDER BY origin,deleted ASC,sequence DESC
+// Walk the changes in journal order and stop as soon as the page is full. Only
+// the last change of each origin counts, so an origin changed again later waits
+// for that change and is returned once. Its latest local copies are resolved at
+// the immutable high-water mark. Picking a live authorized copy before a
+// tombstone prevents deleting an origin that is still present through another
+// permitted provider. The delta includes an old identity on change.
+const CatalogIncrementalPageSQL = `
+SELECT touched.origin,chosen.fields,chosen.deleted,touched.sequence,chosen.provider_id,chosen.source_id
+FROM (
+    SELECT origin,sequence FROM aiosources.catalog_journal
+    WHERE sequence>GREATEST($4::bigint,$6::bigint) AND sequence<=$1 AND ($2 OR provider_id=ANY($3::text[]))
+    ORDER BY sequence OFFSET 0
+) touched
+CROSS JOIN LATERAL (
+    SELECT provider_id,source_id,fields,deleted FROM (
+        SELECT DISTINCT ON (provider_id,source_id) provider_id,source_id,fields,deleted,sequence
+        FROM (
+            SELECT provider_id,source_id,fields,deleted,sequence FROM aiosources.catalog_journal
+            WHERE origin=touched.origin AND sequence<=$1 AND ($2 OR provider_id=ANY($3::text[]))
+            UNION ALL
+            SELECT provider_id,source_id,fields,deleted,sequence FROM aiosources.catalog_baselines
+            WHERE origin=touched.origin AND sequence<=$1 AND ($2 OR provider_id=ANY($3::text[]))
+        ) states ORDER BY provider_id,source_id,sequence DESC
+    ) copies ORDER BY deleted,sequence DESC LIMIT 1
+) chosen
+WHERE NOT EXISTS (
+    SELECT 1 FROM aiosources.catalog_journal newer
+    WHERE newer.origin=touched.origin AND newer.sequence>touched.sequence AND newer.sequence<=$1
+      AND ($2 OR newer.provider_id=ANY($3::text[]))
+    OFFSET 0
 )
-SELECT origin,fields,deleted,sequence,provider_id,source_id FROM chosen
-WHERE sequence > $4
-ORDER BY sequence
+ORDER BY touched.sequence
 LIMIT $5`
 
 // One projection and continuation contract serves named and public catalogs.
@@ -248,7 +257,7 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, cacheRequires
 	if (effective.IncludesTorrents() && !initialized) || (effective.Metadata && entitySeedPending) {
 		return result, ErrCatalogPreparing
 	}
-	state := Token{Version: TokenVersion, InstanceID: result.InstanceID, ShareID: share.ID, Revision: share.Revision, Kind: "page", Mode: "full", Limit: request.Limit, Requested: requested, Entities: result.Entities}
+	state := Token{Version: pageVersion, InstanceID: result.InstanceID, ShareID: share.ID, Revision: share.Revision, Kind: "page", Mode: "full", Limit: request.Limit, Requested: requested, Entities: result.Entities}
 	if state.Limit == 0 {
 		state.Limit = 100
 	}
@@ -257,7 +266,7 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, cacheRequires
 		if err != nil || state.Kind != "page" || state.InstanceID != result.InstanceID || state.ShareID != share.ID || state.Revision != share.Revision || (state.Mode != "full" && state.Mode != "incremental") || state.Limit < 1 || state.Limit > 1000 || (request.Limit != 0 && request.Limit != state.Limit) || (state.Mode == "full" && state.Low != 0) || (state.Phase == "" && (!effective.IncludesTorrents() || state.After < 1)) || state.After > state.High || !state.Requested.Equal(requested) || !state.Entities.Equal(result.Entities) || state.AuxHigh > state.AuxUpper {
 			return result, ErrCatalogCursor
 		}
-		if state.Version != TokenVersion {
+		if state.Version < TokenVersion || (state.Version < pageVersion && state.Mode == "incremental" && state.Phase == "") {
 			return result, ErrCatalogExpired
 		}
 	} else {
@@ -337,7 +346,7 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, cacheRequires
 		query := catalogFullPageSQL
 		args := []any{state.High, share.Scope == "all", share.SourceIDs, state.After, limit + 1}
 		if state.Mode == "incremental" {
-			query = catalogIncrementalPageSQL
+			query = CatalogIncrementalPageSQL
 			args = append(args, state.Low)
 		}
 		rows, err := tx.Query(ctx, query, args...)
