@@ -106,13 +106,19 @@ func (p *Client) ValidateKey(ctx context.Context, service, key string) error {
 		}
 	} else {
 		var payload struct {
-			ID *json.Number `json:"id"`
+			ID   *json.Number `json:"id"`
+			Plan *int         `json:"plan"`
 		}
 		if json.Unmarshal(data, &payload) != nil || payload.ID == nil {
 			return outbound.ErrInvalidResponse
 		}
 		if id, err := payload.ID.Int64(); err != nil || id < 0 {
 			return outbound.ErrInvalidResponse
+		}
+		// Plan 0 is the free plan, also given to ended subscriptions. It cannot
+		// use the API to list or play files.
+		if payload.Plan != nil && *payload.Plan == 0 {
+			return NewError("subscription", "")
 		}
 	}
 	return nil

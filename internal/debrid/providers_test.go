@@ -151,6 +151,9 @@ func TestPlaybackDefersDownloadToPlayer(t *testing.T) {
 			if err := r.ParseMultipartForm(8192); err != nil {
 				t.Error(err)
 			}
+			if r.FormValue("allow_zip") != "false" {
+				t.Error("large packs would be zipped")
+			}
 			fmt.Fprintf(w, `{"success":true,"data":{"torrent_id":0,"hash":"%s"}}`, hash)
 		case "/torrents/mylist":
 			fmt.Fprintf(w, `{"success":true,"data":{"hash":"%s","download_finished":true,"download_present":true,"files":[{"id":0,"name":"Show.S01E02.mkv","size":123}]}}`, hash)
@@ -171,6 +174,22 @@ func TestPlaybackDefersDownloadToPlayer(t *testing.T) {
 	for _, raw := range []string{"http://example.com", "https://u:p@example.com/a", "javascript:alert(1)", "https:///a"} {
 		if _, err := HTTPSLink(raw); err == nil {
 			t.Error("accepted unsafe URL")
+		}
+	}
+}
+
+func TestTorBoxNamesAQueuedTorrent(t *testing.T) {
+	hash := strings.Repeat("a", 40)
+	for response, code := range map[string]string{
+		`{"success":true,"detail":"Torrent queued successfully.","data":{"hash":"` + hash + `","name":"Example","queued_id":5}}`: "account_limit",
+		`{"success":false,"error":"DIFF_ISSUE","detail":"Download already queued.","data":null}`:                                 "account_limit",
+		`{"success":true,"data":{"hash":"` + hash + `"}}`:                                                                        "invalid_response",
+		`{"success":true,"data":{"hash":"` + strings.Repeat("b", 40) + `","queued_id":5}}`:                                       "invalid_response",
+	} {
+		p := providerTest(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, response) })
+		r, _ := release.ParseID("tt123", "movie")
+		if _, err := p.TBPlay(context.Background(), "key", hash, "magnet:?xt=urn:btih:"+hash, r); FailureCode(err) != code {
+			t.Errorf("%s: %q", response, FailureCode(err))
 		}
 	}
 }
