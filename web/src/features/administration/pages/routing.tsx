@@ -400,7 +400,7 @@ export function NetworkRoutingPage() {
                   <DebridRoutingMatrix
                     kind="api"
                     title="API"
-                    help="Server-side API requests for availability checks and download link preparation. Admin serves as the baseline (also used by background checks). Switch the Trusted column dropdown to override an individual trusted user without revoking their session. MediaFlow Proxy applies to API requests only."
+                    help="Server-side API requests for availability checks and download link preparation. Background checks use the route of the person whose search started them. Admin serves as the baseline (also used by alerts and maintenance). Switch the Trusted column dropdown to override an individual trusted user without revoking their session. MediaFlow Proxy applies to API requests only."
                     counts={apiCounts}
                     settings={previewSettings}
                     routing={routing}
