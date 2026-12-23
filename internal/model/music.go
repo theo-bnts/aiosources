@@ -107,8 +107,6 @@ func MusicSourceHints(fields map[string]any) MusicHints {
 	if attrs != nil {
 		appendCategoryNames(&h.CategoryNames, attrs["category"])
 		appendCategoryNames(&h.CategoryNames, attrs["categories"])
-		extra := BookSourceHints(map[string]any{"category": attrs["category"], "categories": attrs["categories"]})
-		h.Categories = append(h.Categories, extra.Categories...)
 	}
 	hasAudiobook := false
 	for _, c := range h.Categories {

@@ -151,8 +151,6 @@ func SoftwareSourceHints(fields map[string]any) SoftwareHints {
 	if attrs != nil {
 		appendCategoryNames(&h.CategoryNames, attrs["category"])
 		appendCategoryNames(&h.CategoryNames, attrs["categories"])
-		extra := BookSourceHints(map[string]any{"category": attrs["category"], "categories": attrs["categories"]})
-		h.Categories = append(h.Categories, extra.Categories...)
 	}
 
 	hasExcluded := false
