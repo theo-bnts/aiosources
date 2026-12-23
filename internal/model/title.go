@@ -84,12 +84,17 @@ var romanNumbers = func() map[string]string {
 	return numbers
 }()
 
-// titleWords writes Roman sequel numbers in digits. A lone V or X is a number
-// only at the end: "Example V", not "Example x Example".
+var partWords = strings.Fields("part chapter volume partie chapitre")
+var spelledNumbers = strings.Fields("two three four five six seven eight nine ten")
+
+// titleWords writes Roman sequel numbers and "Part Two" in digits. A lone V or X
+// is a number only at the end: "Example V", not "Example x Example".
 func titleWords(s string) []string {
 	words := strings.Fields(NormalizeTitle(s))
 	for i, word := range words {
-		if number := romanNumerals[word]; number != "" && i > 0 && (len(word) > 1 || i == len(words)-1) {
+		if n := slices.Index(spelledNumbers, word); n >= 0 && i > 0 && slices.Contains(partWords, words[i-1]) {
+			words[i] = strconv.Itoa(n + 2)
+		} else if number := romanNumerals[word]; number != "" && i > 0 && (len(word) > 1 || i == len(words)-1) {
 			words[i] = number
 		}
 	}

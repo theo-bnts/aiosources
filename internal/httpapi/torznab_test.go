@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -22,6 +23,36 @@ func TestTorznabAgeFiltersShareTheSameClock(t *testing.T) {
 	}
 	if _, _, err = torznabQuery("t=search&minage=8&maxage=7"); !errors.Is(err, model.ErrInvalid) {
 		t.Fatalf("reversed age bounds returned %v", err)
+	}
+}
+
+func TestTorznabAcceptsDailyEpisodesAndYearSeasons(t *testing.T) {
+	for query, want := range map[string]string{
+		"t=tvsearch&tvdbid=1234&season=2024&ep=05/12": "2024 2024-05-12",
+		"t=tvsearch&q=Example&season=2024&ep=05%2F12": "2024 2024-05-12",
+		"t=tvsearch&tvdbid=1234&season=2024":          "2024 ",
+		"t=tvsearch&tvdbid=1234&season=2024&ep=7":     "2024  7",
+		"t=tvsearch&tvdbid=1234&season=1&ep=2":        "1  2",
+		"t=tvsearch&tvdbid=1234&season=2024&ep=13/40": "",
+		"t=tvsearch&tvdbid=1234&season=1&ep=05/12":    "",
+		"t=tvsearch&tvdbid=1234&season=1200":          "",
+		"t=tvsearch&tvdbid=1234&ep=05/12":             "",
+		"t=search&q=Example&season=2024&ep=05/12":     "",
+		"t=tvsearch&season=2024&ep=05/12":             "",
+	} {
+		q, _, err := torznabQuery(query)
+		got := ""
+		if err == nil {
+			got = fmt.Sprint(*q.Season, " ", q.AirDate)
+			if q.Episode != nil {
+				got += fmt.Sprint(" ", *q.Episode)
+			}
+		} else if !errors.Is(err, model.ErrInvalid) {
+			t.Fatal(query, err)
+		}
+		if got != want {
+			t.Errorf("%s: %q, %v", query, got, err)
+		}
 	}
 }
 

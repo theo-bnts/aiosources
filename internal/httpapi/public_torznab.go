@@ -190,7 +190,7 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 			names[source.ID] = source.Name
 		}
 		q.SourceNames = names
-		result, e := s.options.Store.PublicTorznabCatalog(ctx, q, visitor.Options.Sources, visitor.Options.MediaTypes, policy, func(rec model.AIORecord) bool { return release.MatchesTorznabEpisode(rec, q.Season, q.Episode) })
+		result, e := s.options.Store.PublicTorznabCatalog(ctx, q, visitor.Options.Sources, visitor.Options.MediaTypes, policy, func(rec model.AIORecord) bool { return release.MatchesTorznabEpisode(rec, q) })
 		if e != nil {
 			kind := "torznab.public_failed"
 			if trusted {

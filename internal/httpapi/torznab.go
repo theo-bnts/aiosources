@@ -144,7 +144,7 @@ func (s *server) torznabFeed(w http.ResponseWriter, r *http.Request) {
 	} else {
 
 		match := func(rec model.AIORecord) bool {
-			return release.MatchesTorznabEpisode(rec, q.Season, q.Episode)
+			return release.MatchesTorznabEpisode(rec, q)
 		}
 		providers, err := s.options.Providers.List()
 		if err != nil {
