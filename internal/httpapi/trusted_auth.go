@@ -131,19 +131,13 @@ func (s *server) trustedLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	if !a.allowRoleAttempt(r, true) {
-		w.Header().Set("Retry-After", "60")
-		writeError(w, http.StatusTooManyRequests, "Authentication is temporarily unavailable or rate limited. Try again in one minute.")
-		return
-	}
 	email, emailErr := store.NormalizeTrustedEmail(input.Email)
 	accountKey := email
 	if emailErr != nil {
 		accountKey = strings.ToLower(strings.TrimSpace(input.Email))
 	}
 	accountHash := sha256.Sum256([]byte("aiosources/trusted-login/v1\x00" + accountKey))
-	allowed, admissionErr := a.db.AllowTrustedAccountAttempt(r.Context(), hex.EncodeToString(accountHash[:]))
-	if admissionErr != nil || !allowed {
+	if !a.allowRoleAttempt(r, hex.EncodeToString(accountHash[:])) {
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "Authentication is temporarily unavailable or rate limited. Try again in one minute.")
 		return

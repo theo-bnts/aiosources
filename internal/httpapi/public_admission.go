@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/inbound"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
@@ -43,7 +44,7 @@ func (a *publicAdmission) reserve(r *http.Request, kind publicRequest) (func(), 
 	if err := r.Context().Err(); err != nil {
 		return nil, 0, err
 	}
-	address := policy.clients.ClientIP(r)
+	address := inbound.RateLimitKey(policy.clients.ClientIP(r))
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if policy.limits.Concurrent > 0 && a.inflight >= policy.limits.Concurrent {

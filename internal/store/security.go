@@ -264,50 +264,55 @@ func (s *Store) RevokeAdminSessions(ctx context.Context, currentID, targetID str
 	return postgres.Wrap("commit session revocation", tx.Commit(ctx))
 }
 
-// AllowSecurityAttempt applies a durable per-client and global administrator
-// limit across replicas. Client identifiers are domain-separated hashes, not raw addresses.
-func (s *Store) AllowSecurityAttempt(ctx context.Context, clientHash string) (bool, error) {
-	return s.allowSignInAttempt(ctx, clientHash, "security", "administrator", "client-")
-}
-
-func (s *Store) AllowTrustedSecurityAttempt(ctx context.Context, clientHash string) (bool, error) {
-	return s.allowSignInAttempt(ctx, clientHash, "trusted_security", "trusted", "trusted-client-")
-}
-
 const recordSecurityAttemptSQL = `INSERT INTO aiosources.security_attempts(bucket,window_start,attempts) VALUES($1,now(),1)
  ON CONFLICT(bucket) DO UPDATE SET window_start=CASE WHEN security_attempts.window_start<=now()-interval '1 minute' THEN now() ELSE security_attempts.window_start END,
  attempts=CASE WHEN security_attempts.window_start<=now()-interval '1 minute' THEN 1 ELSE LEAST(security_attempts.attempts+1,1000000) END RETURNING attempts`
 
-func (s *Store) allowSignInAttempt(ctx context.Context, clientHash, section, globalBucket, clientPrefix string) (bool, error) {
+// signInLimit names a counter shared by several clients and the setting that
+// bounds it.
+type signInLimit struct{ bucket, setting string }
+
+// AllowSecurityAttempt applies durable administrator sign-in limits across
+// replicas. Client identifiers are domain-separated hashes, not raw addresses.
+func (s *Store) AllowSecurityAttempt(ctx context.Context, clientHash string) (bool, error) {
+	return s.allowSignInAttempt(ctx, "security", "client-"+clientHash,
+		signInLimit{"administrator", "login_global_per_minute"})
+}
+
+func (s *Store) AllowTrustedSecurityAttempt(ctx context.Context, clientHash, accountHash string) (bool, error) {
+	return s.allowSignInAttempt(ctx, "trusted_security", "trusted-client-"+clientHash,
+		signInLimit{"trusted-account-" + accountHash, "login_account_per_minute"},
+		signInLimit{"trusted", "login_global_per_minute"})
+}
+
+func (s *Store) allowSignInAttempt(ctx context.Context, section, client string, shared ...signInLimit) (bool, error) {
 	policy, err := s.Runtime.RuntimeValues(ctx, section)
 	if err != nil {
 		return false, err
 	}
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return false, postgres.Wrap("begin authentication limit", err)
-	}
-	defer postgres.Rollback(tx)
-	allowed := true
-	for _, bucket := range []struct {
-		key   string
-		limit int
-	}{{clientPrefix + clientHash, policy["login_per_minute"]}, {globalBucket, policy["login_global_per_minute"]}} {
-		var count int
-		err = tx.QueryRow(ctx, recordSecurityAttemptSQL, bucket.key).Scan(&count)
-		if err != nil {
-			return false, postgres.Wrap("apply authentication limit", err)
-		}
-		if count > bucket.limit {
-			allowed = false
-			break
-		}
-	}
-	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.security_attempts WHERE window_start<now()-interval '10 minutes'`); err != nil {
-		return false, postgres.Wrap("expire authentication limits", err)
-	}
-	if err = tx.Commit(ctx); err != nil {
-		return false, postgres.Wrap("commit authentication limit", err)
-	}
-	return allowed, nil
+	var allowed bool
+	err = postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
+		return postgres.WithTx(ctx, s.pool, "authentication limit", func(tx pgx.Tx) error {
+			var own int
+			if err := tx.QueryRow(ctx, recordSecurityAttemptSQL, client).Scan(&own); err != nil {
+				return postgres.Wrap("apply authentication limit", err)
+			}
+			allowed = own <= policy["login_per_minute"]
+			for _, limit := range shared {
+				if !allowed {
+					break
+				}
+				var count int
+				if err := tx.QueryRow(ctx, recordSecurityAttemptSQL, limit.bucket).Scan(&count); err != nil {
+					return postgres.Wrap("apply authentication limit", err)
+				}
+				// Anyone can exhaust a shared limit. It never refuses the first
+				// attempt of an address, or strangers could lock the owner out.
+				allowed = own == 1 || count <= policy[limit.setting]
+			}
+			_, err := tx.Exec(ctx, `DELETE FROM aiosources.security_attempts WHERE window_start<now()-interval '10 minutes'`)
+			return postgres.Wrap("expire authentication limits", err)
+		})
+	})
+	return allowed && err == nil, err
 }

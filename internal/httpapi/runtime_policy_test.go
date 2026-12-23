@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -68,13 +70,63 @@ func TestGlobalSignInLimitIsSharedBetweenAuthenticationInstances(t *testing.T) {
 	if response := f.request(http.MethodPost, "/api/login", map[string]string{"password": "incorrect-synthetic-password"}, nil); response.Code != 401 {
 		t.Fatal(response.Code)
 	}
-	r := httptest.NewRequest(http.MethodPost, "https://admin.example.test/api/login", strings.NewReader(`{"password":"synthetic-test-password"}`)).WithContext(f.ctx)
-	r.RemoteAddr = "198.51.100.2:1234"
-	r.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	other.loginHandler(w, r)
-	if w.Code != 429 {
-		t.Fatal("another process bypassed the shared authentication limit", w.Code)
+	attempt := func(address string) int {
+		r := httptest.NewRequest(http.MethodPost, "https://admin.example.test/api/login", strings.NewReader(`{"password":"incorrect-synthetic-password"}`)).WithContext(f.ctx)
+		r.RemoteAddr = address
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		other.loginHandler(w, r)
+		return w.Code
+	}
+	if code := attempt("198.51.100.2:1234"); code != http.StatusUnauthorized {
+		t.Fatal("the total refused the first attempt of an address", code)
+	}
+	if code := attempt("198.51.100.2:1234"); code != http.StatusTooManyRequests {
+		t.Fatal("another process bypassed the shared authentication limit", code)
+	}
+}
+
+func TestStrangersCannotLockAnyoneOutOfSigningIn(t *testing.T) {
+	f, _, _ := addonAPI(t)
+	if created := f.request("POST", "/api/trusted-users", `{"email":"reader@example.invalid","password":"synthetic trusted password","enabled":true,"search_enabled":true}`, true, ""); created.Code != http.StatusCreated {
+		t.Fatal(created.Code, created.Body)
+	}
+	login := func(address, path, proof string) int {
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(proof)).WithContext(f.ctx)
+		r.RemoteAddr = address
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		f.handler.ServeHTTP(w, r)
+		return w.Code
+	}
+	for section, limits := range map[string]map[string]int{
+		"security":         {"login_per_minute": 2, "login_global_per_minute": 3},
+		"trusted_security": {"login_per_minute": 2, "login_account_per_minute": 2, "login_global_per_minute": 3},
+	} {
+		policy, err := f.db.Runtime.RuntimeSection(f.ctx, section)
+		if err != nil {
+			t.Fatal(err)
+		}
+		maps.Copy(policy.Values, limits)
+		if err := f.db.Runtime.UpdateRuntimeSection(f.ctx, section, policy); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, proofs := range map[string][2]string{
+		"/api/login":         {`{"password":"wrong"}`, `{"password":"synthetic-admin-password"}`},
+		"/api/trusted/login": {`{"email":"reader@example.invalid","password":"wrong"}`, `{"email":"reader@example.invalid","password":"synthetic trusted password"}`},
+	} {
+		for host := range 4 {
+			login(fmt.Sprintf("198.51.100.%d:4000", host+1), path, proofs[0])
+		}
+		for host, want := range []int{http.StatusUnauthorized, http.StatusTooManyRequests} {
+			if code := login(fmt.Sprintf("[2001:db8:1:2::%x]:4000", host+1), path, proofs[0]); code != want {
+				t.Fatal("one IPv6 network was not counted as one address", path, host, code)
+			}
+		}
+		if code := login("203.0.113.7:4000", path, proofs[1]); code != http.StatusOK {
+			t.Fatal("strangers blocked a valid sign-in", path, code)
+		}
 	}
 }
 
