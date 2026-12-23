@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -299,6 +300,39 @@ func TestSkippedScheduleIsRecordedWithoutAnError(t *testing.T) {
 	var skipped int
 	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.activity_logs WHERE kind='schedule.skipped' AND level='info' AND message<>''`).Scan(&skipped); err != nil || skipped != 1 {
 		t.Fatalf("skipped tick is missing from the activity: %d %v", skipped, err)
+	}
+}
+
+func TestUnchangedSchedulesAreNotRewritten(t *testing.T) {
+	ctx, _, db := scheduleDatabase(t)
+	kept, removed := scheduledSource(t), scheduledSource(t)
+	removed.ID = "removed-source"
+	start := time.Now().UTC()
+	reconcile := func(now time.Time, sources ...scheduling.Source) map[string]ScheduleClock {
+		t.Helper()
+		clocks, err := db.Runs.ReconcileSchedules(ctx, sources, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return clocks
+	}
+	version := func() (version string) {
+		t.Helper()
+		// xmax also reveals a row locked by a conditional update that changed nothing.
+		if err := db.pool.QueryRow(ctx, `SELECT xmin::text||'/'||xmax::text FROM aiosources.schedule_clocks WHERE provider_id=$1`, kept.ID).Scan(&version); err != nil {
+			t.Fatal(err)
+		}
+		return version
+	}
+	first := reconcile(start, kept, removed)
+	before := version()
+	again := reconcile(start.Add(time.Second), kept)
+	if len(first) != 2 || len(again) != 1 || !reflect.DeepEqual(again[kept.ID], first[kept.ID]) || version() != before {
+		t.Fatalf("unchanged schedule was rewritten: %+v %+v %s %s", first, again, before, version())
+	}
+	kept.Revision = "edited"
+	if edited := reconcile(start.Add(time.Minute), kept); edited[kept.ID].Revision != "edited" || !edited[kept.ID].NextRunAt.After(*first[kept.ID].NextRunAt) || version() == before {
+		t.Fatalf("edited schedule kept its clock: %+v", edited)
 	}
 }
 

@@ -2,6 +2,8 @@ package runs
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -102,10 +104,28 @@ func (s *Queue) ReconcileSchedules(ctx context.Context, sources []scheduling.Sou
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1,$2)", scheduleLockNamespace, int32(1)); err != nil {
 			return postgres.Wrap("lock schedule reconciliation", err)
 		}
-		ids := make([]string, 0, len(sources))
+		rows, err := tx.Query(ctx, "SELECT "+clockColumns+" FROM aiosources.schedule_clocks")
+		if err != nil {
+			return postgres.Wrap("read schedule clocks", err)
+		}
+		stored, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ScheduleClock, error) { return scanClock(row) })
+		if err != nil {
+			return postgres.Wrap("read schedule clocks", err)
+		}
+		obsolete := make(map[string]ScheduleClock, len(stored))
+		for _, clock := range stored {
+			obsolete[clock.ProviderID] = clock
+		}
+		attemptClocks := make(map[string]ScheduleClock, len(sources))
 		changed := false
 		for _, source := range sources {
-			ids = append(ids, source.ID)
+			clock, exists := obsolete[source.ID]
+			delete(obsolete, source.ID)
+			// Every saved page reconciles the schedules, so write only a difference.
+			if exists && clock.Revision == source.Revision && clock.Active == source.Active() && clock.Profile == source.Profile() {
+				attemptClocks[source.ID] = clock
+				continue
+			}
 			var next, fullDue *time.Time
 			if source.Active() {
 				value := source.Plan.Next(now)
@@ -118,36 +138,21 @@ func (s *Queue) ReconcileSchedules(ctx context.Context, sources []scheduling.Sou
 					fullDue = &deadline
 				}
 			}
-			result, err := tx.Exec(ctx, `INSERT INTO aiosources.schedule_clocks(provider_id,revision,active,next_run_at,full_due_at,profile)
+			clock, err := scanClock(tx.QueryRow(ctx, `INSERT INTO aiosources.schedule_clocks(provider_id,revision,active,next_run_at,full_due_at,profile)
 VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(provider_id) DO UPDATE
 SET revision=EXCLUDED.revision,active=EXCLUDED.active,next_run_at=EXCLUDED.next_run_at,full_due_at=EXCLUDED.full_due_at,profile=EXCLUDED.profile,last_error=''
-WHERE schedule_clocks.revision<>EXCLUDED.revision OR schedule_clocks.active<>EXCLUDED.active OR schedule_clocks.profile<>EXCLUDED.profile`, source.ID, source.Revision, source.Active(), next, fullDue, source.Profile())
+RETURNING `+clockColumns, source.ID, source.Revision, source.Active(), next, fullDue, source.Profile()))
 			if err != nil {
 				return postgres.Wrap("reconcile schedule clock", err)
 			}
-			changed = changed || result.RowsAffected() != 0
+			attemptClocks[source.ID] = clock
+			changed = true
 		}
-		result, err := tx.Exec(ctx, "DELETE FROM aiosources.schedule_clocks WHERE NOT (provider_id=ANY($1::text[]))", ids)
-		if err != nil {
-			return postgres.Wrap("remove deleted schedule clocks", err)
-		}
-		changed = changed || result.RowsAffected() != 0
-		rows, err := tx.Query(ctx, "SELECT "+clockColumns+" FROM aiosources.schedule_clocks")
-		if err != nil {
-			return postgres.Wrap("read reconciled schedule clocks", err)
-		}
-		attemptClocks := make(map[string]ScheduleClock, len(sources))
-		for rows.Next() {
-			clock, err := scanClock(rows)
-			if err != nil {
-				rows.Close()
-				return postgres.Wrap("read schedule clock", err)
+		if len(obsolete) > 0 {
+			if _, err := tx.Exec(ctx, "DELETE FROM aiosources.schedule_clocks WHERE provider_id=ANY($1::text[])", slices.Collect(maps.Keys(obsolete))); err != nil {
+				return postgres.Wrap("remove deleted schedule clocks", err)
 			}
-			attemptClocks[clock.ProviderID] = clock
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return postgres.Wrap("read schedule clocks", err)
+			changed = true
 		}
 		if changed {
 			if err := postgres.Notify(ctx, tx); err != nil {
