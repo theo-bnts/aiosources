@@ -55,6 +55,9 @@ func (s *bookSync) syncBookExport(ctx context.Context, h *operationHistory) erro
 	if err != nil {
 		return err
 	}
+	if err = s.DB.Metadata.Books.StabilizeBookExport(ctx); err != nil {
+		return err
+	}
 	current, err := s.DB.Metadata.Books.OpenLibraryStatus(ctx)
 	if err != nil {
 		return err
@@ -69,6 +72,7 @@ func (s *bookSync) syncBookExport(ctx context.Context, h *operationHistory) erro
 			return err
 		}
 	}
+	restarted := false
 	for {
 		state, err := s.DB.Metadata.Books.OpenLibraryStatus(ctx)
 		if err != nil {
@@ -81,7 +85,18 @@ func (s *bookSync) syncBookExport(ctx context.Context, h *operationHistory) erro
 		if selection.Filtered() && (phase == 0 || phase == 5) {
 			phase = 1
 		}
-		if err = s.syncBookExportPart(ctx, h, selection, phase); err != nil {
+		err = s.syncBookExportPart(ctx, h, selection, phase)
+		if errors.Is(err, errBookExportReplaced) && !restarted {
+			restarted = true
+			if err = s.DB.Metadata.Books.RestartBookImport(ctx, c); err != nil {
+				return err
+			}
+			if selection, err = s.DB.Metadata.Books.BookImportSelection(ctx, c); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil {
 			return err
 		}
 		state, err = s.DB.Metadata.Books.OpenLibraryStatus(ctx)
@@ -97,6 +112,10 @@ func (s *bookSync) syncBookExport(ctx context.Context, h *operationHistory) erro
 		}
 	}
 }
+
+// The dated export of an unfinished import was removed or published again. Its
+// checkpoint cannot be used anymore, so the latest export replaces it.
+var errBookExportReplaced = errors.New("book export request failed")
 
 func bookPartEndpoint(snapshot string, phase int) string {
 	u, err := url.Parse(snapshot)
@@ -138,7 +157,8 @@ func (s *bookSync) syncBookExportPart(ctx context.Context, h *operationHistory, 
 			endpoint = "https://openlibrary.org/data/ol_dump_editions_latest.txt.gz"
 		}
 	}
-	if prior != "" && !status.Complete {
+	resumed := prior != "" && !status.Complete
+	if resumed {
 		endpoint = prior
 	}
 	if phase > 0 {
@@ -197,9 +217,12 @@ func (s *bookSync) syncBookExportPart(ctx context.Context, h *operationHistory, 
 		if response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusServiceUnavailable && strings.TrimSpace(response.Header.Get("Retry-After")) != "" {
 			return s.bookProviderFailure(ctx, response.Header.Get("Retry-After"))
 		}
+		if resumed && (response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusGone) {
+			return errBookExportReplaced
+		}
 		return errors.New("book export request failed")
 	}
-	snapshot := response.Request.URL.String()
+	snapshot := books.StableExportURL(response.Request.URL.String())
 	identity := response.Header.Get("ETag")
 	if identity == "" {
 		identity = response.Header.Get("Last-Modified") + ":" + response.Header.Get("Content-Length")
@@ -235,6 +258,9 @@ func (s *bookSync) syncBookExportPart(ctx context.Context, h *operationHistory, 
 		if err == nil {
 			status, err = s.DB.Metadata.Books.OpenLibraryStatus(ctx)
 			position = status.PhasePosition
+		}
+		if resumed && errors.Is(err, model.ErrConflict) {
+			return errBookExportReplaced
 		}
 	}
 	if err != nil {

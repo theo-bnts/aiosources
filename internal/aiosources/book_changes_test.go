@@ -46,6 +46,7 @@ type bookAPIFixture struct {
 	ignoreOffsets      bool
 	dumpCalls          int
 	brokenDumpPart     string
+	dumpRevision       string
 	requests           map[string]int
 }
 
@@ -121,7 +122,7 @@ func newBookAPIFixture(t testing.TB, s *Service) *bookAPIFixture {
 		}
 		if strings.Contains(r.URL.Path, "ol_dump_") {
 			f.dumpCalls++
-			w.Header().Set("ETag", `"`+f.day.Format("2006-01-02")+`"`)
+			w.Header().Set("ETag", `"`+f.day.Format("2006-01-02")+f.dumpRevision+`"`)
 			var b bytes.Buffer
 			gz := gzip.NewWriter(&b)
 			ids := []string{}
