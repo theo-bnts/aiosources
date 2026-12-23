@@ -304,7 +304,7 @@ function TabsContent({
       onTouchMove={touchSwipeEnabled ? handleTouchMove : onTouchMove}
       onTouchEnd={touchSwipeEnabled ? handleTouchEnd : onTouchEnd}
       onTouchCancel={touchSwipeEnabled ? handleTouchCancel : onTouchCancel}
-      className={cn('flex-1 outline-none', className)}
+      className={cn('flex-1', className)}
       {...props}
     />
   )

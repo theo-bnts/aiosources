@@ -164,6 +164,12 @@ test('catalog covers preserve natural aspect ratios at uniform height, keep defa
     }
     const videoCards = page.locator('[data-slot="catalog-rail"][data-category="videos"] a')
     await expect(videoCards).toHaveCount(4)
+    await page.keyboard.press('Tab')
+    await videoCards.nth(0).focus()
+    await expect(videoCards.nth(0).locator('[data-slot="catalog-card-frame"]')).toHaveCSS(
+      'outline-style',
+      'solid',
+    )
     const firstBox = (await videoCards.nth(0).boundingBox())!
     const secondBox = (await videoCards.nth(1).boundingBox())!
     expect(Math.abs(firstBox.y - secondBox.y)).toBeLessThan(2)

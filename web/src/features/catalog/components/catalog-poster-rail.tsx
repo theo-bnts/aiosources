@@ -131,7 +131,7 @@ export const CatalogPosterCard = memo(function CatalogPosterCard({
         data-slot="catalog-card-frame"
         data-frame={frame}
         data-unavailable={item.unavailable || undefined}
-        className="relative h-(--card-h) w-full overflow-hidden rounded-2xl bg-card shadow-xs transition-[transform,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:will-change-transform group-hover:scale-[1.05] group-hover:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] group-focus-visible:scale-[1.05] group-focus-visible:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] motion-reduce:transition-none motion-reduce:group-hover:scale-none motion-reduce:group-focus-visible:scale-none"
+        className="relative h-(--card-h) w-full overflow-hidden rounded-2xl bg-card shadow-xs transition-[transform,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:will-change-transform group-hover:scale-[1.05] group-hover:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] group-focus-visible:scale-[1.05] group-focus-visible:shadow-[0_14px_30px_-10px_rgb(0_0_0/0.75)] group-focus-visible:outline-2 group-focus-visible:-outline-offset-2 group-focus-visible:outline-primary motion-reduce:transition-none motion-reduce:group-hover:scale-none motion-reduce:group-focus-visible:scale-none"
       >
         {activeCover ? (
           <img
