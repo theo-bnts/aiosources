@@ -95,10 +95,13 @@ func TestStaticFrontendCachesImmutableAssetsWithETagAndGzip(t *testing.T) {
 func TestCompressResponsesGzipSafeAPIAndSkipsSensitiveRoutes(t *testing.T) {
 	largeJSON := `{"items":"` + strings.Repeat("x", 2048) + `"}`
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/torrents", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_, _ = io.WriteString(w, largeJSON)
-	})
+	compressed := []string{"/api/torrents", "/api/catalogs/synthetic", "/public/catalogs/synthetic", "/trusted/catalogs/synthetic"}
+	for _, p := range compressed {
+		mux.HandleFunc("GET "+p, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_, _ = io.WriteString(w, largeJSON)
+		})
+	}
 	mux.HandleFunc("GET /api/torrents/small", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_, _ = io.WriteString(w, `{"ok":true}`)
@@ -119,21 +122,23 @@ func TestCompressResponsesGzipSafeAPIAndSkipsSensitiveRoutes(t *testing.T) {
 	handler := compressResponses(mux)
 
 	// Safe large GET JSON is compressed.
-	req := httptest.NewRequest(http.MethodGet, "/api/torrents", nil)
-	req.Header.Set("Accept-Encoding", "gzip")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-	if w.Code != http.StatusOK || w.Header().Get("Content-Encoding") != "gzip" || !strings.Contains(w.Header().Get("Vary"), "Accept-Encoding") {
-		t.Fatalf("expected gzipped /api/torrents, got code=%d enc=%q vary=%q", w.Code, w.Header().Get("Content-Encoding"), w.Header().Get("Vary"))
-	}
-	gz, err := gzip.NewReader(w.Body)
-	if err != nil {
-		t.Fatalf("invalid gzip body: %v", err)
-	}
-	decoded, _ := io.ReadAll(gz)
-	_ = gz.Close()
-	if string(decoded) != largeJSON {
-		t.Fatalf("gzip roundtrip mismatch")
+	for _, p := range compressed {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != http.StatusOK || w.Header().Get("Content-Encoding") != "gzip" || !strings.Contains(w.Header().Get("Vary"), "Accept-Encoding") {
+			t.Fatalf("expected gzipped %s, got code=%d enc=%q vary=%q", p, w.Code, w.Header().Get("Content-Encoding"), w.Header().Get("Vary"))
+		}
+		gz, err := gzip.NewReader(w.Body)
+		if err != nil {
+			t.Fatalf("invalid gzip body: %v", err)
+		}
+		decoded, _ := io.ReadAll(gz)
+		_ = gz.Close()
+		if string(decoded) != largeJSON {
+			t.Fatalf("gzip roundtrip mismatch")
+		}
 	}
 
 	// Small payloads stay uncompressed.

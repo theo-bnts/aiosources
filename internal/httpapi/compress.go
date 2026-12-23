@@ -85,10 +85,7 @@ func shouldCompressAPIPath(p string) bool {
 		!strings.HasPrefix(p, "/stremio/errors/") {
 		return true
 	}
-	if strings.HasPrefix(p, "/catalog/") || strings.HasPrefix(p, "/public/catalog/") || strings.HasPrefix(p, "/trusted/catalog/") {
-		return true
-	}
-	return false
+	return strings.HasPrefix(p, "/public/catalogs/") || strings.HasPrefix(p, "/trusted/catalogs/")
 }
 
 func isCompressibleContentType(ct string) bool {
