@@ -15,6 +15,7 @@ test('attachment downloads retain authentication, omit referrers and keep the ap
     private: '/api/catalog-downloads/synthetic-ticket',
     public: '/api/public/catalog-downloads/synthetic-ticket',
     database: '/api/settings/storage/database/export/synthetic-ticket',
+    refused: '/api/settings/storage/database/export/refused-ticket',
   }
   const server = createServer((request, response) => {
     if (request.url === '/') {
@@ -24,12 +25,14 @@ test('attachment downloads retain authentication, omit referrers and keep the ap
       )
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`
         <!doctype html><title>Attachment test</title>
-        <button id="private">Download file</button><button id="public">Download public file</button><button id="database">Export database</button>
+        <button id="private">Download file</button><button id="public">Download public file</button><button id="database">Export database</button><button id="refused">Export refused</button><p role="alert"></p>
         <script>
           const prepare = (${prepareBrowserDownload.toString()});
           for (const button of document.querySelectorAll('button')) button.onclick = async () => {
             const response = await fetch('/prepare/' + button.id);
-            prepare().start(await response.text());
+            prepare().start(await response.text(), () => {
+              document.querySelector('[role=alert]').textContent += 'refused ';
+            });
           };
         </script>`)
     } else if (request.url?.startsWith('/prepare/')) {
@@ -39,6 +42,10 @@ test('attachment downloads retain authentication, omit referrers and keep the ap
         return
       }
       response.writeHead(200, { 'Content-Type': 'text/plain' }).end(target)
+    } else if (request.url === endpoints.refused) {
+      response
+        .writeHead(409, { 'Content-Type': 'application/json', 'X-Frame-Options': 'DENY' })
+        .end('{"message":"Synthetic refusal"}')
     } else if (request.url && Object.values(endpoints).includes(request.url)) {
       const authenticated = request.headers.cookie === 'download_session=synthetic'
       const secFetchSite =
@@ -81,6 +88,11 @@ test('attachment downloads retain authentication, omit referrers and keep the ap
       expect(page.context().pages()).toHaveLength(1)
       await expect(page).toHaveURL(origin + '/')
     }
+    // Only the refused download loads a page in its frame.
+    await expect(page.getByRole('alert')).toHaveText('')
+    await page.locator('#refused').click()
+    await expect(page.getByRole('alert')).toHaveText('refused')
+    await expect(page.locator('iframe')).toHaveCount(3)
     expect(deliveries).toEqual([
       { authenticated: true, referrer: undefined, secFetchSite: 'same-origin' },
       { authenticated: true, referrer: undefined, secFetchSite: 'same-origin' },

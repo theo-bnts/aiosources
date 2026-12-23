@@ -260,6 +260,22 @@ test('Database backup exports, validates and restores PostgreSQL archives with c
   const dumpBytes = await readFile(dumpPath!)
   expect(dumpBytes.subarray(0, 5).toString('ascii')).toBe('PGDMP')
 
+  // A refused download leaves an alert until the next export.
+  const refusal = section.getByText('The database export could not be completed.')
+  await expect(refusal).toHaveCount(0)
+  await page
+    .context()
+    .route('**/api/settings/storage/database/export/*', (route) =>
+      route.fulfill({ status: 503, json: { message: 'Synthetic refusal' } }),
+    )
+  await exportButton.click()
+  await expect(refusal).toBeVisible()
+  await page.context().unroute('**/api/settings/storage/database/export/*')
+  const retried = page.waitForEvent('download')
+  await exportButton.click()
+  await retried
+  await expect(refusal).toHaveCount(0)
+
   // Reject a non-PGDMP file client-side before opening confirmation.
   const fileInput = section.locator('input[type="file"]')
   await fileInput.setInputFiles({
