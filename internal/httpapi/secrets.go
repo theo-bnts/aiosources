@@ -43,7 +43,14 @@ func (s *server) putSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.virustotal != nil {
-		s.virustotal.ClearAuthError()
+		settings, err := s.options.Store.Connections.VirusTotalSettings(r.Context())
+		if err == nil && settings.APIKeySecret == r.PathValue("name") {
+			err = s.virustotal.KeyChanged(r.Context())
+		}
+		if err != nil {
+			respondError(w, err)
+			return
+		}
 	}
 	s.options.Jobs.Notify("secret", r.PathValue("name"))
 	w.WriteHeader(http.StatusNoContent)

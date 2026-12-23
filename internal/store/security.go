@@ -180,7 +180,7 @@ func (s *Store) CreateAdminSession(ctx context.Context, passwordHash []byte, nex
 		if !utf8.ValidString(userAgent) {
 			userAgent = "Other browser / Unknown OS"
 		} else {
-			userAgent = truncateUTF8(userAgent, 100)
+			userAgent = model.TruncateUTF8(userAgent, 100)
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO aiosources.admin_sessions(id,token_hash,user_agent,expires_at) VALUES($1,$2,$3,$4)`, next.ID, next.TokenHash, userAgent, next.ExpiresAt); err != nil {
 			return postgres.Wrap("create session", err)

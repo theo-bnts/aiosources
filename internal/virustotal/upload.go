@@ -42,12 +42,10 @@ type StreamBranch struct {
 	dead      chan struct{}
 	deadOnce  sync.Once
 	closeOnce sync.Once
-	timeout   time.Duration
 	expected  int64
 	fed       int64
 	abortErr  atomic.Value
 	onAbort   func(error)
-	onTimeout func()
 }
 
 type errBox struct{ err error }
@@ -77,7 +75,8 @@ func (b *StreamBranch) isDead() bool {
 	}
 }
 
-// Feed copies bytes into the bounded async queue for VirusTotal.
+// Feed copies bytes into the bounded async queue for VirusTotal. A full queue
+// slows the download to the upload speed, until the upload is seen as stalled.
 func (b *StreamBranch) Feed(p []byte) {
 	if b == nil || len(p) == 0 || b.isDead() {
 		return
@@ -100,23 +99,6 @@ func (b *StreamBranch) Feed(p []byte) {
 		case <-b.dead:
 			branchChunkPool.Put(ptr)
 			return
-		default:
-			timer := time.NewTimer(b.timeout)
-			select {
-			case b.ch <- queuedChunk{bufPtr: ptr, n: n}:
-				timer.Stop()
-			case <-b.dead:
-				timer.Stop()
-				branchChunkPool.Put(ptr)
-				return
-			case <-timer.C:
-				branchChunkPool.Put(ptr)
-				b.kill(errors.New("VirusTotal upload timed out"))
-				if b.onTimeout != nil {
-					b.onTimeout()
-				}
-				return
-			}
 		}
 	}
 }
@@ -223,20 +205,21 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 		m.finishScan(scanID, "unavailable", "rate_limited", msg, nil)
 		return nil
 	}
-	needed := requiredRequestsForSize(contentLength, m.directUploadLimit())
+	immediate := uploadRequests(contentLength, m.directUploadLimit())
+	needed := immediate + 1
 	if (settings.DailyLimit > 0 && daily+needed > settings.DailyLimit) || (settings.MonthlyLimit > 0 && monthly+needed > settings.MonthlyLimit) {
 		releaseSlot()
 		m.finishScan(scanID, "unavailable", "quota_exceeded", "VirusTotal API quota reached.", nil)
 		return nil
 	}
 
+	if wait := m.reserveMinuteSlots(m.now(), settings.RequestsPerMinute, immediate); wait > 0 {
+		releaseSlot()
+		m.finishScan(scanID, "unavailable", "rate_limited", fmt.Sprintf("Per-minute VirusTotal limit reached. Try again in %ds.", wholeSeconds(wait)), nil)
+		return nil
+	}
 	uploadURL := m.baseURL() + "/files"
 	if contentLength > m.directUploadLimit() {
-		if ok, wait := m.reserveMinuteSlot(m.now(), settings.RequestsPerMinute); !ok {
-			releaseSlot()
-			m.finishScan(scanID, "unavailable", "rate_limited", fmt.Sprintf("Per-minute VirusTotal limit reached. Try again in %ds.", int((wait+time.Second-1)/time.Second)), nil)
-			return nil
-		}
 		urlCtx, cancel := context.WithTimeout(reqCtx, 15*time.Second)
 		largeURL, code, msg := m.fetchUploadURL(urlCtx, apiKey)
 		cancel()
@@ -252,13 +235,6 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 		uploadURL = largeURL
 	}
 
-	// Reserve minute slot for the upload POST itself.
-	if ok, wait := m.reserveMinuteSlot(m.now(), settings.RequestsPerMinute); !ok {
-		releaseSlot()
-		m.finishScan(scanID, "unavailable", "rate_limited", fmt.Sprintf("Per-minute VirusTotal limit reached. Try again in %ds.", int((wait+time.Second-1)/time.Second)), nil)
-		return nil
-	}
-
 	headerBytes, footerBytes, contentType, err := buildMultipartEnvelope(safeName)
 	if err != nil {
 		releaseSlot()
@@ -267,13 +243,12 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 	}
 	totalContentLength := int64(len(headerBytes)) + contentLength + int64(len(footerBytes))
 
-	uploadCtx, uploadCancel := context.WithTimeout(m.baseCtx, 30*time.Minute)
+	uploadCtx, uploadCancel := context.WithCancel(m.baseCtx)
 	pipeReader, pipeWriter := io.Pipe()
 	shaCh := make(chan string, 1)
 	branch := &StreamBranch{
 		ch:       make(chan queuedChunk, branchQueueDepth),
 		dead:     make(chan struct{}),
-		timeout:  m.writeTimeout(),
 		expected: contentLength,
 		onAbort: func(abortErr error) {
 			if errors.Is(abortErr, io.ErrUnexpectedEOF) {
@@ -282,11 +257,21 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 			uploadCancel()
 			_ = pipeWriter.CloseWithError(abortErr)
 		},
-		onTimeout: func() {
-			m.finishScan(scanID, "failed", "upload_timeout", "VirusTotal upload stalled; your download continued unaffected.", nil)
-			uploadCancel()
-			_ = pipeWriter.CloseWithError(errors.New("VirusTotal upload timed out"))
-		},
+	}
+	// A slow upload may take as long as it needs. This only stops one that no
+	// longer advances; time spent waiting for the download does not count.
+	watchdog := time.AfterFunc(m.writeTimeout(), func() {
+		stalled := errors.New("VirusTotal upload timed out")
+		m.finishScan(scanID, "failed", "upload_timeout", "VirusTotal upload stalled; your download continued unaffected.", nil)
+		branch.kill(stalled)
+		uploadCancel()
+		_ = pipeWriter.CloseWithError(stalled)
+	})
+	send := func(data []byte) error {
+		watchdog.Reset(m.writeTimeout())
+		defer watchdog.Stop()
+		_, err := pipeWriter.Write(data)
+		return err
 	}
 
 	m.updateScan(scanID, func(s *model.VirusTotalScan) {
@@ -321,7 +306,7 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 			}
 		}()
 
-		if _, err := pipeWriter.Write(headerBytes); err != nil {
+		if err := send(headerBytes); err != nil {
 			pipeErr = err
 			branch.kill(err)
 			return
@@ -332,7 +317,7 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 		for chunk := range branch.ch {
 			data := (*chunk.bufPtr)[:chunk.n]
 			_, _ = hasher.Write(data)
-			_, err := pipeWriter.Write(data)
+			err := send(data)
 			branchChunkPool.Put(chunk.bufPtr)
 			if err != nil {
 				pipeErr = err
@@ -360,11 +345,12 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 			branch.kill(pipeErr)
 			return
 		}
-		if _, err := pipeWriter.Write(footerBytes); err != nil {
+		if err := send(footerBytes); err != nil {
 			pipeErr = err
 			branch.kill(err)
 			return
 		}
+		watchdog.Reset(uploadAnswerTimeout)
 		sumHex = hex.EncodeToString(hasher.Sum(nil))
 	}()
 
@@ -395,8 +381,7 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 		req.Header.Set("Content-Type", contentType)
 		req.ContentLength = totalContentLength
 
-		m.recordAPIRequest(uploadCtx)
-		resp, err := m.client.Do(req)
+		resp, err := m.send(req)
 		if err != nil {
 			branch.kill(err)
 			_ = pipeReader.CloseWithError(err)
@@ -445,6 +430,7 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 		// remote server returned a successful response early.
 		_ = pipeReader.Close()
 		computedSHA := <-shaCh
+		watchdog.Stop()
 		if computedSHA == "" {
 			m.finishScan(scanID, "failed", "upload_failed", "The antivirus upload was incomplete.", nil)
 			return
@@ -458,13 +444,13 @@ func (m *Manager) Attach(reqCtx context.Context, scanID, ownerKey, filename stri
 		// If the exact SHA-256 is already cached locally and caller did not ask for a rescan,
 		// avoid spending extra polling calls.
 		if !forceRescan && settings.CacheHours > 0 && len(computedSHA) == 64 {
-			if cached, cacheErr := m.store.LookupVirusTotalCacheBySHA256(uploadCtx, computedSHA, time.Duration(settings.CacheHours)*time.Hour); cacheErr == nil && cached != nil {
+			if cached, cacheErr := m.store.LookupVirusTotalCacheBySHA256(m.baseCtx, computedSHA, time.Duration(settings.CacheHours)*time.Hour); cacheErr == nil && cached != nil {
 				m.finishScan(scanID, "completed", "", "", cached)
 				return
 			}
 		}
 
-		m.pollAnalysis(uploadCtx, scanID, apiKey, envelope.Data.ID, safeName, contentLength, computedSHA, releaseKey, settings)
+		m.pollAnalysis(m.baseCtx, scanID, apiKey, envelope.Data.ID, safeName, contentLength, computedSHA, releaseKey, settings)
 	}()
 
 	return branch
@@ -499,8 +485,5 @@ func sanitizeScanFilename(name string) string {
 	if cleaned == "" || cleaned == "." || cleaned == "/" {
 		return "download"
 	}
-	if len(cleaned) > 255 {
-		cleaned = cleaned[:255]
-	}
-	return cleaned
+	return model.TruncateUTF8(cleaned, 255)
 }

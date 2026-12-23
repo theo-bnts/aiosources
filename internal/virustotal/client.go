@@ -7,10 +7,25 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// send counts one API request. Any answer other than a refusal ends a series of them.
+func (m *Manager) send(req *http.Request) (*http.Response, error) {
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(req.Context()), 5*time.Second)
+	_ = m.store.IncrementVirusTotalQuota(saveCtx, m.now(), 1)
+	cancel()
+	resp, err := m.client.Do(req)
+	if err == nil && resp.StatusCode != http.StatusTooManyRequests {
+		m.mu.Lock()
+		m.refusedUntil = time.Time{}
+		m.mu.Unlock()
+	}
+	return resp, err
+}
 
 func (m *Manager) fetchUploadURL(ctx context.Context, apiKey string) (uploadURL, code, msg string) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.baseURL()+"/files/upload_url", nil)
@@ -19,8 +34,7 @@ func (m *Manager) fetchUploadURL(ctx context.Context, apiKey string) (uploadURL,
 	}
 	req.Header.Set("x-apikey", apiKey)
 	req.Header.Set("Accept", "application/json")
-	m.recordAPIRequest(ctx)
-	resp, err := m.client.Do(req)
+	resp, err := m.send(req)
 	if err != nil {
 		return "", "upload_failed", "Could not contact VirusTotal for a large-file upload URL."
 	}
@@ -79,6 +93,8 @@ func (m *Manager) classifyHTTPError(ctx context.Context, status int, retryAfter 
 	case http.StatusRequestEntityTooLarge:
 		return "file_too_large", "File exceeds VirusTotal's maximum upload size (650 MB)."
 	case http.StatusTooManyRequests:
+		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
 		now := m.now()
 		until := now.Add(65 * time.Second)
 		code = "rate_limited"
@@ -86,26 +102,61 @@ func (m *Manager) classifyHTTPError(ctx context.Context, status int, retryAfter 
 		if secs, err := strconv.Atoi(strings.TrimSpace(retryAfter)); err == nil && secs > 0 {
 			until = now.Add(time.Duration(min(secs, 86400)) * time.Second)
 		}
-		if strings.Contains(lower, "month") {
+		switch m.exhaustedPeriod(saveCtx, now, lower) {
+		case "month":
 			until = nextUTCMonth(now)
 			code = "quota_exceeded"
 			message = "Monthly VirusTotal API quota exceeded."
-		} else if strings.Contains(lower, "day") || strings.Contains(lower, "daily") || strings.Contains(lower, "quotaexceeded") {
-			if !strings.Contains(lower, "minute") && !strings.Contains(lower, "hour") {
-				until = nextUTCDay(now)
-				code = "quota_exceeded"
-				message = "Daily VirusTotal API quota exceeded."
-			} else if strings.Contains(lower, "hour") {
-				until = now.Add(15 * time.Minute)
-				code = "quota_exceeded"
-				message = "Hourly VirusTotal API quota exceeded."
-			}
+		case "day":
+			until = nextUTCDay(now)
+			code = "quota_exceeded"
+			message = "Daily VirusTotal API quota exceeded."
+		case "hour":
+			until = now.Add(15 * time.Minute)
+			code = "quota_exceeded"
+			message = "Hourly VirusTotal API quota exceeded."
 		}
-		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		_ = m.store.SetVirusTotalCooldown(saveCtx, &until, message)
-		cancel()
 		return code, message
 	default:
 		return "upload_failed", fmt.Sprintf("VirusTotal returned HTTP %d.", status)
 	}
+}
+
+// exhaustedPeriod finds which limit a refusal is about. VirusTotal uses one
+// error code for its minute, daily and monthly quotas, so a message that does
+// not name a single period is a short pause unless the local counters are full
+// or requests are still refused after that pause.
+func (m *Manager) exhaustedPeriod(ctx context.Context, now time.Time, message string) string {
+	named := []string{}
+	for _, period := range [][]string{{"month"}, {"day", "daily"}, {"hour"}, {"minute"}} {
+		if slices.ContainsFunc(period, func(word string) bool { return strings.Contains(message, word) }) {
+			named = append(named, period[0])
+		}
+	}
+	if len(named) == 1 {
+		return named[0]
+	}
+	settings, err := m.store.VirusTotalSettingsCached(ctx)
+	if err != nil {
+		return ""
+	}
+	daily, monthly, _, _, _, err := m.store.VirusTotalQuotaUsage(ctx, now)
+	if err != nil {
+		return ""
+	}
+	if settings.MonthlyLimit > 0 && monthly >= settings.MonthlyLimit {
+		return "month"
+	}
+	if settings.DailyLimit > 0 && daily >= settings.DailyLimit {
+		return "day"
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.refusedUntil.IsZero() {
+		m.refusedUntil = now.Add(time.Minute)
+	} else if now.After(m.refusedUntil) {
+		return "day"
+	}
+	return ""
 }

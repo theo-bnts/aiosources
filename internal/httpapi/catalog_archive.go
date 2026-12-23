@@ -361,29 +361,18 @@ func sanitizeArchiveFilename(raw string) string {
 	return aiosources.ArchiveFilename(name)
 }
 
-func truncateUTF8Bytes(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	cut := maxBytes
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut]
-}
-
 func truncateUTF8Segment(segment string, maxBytes int) string {
 	if len(segment) <= maxBytes {
 		return segment
 	}
 	ext := path.Ext(segment)
 	if len(ext) > 0 && len(ext) <= 32 && len(ext) < maxBytes-1 {
-		stem := strings.TrimSpace(truncateUTF8Bytes(segment[:len(segment)-len(ext)], maxBytes-len(ext)))
+		stem := strings.TrimSpace(model.TruncateUTF8(segment[:len(segment)-len(ext)], maxBytes-len(ext)))
 		if stem != "" {
 			return stem + ext
 		}
 	}
-	out := strings.TrimSpace(truncateUTF8Bytes(segment, maxBytes))
+	out := strings.TrimSpace(model.TruncateUTF8(segment, maxBytes))
 	if out == "" {
 		return "file"
 	}
@@ -437,9 +426,9 @@ func withArchiveDuplicateSuffix(entryPath string, index int) string {
 	maxBase := 240 - len(suffix)
 	if len(stem)+len(ext) > maxBase {
 		if len(ext) <= 32 && len(ext) < maxBase-1 {
-			stem = strings.TrimSpace(truncateUTF8Bytes(stem, maxBase-len(ext)))
+			stem = strings.TrimSpace(model.TruncateUTF8(stem, maxBase-len(ext)))
 		} else {
-			stem = strings.TrimSpace(truncateUTF8Bytes(stem+ext, maxBase))
+			stem = strings.TrimSpace(model.TruncateUTF8(stem+ext, maxBase))
 			ext = ""
 		}
 		if stem == "" {
