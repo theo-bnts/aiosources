@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/release"
@@ -218,14 +220,24 @@ func TestTMDBSeasonsAreAppendedAndUnknownSourceSeasonIsIgnored(t *testing.T) {
 	if ok, err := s.Videos.details(ctx, "synthetic", jobs[0]); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	works, _, err := s.DB.AIOCandidates(ctx, "example serial", "202", "", "")
-	if err != nil || len(works) != 1 || works[0].SeasonYears[2] != 2021 || works[0].EpisodeYears["1:2"] != 2020 || calls.Load() != 2 {
-		t.Fatal("season data or batching was lost", works, calls.Load(), err)
+	if season, episode := storedYears(t, ctx, conn); season != 2021 || episode != 2020 || calls.Load() != 2 {
+		t.Fatal("season data or batching was lost", season, episode, calls.Load())
 	}
 }
 
+// storedYears reads season 2 and episode 1x02 of series 202.
+func storedYears(t *testing.T, ctx context.Context, conn *pgx.Conn) (season, episode int) {
+	t.Helper()
+	if err := conn.QueryRow(ctx, `SELECT COALESCE((SELECT s.year FROM aiosources.aio_seasons s WHERE s.work_id=w.id AND s.season=2),0),
+ COALESCE((SELECT e.year FROM aiosources.aio_episodes e WHERE e.work_id=w.id AND e.season=1 AND e.episode=2),0)
+ FROM aiosources.aio_works w WHERE w.tmdb_id='202'`).Scan(&season, &episode); err != nil {
+		t.Fatal(err)
+	}
+	return season, episode
+}
+
 func TestTVDecodeRejectsIncompleteSeasonResponseBeforePublication(t *testing.T) {
-	ctx, s, _ := testService(t)
+	ctx, s, conn := testService(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/season/") {
 			fmt.Fprint(w, `{"season_number":1}`)
@@ -243,15 +255,17 @@ func TestTVDecodeRejectsIncompleteSeasonResponseBeforePublication(t *testing.T) 
 	if err := s.DB.Metadata.Videos.SaveAIOWork(ctx, work, []string{release.Normalize(work.Titles[0])}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DB.Metadata.Videos.RequestAIOSeason(ctx, "202", 1); err != nil {
+	if _, err := conn.Exec(ctx, `INSERT INTO aiosources.aio_season_requests(tmdb_id,season) VALUES('202',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.Metadata.Videos.QueueAIOMetadata(ctx, "tv", []string{"202"}, true); err != nil {
 		t.Fatal(err)
 	}
 	jobs, _ := s.DB.Metadata.Videos.AIOMetadataJobs(ctx)
 	if _, err := s.Videos.loadDetails(ctx, "synthetic", jobs[0]); !errors.Is(err, outbound.ErrInvalidResponse) {
 		t.Fatal("incomplete season was accepted", err)
 	}
-	works, _, err := s.DB.AIOCandidates(ctx, "example serial", "202", "", "")
-	if err != nil || len(works) != 1 || works[0].EpisodeYears["1:2"] != 2020 {
-		t.Fatal("incomplete season erased known episode years", works, err)
+	if _, episode := storedYears(t, ctx, conn); episode != 2020 {
+		t.Fatal("incomplete season erased known episode years", episode)
 	}
 }

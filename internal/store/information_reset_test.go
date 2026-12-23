@@ -244,7 +244,7 @@ func TestResetsGiveUpBehindAnExport(t *testing.T) {
 
 func TestInformationResetRollsBackEveryDependentDeletion(t *testing.T) {
 	ctx, db := informationResetFixture(t)
-	if _, err := db.pool.Exec(ctx, `ALTER TABLE aiosources.aio_state ADD CONSTRAINT reset_failure CHECK(cache_generation=1)`); err != nil {
+	if _, err := db.pool.Exec(ctx, `ALTER TABLE aiosources.aio_cache_state ADD CONSTRAINT reset_failure CHECK(cache_generation=1)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.ResetBookInformation(ctx); err == nil {

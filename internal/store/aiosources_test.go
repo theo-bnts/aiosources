@@ -143,52 +143,6 @@ func TestAIOInventoryDoesNotErasePostSnapshotMetadata(t *testing.T) {
 	}
 }
 
-func TestAIOCandidateGenerationRejectsStaleDecision(t *testing.T) {
-	ctx, dsn := migratedDatabase(t)
-	s, err := Open(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	conn, err := pgx.Connect(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close(context.Background())
-	if _, err = conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','1','{"title":"Title"}')`); err != nil {
-		t.Fatal(err)
-	}
-	var r model.AIORecord
-	r.Provider, r.SourceID, r.Normalized = "source", "1", "title"
-	if err = conn.QueryRow(ctx, `SELECT md5(fields::text) FROM aiosources.torrents`).Scan(&r.Fingerprint); err != nil {
-		t.Fatal(err)
-	}
-	r.CandidateGeneration, err = s.AIOCandidateGeneration(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "1", Titles: []string{"Title"}}, []string{"title"}); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.SaveAIOMatch(ctx, r, "unmatched", "no candidates", nil); err != nil {
-		t.Fatal(err)
-	}
-	var n int
-	if err = conn.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_matches`).Scan(&n); err != nil || n != 0 {
-		t.Fatal("stale candidate set was published", err)
-	}
-	r.CandidateGeneration, err = s.AIOCandidateGeneration(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.SaveAIOMatch(ctx, r, "unmatched", "current decision", nil); err != nil {
-		t.Fatal(err)
-	}
-	if err = conn.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_matches`).Scan(&n); err != nil || n != 1 {
-		t.Fatal("current generation rejected", err)
-	}
-}
-
 func TestAIOCandidateSearchUsesIndexesAtCatalogScale(t *testing.T) {
 	ctx, dsn := migratedDatabase(t)
 	s, err := Open(ctx, dsn)
@@ -209,9 +163,8 @@ ANALYZE aiosources.aio_works;ANALYZE aiosources.aio_titles;`); err != nil {
 	if err = s.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "50001", IMDb: "tt8888888", Titles: []string{"Unique Target Film"}, Years: []int{2021}}, []string{"unique target film"}); err != nil {
 		t.Fatal(err)
 	}
-	works, overflow, err := s.AIOCandidates(ctx, "unique target film", "", "tt8888888", "")
-	if err != nil || overflow || len(works) != 1 || works[0].TMDB != "50001" {
-		t.Fatalf("catalog-scale candidates: %d %v %v", len(works), overflow, err)
+	if works := findVideoWorks(t, ctx, s, "unique target film"); len(works) != 1 || works[0].TMDB != "50001" {
+		t.Fatalf("catalog-scale candidates: %d", len(works))
 	}
 	var raw []byte
 	if err = conn.QueryRow(ctx, `EXPLAIN (ANALYZE,FORMAT JSON) `+aioCandidatesQuery, "unique target film", "", "tt8888888", "", "", nil, []int{}, nil, false, []string{}).Scan(&raw); err != nil {

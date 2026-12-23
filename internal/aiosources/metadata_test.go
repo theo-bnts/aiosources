@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 const movieDetail = `{"id":101,"adult":false,"title":"Example Movie","original_title":"Example Movie","release_date":"2021-01-01","external_ids":{"imdb_id":"tt1234567"},"alternative_titles":{"titles":[{"title":"Film Exemple"}]},"translations":{"translations":[{"data":{"title":"Exemple Film"}}]},"release_dates":{"results":[{"release_dates":[{"release_date":"2022-01-01T00:00:00Z"}]}]}}`
@@ -99,21 +98,6 @@ func TestTMDBSymbolOnlyTitleDoesNotBlockInformationUpdate(t *testing.T) {
 	out, err := s.Player.Streams(ctx, "http://local", testPrivateToken(t, ctx, s), "movie", "tt1234567")
 	if err != nil || len(out) != 1 {
 		t.Fatalf("existing IMDb/Stremio mapping was affected: %+v %v", out, err)
-	}
-	for _, title := range []string{".", "…", "✦", "Following Movie"} {
-		candidates, overflow, err := s.DB.AIOCandidates(ctx, release.Normalize(title), "", "", "")
-		if err != nil || overflow {
-			t.Fatalf("candidate search failed: %v %v", overflow, err)
-		}
-		for _, candidate := range candidates {
-			if candidate.TMDB == "366238" {
-				t.Fatal("a symbol-only title introduced a false title candidate")
-			}
-		}
-	}
-	candidates, overflow, err := s.DB.AIOCandidates(ctx, "", "366238", "tt9876543", "")
-	if err != nil || overflow || len(candidates) != 1 || candidates[0].TMDB != "366238" {
-		t.Fatalf("the symbol-only work lost its identifier lookup: %+v %v %v", candidates, overflow, err)
 	}
 	// A later inventory must recognize the stored work instead of queuing the
 	// same unsearchable title again on every daily update.

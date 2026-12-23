@@ -49,13 +49,16 @@ func TestMatchingPolicyRechecksAutomaticResultsAndKeepsManualReviews(t *testing.
 	if err != nil || len(rows) != 1 || rows[0].Provider != "automatic" {
 		t.Fatal("automatic result was not queued", err)
 	}
-	generation, _ := db.AIOCandidateGeneration(ctx)
+	var before, after int64
+	if err := db.pool.QueryRow(ctx, `SELECT metadata_generation FROM aiosources.aio_state`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
 	policy, _ = db.Runtime.RuntimeSection(ctx, "matching")
 	if err := db.Runtime.UpdateRuntimeSection(ctx, "matching", policy); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := db.AIOCandidateGeneration(ctx); got != generation {
-		t.Fatal("saving unchanged thresholds requeued the catalog")
+	if err := db.pool.QueryRow(ctx, `SELECT metadata_generation FROM aiosources.aio_state`).Scan(&after); err != nil || after != before {
+		t.Fatal("saving unchanged thresholds requeued the catalog", err)
 	}
 }
 

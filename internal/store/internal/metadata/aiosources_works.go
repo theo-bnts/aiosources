@@ -258,20 +258,3 @@ AND (($1<>'' AND (fields->>'tmdb_id') IS NOT NULL AND fields->>'tmdb_id'=$1)
 	}
 	return out, rows.Err()
 }
-func (s *Videos) RequestAIOSeason(ctx context.Context, tmdb string, season int) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer postgres.Rollback(tx)
-	tag, err := tx.Exec(ctx, `INSERT INTO aiosources.aio_season_requests(tmdb_id,season) VALUES($1,$2) ON CONFLICT DO NOTHING`, tmdb, season)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() > 0 {
-		if _, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_metadata_jobs(media_type,tmdb_id) VALUES('tv',$1) ON CONFLICT(media_type,tmdb_id) DO UPDATE SET version=aiosources.aio_metadata_jobs.version+1,next_attempt=now()`, tmdb); err != nil {
-			return err
-		}
-	}
-	return tx.Commit(ctx)
-}

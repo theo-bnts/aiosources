@@ -14,14 +14,6 @@ const (
 	defaultCatalogEntitySeedBatch   = 2000
 )
 
-// CatalogTrackingPending reports whether an enabled catalog export still has
-// background baseline or metadata entity seeding work remaining.
-func (s *Store) CatalogTrackingPending(ctx context.Context) (bool, error) {
-	var pending bool
-	err := s.workerPool().QueryRow(ctx, `SELECT (enabled AND NOT initialized) OR entity_seed_pending FROM aiosources.catalog_tracking WHERE singleton`).Scan(&pending)
-	return pending, postgres.Wrap("check catalog tracking readiness", err)
-}
-
 // SeedCatalogTrackingBatch advances asynchronous catalog baseline or metadata
 // entity seeding by one bounded chunk without blocking live imports or API
 // requests. It returns true when more chunks remain to be processed.

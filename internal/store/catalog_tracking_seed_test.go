@@ -31,10 +31,6 @@ FROM generate_series(1, $1) g`, initialRows); err != nil {
 		t.Fatal(err)
 	}
 
-	pending, err := db.CatalogTrackingPending(ctx)
-	if err != nil || !pending {
-		t.Fatalf("expected catalog tracking backfill to be pending for >2500 rows, pending=%v err=%v", pending, err)
-	}
 	if _, err := db.CatalogPage(ctx, grant.Share.ID, grant.Password, CatalogPageRequest{}); !errors.Is(err, ErrCatalogPreparing) {
 		t.Fatalf("expected ErrCatalogPreparing while baseline is seeding, got %v", err)
 	}
@@ -69,10 +65,6 @@ INSERT INTO aiosources.torrents(provider_id, source_id, fields)
 	}
 	if more {
 		t.Fatal("baseline seeding did not finish within expected chunks")
-	}
-	pending, err = db.CatalogTrackingPending(ctx)
-	if err != nil || pending {
-		t.Fatalf("expected pending=false after draining batches, pending=%v err=%v", pending, err)
 	}
 
 	// Paginate the entire Full catalog export and verify exact count and latest values.

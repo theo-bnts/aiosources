@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func TestAIOMetadataBatchNoOpAndVersionedPublication(t *testing.T) {
@@ -22,15 +23,13 @@ func TestAIOMetadataBatchNoOpAndVersionedPublication(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Fatal(rows, err)
 	}
-	works, _, err := db.AIOCandidates(ctx, "example movie", "", "", "")
-	if err != nil || len(works) != 1 {
-		t.Fatal(works, err)
+	works := findVideoWorks(t, ctx, db, "example movie")
+	if len(works) != 1 {
+		t.Fatal(works)
 	}
-	rows[0].CandidateGeneration, err = db.AIOCandidateGeneration(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.SaveAIOMatch(ctx, rows[0], "matched", "verified", &works[0]); err != nil {
+	if _, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {
+		return model.AIOMatchResult{Record: r, Status: "matched", Reason: "verified", Work: &works[0]}, nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	var generation int64
@@ -65,10 +64,24 @@ func TestAIOMetadataBatchNoOpAndVersionedPublication(t *testing.T) {
 	if err != nil || len(streams) != 0 {
 		t.Fatal("adult metadata remains published", err)
 	}
-	works, _, err = db.AIOCandidates(ctx, "example movie", "101", "tt1234567", "")
-	if err != nil || len(works) != 0 {
-		t.Fatal("adult metadata remains eligible", err)
+	if works = findVideoWorks(t, ctx, db, "example movie"); len(works) != 0 {
+		t.Fatal("adult metadata remains eligible", works)
 	}
+}
+
+// findVideoWorks runs the candidate search of the identification.
+func findVideoWorks(t *testing.T, ctx context.Context, db *Store, title string) []model.AIOWork {
+	t.Helper()
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer postgres.Rollback(tx)
+	works, overflow, err := searchAIOCandidates(ctx, tx, model.AIOCandidateFilter{Title: title})
+	if err != nil || overflow {
+		t.Fatal("search candidates", overflow, err)
+	}
+	return works
 }
 
 func TestAIOMatchingAndMetadataPublicationShareSmallPoolSafely(t *testing.T) {
@@ -173,8 +186,7 @@ func TestAIOMatchBatchSeasonRequestsAreAtomicAndRejectStaleWork(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, `ALTER TABLE aiosources.aio_metadata_jobs DROP CONSTRAINT synthetic_request_failure`); err != nil {
 		t.Fatal(err)
 	}
-	works, _, _ := db.AIOCandidates(ctx, "example series", "", "", "")
-	stale := works[0]
+	stale := findVideoWorks(t, ctx, db, "example series")[0]
 	stale.Revision++
 	if _, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {
 		return model.AIOMatchResult{Record: r, Status: "matched", Work: &stale}, nil

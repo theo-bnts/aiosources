@@ -135,14 +135,6 @@ func (s *Store) AIOReviewCandidates(ctx context.Context, query, normalized, kind
 
 // Caller owns the metadata generation lock and the torrent row lock. A source
 // edit never silently carries a reviewed decision over to different evidence.
-func reviewedAIOMatch(ctx context.Context, tx pgx.Tx, record model.AIORecord) (*model.AIOMatchResult, error) {
-	review, err := readAIOReview(ctx, tx, record)
-	if err != nil {
-		return nil, err
-	}
-	return reviewedAIOResult(ctx, tx, record, review)
-}
-
 func reviewedAIOResult(ctx context.Context, tx pgx.Tx, record model.AIORecord, review *model.AIOMatchReview) (*model.AIOMatchResult, error) {
 	if review == nil || !review.Active {
 		return nil, nil
