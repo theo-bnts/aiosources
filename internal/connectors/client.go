@@ -923,8 +923,10 @@ func (c *Client) observe(key string, header http.Header, status int) bool {
 	if retryValid && now.Add(delay).After(quota.until) {
 		quota.until = now.Add(delay)
 	}
-	if status == http.StatusTooManyRequests && !retryValid && quota.until.IsZero() {
-		quota.exhausted = true
+	// Many APIs announce the reset only on the 429 itself. A success that used
+	// the last permitted request must not end the collection before that answer.
+	if status >= 200 && status < 300 && quota.until.IsZero() {
+		quota.exhausted = false
 	}
 	c.quotas[key] = quota
 	return status == http.StatusTooManyRequests && (retryValid || (!quota.until.IsZero() && quota.exhausted))

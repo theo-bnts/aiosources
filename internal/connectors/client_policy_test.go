@@ -126,6 +126,48 @@ func TestConfiguredRateLimitResetDoesNotGuessByMagnitude(t *testing.T) {
 	}
 }
 
+func TestLastPermittedRequestWaitsForTheAnnouncedDeadline(t *testing.T) {
+	var requests, limited atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-RateLimit-Limit", "2")
+		switch requests.Add(1) {
+		case 1:
+			w.Header().Set("X-RateLimit-Remaining", "1")
+		case 2:
+			w.Header().Set("X-RateLimit-Remaining", "0")
+		case 3:
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(server.Close)
+	p := protocolProvider("http_json", server.URL)
+	p.RequestInterval = "1ns"
+	client, err := NewClient(t.Context(), p, Environment{RateLimited: func(_ context.Context, _ Response, retryAt time.Time, retry bool) error {
+		limited.Add(1)
+		if !retry || time.Until(retryAt) <= 0 {
+			t.Errorf("quota deadline was lost: %v retry=%t", retryAt, retry)
+		}
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	start := time.Now()
+	for range 3 {
+		if _, err := client.Do(t.Context(), Request{Method: http.MethodGet}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if requests.Load() != 4 || limited.Load() != 1 || time.Since(start) < 900*time.Millisecond {
+		t.Fatalf("quota was not honored: requests=%d limited=%d", requests.Load(), limited.Load())
+	}
+}
+
 func TestArchivedQuotaRetriesAreBoundedAndFailClosed(t *testing.T) {
 	for _, test := range []struct {
 		name     string
