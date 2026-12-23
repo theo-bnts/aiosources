@@ -116,18 +116,31 @@ func (s videoSearch) literal(p release.Parsed) (Decision, *model.AIOWork, error)
 // onlyTitle tolerates a year that disagrees with the catalog when no other film
 // or series has this title. Festivals, countries and sources often differ by a
 // year, and a later season may air long after the series started. A larger gap
-// usually announces a remake that is not known yet.
+// usually announces a remake that is not known yet. Among several films, a
+// verified identifier tells which one it is.
 func (s videoSearch) onlyTitle(p release.Parsed) (Decision, *model.AIOWork, error) {
 	if p.Year == nil {
 		return Decision{}, nil, nil
 	}
 	works, overflow, err := s.find(model.AIOCandidateFilter{Title: p.Normalized, ExactOnly: true})
+	if i := slices.IndexFunc(works, func(w model.AIOWork) bool {
+		agrees, conflicts, _ := s.ids.compare(WorkCandidate(w))
+		return w.Type == "movie" && agrees && !conflicts
+	}); i >= 0 {
+		works = works[i : i+1]
+	}
 	if err != nil || overflow || len(works) != 1 {
 		return Decision{}, nil, err
 	}
 	work := &works[0]
-	near := slices.ContainsFunc(work.Years, func(year int) bool { return max(year-*p.Year, *p.Year-year) <= 1 })
-	if s.record.VideoType != "" && s.record.VideoType != work.Type || !near && releasedSeasons(p.Seasons, work.SeasonYears) != seasonsAired {
+	agrees := func(year int) bool { return max(year-*p.Year, *p.Year-year) <= 1 }
+	near := slices.ContainsFunc(work.Years, agrees) || releasedSeasons(p.Seasons, work.SeasonYears) == seasonsAired &&
+		slices.ContainsFunc(p.Seasons, func(season int) bool { return agrees(work.SeasonYears[season]) })
+	if !near || s.record.VideoType != "" && s.record.VideoType != work.Type {
+		return Decision{}, nil, nil
+	}
+	if work.Type == "tv" && p.Type == "" && s.record.VideoType == "" {
+		// Nothing but its title tells that the release is a series.
 		return Decision{}, nil, nil
 	}
 	p.Year, p.Type = nil, cmp.Or(p.Type, work.Type)
@@ -138,7 +151,7 @@ func (s videoSearch) onlyTitle(p release.Parsed) (Decision, *model.AIOWork, erro
 // absolute accepts a trailing number as an episode when no work has it in its
 // title: "Example 9" is not an episode of "Example".
 func (s videoSearch) absolute(literal release.Parsed, p *release.Parsed) (Decision, *model.AIOWork, error) {
-	if p == nil {
+	if p == nil || s.record.VideoType == "movie" {
 		return Decision{}, nil, nil
 	}
 	works, overflow, err := s.find(model.AIOCandidateFilter{Title: literal.Normalized, ExactOnly: true})

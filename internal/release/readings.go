@@ -77,7 +77,9 @@ func Read(raw string) Readings {
 		other(p.Title[at[1]:], &n)
 	}
 	// "Exemple 2024 1080p (Example)"
-	other(p.SecondTitle, p.Year)
+	if p.Year != nil && editionRE.ReplaceAllString("("+p.SecondTitle+")", "") != "" {
+		other(p.SecondTitle, p.Year)
+	}
 	other(editionRE.ReplaceAllString(p.Title, ""), p.Year)
 	// "Example Series 113 VOSTFR"
 	if at := absoluteNumberRE.FindStringSubmatch(p.Title); at != nil && p.Type == "" && p.Year == nil {

@@ -54,9 +54,10 @@ const (
 
 // A series that never came close to the advertised season cannot be the release.
 // The next one is not excluded: releases often split or number seasons otherwise.
-// Every series has a first season, so that one proves nothing.
+// Every series has a first season, so that one proves nothing, and neither do
+// missing dates.
 func releasedSeasons(seasons []int, aired map[int]int) seasonEvidence {
-	if len(seasons) == 0 || slices.Max(seasons) < 2 {
+	if len(seasons) == 0 || len(aired) == 0 || slices.Max(seasons) < 2 {
 		return seasonsUnknown
 	}
 	last := 0

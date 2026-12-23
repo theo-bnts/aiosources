@@ -37,6 +37,10 @@ func TestVideoReadingsAreDecidedByTheCatalog(t *testing.T) {
 		}
 		return w
 	}
+	identified := func(w model.AIOWork, imdb string) model.AIOWork {
+		w.IMDb = imdb
+		return w
+	}
 	year := 2021
 	for _, tc := range []struct {
 		name   string
@@ -64,6 +68,18 @@ func TestVideoReadingsAreDecidedByTheCatalog(t *testing.T) {
 		{"absolute episode", model.AIORecord{Title: "Amber Tales 113 VOSTFR"}, []model.AIOWork{series(1, 2015, 5, "Amber Tales")}, "matched", 1},
 		{"number that is not an episode", model.AIORecord{Title: "Amber Tales 113 VOSTFR"}, []model.AIOWork{series(1, 2015, 5, "Amber Tales"), movie(2, 2021, "Amber Tales 113")}, "unmatched", 0},
 		{"film and series", model.AIORecord{Title: "The.Amber.Orchard.2021.1080p.WEB", VideoType: "movie"}, []model.AIOWork{movie(1, 2021, "The Amber Orchard"), series(2, 2021, 1, "The Amber Orchard")}, "matched", 1},
+		{"edition after the name", model.AIORecord{Title: "Unknown Garden 1080p BluRay x265 (Uncut)", VideoType: "movie"}, []model.AIOWork{movie(1, 2021, "Uncut")}, "unmatched", 0},
+		{"edition after the year", model.AIORecord{Title: "Unknown Garden 2021 1080p (Uncut)"}, []model.AIOWork{movie(1, 2021, "Uncut")}, "unmatched", 0},
+		{"second title that ends like an edition", model.AIORecord{Title: "Le verger 2021 1080p (The Orchard Uncut)"}, []model.AIOWork{movie(1, 2021, "The Orchard Uncut")}, "matched", 1},
+		{"note after an episode", model.AIORecord{Title: "[Group] Unknown Garden - 05 1080p (Uncensored)"}, []model.AIOWork{series(1, 2021, 1, "Uncensored")}, "unmatched", 0},
+		{"note after a season", model.AIORecord{Title: "Unknown Garden S02 1080p WEB (Silence)"}, []model.AIOWork{series(1, 2021, 2, "Silence")}, "unmatched", 0},
+		{"unknown remake of a series", model.AIORecord{Title: "Amber.Galaxy.2004.S02E05.1080p.WEB"}, []model.AIOWork{series(1, 1978, 3, "Amber Galaxy")}, "unmatched", 0},
+		{"year of a later season", model.AIORecord{Title: "Amber.Galaxy.2014.S05E01.1080p.WEB"}, []model.AIOWork{series(1, 2010, 6, "Amber Galaxy")}, "matched", 1},
+		{"declared film that ends with a number", model.AIORecord{Title: "Amber District 47 1080p BluRay", VideoType: "movie"}, []model.AIOWork{series(1, 2015, 5, "Amber District")}, "unmatched", 0},
+		{"identified film from the next year", model.AIORecord{Title: "The.Amber.Orchard.2022.1080p.WEB", IMDb: "tt0000002"}, []model.AIOWork{identified(movie(1, 1984, "The Amber Orchard"), "tt0000001"), identified(movie(2, 2021, "The Amber Orchard"), "tt0000002")}, "matched", 2},
+		{"homonym without season dates", model.AIORecord{Title: "Amber.Tales.S02.1080p.WEB"}, []model.AIOWork{series(1, 2015, 5, "Amber Tales"), series(2, 2020, 0, "Amber Tales")}, "ambiguous", 0},
+		{"dated name without any numbering", model.AIORecord{Title: "Amber.Orchard.2021.1080p.BluRay"}, []model.AIOWork{series(1, 2020, 1, "Amber Orchard")}, "unmatched", 0},
+		{"dated name of a series", model.AIORecord{Title: "Amber.Orchard.2021.1080p.BluRay"}, []model.AIOWork{series(1, 2021, 1, "Amber Orchard")}, "matched", 1},
 		{"IMDb missing from the catalog", model.AIORecord{Title: "The.Amber.Orchard.2021.1080p.WEB", TMDB: "101", IMDb: "tt0000001"}, []model.AIOWork{movie(1, 2021, "The Amber Orchard")}, "matched", 1},
 		{"contradictory ID", model.AIORecord{Title: "The.Amber.Orchard.2021.1080p.WEB", TMDB: "999"}, []model.AIOWork{movie(1, 2021, "The Amber Orchard")}, "unmatched", 0},
 	} {
