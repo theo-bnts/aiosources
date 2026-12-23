@@ -143,7 +143,7 @@ func (s *Store) SaveNotificationChannel(ctx context.Context, value model.Notific
 	if err != nil {
 		return model.NotificationChannel{}, postgres.Wrap("save notification channel", err)
 	}
-	if err = auditlog.RecordTx(ctx, tx, "info", "notifications.channel_saved", "", "", "", map[string]any{"channel_id": saved.ID, "name": saved.Name, "type": saved.Type, "enabled": saved.Enabled}); err != nil {
+	if err = auditlog.RecordTx(ctx, tx, "info", "notifications.channel_saved", "", "", map[string]any{"channel_id": saved.ID, "name": saved.Name, "type": saved.Type, "enabled": saved.Enabled}); err != nil {
 		return model.NotificationChannel{}, err
 	}
 	return saved, postgres.Wrap("commit notification channel", tx.Commit(ctx))
@@ -175,7 +175,7 @@ func (s *Store) DeleteNotificationChannel(ctx context.Context, id string, revisi
 			return postgres.Wrap("reassign default notification channel", err)
 		}
 	}
-	if err = auditlog.RecordTx(ctx, tx, "info", "notifications.channel_deleted", "", "", "", map[string]any{"channel_id": id, "name": name}); err != nil {
+	if err = auditlog.RecordTx(ctx, tx, "info", "notifications.channel_deleted", "", "", map[string]any{"channel_id": id, "name": name}); err != nil {
 		return err
 	}
 	return postgres.Wrap("commit notification channel deletion", tx.Commit(ctx))
@@ -494,7 +494,7 @@ func (s *Store) CompleteReleaseAlert(ctx context.Context, id string, revision in
 	if tag.RowsAffected() != 1 {
 		return false, nil
 	}
-	if err = auditlog.RecordTx(ctx, tx, "info", "notifications.alert_sent", "", "", "", details); err != nil {
+	if err = auditlog.RecordTx(ctx, tx, "info", "notifications.alert_sent", "", "", details); err != nil {
 		return false, err
 	}
 	return true, postgres.Wrap("commit release alert completion", tx.Commit(ctx))
@@ -520,7 +520,7 @@ func (s *Store) DeferReleaseAlert(ctx context.Context, id string, revision int64
 		return postgres.Wrap("update release alert schedule", err)
 	}
 	if failure != "" && logDetails != nil {
-		if err = auditlog.RecordTx(ctx, tx, "warn", "notifications.alert_failed", "", "", "", logDetails); err != nil {
+		if err = auditlog.RecordTx(ctx, tx, "warn", "notifications.alert_failed", "", "", logDetails); err != nil {
 			return err
 		}
 	}

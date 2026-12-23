@@ -38,5 +38,5 @@ func RecordAccessTx(ctx context.Context, tx pgx.Tx, kind, subjectID string) erro
 	if !validAccessActivity(kind, subjectID) {
 		return model.ErrInvalid
 	}
-	return RecordTx(ctx, tx, "info", kind, "", "", "", nil)
+	return RecordTx(ctx, tx, "info", kind, "", "", nil)
 }

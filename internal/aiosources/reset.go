@@ -248,7 +248,7 @@ func (s *Service) finishReset(scope string, err error) {
 	}
 	final, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), 5*time.Second)
 	defer cancel()
-	if logErr := s.DB.Activity.RecordActivity(final, level, "maintenance."+scope+"_"+outcome, "", "", "", nil); logErr != nil {
+	if logErr := s.DB.Activity.RecordActivity(final, level, "maintenance."+scope+"_"+outcome, "", "", nil); logErr != nil {
 		slog.Error("Could not save maintenance activity", "scope", scope)
 	}
 	now := time.Now()

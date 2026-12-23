@@ -210,7 +210,7 @@ func (s *server) publicTorznabFeed(w http.ResponseWriter, r *http.Request) {
 		if trusted {
 			kind = "torznab.searched"
 		}
-		if e = s.options.Store.Activity.RecordActivity(ctx, "debug", kind, "", "", "", map[string]any{"records": len(result.Items), "duration_ms": time.Since(start).Milliseconds()}); e != nil {
+		if e = s.options.Store.Activity.RecordActivity(ctx, "debug", kind, "", "", map[string]any{"records": len(result.Items), "duration_ms": time.Since(start).Milliseconds()}); e != nil {
 			torznabError(w, 503, 910, "Could not record request")
 			return
 		}

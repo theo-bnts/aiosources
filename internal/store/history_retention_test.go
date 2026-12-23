@@ -385,7 +385,7 @@ func TestHistoryRetentionExpiresOperationsLogsAndIdleStremioRequests(t *testing.
 			t.Fatal(err)
 		}
 	}
-	if err = db.Activity.RecordActivity(ctx, "info", "service.started", "", "", "", nil); err != nil {
+	if err = db.Activity.RecordActivity(ctx, "info", "service.started", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.pool.Exec(ctx, `UPDATE aiosources.operation_runs SET created_at=created_at-interval '8 days',updated_at=updated_at-interval '8 days',finished_at=finished_at-interval '8 days'; UPDATE aiosources.operation_events SET created_at=created_at-interval '8 days'; UPDATE aiosources.activity_logs SET created_at=created_at-interval '8 days'; INSERT INTO aiosources.stremio_requests(created_at,media_type,resource,duration_ms,outcome,matched,eligible,invalid_hash,wrong_episode,private_unavailable,file_unavailable,returned,truncated,results) VALUES(now()-interval '8 days','movie','imdb:tt123',1,'empty',0,0,0,0,0,0,0,false,'[]')`); err != nil {

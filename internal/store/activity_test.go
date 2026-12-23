@@ -77,7 +77,7 @@ func TestActivityAtomicLogsAndFiltering(t *testing.T) {
 func TestScheduleFailureDedupAndRecovery(t *testing.T) {
 	ctx, _, db := activityDatabase(t)
 	for range 2 {
-		if err := db.Activity.RecordActivity(ctx, "error", "schedule.failed", "token=never-publish", "source", "", nil); err != nil {
+		if err := db.Activity.RecordActivity(ctx, "error", "schedule.failed", "source", "", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -85,10 +85,10 @@ func TestScheduleFailureDedupAndRecovery(t *testing.T) {
 	if err != nil || first.Total != 1 {
 		t.Fatalf("repeated failure alert storm: %+v %v", first, err)
 	}
-	if err := db.Activity.RecordActivity(ctx, "info", "schedule.queued", "", "source", "", nil); err != nil {
+	if err := db.Activity.RecordActivity(ctx, "info", "schedule.queued", "source", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Activity.RecordActivity(ctx, "error", "schedule.failed", "", "source", "", nil); err != nil {
+	if err := db.Activity.RecordActivity(ctx, "error", "schedule.failed", "source", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	after, err := db.Activity.Logs(ctx, model.LogOptions{ListOptions: model.ListOptions{Query: "schedule.failed", Limit: 20}})

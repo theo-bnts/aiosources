@@ -171,7 +171,7 @@ func (s *server) torznabFeed(w http.ResponseWriter, r *http.Request) {
 		response = torznabResults(result, names, origin)
 		// Only counts enter ordinary seven-day logs. Never store the key, search
 		// text, recipient URL, IP address, titles, hashes or returned magnets.
-		if err = s.options.Store.Activity.RecordActivity(ctx, "debug", "torznab.searched", "", "", "", map[string]any{"records": len(result.Items), "duration_ms": time.Since(started).Milliseconds()}); err != nil {
+		if err = s.options.Store.Activity.RecordActivity(ctx, "debug", "torznab.searched", "", "", map[string]any{"records": len(result.Items), "duration_ms": time.Since(started).Milliseconds()}); err != nil {
 			torznabError(w, 503, 910, "Could not record request")
 			return
 		}

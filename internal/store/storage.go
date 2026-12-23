@@ -174,7 +174,7 @@ func (s *Store) resetSourceData(ctx context.Context, revision int64) error {
  SELECT set_config('aiosources.storage_reset','off',TRUE);`); err != nil {
 		return postgres.Wrap("reset source data", err)
 	}
-	if err := auditlog.RecordTx(ctx, tx, "info", "storage.sources_reset", "", "", "", nil); err != nil {
+	if err := auditlog.RecordTx(ctx, tx, "info", "storage.sources_reset", "", "", nil); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

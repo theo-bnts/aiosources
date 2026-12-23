@@ -91,26 +91,25 @@ func (s *Log) Logs(ctx context.Context, options model.LogOptions) (model.List[mo
 }
 
 // RecordActivity records independent service/scheduler events. Never pass secret
-// values, URLs, request headers, source documents or payloads. Messages are
-// canonicalized by kind rather than trusting arbitrary error strings; the message
-// argument is intentionally not persisted. Metadata uses the same SQL typed
+// values, URLs, request headers, source documents or payloads. The message is
+// chosen by kind, never taken from an error string. Metadata uses the same SQL typed
 // allowlist as collection events; unknown keys and nonmatching types are dropped.
 // Each call creates an event except consecutive schedule.failed for one provider,
 // which is deduplicated until another schedule.* activity records recovery. Calls
 // are serialized per provider so multiple schedulers cannot create alert storms.
-func (s *Log) RecordActivity(ctx context.Context, level, kind, message, providerID, runID string, data map[string]any) error {
+func (s *Log) RecordActivity(ctx context.Context, level, kind, providerID, runID string, data map[string]any) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return postgres.Wrap("begin service activity", err)
 	}
 	defer postgres.Rollback(tx)
-	if err := RecordTx(ctx, tx, level, kind, message, providerID, runID, data); err != nil {
+	if err := RecordTx(ctx, tx, level, kind, providerID, runID, data); err != nil {
 		return err
 	}
 	return postgres.Wrap("commit service activity", tx.Commit(ctx))
 }
 
-func RecordTx(ctx context.Context, tx pgx.Tx, level, kind, message, providerID, runID string, data map[string]any) error {
+func RecordTx(ctx context.Context, tx pgx.Tx, level, kind, providerID, runID string, data map[string]any) error {
 	if !model.IsActivityLevel(level) || (providerID != "" && !activityIdentity.MatchString(providerID)) || (runID != "" && !activityIdentity.MatchString(runID)) {
 		return model.ErrInvalid
 	}
@@ -160,20 +159,9 @@ func RecordTx(ctx context.Context, tx pgx.Tx, level, kind, message, providerID, 
 			}
 		}
 	}
-	// Keep ordinary activity compatible with the earlier catalog migrations.
-	// Network and catalog maintenance events are only emitted after the service
-	// column exists.
-	if message, ok := activityCustomMessages[kind]; ok {
-		_, err = tx.Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,run_id,data) VALUES($1,$2,$3,$7,$4,$5,aiosources.safe_activity_data($6))`,
-			"activity-"+id, level, kind, providerID, runID, encoded, message)
-	} else if service := activityServiceForKind(kind); service != "" {
-		_, err = tx.Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,run_id,data,service) VALUES($1,$2,$3,aiosources.activity_message($3),$4,$5,aiosources.safe_activity_data($6),$7)`,
-			"activity-"+id, level, kind, providerID, runID, encoded, service)
-	} else {
-		_, err = tx.Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,run_id,data) VALUES($1,$2,$3,aiosources.activity_message($3),$4,$5,aiosources.safe_activity_data($6))`,
-			"activity-"+id, level, kind, providerID, runID, encoded)
-	}
-	if err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,run_id,data,service)
+ VALUES($1,$2,$3,COALESCE(NULLIF($8,''),aiosources.activity_message($3)),$4,$5,aiosources.safe_activity_data($6),$7)`,
+		"activity-"+id, level, kind, providerID, runID, encoded, activityServiceForKind(kind), activityCustomMessages[kind]); err != nil {
 		return postgres.Wrap("record service activity", err)
 	}
 	return nil

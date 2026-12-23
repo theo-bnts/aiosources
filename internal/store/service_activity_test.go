@@ -16,7 +16,7 @@ func TestServiceActivityFiltersSeparateServicesFromIdenticallyNamedSources(t *te
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Activity.RecordActivity(ctx, "info", "service.started", "not persisted", "tmdb", "", nil); err != nil {
+	if err := db.Activity.RecordActivity(ctx, "info", "service.started", "tmdb", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, service := range []string{"tmdb", "alldebrid", "torbox", "cleanup"} {

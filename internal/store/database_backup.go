@@ -763,7 +763,7 @@ BEGIN
  END LOOP;
 END $$`)
 
-	_ = s.Activity.RecordActivity(commitCtx, "info", "storage.database_imported", "", "", "", nil)
+	_ = s.Activity.RecordActivity(commitCtx, "info", "storage.database_imported", "", "", nil)
 	return nil
 }
 

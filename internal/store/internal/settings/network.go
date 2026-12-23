@@ -127,7 +127,7 @@ func (s *Connections) UpdateNetworkSettings(ctx context.Context, input model.Net
 	if _, err := tx.Exec(ctx, `UPDATE aiosources.network_settings SET revision=revision+1,default_route=$1,proxies=$2,overrides=$3,role_routing=$4,user_routing=$5,incoming=COALESCE($6,incoming),public_limits=COALESCE($7,public_limits) WHERE singleton`, input.Default, proxies, overrides, roleRouting, userRouting, incoming, limits); err != nil {
 		return postgres.Wrap("update network settings", err)
 	}
-	if err := auditlog.RecordTx(ctx, tx, "info", "network.settings_changed", "", "", "", nil); err != nil {
+	if err := auditlog.RecordTx(ctx, tx, "info", "network.settings_changed", "", "", nil); err != nil {
 		return err
 	}
 	if err := postgres.Notify(ctx, tx); err != nil {
