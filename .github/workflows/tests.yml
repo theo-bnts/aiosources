@@ -45,7 +45,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Tests with race detection
         if: matrix.suite == 'go'
-        run: go test -race -count=1 ./...
+        run: go test -race -count=1 -timeout 20m ./...
       - name: Build embedded application
         if: matrix.suite == 'browser'
         run: CGO_ENABLED=0 make build

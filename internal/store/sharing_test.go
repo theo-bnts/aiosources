@@ -14,7 +14,6 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 	"github.com/theo-bnts/aiosources/internal/store/internal/sharing"
-	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 func sharingDatabase(t testing.TB) (context.Context, *Store) {
@@ -24,7 +23,7 @@ func sharingDatabase(t testing.TB) (context.Context, *Store) {
 
 func sharingDatabaseWithPool(t testing.TB, maxConns int) (context.Context, *Store) {
 	t.Helper()
-	ctx, endpoint := testutil.NewDatabase(t)
+	ctx, endpoint := migratedDatabase(t)
 	if maxConns > 0 {
 		u, err := url.Parse(endpoint)
 		if err != nil {
@@ -40,9 +39,6 @@ func sharingDatabaseWithPool(t testing.TB, maxConns int) (context.Context, *Stor
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	return ctx, db
 }
 

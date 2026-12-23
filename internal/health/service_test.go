@@ -7,19 +7,16 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/store"
-	"github.com/theo-bnts/aiosources/internal/testutil"
+	"github.com/theo-bnts/aiosources/internal/store/storetest"
 )
 
 func TestDatabaseFailureRetainsLastMeasurementAndFreshLocalSpace(t *testing.T) {
-	ctx, endpoint := testutil.NewDatabase(t)
+	ctx, endpoint := storetest.NewDatabase(t)
 	db, err := store.Open(ctx, endpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	service, err := New(db, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -80,15 +77,12 @@ func TestMeasurementFailureLoggingTransitionsOnceAndRecovers(t *testing.T) {
 		t.Fatalf("database error detail = %q, want %q", got, dbErr.Error())
 	}
 
-	ctx, endpoint := testutil.NewDatabase(t)
+	ctx, endpoint := storetest.NewDatabase(t)
 	db, err := store.Open(ctx, endpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	service, err := New(db, t.TempDir())
 	if err != nil {
 		t.Fatal(err)

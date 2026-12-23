@@ -25,7 +25,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/providers"
 	"github.com/theo-bnts/aiosources/internal/store"
-	"github.com/theo-bnts/aiosources/internal/testutil"
+	"github.com/theo-bnts/aiosources/internal/store/storetest"
 	"github.com/theo-bnts/aiosources/internal/vault"
 )
 
@@ -562,7 +562,7 @@ INSERT INTO public.torrents VALUES
 
 func lifecycleDatabase(t *testing.T) (context.Context, string, *store.Store) {
 	t.Helper()
-	ctx, databaseURL := testutil.NewDatabase(t)
+	ctx, databaseURL := storetest.NewDatabase(t)
 	if strings.HasPrefix(databaseURL, "postgres://") || strings.HasPrefix(databaseURL, "postgresql://") {
 		parsed, err := url.Parse(databaseURL)
 		if err != nil {
@@ -576,9 +576,6 @@ func lifecycleDatabase(t *testing.T) (context.Context, string, *store.Store) {
 		databaseURL += " pool_max_conns=4"
 	}
 	db := openLifecycleStore(t, ctx, databaseURL)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	return ctx, databaseURL, db
 }
 

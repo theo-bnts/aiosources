@@ -5,19 +5,15 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 func TestUnavailableAccountItemInvalidatesOnlyItsOlderEvidence(t *testing.T) {
-	ctx, dsn := testutil.NewDatabase(t)
+	ctx, dsn := migratedDatabase(t)
 	db, err := Open(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	generation, err := db.Availability.AIOCacheGeneration(ctx)
 	if err != nil {
 		t.Fatal(err)

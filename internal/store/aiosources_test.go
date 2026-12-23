@@ -50,15 +50,12 @@ func TestAIOFieldExtractionAcceptsNativeAndTorznabIDs(t *testing.T) {
 	}
 }
 func TestAIOIncidentPersistence(t *testing.T) {
-	ctx, dsn := testutil.NewDatabase(t)
+	ctx, dsn := migratedDatabase(t)
 	s, err := Open(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err = s.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	for _, active := range []bool{true, true, false, false, true} {
 		if err = s.Availability.AIOIncident(ctx, "torbox", active); err != nil {
 			t.Fatal(err)
@@ -79,15 +76,12 @@ func TestAIOIncidentPersistence(t *testing.T) {
 	}
 }
 func TestAIOCacheResetRejectsPreResetWrites(t *testing.T) {
-	ctx, dsn := testutil.NewDatabase(t)
+	ctx, dsn := migratedDatabase(t)
 	s, err := Open(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err = s.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	generation, err := s.Availability.AIOCacheGeneration(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -117,15 +111,12 @@ func TestAIOCacheResetRejectsPreResetWrites(t *testing.T) {
 }
 
 func TestAIOInventoryDoesNotErasePostSnapshotMetadata(t *testing.T) {
-	ctx, dsn := testutil.NewDatabase(t)
+	ctx, dsn := migratedDatabase(t)
 	s, err := Open(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err = s.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -153,15 +144,12 @@ func TestAIOInventoryDoesNotErasePostSnapshotMetadata(t *testing.T) {
 }
 
 func TestAIOCandidateGenerationRejectsStaleDecision(t *testing.T) {
-	ctx, dsn := testutil.NewDatabase(t)
+	ctx, dsn := migratedDatabase(t)
 	s, err := Open(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err = s.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -202,15 +190,12 @@ func TestAIOCandidateGenerationRejectsStaleDecision(t *testing.T) {
 }
 
 func TestAIOCandidateSearchUsesIndexesAtCatalogScale(t *testing.T) {
-	ctx, dsn := testutil.NewDatabase(t)
+	ctx, dsn := migratedDatabase(t)
 	s, err := Open(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err = s.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)

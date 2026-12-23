@@ -13,7 +13,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store"
-	"github.com/theo-bnts/aiosources/internal/testutil"
+	"github.com/theo-bnts/aiosources/internal/store/storetest"
 )
 
 func TestImportDiagnosticsProcessingFiltersCountsAndPagination(t *testing.T) {
@@ -65,15 +65,12 @@ func TestImportDiagnosticsProcessingFiltersCountsAndPagination(t *testing.T) {
 }
 
 func TestRawAPISeparatesUnstoredObservationsFromHistoricalArchives(t *testing.T) {
-	ctx, endpoint := testutil.NewDatabase(t)
+	ctx, endpoint := storetest.NewDatabase(t)
 	db, err := store.Open(ctx, endpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	run, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: "raw-api", Config: model.Provider{ID: "raw-api"}, Mode: model.ModePreview})
 	if err != nil {
 		t.Fatal(err)

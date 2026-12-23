@@ -18,22 +18,19 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/providers"
 	"github.com/theo-bnts/aiosources/internal/store"
+	"github.com/theo-bnts/aiosources/internal/store/storetest"
 	"github.com/theo-bnts/aiosources/internal/stremio"
-	"github.com/theo-bnts/aiosources/internal/testutil"
 	"github.com/theo-bnts/aiosources/internal/vault"
 )
 
 func addonAPI(t testing.TB) (sharingAPIFixture, *aiosources.Service, *pgx.Conn) {
 	t.Helper()
-	ctx, dsn := testutil.NewDatabase(t)
+	ctx, dsn := storetest.NewDatabase(t)
 	db, err := store.Open(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err = db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	registry, err := providers.New(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
