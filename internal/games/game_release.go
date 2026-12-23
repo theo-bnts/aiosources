@@ -40,7 +40,10 @@ var gamePatchRE = regexp.MustCompile(`(?i)^(?:updates?|patch|hotfix|fix)\b([ -]*
 var gameIncludedRE = regexp.MustCompile(`(?i)[+&]|\b(?:inc|incl\w*|with|avec|all|tous|toutes|\d+ dlcs?)\b`)
 var gamePlatformRE = regexp.MustCompile(`(?i)\b(?:` + gamePlatforms + `)\b`)
 
-const gamePlatforms = `Windows|Win32|Win64|Win[ ._-]+(?:x86[ ._-]64|x64|x86|32|64)|Linux|macOS|OSX|PC|PS[1-5]|PSP|PS[ ._-]?Vita|PlayStation[ ._-]?(?:[1-5]|Portable|Vita)|Nintendo[ ._-]?(?:Switch(?:[ ._-]?2)?|3DS|DS)|Switch(?:[ ._-]?2)?|N3DS|NDS|3DS|Wii ?U|Wii|XBOX[ ._-]?(?:360|ONE|SERIES[ ._-]?[XS])|NSW`
+const gamePlatforms = `Windows|Win32|Win64|Win[ ._-]+(?:x86[ ._-]64|x64|x86|32|64)|Linux|macOS|OSX|PC|` + ConsolePlatforms
+
+// ConsolePlatforms is a regular expression that PostgreSQL also reads.
+const ConsolePlatforms = `PS[1-5]|PSP|PS[ ._-]?Vita|PlayStation[ ._-]?(?:[1-5]|Portable|Vita)|Nintendo[ ._-]?(?:Switch(?:[ ._-]?2)?|3DS|DS)|Switch(?:[ ._-]?2)?|N3DS|NDS|3DS|Wii ?U|Wii|XBOX[ ._-]?(?:360|ONE|SERIES[ ._-]?[XS])|NSW`
 
 var gameArchitectureRE = regexp.MustCompile(`(?i)\b(?:x64|x86|win(?:32|64))\b`)
 var gameImageRE = regexp.MustCompile(`(?i)\s+(?:PS[12] CHD|PSP CSO|Wii (?:RVZ|WBFS)|Wii ?U WUX)$`)

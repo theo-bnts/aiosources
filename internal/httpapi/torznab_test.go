@@ -26,6 +26,15 @@ func TestTorznabAgeFiltersShareTheSameClock(t *testing.T) {
 	}
 }
 
+func TestTorznabIgnoresOnlyTheUsenetPasswordFilter(t *testing.T) {
+	if _, _, err := torznabQuery("t=search&q=Example&password=0&limit=100"); err != nil {
+		t.Fatal("NZBHydra2 searches are refused", err)
+	}
+	if _, _, err := torznabQuery("t=search&q=Example&cachedonly=1"); !errors.Is(err, model.ErrInvalid) {
+		t.Fatal("a misspelled filter was ignored", err)
+	}
+}
+
 func TestTorznabAcceptsDailyEpisodesAndYearSeasons(t *testing.T) {
 	for query, want := range map[string]string{
 		"t=tvsearch&tvdbid=1234&season=2024&ep=05/12": "2024 2024-05-12",
@@ -317,5 +326,61 @@ func TestPrivateTorznabCachedOnlyReturnsNoAnnouncesAndExcludesExpiredCache(t *te
 	response = f.request("GET", path, "", false, "")
 	if response.Code != 200 || !strings.Contains(response.Body.String(), `total="0"`) || strings.Contains(response.Body.String(), "tr=") {
 		t.Fatal("expired cache was offered or fell back to an announce", response.Code)
+	}
+}
+
+func TestTorznabCategoriesAndAgeMatchWhatTheFeedShows(t *testing.T) {
+	f := sharingAPI(t, "https://owner.example.test")
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	consoles := []string{"PAL.XBOX360-GRP", "X360", "[XBOX One]", "XBOX_Series_X", "XBOX", "PS5", "PSP", "PSVita", "PlayStation_4", "eShop_NSW", "Nintendo Switch", "WiiU", "Wii_PAL", "3DS"}
+	computers := []string{"v1.2-GRP", "Win64", "PC", "PSPhere", "Switchboard"}
+	titles := map[string][]string{"game": {}, "tv": {"Example.Series.S01E02"}, "music": {"Example Duo - Example Album"}}
+	for _, tag := range append(append([]string{}, consoles...), computers...) {
+		titles["game"] = append(titles["game"], "Synthetic_Game_"+tag, "Synthetic.Game."+tag)
+	}
+	if _, err = conn.Exec(f.ctx, `INSERT INTO aiosources.aio_works(media_type,tmdb_id,igdb_id,musicbrainz_id,display_title,years) VALUES
+('tv','123','','','Example Series','{2024}'),('game',NULL,'9','','Synthetic Game','{2024}'),('music',NULL,'','11111111-2222-3333-4444-555555555555','Example Album','{2024}')`); err != nil {
+		t.Fatal(err)
+	}
+	number := 0
+	for typ, list := range titles {
+		for _, title := range list {
+			number++
+			if _, err = conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('fixture',$1,jsonb_build_object('title',$2::text,'info_hash',lpad($1,40,'0')))`, fmt.Sprint(number), title); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = conn.Exec(f.ctx, `INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason) SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched','fixture' FROM aiosources.torrents t CROSS JOIN aiosources.aio_works w WHERE t.source_id=$1 AND w.media_type=$2`, fmt.Sprint(number), typ); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err = conn.Exec(f.ctx, `DELETE FROM aiosources.aio_match_queue`); err != nil {
+		t.Fatal(err)
+	}
+	g, err := f.db.Sharing.CreateShare(f.ctx, model.ShareInput{Format: "torznab", Name: "Client", Scope: "all", Enabled: true, Fields: store.CatalogFields()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for query, want := range map[string]int{
+		"cat=5030,5040":           1,
+		"cat=2040":                0,
+		"cat=3050":                1,
+		"cat=3000":                1,
+		"cat=3010,3040":           0,
+		"cat=1000":                2 * len(consoles),
+		"cat=4050":                2 * len(computers),
+		"cat=5000&maxage=7":       1,
+		"cat=5000&minage=7":       0,
+		"media=music&password=1":  1,
+		"cat=5000,3000&maxage=30": 2,
+	} {
+		w := f.request("GET", "/torznab/"+g.Share.ID+"/api?t=search&limit=0&apikey="+g.Password+"&"+query, "", false, "")
+		if w.Code != 200 || !strings.Contains(w.Body.String(), fmt.Sprintf(`total="%d"`, want)) {
+			t.Errorf("%s: expected %d, got %d %s", query, want, w.Code, w.Body.String())
+		}
 	}
 }

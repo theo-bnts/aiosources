@@ -36,7 +36,7 @@ func TestMusicTorznabQueryParsingCapsAndCSP(t *testing.T) {
 	if strings.Count(xmlText, `id="3000"`) != 1 {
 		t.Fatalf("expected exactly one 3000 Audio category, got:\n%s", xmlText)
 	}
-	for _, want := range []string{`<audio-search available="yes"`, `id="3010"`, `id="3030"`, `id="3040"`, `id="3050"`} {
+	for _, want := range []string{`<audio-search available="yes" supportedParams="q,artist,album,label,track,year,mbid,cat"`, `id="3010"`, `id="3030"`, `id="3040"`, `id="3050"`} {
 		if !strings.Contains(xmlText, want) {
 			t.Fatalf("missing %s in caps XML:\n%s", want, xmlText)
 		}

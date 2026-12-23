@@ -84,10 +84,14 @@ func ExpandTorznabCategories(cats []int) []int {
 			out = append(out, 7020, 7030)
 		}
 		if c == 3000 {
-			out = append(out, 3010, 3030, 3040, 3050, 3060)
+			out = append(out, 3010, 3030, 3040, 3050)
 		}
 		if c == 4000 {
 			out = append(out, 4010, 4020, 4030, 4040, 4050, 4060, 4070)
+		}
+		// Movies and series have no subcategory here. Sonarr asks for SD and HD.
+		if parent := c - c%1000; c != parent && (parent == 2000 || parent == 5000) {
+			out = append(out, parent)
 		}
 	}
 	return out

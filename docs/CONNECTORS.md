@@ -18,7 +18,7 @@ Under **Connections → Torznab**, create an access URL and API key to connect a
 
 | Media filter | Torznab categories & search support |
 | --- | --- |
-| **Movies / Series** | Standard Movie (`2000`) and TV (`5000`) categories with IMDb/TMDB/title search; episodes by number (`season=1&ep=2`) or air date (`season=2024&ep=05/12`) |
+| **Movies / Series** | Standard Movie (`2000`) and TV (`5000`) categories, without subcategories (`5030` or `5040` returns every series), with IMDb/TMDB/title search; episodes by number (`season=1&ep=2`) or air date (`season=2024&ep=05/12`) |
 | **Games** | Console (`1000`) and PC-Games (`4050` reserved strictly for Games) |
 | **Software** | PC (`4000`, `4010` 0day, `4020` ISO, `4030` Mac) and Mobile (`4040`, `4060` iOS, `4070` Android); excludes `4050` |
 | **Music** | `t=music` (`artist`, `album`, `label`, `track`, `year`, `mbid`) and Audio (`3000`, `3010` MP3, `3040` Lossless, `3050` Other); excludes `3030` |

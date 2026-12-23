@@ -38,6 +38,10 @@ func torznabQuery(raw string) (model.TorznabQuery, url.Values, error) {
 		}
 		switch key {
 		case "title", "author", "isbn", "artist", "album", "label", "track", "mbid", "t", "apikey", "q", "cat", "sources", "media", "imdbid", "tmdbid", "tvdbid", "season", "ep", "year", "limit", "offset", "extended", "attrs", "o", "minage", "maxage", "minsize", "maxsize", "services", "cached_only":
+		case "password":
+			// NZBHydra2 always sends it. It filters password-protected Usenet
+			// posts and means nothing for a torrent.
+			continue
 		default:
 			return q, nil, model.ErrInvalid
 		}
@@ -299,7 +303,7 @@ func torznabCaps(share model.Share, origin string) torznabCapabilities {
 	v.Limits.Max = 200
 	v.Limits.Default = 100
 	allowed := func(typ string) bool { return len(share.MediaTypes) == 0 || slices.Contains(share.MediaTypes, typ) }
-	for _, mode := range []struct{ name, params, typ string }{{"search", "q", ""}, {"tv-search", "q,imdbid,tmdbid,tvdbid,season,ep", "tv"}, {"movie-search", "q,imdbid,tmdbid,year", "movie"}, {"audio-search", "q,artist,album,label,track,year,cat", "music"}, {"book-search", "q,title,author,isbn,cat", "book"}} {
+	for _, mode := range []struct{ name, params, typ string }{{"search", "q", ""}, {"tv-search", "q,imdbid,tmdbid,tvdbid,season,ep", "tv"}, {"movie-search", "q,imdbid,tmdbid,year", "movie"}, {"audio-search", "q,artist,album,label,track,year,mbid,cat", "music"}, {"book-search", "q,title,author,isbn,cat", "book"}} {
 		available := "no"
 		if mode.typ == "" || allowed(mode.typ) || mode.typ == "book" && (allowed("ebook") || allowed("audiobook")) {
 			available = "yes"
@@ -439,7 +443,7 @@ func torznabResults(result model.List[model.TorznabRecord], names map[string]str
 			attr("author", rec.BookHints.Author)
 			attr("isbn", rec.BookHints.ISBN)
 		}
-		if rec.Category == 3000 || rec.Category == 3010 || rec.Category == 3040 || rec.Category == 3050 {
+		if rec.Category == 3010 || rec.Category == 3040 || rec.Category == 3050 {
 			attr("artist", rec.MusicHints.Artist)
 			attr("album", rec.MusicHints.Album)
 			attr("label", rec.MusicHints.Label)
