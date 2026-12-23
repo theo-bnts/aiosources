@@ -73,12 +73,10 @@ export function ShareForm({
   )
   const [original, setOriginal] = useState(share)
   const [name, setName] = useState(share?.name ?? '')
-  const defaultScope = 'all'
   const requestsDefault = connection ? 0 : 120
   const concurrentDefault = connection ? 0 : 2
   const limitValue = (value: number | undefined, fallback: number) =>
     connection && (value ?? fallback) === 0 ? '' : String(value ?? fallback)
-  const [scope, setScope] = useState<CatalogShare['scope']>(share?.scope ?? defaultScope)
   const [sourceIDs, setSourceIDs] = useState(share?.source_ids ?? [])
   const initialFields = original?.fields.length ? original.fields : data.fields
   const [fields, setFields] = useState(initialFields)
@@ -98,8 +96,6 @@ export function ShareForm({
   const save = useMutation({
     gcTime: 0,
     mutationFn: async () => {
-      if (scope === 'selected' && sourceIDs.length === 0)
-        throw new Error('Select at least one source.')
       if (!connection && !hasAnyCatalogEntity(catalogEntities))
         throw new Error('Select at least one data type to share.')
       if (torrentsEnabled && !fields.length) throw new Error('Select at least one safe field.')
@@ -130,8 +126,8 @@ export function ShareForm({
           : {}),
         name: name.trim(),
         enabled: original?.enabled ?? false,
-        scope,
-        source_ids: scope === 'all' ? [] : sourceIDs,
+        scope: sourceIDs.length ? 'selected' : 'all',
+        source_ids: sourceIDs,
         fields: torrentsEnabled ? fields : [],
         expires_at: expiresAt || null,
         requests_per_minute: requests,
@@ -170,7 +166,6 @@ export function ShareForm({
     onSuccess: (current) => {
       if (original) {
         if (name === original.name) setName(current.name)
-        if (scope === original.scope) setScope(current.scope)
         if (JSON.stringify(sourceIDs) === JSON.stringify(original.source_ids))
           setSourceIDs(current.source_ids)
         if ([...fields].sort().join(',') === [...initialFields].sort().join(','))
@@ -226,7 +221,6 @@ export function ShareForm({
         stremioPreferencesKey(original?.stream_preferences ?? defaultStremioPreferences())) ||
     JSON.stringify(mediaTypes) !== JSON.stringify(original?.media_types ?? []) ||
     name !== (original?.name ?? '') ||
-    scope !== (original?.scope ?? defaultScope) ||
     JSON.stringify(sourceIDs) !== JSON.stringify(original?.source_ids ?? []) ||
     (!connection && catalogEntitiesKey(catalogEntities) !== catalogEntitiesKey(initialEntities)) ||
     (torrentsEnabled && [...fields].sort().join(',') !== [...initialFields].sort().join(',')) ||
@@ -245,10 +239,6 @@ export function ShareForm({
     ...data.sources,
     ...unavailable.map((id) => ({ id, name: `${id} (unavailable)` })),
   ]
-  const selectSources = (ids: string[]) => {
-    setSourceIDs(ids)
-    setScope(ids.length ? 'selected' : 'all')
-  }
   const expiration = (
     <div className="field">
       <Label htmlFor="share-expires">Expires at ({dateZone})</Label>
@@ -337,7 +327,7 @@ export function ShareForm({
             services={services}
             sources={sourceOptions}
             sourceIDs={sourceIDs}
-            onSourceIDsChange={selectSources}
+            onSourceIDsChange={setSourceIDs}
           />
         ) : torznab ? (
           <>
@@ -346,7 +336,7 @@ export function ShareForm({
                 value={{ ...torznabPreferences, media: mediaTypes, sources: sourceIDs }}
                 onChange={({ media, sources, ...options }) => {
                   setMediaTypes(media ?? [])
-                  selectSources(sources ?? [])
+                  setSourceIDs(sources ?? [])
                   setTorznabPreferences(torznabCachePreferences(options))
                 }}
                 sources={sourceOptions}
@@ -365,7 +355,7 @@ export function ShareForm({
               id="share-sources"
               value={sourceIDs}
               sources={sourceOptions}
-              onChange={selectSources}
+              onChange={setSourceIDs}
             />
           </Disclosure>
         )}
@@ -454,8 +444,7 @@ export function ShareForm({
             conflict ||
             !name.trim() ||
             (!connection && !hasAnyCatalogEntity(catalogEntities)) ||
-            (torrentsEnabled && fields.length === 0) ||
-            (scope === 'selected' && sourceIDs.length === 0)
+            (torrentsEnabled && fields.length === 0)
           }
           loading={save.isPending}
         >

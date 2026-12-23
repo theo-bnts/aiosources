@@ -413,6 +413,38 @@ for (const format of ['stremio', 'torznab'] as const) {
       max_concurrent_downloads: 0,
       expires_at: null,
     })
+    await card.getByRole('button', { name: 'Edit', exact: true }).click()
+    await editor.locator('summary', { hasText: /^Filters$/ }).click()
+    await selectMultiple(editor, 'Sources', ['alpha'])
+    await editor.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(editor).toHaveCount(0)
+    await card.getByRole('button', { name: 'Edit', exact: true }).click()
+    await editor.locator('summary', { hasText: /^Filters$/ }).click()
+    await selectMultiple(editor, 'Sources', ['alpha', 'beta'])
+    access = (await (await page.request.get(endpoint)).json()).items[0]
+    const widened = await page.request.put(`${endpoint}/${access.id}`, {
+      headers: { 'X-CSRF-Token': session.csrf_token },
+      data: {
+        name: access.name,
+        enabled: access.enabled,
+        scope: 'all',
+        source_ids: [],
+        requests_per_minute: access.requests_per_minute,
+        max_concurrent_downloads: access.max_concurrent_downloads,
+        revision: access.revision,
+        ...(format === 'stremio' ? { stream_preferences: access.stream_preferences } : {}),
+      },
+    })
+    expect(widened.status()).toBe(200)
+    await editor.getByRole('button', { name: 'Save', exact: true }).click()
+    await editor.getByRole('button', { name: 'Reload revision, keep draft', exact: true }).click()
+    await expect(editor.getByRole('button', { name: 'Sources', exact: true })).toContainText(
+      'Alpha library',
+    )
+    await editor.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(editor).toHaveCount(0)
+    access = (await (await page.request.get(endpoint)).json()).items[0]
+    expect(access).toMatchObject({ scope: 'selected', source_ids: ['alpha', 'beta'] })
   })
 }
 
