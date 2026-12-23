@@ -1,7 +1,7 @@
 // Package buildinfo identifies the product release and its exact published build.
 package buildinfo
 
-const Release = "2.7.0"
+const Release = "2.8.0"
 
 // Display preserves explicit local version overrides. Actions supplies the full
 // Git revision. The first twelve characters link to the commit on GitHub.

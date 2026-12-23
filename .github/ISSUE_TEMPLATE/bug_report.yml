@@ -11,7 +11,7 @@ body:
     attributes:
       label: Version
       description: Shown in **About AIOSources**.
-      placeholder: 2.7.0.0123456789ab
+      placeholder: 2.8.0.0123456789ab
     validations:
       required: true
   - type: input

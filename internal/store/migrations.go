@@ -19,7 +19,7 @@ import (
 const applicationSchema = "aiosources"
 const minimumSchemaVersion = 112 // The first AIOSources 2.6.0 release.
 
-var errUpgradeRequired = errors.New("AIOSources 2.6 or later is required before upgrading to 2.7. Upgrade this installation to the latest 2.6 build first, then retry. Your existing data has not been changed")
+var errUpgradeRequired = errors.New("AIOSources 2.6 or later is required before upgrading to 2.8. Upgrade this installation to the latest 2.6 build first, then retry. Your existing data has not been changed")
 
 var errNewerSchema = errors.New("the database was upgraded by a newer application version")
 

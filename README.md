@@ -94,11 +94,11 @@ See [Quick start](docs/QUICK_START.md) for the post-install workflow and [Deploy
 ## Image tags
 
 - **`ghcr.io/theo-bnts/aiosources:stable`** — recommended production channel following promoted releases.
-- **`:<version>`** — a fixed stable release, such as `:2.7.0`. `:latest` is the same image as `:stable`.
+- **`:<version>`** — a fixed stable release, such as `:2.8.0`. `:latest` is the same image as `:stable`.
 - **`:preview`** — the test image published by CI on `main`. Preview builds have no GitHub release or Git tag.
 - **`:<full-commit-sha>`** — use the full 40-character commit SHA as the tag to pin any published build.
 
-Always back up both persistent volumes before updating or switching channels (an older image may refuse a schema upgraded by a newer release). Upgrading to 2.7 requires running 2.6 or later first; migrating from V1 requires starting with fresh volumes.
+Always back up both persistent volumes before updating or switching channels (an older image may refuse a schema upgraded by a newer release). Upgrading to 2.8 requires running 2.6 or later first; migrating from V1 requires starting with fresh volumes.
 
 ## Environment variables
 

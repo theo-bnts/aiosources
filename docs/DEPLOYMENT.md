@@ -33,9 +33,9 @@ If **PostgreSQL reports corruption** (`XX001` or `XX002`), AIOSources stops serv
 
 ## Upgrades & channels
 
-Images are published under `:stable` (also `:latest`), a tag for each stable version such as `:2.7.0`, `:preview`, and the full 40-character commit SHA. To pin a stable release, use its version tag. To pin any other build, use `ghcr.io/theo-bnts/aiosources:<full-commit-sha>` with the SHA copied from GitHub. Select the build ID in **About AIOSources** to open the corresponding commit. Only stable versions have a GitHub release. Back up before updating or downgrading, and update any replicas sharing a database together.
+Images are published under `:stable` (also `:latest`), a tag for each stable version such as `:2.8.0`, `:preview`, and the full 40-character commit SHA. To pin a stable release, use its version tag. To pin any other build, use `ghcr.io/theo-bnts/aiosources:<full-commit-sha>` with the SHA copied from GitHub. Select the build ID in **About AIOSources** to open the corresponding commit. Only stable versions have a GitHub release. Back up before updating or downgrading, and update any replicas sharing a database together.
 
-- **Upgrading to 2.7:** Instances older than 2.6 must upgrade to the latest 2.6 build before moving to 2.7 (the database guard blocks unsupported skips). Fresh deployments start directly on 2.7.
+- **Upgrading to 2.8:** Instances older than 2.6 must upgrade to the latest 2.6 build before moving to 2.8 (the database guard blocks unsupported skips). Fresh deployments start directly on 2.8.
 - **PostgreSQL 18 to 19:** Changing the image tag alone will not upgrade an existing database. [Migrate your data](https://www.postgresql.org/docs/19/upgrading.html) with `pg_upgrade` or a dump and restore.
 - **Migrating from V1:** V1 volumes are incompatible with V2; keep a backup of V1 and deploy V2 with fresh volumes.
 
