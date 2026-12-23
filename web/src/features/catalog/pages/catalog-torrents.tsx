@@ -88,7 +88,7 @@ export function CatalogTorrentsPage() {
       catalogAPI<Page<CatalogRelease>>(`/catalog/torrents?${queryParams}`, visitor, { signal }),
     placeholderData: seederSort.skipSeeders ? undefined : keepPreviousData,
   })
-  const resolvedItems = useCatalogAvailabilityStream({
+  const { items: resolvedItems, serviceErrors } = useCatalogAvailabilityStream({
     workID: 'torrents',
     queryKey: torrentsQueryKey,
     items: query.data?.items,
@@ -215,6 +215,7 @@ export function CatalogTorrentsPage() {
             {resolvedItems.length ? (
               <CatalogReleaseList
                 items={resolvedItems}
+                serviceErrors={serviceErrors}
                 id="torrents"
                 discloseSources={discloseSources}
               />

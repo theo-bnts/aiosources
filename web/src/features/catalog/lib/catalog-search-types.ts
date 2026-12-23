@@ -73,6 +73,7 @@ export type CatalogReleaseSeeders = {
 export type CatalogAvailabilityUpdate = {
   updates?: CatalogReleaseAvailability[]
   seeder_updates?: CatalogReleaseSeeders[]
+  service_errors?: Record<string, string>
   done?: boolean
 }
 export type CatalogRelease = {

@@ -1278,7 +1278,24 @@ test('catalog releases and direct torrents show ready downloads immediately whil
     await expect(page.getByText('Cache unverified', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Checking TorBox…', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Add to debrid', exact: true })).toBeVisible()
+    await expect(page.getByText(/could not be checked/)).toHaveCount(0)
+
+    // A refused key is named once above the results instead of on every release.
+    await page.route('**/api/catalog/torrents/availability', (route) =>
+      route.fulfill({
+        contentType: 'application/x-ndjson',
+        body: `${JSON.stringify({ done: true, service_errors: { torbox: 'authentication' } })}\n`,
+      }),
+    )
+    await page.reload()
+    await expect(
+      page.getByText('Some releases could not be checked. TorBox: Key or subscription rejected', {
+        exact: true,
+      }),
+    ).toBeVisible()
+    await expect(page.getByText('Cache unverified', { exact: true })).toBeVisible()
   } finally {
+    await page.unroute('**/api/catalog/torrents/availability')
     await page.unroute('**/api/catalog/torrents**')
   }
 })

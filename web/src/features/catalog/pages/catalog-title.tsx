@@ -132,7 +132,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
       catalogAPI<Page<CatalogRelease>>(`/catalog/${id}/releases?${query}`, visitor, { signal }),
     enabled: Boolean(title.data) && !seederSort.blocked,
   })
-  const resolvedItems = useCatalogAvailabilityStream({
+  const { items: resolvedItems, serviceErrors } = useCatalogAvailabilityStream({
     workID: id,
     queryKey: releasesQueryKey,
     items: releases.data?.items,
@@ -356,6 +356,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                   {resolvedItems.length ? (
                     <CatalogReleaseList
                       items={resolvedItems}
+                      serviceErrors={serviceErrors}
                       id={id}
                       selection={selection}
                       discloseSources={discloseSources}

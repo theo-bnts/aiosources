@@ -1,6 +1,7 @@
 package aiosources
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/release"
+	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 func TestCatalogReleasesDeferCacheAndStreamProgressively(t *testing.T) {
@@ -431,5 +434,105 @@ func TestPublicCatalogDeferredAvailabilityEnforcesPrivacyAndSealedTokens(t *test
 	}
 	if got.State != "cached" || got.Filename != "Example.Movie.2021.mkv" {
 		t.Fatalf("unexpected public streamed state: %+v", got)
+	}
+}
+
+func directAvailabilityStream(s *Service, c model.AIOConfig, visitor *PublicInstallation) *CatalogAvailabilityStream {
+	stream := &CatalogAvailabilityStream{
+		service:  &s.Catalog,
+		resource: release.Resource{Type: "movie", Kind: "imdb", ID: "tt1234567"},
+		config:   c,
+		visitor:  visitor,
+		rows:     []store.CatalogRecord{{OccurrenceID: "example", AIORecord: model.AIORecord{Provider: "source", SourceID: "one", Title: "Example.Movie.2021", Hash: strings.Repeat("a", 40)}}},
+	}
+	if visitor != nil {
+		stream.services = visitor.Services
+	}
+	return stream
+}
+
+func TestCatalogAvailabilityExplainsWhyAServiceStaysUnknown(t *testing.T) {
+	for _, public := range []bool{false, true} {
+		t.Run(fmt.Sprintf("public=%t", public), func(t *testing.T) {
+			ctx, s, _ := testService(t)
+			c := configureDebrid(t, ctx, s, "torbox", "alldebrid")
+			account := newAllDebridAccount()
+			account.ready = true
+			s.Providers = providerTest(t, func(w http.ResponseWriter, r *http.Request) {
+				if !account.serve(w, r) {
+					w.WriteHeader(http.StatusUnauthorized)
+					fmt.Fprint(w, `{"success":false,"error":"BAD_TOKEN","detail":"synthetic private detail"}`)
+				}
+			})
+			var visitor *PublicInstallation
+			if public {
+				visitor = &PublicInstallation{Services: map[string]string{"torbox": "synthetic-key", "alldebrid": "synthetic-key"}}
+			}
+			states := map[string]string{}
+			var final model.CatalogAvailabilityUpdate
+			if err := directAvailabilityStream(s, c, visitor).Run(ctx, func(update model.CatalogAvailabilityUpdate) error {
+				for _, item := range update.Updates {
+					states[item.Service.Service] = item.Service.State
+				}
+				if update.Done {
+					final = update
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if states["torbox"] != "unknown" || states["alldebrid"] != "cached" {
+				t.Fatal("unexpected availability", states)
+			}
+			if len(final.ServiceErrors) != 1 || final.ServiceErrors["torbox"] != "authentication" {
+				t.Fatal("the refused key was not reported", final.ServiceErrors)
+			}
+			eventually(t, "the temporary magnet is removed", func() bool {
+				jobs, err := s.DB.Availability.AIOCleanup(ctx, fingerprint("synthetic-key"))
+				return err == nil && len(jobs) == 0 && account.left() == 0
+			})
+		})
+	}
+}
+
+func TestCatalogAvailabilityReturnsAfterItsLastUpdate(t *testing.T) {
+	ctx, s, _ := testService(t)
+	c := configureDebrid(t, ctx, s, "alldebrid")
+	c.TorBoxSecret = "missing-secret"
+	account := newAllDebridAccount()
+	account.uploadDelay = 200 * time.Millisecond
+	s.Providers = providerTest(t, func(w http.ResponseWriter, r *http.Request) { account.serve(w, r) })
+	var returned atomic.Bool
+	var late atomic.Int32
+	err := directAvailabilityStream(s, c, nil).Run(ctx, func(model.CatalogAvailabilityUpdate) error {
+		if returned.Load() {
+			late.Add(1)
+		}
+		return nil
+	})
+	returned.Store(true)
+	if err == nil || errors.Is(err, context.Canceled) {
+		t.Fatal("the unreadable secret was not reported", err)
+	}
+	waitForAllFlights(t, s)
+	time.Sleep(100 * time.Millisecond)
+	if late.Load() != 0 {
+		t.Fatal("an update was sent after the response ended", late.Load())
+	}
+}
+
+func TestDirectSearchTextStaysOutOfRetryClockAndHistory(t *testing.T) {
+	ctx, s, conn := testService(t)
+	if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','direct',jsonb_build_object('title','Confidential.Search.Example.EPUB','info_hash',$1::text,'size',100))`, strings.Repeat("e", 40)); err != nil {
+		t.Fatal(err)
+	}
+	configureDebrid(t, ctx, s, "torbox")
+	s.Providers = providerTest(t, func(w http.ResponseWriter, r *http.Request) { serveTorBoxCache(w, r, false) })
+	if page, err := s.Catalog.CatalogTorrents(ctx, model.ListOptions{Query: "Confidential Search"}, model.CatalogReleaseFilters{}, nil); err != nil || page.Total != 1 {
+		t.Fatal("the release is missing", page.Total, err)
+	}
+	var saved, exposed int
+	if err := conn.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE resource ILIKE '%confidential%') FROM (SELECT resource FROM aiosources.aio_resources UNION ALL SELECT resource FROM aiosources.operation_runs WHERE kind='cache') lists`).Scan(&saved, &exposed); err != nil || saved != 2 || exposed != 0 {
+		t.Fatal("the search text was kept", saved, exposed, err)
 	}
 }

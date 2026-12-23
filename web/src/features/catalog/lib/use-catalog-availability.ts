@@ -23,6 +23,7 @@ import type { Page } from '@/lib/types'
 
 const emptyOverrides: AvailabilityOverrides = new Map()
 const emptySeederOverrides: SeederOverrides = new Map()
+const noServiceErrors: Record<string, string> = {}
 
 export function useCatalogAvailabilityStream({
   workID,
@@ -42,7 +43,7 @@ export function useCatalogAvailabilityStream({
   skipSeeders: boolean
   visitor: PublicSearchAccess | null
   isPlaceholderData?: boolean
-}): CatalogRelease[] {
+}): { items: CatalogRelease[]; serviceErrors: Record<string, string> } {
   const viewKey = useMemo(
     () => JSON.stringify([workID, queryKey, visitor?.scope ?? 'admin']),
     [workID, queryKey, visitor?.scope],
@@ -52,6 +53,7 @@ export function useCatalogAvailabilityStream({
     map: AvailabilityOverrides
     seeders: SeederOverrides
   }>(() => ({ key: viewKey, map: new Map(), seeders: new Map() }))
+  const [failures, setFailures] = useState({ key: viewKey, codes: noServiceErrors })
   const effectiveOverrides = overrideState.key === viewKey ? overrideState.map : emptyOverrides
   const effectiveSeeders =
     overrideState.key === viewKey ? overrideState.seeders : emptySeederOverrides
@@ -124,6 +126,9 @@ export function useCatalogAvailabilityStream({
         if (controller.signal.aborted) return
         const updates = message.updates
         const seederUpdates = message.seeder_updates
+        if (message.done) {
+          setFailures({ key: viewKey, codes: message.service_errors ?? noServiceErrors })
+        }
         if (!updates?.length && !seederUpdates?.length) return
         setOverrideState((prev) => ({
           key: viewKey,
@@ -173,5 +178,8 @@ export function useCatalogAvailabilityStream({
       })
   }, [workID, viewKey, resolvedItems, isPlaceholderData, skipSeeders])
 
-  return resolvedItems
+  return {
+    items: resolvedItems,
+    serviceErrors: failures.key === viewKey ? failures.codes : noServiceErrors,
+  }
 }

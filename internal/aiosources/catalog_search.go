@@ -308,7 +308,7 @@ func (s *catalogService) catalogReleasePage(ctx context.Context, workID int64, r
 			records = append(records, row.AIORecord)
 		}
 		slices.Sort(hashes)
-		resource := "catalog:" + stremio.ResourceKey(r, records) + ":" + fingerprint(strings.Join(hashes, ","))
+		resource := catalogAvailabilityResource(r, records, hashes)
 		if visitor == nil {
 			return s.cache.availability(ctx, c, resource, hashes, "manual")
 		}
@@ -448,7 +448,7 @@ func (s *catalogService) catalogReleasePage(ctx context.Context, workID int64, r
 			pageRecords = append(pageRecords, row.AIORecord)
 		}
 		if len(pageHashes) > 0 {
-			s.cache.scheduleAgingCacheRefresh(ctx, c, "catalog:"+stremio.ResourceKey(r, pageRecords), pageHashes, availability, filteredVisitor, 0, filteredVisitor.origin("manual"))
+			s.cache.scheduleAgingCacheRefresh(ctx, c, catalogAvailabilityResource(r, pageRecords, pageHashes), pageHashes, availability, filteredVisitor, 0, filteredVisitor.origin("manual"))
 		}
 	}
 

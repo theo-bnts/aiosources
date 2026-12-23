@@ -3,6 +3,7 @@ package aiosources
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -14,11 +15,14 @@ import (
 	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
-func catalogAvailabilityResource(r release.Resource, records []model.AIORecord, missing []string) string {
+// catalogAvailabilityResource names a list of releases in the retry clock and
+// the operation history, so it never contains the text of a direct search.
+func catalogAvailabilityResource(r release.Resource, records []model.AIORecord, hashes []string) string {
+	list := fingerprint(strings.Join(slices.Sorted(slices.Values(hashes)), ","))
 	if directCatalogResource(r) {
-		return "catalog:torrent:" + fingerprint(strings.Join(missing, ","))
+		return "catalog:torrent:" + list
 	}
-	return "catalog:" + stremio.ResourceKey(r, records) + ":" + fingerprint(strings.Join(missing, ","))
+	return "catalog:" + stremio.ResourceKey(r, records) + ":" + list
 }
 
 func allCatalogRowsAllowUncached(rows []store.CatalogRecord, c model.AIOConfig, announces map[string]string) bool {
@@ -549,11 +553,29 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 		return updates
 	}
 
+	serviceErrors := map[string]string{}
+	explain := func(service, key string, err error, progressed bool) {
+		code := stremio.ServiceErrorCode(err)
+		if code == "" {
+			code = s.cache.serviceNotice(service, key)
+		}
+		if code == "" || code == "timeout" && progressed {
+			return
+		}
+		sendMu.Lock()
+		serviceErrors[service] = code
+		sendMu.Unlock()
+	}
+
 	now := time.Now()
 	ttl := time.Duration(c.CacheMinutes) * time.Minute
 	after := now.Add(-ttl)
 
 	var wg sync.WaitGroup
+	defer func() {
+		cancelWork()
+		wg.Wait()
+	}()
 	if st.seederAccess != nil {
 		wg.Add(1)
 		go func() {
@@ -643,6 +665,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 					missingSet[hash] = true
 				}
 				resource := catalogAvailabilityResource(r, records, missing)
+				var checkErr error
 				resourceState, found, err := s.DB.Availability.AIOResource(ctx, service, account, resource)
 				if err == nil {
 					warm := found && freshResource(resourceState, missing, time.Now(), ttl)
@@ -654,7 +677,8 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 							select {
 							case item, ok := <-ch:
 								if !ok {
-									loop = false
+									<-f.done
+									checkErr, loop = f.err, false
 									break
 								}
 								if missingSet[item.Hash] {
@@ -662,7 +686,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 									emit(buildUpdates(service, item.Hash, item, true))
 								}
 							case <-workCtx.Done():
-								loop = false
+								checkErr, loop = callerError(workCtx), false
 							}
 						}
 					}
@@ -679,6 +703,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 				if len(remaining) == 0 {
 					return
 				}
+				explain(service, key, checkErr, len(remaining) < len(missing))
 				finalStates := map[string]model.AIOAvailability{}
 				finalAfter := time.Now().Add(-ttl)
 				if shared, err := s.DB.Availability.SharedAvailability(ctx, service, remaining, finalAfter); err == nil {
@@ -761,7 +786,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 					resolved[item.Hash] = true
 					emit(buildUpdates(service, item.Hash, item, true))
 				})
-				observed, _ := s.cache.checkPublicService(streamCtx, service, key, resource, missing, st.visitor.origin("manual"))
+				observed, checkErr := s.cache.checkPublicService(streamCtx, service, key, resource, missing, st.visitor.origin("manual"))
 				if ctx.Err() != nil {
 					return
 				}
@@ -778,6 +803,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 				if len(remaining) == 0 {
 					return
 				}
+				explain(service, key, checkErr, len(remaining) < len(missing))
 				finalAfter := time.Now().Add(-ttl)
 				if shared, err := s.DB.Availability.SharedAvailability(ctx, service, remaining, finalAfter); err == nil {
 					for _, item := range shared {
@@ -806,5 +832,5 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return send(model.CatalogAvailabilityUpdate{Done: true})
+	return send(model.CatalogAvailabilityUpdate{Done: true, ServiceErrors: serviceErrors})
 }
