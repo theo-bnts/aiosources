@@ -66,7 +66,11 @@ func TestCatalogReleasesDeferCacheAndStreamProgressively(t *testing.T) {
 	var providerCalls atomic.Int32
 	adGate := make(chan struct{})
 	s.Providers = providerTest(t, func(w http.ResponseWriter, r *http.Request) {
-		providerCalls.Add(1)
+		// Temporary items are removed in the background, possibly after the
+		// stream has completed. Only availability checks are counted.
+		if r.URL.Path != "/v4/magnet/delete" {
+			providerCalls.Add(1)
+		}
 		switch r.URL.Path {
 		case "/torrents/checkcached":
 			fmt.Fprintf(w, `{"success":true,"data":{%q:{"hash":%q,"name":"Example","size":200,"files":[{"id":1,"name":"Example.Movie.2026.1080p.mkv","size":200}]}}}`, hashOne, hashOne)
