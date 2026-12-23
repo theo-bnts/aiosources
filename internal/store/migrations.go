@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/sharing"
 )
 
 const applicationSchema = "aiosources"
@@ -162,6 +163,9 @@ CREATE TABLE IF NOT EXISTS aiosources.schema_migrations(version INTEGER PRIMARY 
 		if _, err = tx.Exec(ctx, `INSERT INTO aiosources.schema_migrations(version,checksum) VALUES($1,$2)`, m.version, checksum); err != nil {
 			return postgres.Wrap("record schema migration", err)
 		}
+	}
+	if err := sharing.RealignRestoredCatalog(ctx, tx, !recoverRestore); err != nil {
+		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return postgres.Wrap("commit schema migration", err)
