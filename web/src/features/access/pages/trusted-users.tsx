@@ -120,9 +120,9 @@ export default function TrustedUsersPage() {
             ) : (
               <div className="grid items-stretch gap-4 xl:grid-cols-2">
                 {query.data.items.map((user) => {
-                  const allowAntivirus = isTrustedUserAntivirusAllowed(
-                    user.id,
-                    vtQuery.data?.settings,
+                  const antivirus = vtQuery.data?.settings
+                  const allowAntivirus = Boolean(
+                    antivirus?.enabled && isTrustedUserAntivirusAllowed(user.id, antivirus),
                   )
                   return (
                     <section className="section-card" key={user.id}>
@@ -365,6 +365,7 @@ function UserEditor({
                   vtSettings
                     ? {
                         checked: currentAntivirus,
+                        scanningEnabled: vtSettings.enabled,
                         onChange: (checked) => setAntivirusDraft(checked),
                         help: 'Offer optional antivirus scanning on server-relayed downloads using this instance’s configured provider and quota.',
                       }

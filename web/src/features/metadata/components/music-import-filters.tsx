@@ -98,7 +98,6 @@ export function MusicImportFilters({
       </div>
       <CatalogLanguageFilter
         id="musicbrainz_languages"
-        switchAriaLabel="Filter music languages"
         switchLabel="Filter by release language"
         fieldLabel="Release languages"
         fieldHelp="A release group needs at least one release in the selected languages (or marked instrumental/no linguistic content when matching). Leave disabled to keep all music regardless of language."

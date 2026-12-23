@@ -29,7 +29,6 @@ export function BookImportFilters({ value, onChange, busy, footer }: ImportFilte
       </div>
       <CatalogLanguageFilter
         id="openlibrary_languages"
-        switchAriaLabel="Filter book languages"
         switchLabel="Filter by language"
         fieldLabel="Edition languages"
         fieldHelp="A book needs one edition matching the enabled filters. Translations count. Unknown languages are excluded when language filtering is enabled."

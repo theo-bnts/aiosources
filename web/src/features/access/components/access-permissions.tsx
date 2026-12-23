@@ -27,8 +27,8 @@ export function AccessPermissions({
   antivirus?: {
     checked: boolean
     onChange: (checked: boolean) => void
-    help?: string
-    disabled?: boolean
+    help: string
+    scanningEnabled: boolean
   }
 }) {
   const controls = includeAlerts
@@ -51,13 +51,20 @@ export function AccessPermissions({
       ))}
       {antivirus && (
         <div className="switch-row">
-          <Label htmlFor={`${id}-antivirus-enabled`} help={antivirus.help}>
+          <Label
+            htmlFor={`${id}-antivirus-enabled`}
+            help={
+              antivirus.scanningEnabled
+                ? antivirus.help
+                : 'Antivirus scanning is off for this instance. Turn it on in Administration → Security → Antivirus first.'
+            }
+          >
             Allow antivirus scanning
           </Label>
           <Switch
             id={`${id}-antivirus-enabled`}
             checked={antivirus.checked}
-            disabled={disabled || antivirus.disabled}
+            disabled={disabled || !antivirus.scanningEnabled}
             onCheckedChange={antivirus.onChange}
           />
         </div>

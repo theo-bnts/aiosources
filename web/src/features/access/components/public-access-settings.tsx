@@ -126,7 +126,8 @@ export function PublicAccessCard() {
   const enable = useMutation({ mutationFn: savePublicAccess })
 
   const current = query.data
-  const allowAntivirus = Boolean(vtQuery.data?.settings.allow_public)
+  const antivirus = vtQuery.data?.settings
+  const allowAntivirus = Boolean(antivirus?.enabled && antivirus.allow_public)
 
   return (
     <>
@@ -346,6 +347,7 @@ function PublicAccessEditor({
                   vtQuery.data
                     ? {
                         checked: currentAntivirus,
+                        scanningEnabled: vtQuery.data.settings.enabled,
                         onChange: (checked) => setAntivirusDraft(checked),
                         help: 'Allow optional antivirus scanning on server-relayed downloads using this instance’s quota.',
                       }

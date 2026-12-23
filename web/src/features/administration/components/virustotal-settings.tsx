@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { TrashIcon } from '@phosphor-icons/react'
 import { isRevisionConflict } from '@/lib/api'
-import { number, useDate } from '@/lib/format'
+import { isWholeNumberString, number, useDate } from '@/lib/format'
 import { useNotification } from '@/lib/notifications'
 import { routes } from '@/app/navigation/routes'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
@@ -35,10 +35,42 @@ import { Switch } from '@/components/ui/switch'
 
 type Scope = 'provider' | 'audience' | 'limits' | 'requests'
 const allScopes: readonly Scope[] = ['provider', 'audience', 'limits', 'requests']
-type Draft = { base: VirusTotalSettings; value: VirusTotalSettings }
+const numberLimits = {
+  max_file_mib: [1, VIRUSTOTAL_MAX_MIB],
+  cache_hours: [0, 720],
+  requests_per_minute: [1, 10_000],
+  daily_limit: [0, 10_000_000],
+  monthly_limit: [0, 100_000_000],
+} as const
+type NumberField = keyof typeof numberLimits
+// Numbers stay as typed until they are saved.
+type FormValue = Omit<VirusTotalSettings, NumberField> & Record<NumberField, string>
+type Draft = { base: VirusTotalSettings; value: FormValue }
 
-function sameSettings(a: VirusTotalSettings, b: VirusTotalSettings): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
+function toFormValue(settings: VirusTotalSettings): FormValue {
+  return {
+    ...settings,
+    max_file_mib: String(settings.max_file_mib),
+    cache_hours: String(settings.cache_hours),
+    requests_per_minute: String(settings.requests_per_minute),
+    daily_limit: String(settings.daily_limit),
+    monthly_limit: String(settings.monthly_limit),
+  }
+}
+
+function validNumber(value: FormValue, field: NumberField): boolean {
+  return isWholeNumberString(value[field], ...numberLimits[field])
+}
+
+const scopeNumbers: Record<Scope, readonly NumberField[]> = {
+  provider: [],
+  audience: [],
+  limits: ['max_file_mib', 'cache_hours'],
+  requests: ['requests_per_minute', 'daily_limit', 'monthly_limit'],
+}
+
+function matchesSettings(value: FormValue, settings: VirusTotalSettings): boolean {
+  return JSON.stringify(value) === JSON.stringify(toFormValue(settings))
 }
 
 function quotaBarColor(used: number, limit: number): string {
@@ -76,16 +108,16 @@ function applyScopePayload(scope: Scope, draft: Draft): VirusTotalSettings {
     case 'limits':
       return {
         ...draft.base,
-        max_file_mib: draft.value.max_file_mib,
-        cache_hours: draft.value.cache_hours,
+        max_file_mib: Number(draft.value.max_file_mib),
+        cache_hours: Number(draft.value.cache_hours),
         categories: draft.value.categories,
       }
     case 'requests':
       return {
         ...draft.base,
-        requests_per_minute: draft.value.requests_per_minute,
-        daily_limit: draft.value.daily_limit,
-        monthly_limit: draft.value.monthly_limit,
+        requests_per_minute: Number(draft.value.requests_per_minute),
+        daily_limit: Number(draft.value.daily_limit),
+        monthly_limit: Number(draft.value.monthly_limit),
       }
   }
 }
@@ -273,20 +305,24 @@ export function VirusTotalSettingsPanel() {
   const saved = query.data?.settings
   const quota = query.data?.quota
 
-  const scopeValue = (scope: Scope) => drafts[scope]?.value ?? saved
+  const scopeValue = (scope: Scope) => drafts[scope]?.value ?? (saved && toFormValue(saved))
   const scopeDirty = (scope: Scope) =>
-    Boolean(drafts[scope] && saved && !sameSettings(drafts[scope]!.value, drafts[scope]!.base))
+    Boolean(drafts[scope] && saved && !matchesSettings(drafts[scope]!.value, drafts[scope]!.base))
+  const scopeInvalid = (scope: Scope) => {
+    const draft = drafts[scope]
+    return Boolean(draft && scopeNumbers[scope].some((field) => !validNumber(draft.value, field)))
+  }
   const anyDirty = allScopes.some(scopeDirty)
   useUnsavedChanges(anyDirty, 'antivirus settings', save.isPending)
 
-  function updateScope(scope: Scope, patch: Partial<VirusTotalSettings>) {
+  function updateScope(scope: Scope, patch: Partial<FormValue>) {
     if (!saved) return
     setSavedScope((current) => (current === scope ? null : current))
     setErrorScope((current) => (current === scope ? null : current))
     setDrafts((prev) => {
       const base = prev[scope]?.base ?? saved
-      const nextValue = { ...(prev[scope]?.value ?? saved), ...patch }
-      if (base.revision === saved.revision && sameSettings(nextValue, saved)) {
+      const nextValue = { ...(prev[scope]?.value ?? toFormValue(saved)), ...patch }
+      if (base.revision === saved.revision && matchesSettings(nextValue, saved)) {
         const copy = { ...prev }
         delete copy[scope]
         return copy
@@ -297,7 +333,7 @@ export function VirusTotalSettingsPanel() {
 
   function submitScope(scope: Scope) {
     const draft = drafts[scope]
-    if (!draft || !saved || save.isPending) return
+    if (!draft || !saved || save.isPending || scopeInvalid(scope)) return
     setSavingScope(scope)
     setErrorScope(null)
     save.mutate(applyScopePayload(scope, draft), {
@@ -334,10 +370,49 @@ export function VirusTotalSettingsPanel() {
         onReload={() => resetScope(scope)}
         error={scopeError}
         dirty={scopeDirty(scope)}
+        invalid={scopeInvalid(scope)}
+        invalidMessage="Enter whole numbers within the allowed ranges."
         saving={save.isPending && savingScope === scope}
         saved={savedScope === scope}
         busy={save.isPending}
       />
+    )
+  }
+
+  function renderNumberField(
+    scope: Scope,
+    field: NumberField,
+    value: FormValue,
+    label: string,
+    help: string,
+  ) {
+    const id = `vt-${field.replaceAll('_', '-')}`
+    const [min, max] = numberLimits[field]
+    const invalid = !validNumber(value, field)
+    return (
+      <div className="field">
+        <Label htmlFor={id} help={help}>
+          {label}
+        </Label>
+        <Input
+          id={id}
+          type="number"
+          min={min}
+          max={max}
+          step={1}
+          required
+          value={value[field]}
+          disabled={save.isPending}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? `${id}-help` : undefined}
+          onChange={(event) => updateScope(scope, { [field]: event.target.value })}
+        />
+        {invalid && (
+          <p className="notice notice-error notice-compact" role="alert" id={`${id}-help`}>
+            Enter a whole number between {number(min)} and {number(max)}.
+          </p>
+        )}
+      </div>
     )
   }
 
@@ -358,9 +433,9 @@ export function VirusTotalSettingsPanel() {
         limitsValue &&
         requestsValue && (
           <>
-            <section className="section-card" aria-label="Information settings">
+            <section className="section-card" aria-label="VirusTotal">
               <form
-                aria-label="Information settings"
+                aria-label="VirusTotal"
                 className="space-y-5"
                 onSubmit={(event) => {
                   event.preventDefault()
@@ -369,8 +444,8 @@ export function VirusTotalSettingsPanel() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <h2 className="section-title">Information settings</h2>
-                    <InfoTip label="Information settings">
+                    <h2 className="section-title">VirusTotal</h2>
+                    <InfoTip label="VirusTotal">
                       Streams browser downloads to VirusTotal in parallel using zero disk space.
                       Requires server-relayed downloads (files sent via Direct to browser bypass the
                       server and cannot be scanned). Free public keys are limited to 650 MB per
@@ -487,7 +562,7 @@ export function VirusTotalSettingsPanel() {
                     </div>
                   </div>
 
-                  {audienceValue.allow_public && requestsValue.requests_per_minute <= 4 && (
+                  {audienceValue.allow_public && Number(requestsValue.requests_per_minute) <= 4 && (
                     <p role="status" className="notice notice-warning">
                       Public visitors can quickly exhaust a free 4 req/min VirusTotal key. Consider
                       keeping public scanning off or monitoring your quota.
@@ -512,51 +587,20 @@ export function VirusTotalSettingsPanel() {
                   }}
                 >
                   <div className="form-grid">
-                    <div className="field">
-                      <Label
-                        htmlFor="vt-max-size"
-                        help="VirusTotal accepts direct uploads up to 32 MB and pre-signed uploads up to 650 MB. Above 200 MB some engines skip deep inspection."
-                      >
-                        Maximum file size (MB)
-                      </Label>
-                      <Input
-                        id="vt-max-size"
-                        type="number"
-                        min={1}
-                        max={VIRUSTOTAL_MAX_MIB}
-                        value={limitsValue.max_file_mib}
-                        disabled={save.isPending}
-                        onChange={(e) =>
-                          updateScope('limits', {
-                            max_file_mib: Math.max(
-                              1,
-                              Math.min(VIRUSTOTAL_MAX_MIB, Number(e.target.value) || 1),
-                            ),
-                          })
-                        }
-                      />
-                    </div>
-                    <div className="field">
-                      <Label
-                        htmlFor="vt-cache-hours"
-                        help="Reuse recent verdicts by file hash or torrent file path without re-uploading. Set to 0 to disable caching."
-                      >
-                        Verdict cache retention (hours)
-                      </Label>
-                      <Input
-                        id="vt-cache-hours"
-                        type="number"
-                        min={0}
-                        max={720}
-                        value={limitsValue.cache_hours}
-                        disabled={save.isPending}
-                        onChange={(e) =>
-                          updateScope('limits', {
-                            cache_hours: Math.max(0, Math.min(720, Number(e.target.value) || 0)),
-                          })
-                        }
-                      />
-                    </div>
+                    {renderNumberField(
+                      'limits',
+                      'max_file_mib',
+                      limitsValue,
+                      'Maximum file size (MB)',
+                      'VirusTotal accepts direct uploads up to 32 MB and pre-signed uploads up to 650 MB. Above 200 MB some engines skip deep inspection.',
+                    )}
+                    {renderNumberField(
+                      'limits',
+                      'cache_hours',
+                      limitsValue,
+                      'Verdict cache retention (hours)',
+                      'Shows the recent verdict of the same torrent file without uploading it again. The same file from another torrent is uploaded again, but its verdict is reused. Set to 0 to disable caching.',
+                    )}
                     <div className="field">
                       <Label
                         htmlFor="vt-categories"
@@ -593,78 +637,27 @@ export function VirusTotalSettingsPanel() {
                   }}
                 >
                   <div className="form-grid">
-                    <div className="field">
-                      <Label
-                        htmlFor="vt-rpm"
-                        help="Free public API allows 4 requests per minute. Increase only for paid VirusTotal tiers."
-                      >
-                        Requests per minute
-                      </Label>
-                      <Input
-                        id="vt-rpm"
-                        type="number"
-                        min={1}
-                        max={10000}
-                        value={requestsValue.requests_per_minute}
-                        disabled={save.isPending}
-                        onChange={(e) =>
-                          updateScope('requests', {
-                            requests_per_minute: Math.max(
-                              1,
-                              Math.min(10000, Number(e.target.value) || 1),
-                            ),
-                          })
-                        }
-                      />
-                    </div>
-                    <div className="field">
-                      <Label
-                        htmlFor="vt-daily"
-                        help="Free public API allows 500 requests per UTC day. Set to 0 for unlimited."
-                      >
-                        Daily request limit (UTC)
-                      </Label>
-                      <Input
-                        id="vt-daily"
-                        type="number"
-                        min={0}
-                        max={10000000}
-                        value={requestsValue.daily_limit}
-                        disabled={save.isPending}
-                        onChange={(e) =>
-                          updateScope('requests', {
-                            daily_limit: Math.max(
-                              0,
-                              Math.min(10000000, Number(e.target.value) || 0),
-                            ),
-                          })
-                        }
-                      />
-                    </div>
-                    <div className="field">
-                      <Label
-                        htmlFor="vt-monthly"
-                        help="Free public API allows ~15,500 requests per UTC month. Set to 0 for unlimited."
-                      >
-                        Monthly request limit (UTC)
-                      </Label>
-                      <Input
-                        id="vt-monthly"
-                        type="number"
-                        min={0}
-                        max={100000000}
-                        value={requestsValue.monthly_limit}
-                        disabled={save.isPending}
-                        onChange={(e) =>
-                          updateScope('requests', {
-                            monthly_limit: Math.max(
-                              0,
-                              Math.min(100000000, Number(e.target.value) || 0),
-                            ),
-                          })
-                        }
-                      />
-                    </div>
+                    {renderNumberField(
+                      'requests',
+                      'requests_per_minute',
+                      requestsValue,
+                      'Requests per minute',
+                      'Free public API allows 4 requests per minute. Increase only for paid VirusTotal tiers.',
+                    )}
+                    {renderNumberField(
+                      'requests',
+                      'daily_limit',
+                      requestsValue,
+                      'Daily request limit (UTC)',
+                      'Free public API allows 500 requests per UTC day. Set to 0 for unlimited.',
+                    )}
+                    {renderNumberField(
+                      'requests',
+                      'monthly_limit',
+                      requestsValue,
+                      'Monthly request limit (UTC)',
+                      'Free public API allows ~15,500 requests per UTC month. Set to 0 for unlimited.',
+                    )}
                   </div>
                   {renderFooter('requests')}
                 </form>
