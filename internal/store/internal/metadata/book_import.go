@@ -33,30 +33,62 @@ func PrepareBookImportTx(ctx context.Context, tx pgx.Tx, c model.AIOConfig) erro
 	if err = tx.QueryRow(ctx, `SELECT selection FROM aiosources.ol_import_state WHERE singleton FOR UPDATE`).Scan(&old); err != nil {
 		return err
 	}
-	key := books.SelectionFromConfig(c).Key()
-	if old == key {
+	selection := books.SelectionFromConfig(c)
+	if old == selection.Key() {
 		return nil
 	}
-	filtered := c.OpenLibraryRelevantOnly || len(c.OpenLibraryLanguages) > 0
-	if old == "" && !filtered {
-		_, err = tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET selection=$1 WHERE singleton`, key)
-	} else {
-		phase := 0
-		if filtered {
-			phase = 1
-		}
-		if _, err = tx.Exec(ctx, `TRUNCATE aiosources.ol_import_references;`); err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET selection=$1,export_phase=$2,snapshot='',etag='',position=0,phase_snapshot='',phase_etag='',phase_position=0,
- imported=0,filtered=0,skipped=0,complete=FALSE,data_complete=FALSE,selection_rebuild=TRUE,snapshot_at=NULL,prune_table=0,prune_after='',checked_at=NULL,retry_at=NULL,error='' WHERE singleton;
-`, key, phase)
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `UPDATE aiosources.ol_changes_state SET bootstrap_day=NULL,bootstrap_complete=FALSE,changes_through=NULL,last_sync=NULL WHERE singleton;`)
+	if old == "" && !selection.Filtered() {
+		_, err = tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET selection=$1 WHERE singleton`, selection.Key())
+		return err
 	}
+	return restartBookImport(ctx, tx, selection)
+}
+
+// RestartBookImport abandons an unfinished snapshot for the latest one.
+func (s *Books) RestartBookImport(ctx context.Context, c model.AIOConfig) error {
+	tx, err := s.worker.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer postgres.Rollback(tx)
+	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
+		return err
+	}
+	if err = restartBookImport(ctx, tx, books.SelectionFromConfig(c)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func restartBookImport(ctx context.Context, tx pgx.Tx, selection books.ImportSelection) error {
+	phase := 0
+	if selection.Filtered() {
+		phase = 1
+	}
+	if _, err := tx.Exec(ctx, `TRUNCATE aiosources.ol_import_references;`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET selection=$1,export_phase=$2,snapshot='',etag='',position=0,phase_snapshot='',phase_etag='',phase_position=0,
+ imported=0,filtered=0,skipped=0,complete=FALSE,data_complete=FALSE,selection_rebuild=TRUE,snapshot_at=NULL,prune_table=0,prune_after='',checked_at=NULL,retry_at=NULL,error='' WHERE singleton;
+`, selection.Key(), phase); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE aiosources.ol_changes_state SET bootstrap_day=NULL,bootstrap_complete=FALSE,changes_through=NULL,last_sync=NULL WHERE singleton;`)
 	return err
+}
+
+// StabilizeBookExport converts the addresses saved by earlier versions.
+func (s *Books) StabilizeBookExport(ctx context.Context) error {
+	var snapshot, part string
+	if err := s.worker.QueryRow(ctx, `SELECT snapshot,phase_snapshot FROM aiosources.ol_import_state WHERE singleton`).Scan(&snapshot, &part); err != nil {
+		return postgres.Wrap("read book export address", err)
+	}
+	stable, stablePart := books.StableExportURL(snapshot), books.StableExportURL(part)
+	if stable == snapshot && stablePart == part {
+		return nil
+	}
+	_, err := s.worker.Exec(ctx, `UPDATE aiosources.ol_import_state SET snapshot=$1,phase_snapshot=$2 WHERE singleton AND snapshot=$3 AND phase_snapshot=$4`, stable, stablePart, snapshot, part)
+	return postgres.Wrap("save book export address", err)
 }
 
 func (s *Books) BeginBookExportPart(ctx context.Context, phase int, snapshot, etag string) error {

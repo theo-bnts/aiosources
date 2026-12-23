@@ -3,6 +3,7 @@ package books
 import (
 	"encoding/json"
 	"errors"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -46,6 +47,20 @@ func ExportDate(location string) (time.Time, bool) {
 	}
 	at, err := time.Parse("2006-01-02", match[1])
 	return at, err == nil
+}
+
+// StableExportURL replaces the address of an archive.org storage server, which
+// changes when the item moves, by its permanent download address.
+func StableExportURL(location string) string {
+	u, err := url.Parse(location)
+	if err != nil || !strings.HasSuffix(u.Hostname(), ".archive.org") {
+		return location
+	}
+	_, item, ok := strings.Cut(u.Path, "/items/")
+	if !ok || strings.Count(item, "/") != 1 {
+		return location
+	}
+	return "https://archive.org/download/" + item
 }
 
 func Path(id string) string {
