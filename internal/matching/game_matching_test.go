@@ -105,6 +105,7 @@ func TestGameReleaseTechnicalLabelsPreserveExactIdentity(t *testing.T) {
 		".[GOG.Portable]",
 		".MULTI14.PORTABLE-NoTag",
 		"-NoTag",
+		"-UnknownGroup",
 	} {
 		r := model.AIORecord{Title: "Example.Odyssey" + suffix, GameHints: model.GameHints{Kind: "game"}}
 		parsed := games.ParseRelease(r)
@@ -115,7 +116,7 @@ func TestGameReleaseTechnicalLabelsPreserveExactIdentity(t *testing.T) {
 			t.Fatalf("technical suffix %q changed the identity: %+v, %s, %v", suffix, parsed, result.Status, err)
 		}
 	}
-	for _, suffix := range []string{".2.WIN.X64", ".Deluxe.Edition.WIN.X64", ".Update.v1.2.3-GOG", ".DLC.v1.2.3-GOG", "-UnknownGroup", ".Linux.x64"} {
+	for _, suffix := range []string{".2.WIN.X64", ".Deluxe.Edition.WIN.X64", ".Update.v1.2.3-GOG", ".DLC.v1.2.3-GOG", "-Reborn", ".Linux.x64"} {
 		r := model.AIORecord{Title: "Example.Odyssey" + suffix, GameHints: model.GameHints{Kind: "game"}}
 		result, err := decideGame(r, games.ParseRelease(r), func(model.AIOCandidateFilter) ([]model.AIOWork, bool, error) {
 			return []model.AIOWork{work}, false, nil

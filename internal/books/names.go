@@ -123,6 +123,10 @@ func partAuthors(parts ...bookPart) []string {
 // Readings lists every title that the release name can hold. Only the catalog
 // knows which words are an author, a series or a title.
 func (r Release) Readings() []model.BookReading {
+	return append(slices.Clone(r.labelled), r.nameReadings()...)
+}
+
+func (r Release) nameReadings() readingList {
 	readings := r.separatedReadings()
 	last := len(r.parts)
 	if r.sourceAuthor {

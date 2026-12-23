@@ -164,7 +164,14 @@ func ParseRecord(r model.AIORecord) Release {
 		out.Kind = "music"
 	}
 
-	out.readName(r.Title, strings.TrimSpace(h.Album))
+	name, album := strings.TrimSpace(r.Title), strings.TrimSpace(h.Album)
+	out.readName(name, album)
+	if shorter, ok := model.WithoutPackageLabel(out.Title, musicRecordingRE); ok {
+		if label := out.Title[len(shorter):]; strings.HasSuffix(name, label) {
+			out.Artist = strings.TrimSpace(h.Artist)
+			out.readName(strings.TrimSuffix(name, label), album)
+		}
+	}
 	out.Normalized = Normalize(out.Title)
 	out.Collection = musicCollRE.MatchString(r.Title) || out.Normalized == "collection"
 	return out

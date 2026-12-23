@@ -23,7 +23,6 @@ type Release struct {
 var gameStoreRE = regexp.MustCompile(`(?i)(?:\s*-\s*[\[(]?|[\[(])GOG\b.*$`)
 
 // Remove the generic no-tag marker only after independent game evidence is present.
-// An arbitrary hyphenated suffix must never turn a different title into a match.
 var gameNoTagRE = regexp.MustCompile(`(?i)(?:\s*-\s*[\[(]?|[\[(])No ?tag\b.*$`)
 
 // A title ends at the first of these labels, wherever it is.
@@ -275,6 +274,15 @@ func gameTrim(title string) string { return strings.Trim(title, " []()-_") }
 
 // keep adds the readings that end with labels and returns the title without any.
 func (p *Release) keep(title string) string {
+	title = p.keepLabels(title)
+	if shorter, ok := model.WithoutPackageLabel(title, gameAddonRE); ok {
+		p.Longer = append(p.Longer, title)
+		title = p.keepLabels(shorter)
+	}
+	return title
+}
+
+func (p *Release) keepLabels(title string) string {
 	title = gameTrim(title)
 	for {
 		at := gameLabelRE.FindStringIndex(title)

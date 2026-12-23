@@ -1,6 +1,7 @@
 package model
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -123,6 +124,22 @@ func titleKey(s string) string {
 		return strings.Join(words, " ")
 	}
 	return key
+}
+
+var packageLabelRE = regexp.MustCompile(`^(.*[^\s-])-([A-Za-z0-9]*[A-Z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*)$`)
+var packageNumeralRE = regexp.MustCompile(`^[IVX]+$`)
+
+// WithoutPackageLabel removes a last word that labels the package rather than
+// the work: it is glued with a hyphen and has several capitals ("-GRP",
+// "-ExampleTeam"). A title can end the same way, so callers look up the complete
+// one first. keep matches the words that belong to the titles of one catalog.
+func WithoutPackageLabel(title string, keep *regexp.Regexp) (string, bool) {
+	match := packageLabelRE.FindStringSubmatch(title)
+	if match == nil || match[1] == strings.ToUpper(match[1]) || len(match[2]) < 3 || len(match[2]) > 20 ||
+		packageNumeralRE.MatchString(match[2]) || keep != nil && keep.MatchString(match[2]) {
+		return title, false
+	}
+	return match[1], true
 }
 
 // TitleSpellings lists the normalized titles to look up exactly for one title:

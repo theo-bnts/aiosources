@@ -1,6 +1,7 @@
 package model
 
 import (
+	"regexp"
 	"slices"
 	"testing"
 )
@@ -46,6 +47,26 @@ func TestTitleNumbersReadRomanSequels(t *testing.T) {
 	} {
 		if got := TitleNumbers(title); !slices.Equal(got, want) {
 			t.Errorf("%s: %v", title, got)
+		}
+	}
+}
+
+func TestWithoutPackageLabel(t *testing.T) {
+	keep := regexp.MustCompile(`(?i)^dlc$`)
+	for title, want := range map[string]string{
+		"Example Quest-GRP": "Example Quest", "Example Quest-ExampleTeam": "Example Quest", "Example Quest (2019)-4GRP": "Example Quest (2019)",
+		"Glass-Garden-GRP": "Glass-Garden", "Example Quest-GRP-SUB": "Example Quest-GRP",
+	} {
+		if got, ok := WithoutPackageLabel(title, keep); !ok || got != want {
+			t.Errorf("%s: %q", title, got)
+		}
+	}
+	for _, title := range []string{
+		"Example Quest", "Example Quest-Reborn", "Example Quest-reborn", "Example Quest-III", "Example Quest-X2", "Example Quest-2099",
+		"Example Quest-DLC", "Example Quest - GRP", "Example Quest -GRP", "EXAMPLE QUEST-GRP", "Example Quest-GRPGRPGRPGRPGRPGRPGRP", "-GRP",
+	} {
+		if got, ok := WithoutPackageLabel(title, keep); ok || got != title {
+			t.Errorf("%s: %q", title, got)
 		}
 	}
 }
