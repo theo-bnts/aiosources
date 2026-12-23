@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -583,6 +584,25 @@ func TestNullableCollectionsPreserveDefaultsAndExplicitFalse(t *testing.T) {
 	p := result.Provider
 	if p.Enabled || p.Schedule.Enabled == nil || *p.Schedule.Enabled || p.PageSize != 100 || p.Auth.Type != "none" || p.HTTP.Method != "GET" || p.Schedule.Mode != model.ModeIncremental || p.RequestInterval != "1s" {
 		t.Fatalf("absent defaults or explicit disabled state changed: %+v", p)
+	}
+}
+
+func TestSchemaIssuesNameTheirFieldWithoutShowingInput(t *testing.T) {
+	r := openRegistry(t, t.TempDir())
+	raw := withFields(definition("wrong-fields"), `"page_sise": 50, "page_size": "private-value", "http": {"itemz_path": "/items", "headers": {"private-key": 5}}, "search": {"categories": [1, "private-value"]}, "schedule": {"enabled": 1}, "mapping": []`)
+	result := r.Validate(raw)
+	want := []string{
+		"http.headers.* must be text",
+		"http: unknown field",
+		"mapping must be an object",
+		"page_size must be an integer",
+		"schedule.enabled must be true or false",
+		"search.categories[1] must be an integer",
+		"source definition: unknown field",
+	}
+	got := slices.Sorted(slices.Values(result.Issues))
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 

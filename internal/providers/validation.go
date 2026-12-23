@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -64,7 +65,7 @@ func (r *Registry) Validate(raw string) model.Validation {
 		return result
 	}
 	result.ID, _ = root["id"].(string)
-	checkSchemaValue(root, reflect.TypeOf(model.Provider{}), &result.Issues)
+	checkSchemaValue(root, reflect.TypeOf(model.Provider{}), "", &result.Issues)
 	if len(result.Issues) != 0 {
 		return result
 	}
@@ -192,28 +193,39 @@ func structJSONFields(t reflect.Type) map[string]reflect.Type {
 // Keep absent/default and null semantics identical to the previous contract:
 // maps, slices and open JSON values may be null; scalar, struct and pointer
 // fields may not. Match field names exactly, unlike encoding/json's folding.
-func checkSchemaValue(value any, expected reflect.Type, issues *[]string) {
+//
+// path names the value using only field names of the program and positions. Map
+// keys and unknown names are user input that may hold a secret: never show them.
+func checkSchemaValue(value any, expected reflect.Type, path string, issues *[]string) {
 	if len(*issues) >= 32 || expected.Kind() == reflect.Interface {
 		return
 	}
-	mismatch := func() { *issues = append(*issues, "incorrect JSON value type for provider field") }
+	mismatch := func(want string) {
+		*issues = append(*issues, cmp.Or(path, "source definition")+" must be "+want)
+	}
+	child := func(name string) string {
+		if path == "" {
+			return name
+		}
+		return path + "." + name
+	}
 	switch expected.Kind() {
 	case reflect.Pointer:
-		checkSchemaValue(value, expected.Elem(), issues)
+		checkSchemaValue(value, expected.Elem(), path, issues)
 	case reflect.Struct:
 		object, ok := value.(map[string]any)
 		if !ok {
-			mismatch()
+			mismatch("an object")
 			return
 		}
 		fields := structJSONFields(expected)
 		for _, name := range sortedKeys(object) {
 			fieldType, found := fields[name]
 			if !found {
-				*issues = append(*issues, "unknown provider field")
+				*issues = append(*issues, cmp.Or(path, "source definition")+": unknown field")
 				continue
 			}
-			checkSchemaValue(object[name], fieldType, issues)
+			checkSchemaValue(object[name], fieldType, child(name), issues)
 		}
 	case reflect.Map:
 		if value == nil {
@@ -221,11 +233,11 @@ func checkSchemaValue(value any, expected reflect.Type, issues *[]string) {
 		}
 		object, ok := value.(map[string]any)
 		if !ok {
-			mismatch()
+			mismatch("an object")
 			return
 		}
 		for _, name := range sortedKeys(object) {
-			checkSchemaValue(object[name], expected.Elem(), issues)
+			checkSchemaValue(object[name], expected.Elem(), child("*"), issues)
 		}
 	case reflect.Slice:
 		if value == nil {
@@ -233,26 +245,26 @@ func checkSchemaValue(value any, expected reflect.Type, issues *[]string) {
 		}
 		array, ok := value.([]any)
 		if !ok {
-			mismatch()
+			mismatch("a list")
 			return
 		}
-		for _, child := range array {
-			checkSchemaValue(child, expected.Elem(), issues)
+		for index, item := range array {
+			checkSchemaValue(item, expected.Elem(), fmt.Sprintf("%s[%d]", path, index), issues)
 		}
 	case reflect.String:
 		if _, ok := value.(string); !ok {
-			mismatch()
+			mismatch("text")
 		}
 	case reflect.Bool:
 		if _, ok := value.(bool); !ok {
-			mismatch()
+			mismatch("true or false")
 		}
 	case reflect.Int:
 		number, ok := value.(json.Number)
 		if !ok {
-			mismatch()
+			mismatch("an integer")
 		} else if _, err := strconv.ParseInt(string(number), 10, strconv.IntSize); err != nil {
-			mismatch()
+			mismatch("an integer")
 		}
 	}
 }
