@@ -21,7 +21,7 @@ import (
 var (
 	errPersistence   = errors.New("collection persistence is unavailable")
 	errUnsaved       = errors.New("Collection data could not be saved; review logs and resume")
-	errSecrets       = fmt.Errorf("%w: a required secret is unavailable", model.ErrInvalid)
+	errSecrets       = model.NewValidationError("A secret used by this source is missing. Add it in Administration → Security → Secrets.")
 	errCancelled     = errors.New("collection cancellation requested")
 	errPaused        = errors.New("collection manual pause requested")
 	errQuotaPaused   = errors.New("collection quota wait exceeds the pause threshold")
@@ -518,10 +518,10 @@ func (m *Manager) withDefinition(id string, fn func(model.ProviderDocument) erro
 
 func validateDefinition(id string, doc model.ProviderDocument) error {
 	if len(doc.Issues) != 0 || doc.Provider.ID != id || doc.Revision == "" {
-		return fmt.Errorf("%w: provider definition must be repaired before collecting", model.ErrInvalid)
+		return model.NewValidationError("This source needs fixing. Correct its configuration before importing.")
 	}
 	if !doc.Provider.Enabled {
-		return fmt.Errorf("%w: provider is disabled", model.ErrInvalid)
+		return model.NewValidationError("This source is disabled. Enable it before importing.")
 	}
 	if err := connectors.Validate(doc.Provider); err != nil {
 		return fmt.Errorf("%w: provider configuration is not valid", model.ErrInvalid)
