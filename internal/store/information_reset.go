@@ -20,7 +20,8 @@ import (
 // Capture relationships before deleting metadata. Availability belongs to a
 // hash, not a source occurrence or a metadata provider, so every copy of a
 // selected hash must be invalidated without clearing unrelated observations.
-func (s *Store) resetInformation(ctx context.Context, scope string) error {
+func (s *Store) resetInformation(ctx context.Context, scope string) (err error) {
+	defer func() { err = resetError(err) }()
 	types, services, resources := []string{"book"}, []string{"openlibrary"}, []string{"book", "ebook", "audiobook", "openlibrary"}
 	if scope == "videos" || scope == "metadata" {
 		videoResources := []string{"movie", "tv", "series", "anime", "imdb", "tmdb", "tvdb", "mal", "kitsu", "anilist"}
@@ -48,6 +49,9 @@ func (s *Store) resetInformation(ctx context.Context, scope string) error {
 		return postgres.Wrap("begin information reset", err)
 	}
 	defer postgres.Rollback(tx)
+	if err = limitResetLockWait(ctx, tx); err != nil {
+		return err
+	}
 	// Retention takes this fence before catalog publication and metadata locks.
 	if err = postgres.LockHistoryCleanup(ctx, tx, "lock information reset"); err != nil {
 		return err
