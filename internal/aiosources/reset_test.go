@@ -161,7 +161,7 @@ func TestShutdownCancelsWaitingResetWithoutCommitting(t *testing.T) {
 }
 
 func TestResetStopsAndJoinsActiveInformationWorkers(t *testing.T) {
-	for _, scope := range []string{"books", "videos", "metadata", "mapping"} {
+	for _, scope := range []string{"books", "videos", "mapping"} {
 		t.Run(scope, func(t *testing.T) {
 			ctx, s, conn := testService(t)
 			if _, err := conn.Exec(ctx, `INSERT INTO aiosources.aio_works(media_type,openlibrary_id,display_title,years) VALUES('book','OL100W','Synthetic Book','{}')`); err != nil {
@@ -261,7 +261,7 @@ func TestResetStopsAndJoinsActiveInformationWorkers(t *testing.T) {
 				t.Fatal("reset completed before every worker released admission")
 			}
 			want := 1
-			if scope == "books" || scope == "metadata" {
+			if scope == "books" {
 				want = 0
 			}
 			if err := conn.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_works WHERE media_type='book'`).Scan(&count); err != nil || count != want {

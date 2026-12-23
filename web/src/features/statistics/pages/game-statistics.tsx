@@ -28,8 +28,7 @@ export function GameStatisticsPage() {
   const status = query.data
   const games = status?.games
   const resetting =
-    status?.maintenance?.status === 'running' &&
-    (status.maintenance.scope === 'games' || status.maintenance.scope === 'metadata')
+    status?.maintenance?.status === 'running' && status.maintenance.scope === 'games'
   const automatic = Boolean(status?.igdb_enabled)
   return (
     <div className="page">

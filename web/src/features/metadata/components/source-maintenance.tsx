@@ -8,7 +8,7 @@ import { activeAlerts } from '@/lib/format'
 import type { Controls } from '@/features/metadata/lib/types'
 
 const informationResets: Partial<
-  Record<MainScope | 'stremio', { name: string; removed: string; history: string; media: string[] }>
+  Record<MainScope, { name: string; removed: string; history: string; media: string[] }>
 > = {
   videos: {
     name: 'video',
@@ -47,7 +47,7 @@ export function SourceMaintenance({
   settings,
   status,
 }: {
-  section: Exclude<MainScope, 'search'> | 'stremio'
+  section: Exclude<MainScope, 'search'>
   settings: ReturnType<typeof useSourceSettings>
   status: Controls
 }) {
@@ -73,13 +73,7 @@ export function SourceMaintenance({
     >
       <MaintenanceStatus
         value={status.maintenance}
-        scope={
-          section === 'identification'
-            ? 'mapping'
-            : section === 'debrid' || section === 'stremio'
-              ? 'cache'
-              : section
-        }
+        scope={section === 'identification' ? 'mapping' : section === 'debrid' ? 'cache' : section}
       />
       {metadata && (
         <div className="flex flex-wrap gap-3">

@@ -223,28 +223,28 @@ function ReviewForm({
     staleTime: 30_000,
   })
   const candidatesCut = candidates.data?.items?.length === reviewSearch.maxCandidates
+  const saveReview = (choice: Record<string, unknown>) =>
+    api(`/aiosources/matches/${encodeURIComponent(occurrence)}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        fingerprint: detail.record.fingerprint,
+        revision: detail.review?.revision ?? 0,
+        ...choice,
+      }),
+    })
   const save = useMutation({
-    mutationFn: (automatic: boolean) =>
-      api(`/aiosources/matches/${encodeURIComponent(occurrence)}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          fingerprint: detail.record.fingerprint,
-          revision: detail.review?.revision ?? 0,
-          automatic,
-          ...(!automatic && selected
-            ? {
-                work_id: selected.id,
-                work_revision: selected.revision,
-                override_episode: selected.type === 'tv' && override,
-                ...(selected.type === 'tv' && override
-                  ? {
-                      season: season === '' ? null : Number(season),
-                      episode: episode === '' ? null : Number(episode),
-                    }
-                  : {}),
-              }
-            : {}),
-        }),
+    mutationFn: (work: ReviewWork) =>
+      saveReview({
+        automatic: false,
+        work_id: work.id,
+        work_revision: work.revision,
+        override_episode: work.type === 'tv' && override,
+        ...(work.type === 'tv' && override
+          ? {
+              season: season === '' ? null : Number(season),
+              episode: episode === '' ? null : Number(episode),
+            }
+          : {}),
       }),
     onSuccess: async () => {
       markSaved()
@@ -544,14 +544,7 @@ function ReviewForm({
                 </Button>
               }
               action={async () => {
-                await api(`/aiosources/matches/${encodeURIComponent(occurrence)}`, {
-                  method: 'PUT',
-                  body: JSON.stringify({
-                    fingerprint: detail.record.fingerprint,
-                    revision: detail.review?.revision ?? 0,
-                    automatic: true,
-                  }),
-                })
+                await saveReview({ automatic: true })
                 markSaved()
                 onClose()
                 await refreshData()
@@ -562,7 +555,7 @@ function ReviewForm({
         <Button
           disabled={!selected || invalidEpisode}
           loading={save.isPending}
-          onClick={() => save.mutate(false)}
+          onClick={() => selected && save.mutate(selected)}
         >
           <CheckIcon aria-hidden="true" />
           Confirm identification

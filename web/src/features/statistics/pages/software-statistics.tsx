@@ -32,8 +32,7 @@ export function SoftwareStatisticsPage() {
   const status = query.data
   const software = status?.software
   const resetting =
-    status?.maintenance?.status === 'running' &&
-    (status.maintenance.scope === 'software' || status.maintenance.scope === 'metadata')
+    status?.maintenance?.status === 'running' && status.maintenance.scope === 'software'
   const automatic = Boolean(status?.software_enabled)
   const needsAttention = Boolean(software?.error || software?.needs_full_import)
   const iconsMatched = software ? Math.min(software.icons, software.works) : 0

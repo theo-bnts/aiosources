@@ -130,7 +130,6 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
       | 'match_seconds'
       | 'tmdb_requests_per_second'
       | 'cache_minutes'
-      | 'response_seconds'
       | 'igdb_minutes'
       | 'igdb_requests_per_second'
       | 'igdb_reconcile_days'
@@ -147,7 +146,6 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
       match_seconds: '30',
       tmdb_requests_per_second: '35',
       cache_minutes: '4320',
-      response_seconds: '20',
       igdb_minutes: '15',
       igdb_requests_per_second: '3',
       igdb_reconcile_days: '7',
@@ -477,88 +475,86 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
               />
             </form>
           )}
-          {metadata && (
-            <Disclosure
-              title="Automatic updates"
-              help={
-                section === 'identification'
-                  ? 'Pending work and timing survive restarts. This interval applies to videos, games, software, music and books; manual actions run immediately.'
-                  : undefined
-              }
+          <Disclosure
+            title="Automatic updates"
+            help={
+              section === 'identification'
+                ? 'Pending work and timing survive restarts. This interval applies to videos, games, software, music and books; manual actions run immediately.'
+                : undefined
+            }
+          >
+            <form
+              aria-label={`${metadata.label} automatic updates`}
+              className="space-y-5"
+              onSubmit={(event) => {
+                event.preventDefault()
+                submit(automaticScope)
+              }}
             >
-              <form
-                aria-label={`${metadata.label} automatic updates`}
-                className="space-y-5"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  submit(automaticScope)
-                }}
-              >
-                {section === 'videos' &&
-                  number(
-                    'Information update interval (minutes)',
-                    'sync_minutes',
-                    5,
-                    1440,
-                    automaticScope,
-                  )}
-                {section === 'games' && (
-                  <div className="form-grid">
-                    {number(
-                      'Game information update interval (minutes)',
-                      'igdb_minutes',
-                      5,
-                      1440,
-                      automaticScope,
-                    )}
-                    {number(
-                      'Full catalog reconciliation (days)',
-                      'igdb_reconcile_days',
-                      1,
-                      30,
-                      automaticScope,
-                      'Refresh all game details periodically to catch deleted records and changes to related information. Progress resumes after an interruption.',
-                    )}
-                  </div>
+              {section === 'videos' &&
+                number(
+                  'Information update interval (minutes)',
+                  'sync_minutes',
+                  5,
+                  1440,
+                  automaticScope,
                 )}
-                {section === 'software' &&
-                  number(
-                    'Software information update interval (minutes)',
-                    'software_minutes',
-                    15,
-                    1440,
-                    automaticScope,
-                    'Checks NVD CPE incremental changes, WinGet, Homebrew Cask and remote icon indexes (WinGet and CaskFlow) on this interval (default 360 minutes). Conditional requests skip unchanged bulk feeds.',
-                  )}
-                {section === 'books' &&
-                  number(
-                    'Book information update interval (minutes)',
-                    'openlibrary_minutes',
+              {section === 'games' && (
+                <div className="form-grid">
+                  {number(
+                    'Game information update interval (minutes)',
+                    'igdb_minutes',
                     5,
                     1440,
                     automaticScope,
                   )}
-                {section === 'music' &&
-                  number(
-                    'Music information update interval (minutes)',
-                    'musicbrainz_minutes',
-                    15,
-                    1440,
+                  {number(
+                    'Full catalog reconciliation (days)',
+                    'igdb_reconcile_days',
+                    1,
+                    30,
                     automaticScope,
-                    'With a MetaBrainz Live Data Feed token, hourly packets are checked on this interval (default 60 minutes). Without a token, AIOSources checks twice-weekly full exports at most every 6 hours.',
+                    'Refresh all game details periodically to catch deleted records and changes to related information. Progress resumes after an interruption.',
                   )}
-                {section === 'identification' &&
-                  number(
-                    'Identification interval (seconds)',
-                    'match_seconds',
-                    5,
-                    86400,
-                    automaticScope,
-                  )}
-                {footer(automaticScope)}
-              </form>
-            </Disclosure>
-          )}
+                </div>
+              )}
+              {section === 'software' &&
+                number(
+                  'Software information update interval (minutes)',
+                  'software_minutes',
+                  15,
+                  1440,
+                  automaticScope,
+                  'Checks NVD CPE incremental changes, WinGet, Homebrew Cask and remote icon indexes (WinGet and CaskFlow) on this interval (default 360 minutes). Conditional requests skip unchanged bulk feeds.',
+                )}
+              {section === 'books' &&
+                number(
+                  'Book information update interval (minutes)',
+                  'openlibrary_minutes',
+                  5,
+                  1440,
+                  automaticScope,
+                )}
+              {section === 'music' &&
+                number(
+                  'Music information update interval (minutes)',
+                  'musicbrainz_minutes',
+                  15,
+                  1440,
+                  automaticScope,
+                  'With a MetaBrainz Live Data Feed token, hourly packets are checked on this interval (default 60 minutes). Without a token, AIOSources checks twice-weekly full exports at most every 6 hours.',
+                )}
+              {section === 'identification' &&
+                number(
+                  'Identification interval (seconds)',
+                  'match_seconds',
+                  5,
+                  86400,
+                  automaticScope,
+                )}
+              {footer(automaticScope)}
+            </form>
+          </Disclosure>
           {section === 'games' && (
             <Disclosure title="Request limits">
               <form
@@ -607,7 +603,9 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
       )}
     </>
   )
-  const maintenance = <SourceMaintenance section={section} settings={settings} status={status} />
+  const maintenance = section !== 'stremio' && (
+    <SourceMaintenance section={section} settings={settings} status={status} />
+  )
   return (
     <div className="page">
       <ErrorNotice

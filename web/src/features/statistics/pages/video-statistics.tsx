@@ -29,8 +29,7 @@ export function VideoStatisticsPage() {
   const path = routes.metadata.catalogs.videos.base
   const running = Boolean(status?.syncing)
   const resetting =
-    status?.maintenance?.status === 'running' &&
-    (status.maintenance.scope === 'videos' || status.maintenance.scope === 'metadata')
+    status?.maintenance?.status === 'running' && status.maintenance.scope === 'videos'
   const automatic = Boolean(status?.auto_sync)
   const needsAttention = Boolean(
     status?.status.sync_error || status?.recovery_required || status?.status.recovery_started_at,

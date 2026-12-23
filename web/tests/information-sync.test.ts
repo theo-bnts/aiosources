@@ -197,10 +197,6 @@ test('software freshness distinguishes phases, recovery, errors and disabled aut
     'Importing WinGet icons',
   )
   assert.equal(
-    softwareSyncLabel({ ...base, running: true, phase: 'icons' }),
-    'Importing icon index',
-  )
-  assert.equal(
     softwareSyncLabel({ ...base, running: true, phase: 'recovery' }),
     'Recovering catalog',
   )

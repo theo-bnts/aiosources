@@ -22,27 +22,20 @@ import (
 // selected hash must be invalidated without clearing unrelated observations.
 func (s *Store) resetInformation(ctx context.Context, scope string) (err error) {
 	defer func() { err = postgres.BusyOnLockTimeout(err) }()
-	types, services, resources := []string{"book"}, []string{"openlibrary"}, []string{"book", "ebook", "audiobook", "openlibrary"}
-	if scope == "videos" || scope == "metadata" {
-		videoResources := []string{"movie", "tv", "series", "anime", "imdb", "tmdb", "tvdb", "mal", "kitsu", "anilist"}
-		if scope == "videos" {
-			types, services, resources = []string{"movie", "tv"}, []string{"tmdb"}, videoResources
-		} else {
-			types, services, resources = append(types, "movie", "tv"), append(services, "tmdb"), append(resources, videoResources...)
-		}
-	} else if scope == "games" {
+	var types, services, resources []string
+	switch scope {
+	case "books":
+		types, services, resources = []string{"book"}, []string{"openlibrary"}, []string{"book", "ebook", "audiobook", "openlibrary"}
+	case "videos":
+		types, services, resources = []string{"movie", "tv"}, []string{"tmdb"}, []string{"movie", "tv", "series", "anime", "imdb", "tmdb", "tvdb", "mal", "kitsu", "anilist"}
+	case "games":
 		types, services, resources = []string{"game"}, []string{"igdb"}, []string{"game", "igdb"}
-	} else if scope == "software" {
+	case "software":
 		types, services, resources = []string{"software"}, []string{"software"}, []string{"software"}
-	} else if scope == "music" {
+	case "music":
 		types, services, resources = []string{"music"}, []string{"musicbrainz"}, []string{"music", "musicbrainz"}
-	} else if scope != "books" {
+	default:
 		return model.ErrInvalid
-	}
-	if scope == "metadata" {
-		types = append(types, "game", "software", "music")
-		services = append(services, "igdb", "software", "musicbrainz")
-		resources = append(resources, "game", "igdb", "software", "music", "musicbrainz")
 	}
 	tx, err := s.workerPool().Begin(ctx)
 	if err != nil {
@@ -118,8 +111,7 @@ SELECT r.id FROM aiosources.operation_runs r WHERE (r.kind='metadata' AND r.serv
 OR (r.kind IN ('cache','download') AND split_part(r.resource,':',1)=ANY($2::text[]))
 OR EXISTS(SELECT 1 FROM aiosources.operation_downloads d WHERE d.run_id=r.id AND (
  EXISTS(SELECT 1 FROM aiosources.aio_works w WHERE w.id=d.work_id AND w.media_type=ANY($3::text[]))
- OR d.input->>'occurrence_id' IN(SELECT occurrence_id FROM reset_information_records)))
-OR ($4 AND r.kind='matching')`, services, resources, types, scope == "metadata"); err != nil {
+ OR d.input->>'occurrence_id' IN(SELECT occurrence_id FROM reset_information_records)))`, services, resources, types); err != nil {
 		return postgres.Wrap("select related operation history", err)
 	}
 	// A live preparation owns its operation's advisory lock. Refuse the entire
@@ -158,7 +150,7 @@ WHERE r.kind IN ('cache','download') ORDER BY r.lock_key`)
 		{`DELETE FROM aiosources.aio_shared_availability WHERE hash IN(SELECT hash FROM reset_information_hashes)`, nil},
 		{`DELETE FROM aiosources.aio_tracker_seeders WHERE hash IN(SELECT hash FROM reset_information_hashes)`, nil},
 		{`DELETE FROM aiosources.aio_resources r WHERE split_part(resource,':',1)=ANY($1::text[]) OR EXISTS(SELECT 1 FROM reset_information_hashes h WHERE h.hash=ANY(r.hashes))`, []any{resources}},
-		{`DELETE FROM aiosources.stremio_requests WHERE $1 AND kind<>'manifest' AND media_type IN ('movie','series','anime')`, []any{scope == "videos" || scope == "metadata"}},
+		{`DELETE FROM aiosources.stremio_requests WHERE $1 AND kind<>'manifest' AND media_type IN ('movie','series','anime')`, []any{scope == "videos"}},
 		{`DELETE FROM aiosources.aio_match_reviews r WHERE r.media_type=ANY($1::text[]) OR (r.media_type='' AND (r.provider_id,r.source_id) IN(SELECT provider_id,source_id FROM reset_information_records))`, []any{types}},
 		{`DELETE FROM aiosources.aio_release_correspondence_exclusions WHERE (provider_id,source_id) IN(SELECT provider_id,source_id FROM reset_information_records)`, nil},
 		{`DELETE FROM aiosources.aio_release_groups g WHERE g.work_id IN(SELECT id FROM aiosources.aio_works WHERE media_type=ANY($1::text[]))`, []any{types}},
@@ -174,13 +166,13 @@ WHERE r.kind IN ('cache','download') ORDER BY r.lock_key`)
 			return postgres.Wrap("remove related information data", err)
 		}
 	}
-	if scope == "books" || scope == "metadata" {
+	if scope == "books" {
 		if _, err = tx.Exec(ctx, `TRUNCATE aiosources.ol_authors,aiosources.ol_editions,aiosources.ol_redirects;
 UPDATE aiosources.ol_import_state SET snapshot='',etag='',position=0,imported=0,works=0,editions=0,authors=0,skipped=0,last_sync=NULL,checked_at=NULL,retry_at=NULL,error='',complete=FALSE WHERE singleton;`+metadata.ResetBookChangesSQL); err != nil {
 			return postgres.Wrap("reset book information", err)
 		}
 	}
-	if scope == "videos" || scope == "metadata" {
+	if scope == "videos" {
 		if _, err = tx.Exec(ctx, `TRUNCATE aiosources.aio_metadata_jobs,aiosources.aio_metadata_changes,aiosources.aio_season_requests,aiosources.aio_inventory;
 DELETE FROM aiosources.catalog_entity_changes WHERE kind='metadata';
 UPDATE aiosources.aio_state SET last_sync=NULL,changes_through=NULL,inventory_date='',
@@ -189,30 +181,21 @@ sync_failures=0,sync_error='',recovery_started_at=NULL,applied_through=NULL;`); 
 			return postgres.Wrap("reset video information", err)
 		}
 	}
-	if scope == "games" || scope == "metadata" {
+	if scope == "games" {
 		if _, err = tx.Exec(ctx, `UPDATE aiosources.igdb_state SET complete=FALSE,works=0,main_games=0,dlc=0,expansions=0,processed=0,total=0,phase='initial',after_id=0,generation=generation+1,started_at=NULL,last_sync=NULL,changes_through=NULL,last_reconciliation=NULL,retry_at=NULL,sync_failures=0,error='' WHERE singleton`); err != nil {
 			return postgres.Wrap("reset game information", err)
 		}
 	}
-	if scope == "software" || scope == "metadata" {
+	if scope == "software" {
 		if _, err = tx.Exec(ctx, `TRUNCATE aiosources.sw_source_entries,aiosources.sw_icons,aiosources.sw_catalog,aiosources.sw_aliases,aiosources.sw_external_ids;
 UPDATE aiosources.sw_sync_state SET complete=FALSE,works=0,nvd_entries=0,winget_entries=0,homebrew_entries=0,icons=0,icons_indexed=0,winget_icons_indexed=0,caskflow_icons_indexed=0,imported=0,position=0,filtered=0,skipped=0,phase='idle',generation=generation+1,nvd_snapshot='',nvd_snapshot_sha256='',nvd_snapshot_at=NULL,nvd_changes_through=NULL,winget_etag='',winget_synced_at=NULL,homebrew_etag='',homebrew_synced_at=NULL,icons_etag='',icons_synced_at=NULL,winget_icons_etag='',winget_icons_synced_at=NULL,caskflow_icons_etag='',caskflow_icons_synced_at=NULL,last_import=NULL,last_sync=NULL,needs_full_import=FALSE,recovery_reason='',retry_at=NULL,sync_failures=0,checked_at=NULL,error='' WHERE singleton`); err != nil {
 			return postgres.Wrap("reset software information", err)
 		}
 	}
-	if scope == "music" || scope == "metadata" {
+	if scope == "music" {
 		if _, err = tx.Exec(ctx, `TRUNCATE aiosources.mb_lookups,aiosources.mb_artists,aiosources.mb_aliases,aiosources.mb_artist_credits,aiosources.mb_artist_credit_names,aiosources.mb_labels,aiosources.mb_release_groups,aiosources.mb_release_group_secondary_types,aiosources.mb_releases,aiosources.mb_release_years,aiosources.mb_release_labels,aiosources.mb_mediums,aiosources.mb_urls,aiosources.mb_entity_urls,aiosources.mb_redirects,aiosources.mb_cover_art,aiosources.mb_rg_cover_art;
 UPDATE aiosources.mb_state SET complete=FALSE,works=0,releases=0,artists=0,labels=0,covers=0,imported=0,position=0,filtered=0,skipped=0,phase='idle',snapshot='',snapshot_at=NULL,replication_sequence=0,schema_sequence=0,generation=generation+1,last_import=NULL,last_sync=NULL,changes_through=NULL,last_packet_at=NULL,needs_export=FALSE,recovery_reason='',schema_unsupported=FALSE,retry_at=NULL,sync_failures=0,checked_at=NULL,error='' WHERE singleton`); err != nil {
 			return postgres.Wrap("reset music information", err)
-		}
-	}
-	if scope == "metadata" {
-		if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_release_groups;DELETE FROM aiosources.aio_release_correspondence_queue;DELETE FROM aiosources.aio_release_correspondence_exclusions;
-DELETE FROM aiosources.aio_matches;DELETE FROM aiosources.aio_match_reviews;
-INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.torrents ORDER BY provider_id,source_id
-ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1;
-UPDATE aiosources.aio_state SET last_match=NULL;`); err != nil {
-			return postgres.Wrap("reset identification", err)
 		}
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_trending_snapshots;DELETE FROM aiosources.aio_trending_state;UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1;UPDATE aiosources.aio_cache_state SET cache_generation=cache_generation+1 WHERE singleton;`); err != nil {

@@ -31,8 +31,7 @@ export function MusicStatisticsPage() {
   const status = query.data
   const music = status?.music
   const resetting =
-    status?.maintenance?.status === 'running' &&
-    (status.maintenance.scope === 'music' || status.maintenance.scope === 'metadata')
+    status?.maintenance?.status === 'running' && status.maintenance.scope === 'music'
   const automatic = Boolean(status?.musicbrainz_enabled)
   const needsAttention = Boolean(music?.error || music?.needs_export || music?.schema_unsupported)
   const coversMatched = music ? Math.min(music.covers, music.works) : 0
