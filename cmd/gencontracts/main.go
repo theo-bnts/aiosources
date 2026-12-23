@@ -60,6 +60,8 @@ func generate() []byte {
 	fmt.Fprintf(&out, "  musicTypes: [%s],\n", literals(music.DefaultPrimaryTypes, ", "))
 	fmt.Fprintln(&out, "} as const")
 	fmt.Fprintln(&out)
+	fmt.Fprintf(&out, "export const reviewSearch = { maxQuery: %d, maxCandidates: %d } as const\n", model.ReviewQueryLimit, model.ReviewCandidateLimit)
+	fmt.Fprintln(&out)
 	fmt.Fprintln(&out, "export const runtimeFields = {")
 	for _, section := range model.RuntimeSections() {
 		fmt.Fprintf(&out, "  %s: {\n", section)

@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import pg from 'pg'
+import { openDisclosure } from './disclosures'
 import { test, expect } from './fixtures'
 
 async function submitAndContinueTyping(page: Page, input: Locator, key: string) {
@@ -138,4 +139,51 @@ test.describe('processed records', () => {
       .click()
     await expect(page).toHaveURL(/\/metadata\/identification\/results$/)
   })
+})
+
+test('the switch of titles without releases keeps the text, type and year not yet searched', async ({
+  page,
+}) => {
+  await page.goto('/search?q=Original')
+  await openDisclosure(page, 'Filters')
+  await page.locator('#catalog-query').fill('Next title')
+  const year = page.getByLabel('Year', { exact: true })
+  const unavailable = page.getByRole('switch', { name: 'Include titles without releases' })
+  await year.fill('20')
+  await unavailable.click()
+  // An unfinished year is reported instead of being dropped.
+  await expect(unavailable).not.toBeChecked()
+  await expect(page).toHaveURL(/q=Original$/)
+  await year.fill('2024')
+  await unavailable.click()
+  await expect(page).toHaveURL(
+    (url) =>
+      url.searchParams.get('q') === 'Next title' &&
+      url.searchParams.get('year') === '2024' &&
+      url.searchParams.get('unavailable') === 'true',
+  )
+  await expect(unavailable).toBeChecked()
+  await expect(page.locator('#catalog-query')).toHaveValue('Next title')
+  await expect(page.getByText('2 active', { exact: true })).toBeVisible()
+  await unavailable.click()
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get('year') === '2024' && !url.searchParams.has('unavailable'),
+  )
+})
+
+test('correspondence switches keep the text not yet searched', async ({ page }) => {
+  await page.goto('/metadata/identification/correspondences')
+  const form = page.getByRole('form', { name: 'Correspondence filters' })
+  await openDisclosure(form, 'Filters')
+  await form.getByRole('textbox').or(form.getByRole('searchbox')).first().fill('Example text')
+  await form.getByRole('switch', { name: 'Enriched groups only' }).click()
+  await expect(page).toHaveURL(
+    (url) =>
+      url.searchParams.get('corr_q') === 'Example text' &&
+      url.searchParams.get('corr_enriched') === 'true',
+  )
+  await expect(form.getByText('1 active', { exact: true })).toBeVisible()
+  await expect(form.getByRole('textbox').or(form.getByRole('searchbox')).first()).toHaveValue(
+    'Example text',
+  )
 })

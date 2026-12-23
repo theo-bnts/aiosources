@@ -2,6 +2,13 @@ package model
 
 import "time"
 
+// A manual identification search accepts this many characters and lists this
+// many candidates.
+const (
+	ReviewQueryLimit     = 200
+	ReviewCandidateLimit = 40
+)
+
 // Reviews are separate from imported fields and may be undone independently.
 type AIOMatchReview struct {
 	MusicBrainz     string    `json:"musicbrainz,omitempty"`

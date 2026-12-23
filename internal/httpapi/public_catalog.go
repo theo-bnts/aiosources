@@ -137,8 +137,8 @@ func (s *server) registerVisitorCatalogRoutes(mux *http.ServeMux, prefix string,
 		if !ok {
 			return nil, nil
 		}
-		if len([]rune(release.Normalize(opts.Query))) < 2 || selection.Season != nil || selection.Episode != nil || selection.File != "" {
-			return nil, model.ErrInvalid
+		if err := validTorrentSearch(opts, selection); err != nil {
+			return nil, err
 		}
 		result, err := s.options.AIOSources.Catalog.CatalogTorrents(r.Context(), opts, filters, visitor)
 		if err == nil {

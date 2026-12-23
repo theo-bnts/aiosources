@@ -28,6 +28,8 @@ export const importSettings = {
   musicTypes: ['album', 'ep', 'single'],
 } as const
 
+export const reviewSearch = { maxQuery: 200, maxCandidates: 40 } as const
+
 export const runtimeFields = {
   debrid: {
     cache_jobs: [1, 32, 4],

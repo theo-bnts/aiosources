@@ -68,9 +68,8 @@ test('Search displays category rails progressively in Trending order and hides e
       'music',
       'software',
     ])
-    await expect(page.getByLabel('Category search progress')).toHaveText(
-      '· 0/5 categories complete',
-    )
+    await expect(page.getByLabel('Category search progress')).toHaveText('0/5 categories complete')
+    await expect(page.locator('[data-result-count]')).toHaveCount(0)
     await expect(page.getByText('No matching titles', { exact: true })).toHaveCount(0)
     gate.releases['movie,tv']()
     await expect(cardTitles(page)).toHaveText(['Example Video', 'Example Series'])
@@ -363,4 +362,73 @@ test('public Search uses the same progressive category rails and only public aut
     gate.releaseAll()
     await context.close()
   }
+})
+
+test('returning from a title finds every rail as it was left and arrows follow the window width', async ({
+  page,
+}) => {
+  await page.route('**/api/catalog/search?**', async (route) => {
+    const url = new URL(route.request().url())
+    const limit = Number(url.searchParams.get('limit'))
+    const total = { 'movie,tv': 600, game: 5 }[url.searchParams.get('type') || ''] ?? 0
+    await route.fulfill({
+      json: {
+        items: Array.from({ length: Math.min(limit, total) }, (_, i) => ({
+          id: total + i,
+          type: total === 5 ? 'game' : 'movie',
+          title: `Example Match ${i + 1}`,
+          years: [2026],
+          releases: 2,
+          providers: [],
+          tmdb: '',
+          imdb: '',
+          seasons: null,
+          selection: {},
+        })),
+        total,
+        limit,
+        offset: 0,
+      },
+    })
+  })
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto('/search?q=example')
+  const games = page.locator('[data-slot="catalog-rail"][data-category="games"]')
+  await expect(games.locator('[data-slot="catalog-card"]')).toHaveCount(5)
+  const arrow = games.getByRole('button', { name: 'Scroll Games right', exact: true })
+  await expect(arrow).toHaveCount(0)
+  await page.setViewportSize({ width: 700, height: 1000 })
+  await expect(arrow).toBeVisible()
+
+  const videos = page.locator('[data-slot="catalog-rail"][data-category="videos"]')
+  const cards = videos.locator('[data-slot="catalog-card"]')
+  const showMore = videos.getByRole('button', { name: 'Show more Videos', exact: true })
+  for (let count = 50; await showMore.count(); count += 50) {
+    await expect(cards).toHaveCount(count)
+    await showMore.click()
+    await expect(cards).toHaveCount(count + 50)
+  }
+  const listed = await cards.count()
+  expect(listed).toBeLessThan(600)
+  await expect(videos).toContainText(`${listed} of 600`)
+  await videos.getByRole('button', { name: 'About Videos count', exact: true }).click()
+  await expect(page.getByText(`Only the first ${listed} titles are listed.`)).toBeVisible()
+  await page.keyboard.press('Escape')
+  const rail = videos.locator('.overflow-x-auto')
+  const left = () => rail.evaluate((element) => element.scrollLeft)
+  await rail.evaluate((element) => element.scrollTo({ left: 4000, behavior: 'instant' }))
+  await expect.poll(left).toBeGreaterThan(3900)
+  const position = await left()
+  // Any card in view: another one would be scrolled to first.
+  await page.mouse.click(300, (await rail.boundingBox())!.y + 60)
+  await expect(page).toHaveURL(/\/search\/\d+/)
+  await page.goBack()
+  await expect(cards).toHaveCount(listed)
+  await expect.poll(async () => Math.abs((await left()) - position)).toBeLessThan(100)
+
+  await page.getByRole('searchbox').or(page.locator('#catalog-query')).first().fill('example two')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/q=example\+two/)
+  await expect(cards).toHaveCount(50)
+  await expect.poll(left).toBe(0)
 })

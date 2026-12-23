@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -95,14 +96,17 @@ var reviewNumeric = regexp.MustCompile(`^[0-9]{1,15}$`)
 
 func (s *Store) AIOReviewCandidates(ctx context.Context, query, normalized, kind string, filters ...model.CatalogSearchFilters) ([]model.AIOWork, error) {
 	out := []model.AIOWork{}
+	if utf8.RuneCountInString(query) > model.ReviewQueryLimit {
+		return out, model.NewValidationError("Search with at most 200 characters.")
+	}
 	query = catalog.NormalizeCatalogIdentity(query, false)
-	if len(query) > 200 || !model.ValidSelection(kind, func(value string) bool {
+	if !model.ValidSelection(kind, func(value string) bool {
 		return value == "movie" || value == "tv" || value == "book" || value == "game" || value == "software" || value == "music"
 	}) {
 		return out, model.ErrInvalid
 	}
 	if len([]rune(normalized)) < 3 && !reviewIMDb.MatchString(query) && !reviewNumeric.MatchString(query) && software.CanonicalSoftwareKey(query) == "" && software.NVDCPE(query) == "" && software.WinGetID(query) == "" && music.MBID(query) == "" && music.WikidataID(query) == "" && music.DiscogsID(query) == "" {
-		return out, model.ErrInvalid
+		return out, model.NewValidationError("Enter at least three letters or digits, or an identifier, to search.")
 	}
 	filter := model.CatalogSearchFilters{Language: "en"}
 	if len(filters) > 0 {
@@ -138,7 +142,7 @@ func (s *Store) AIOReviewCandidates(ctx context.Context, query, normalized, kind
  SELECT `+columns+` FROM (
  SELECT w.id,c.precision,c.relevance FROM ranked c JOIN aiosources.aio_works w ON w.id=c.id
  WHERE NOT w.adult AND ($3='' OR w.media_type=ANY(string_to_array($3,','))) AND ($4::int=0 OR `+catalog.YearFilter("$4::int")+`)
- ORDER BY c.precision DESC,c.relevance DESC,w.id LIMIT 40
+ ORDER BY c.precision DESC,c.relevance DESC,w.id LIMIT `+strconv.Itoa(model.ReviewCandidateLimit)+`
 ) page JOIN aiosources.aio_works w ON w.id=page.id ORDER BY page.precision DESC,page.relevance DESC,w.id`, args...)
 	if err != nil {
 		return out, postgres.Wrap("search review candidates", err)
