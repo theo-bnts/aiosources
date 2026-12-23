@@ -103,7 +103,7 @@ export function RunEvents({ runId }: { runId: string }) {
                             to={runDetailPath(event.data.metadata_run_id)}
                             state={listState}
                           >
-                            Open Metadata follow-up · new torrents only
+                            Open source-details follow-up · new torrents only
                             <ArrowRightIcon aria-hidden="true" />
                           </Link>
                         )}

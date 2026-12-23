@@ -248,13 +248,23 @@ export function SourceTorrentStats({
           importedLink
         )}
         {counts?.storage && (
-          <Link
-            to={`${routes.administration.storage.statistics}#source-storage`}
-            className="data-link text-xs text-muted-foreground"
-            title={`Estimated PostgreSQL source data and indexes, including retained import history. Measured ${date(counts.storage.measured_at)}. View storage details.`}
+          <ChartTooltip
+            interactive
+            content={
+              <TooltipMetric
+                label="Estimated storage"
+                value={bytes(counts.storage.bytes)}
+                detail={`Source data and indexes, with the import history kept. Measured ${date(counts.storage.measured_at)}.`}
+              />
+            }
           >
-            · {bytes(counts.storage.bytes)} estimated
-          </Link>
+            <Link
+              to={`${routes.administration.storage.statistics}#source-storage`}
+              className="data-link text-xs text-muted-foreground"
+            >
+              · {bytes(counts.storage.bytes)} estimated
+            </Link>
+          </ChartTooltip>
         )}
       </div>
       {!counts ? (

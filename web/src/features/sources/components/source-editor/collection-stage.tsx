@@ -51,7 +51,7 @@ function TraversalSettings() {
               />
               <SelectField
                 path={['traversal', 'incremental_order']}
-                label="Incremental listing order"
+                label="Update listing order"
                 choices={['id', 'published_at']}
                 fallback="Default · id"
                 help="ID order is checked strictly. Publication-sorted listings use known source IDs as the stopping boundary and tolerate date reordering."
@@ -136,7 +136,7 @@ function TraversalSettings() {
               path={['traversal', 'enrich_fields']}
               label="Source detail fields"
               placeholder="imdb_id"
-              help="Fields filled by Metadata mode through ID recovery, not by discovery itself. An optional follow-up after Update or Rebuild can fill these fields for newly inserted torrents only."
+              help="Fields filled by Fetch source details through ID recovery, not by discovery itself. An optional follow-up after an Update or (Re)build can fill these fields for newly inserted torrents only."
             />
             <BooleanField
               path={['traversal', 'metadata_after_incremental']}

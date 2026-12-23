@@ -408,9 +408,31 @@ test('source schedule conflicts merge untouched controls while preserving local 
   await expect(timezone).toHaveValue('')
   await timezone.pressSequentially('Europe/Paris')
   await saveSource(page, 'schedule-conflict')
-  expect((await readSource(page, 'schedule-conflict')).provider.schedule).toMatchObject({
-    timezone: 'Europe/Paris',
-  })
+  const saved = await readSource(page, 'schedule-conflict')
+  expect(saved.provider.schedule).toMatchObject({ timezone: 'Europe/Paris' })
+
+  // Another saved definition replaces the timing chosen here.
+  const definition = JSON.parse(saved.json)
+  delete definition.schedule.every
+  definition.schedule.cron = '15 */6 * * *'
+  expect(
+    (
+      await page.request.put('/api/providers/schedule-conflict', {
+        headers: { 'X-CSRF-Token': session.csrf_token, Origin: server.origin },
+        data: { revision: saved.revision, json: JSON.stringify(definition) },
+      })
+    ).status(),
+  ).toBe(200)
+  await expect(page.getByLabel('Cron expression', { exact: true })).toHaveValue('15 */6 * * *')
+  await expect(page.getByLabel('Timing', { exact: true })).toHaveValue('cron')
+
+  // A key typed but not added blocks saving until it is added or cleared.
+  await page.getByRole('tab', { name: 'Connection', exact: true }).click()
+  await page.getByLabel('New key', { exact: true }).first().fill('category')
+  await expect(page.getByText('Add this entry or clear the field before saving.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await page.getByRole('button', { name: 'Add entry', exact: true }).first().click()
+  await expect(page.getByText('Add this entry or clear the field before saving.')).toHaveCount(0)
 })
 
 test('remote catalogs belong to Sources and use simple intervals with safe concurrent edits', async ({

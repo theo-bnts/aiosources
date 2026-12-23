@@ -280,9 +280,9 @@ export function RawDetailPage() {
             <div className="notice flex flex-wrap items-center gap-1.5">
               <p>No parsed fields were archived with this record.</p>
               <InfoTip label="Archived fields">
-                No parsed fields are stored with this record. Full, Incremental and Metadata keep
-                fields in the catalog or private Full staging, not duplicate snapshots here. Preview
-                keeps its parsed sample here without publication.
+                No parsed fields are stored with this record. Updates, (Re)builds and source details
+                keep fields in the catalog or private (Re)build staging, not duplicate snapshots
+                here. Preview keeps its parsed sample here without publication.
               </InfoTip>
             </div>
           ) : (

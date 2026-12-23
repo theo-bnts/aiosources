@@ -8,7 +8,7 @@ import { useNavigate } from 'react-router-dom'
 import { api, refreshData } from '@/lib/api'
 import type { ProviderDocument, Run, RunMode, StartRun } from '@/lib/types'
 import { supportsMetadata } from '@/features/sources/lib/collection-types'
-import { isWholeNumberString, modeLabels } from '@/lib/format'
+import { isWholeNumberString, modeLabels, remoteModeLabels } from '@/lib/format'
 import { runDetailPath } from '@/app/navigation/routes'
 import { useListViewState } from '@/app/navigation/detail-navigation'
 import { Button } from '@/components/ui/button'
@@ -74,18 +74,22 @@ export function CollectDialog({
   const mutation = useMutation({
     mutationFn: (request: StartRun) =>
       api<Run>('/runs', { method: 'POST', body: JSON.stringify(request) }),
-    onSuccess: async (run) => {
+    onSuccess: (run) => {
       setOpen(false)
-      await refreshData()
       navigate(runDetailPath(run.id, Boolean(run.remote_catalog)), {
         state: returnView,
       })
+      void refreshData()
     },
   })
   const items = sources.data?.items?.filter((item) => Boolean(item.remote_catalog) === remote)
   const selected = items?.find((item) => item.id === provider)
   const actions: Record<ManualRunMode, string> = remote
-    ? { preview: 'Preview', incremental: 'Sync changes', full: 'Full resync' }
+    ? {
+        preview: modeLabels.preview,
+        incremental: remoteModeLabels.incremental,
+        full: remoteModeLabels.full,
+      }
     : {
         preview: modeLabels.preview,
         incremental: modeLabels.incremental,
@@ -181,7 +185,7 @@ export function CollectDialog({
                 <>
                   <p>
                     {remote
-                      ? 'Preview inspects a sample without adding torrents to the catalog. Sync changes imports changes; the first sync downloads the complete catalog. Full resync replaces this remote catalog’s local copy only after successful completion. Other sources are preserved.'
+                      ? 'Preview inspects a sample without adding torrents to the catalog. Sync changes imports changes; the first sync downloads the complete catalog. Full sync replaces this remote catalog’s local copy only after successful completion. Other sources are preserved.'
                       : 'Preview inspects a sample without adding torrents to the catalog. Update imports new torrents; the first import builds a complete catalog. (Re)build builds or replaces this source’s published catalog only after successful completion. Other sources are preserved.'}
                   </p>
                   {(mode === 'incremental' || mode === 'full') && metadataFollowup && (
@@ -311,7 +315,7 @@ export function CollectDialog({
                     <>
                       Empty or 0 = unlimited duration. Each attempt completes at least one page,
                       then pauses at a safe response boundary. It can also pause during a cooldown
-                      wait, but never interrupts atomic Full publication.
+                      wait, but never interrupts the publication of a complete catalog.
                     </>
                   }
                 >

@@ -19,10 +19,11 @@ import {
 } from '@/components/common'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { routes } from '@/app/navigation/routes'
+import { routes, runDetailPath } from '@/app/navigation/routes'
 import { filesExplorerPath, sourceSettingsPath } from '@/app/navigation/source-navigation'
 
-import { api, refreshData, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
+import { api, params, refreshData, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
+import { requiresManualResume } from '@/features/sources/components/runs/run-controls'
 import type { Items, ProviderSummary, ScheduleSummary } from '@/lib/types'
 import { messageText } from '@/lib/format'
 import { frequencyLabel } from '@/features/sources/lib/schedule-input'
@@ -103,7 +104,7 @@ export function ProvidersPage() {
       {providers.isPending ? (
         <Loading />
       ) : visible.length ? (
-        <div className="grid items-stretch gap-4 xl:grid-cols-2">
+        <div className="grid items-stretch gap-4 2xl:grid-cols-2">
           {visible.map((source) => (
             <SourceCard
               key={source.id}
@@ -159,13 +160,10 @@ function SourceCard({
     schedule?.enabled &&
     (schedule.state === 'waiting' || schedule.state === 'paused') &&
     schedule.next_run_at
-  const scheduleError = !active && schedule?.last_error ? messageText(schedule.last_error) : ''
-  const scheduleState =
-    schedule?.state === 'blocked'
-      ? 'Existing run needs review in History'
-      : schedule?.state === 'invalid'
-        ? 'Source needs review'
-        : ''
+  const blocked = schedule?.state === 'blocked'
+  const scheduleError =
+    !active && !blocked && schedule?.last_error ? messageText(schedule.last_error) : ''
+  const scheduleState = schedule?.state === 'invalid' ? 'Source needs review' : ''
   return (
     <section className="section-card flex h-full flex-col" aria-label={`Source ${name}`}>
       <div className="flex items-center justify-between gap-3">
@@ -209,6 +207,21 @@ function SourceCard({
                 <span className="ml-2 text-muted-foreground">Automatic imports disabled</span>
               )}
           </dd>
+          {blocked && (
+            <p className="notice notice-warning notice-compact mt-1.5">
+              <Link
+                className="data-link"
+                to={
+                  run && (run.status === 'paused' || requiresManualResume(run))
+                    ? runDetailPath(run.id)
+                    : `${routes.sources.indexers.torrents.history}?${params({ provider: source.id })}`
+                }
+                state={listState}
+              >
+                Existing run needs review in History
+              </Link>
+            </p>
+          )}
           {scheduleState && (
             <p className="notice notice-warning notice-compact mt-1.5">{scheduleState}</p>
           )}

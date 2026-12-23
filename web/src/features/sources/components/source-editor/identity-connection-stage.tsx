@@ -253,8 +253,8 @@ export function ConnectionSettings() {
         <FieldSection title="Request parameters">
           <MapField
             path={['http', 'query']}
-            label="Base query · Full and all modes"
-            help="Shared filters and Full ordering. Values are strict JSON, including strings in quotes."
+            label="Base query · all imports"
+            help="Shared filters and (Re)build ordering. Values are strict JSON, including strings in quotes."
           />
           {document.getIn(['http', 'method']) === 'POST' ? (
             <JSONField
@@ -336,13 +336,13 @@ export function ConnectionSettings() {
       {!torznab && (
         <>
           <OptionalSection
-            title="Incremental ordering"
+            title="Update ordering"
             configuredPaths={[['http', 'incremental_query']]}
           >
             <MapField
               path={['http', 'incremental_query']}
-              label="Incremental query overrides"
-              help="Applied only during Incremental collection. Configure newest-first ordering independently from Full here."
+              label="Update query overrides"
+              help="Applied only during an Update. Configure its newest-first ordering here, independently from a (Re)build."
             />
           </OptionalSection>
           {document.getIn(['http', 'method']) !== 'POST' && (
@@ -411,9 +411,9 @@ export function ConnectionSettings() {
             label="Normalized catalog"
             help="Enable only for a compatible catalog endpoint."
           />
-          {torznab && <MapField path={['http', 'query']} label="Base query · Full and all modes" />}
+          {torznab && <MapField path={['http', 'query']} label="Base query · all imports" />}
           {torznab && (
-            <MapField path={['http', 'incremental_query']} label="Incremental query overrides" />
+            <MapField path={['http', 'incremental_query']} label="Update query overrides" />
           )}
           {torznab && (
             <JSONField

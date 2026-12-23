@@ -283,7 +283,7 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
             <InfoTip label="Imports with prepared data" size="sm">
               <p>
                 Includes unpublished records and resume state. Resuming continues the same data;
-                starting another Full import can create a separate preparation set.
+                starting another (Re)build can create a separate preparation set.
               </p>
               <p>
                 The 20 largest estimates are shown. All imports remain available in Sources →

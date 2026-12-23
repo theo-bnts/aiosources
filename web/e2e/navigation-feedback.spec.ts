@@ -288,8 +288,19 @@ test.describe('return navigation', () => {
     const dialog = page.getByRole('dialog')
     await expect(dialog.locator('#collect-provider')).toHaveText('Manual return')
     await expect(dialog.getByRole('combobox', { name: 'Source', exact: true })).toHaveCount(0)
+    // The run opens at once, even while the lists behind it are slow to reload.
+    let release!: () => void
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route('**/api/providers**', async (route) => {
+      await held
+      await route.continue()
+    })
     await dialog.getByRole('button', { name: 'Run manual import', exact: true }).click()
     await expect(page).toHaveURL(/\/sources\/indexers\/torrents\/history\//)
+    release()
+    await page.unrouteAll({ behavior: 'wait' })
     await page.reload()
     await page.getByRole('link', { name: 'Source settings', exact: true }).click()
     await expect(page).toHaveURL(/\/sources\/indexers\/torrents\/settings\/manual-return$/)

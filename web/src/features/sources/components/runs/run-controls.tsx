@@ -3,6 +3,7 @@ import { ConfirmAction } from '@/components/common'
 
 import type { Run } from '@/lib/types'
 import { Button } from '@/components/ui/button'
+import { InfoTip } from '@/components/ui/info-tip'
 
 import { type RunAction } from '@/features/sources/lib/use-run-actions'
 
@@ -30,20 +31,22 @@ export function RunControls({
   return (
     <>
       {(active || canHold || (run.status === 'paused' && pending === 'pause')) && (
-        <Button
-          variant="warning"
-          disabled={pausing || cancelling || pending === 'resume'}
-          loading={pending === 'pause'}
-          title={
-            canHold
-              ? 'Prevent scheduled continuation until you explicitly resume this run.'
-              : 'Finish and save the current page, then wait for you to resume.'
-          }
-          onClick={() => void onAction('pause').catch(() => undefined)}
-        >
-          <PauseIcon aria-hidden="true" />
-          {run.pause_requested ? 'Pausing…' : canHold ? 'Keep paused' : 'Pause'}
-        </Button>
+        <span className="inline-flex items-center gap-1.5">
+          <Button
+            variant="warning"
+            disabled={pausing || cancelling || pending === 'resume'}
+            loading={pending === 'pause'}
+            onClick={() => void onAction('pause').catch(() => undefined)}
+          >
+            <PauseIcon aria-hidden="true" />
+            {run.pause_requested ? 'Pausing…' : canHold ? 'Keep paused' : 'Pause'}
+          </Button>
+          <InfoTip label={canHold ? 'Keep paused' : 'Pause'}>
+            {canHold
+              ? 'Prevents the schedule from continuing this run until you resume it.'
+              : 'Finishes and saves the current page, then waits for you to resume.'}
+          </InfoTip>
+        </span>
       )}
       {(active ||
         run.status === 'paused' ||

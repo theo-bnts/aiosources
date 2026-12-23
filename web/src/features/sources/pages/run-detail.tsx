@@ -151,10 +151,17 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
               <span>
                 {`This scheduled run can continue at the next scheduled tick if the source revision${
                   run.metadata_parent_run_id
-                    ? ' and the originating Incremental schedule still match. '
+                    ? ' and the originating Update schedule still match. '
                     : ' and mode still match. '
                 }Choose Keep paused to require an explicit Resume instead. Otherwise, resolve the blocked run manually. `}
-                <Link className="data-link" to={`${sourceSettingsPath(run.provider_id)}#schedules`}>
+                <Link
+                  className="data-link"
+                  to={
+                    remote
+                      ? `${routes.sources.remoteCatalogs.settings}?${params({ configure: run.provider_id })}#setting=remote.interval`
+                      : `${sourceSettingsPath(run.provider_id)}#schedules`
+                  }
+                >
                   View source settings
                 </Link>
               </span>
@@ -193,11 +200,11 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
       )}
       {run.initial_full && (
         <div className="notice text-muted-foreground flex flex-wrap items-center gap-1.5">
-          <p>Initial Full · publication after completion.</p>
-          <InfoTip label="Initial Full">
-            Initial Full: this Incremental request first builds a complete source catalog.
-            Publication happens only after successful completion. Later requests use Incremental;
-            attempt budgets and pause/resume controls still apply.
+          <p>First (Re)build · publication after completion.</p>
+          <InfoTip label="First (Re)build">
+            This first Update builds a complete source catalog. Publication happens only after
+            successful completion. Later updates import new torrents; attempt budgets and
+            pause/resume controls still apply.
           </InfoTip>
         </div>
       )}
@@ -205,8 +212,8 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
         <p className="notice text-muted-foreground">
           {run.metadata_parent_run_id ? (
             <>
-              Automatic Metadata follow-up: fills configured missing fields only for native torrents
-              newly inserted by{' '}
+              Automatic source-details follow-up: fills configured missing fields only for native
+              torrents newly inserted by{' '}
               <Link
                 className="data-link"
                 to={runDetailPath(run.metadata_parent_run_id)}
@@ -219,8 +226,8 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
             </>
           ) : (
             <>
-              Metadata mode: fills missing configured fields throughout the native catalog that
-              existed before this run, including old records.
+              Fetch source details: fills missing configured fields throughout the native catalog
+              that existed before this run, including old records.
               {formatMetadataFiltersSummary(run.metadata_filters).length > 0 && (
                 <> Filters: {formatMetadataFiltersSummary(run.metadata_filters).join(' · ')}.</>
               )}{' '}
@@ -234,7 +241,7 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
           <Statistic
             label="Records"
             value={run.distinct_records}
-            help="Records count distinct source IDs. Full collections publish only after successful completion."
+            help="Records count distinct source IDs. A (Re)build publishes only after successful completion."
           />
           <Statistic
             label="Validated pages"

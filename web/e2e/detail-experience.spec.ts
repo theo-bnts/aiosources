@@ -24,6 +24,42 @@ test.describe('returning from details', () => {
         })
       ).status(),
     ).toBe(200)
+    expect(
+      (
+        await page.request.put('/api/secrets/remote-password', {
+          headers: { 'X-CSRF-Token': session.csrf_token, Origin: server.origin },
+          data: { value: 'synthetic-sharing-password', revision: 0 },
+        })
+      ).status(),
+    ).toBe(204)
+    const remote = {
+      version: 1,
+      id: 'remote-copy',
+      name: 'Remote copy',
+      enabled: false,
+      adapter: 'http_json',
+      url: 'https://remote.example/api/catalogs/shared',
+      auth: { type: 'bearer', secret_ref: 'remote-password' },
+      http: { catalog: true, method: 'GET', items_path: '/items' },
+      pagination: {
+        type: 'cursor',
+        in: 'query',
+        cursor_param: 'cursor',
+        size_param: 'limit',
+        next_path: '/next_cursor',
+        start: 0,
+      },
+      mapping: { id: '/id', fields: {} },
+      catalog_sync: { enabled: false, interval_minutes: 60 },
+    }
+    expect(
+      (
+        await page.request.put('/api/providers/remote-copy', {
+          headers: { 'X-CSRF-Token': session.csrf_token, Origin: server.origin },
+          data: { revision: '', json: JSON.stringify(remote) },
+        })
+      ).status(),
+    ).toBe(200)
     const db = new pg.Client({ connectionString: server.databaseURL })
     await db.connect()
     try {
@@ -34,6 +70,11 @@ test.describe('returning from details', () => {
               ('budget-hold','example','Example source','full','paused','scheduled','',$1,'budget',now()),
               ('interrupted-hold','example','Example source','full','paused','manual','',$1,'interrupted',now())`,
         [JSON.stringify({ ...definition, enabled: true })],
+      )
+      await db.query(
+        `INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,trigger,revision,config,pause_reason,finished_at)
+        VALUES('remote-hold','remote-copy','Remote copy','incremental','paused','scheduled','',$1,'budget',now())`,
+        [JSON.stringify(remote)],
       )
     } finally {
       await db.end()
@@ -63,6 +104,14 @@ test.describe('returning from details', () => {
       'aria-selected',
       'true',
     )
+    // A remote catalog has its own editor, opened on its synchronization.
+    await page.goto('/sources/remote-catalogs/history/remote-hold')
+    await page.getByRole('link', { name: 'View source settings', exact: true }).click()
+    const editor = page.getByRole('dialog')
+    await expect(editor.getByLabel('Display name', { exact: true })).toHaveValue('Remote copy')
+    await expect(
+      editor.getByLabel('Synchronization interval (minutes)', { exact: true }),
+    ).toBeVisible()
     expect(server.sourceRequests()).toBe(0)
   })
   test('source edits and run tabs return to the originating filters and page, including after reload', async ({

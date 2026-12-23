@@ -453,6 +453,22 @@ function MapRow({
   )
 }
 
+// A name typed but not added yet would be lost by saving: it blocks the form
+// until it is added or cleared, like every other unfinished field.
+export function PendingEntry({ id, value }: { id: string; value: string }) {
+  const { reportDraft } = useSourceEditor()
+  const pending = value !== ''
+  useEffect(() => {
+    reportDraft(id, pending)
+    return () => reportDraft(id, false)
+  }, [id, pending, reportDraft])
+  return pending ? (
+    <p className="notice notice-warning notice-compact" role="status">
+      Add this entry or clear the field before saving.
+    </p>
+  ) : null
+}
+
 export function MapField({
   path,
   label,
@@ -543,6 +559,7 @@ export function MapField({
               Add entry
             </Button>
           </div>
+          <PendingEntry id={id} value={key} />
           {error && (
             <p className="notice notice-error notice-compact" role="alert">
               {error}

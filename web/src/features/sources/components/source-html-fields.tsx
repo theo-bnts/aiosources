@@ -12,6 +12,7 @@ import {
   FieldGrid,
   FieldSection,
   JSONField,
+  PendingEntry,
   SelectField,
   TextField,
   useSourceEditor,
@@ -305,6 +306,7 @@ function HTMLFieldMap({ path, detail = false }: { path: ProviderPath; detail?: b
           <PlusIcon aria-hidden="true" /> Add field
         </Button>
       </div>
+      <PendingEntry id={id} value={name} />
     </div>
   )
 }
