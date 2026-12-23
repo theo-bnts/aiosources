@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -187,6 +189,46 @@ func TestSystemConnectionPreservesCallerProxyAndDirectBypassesIt(t *testing.T) {
 	settings.Default = model.NetworkDirect
 	if fetch(t, client, origin.URL, "") != "direct" {
 		t.Fatal("An explicit direct connection still used the system proxy")
+	}
+}
+
+func TestSystemConnectionSendsAddressCheckedClientsThroughTheHostProxy(t *testing.T) {
+	const address = "https://192.0.2.10/file"
+	targets := []string{"download:torbox", "stremio:torbox", ""}
+	// net/http reads the proxy variables once per process.
+	if os.Getenv("AIOSOURCES_PROXY_CHILD") != "" {
+		guarded := &http.Transport{DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			return Dial(ctx, network, address, func(context.Context, string, string) (net.Conn, error) {
+				t.Error("The host proxy was ignored")
+				return nil, errors.New("direct connection")
+			})
+		}}
+		settings := model.NetworkSettings{Revision: 1, Default: model.NetworkSystem}
+		router := &Router{Settings: func(context.Context) (model.NetworkSettings, error) { return settings, nil }}
+		client := &http.Client{Transport: router.Transport("", guarded), Timeout: 5 * time.Second}
+		for _, target := range targets {
+			req, _ := http.NewRequestWithContext(WithTarget(t.Context(), target), http.MethodGet, address, nil)
+			if _, err := client.Do(req); err == nil {
+				t.Error("The refusing proxy was bypassed")
+			}
+		}
+		return
+	}
+	var tunnels atomic.Int64
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodConnect && r.Host == "192.0.2.10:443" {
+			tunnels.Add(1)
+		}
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(relay.Close)
+	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$", "-test.timeout=30s")
+	child.Env = append(os.Environ(), "AIOSOURCES_PROXY_CHILD=1", "HTTPS_PROXY="+relay.URL, "NO_PROXY=")
+	if out, err := child.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if int(tunnels.Load()) != len(targets) {
+		t.Fatal("Requests that reached the host proxy:", tunnels.Load())
 	}
 }
 
