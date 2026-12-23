@@ -11,6 +11,7 @@ import (
 
 func TestStremioHistoryRecordsActualSelectionWithoutCredentialOrPlaybackURLs(t *testing.T) {
 	ctx, s, conn := testService(t)
+	publicSources(t, ctx, s, "one", "two")
 	seedMovie(t, ctx, s, conn, "one", "1", strings.Repeat("a", 40))
 	seedMovie(t, ctx, s, conn, "two", "1", strings.Repeat("b", 40))
 	if _, err := conn.Exec(ctx, `UPDATE aiosources.torrents SET fields=jsonb_set(fields,'{info_hash}','"invalid hash"') WHERE provider_id='two'`); err != nil {

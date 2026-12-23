@@ -249,7 +249,7 @@ func (s *playbackService) streams(ctx context.Context, base, token, mediaType, i
 			if !AllowsInstallation(preferences, "", "direct", mediaType) || preferences.CachedOnly {
 				continue
 			}
-			if tracker := c.Trackers[rec.Provider]; tracker.Private && tracker.AnnounceSecret == "" {
+			if tracker, configured := c.Trackers[rec.Provider]; (!configured || tracker.Private) && tracker.AnnounceSecret == "" {
 				history.PrivateUnavailable++
 				continue
 			}

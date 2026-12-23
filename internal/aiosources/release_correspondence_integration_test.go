@@ -11,6 +11,7 @@ import (
 
 func TestCrossSourceCorrespondencePropagationAndUnlinkLifecycle(t *testing.T) {
 	ctx, s, conn := testService(t)
+	publicSources(t, ctx, s, "source_a", "source_b")
 
 	w := model.AIOWork{
 		Type:         "movie",

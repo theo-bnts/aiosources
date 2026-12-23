@@ -12,6 +12,7 @@ import (
 
 func TestMediaInfoMetadataEnrichmentCompactStorageAndCrossSourcePropagation(t *testing.T) {
 	ctx, s, conn := testService(t)
+	publicSources(t, ctx, s, "detail-source", "unit3d-source", "torznab-peer")
 
 	// Create a matched movie work.
 	if err := s.DB.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{

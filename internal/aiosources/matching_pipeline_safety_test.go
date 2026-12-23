@@ -11,6 +11,7 @@ import (
 
 func TestSeriesMatchingPublicationAndPackScopes(t *testing.T) {
 	ctx, service, conn := testService(t)
+	publicSources(t, ctx, service, "example")
 	work := model.AIOWork{Type: "tv", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Serial"}, Years: []int{2018}, SeasonYears: map[int]int{2: 2020}, EpisodeYears: map[string]int{"2:1": 2020, "2:3": 2021}}
 	if err := service.DB.Metadata.Videos.SaveAIOWork(ctx, work, []string{"example serial"}); err != nil {
 		t.Fatal(err)
