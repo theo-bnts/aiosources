@@ -1,22 +1,13 @@
-'use client'
-
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 import { Switch as SwitchPrimitive } from 'radix-ui'
 
-function Switch({
-  className,
-  size = 'default',
-  ...props
-}: React.ComponentProps<typeof SwitchPrimitive.Root> & {
-  size?: 'sm' | 'default'
-}) {
+function Switch({ className, ...props }: React.ComponentProps<typeof SwitchPrimitive.Root>) {
   // A confirmation trigger may supply its own open/closed data-state.
   // aria-checked remains the switch's authoritative visual state.
   return (
     <SwitchPrimitive.Root
       data-slot="switch"
-      data-size={size}
       className={cn(
         'peer group/switch relative inline-flex size-(--control-height) shrink-0 items-center justify-center rounded-2xl outline-none transition-[color,box-shadow] focus-visible:ring-[2px] focus-visible:ring-ring/60 disabled:cursor-not-allowed disabled:opacity-50',
         className,
@@ -26,11 +17,11 @@ function Switch({
       <span
         data-slot="switch-track"
         aria-hidden="true"
-        className="pointer-events-none flex shrink-0 items-center rounded-full border border-transparent transition-colors group-data-[size=default]/switch:h-[1.15rem] group-data-[size=default]/switch:w-8 group-data-[size=sm]/switch:h-3.5 group-data-[size=sm]/switch:w-6 group-aria-[checked=true]/switch:bg-primary group-aria-[checked=false]/switch:bg-white/16"
+        className="pointer-events-none flex h-[1.15rem] w-8 shrink-0 items-center rounded-full border border-transparent transition-colors group-aria-[checked=true]/switch:bg-primary group-aria-[checked=false]/switch:bg-white/16"
       >
         <SwitchPrimitive.Thumb
           data-slot="switch-thumb"
-          className="pointer-events-none block rounded-full bg-background ring-0 transition-transform group-data-[size=default]/switch:size-4 group-data-[size=sm]/switch:size-3 data-[state=checked]:translate-x-[calc(100%-2px)] data-[state=unchecked]:translate-x-0 dark:data-[state=checked]:bg-primary-foreground dark:data-[state=unchecked]:bg-foreground"
+          className="pointer-events-none block size-4 rounded-full bg-background ring-0 transition-transform data-[state=checked]:translate-x-[calc(100%-2px)] data-[state=unchecked]:translate-x-0 dark:data-[state=checked]:bg-primary-foreground dark:data-[state=unchecked]:bg-foreground"
         />
       </span>
     </SwitchPrimitive.Root>

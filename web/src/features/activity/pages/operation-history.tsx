@@ -343,7 +343,7 @@ export function OperationHistoryPage({
                           {date(run.created_at)}
                         </TableCell>
                         <TableCell className="max-md:hidden">
-                          <Button variant="ghost" size="icon-sm" asChild>
+                          <Button variant="ghost" size="icon" asChild>
                             <Link
                               to={`${historyPath}/${encodeURIComponent(run.id)}`}
                               state={listState}

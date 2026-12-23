@@ -190,7 +190,7 @@ export function NetworkRoutingPage() {
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             title={`Clear ${clearTarget} overrides for ${activeTrustedAccount?.email ?? 'this user'}`}
             aria-label={`Clear ${clearTarget} overrides for ${activeTrustedAccount?.email ?? 'this user'}`}
             disabled={busy}

@@ -14,8 +14,6 @@
   --text-xl--line-height: 1.25;
   --text-2xl: 1.5rem;
   --text-2xl--line-height: 1.25;
-  --text-3xl: 1.5rem;
-  --text-3xl--line-height: 1.25;
   --color-background: var(--background);
   --color-chrome: var(--chrome);
   --color-foreground: var(--foreground);
@@ -25,7 +23,6 @@
   --color-popover-foreground: var(--foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: #2d2d2d;
   --color-secondary-foreground: var(--foreground);
   --color-muted: #272727;
   --color-muted-foreground: #a9a9a9;
@@ -35,7 +32,6 @@
   --color-warning: var(--color-amber-300);
   --color-warning-foreground: var(--color-amber-200);
   --color-border: rgb(255 255 255 / 0.06);
-  --color-input: rgb(255 255 255 / 0.08);
   --color-ring: var(--primary);
   --shadow-chrome: 0 22px 48px -18px rgb(0 0 0 / 0.78), inset 0 1px 0 rgb(255 255 255 / 0.09);
   --shadow-glass: 0 14px 32px -20px rgb(0 0 0 / 0.62), inset 0 1px 0 rgb(255 255 255 / 0.07);
@@ -55,11 +51,9 @@
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
-  --header-actions-width: calc(2 * var(--control-height) + 0.5rem);
   --layer-floating: 20;
   --layer-menu: 40;
   --layer-header: 50;
-  --layer-header-actions: 51;
   --layer-overlay: 60;
   --layer-dialog: 60;
   --layer-dialog-menu: 65;

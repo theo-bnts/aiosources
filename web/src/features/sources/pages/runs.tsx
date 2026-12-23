@@ -91,7 +91,7 @@ function RunsTable({ runs, remote = false }: { runs: Run[]; remote?: boolean }) 
                 {date(run.created_at)}
               </TableCell>
               <TableCell className="max-md:hidden">
-                <Button variant="ghost" size="icon-sm" asChild>
+                <Button variant="ghost" size="icon" asChild>
                   <Link
                     to={runDetailPath(run.id, remote)}
                     state={listState}

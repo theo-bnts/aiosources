@@ -448,7 +448,7 @@ function MapRow({
       )}
       <Button
         variant="warning"
-        size="icon-sm"
+        size="icon"
         className="sm:mt-7"
         aria-label={`Remove ${name}`}
         onClick={() => change((next) => next.deleteIn([...path, name]))}
@@ -611,7 +611,7 @@ export function ArrayField({
                 </span>
                 <Button
                   variant="warning"
-                  size="icon-sm"
+                  size="icon"
                   aria-label={`Remove ${label} ${index + 1}`}
                   onClick={() => {
                     setVersion((current) => current + 1)

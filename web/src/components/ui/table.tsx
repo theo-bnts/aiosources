@@ -1,5 +1,3 @@
-'use client'
-
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 
@@ -15,7 +13,7 @@ function Table({
       <table
         data-slot="table"
         className={cn(
-          'w-full caption-bottom text-sm',
+          'w-full text-sm',
           stacked &&
             'max-md:block max-md:[&_tbody]:block max-md:[&_td]:block max-md:[&_td]:px-4! max-md:[&_td]:py-1! max-md:[&_td]:wrap-anywhere max-md:[&_td]:whitespace-normal! max-md:[&_thead]:sr-only max-md:[&_tr]:grid max-md:[&_tr]:grid-cols-1 max-md:[&_tr]:py-2.5',
           className,
@@ -41,19 +39,6 @@ function TableBody({ className, ...props }: React.ComponentProps<'tbody'>) {
     <tbody
       data-slot="table-body"
       className={cn('[&_tr:last-child]:border-0', className)}
-      {...props}
-    />
-  )
-}
-
-function TableFooter({ className, ...props }: React.ComponentProps<'tfoot'>) {
-  return (
-    <tfoot
-      data-slot="table-footer"
-      className={cn(
-        'border-t border-white/[0.06] bg-white/[0.03] font-medium [&>tr]:last:border-b-0',
-        className,
-      )}
       {...props}
     />
   )
@@ -106,14 +91,4 @@ function TableCell({
   )
 }
 
-function TableCaption({ className, ...props }: React.ComponentProps<'caption'>) {
-  return (
-    <caption
-      data-slot="table-caption"
-      className={cn('mt-4 text-sm text-muted-foreground', className)}
-      {...props}
-    />
-  )
-}
-
-export { Table, TableHeader, TableBody, TableFooter, TableHead, TableRow, TableCell, TableCaption }
+export { Table, TableHeader, TableBody, TableHead, TableRow, TableCell }

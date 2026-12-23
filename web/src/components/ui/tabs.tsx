@@ -1,5 +1,4 @@
 import * as React from 'react'
-import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 import {
   MOBILE_TAB_SWIPE_QUERY,
@@ -11,13 +10,11 @@ import { useMediaQuery } from '@/lib/use-media-query'
 import { Tabs as TabsPrimitive } from 'radix-ui'
 
 type TabsContextValue = {
-  orientation: 'horizontal' | 'vertical'
   rootRef: React.RefObject<HTMLDivElement | null>
   activateTab: (value: string) => void
 }
 
 const TabsContext = React.createContext<TabsContextValue>({
-  orientation: 'horizontal',
   rootRef: { current: null },
   activateTab: () => {},
 })
@@ -43,7 +40,6 @@ function hasScrollableAncestorInDirection(
 
 function Tabs({
   className,
-  orientation = 'horizontal',
   value,
   defaultValue,
   onValueChange,
@@ -69,50 +65,33 @@ function Tabs({
     [ref],
   )
   const contextValue = React.useMemo<TabsContextValue>(
-    () => ({ orientation, rootRef, activateTab: handleValueChange }),
-    [orientation, handleValueChange],
+    () => ({ rootRef, activateTab: handleValueChange }),
+    [handleValueChange],
   )
   return (
     <TabsContext.Provider value={contextValue}>
       <TabsPrimitive.Root
         ref={setRef}
         data-slot="tabs"
-        data-orientation={orientation}
-        orientation={orientation}
         value={isControlled ? value : uncontrolledValue}
         defaultValue={defaultValue}
         onValueChange={handleValueChange}
-        className={cn('group/tabs flex gap-2 data-[orientation=horizontal]:flex-col', className)}
+        className={cn('flex flex-col gap-2', className)}
         {...props}
       />
     </TabsContext.Provider>
   )
 }
 
-const tabsListVariants = cva(
-  'group/tabs-list inline-flex h-(--control-height) min-w-full w-max items-center justify-start rounded-2xl p-[3px] text-muted-foreground data-[orientation=vertical]:h-fit data-[orientation=vertical]:min-w-0 data-[orientation=vertical]:flex-col data-[variant=line]:rounded-none',
-  {
-    variants: {
-      variant: {
-        default: 'bg-black/26',
-        line: 'gap-1 bg-transparent',
-      },
-    },
-    defaultVariants: {
-      variant: 'default',
-    },
-  },
-)
+const tabsListClassName =
+  'inline-flex h-(--control-height) min-w-full w-max items-center justify-start rounded-2xl bg-black/26 p-[3px] text-muted-foreground'
 
 function TabsList({
   className,
-  variant = 'default',
   containerClassName,
   ref,
   ...props
-}: React.ComponentProps<typeof TabsPrimitive.List> &
-  VariantProps<typeof tabsListVariants> & { containerClassName?: string }) {
-  const { orientation } = React.useContext(TabsContext)
+}: React.ComponentProps<typeof TabsPrimitive.List> & { containerClassName?: string }) {
   const viewport = React.useRef<HTMLDivElement | null>(null)
   const list = React.useRef<HTMLDivElement | null>(null)
   const setRef = React.useCallback(
@@ -127,7 +106,6 @@ function TabsList({
     const element = list.current
     if (!element) return
     const revealActiveTab = () => {
-      if (element.dataset.orientation !== 'horizontal') return
       const active = element.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
       if (!active) return
       const scroller = viewport.current ?? element
@@ -167,17 +145,7 @@ function TabsList({
       size.disconnect()
       scroller?.removeEventListener('scroll', markHiddenTabs)
     }
-  }, [orientation])
-  const content = (
-    <TabsPrimitive.List
-      ref={setRef}
-      data-slot="tabs-list"
-      data-variant={variant}
-      className={cn(tabsListVariants({ variant }), className)}
-      {...props}
-    />
-  )
-  if (orientation === 'vertical') return content
+  }, [])
   return (
     <div
       ref={viewport}
@@ -188,17 +156,18 @@ function TabsList({
         containerClassName,
       )}
     >
-      {content}
+      <TabsPrimitive.List
+        ref={setRef}
+        data-slot="tabs-list"
+        className={cn(tabsListClassName, className)}
+        {...props}
+      />
     </div>
   )
 }
 
-const tabsTriggerClassName = cn(
-  "relative inline-flex h-full min-h-[calc(var(--control-height)-6px)] shrink-0 flex-1 items-center justify-center gap-1.5 rounded-[13px] border border-transparent px-3 py-1 text-sm font-medium whitespace-nowrap text-muted-foreground transition-[color,background-color,box-shadow,opacity] group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start hover:text-foreground focus-visible:ring-[2px] focus-visible:ring-ring/60 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 group-data-[variant=line]/tabs-list:data-[state=active]:shadow-none [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4",
-  'group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:data-[state=active]:bg-transparent',
-  'data-[state=active]:bg-white/11 data-[state=active]:text-foreground',
-  'after:absolute after:hidden after:bg-foreground after:opacity-0 after:transition-opacity group-data-[variant=line]/tabs-list:after:block group-data-[orientation=horizontal]/tabs:after:inset-x-0 group-data-[orientation=horizontal]/tabs:after:bottom-0 group-data-[orientation=horizontal]/tabs:after:h-0.5 group-data-[orientation=vertical]/tabs:after:inset-y-0 group-data-[orientation=vertical]/tabs:after:right-0 group-data-[orientation=vertical]/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-[state=active]:after:opacity-100',
-)
+const tabsTriggerClassName =
+  "relative inline-flex h-full min-h-[calc(var(--control-height)-6px)] shrink-0 flex-1 items-center justify-center gap-1.5 rounded-[13px] border border-transparent px-3 py-1 text-sm font-medium whitespace-nowrap text-muted-foreground transition-[color,background-color,box-shadow,opacity] hover:text-foreground focus-visible:ring-[2px] focus-visible:ring-ring/60 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-white/11 data-[state=active]:text-foreground [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4"
 
 function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
   return (
@@ -219,9 +188,8 @@ function TabsContent({
   onTouchCancel,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Content>) {
-  const { orientation, rootRef, activateTab } = React.useContext(TabsContext)
-  const isMobileTouch = useMediaQuery(MOBILE_TAB_SWIPE_QUERY, false)
-  const touchSwipeEnabled = orientation === 'horizontal' && isMobileTouch
+  const { rootRef, activateTab } = React.useContext(TabsContext)
+  const touchSwipeEnabled = useMediaQuery(MOBILE_TAB_SWIPE_QUERY, false)
   const touch = React.useRef<{
     x: number
     y: number
@@ -323,4 +291,4 @@ function TabsContent({
   )
 }
 
-export { Tabs, TabsList, TabsTrigger, TabsContent, tabsListVariants, tabsTriggerClassName }
+export { Tabs, TabsList, TabsTrigger, TabsContent, tabsListClassName, tabsTriggerClassName }

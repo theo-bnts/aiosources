@@ -125,7 +125,7 @@ export function TorrentTable({
               </TableCell>
               <TableCell>
                 {torrent.raw_id != null ? (
-                  <Button asChild variant="ghost" size="icon-sm">
+                  <Button asChild variant="ghost" size="icon">
                     <Link
                       to={rawRecordPath(torrent.raw_id)}
                       state={listState}

@@ -7,7 +7,7 @@ import {
   identificationResultsPath,
 } from '@/app/navigation/metadata-navigation'
 import { Loading } from '@/components/common'
-import { tabsListVariants, tabsTriggerClassName } from '@/components/ui/tabs'
+import { tabsListClassName, tabsTriggerClassName } from '@/components/ui/tabs'
 
 export type IdentificationMatchesView = 'results' | 'correspondences'
 
@@ -24,8 +24,7 @@ export function IdentificationMatchesLayout({
       <div className="min-w-0 max-w-full overflow-x-auto overflow-y-hidden">
         <div
           data-slot="tabs-list"
-          data-variant="default"
-          className={tabsListVariants({ variant: 'default' })}
+          className={tabsListClassName}
           role="group"
           aria-label="Matches view"
         >

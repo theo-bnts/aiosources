@@ -635,28 +635,19 @@ export function InlineBar({
   value,
   max,
   color = chartColors.accent,
-  dimmed = false,
-  tooltip,
   className,
 }: {
   value: number
   max: number
   color?: string
-  dimmed?: boolean
-  tooltip?: ReactNode
   className?: string
 }) {
   const ratio = max > 0 && value > 0 ? Math.min(1, value / max) : 0
   const widthPercent = ratio > 0 ? Math.max(2, ratio * 100) : 0
-  const bar = (
+  return (
     <span
       aria-hidden="true"
-      className={cn(
-        'block w-full overflow-hidden rounded-full transition-opacity duration-200',
-        BAR_HEIGHT_CLASS,
-        dimmed && 'opacity-30',
-        className,
-      )}
+      className={cn('block w-full overflow-hidden rounded-full', BAR_HEIGHT_CLASS, className)}
       style={{ backgroundColor: chartColors.track }}
     >
       {widthPercent > 0 && (
@@ -667,7 +658,6 @@ export function InlineBar({
       )}
     </span>
   )
-  return tooltip ? <ChartTooltip content={tooltip}>{bar}</ChartTooltip> : bar
 }
 
 export function ProgressMeter({
