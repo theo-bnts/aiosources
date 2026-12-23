@@ -58,7 +58,7 @@ func command(ctx context.Context, args []string) error {
 		name, args = args[0], args[1:]
 	}
 	if name != "serve" {
-		return runCommand(ctx, name, args, nil)
+		return runCommand(ctx, name, args)
 	}
 	service, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
@@ -66,7 +66,7 @@ func command(ctx context.Context, args []string) error {
 	return serverExit(ctx, service, err)
 }
 
-func runCommand(ctx context.Context, name string, args []string, stopOnCorruption context.CancelCauseFunc) error {
+func runCommand(ctx context.Context, name string, args []string, onCorruption ...func(error)) error {
 	if name == "help" || name == "--help" || name == "-h" {
 		fmt.Print(`Usage: aiosources <command> [options]
 
@@ -160,7 +160,7 @@ Database commands require DATABASE_URL. Run <command> --help for flags.
 	case "validate":
 		return validateDefinitions(c.providersDir)
 	}
-	db, err := openMigratedStore(ctx, stopOnCorruption)
+	db, err := openMigratedStore(ctx, onCorruption...)
 	if err != nil {
 		return err
 	}
@@ -245,14 +245,14 @@ func runPassword(dataDir string) error {
 	return nil
 }
 
-func openMigratedStore(ctx context.Context, stopOnCorruption context.CancelCauseFunc) (*store.Store, error) {
+func openMigratedStore(ctx context.Context, onCorruption ...func(error)) (*store.Store, error) {
 	if os.Getenv("DATABASE_URL") == "" {
 		return nil, errors.New("DATABASE_URL is required")
 	}
 	startup, stopStartup := context.WithTimeout(ctx, 30*time.Second)
-	verbose := stopOnCorruption != nil
+	verbose := len(onCorruption) > 0
 	finishStage := startupStage(verbose, "database connection")
-	db, err := store.OpenWithCorruptionHandler(startup, os.Getenv("DATABASE_URL"), stopOnCorruption)
+	db, err := store.Open(startup, os.Getenv("DATABASE_URL"), onCorruption...)
 	stopStartup()
 	if err != nil {
 		return nil, err

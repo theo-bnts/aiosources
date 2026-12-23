@@ -36,6 +36,9 @@ type DatabaseError = postgres.DatabaseError
 // callers should back off and recover from rather than failing permanently.
 func IsTransientError(err error) bool { return postgres.IsTransient(err) }
 
+// IsCorruptionError reports whether PostgreSQL found damaged data or indexes.
+func IsCorruptionError(err error) bool { return postgres.IsCorruption(err) }
+
 // ErrorDetail formats a safe, secret-free diagnostic summary for logs.
 func ErrorDetail(err error) string { return postgres.ErrorDetail(err) }
 
@@ -88,12 +91,14 @@ func (s *Store) workerPool() *pgxpool.Pool {
 	return s.pool
 }
 
-func hasExplicitPoolMaxConns(databaseURL string) bool {
+// hasConnectionParameter tells an administrator's choice from the default that
+// the driver has already filled in.
+func hasConnectionParameter(databaseURL, name string) bool {
 	if u, err := url.Parse(databaseURL); err == nil && (u.Scheme == "postgres" || u.Scheme == "postgresql") {
-		return u.Query().Has("pool_max_conns")
+		return u.Query().Has(name)
 	}
 	for _, field := range strings.Fields(databaseURL) {
-		if strings.HasPrefix(field, "pool_max_conns=") {
+		if strings.HasPrefix(field, name+"=") {
 			return true
 		}
 	}
@@ -106,24 +111,22 @@ type runLease struct {
 	key  int64
 }
 
-func Open(ctx context.Context, databaseURL string) (*Store, error) {
-	return OpenWithCorruptionHandler(ctx, databaseURL, nil)
-}
-
-// OpenWithCorruptionHandler stops admitting pooled work on a corruption report
-// and calls stop once from the driver. The callback must not wait for shutdown.
-func OpenWithCorruptionHandler(ctx context.Context, databaseURL string, stop func(error)) (*Store, error) {
+// Open connects to PostgreSQL. After a corruption report, the store refuses new
+// work and calls onCorruption once from the driver: it must not wait for shutdown.
+func Open(ctx context.Context, databaseURL string, onCorruption ...func(error)) (*Store, error) {
 	config, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, errors.New("invalid database connection configuration")
 	}
-	if stop != nil {
-		postgres.StopOnCorruption(config, stop)
-	}
+	postgres.StopOnCorruption(config, func(cause error) {
+		for _, report := range onCorruption {
+			report(cause)
+		}
+	})
 	// Short queries retain their own budget, independently of collection leases
 	// and long-running background metadata/matching workers. Give default
 	// deployments enough API/Stremio headroom while honoring explicit URL bounds.
-	explicitPoolMax := hasExplicitPoolMaxConns(databaseURL)
+	explicitPoolMax := hasConnectionParameter(databaseURL, "pool_max_conns")
 	if !explicitPoolMax && config.MaxConns < 16 {
 		config.MaxConns = 16
 	}
@@ -133,14 +136,12 @@ func OpenWithCorruptionHandler(ctx context.Context, databaseURL string, stop fun
 	if config.ConnConfig.ConnectTimeout == 0 {
 		config.ConnConfig.ConnectTimeout = 10 * time.Second
 	}
-	if config.MaxConnLifetime == 0 {
+	// An import peak can open dozens of sessions: give their memory back early.
+	if !hasConnectionParameter(databaseURL, "pool_max_conn_lifetime") {
 		config.MaxConnLifetime = 30 * time.Minute
 	}
-	if config.MaxConnIdleTime == 0 {
+	if !hasConnectionParameter(databaseURL, "pool_max_conn_idle_time") {
 		config.MaxConnIdleTime = 5 * time.Minute
-	}
-	if config.HealthCheckPeriod == 0 {
-		config.HealthCheckPeriod = time.Minute
 	}
 	// Extensions may live beside the application tables, especially when the
 	// original database role and schema shared a name. Keep them resolvable after

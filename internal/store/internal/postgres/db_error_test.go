@@ -44,6 +44,9 @@ func TestStopOnCorruption(t *testing.T) {
 			if _, err := config.PrepareConn(t.Context(), nil); err != cause {
 				t.Fatalf("another pool admitted work after corruption: %v", err)
 			}
+			if err := worker.ConnConfig.Copy().AfterConnect(t.Context(), nil); err != cause {
+				t.Fatalf("a dedicated connection was opened after corruption: %v", err)
+			}
 		})
 	}
 }
@@ -89,6 +92,20 @@ func TestWrap(t *testing.T) {
 	for _, sentinel := range []error{model.ErrNotFound, model.ErrConflict, model.ErrBusy, model.ErrInvalid, model.ErrStalled} {
 		if !errors.Is(Wrap("outer", sentinel), sentinel) {
 			t.Fatalf("re-wrapping broke sentinel %v", sentinel)
+		}
+	}
+}
+
+func TestCorruptionIsNeverRetried(t *testing.T) {
+	for _, code := range []string{"XX001", "XX002"} {
+		err := Wrap("read", &pgconn.PgError{Code: code})
+		if !IsCorruption(err) || IsRetryable(err) || IsTransient(err) {
+			t.Fatalf("SQLSTATE %s must stop the work", code)
+		}
+	}
+	for _, err := range []error{nil, model.ErrConflict, Wrap("read", errors.New("connection refused")), Wrap("read", &pgconn.PgError{Code: "XX000"})} {
+		if IsCorruption(err) {
+			t.Fatalf("%v is not corruption", err)
 		}
 	}
 }

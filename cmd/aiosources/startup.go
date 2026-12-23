@@ -8,16 +8,16 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
-// serverExit runs after all services and pools have closed. Only the corruption
-// handler cancels the service with a database error. Exiting then would make
-// Docker repeat the same work against a database that needs intervention.
+// serverExit runs after all services and pools have closed. Exiting after a
+// corruption report would make Docker repeat the same work against a database
+// that needs intervention.
 func serverExit(ctx, service context.Context, err error) error {
-	cause, ok := context.Cause(service).(*store.DatabaseError)
-	if !ok {
+	cause := context.Cause(service)
+	if !store.IsCorruptionError(cause) {
 		return err
 	}
 	slog.Error("PostgreSQL reported corruption. AIOSources is offline. Stop the stack, preserve the volumes and check storage before restoring a verified backup.",
-		"sqlstate", cause.SQLState(), "guide", "docs/DEPLOYMENT.md")
+		"error", store.ErrorDetail(cause), "guide", "docs/DEPLOYMENT.md")
 	<-ctx.Done()
 	return nil
 }
