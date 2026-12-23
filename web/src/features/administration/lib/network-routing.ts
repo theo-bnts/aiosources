@@ -65,29 +65,16 @@ export function resolveRouteFor(
   const adminRoutes = settings.role_routing?.admin
   const baseRoutes = settings.overrides
 
-  const download = target.startsWith('download:')
-  if (download || target.startsWith('stremio:')) {
+  if (target.startsWith('download:') || target.startsWith('stremio:')) {
     const service = target.slice(target.indexOf(':') + 1)
     if (actor.role === 'public') {
       if (roleRoutes?.[target]) return roleRoutes[target]
-      if (download && roleRoutes?.downloads) return roleRoutes.downloads
       return NETWORK_CLIENT_DIRECT
     }
     for (const layer of [userRoutes, roleRoutes, adminRoutes, baseRoutes]) {
       if (layer?.[target]) return layer[target]
-      if (download && layer?.downloads) return layer.downloads
     }
     return resolveRouteFor(settings, actor, `debrid:${service}`)
-  }
-  if (target === 'downloads') {
-    if (actor.role === 'public') {
-      if (roleRoutes?.downloads) return roleRoutes.downloads
-      return NETWORK_CLIENT_DIRECT
-    }
-    for (const layer of [userRoutes, roleRoutes, adminRoutes, baseRoutes]) {
-      if (layer?.downloads) return layer.downloads
-    }
-    return settings.default || NETWORK_SYSTEM
   }
   if (target.startsWith('debrid:')) {
     for (const layer of [userRoutes, roleRoutes, adminRoutes, baseRoutes]) {
@@ -107,12 +94,10 @@ export function inheritedCellFallback(
   scope: MatrixCellScope,
   target: string,
 ): { route: string; isDefault: boolean } {
-  if (scope.kind === 'public' && target.startsWith('stremio:')) {
-    return { route: NETWORK_CLIENT_DIRECT, isDefault: true }
-  }
-  if (scope.kind === 'public' && target.startsWith('download:')) {
-    const legacy = settings.role_routing?.public?.downloads
-    if (legacy) return { route: legacy, isDefault: false }
+  if (
+    scope.kind === 'public' &&
+    (target.startsWith('download:') || target.startsWith('stremio:'))
+  ) {
     return { route: NETWORK_CLIENT_DIRECT, isDefault: true }
   }
   if (scope.kind === 'admin') {

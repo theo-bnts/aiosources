@@ -62,8 +62,8 @@ func TestNetworkDownloadRoutingUsesOnlyExplicitOverrides(t *testing.T) {
 			t.Error("Routing did not preserve its scoped inheritance")
 		}
 	}
-	s.Overrides["downloads"] = NetworkDirect
-	if s.Route("download:alldebrid") != NetworkDirect {
+	s.Overrides["download:alldebrid"] = NetworkDirect
+	if s.Route("download:alldebrid") != NetworkDirect || s.Route("download:torbox") != "shared" {
 		t.Fatal("An explicit browser-download override was ignored")
 	}
 }
@@ -73,7 +73,7 @@ func TestMediaFlowRequiresPasswordAndScopedDebridRoutes(t *testing.T) {
 	if err := s.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	for _, target := range []string{"source:remote-catalog", "metadata:tmdb", "download:torbox", "stremio:torbox", "downloads", "debrid:unknown"} {
+	for _, target := range []string{"source:remote-catalog", "metadata:tmdb", "download:torbox", "stremio:torbox", "debrid:unknown"} {
 		s.Overrides = map[string]string{target: "flow"}
 		if s.Validate() == nil {
 			t.Errorf("Accepted MediaFlow outside a supported debrid API route: %s", target)
@@ -162,7 +162,7 @@ func TestScopedNetworkRoutingAndClientDirectDownloads(t *testing.T) {
 		t.Fatal("accepted non-scoped target in role_routing")
 	}
 	bad = s
-	bad.RoleRouting = map[string]map[string]string{"unknown": {"downloads": "warp"}}
+	bad.RoleRouting = map[string]map[string]string{"unknown": {"download:torbox": "warp"}}
 	if bad.Validate() == nil {
 		t.Fatal("accepted unknown role in role_routing")
 	}
@@ -172,7 +172,7 @@ func TestStremioRoutingSharesDownloadDefaultsAndKeepsSeparateOverrides(t *testin
 	s := NetworkSettings{
 		Revision: 1, Default: "warp",
 		Proxies:   []NetworkProxy{{ID: "warp", Name: "WARP", URL: "socks5://warp:40000", Enabled: true}},
-		Overrides: map[string]string{"debrid:torbox": NetworkDirect, "downloads": "warp"},
+		Overrides: map[string]string{"debrid:torbox": NetworkDirect, "download:torbox": "warp"},
 	}
 	admin := NetworkActor{Role: NetworkAudienceAdmin}
 	trusted := NetworkActor{Role: NetworkAudienceTrusted, UserID: "alice"}

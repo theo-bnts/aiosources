@@ -82,7 +82,7 @@ func New(options Options) (http.Handler, error) {
 	cleanupStaleDatabaseRestores(options.DataDir)
 	s.initRequestPolicy()
 	network := &outbound.Router{Settings: options.Store.Connections.NetworkSettingsCached, Secrets: options.Vault.Resolve}
-	s.fileClient.Transport = network.Transport("downloads", s.fileClient.Transport.(*http.Transport))
+	s.fileClient.Transport = network.Transport("", s.fileClient.Transport.(*http.Transport))
 	s.virustotal = virustotal.NewManager(options.Store.Connections, options.Vault.Resolve, network.Transport("security:virustotal", outbound.HTTPTransport()))
 	mux := http.NewServeMux()
 	s.registerSessionRoutes(mux)

@@ -31,9 +31,6 @@ func ValidNetworkAudience(role string) bool {
 }
 
 func IsDownloadTarget(target string) bool {
-	if target == "downloads" {
-		return true
-	}
 	service, ok := strings.CutPrefix(target, "download:")
 	return ok && IsDebridService(service)
 }
@@ -163,7 +160,7 @@ func (s NetworkSettings) Validate() error {
 		return NewValidationError("Use MediaFlow Proxy for individual debrid services in Routing")
 	}
 	for target, route := range s.Overrides {
-		if !networkTarget.MatchString(target) && !IsStremioTarget(target) && target != "downloads" && target != "notifications" {
+		if !networkTarget.MatchString(target) && !IsStremioTarget(target) && target != "notifications" {
 			return NewValidationError("Each connection override needs a valid target and an existing proxy or direct connection")
 		}
 		if err := validateScopedRouteEntry(known, target, route); err != nil {
@@ -225,34 +222,14 @@ func (s NetworkSettings) RouteFor(actor NetworkActor, target string) string {
 			if route := roleRoutes[target]; route != "" {
 				return route
 			}
-			if download && roleRoutes["downloads"] != "" {
-				return roleRoutes["downloads"]
-			}
 			return NetworkClientDirect
 		}
 		for _, layer := range []map[string]string{userRoutes, roleRoutes, adminRoutes, s.Overrides} {
 			if route := layer[target]; route != "" {
 				return route
 			}
-			if download && layer["downloads"] != "" {
-				return layer["downloads"]
-			}
 		}
 		return s.RouteFor(actor, "debrid:"+service)
-	}
-	if target == "downloads" {
-		if actor.Role == NetworkAudiencePublic {
-			if route := roleRoutes["downloads"]; route != "" {
-				return route
-			}
-			return NetworkClientDirect
-		}
-		for _, layer := range []map[string]string{userRoutes, roleRoutes, adminRoutes, s.Overrides} {
-			if route := layer["downloads"]; route != "" {
-				return route
-			}
-		}
-		return s.Default
 	}
 	if strings.HasPrefix(target, "debrid:") {
 		for _, layer := range []map[string]string{userRoutes, roleRoutes, adminRoutes, s.Overrides} {

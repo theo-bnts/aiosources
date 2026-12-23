@@ -31,7 +31,7 @@ func TestCatalogFileDestinationGuardPrecedesProxyConnection(t *testing.T) {
 	settings := model.NetworkSettings{Revision: 1, Default: "relay", Proxies: []model.NetworkProxy{{ID: "relay", Name: "Relay", URL: relay.URL, Enabled: true}}}
 	router := &outbound.Router{Settings: func(context.Context) (model.NetworkSettings, error) { return settings, nil }}
 	client := newCatalogFileClient()
-	client.Transport = router.Transport("downloads", client.Transport.(*http.Transport))
+	client.Transport = router.Transport("", client.Transport.(*http.Transport))
 	client.Timeout = time.Second
 	defer client.CloseIdleConnections()
 	if _, err := client.Get("https://127.0.0.1/file"); err == nil || requests.Load() != 0 {

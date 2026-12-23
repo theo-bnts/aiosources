@@ -245,7 +245,7 @@ func TestDeletingTrustedUserPrunesRoutingAndVirusTotalOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	netCfg.UserRouting = map[string]map[string]string{
-		created.ID: {"downloads": model.NetworkClientDirect},
+		created.ID: {"download:torbox": model.NetworkClientDirect},
 	}
 	if err := f.db.Connections.UpdateNetworkSettings(f.ctx, netCfg); err != nil {
 		t.Fatal(err)

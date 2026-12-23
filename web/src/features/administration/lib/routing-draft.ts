@@ -91,9 +91,7 @@ export function applyRoutingScope(scope: RoutingScope, draft: RoutingDraft): Net
       const existing = cleanMap(draft.base.role_routing?.[role])
       if (Object.keys(existing).length > 0) roleRouting[role] = existing
     }
-    let editedAdminDownloads = false
     for (const [target, val] of Object.entries(draft.overrides)) {
-      if (target.startsWith('download:')) editedAdminDownloads = true
       if (val) overrides[target] = val
       else delete overrides[target]
       // Admin edits live directly in overrides; remove any legacy role_routing.admin duplicate.
@@ -102,24 +100,14 @@ export function applyRoutingScope(scope: RoutingScope, draft: RoutingDraft): Net
         if (Object.keys(roleRouting.admin).length === 0) delete roleRouting.admin
       }
     }
-    if (editedAdminDownloads) {
-      delete overrides.downloads
-      if (roleRouting.admin) {
-        delete roleRouting.admin.downloads
-        if (Object.keys(roleRouting.admin).length === 0) delete roleRouting.admin
-      }
-    }
     for (const role of ['trusted', 'public'] as const) {
       const edits = draft.roleEdits?.[role]
       if (!edits) continue
       const nextMap = { ...(roleRouting[role] ?? {}) }
-      let editedDownloads = false
       for (const [target, val] of Object.entries(edits)) {
-        if (target.startsWith('download:')) editedDownloads = true
         if (val) nextMap[target] = val
         else delete nextMap[target]
       }
-      if (editedDownloads) delete nextMap.downloads
       const cleaned = cleanMap(nextMap)
       if (Object.keys(cleaned).length > 0) roleRouting[role] = cleaned
       else delete roleRouting[role]
@@ -131,13 +119,10 @@ export function applyRoutingScope(scope: RoutingScope, draft: RoutingDraft): Net
     }
     for (const [userID, edits] of Object.entries(draft.userEdits ?? {})) {
       const nextMap = { ...(userRouting[userID] ?? {}) }
-      let editedDownloads = false
       for (const [target, val] of Object.entries(edits)) {
-        if (target.startsWith('download:')) editedDownloads = true
         if (val) nextMap[target] = val
         else delete nextMap[target]
       }
-      if (editedDownloads) delete nextMap.downloads
       const cleaned = cleanMap(nextMap)
       if (Object.keys(cleaned).length > 0) userRouting[userID] = cleaned
       else delete userRouting[userID]
