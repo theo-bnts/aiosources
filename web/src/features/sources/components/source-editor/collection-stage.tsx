@@ -455,6 +455,22 @@ export function CollectionSettings() {
         <MapField
           path={['options']}
           label="Options"
+          help={
+            torznab ? (
+              <ul className="list-disc space-y-1 pl-4">
+                <li>
+                  total_mode: &quot;advisory&quot; ignores a wrong advertised total. A rebuild then
+                  removes every torrent missing from the listing.
+                </li>
+                <li>search_queries: a list of searches to run one after another.</li>
+                <li>local_categories: a list of category IDs to keep, applied after download.</li>
+                <li>
+                  published_at_unit: &quot;seconds&quot; or &quot;milliseconds&quot; for numeric
+                  publication dates.
+                </li>
+              </ul>
+            ) : undefined
+          }
           excludeKeys={
             torznab
               ? [
