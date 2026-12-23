@@ -481,3 +481,50 @@ for (const section of ['videos', 'books'] as const) {
     await expect(page.getByRole('button', { name: label, exact: true })).toHaveCount(0)
   })
 }
+
+test('an unlinked torrent stays visible and can be restored', async ({ page, server }) => {
+  await seedInformation(page, server)
+  const db = new pg.Client({ connectionString: server.databaseURL })
+  await db.connect()
+  try {
+    await db.query(`INSERT INTO aiosources.torrents(provider_id,source_id,fields)
+      SELECT 'copies-'||n,'item',jsonb_build_object('title','Example.Film.2024.1080p.BluRay.x264-EXGRP','info_hash',repeat('1',40),'size',8431912347)
+      FROM generate_series(1,2) n;
+      INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason)
+      SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched','fixture'
+      FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.tmdb_id='101' WHERE t.provider_id LIKE 'copies-%';
+      DELETE FROM aiosources.aio_match_queue`)
+  } finally {
+    await db.end()
+  }
+  const session = await (await page.request.get('/api/session')).json()
+  const recompute = await page.request.post('/api/aiosources/recompute-correspondences', {
+    headers: { 'X-CSRF-Token': session.csrf_token },
+  })
+  expect(recompute.ok()).toBe(true)
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 1000 })
+    await page.goto('/metadata/identification/correspondences')
+    await page.getByRole('button', { name: 'Inspect correspondence Example Film' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog
+      .getByRole('button', { name: /^Unlink / })
+      .first()
+      .click()
+    await page.getByRole('button', { name: 'Unlink torrent', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByText('No correspondences in this view')).toBeVisible()
+    await openDisclosure(page.getByRole('form', { name: 'Correspondence filters' }), 'Filters')
+    const excludedFilter = page.getByRole('switch', { name: 'Excluded torrents' })
+    await excludedFilter.click()
+    await expect(excludedFilter).toBeChecked()
+    await expect(page.getByLabel('Match rule', { exact: true })).toHaveCount(0)
+    const excluded = page.getByRole('list', { name: 'Excluded torrents' }).getByRole('listitem')
+    await expect(excluded).toHaveCount(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    await excluded.getByRole('button', { name: /^Restore / }).click()
+    await expect(page.getByText('No excluded torrents')).toBeVisible()
+  }
+})

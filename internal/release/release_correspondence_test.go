@@ -276,3 +276,24 @@ func TestBuildReleaseCorrespondencesRespectsManualExclusions(t *testing.T) {
 		t.Fatalf("expected group to dissolve when <2 providers remain, got %+v", dissolved)
 	}
 }
+
+func TestUnlinkedTorrentDoesNotReturnUnderAnotherRule(t *testing.T) {
+	workID := int64(77)
+	hash := strings.Repeat("a", 40)
+	records := []model.AIORecord{
+		{Provider: "source_a", SourceID: "1", Title: "Example.2024.1080p.BluRay.x264-GRP", Size: 7_123_456_789, Hash: hash},
+		{Provider: "source_b", SourceID: "2", Title: "Example.2024.1080p.BluRay.x264-GRP", Size: 7_123_456_789, Hash: hash},
+	}
+	for key, linked := range map[string]bool{
+		"hash:77:" + hash: false, "size:77:7123456789": false, "name:77:0011223344556677": false, "hash:" + hash: false,
+		"hash:78:" + hash: true, // unlinked from the title it had before
+	} {
+		exclusions := map[string]map[string]bool{key: {memberExclusionKey("source_a", "1"): true}}
+		if groups := BuildCorrespondences("work", "77", &workID, records, exclusions); (len(groups) == 1) != linked {
+			t.Errorf("%s: got %d groups for the title", key, len(groups))
+		}
+		if groups := BuildCorrespondences("hash", hash, nil, records, exclusions); len(groups) != 0 {
+			t.Errorf("%s: the shared hash linked the torrents again", key)
+		}
+	}
+}

@@ -66,15 +66,13 @@ type ReleaseCorrespondenceMember struct {
 	ContributedSubtitles []string `json:"contributed_subtitles"`
 }
 
-// ReleaseCorrespondenceExclusion persists a manual unlink decision so automatic
-// correspondence computation never re-links that occurrence to that group key.
+// ReleaseCorrespondenceExclusion is a torrent that was unlinked manually. No
+// rule links it again, for the same title, until it is restored.
 type ReleaseCorrespondenceExclusion struct {
 	OccurrenceID string    `json:"occurrence_id"`
 	ProviderID   string    `json:"provider_id"`
 	SourceID     string    `json:"source_id"`
 	Title        string    `json:"title"`
-	MatchKey     string    `json:"match_key"`
-	Reason       string    `json:"reason"`
 	CreatedAt    time.Time `json:"created_at"`
 }
 

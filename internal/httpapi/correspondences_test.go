@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -19,7 +20,8 @@ func TestCorrespondencesHTTPAPI(t *testing.T) {
 		{"GET", "/api/aiosources/correspondences"},
 		{"GET", "/api/aiosources/correspondences/1"},
 		{"DELETE", "/api/aiosources/correspondences/1/members/occ"},
-		{"POST", "/api/aiosources/correspondences/1/exclusions/occ/restore"},
+		{"GET", "/api/aiosources/correspondence-exclusions"},
+		{"DELETE", "/api/aiosources/correspondence-exclusions/occ"},
 		{"POST", "/api/aiosources/recompute-correspondences"},
 	} {
 		if res := f.request(tc.method, tc.path, "", false, ""); res.Code != 401 {
@@ -128,7 +130,10 @@ FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.id=$1`, workID); err
 		t.Fatalf("expected 2 members and 1 exclusion for src-a, got members=%d exclusions=%d", len(detail2.Members), len(detail2.Exclusions))
 	}
 
-	restoreRes := f.request("POST", fmt.Sprintf("/api/aiosources/correspondences/%d/exclusions/%s/restore", updated.GroupID, url.PathEscape(occA)), "", true, "")
+	if excluded := f.request("GET", "/api/aiosources/correspondence-exclusions?q=orbit", "", true, ""); excluded.Code != 200 || !strings.Contains(excluded.Body.String(), occA) {
+		t.Fatalf("excluded torrents: %d %s", excluded.Code, excluded.Body.String())
+	}
+	restoreRes := f.request("DELETE", "/api/aiosources/correspondence-exclusions/"+url.PathEscape(occA), "", true, "")
 	if restoreRes.Code != 200 {
 		t.Fatalf("restore exclusion: %d %s", restoreRes.Code, restoreRes.Body.String())
 	}

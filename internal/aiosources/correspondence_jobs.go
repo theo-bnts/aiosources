@@ -61,6 +61,6 @@ func (s *identifier) UnlinkCorrespondenceMember(ctx context.Context, groupID int
 	return s.DB.UnlinkReleaseCorrespondenceMember(ctx, groupID, occurrenceID, release.BuildCorrespondences)
 }
 
-func (s *identifier) RestoreCorrespondenceExclusion(ctx context.Context, groupID int64, occurrenceID string) (int64, error) {
-	return s.DB.RestoreReleaseCorrespondenceExclusion(ctx, groupID, occurrenceID, release.BuildCorrespondences)
+func (s *identifier) RestoreCorrespondence(ctx context.Context, occurrenceID string) (int64, error) {
+	return s.DB.RestoreReleaseCorrespondence(ctx, occurrenceID, release.BuildCorrespondences)
 }

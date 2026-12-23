@@ -313,8 +313,6 @@ export type ReleaseCorrespondenceExclusion = {
   provider_id: string
   source_id: string
   title: string
-  match_key: string
-  reason: string
   created_at: string
 }
 
