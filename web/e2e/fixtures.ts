@@ -126,6 +126,17 @@ export async function saveSettings(form: Locator | Page, endpoint: string, expec
   return saved
 }
 
+export async function saveAntivirus(page: Page, change: Record<string, unknown>) {
+  const session = await (await page.request.get('/api/session')).json()
+  const path = '/api/settings/security/virustotal'
+  const { settings } = await (await page.request.get(path)).json()
+  const response = await page.request.put(path, {
+    headers: { 'X-CSRF-Token': session.csrf_token },
+    data: { ...settings, ...change },
+  })
+  expect(response.status()).toBe(200)
+}
+
 export async function createStremioAccess(page: Page, name = 'Test installation') {
   const session = await (await page.request.get('/api/session')).json()
   const response = await page.request.post('/api/stremio/connections', {

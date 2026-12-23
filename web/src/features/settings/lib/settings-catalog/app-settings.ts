@@ -241,7 +241,7 @@ export function buildAppSettings(): Setting[] {
         'Release types',
         'album ep single broadcast primary type catalog filters',
       ],
-      ['metadata.music-languages', 'Filter music languages', 'language release catalog filters'],
+      ['metadata.music-languages', 'Filter by release language', 'music catalog filters langue'],
     ],
   )
   add(
@@ -268,8 +268,8 @@ export function buildAppSettings(): Setting[] {
       ],
       [
         'metadata.book-languages',
-        'Filter book languages',
-        'language edition translation catalog filters',
+        'Filter by language',
+        'edition translation catalog filters langue',
       ],
     ],
   )
@@ -675,34 +675,6 @@ export function buildAppSettings(): Setting[] {
       keywords: 'antivirus virustotal api key secret token cle',
     },
     {
-      id: 'security.antivirus.audience',
-      title: 'Antivirus access by audience',
-      route: routes.administration.security.antivirus.settings,
-      group: 'Administration / Security / Antivirus / Access by audience',
-      control: 'vt-allow-admin',
-      reveal: ['Access by audience'],
-      keywords: 'antivirus virustotal admin trusted public user permissions acces analyse',
-    },
-    {
-      id: 'security.antivirus.max-size',
-      title: 'Maximum file size (MB)',
-      route: routes.administration.security.antivirus.settings,
-      group: 'Administration / Security / Antivirus / Scan limits',
-      control: 'vt-max-size',
-      reveal: ['Scan limits'],
-      keywords: 'antivirus virustotal 650 size taille limite cache categories',
-    },
-    {
-      id: 'security.antivirus.requests',
-      title: 'Antivirus request limits',
-      route: routes.administration.security.antivirus.settings,
-      group: 'Administration / Security / Antivirus / Request limits',
-      control: 'vt-rpm',
-      reveal: ['Request limits'],
-      keywords: 'antivirus virustotal quota rate limit minute daily monthly',
-    },
-
-    {
       id: 'security.sessions',
       title: 'Active sessions',
       route: routes.administration.security.activeSessions,
@@ -711,6 +683,41 @@ export function buildAppSettings(): Setting[] {
       keywords: 'devices sign out appareils deconnexion',
     },
   )
+  for (const [section, fields] of [
+    [
+      'Access by audience',
+      [
+        ['security.antivirus.admin', 'Administrator', 'permissions acces'],
+        ['security.antivirus.trusted', 'Trusted users (default)', 'user permissions acces'],
+        ['security.antivirus.public', 'Public visitors', 'permissions acces visiteurs'],
+      ],
+    ],
+    [
+      'Scan limits',
+      [
+        ['security.antivirus.max-size', 'Maximum file size (MB)', '650 taille limite'],
+        ['security.antivirus.cache', 'Verdict cache retention (hours)', 'result resultat duree'],
+        ['security.antivirus.categories', 'Media categories', 'types software games books'],
+      ],
+    ],
+    [
+      'Request limits',
+      [
+        ['security.antivirus.minute', 'Requests per minute', 'quota rate limit requetes'],
+        ['security.antivirus.daily', 'Daily request limit (UTC)', 'quota day jour requetes'],
+        ['security.antivirus.monthly', 'Monthly request limit (UTC)', 'quota month mois requetes'],
+      ],
+    ],
+  ] as const)
+    add(
+      {
+        route: routes.administration.security.antivirus.settings,
+        group: `Administration / Security / Antivirus / ${section}`,
+        reveal: [section],
+        keywords: 'antivirus virustotal scan analyse',
+      },
+      fields,
+    )
   for (const [id, title] of [
     ['page-size', 'Rows per page'],
     ['refresh', 'Automatic refresh'],

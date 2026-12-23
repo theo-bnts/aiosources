@@ -6,7 +6,6 @@ import { browserLanguage, languageChoices } from '@/lib/language-preferences'
 
 export function CatalogLanguageFilter({
   id,
-  switchAriaLabel,
   switchLabel,
   fieldLabel,
   fieldHelp,
@@ -15,7 +14,6 @@ export function CatalogLanguageFilter({
   onChange,
 }: {
   id: string
-  switchAriaLabel: string
   switchLabel: string
   fieldLabel: string
   fieldHelp: string
@@ -37,7 +35,6 @@ export function CatalogLanguageFilter({
         <Label htmlFor={`${id}-enabled`}>{switchLabel}</Label>
         <Switch
           id={`${id}-enabled`}
-          aria-label={switchAriaLabel}
           checked={value.length > 0}
           disabled={disabled}
           onCheckedChange={(checked) => {

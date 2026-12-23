@@ -5,6 +5,7 @@ import {
   expect,
   createVisitorCatalog,
   mutationHeaders,
+  saveAntivirus,
   saveSettings,
 } from './fixtures'
 import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
@@ -636,6 +637,7 @@ test('turning access off warns and asks before revoking links', async ({ page })
 test('a new account keeps its form usable when a later step or the account itself is refused', async ({
   page,
 }) => {
+  await saveAntivirus(page, { enabled: true })
   let refusals = 1
   await page.route('**/api/settings/security/virustotal', async (route) => {
     if (route.request().method() !== 'PUT' || !refusals) return route.fallback()

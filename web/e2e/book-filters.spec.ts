@@ -14,7 +14,7 @@ test('book catalog filters keep their defaults, save one coherent scope and fit 
   await expect(filters).not.toHaveAttribute('open', '')
   await openDisclosure(page, 'Catalog filters')
   const relevance = page.getByRole('switch', { name: 'Relevant editions only', exact: true })
-  const languages = page.getByRole('switch', { name: 'Filter book languages', exact: true })
+  const languages = page.getByRole('switch', { name: 'Filter by language', exact: true })
   const selection = page.getByRole('button', { name: 'Edition languages', exact: true })
   await expect(relevance).toBeChecked()
   await expect(languages).not.toBeChecked()

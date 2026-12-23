@@ -243,7 +243,7 @@ test('book language menus close when an update starts and stay closed when editi
   })
   await page.goto('/metadata/books/settings')
   await openDisclosure(page, 'Catalog filters')
-  await page.getByRole('switch', { name: 'Filter book languages', exact: true }).check()
+  await page.getByRole('switch', { name: 'Filter by language', exact: true }).check()
   const selection = page.getByRole('button', { name: 'Edition languages', exact: true })
   await selection.click()
   const menu = page.getByRole('menu', { name: 'Edition languages', exact: true })
