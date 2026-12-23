@@ -151,7 +151,10 @@ type CatalogReleaseSeeders struct {
 type CatalogAvailabilityUpdate struct {
 	Updates       []CatalogReleaseAvailability `json:"updates,omitempty"`
 	SeederUpdates []CatalogReleaseSeeders      `json:"seeder_updates,omitempty"`
-	Done          bool                         `json:"done,omitempty"`
+	// ServiceErrors explains, by service, why releases of the final update stay
+	// unknown. It only holds fixed codes, never a provider message.
+	ServiceErrors map[string]string `json:"service_errors,omitempty"`
+	Done          bool              `json:"done,omitempty"`
 }
 
 type CatalogSelection struct {
