@@ -281,6 +281,27 @@ func TestSchedulePreparationFailuresAreDurableAndRateLimited(t *testing.T) {
 	}
 }
 
+func TestSkippedScheduleIsRecordedWithoutAnError(t *testing.T) {
+	ctx, _, db := scheduleDatabase(t)
+	source := scheduledSource(t)
+	start := time.Now().UTC()
+	if _, err := db.Runs.ReconcileSchedules(ctx, []scheduling.Source{source}, start); err != nil {
+		t.Fatal(err)
+	}
+	due := start.Add(time.Minute)
+	if _, run, err := db.Runs.AttemptSchedule(ctx, source, due, nil); err != nil || run == nil {
+		t.Fatal("queue scheduled collection", err)
+	}
+	clock, run, err := db.Runs.AttemptSchedule(ctx, source, due.Add(time.Minute), nil)
+	if err != nil || run != nil || clock.LastError != "" || clock.LastAttemptAt == nil || clock.NextRunAt == nil || !clock.NextRunAt.After(due.Add(time.Minute)) {
+		t.Fatalf("a tick during an active collection was not skipped quietly: %+v %+v %v", clock, run, err)
+	}
+	var skipped int
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.activity_logs WHERE kind='schedule.skipped' AND level='info' AND message<>''`).Scan(&skipped); err != nil || skipped != 1 {
+		t.Fatalf("skipped tick is missing from the activity: %d %v", skipped, err)
+	}
+}
+
 func TestPausedScheduledRunCancellationDoesNotAutoResume(t *testing.T) {
 	ctx, _, db := scheduleDatabase(t)
 	source := scheduledSource(t)

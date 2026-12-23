@@ -159,15 +159,7 @@ function SourceCard({
     schedule?.enabled &&
     (schedule.state === 'waiting' || schedule.state === 'paused') &&
     schedule.next_run_at
-  // A skipped scheduler tick is normal while a collection owns this source.
-  // Older clocks can retain that message after the active run has finished.
-  const scheduleError =
-    !active &&
-    schedule?.last_error &&
-    schedule.last_error !==
-      'An active collection prevented this scheduled attempt; the next scheduled tick will retry'
-      ? messageText(schedule.last_error)
-      : ''
+  const scheduleError = !active && schedule?.last_error ? messageText(schedule.last_error) : ''
   const scheduleState =
     schedule?.state === 'blocked'
       ? 'Existing run needs review in History'

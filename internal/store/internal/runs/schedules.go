@@ -273,9 +273,6 @@ ORDER BY created_at,id FOR UPDATE`, source.ID)
 				state, resume = "waiting", nil
 			}
 		}
-		if state == "running" {
-			message = "An active collection prevented this scheduled attempt; the next scheduled tick will retry"
-		}
 		var queued *model.Run
 		if state == "waiting" || state == "paused" {
 			switch {
@@ -334,7 +331,9 @@ SET next_run_at=$2,last_attempt_at=$3,last_error=$4,full_due_at=$5 WHERE provide
 		if queued != nil {
 			level, kind, runID = "info", "schedule.queued", queued.ID
 		} else if state == "running" {
+			// The active run already covers this tick, so its clock keeps no error.
 			level, kind = "info", "schedule.skipped"
+			message = "An active collection prevented this scheduled attempt; the next scheduled tick will retry"
 		}
 		if err := auditlog.RecordTx(ctx, tx, level, kind, message, source.ID, runID, nil); err != nil {
 			resultClock = clock
