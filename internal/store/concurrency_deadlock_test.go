@@ -482,3 +482,35 @@ CREATE TRIGGER test_hold_attempt AFTER INSERT OR UPDATE ON aiosources.security_a
 		t.Fatal("a replayed attempt was not counted once", counted, err)
 	}
 }
+
+func TestSourceRemovalAndIdentificationWaitForEachOther(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	publishSharingRow(t, ctx, db, "kept", "1", `{"title":"Example Film"}`, nil)
+	publishSharingRow(t, ctx, db, "removed", "1", `{"title":"Example Film"}`, nil)
+	rows, err := db.AIOMatchBatch(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	removal := make(chan error, 1)
+	attempts := 0
+	_, err = db.MatchAIOBatch(ctx, rows[:1], func(r model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {
+		if attempts++; attempts == 1 {
+			go func() { removal <- db.DeleteSourceData(ctx, "removed", nil) }()
+			// The batch holds its first locks: publish once the removal waits for one.
+			waitForStorageLock(t, ctx, db, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock')`)
+		}
+		return model.AIOMatchResult{Record: r, Status: "unmatched", Reason: "fixture"}, nil
+	})
+	if err != nil || attempts != 1 {
+		t.Errorf("identification stopped or started again: %d attempts, %v", attempts, err)
+	}
+	if err = <-removal; err != nil {
+		t.Error("source removal failed:", err)
+	}
+	var sources []string
+	if err = db.pool.QueryRow(ctx, `SELECT ARRAY(SELECT provider_id FROM aiosources.torrents)`).Scan(&sources); err != nil || !slices.Equal(sources, []string{"kept"}) {
+		t.Errorf("remaining sources: %q %v", sources, err)
+	}
+}

@@ -182,6 +182,9 @@ func (s *Videos) deleteAIOWork(ctx context.Context, typ, id string, job *AIOJob)
 		return err
 	}
 	defer postgres.Rollback(tx)
+	if err = postgres.JoinCatalogPolicy(ctx, tx); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
 		return postgres.Wrap("lock metadata removal", err)
 	}

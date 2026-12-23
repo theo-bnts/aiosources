@@ -146,6 +146,11 @@ func SaveBatch(ctx context.Context, tx pgx.Tx, inputs []AIOMetadataPublication, 
 		}
 	}
 	var err error
+	if importSource == "" {
+		if err = postgres.JoinCatalogPolicy(ctx, tx); err != nil {
+			return err
+		}
+	}
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
 		return postgres.Wrap("lock metadata publication", err)
 	}

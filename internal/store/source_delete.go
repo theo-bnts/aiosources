@@ -65,7 +65,7 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 		return err
 	}
 
-	// Match global lock order (migrations.go):
+	// Match global lock order (locks.go):
 	// catalogPublicationLockID (3) -> catalogPolicyLockID (9) -> recipient rows -> aio_state.
 	if err = postgres.LockCatalogPolicy(ctx, tx, "lock source publication"); err != nil {
 		return err
