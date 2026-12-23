@@ -14,9 +14,9 @@ import (
 // labels are presentation only and never contribute matching evidence.
 var presentationTags = []struct{ icon, pattern string }{
 	{"🖼️", release.ResolutionPattern},
-	{"🎞️", `(?i)\b(?:WEB[- .]?DL|WEBRip|WEB|Blu[- .]?Ray|BDRip|BRRip|REMUX|HDTV|DVDRip|DVD|HDCAM|CAM|TELESYNC|AV1|HEVC|[HX][ .]?26[45]|MPEG[ .-]?[24]|XVID|REPACK|PROPER)\b`},
+	{"🎞️", `(?i)\b(?:WEB[- .]?DL|WEBRip|WEB|Blu[- .]?Ray|BDRip|BRRip|BDRemux|REMUX|HDRip|HDTV|DVDRip|DVD|HDCAM|CAM|TELESYNC|AV1|HEVC|[HX][ .]?26[45]|MPEG[ .-]?[24]|XVID|REPACK|PROPER)\b`},
 	{"🎨", `(?i)\b(?:HDR10\+?|HDR|SDR|DOLBY[ .-]?VISION|DV|HLG|10[ .-]?BIT|12[ .-]?BIT|3D|H[- .]?SBS|H[- .]?OU)\b`},
-	{"🔊", `(?i)\b(?:DTS[- .]?HD(?:[ .-]?MA)?|DTS[ .:]?X|DTS|TRUEHD|ATMOS|DDP|EAC3|E-AC-3|AC3|AC-3|AAC|FLAC|OPUS|MP3|PCM|[257]\.1(?:\.\d)?|2\.0|MONO|STEREO)\b`},
+	{"🔊", `(?i)\b(?:DTS[- .]?HD(?:[ .-]?MA)?|DTS[ .:]?X|DTS|TRUEHD|ATMOS|DDP|DD|EAC3|E-AC-3|AC3|AC-3|AAC|FLAC|OPUS|MP3|PCM|[257]\.1(?:\.\d)?|2\.0|MONO|STEREO)\b`},
 	{"✨", `(?i)\b(?:DIRECTOR.?S[ .-]?CUT|EXTENDED|UNRATED|UNCUT|REMASTERED|IMAX|THEATRICAL|CRITERION)\b`},
 }
 var compiledPresentationTags = func() []*regexp.Regexp {
@@ -26,6 +26,18 @@ var compiledPresentationTags = func() []*regexp.Regexp {
 	}
 	return out
 }()
+
+// Releases often glue channels to the codec ("DDP5.1") and shorten HDR names.
+var presentationSpellings = []struct {
+	pattern *regexp.Regexp
+	label   string
+}{
+	{regexp.MustCompile(`(?i)\bDD\+`), "DDP"},
+	{regexp.MustCompile(`(?i)\b(DDP?|E-?AC-?3|AC-?3|AAC|FLAC|OPUS|TRUEHD|L?PCM|DTS(?:[- .]?(?:HD(?:[ .-]?MA)?|X))?)([1257]\.[01])`), "$1 $2"},
+	{regexp.MustCompile(`(?i)\bHDR10(?:P|PLUS)\b`), "HDR10+"},
+	{regexp.MustCompile(`(?i)\bDOVI\b`), "DV"},
+}
+var presentationPunctuation = strings.NewReplacer(" ", "", ".", "", "-", "")
 var presentationGroup = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,63}$`)
 var presentationEncode = regexp.MustCompile(`(?i)^(?:AV1|HEVC|[HX][ .]?26[45]|MPEG[ .-]?[24]|XVID)$`)
 var presentationChannels = regexp.MustCompile(`^(?:[257]\.1(?:\.\d)?|2\.0|MONO|STEREO)$`)
@@ -77,6 +89,9 @@ func FormatRelease(rec model.AIORecord, hints Behavior) model.ReleasePresentatio
 	if hints.Filename != "" && hints.Filename != rec.Title {
 		technical += " " + hints.Filename[release.PresentationMetadataStart(hints.Filename):]
 	}
+	for _, spelling := range presentationSpellings {
+		technical = spelling.pattern.ReplaceAllString(technical, spelling.label)
+	}
 	groups := []string{"resolution", "video", "visual", "audio", "edition"}
 	tags := map[string][]string{}
 	for i, re := range compiledPresentationTags {
@@ -96,8 +111,9 @@ func FormatRelease(rec model.AIORecord, hints Behavior) model.ReleasePresentatio
 			if value == "HDR10" && strings.Contains(strings.ToUpper(technical+" "+native), "HDR10+") {
 				value = "HDR10+"
 			}
-			if !seen[value] {
-				seen[value] = true
+			// The title and the file name may write "WEB-DL" and "WEBDL".
+			if key := presentationPunctuation.Replace(value); !seen[key] {
+				seen[key] = true
 				values = append(values, value)
 			}
 		}
@@ -106,7 +122,14 @@ func FormatRelease(rec model.AIORecord, hints Behavior) model.ReleasePresentatio
 	if slices.ContainsFunc(tags["visual"], presentationStereo.MatchString) {
 		presentation.Highlights = append(presentation.Highlights, "🕶️ 3D")
 	}
-	duration := presentationDuration(hints.Duration)
+	// A whole season reports the length of one episode only.
+	pack := (hints.Size > 0 || hints.Duration > 0 || rec.Bitrate > 0) && release.Parse(rec.Title).Pack
+	wholePack := pack && hints.FolderName == ""
+	seconds := hints.Duration
+	if wholePack {
+		seconds = 0
+	}
+	duration := presentationDuration(seconds)
 	if len(tags["edition"]) > 0 {
 		edition := "✨ " + strings.Join(tags["edition"], " • ")
 		if duration != "" {
@@ -169,17 +192,13 @@ func FormatRelease(rec model.AIORecord, hints Behavior) model.ReleasePresentatio
 	}
 	add("🔊", append(audio, channels...))
 	size := hints.Size
-	pack := false
-	if size > 0 || rec.Bitrate > 0 {
-		pack = release.Parse(rec.Title).Pack
-	}
 	if size > 0 {
 		label := "📦 " + streamSize(size)
-		if pack && hints.FolderName == "" {
+		if wholePack {
 			label += " · Season pack"
 		}
-		if hints.Duration > 0 {
-			label += fmt.Sprintf(" • %.1f Mbps", float64(size)*8/hints.Duration/1e6)
+		if seconds > 0 {
+			label += fmt.Sprintf(" • %.1f Mbps", float64(size)*8/seconds/1e6)
 		} else if rec.Bitrate > 0 && !pack {
 			label += fmt.Sprintf(" • %.1f Mbps", rec.Bitrate/1e6)
 		}

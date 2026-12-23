@@ -2,6 +2,7 @@ package stremio
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -72,6 +73,47 @@ func TestFormatterOmitsMissingHighlightsAndKeepsAudioSeparateFromSubtitles(t *te
 				t.Fatal("empty presentation line", stream)
 			}
 		})
+	}
+}
+
+func TestFormatterReadsGluedAndShortenedTechnicalTags(t *testing.T) {
+	for _, test := range []struct {
+		title, filename string
+		want            []string
+	}{
+		{"Example.Show.S01E01.1080p.WEB-DL.DDP5.1.H.264-GRP", "", []string{"🎞️ WEB-DL • H.264", "🔊 DDP • 5.1"}},
+		{"Example.Film.2024.1080p.BluRay.DD5.1.x264", "", []string{"🔊 DD • 5.1"}},
+		{"Example.Film.2024.1080p.WEB-DL.DD+5.1.Atmos.H265", "", []string{"🔊 DDP • ATMOS • 5.1"}},
+		{"Example.Film.2024.1080p.WEBRip.AAC2.0.x264", "", []string{"🔊 AAC • 2.0"}},
+		{"Example.Film.2024.2160p.BluRay.REMUX.TrueHD7.1.Atmos.HEVC", "", []string{"🔊 TRUEHD • ATMOS • 7.1"}},
+		{"Example.Film.2024.1080p.BluRay.DTS-HD.MA5.1.x264", "", []string{"🔊 DTS-HD.MA • 5.1"}},
+		{"Example.Film.2024.1080p.BluRay.FLAC2.0.x264", "", []string{"🔊 FLAC • 2.0"}},
+		{"Example.Film.2024.2160p.WEB-DL.DoVi.HDR10Plus.H265", "", []string{"🎨 DV • HDR10+"}},
+		{"Example.Film.2024.2160p.WEB-DL.DV.HDR10P.H265", "", []string{"🎨 DV • HDR10+"}},
+		{"Example.Film.2024.1080p.BDRemux.AVC", "", []string{"🎞️ BDREMUX"}},
+		{"Example.Film.2024.720p.HDRip.x264", "", []string{"🎞️ HDRIP • X264"}},
+		{"Example Film (2024) 1080p WEB-DL H.264", "Example.Film.2024.1080p.WEBDL.H264.mkv", []string{"🎞️ WEB-DL • H.264"}},
+	} {
+		details := FormatRelease(model.AIORecord{Title: test.title}, Behavior{Filename: test.filename}).Details
+		for _, want := range test.want {
+			if !slices.Contains(details, want) {
+				t.Errorf("%s: %q misses %q", test.title, details, want)
+			}
+		}
+	}
+}
+
+func TestFormatterNeverShowsTheLengthOfOneEpisodeForASeason(t *testing.T) {
+	pack := model.AIORecord{Title: "Example.Show.S01.COMPLETE.1080p", Size: 40 << 30, Bitrate: 5_000_000}
+	hints := Behavior{Size: pack.Size, Duration: 45 * 60}
+	whole := FormatRelease(pack, hints)
+	if text := strings.Join(append(whole.Highlights, whole.Details...), "\n"); strings.Contains(text, "45m") || strings.Contains(text, "Mbps") || !strings.Contains(text, "📦 40.0 GB · Season pack") {
+		t.Errorf("season pack: %q", text)
+	}
+	hints.FolderName, hints.Size = pack.Title, 2<<30
+	episode := FormatRelease(pack, hints)
+	if text := strings.Join(append(episode.Highlights, episode.Details...), "\n"); !strings.Contains(text, "45m") || !strings.Contains(text, "Mbps") || strings.Contains(text, "Season pack") {
+		t.Errorf("episode of a pack: %q", text)
 	}
 }
 
