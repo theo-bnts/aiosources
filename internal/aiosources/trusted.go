@@ -36,10 +36,6 @@ type TrustedConnection struct {
 	Announces   map[string]string          `json:"announces,omitempty"`
 }
 
-func (s *installations) CreateTrustedConnection(ctx context.Context, grant model.TrustedGrant, audience, feature string, prefs model.StreamPreferences, tz model.PublicTorznabOptions, catalog model.PublicCatalogOptions) (string, error) {
-	return s.CreateTrustedConnectionWithCredentials(ctx, grant, audience, feature, prefs, tz, catalog, nil)
-}
-
 func (s *installations) CreateTrustedConnectionWithCredentials(ctx context.Context, grant model.TrustedGrant, audience, feature string, prefs model.StreamPreferences, tz model.PublicTorznabOptions, catalog model.PublicCatalogOptions, personal *PublicInstallation) (string, error) {
 	user, err := s.DB.TrustedUser(ctx, grant)
 	if err != nil {
@@ -140,9 +136,6 @@ func (s *installations) OpenTrustedConnection(ctx context.Context, audience, fea
 	return value, nil
 }
 
-func (s *installations) TrustedVisitor(ctx context.Context, grant model.TrustedGrant, audience, feature string, prefs model.StreamPreferences) (*PublicInstallation, error) {
-	return s.TrustedVisitorWithCredentials(ctx, grant, audience, feature, prefs, nil, nil)
-}
 func (s *installations) TrustedVisitorWithCredentials(ctx context.Context, grant model.TrustedGrant, audience, feature string, prefs model.StreamPreferences, services, announces map[string]string) (*PublicInstallation, error) {
 	user, err := s.DB.TrustedUser(ctx, grant)
 	if err != nil {

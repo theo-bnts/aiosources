@@ -190,20 +190,8 @@ func (s *server) registerVisitorCatalogRoutes(mux *http.ServeMux, prefix string,
 			return nil, nil
 		}
 		if id == 0 {
-			if visitor.Trusted != nil {
-				if !currentTrustedSession(r).User.Allows("search") {
-					writeError(w, http.StatusForbidden, "This feature is not enabled for your account")
-					return nil, nil
-				}
-			} else {
-				access, err := s.options.Store.PublicAccess(r.Context())
-				if err != nil {
-					return nil, err
-				}
-				if !access.Enabled || !access.SearchEnabled {
-					writeError(w, http.StatusNotFound, publicCatalogDisabledMessage("search"))
-					return nil, nil
-				}
+			if allowed, err := s.allowVisitorSearch(w, r, visitor); err != nil || !allowed {
+				return nil, err
 			}
 		}
 		s.streamCatalogAvailability(w, r, id, visitor)
@@ -217,20 +205,8 @@ func (s *server) registerVisitorCatalogRoutes(mux *http.ServeMux, prefix string,
 		ticketFeature := "browse"
 		if id == 0 {
 			ticketFeature = "search"
-			if visitor.Trusted != nil {
-				if !currentTrustedSession(r).User.Allows("search") {
-					writeError(w, http.StatusForbidden, "This feature is not enabled for your account")
-					return nil, nil
-				}
-			} else {
-				access, err := s.options.Store.PublicAccess(r.Context())
-				if err != nil {
-					return nil, err
-				}
-				if !access.Enabled || !access.SearchEnabled {
-					writeError(w, http.StatusNotFound, publicCatalogDisabledMessage("search"))
-					return nil, nil
-				}
+			if allowed, err := s.allowVisitorSearch(w, r, visitor); err != nil || !allowed {
+				return nil, err
 			}
 		}
 		var payload struct {

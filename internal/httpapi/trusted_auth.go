@@ -60,10 +60,9 @@ func checkTrustedPassword(encoded, password string) bool {
 }
 
 type trustedSession struct {
-	User    model.TrustedUser
-	ID      string
-	CSRF    string
-	Expires time.Time
+	User model.TrustedUser
+	ID   string
+	CSRF string
 }
 type trustedSessionKey struct{}
 
@@ -79,8 +78,8 @@ func (a *authentication) lookupTrusted(r *http.Request) (trustedSession, error) 
 	hash := sha256.Sum256([]byte(cookie.Value))
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	user, id, expires, err := a.db.TrustedSession(ctx, hash[:])
-	return trustedSession{User: user, ID: id, CSRF: csrfForToken(cookie.Value), Expires: expires}, err
+	user, id, err := a.db.TrustedSession(ctx, hash[:])
+	return trustedSession{User: user, ID: id, CSRF: csrfForToken(cookie.Value)}, err
 }
 
 func (a *authentication) trustedCookie(w http.ResponseWriter, value string, expires time.Time, maxAge int) {

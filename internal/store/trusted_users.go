@@ -250,17 +250,16 @@ func (s *Store) CreateTrustedSession(ctx context.Context, grant model.TrustedGra
 	return id, expires, postgres.Wrap("commit trusted session", tx.Commit(ctx))
 }
 
-func (s *Store) TrustedSession(ctx context.Context, tokenHash []byte) (model.TrustedUser, string, time.Time, error) {
+func (s *Store) TrustedSession(ctx context.Context, tokenHash []byte) (model.TrustedUser, string, error) {
 	var id string
-	var expires time.Time
-	user, err := scanTrustedUser(s.pool.QueryRow(ctx, `SELECT u.id,u.email,u.enabled,u.permissions,u.revision,u.generation,u.created_at,u.updated_at,s.id,s.expires_at
+	user, err := scanTrustedUser(s.pool.QueryRow(ctx, `SELECT u.id,u.email,u.enabled,u.permissions,u.revision,u.generation,u.created_at,u.updated_at,s.id
  FROM aiosources.trusted_sessions s
  JOIN aiosources.trusted_users u ON u.id=s.user_id AND u.generation=s.generation AND u.enabled
- WHERE s.token_hash=$1 AND s.expires_at>now()`, tokenHash), &id, &expires)
+ WHERE s.token_hash=$1 AND s.expires_at>now()`, tokenHash), &id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return model.TrustedUser{}, "", expires, ErrAuthentication
+		return model.TrustedUser{}, "", ErrAuthentication
 	}
-	return user, id, expires, postgres.Wrap("read trusted session", err)
+	return user, id, postgres.Wrap("read trusted session", err)
 }
 
 func (s *Store) RevokeTrustedSession(ctx context.Context, id string) error {

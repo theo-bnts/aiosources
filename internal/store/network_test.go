@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 func TestNetworkSettingsRevisionsSecretsDeletionAndAtomicLogs(t *testing.T) {
@@ -30,7 +31,7 @@ func TestNetworkSettingsRevisionsSecretsDeletionAndAtomicLogs(t *testing.T) {
 	if err := db.Connections.UpdateNetworkSettings(ctx, settings); !errors.Is(err, model.ErrConflict) {
 		t.Fatal("A stale administrator overwrote network settings")
 	}
-	if err := db.DeleteSecret(ctx, "proxy-password"); !errors.Is(err, model.ErrConflict) {
+	if err := testutil.DeleteSecret(ctx, db, "proxy-password"); !errors.Is(err, model.ErrConflict) {
 		t.Fatal("A configured proxy lost its authentication secret")
 	}
 	saved, err := db.Connections.NetworkSettings(ctx)
@@ -52,7 +53,7 @@ func TestNetworkSettingsRevisionsSecretsDeletionAndAtomicLogs(t *testing.T) {
 	if err := db.Connections.UpdateNetworkSettings(ctx, saved); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.DeleteSecret(ctx, "proxy-password"); err != nil {
+	if err := testutil.DeleteSecret(ctx, db, "proxy-password"); err != nil {
 		t.Fatal("An unused proxy secret could not be explicitly removed")
 	}
 	saved, err = db.Connections.NetworkSettings(ctx)
@@ -69,7 +70,7 @@ func TestNetworkSettingsRevisionsSecretsDeletionAndAtomicLogs(t *testing.T) {
 	if err := db.Connections.UpdateNetworkSettings(ctx, saved); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.DeleteSecret(ctx, "proxy-password"); !errors.Is(err, model.ErrConflict) {
+	if err := testutil.DeleteSecret(ctx, db, "proxy-password"); !errors.Is(err, model.ErrConflict) {
 		t.Fatal("A password-only proxy lost its credential")
 	}
 }

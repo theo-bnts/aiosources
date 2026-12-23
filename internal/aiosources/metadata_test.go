@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 const movieDetail = `{"id":101,"adult":false,"title":"Example Movie","original_title":"Example Movie","release_date":"2021-01-01","external_ids":{"imdb_id":"tt1234567"},"alternative_titles":{"titles":[{"title":"Film Exemple"}]},"translations":{"translations":[{"data":{"title":"Exemple Film"}}]},"release_dates":{"results":[{"release_dates":[{"release_date":"2022-01-01T00:00:00Z"}]}]}}`
@@ -322,7 +323,7 @@ func TestConfigurationAtomicRevisionAndSecretProtection(t *testing.T) {
 	if err := s.SaveConfig(ctx, before); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("stale configuration overwritten: %v", err)
 	}
-	if err := s.DB.DeleteSecret(ctx, "tb"); !errors.Is(err, model.ErrConflict) {
+	if err := testutil.DeleteSecret(ctx, s.DB, "tb"); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("configured secret deleted: %v", err)
 	}
 	if _, err := s.Vault.Resolve(ctx, "aiosources_installation"); !errors.Is(err, model.ErrNotFound) {

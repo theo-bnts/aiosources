@@ -50,6 +50,7 @@ func addonAPI(t testing.TB) (sharingAPIFixture, *aiosources.Service, *pgx.Conn) 
 		t.Fatal(err)
 	}
 	addon.Trackers.PublicTrackers = nil
+	addon.Alerts.SetPublicURL("https://addon.example")
 	if err = addon.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

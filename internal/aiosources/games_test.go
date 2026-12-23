@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 const syntheticGame = `{"id":101,"name":"Synthetic Odyssey","updated_at":1700000000,"first_release_date":1700000000,"cover":{"image_id":"synthetic_cover"},"alternative_names":[{"name":"Odyssée synthétique"}],"platforms":[{"id":6,"name":"PC (Microsoft Windows)","slug":"win"}],"game_type":{"type":"Main Game"}}`
@@ -122,10 +123,10 @@ func TestGamesResumeCommittedBatchesAfterAServiceRestart(t *testing.T) {
 	if err := s.SaveConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DB.DeleteSecret(ctx, "igdb_client_fixture"); !errors.Is(err, model.ErrConflict) {
+	if err := testutil.DeleteSecret(ctx, s.DB, "igdb_client_fixture"); !errors.Is(err, model.ErrConflict) {
 		t.Fatal("a configured IGDB client ID secret could be deleted", err)
 	}
-	if err := s.DB.DeleteSecret(ctx, "igdb_fixture"); !errors.Is(err, model.ErrConflict) {
+	if err := testutil.DeleteSecret(ctx, s.DB, "igdb_fixture"); !errors.Is(err, model.ErrConflict) {
 		t.Fatal("a configured IGDB credential could be deleted", err)
 	}
 	if _, err := conn.Exec(ctx, `UPDATE aiosources.runtime_settings SET values=jsonb_set(values,'{request_attempts}','1') WHERE section='metadata_retries'`); err != nil {
@@ -354,7 +355,7 @@ func TestLegacyIGDBClientIDMigratesToEncryptedSecret(t *testing.T) {
 	if strings.Contains(rawSetting, "legacy-twitch-client-id") || strings.Contains(rawSetting, `"igdb_client_id":`) {
 		t.Fatalf("plaintext igdb_client_id remained in settings: %s", rawSetting)
 	}
-	if err := s.DB.DeleteSecret(ctx, current.IGDBClientIDSecret); !errors.Is(err, model.ErrConflict) {
+	if err := testutil.DeleteSecret(ctx, s.DB, current.IGDBClientIDSecret); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("configured igdb_client_id_secret could be deleted: %v", err)
 	}
 	// Conflicting plaintext and secret reference must be rejected.

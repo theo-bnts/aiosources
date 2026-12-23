@@ -239,7 +239,7 @@ func TestDatabaseBackupExportImportAuthAndRollback(t *testing.T) {
 		t.Fatalf("expected ErrMasterKeyMismatch when secrets exist under foreign key, got %v", err)
 	}
 	// If a foreign-key backup has zero secrets, VerifyRestoredDatabase adopts the current key cleanly.
-	if err := mismatchFixture.db.DeleteSecret(mismatchFixture.ctx, "other_secret"); err != nil {
+	if err := testutil.DeleteSecret(mismatchFixture.ctx, mismatchFixture.db, "other_secret"); err != nil {
 		t.Fatal(err)
 	}
 	if err := mismatchFixture.vault.VerifyRestoredDatabase(mismatchFixture.ctx); err != nil {

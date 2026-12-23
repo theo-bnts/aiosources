@@ -32,9 +32,8 @@ const sessionCookie = "aiosources_session"
 const maxPasswordProofBytes = 4096
 
 type session struct {
-	id      string
-	csrf    string
-	expires time.Time
+	id   string
+	csrf string
 }
 
 type sessionContextKey struct{}
@@ -144,7 +143,7 @@ func (a *authentication) lookup(r *http.Request) (session, error) {
 	if err != nil {
 		return session{}, err
 	}
-	return session{id: value.ID, csrf: csrfForToken(cookie.Value), expires: value.ExpiresAt}, nil
+	return session{id: value.ID, csrf: csrfForToken(cookie.Value)}, nil
 }
 
 // current deliberately performs a fresh durable check for long-lived SSE streams.
@@ -376,7 +375,7 @@ func (a *authentication) loginHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lifetime := time.Duration(hours) * time.Hour
-	next := &store.SecuritySessionCreate{ID: hex.EncodeToString(rawID[:]), TokenHash: hash[:], UserAgent: safeUserAgent(r.UserAgent()), ExpiresAt: time.Now().Add(lifetime)}
+	next := store.SecuritySessionCreate{ID: hex.EncodeToString(rawID[:]), TokenHash: hash[:], UserAgent: safeUserAgent(r.UserAgent()), ExpiresAt: time.Now().Add(lifetime)}
 	next.Replaces = requestSessionReplacements(r)
 	err = a.db.CreateAdminSession(r.Context(), a.passwordHash, next)
 	if errors.Is(err, store.ErrAuthentication) {

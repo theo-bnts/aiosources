@@ -180,7 +180,7 @@ func TestTrustedSessionExpiryCleanupIsGlobalBoundedAndSkipsLockedRows(t *testing
 	if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.trusted_sessions WHERE user_id=$1`, other.ID).Scan(&remaining); err != nil || remaining != 0 {
 		t.Fatal("inactive account retained expired sessions", remaining, err)
 	}
-	if _, _, _, err = db.TrustedSession(ctx, token[:]); err != nil {
+	if _, _, err = db.TrustedSession(ctx, token[:]); err != nil {
 		t.Fatal("cleanup revoked an active session", err)
 	}
 }

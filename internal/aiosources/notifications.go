@@ -59,18 +59,6 @@ func (s *alertService) SetPublicURL(raw string) {
 	s.mu.Unlock()
 }
 
-func (s *alertService) SetPublicURLIfEmpty(raw string) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return
-	}
-	s.mu.Lock()
-	if s.publicURL == "" {
-		s.publicURL = raw
-	}
-	s.mu.Unlock()
-}
-
 func (s *alertService) SetNotificationOptions(opts notifications.Options) {
 	s.mu.Lock()
 	s.notificationOpts = opts

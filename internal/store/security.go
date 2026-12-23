@@ -146,8 +146,8 @@ func (s *Store) InitializeAdminPassword(ctx context.Context, password string, ca
 
 // CreateAdminSession serializes password changes and session creation. A stale
 // application process cannot create a session after the password is replaced.
-func (s *Store) CreateAdminSession(ctx context.Context, passwordHash []byte, next *SecuritySessionCreate) error {
-	if next != nil && !next.Replaces.valid() {
+func (s *Store) CreateAdminSession(ctx context.Context, passwordHash []byte, next SecuritySessionCreate) error {
+	if !next.Replaces.valid() {
 		return model.ErrInvalid
 	}
 	tx, err := s.pool.Begin(ctx)
@@ -165,26 +165,24 @@ func (s *Store) CreateAdminSession(ctx context.Context, passwordHash []byte, nex
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.admin_sessions WHERE expires_at<=now()`); err != nil {
 		return postgres.Wrap("expire sessions", err)
 	}
-	if next != nil {
-		if err = replaceSessionsTx(ctx, tx, next.Replaces); err != nil {
-			return err
-		}
-		// Close the sessions opened first. Refusing instead would lock out an
-		// owner who no longer holds any of them.
-		if _, err = tx.Exec(ctx, `DELETE FROM aiosources.admin_sessions WHERE id IN (
+	if err = replaceSessionsTx(ctx, tx, next.Replaces); err != nil {
+		return err
+	}
+	// Close the sessions opened first. Refusing instead would lock out an
+	// owner who no longer holds any of them.
+	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.admin_sessions WHERE id IN (
  SELECT id FROM aiosources.admin_sessions ORDER BY created_at DESC,id DESC
  OFFSET (SELECT (values->>'session_limit')::int-1 FROM aiosources.runtime_settings WHERE section='security'))`); err != nil {
-			return postgres.Wrap("apply session limit", err)
-		}
-		userAgent := next.UserAgent
-		if !utf8.ValidString(userAgent) {
-			userAgent = "Other browser / Unknown OS"
-		} else {
-			userAgent = model.TruncateUTF8(userAgent, 100)
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO aiosources.admin_sessions(id,token_hash,user_agent,expires_at) VALUES($1,$2,$3,$4)`, next.ID, next.TokenHash, userAgent, next.ExpiresAt); err != nil {
-			return postgres.Wrap("create session", err)
-		}
+		return postgres.Wrap("apply session limit", err)
+	}
+	userAgent := next.UserAgent
+	if !utf8.ValidString(userAgent) {
+		userAgent = "Other browser / Unknown OS"
+	} else {
+		userAgent = model.TruncateUTF8(userAgent, 100)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO aiosources.admin_sessions(id,token_hash,user_agent,expires_at) VALUES($1,$2,$3,$4)`, next.ID, next.TokenHash, userAgent, next.ExpiresAt); err != nil {
+		return postgres.Wrap("create session", err)
 	}
 	return postgres.Wrap("commit security operation", tx.Commit(ctx))
 }
