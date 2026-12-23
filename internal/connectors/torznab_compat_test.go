@@ -610,3 +610,34 @@ func TestTorznabOutageUsesOneRetryBudget(t *testing.T) {
 		t.Fatalf("outage replayed its retries: err=%v requests=%d budgets=%d", err, requests.Load(), exhausted.Load())
 	}
 }
+
+func TestTorznabAttributesNeverKeepSourceCredentials(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("t") == "caps" {
+			_, _ = io.WriteString(w, protocolCaps)
+			return
+		}
+		_, _ = io.WriteString(w, `<rss xmlns:x="http://torznab.com/schemas/2015/feed"><channel><x:response offset="0" total="1"/>`+
+			`<item><title>Example</title><guid>example-1</guid><link>https://feed.example/get?passkey=synthetic-passkey-value</link>`+
+			`<x:attr name="infohash" value="abcdef0123456789abcdef0123456789abcdef01"/>`+
+			`<x:attr name="magneturl" value="magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01&amp;tr=https%3A%2F%2Ftracker.example%2Fannounce%2Fsynthetic-passkey-value"/>`+
+			`<x:attr name="downloadurl" value="https://feed.example/get?passkey=synthetic-passkey-value"/>`+
+			`<x:attr name="year" value="2021"/></item></channel></rss>`)
+	}))
+	t.Cleanup(server.Close)
+	p := protocolProvider("torznab", server.URL)
+	p.Auth = model.Auth{Type: "query", Name: "passkey", SecretRef: "source_key"}
+	environment := Environment{Secrets: func(context.Context, string) (string, error) { return "synthetic-passkey-value", nil }}
+	page, err := protocolOpen(t, p, model.ModeFull, environment).Fetch(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := page.Items[len(page.Items)-1]
+	encoded, _ := json.Marshal(record.Fields)
+	if record.SourceID != "example-1" || strings.Contains(string(encoded), "synthetic-passkey-value") {
+		t.Fatalf("credentials kept in the record: %s", encoded)
+	}
+	if !strings.Contains(string(encoded), `"year":["2021"]`) || record.Fields["info_hash"] != "abcdef0123456789abcdef0123456789abcdef01" {
+		t.Fatalf("other attributes lost: %s", encoded)
+	}
+}

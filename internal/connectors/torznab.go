@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -485,8 +486,16 @@ func (c *torznabConnector) record(source torznab.RawItem) model.Record {
 	if item.Categories != nil {
 		fields["categories"] = item.Categories
 	}
-	if len(item.Attributes) > 0 {
-		fields["attributes"] = item.Attributes
+	attributes := make(map[string][]string, len(item.Attributes))
+	for name, values := range item.Attributes {
+		if !slices.ContainsFunc(values, func(value string) bool {
+			return c.client.containsSecret(value) || c.client.hasCredentialURL(value, c.provider.Auth.Name)
+		}) {
+			attributes[name] = values
+		}
+	}
+	if len(attributes) > 0 {
+		fields["attributes"] = attributes
 	}
 	supplementMediaInfo(fields)
 	fields = model.WithoutSwarmCounts(fields)
