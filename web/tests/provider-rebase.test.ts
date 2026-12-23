@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseProviderJSON, rebaseProviderJSON } from '../src/features/sources/lib/provider-json.ts'
+import {
+  decodeProviderJSON,
+  parseProviderJSON,
+  rebaseProviderJSON,
+} from '../src/features/sources/lib/provider-json.ts'
 
 test('source edits merge with concurrent settings without rounding numbers or rewriting custom cron', () => {
   const base =
@@ -48,4 +52,23 @@ test('invalid source versions cannot be merged into a valid local draft', () => 
     ['{}', '{"name":"local"}', '[]'],
   ])
     assert.throws(() => rebaseProviderJSON(...(versions as [string, string, string])))
+})
+
+test('an imported file may start with a byte order mark and its mistakes are explained in words', () => {
+  const encode = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer
+  const source = decodeProviderJSON(encode('\ufeff{"name":"Été"}'))
+  assert.equal(source, '{"name":"Été"}')
+  assert.deepEqual(parseProviderJSON(source).errors, [])
+  assert.throws(
+    () => decodeProviderJSON(new Uint8Array([0x7b, 0xff, 0x7d]).buffer),
+    /must be valid UTF-8/,
+  )
+  assert.deepEqual(parseProviderJSON('{\n  "name": Example\n}').errors, [
+    'Unexpected text at line 2, column 11.',
+    'A value is missing at line 3, column 1.',
+  ])
+  assert.deepEqual(parseProviderJSON('{"a":1,}').errors, [
+    'A property name in double quotes is missing at line 1, column 8.',
+    'A value is missing at line 1, column 8.',
+  ])
 })

@@ -2,7 +2,6 @@ import {
   CloudArrowDownIcon,
   MagnifyingGlassIcon,
   PencilSimpleIcon,
-  PlayIcon,
   PlusIcon,
   TrashIcon,
 } from '@phosphor-icons/react'
@@ -20,10 +19,11 @@ import { Link } from 'react-router-dom'
 
 import { api, refreshData } from '@/lib/api'
 import { messageText } from '@/lib/format'
+import { minutesLabel } from '@/features/sources/lib/schedule-input'
 import { useListViewState } from '@/app/navigation/detail-navigation'
 import { filesExplorerPath } from '@/app/navigation/source-navigation'
 import { ListFilters } from '@/components/list-filters'
-import { CollectDialog } from '@/features/sources/components/collect-dialog'
+import { CollectDialog, importBlockedReason } from '@/features/sources/components/collect-dialog'
 import { Button } from '@/components/ui/button'
 import { PageActions } from '@/components/page-actions'
 import { Badge } from '@/components/ui/badge'
@@ -71,8 +71,11 @@ export default function RemotesPage() {
       )}
       <ErrorNotice
         error={toggle.error}
+        retryLabel="Reload remote catalogs"
         retry={() => {
-          void remotes.refetch().then(() => toggle.reset())
+          void remotes.refetch().then((result) => {
+            if (!result.isError) toggle.reset()
+          })
         }}
       />
       <ErrorNotice error={remotes.error} retry={() => void remotes.refetch()} />
@@ -81,10 +84,6 @@ export default function RemotesPage() {
       ) : visible.length ? (
         <div className="space-y-4">
           {visible.map((remote) => {
-            const active =
-              remote.last_run?.status === 'queued' ||
-              remote.last_run?.status === 'running' ||
-              remote.last_run?.status === 'paused'
             return (
               <section
                 key={remote.id}
@@ -101,7 +100,7 @@ export default function RemotesPage() {
                     <Switch
                       checked={remote.enabled}
                       aria-label={`${remote.enabled ? 'Disable' : 'Enable'} ${remote.name || remote.id}`}
-                      disabled={toggle.isPending || (!remote.enabled && !remote.valid)}
+                      disabled={!remote.valid || toggle.isPending}
                       onCheckedChange={() => toggle.mutate(remote)}
                     />
                   </div>
@@ -111,7 +110,7 @@ export default function RemotesPage() {
                     <dt className="text-muted-foreground">Schedule</dt>
                     <dd className="mt-1">
                       {remote.sync.enabled
-                        ? `Every ${remote.sync.interval_minutes} minutes`
+                        ? `Every ${minutesLabel(remote.sync.interval_minutes)}`
                         : 'Manual only'}
                     </dd>
                     {remote.sync_error &&
@@ -158,12 +157,15 @@ export default function RemotesPage() {
                   <CollectDialog
                     providerId={remote.id}
                     remote
-                    trigger={
-                      <Button size="sm" disabled={!remote.valid || !remote.enabled || active}>
-                        <PlayIcon aria-hidden="true" />
-                        Run manual import
-                      </Button>
-                    }
+                    size="sm"
+                    blocked={importBlockedReason(
+                      {
+                        valid: remote.valid,
+                        enabled: remote.enabled,
+                        status: remote.last_run?.status,
+                      },
+                      true,
+                    )}
                   />
                   <Button size="sm" variant="outline" onClick={() => setEditing(remote)}>
                     <PencilSimpleIcon aria-hidden="true" />

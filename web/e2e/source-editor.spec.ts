@@ -432,3 +432,50 @@ test('creating an existing ID cannot adopt its revision and overwrite the existi
   expect(JSON.parse((await readSource(page, newID)).json).name).toBe('A separate source')
   expect(await readSource(page, id)).toEqual(original)
 })
+
+test('a refused or abandoned import leaves no trace and the source type cannot be emptied', async ({
+  page,
+  server,
+}) => {
+  await importSource(page, sourceJSON('import-example', server.sourceURL))
+  await saveSource(page, 'import-example')
+  const type = page.getByLabel('Source type', { exact: true })
+  await expect(type).toHaveValue('http_json')
+  await expect(type.locator('option')).toHaveText(['Torznab', 'HTML website', 'JSON'])
+  await expect(
+    page.getByRole('button', { name: 'Run manual import', exact: true }).first(),
+  ).toBeDisabled()
+  await page.getByRole('button', { name: 'About Run manual import', exact: true }).click()
+  await expect(page.getByText('Enable this source first.', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await page.getByLabel('Display name', { exact: true }).fill('Changed example name')
+  await page.getByRole('button', { name: 'JSON', exact: true }).click()
+  const file = (json: string) => ({
+    name: 'synthetic-source.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(json),
+  })
+  const input = page.getByLabel('Import a source JSON definition', { exact: true })
+  await input.setInputFiles(file('\ufeff' + sourceJSON('import-example', server.sourceURL)))
+  await expect(page.getByRole('heading', { name: 'Import synthetic-source.json?' })).toBeVisible()
+  await input.setInputFiles(file('{"name": Example}'))
+  const refused = page.getByText('Import rejected. Unexpected text at line 1, column 10.')
+  await expect(refused).toBeVisible()
+  // Discarding an unfinished field from the settings search also forgets the import.
+  await page.getByRole('button', { name: 'Visual stages', exact: true }).click()
+  await page.getByRole('tab', { name: 'Schedules', exact: true }).click()
+  await openDisclosure(page, 'Collection policy')
+  await page.getByLabel('Page budget per tick', { exact: true }).fill('broken')
+  await page.keyboard.press('Control+k')
+  await page.getByRole('combobox', { name: 'Find a setting' }).fill('source request timeout')
+  await page.getByRole('option').first().click()
+  await page
+    .getByRole('dialog', { name: 'Choose source', exact: true })
+    .getByRole('option', { name: /Synthetic editor source/ })
+    .click()
+  await page.getByRole('button', { name: 'Discard changes', exact: true }).click()
+  await expect(page.getByLabel('Request timeout', { exact: true })).toBeVisible()
+  await expect(refused).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Import synthetic-source.json?' })).toHaveCount(0)
+})

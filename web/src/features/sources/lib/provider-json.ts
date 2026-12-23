@@ -28,6 +28,25 @@ export interface ProviderJSON {
   setRawIn(path: ProviderPath, value: string): void
   toString(): string
 }
+// The parser only knows these mistakes by an internal name.
+const parseErrorText: Record<string, string> = {
+  InvalidSymbol: 'Unexpected text',
+  InvalidNumberFormat: 'Invalid number',
+  PropertyNameExpected: 'A property name in double quotes is missing',
+  ValueExpected: 'A value is missing',
+  ColonExpected: 'A colon is missing',
+  CommaExpected: 'A comma is missing',
+  CloseBraceExpected: 'A closing brace is missing',
+  CloseBracketExpected: 'A closing bracket is missing',
+  EndOfFileExpected: 'Unexpected text after the end',
+  InvalidCommentToken: 'Comments are not allowed',
+  UnexpectedEndOfComment: 'Comments are not allowed',
+  UnexpectedEndOfString: 'A closing quote is missing',
+  UnexpectedEndOfNumber: 'Incomplete number',
+  InvalidUnicode: 'Invalid Unicode sequence',
+  InvalidEscapeCharacter: 'Invalid escape sequence',
+  InvalidCharacter: 'Invalid character',
+}
 const strictOptions = {
   disallowComments: true,
   allowTrailingComma: false,
@@ -42,7 +61,7 @@ function inspect(source: string, objectRoot: boolean) {
     const before = source.slice(0, offset)
     const line = before.split('\n').length
     const column = offset - before.lastIndexOf('\n')
-    return `${printParseErrorCode(error)} at line ${line}, column ${column}.`
+    return `${parseErrorText[printParseErrorCode(error)] ?? 'Invalid JSON'} at line ${line}, column ${column}.`
   })
   if (!root || (objectRoot && root.type !== 'object'))
     errors.push(objectRoot ? 'The source definition must be a JSON object.' : 'Enter a JSON value.')
@@ -67,6 +86,16 @@ function inspect(source: string, objectRoot: boolean) {
 
 export function validateJSONValue(source: string): string[] {
   return inspect(source, false).errors
+}
+
+// Editors on Windows may start the file with a byte order mark: it is not part
+// of the definition.
+export function decodeProviderJSON(bytes: ArrayBuffer): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    throw new Error('The source definition must be valid UTF-8.')
+  }
 }
 
 // Reads may evaluate numbers for display; edits never serialize an existing subtree.

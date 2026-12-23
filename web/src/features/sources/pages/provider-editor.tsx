@@ -10,7 +10,6 @@ import {
   FloppyDiskIcon,
   GitMergeIcon,
   PencilSimpleIcon,
-  PlayIcon,
   TrashIcon,
   UploadSimpleIcon,
   XIcon,
@@ -25,6 +24,7 @@ import { routes } from '@/app/navigation/routes'
 import { sourceSettingsPath } from '@/app/navigation/source-navigation'
 import { downloadBlob } from '@/lib/browser-download'
 import {
+  decodeProviderJSON,
   parseProviderJSON,
   rebaseProviderJSON,
   sourceIDTakenMessage,
@@ -51,7 +51,7 @@ import {
 } from '@/components/ui/table'
 import { CodeEditor } from '@/components/lazy-code-editor'
 import { SourceEditor } from '@/features/sources/components/source-editor'
-import { CollectDialog } from '@/features/sources/components/collect-dialog'
+import { CollectDialog, importBlockedReason } from '@/features/sources/components/collect-dialog'
 import { FormStatus } from '@/components/form-status'
 import { useDetailBackLink } from '@/app/navigation/detail-navigation'
 
@@ -59,14 +59,7 @@ async function readSourceImport(file: File, limitKiB: number) {
   if (!file.name.toLowerCase().endsWith('.json'))
     throw new Error('Choose a .json source definition.')
   if (file.size > limitKiB * 1024) throw new Error(`The source definition exceeds ${limitKiB} KiB.`)
-  let source: string
-  try {
-    source = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
-      await file.arrayBuffer(),
-    )
-  } catch {
-    throw new Error('The source definition must be valid UTF-8.')
-  }
+  const source = decodeProviderJSON(await file.arrayBuffer())
   const parsed = parseProviderJSON(source)
   if (parsed.errors.length) throw new Error(`Import rejected. ${parsed.errors[0]}`)
   return source
@@ -334,6 +327,8 @@ function ProviderForm({
     setValidation(null)
     setRemote(null)
     setMergeError('')
+    setImportError(null)
+    setPendingImport(null)
     validate.reset()
     save.reset()
     setEditorKey((key) => key + 1)
@@ -642,19 +637,14 @@ function ProviderForm({
               <CollectDialog
                 providerId={sourceID}
                 remote={document?.provider.http.catalog === true}
-                trigger={
-                  <Button
-                    disabled={
-                      dirty ||
-                      blocked ||
-                      parsed.get('enabled') !== true ||
-                      Boolean(document?.issues?.length)
-                    }
-                  >
-                    <PlayIcon aria-hidden="true" />
-                    Run manual import
-                  </Button>
-                }
+                disabled={dirty || blocked}
+                blocked={importBlockedReason(
+                  {
+                    valid: !document?.issues?.length,
+                    enabled: document?.provider.enabled === true,
+                  },
+                  document?.provider.http.catalog === true,
+                )}
               />
               <ConfirmAction
                 title="Delete this source?"

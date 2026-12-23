@@ -63,6 +63,11 @@ test.describe('source cards', () => {
       await expect(
         card.getByRole('button', { name: 'Run manual import', exact: true }),
       ).toBeDisabled()
+      await card.getByRole('button', { name: 'About Run manual import', exact: true }).click()
+      await expect(
+        page.getByText('An import is already in progress.', { exact: true }),
+      ).toBeVisible()
+      await page.keyboard.press('Escape')
 
       await db.query(
         `UPDATE aiosources.runs SET status='succeeded',finished_at=now() WHERE id='card-run'`,

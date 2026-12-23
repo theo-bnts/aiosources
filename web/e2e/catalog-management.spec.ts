@@ -81,7 +81,7 @@ test('remote manual imports share the source action dialog and open remote histo
     await expect(action.getByRole('option')).toHaveText(['Preview', 'Sync changes', 'Full sync'])
     await action.selectOption(mode)
     await dialog.getByText('Import limits', { exact: true }).click()
-    await expect(dialog.getByLabel('Known pages (X)', { exact: true })).toHaveCount(0)
+    await expect(dialog.getByLabel('Known-page boundary', { exact: true })).toHaveCount(0)
     await dialog.getByLabel('Page budget per attempt', { exact: true }).fill('0')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await dialog.getByRole('button', { name: 'Run manual import', exact: true }).click()

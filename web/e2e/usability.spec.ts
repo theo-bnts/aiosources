@@ -672,7 +672,7 @@ test.describe('real local imports', () => {
         await dialog.getByText('Import limits', { exact: true }).click()
         await dialog.getByLabel('Page budget per attempt', { exact: true }).fill('1')
         await dialog.getByLabel('Duration budget per attempt (seconds)', { exact: true }).fill('30')
-        await dialog.getByLabel('Known pages (X)', { exact: true }).fill('1')
+        await dialog.getByLabel('Known-page boundary', { exact: true }).fill('1')
       }
       const response = page.waitForResponse(
         (value) =>

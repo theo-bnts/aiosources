@@ -76,6 +76,8 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
         decodeSearchJSON<RunChanges>,
       ),
     enabled: Boolean(run) && activeTab === 'changes',
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[1] === id ? previousData : undefined,
     refetchInterval:
       run?.status === 'running' || run?.status === 'queued' ? COLLECTION_REFRESH_INTERVAL : false,
   })
