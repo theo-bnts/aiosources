@@ -205,7 +205,6 @@ export function PublicStremioEntry({
               showSources={Boolean(info.sources)}
             >
               <LanguageFilter
-                layout="stacked"
                 value={preferences}
                 sorting={installationOptions.sorting?.some((rule) => rule.field === 'language')}
                 onChange={(next) => {

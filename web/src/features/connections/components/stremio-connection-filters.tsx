@@ -51,7 +51,6 @@ export function StremioConnectionFilters({
         showSources
       >
         <LanguageFilter
-          layout="stacked"
           value={value}
           sorting={value.sorting?.some((rule) => rule.field === 'language')}
           onChange={(language) => onChange({ ...value, ...language })}
