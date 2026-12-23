@@ -360,7 +360,7 @@ func TestJSONMetadataSharesPreNetworkPauseAndResumesCandidate(t *testing.T) {
 	p := metadataFixture(server.URL)
 	p.RequestInterval = "1h"
 	env := metadataEnvironment(t, model.MetadataCandidate{SourceID: "1", InfoHash: hashes[0]}, model.MetadataCandidate{SourceID: "2", InfoHash: hashes[1]})
-	env.BeforeWait = func(context.Context, time.Time) error { return context.Canceled }
+	env.BeforeWait = func(context.Context, time.Time, bool) error { return context.Canceled }
 	c, err := New(t.Context(), p, model.ModeMetadata, env)
 	if err != nil {
 		t.Fatal(err)

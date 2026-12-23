@@ -493,8 +493,11 @@ func TestTransientRetryDeadlinesRespectPacingAndQuota(t *testing.T) {
 					}
 					return nil
 				},
-				BeforeWait: func(_ context.Context, deadline time.Time) error {
+				BeforeWait: func(_ context.Context, deadline time.Time, held bool) error {
 					waited = true
+					if held != (test.name != "source pacing") {
+						t.Errorf("wait beyond the source interval was not reported: held=%t", held)
+					}
 					if !deadline.Equal(archivedDeadline) {
 						t.Errorf("wait bypassed the archived deadline: waited=%v archived=%v", deadline, archivedDeadline)
 					}

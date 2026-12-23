@@ -20,7 +20,7 @@ export const importNumberFields = {
     defaultValue: 0,
     min: 0,
     max: importSettings.maxQuotaWaitSeconds,
-    help: '0 = unlimited. A longer server-requested wait pauses the run after saving its status and deadline, not its response body. Explicit Resume accepts that wait without shortening the server deadline.',
+    help: '0 = up to 24 hours. A longer server-requested wait pauses the run after saving its status and deadline, not its response body. Explicit Resume accepts that wait without shortening the server deadline.',
   },
   no_progress_requests: {
     label: 'Responses without new source IDs',

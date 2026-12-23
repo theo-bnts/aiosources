@@ -263,7 +263,7 @@ func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunS
 
 	attemptPages, knownPages := 0, attempt.run.KnownPageStreak
 	for {
-		if err := m.checkAttempt(ctx, attempt.run.ID, attempt.deadline); err != nil {
+		if err := m.checkAttempt(ctx, attempt.run.ID, attempt.pageDeadline()); err != nil {
 			return stopReason(ctx, err)
 		}
 		page, fetchErr := source.Fetch(ctx, attempt.run.Cursor)
@@ -351,7 +351,7 @@ func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunS
 			return model.StatusFailed, "Full catalogue records could not be retained faithfully; correct the source data before resuming", ""
 		}
 		attemptPages += committed.Pages - attempt.run.Pages
-		attempt.run = committed
+		attempt.run, attempt.pageSaved = committed, true
 		attempt.pendingResponse = connectors.Response{}
 		m.Notify("run", attempt.run.ID)
 		if done, s, msg, r := attempt.postCommitDecision(ctx, page.Done, attemptPages); done {
@@ -529,7 +529,7 @@ func stopReason(ctx context.Context, err error) (model.RunStatus, string, model.
 	case errors.Is(err, errPaused):
 		return model.StatusPaused, "Collection manually paused; resume from the last committed checkpoint", model.PauseManual
 	case errors.Is(err, errQuotaPaused):
-		return model.StatusPaused, "Source quota wait exceeds the configured threshold; resume to honor the remaining cooldown", model.PauseQuota
+		return model.StatusPaused, "Source quota wait exceeds the automatic limit; resume to honor the remaining cooldown", model.PauseQuota
 	case errors.Is(err, errSyncRetries):
 		return model.StatusPaused, err.Error(), model.PauseBudget
 	case errors.Is(err, errDuration):

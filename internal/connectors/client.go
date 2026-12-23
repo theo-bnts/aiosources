@@ -54,7 +54,7 @@ type Client struct {
 	rateLimited                                       func(context.Context, Response, time.Time, bool) error
 	transientFailure                                  func(context.Context, Response, time.Time, int, bool) error
 	responseObserved                                  func(Response, time.Time)
-	beforeWait                                        func(context.Context, time.Time) error
+	beforeWait                                        func(context.Context, time.Time, bool) error
 	beforeRequest                                     func(context.Context) error
 	gate                                              chan struct{}
 	mu                                                sync.Mutex
@@ -886,7 +886,7 @@ func (c *Client) wait(ctx context.Context, key string) error {
 		}
 		c.mu.Unlock()
 		if c.beforeWait != nil {
-			if err := c.beforeWait(ctx, until); err != nil {
+			if err := c.beforeWait(ctx, until, until.Sub(now) > c.interval); err != nil {
 				return err
 			}
 		}

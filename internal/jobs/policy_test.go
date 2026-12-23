@@ -215,6 +215,85 @@ func TestDurationBudgetCommitsInflightResponseAndRenewsOnResume(t *testing.T) {
 	}
 }
 
+// A listing and its details are only saved together. A limit shorter than that
+// one page must still advance by a page per attempt.
+func TestDurationShorterThanOneDetailedPageStillAdvances(t *testing.T) {
+	var requests atomic.Int32
+	ctx, db, manager, provider := policyManager(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "text/html")
+		if id := r.URL.Query().Get("detail"); id != "" {
+			_, _ = fmt.Fprintf(w, `<main id="details"><span class="title">Detail %s</span></main>`, id)
+			return
+		}
+		page := r.URL.Query().Get("page")
+		rows, next := "", ""
+		for row := range 3 {
+			rows += fmt.Sprintf(`<article data-id="%[1]s-%[2]d"><a href="?detail=%[1]s-%[2]d">Release</a></article>`, page, row)
+		}
+		if page == "" {
+			next = `<a rel="next" href="?page=2">Next</a>`
+		}
+		_, _ = fmt.Fprintf(w, `<main id="catalog">%s%s</main>`, rows, next)
+	}, func(p *model.Provider) {
+		p.Adapter, p.RequestInterval = "html", "350ms"
+		p.HTTP, p.Mapping = model.HTTPConfig{Method: http.MethodGet}, model.Mapping{}
+		p.Pagination = model.Pagination{Type: "next", In: "query", Start: 1}
+		p.HTML = &model.HTMLConfig{PageSelector: "#catalog", RowsSelector: "article", Fields: map[string]model.HTMLField{"category": {Selector: "a"}}, NextSelector: "a[rel=next]", ID: model.HTMLField{Attribute: "data-id"},
+			Details: &model.HTMLDetails{URL: model.HTMLField{Selector: "a", Attribute: "href"}, PageSelector: "#details", Fields: map[string]model.HTMLField{"title": {Selector: ".title", Required: true}}}}
+	})
+	one := 1
+	run, err := manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: model.ModeFull, MaxDurationSeconds: &one})
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := collectScheduledAttempt(t, ctx, manager, db, run.ID, model.StatusPaused)
+	if held.PauseReason != model.PauseBudget || held.Pages != 1 || held.DistinctRecords != 3 || requests.Load() != 4 {
+		t.Fatalf("attempt did not save its first page: %+v requests=%d", held, requests.Load())
+	}
+	if _, err := manager.Resume(ctx, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	completed := collectScheduledAttempt(t, ctx, manager, db, run.ID, model.StatusSucceeded)
+	if completed.DistinctRecords != 6 || completed.Errors != 0 || requests.Load() != 8 {
+		t.Fatalf("resumed attempt requested a saved page again: %+v requests=%d", completed, requests.Load())
+	}
+}
+
+// A reset announced in milliseconds and read in seconds is thousands of years
+// away. The worker must not wait for it, whatever the configured threshold.
+func TestQuotaWaitBeyondOneDayAlwaysPauses(t *testing.T) {
+	ctx, db, manager, provider := policyManager(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-RateLimit-Remaining", "0")
+		w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(time.Now().Add(2*time.Second).UnixMilli(), 10))
+		_, _ = w.Write([]byte(`{"items":[{"id":"first","title":"First"}],"total":2}`))
+	}, nil)
+	run, err := manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: model.ModeFull})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.EffectivePolicy().MaxQuotaWaitSeconds != 0 {
+		t.Fatal("a threshold is configured")
+	}
+	claimed, err := db.ClaimNext(ctx)
+	if err != nil || claimed == nil {
+		t.Fatalf("claim: %+v %v", claimed, err)
+	}
+	attempt := &collectionAttempt{m: manager, run: *claimed, policy: claimed.EffectivePolicy()}
+	if err := attempt.checkQuotaBoundary(ctx, time.Now().Add(time.Hour)); err != nil {
+		t.Fatalf("one-hour wait was refused: %v", err)
+	}
+	bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	status, message, reason := manager.collect(bounded, *claimed)
+	if status != model.StatusPaused || reason != model.PauseQuota {
+		t.Fatalf("absurd deadline kept its worker: %s %s %s", status, reason, message)
+	}
+	if held, err := db.FinishRun(ctx, run.ID, status, message, reason); err != nil || held.Pages != 1 {
+		t.Fatalf("quota pause lost the saved page: %+v %v", held, err)
+	}
+}
+
 func TestUsefulProgressGuardDoesNotPauseCompletedTraversal(t *testing.T) {
 	for _, test := range []struct {
 		name   string
