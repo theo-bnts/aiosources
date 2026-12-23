@@ -6,6 +6,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 func TestDeleteSecretSeesAdmissionCommittedWhileWaiting(t *testing.T) {
@@ -23,7 +24,7 @@ func TestDeleteSecretSeesAdmissionCommittedWhileWaiting(t *testing.T) {
 		t.Fatal(err)
 	}
 	deleted := make(chan error, 1)
-	go func() { deleted <- db.DeleteSecret(ctx, "credential") }()
+	go func() { deleted <- testutil.DeleteSecret(ctx, db, "credential") }()
 	waitForBlockedTransaction(t, ctx, db, pid)
 	// Model the immutable snapshot commit at the end of an admitted request.
 	if _, err := tx.Exec(ctx, `INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config)
@@ -92,7 +93,7 @@ func TestSecretReferencesSurviveActiveRunTransitions(t *testing.T) {
 	assertProtected := func() {
 		t.Helper()
 		for _, name := range names {
-			if err := db.DeleteSecret(ctx, name); !errors.Is(err, model.ErrConflict) {
+			if err := testutil.DeleteSecret(ctx, db, name); !errors.Is(err, model.ErrConflict) {
 				t.Fatalf("active snapshot did not protect %s: %v", name, err)
 			}
 		}
@@ -109,7 +110,7 @@ func TestSecretReferencesSurviveActiveRunTransitions(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range names {
-		if err := db.DeleteSecret(ctx, name); err != nil {
+		if err := testutil.DeleteSecret(ctx, db, name); err != nil {
 			t.Fatal(err)
 		}
 	}

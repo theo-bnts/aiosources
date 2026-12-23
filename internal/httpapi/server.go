@@ -76,9 +76,6 @@ func New(options Options) (http.Handler, error) {
 		torznabCaps:    make(chan struct{}, 8),
 		streamAuth:     make(chan struct{}, 64),
 	}
-	if options.AIOSources != nil && options.PublicURL != "" {
-		options.AIOSources.Alerts.SetPublicURLIfEmpty(options.PublicURL)
-	}
 	cleanupStaleDatabaseRestores(options.DataDir)
 	s.initRequestPolicy()
 	network := &outbound.Router{Settings: options.Store.Connections.NetworkSettingsCached, Secrets: options.Vault.Resolve}

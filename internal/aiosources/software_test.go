@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 type testWinGetIndexEntry struct {
@@ -383,7 +384,7 @@ func TestSoftwareFullSyncIncrementalLongPauseFallbackAndReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Secret deletion protection must reject deleting an active NVD secret.
-	if err := s.DB.DeleteSecret(ctx, "software_nvd_key"); !errors.Is(err, model.ErrConflict) {
+	if err := testutil.DeleteSecret(ctx, s.DB, "software_nvd_key"); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("configured NVD secret could be deleted: %v", err)
 	}
 

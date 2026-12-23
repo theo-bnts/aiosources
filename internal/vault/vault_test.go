@@ -99,7 +99,7 @@ func TestVaultRoundtripRotationAndMetadata(t *testing.T) {
 		t.Fatal("a different master key was accepted")
 	}
 	assertSecret(t, ctx, reopened, name, rotated)
-	if err := reopened.Delete(ctx, name); err != nil {
+	if err := reopened.DeleteAtRevision(ctx, name, metadata[0].Revision); err != nil {
 		t.Fatal(err)
 	}
 	if value, err := v.Resolve(ctx, name); !errors.Is(err, model.ErrNotFound) || value != "" {

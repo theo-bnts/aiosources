@@ -509,7 +509,7 @@ func TestDatabaseRestoreKeepsRevokedAccessClosed(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err = db.TrustedSession(ctx, token); !errors.Is(err, ErrAuthentication) {
+	if _, _, err = db.TrustedSession(ctx, token); !errors.Is(err, ErrAuthentication) {
 		t.Fatalf("session from the backup: %v", err)
 	}
 	for _, generation := range []int64{granted.Generation, granted.Generation + 1} {

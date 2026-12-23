@@ -36,7 +36,6 @@ type secretStore interface {
 	HasEncryptedMaterial(context.Context) (bool, error)
 	PutSecret(context.Context, string, []byte) error
 	PutSecretAtRevision(context.Context, string, []byte, int64) error
-	DeleteSecret(context.Context, string) error
 	DeleteSecretAtRevision(context.Context, string, int64) error
 	Secret(context.Context, string) ([]byte, error)
 	ListSecrets(context.Context) ([]model.SecretInfo, error)
@@ -235,16 +234,6 @@ func (v *Vault) Resolve(ctx context.Context, name string) (string, error) {
 	value := string(plaintext)
 	clear(plaintext)
 	return value, nil
-}
-
-func (v *Vault) Delete(ctx context.Context, name string) error {
-	if err := checkName(name); err != nil {
-		return err
-	}
-	if err := v.db.DeleteSecret(ctx, name); err != nil {
-		return storageError(ctx, err, "cannot delete encrypted secret")
-	}
-	return nil
 }
 
 func (v *Vault) List(ctx context.Context) ([]model.SecretInfo, error) {

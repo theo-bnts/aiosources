@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 func TestCompleteAnnounceURLsPreserveCredentialPosition(t *testing.T) {
@@ -48,7 +49,7 @@ func TestCompleteAnnounceURLsPreserveCredentialPosition(t *testing.T) {
 			if err != nil || strings.Contains(string(ciphertext), announce) {
 				t.Fatal("announce URL was not encrypted")
 			}
-			if err = s.Vault.Delete(ctx, "announce_url"); !errors.Is(err, model.ErrConflict) {
+			if err = testutil.DeleteSecret(ctx, s.DB, "announce_url"); !errors.Is(err, model.ErrConflict) {
 				t.Fatal("a referenced announce secret was not protected")
 			}
 			c, _ = s.DB.AIOConfig(ctx)
@@ -56,7 +57,7 @@ func TestCompleteAnnounceURLsPreserveCredentialPosition(t *testing.T) {
 			if err = s.SaveConfig(ctx, c); err != nil {
 				t.Fatal(err)
 			}
-			if err = s.Vault.Delete(ctx, "announce_url"); err != nil {
+			if err = testutil.DeleteSecret(ctx, s.DB, "announce_url"); err != nil {
 				t.Fatal("an unreferenced announce secret could not be deleted")
 			}
 		})

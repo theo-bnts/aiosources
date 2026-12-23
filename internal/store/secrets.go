@@ -76,28 +76,20 @@ func (s *Store) HasEncryptedMaterial(ctx context.Context) (bool, error) {
 	return exists, postgres.Wrap("inspect encrypted material", err)
 }
 
-func (s *Store) DeleteSecret(ctx context.Context, name string) error {
-	return s.deleteSecret(ctx, name, nil)
-}
-
 func (s *Store) DeleteSecretAtRevision(ctx context.Context, name string, revision int64) error {
 	if revision < 1 {
 		return model.ErrInvalid
 	}
-	return s.deleteSecret(ctx, name, &revision)
-}
-
-func (s *Store) deleteSecret(ctx context.Context, name string, expected *int64) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return postgres.Wrap("begin encrypted secret deletion", err)
 	}
 	defer postgres.Rollback(tx)
-	var revision int64
-	if err := tx.QueryRow(ctx, "SELECT revision FROM aiosources.secrets WHERE name=$1 FOR UPDATE", name).Scan(&revision); err != nil {
+	var current int64
+	if err := tx.QueryRow(ctx, "SELECT revision FROM aiosources.secrets WHERE name=$1 FOR UPDATE", name).Scan(&current); err != nil {
 		return postgres.Wrap("lock encrypted secret", err)
 	}
-	if expected != nil && revision != *expected {
+	if current != revision {
 		return model.ErrConflict
 	}
 	// Admissions hold KEY SHARE until their immutable snapshot commits. This

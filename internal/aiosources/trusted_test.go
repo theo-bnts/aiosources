@@ -67,7 +67,7 @@ func TestTrustedPlaybackUsesCurrentInstanceCredentialsWithoutEmbeddingThem(t *te
 	}))
 	defer upstream.Close()
 	s.Providers.TBBase, s.Providers.Client = upstream.URL, upstream.Client()
-	token, err := s.Access.CreateTrustedConnection(ctx, grant, "https://addon.example", "stremio", model.StreamPreferences{}, model.PublicTorznabOptions{}, model.PublicCatalogOptions{})
+	token, err := s.Access.CreateTrustedConnectionWithCredentials(ctx, grant, "https://addon.example", "stremio", model.StreamPreferences{}, model.PublicTorznabOptions{}, model.PublicCatalogOptions{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestTrustedPlaybackUsesCurrentInstanceCredentialsWithoutEmbeddingThem(t *te
 	if _, err = s.Access.OpenTrustedConnection(ctx, "https://addon.example", "torznab", token); err == nil {
 		t.Fatal("trusted token accepted another feature")
 	}
-	visitor, err := s.Access.TrustedVisitor(ctx, grant, "https://addon.example", "stremio", model.StreamPreferences{})
+	visitor, err := s.Access.TrustedVisitorWithCredentials(ctx, grant, "https://addon.example", "stremio", model.StreamPreferences{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestTrustedTorznabFiltersLiveOnlyInTheKeySuffix(t *testing.T) {
 	const audience = "https://addon.example"
 	grant := model.TrustedGrant{UserID: user.ID, Generation: user.Generation}
 	movies := model.PublicTorznabOptions{MediaTypes: []string{"movie"}}
-	key, err := s.Access.CreateTrustedConnection(ctx, grant, audience, "torznab", model.StreamPreferences{}, movies, model.PublicCatalogOptions{})
+	key, err := s.Access.CreateTrustedConnectionWithCredentials(ctx, grant, audience, "torznab", model.StreamPreferences{}, movies, model.PublicCatalogOptions{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

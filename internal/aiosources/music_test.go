@@ -16,6 +16,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/music"
+	"github.com/theo-bnts/aiosources/internal/testutil"
 )
 
 func buildMusicTarBZ2(t *testing.T, files map[string]string) []byte {
@@ -207,7 +208,7 @@ func TestMusicFullDumpCoversLiveReplicationLongPauseRecoveryAndReset(t *testing.
 	if err := s.SaveConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DB.DeleteSecret(ctx, "mb_token_secret"); !errors.Is(err, model.ErrConflict) {
+	if err := testutil.DeleteSecret(ctx, s.DB, "mb_token_secret"); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("configured MusicBrainz token could be deleted: %v", err)
 	}
 
