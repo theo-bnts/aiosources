@@ -53,6 +53,36 @@ func (s *trackerService) setTrackerCapability(scope string, unsupported, singleH
 	s.trackerCaps[scope] = entry
 }
 
+// answeringTrackers leaves out the public trackers that recently let a request
+// time out. All of them are asked again when none is left.
+func (s *trackerService) answeringTrackers(endpoints []string, now time.Time) []string {
+	s.trackerCapsMu.Lock()
+	defer s.trackerCapsMu.Unlock()
+	answering := make([]string, 0, len(endpoints))
+	for _, endpoint := range endpoints {
+		if !now.Before(s.silentTrackers[endpoint]) {
+			answering = append(answering, endpoint)
+		}
+	}
+	if len(answering) == 0 {
+		return endpoints
+	}
+	return answering
+}
+
+func (s *trackerService) setTrackerSilent(endpoint string, silent bool, now time.Time) {
+	s.trackerCapsMu.Lock()
+	defer s.trackerCapsMu.Unlock()
+	if !silent {
+		delete(s.silentTrackers, endpoint)
+		return
+	}
+	if s.silentTrackers == nil {
+		s.silentTrackers = map[string]time.Time{}
+	}
+	s.silentTrackers[endpoint] = now.Add(trackerSeederUnknownTTL)
+}
+
 func (s *trackerService) getVisitorSeeder(scope, hash string, generation int64, now time.Time, knownTTL, unknownTTL time.Duration) (model.CatalogSeeders, bool) {
 	key := scope + "\x00" + hash
 	s.visitorSeedersMu.Lock()
@@ -129,5 +159,6 @@ func (s *trackerService) clearVisitorSeeders() {
 	s.visitorSeedersMu.Unlock()
 	s.trackerCapsMu.Lock()
 	clear(s.trackerCaps)
+	clear(s.silentTrackers)
 	s.trackerCapsMu.Unlock()
 }

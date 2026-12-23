@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +35,8 @@ const (
 	udpScrapeHeaderSize   = 16
 	udpScrapeReplyHeader  = 8
 	udpScrapeEntrySize    = 12
+	udpResendAfter        = time.Second
+	udpExchangeTimeout    = 4 * time.Second
 )
 
 type Status int
@@ -333,6 +336,48 @@ func randomUint32() (uint32, error) {
 	return binary.BigEndian.Uint32(b[:]), nil
 }
 
+// udpExchange sends one BEP 15 request and waits for its reply. Datagrams can be
+// lost, so the request is sent again while no reply comes, and replies to other
+// transactions are ignored. The action and transaction ID share their place in
+// every request; replies start with both.
+func udpExchange(ctx context.Context, conn net.Conn, request, reply []byte) (int, bool) {
+	txID, err := randomUint32()
+	if err != nil {
+		return 0, false
+	}
+	binary.BigEndian.PutUint32(request[12:16], txID)
+	deadline := time.Now().Add(udpExchangeTimeout)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
+	for time.Now().Before(deadline) {
+		resend := time.Now().Add(udpResendAfter)
+		if resend.After(deadline) {
+			resend = deadline
+		}
+		if err := conn.SetDeadline(resend); err != nil {
+			return 0, false
+		}
+		if _, err := conn.Write(request); err != nil {
+			return 0, false
+		}
+		for {
+			n, err := conn.Read(reply)
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				break
+			}
+			if err != nil {
+				return 0, false
+			}
+			if n < udpScrapeReplyHeader || binary.BigEndian.Uint32(reply[4:8]) != txID {
+				continue
+			}
+			return n, bytes.Equal(reply[:4], request[8:12])
+		}
+	}
+	return 0, false
+}
+
 // ScrapeUDP implements BEP 15 UDP tracker scraping. It never bypasses an
 // administrator-configured outbound proxy and pins validated public IPs.
 func ScrapeUDP(ctx context.Context, router *outbound.Router, allowIP func(netip.Addr) bool, target, announceURL string, hashes []string) (map[string]Entry, bool) {
@@ -380,31 +425,12 @@ func ScrapeUDP(ctx context.Context, router *outbound.Router, allowIP func(netip.
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 
-	deadline := time.Now().Add(4 * time.Second)
-	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
-		deadline = ctxDeadline
-	}
-	if err := conn.SetDeadline(deadline); err != nil {
-		return nil, false
-	}
-
-	txID, err := randomUint32()
-	if err != nil {
-		return nil, false
-	}
 	var connectReq [udpConnectRequestSize]byte
 	binary.BigEndian.PutUint64(connectReq[0:8], udpProtocolID)
 	binary.BigEndian.PutUint32(connectReq[8:12], udpActionConnect)
-	binary.BigEndian.PutUint32(connectReq[12:16], txID)
-	if _, err := conn.Write(connectReq[:]); err != nil {
-		return nil, false
-	}
 	var connectReply [64]byte
-	n, err := conn.Read(connectReply[:])
-	if err != nil || n < udpConnectReplySize {
-		return nil, false
-	}
-	if binary.BigEndian.Uint32(connectReply[0:4]) != udpActionConnect || binary.BigEndian.Uint32(connectReply[4:8]) != txID {
+	n, ok := udpExchange(ctx, conn, connectReq[:], connectReply[:])
+	if !ok || n < udpConnectReplySize {
 		return nil, false
 	}
 	connID := binary.BigEndian.Uint64(connectReply[8:16])
@@ -440,26 +466,15 @@ func ScrapeUDP(ctx context.Context, router *outbound.Router, allowIP func(netip.
 		}
 		end := min(start+UDPBatchSize, len(decoded))
 		chunk := decoded[start:end]
-		scrapeTxID, err := randomUint32()
-		if err != nil {
-			break
-		}
 		reqBuf := make([]byte, udpScrapeHeaderSize+len(chunk)*20)
 		binary.BigEndian.PutUint64(reqBuf[0:8], connID)
 		binary.BigEndian.PutUint32(reqBuf[8:12], udpActionScrape)
-		binary.BigEndian.PutUint32(reqBuf[12:16], scrapeTxID)
 		for i, item := range chunk {
 			copy(reqBuf[udpScrapeHeaderSize+i*20:], item.raw[:])
 		}
-		if _, err := conn.Write(reqBuf); err != nil {
-			break
-		}
 		replyBuf := make([]byte, udpScrapeReplyHeader+len(chunk)*udpScrapeEntrySize+64)
-		rn, err := conn.Read(replyBuf)
-		if err != nil || rn < udpScrapeReplyHeader {
-			break
-		}
-		if binary.BigEndian.Uint32(replyBuf[0:4]) != udpActionScrape || binary.BigEndian.Uint32(replyBuf[4:8]) != scrapeTxID {
+		rn, ok := udpExchange(ctx, conn, reqBuf, replyBuf)
+		if !ok {
 			break
 		}
 		responded = true

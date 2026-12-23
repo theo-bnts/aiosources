@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net"
+	"slices"
 	"testing"
 )
 
@@ -32,6 +33,13 @@ func ScrapeResponse(entries map[string]HTTPCounts) []byte {
 
 func StartUDP(t *testing.T, counts map[string]UDPCounts) string {
 	t.Helper()
+	return StartLossyUDP(t, counts)
+}
+
+// StartLossyUDP ignores the received datagrams whose position, starting at one,
+// is listed in lost. A stray reply to another transaction precedes every answer.
+func StartLossyUDP(t *testing.T, counts map[string]UDPCounts, lost ...int) string {
+	t.Helper()
 	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -41,16 +49,22 @@ func StartUDP(t *testing.T, counts map[string]UDPCounts) string {
 	const connID = uint64(0x1122334455667788)
 	go func() {
 		buf := make([]byte, 4096)
-		for {
+		for received := 1; ; received++ {
 			n, addr, err := pc.ReadFrom(buf)
 			if err != nil {
 				return
 			}
-			if n < 16 {
+			if n < 16 || slices.Contains(lost, received) {
 				continue
 			}
 			action := binary.BigEndian.Uint32(buf[8:12])
 			txID := binary.BigEndian.Uint32(buf[12:16])
+			if len(lost) > 0 {
+				var stray [16]byte
+				binary.BigEndian.PutUint32(stray[0:4], action)
+				binary.BigEndian.PutUint32(stray[4:8], txID+1)
+				_, _ = pc.WriteTo(stray[:], addr)
+			}
 			switch action {
 			case udpActionConnect:
 				var resp [16]byte

@@ -215,7 +215,7 @@ chunkLoop:
 			anyResponded := false
 
 			var trWg sync.WaitGroup
-			for _, trackerURL := range endpoints {
+			for _, trackerURL := range s.answeringTrackers(endpoints, time.Now()) {
 				trWg.Add(1)
 				go func(trackerURL string) {
 					defer trWg.Done()
@@ -224,6 +224,7 @@ chunkLoop:
 					}
 					defer s.releaseSeederSlot()
 
+					started := time.Now()
 					var entries map[string]trackers.Entry
 					var ok bool
 					if strings.HasPrefix(trackerURL, "udp://") {
@@ -232,8 +233,14 @@ chunkLoop:
 						entries, ok = trackers.ScrapeHTTP(chunkCtx, client, target, trackerURL, chunk)
 					}
 					if !ok {
+						// A quick refusal delays nothing, and a request that waited for
+						// its slot had too little time to tell.
+						if ctx.Err() == nil && time.Since(started) >= publicTrackerTimeout/2 {
+							s.setTrackerSilent(trackerURL, true, time.Now())
+						}
 						return
 					}
+					s.setTrackerSilent(trackerURL, false, time.Now())
 					resMu.Lock()
 					anyResponded = true
 					for h, entry := range entries {
