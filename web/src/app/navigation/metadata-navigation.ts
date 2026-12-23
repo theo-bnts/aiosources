@@ -1,7 +1,5 @@
 import { routes } from './routes.ts'
 
-export type MetadataSection = 'videos' | 'games' | 'software' | 'music' | 'books' | 'identification'
-
 export const metadataSections = {
   videos: {
     label: 'Videos',
@@ -53,20 +51,15 @@ export const metadataSections = {
   },
 } as const
 
+export type MetadataSection = keyof typeof metadataSections
+
 export const identificationResultsPath = routes.metadata.identification.results
 export const identificationCorrespondencesPath = routes.metadata.identification.correspondences
 
 export function metadataOperationSection(kind: string, service: string): MetadataSection {
   if (kind === 'matching') return 'identification'
-  return service === 'igdb'
-    ? 'games'
-    : service === 'software'
-      ? 'software'
-      : service === 'openlibrary'
-        ? 'books'
-        : service === 'musicbrainz'
-          ? 'music'
-          : 'videos'
+  const sections = Object.keys(metadataSections) as MetadataSection[]
+  return sections.find((section) => metadataSections[section].service === service) ?? 'videos'
 }
 
 export function metadataHistoryPath(section: MetadataSection) {

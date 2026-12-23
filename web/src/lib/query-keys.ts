@@ -144,7 +144,6 @@ const RUN_LIVE_KEYS: readonly DataQueryKey[] = [
   'catalog-releases',
   'catalog-torrents',
   'alerts',
-  'trusted-alerts',
 ]
 
 const PROVIDER_LIVE_KEYS: readonly DataQueryKey[] = [
@@ -180,7 +179,6 @@ const LIVE_KEYS_BY_KIND: Record<string, readonly DataQueryKey[]> = {
   provider: PROVIDER_LIVE_KEYS,
   providers: PROVIDER_LIVE_KEYS,
   secret: SECRET_LIVE_KEYS,
-  secrets: SECRET_LIVE_KEYS,
   shares: SHARE_LIVE_KEYS,
   'public-access': PUBLIC_ACCESS_LIVE_KEYS,
   virustotal: VIRUSTOTAL_LIVE_KEYS,

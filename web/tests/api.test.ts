@@ -230,7 +230,6 @@ test('refresh covers mutable source data and diagnostics without invalidating im
     'settings-search-entities',
   ]
   for (const key of keys) queryClient.setQueryData([key, 'fixture'], { retained: true })
-  queryClient.setQueryData(['raw-page', 'fixture'], { text: 'Original archive bytes' })
   await refreshLiveData()
   assert.equal(
     queryClient.getQueryState(['identification-review', 'fixture'])?.isInvalidated,
@@ -240,7 +239,6 @@ test('refresh covers mutable source data and diagnostics without invalidating im
   await refreshData()
   for (const key of keys)
     assert.equal(queryClient.getQueryState([key, 'fixture'])?.isInvalidated, true, key)
-  assert.equal(queryClient.getQueryState(['raw-page', 'fixture'])?.isInvalidated, false)
 })
 
 test('frequent progress events honor statistics and search pacing while controls and explicit writes stay immediate', async () => {

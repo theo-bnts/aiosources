@@ -85,7 +85,6 @@ test('music freshness distinguishes live feed, full exports, recovery and schema
     running: false,
     complete: true,
     phase: 'idle',
-    selection: 'v1',
     snapshot: '20261114-002230',
     snapshot_at: '2026-11-14T00:22:30Z',
     works: 10,
