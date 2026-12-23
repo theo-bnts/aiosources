@@ -12,7 +12,7 @@ jobs:
         suite: [go, browser]
     services:
       postgres:
-        image: postgres:19
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: aiosources
           POSTGRES_PASSWORD: aiosources
@@ -43,8 +43,19 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: web/package-lock.json
+      # The runner's own client is too old to dump the PostgreSQL 19 service.
+      - name: Install PostgreSQL 19 client
+        if: matrix.suite == 'go'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ca-certificates postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-19
       - name: Tests with race detection
         if: matrix.suite == 'go'
+        env:
+          REQUIRE_POSTGRES_TOOLS: '1'
         run: go test -race -count=1 -timeout 20m ./...
       - name: Build embedded application
         if: matrix.suite == 'browser'

@@ -20,7 +20,7 @@ The [architecture guide](../docs/ARCHITECTURE.md) describes the service lifecycl
 
 ## Checking changes
 
-Run `make check` from the repository root. To include integration tests, set `TEST_DATABASE_URL` to the `postgres` database on a disposable local instance using a role that can create databases.
+Run `make check` from the repository root. To include integration tests, set `TEST_DATABASE_URL` to the `postgres` database on a disposable local instance using a role that can create databases. Backup and restore tests are skipped unless `pg_dump` and `pg_restore` match the server version. `REQUIRE_POSTGRES_TOOLS=1` turns that skip into a failure, as in CI.
 
 For browser tests, install Playwright Chromium and run `make build` followed by `make e2e` with the same database settings. [Performance checks](../tools/performance/README.md) are optional.
 

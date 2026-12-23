@@ -5,7 +5,7 @@ GOVULNCHECK_VERSION := v1.11.0
 GITLEAKS_VERSION := v8.30.1
 TRIVY_IMAGE := aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
-.PHONY: build web generate dev check e2e security compose-check image-check image-security release-check performance-check performance-if-configured
+.PHONY: build web generate dev check go-format-check e2e security vulncheck compose-check image-check image-security release-check performance-check performance-if-configured
 
 web:
 	$(NPM) --prefix web ci --no-audit --no-fund
@@ -26,12 +26,20 @@ generate:
 dev: web
 	$(GO) run ./cmd/aiosources serve
 
-check: web
+check: web go-format-check
 	$(NPM) --prefix web run format:check
+	$(NPM) --prefix web run typecheck
 	$(NPM) --prefix web test
 	$(GO) test -race -timeout 20m ./...
 	$(GO) vet ./...
 	$(MAKE) performance-if-configured
+
+go-format-check:
+	@unformatted=$$(gofmt -l cmd internal tools web/*.go); \
+	if [ -n "$$unformatted" ]; then \
+		printf 'Run gofmt on these files\n%s\n' "$$unformatted"; \
+		exit 1; \
+	fi
 
 # Private data and reports stay local. A configured baseline makes the normal
 # local check include this gate; CI never imports or uploads an instance dump.
@@ -51,10 +59,13 @@ e2e:
 	$(NPM) --prefix web run e2e
 
 # Full Git history must be available. Findings fail closed; no blanket allowlists.
-security: web
+security: vulncheck
 	$(GO) run github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION) git --redact --log-opts="--all" .
-	$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) -tags production ./...
 	$(NPM) --prefix web audit
+
+# The production build tag embeds the compiled frontend.
+vulncheck: web
+	$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) -tags production ./...
 
 # Explicit files and an empty env file never load a developer's private overrides.
 compose-check:

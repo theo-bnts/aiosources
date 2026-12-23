@@ -91,6 +91,20 @@ func (d *template) drop() error {
 	return execute(ctx, d.server, "DROP DATABASE IF EXISTS "+pgx.Identifier{d.name}.Sanitize()+" WITH (FORCE)")
 }
 
+// SkipWithoutPostgresTools skips a backup test when no PostgreSQL client matches
+// the server. CI sets REQUIRE_POSTGRES_TOOLS=1 so that the skip becomes a failure
+// instead of going unnoticed.
+func SkipWithoutPostgresTools(t testing.TB, available bool, reason string) {
+	t.Helper()
+	if available {
+		return
+	}
+	if os.Getenv("REQUIRE_POSTGRES_TOOLS") == "1" {
+		t.Fatal("matching PostgreSQL client tools are required: ", reason)
+	}
+	t.Skip("matching PostgreSQL client tools unavailable: ", reason)
+}
+
 func testServer(t testing.TB) *url.URL {
 	t.Helper()
 	connection := os.Getenv("TEST_DATABASE_URL")
