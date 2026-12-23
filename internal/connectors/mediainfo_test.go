@@ -384,7 +384,7 @@ func TestOpportunisticExtractionThroughFieldsFromJSONAndCompactStorage(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	compact := model.StoredTorrentFields(fields, model.StorageCompact)
+	compact := model.Run{StorageMode: model.StorageCompact}.StoredFields(fields)
 	if got, _ := compact["audiolangs"].([]string); !slices.Equal(got, []string{"fr", "en"}) {
 		t.Fatalf("compact audiolangs from metadata.nfoContent = %v, want [fr en]", compact["audiolangs"])
 	}
@@ -422,7 +422,7 @@ func TestOpportunisticExtractionThroughFieldsFromJSONAndCompactStorage(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	uCompact := model.StoredTorrentFields(uFields, model.StorageCompact)
+	uCompact := model.Run{StorageMode: model.StorageCompact}.StoredFields(uFields)
 	if got, _ := uCompact["audiolangs"].([]string); !slices.Equal(got, []string{"fr", "en"}) {
 		t.Fatalf("UNIT3D compact audiolangs = %v, want [fr en]", uCompact["audiolangs"])
 	}
@@ -436,6 +436,27 @@ func TestParseMediaInfoNFDLanguageTokens(t *testing.T) {
 	got := ParseMediaInfo(nfd, false)
 	if !slices.Equal(got.AudioLanguages, []string{"fr"}) || !slices.Equal(got.SubtitleLanguages, []string{"es"}) {
 		t.Fatalf("NFD MediaInfo languages = audio %v sub %v, want [fr] / [es]", got.AudioLanguages, got.SubtitleLanguages)
+	}
+}
+
+func TestMediaInfoLanguagesShareTheReleaseNames(t *testing.T) {
+	for _, tc := range []struct{ language, title, want string }{
+		{"nob", "", "no"},
+		{"nno", "", "no"},
+		{"Cantonais", "", "zh"},
+		{"cht", "", "zh"},
+		{"fre", "", "fr"},
+		{"Brazilian Portuguese", "", "pt"},
+		{"English 5.1", "", "en"},
+		{"und", "Truefrench 5.1", "fr"},
+		{"", "PTBR 5.1", "pt"},
+		// A short code can be an ordinary word of a title.
+		{"", "No commentary", ""},
+		{"Multiple languages", "", ""},
+	} {
+		if got := parseMediaInfoTrackLanguage(tc.language, tc.title); got != tc.want {
+			t.Errorf("language %q title %q = %q, want %q", tc.language, tc.title, got, tc.want)
+		}
 	}
 }
 
