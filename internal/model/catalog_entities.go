@@ -281,6 +281,24 @@ func catalogLabel(s string, maximum int) bool {
 func catalogTime(t, now time.Time) bool {
 	return !t.IsZero() && t.Year() >= 1970 && !t.After(now.Add(time.Minute))
 }
+
+// LimitDates brings dates from a peer whose clock runs ahead back to local
+// time, so that its observations never look newer than local ones. A date more
+// than a day ahead proves nothing about its age and is left for Valid to refuse.
+func (s *CatalogSupplement) LimitDates(now time.Time) {
+	limit := func(t *time.Time) {
+		if t.After(now) && !t.After(now.Add(24*time.Hour)) {
+			*t = now
+		}
+	}
+	for i := range s.Metadata {
+		limit(&s.Metadata[i].UpdatedAt)
+	}
+	for i := range s.Availability {
+		limit(&s.Availability[i].CheckedAt)
+	}
+}
+
 func validCatalogYear(year int) bool { return year >= 1800 && year <= 2200 }
 
 // Fail a malformed page atomically; do not quietly turn a partial proof into a

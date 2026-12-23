@@ -273,3 +273,64 @@ func TestRemoteCatalogV4CacheOnlyNegotiationAndValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoteCatalogExplainsSharedDataItCannotContinue(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		version int
+		cursor  model.CatalogCursor
+		reason  string
+	}{
+		{"newer protocol", 99, model.CatalogCursor{}, "catalog_protocol_unsupported"},
+		{"permissions changed", 2, model.CatalogCursor{Version: 1, InstanceID: "owner", Mode: "full", Cursor: "next", Protocol: 2, Entities: model.CatalogEntities{Metadata: true, Availability: true}}, "catalog_permissions_changed"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(model.CatalogEnvelope{Version: test.version, InstanceID: "owner", Mode: "full", Entities: model.CatalogEntities{Metadata: true}, Items: []model.CatalogItem{}, Checkpoint: "done"})
+			}))
+			defer server.Close()
+			c := trustedCatalog(t, server)
+			c.provider.CatalogEntities = model.CatalogEntities{Metadata: true, Availability: true}
+			var previous json.RawMessage
+			if test.cursor.Version != 0 {
+				previous = protocolCursor(t, test.cursor)
+			}
+			page, err := c.Fetch(t.Context(), previous)
+			if err == nil || page.Done || !bytes.Equal(page.Next, previous) || page.Metadata["failure_reason"] != test.reason {
+				t.Fatalf("got reason %v, want %s: %v", page.Metadata["failure_reason"], test.reason, err)
+			}
+		})
+	}
+}
+
+func TestRemoteCatalogClockAheadOfLocalTime(t *testing.T) {
+	entities := model.CatalogEntities{Metadata: true, Availability: true}
+	for _, test := range []struct {
+		name     string
+		ahead    time.Duration
+		accepted bool
+	}{
+		{"two minutes", 2 * time.Minute, true},
+		{"one year", 365 * 24 * time.Hour, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dated := time.Now().Add(test.ahead)
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(model.CatalogEnvelope{Version: 2, InstanceID: "owner", Mode: "full", Entities: entities, Items: []model.CatalogItem{}, Checkpoint: "done", Supplement: model.CatalogSupplement{
+					Metadata:     []model.CatalogMetadata{model.CatalogWork(model.AIOWork{Type: "movie", TMDB: "101", Titles: []string{"Example Film"}, DisplayTitle: "Example Film"}, dated)},
+					Availability: []model.CatalogCacheObservation{{Service: "torbox", Hash: "0123456789abcdef0123456789abcdef01234567", CheckedAt: dated, Files: []model.AIOFile{{Path: "Example.mkv", Size: 123}}}},
+				}})
+			}))
+			defer server.Close()
+			c := trustedCatalog(t, server)
+			c.provider.CatalogEntities = entities
+			page, err := c.Fetch(t.Context(), nil)
+			if accepted := err == nil; accepted != test.accepted {
+				t.Fatalf("accepted=%v, want %v: %v", accepted, test.accepted, err)
+			}
+			if test.accepted && (page.CatalogSupplement.Metadata[0].UpdatedAt.After(time.Now()) || page.CatalogSupplement.Availability[0].CheckedAt.After(time.Now())) {
+				t.Fatal("a future date was kept")
+			}
+		})
+	}
+}

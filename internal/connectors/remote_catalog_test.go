@@ -131,7 +131,9 @@ func TestRemoteCatalogExpiredSnapshotRestartsOnlyWithExplicitProtocolCode(t *tes
 				_ = json.NewEncoder(w).Encode(model.CatalogEnvelope{Version: 1, InstanceID: "owner", Mode: "full", Items: []model.CatalogItem{{ID: model.CatalogItemID(origin), Origin: origin, Fields: map[string]any{"title": "Fresh catalog"}}}, Checkpoint: "fresh-checkpoint"})
 			}))
 			defer server.Close()
-			previous := model.CatalogCursor{Version: 1, InstanceID: "owner", Mode: "incremental", Cursor: "expired", BaseEndpoint: server.URL, BaseCheckpoint: "committed-before-run"}
+			// The owner was updated since the interrupted page and answers with
+			// another protocol version, which a new Full must accept.
+			previous := model.CatalogCursor{Version: 1, InstanceID: "owner", Mode: "incremental", Cursor: "expired", Protocol: 2, Entities: model.CatalogEntities{Metadata: true}, BaseEndpoint: server.URL, BaseCheckpoint: "committed-before-run"}
 			page, err := trustedCatalog(t, server).Fetch(t.Context(), protocolCursor(t, previous))
 			if code != model.CatalogSnapshotExpiredCode {
 				if err == nil || page.ResetStaging || requests.Load() != 1 {
@@ -143,7 +145,7 @@ func TestRemoteCatalogExpiredSnapshotRestartsOnlyWithExplicitProtocolCode(t *tes
 				t.Fatalf("expired snapshot did not restart once: %+v %v", page, err)
 			}
 			var next model.CatalogCursor
-			if err = json.Unmarshal(page.Next, &next); err != nil || next.Mode != "full" || next.Checkpoint != "fresh-checkpoint" || next.BaseEndpoint != previous.BaseEndpoint || next.BaseCheckpoint != previous.BaseCheckpoint {
+			if err = json.Unmarshal(page.Next, &next); err != nil || next.Mode != "full" || next.Checkpoint != "fresh-checkpoint" || next.BaseEndpoint != previous.BaseEndpoint || next.BaseCheckpoint != previous.BaseCheckpoint || next.Protocol != 1 || !next.Entities.Empty() {
 				t.Fatalf("restart lost publication fence: %+v %v", next, err)
 			}
 		})
@@ -186,15 +188,17 @@ func TestRemoteCatalogRejectsProtocolViolationsRetainingWireBytes(t *testing.T) 
 	cases := []struct {
 		name   string
 		change func(*model.CatalogEnvelope)
+		reason any
 	}{
-		{"unsupported version", func(e *model.CatalogEnvelope) { e.Version = 99 }},
-		{"forged identity", func(e *model.CatalogEnvelope) { e.Items[0].ID = "forged" }},
-		{"full tombstone", func(e *model.CatalogEnvelope) { e.Items[0].Deleted = true; e.Items[0].Fields = nil }},
-		{"ambiguous completion", func(e *model.CatalogEnvelope) { e.NextCursor = "next" }},
-		{"unexpected delta", func(e *model.CatalogEnvelope) { e.Mode = "incremental" }},
+		{"unsupported version", func(e *model.CatalogEnvelope) { e.Version = 99 }, "catalog_protocol_unsupported"},
+		{"missing version", func(e *model.CatalogEnvelope) { e.Version = 0 }, nil},
+		{"forged identity", func(e *model.CatalogEnvelope) { e.Items[0].ID = "forged" }, nil},
+		{"full tombstone", func(e *model.CatalogEnvelope) { e.Items[0].Deleted = true; e.Items[0].Fields = nil }, nil},
+		{"ambiguous completion", func(e *model.CatalogEnvelope) { e.NextCursor = "next" }, nil},
+		{"unexpected delta", func(e *model.CatalogEnvelope) { e.Mode = "incremental" }, nil},
 		{"unsafe nested field", func(e *model.CatalogEnvelope) {
 			e.Items[0].Fields = map[string]any{"title": map[string]any{"secret": "value"}}
-		}},
+		}, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -207,6 +211,9 @@ func TestRemoteCatalogRejectsProtocolViolationsRetainingWireBytes(t *testing.T) 
 			page, err := trustedCatalog(t, server).Fetch(t.Context(), nil)
 			if err == nil || page.Done || len(page.Next) != 0 || !bytes.Equal(page.Body, body) || len(page.Items) != 1 || len(page.Items[0].Raw) == 0 {
 				t.Fatalf("invalid response lost bytes or advanced continuation: %+v %v", page, err)
+			}
+			if page.Metadata["failure_reason"] != tc.reason {
+				t.Fatalf("got reason %v, want %v", page.Metadata["failure_reason"], tc.reason)
 			}
 		})
 	}

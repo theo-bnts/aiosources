@@ -51,6 +51,10 @@ func FailureReasonMessage(reason string) string {
 		return "No catalog data matches. Check Shared data and debrid services on both instances"
 	case "catalog_torrents_required":
 		return "The remote catalog uses an older protocol that requires torrent records. Ask the owner to update it"
+	case "catalog_protocol_unsupported":
+		return "The remote catalog uses an incompatible protocol. Update both instances"
+	case "catalog_permissions_changed":
+		return "The remote catalog changed its shared data during the sync. Start a new sync"
 	case "invalid_position":
 		return "Source pagination position is missing or is not a nonnegative integer"
 	case "position_mismatch":
