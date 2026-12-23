@@ -1,6 +1,7 @@
 package release
 
 import (
+	"cmp"
 	"strings"
 	"sync"
 	"unicode"
@@ -35,13 +36,13 @@ var streamLanguageCatalog = []languageSpec{
 	{"ru", "🇷🇺", []string{"rus"}, []string{"ruru"}, []string{"russian", "russe", "russisch", "rosyjski", "русский"}},
 	{"ja", "🇯🇵", []string{"jpn", "jap"}, []string{"jajp", "jp"}, []string{"japanese", "japonais", "japones", "japanisch", "giapponese", "japonski", "японский", "日本語"}},
 	{"ko", "🇰🇷", []string{"kor"}, []string{"kokr", "kr"}, []string{"korean", "coreen", "coreano", "koreanisch", "koreanski", "корейский", "한국어"}},
-	{"zh", "🇨🇳", []string{"zho", "chi", "cmn", "yue"}, []string{"zhhans", "zhhant", "zhcn", "zhtw", "zhhk", "chs", "cht"}, []string{"chinese", "chinois", "chinesisch", "cinese", "chinski", "mandarin", "cantonese", "китайский", "中文"}},
+	{"zh", "🇨🇳", []string{"zho", "chi", "cmn", "yue"}, []string{"zhhans", "zhhant", "zhcn", "zhtw", "zhhk", "chs", "cht"}, []string{"chinese", "chinois", "chinesisch", "cinese", "chinski", "mandarin", "cantonese", "cantonais", "китайский", "中文"}},
 	{"hi", "🇮🇳", []string{"hin"}, []string{"hiin"}, []string{"hindi", "हिन्दी", "हिंदी"}},
 	{"ar", "🇸🇦", []string{"ara"}, []string{"arsa", "areg"}, []string{"arabic", "arabe", "arabisch", "arabski", "арабский", "العربية"}},
 	{"pl", "🇵🇱", []string{"pol"}, []string{"plpl"}, []string{"polish", "polonais", "polski", "polnisch", "польский"}},
 	{"tr", "🇹🇷", []string{"tur"}, []string{"trtr"}, []string{"turkish", "turkce", "turkisch", "турецкий"}},
 	{"sv", "🇸🇪", []string{"swe"}, []string{"svse"}, []string{"swedish", "svenska", "suedois", "schwedisch", "шведский"}},
-	{"no", "🇳🇴", []string{"nor"}, []string{"nono"}, []string{"norwegian", "norsk", "norvegien", "norwegisch", "норвежский"}},
+	{"no", "🇳🇴", []string{"nor"}, []string{"nono", "nob", "nno"}, []string{"norwegian", "norsk", "norvegien", "norwegisch", "норвежский"}},
 	{"da", "🇩🇰", []string{"dan"}, []string{"dadk", "dk"}, []string{"danish", "dansk", "danois", "danisch", "датский"}},
 	{"fi", "🇫🇮", nil, []string{"fin", "fifi"}, []string{"finnish", "suomi", "finnois", "finnisch", "финский"}},
 	{"cs", "🇨🇿", []string{"ces", "cze"}, []string{"cscz", "cz"}, []string{"czech", "cestina", "tcheque", "tschechisch", "чешский"}},
@@ -258,6 +259,17 @@ func init() {
 			structuredLanguageMultiWord[key] = entry
 		}
 	}
+}
+
+// LanguageCode returns the language named by a whole value folded with
+// model.FoldLanguageToken: a code, a localized name or a release tag.
+func LanguageCode(folded string) string {
+	return cmp.Or(structuredLanguageExact[folded].Code, structuredLanguageMultiWord[folded].Code)
+}
+
+// LanguageWord does the same for text where a short code could be an ordinary word.
+func LanguageWord(folded string) string {
+	return cmp.Or(structuredLanguagePhraseWord[folded].Code, structuredLanguageMultiWord[folded].Code)
 }
 
 func foldLanguageToken(s string) string { return model.FoldLanguageToken(s) }

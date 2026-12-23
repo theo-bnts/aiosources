@@ -127,6 +127,7 @@ func TestStructuredMultilingualFieldsAndCLDRNames(t *testing.T) {
 		{"russian cyrillic names", []string{"Русский", "Английский", "Японский"}, nil, []string{"ru", "en", "ja"}, nil},
 		{"cjk arabic native names", []string{"日本語", "한국어", "中文", "العربية"}, nil, []string{"ja", "ko", "zh", "ar"}, nil},
 		{"hungarian cldr names", []string{"Magyar", "Olasz", "Német"}, nil, []string{"hu", "it", "de"}, nil},
+		{"norwegian and cantonese codes", []string{"nob", "Cantonais"}, []string{"nno"}, []string{"no", "zh"}, []string{"no"}},
 		{"multi-word cldr name", []string{"Brazilian Portuguese", "Simplified Chinese"}, nil, []string{"pt", "zh"}, nil},
 		{"phrase with french preposition en", []string{"Audio en français"}, nil, []string{"fr"}, nil},
 		{"subtitle phrase inside languages", []string{"Subtitles: English, French"}, nil, nil, []string{"en", "fr"}},
