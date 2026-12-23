@@ -59,6 +59,14 @@ func LockCatalogPublication(ctx context.Context, tx pgx.Tx, operation string) er
 	return Wrap(operation, err)
 }
 
+// JoinCatalogPolicy holds off catalog export policy changes. Writers that later
+// call LockCatalogEntityWrites take it before aio_state: a source removal owns
+// the policy lock while it waits for aio_state.
+func JoinCatalogPolicy(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared($1,$2)`, MigrationLockNamespace, CatalogPolicyLockID)
+	return Wrap("lock catalog export policy", err)
+}
+
 func LockCatalogEntityWrites(ctx context.Context, tx pgx.Tx) error {
 	_, err := tx.Exec(ctx, `SELECT aiosources.lock_catalog_entity_writes()`)
 	return Wrap("lock shared data publication", err)

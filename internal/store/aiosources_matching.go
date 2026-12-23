@@ -86,6 +86,9 @@ func (s *Store) MatchAIOBatch(ctx context.Context, picks []model.AIORecord, deci
 			return postgres.Wrap("begin correspondence batch", err)
 		}
 		defer postgres.Rollback(tx)
+		if err = postgres.JoinCatalogPolicy(ctx, tx); err != nil {
+			return err
+		}
 		var generation int64
 		if err = tx.QueryRow(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`).Scan(&generation); err != nil {
 			return postgres.Wrap("lock candidate generation", err)

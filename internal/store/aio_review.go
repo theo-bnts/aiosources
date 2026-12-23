@@ -179,6 +179,9 @@ func (s *Store) SaveAIOReview(ctx context.Context, occurrence string, input mode
 			return postgres.Wrap("begin review correction", err)
 		}
 		defer postgres.Rollback(tx)
+		if err = postgres.JoinCatalogPolicy(ctx, tx); err != nil {
+			return err
+		}
 		if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`); err != nil {
 			return postgres.Wrap("lock reviewed information", err)
 		}

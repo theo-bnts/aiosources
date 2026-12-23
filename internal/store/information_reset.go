@@ -56,6 +56,9 @@ func (s *Store) resetInformation(ctx context.Context, scope string) (err error) 
 	if err = postgres.LockHistoryCleanup(ctx, tx, "lock information reset"); err != nil {
 		return err
 	}
+	if err = postgres.JoinCatalogPolicy(ctx, tx); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE;
 SELECT cache_generation FROM aiosources.aio_cache_state WHERE singleton FOR UPDATE;
 SELECT aiosources.lock_catalog_entity_writes();
