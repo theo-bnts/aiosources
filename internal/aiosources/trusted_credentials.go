@@ -53,6 +53,9 @@ func (s *installations) TrustedBrowserCredential(ctx context.Context, grant mode
 		return PublicBrowserCredential{Services: []string{}, Announces: []string{}}, trustedAccessError(err)
 	}
 	result := browserCredentialSummary(visitor, user.UseInstanceDebrid)
+	if len(result.Services) == 0 && len(result.Announces) == 0 && !user.UseInstanceDebrid {
+		return result, nil
+	}
 	// A browser credential may also authorize Search with instance services.
 	result.Credential, err = s.CreateTrustedConnectionWithCredentials(ctx, grant, audience, "credentials", model.StreamPreferences{}, model.PublicTorznabOptions{}, model.PublicCatalogOptions{}, visitor)
 	return result, err

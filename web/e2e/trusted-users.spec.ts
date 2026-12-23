@@ -289,6 +289,10 @@ test('trusted personal credentials reuse the public forms and remember announces
     await visitor.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
     const navigation = visitor.getByRole('navigation', { name: 'Main navigation', exact: true })
+    // Torznab needs neither a debrid key nor a saved announce URL.
+    await navigation.getByRole('link', { name: 'Torznab', exact: true }).click()
+    await visitor.getByRole('button', { name: 'Create connection link', exact: true }).click()
+    await expect(visitor.getByLabel('API key', { exact: true })).not.toHaveValue('')
     await navigation.getByRole('link', { name: 'Debrid', exact: true }).click()
     const debridForm = visitor.getByRole('form', { name: 'Debrid configuration', exact: true })
     const playbackForm = visitor.getByRole('form', { name: 'Private source playback', exact: true })

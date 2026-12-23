@@ -184,6 +184,27 @@ func TestVisitorCredentialPoliciesAreIndependentAndNeverEmbedInstanceSecrets(t *
 	assertNoVisitorData(t, ctx, conn, ownKey, ownAnnounce, "personal-passkey")
 }
 
+func TestTrustedBrowserCredentialIsEmptyWithNothingToRemember(t *testing.T) {
+	ctx, s, _ := testService(t)
+	const origin = "https://addon.example"
+	for _, instanceDebrid := range []bool{false, true} {
+		user, err := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: fmt.Sprintf("empty-%t@example.invalid", instanceDebrid), Enabled: true, TrustedPermissions: model.TrustedPermissions{CredentialPolicy: model.CredentialPolicy{UseInstanceDebrid: instanceDebrid}, TorznabEnabled: true}}, "opaque-hash")
+		if err != nil {
+			t.Fatal(err)
+		}
+		grant := model.TrustedGrant{UserID: user.ID, Generation: user.Generation}
+		personal, err := s.Access.ResolveTrustedCredential(ctx, grant, origin, PublicCredentialChanges{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Search with instance services still needs a credential.
+		credential, err := s.Access.TrustedBrowserCredential(ctx, grant, origin, personal)
+		if err != nil || (credential.Credential != "") != instanceDebrid {
+			t.Fatalf("instance debrid %t: credential present %t, %v", instanceDebrid, credential.Credential != "", err)
+		}
+	}
+}
+
 func TestPublicInstanceCredentialLinkStaysValidWithNoConfiguredService(t *testing.T) {
 	ctx, s, _ := testService(t)
 	access, _ := s.DB.PublicAccess(ctx)
