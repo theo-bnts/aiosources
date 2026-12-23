@@ -1,6 +1,7 @@
 package model
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -128,5 +129,21 @@ func TestCatalogEntitiesModularValidationNormalizationAndServices(t *testing.T) 
 	}
 	if !(CatalogSupplement{Availability: []CatalogCacheObservation{obs}}).Valid(cacheOnly, time.Now()) {
 		t.Fatal("supplement rejected allowed debrid service")
+	}
+}
+
+func TestCatalogWorkKeepsSeriesWithUnsupportedSeasons(t *testing.T) {
+	work := AIOWork{Type: "tv", TMDB: "101", Titles: []string{"Example Series"}, DisplayTitle: "Example Series",
+		SeasonYears:  map[int]int{1: 2001, 2003: 2003},
+		EpisodeYears: map[string]int{"1:0": 2001, "1:1": 2001, "1:10001": 2001, "2003:1": 2003}}
+	shared := CatalogWork(work, time.Now())
+	if !shared.Valid(time.Now()) {
+		t.Fatal("unsupported seasons still withhold the whole series")
+	}
+	if !maps.Equal(shared.SeasonYears, map[int]int{1: 2001}) || !maps.Equal(shared.EpisodeYears, map[string]int{"1:1": 2001}) {
+		t.Fatalf("wrong seasons shared: %v %v", shared.SeasonYears, shared.EpisodeYears)
+	}
+	if len(work.SeasonYears) != 2 || len(work.EpisodeYears) != 4 {
+		t.Fatal("the local series was modified")
 	}
 }

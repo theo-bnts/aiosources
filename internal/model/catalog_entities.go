@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -248,9 +249,14 @@ type CatalogMetadata struct {
 	UpdatedAt        time.Time         `json:"updated_at"`
 }
 
+// CatalogWork leaves out the seasons and episodes that the shared format cannot
+// carry, such as seasons named after a year, so the rest is still shared.
 func CatalogWork(w AIOWork, updated time.Time) CatalogMetadata {
+	seasons, episodes := maps.Clone(w.SeasonYears), maps.Clone(w.EpisodeYears)
+	maps.DeleteFunc(seasons, func(season, year int) bool { return !validCatalogSeason(season, year) })
+	maps.DeleteFunc(episodes, func(key string, year int) bool { return !validCatalogEpisode(key, year) })
 	return CatalogMetadata{PosterPath: w.PosterPath, LocalizedPosters: w.LocalizedPosters, OriginalLanguage: w.OriginalLanguage, Type: w.Type, TMDB: w.TMDB, IMDb: w.IMDb, TVDB: w.TVDB, Adult: w.Adult, Titles: w.Titles,
-		DisplayTitle: w.DisplayTitle, LocalizedTitles: w.LocalizedTitles, Years: w.Years, SeasonYears: w.SeasonYears, EpisodeYears: w.EpisodeYears, UpdatedAt: updated}
+		DisplayTitle: w.DisplayTitle, LocalizedTitles: w.LocalizedTitles, Years: w.Years, SeasonYears: seasons, EpisodeYears: episodes, UpdatedAt: updated}
 }
 func (m CatalogMetadata) Work() AIOWork {
 	return AIOWork{PosterPath: m.PosterPath, LocalizedPosters: m.LocalizedPosters, OriginalLanguage: m.OriginalLanguage, Type: m.Type, TMDB: m.TMDB, IMDb: m.IMDb, TVDB: m.TVDB, Adult: m.Adult, Titles: m.Titles, DisplayTitle: m.DisplayTitle,
@@ -300,6 +306,15 @@ func (s *CatalogSupplement) LimitDates(now time.Time) {
 }
 
 func validCatalogYear(year int) bool { return year >= 1800 && year <= 2200 }
+func validCatalogSeason(season, year int) bool {
+	return season >= 0 && season <= 1000 && validCatalogYear(year)
+}
+func validCatalogEpisode(key string, year int) bool {
+	season, episode, _ := strings.Cut(key, ":")
+	s, e1 := strconv.Atoi(season)
+	e, e2 := strconv.Atoi(episode)
+	return e1 == nil && e2 == nil && validCatalogSeason(s, year) && e >= 1 && e <= 10000 && key == strconv.Itoa(s)+":"+strconv.Itoa(e)
+}
 
 // Fail a malformed page atomically; do not quietly turn a partial proof into a
 // successful import. Size limits also apply when callers bypass the connector.
@@ -334,18 +349,12 @@ func (m CatalogMetadata) Valid(now time.Time) bool {
 		return false
 	}
 	for season, year := range m.SeasonYears {
-		if season < 0 || season > 1000 || !validCatalogYear(year) {
+		if !validCatalogSeason(season, year) {
 			return false
 		}
 	}
 	for key, year := range m.EpisodeYears {
-		p := strings.Split(key, ":")
-		if len(p) != 2 || !validCatalogYear(year) {
-			return false
-		}
-		s, e1 := strconv.Atoi(p[0])
-		e, e2 := strconv.Atoi(p[1])
-		if e1 != nil || e2 != nil || s < 0 || s > 1000 || e < 1 || e > 10000 || key != strconv.Itoa(s)+":"+strconv.Itoa(e) {
+		if !validCatalogEpisode(key, year) {
 			return false
 		}
 	}
