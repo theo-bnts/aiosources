@@ -9,8 +9,10 @@ import {
 } from '../src/lib/query-keys.ts'
 
 class FakeEventSource {
+  static CLOSED = 2
   static instances: FakeEventSource[] = []
   url: string
+  readyState = 1
   closed = false
   onopen: (() => void) | null = null
   onerror: (() => void) | null = null
@@ -237,6 +239,56 @@ test('falls back cleanly to a direct EventSource when Web Locks are unavailable'
     assert.deepEqual(seen, ['run', undefined])
     unsub()
     assert.equal(FakeEventSource.instances[0].closed, true)
+  } finally {
+    globalThis.EventSource = originalES
+    if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator)
+  }
+})
+
+test('a stream refused by the server is opened again after a growing delay', (context) => {
+  const originalES = globalThis.EventSource
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+
+  FakeEventSource.instances = []
+  globalThis.EventSource = FakeEventSource as unknown as typeof EventSource
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} })
+  context.mock.timers.enable({ apis: ['setTimeout'] })
+
+  const refuse = () => {
+    const source = FakeEventSource.instances.at(-1)!
+    source.readyState = FakeEventSource.CLOSED
+    source.emit('error')
+  }
+  try {
+    let updates = 0
+    const unsub = subscribeLiveEvents({ onUpdate: () => updates++, onError: () => {} })
+    // The browser retries a network failure by itself.
+    FakeEventSource.instances[0].emit('error')
+    context.mock.timers.tick(60_000)
+    assert.equal(FakeEventSource.instances.length, 1)
+
+    refuse()
+    context.mock.timers.tick(4_999)
+    assert.equal(FakeEventSource.instances.length, 1)
+    context.mock.timers.tick(1)
+    assert.equal(FakeEventSource.instances.length, 2)
+    refuse()
+    context.mock.timers.tick(5_000)
+    assert.equal(FakeEventSource.instances.length, 2)
+    context.mock.timers.tick(5_000)
+    assert.equal(FakeEventSource.instances.length, 3)
+
+    // Coming back refreshes everything missed meanwhile and resets the delay.
+    FakeEventSource.instances[2].emit('open')
+    assert.equal(updates, 1)
+    refuse()
+    context.mock.timers.tick(5_000)
+    assert.equal(FakeEventSource.instances.length, 4)
+
+    refuse()
+    unsub()
+    context.mock.timers.tick(60_000)
+    assert.equal(FakeEventSource.instances.length, 4)
   } finally {
     globalThis.EventSource = originalES
     if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator)

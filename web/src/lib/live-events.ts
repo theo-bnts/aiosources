@@ -1,5 +1,7 @@
 const CHANNEL_NAME = 'aiosources.live-events.v1'
 const LOCK_NAME = 'aiosources.live-events.leader'
+const REOPEN_DELAY = 5_000
+const MAX_REOPEN_DELAY = 60_000
 
 type LiveEventMessage = { type: 'update'; kind?: string } | { type: 'error' }
 
@@ -51,6 +53,10 @@ function parseNoticeKind(event: Event): string | undefined {
  * queries that just mounted on page load; only server-pushed `update` events
  * and post-error reconnections notify subscribers.
  *
+ * The browser reconnects by itself after a network failure only. Any other
+ * answer (a proxy or a maintenance 502/503) ends the stream for good, so the
+ * leader opens a new one after a growing delay.
+ *
  * When the leader tab closes or reloads, the browser releases the lock
  * immediately and a waiting tab takes over seamlessly. Falls back to a direct
  * EventSource if Web Locks or BroadcastChannel are unavailable.
@@ -58,13 +64,15 @@ function parseNoticeKind(event: Event): string | undefined {
 export function subscribeLiveEvents(handlers: LiveEventHandlers): () => void {
   let closed = false
   let source: EventSource | null = null
+  let disconnected = false
+  let reopenDelay = REOPEN_DELAY
+  let reopenTimer: ReturnType<typeof setTimeout> | undefined
   const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null
 
   const openDirect = (broadcast?: (msg: LiveEventMessage) => void) => {
     if (closed || typeof EventSource === 'undefined') return
     const next = new EventSource('/api/events', { withCredentials: true })
     source = next
-    let disconnected = false
     const emitUpdate = (kind?: string) => {
       if (closed) return
       handlers.onUpdate(kind)
@@ -77,6 +85,7 @@ export function subscribeLiveEvents(handlers: LiveEventHandlers): () => void {
       broadcast?.({ type: 'error' })
     }
     next.onopen = () => {
+      reopenDelay = REOPEN_DELAY
       if (closed || !disconnected) return
       disconnected = false
       emitUpdate()
@@ -84,7 +93,18 @@ export function subscribeLiveEvents(handlers: LiveEventHandlers): () => void {
     next.addEventListener('update', (event) => {
       emitUpdate(parseNoticeKind(event))
     })
-    next.onerror = emitError
+    next.onerror = () => {
+      emitError()
+      if (closed || next.readyState !== EventSource.CLOSED) return
+      reopenTimer = setTimeout(() => openDirect(broadcast), reopenDelay)
+      reopenDelay = Math.min(reopenDelay * 2, MAX_REOPEN_DELAY)
+    }
+  }
+  const closeSource = () => {
+    closed = true
+    clearTimeout(reopenTimer)
+    source?.close()
+    source = null
   }
 
   const locks = getLockManager()
@@ -92,11 +112,7 @@ export function subscribeLiveEvents(handlers: LiveEventHandlers): () => void {
 
   if (!locks || !hasBroadcast) {
     openDirect()
-    return () => {
-      closed = true
-      source?.close()
-      source = null
-    }
+    return closeSource
   }
 
   const channel = new BroadcastChannel(CHANNEL_NAME)
@@ -135,10 +151,8 @@ export function subscribeLiveEvents(handlers: LiveEventHandlers): () => void {
   })
 
   return () => {
-    closed = true
+    closeSource()
     abortController?.abort()
-    source?.close()
-    source = null
     releaseLeader?.()
     releaseLeader = null
     channel.close()
