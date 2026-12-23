@@ -127,3 +127,20 @@ func TestDialPeerResolvedPinsValidatedIPs(t *testing.T) {
 		})
 	}
 }
+
+func TestDialPeerResolvedAcceptsLoopbackAddresses(t *testing.T) {
+	for _, address := range []string{"localhost:9696", "[::1]:9696", "127.0.0.1:9696"} {
+		t.Run(address, func(t *testing.T) {
+			errDialed := errors.New("dialed")
+			_, err := dialPeerResolved(context.Background(), "tcp", address,
+				func(context.Context, string) ([]net.IPAddr, error) {
+					return []net.IPAddr{{IP: net.IPv6loopback}, {IP: net.IPv4(127, 0, 0, 1)}}, nil
+				},
+				func(context.Context, string, string) (net.Conn, error) { return nil, errDialed },
+			)
+			if !errors.Is(err, errDialed) {
+				t.Fatalf("loopback peer was refused: %v", err)
+			}
+		})
+	}
+}
