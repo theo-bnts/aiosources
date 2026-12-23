@@ -432,3 +432,21 @@ func TestSearchRejectsUnavailableModeAndReservedParameters(t *testing.T) {
 		t.Fatalf("reserved parameter error=%v requests=%d", err, requests)
 	}
 }
+
+func TestSearchRejectsElementsWithTooManyAttributes(t *testing.T) {
+	var attributes strings.Builder
+	for i := range 20000 {
+		fmt.Fprintf(&attributes, ` a%d="1"`, i)
+	}
+	client := paginationClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, feedXML(`<item`+attributes.String()+`/>`))
+	})
+	started := time.Now()
+	if _, err := client.Search(context.Background(), Query{}); err == nil {
+		t.Fatal("hostile element accepted")
+	}
+	// Comparing every pair of attributes would take about a second.
+	if elapsed := time.Since(started); elapsed > 500*time.Millisecond {
+		t.Fatal("hostile element was processed first", elapsed)
+	}
+}
