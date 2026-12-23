@@ -31,13 +31,12 @@ func TestAuthenticationPolicyControlsNewSessions(t *testing.T) {
 	if err != nil || len(sessions) != 1 || sessions[0].ExpiresAt.Sub(cookie.Expires) > time.Second {
 		t.Fatal("session and cookie deadlines differ", err)
 	}
-	if response := f.request(http.MethodPost, "/api/login", map[string]string{"password": "synthetic-test-password"}, nil); response.Code != http.StatusConflict {
-		t.Fatal("active session limit ignored", response.Code)
+	next := f.login(t, "")
+	for value, want := range map[*http.Cookie]bool{cookie: false, next: true} {
+		if response := f.request(http.MethodGet, "/api/session", nil, value); strings.Contains(response.Body.String(), `"authenticated":true`) != want {
+			t.Fatal("a sign-in at the limit must close the session opened first", want, response.Body)
+		}
 	}
-	if response := f.request(http.MethodGet, "/api/session", nil, cookie); !strings.Contains(response.Body.String(), `"authenticated":true`) {
-		t.Fatal("reducing capacity revoked an existing session")
-	}
-
 }
 
 func TestConfiguredSignInLimitIsEnforcedBeforePasswordWork(t *testing.T) {

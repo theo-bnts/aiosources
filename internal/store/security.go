@@ -16,7 +16,6 @@ import (
 )
 
 var ErrAuthentication = errors.New("authentication failed")
-var ErrSecurityLimit = errors.New("security limit reached")
 
 // SessionReplacements contains only hashes of cookies held by the signing-in
 // browser. Replacement commits with the new session, including across roles.
@@ -170,16 +169,12 @@ func (s *Store) CreateAdminSession(ctx context.Context, passwordHash []byte, nex
 		if err = replaceSessionsTx(ctx, tx, next.Replaces); err != nil {
 			return err
 		}
-		var count int
-		if err = tx.QueryRow(ctx, `SELECT count(*) FROM aiosources.admin_sessions`).Scan(&count); err != nil {
-			return postgres.Wrap("count sessions", err)
-		}
-		var limit int
-		if err := tx.QueryRow(ctx, `SELECT (values->>'session_limit')::int FROM aiosources.runtime_settings WHERE section='security'`).Scan(&limit); err != nil {
-			return postgres.Wrap("read session limit", err)
-		}
-		if count >= limit {
-			return ErrSecurityLimit
+		// Close the sessions opened first. Refusing instead would lock out an
+		// owner who no longer holds any of them.
+		if _, err = tx.Exec(ctx, `DELETE FROM aiosources.admin_sessions WHERE id IN (
+ SELECT id FROM aiosources.admin_sessions ORDER BY created_at DESC,id DESC
+ OFFSET (SELECT (values->>'session_limit')::int-1 FROM aiosources.runtime_settings WHERE section='security'))`); err != nil {
+			return postgres.Wrap("apply session limit", err)
 		}
 		userAgent := next.UserAgent
 		if !utf8.ValidString(userAgent) {
@@ -227,7 +222,7 @@ func (s *Store) ListAdminSessions(ctx context.Context, currentID string) ([]mode
 	return values, postgres.Wrap("list sessions", rows.Err())
 }
 
-func (s *Store) RevokeAdminSessions(ctx context.Context, currentID, targetID string, others bool) error {
+func (s *Store) RevokeAdminSession(ctx context.Context, currentID, targetID string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return postgres.Wrap("begin session revocation", err)
@@ -243,22 +238,14 @@ func (s *Store) RevokeAdminSessions(ctx context.Context, currentID, targetID str
 	if !valid {
 		return ErrAuthentication
 	}
-	action := "security.session_revoked"
-	if others {
-		action = "security.sessions_revoked"
-		targetID = currentID
-		_, err = tx.Exec(ctx, `DELETE FROM aiosources.admin_sessions WHERE id<>$1`, currentID)
-	} else {
-		var id string
-		err = tx.QueryRow(ctx, `DELETE FROM aiosources.admin_sessions WHERE id=$1 RETURNING id`, targetID).Scan(&id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return model.ErrNotFound
-		}
-	}
+	revoked, err := tx.Exec(ctx, `DELETE FROM aiosources.admin_sessions WHERE id=$1`, targetID)
 	if err != nil {
-		return postgres.Wrap("revoke sessions", err)
+		return postgres.Wrap("revoke session", err)
 	}
-	if err = auditlog.RecordAccessTx(ctx, tx, action, targetID); err != nil {
+	if revoked.RowsAffected() == 0 {
+		return model.ErrNotFound
+	}
+	if err = auditlog.RecordAccessTx(ctx, tx, "security.session_revoked", targetID); err != nil {
 		return err
 	}
 	return postgres.Wrap("commit session revocation", tx.Commit(ctx))

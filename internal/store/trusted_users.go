@@ -233,15 +233,11 @@ func (s *Store) CreateTrustedSession(ctx context.Context, grant model.TrustedGra
 	if err = replaceSessionsTx(ctx, tx, replaced); err != nil {
 		return "", time.Time{}, err
 	}
-	var count, limit int
-	if err = tx.QueryRow(ctx, `SELECT count(*) FROM aiosources.trusted_sessions WHERE user_id=$1 AND expires_at>now()`, grant.UserID).Scan(&count); err != nil {
-		return "", time.Time{}, postgres.Wrap("count trusted sessions", err)
-	}
-	if err = tx.QueryRow(ctx, `SELECT (values->>'session_limit')::int FROM aiosources.runtime_settings WHERE section='trusted_security'`).Scan(&limit); err != nil {
-		return "", time.Time{}, postgres.Wrap("read trusted session limit", err)
-	}
-	if count >= limit {
-		return "", time.Time{}, ErrSecurityLimit
+	// As for the administrator, make room by closing the sessions opened first.
+	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.trusted_sessions WHERE token_hash IN (
+ SELECT token_hash FROM aiosources.trusted_sessions WHERE user_id=$1 AND expires_at>now() ORDER BY created_at DESC,id DESC
+ OFFSET (SELECT (values->>'session_limit')::int-1 FROM aiosources.runtime_settings WHERE section='trusted_security'))`, grant.UserID); err != nil {
+		return "", time.Time{}, postgres.Wrap("apply trusted session limit", err)
 	}
 	expires := time.Now().Add(lifetime)
 	_, err = tx.Exec(ctx, `INSERT INTO aiosources.trusted_sessions(id,token_hash,user_id,generation,expires_at) VALUES($1,$2,$3,$4,$5)`, id, tokenHash, grant.UserID, grant.Generation, expires)

@@ -379,10 +379,6 @@ func (a *authentication) loginHandler(w http.ResponseWriter, r *http.Request) {
 	next := &store.SecuritySessionCreate{ID: hex.EncodeToString(rawID[:]), TokenHash: hash[:], UserAgent: safeUserAgent(r.UserAgent()), ExpiresAt: time.Now().Add(lifetime)}
 	next.Replaces = requestSessionReplacements(r)
 	err = a.db.CreateAdminSession(r.Context(), a.passwordHash, next)
-	if errors.Is(err, store.ErrSecurityLimit) {
-		writeError(w, http.StatusConflict, "The administrator session limit has been reached. Sign out another session or increase the limit.")
-		return
-	}
 	if errors.Is(err, store.ErrAuthentication) {
 		writeError(w, http.StatusUnauthorized, "Incorrect administrator password")
 		return
@@ -443,7 +439,7 @@ func safeUserAgent(raw string) string {
 
 func (a *authentication) logoutHandler(w http.ResponseWriter, r *http.Request) {
 	value := currentSession(r)
-	if err := a.db.RevokeAdminSessions(r.Context(), value.id, value.id, false); err != nil {
+	if err := a.db.RevokeAdminSession(r.Context(), value.id, value.id); err != nil {
 		securityError(w, err)
 		return
 	}

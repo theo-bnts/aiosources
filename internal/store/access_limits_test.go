@@ -1,12 +1,11 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,65 +32,67 @@ func TestTrustedSessionCapacityIsAtomicPerAccountAndSupportsReplacement(t *testi
 	if err = db.Runtime.UpdateRuntimeSection(ctx, "trusted_security", policy); err != nil {
 		t.Fatal(err)
 	}
-	var success atomic.Int32
+	grant := model.TrustedGrant{UserID: user.ID, Generation: user.Generation}
 	var wg sync.WaitGroup
-	hashes := make(chan []byte, 16)
 	for n := range 16 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			store := db
 			if n%2 == 1 {
 				store = peer
 			}
 			hash := sha256.Sum256([]byte{byte(n)})
-			_, _, err := store.CreateTrustedSession(ctx, model.TrustedGrant{UserID: user.ID, Generation: user.Generation}, hash[:], time.Hour)
-			if err == nil {
-				success.Add(1)
-				hashes <- hash[:]
-			} else if !errors.Is(err, ErrSecurityLimit) {
-				t.Error(err)
+			if _, _, err := store.CreateTrustedSession(ctx, grant, hash[:], time.Hour); err != nil {
+				t.Error("session limit refused a sign-in", err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
-	close(hashes)
-	if success.Load() != 3 {
-		t.Fatal("concurrent sessions exceeded or undershot cap", success.Load())
+	active := func(userID string) (hashes [][]byte) {
+		t.Helper()
+		if err := db.pool.QueryRow(ctx, `SELECT array_agg(token_hash ORDER BY created_at,id) FROM aiosources.trusted_sessions WHERE user_id=$1`, userID).Scan(&hashes); err != nil {
+			t.Fatal(err)
+		}
+		return hashes
 	}
-	previous := <-hashes
+	before := active(user.ID)
+	if len(before) != 3 {
+		t.Fatal("concurrent sessions exceeded or undershot cap", len(before))
+	}
 	replacement := sha256.Sum256([]byte("replacement"))
-	grant := model.TrustedGrant{UserID: user.ID, Generation: user.Generation}
-	if _, _, err = db.CreateTrustedSession(ctx, grant, replacement[:], time.Hour, SessionReplacements{Trusted: previous}); err != nil {
-		t.Fatal("same browser cannot reauthenticate at capacity", err)
-	}
-	if _, _, _, err = db.TrustedSession(ctx, previous); !errors.Is(err, ErrAuthentication) {
-		t.Fatal("previous session survived replacement", err)
-	}
-	if _, _, _, err = db.TrustedSession(ctx, replacement[:]); err != nil {
+	if _, _, err = db.CreateTrustedSession(ctx, grant, replacement[:], time.Hour, SessionReplacements{Trusted: before[2]}); err != nil {
 		t.Fatal(err)
+	}
+	if after := active(user.ID); len(after) != 3 || !bytes.Equal(after[0], before[0]) || !bytes.Equal(after[1], before[1]) || !bytes.Equal(after[2], replacement[:]) {
+		t.Fatal("replacing this browser's session closed another one")
 	}
 	otherHash := sha256.Sum256([]byte("other account"))
 	if _, _, err = db.CreateTrustedSession(ctx, model.TrustedGrant{UserID: other.ID, Generation: other.Generation}, otherHash[:], time.Hour); err != nil {
-		t.Fatal("one account exhausted another account's capacity", err)
+		t.Fatal(err)
 	}
 	next := sha256.Sum256([]byte("extra"))
-	if _, _, err = db.CreateTrustedSession(ctx, grant, next[:], time.Hour, SessionReplacements{Trusted: otherHash[:]}); !errors.Is(err, ErrSecurityLimit) {
-		t.Fatal("another account's cookie bypassed capacity", err)
+	if _, _, err = db.CreateTrustedSession(ctx, grant, next[:], time.Hour); err != nil {
+		t.Fatal(err)
 	}
-	if _, _, _, err = db.TrustedSession(ctx, otherHash[:]); err != nil {
-		t.Fatal("another account's session revoked", err)
+	if after := active(user.ID); len(after) != 3 || !bytes.Equal(after[0], before[1]) || !bytes.Equal(after[2], next[:]) {
+		t.Fatal("the session opened first was not the one closed")
+	}
+	if len(active(other.ID)) != 1 {
+		t.Fatal("one account closed another account's session")
 	}
 	policy, _ = db.Runtime.RuntimeSection(ctx, "trusted_security")
 	policy.Values["session_limit"] = 1
 	if err = db.Runtime.UpdateRuntimeSection(ctx, "trusted_security", policy); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = db.CreateTrustedSession(ctx, grant, next[:], time.Hour); !errors.Is(err, ErrSecurityLimit) {
-		t.Fatal("lower limit not enforced", err)
+	if len(active(user.ID)) != 3 {
+		t.Fatal("lowering the limit closed sessions by itself")
 	}
-	if _, _, _, err = db.TrustedSession(ctx, replacement[:]); err != nil {
-		t.Fatal("lowering cap revoked existing session", err)
+	last := sha256.Sum256([]byte("last"))
+	if _, _, err = db.CreateTrustedSession(ctx, grant, last[:], time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if after := active(user.ID); len(after) != 1 || !bytes.Equal(after[0], last[:]) {
+		t.Fatal("the next sign-in did not apply the lower limit", len(after))
 	}
 }
 

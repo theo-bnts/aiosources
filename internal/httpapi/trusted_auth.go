@@ -180,10 +180,6 @@ func (s *server) trustedLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "Incorrect email or password")
 		return
 	}
-	if errors.Is(err, store.ErrSecurityLimit) {
-		writeError(w, http.StatusConflict, "Your session limit has been reached. Sign out another session or contact the administrator.")
-		return
-	}
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "Sign-in could not be completed. Check service availability and retry.")
 		return
