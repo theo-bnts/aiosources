@@ -225,7 +225,7 @@ func (s *gameSync) SyncGames(ctx context.Context, trigger string) (syncErr error
 	if c.IGDBClientIDSecret == "" || c.IGDBSecret == "" {
 		return model.ErrInvalid
 	}
-	h, err := s.beginOperation(ctx, "metadata", "igdb", trigger, "games", "igdb")
+	h, err := s.beginOperation(ctx, "metadata", "igdb", trigger, "", "igdb")
 	if err != nil {
 		return err
 	}

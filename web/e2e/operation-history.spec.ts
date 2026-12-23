@@ -134,3 +134,46 @@ test('a real manual identification appears in metadata history without mixing so
   await expect(page.getByText('Local identification · Manual', { exact: true })).toBeVisible()
   expect((await (await page.request.get('/api/runs')).json()).items).toEqual([])
 })
+
+test('the last events of an operation appear when it ends on screen', async ({ page }) => {
+  let status = 'running'
+  const run = () => ({
+    id: 'synthetic-operation',
+    kind: 'metadata',
+    service: 'tmdb',
+    trigger: 'manual',
+    resource: '',
+    status,
+    phase: 'changes',
+    processed: 1,
+    errors: status === 'failed' ? 1 : 0,
+    results: {},
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:10Z',
+    finished_at: status === 'failed' ? '2026-01-01T00:00:10Z' : null,
+  })
+  const event = (id: number, phase: string) => ({
+    id,
+    run_id: 'synthetic-operation',
+    phase,
+    processed: 1,
+    errors: 0,
+    created_at: '2026-01-01T00:00:00Z',
+  })
+  await page.route('**/api/operations/synthetic-operation', (route) =>
+    route.fulfill({ json: run() }),
+  )
+  await page.route('**/api/operations/synthetic-operation/events?**', (route) => {
+    const items = [event(1, 'Synthetic first step')]
+    if (status === 'failed') items.unshift(event(2, 'Synthetic failure reason'))
+    return route.fulfill({ json: { items, total: items.length, limit: 50, offset: 0 } })
+  })
+  await page.clock.install()
+  await page.goto('/metadata/catalogs/videos/history/synthetic-operation')
+  await expect(page.getByRole('cell', { name: 'Synthetic first step' })).toBeVisible()
+  // The summary is read before the events: they no longer refresh once it ended.
+  status = 'failed'
+  await page.clock.runFor(31_000)
+  await expect(page.getByText('Failed', { exact: true }).first()).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'Synthetic failure reason' })).toBeVisible()
+})

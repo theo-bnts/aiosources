@@ -66,6 +66,12 @@ func TestActivityAtomicLogsAndFiltering(t *testing.T) {
 	if err != nil || logs.Total != 1 || logs.Items[0].Message == "" {
 		t.Fatalf("terminal outcome missing from logs: %+v %v", logs, err)
 	}
+	for id, found := range map[string]bool{run.ID: true, run.ID[:8]: true, "00000000": false, run.ID + "0": false} {
+		logs, err = db.Activity.Logs(ctx, model.LogOptions{ListOptions: model.ListOptions{RunID: id, Limit: 20}})
+		if err != nil || (logs.Total > 0) != found {
+			t.Errorf("run ID %q: %d logs, %v", id, logs.Total, err)
+		}
+	}
 }
 
 func TestScheduleFailureDedupAndRecovery(t *testing.T) {

@@ -51,7 +51,9 @@ func (s *Log) Logs(ctx context.Context, options model.LogOptions) (model.List[mo
 		levels = model.ActivityLevels()
 	}
 	args := []any{levels, options.ProviderID, options.RunID, options.Query, options.From, options.To, options.Service, options.Scopes}
-	where := ` WHERE level=ANY($1::text[]) AND ($2='' OR provider_id=ANY(string_to_array($2,','))) AND ($3='' OR run_id=$3)
+	// Lists show the first characters of a run ID: they find it too. The whole ID
+	// alone keeps the index.
+	where := ` WHERE level=ANY($1::text[]) AND ($2='' OR provider_id=ANY(string_to_array($2,','))) AND ($3='' OR run_id=$3 OR (length($3)<36 AND starts_with(run_id,$3)))
  AND ($4='' OR strpos(lower(message||' '||title||' '||kind||' '||provider_id||' '||run_id||' '||service),lower($4))>0)
  AND ($5::timestamptz IS NULL OR created_at >= $5) AND ($6::timestamptz IS NULL OR created_at <= $6)
  AND ($7='' OR service=$7)

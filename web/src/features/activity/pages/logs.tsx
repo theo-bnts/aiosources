@@ -19,7 +19,7 @@ import {
 import type { Page } from '@/lib/types'
 import { messageText, dateTimeToISO, useDate } from '@/lib/format'
 import { useURLPagination } from '@/lib/pagination'
-import { resetListView } from '@/lib/list-view'
+import { resetListView, compareListNames } from '@/lib/list-view'
 import { ActivityLinks, LevelBadge } from '@/features/activity/components/activity-common'
 import { ClearFiltersButton, ListEmpty, ErrorNotice, Loading, Pager } from '@/components/common'
 import { Button } from '@/components/ui/button'
@@ -158,7 +158,7 @@ export function LogsPage() {
                   label: item.name,
                   group: 'Services',
                 })),
-                ...(providers.data?.items ?? []).map((item) => ({
+                ...[...(providers.data?.items ?? [])].sort(compareListNames).map((item) => ({
                   value: `source:${item.id}`,
                   label: item.name || item.id,
                   group: 'Sources',
