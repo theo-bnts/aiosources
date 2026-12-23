@@ -44,6 +44,12 @@ type Provider struct {
 	Options         map[string]any  `json:"options,omitempty"`
 }
 
+// IsJSON accepts the original identifier so saved definitions and immutable run
+// snapshots remain usable. New definitions use the shorter canonical ID.
+func (p Provider) IsJSON() bool {
+	return p.Adapter == "json" || p.Adapter == "http_json"
+}
+
 const DefaultCatalogSyncMinutes = 60
 const MaxCatalogSyncMinutes = 525600
 

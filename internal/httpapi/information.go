@@ -8,6 +8,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 func (s *server) registerAIOStatusRoutes(mux *http.ServeMux) {
@@ -291,4 +292,140 @@ func (s *server) bookInformation(w http.ResponseWriter, r *http.Request) {
 		Enabled     bool                    `json:"openlibrary_enabled"`
 		Maintenance aiosources.ResetState   `json:"maintenance"`
 	}{books, c.OpenLibraryEnabled, s.options.AIOSources.ResetState()})
+}
+
+// Both paths use the same authentication and CSRF checks. Existing clients
+// can finish requests after an upgrade without redirecting writes.
+func (s *server) handleAIOSources(mux *http.ServeMux, method, path string, handler http.HandlerFunc) {
+	protected := s.auth.protect(handler)
+	for _, prefix := range []string{"/api/aiosources", "/api/aiosource"} {
+		mux.HandleFunc(method+" "+prefix+path, protected)
+	}
+}
+
+func (s *server) registerAIOSourcesRoutes(mux *http.ServeMux) {
+	if s.options.AIOSources == nil {
+		return
+	}
+	s.registerPublicInstanceRoutes(mux)
+	s.registerAIOStatusRoutes(mux)
+	s.handleAIOSources(mux, "GET", "/matches", s.aioMatches)
+	s.handleAIOSources(mux, "GET", "/matches/{id}", s.aioReviewDetail)
+	s.handleAIOSources(mux, "PUT", "/matches/{id}", s.aioReviewSave)
+	s.handleAIOSources(mux, "GET", "/candidates", s.aioReviewCandidates)
+	s.handleAIOSources(mux, "PUT", "/config", s.aioConfig)
+	s.handleAIOSources(mux, "POST", "/{action}", s.aioAction)
+	s.registerCatalogRoutes(mux)
+	s.registerOperationRoutes(mux)
+	s.registerCorrespondenceRoutes(mux)
+	s.registerDebridRoutes(mux)
+	s.registerStremioRoutes(mux)
+}
+
+func (s *server) aioConfig(w http.ResponseWriter, r *http.Request) {
+	defaults := store.DefaultAIOConfig()
+	c := model.AIOConfig{
+		AutoCache:                defaults.AutoCache,
+		IGDBMinutes:              defaults.IGDBMinutes,
+		IGDBRequestsPerSecond:    defaults.IGDBRequestsPerSecond,
+		IGDBReconcileDays:        defaults.IGDBReconcileDays,
+		SoftwareMinutes:          defaults.SoftwareMinutes,
+		SoftwareIncludeNVD:       defaults.SoftwareIncludeNVD,
+		SoftwareExcludePlugins:   defaults.SoftwareExcludePlugins,
+		SoftwareIncludeOS:        defaults.SoftwareIncludeOS,
+		SoftwareIncludeIcons:     defaults.SoftwareIncludeIcons,
+		SoftwarePlatforms:        defaults.SoftwarePlatforms,
+		OpenLibraryMinutes:       defaults.OpenLibraryMinutes,
+		OpenLibraryRelevantOnly:  defaults.OpenLibraryRelevantOnly,
+		OpenLibraryLanguages:     defaults.OpenLibraryLanguages,
+		MusicBrainzMinutes:       defaults.MusicBrainzMinutes,
+		MusicBrainzOfficialOnly:  defaults.MusicBrainzOfficialOnly,
+		MusicBrainzExcludeSpoken: defaults.MusicBrainzExcludeSpoken,
+		MusicBrainzIncludeCovers: defaults.MusicBrainzIncludeCovers,
+		MusicBrainzTypes:         defaults.MusicBrainzTypes,
+		MusicBrainzLanguages:     defaults.MusicBrainzLanguages,
+		TMDBRequestsPerSecond:    defaults.TMDBRequestsPerSecond,
+		MatchSeconds:             defaults.MatchSeconds,
+	}
+	input := struct {
+		*model.AIOConfig
+		AutoSeeders *bool `json:"auto_seeders"`
+	}{AIOConfig: &c}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	// Older configuration forms must not re-enable disabled tracker checks.
+	if input.AutoSeeders == nil {
+		current, err := s.options.Store.AIOConfig(r.Context())
+		if err != nil {
+			respondError(w, err)
+			return
+		}
+		c.AutoSeeders = current.AutoSeeders
+	} else {
+		c.AutoSeeders = *input.AutoSeeders
+	}
+	if err := s.options.AIOSources.SaveConfig(r.Context(), c); err != nil {
+		respondError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) aioAction(w http.ResponseWriter, r *http.Request) {
+	var err error
+	switch r.PathValue("action") {
+	case "sync-software":
+		err = s.options.AIOSources.Software.StartSoftware(r.Context(), "manual")
+	case "stop-software":
+		s.options.AIOSources.Software.StopSoftware()
+	case "reset-software":
+		err = s.options.AIOSources.StartReset("software")
+	case "sync-music":
+		err = s.options.AIOSources.Music.StartMusic(r.Context(), "manual")
+	case "stop-music":
+		s.options.AIOSources.Music.StopMusic()
+	case "reset-music":
+		err = s.options.AIOSources.StartReset("music")
+	case "sync-games":
+		err = s.options.AIOSources.Games.StartGames(r.Context(), "manual")
+	case "stop-games":
+		s.options.AIOSources.Games.StopGames()
+	case "reset-games":
+		err = s.options.AIOSources.StartReset("games")
+	case "sync-books":
+		err = s.options.AIOSources.Books.StartBooks("manual")
+	case "stop-books":
+		s.options.AIOSources.Books.StopBooks()
+	case "sync":
+		err = s.options.AIOSources.Videos.StartSync(r.Context())
+	case "match":
+		err = s.options.AIOSources.Identification.StartMatch()
+	case "recompute-correspondences":
+		err = s.options.AIOSources.Identification.StartCorrespondenceRecompute(r.Context())
+	case "stop":
+		s.options.AIOSources.Stop(true, true)
+	case "stop-sync":
+		s.options.AIOSources.Stop(true, false)
+	case "stop-matching":
+		s.options.AIOSources.Stop(false, true)
+	case "reset-books":
+		err = s.options.AIOSources.StartReset("books")
+	case "reset-videos":
+		err = s.options.AIOSources.StartReset("videos")
+	case "reset-mapping":
+		err = s.options.AIOSources.StartReset("mapping")
+	case "reset-cache":
+		err = s.options.AIOSources.StartReset("cache")
+	case "retry-cleanup":
+		err = s.options.AIOSources.Debrid.RetryCleanup(r.Context())
+	default:
+		writeError(w, http.StatusNotFound, "AIOSources action not found")
+		return
+	}
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
