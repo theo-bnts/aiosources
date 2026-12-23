@@ -27,7 +27,7 @@ Under **Administration → Storage**, inspect disk allocation across imported so
 
 ## Backups & restore
 
-Always back up **both** PostgreSQL and `DATA_DIR` (`vault.key` + `providers`) together. Never copy a running PostgreSQL data directory as plain files; either stop the stack first or use **Administration → Storage → Settings → Database backup** to export a consistent `pg_dump -Fc` archive directly from the browser (validating `pg_restore` with automatic rollback on failure). Keep `vault.key` / `MASTER_KEY` and `providers` alongside every database dump, and avoid `docker compose down -v`, which deletes named volumes.
+Always back up **both** PostgreSQL and `DATA_DIR` (`vault.key` + `providers`) together. Never copy a running PostgreSQL data directory as plain files; either stop the stack first or use **Administration → Storage → Settings → Database backup** to export a consistent `pg_dump -Fc` archive directly from the browser (validating `pg_restore` with automatic rollback on failure). Keep `vault.key` / `MASTER_KEY` and `providers` alongside every database dump, and avoid `docker compose down -v`, which deletes named volumes. After a restore, subscribers of your shared catalogs run one full synchronization, and trusted users sign in again.
 
 ## Upgrades & channels
 

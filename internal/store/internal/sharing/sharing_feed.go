@@ -263,12 +263,12 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, cacheRequires
 	} else {
 		if request.Checkpoint != "" {
 			checkpoint, parseErr := ParseToken(signingKey, request.Checkpoint)
-			if parseErr != nil || checkpoint.Kind != "checkpoint" || checkpoint.InstanceID != result.InstanceID || checkpoint.ShareID != share.ID || checkpoint.Revision > share.Revision || checkpoint.Low != 0 || checkpoint.DetailsLow != 0 || checkpoint.Mode != "" || checkpoint.Limit != 0 || checkpoint.After != 0 || checkpoint.Phase != "" || checkpoint.AuxAfter != 0 || checkpoint.AuxIdentity != "" || checkpoint.AuxUpper != 0 {
+			if parseErr != nil || checkpoint.Kind != "checkpoint" || checkpoint.InstanceID != result.InstanceID || checkpoint.ShareID != share.ID || checkpoint.Low != 0 || checkpoint.DetailsLow != 0 || checkpoint.Mode != "" || checkpoint.Limit != 0 || checkpoint.After != 0 || checkpoint.Phase != "" || checkpoint.AuxAfter != 0 || checkpoint.AuxIdentity != "" || checkpoint.AuxUpper != 0 {
 				return result, ErrCatalogCursor
 			}
-			// An authentic older scope or identity-domain version is authoritative-full,
+			// Another authentic scope or identity-domain version is authoritative-full,
 			// never an incremental continuation that might retain stale identities or
-			// previously allowed sources.
+			// previously allowed sources. A restored database can be behind it.
 			if checkpoint.Revision == share.Revision && checkpoint.Version == TokenVersion {
 				state.Mode = "incremental"
 				state.Low = checkpoint.High
@@ -295,12 +295,10 @@ func ExportPage(ctx context.Context, tx pgx.Tx, share model.Share, cacheRequires
 				return result, postgres.Wrap("capture catalogue snapshot boundary", err)
 			}
 			state.CacheBefore = time.Now().UTC()
-			if state.AuxLow > state.AuxHigh || state.DetailsLow > state.AuxHigh {
-				return result, ErrCatalogCursor
-			}
 		}
-		if state.Low > state.High {
-			return result, ErrCatalogCursor
+		// A checkpoint ahead of this database was issued before a restore.
+		if state.Low > state.High || max(state.AuxLow, state.DetailsLow) > state.AuxHigh {
+			state.Mode, state.Low, state.AuxLow, state.DetailsLow = "full", 0, 0, 0
 		}
 		if !effective.IncludesTorrents() {
 			nextCatalogPhase(&state)
