@@ -231,8 +231,8 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 			}
 		}
 		if attemptStatus == model.StatusSucceeded && run.Mode == model.ModeFull && !runs.IsRemoteCatalog(run.Config) {
-			// An outage or lost permissions can look like an empty source. Only an
-			// administrator deleting the source data empties a published catalog.
+			// An outage or lost permissions can look like an empty source. Only
+			// deleting the source or its data empties a published catalog.
 			var refused bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.torrents WHERE provider_id=$1)
 AND NOT EXISTS(SELECT 1 FROM aiosources.staged_torrents WHERE run_id=$2 AND NOT deleted)`, run.ProviderID, run.ID).Scan(&refused); err != nil {

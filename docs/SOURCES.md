@@ -21,7 +21,7 @@ When configuring an **HTML** source, keep these constraints in mind:
 
 - **Stable selectors:** Target a repeating row element and extract an immutable record identifier (such as a numeric ID in a link) rather than a title or row index that can shift when new listings arrive.
 - **Detail pages:** If the main listing omits an info hash or key metadata, configure a detail-page URL and selectors; because detail fetches multiply HTTP requests, adjust request spacing accordingly.
-- **Invalid records:** By default, a page stops if a required field is missing or invalid. Enabling **Reject the invalid record and continue** skips malformed individual rows while still stopping safely on broken layouts or connection failures.
+- **Invalid records:** By default, a page stops if a required field is missing or invalid. Enabling **Reject the invalid record and continue** skips malformed individual rows, removed detail pages (404 or 410) and unreadable torrent files, and keeps their published version, while still stopping safely on broken layouts or connection failures.
 - **Hard limits:** The HTML collector cannot execute client-side JavaScript or bypass login challenges, CAPTCHAs, or anti-bot protections. Site redesigns can invalidate selectors without warning.
 
 ## Imports, schedules & reliability
@@ -29,7 +29,7 @@ When configuring an **HTML** source, keep these constraints in mind:
 Each source supports four run types:
 
 - **Preview:** Inspects parsed fields and pagination without saving records to the published catalog.
-- **Full:** Rebuilds the source catalog and swaps it in atomically on success; existing published records remain searchable throughout the rebuild. A Full that returns no records never replaces an existing catalog; delete the source data to empty it.
+- **Full:** Rebuilds the source catalog and swaps it in atomically on success; existing published records remain searchable throughout the rebuild. A Full that returns no records never replaces an existing catalog; delete the source to remove its records. When the source announces a total, a rise during a Full means that new records are arriving: the import completes, but published records missing from the listing are kept until another Full; a lower total stops the import.
 - **Incremental:** Fetches recent updates after the initial full catalog is built.
 - **Source details:** Enriches existing records (optionally scoped to specific categories or unresolved items, or queued automatically after successful imports).
 

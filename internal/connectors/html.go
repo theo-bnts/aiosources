@@ -50,6 +50,8 @@ type htmlCursor struct {
 	URL     string `json:"url,omitempty"`
 	Total   *int64 `json:"total,omitempty"`
 	Done    bool   `json:"done,omitempty"`
+
+	TotalIncreased bool `json:"total_increased,omitempty"`
 }
 
 // A listing and its optional details form one atomic data page. Intermediate
@@ -245,10 +247,11 @@ func (c *htmlConnector) Fetch(ctx context.Context, checkpoint json.RawMessage) (
 			return fail("invalid_total")
 		}
 		page.Metadata["total"] = total
-		if state.Total != nil && *state.Total != total {
+		if state.Total != nil && total < *state.Total {
 			page.Metadata["expected_total"], page.Metadata["actual_total"] = *state.Total, total
 			return fail("total_changed")
 		}
+		next.TotalIncreased = state.TotalIncreased || state.Total != nil && total > *state.Total
 		next.Total = &total
 	}
 	if int64(len(rows)) > math.MaxInt64-state.Count || int64(len(rows)) > math.MaxInt64-state.Offset || state.Page == math.MaxInt64 {
@@ -298,7 +301,8 @@ func (c *htmlConnector) Fetch(ctx context.Context, checkpoint json.RawMessage) (
 	page.Done = atTotal || len(rows) == 0 || c.provider.Pagination.Type == "none" || c.next != nil && nextLink == ""
 	next.URL, next.Done = nextLink, page.Done
 	page.Items = make([]model.Record, 0, len(rows))
-	page.RequireUniqueIDs = c.total != nil
+	// New records push some of the previous ones to the next page.
+	page.RequireUniqueIDs = c.total != nil && !next.TotalIncreased
 	identities := make(map[string]bool, len(rows))
 	validRecords := 0
 	rejectField := func(id string, err error) bool {
@@ -308,6 +312,7 @@ func (c *htmlConnector) Fetch(ctx context.Context, checkpoint json.RawMessage) (
 		}
 		// Keep the identity and a fixed diagnostic, never partial fields or the
 		// invalid upstream value. Ordinary record errors remain visible in history.
+		delete(operation.metadata, "failure_reason")
 		page.Items = append(page.Items, model.Record{SourceID: id, Fields: map[string]any{}, ContentType: "text/html", Error: model.HTMLRejectedRecordError, Rejected: true})
 		return true
 	}
@@ -357,6 +362,9 @@ func (c *htmlConnector) Fetch(ctx context.Context, checkpoint json.RawMessage) (
 			}
 			detail, detailBase, err := operation.detailDocument(ctx, target, index)
 			if err != nil {
+				if rejectField(id, err) {
+					continue
+				}
 				if FailureCode(err) == "parse" {
 					page.Metadata["failure_reason"] = "html_detail_missing"
 				}
@@ -392,16 +400,27 @@ func (c *htmlConnector) Fetch(ctx context.Context, checkpoint json.RawMessage) (
 	return page, err
 }
 
-type htmlFieldValueError struct{}
+// htmlFieldValueError concerns a single record, which the source can choose to
+// reject. Its optional cause keeps the failure of a stopped collection precise.
+type htmlFieldValueError struct{ cause error }
 
 func (e *htmlFieldValueError) Error() string { return "Source HTML field is missing or invalid" }
+func (e *htmlFieldValueError) Unwrap() error { return e.cause }
+
+// A listing can keep showing a record whose detail page or file was removed.
+func htmlRemoved(response Response, err error) error {
+	if response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusGone {
+		return &htmlFieldValueError{cause: err}
+	}
+	return err
+}
 
 func (operation *htmlFetch) detailDocument(ctx context.Context, target *url.URL, index int) (*html.Node, *url.URL, error) {
 	c := operation.connector
 	for attempt := 1; ; attempt++ {
 		response, err := operation.request(ctx, Request{URL: target.String(), Headers: http.Header{"Accept": {"text/html, application/xhtml+xml"}}}, "detail", index)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, htmlRemoved(response, err)
 		}
 		root, base, parseErr := c.document(ctx, response, target.String())
 		if ctx.Err() != nil {
@@ -476,12 +495,12 @@ func (operation *htmlFetch) fields(ctx context.Context, root *html.Node, base *u
 				}
 				response, err := operation.request(ctx, Request{URL: target.String(), Headers: http.Header{"Accept": {"application/x-bittorrent"}}}, "torrent", index)
 				if err != nil {
-					return err
+					return htmlRemoved(response, err)
 				}
 				result, err = htmlTorrentHash(response.Body)
 				if err != nil {
 					operation.metadata["failure_reason"] = "html_torrent_invalid"
-					return &FailureError{code: "parse"}
+					return &htmlFieldValueError{cause: &FailureError{code: "parse"}}
 				}
 			} else {
 				if field.config.Format != "info_hash" && c.containsSecret(value) {

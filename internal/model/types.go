@@ -338,6 +338,15 @@ type Page struct {
 	Metadata      map[string]any
 }
 
+// TotalIncreased reports that the total advertised by the source rose during
+// the traversal described by this cursor.
+func TotalIncreased(cursor json.RawMessage) bool {
+	var state struct {
+		TotalIncreased bool `json:"total_increased"`
+	}
+	return json.Unmarshal(cursor, &state) == nil && state.TotalIncreased
+}
+
 type Event struct {
 	ID        int64          `json:"id"`
 	RunID     string         `json:"run_id"`

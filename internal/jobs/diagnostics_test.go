@@ -50,7 +50,7 @@ func TestPaginationDiagnosticsSurviveRetriesAndSuccess(t *testing.T) {
 			_, _ = fmt.Fprint(w, `{"items":[{"id":"first","title":"First"}],"total":2}`)
 		case "1":
 			rejectedRequests.Add(1)
-			total := 3
+			total := 1
 			if corrected.Load() {
 				total = 2
 			}
@@ -103,7 +103,7 @@ func TestPaginationDiagnosticsSurviveRetriesAndSuccess(t *testing.T) {
 			continue
 		}
 		failures++
-		if event.Data["failure_reason"] != "total_changed" || event.Data["failure_code"] != "stalled" || event.Data["expected_total"] != json.Number("2") || event.Data["actual_total"] != json.Number("3") || event.Data["offset"] != json.Number("1") || event.Data["http_status"] != json.Number("200") || event.Data["payload_retained"] != false {
+		if event.Data["failure_reason"] != "total_changed" || event.Data["failure_code"] != "stalled" || event.Data["expected_total"] != json.Number("2") || event.Data["actual_total"] != json.Number("1") || event.Data["offset"] != json.Number("1") || event.Data["http_status"] != json.Number("200") || event.Data["payload_retained"] != false {
 			t.Fatalf("retained failure lost diagnostic context: %+v", event)
 		}
 		encoded, err := json.Marshal(event)

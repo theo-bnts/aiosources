@@ -53,3 +53,64 @@ func TestHTMLRecordRejectionStillStopsEmptyInvalidPagesAndMissingIdentities(t *t
 		}
 	}
 }
+
+func TestHTMLRejectsOnlyRecordsWithARemovedDetailOrInvalidFile(t *testing.T) {
+	const torrent = "d4:infod6:lengthi1e4:name1:a12:piece lengthi1e6:pieces20:aaaaaaaaaaaaaaaaaaaaee"
+	row := func(id string) string {
+		return `<article data-id="` + id + `"><span class="title">Record ` + id + `</span><a class="detail" href="/detail/` + id + `">Details</a></article>`
+	}
+	for _, test := range []struct {
+		name, policy string
+		rows         []string
+		status       int
+		file         string
+		reason       string
+		rejected     int
+	}{
+		{"removed detail", "reject", []string{"one", "bad", "three"}, http.StatusNotFound, "", "", 1},
+		{"permanently removed detail", "reject", []string{"one", "bad", "three"}, http.StatusGone, "", "", 1},
+		{"invalid file", "reject", []string{"one", "bad", "three"}, http.StatusOK, "not a torrent", "", 1},
+		{"every detail removed", "reject", []string{"bad"}, http.StatusNotFound, "", "html_field_invalid", 0},
+		{"refused detail", "reject", []string{"one", "bad", "three"}, http.StatusForbidden, "", "", 0},
+		{"invalid file with the default policy", "fail", []string{"one", "bad", "three"}, http.StatusOK, "not a torrent", "html_torrent_invalid", 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/":
+					var body strings.Builder
+					for _, id := range test.rows {
+						body.WriteString(row(id))
+					}
+					htmlResponse(w, htmlListing(body.String()))
+				case "/detail/bad":
+					w.Header().Set("Content-Type", "text/html")
+					w.WriteHeader(test.status)
+					_, _ = w.Write([]byte(`<main id="detail"><a class="file" href="/file/bad">Download</a></main>`))
+				case "/file/bad":
+					_, _ = w.Write([]byte(test.file))
+				case "/file/good":
+					_, _ = w.Write([]byte(torrent))
+				default:
+					htmlResponse(w, `<main id="detail"><a class="file" href="/file/good">Download</a></main>`)
+				}
+			}))
+			t.Cleanup(server.Close)
+			p := htmlProvider(server.URL + "/")
+			delete(p.HTML.Fields, "info_hash")
+			p.HTML.InvalidRecordPolicy = test.policy
+			p.HTML.Details = &model.HTMLDetails{URL: model.HTMLField{Selector: ".detail", Attribute: "href"}, PageSelector: "#detail",
+				Fields: map[string]model.HTMLField{"info_hash": {Selector: ".file", Attribute: "href", Format: "torrent", Required: true}}}
+			page, err := protocolOpen(t, p, model.ModeFull, Environment{}).Fetch(t.Context(), nil)
+			if test.rejected == 0 {
+				if reason, _ := page.Metadata["failure_reason"].(string); err == nil || page.Done || reason != test.reason {
+					t.Fatalf("page was accepted or lost its reason: %v %v", err, page.Metadata)
+				}
+				return
+			}
+			if err != nil || !page.Done || len(page.Items) != 3 || page.Items[1].Error == "" || page.Items[0].Error != "" || page.Items[2].Error != "" || page.Metadata["failure_reason"] != nil {
+				t.Fatalf("record was not rejected alone: err=%v items=%+v metadata=%v", err, page.Items, page.Metadata)
+			}
+		})
+	}
+}

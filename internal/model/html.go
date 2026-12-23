@@ -2,7 +2,7 @@ package model
 
 const MaxHTMLFields = 64
 
-const HTMLRejectedRecordError = "Source HTML record has a missing or invalid field"
+const HTMLRejectedRecordError = "Source HTML record has a missing or invalid field, detail page or torrent file"
 
 func (p Provider) RejectsInvalidHTMLRecords() bool {
 	return p.Adapter == "html" && p.HTML != nil && p.HTML.InvalidRecordPolicy == "reject"

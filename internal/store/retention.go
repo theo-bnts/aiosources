@@ -53,6 +53,7 @@ type pageRetentionOutcome struct {
 	incrementalUpdates []incrementalUpdate
 	stagedUpdates      []stagedPageUpdate
 	metadataUpdates    []metadataUpdate
+	rejectedIDs        []string
 }
 
 func validPostgresText(s string) bool {
@@ -297,6 +298,9 @@ func retainPageRecords(ctx context.Context, tx pgx.Tx, run model.Run, pageID int
 		if record.Error != "" && !record.Auxiliary {
 			explicitRejection := run.Config.RejectsInvalidHTMLRecords() && record.Rejected && record.Error == model.HTMLRejectedRecordError && record.SourceID != "" && len(record.Fields) == 0
 			outcome.rejectedPrimary = outcome.rejectedPrimary || !explicitRejection
+			if explicitRejection && run.Mode == model.ModeFull && page.Error == "" {
+				outcome.rejectedIDs = append(outcome.rejectedIDs, record.SourceID)
+			}
 			outcome.errorCount++
 		}
 		if page.Error != "" || record.Error != "" || record.Auxiliary || record.SourceID == "" {
@@ -451,6 +455,13 @@ func applyPageStagingAndCoverage(ctx context.Context, tx pgx.Tx, run *model.Run,
 			return postgres.Wrap("count refreshed identities", err)
 		}
 	}
+	if len(outcome.rejectedIDs) > 0 {
+		// Staged as deleted: never published, but known to be listed.
+		if _, err := tx.Exec(ctx, `INSERT INTO aiosources.staged_torrents(run_id,provider_id,source_id,deleted)
+SELECT $1,$2,unnest($3::text[]),TRUE ON CONFLICT(run_id,source_id) DO NOTHING`, run.ID, run.ProviderID, outcome.rejectedIDs); err != nil {
+			return postgres.Wrap("stage rejected identities", err)
+		}
+	}
 	if len(outcome.stagedUpdates) > 0 {
 		var stagedBatch pgx.Batch
 		for _, update := range outcome.stagedUpdates {
@@ -463,7 +474,7 @@ fields=EXCLUDED.fields,raw_id=EXCLUDED.raw_id,origin=EXCLUDED.origin,deleted=EXC
 				stagedBatch.Queue(`INSERT INTO aiosources.staged_torrents AS previous(run_id,provider_id,source_id,fields,raw_id)
 VALUES($1,$2,$3,$4,$5) ON CONFLICT(run_id,source_id) DO UPDATE SET
 fields=CASE WHEN aiosources.torrent_hash(previous.fields->'info_hash') IS DISTINCT FROM aiosources.torrent_hash(EXCLUDED.fields->'info_hash')
-THEN EXCLUDED.fields ELSE `+nativeFieldMerge+` END,raw_id=EXCLUDED.raw_id,last_seen_at=NOW()`, run.ID, run.ProviderID, update.sourceID, update.fields, update.rawID)
+THEN EXCLUDED.fields ELSE `+nativeFieldMerge+` END,raw_id=EXCLUDED.raw_id,deleted=FALSE,last_seen_at=NOW()`, run.ID, run.ProviderID, update.sourceID, update.fields, update.rawID)
 			}
 		}
 		if err := postgres.ExecBatch(ctx, tx, &stagedBatch, "stage canonical record"); err != nil {

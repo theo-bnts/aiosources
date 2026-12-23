@@ -40,6 +40,8 @@ type torznabCursor struct {
 	Total      *int    `json:"total,omitempty"`
 	KnownPages int     `json:"known_pages,omitempty"`
 	Done       bool    `json:"done,omitempty"`
+
+	TotalIncreased bool `json:"total_increased,omitempty"`
 }
 
 func validateTorznab(p model.Provider) error {
@@ -368,10 +370,11 @@ func (c *torznabConnector) Fetch(ctx context.Context, checkpoint json.RawMessage
 		}
 	} else if raw.Page.Total != nil {
 		total := *raw.Page.Total
-		if state.Total != nil && total != *state.Total {
+		if state.Total != nil && total < *state.Total {
 			page.Metadata["expected_total"], page.Metadata["actual_total"] = *state.Total, total
 			return fail(fmt.Errorf("%w: Torznab advertised total changed during traversal", model.ErrStalled), "total_changed")
 		}
+		next.TotalIncreased = state.TotalIncreased || state.Total != nil && total > *state.Total
 		next.Total = &total
 	}
 	if next.Total != nil {

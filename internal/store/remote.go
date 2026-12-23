@@ -88,15 +88,21 @@ OR previous.first_seen_at>EXCLUDED.first_seen_at OR previous.fields IS DISTINCT 
 OR previous.collection_verified_at IS DISTINCT FROM (`+verifiedUpdate+`)`, args...); err != nil {
 		return postgres.Wrap("publish staged catalogue", err)
 	}
-	if mode == model.ModeFull {
+	if mode == model.ModeFull && !remote && model.TotalIncreased(run.Cursor) {
+		// A record can move between two pages while others are added.
+		if err := runs.LifecycleEvent(ctx, tx, run.ID, "removals_skipped", "The source gained records during this Full, so records missing from its listing were kept. Start another Full to remove them"); err != nil {
+			return postgres.Wrap("record kept catalogue records", err)
+		}
+	} else if mode == model.ModeFull {
+		// A rejected record is still listed by its source: keep its last version.
 		if _, err := tx.Exec(ctx, `WITH doomed AS MATERIALIZED (
  SELECT live.ctid FROM aiosources.torrents AS live
  WHERE live.provider_id=$1 AND NOT EXISTS
-  (SELECT 1 FROM aiosources.staged_torrents AS staged WHERE staged.run_id=$2 AND staged.source_id=live.source_id AND NOT staged.deleted)
+  (SELECT 1 FROM aiosources.staged_torrents AS staged WHERE staged.run_id=$2 AND staged.source_id=live.source_id AND NOT (staged.deleted AND $3))
  ORDER BY live.provider_id, live.source_id
  FOR UPDATE OF live
 )
-DELETE FROM aiosources.torrents AS live USING doomed WHERE live.ctid=doomed.ctid`, run.ProviderID, run.ID); err != nil {
+DELETE FROM aiosources.torrents AS live USING doomed WHERE live.ctid=doomed.ctid`, run.ProviderID, run.ID, remote); err != nil {
 			return postgres.Wrap("remove missing catalogue records", err)
 		}
 	} else {
