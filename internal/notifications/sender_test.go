@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -129,6 +130,18 @@ func TestNtfyGotifyTelegramSlackWebhookAdapters(t *testing.T) {
 		}
 		if gotPath != "/releases" || gotAuth != "Bearer tk_secret" || gotTags != "tv" || !strings.Contains(gotTitle, "S02E05") || !strings.Contains(gotBody, "The.Show.S02E05") {
 			t.Fatalf("unexpected ntfy call: path=%q auth=%q title=%q tags=%q body=%q", gotPath, gotAuth, gotTitle, gotTags, gotBody)
+		}
+		for _, title := range []string{"Éloïse au château", "ガラスの森", "Plain Film"} {
+			if err := Send(context.Background(), Options{Client: srv.Client()}, ch, Secrets{}, Message{Event: EventReleaseAvailable, MediaType: "movie", Title: title + "\r\nTags: none"}); err != nil {
+				t.Fatalf("send ntfy: %v", err)
+			}
+			decoded, err := new(mime.WordDecoder).DecodeHeader(gotTitle)
+			if err != nil || !strings.Contains(decoded, title+" Tags: none") || gotTags != "clapper" {
+				t.Errorf("ntfy title %q became %q (%q): %v", title, gotTitle, decoded, err)
+			}
+			if title == "Plain Film" && gotTitle != decoded {
+				t.Errorf("a plain title was encoded: %q", gotTitle)
+			}
 		}
 	})
 
