@@ -360,3 +360,17 @@ test('a page that fails to load keeps the menu and the other pages usable', asyn
   await expect(page.getByText('Unable to open this page', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Users', exact: true, level: 1 })).toBeAttached()
 })
+
+test('global history details redirect without requesting a global diagnostic scan', async ({
+  page,
+}) => {
+  const rawRequests: string[] = []
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname === '/api/raw') rawRequests.push(r.url())
+  })
+  await page.goto('/raw?status=error')
+  await expect(page).toHaveURL(/\/sources\/indexers\/torrents\/history$/)
+  await expect(page.getByRole('navigation', { name: 'History views', exact: true })).toHaveCount(0)
+  expect(rawRequests).toEqual([])
+  expect((await page.request.get('/api/raw')).status()).toBe(400)
+})

@@ -534,3 +534,28 @@ test('an unlinked torrent stays visible and can be restored', async ({ page, ser
     await expect(page.getByText('No excluded torrents')).toBeVisible()
   }
 })
+
+test('optional information settings stay collapsed outside the essential card', async ({
+  page,
+}) => {
+  for (const [route, section, label] of [
+    ['/metadata/videos/settings', 'Automatic updates', 'Information update interval (minutes)'],
+    ['/metadata/books/settings', 'Catalog filters', 'Relevant editions only'],
+    ['/metadata/identification/settings', 'Automatic updates', 'Identification interval (seconds)'],
+    ['/debrid/settings', 'Cache availability', 'Cache validity (minutes)'],
+  ]) {
+    await page.goto(route)
+    const control = page.getByLabel(label, { exact: true })
+    await expect(control).toBeHidden()
+    const detail = page
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: new RegExp(`^${section}$`) }) })
+    await expect(
+      detail.locator('xpath=ancestor::section[contains(@class,"section-card")]'),
+    ).toHaveCount(0)
+    await openDisclosure(page, section)
+    await expect(control).toBeVisible()
+    const form = control.locator('xpath=ancestor::form')
+    await expect(form.getByRole('button', { name: 'Save', exact: true })).toHaveCount(1)
+  }
+})

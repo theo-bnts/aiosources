@@ -132,3 +132,46 @@ test('saving filters while an update starts explains the wait without announcing
   await expect(form).not.toContainText('changed elsewhere')
   await expect(save).toBeEnabled()
 })
+
+test('public access reviews a competing revision while preserving the local choice', async ({
+  page,
+  server,
+}) => {
+  const session = await (await page.request.get('/api/session')).json()
+  const headers = { 'X-CSRF-Token': session.csrf_token, Origin: server.origin }
+  await page.goto('/public-access')
+  const form = page.getByRole('dialog', { name: 'Edit public access', exact: true })
+  await page
+    .getByRole('region', { name: 'Public access', exact: true })
+    .getByRole('button', { name: 'Edit', exact: true })
+    .click()
+  await expect(form).toBeVisible()
+  await form.locator('summary').getByText('Permissions', { exact: true }).click()
+  const choice = form.getByLabel('Enable public access', { exact: true })
+  await choice.check()
+  const initial = await (await page.request.get('/api/public-access')).json()
+  const refresh = page.waitForResponse(async (response) => {
+    if (!response.url().endsWith('/api/public-access') || response.request().method() !== 'GET')
+      return false
+    return (await response.json()).revision > initial.revision
+  })
+  expect(
+    (
+      await page.request.put('/api/public-access', {
+        headers,
+        data: { revision: initial.revision, enabled: false },
+      })
+    ).status(),
+  ).toBe(204)
+  await refresh
+  const reload = form.getByRole('button', { name: 'Reload and keep my changes', exact: true })
+  await expect(reload).toBeVisible()
+  await expect(choice).toBeChecked()
+  await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await reload.click()
+  await expect(reload).toHaveCount(0)
+  await expect(choice).toBeChecked()
+  await form.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(form).toBeHidden()
+  expect((await (await page.request.get('/api/public-access')).json()).enabled).toBe(true)
+})
