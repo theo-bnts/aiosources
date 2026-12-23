@@ -211,6 +211,12 @@ func (c *htmlConnector) Fetch(ctx context.Context, checkpoint json.RawMessage) (
 		if ctx.Err() != nil {
 			return page, ctx.Err()
 		}
+		switch {
+		case errors.Is(err, errHTMLContentType):
+			return fail("html_content_type")
+		case errors.Is(err, errHTMLDocumentLimit):
+			return fail("html_document_limit")
+		}
 		return fail("html_listing_missing")
 	}
 	containers := cascadia.QueryAll(root, c.page)
@@ -550,15 +556,18 @@ func (c *htmlConnector) check(field htmlField, root *html.Node) (int64, error) {
 func (c *htmlConnector) document(ctx context.Context, response Response, requestURL string) (*html.Node, *url.URL, error) {
 	contentType := strings.ToLower(strings.TrimSpace(strings.Split(response.Header.Get("Content-Type"), ";")[0]))
 	if contentType != "" && contentType != "text/html" && contentType != "application/xhtml+xml" {
-		return nil, nil, errors.New("source did not return HTML")
+		return nil, nil, errHTMLContentType
 	}
 	reader, err := charset.NewReader(bytes.NewReader(response.Body), response.Header.Get("Content-Type"))
 	if err != nil {
 		return nil, nil, err
 	}
 	decoded, err := io.ReadAll(io.LimitReader(reader, maxResponseBytes+1))
-	if err != nil || len(decoded) > maxResponseBytes {
-		return nil, nil, errors.New("decoded HTML exceeds the size limit")
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(decoded) > maxResponseBytes {
+		return nil, nil, errHTMLDocumentLimit
 	}
 	root, err := html.Parse(bytes.NewReader(decoded))
 	if err != nil {
@@ -568,7 +577,7 @@ func (c *htmlConnector) document(ctx context.Context, response Response, request
 	for node := root; node != nil; {
 		nodes++
 		if nodes > 100000 || ctx.Err() != nil {
-			return nil, nil, errors.New("HTML document exceeds the processing limit")
+			return nil, nil, errHTMLDocumentLimit
 		}
 		if node.FirstChild != nil {
 			node = node.FirstChild

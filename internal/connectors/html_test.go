@@ -124,6 +124,25 @@ func TestHTMLRejectsUnconfirmedOrUnsafeResponsesWithoutAdvancing(t *testing.T) {
 	}
 }
 
+func TestHTMLUnusableDocumentsAreNotReportedAsAMissingListing(t *testing.T) {
+	for _, test := range []struct{ contentType, body, reason string }{
+		{"application/json", `{"items":[]}`, "html_content_type"},
+		{"text/html", htmlListing(htmlRow("1", "Example") + strings.Repeat("<i></i>", 100000)), "html_document_limit"},
+	} {
+		t.Run(test.reason, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", test.contentType)
+				_, _ = w.Write([]byte(test.body))
+			}))
+			t.Cleanup(server.Close)
+			page, err := protocolOpen(t, htmlProvider(server.URL), model.ModeFull, Environment{}).Fetch(t.Context(), nil)
+			if err == nil || page.Metadata["failure_reason"] != test.reason || page.Error != diagnostics.FailureReasonMessage(test.reason) {
+				t.Fatalf("got %v %q", page.Metadata["failure_reason"], page.Error)
+			}
+		})
+	}
+}
+
 func TestHTMLRedirectBaseAndDetailFieldsShareTheSourceClient(t *testing.T) {
 	var requests, boundaries []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

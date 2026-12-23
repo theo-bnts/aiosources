@@ -81,6 +81,10 @@ func FailureReasonMessage(reason string) string {
 		return "Source reported a Torznab API error. Check the indexer URL, status and limits"
 	case "html_listing_missing":
 		return "Source listing was not found. Check the HTML page selector, authentication and Preview"
+	case "html_content_type":
+		return "Source did not return an HTML page. Check the source URL and Accept header, or use the JSON source type"
+	case "html_document_limit":
+		return "Source HTML page is too large to process. Request fewer records per page"
 	case "html_empty_unconfirmed":
 		return "Source listing has no confirmed results. Check the HTML row and empty-result selectors"
 	case "html_field_invalid":
