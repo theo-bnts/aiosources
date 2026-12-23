@@ -325,7 +325,7 @@ func (s *softwareSync) SyncSoftware(ctx context.Context, trigger string) (syncEr
 	}
 	h.checkpoint(ctx, "software_projecting")
 	lastHistory := time.Now()
-	if err = s.DB.Metadata.Software.ProjectSoftwareCatalog(ctx, gen, merged, mStats.Filtered, func(projected int64) {
+	if err = s.DB.Metadata.Software.ProjectSoftwareCatalog(ctx, gen, merged, mStats, func(projected int64) {
 		h.run.Processed += projected
 		if time.Since(lastHistory) >= 5*time.Second {
 			h.checkpoint(ctx, "software_projecting")

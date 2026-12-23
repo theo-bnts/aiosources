@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -151,14 +152,15 @@ func TestStreamImportersAndMeta(t *testing.T) {
 	}
 
 	nvdChunk := `{
-		"resultsPerPage": 4,
+		"resultsPerPage": 5,
 		"startIndex": 0,
-		"totalResults": 4,
+		"totalResults": 5,
 		"products": [
 			{"cpe": {"deprecated": false, "cpeName": "cpe:2.3:a:videolan:vlc_media_player:3.0.20:*:*:*:*:windows:*:*", "lastModified": "2026-11-18T10:00:00.000", "titles": [{"title": "VideoLAN VLC Media Player 3.0.20", "lang": "en"}], "refs": [{"ref": "https://www.videolan.org/vlc/", "type": "Product"}]}},
 			{"cpe": {"deprecated": false, "cpeName": "cpe:2.3:a:videolan:vlc_media_player:3.0.21:*:*:*:*:linux:*:*", "lastModified": "2026-11-19T10:00:00.000", "titles": [{"title": "VideoLAN VLC Media Player 3.0.21", "lang": "en"}]}},
 			{"cpe": {"deprecated": true,  "cpeName": "cpe:2.3:a:old:deprecated_app:1.0:*:*:*:*:*:*:*", "lastModified": "2020-01-01T00:00:00.000"}},
-			{"cpe": {"deprecated": false, "cpeName": "cpe:2.3:h:acme:router_x1:1.0:*:*:*:*:*:*:*", "lastModified": "2026-11-19T10:00:00.000"}}
+			{"cpe": {"deprecated": false, "cpeName": "cpe:2.3:h:acme:router_x1:1.0:*:*:*:*:*:*:*", "lastModified": "2026-11-19T10:00:00.000"}},
+			{"cpe": {"deprecated": false, "cpeName": "unreadable", "lastModified": "2026-11-19T10:00:00.000"}}
 		]
 	}`
 	nvdBytes, tarSHA, _ := buildTarGz(t, map[string]string{
@@ -172,7 +174,7 @@ func TestStreamImportersAndMeta(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StreamNVDDump failed: %v", err)
 	}
-	if nvdStats.SkippedDeprecated != 1 || nvdStats.SkippedHardware != 1 || len(nvdEntries) != 1 {
+	if nvdStats.SkippedDeprecated != 1 || nvdStats.SkippedHardware != 1 || nvdStats.InvalidProducts != 1 || len(nvdEntries) != 1 {
 		t.Fatalf("unexpected NVD stats=%+v entries=%+v", nvdStats, nvdEntries)
 	}
 	if nvdEntries[0].LatestVersion != "3.0.21" || !slices.Equal(nvdEntries[0].Platforms, []string{"linux", "windows"}) {
@@ -219,6 +221,7 @@ func TestStreamImportersAndMeta(t *testing.T) {
 		"winget-pkgs-master/manifests/v/VideoLAN/VLC/3.0.21/VideoLAN.VLC.yaml":              "PackageIdentifier: VideoLAN.VLC\nPackageVersion: 3.0.21\nDefaultLocale: en-US\nManifestType: version\n",
 		"winget-pkgs-master/manifests/v/VideoLAN/VLC/3.0.21/VideoLAN.VLC.installer.yaml":    "PackageIdentifier: VideoLAN.VLC\nInstallers: []\nManifestType: installer\n",
 		"winget-pkgs-master/manifests/v/VideoLAN/VLC/3.0.21/VideoLAN.VLC.locale.en-US.yaml": "PackageIdentifier: VideoLAN.VLC\nPackageVersion: 3.0.21\nPackageLocale: en-US\nPublisher: VideoLAN\nPackageName: VLC media player\nShortDescription: Free and open source cross-platform multimedia player.\nLicense: GPL-2.0\nPackageUrl: https://www.videolan.org/vlc/\nMonikers:\n  - vlc\nTags:\n  - media\n  - video\nIcons:\n  - IconUrl: https://evil.example/icon.png\nManifestType: defaultLocale\n",
+		"winget-pkgs-master/manifests/v/VideoLAN/VLC/3.0.21/VideoLAN.VLC.locale.xx-XX.yaml": "PackageIdentifier: [unreadable\n",
 		"winget-pkgs-master/manifests/v/VideoLAN/VLC/3.0.21/VideoLAN.VLC.locale.fr-FR.yaml": "PackageIdentifier: VideoLAN.VLC\nPackageVersion: 3.0.21\nPackageLocale: fr-FR\nPackageName: Lecteur multimédia VLC\nManifestType: locale\n",
 	})
 	var wingetEntries []SourceEntry
@@ -229,7 +232,7 @@ func TestStreamImportersAndMeta(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StreamWinGetArchive failed: %v", err)
 	}
-	if len(wingetEntries) != 1 || wgStats.PackagesEmitted != 1 {
+	if len(wingetEntries) != 1 || wgStats.PackagesEmitted != 1 || wgStats.InvalidManifests != 1 {
 		t.Fatalf("unexpected winget result: stats=%+v entries=%+v", wgStats, wingetEntries)
 	}
 	if wingetEntries[0].LatestVersion != "3.0.21" || wingetEntries[0].License != "GPL-2.0" || !slices.Contains(wingetEntries[0].Aliases, "Lecteur multimédia VLC") {
@@ -239,14 +242,15 @@ func TestStreamImportersAndMeta(t *testing.T) {
 	// Homebrew Cask streaming: ignores disabled=true.
 	brewJSON := `[
 		{"token":"vlc","old_tokens":["vlc-old"],"name":["VLC media player","VLC"],"desc":"Multimedia player","homepage":"https://www.videolan.org/vlc/","version":"3.0.21","languages":["en","fr"],"disabled":false},
-		{"token":"dead-app","name":["Dead App"],"desc":"Removed","homepage":"https://dead.example","version":"1.0","disabled":true}
+		{"token":"dead-app","name":["Dead App"],"desc":"Removed","homepage":"https://dead.example","version":"1.0","disabled":true},
+		{"token":"not a token","name":["Unusable"],"version":"1.0","disabled":false}
 	]`
 	var brewEntries []SourceEntry
 	brewStats, err := StreamHomebrewCasks(context.Background(), strings.NewReader(brewJSON), 10, func(batch []SourceEntry) error {
 		brewEntries = append(brewEntries, batch...)
 		return nil
 	})
-	if err != nil || brewStats.SkippedDisabled != 1 || len(brewEntries) != 1 {
+	if err != nil || brewStats.SkippedDisabled != 1 || brewStats.InvalidCasks != 1 || len(brewEntries) != 1 {
 		t.Fatalf("unexpected homebrew result: err=%v stats=%+v entries=%+v", err, brewStats, brewEntries)
 	}
 
@@ -328,6 +332,51 @@ func TestMergeCatalogFiltersAndNoFalseMerges(t *testing.T) {
 	mergedNoNVD, _ := MergeCatalog(entries, nil, sel)
 	if len(mergedNoNVD) != 0 {
 		t.Fatalf("expected 0 entries when IncludeNVD=false, got %+v", mergedNoNVD)
+	}
+}
+
+func TestMergeCatalogKeepsPackagesWithRegistrySigns(t *testing.T) {
+	winget := func(id, name, vendor string) SourceEntry {
+		return SourceEntry{Source: "winget", ExternalID: id, Name: name, Vendor: vendor, VendorNorm: VendorNorm(vendor), ProductNorm: ProductNorm(name, vendor)}
+	}
+	cask := func(token, name string) SourceEntry {
+		return SourceEntry{Source: "homebrew", ExternalID: token, Name: name, ProductNorm: ProductNorm(name, "")}
+	}
+	nvd := func(vendor, product string) SourceEntry {
+		cpe, ok := ParseCPE23("cpe:2.3:a:" + vendor + ":" + product)
+		if !ok {
+			t.Fatal("invalid example", vendor, product)
+		}
+		entry := newNVDAggregate(cpe).finalize()
+		entry.IsPlugin = false
+		return entry
+	}
+	merged, stats := MergeCatalog([]SourceEntry{
+		winget("Sample++.Sample++", "Sample++", "Sample++ Team"),
+		winget("Samplesoft.Runtime.2015+.x64", "Samplesoft Runtime 2015+", "Samplesoft"),
+		cask("example-browser@beta", "Example Browser Beta"),
+		cask("example-jdk@17", "Example JDK 17"),
+		cask("example-browser", "Example Browser"),
+		nvd("sample-plus-plus", `sample\+\+`),
+		nvd("syntheticlab", `c\+\+_studio`),
+	}, nil, DefaultImportSelection())
+	got := map[string]model.SoftwareInformation{}
+	for _, item := range merged {
+		if !ValidSoftwareKey(item.SoftwareKey) {
+			t.Error("invalid key", item.SoftwareKey)
+		}
+		got[item.SoftwareKey] = item.Info
+	}
+	for _, key := range []string{"winget:sample--.sample--", "winget:samplesoft.runtime.2015-.x64", "brew:example-browser-beta", "brew:example-jdk-17", "brew:example-browser", "cpe:a:syntheticlab:c--_studio"} {
+		if _, ok := got[key]; !ok {
+			t.Error("missing", key)
+		}
+	}
+	if len(got) != 6 || stats.Skipped != 0 {
+		t.Errorf("got %d packages, %+v: %v", len(got), stats, slices.Collect(maps.Keys(got)))
+	}
+	if info := got["winget:sample--.sample--"]; info.WinGetID != "Sample++.Sample++" || info.NVDCPE == "" {
+		t.Errorf("the registry entries of one product were not merged: %+v", info)
 	}
 }
 

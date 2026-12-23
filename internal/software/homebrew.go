@@ -15,6 +15,7 @@ type HomebrewStats struct {
 	CasksRead       int64
 	EntriesEmitted  int64
 	SkippedDisabled int64
+	InvalidCasks    int64
 }
 
 type homebrewCaskPayload struct {
@@ -74,6 +75,7 @@ func StreamHomebrewCasks(ctx context.Context, r io.Reader, batchSize int, emit f
 		}
 		token := HomebrewCask(cask.Token)
 		if token == "" {
+			stats.InvalidCasks++
 			continue
 		}
 		var primaryName string

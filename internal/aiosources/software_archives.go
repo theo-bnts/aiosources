@@ -17,7 +17,7 @@ type softwareArchiveSync struct {
 	endpoint string
 	etag     string
 	label    string
-	stream   func(context.Context, io.Reader, int, func([]software.SourceEntry) error) error
+	stream   func(context.Context, io.Reader, int, func([]software.SourceEntry) error) (invalid int64, err error)
 	cursors  func(etag string, at *time.Time) store.SoftwareCursors
 }
 
@@ -50,7 +50,7 @@ func (s *softwareSync) syncSoftwareArchive(ctx context.Context, h *operationHist
 	}
 	lastHistory := time.Now()
 	var batchErr error
-	if err = spec.stream(res.ctx, res.body, 500, func(batch []software.SourceEntry) error {
+	invalid, err := spec.stream(res.ctx, res.body, 500, func(batch []software.SourceEntry) error {
 		if batchErr = s.DB.Metadata.Software.SaveSoftwareSourceBatch(ctx, gen, batch, int64(len(batch)), 0, false); batchErr != nil {
 			return batchErr
 		}
@@ -60,11 +60,15 @@ func (s *softwareSync) syncSoftwareArchive(ctx context.Context, h *operationHist
 			lastHistory = time.Now()
 		}
 		return nil
-	}); err != nil {
+	})
+	if err != nil {
 		if batchErr != nil {
 			return false, batchErr
 		}
 		return false, res.readFailure(ctx)
+	}
+	if err = s.DB.Metadata.Software.SaveSoftwareSourceBatch(ctx, gen, nil, invalid, invalid, false); err != nil {
+		return false, err
 	}
 	if err = s.DB.Metadata.Software.PruneSoftwareSourceEntries(ctx, spec.source, gen); err != nil {
 		return false, err
@@ -80,9 +84,9 @@ func (s *softwareSync) syncSoftwareWinGet(ctx context.Context, h *operationHisto
 		endpoint: s.softwareWinGetEndpoint(),
 		etag:     state.WinGetETag,
 		label:    "Microsoft WinGet archive",
-		stream: func(ctx context.Context, r io.Reader, batchSize int, emit func([]software.SourceEntry) error) error {
-			_, err := software.StreamWinGetArchive(ctx, r, batchSize, emit)
-			return err
+		stream: func(ctx context.Context, r io.Reader, batchSize int, emit func([]software.SourceEntry) error) (int64, error) {
+			stats, err := software.StreamWinGetArchive(ctx, r, batchSize, emit)
+			return stats.InvalidManifests, err
 		},
 		cursors: func(etag string, at *time.Time) store.SoftwareCursors {
 			return store.SoftwareCursors{WinGetETag: etag, WinGetSyncedAt: at}
@@ -97,9 +101,9 @@ func (s *softwareSync) syncSoftwareHomebrew(ctx context.Context, h *operationHis
 		endpoint: s.softwareHomebrewEndpoint(),
 		etag:     state.HomebrewETag,
 		label:    "Homebrew Cask catalog",
-		stream: func(ctx context.Context, r io.Reader, batchSize int, emit func([]software.SourceEntry) error) error {
-			_, err := software.StreamHomebrewCasks(ctx, r, batchSize, emit)
-			return err
+		stream: func(ctx context.Context, r io.Reader, batchSize int, emit func([]software.SourceEntry) error) (int64, error) {
+			stats, err := software.StreamHomebrewCasks(ctx, r, batchSize, emit)
+			return stats.InvalidCasks, err
 		},
 		cursors: func(etag string, at *time.Time) store.SoftwareCursors {
 			return store.SoftwareCursors{HomebrewETag: etag, HomebrewSyncedAt: at}

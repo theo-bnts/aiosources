@@ -18,9 +18,9 @@ const maxWinGetManifestBytes = 256 * 1024
 
 // WinGetStats summarizes a streamed microsoft/winget-pkgs tar.gz import.
 type WinGetStats struct {
-	ManifestsRead   int64
-	PackagesEmitted int64
-	SkippedFiles    int64
+	ManifestsRead    int64
+	PackagesEmitted  int64
+	InvalidManifests int64
 }
 
 type wingetYAML struct {
@@ -256,7 +256,6 @@ func StreamWinGetArchive(ctx context.Context, r io.Reader, batchSize int, emit f
 		}
 		pkgDir, version, pkgID, pathLocale, ok := parseWinGetTarPath(hdr.Name)
 		if !ok {
-			stats.SkippedFiles++
 			continue
 		}
 		if cur == nil || cur.pkgDir != pkgDir {
@@ -272,7 +271,6 @@ func StreamWinGetArchive(ctx context.Context, r io.Reader, batchSize int, emit f
 			cmp := CompareVersions(version, cur.bestVersion)
 			if cmp < 0 {
 				// Older version than already buffered: skip YAML decoding completely.
-				stats.SkippedFiles++
 				continue
 			}
 			if cmp > 0 {
@@ -284,12 +282,12 @@ func StreamWinGetArchive(ctx context.Context, r io.Reader, batchSize int, emit f
 			return stats, fmt.Errorf("read winget manifest %s: %w", hdr.Name, err)
 		}
 		if len(data) > maxWinGetManifestBytes {
-			stats.SkippedFiles++
+			stats.InvalidManifests++
 			continue
 		}
 		var doc wingetYAML
 		if err := yaml.Unmarshal(data, &doc); err != nil {
-			stats.SkippedFiles++
+			stats.InvalidManifests++
 			continue
 		}
 		stats.ManifestsRead++

@@ -461,7 +461,7 @@ func (s *Software) LoadSoftwareStaging(ctx context.Context, includeNVD, includeI
 // ProjectSoftwareCatalog writes merged Software catalog entries into sw_catalog,
 // sw_aliases, sw_external_ids, aio_works and aio_titles in bounded chunks while
 // keeping existing searchable works intact until FinishSoftwareSync swaps/prunes.
-func (s *Software) ProjectSoftwareCatalog(ctx context.Context, generation int64, items []software.MergedSoftware, filtered int64, onProgress func(int64)) error {
+func (s *Software) ProjectSoftwareCatalog(ctx context.Context, generation int64, items []software.MergedSoftware, stats software.MergeStats, onProgress func(int64)) error {
 	const chunkSize = 500
 	for start := 0; start < len(items); start += chunkSize {
 		if err := ctx.Err(); err != nil {
@@ -475,8 +475,8 @@ func (s *Software) ProjectSoftwareCatalog(ctx context.Context, generation int64,
 			onProgress(int64(len(chunk)))
 		}
 	}
-	_, err := s.worker.Exec(ctx, `UPDATE aiosources.sw_sync_state SET filtered=$1 WHERE singleton`, filtered)
-	return postgres.Wrap("update software filtered count", err)
+	_, err := s.worker.Exec(ctx, `UPDATE aiosources.sw_sync_state SET filtered=$1,skipped=skipped+$2 WHERE singleton`, stats.Filtered, stats.Skipped)
+	return postgres.Wrap("update software merge counts", err)
 }
 
 func (s *Software) projectSoftwareChunk(ctx context.Context, generation int64, chunk []software.MergedSoftware) error {
@@ -673,6 +673,19 @@ func softwareSignature(w model.AIOWork) string {
 // fresh counters without holding aio_state FOR UPDATE across full scans or counts.
 func (s *Software) FinishSoftwareSync(ctx context.Context, generation int64, sel software.ImportSelection) error {
 	pool := s.worker
+	// A package can join another registry entry and change its key. The manual
+	// choices follow it, and removing the old work queues their torrents.
+	if _, err := pool.Exec(ctx, `UPDATE aiosources.aio_match_reviews r SET software_key=moved.software_key,revision=r.revision+1,updated_at=now()
+ FROM (
+  SELECT DISTINCT ON (c.software_key) c.software_key AS old_key,e.software_key
+  FROM aiosources.sw_catalog c JOIN aiosources.sw_external_ids e
+   ON (e.kind,e.external_lower) IN (('winget_id',lower(c.winget_id)),('homebrew_cask',lower(c.homebrew_cask)),('nvd_cpe',lower(c.nvd_cpe)))
+  WHERE c.sw_generation<>$1 AND e.software_key<>c.software_key
+   AND c.software_key IN (SELECT software_key FROM aiosources.aio_match_reviews WHERE active AND media_type='software')
+  ORDER BY c.software_key,array_position(ARRAY['winget_id','homebrew_cask','nvd_cpe'],e.kind)
+ ) moved WHERE r.active AND r.media_type='software' AND r.software_key=moved.old_key`, generation); err != nil {
+		return postgres.Wrap("move manual software choices", err)
+	}
 	if err := pruneStaleCatalogWorks(ctx, pool, generation, staleSoftwareWorksSpec); err != nil {
 		return err
 	}

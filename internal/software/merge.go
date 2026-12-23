@@ -29,6 +29,7 @@ type ExternalIDRef struct {
 type MergeStats struct {
 	CatalogWorks int64
 	Filtered     int64
+	Skipped      int64 // entries without a usable key
 	IconsMatched int64
 }
 
@@ -203,6 +204,7 @@ func MergeCatalog(entries []SourceEntry, icons []IconEntry, sel ImportSelection)
 
 		key := c.canonicalKey()
 		if key == "" {
+			stats.Skipped++
 			continue
 		}
 		if _, dup := seenKeys[key]; dup {
@@ -500,6 +502,10 @@ func vendorsCompatible(vA, vB, normName string) bool {
 	return len([]rune(normName)) >= 4
 }
 
+// registrySigns are allowed in package names but not in software keys. The
+// catalog keeps the exact package names next to the key.
+var registrySigns = strings.NewReplacer("+", "-", "@", "-")
+
 func (c *mergeCluster) canonicalKey() string {
 	var raw string
 	switch {
@@ -512,6 +518,7 @@ func (c *mergeCluster) canonicalKey() string {
 	default:
 		return ""
 	}
+	raw = registrySigns.Replace(raw)
 	if len(raw) > 195 {
 		raw = strings.TrimRight(raw[:195], "._:-")
 	}

@@ -341,6 +341,25 @@ func TestSkippedRecordsAreReportedOnce(t *testing.T) {
 	}
 }
 
+func TestUnreadableSoftwareRecordsAreCounted(t *testing.T) {
+	ctx, s, _ := testService(t)
+	f := newCatalogFixture(t, ctx, s)
+	winget, _ := buildSoftwareTarGz(t, map[string]string{
+		"winget-pkgs-master/manifests/e/Example/Notes/1.0/Example.Notes.locale.en-US.yaml": "PackageIdentifier: Example.Notes\nPackageVersion: 1.0\nPackageLocale: en-US\nPublisher: Example\nPackageName: Synthetic Notes\nManifestType: defaultLocale\n",
+		"winget-pkgs-master/manifests/e/Example/Broken/1.0/Example.Broken.yaml":            "PackageIdentifier: [unreadable\n",
+	})
+	f.mu.Lock()
+	f.files["/winget"] = winget
+	f.files["/brew"] = []byte(`[{"token":"synthetic-paint","name":["Synthetic Paint"],"version":"2.0"},{"token":"not a token","name":["Unusable"]},{"token":"retired","disabled":true}]`)
+	f.mu.Unlock()
+	if err := s.Software.SyncSoftware(ctx, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := s.DB.Metadata.Software.SoftwareStatus(ctx); err != nil || status.Skipped != 2 {
+		t.Fatalf("got %d skipped records, want 2: %v", status.Skipped, err)
+	}
+}
+
 func TestGameUpdatesAppearInTheActivityLog(t *testing.T) {
 	ctx, s, conn := testService(t)
 	f := newCatalogFixture(t, ctx, s)
