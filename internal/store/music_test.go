@@ -143,7 +143,7 @@ func TestMusicDumpProjectionReplicationAndCandidateSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Metadata.Music.FailMusicUpdate(ctx, "Download interrupted", now.Add(time.Minute)); err != nil {
+	if err = db.Metadata.Music.FailMusicUpdate(ctx, "Download interrupted", now.Add(time.Minute), false); err != nil {
 		t.Fatal(err)
 	}
 	st, err = db.Metadata.Music.MusicStatus(ctx)

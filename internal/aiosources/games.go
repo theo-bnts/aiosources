@@ -3,7 +3,6 @@ package aiosources
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/buildinfo"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/release"
@@ -187,8 +185,10 @@ func NextGameUpdate(state model.GameStatus, minutes int, now time.Time) time.Tim
 	if state.StartedAt == nil && state.LastSync != nil {
 		next = state.LastSync.Add(time.Duration(minutes) * time.Minute)
 	}
-	if state.RetryAt != nil && state.RetryAt.After(next) {
-		next = *state.RetryAt
+	for _, retry := range []*time.Time{state.RetryAt, state.ProviderRetryAt} {
+		if retry != nil && retry.After(next) {
+			next = *retry
+		}
 	}
 	return next
 }
@@ -229,27 +229,26 @@ func (s *gameSync) SyncGames(ctx context.Context, trigger string) (syncErr error
 	if err != nil {
 		return err
 	}
+	attempt := 0
 	defer func() {
-		if syncErr != nil && (!errors.Is(syncErr, context.Canceled) || s.ctx.Err() == nil) {
-			final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			defer cancel()
-			message := "Game information could not be updated. Saved progress is preserved."
-			retryAt := time.Now().Add(5 * time.Minute)
-			var e *igdbError
-			if errors.Is(syncErr, context.Canceled) {
-				message = "Game information update interrupted. Saved progress is preserved."
-			} else if errors.As(syncErr, &e) {
-				message = e.message
-				if !e.retryAt.IsZero() {
-					retryAt = e.retryAt
-				}
-			}
-			_ = s.DB.Metadata.Games.GameUpdateFailure(final, message, retryAt)
-		}
 		h.finish(ctx, syncErr)
+		if syncErr == nil {
+			return
+		}
+		final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		message, retryAt, requested := s.catalogFailure(final, "Game", syncErr, attempt)
+		_ = s.DB.Metadata.Games.GameUpdateFailure(final, message, retryAt, requested)
 	}()
 	s.gameRate.setRate(c.IGDBRequestsPerSecond)
-	state, err := s.DB.Metadata.Games.BeginGameUpdate(ctx, c.IGDBReconcileDays)
+	state, err := s.DB.Metadata.Games.GameStatus(ctx)
+	if err != nil {
+		return err
+	}
+	if state.ProviderRetryAt != nil && state.ProviderRetryAt.After(time.Now()) {
+		return &catalogError{message: "IGDB requested a waiting period. Saved progress is preserved.", retryAt: *state.ProviderRetryAt}
+	}
+	state, attempt, err = s.DB.Metadata.Games.BeginGameUpdate(ctx, c.IGDBReconcileDays)
 	if err != nil {
 		return err
 	}
@@ -295,7 +294,7 @@ func (s *gameSync) SyncGames(ctx context.Context, trigger string) (syncErr error
 		}
 		if len(page) == 0 {
 			if state.Phase != "changes" && state.Total > 0 && state.Processed < state.Total*95/100 {
-				return &igdbError{message: "The game catalog response was incomplete. Saved progress is preserved."}
+				return &catalogError{message: "The game catalog response was incomplete. Saved progress is preserved."}
 			}
 			if err = s.DB.Metadata.Games.CompleteGameUpdate(ctx, state); err != nil {
 				return err
@@ -331,13 +330,6 @@ func (s *gameSync) SyncGames(ctx context.Context, trigger string) (syncErr error
 	}
 }
 
-type igdbError struct {
-	message string
-	retryAt time.Time
-}
-
-func (e *igdbError) Error() string { return e.message }
-
 func (s *gameSync) igdbAccessToken(ctx context.Context, c model.AIOConfig, h *operationHistory) (string, string, error) {
 	clientID, err := s.igdbClientID(ctx, c)
 	if err != nil {
@@ -368,7 +360,7 @@ func (s *gameSync) igdbAccessToken(ctx context.Context, c model.AIOConfig, h *op
 		return "", "", outbound.ErrInvalidResponse
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("User-Agent", "AIOSources/"+buildinfo.Release)
+	req.Header.Set("User-Agent", catalogAgent)
 	client, err := s.prepareOutgoingClient(ctx, s.GameHTTP, "metadata_seconds", false)
 	if err != nil {
 		return "", "", err
@@ -384,16 +376,14 @@ func (s *gameSync) igdbAccessToken(ctx context.Context, c model.AIOConfig, h *op
 		if ctx.Err() != nil {
 			return "", "", ctx.Err()
 		}
-		return "", "", &igdbError{message: "IGDB authentication is unreachable. Check the network settings."}
+		return "", "", &catalogError{message: "IGDB authentication is unreachable. Check the network settings."}
 	}
 	defer drainAndClose(res.Body)
 	if res.StatusCode == 429 || res.StatusCode >= 500 {
-		message := "IGDB authentication is temporarily unavailable. Saved progress is preserved."
-		retry := metadataRetryAfter(res.Header.Get("Retry-After"), 5*time.Minute, time.Now())
-		return "", "", &igdbError{message: message, retryAt: time.Now().Add(retry)}
+		return "", "", s.catalogUnavailable(ctx, "IGDB authentication is temporarily unavailable. Saved progress is preserved.", res.StatusCode, res.Header.Get("Retry-After"))
 	}
 	if res.StatusCode != http.StatusOK {
-		return "", "", &igdbError{message: "IGDB authentication failed. Check the Twitch client ID and client secret."}
+		return "", "", &catalogError{message: "IGDB authentication failed. Check the Twitch client ID and client secret."}
 	}
 	var token struct {
 		Token   string `json:"access_token"`
@@ -438,7 +428,7 @@ func (s *gameSync) igdbPOST(ctx context.Context, c model.AIOConfig, h *operation
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("Content-Type", "text/plain")
-		req.Header.Set("User-Agent", "AIOSources/"+buildinfo.Release)
+		req.Header.Set("User-Agent", catalogAgent)
 		started := time.Now()
 		res, err := client.Do(req)
 		status := 0
@@ -450,7 +440,7 @@ func (s *gameSync) igdbPOST(ctx context.Context, c model.AIOConfig, h *operation
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return &igdbError{message: "IGDB could not be reached. Saved progress is preserved."}
+			return &catalogError{message: "IGDB could not be reached. Saved progress is preserved."}
 		}
 		if res.StatusCode == 401 && !renewed {
 			renewed = true
@@ -465,7 +455,7 @@ func (s *gameSync) igdbPOST(ctx context.Context, c model.AIOConfig, h *operation
 			wait := metadataRetryAfter(res.Header.Get("Retry-After"), time.Duration(max(1, policy["request_retry_seconds"]))*time.Second, time.Now())
 			drainAndClose(res.Body)
 			if wait > time.Minute || attempt >= attempts-1 {
-				return &igdbError{message: "IGDB is temporarily unavailable or rate limited. Saved progress is preserved.", retryAt: time.Now().Add(max(wait, 5*time.Minute))}
+				return s.catalogUnavailable(ctx, "IGDB is temporarily unavailable or rate limited. Saved progress is preserved.", res.StatusCode, res.Header.Get("Retry-After"))
 			}
 			if err := outbound.Wait(ctx, wait); err != nil {
 				return err
@@ -474,7 +464,7 @@ func (s *gameSync) igdbPOST(ctx context.Context, c model.AIOConfig, h *operation
 		}
 		if res.StatusCode != 200 {
 			drainAndClose(res.Body)
-			return &igdbError{message: "IGDB rejected the information request. Check the credentials and operation history."}
+			return &catalogError{message: "IGDB rejected the information request. Check the credentials and operation history."}
 		}
 		data, err := io.ReadAll(io.LimitReader(res.Body, (8<<20)+1))
 		res.Body.Close()

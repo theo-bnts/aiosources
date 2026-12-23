@@ -68,7 +68,7 @@ func (s *bookSync) SyncBooks(ctx context.Context, trigger string) (syncErr error
 		final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if syncErr != nil {
-			retryAt := time.Now().Add(s.bookSyncRetryDelay(final, max(attempt, 1)))
+			retryAt := time.Now().Add(s.updateRetryDelay(final, max(attempt, 1)))
 			var retry *bookRequestFailure
 			if errors.As(syncErr, &retry) {
 				retryAt = retry.retryAt
@@ -94,7 +94,7 @@ func (s *bookSync) SyncBooks(ctx context.Context, trigger string) (syncErr error
 	if err != nil {
 		return err
 	}
-	feedRetry := s.bookSyncRetryDelay(ctx, attempt)
+	feedRetry := s.updateRetryDelay(ctx, attempt)
 	h.checkpoint(ctx, "book_changes")
 	feedErr := s.collectBookTailIfDue(ctx, h, c.OpenLibraryMinutes, trigger == "manual", feedRetry)
 	var retry *bookRequestFailure
@@ -170,16 +170,7 @@ func (s *bookSync) SyncBooks(ctx context.Context, trigger string) (syncErr error
 
 type bookRequestFailure struct{ retryAt time.Time }
 
-func (s *bookSync) bookSyncRetryDelay(ctx context.Context, attempt int) time.Duration {
-	policy, err := s.DB.Runtime.RuntimeValues(ctx, "metadata_retries")
-	if err != nil {
-		return syncRetryDelay(attempt)
-	}
-	return model.RetryBackoff(attempt-1, time.Duration(policy["sync_retry_seconds"])*time.Second, time.Duration(policy["sync_retry_max_seconds"])*time.Second)
-}
-
-func (s *bookSync) bookProviderFailure(ctx context.Context, retryAfter string) error {
-	delay := metadataRetryAfter(retryAfter, s.bookSyncRetryDelay(ctx, 1), time.Now())
+func (s *bookSync) bookProviderFailure(ctx context.Context, delay time.Duration) error {
 	until := time.Now().Add(delay)
 	s.bookRate.cooldown(delay)
 	final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -235,7 +226,7 @@ func (s *bookSync) bookGETOnce(ctx context.Context, h *operationHistory, path, s
 	if err != nil {
 		return nil, 0, "", errBookRequest
 	}
-	req.Header.Set("User-Agent", openLibraryAgent)
+	req.Header.Set("User-Agent", catalogAgent)
 	req.Header.Set("Accept", "application/json")
 	if err = s.bookRate.wait(requestCtx); err != nil {
 		if ctx.Err() != nil {
@@ -266,8 +257,8 @@ func (s *bookSync) bookGETOnce(ctx context.Context, h *operationHistory, path, s
 		return nil, status, "", errBookRequest
 	}
 	defer drainAndClose(response.Body)
-	if status == 429 || status == 503 && strings.TrimSpace(response.Header.Get("Retry-After")) != "" {
-		return nil, status, "", s.bookProviderFailure(ctx, response.Header.Get("Retry-After"))
+	if delay, ok := requestedWait(status, response.Header.Get("Retry-After"), s.updateRetryDelay(ctx, 1)); ok {
+		return nil, status, "", s.bookProviderFailure(ctx, delay)
 	}
 	if status == http.StatusNotFound || status >= 300 && status < 400 {
 		return nil, status, response.Header.Get("Location"), nil

@@ -99,7 +99,7 @@ UPDATE aiosources.igdb_state SET works=4 WHERE singleton`); err != nil {
 	if err = lock.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
-	state, err := db.Metadata.Games.BeginGameUpdate(ctx, 7)
+	state, _, err := db.Metadata.Games.BeginGameUpdate(ctx, 7)
 	if err != nil {
 		t.Fatal(err)
 	}

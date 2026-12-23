@@ -668,7 +668,7 @@ func TestBookLiveCollectorKeepsCompactJobsWhileTheCatalogIsBusy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stop := s.Books.keepBookTail(ctx, h, 15, s.Books.bookSyncRetryDelay(ctx, 1))
+	stop := s.Books.keepBookTail(ctx, h, 15, s.Books.updateRetryDelay(ctx, 1))
 	defer func() {
 		stop()
 		h.finish(ctx, nil)

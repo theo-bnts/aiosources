@@ -54,21 +54,17 @@ func (h *operationHistory) finish(ctx context.Context, err error) {
 		switch h.run.Kind {
 		case "metadata":
 			h.run.Error = metadataDiagnostic(h.run.Phase, err).Message()
-			if h.run.Service == "igdb" {
+			switch h.run.Service {
+			case "igdb":
 				h.run.Error = "Game information update failed. Saved progress is preserved." + operationStorageDetail(err)
-				var ge *igdbError
-				if errors.As(err, &ge) && ge.message != "" {
-					h.run.Error = ge.message
-				}
-			}
-			if h.run.Service == "software" {
+			case "software":
 				h.run.Error = "Software information update failed. Saved progress is preserved." + operationStorageDetail(err)
-				var se *softwareError
-				if errors.As(err, &se) && se.message != "" {
-					h.run.Error = se.message
+			case "musicbrainz":
+				h.run.Error = "Music information update failed. Saved progress is preserved." + operationStorageDetail(err)
+				if errors.Is(err, music.ErrUnsupportedSchema) {
+					h.run.Error = musicSchemaMessage
 				}
-			}
-			if h.run.Service == "openlibrary" {
+			case "openlibrary":
 				h.run.Error = "Book information update failed. Saved progress is preserved." + operationStorageDetail(err)
 				switch {
 				case errors.Is(err, errBookDetailsBudget):
@@ -79,14 +75,9 @@ func (h *operationHistory) finish(ctx context.Context, err error) {
 					h.run.Error = "Open Library changes could not be retrieved. Saved progress is preserved."
 				}
 			}
-			if h.run.Service == "musicbrainz" {
-				h.run.Error = "Music information update failed. Saved progress is preserved." + operationStorageDetail(err)
-				var me *musicError
-				if errors.As(err, &me) {
-					h.run.Error = me.message
-				} else if errors.Is(err, music.ErrUnsupportedSchema) {
-					h.run.Error = musicSchemaMessage
-				}
+			var known *catalogError
+			if errors.As(err, &known) {
+				h.run.Error = known.message
 			}
 		case "matching":
 			h.run.Error = "Torrent identification failed. Saved results and pending work are preserved." + operationStorageDetail(err)

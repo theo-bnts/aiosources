@@ -21,7 +21,7 @@ func TestMetadataProviderDeadlinesPersistAfterCallerCancellation(t *testing.T) {
 		t.Fatal("cancelled caller lost the TMDB response", err)
 	}
 	var book *bookRequestFailure
-	if err := s.Books.bookProviderFailure(cancelled, "120"); !errors.As(err, &book) {
+	if err := s.Books.bookProviderFailure(cancelled, 2*time.Minute); !errors.As(err, &book) {
 		t.Fatal("cancelled caller lost the Open Library response", err)
 	}
 	videoState, err := s.DB.Metadata.Automation.AIOAutomationStatus(ctx)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"strings"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -44,8 +43,7 @@ func metadataHTTPError(status int) *metadataError {
 
 func (s *videoSync) metadataResponseFailure(ctx context.Context, status int, retryAfter string, fallback time.Duration) error {
 	failure := metadataHTTPError(status)
-	if status == 429 || status == 503 && strings.TrimSpace(retryAfter) != "" {
-		delay := metadataRetryAfter(retryAfter, fallback, time.Now())
+	if delay, ok := requestedWait(status, retryAfter, fallback); ok {
 		failure.retryAt = time.Now().Add(delay)
 		s.metadataRate.cooldown(delay)
 		final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

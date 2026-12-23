@@ -14,9 +14,9 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
-// SoftwareSyncMeta records checkpoints updated when a Software catalog sync
-// finishes cleanly.
-type SoftwareSyncMeta struct {
+// SoftwareCursors says how far software sources were read. Empty fields keep the
+// saved value.
+type SoftwareCursors struct {
 	NVDSnapshot           string
 	NVDSnapshotSHA256     string
 	NVDSnapshotAt         *time.Time
@@ -47,7 +47,7 @@ func (s *Software) SoftwareStatus(ctx context.Context) (model.SoftwareStatus, er
  nvd_snapshot,nvd_snapshot_sha256,nvd_snapshot_at,nvd_changes_through,
  winget_etag,winget_synced_at,homebrew_etag,homebrew_synced_at,
  icons_etag,icons_synced_at,winget_icons_etag,winget_icons_synced_at,caskflow_icons_etag,caskflow_icons_synced_at,
- last_import,last_sync,needs_full_import,recovery_reason,retry_at,error
+ last_import,last_sync,needs_full_import,recovery_reason,retry_at,provider_retry_at,error
  FROM aiosources.sw_sync_state WHERE singleton`).Scan(
 		&v.Complete, &v.Works, &v.NVDEntries, &v.WinGetEntries, &v.HomebrewEntries,
 		&v.Icons, &v.IconsIndexed, &v.WinGetIconsIndexed, &v.CaskFlowIconsIndexed,
@@ -55,7 +55,7 @@ func (s *Software) SoftwareStatus(ctx context.Context) (model.SoftwareStatus, er
 		&v.NVDSnapshot, &v.NVDSnapshotSHA256, &v.NVDSnapshotAt, &v.NVDChangesThrough,
 		&v.WinGetETag, &v.WinGetSyncedAt, &v.HomebrewETag, &v.HomebrewSyncedAt,
 		&v.IconsETag, &v.IconsSyncedAt, &v.WinGetIconsETag, &v.WinGetIconsSyncedAt, &v.CaskFlowIconsETag, &v.CaskFlowIconsSyncedAt,
-		&v.LastImport, &v.LastSync, &v.NeedsFullImport, &v.RecoveryReason, &v.RetryAt, &v.Error,
+		&v.LastImport, &v.LastSync, &v.NeedsFullImport, &v.RecoveryReason, &v.RetryAt, &v.ProviderRetryAt, &v.Error,
 	)
 	return v, postgres.Wrap("read software information status", err)
 }
@@ -65,9 +65,8 @@ func (s *Software) NextSoftwareUpdate(ctx context.Context, minutes int) (time.Ti
 		return time.Time{}, model.ErrInvalid
 	}
 	var next time.Time
-	err := s.pool.QueryRow(ctx, `SELECT GREATEST(COALESCE(retry_at,to_timestamp(0)),
- CASE WHEN NOT complete THEN now()
-      WHEN needs_full_import THEN COALESCE(retry_at,now())
+	err := s.pool.QueryRow(ctx, `SELECT GREATEST(retry_at,provider_retry_at,
+ CASE WHEN NOT complete OR needs_full_import OR sync_failures>0 THEN now()
       ELSE COALESCE(GREATEST(last_sync,checked_at)+make_interval(mins=>$1),now())
  END) FROM aiosources.sw_sync_state WHERE singleton`, minutes).Scan(&next)
 	return next, postgres.Wrap("read software update schedule", err)
@@ -85,50 +84,70 @@ func PrepareSoftwareImportTx(ctx context.Context, tx pgx.Tx, c model.AIOConfig, 
 	key := software.SelectionFromConfig(c).Key()
 	_, err := tx.Exec(ctx, `UPDATE aiosources.sw_sync_state SET selection=$1,
 	 complete=FALSE,nvd_changes_through=CASE WHEN $2::boolean THEN NULL ELSE nvd_changes_through END,
- retry_at=NULL,error='' WHERE singleton`, key, nvdReenabled)
+ `+catalogSettledSQL+` WHERE singleton`, key, nvdReenabled)
 	return postgres.Wrap("prepare software catalog filters", err)
 }
 
-func (s *Software) TouchSoftwareCheck(ctx context.Context, meta SoftwareSyncMeta) error {
-	_, err := s.worker.Exec(ctx, `UPDATE aiosources.sw_sync_state SET
- phase='idle',
- nvd_snapshot=CASE WHEN $1<>'' THEN $1 ELSE nvd_snapshot END,
- nvd_snapshot_sha256=CASE WHEN $2<>'' THEN $2 ELSE nvd_snapshot_sha256 END,
- nvd_snapshot_at=COALESCE($3,nvd_snapshot_at),
- nvd_changes_through=COALESCE($4,nvd_changes_through),
- winget_icons_etag=CASE WHEN $6::timestamptz IS NOT NULL THEN $5 ELSE winget_icons_etag END,
- winget_icons_synced_at=COALESCE($6,winget_icons_synced_at),
- caskflow_icons_etag=CASE WHEN $8::timestamptz IS NOT NULL THEN $7 ELSE caskflow_icons_etag END,
- caskflow_icons_synced_at=COALESCE($8,caskflow_icons_synced_at),
- icons_synced_at=GREATEST(COALESCE($6,winget_icons_synced_at),COALESCE($8,caskflow_icons_synced_at)),
- recovery_reason='',
- checked_at=now(),
- error='',
- retry_at=NULL
- WHERE singleton`,
-		meta.NVDSnapshot, meta.NVDSnapshotSHA256, meta.NVDSnapshotAt, meta.NVDChangesThrough,
-		meta.WinGetIconsETag, meta.WinGetIconsSyncedAt, meta.CaskFlowIconsETag, meta.CaskFlowIconsSyncedAt)
+func (s *Software) TouchSoftwareCheck(ctx context.Context) error {
+	_, err := s.worker.Exec(ctx, `UPDATE aiosources.sw_sync_state SET phase='idle',recovery_reason='',checked_at=now(),`+catalogSettledSQL+` WHERE singleton`)
 	return postgres.Wrap("record software check time", err)
 }
 
-func (s *Software) BeginSoftwareSync(ctx context.Context, sel software.ImportSelection, recoveryReason string) (int64, error) {
-	var gen int64
+func (s *Software) BeginSoftwareSync(ctx context.Context, sel software.ImportSelection, recoveryReason string) (generation int64, attempt int, err error) {
 	phase := "nvd_meta"
 	if recoveryReason != "" {
 		phase = "recovery"
 	}
-	err := s.worker.QueryRow(ctx, `UPDATE aiosources.sw_sync_state SET
+	err = s.worker.QueryRow(ctx, `UPDATE aiosources.sw_sync_state SET
  generation=generation+1,phase=$1,
  complete=complete AND (selection='' OR selection=$2),selection=$2,
- recovery_reason=$3,error='',retry_at=NULL,checked_at=now()
- WHERE singleton RETURNING generation`, phase, sel.Key(), recoveryReason).Scan(&gen)
-	return gen, postgres.Wrap("begin software catalog sync", err)
+ recovery_reason=$3,error='',checked_at=now(),`+catalogAttemptSQL+`
+ WHERE singleton RETURNING generation,sync_failures`, phase, sel.Key(), recoveryReason).Scan(&generation, &attempt)
+	return generation, attempt, postgres.Wrap("begin software catalog sync", err)
 }
 
+// BeginSoftwareStaging marks staged rows as ahead of the published catalog until
+// the next merge, even when this update fails first.
 func (s *Software) BeginSoftwareStaging(ctx context.Context) error {
-	// A failed refresh can leave staged rows ahead of the published source cursors.
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.sw_sync_state SET imported=0,position=0,skipped=0,needs_full_import=TRUE WHERE singleton`)
 	return postgres.Wrap("begin software staging", err)
+}
+
+// RestartSoftwareSource forgets how far a source was read before its rows are
+// replaced: a partly written source is always read again from the start.
+func (s *Software) RestartSoftwareSource(ctx context.Context, source string) error {
+	_, err := s.worker.Exec(ctx, `UPDATE aiosources.sw_sync_state SET
+ nvd_snapshot_sha256=CASE WHEN $1='nvd' THEN '' ELSE nvd_snapshot_sha256 END,
+ nvd_changes_through=CASE WHEN $1='nvd' THEN NULL ELSE nvd_changes_through END,
+ winget_etag=CASE WHEN $1='winget' THEN '' ELSE winget_etag END,
+ homebrew_etag=CASE WHEN $1='homebrew' THEN '' ELSE homebrew_etag END
+ WHERE singleton`, source)
+	return postgres.Wrap("restart software source", err)
+}
+
+// SaveSoftwareCursors records how far one source was read once all its rows are
+// staged. After a failure, the next update only downloads the other sources.
+func (s *Software) SaveSoftwareCursors(ctx context.Context, c SoftwareCursors) error {
+	_, err := s.worker.Exec(ctx, `UPDATE aiosources.sw_sync_state SET
+ nvd_snapshot=CASE WHEN $1<>'' THEN $1 ELSE nvd_snapshot END,
+ nvd_snapshot_sha256=CASE WHEN $2<>'' THEN $2 ELSE nvd_snapshot_sha256 END,
+ nvd_snapshot_at=COALESCE($3,nvd_snapshot_at),
+ nvd_changes_through=COALESCE($4,nvd_changes_through),
+ winget_etag=CASE WHEN $6::timestamptz IS NOT NULL THEN $5 ELSE winget_etag END,
+ winget_synced_at=COALESCE($6,winget_synced_at),
+ homebrew_etag=CASE WHEN $8::timestamptz IS NOT NULL THEN $7 ELSE homebrew_etag END,
+ homebrew_synced_at=COALESCE($8,homebrew_synced_at),
+ winget_icons_etag=CASE WHEN $10::timestamptz IS NOT NULL THEN $9 ELSE winget_icons_etag END,
+ winget_icons_synced_at=COALESCE($10,winget_icons_synced_at),
+ caskflow_icons_etag=CASE WHEN $12::timestamptz IS NOT NULL THEN $11 ELSE caskflow_icons_etag END,
+ caskflow_icons_synced_at=COALESCE($12,caskflow_icons_synced_at),
+ icons_synced_at=GREATEST(COALESCE($10,winget_icons_synced_at),COALESCE($12,caskflow_icons_synced_at)),
+ last_import=CASE WHEN $13::boolean THEN now() ELSE last_import END
+ WHERE singleton`,
+		c.NVDSnapshot, c.NVDSnapshotSHA256, c.NVDSnapshotAt, c.NVDChangesThrough,
+		c.WinGetETag, c.WinGetSyncedAt, c.HomebrewETag, c.HomebrewSyncedAt,
+		c.WinGetIconsETag, c.WinGetIconsSyncedAt, c.CaskFlowIconsETag, c.CaskFlowIconsSyncedAt, c.FullImport)
+	return postgres.Wrap("save software source progress", err)
 }
 
 func (s *Software) SetSoftwarePhase(ctx context.Context, phase string) error {
@@ -649,9 +668,8 @@ func softwareSignature(w model.AIOWork) string {
 
 // FinishSoftwareSync swaps/prunes stale software works and catalog rows after
 // projection finishes, queues existing software torrents once, and publishes
-// fresh source checkpoints and counters without holding aio_state FOR UPDATE
-// across full scans or counts.
-func (s *Software) FinishSoftwareSync(ctx context.Context, generation int64, meta SoftwareSyncMeta, sel software.ImportSelection) error {
+// fresh counters without holding aio_state FOR UPDATE across full scans or counts.
+func (s *Software) FinishSoftwareSync(ctx context.Context, generation int64, sel software.ImportSelection) error {
 	pool := s.worker
 	if err := pruneStaleCatalogWorks(ctx, pool, generation, staleSoftwareWorksSpec); err != nil {
 		return err
@@ -698,32 +716,13 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
  winget_icons_indexed=(SELECT count(*) FROM aiosources.sw_icons WHERE provider='winget' AND icon_ref<>''),
  caskflow_icons_indexed=(SELECT count(*) FROM aiosources.sw_icons WHERE provider='caskflow' AND icon_ref<>''),
  icons_indexed=(SELECT count(*) FROM aiosources.sw_icons WHERE icon_ref<>''),
- nvd_snapshot=CASE WHEN $1<>'' THEN $1 ELSE nvd_snapshot END,
- nvd_snapshot_sha256=CASE WHEN $2<>'' THEN $2 ELSE nvd_snapshot_sha256 END,
- nvd_snapshot_at=COALESCE($3,nvd_snapshot_at),
- nvd_changes_through=COALESCE($4,nvd_changes_through),
- winget_etag=CASE WHEN $6::timestamptz IS NOT NULL THEN $5 ELSE winget_etag END,
- winget_synced_at=COALESCE($6,winget_synced_at),
- homebrew_etag=CASE WHEN $8::timestamptz IS NOT NULL THEN $7 ELSE homebrew_etag END,
- homebrew_synced_at=COALESCE($8,homebrew_synced_at),
- winget_icons_etag=CASE WHEN $10::timestamptz IS NOT NULL THEN $9 ELSE winget_icons_etag END,
- winget_icons_synced_at=COALESCE($10,winget_icons_synced_at),
- caskflow_icons_etag=CASE WHEN $12::timestamptz IS NOT NULL THEN $11 ELSE caskflow_icons_etag END,
- caskflow_icons_synced_at=COALESCE($12,caskflow_icons_synced_at),
  icons_etag='',
- icons_synced_at=GREATEST(COALESCE($10,winget_icons_synced_at),COALESCE($12,caskflow_icons_synced_at)),
- last_import=CASE WHEN $13::boolean OR last_import IS NULL THEN now() ELSE last_import END,
+ last_import=COALESCE(last_import,now()),
  last_sync=now(),
  needs_full_import=FALSE,
  recovery_reason='',
- retry_at=NULL,
- checked_at=now(),
- error=''
- WHERE singleton AND selection=$14 AND generation=$15`,
-		meta.NVDSnapshot, meta.NVDSnapshotSHA256, meta.NVDSnapshotAt, meta.NVDChangesThrough,
-		meta.WinGetETag, meta.WinGetSyncedAt, meta.HomebrewETag, meta.HomebrewSyncedAt,
-		meta.WinGetIconsETag, meta.WinGetIconsSyncedAt, meta.CaskFlowIconsETag, meta.CaskFlowIconsSyncedAt,
-		meta.FullImport, sel.Key(), generation)
+ checked_at=now(),`+catalogSettledSQL+`
+ WHERE singleton AND selection=$1 AND generation=$2`, sel.Key(), generation)
 	if err != nil {
 		return postgres.Wrap("complete software catalog sync", err)
 	}
@@ -733,28 +732,25 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
 	return nil
 }
 
-func (s *Software) FailSoftwareUpdate(ctx context.Context, message string, retryAt time.Time) error {
-	_, err := s.worker.Exec(ctx, `UPDATE aiosources.sw_sync_state SET phase='idle',error=$1,retry_at=GREATEST(COALESCE(retry_at,to_timestamp(0)),$2),checked_at=now() WHERE singleton`,
-		message, retryAt)
+func (s *Software) FailSoftwareUpdate(ctx context.Context, message string, retryAt time.Time, requested bool) error {
+	_, err := s.worker.Exec(ctx, `UPDATE aiosources.sw_sync_state SET phase='idle',checked_at=now(),`+catalogFailureSQL+` WHERE singleton`, message, retryAt, requested)
 	return postgres.Wrap("retain software update retry", err)
 }
 
-func (s *Software) RecordSoftwareInformationActivity(ctx context.Context, updateErr error, errorMessage string, processed int64) error {
+func (s *Software) RecordSoftwareInformationActivity(ctx context.Context, updateErr error, errorMessage string, processed int64, iconsUnavailable bool) error {
 	level, kind, message := "info", "software.sync_completed", "Software information is up to date."
 	if updateErr != nil {
-		level, kind, message = "error", "software.sync_failed", "Software information update failed. Saved progress is preserved."
+		level, kind, message = "error", "software.sync_failed", errorMessage
 		if errors.Is(updateErr, context.Canceled) {
-			level, kind, message = "warn", "software.sync_interrupted", "Software information update interrupted. Saved progress is preserved."
-		} else if errorMessage != "" {
-			message = errorMessage
+			level, kind = "warn", "software.sync_interrupted"
 		}
 	} else {
 		state, err := s.SoftwareStatus(ctx)
 		if err != nil {
 			return err
 		}
-		if state.NeedsFullImport {
-			level, kind, message = "warn", "software.recovery_pending", "A full NVD CPE snapshot re-import is scheduled to recover software updates. Existing software information is preserved."
+		if iconsUnavailable {
+			level, kind, message = "warn", "software.icons_unavailable", "Software information updated without one of its icon indexes. Known icons are kept and the index is read again at the next update."
 		} else if state.Skipped > 0 {
 			level, kind, message = "warn", "software.records_skipped", "Software information updated. Deprecated or unreadable source records were skipped."
 		}

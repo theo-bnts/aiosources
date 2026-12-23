@@ -709,7 +709,7 @@ func TestSoftwareOperationHistoryDiagnosticsUpToDateAndFailures(t *testing.T) {
 
 	// 5. Corrupted NVD dump checksum records safe integrity error in history and logs.
 	mode.Store(3)
-	if _, err = conn.Exec(ctx, `UPDATE aiosources.sw_sync_state SET needs_full_import=TRUE,retry_at=NULL WHERE singleton`); err != nil {
+	if _, err = conn.Exec(ctx, `UPDATE aiosources.sw_sync_state SET nvd_changes_through=NULL WHERE singleton`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Software.SyncSoftware(ctx, "manual"); err == nil {
