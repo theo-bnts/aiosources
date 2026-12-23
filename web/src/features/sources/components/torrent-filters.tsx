@@ -1,6 +1,6 @@
+import { FiltersDisclosure } from '@/components/filters-disclosure'
 import { useProviders } from '@/lib/use-shared-queries'
 import { MagnifyingGlassIcon } from '@phosphor-icons/react'
-import { Disclosure } from '@/components/ui/disclosure'
 import { QuerySorting } from '@/components/result-controls'
 import { DateTimeInput, useDateTimeZoneLabel } from '@/components/date-time-input'
 import { dateTimeToISO } from '@/lib/format'
@@ -40,6 +40,13 @@ export function TorrentSearchForm({
     choices.set(provider.id, provider.name || provider.id)
   const [selectedSources, setSelectedSources] = useState(filters.providers ?? [])
   const searchText = [filters.q, filters.info_hash].filter(Boolean).join(' ')
+  const active = [
+    filters.providers?.length,
+    filters.category,
+    ...rangeFields.map(([key]) => filters[key]),
+    filters.published_after,
+    filters.published_before,
+  ].filter(Boolean).length
   return (
     <form
       ref={form}
@@ -131,7 +138,7 @@ export function TorrentSearchForm({
         </div>
       </div>
 
-      <Disclosure title="Filters">
+      <FiltersDisclosure active={active}>
         <div className="form-grid">
           <div className="field">
             <Label htmlFor="torrent-sources">Sources</Label>
@@ -201,7 +208,7 @@ export function TorrentSearchForm({
             )
           })}
         </div>
-      </Disclosure>
+      </FiltersDisclosure>
       <QuerySorting value={sort} onChange={setSort} options={torrentSorting} />
       <input type="hidden" name="sort" value={sort} />
       <div className="flex flex-wrap gap-2">

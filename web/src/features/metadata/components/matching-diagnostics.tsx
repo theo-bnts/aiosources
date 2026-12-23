@@ -1,9 +1,9 @@
+import { FiltersDisclosure } from '@/components/filters-disclosure'
 import { QUERY_KEYS } from '@/lib/query-keys'
 import { useProviders } from '@/lib/use-shared-queries'
 import { MagnifyingGlassIcon, ListChecksIcon, PlugsConnectedIcon } from '@phosphor-icons/react'
 import { Link } from 'react-router-dom'
 import { routes } from '@/app/navigation/routes'
-import { Disclosure } from '@/components/ui/disclosure'
 import { FilterSelect } from '@/components/filter-select'
 import { compareListNames } from '@/lib/list-view'
 import {
@@ -111,7 +111,7 @@ export function MatchingDiagnostics() {
             placeholder="Search title fragments, source IDs or info hashes"
           />
         </div>
-        <Disclosure title="Filters">
+        <FiltersDisclosure active={[status !== 'all', provider].filter(Boolean).length}>
           <div className="form-grid">
             <div className="field min-w-0">
               <Label htmlFor="matching-status">Identification result</Label>
@@ -141,7 +141,7 @@ export function MatchingDiagnostics() {
               />
             </div>
           </div>
-        </Disclosure>
+        </FiltersDisclosure>
         <div className="flex flex-wrap gap-2">
           <Button id="matching-submit" type="submit">
             <MagnifyingGlassIcon aria-hidden="true" />
