@@ -481,3 +481,61 @@ func TestDatabaseRestoreExplainsIncompatibleVersions(t *testing.T) {
 		}
 	}
 }
+
+// A backup holds sessions and revocation counters from its own date. Restoring
+// it must not reopen access revoked since then, now or at the next change.
+func TestDatabaseRestoreKeepsRevokedAccessClosed(t *testing.T) {
+	ctx, endpoint := migratedDatabase(t)
+	db := openBackupStore(t, ctx, endpoint)
+	user, err := db.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@example.test", Enabled: true}, "synthetic-verifier")
+	if err != nil {
+		t.Fatal(err)
+	}
+	granted := model.TrustedGrant{UserID: user.ID, Generation: user.Generation}
+	token := bytes.Repeat([]byte{1}, 32)
+	if _, _, err = db.CreateTrustedSession(ctx, granted, token, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	archive := exportToFile(t, ctx, db)
+	for range 2 {
+		if user, err = db.SaveTrustedUser(ctx, user, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, enabled := range []bool{true, false} {
+		access, err := db.PublicAccess(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		access.Enabled, access.TorznabEnabled, access.StremioEnabled, access.CatalogEnabled = enabled, !enabled, !enabled, !enabled
+		if err = db.SetPublicAccess(ctx, access); err != nil {
+			t.Fatal(err)
+		}
+	}
+	revoked, err := db.PublicAccess(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.RestoreDatabase(ctx, archive, t.TempDir(), RestoreCallbacks{
+		SyncAuth: func(ctx context.Context) error {
+			return db.SyncRestoredAdminAuth(ctx, []byte("synthetic-verifier"), nil)
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err = db.TrustedSession(ctx, token); !errors.Is(err, ErrAuthentication) {
+		t.Fatalf("session from the backup: %v", err)
+	}
+	for _, generation := range []int64{granted.Generation, granted.Generation + 1} {
+		if _, err = db.TrustedUser(ctx, model.TrustedGrant{UserID: user.ID, Generation: generation}); !errors.Is(err, ErrAuthentication) {
+			t.Fatalf("revoked link %d after the restore: %v", generation, err)
+		}
+	}
+	if _, err = db.TrustedUser(ctx, model.TrustedGrant{UserID: user.ID, Generation: user.Generation}); err != nil {
+		t.Fatalf("link valid before the restore: %v", err)
+	}
+	access, err := db.PublicAccess(ctx)
+	if err != nil || access.Generation != revoked.Generation || access.TorznabGeneration != revoked.TorznabGeneration || access.StremioGeneration != revoked.StremioGeneration || access.CatalogGeneration != revoked.CatalogGeneration || access.CatalogGeneration == 1 {
+		t.Fatalf("public counters went back: got %+v %v, want %+v", access, err, revoked)
+	}
+}

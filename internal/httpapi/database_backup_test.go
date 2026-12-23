@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -69,6 +70,12 @@ func TestDatabaseBackupExportImportAuthAndRollback(t *testing.T) {
 	if err := fixture.vault.Put(fixture.ctx, "backup_token", "super-secret-value"); err != nil {
 		t.Fatal(err)
 	}
+
+	trusted, err := fixture.db.SaveTrustedUser(fixture.ctx, model.TrustedUser{Email: "reader@example.test", Enabled: true}, "synthetic-verifier")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backedUp := model.TrustedGrant{UserID: trusted.ID, Generation: trusted.Generation}
 
 	// Request a short-lived export ticket.
 	ticketResp := fixture.request("POST", base+"/export", map[string]any{}, cookie)
@@ -157,6 +164,9 @@ func TestDatabaseBackupExportImportAuthAndRollback(t *testing.T) {
 	}
 
 	// Mutate live database before restoring.
+	if trusted, err = fixture.db.SaveTrustedUser(fixture.ctx, trusted, ""); err != nil {
+		t.Fatal(err)
+	}
 	if err := fixture.db.SetSetting(fixture.ctx, "httpapi.backup.marker", "mutated-state"); err != nil {
 		t.Fatal(err)
 	}
@@ -192,6 +202,14 @@ func TestDatabaseBackupExportImportAuthAndRollback(t *testing.T) {
 	}
 	if w := fixture.request("GET", "/api/session", nil, otherCookie); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"authenticated":false`) {
 		t.Fatalf("non-calling admin sessions must be cleared after restore: %d %s", w.Code, w.Body.String())
+	}
+
+	// Links revoked since the backup stay revoked.
+	if _, err := fixture.db.TrustedUser(fixture.ctx, backedUp); !errors.Is(err, store.ErrAuthentication) {
+		t.Fatalf("restore reopened a revoked link: %v", err)
+	}
+	if _, err := fixture.db.TrustedUser(fixture.ctx, model.TrustedGrant{UserID: trusted.ID, Generation: trusted.Generation}); err != nil {
+		t.Fatalf("restore closed a valid link: %v", err)
 	}
 
 	// Original data and encrypted secrets are back and decryptable.

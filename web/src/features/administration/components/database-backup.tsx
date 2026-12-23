@@ -460,9 +460,10 @@ export function DatabaseBackupPanel() {
                       <span className="font-medium text-foreground">{pendingFile.name}</span> (
                       {bytes(pendingFile.size)}). Source definition files on disk are kept. If the
                       backup contains encrypted secrets, this instance must use the matching master
-                      key. Your current administrator session stays signed in, and the previous
-                      database is restored automatically if validation or restoration fails. This
-                      cannot be undone once completed.
+                      key. Accounts and shares deleted since the backup come back, with the
+                      passwords they had then. Your current administrator session stays signed in,
+                      and the previous database is restored automatically if validation or
+                      restoration fails. This cannot be undone once completed.
                     </>
                   )}
                 </AlertDialogDescription>
