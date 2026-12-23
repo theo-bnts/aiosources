@@ -50,6 +50,21 @@ func TestConnectionOriginRejectsAmbiguousConfiguredURLs(t *testing.T) {
 	}
 }
 
+func TestConfiguredOriginMatchesTheOriginSentByBrowsers(t *testing.T) {
+	for configured, want := range map[string]string{
+		"https://Admin.Example.test":      "https://admin.example.test",
+		"HTTPS://admin.example.test:443/": "https://admin.example.test",
+		"http://admin.example.test:80":    "http://admin.example.test",
+		"http://admin.example.test:443":   "http://admin.example.test:443",
+		"https://admin.example.test:4430": "https://admin.example.test:4430",
+		"https://[2001:DB8::1]:443":       "https://[2001:db8::1]",
+	} {
+		if got := configuredOrigin(configured); got != want {
+			t.Errorf("%s became %s, want %s", configured, got, want)
+		}
+	}
+}
+
 func TestConfiguredOriginIsConsistentAcrossClientLinks(t *testing.T) {
 	const origin = "https://[::1]:8443"
 	s := server{options: Options{PublicURL: origin + "/"}}

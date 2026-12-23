@@ -69,7 +69,9 @@ func configuredOrigin(value string) string {
 		strings.ContainsAny(value, "?#") || (u.Path != "" && u.EscapedPath() != "/") {
 		return ""
 	}
-	return u.Scheme + "://" + u.Host
+	// Browsers send a lowercase origin without its default port.
+	defaultPort := map[string]string{"https": ":443", "http": ":80"}[u.Scheme]
+	return u.Scheme + "://" + strings.TrimSuffix(strings.ToLower(u.Host), defaultPort)
 }
 
 func newAuthentication(password, publicURL string, db *store.Store) (*authentication, error) {
