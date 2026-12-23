@@ -108,7 +108,7 @@ func New(options Options) (http.Handler, error) {
 	mux.HandleFunc("/api/", auth.protect(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "API route not found")
 	}))
-	mux.Handle("/", staticFrontend(options.Frontend, auth.origin, options.Version))
+	mux.Handle("/", staticFrontend(options.Frontend, auth.origin, options.Version, s.publicPageIndexable))
 	return &apiHandler{
 		Handler: securityHeaders(recoverRequests(s.databaseMaintenanceGate(compressResponses(mux)))),
 		srv:     s,

@@ -496,6 +496,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://image.tmdb.org https://covers.openlibrary.org https://images.igdb.com https://cdn.winget.microsoft.com/icons/ https://raw.githubusercontent.com/alielsokary/CaskFlow/icons/ https://coverartarchive.org https://archive.org https://*.archive.org; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 		if noStorePath(r.URL.Path) {

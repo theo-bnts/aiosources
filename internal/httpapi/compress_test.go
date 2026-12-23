@@ -14,7 +14,7 @@ import (
 func TestPrivateNavigationPreservesNoStoreOnFrontendFallback(t *testing.T) {
 	for _, modified := range []time.Time{{}, time.Now()} {
 		frontend := fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte(strings.Repeat("html", 200)), ModTime: modified}}
-		handler := securityHeaders(staticFrontend(frontend, "", "test"))
+		handler := securityHeaders(staticFrontend(frontend, "", "test", nil))
 		for _, path := range []string{"/stremio/example", "/public/torznab/example", "/trusted/catalogs/example"} {
 			for _, method := range []string{http.MethodGet, http.MethodHead} {
 				req := httptest.NewRequest(method, path, nil)
@@ -37,7 +37,7 @@ func TestStaticFrontendCachesImmutableAssetsWithETagAndGzip(t *testing.T) {
 		"assets/app-12345.js": &fstest.MapFile{Data: []byte(jsBody)},
 		"assets/logo.png":     &fstest.MapFile{Data: []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("x", 1024))},
 	}
-	handler := staticFrontend(fsys, "https://example.test", "2.7.0")
+	handler := staticFrontend(fsys, "https://example.test", "2.7.0", nil)
 
 	// 1. Pre-rendered index.html with gzip & ETag -> 304 Not Modified on revalidation.
 	req := httptest.NewRequest(http.MethodGet, "/browse/search", nil)

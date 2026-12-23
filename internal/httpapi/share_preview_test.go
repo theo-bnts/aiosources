@@ -18,7 +18,7 @@ func TestShareMetadataUsesConfiguredOriginWithoutReflectingVisitorURLs(t *testin
 		t.Fatal(err)
 	}
 	frontend := fstest.MapFS{"index.html": &fstest.MapFile{Data: data}, "share-preview.png": &fstest.MapFile{Data: []byte("synthetic-image")}}
-	handler := staticFrontend(frontend, "https://catalog.example", "2.2.0-test")
+	handler := staticFrontend(frontend, "https://catalog.example", "2.2.0-test", nil)
 	for _, path := range []string{"/", "/debrid/settings?private-test-key=do-not-reflect", "/public/setup?announce=do-not-reflect"} {
 		request := httptest.NewRequest("GET", path, nil)
 		request.Host = "untrusted.example"
@@ -59,7 +59,7 @@ func TestApplicationVersionIsEscapedInPublicHTML(t *testing.T) {
 		{`test"><script>unexpected()</script>`, `test&#34;&gt;&lt;script&gt;unexpected()&lt;/script&gt;`},
 	} {
 		response := httptest.NewRecorder()
-		staticFrontend(frontend, "https://catalog.example", tc.version).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+		staticFrontend(frontend, "https://catalog.example", tc.version, nil).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
 		if response.Code != http.StatusOK || response.Body.String() != `<meta name="application-version" content="`+tc.expected+`">` {
 			t.Fatal("application version was not safely embedded")
 		}
