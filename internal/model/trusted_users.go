@@ -37,13 +37,14 @@ func (p TrustedPermissions) Allows(feature string) bool {
 
 type TrustedUser struct {
 	TrustedPermissions
-	ID         string    `json:"id"`
-	Email      string    `json:"email"`
-	Enabled    bool      `json:"enabled"`
-	Revision   int64     `json:"revision"`
-	Generation int64     `json:"-"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID           string    `json:"id"`
+	Email        string    `json:"email"`
+	Enabled      bool      `json:"enabled"`
+	ActiveAlerts int64     `json:"active_alerts,omitempty"` // Only counted in the account list.
+	Revision     int64     `json:"revision"`
+	Generation   int64     `json:"-"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 // A grant is constructed inside the server after verifying a session or an

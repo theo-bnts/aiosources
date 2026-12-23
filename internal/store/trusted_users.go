@@ -46,17 +46,20 @@ func NormalizeTrustedEmail(raw string) (string, error) {
 }
 
 func (s *Store) TrustedUsers(ctx context.Context) ([]model.TrustedUser, error) {
-	rows, err := s.pool.Query(ctx, "SELECT "+trustedUserColumns+" FROM aiosources.trusted_users ORDER BY email,id")
+	rows, err := s.pool.Query(ctx, "SELECT "+trustedUserColumns+`,(SELECT count(*) FROM aiosources.release_alerts a WHERE a.owner_type='trusted' AND a.owner_id=trusted_users.id)
+ FROM aiosources.trusted_users ORDER BY email,id`)
 	if err != nil {
 		return nil, postgres.Wrap("list trusted users", err)
 	}
 	defer rows.Close()
 	items := []model.TrustedUser{}
 	for rows.Next() {
-		value, err := scanTrustedUser(rows)
+		var alerts int64
+		value, err := scanTrustedUser(rows, &alerts)
 		if err != nil {
 			return nil, postgres.Wrap("list trusted users", err)
 		}
+		value.ActiveAlerts = alerts
 		items = append(items, value)
 	}
 	return items, postgres.Wrap("list trusted users", rows.Err())

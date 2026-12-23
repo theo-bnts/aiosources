@@ -38,6 +38,9 @@ export const statusLabels: Record<RunStatus, string> = {
   failed: 'Failed',
   cancelled: 'Cancelled',
 }
+export function activeAlerts(count: number) {
+  return `${number(count)} active ${count === 1 ? 'alert' : 'alerts'}`
+}
 export function number(value: number) {
   return integers.format(value)
 }

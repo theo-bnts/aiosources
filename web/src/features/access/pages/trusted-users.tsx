@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 
 import { api, queryClient } from '@/lib/api'
+import { activeAlerts } from '@/lib/format'
 import type { TrustedUser } from '@/lib/types'
 import { trustedPermissionControls } from '@/features/access/lib/trusted-users'
 import {
@@ -146,7 +147,7 @@ export default function TrustedUsersPage() {
                         </Button>
                         <ConfirmAction
                           title="Delete trusted user?"
-                          description="This permanently deletes the account and revokes its sessions and connection links. Instance credentials and catalog data are retained."
+                          description={`This permanently deletes the account${user.active_alerts ? ` with its ${activeAlerts(user.active_alerts)}` : ''} and revokes its sessions and connection links. Instance credentials and catalog data are retained.`}
                           label="Delete user"
                           variant="destructive"
                           action={async () => {

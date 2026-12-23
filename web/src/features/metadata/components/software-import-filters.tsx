@@ -35,7 +35,7 @@ export function SoftwareImportFilters({
     <ImportFilters
       busy={busy}
       footer={footer}
-      help="Only selected software sources, categories and operating systems are projected into the local catalog. Changing filters triggers an automatic re-projection or refresh; entries outside the selection are removed only after the new catalog finishes building. Source records and other metadata catalogs are retained."
+      help="Only selected software sources, categories and operating systems are projected into the local catalog. Changing filters triggers an automatic re-projection or refresh; entries outside the selection are removed, with their release alerts, only after the new catalog finishes building. Sources and other information catalogs are retained."
     >
       <div className="switch-row">
         <Label

@@ -43,12 +43,13 @@ type videoCheckpoints struct {
 }
 
 type controlsProjection struct {
-	HasInformation bool       `json:"has_information"`
-	CleanupPending int64      `json:"cleanup_pending"`
-	CleanupFailed  int64      `json:"cleanup_failed"`
-	LastSync       *time.Time `json:"last_sync"`
-	LastMatch      *time.Time `json:"last_match"`
-	SyncError      string     `json:"sync_error"`
+	HasInformation bool             `json:"has_information"`
+	CleanupPending int64            `json:"cleanup_pending"`
+	CleanupFailed  int64            `json:"cleanup_failed"`
+	LastSync       *time.Time       `json:"last_sync"`
+	LastMatch      *time.Time       `json:"last_match"`
+	SyncError      string           `json:"sync_error"`
+	ReleaseAlerts  map[string]int64 `json:"release_alerts"`
 }
 
 type informationProjection struct {
@@ -155,6 +156,10 @@ func (s *server) aioStatus(view statusView) http.HandlerFunc {
 		case controlStatus:
 			controls := controlsProjection{HasInformation: state.Works > 0, CleanupPending: state.CleanupPending, CleanupFailed: state.CleanupFailed,
 				LastSync: state.LastSync, LastMatch: state.LastMatch, SyncError: state.SyncError}
+			if controls.ReleaseAlerts, err = db.Metadata.Automation.ReleaseAlertCounts(ctx); err != nil {
+				respondError(w, err)
+				return
+			}
 			writeJSON(w, http.StatusOK, struct {
 				aioOverview
 				Status     controlsProjection  `json:"status"`
