@@ -92,8 +92,9 @@ func (s *serviceRuntime) startJob(kind jobKind, run func(context.Context) error)
 			}
 			close(done)
 			s.mu.Unlock()
-			// Video and matching retries follow their own backoff after a failure.
-			if (!panicked && err == nil) || (kind != jobVideo && kind != jobMatching) {
+			// A failed or refused job waits for the next automation tick: waking it
+			// here would try a lock held by another instance over and over.
+			if !panicked && err == nil {
 				s.wakeAutomation()
 			}
 		}()

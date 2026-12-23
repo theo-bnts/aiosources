@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store"
 	"github.com/theo-bnts/aiosources/internal/testutil"
@@ -23,7 +25,7 @@ func TestServerExitWaitsForShutdownOnlyAfterCorruption(t *testing.T) {
 		if err := serverExit(ctx, service, failure); err != failure {
 			t.Fatalf("ordinary startup failure was hidden: %v", err)
 		}
-		stop(&store.DatabaseError{})
+		stop(&pgconn.PgError{Code: "XX001"})
 		done := make(chan error, 1)
 		go func() { done <- serverExit(ctx, service, failure) }()
 		synctest.Wait()
@@ -77,6 +79,13 @@ FOR EACH STATEMENT EXECUTE FUNCTION aiosources.simulate_corruption()`); err != n
 	}
 	if _, err := db.ClaimNext(ctx); !errors.Is(err, cause) {
 		t.Fatalf("collection work after corruption: %v", err)
+	}
+	// Dedicated connections are opened outside the pools.
+	if _, _, err := db.AIOLock(ctx, "openlibrary"); !errors.Is(err, cause) {
+		t.Fatalf("catalog work after corruption: %v", err)
+	}
+	if _, _, err := db.SubscribeChanges(ctx); !errors.Is(err, cause) {
+		t.Fatalf("live updates after corruption: %v", err)
 	}
 }
 

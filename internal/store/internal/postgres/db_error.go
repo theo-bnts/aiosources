@@ -32,34 +32,35 @@ func (e *DatabaseError) Error() string {
 func (e *DatabaseError) SQLState() string { return e.sqlState }
 
 // StopOnCorruption observes the server's SQLSTATE before a worker can replace
-// it with a generic error. All pool copies share the first failure, including
-// during shutdown when cleanup work can outlive the cancelled request.
-func StopOnCorruption(config *pgxpool.Config, stop func(error)) {
+// it with a generic error. Every pool and every connection opened from a copy of
+// this configuration shares the first failure and then refuses new work,
+// including during shutdown when cleanup can outlive the cancelled request.
+func StopOnCorruption(config *pgxpool.Config, report func(error)) {
 	var failure atomic.Pointer[DatabaseError]
 	previous := config.ConnConfig.OnPgError
 	config.ConnConfig.OnPgError = func(conn *pgconn.PgConn, err *pgconn.PgError) bool {
-		switch err.Code {
-		case "XX001", "XX002": // data_corrupted, index_corrupted
+		if IsCorruption(err) {
 			cause := &DatabaseError{operation: "PostgreSQL integrity check", sqlState: err.Code}
 			if failure.CompareAndSwap(nil, cause) {
-				stop(cause)
+				report(cause)
 			}
 		}
 		return previous(conn, err)
 	}
-	config.PrepareConn = func(context.Context, *pgx.Conn) (bool, error) {
+	refuse := func() error {
 		if cause := failure.Load(); cause != nil {
-			return true, cause
+			return cause
 		}
-		return true, nil
+		return nil
 	}
+	config.ConnConfig.AfterConnect = func(context.Context, *pgconn.PgConn) error { return refuse() }
+	config.PrepareConn = func(context.Context, *pgx.Conn) (bool, error) { return true, refuse() }
 }
 
 // BusyOnLockTimeout reports a lock that another operation kept for too long as
 // that operation being busy, which also ends the automatic retries.
 func BusyOnLockTimeout(err error) error {
-	var state interface{ SQLState() string }
-	if errors.As(err, &state) && state.SQLState() == "55P03" {
+	if sqlState(err) == "55P03" {
 		return model.ErrBusy
 	}
 	return err
@@ -104,41 +105,45 @@ func Wrap(operation string, err error) error {
 	return &DatabaseError{operation: operation, sqlState: sqlState}
 }
 
+func sqlState(err error) string {
+	var state interface{ SQLState() string }
+	if errors.As(err, &state) {
+		return state.SQLState()
+	}
+	return ""
+}
+
+// IsCorruption reports whether PostgreSQL found damaged data (XX001) or a damaged
+// index (XX002). Repeating the work cannot succeed before the database is repaired.
+func IsCorruption(err error) bool {
+	switch sqlState(err) {
+	case "XX001", "XX002":
+		return true
+	}
+	return false
+}
+
 // IsRetryable reports whether err is a serialization failure (40001) or
 // deadlock (40P01) whose transaction can be safely replayed.
 func IsRetryable(err error) bool {
-	if err == nil {
-		return false
-	}
-	var state interface{ SQLState() string }
-	if !errors.As(err, &state) {
-		return false
-	}
-	switch state.SQLState() {
+	switch sqlState(err) {
 	case "40001", "40P01":
 		return true
-	default:
-		return false
 	}
+	return false
 }
 
 // IsTransient reports whether err represents a temporary database failure
 // (deadlock, serialization failure, lock/statement timeout, exhausted disk,
 // memory or connections, connection drop, or server shutdown/restart) rather than a deterministic constraint or data error.
 func IsTransient(err error) bool {
-	if err == nil {
-		return false
-	}
 	if IsRetryable(err) || errors.Is(err, context.DeadlineExceeded) {
 		return true
 	}
-	var state interface{ SQLState() string }
-	if errors.As(err, &state) {
-		code := state.SQLState()
-		switch code {
-		case "55P03", "53100", "53200", "53300", "57P01", "57P02", "57P03":
-			return true
-		}
+	switch code := sqlState(err); code {
+	case "55P03", "53100", "53200", "53300", "57P01", "57P02", "57P03":
+		return true
+	default:
 		if strings.HasPrefix(code, "08") {
 			return true
 		}
