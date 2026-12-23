@@ -392,19 +392,3 @@ func (s *videoSync) loadSeasons(ctx context.Context, key string, work *model.AIO
 	}
 	return nil
 }
-
-func (s *videoSync) details(ctx context.Context, key string, job store.AIOJob) (bool, error) {
-	publication, err := s.loadDetails(ctx, key, job)
-	if err != nil {
-		return false, err
-	}
-	if publication == nil {
-		err = s.DB.Metadata.Videos.DeleteAIOMetadataJob(ctx, job)
-	} else {
-		err = s.DB.Metadata.Videos.SaveAIOMetadataBatch(ctx, []store.AIOMetadataPublication{*publication})
-	}
-	if err != nil {
-		return false, metadataStorageError(err)
-	}
-	return true, nil
-}

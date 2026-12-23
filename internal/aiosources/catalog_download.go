@@ -248,14 +248,6 @@ func (s *catalogService) retireUnavailableOperationDownload(ctx context.Context,
 
 // Following a saved preparation never starts an uncached download. It also
 // cannot reuse an object ID after the administrator changes provider accounts.
-func (s *catalogService) CheckOperationDownload(ctx context.Context, id string, selectedFiles ...string) (model.CatalogDownload, error) {
-	file := ""
-	if len(selectedFiles) > 0 {
-		file = selectedFiles[0]
-	}
-	return s.CheckOperationDownloadSelection(ctx, id, file, nil)
-}
-
 // CheckOperationDownloadSelection continues a saved download preparation while
 // allowing callers to switch between a single file, all files as an archive, or
 // clearing a prior archive selection back to file choice (allFiles = false).

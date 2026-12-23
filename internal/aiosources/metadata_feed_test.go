@@ -42,7 +42,7 @@ func TestTMDBChangePagesCannotSilentlySkipOrRepeatHistory(t *testing.T) {
 			defer server.Close()
 			s.Videos.TMDBBase, s.Videos.MetadataHTTP = server.URL, server.Client()
 			end := time.Now().UTC().Truncate(time.Microsecond)
-			err := s.Videos.changes(ctx, "synthetic", end.Add(-time.Hour), end)
+			_, err := s.Videos.syncChanges(ctx, "synthetic", end.Add(-time.Hour), end)
 			state, stateErr := s.DB.Metadata.Automation.AIOAutomationStatus(ctx)
 			if stateErr != nil {
 				t.Fatal(stateErr)
@@ -216,7 +216,7 @@ func TestTMDBLiveDayTotalPagesShiftQueuesAllIDsWithoutAdvancingCheckpoint(t *tes
 			defer server.Close()
 			s.Videos.TMDBBase, s.Videos.MetadataHTTP = server.URL, server.Client()
 
-			err := s.Videos.changes(ctx, "synthetic", tc.start, end)
+			_, err := s.Videos.syncChanges(ctx, "synthetic", tc.start, end)
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {
 					t.Fatalf("expected error %v, got %v", tc.wantErr, err)
@@ -258,7 +258,7 @@ func TestTMDBLiveDayTotalPagesShiftQueuesAllIDsWithoutAdvancingCheckpoint(t *tes
 				// ChangesThrough to end.
 				stabilized.Store(true)
 				nextEnd := end.Add(15 * time.Minute)
-				if err := s.Videos.changes(ctx, "synthetic", *state.ChangesThrough, nextEnd); err != nil {
+				if _, err := s.Videos.syncChanges(ctx, "synthetic", *state.ChangesThrough, nextEnd); err != nil {
 					t.Fatalf("stabilized pass failed: %v", err)
 				}
 				after, err := s.DB.Metadata.Automation.AIOAutomationStatus(ctx)
@@ -310,7 +310,7 @@ func TestTMDBClosedDayMovingTotalStillFailsAndPreservesPriorDays(t *testing.T) {
 			defer server.Close()
 			s.Videos.TMDBBase, s.Videos.MetadataHTTP = server.URL, server.Client()
 
-			err := s.Videos.changes(ctx, "synthetic", day1.Add(10*time.Hour), day3.Add(10*time.Hour))
+			_, err := s.Videos.syncChanges(ctx, "synthetic", day1.Add(10*time.Hour), day3.Add(10*time.Hour))
 			if !errors.Is(err, outbound.ErrInvalidResponse) {
 				t.Fatalf("closed day moving total was accepted: %v", err)
 			}
@@ -369,7 +369,7 @@ func TestTMDBClosedDayRetriesInconsistentChangePages(t *testing.T) {
 			defer server.Close()
 			s.Videos.TMDBBase, s.Videos.MetadataHTTP = server.URL, server.Client()
 
-			err := s.Videos.changes(ctx, "synthetic", day.Add(23*time.Hour), end)
+			_, err := s.Videos.syncChanges(ctx, "synthetic", day.Add(23*time.Hour), end)
 			state, stateErr := s.DB.Metadata.Automation.AIOAutomationStatus(ctx)
 			if stateErr != nil {
 				t.Fatal(stateErr)
@@ -569,10 +569,8 @@ func TestTMDBChangeRereadsQueueNewIDsAndRefreshOnceAtClosure(t *testing.T) {
 		if !slices.Equal(ids, want) {
 			t.Fatal("unexpected change jobs", ids, want)
 		}
-		for _, job := range jobs {
-			if _, err := s.Videos.details(ctx, "synthetic", job); err != nil {
-				t.Fatal(err)
-			}
+		if err := updateVideoDetails(t, ctx, s, jobs); err != nil {
+			t.Fatal(err)
 		}
 		if err := s.DB.Metadata.Videos.AIOCompletedSync(ctx, end.Add(time.Hour)); err != nil {
 			t.Fatal(err)

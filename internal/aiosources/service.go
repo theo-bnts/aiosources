@@ -200,10 +200,6 @@ func (s *serviceRuntime) runningContext() (context.Context, bool) {
 // Done closes once all workers have completed their final checkpoints.
 func (s *Service) Done() <-chan struct{} { return s.done }
 
-func (s *installations) Authorized(ctx context.Context, token string) bool {
-	return s.ValidateToken(ctx, token) == nil
-}
-
 func (s *installations) ValidateToken(ctx context.Context, token string) error {
 	if len(token) > MaxPublicInstallationSize {
 		return outbound.ErrAuth

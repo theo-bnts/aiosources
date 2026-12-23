@@ -135,11 +135,6 @@ func (s *debridCache) readPlannedAvailability(ctx context.Context, c model.AIOCo
 // Batches never contain more hashes than the remaining target and only one per
 // service starts at a time. An administrator batch is shared with identical
 // requests, so it finishes and saves its results even if this caller leaves.
-func (s *debridCache) limitedAvailability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, p *availabilityPlan, target int, r release.Resource, allowNoFiles map[string]bool) (map[string]map[string]model.AIOAvailability, error) {
-	states, _, err := s.limitedAvailabilityWithErrors(ctx, c, resource, hashes, p, target, r, allowNoFiles)
-	return states, err
-}
-
 func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model.AIOConfig, resource string, hashes []string, p *availabilityPlan, target int, r release.Resource, allowNoFiles map[string]bool) (map[string]map[string]model.AIOAvailability, map[string]string, error) {
 	unique := []string{}
 	seen := map[string]bool{}

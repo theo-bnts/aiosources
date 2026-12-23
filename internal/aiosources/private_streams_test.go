@@ -113,7 +113,7 @@ func TestPrivateSourceWithoutAnnounceRequiresVerifiedCachedStreams(t *testing.T)
 					}
 				}
 			}
-			requests, err := s.DB.Statistics.ListStremioRequests(ctx, model.ListOptions{})
+			requests, err := s.DB.Statistics.ListStremioRequestsFiltered(ctx, model.ListOptions{}, "", "")
 			if err != nil || requests.Total != 1 || requests.Items[0].Returned != tc.want {
 				t.Fatal("filtering absent from Stremio history", err)
 			}

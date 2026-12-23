@@ -50,15 +50,12 @@ func TestMetadataRepeatedFailuresAndRestartRetainPublishedMapping(t *testing.T) 
 		if err != nil || len(jobs) != 1 || jobs[0].Attempts != attempt {
 			t.Fatalf("restart lost the durable metadata retry: %+v %v", jobs, err)
 		}
-		ok, err := s.Videos.details(ctx, "synthetic-key", jobs[0])
-		if attempt < 3 && (ok || err == nil) {
-			t.Fatalf("temporary invalid or interrupted response was published: %v", err)
+		err = updateVideoDetails(t, ctx, s, jobs)
+		if attempt < 3 && err == nil {
+			t.Fatal("temporary invalid or interrupted response was published")
 		}
-		if attempt == 3 && (!ok || err != nil) {
+		if attempt == 3 && err != nil {
 			t.Fatalf("healthy response did not recover: %v", err)
-		}
-		if err := s.DB.Metadata.Videos.FinishAIOMetadata(ctx, jobs[0], ok && err == nil); err != nil {
-			t.Fatal(err)
 		}
 		if attempt == 3 {
 			break
@@ -193,7 +190,7 @@ func TestCacheFailuresAndInterruptedCheckKeepPositiveObservationsAcrossRestart(t
 			configure()
 			for attempt := 1; attempt <= 3; attempt++ {
 				due()
-				if err := s.Debrid.checkResource(ctx, service, key, "movie:example", []string{known, pending}, c); err == nil {
+				if err := s.Debrid.checkResourceTriggered(ctx, service, key, "movie:example", []string{known, pending}, c, "playback"); err == nil {
 					t.Fatal("provider outage was silently accepted")
 				}
 				resource, found, err := s.DB.Availability.AIOResource(ctx, service, fingerprint(key), "movie:example")
@@ -205,7 +202,7 @@ func TestCacheFailuresAndInterruptedCheckKeepPositiveObservationsAcrossRestart(t
 			}
 			phase.Store(1)
 			due()
-			flight, err := s.Debrid.cacheFlight(service, key, "movie:example", []string{known, pending}, c)
+			flight, err := s.Debrid.cacheFlightTriggered(service, key, "movie:example", []string{known, pending}, c, "playback", false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -223,7 +220,7 @@ func TestCacheFailuresAndInterruptedCheckKeepPositiveObservationsAcrossRestart(t
 			unchanged()
 			phase.Store(2)
 			due()
-			if err := s.Debrid.checkResource(ctx, service, key, "movie:example", []string{known, pending}, c); err != nil {
+			if err := s.Debrid.checkResourceTriggered(ctx, service, key, "movie:example", []string{known, pending}, c, "playback"); err != nil {
 				t.Fatal("healthy provider failed to resume the resource", err)
 			}
 			recovered, err := s.DB.Availability.AIOAvailability(ctx, service, fingerprint(key), []string{known, pending}, time.Now().Add(-time.Hour))

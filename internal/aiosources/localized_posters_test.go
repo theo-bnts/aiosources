@@ -42,7 +42,7 @@ func TestOneMetadataJobCollectsLocalizedPostersWithoutAFullSynchronization(t *te
 	if err != nil || len(jobs) != 1 {
 		t.Fatal("missing individual metadata job", err)
 	}
-	if ok, err := s.Videos.details(ctx, "synthetic-metadata-key", jobs[0]); !ok || err != nil {
+	if err := updateVideoDetails(t, ctx, s, jobs); err != nil {
 		t.Fatal("individual metadata update failed", err)
 	}
 	var french, english string

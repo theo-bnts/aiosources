@@ -13,6 +13,25 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
+// Reset runs the whole reset before returning, with the admission, fencing and
+// rollback that StartReset uses.
+func (s *Service) Reset(ctx context.Context, scope string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	waiting, err := s.reserveReset(scope)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(s.ctx, cancel)
+	defer stop()
+	defer cancel()
+	err = s.runReset(ctx, scope, waiting)
+	s.finishReset(scope, err)
+	return err
+}
+
 func waitReset(t *testing.T, s *Service) ResetState {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)

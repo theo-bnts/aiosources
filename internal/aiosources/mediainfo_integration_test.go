@@ -229,7 +229,7 @@ Subtitle: French / 25.00 kbps`
 	if err != nil {
 		t.Fatal(err)
 	}
-	uCompact := model.StoredTorrentFields(uFields, model.StorageCompact)
+	uCompact := model.Run{StorageMode: model.StorageCompact}.StoredFields(uFields)
 	if uCompact["bd_info"] != nil {
 		t.Fatalf("compact storage retained raw bd_info: %+v", uCompact)
 	}

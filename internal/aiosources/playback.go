@@ -19,10 +19,6 @@ type playbackService struct {
 	access *installations
 }
 
-func (s *playbackService) Playback(ctx context.Context, service, provider, sourceID, mediaType, id string) (string, error) {
-	return s.playback(ctx, service, provider, sourceID, mediaType, id, nil)
-}
-
 func (s *playbackService) PlaybackWithPreferences(ctx context.Context, service, provider, sourceID, mediaType, id string, p model.StreamPreferences) (string, error) {
 	if !model.ValidPlaybackPreferences(p) || !AllowsInstallation(p, provider, service, mediaType) {
 		return "", model.ErrInvalid
@@ -38,10 +34,6 @@ func (s *playbackService) PublicPlayback(ctx context.Context, service, provider,
 		return "", model.ErrInvalid
 	}
 	return s.playbackWithPolicy(ctx, service, provider, sourceID, mediaType, id, visitor, playbackPolicy{CachedOnly: visitor.Preferences.CachedOnly, Preferences: &visitor.Preferences})
-}
-
-func (s *playbackService) playback(ctx context.Context, service, provider, sourceID, mediaType, id string, visitor *PublicInstallation) (string, error) {
-	return s.playbackWithPolicy(ctx, service, provider, sourceID, mediaType, id, visitor, playbackPolicy{})
 }
 
 type playbackPolicy struct {

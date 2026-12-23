@@ -149,7 +149,7 @@ func TestAvailabilityRetryPolicyUsesSavedDelay(t *testing.T) {
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"success":true,"data":{}}`)), Request: r}, nil
 	})
 	c, _ := s.DB.AIOConfig(ctx)
-	if err := s.Debrid.checkResource(ctx, "torbox", key, "example-resource", hashes, c); err != nil || calls.Load() != 0 {
+	if err := s.Debrid.checkResourceTriggered(ctx, "torbox", key, "example-resource", hashes, c, "playback"); err != nil || calls.Load() != 0 {
 		t.Fatal("recommended retry delay changed", err)
 	}
 	policy, _ := s.DB.Runtime.RuntimeSection(ctx, "debrid_retries")
@@ -157,7 +157,7 @@ func TestAvailabilityRetryPolicyUsesSavedDelay(t *testing.T) {
 	if err := s.DB.Runtime.UpdateRuntimeSection(ctx, "debrid_retries", policy); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Debrid.checkResource(ctx, "torbox", key, "example-resource", hashes, c); err != nil || calls.Load() != 1 {
+	if err := s.Debrid.checkResourceTriggered(ctx, "torbox", key, "example-resource", hashes, c, "playback"); err != nil || calls.Load() != 1 {
 		t.Fatal("saved availability retry ignored", err, calls.Load())
 	}
 	if err := s.Access.CheckPublicConfigurationSize(ctx, "torznab", strings.Repeat("a", 6001)); !errors.Is(err, model.ErrConfigurationLimit) {

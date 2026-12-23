@@ -195,12 +195,12 @@ func TestExtendedDownloadsResumeAndReportDeletionWithoutRecreating(t *testing.T)
 				t.Fatal("saved continuation lost", err)
 			}
 			ready.Store(true)
-			result, err := s.Catalog.CheckOperationDownload(ctx, pending.OperationID)
+			result, err := s.Catalog.CheckOperationDownloadSelection(ctx, pending.OperationID, "", nil)
 			if err != nil || result.URL != "https://cdn.example/ready.mkv" || result.OperationID != pending.OperationID || adds.Load() != 1 {
 				t.Fatalf("readiness did not reuse the transfer: %+v %v", result, err)
 			}
 			deleted.Store(true)
-			_, err = s.Catalog.CheckOperationDownload(ctx, pending.OperationID)
+			_, err = s.Catalog.CheckOperationDownloadSelection(ctx, pending.OperationID, "", nil)
 			if debrid.FailureCode(err) != "not_found" || adds.Load() != 1 {
 				t.Fatalf("deleted transfer was retried or misclassified: %v", err)
 			}

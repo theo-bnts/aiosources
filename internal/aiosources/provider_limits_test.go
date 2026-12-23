@@ -36,7 +36,7 @@ func TestAccountLimitStopsAllDebridBatchWithoutNegativeCacheOrUserDeletion(t *te
 	p.Client.Transport = providerCountingTransport{base: p.Client.Transport, count: &requests}
 	s.Providers = p
 	c, _ := s.DB.AIOConfig(ctx)
-	if err := s.Debrid.checkResource(ctx, "alldebrid", "synthetic-key", "movie:tt1234567", hashes, c); !debrid.StopChecks(err) || debrid.FailureCode(err) != "account_limit" {
+	if err := s.Debrid.checkResourceTriggered(ctx, "alldebrid", "synthetic-key", "movie:tt1234567", hashes, c, "playback"); !debrid.StopChecks(err) || debrid.FailureCode(err) != "account_limit" {
 		t.Fatal("full-account failure did not stop the batch", err)
 	}
 	if requests.Load() > 12 {
@@ -47,7 +47,7 @@ func TestAccountLimitStopsAllDebridBatchWithoutNegativeCacheOrUserDeletion(t *te
 		t.Fatal("quota failure became uncached availability", err)
 	}
 	before := requests.Load()
-	if err := s.Debrid.checkResource(ctx, "alldebrid", "synthetic-key", "movie:tt1234567", hashes, c); err != nil || requests.Load() != before {
+	if err := s.Debrid.checkResourceTriggered(ctx, "alldebrid", "synthetic-key", "movie:tt1234567", hashes, c, "playback"); err != nil || requests.Load() != before {
 		t.Fatal("durable retry delay was bypassed", err)
 	}
 	runs, err := s.DB.Operations.ListOperations(ctx, model.OperationFilter{Kind: "cache"})
@@ -112,7 +112,7 @@ func TestProviderLimitPreservesCachedResultsAndRecoversAfterSavedRetryDelay(t *t
 			})
 			p.Client.Transport = providerCountingTransport{base: p.Client.Transport, count: &requests}
 			s.Providers = p
-			if err := s.Debrid.checkResource(ctx, service, key, resource.Key, resource.Hashes, c); !debrid.StopChecks(err) {
+			if err := s.Debrid.checkResourceTriggered(ctx, service, key, resource.Key, resource.Hashes, c, "playback"); !debrid.StopChecks(err) {
 				t.Fatal("provider limit did not stop verification", err)
 			}
 			values, err := s.DB.Availability.AIOAvailability(ctx, service, resource.Account, resource.Hashes, time.Now().Add(-time.Hour))
@@ -120,20 +120,25 @@ func TestProviderLimitPreservesCachedResultsAndRecoversAfterSavedRetryDelay(t *t
 				t.Fatal("quota failure changed saved availability", values, err)
 			}
 			before := requests.Load()
-			if err := s.Debrid.checkResource(ctx, service, key, resource.Key, resource.Hashes, c); err != nil || requests.Load() != before {
+			if err := s.Debrid.checkResourceTriggered(ctx, service, key, resource.Key, resource.Hashes, c, "playback"); err != nil || requests.Load() != before {
 				t.Fatal("provider limit bypassed the saved retry delay", err)
 			}
 			resource, found, err := s.DB.Availability.AIOResource(ctx, service, resource.Account, resource.Key)
 			if err != nil || !found {
 				t.Fatal("retry checkpoint lost", err)
 			}
-			resource.LastAttempt = time.Now().Add(-RetryDelay(resource.Retry-1) - time.Minute)
+			policy, err := s.DB.Runtime.RuntimeValues(ctx, "debrid_retries")
+			if err != nil {
+				t.Fatal(err)
+			}
+			delay := model.RetryBackoff(resource.Retry-1, time.Duration(policy["delay_minutes"])*time.Minute, time.Duration(policy["maximum_hours"])*time.Hour)
+			resource.LastAttempt = time.Now().Add(-delay - time.Minute)
 			resource.Generation = generation
 			if err := s.DB.Availability.SaveAIOResource(ctx, resource); err != nil {
 				t.Fatal(err)
 			}
 			blocked.Store(false)
-			if err := s.Debrid.checkResource(ctx, service, key, resource.Key, resource.Hashes, c); err != nil || requests.Load() <= before {
+			if err := s.Debrid.checkResourceTriggered(ctx, service, key, resource.Key, resource.Hashes, c, "playback"); err != nil || requests.Load() <= before {
 				t.Fatal("next due check did not recover", err)
 			}
 			values, err = s.DB.Availability.AIOAvailability(ctx, service, resource.Account, resource.Hashes, time.Now().Add(-time.Hour))
@@ -156,10 +161,4 @@ type providerCountingTransport struct {
 func (p providerCountingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	p.count.Add(1)
 	return p.base.RoundTrip(r)
-}
-
-func TestDefaultProviderRetryDelay(t *testing.T) {
-	if RetryDelay(-1) != 15*time.Minute || RetryDelay(1) != 30*time.Minute {
-		t.Error("invalid backoff")
-	}
 }

@@ -148,7 +148,7 @@ func TestExpiredResourceJoiningWarmRetryRechecksEveryCandidate(t *testing.T) {
 		}
 	})
 	s.Providers.TBBase, s.Providers.Client = server.URL, server.Client()
-	if values, err := s.Debrid.Availability(ctx, c, resource.Key, resource.Hashes); err != nil || !values["torbox"][known].Cached {
+	if values, err := s.Debrid.availability(ctx, c, resource.Key, resource.Hashes, "playback"); err != nil || !values["torbox"][known].Cached {
 		t.Fatal("warm cache was not served", err)
 	}
 	select {
@@ -165,7 +165,7 @@ func TestExpiredResourceJoiningWarmRetryRechecksEveryCandidate(t *testing.T) {
 	}
 	returned := make(chan response, 1)
 	go func() {
-		values, err := s.Debrid.Availability(ctx, c, resource.Key, resource.Hashes)
+		values, err := s.Debrid.availability(ctx, c, resource.Key, resource.Hashes, "playback")
 		returned <- response{values, err}
 	}()
 	select {
@@ -222,7 +222,7 @@ func TestColdResourceJoinedDuringFirstCheckStillWaitsForItsResult(t *testing.T) 
 		go func() {
 			life, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
-			values, err := s.Debrid.Availability(life, c, "movie:example", []string{hash})
+			values, err := s.Debrid.availability(life, c, "movie:example", []string{hash}, "playback")
 			if err == nil && !values["torbox"][hash].Cached {
 				err = fmt.Errorf("first cache check returned before its observation")
 			}
@@ -307,7 +307,7 @@ func TestWarmResourceReturnsObservationsWhileRetryContinues(t *testing.T) {
 	}
 	returned := make(chan response, 1)
 	go func() {
-		values, err := s.Debrid.Availability(ctx, c, resource.Key, resource.Hashes)
+		values, err := s.Debrid.availability(ctx, c, resource.Key, resource.Hashes, "playback")
 		returned <- response{values, err}
 	}()
 	select {

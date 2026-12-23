@@ -150,7 +150,7 @@ func TestProactiveHalfTTLRefreshServesImmediatelyAndUpdatesInBackground(t *testi
 				states, err = s.Debrid.publicAvailability(ctx, c, "movie:aging", []string{hash}, visitor)
 				clear(visitor.Services)
 			} else {
-				states, err = s.Debrid.Availability(ctx, c, "movie:aging", []string{hash})
+				states, err = s.Debrid.availability(ctx, c, "movie:aging", []string{hash}, "playback")
 			}
 			elapsed := time.Since(start)
 			if err != nil {
@@ -176,7 +176,7 @@ func TestProactiveHalfTTLRefreshServesImmediatelyAndUpdatesInBackground(t *testi
 				_, err = s.Debrid.publicAvailability(ctx, c, "movie:aging", []string{hash}, visitor)
 				clear(visitor.Services)
 			} else {
-				_, err = s.Debrid.Availability(ctx, c, "movie:aging", []string{hash})
+				_, err = s.Debrid.availability(ctx, c, "movie:aging", []string{hash}, "playback")
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -202,7 +202,7 @@ func TestProactiveHalfTTLRefreshServesImmediatelyAndUpdatesInBackground(t *testi
 			if public {
 				_, err = s.Debrid.publicAvailability(ctx, c, "movie:aging", []string{hash}, &PublicInstallation{Services: map[string]string{"torbox": "visitor-tb-key"}})
 			} else {
-				_, err = s.Debrid.Availability(ctx, c, "movie:aging", []string{hash})
+				_, err = s.Debrid.availability(ctx, c, "movie:aging", []string{hash}, "playback")
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -272,7 +272,7 @@ func TestBackgroundRefreshKeepsTheRouteOfItsCaller(t *testing.T) {
 			if tc.visitor {
 				_, err = s.Debrid.publicAvailability(request, c, "movie:route", []string{hash}, &PublicInstallation{Services: map[string]string{"torbox": "visitor-tb-key"}})
 			} else {
-				_, err = s.Debrid.Availability(request, c, "movie:route", []string{hash})
+				_, err = s.Debrid.availability(request, c, "movie:route", []string{hash}, "playback")
 			}
 			leave()
 			if err != nil {
@@ -398,8 +398,8 @@ func TestProactiveHalfTTLRefreshLimitedAvailabilityRespectsTarget(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	states, err := s.Debrid.limitedAvailability(ctx, c, "movie:target", hashes, plan, 2, release.Resource{Type: "movie"}, nil)
-	if err != nil || !states["torbox"][hashes[0]].Cached || !states["torbox"][hashes[1]].Cached {
+	states, serviceErrors, err := s.Debrid.limitedAvailabilityWithErrors(ctx, c, "movie:target", hashes, plan, 2, release.Resource{Type: "movie"}, nil)
+	if err != nil || len(serviceErrors) != 0 || !states["torbox"][hashes[0]].Cached || !states["torbox"][hashes[1]].Cached {
 		t.Fatalf("expected immediate cached hits, got %+v err=%v", states, err)
 	}
 	waitForAllFlights(t, s)

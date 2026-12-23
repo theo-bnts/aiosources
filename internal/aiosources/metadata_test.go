@@ -194,12 +194,8 @@ func TestMetadataFailuresRetainQueueAndPublishedData(t *testing.T) {
 	if err != nil || len(jobs) != 1 {
 		t.Fatal("no durable job")
 	}
-	ok, err := s.Videos.details(ctx, "key", jobs[0])
-	if ok || err == nil {
+	if err := updateVideoDetails(t, ctx, s, jobs); err == nil {
 		t.Fatal("incomplete response accepted")
-	}
-	if err = s.DB.Metadata.Videos.FinishAIOMetadata(ctx, jobs[0], false); err != nil {
-		t.Fatal(err)
 	}
 	out, err := s.Player.Streams(ctx, "http://local", testPrivateToken(t, ctx, s), "movie", "tt1234567")
 	if err != nil || len(out) != 1 {

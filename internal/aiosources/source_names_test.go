@@ -108,7 +108,7 @@ func TestStreamsUseCurrentSourceNamesWithoutChangingPlaybackIdentity(t *testing.
 					t.Fatal("playback route replaced the stable source ID")
 				}
 			}
-			requests, err := s.DB.Statistics.ListStremioRequests(ctx, model.ListOptions{})
+			requests, err := s.DB.Statistics.ListStremioRequestsFiltered(ctx, model.ListOptions{}, "", "")
 			if err != nil || len(requests.Items) != 2 {
 				t.Fatal("request history missing", err)
 			}
@@ -121,7 +121,7 @@ func TestStreamsUseCurrentSourceNamesWithoutChangingPlaybackIdentity(t *testing.
 					t.Fatal("history did not retain separate stable identity and display name")
 				}
 			}
-			if err := registry.Delete(id, doc.Revision, nil); err != nil {
+			if err := registry.DeleteWithCleanup(id, doc.Revision, func(remove func() error) error { return remove() }); err != nil {
 				t.Fatal(err)
 			}
 			fallback, err := s.Player.Streams(ctx, "https://addon.example", token, "movie", "tt1234567")

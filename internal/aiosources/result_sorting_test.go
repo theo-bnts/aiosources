@@ -168,9 +168,9 @@ func TestLimitedAvailabilityReusesLocalCacheAndStopsBeforeRemainingHashes(t *tes
 			if err != nil {
 				t.Fatal(err)
 			}
-			states, err := s.Debrid.limitedAvailability(ctx, c, "movie:limited", hashes, plan, 2, release.Resource{Type: "movie"}, nil)
-			if err != nil || !states["torbox"][hashes[0]].Cached || !states["torbox"][hashes[1]].Cached {
-				t.Fatal(states, err)
+			states, serviceErrors, err := s.Debrid.limitedAvailabilityWithErrors(ctx, c, "movie:limited", hashes, plan, 2, release.Resource{Type: "movie"}, nil)
+			if err != nil || len(serviceErrors) != 0 || !states["torbox"][hashes[0]].Cached || !states["torbox"][hashes[1]].Cached {
+				t.Fatal(states, serviceErrors, err)
 			}
 			mu.Lock()
 			defer mu.Unlock()
@@ -272,9 +272,9 @@ func TestLimitedAvailabilityTimeoutAndQuotaKeepKnownResultsAndLeaveOthersUnknown
 				}
 				request, cancel := context.WithTimeout(ctx, 2*time.Second)
 				defer cancel()
-				states, err := s.Debrid.limitedAvailability(request, c, "movie:bounded-error", hashes, plan, 2, release.Resource{Type: "movie"}, nil)
-				if err != nil || request.Err() != nil || calls.Load() != 1 || len(states["torbox"]) != 1 || !states["torbox"][hashes[0]].Cached {
-					t.Fatal("failed check erased known data, fabricated a miss or ignored its budget", err, calls.Load(), states)
+				states, serviceErrors, err := s.Debrid.limitedAvailabilityWithErrors(request, c, "movie:bounded-error", hashes, plan, 2, release.Resource{Type: "movie"}, nil)
+				if err != nil || serviceErrors["torbox"] != map[string]string{"timeout": "timeout", "quota": "rate_limit"}[failure] || request.Err() != nil || calls.Load() != 1 || len(states["torbox"]) != 1 || !states["torbox"][hashes[0]].Cached {
+					t.Fatal("failed check erased known data, fabricated a miss or ignored its budget", err, serviceErrors, calls.Load(), states)
 				}
 			})
 		}
@@ -326,8 +326,8 @@ func TestLimitedAllDebridRetainsNegativeRetryClockAndNeverDeletesExistingItems(t
 		if err != nil {
 			t.Fatal(err)
 		}
-		states, err := s.Debrid.limitedAvailability(ctx, c, "movie:retry-clock", []string{freshHash, hash}, plan, 1, release.Resource{Type: "movie"}, nil)
-		if err != nil || !states["alldebrid"][hash].Cached || len(states["alldebrid"][hash].Files) != 1 || calls.Load() != 2 {
+		states, serviceErrors, err := s.Debrid.limitedAvailabilityWithErrors(ctx, c, "movie:retry-clock", []string{freshHash, hash}, plan, 1, release.Resource{Type: "movie"}, nil)
+		if err != nil || len(serviceErrors) != 0 || !states["alldebrid"][hash].Cached || len(states["alldebrid"][hash].Files) != 1 || calls.Load() != 2 {
 			t.Fatal("negative retry stopped updating, or fresh positive was queried again", attempt, states, calls.Load(), err)
 		}
 	}

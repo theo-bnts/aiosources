@@ -25,7 +25,7 @@ func TestPropagatedLanguagesIntegrateWithFilteringAndPresentation(t *testing.T) 
 	if AllowsLanguage(rec, model.StreamPreferences{Language: "de", Mode: "preferred"}) {
 		t.Fatalf("expected strict preferred German filter to reject French/English release")
 	}
-	stream := stremio.BaseStream(rec, release.Resource{Type: "movie"}, "Source A")
+	stream := stremio.FormatStream(stremio.RawStream(rec, release.Resource{Type: "movie"}, "Source A"), rec)
 	if !strings.Contains(stream.Name, "French") || !strings.Contains(stream.Name, "🇫🇷") || !strings.Contains(stream.Name, "French subtitles") {
 		t.Fatalf("propagated languages not reflected in stream presentation: %q", stream.Name)
 	}

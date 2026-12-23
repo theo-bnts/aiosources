@@ -43,7 +43,8 @@ func TestV1StreamPresentationAndEpisodeEligibility(t *testing.T) {
 	flags := regexp.MustCompile(`[\x{1F1E6}-\x{1F1FF}]{2}`)
 	for _, fixture := range fixtures.Languages {
 		t.Run("languages/"+fixture.Title+"/"+strings.Join(fixture.Languages, ","), func(t *testing.T) {
-			stream := stremio.BaseStream(model.AIORecord{Provider: "example", Title: fixture.Title, Languages: fixture.Languages}, release.Resource{Type: "movie", Kind: "imdb", ID: "tt1234567"}, "")
+			record := model.AIORecord{Provider: "example", Title: fixture.Title, Languages: fixture.Languages}
+			stream := stremio.FormatStream(stremio.RawStream(record, release.Resource{Type: "movie", Kind: "imdb", ID: "tt1234567"}, ""), record)
 			got := flags.FindAllString(stream.Name+stream.Title, -1)
 			want := fixture.Flags
 			// V1 conflated subtitle markers with spoken French. With a language
@@ -94,7 +95,7 @@ func TestBingeGroupStableAcrossEpisodesAndIdentifierAliases(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		stream := stremio.BaseStream(record, resource, "")
+		stream := stremio.FormatStream(stremio.RawStream(record, resource, ""), record)
 		if first == "" {
 			first = stream.Hints.BingeGroup
 		}
@@ -107,7 +108,7 @@ func TestBingeGroupStableAcrossEpisodesAndIdentifierAliases(t *testing.T) {
 		{Provider: record.Provider, Title: "Example.Series.S01E03.720p.WEB-DL", IMDb: record.IMDb, Languages: record.Languages},
 		{Provider: record.Provider, Title: record.Title, IMDb: record.IMDb, Languages: []string{"en"}},
 	} {
-		if got := stremio.BaseStream(other, release.Resource{Type: "series", Kind: "imdb", ID: record.IMDb}, "").Hints.BingeGroup; got == first {
+		if got := stremio.RawStream(other, release.Resource{Type: "series", Kind: "imdb", ID: record.IMDb}, "").Hints.BingeGroup; got == first {
 			t.Fatalf("different source, quality or language reuses the binge group: %+v", other)
 		}
 	}

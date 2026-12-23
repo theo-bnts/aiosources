@@ -289,8 +289,3 @@ func (s *videoSync) syncChanges(ctx context.Context, key string, start, end time
 	}
 	return checkpoint, nil
 }
-
-func (s *videoSync) changes(ctx context.Context, key string, start, end time.Time) error {
-	_, err := s.syncChanges(ctx, key, start, end)
-	return err
-}

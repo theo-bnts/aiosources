@@ -172,11 +172,7 @@ func (s *trackerService) scrapePublicHashes(
 ) {
 	endpoints := s.publicTrackers()
 	if len(endpoints) == 0 {
-		unknown := make(map[string]model.CatalogSeeders, len(hashes))
-		for _, h := range hashes {
-			unknown[h] = model.CatalogSeeders{State: "unknown"}
-		}
-		onChunk(unknown, false)
+		onChunk(unknownSeedersMap(hashes), false)
 		return
 	}
 
@@ -254,22 +250,7 @@ chunkLoop:
 			}
 			trWg.Wait()
 
-			results := make(map[string]model.CatalogSeeders, len(chunk))
-			for _, h := range chunk {
-				if entry, ok := best[h]; ok {
-					var leechers *int
-					if entry.HasLeechers {
-						leechers = intPtr(entry.Leechers)
-					}
-					results[h] = model.CatalogSeeders{
-						State:    "known",
-						Seeders:  intPtr(entry.Seeders),
-						Leechers: leechers,
-					}
-				} else {
-					results[h] = model.CatalogSeeders{State: "unknown"}
-				}
-			}
+			results := chunkSeedersFromEntries(chunk, best)
 			// Persist when at least one tracker responded or the per-tracker timeout
 			// elapsed without caller cancellation.
 			onChunk(results, anyResponded || ctx.Err() == nil)

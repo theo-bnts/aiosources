@@ -574,7 +574,7 @@ func TestPerItemAndCleanupErrorsDoNotEmitServiceWideNotices(t *testing.T) {
 		defer upstream.Close()
 		s.Providers.ADBase, s.Providers.Client = upstream.URL, upstream.Client()
 
-		if err := s.Debrid.checkResource(ctx, "alldebrid", "admin-ad-key", "movie:per-item", []string{badHash, goodHash}, c); err != nil {
+		if err := s.Debrid.checkResourceTriggered(ctx, "alldebrid", "admin-ad-key", "movie:per-item", []string{badHash, goodHash}, c, "playback"); err != nil {
 			t.Fatalf("expected checkResource to succeed when one item failed with invalid response, got %v", err)
 		}
 		items, err := s.DB.Availability.AIOAvailability(ctx, "alldebrid", fingerprint("admin-ad-key"), []string{goodHash}, time.Now().Add(-time.Hour))

@@ -24,7 +24,7 @@ func TestSavedInstallationFiltersAreIndependentAndRejectURLOverrides(t *testing.
 		p := model.StreamPreferences{Language: "fr", Mode: "unknown", Sources: []string{source}, Types: []string{"movie"}}
 		link, err := testPrivateInstallation(t, ctx, s)
 		setTestInstallationPreferences(t, ctx, s, link, p)
-		if err != nil || !s.Access.Authorized(ctx, link) {
+		if err != nil || s.Access.ValidateToken(ctx, link) != nil {
 			t.Fatal("preferences changed authorization", err)
 		}
 		streams, err := s.Player.Streams(ctx, "https://addon.example", link, "movie", "tt1234567")
@@ -55,7 +55,7 @@ func TestSavedInstallationFiltersAreIndependentAndRejectURLOverrides(t *testing.
 	}
 	for _, data := range []string{`{"mode":"all","sources":["bad/source"]}`, `{"mode":"all","services":["unknown"]}`, `{"mode":"all","types":["book"]}`, `{"mode":"all","sources":["alpha","alpha"]}`, `{"mode":"all","private_key":"no"}`, `{"mode":"all"} {}`} {
 		bad := token + "~v1~" + base64.RawURLEncoding.EncodeToString([]byte(data))
-		if s.Access.Authorized(ctx, bad) {
+		if s.Access.ValidateToken(ctx, bad) == nil {
 			t.Fatal("malformed options authenticated", data)
 		}
 	}

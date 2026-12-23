@@ -156,26 +156,6 @@ func (s *Service) StartReset(scope string) error {
 	return nil
 }
 
-// Reset keeps a synchronous entry point for internal callers. Both paths use
-// identical admission, fencing and rollback behavior; neither holds s.mu while
-// waiting for PostgreSQL or prevents status reads and shutdown cancellation.
-func (s *Service) Reset(ctx context.Context, scope string) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	waiting, err := s.reserveReset(scope)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(s.ctx, cancel)
-	defer stop()
-	defer cancel()
-	err = s.runReset(ctx, scope, waiting)
-	s.finishReset(scope, err)
-	return err
-}
-
 func (s *Service) runReset(ctx context.Context, scope string, waiting []<-chan struct{}) error {
 	for _, done := range waiting {
 		select {

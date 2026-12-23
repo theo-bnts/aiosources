@@ -132,8 +132,8 @@ func TestPublicADCacheIsReusedAcrossVisitorsAdministratorsAndLimitedRequests(t *
 		t.Fatal(err)
 	}
 	defer clear(plan.keys)
-	states, err := s.Debrid.limitedAvailability(ctx, c, "example", []string{hash}, plan, 1, release.Resource{Type: "movie"}, nil)
-	if err != nil || !states["alldebrid"][hash].Cached || calls.Load() != 4 {
+	states, serviceErrors, err := s.Debrid.limitedAvailabilityWithErrors(ctx, c, "example", []string{hash}, plan, 1, release.Resource{Type: "movie"}, nil)
+	if err != nil || len(serviceErrors) != 0 || !states["alldebrid"][hash].Cached || calls.Load() != 4 {
 		t.Fatal("limited visitor check did not use its own key without an admin key", err, calls.Load())
 	}
 	visitor.Services["alldebrid"] = "second-visitor"
@@ -145,7 +145,7 @@ func TestPublicADCacheIsReusedAcrossVisitorsAdministratorsAndLimitedRequests(t *
 		t.Fatal(err)
 	}
 	c.AllDebridSecret = "administrator"
-	states, err = s.Debrid.Availability(ctx, c, "admin", []string{hash})
+	states, err = s.Debrid.availability(ctx, c, "admin", []string{hash}, "playback")
 	if err != nil || !states["alldebrid"][hash].Cached || calls.Load() != 4 {
 		t.Fatal("administrator failed to reuse shared availability", err)
 	}
