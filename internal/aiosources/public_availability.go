@@ -81,7 +81,7 @@ func (s *debridCache) publicServiceAvailabilityWithError(ctx context.Context, c 
 		}
 	}
 	if len(missing) == 0 {
-		s.scheduleServiceAgingRefresh(service, key, resource, hashes, states, c, true, 0, trigger)
+		s.scheduleServiceAgingRefresh(ctx, service, key, resource, hashes, states, c, true, 0, trigger)
 		return states, nil, nil
 	}
 	var probeErr error
@@ -125,6 +125,6 @@ func (s *debridCache) publicServiceAvailabilityWithError(ctx context.Context, c 
 	for _, a := range items {
 		states[a.Hash] = a
 	}
-	s.scheduleServiceAgingRefresh(service, key, resource, hashes, states, c, true, 0, trigger)
+	s.scheduleServiceAgingRefresh(ctx, service, key, resource, hashes, states, c, true, 0, trigger)
 	return states, probeErr, nil
 }

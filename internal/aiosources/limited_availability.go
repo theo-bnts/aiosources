@@ -274,7 +274,7 @@ func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model
 					serviceErrors[service] = code
 				}
 			}
-			s.scheduleServiceAgingRefresh(service, key, resource, unique, p.states[service], c, p.public, target, p.trigger)
+			s.scheduleServiceAgingRefresh(ctx, service, key, resource, unique, p.states[service], c, p.public, target, p.trigger)
 		}
 	}
 	return p.states, serviceErrors, nil

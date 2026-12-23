@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/release"
 )
 
@@ -209,6 +210,82 @@ func TestProactiveHalfTTLRefreshServesImmediatelyAndUpdatesInBackground(t *testi
 			waitForAllFlights(t, s)
 			if got := calls.Load(); got != 1 {
 				t.Fatalf("expected no refresh on fresh entry, got %d calls", got)
+			}
+		})
+	}
+}
+
+type actorRecorder struct {
+	http.RoundTripper
+	seen chan model.NetworkActor
+}
+
+func (r actorRecorder) RoundTrip(request *http.Request) (*http.Response, error) {
+	r.seen <- outbound.ActorFrom(request.Context())
+	return r.RoundTripper.RoundTrip(request)
+}
+
+func TestBackgroundRefreshKeepsTheRouteOfItsCaller(t *testing.T) {
+	ctx, s, _ := testService(t)
+	if err := s.Vault.Put(ctx, "tb", "admin-tb-key"); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.DB.AIOConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.TorBoxSecret, c.CacheMinutes = "tb", 60
+	if err := s.SaveConfig(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	generation, err := s.DB.Availability.AIOCacheGeneration(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"data":{}}`))
+	}))
+	defer server.Close()
+	seen := make(chan model.NetworkActor, 8)
+	s.Providers.TBBase = server.URL
+	s.Providers.Client = &http.Client{Transport: actorRecorder{server.Client().Transport, seen}}
+
+	for i, tc := range []struct {
+		name    string
+		actor   model.NetworkActor
+		visitor bool
+	}{
+		{"administrator", model.NetworkActor{Role: model.NetworkAudienceAdmin}, false},
+		{"trusted user", model.NetworkActor{Role: model.NetworkAudienceTrusted, UserID: "trusted-user"}, true},
+		{"visitor", model.NetworkActor{Role: model.NetworkAudiencePublic}, true},
+		{"scheduled work", model.NetworkActor{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hash := strings.Repeat(string(rune('a'+i)), 40)
+			if err := s.DB.Availability.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{
+				Hash: hash, Cached: true, CheckedAt: time.Now().Add(-40 * time.Minute), Shareable: true, Generation: generation,
+				Files: []model.AIOFile{{Path: "Example.Movie.mkv", Size: 100}},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			request, leave := context.WithCancel(outbound.WithActor(ctx, tc.actor))
+			if tc.visitor {
+				_, err = s.Debrid.publicAvailability(request, c, "movie:route", []string{hash}, &PublicInstallation{Services: map[string]string{"torbox": "visitor-tb-key"}})
+			} else {
+				_, err = s.Debrid.Availability(request, c, "movie:route", []string{hash})
+			}
+			leave()
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitForAllFlights(t, s)
+			select {
+			case actor := <-seen:
+				if actor != tc.actor {
+					t.Fatalf("refreshed for %+v, want %+v", actor, tc.actor)
+				}
+			default:
+				t.Fatal("the refresh stopped with its caller")
 			}
 		})
 	}

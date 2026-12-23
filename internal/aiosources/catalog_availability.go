@@ -635,7 +635,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 					missing = append(missing, hash)
 				}
 				emit(initial)
-				s.cache.scheduleServiceAgingRefresh(service, key, catalogAvailabilityResource(r, records, hashes), hashes, states, c, false, 0, "manual")
+				s.cache.scheduleServiceAgingRefresh(ctx, service, key, catalogAvailabilityResource(r, records, hashes), hashes, states, c, false, 0, "manual")
 				if len(missing) == 0 {
 					return
 				}
@@ -751,7 +751,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 					}
 				}
 				emit(initial)
-				s.cache.scheduleServiceAgingRefresh(service, key, catalogAvailabilityResource(r, records, hashes), hashes, states, c, true, 0, st.visitor.origin("manual"))
+				s.cache.scheduleServiceAgingRefresh(ctx, service, key, catalogAvailabilityResource(r, records, hashes), hashes, states, c, true, 0, st.visitor.origin("manual"))
 				if len(missing) == 0 {
 					return
 				}
