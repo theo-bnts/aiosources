@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 )
@@ -28,6 +30,30 @@ func (e *DatabaseError) Error() string {
 }
 
 func (e *DatabaseError) SQLState() string { return e.sqlState }
+
+// StopOnCorruption observes the server's SQLSTATE before a worker can replace
+// it with a generic error. All pool copies share the first failure, including
+// during shutdown when cleanup work can outlive the cancelled request.
+func StopOnCorruption(config *pgxpool.Config, stop func(error)) {
+	var failure atomic.Pointer[DatabaseError]
+	previous := config.ConnConfig.OnPgError
+	config.ConnConfig.OnPgError = func(conn *pgconn.PgConn, err *pgconn.PgError) bool {
+		switch err.Code {
+		case "XX001", "XX002": // data_corrupted, index_corrupted
+			cause := &DatabaseError{operation: "PostgreSQL integrity check", sqlState: err.Code}
+			if failure.CompareAndSwap(nil, cause) {
+				stop(cause)
+			}
+		}
+		return previous(conn, err)
+	}
+	config.PrepareConn = func(context.Context, *pgx.Conn) (bool, error) {
+		if cause := failure.Load(); cause != nil {
+			return true, cause
+		}
+		return true, nil
+	}
+}
 
 // BusyOnLockTimeout reports a lock that another operation kept for too long as
 // that operation being busy, which also ends the automatic retries.
