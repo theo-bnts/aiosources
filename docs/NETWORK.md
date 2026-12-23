@@ -14,6 +14,10 @@ Configure **Network → Incoming** whenever AIOSources sits behind Cloudflare, a
 
 Never trust arbitrary address headers from untrusted networks, and prevent direct connections that bypass your gateway. Missing or untrusted headers fall back to the direct connection IP. Correct incoming-proxy configuration prevents public rate limits (**Administration → Security → Limits**) from blocking all visitors under a single proxy address.
 
+## DNS
+
+The provided Compose files resolve domain names through Cloudflare (`1.1.1.1`), source addresses included. This is only a default: remove the `dns` entry to use the host's resolver, which names on your local network (such as `jackett.lan`, Pi-hole, or AdGuard records) require. Docker service names work either way.
+
 ## Outgoing proxies
 
 Under **Network → Outgoing**, define HTTP(S) (`http://`, `https://`) or SOCKS5 (`socks5://`, `socks5h://`) proxies—such as Cloudflare WARP in proxy mode or a VPN proxy container—along with optional authentication in **Secrets**. HTTP proxies must support HTTPS tunneling.

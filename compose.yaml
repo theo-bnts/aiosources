@@ -33,6 +33,8 @@ services:
       - "${BIND_IP:-127.0.0.1}:${PORT:-7000}:7000"
     networks:
       - aiosources_postgres
+    # Cloudflare resolves every domain name, sources included. Remove these two
+    # lines to use the host's DNS, for example for names on your local network.
     dns:
       - 1.1.1.1
     read_only: true
