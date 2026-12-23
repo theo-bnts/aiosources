@@ -17,7 +17,7 @@ import {
   ownAlerts,
   parseAlertSizeInput,
   type ReleaseAlert,
-} from '../src/lib/notification-types.ts'
+} from '../src/lib/alerts.ts'
 
 test('parseAlertSizeInput accepts human decimal/binary sizes and exact byte counts', () => {
   assert.deepEqual(parseAlertSizeInput(''), {})

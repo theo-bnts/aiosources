@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, AUTO_REFRESH_INTERVAL } from '@/lib/api'
 import { QUERY_KEYS } from '@/lib/query-keys'
-import type { NotificationChannel, NotificationChannelSummary } from '@/lib/notification-types'
+import type { NotificationChannel, NotificationChannelSummary } from '@/lib/alerts'
 import type { Items, ProviderSummary, SecretInfo, TrustedUser } from '@/lib/types'
 
 export function fetchProviders(signal: AbortSignal) {

@@ -1,10 +1,4 @@
 import { useState } from 'react'
-import {
-  encodeBase64URL,
-  resultPreferences,
-  resultPreferencesError,
-  type ResultPreferences,
-} from './result-preferences.ts'
 
 export type LanguagePreferences = {
   language: string
@@ -117,61 +111,4 @@ export function useLanguagePreferences() {
     }
   }
   return [value, update] as const
-}
-export type InstallationOptions = ResultPreferences & {
-  sources?: string[]
-  services?: string[]
-  types?: string[]
-  cached_only?: boolean
-  skip_cache_check?: boolean
-  hide_errors?: boolean
-  max_cached?: number
-}
-
-// Keep generated links within the same bounded contract as the server.
-export function preferenceManifestError(
-  manifest: string,
-  options: InstallationOptions,
-  language?: LanguagePreferences,
-) {
-  if ((options.sources?.length ?? 0) > 100) return 'Select up to 100 sources, or use All sources.'
-  const prefErr = resultPreferencesError(options, 60)
-  if (prefErr) return prefErr
-  if (
-    language &&
-    new TextEncoder().encode(
-      JSON.stringify({ language: resolvedLanguage(language), mode: language.mode, ...options }),
-    ).length > 4096
-  )
-    return 'This configuration makes the link too long. Select fewer sources or use All sources.'
-  const token = manifest.split('/').at(-2) || ''
-  const encoded = token.split('~v1~')[1]
-  if (token.length > 8192 || (encoded && Math.floor((encoded.length * 3) / 4) > 4096))
-    return 'This configuration makes the link too long. Select fewer sources or use All sources.'
-  return null
-}
-
-export function preferenceManifest(
-  path: string,
-  value: LanguagePreferences,
-  options?: InstallationOptions,
-) {
-  const language = resolvedLanguage(value)
-  const mode = normalizeLanguageMode(value.mode)
-  const base = path.replace(/~[^/]+(?=\/manifest\.json$)/, '')
-  if (
-    options &&
-    (options.sources?.length ||
-      options.services?.length ||
-      options.types?.length ||
-      options.cached_only ||
-      options.skip_cache_check ||
-      options.hide_errors ||
-      options.max_cached ||
-      Object.keys(resultPreferences(options)).length)
-  ) {
-    const preferences = { language, mode, ...options }
-    return base.replace(/\/manifest\.json$/, `~v1~${encodeBase64URL(preferences)}/manifest.json`)
-  }
-  return base.replace(/(?:~[^/~]+~[^/~]+)?\/manifest\.json$/, `~${language}~${mode}/manifest.json`)
 }

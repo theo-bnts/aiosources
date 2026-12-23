@@ -4,7 +4,10 @@ import { useCallback, useEffect, useId, useState } from 'react'
 import { modeLabels } from '@/lib/format'
 
 import { Button } from '@/components/ui/button'
-import { DurationSelect, ScheduleTimingFields } from '@/features/sources/components/schedule-fields'
+import {
+  DurationSelect,
+  ScheduleTimingFields,
+} from '@/features/sources/components/source-editor/schedule-fields'
 import { timingMode, type TimingMode } from '@/features/sources/lib/schedule-input'
 import { Switch } from '@/components/ui/switch'
 import { MultiSelect } from '@/components/ui/multi-select'
@@ -19,7 +22,7 @@ import {
   SelectField,
   StringArrayField,
   useSourceEditor,
-} from '@/features/sources/components/source-editor-fields'
+} from '@/features/sources/components/source-editor/source-editor-fields'
 import { supportsMetadata } from '@/features/sources/lib/collection-types'
 import type { Provider } from '@/lib/types'
 import { isConfiguredPath } from './helpers'

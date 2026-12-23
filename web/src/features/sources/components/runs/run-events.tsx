@@ -21,7 +21,7 @@ import {
   TableBody,
   TableCell,
 } from '@/components/ui/table'
-import { RunFailureDiagnostic } from '@/features/sources/components/run-diagnostics'
+import { RunFailureDiagnostic } from '@/features/sources/components/runs/run-diagnostics'
 
 export function RunEvents({ runId }: { runId: string }) {
   const date = useDate()

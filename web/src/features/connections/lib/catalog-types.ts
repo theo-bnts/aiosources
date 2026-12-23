@@ -1,6 +1,7 @@
 import type { ConnectionFormat } from '../../../lib/contracts.generated.ts'
 import type { Run, CatalogSync, ScheduleSummary, CatalogEntities } from '@/lib/types'
-import type { InstallationOptions, LanguagePreferences } from '@/lib/language-preferences'
+import type { LanguagePreferences } from '@/lib/language-preferences'
+import type { InstallationOptions } from '@/lib/stremio-manifest'
 import type { TorznabOptions } from './torznab-preferences'
 
 export type { ConnectionFormat }

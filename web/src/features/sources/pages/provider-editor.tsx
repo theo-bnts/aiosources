@@ -51,7 +51,7 @@ import {
 } from '@/components/ui/table'
 import { CodeEditor } from '@/components/lazy-code-editor'
 import { DeleteSource } from '@/features/sources/components/delete-source'
-import { SourceEditor } from '@/features/sources/components/source-editor'
+import { SourceEditor } from '@/features/sources/components/source-editor/source-editor'
 import { CollectDialog, importBlockedReason } from '@/features/sources/components/collect-dialog'
 import { FormStatus } from '@/components/form-status'
 import { useDetailBackLink } from '@/app/navigation/detail-navigation'

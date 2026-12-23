@@ -13,7 +13,7 @@ import {
 } from '@/features/metadata/lib/identification'
 import { identificationResultsPath } from '@/app/navigation/metadata-navigation'
 import { routes, runDetailPath } from '@/app/navigation/routes'
-import { torrentFilterParams } from '@/features/sources/lib/search-types'
+import { torrentFilterParams } from '@/features/sources/lib/torrent-filters'
 import { filesExplorerPath } from '@/app/navigation/source-navigation'
 import { cn } from '@/lib/utils'
 import type { SourceTorrentOverview, SourceTorrentStats as TorrentStats } from '@/lib/types'

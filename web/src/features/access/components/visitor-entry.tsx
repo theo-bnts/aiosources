@@ -10,7 +10,7 @@ import { PublicStremioEntry } from '@/features/access/components/public-stremio-
 import { PublicTorznabEntry } from '@/features/access/components/public-torznab-entry'
 import { PublicSearchEntry } from '@/features/access/components/public-search-entry'
 import type { TorznabOptions } from '@/features/connections/lib/torznab-preferences'
-import type { InstallationOptions } from '@/lib/language-preferences'
+import type { InstallationOptions } from '@/lib/stremio-manifest'
 import { Login } from '@/features/access/components/login'
 import { Empty, ErrorNotice, Loading } from '@/components/common'
 

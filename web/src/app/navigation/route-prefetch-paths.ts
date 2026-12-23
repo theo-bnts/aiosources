@@ -6,7 +6,8 @@ export type RouteChunkKey =
   | 'providers'
   | 'runs'
   | 'files-statistics'
-  | 'library'
+  | 'explorer'
+  | 'raw-record'
   | 'matching-diagnostics'
   | 'release-correspondences'
   | 'identification-statistics'
@@ -78,7 +79,7 @@ export function resolveRouteChunkKey(rawPath: string): RouteChunkKey | null {
   ) {
     return 'providers'
   }
-  if (path.startsWith(`${routes.sources.indexers.torrents.raw}/`)) return 'library'
+  if (path.startsWith(`${routes.sources.indexers.torrents.raw}/`)) return 'raw-record'
   if (
     path === routes.sources.indexers.torrents.history ||
     path.startsWith(`${routes.sources.indexers.torrents.history}/`) ||
@@ -95,7 +96,7 @@ export function resolveRouteChunkKey(rawPath: string): RouteChunkKey | null {
     return 'remotes'
   }
   if (path === routes.sources.files.statistics) return 'files-statistics'
-  if (path === routes.sources.files.explorer) return 'library'
+  if (path === routes.sources.files.explorer) return 'explorer'
 
   // Browse
   if (path === routes.browse.trending) return 'catalog-trending'

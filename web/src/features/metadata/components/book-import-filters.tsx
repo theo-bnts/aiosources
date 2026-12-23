@@ -1,7 +1,7 @@
 import { ImportFilters, type ImportFilterProps } from './import-filters'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
-import { CatalogLanguageFilter } from '@/components/catalog-language-filter'
+import { CatalogLanguageFilter } from '@/features/metadata/components/import-language-filter'
 import type { Config } from '@/features/metadata/lib/types'
 
 type Selection = Pick<Config, 'openlibrary_relevant_only' | 'openlibrary_languages'>

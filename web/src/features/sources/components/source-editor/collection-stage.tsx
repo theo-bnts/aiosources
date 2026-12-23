@@ -1,7 +1,7 @@
 import { GearSixIcon, TrashIcon } from '@phosphor-icons/react'
 
 import { Button } from '@/components/ui/button'
-import { DurationSelect } from '@/features/sources/components/schedule-fields'
+import { DurationSelect } from '@/features/sources/components/source-editor/schedule-fields'
 import {
   ArrayField,
   BooleanField,
@@ -14,7 +14,7 @@ import {
   StringArrayField,
   TextField,
   useSourceEditor,
-} from '@/features/sources/components/source-editor-fields'
+} from '@/features/sources/components/source-editor/source-editor-fields'
 import { supportsMetadata } from '@/features/sources/lib/collection-types'
 import type { Provider } from '@/lib/types'
 import { isConfiguredPath } from './helpers'

@@ -27,7 +27,7 @@ import { Link } from 'react-router-dom'
 import { params } from '@/lib/api'
 import { useReleaseAlerts } from '@/features/catalog/lib/use-release-alerts'
 import { number } from '@/lib/format'
-import { findAlert, ownAlerts } from '@/lib/notification-types'
+import { findAlert, ownAlerts } from '@/lib/alerts'
 import {
   catalogSearchPath,
   catalogTorrentsPath,

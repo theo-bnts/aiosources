@@ -2,8 +2,8 @@ import {
   HTMLDetailSettings,
   HTMLMappingSettings,
   HTMLPaginationSettings,
-} from '@/features/sources/components/source-html-fields'
-import { TorznabFieldCapabilityButton } from '@/features/sources/components/torznab-capabilities'
+} from '@/features/sources/components/source-editor/source-html-fields'
+import { TorznabFieldCapabilityButton } from '@/features/sources/components/source-editor/torznab-capabilities'
 import {
   FieldGrid,
   FieldSection,
@@ -14,7 +14,7 @@ import {
   StringArrayField,
   TextField,
   useSourceEditor,
-} from '@/features/sources/components/source-editor-fields'
+} from '@/features/sources/components/source-editor/source-editor-fields'
 import { responseChecksHelp } from '@/features/sources/lib/source-adapters'
 import { sourceFieldLabels } from '@/features/sources/lib/source-fields'
 

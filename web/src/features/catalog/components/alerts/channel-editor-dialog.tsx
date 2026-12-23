@@ -9,7 +9,7 @@ import {
   ntfyPriorities,
   type NotificationChannel,
   type NotificationChannelType,
-} from '@/lib/notification-types'
+} from '@/lib/alerts'
 import { ErrorNotice } from '@/components/common'
 import { SecretPicker } from '@/features/administration/components/secret-picker'
 import { Button } from '@/components/ui/button'

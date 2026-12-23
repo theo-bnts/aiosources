@@ -24,7 +24,7 @@ import {
   groupAlertsByCategory,
   notificationChannelTypeLabel,
   type NotificationChannel,
-} from '@/lib/notification-types'
+} from '@/lib/alerts'
 import { useNotification } from '@/lib/notifications'
 import { useReleaseAlerts } from '@/features/catalog/lib/use-release-alerts'
 import { routes } from '@/app/navigation/routes'

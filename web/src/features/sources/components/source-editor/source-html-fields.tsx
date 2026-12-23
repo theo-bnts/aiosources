@@ -17,7 +17,7 @@ import {
   SelectField,
   TextField,
   useSourceEditor,
-} from '@/features/sources/components/source-editor-fields'
+} from '@/features/sources/components/source-editor/source-editor-fields'
 
 export function SourceHTMLCompatibility() {
   const { document, change } = useSourceEditor()

@@ -26,8 +26,11 @@ import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { RawTableView } from '@/features/sources/components/runs/raw-table-view'
 import type { RunChanges } from '@/features/activity/lib/history-types'
-import { decodeSearchJSON } from '@/features/sources/lib/search-json'
-import { RunChangesList, RunPublicationCounts } from '@/features/sources/components/torrent-history'
+import { decodeSearchJSON } from '@/features/sources/lib/lossless-json'
+import {
+  RunChangesList,
+  RunPublicationCounts,
+} from '@/features/sources/components/runs/run-changes'
 import { Statistic } from '@/components/statistic'
 
 import { useRunActions } from '@/features/sources/lib/use-run-actions'
