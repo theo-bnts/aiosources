@@ -3,6 +3,7 @@ package virustotal
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -18,50 +19,44 @@ func nextUTCMonth(now time.Time) time.Time {
 	return time.Date(u.Year(), u.Month()+1, 1, 0, 0, 0, 0, time.UTC)
 }
 
-func (m *Manager) pruneMinuteStampsLocked(now time.Time) {
+// minuteWaitLocked returns how long until n more requests fit in the last minute.
+func (m *Manager) minuteWaitLocked(now time.Time, rpm, n int) time.Duration {
 	cutoff := now.Add(-time.Minute)
-	keep := m.minuteStamps[:0]
-	for _, ts := range m.minuteStamps {
-		if ts.After(cutoff) {
-			keep = append(keep, ts)
-		}
+	m.minuteStamps = slices.DeleteFunc(m.minuteStamps, func(ts time.Time) bool { return !ts.After(cutoff) })
+	excess := len(m.minuteStamps) + n - rpm
+	if excess <= 0 {
+		return 0
 	}
-	m.minuteStamps = keep
+	if excess > len(m.minuteStamps) {
+		return time.Minute
+	}
+	return m.minuteStamps[excess-1].Add(time.Minute).Sub(now)
 }
 
-func (m *Manager) minuteWindowState(now time.Time, rpm int) (used, resetSeconds int) {
+func (m *Manager) minuteWindowState(now time.Time, rpm, n int) (used, waitSeconds int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.pruneMinuteStampsLocked(now)
-	used = len(m.minuteStamps)
-	if rpm > 0 && used >= rpm && len(m.minuteStamps) > 0 {
-		wait := m.minuteStamps[0].Add(time.Minute).Sub(now)
-		if wait > 0 {
-			resetSeconds = int((wait + time.Second - 1) / time.Second)
-		}
-	}
-	return used, resetSeconds
+	wait := m.minuteWaitLocked(now, rpm, n)
+	return len(m.minuteStamps), wholeSeconds(wait)
 }
 
-func (m *Manager) reserveMinuteSlot(now time.Time, rpm int) (ok bool, wait time.Duration) {
+// reserveMinuteSlots takes all n slots or none.
+func (m *Manager) reserveMinuteSlots(now time.Time, rpm, n int) time.Duration {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.pruneMinuteStampsLocked(now)
-	if rpm > 0 && len(m.minuteStamps) >= rpm {
-		w := m.minuteStamps[0].Add(time.Minute).Sub(now)
-		if w < 100*time.Millisecond {
-			w = 100 * time.Millisecond
-		}
-		return false, w
+	if wait := m.minuteWaitLocked(now, rpm, n); wait > 0 {
+		return wait
 	}
-	m.minuteStamps = append(m.minuteStamps, now)
-	return true, 0
+	for range n {
+		m.minuteStamps = append(m.minuteStamps, now)
+	}
+	return 0
 }
 
 func (m *Manager) waitMinuteSlot(ctx context.Context, rpm int) error {
 	for {
-		ok, wait := m.reserveMinuteSlot(m.now(), rpm)
-		if ok {
+		wait := m.reserveMinuteSlots(m.now(), rpm, 1)
+		if wait == 0 {
 			return nil
 		}
 		timer := time.NewTimer(wait)
@@ -74,10 +69,8 @@ func (m *Manager) waitMinuteSlot(ctx context.Context, rpm int) error {
 	}
 }
 
-func (m *Manager) recordAPIRequest(ctx context.Context) {
-	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	_ = m.store.IncrementVirusTotalQuota(saveCtx, m.now(), 1)
+func wholeSeconds(d time.Duration) int {
+	return int((d + time.Second - 1) / time.Second)
 }
 
 func (m *Manager) QuotaStatus(ctx context.Context) (model.VirusTotalQuotaStatus, error) {
@@ -90,7 +83,7 @@ func (m *Manager) QuotaStatus(ctx context.Context) (model.VirusTotalQuotaStatus,
 	if err != nil {
 		return model.VirusTotalQuotaStatus{}, err
 	}
-	minUsed, minReset := m.minuteWindowState(now, settings.RequestsPerMinute)
+	minUsed, minReset := m.minuteWindowState(now, settings.RequestsPerMinute, 1)
 	m.mu.Lock()
 	authErr := m.authError
 	m.mu.Unlock()
@@ -113,11 +106,13 @@ func (m *Manager) QuotaStatus(ctx context.Context) (model.VirusTotalQuotaStatus,
 	}, nil
 }
 
-func requiredRequestsForSize(size, directLimit int64) int {
+// uploadRequests counts the requests sent as soon as the download starts. At
+// least one more reads the result.
+func uploadRequests(size, directLimit int64) int {
 	if size > directLimit {
-		return 3 // upload_url + upload + at least 1 analysis poll
+		return 2 // upload_url + upload
 	}
-	return 2 // upload + at least 1 analysis poll
+	return 1
 }
 
 // Evaluate computes whether VirusTotal scanning should be offered for a download.
@@ -186,7 +181,7 @@ func (m *Manager) Evaluate(ctx context.Context, actor model.NetworkActor, mediaT
 		return model.VirusTotalEligibility{}, err
 	}
 	if cooldownUntil != nil && cooldownUntil.After(now) {
-		secs := int((cooldownUntil.Sub(now) + time.Second - 1) / time.Second)
+		secs := wholeSeconds(cooldownUntil.Sub(now))
 		out.RetryAfterSeconds = secs
 		if secs <= 120 {
 			out.Code = "rate_limited"
@@ -201,7 +196,8 @@ func (m *Manager) Evaluate(ctx context.Context, actor model.NetworkActor, mediaT
 		}
 		return out, nil
 	}
-	needed := requiredRequestsForSize(size, m.directUploadLimit())
+	immediate := uploadRequests(size, m.directUploadLimit())
+	needed := immediate + 1
 	if settings.DailyLimit > 0 && daily+needed > settings.DailyLimit {
 		out.Code = "quota_exceeded"
 		out.Reason = fmt.Sprintf("Daily VirusTotal quota reached (%d / %d requests).", daily, settings.DailyLimit)
@@ -212,11 +208,15 @@ func (m *Manager) Evaluate(ctx context.Context, actor model.NetworkActor, mediaT
 		out.Reason = fmt.Sprintf("Monthly VirusTotal quota reached (%d / %d requests).", monthly, settings.MonthlyLimit)
 		return out, nil
 	}
-	minUsed, minReset := m.minuteWindowState(now, settings.RequestsPerMinute)
-	if settings.RequestsPerMinute > 0 && minUsed >= settings.RequestsPerMinute {
+	if immediate > settings.RequestsPerMinute {
+		out.Code = "quota_exceeded"
+		out.Reason = fmt.Sprintf("Scanning files above %d MB needs at least %d VirusTotal requests per minute.", m.directUploadLimit()>>20, immediate)
+		return out, nil
+	}
+	if minUsed, wait := m.minuteWindowState(now, settings.RequestsPerMinute, immediate); wait > 0 {
 		out.Code = "rate_limited"
-		out.RetryAfterSeconds = max(1, minReset)
-		out.Reason = fmt.Sprintf("Per-minute VirusTotal limit reached (%d / %d). Available in %ds.", minUsed, settings.RequestsPerMinute, out.RetryAfterSeconds)
+		out.RetryAfterSeconds = wait
+		out.Reason = fmt.Sprintf("Per-minute VirusTotal limit reached (%d / %d). Available in %ds.", minUsed, settings.RequestsPerMinute, wait)
 		return out, nil
 	}
 	if len(m.slots) >= cap(m.slots) {

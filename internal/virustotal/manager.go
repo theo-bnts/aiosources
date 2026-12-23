@@ -18,6 +18,7 @@ const (
 	DefaultMaxConcurrent   = 2
 	DefaultWriteTimeout    = 45 * time.Second
 	DefaultPollMaxDuration = 15 * time.Minute
+	uploadAnswerTimeout    = 5 * time.Minute
 	pendingScanTTL         = 2 * time.Minute
 	finishedScanTTL        = 30 * time.Minute
 	maxRetainedScans       = 128
@@ -30,6 +31,7 @@ type Store interface {
 	VirusTotalQuotaUsage(ctx context.Context, now time.Time) (dailyUsed, monthlyUsed int, cooldownUntil *time.Time, cooldownReason string, cachedCount int64, err error)
 	IncrementVirusTotalQuota(ctx context.Context, now time.Time, delta int) error
 	SetVirusTotalCooldown(ctx context.Context, until *time.Time, reason string) error
+	ResetVirusTotalQuota(ctx context.Context) error
 	LookupVirusTotalCacheByRelease(ctx context.Context, releaseKey string, maxAge time.Duration) (*model.VirusTotalReport, error)
 	LookupVirusTotalCacheBySHA256(ctx context.Context, hash string, maxAge time.Duration) (*model.VirusTotalReport, error)
 	SaveVirusTotalCache(ctx context.Context, report model.VirusTotalReport, releaseKey string) error
@@ -58,6 +60,7 @@ type Manager struct {
 	mu            sync.Mutex
 	scans         map[string]*scanEntry
 	minuteStamps  []time.Time
+	refusedUntil  time.Time // when requests should pass again after an unexplained refusal
 	authError     bool
 	allowHTTPBase bool
 }
@@ -130,6 +133,14 @@ func (m *Manager) ClearAuthError() {
 	m.mu.Lock()
 	m.authError = false
 	m.mu.Unlock()
+}
+
+// KeyChanged forgets the refusals and usage that described the previous API key.
+func (m *Manager) KeyChanged(ctx context.Context) error {
+	m.mu.Lock()
+	m.authError, m.minuteStamps, m.refusedUntil = false, nil, time.Time{}
+	m.mu.Unlock()
+	return m.store.ResetVirusTotalQuota(ctx)
 }
 
 func (m *Manager) Shutdown(ctx context.Context) error {

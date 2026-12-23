@@ -204,20 +204,6 @@ CREATE TABLE aiosources.schema_migrations(version INTEGER PRIMARY KEY,checksum T
 	}
 }
 
-func TestTruncateUTF8(t *testing.T) {
-	// 499 ASCII bytes + a 3-byte euro sign ('€') straddling the 500-byte boundary.
-	input := strings.Repeat("a", 499) + "€tail"
-	got := truncateUTF8(input, 500)
-	if len(got) != 499 || got != strings.Repeat("a", 499) {
-		t.Fatalf("truncateUTF8 split multi-byte rune: len=%d", len(got))
-	}
-	// Invalid UTF-8 bytes are stripped cleanly.
-	invalid := "ok\xff\xfeend"
-	if got := truncateUTF8(invalid, 100); got != "okend" {
-		t.Fatalf("truncateUTF8 invalid bytes = %q, want %q", got, "okend")
-	}
-}
-
 func TestParseBackupTOCAndBuildPostgresEnv(t *testing.T) {
 	toc := strings.NewReader(`
 ; Archive created at 2026-11-25

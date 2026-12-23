@@ -2,6 +2,8 @@ package settings
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -153,6 +155,23 @@ func (s *Connections) SetVirusTotalCooldown(ctx context.Context, until *time.Tim
 	return postgres.Wrap("update VirusTotal cooldown", err)
 }
 
+// ResetVirusTotalQuota forgets the usage and pause recorded for a replaced API key.
+func (s *Connections) ResetVirusTotalQuota(ctx context.Context) error {
+	_, err := s.pool.Exec(ctx, `WITH cleared AS (DELETE FROM aiosources.virustotal_quota_usage)
+ UPDATE aiosources.virustotal_quota_state SET cooldown_until=NULL,cooldown_reason='',updated_at=now() WHERE singleton`)
+	return postgres.Wrap("reset VirusTotal quota", err)
+}
+
+// virusTotalReleaseKey keeps long file paths distinct instead of cutting them,
+// so a verdict is never shown for another file of the same release.
+func virusTotalReleaseKey(key string) string {
+	if len(key) <= 512 {
+		return key
+	}
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
+}
+
 func (s *Connections) LookupVirusTotalCacheByRelease(ctx context.Context, releaseKey string, maxAge time.Duration) (*model.VirusTotalReport, error) {
 	if releaseKey == "" || maxAge <= 0 {
 		return nil, nil
@@ -160,7 +179,7 @@ func (s *Connections) LookupVirusTotalCacheByRelease(ctx context.Context, releas
 	cutoff := time.Now().UTC().Add(-maxAge)
 	var out model.VirusTotalReport
 	var statsRaw []byte
-	err := s.pool.QueryRow(ctx, `SELECT sha256,filename,file_size,verdict,stats,scanned_at FROM aiosources.virustotal_scan_cache WHERE release_key=$1 AND scanned_at>$2 ORDER BY scanned_at DESC LIMIT 1`, releaseKey, cutoff).Scan(
+	err := s.pool.QueryRow(ctx, `SELECT sha256,filename,file_size,verdict,stats,scanned_at FROM aiosources.virustotal_scan_cache WHERE release_key=$1 AND scanned_at>$2 ORDER BY scanned_at DESC LIMIT 1`, virusTotalReleaseKey(releaseKey), cutoff).Scan(
 		&out.SHA256, &out.Filename, &out.FileSize, &out.Verdict, &statsRaw, &out.ScannedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -207,12 +226,6 @@ func (s *Connections) SaveVirusTotalCache(ctx context.Context, report model.Viru
 	if len(hash) != 64 {
 		return model.ErrInvalid
 	}
-	if len(releaseKey) > 512 {
-		releaseKey = releaseKey[:512]
-	}
-	if len(report.Filename) > 255 {
-		report.Filename = report.Filename[:255]
-	}
 	verdict := report.Verdict
 	if verdict != "clean" && verdict != "suspicious" && verdict != "malicious" && verdict != "inconclusive" {
 		verdict = report.Stats.Verdict()
@@ -234,7 +247,7 @@ func (s *Connections) SaveVirusTotalCache(ctx context.Context, report model.Viru
   verdict=EXCLUDED.verdict,
   stats=EXCLUDED.stats,
   scanned_at=EXCLUDED.scanned_at`,
-		hash, releaseKey, report.Filename, max(int64(0), report.FileSize), verdict, statsRaw, scannedAt,
+		hash, virusTotalReleaseKey(releaseKey), model.TruncateUTF8(report.Filename, 255), max(int64(0), report.FileSize), verdict, statsRaw, scannedAt,
 	)
 	return postgres.Wrap("save VirusTotal scan cache", err)
 }

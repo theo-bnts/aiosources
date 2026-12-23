@@ -495,7 +495,7 @@ func (s *Store) CompleteReleaseAlert(ctx context.Context, id string, revision in
 }
 
 func (s *Store) DeferReleaseAlert(ctx context.Context, id string, revision int64, nextAttempt time.Time, failure string, logDetails map[string]any) error {
-	failure = truncateUTF8(strings.TrimSpace(failure), 500)
+	failure = model.TruncateUTF8(strings.TrimSpace(failure), 500)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return postgres.Wrap("begin release alert retry update", err)

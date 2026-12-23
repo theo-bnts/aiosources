@@ -84,6 +84,13 @@ func (f *fakeStore) SetVirusTotalCooldown(_ context.Context, until *time.Time, r
 	return nil
 }
 
+func (f *fakeStore) ResetVirusTotalQuota(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.daily, f.monthly, f.cooldownUntil, f.cooldownReason = 0, 0, nil, ""
+	return nil
+}
+
 func (f *fakeStore) LookupVirusTotalCacheByRelease(_ context.Context, key string, maxAge time.Duration) (*model.VirusTotalReport, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -368,8 +375,7 @@ func TestEligibilityGuardsAndCooldown(t *testing.T) {
 	}
 	st.daily = 0
 	st.settings.RequestsPerMinute = 1
-	ok, _ := m.reserveMinuteSlot(m.now(), 1)
-	if !ok {
+	if wait := m.reserveMinuteSlots(m.now(), 1, 1); wait != 0 {
 		t.Fatal("failed to reserve minute slot")
 	}
 	elig, err = m.Evaluate(context.Background(), admin, "software", 1024, "", false)
@@ -386,6 +392,179 @@ func TestEligibilityGuardsAndCooldown(t *testing.T) {
 	scan, _ := m.Get(p.ID, "admin:s1")
 	if scan.Status != "unavailable" || scan.Code != "unknown_size" {
 		t.Fatalf("expected unknown_size, got %+v", scan)
+	}
+}
+
+func TestLargeFilesNeedTwoRequestsAtOnce(t *testing.T) {
+	st := newFakeStore()
+	st.settings.RequestsPerMinute = 4
+	m := NewManager(st,
+		func(context.Context, string) (string, error) { return "synthetic-token", nil },
+		roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			t.Errorf("unexpected request to %s", r.URL.Path)
+			return nil, io.ErrUnexpectedEOF
+		}),
+	)
+	defer func() { _ = m.Shutdown(context.Background()) }()
+	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	m.Now = func() time.Time { return now }
+	m.minuteStamps = []time.Time{now.Add(-50 * time.Second), now.Add(-30 * time.Second), now.Add(-10 * time.Second)}
+	admin := model.NetworkActor{Role: model.NetworkAudienceAdmin}
+
+	small, err := m.Evaluate(context.Background(), admin, "software", 10<<20, "", false)
+	if err != nil || !small.Available {
+		t.Fatalf("10 MB file refused with one request left: %+v %v", small, err)
+	}
+	large, err := m.Evaluate(context.Background(), admin, "software", 40<<20, "", false)
+	if err != nil || large.Available || large.Code != "rate_limited" || large.RetryAfterSeconds != 10 {
+		t.Fatalf("40 MB file: %+v %v", large, err)
+	}
+	scan, err := m.CreatePending("owner", "large.bin", "", 40<<20, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Attach(context.Background(), scan.ID, "owner", "large.bin", 40<<20) != nil {
+		t.Fatal("large file attached without enough requests")
+	}
+	if got, _ := m.Get(scan.ID, "owner"); got.Code != "rate_limited" || len(m.minuteStamps) != 3 || st.daily != 0 {
+		t.Fatalf("refused scan spent requests: %+v, %d, %d", got, len(m.minuteStamps), st.daily)
+	}
+
+	st.settings.RequestsPerMinute = 1
+	m.minuteStamps = nil
+	if large, err = m.Evaluate(context.Background(), admin, "software", 40<<20, "", false); err != nil || large.Available || large.Code != "quota_exceeded" || large.RetryAfterSeconds != 0 {
+		t.Fatalf("40 MB file with one request per minute: %+v %v", large, err)
+	}
+}
+
+func TestSlowUploadKeepsGoingWhileItAdvances(t *testing.T) {
+	const chunk = 32 << 10
+	payload := bytes.Repeat([]byte("Y"), 12*chunk)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/files" {
+			readMultipartFile(t, r)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "analysis-slow"}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"attributes": map[string]any{"status": "completed", "stats": map[string]any{"undetected": 70}}}})
+	}))
+	defer srv.Close()
+	m := newTestManager(newFakeStore(), srv.URL)
+	m.WriteTimeout = 150 * time.Millisecond
+	defer func() { _ = m.Shutdown(context.Background()) }()
+	scan, err := m.CreatePending("owner", "slow.bin", "", int64(len(payload)), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := m.Attach(context.Background(), scan.ID, "owner", "slow.bin", int64(len(payload)))
+	if branch == nil {
+		t.Fatal("expected branch")
+	}
+	for offset := 0; offset < len(payload); offset += chunk {
+		time.Sleep(30 * time.Millisecond)
+		if offset == 4*chunk {
+			time.Sleep(2 * m.WriteTimeout) // a paused download is not a stalled upload
+		}
+		branch.Feed(payload[offset : offset+chunk])
+	}
+	branch.Finish()
+	if done := waitForTerminalScan(t, m, scan.ID, "owner"); done.Status != "completed" || done.Report == nil || done.Report.Verdict != "clean" {
+		t.Fatalf("slow upload: %+v", done)
+	}
+}
+
+func TestReportLinkSurvivesAQuotaReachedAfterUpload(t *testing.T) {
+	st := newFakeStore()
+	payload := []byte("synthetic file")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/files" {
+			t.Errorf("unexpected request to %s", r.URL.Path)
+			return
+		}
+		readMultipartFile(t, r)
+		st.mu.Lock()
+		st.daily = st.settings.DailyLimit
+		st.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "analysis-quota"}})
+	}))
+	defer srv.Close()
+	m := newTestManager(st, srv.URL)
+	defer func() { _ = m.Shutdown(context.Background()) }()
+	scan, err := m.CreatePending("owner", "file.bin", "", int64(len(payload)), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := m.Attach(context.Background(), scan.ID, "owner", "file.bin", int64(len(payload)))
+	branch.Feed(payload)
+	branch.Finish()
+	sum := sha256.Sum256(payload)
+	done := waitForTerminalScan(t, m, scan.ID, "owner")
+	if done.Status != "unavailable" || done.Code != "quota_exceeded" || done.Report == nil || !strings.HasSuffix(done.Report.ReportURL, hex.EncodeToString(sum[:])) {
+		t.Fatalf("unexpected scan: %+v", done)
+	}
+}
+
+func TestRefusalsOnlyPauseForTheExhaustedPeriod(t *testing.T) {
+	const documented = `{"error":{"code":"QuotaExceededError","message":"You have exceeded one of your quotas (minute, daily or monthly)."}}`
+	const plain = `{"error":{"code":"QuotaExceededError","message":"Quota exceeded"}}`
+	start := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	midnight := time.Date(2026, 6, 11, 0, 0, 0, 0, time.UTC)
+	nextMonth := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		body           string
+		daily, monthly int
+		until          time.Time
+		code           string
+	}{
+		"documented message":   {documented, 4, 4, start.Add(65 * time.Second), "rate_limited"},
+		"plain message":        {plain, 4, 4, start.Add(65 * time.Second), "rate_limited"},
+		"full daily counter":   {plain, 500, 500, midnight, "quota_exceeded"},
+		"full monthly counter": {plain, 500, 15500, nextMonth, "quota_exceeded"},
+		"named daily quota":    {`{"error":{"message":"Daily quota exceeded"}}`, 4, 4, midnight, "quota_exceeded"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := newFakeStore()
+			st.daily, st.monthly = tc.daily, tc.monthly
+			m := newTestManager(st, "http://unused.invalid")
+			defer func() { _ = m.Shutdown(context.Background()) }()
+			m.Now = func() time.Time { return start }
+			code, _ := m.classifyHTTPError(context.Background(), http.StatusTooManyRequests, "", []byte(tc.body))
+			if code != tc.code || st.cooldownUntil == nil || !st.cooldownUntil.Equal(tc.until) {
+				t.Fatalf("%s until %v, want %s until %v", code, st.cooldownUntil, tc.code, tc.until)
+			}
+		})
+	}
+
+	st := newFakeStore()
+	now := start
+	status := http.StatusTooManyRequests
+	m := newTestManager(st, "http://unused.invalid")
+	defer func() { _ = m.Shutdown(context.Background()) }()
+	m.Now = func() time.Time { return now }
+	m.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(plain))}, nil
+	})
+	for i, step := range []struct {
+		after  time.Duration
+		status int
+		code   string
+	}{
+		{0, http.StatusTooManyRequests, "rate_limited"},
+		{time.Second, http.StatusTooManyRequests, "rate_limited"}, // another scan refused in the same minute
+		{70 * time.Second, http.StatusOK, "invalid_response"},
+		{time.Second, http.StatusTooManyRequests, "rate_limited"},
+		{70 * time.Second, http.StatusTooManyRequests, "quota_exceeded"},
+	} {
+		now, status = now.Add(step.after), step.status
+		if _, code, _ := m.fetchUploadURL(context.Background(), "synthetic-token"); code != step.code {
+			t.Fatalf("step %d: %q, want %q", i, code, step.code)
+		}
+	}
+	if st.cooldownUntil == nil || !st.cooldownUntil.Equal(midnight) {
+		t.Fatalf("second refusal in a row: paused until %v", st.cooldownUntil)
+	}
+	if err := m.KeyChanged(context.Background()); err != nil || st.cooldownUntil != nil || st.daily != 0 || !m.refusedUntil.IsZero() || len(m.minuteStamps) != 0 {
+		t.Fatalf("new key keeps the old limits: %v %v %d", err, st.cooldownUntil, st.daily)
 	}
 }
 

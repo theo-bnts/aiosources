@@ -27,6 +27,10 @@ func (m *Manager) pollAnalysis(ctx context.Context, scanID, apiKey, analysisID, 
 		delay = 15 * time.Second
 	}
 	endpoint := m.baseURL() + "/analyses/" + url.PathEscape(analysisID)
+	// VirusTotal has the file, so its report page stays useful without a verdict.
+	unresolved := func(status, code, message string) {
+		m.finishScan(scanID, status, code, message, buildPendingFallbackReport(computedSHA, filename, fileSize, m.now()))
+	}
 
 	for {
 		timer := time.NewTimer(delay)
@@ -36,7 +40,7 @@ func (m *Manager) pollAnalysis(ctx context.Context, scanID, apiKey, analysisID, 
 			if errors.Is(ctx.Err(), context.Canceled) {
 				m.finishScan(scanID, "canceled", "canceled", "Scan interrupted while shutting down.", nil)
 			} else {
-				m.finishScan(scanID, "failed", "analysis_timeout", "VirusTotal analysis is still queued after waiting. Check the report link directly.", buildPendingFallbackReport(computedSHA, filename, fileSize, m.now()))
+				unresolved("failed", "analysis_timeout", "VirusTotal analysis is still queued after waiting. Check the report link directly.")
 			}
 			return
 		case <-timer.C:
@@ -55,14 +59,14 @@ func (m *Manager) pollAnalysis(ctx context.Context, scanID, apiKey, analysisID, 
 					if msg == "" {
 						msg = "VirusTotal API quota exceeded while waiting for analysis results."
 					}
-					m.finishScan(scanID, "unavailable", "quota_exceeded", msg, nil)
+					unresolved("unavailable", "quota_exceeded", msg)
 					return
 				}
 				delay = wait
 				continue
 			}
 			if (settings.DailyLimit > 0 && daily >= settings.DailyLimit) || (settings.MonthlyLimit > 0 && monthly >= settings.MonthlyLimit) {
-				m.finishScan(scanID, "unavailable", "quota_exceeded", "VirusTotal API quota reached before results finished.", nil)
+				unresolved("unavailable", "quota_exceeded", "VirusTotal API quota reached before results finished.")
 				return
 			}
 		}
@@ -71,7 +75,7 @@ func (m *Manager) pollAnalysis(ctx context.Context, scanID, apiKey, analysisID, 
 			if errors.Is(ctx.Err(), context.Canceled) {
 				m.finishScan(scanID, "canceled", "canceled", "Scan interrupted while shutting down.", nil)
 			} else {
-				m.finishScan(scanID, "failed", "analysis_timeout", "Timed out waiting for a VirusTotal rate-limit slot.", nil)
+				unresolved("failed", "analysis_timeout", "Timed out waiting for a VirusTotal rate-limit slot.")
 			}
 			return
 		}
@@ -80,13 +84,12 @@ func (m *Manager) pollAnalysis(ctx context.Context, scanID, apiKey, analysisID, 
 		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint, nil)
 		if err != nil {
 			reqCancel()
-			m.finishScan(scanID, "failed", "poll_error", "Could not query VirusTotal analysis status.", nil)
+			unresolved("failed", "poll_error", "Could not query VirusTotal analysis status.")
 			return
 		}
 		req.Header.Set("x-apikey", apiKey)
 		req.Header.Set("Accept", "application/json")
-		m.recordAPIRequest(reqCtx)
-		resp, err := m.client.Do(req)
+		resp, err := m.send(req)
 		if err != nil {
 			reqCancel()
 			delay = m.nextPollDelay(started, settings.RequestsPerMinute)
@@ -99,7 +102,7 @@ func (m *Manager) pollAnalysis(ctx context.Context, scanID, apiKey, analysisID, 
 		if resp.StatusCode == http.StatusTooManyRequests {
 			code, msg := m.classifyHTTPError(pollCtx, resp.StatusCode, resp.Header.Get("Retry-After"), body)
 			if code == "quota_exceeded" {
-				m.finishScan(scanID, "unavailable", code, msg, nil)
+				unresolved("unavailable", code, msg)
 				return
 			}
 			delay = max(30*time.Second, m.nextPollDelay(started, settings.RequestsPerMinute))
@@ -107,7 +110,7 @@ func (m *Manager) pollAnalysis(ctx context.Context, scanID, apiKey, analysisID, 
 		}
 		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 			code, msg := m.classifyHTTPError(pollCtx, resp.StatusCode, "", body)
-			m.finishScan(scanID, "failed", code, msg, nil)
+			unresolved("failed", code, msg)
 			return
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 || readErr != nil {

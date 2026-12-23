@@ -253,6 +253,12 @@ func (s *Cleanup) PruneHistory(ctx context.Context) (int64, error) {
  SELECT scope,hash FROM aiosources.aio_tracker_seeders WHERE checked_at<now()-interval '24 hours' ORDER BY checked_at LIMIT $1)`, batchSize); err != nil {
 			return err
 		}
+		if err = exec(`DELETE FROM aiosources.virustotal_scan_cache WHERE sha256 IN (
+ SELECT sha256 FROM aiosources.virustotal_scan_cache
+ WHERE scanned_at<now()-make_interval(hours=>(SELECT cache_hours FROM aiosources.virustotal_settings WHERE cache_hours>0))
+ ORDER BY scanned_at LIMIT $1)`, batchSize); err != nil {
+			return err
+		}
 		// A reference never keeps an old original archive alive indefinitely. New
 		// observations retain their processing identity, with no archived payload.
 		for _, table := range []string{"raw_records", "pages"} {

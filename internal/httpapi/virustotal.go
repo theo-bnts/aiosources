@@ -74,12 +74,23 @@ func (s *server) updateVirusTotalSettings(w http.ResponseWriter, r *http.Request
 	if input.Categories == nil {
 		input.Categories = []string{}
 	}
+	previous, err := s.options.Store.Connections.VirusTotalSettings(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
 	if err := s.options.Store.Connections.UpdateVirusTotalSettings(r.Context(), input); err != nil {
 		respondError(w, err)
 		return
 	}
 	if s.virustotal != nil {
 		s.virustotal.ClearAuthError()
+		if previous.APIKeySecret != input.APIKeySecret {
+			if err := s.virustotal.KeyChanged(r.Context()); err != nil {
+				respondError(w, err)
+				return
+			}
+		}
 	}
 	s.notify("virustotal", "")
 	s.getVirusTotalSettings(w, r)

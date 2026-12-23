@@ -271,3 +271,64 @@ func TestDeletingTrustedUserPrunesRoutingAndVirusTotalOverrides(t *testing.T) {
 		t.Fatalf("expected virustotal user_overrides pruned, got %+v err=%v", vtAfter.UserOverrides, err)
 	}
 }
+
+func TestReplacingTheVirusTotalKeyLiftsItsPause(t *testing.T) {
+	f, _, _ := addonAPI(t)
+	putSecret := func(name, value string) {
+		t.Helper()
+		secrets, err := f.db.ListSecrets(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		revision := int64(0)
+		for _, secret := range secrets {
+			if secret.Name == name {
+				revision = secret.Revision
+			}
+		}
+		body, _ := json.Marshal(map[string]any{"value": value, "revision": revision})
+		if response := f.request("PUT", "/api/secrets/"+name, string(body), true, ""); response.Code != http.StatusNoContent {
+			t.Fatal(name, response.Code, response.Body.String())
+		}
+	}
+	saveSettings := func(change func(*model.VirusTotalSettings)) {
+		t.Helper()
+		settings, err := f.db.Connections.VirusTotalSettings(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change(&settings)
+		body, _ := json.Marshal(settings)
+		if response := f.request("PUT", "/api/settings/security/virustotal", string(body), true, ""); response.Code != http.StatusOK {
+			t.Fatal(response.Code, response.Body.String())
+		}
+	}
+	for _, name := range []string{"vt-first", "vt-second", "unrelated"} {
+		putSecret(name, "synthetic-key")
+	}
+	saveSettings(func(s *model.VirusTotalSettings) { s.APIKeySecret = "vt-first" })
+	now := time.Now()
+	until := now.Add(24 * time.Hour)
+	for _, step := range []struct {
+		name   string
+		change func()
+		lifted bool
+	}{
+		{"another secret", func() { putSecret("unrelated", "new-value") }, false},
+		{"another setting", func() { saveSettings(func(s *model.VirusTotalSettings) { s.CacheHours++ }) }, false},
+		{"new key value", func() { putSecret("vt-first", "new-value") }, true},
+		{"another key", func() { saveSettings(func(s *model.VirusTotalSettings) { s.APIKeySecret = "vt-second" }) }, true},
+	} {
+		if err := f.db.Connections.SetVirusTotalCooldown(f.ctx, &until, "Monthly VirusTotal API quota exceeded."); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.db.Connections.IncrementVirusTotalQuota(f.ctx, now, 7); err != nil {
+			t.Fatal(err)
+		}
+		step.change()
+		daily, monthly, cooldown, _, _, err := f.db.Connections.VirusTotalQuotaUsage(f.ctx, now)
+		if err != nil || (cooldown == nil) != step.lifted || (daily == 0) != step.lifted || (monthly == 0) != step.lifted {
+			t.Fatalf("%s: %d, %d, %v, %v", step.name, daily, monthly, cooldown, err)
+		}
+	}
+}

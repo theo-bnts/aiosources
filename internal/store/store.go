@@ -11,7 +11,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -259,20 +258,6 @@ func beginBackgroundReadTx(ctx context.Context, pool *pgxpool.Pool, op string) (
 		return nil, postgres.Wrap("configure "+op, err)
 	}
 	return tx, nil
-}
-
-// truncateUTF8 shortens s to at most maxBytes bytes without splitting a
-// multi-byte UTF-8 rune, replacing invalid byte sequences first.
-func truncateUTF8(s string, maxBytes int) string {
-	s = strings.ToValidUTF8(s, "")
-	for len(s) > maxBytes {
-		_, size := utf8.DecodeLastRuneInString(s)
-		if size <= 0 {
-			break
-		}
-		s = s[:len(s)-size]
-	}
-	return s
 }
 
 // ResetPools discards pooled connections and in-memory query caches so
