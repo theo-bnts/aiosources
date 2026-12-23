@@ -150,13 +150,18 @@ func TestStreamCoreAndCoverArtDumpArchives(t *testing.T) {
 
 	covers := buildTarBZ2(t, map[string]string{
 		"SCHEMA_SEQUENCE":                "31\n",
-		"mbdump/cover_art":               "123456789\t40\t\t1\n",
+		"mbdump/cover_art":               "123456789\t40\t\t7\t2\t2026-11-14 08:00:00+00\t0\timage/jpeg\t1024\t\\N\t\\N\t\\N\n",
 		"mbdump/cover_art_type":          "123456789\t1\n123456789\t2\n",
 		"mbdump/release_group_cover_art": "30\t40\n",
 	})
 	coverCounts := map[string]int{}
 	_, err = StreamDumpArchive(context.Background(), bytes.NewReader(covers), WatchedCoverTables, 100, func(b DumpTableBatch) error {
 		coverCounts[b.Table] += b.Len()
+		for _, cover := range b.CoverArts {
+			if cover.Ordering != 2 {
+				t.Errorf("read the cover position from another column: %+v", cover)
+			}
+		}
 		return nil
 	})
 	if err != nil {

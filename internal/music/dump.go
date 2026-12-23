@@ -752,7 +752,7 @@ func decodeTSVRow(table, line string, batch *DumpTableBatch) bool {
 	case "cover_art":
 		id, ok := copyInt64(cols, 0)
 		relID, ok2 := copyInt(cols, 1)
-		ordering, _ := copyInt(cols, 3)
+		ordering, _ := copyInt(cols, 4)
 		if !ok || !ok2 || id <= 0 {
 			return false
 		}

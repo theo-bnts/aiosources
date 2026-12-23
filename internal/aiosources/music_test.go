@@ -132,7 +132,7 @@ func TestMusicFullDumpCoversLiveReplicationLongPauseRecoveryAndReset(t *testing.
 	coverDump := buildMusicTarBZ2(t, map[string]string{
 		"SCHEMA_SEQUENCE":                         "30\n",
 		"REPLICATION_SEQUENCE":                    "100\n",
-		"mbdump/cover_art_archive.cover_art":      "900\t40\t\t1\t1\t2026-11-14\t1\timage/jpeg\t\n",
+		"mbdump/cover_art_archive.cover_art":      "900\t40\t\t7\t2\t2026-11-14 08:00:00+00\t0\timage/jpeg\t1024\t\\N\t\\N\t\\N\n",
 		"mbdump/cover_art_archive.cover_art_type": "900\t1\n",
 	})
 	repl101 := buildMusicTarBZ2(t, map[string]string{
