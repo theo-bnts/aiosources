@@ -392,6 +392,9 @@ func TestPublicSharedCachePrivatePlaybackAndIndependentProviders(t *testing.T) {
 	if err != nil || link != "https://video.example/visitor-link" || created.Load() != 1 {
 		t.Fatal("visitor playback failed", err)
 	}
+	if checks.Load() != 1 {
+		t.Fatal("playback waited for a check that recent evidence already answers", checks.Load())
+	}
 	shared, err := s.DB.Availability.SharedAvailability(ctx, "torbox", []string{hash}, time.Now().Add(-time.Hour))
 	if err != nil || len(shared) != 1 || len(shared[0].Files) != 1 || shared[0].Files[0].ID != 0 || shared[0].Files[0].Link != "" {
 		t.Fatal("account-bound files leaked into shared cache", err)

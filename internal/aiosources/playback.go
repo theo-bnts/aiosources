@@ -340,10 +340,14 @@ func (s *playbackService) playbackWithPolicy(ctx context.Context, service, provi
 		}
 	}
 	if visitor != nil && service == "torbox" && err == nil {
-		if items, e := s.Providers.TBCheck(life, key, []string{rec.Hash}); e == nil {
-			for _, a := range items {
-				a.Generation = generation
-				_ = s.DB.Availability.SaveSharedAvailability(life, service, a)
+		// Recent evidence is renewed in the background, without delaying playback.
+		saved, e := s.DB.Availability.SharedAvailability(life, service, []string{rec.Hash}, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
+		if e == nil && (len(saved) == 0 || !saved[0].Cached) {
+			if items, e := s.Providers.TBCheck(life, key, []string{rec.Hash}); e == nil {
+				for _, a := range items {
+					a.Generation = generation
+					_ = s.DB.Availability.SaveSharedAvailability(life, service, a)
+				}
 			}
 		}
 	}
