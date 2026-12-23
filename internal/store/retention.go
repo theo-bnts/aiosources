@@ -543,7 +543,10 @@ func updateNoProgressLedger(ctx context.Context, tx pgx.Tx, run *model.Run, page
 		return nil
 	}
 	auxiliaryResponse, _ := page.Metadata["auxiliary_response"].(bool)
-	progressResponse := page.Body != nil && !auxiliaryResponse && !(primaryCount == 0 && len(page.Items) > 0)
+	// Numeric recovery can probe unused identities almost without end when the
+	// source announces a record that it never shows.
+	unusedID := page.Metadata["recovery_hole"] == true || page.Metadata["recovery_unresolved"] == true
+	progressResponse := unusedID || page.Body != nil && !auxiliaryResponse && !(primaryCount == 0 && len(page.Items) > 0)
 	if resetStaging {
 		if _, err := tx.Exec(ctx, "DELETE FROM aiosources.run_progress_identities WHERE run_id=$1", run.ID); err != nil {
 			return postgres.Wrap("reset useful-progress generation", err)
