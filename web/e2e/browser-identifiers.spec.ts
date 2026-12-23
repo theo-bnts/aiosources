@@ -36,7 +36,7 @@ for (const entry of ['button', 'settings link'] as const) {
         response.request().method() === 'PUT' &&
         new URL(response.url()).pathname === '/api/settings/network',
     )
-    await editor.getByRole('button', { name: 'Save', exact: true }).click()
+    await editor.getByRole('button', { name: 'Create proxy', exact: true }).click()
     expect((await saved).status()).toBe(200)
     await expect(editor).toBeHidden()
     const settings = await (await page.request.get('/api/settings/network')).json()

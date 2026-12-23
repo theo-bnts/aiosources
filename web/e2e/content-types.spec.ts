@@ -1,4 +1,4 @@
-import { openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
+import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 import { test, expect } from './fixtures'
 
 test('content families and individual types can be combined without changing saved filter values', async ({
@@ -24,7 +24,7 @@ test('content families and individual types can be combined without changing sav
     .poll(() => new URL(page.url()).searchParams.get('type'))
     .toBe('tv,ebook,audiobook,book')
   await page.reload()
-  await page.locator('summary', { hasText: /^Filters$/ }).click()
+  await openDisclosure(page, 'Filters')
   await expect(control).toHaveText('Series, Books')
   await page.setViewportSize({ width: 320, height: 844 })
   await control.click()
