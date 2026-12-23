@@ -20,7 +20,19 @@ export function ImportFilters({
   children: ReactNode
 }) {
   return (
-    <Disclosure title="Catalog filters" help={help}>
+    <Disclosure
+      title="Catalog filters"
+      help={
+        <>
+          <p>{help}</p>
+          <p>
+            A change is applied by the next update. When automatic updates are off, start it under
+            Manual actions. Entries outside the selection are then removed, with their release
+            alerts. Sources and other information catalogs are retained.
+          </p>
+        </>
+      }
+    >
       <div className="min-w-0 space-y-4">{children}</div>
       {busy && (
         <p role="status" className="notice notice-warning">

@@ -11,7 +11,7 @@ export function BookImportFilters({ value, onChange, busy, footer }: ImportFilte
     <ImportFilters
       busy={busy}
       footer={footer}
-      help="Only selected information is saved. Changing filters starts a new resumable import; entries outside the selection are removed, with their release alerts, after it finishes. Sources and other information catalogs are retained."
+      help="Only selected books are kept in the local catalog. The new import resumes after an interruption."
     >
       <div className="switch-row">
         <Label

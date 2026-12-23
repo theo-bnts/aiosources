@@ -44,6 +44,6 @@ Automatic matching under **Metadata → Identification** links imported source r
 
 All five metadata catalogs share consistent operational rules:
 
-- **Non-blocking filter changes:** Updating catalog filters rebuilds or re-projects entries in the background without taking your existing catalog offline; out-of-scope entries are pruned only after completion.
+- **Non-blocking filter changes:** The next update applies new catalog filters without taking your existing catalog offline; when automatic updates are off, start it from **Manual actions**. Out-of-scope entries are pruned only after completion.
 - **Independent controls:** Each catalog keeps its own **Statistics**, **History**, outgoing proxy route under **Administration → Network**, and **Maintenance → Reset** action (which clears only that catalog and its identifications while keeping sources, other catalogs, and debrid files intact).
 - **Provider limits:** Neither metadata mirror can invent missing upstream facts; corrections appear once published upstream and applied locally.

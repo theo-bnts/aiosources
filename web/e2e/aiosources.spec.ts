@@ -29,6 +29,9 @@ test('metadata configuration persists and missing information explains disabled 
   await expect(page.getByLabel('Automatically identify torrents', { exact: true })).toHaveCount(0)
   await openDisclosure(page, 'Manual actions')
   await expect(
+    page.getByText('Choose a TMDB read access token above to update film & series information.'),
+  ).toBeVisible()
+  await expect(
     page.getByRole('button', { name: 'Update film & series information', exact: true }),
   ).toBeDisabled()
   const configuration = page.getByRole('form', { name: 'Videos automatic updates', exact: true })
@@ -77,6 +80,9 @@ test('metadata configuration persists and missing information explains disabled 
   ).toBe(5)
   await openDisclosure(page, 'Manual actions')
   await expect(page.getByRole('button', { name: 'Identify torrents' })).toBeDisabled()
+  await expect(
+    page.getByText('Import an information catalog before identifying torrents.', { exact: true }),
+  ).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(statisticsRequests).toHaveLength(0)
   if (process.env.QA_DIRECTORY) {

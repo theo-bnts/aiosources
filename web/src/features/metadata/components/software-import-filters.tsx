@@ -35,7 +35,7 @@ export function SoftwareImportFilters({
     <ImportFilters
       busy={busy}
       footer={footer}
-      help="Only selected software sources, categories and operating systems are projected into the local catalog. Changing filters triggers an automatic re-projection or refresh; entries outside the selection are removed, with their release alerts, only after the new catalog finishes building. Sources and other information catalogs are retained."
+      help="Only selected software sources, categories and operating systems are kept in the local catalog."
     >
       <div className="switch-row">
         <Label
@@ -61,7 +61,7 @@ export function SoftwareImportFilters({
         <Switch
           id="software_exclude_plugins"
           checked={value.software_exclude_plugins}
-          disabled={busy}
+          disabled={busy || !value.software_include_nvd}
           onCheckedChange={(checked) => onChange({ software_exclude_plugins: checked })}
         />
       </div>
@@ -75,7 +75,7 @@ export function SoftwareImportFilters({
         <Switch
           id="software_include_os"
           checked={value.software_include_os}
-          disabled={busy}
+          disabled={busy || !value.software_include_nvd}
           onCheckedChange={(checked) => onChange({ software_include_os: checked })}
         />
       </div>
@@ -94,7 +94,12 @@ export function SoftwareImportFilters({
         />
       </div>
       <div className="field">
-        <Label htmlFor="software_platforms">Platforms</Label>
+        <Label
+          htmlFor="software_platforms"
+          help="When a platform is left out, software without platform information is excluded too. Many NVD entries do not state one."
+        >
+          Platforms
+        </Label>
         <MultiSelect
           id="software_platforms"
           label="Platforms"

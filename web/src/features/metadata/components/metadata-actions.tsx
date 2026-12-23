@@ -28,6 +28,14 @@ export function MetadataActions({
       : section === 'software'
         ? softwareRecoveryMessage(status.software)
         : undefined
+  const missing =
+    section === 'videos' && !status.config.tmdb_secret
+      ? 'Choose a TMDB read access token above to update film & series information.'
+      : section === 'games' && !(status.config.igdb_client_id_secret && status.config.igdb_secret)
+        ? 'Choose a Twitch client ID and client secret above to update game information.'
+        : section === 'identification' && !status.status.has_information
+          ? 'Import an information catalog before identifying torrents.'
+          : undefined
   const resetting = status.maintenance?.status === 'running'
   return (
     <Disclosure
@@ -117,6 +125,11 @@ export function MetadataActions({
           </Link>
         </p>
       )}
+      {missing && (
+        <p role="status" className="notice notice-warning">
+          {missing}
+        </p>
+      )}
       {dirty && (
         <p role="status" className="notice notice-warning">
           Save your changes before starting a run.
@@ -127,11 +140,7 @@ export function MetadataActions({
           <>
             <Button
               disabled={Boolean(
-                status.syncing ||
-                resetting ||
-                action.isPending ||
-                dirty ||
-                !status.config.tmdb_secret,
+                status.syncing || resetting || action.isPending || dirty || missing,
               )}
               loading={action.isPending && action.variables === 'sync'}
               onClick={() => action.mutate('sync')}
@@ -156,12 +165,7 @@ export function MetadataActions({
           <>
             <Button
               disabled={Boolean(
-                status.games?.running ||
-                resetting ||
-                action.isPending ||
-                dirty ||
-                !status.config.igdb_client_id_secret ||
-                !status.config.igdb_secret,
+                status.games?.running || resetting || action.isPending || dirty || missing,
               )}
               loading={action.isPending && action.variables === 'sync-games'}
               onClick={() => action.mutate('sync-games')}
@@ -255,11 +259,7 @@ export function MetadataActions({
           <>
             <Button
               disabled={Boolean(
-                status.matching ||
-                resetting ||
-                action.isPending ||
-                dirty ||
-                !status.status.has_information,
+                status.matching || resetting || action.isPending || dirty || missing,
               )}
               loading={action.isPending && action.variables === 'match'}
               onClick={() => action.mutate('match')}
