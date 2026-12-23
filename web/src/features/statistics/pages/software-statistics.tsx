@@ -12,9 +12,9 @@ import { StatisticGroup, StatisticItem } from '@/components/statistic'
 import { number, percentage, useDate } from '@/lib/format'
 import { softwareSyncLabel } from '@/features/metadata/lib/information-sync'
 import {
-  nextUpdateText,
-  CatalogActivityBadge,
   CatalogBreakdown,
+  CatalogImportCounts,
+  CatalogSchedule,
 } from '@/features/statistics/components/catalog-activity'
 
 export function SoftwareStatisticsPage() {
@@ -38,7 +38,6 @@ export function SoftwareStatisticsPage() {
   const needsAttention = Boolean(software?.error || software?.needs_full_import)
   const iconsMatched = software ? Math.min(software.icons, software.works) : 0
   const overviewLoading = query.isPending ? 'Loading software statistics' : undefined
-  const scheduleLoading = query.isPending ? 'Loading software schedule' : undefined
   return (
     <div className="page">
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
@@ -108,103 +107,39 @@ export function SoftwareStatisticsPage() {
           }
         />
       </div>
-      <StatisticGroup
-        title="Synchronization & schedule"
-        columns="meta"
-        action={
-          software ? (
-            <CatalogActivityBadge
-              historyTo={routes.metadata.catalogs.software.history}
-              resetting={resetting}
-              running={software.running}
-              needsAttention={needsAttention}
-            />
-          ) : undefined
+      <CatalogSchedule
+        name="software"
+        paths={routes.metadata.catalogs.software}
+        loading={query.isPending}
+        resetting={resetting}
+        status={
+          software && {
+            label: softwareSyncLabel(software, automatic),
+            running: software.running,
+            automatic,
+            needsAttention,
+            lastSync: software.last_sync,
+            changesThrough: software.nvd_changes_through,
+            nextUpdate: software.next_update,
+          }
         }
-      >
-        <StatisticItem
-          label="Synchronization"
-          value={
-            software
-              ? resetting
-                ? 'Resetting information'
-                : softwareSyncLabel(software, automatic)
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={software ? routes.metadata.catalogs.software.settings : undefined}
-        />
-        <StatisticItem
-          label="NVD update mode"
-          value={
-            software
-              ? software.nvd_key_configured
-                ? 'Incremental API (API key)'
-                : 'Incremental API (public rate)'
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={software ? routes.metadata.catalogs.software.settings : undefined}
-        />
-        <StatisticItem
-          label="Last successful update"
-          value={
-            software
-              ? software.last_sync
-                ? date(software.last_sync)
-                : 'No completed update'
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={software ? routes.metadata.catalogs.software.history : undefined}
-        />
-        <StatisticItem
-          label="NVD changes applied through"
-          value={
-            software
-              ? software.nvd_changes_through
-                ? date(software.nvd_changes_through)
-                : 'Not established'
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={software ? routes.metadata.catalogs.software.history : undefined}
-        />
-        <StatisticItem
-          label="NVD snapshot date"
-          value={
-            software
-              ? software.nvd_snapshot_at
-                ? date(software.nvd_snapshot_at, 'date')
-                : 'Not established'
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-        />
-        <StatisticItem
-          label="Next automatic update"
-          value={
-            software
-              ? nextUpdateText(date, {
-                  resetting,
-                  running: software.running,
-                  automatic,
-                  nextUpdate: software.next_update,
-                })
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={software ? routes.metadata.catalogs.software.settings : undefined}
-        />
-      </StatisticGroup>
+        changesLabel="NVD changes applied through"
+        details={[
+          {
+            label: 'NVD update mode',
+            value: software?.nvd_key_configured
+              ? 'Incremental API (API key)'
+              : 'Incremental API (public rate)',
+            to: routes.metadata.catalogs.software.settings,
+          },
+          {
+            label: 'NVD snapshot date',
+            value: software?.nvd_snapshot_at ? date(software.nvd_snapshot_at, 'date') : undefined,
+          },
+        ]}
+      />
       {software && (
-        <Disclosure title="Import details" lazy>
+        <Disclosure title="Import details">
           <dl>
             <div>
               <dt className="text-sm text-muted-foreground">Total icons indexed</dt>
@@ -234,20 +169,11 @@ export function SoftwareStatisticsPage() {
               ]}
             />
           )}
-          <dl className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <dt className="text-sm text-muted-foreground">Rows processed</dt>
-              <dd className="mt-1 font-medium tabular-nums">{number(software.position)}</dd>
-            </div>
-            <div>
-              <dt className="text-sm text-muted-foreground">Excluded by catalog filters</dt>
-              <dd className="mt-1 font-medium tabular-nums">{number(software.filtered)}</dd>
-            </div>
-            <div>
-              <dt className="text-sm text-muted-foreground">Skipped records</dt>
-              <dd className="mt-1 font-medium tabular-nums">{number(software.skipped)}</dd>
-            </div>
-          </dl>
+          <CatalogImportCounts
+            read={software.position}
+            filtered={software.filtered}
+            unreadable={software.skipped}
+          />
         </Disclosure>
       )}
     </div>

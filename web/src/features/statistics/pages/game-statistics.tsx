@@ -6,10 +6,13 @@ import { routes } from '@/app/navigation/routes'
 import type { GameInformation } from '@/features/metadata/lib/types'
 import { ProgressMeter, TooltipMetric } from '@/components/charts'
 import { ErrorNotice } from '@/components/common'
-import { StatisticGroup, StatisticItem } from '@/components/statistic'
+import { StatisticItem } from '@/components/statistic'
 import { number, percentage, useDate } from '@/lib/format'
 import { gameSyncLabel } from '@/features/metadata/lib/information-sync'
-import { nextUpdateText, CatalogBreakdown } from '@/features/statistics/components/catalog-activity'
+import {
+  CatalogBreakdown,
+  CatalogSchedule,
+} from '@/features/statistics/components/catalog-activity'
 
 export function GameStatisticsPage() {
   const date = useDate()
@@ -27,8 +30,7 @@ export function GameStatisticsPage() {
   const resetting =
     status?.maintenance?.status === 'running' &&
     (status.maintenance.scope === 'games' || status.maintenance.scope === 'metadata')
-  const sync = games ? gameSyncLabel(games, resetting) : 'Not available'
-  const scheduleLoading = query.isPending ? 'Loading game schedule' : undefined
+  const automatic = Boolean(status?.igdb_enabled)
   return (
     <div className="page">
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
@@ -87,69 +89,29 @@ export function GameStatisticsPage() {
           />
         )}
       </CatalogBreakdown>
-      <StatisticGroup title="Synchronization & schedule" columns="meta">
-        <StatisticItem
-          label="Synchronization"
-          value={sync}
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={games ? routes.metadata.catalogs.games.settings : undefined}
-        />
-        <StatisticItem
-          label="Last successful update"
-          value={
-            games
-              ? games.last_sync
-                ? date(games.last_sync)
-                : 'No completed update'
-              : 'Not available'
+      <CatalogSchedule
+        name="game"
+        paths={routes.metadata.catalogs.games}
+        loading={query.isPending}
+        resetting={resetting}
+        status={
+          games && {
+            label: gameSyncLabel(games, automatic),
+            running: games.running,
+            automatic,
+            needsAttention: Boolean(games.error),
+            lastSync: games.last_sync,
+            changesThrough: games.changes_through,
+            nextUpdate: games.next_update,
           }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={games ? routes.metadata.catalogs.games.history : undefined}
-        />
-        <StatisticItem
-          label="Changes applied through"
-          value={
-            games
-              ? games.changes_through
-                ? date(games.changes_through)
-                : 'Not established'
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={games ? routes.metadata.catalogs.games.history : undefined}
-        />
-        <StatisticItem
-          label="Last full reconciliation"
-          value={
-            games
-              ? games.last_reconciliation
-                ? date(games.last_reconciliation)
-                : 'Not established'
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-        />
-        <StatisticItem
-          label="Next automatic update"
-          value={
-            games
-              ? nextUpdateText(date, {
-                  resetting,
-                  running: games.running,
-                  automatic: Boolean(status?.igdb_enabled),
-                  nextUpdate: games.next_update,
-                })
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={games ? routes.metadata.catalogs.games.settings : undefined}
-        />
-      </StatisticGroup>
+        }
+        details={[
+          {
+            label: 'Last full reconciliation',
+            value: games?.last_reconciliation ? date(games.last_reconciliation) : undefined,
+          },
+        ]}
+      />
     </div>
   )
 }

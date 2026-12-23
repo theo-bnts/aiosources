@@ -270,6 +270,12 @@ test('catalog statistics request only their own information endpoint and show sp
       await expect(page.getByRole('status', { name: 'Loading statistics' })).toHaveCount(0)
       release()
       await expect(page.locator('main dd[aria-busy="true"]')).toHaveCount(0)
+      const schedule = page.getByRole('region', { name: 'Synchronization & schedule' })
+      await expect(schedule.getByRole('link', { name: 'View update history' })).toHaveText(
+        'Update idle',
+      )
+      await expect(schedule.locator('dt').first()).toHaveText('Synchronization')
+      await expect(schedule.locator('dt').last()).toHaveText('Next automatic update')
       expect(requests).toEqual([expectedPath])
     } finally {
       release()

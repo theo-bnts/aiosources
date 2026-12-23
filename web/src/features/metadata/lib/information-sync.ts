@@ -22,7 +22,7 @@ export function metadataSyncLabel(
 
 // New filters leave the previous catalog in place until an update is started by hand.
 function waitsForManualUpdate(
-  status: BookStatus | SoftwareStatus | MusicStatus,
+  status: BookStatus | GameStatus | SoftwareStatus | MusicStatus,
   automatic: boolean,
 ) {
   return !automatic && !status.running && !status.complete && status.works > 0
@@ -95,13 +95,19 @@ export function musicRecoveryMessage(status?: MusicStatus): string | undefined {
   return 'The next update will retry the unfinished MusicBrainz export.'
 }
 
-export function gameSyncLabel(status?: GameStatus, resetting = false): string {
-  if (resetting) return 'Resetting information'
-  if (status?.running) return 'Updating'
-  if (status?.error) return 'Needs attention'
-  if (status?.pending) return 'Update incomplete'
-  if (!status?.complete) return 'Initial import needed'
-  return 'Up to date'
+export function gameSyncLabel(status: GameStatus, automatic = true): string {
+  if (waitsForManualUpdate(status, automatic)) return 'Update needed'
+  if (!status.complete)
+    return status.running
+      ? 'Importing catalog'
+      : status.pending
+        ? 'Import interrupted'
+        : 'Not started'
+  if (status.running) return 'Checking changes'
+  if (status.error) return 'Retry pending'
+  if (status.pending) return 'Changes pending'
+  if (!automatic) return 'Automatic updates disabled'
+  return status.changes_through ? 'Following changes' : 'Preparing change tracking'
 }
 
 export function softwareRecoveryMessage(status?: SoftwareStatus): string | undefined {

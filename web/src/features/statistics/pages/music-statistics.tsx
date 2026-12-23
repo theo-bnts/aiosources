@@ -7,13 +7,13 @@ import type { MusicInformationStatus } from '@/features/metadata/lib/types'
 import { ProgressMeter, TooltipMetric } from '@/components/charts'
 import { ErrorNotice } from '@/components/common'
 import { Disclosure } from '@/components/ui/disclosure'
-import { StatisticGroup, StatisticItem } from '@/components/statistic'
+import { StatisticItem } from '@/components/statistic'
 import { number, percentage, useDate } from '@/lib/format'
 import { musicSyncLabel } from '@/features/metadata/lib/information-sync'
 import {
-  nextUpdateText,
-  CatalogActivityBadge,
   CatalogBreakdown,
+  CatalogImportCounts,
+  CatalogSchedule,
 } from '@/features/statistics/components/catalog-activity'
 
 export function MusicStatisticsPage() {
@@ -36,7 +36,6 @@ export function MusicStatisticsPage() {
   const automatic = Boolean(status?.musicbrainz_enabled)
   const needsAttention = Boolean(music?.error || music?.needs_export || music?.schema_unsupported)
   const coversMatched = music ? Math.min(music.covers, music.works) : 0
-  const scheduleLoading = query.isPending ? 'Loading music schedule' : undefined
   return (
     <div className="page">
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
@@ -98,103 +97,38 @@ export function MusicStatisticsPage() {
           }
         />
       </CatalogBreakdown>
-      <StatisticGroup
-        title="Synchronization & schedule"
-        columns="meta"
-        action={
-          music ? (
-            <CatalogActivityBadge
-              historyTo={routes.metadata.catalogs.music.history}
-              resetting={resetting}
-              running={music.running}
-              needsAttention={needsAttention}
-            />
-          ) : undefined
+      <CatalogSchedule
+        name="music"
+        paths={routes.metadata.catalogs.music}
+        loading={query.isPending}
+        resetting={resetting}
+        status={
+          music && {
+            label: musicSyncLabel(music, automatic),
+            running: music.running,
+            automatic,
+            needsAttention,
+            lastSync: music.last_sync,
+            changesThrough: music.changes_through,
+            nextUpdate: music.next_update,
+          }
         }
-      >
-        <StatisticItem
-          label="Synchronization"
-          value={
-            music
-              ? resetting
-                ? 'Resetting information'
-                : musicSyncLabel(music, automatic)
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={music ? routes.metadata.catalogs.music.settings : undefined}
-        />
-        <StatisticItem
-          label="Update feed"
-          value={
-            music
-              ? music.live_enabled
-                ? music.replication_sequence > 0
-                  ? `Live Data Feed (#${number(music.replication_sequence)})`
-                  : 'Live Data Feed (waiting for dump)'
-                : 'Full exports'
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={music ? routes.metadata.catalogs.music.settings : undefined}
-        />
-        <StatisticItem
-          label="Last successful update"
-          value={
-            music
-              ? music.last_sync
-                ? date(music.last_sync)
-                : 'No completed update'
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={music ? routes.metadata.catalogs.music.history : undefined}
-        />
-        <StatisticItem
-          label="Changes applied through"
-          value={
-            music
-              ? music.changes_through
-                ? date(music.changes_through)
-                : 'Not established'
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={music ? routes.metadata.catalogs.music.history : undefined}
-        />
-        <StatisticItem
-          label="Export date"
-          value={
-            music
-              ? music.snapshot_at
-                ? date(music.snapshot_at, 'date')
-                : 'Not established'
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-        />
-        <StatisticItem
-          label="Next automatic update"
-          value={
-            music
-              ? nextUpdateText(date, {
-                  resetting,
-                  running: music.running,
-                  automatic,
-                  nextUpdate: music.next_update,
-                })
-              : 'Not available'
-          }
-          loadingLabel={scheduleLoading}
-          size="sm"
-          to={music ? routes.metadata.catalogs.music.settings : undefined}
-        />
-      </StatisticGroup>
+        details={[
+          {
+            label: 'Update feed',
+            value: music?.live_enabled
+              ? music.replication_sequence > 0
+                ? `Live Data Feed (#${number(music.replication_sequence)})`
+                : 'Live Data Feed (waiting for dump)'
+              : 'Full exports',
+            to: routes.metadata.catalogs.music.settings,
+          },
+          {
+            label: 'Export date',
+            value: music?.snapshot_at ? date(music.snapshot_at, 'date') : undefined,
+          },
+        ]}
+      />
       {music && (
         <Disclosure title="Import details">
           <dl className="grid gap-4 sm:grid-cols-2">
@@ -209,20 +143,11 @@ export function MusicStatisticsPage() {
               </dd>
             </div>
           </dl>
-          <dl className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <dt className="text-sm text-muted-foreground">Rows read from exports</dt>
-              <dd className="mt-1 font-medium tabular-nums">{number(music.position)}</dd>
-            </div>
-            <div>
-              <dt className="text-sm text-muted-foreground">Excluded by catalog filters</dt>
-              <dd className="mt-1 font-medium tabular-nums">{number(music.filtered)}</dd>
-            </div>
-            <div>
-              <dt className="text-sm text-muted-foreground">Unreadable records</dt>
-              <dd className="mt-1 font-medium tabular-nums">{number(music.skipped)}</dd>
-            </div>
-          </dl>
+          <CatalogImportCounts
+            read={music.position}
+            filtered={music.filtered}
+            unreadable={music.skipped}
+          />
         </Disclosure>
       )}
     </div>

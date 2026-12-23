@@ -171,7 +171,7 @@ test('catalog bars show record totals separately from icon and cover coverage', 
   await page.goto('/metadata/catalogs/music/statistics')
   const overview = page.getByRole('region', { name: 'Catalog overview' })
   await expect(overview.locator('dt')).toHaveText(['Stored records', 'Cover Art Archive covers'])
-  await expect(overview.locator('dd')).toHaveText(['100', '15'])
+  await expect(overview.locator('dt + dd')).toHaveText(['100', '15'])
   const music = overview.getByRole('group', { name: 'Stored MusicBrainz records' })
   await expectBarColors(music, 'blue', 'lavender', 'mint', 'peach')
   await expect(music.getByRole('img')).toHaveCount(4)
