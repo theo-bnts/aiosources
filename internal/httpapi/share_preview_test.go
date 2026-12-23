@@ -93,6 +93,9 @@ func TestWebAppManifestAndBrandAssetsExist(t *testing.T) {
 	if err := json.Unmarshal(manifestRaw, &manifest); err != nil {
 		t.Fatalf("invalid webmanifest JSON: %v", err)
 	}
+	if got := detectStaticContentType("manifest.webmanifest", manifestRaw); got != "application/manifest+json" {
+		t.Fatalf("manifest content type = %q", got)
+	}
 	if manifest.Name != "AIOSources" || manifest.ThemeColor != "#181d22" || manifest.BackgroundColor != "#101010" || len(manifest.Icons) == 0 {
 		t.Fatalf("unexpected manifest fields: %+v", manifest)
 	}

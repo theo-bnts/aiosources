@@ -34,6 +34,9 @@ func isCompressibleStaticExt(ext string) bool {
 }
 
 func detectStaticContentType(name string, raw []byte) string {
+	if path.Ext(name) == ".webmanifest" {
+		return "application/manifest+json" // Unknown to the MIME table of Go.
+	}
 	if ext := path.Ext(name); ext != "" {
 		if ctype := mime.TypeByExtension(ext); ctype != "" {
 			return ctype
