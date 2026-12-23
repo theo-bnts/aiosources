@@ -14,6 +14,7 @@ import {
   type LanguagePreferences,
 } from '@/lib/language-preferences'
 import {
+  findAlert,
   formatAlertEpisode,
   formatAlertSizeInput,
   hasActiveAlertFilters,
@@ -65,36 +66,20 @@ function initialLanguagePrefs(filters?: ReleaseAlertFilters): LanguagePreference
   }
 }
 
-function findMatchingAlert(
-  target: ReleaseAlertTarget,
-  existingAlerts: ReleaseAlert[] | undefined,
-  season: number,
-  episode: number,
-): ReleaseAlert | undefined {
-  if (target.mode !== 'create' || !existingAlerts?.length) return undefined
-  return existingAlerts.find((item) => {
-    if (item.work_id !== target.work.id) return false
-    if (target.work.type === 'tv') {
-      return item.season === season && item.episode === episode
-    }
-    return true
-  })
-}
-
 export function ReleaseAlertDialog({
   open,
   onOpenChange,
   target,
   trusted = false,
   trustedSources,
-  existingAlerts,
+  ownAlerts = [],
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   target: ReleaseAlertTarget | null
   trusted?: boolean
   trustedSources?: { id: string; name: string }[]
-  existingAlerts?: ReleaseAlert[]
+  ownAlerts?: ReleaseAlert[]
 }) {
   if (!open || !target) return null
   const sessionKey =
@@ -107,7 +92,7 @@ export function ReleaseAlertDialog({
       target={target}
       trusted={trusted}
       trustedSources={trustedSources}
-      existingAlerts={existingAlerts}
+      ownAlerts={ownAlerts}
       onClose={() => onOpenChange(false)}
     />
   )
@@ -117,13 +102,13 @@ function ReleaseAlertForm({
   target,
   trusted,
   trustedSources,
-  existingAlerts,
+  ownAlerts,
   onClose,
 }: {
   target: ReleaseAlertTarget
   trusted: boolean
   trustedSources?: { id: string; name: string }[]
-  existingAlerts?: ReleaseAlert[]
+  ownAlerts: ReleaseAlert[]
   onClose: () => void
 }) {
   const idPrefix = useId()
@@ -156,13 +141,17 @@ function ReleaseAlertForm({
     [trusted, trustedSources, sourcesQuery.data],
   )
 
-  const initialSeason = target.mode === 'edit' ? (target.alert.season ?? 1) : (target.season ?? 1)
-  const initialEpisode =
-    target.mode === 'edit' ? (target.alert.episode ?? 1) : (target.episode ?? 1)
-  const initialAlert =
+  // The alert as the form shows it. A newer list never replaces it: saving over
+  // another change must answer a conflict instead of overwriting it.
+  const [initialAlert] = useState(() =>
     target.mode === 'edit'
       ? target.alert
-      : findMatchingAlert(target, existingAlerts, initialSeason, initialEpisode)
+      : findAlert(ownAlerts, target.work, target.season, target.episode),
+  )
+  const [editingAlert, setEditingAlert] = useState(initialAlert)
+  const requested = target.mode === 'create' ? target : undefined
+  const initialSeason = requested?.season ?? initialAlert?.season ?? 1
+  const initialEpisode = requested?.episode ?? initialAlert?.episode ?? 1
 
   const [seasonText, setSeasonText] = useState(String(initialSeason))
   const [episodeText, setEpisodeText] = useState(String(initialEpisode))
@@ -189,21 +178,15 @@ function ReleaseAlertForm({
   const parsedSeason = /^\d+$/.test(seasonText.trim()) ? Number(seasonText.trim()) : NaN
   const parsedEpisode = /^\d+$/.test(episodeText.trim()) ? Number(episodeText.trim()) : NaN
 
-  // Detect if the user already has an active alert for this exact work/episode
-  // when opened in create mode so they can update or remove it directly.
-  const matchedExisting = useMemo(
-    () => findMatchingAlert(target, existingAlerts, parsedSeason, parsedEpisode),
-    [target, existingAlerts, parsedSeason, parsedEpisode],
-  )
-
-  const editingAlert = target.mode === 'edit' ? target.alert : matchedExisting
   const effectiveChannelID = channelID || defaultChannelID
 
   function syncEpisodeTarget(nextSeasonText: string, nextEpisodeText: string) {
-    if (filtersEdited || target.mode !== 'create') return
+    if (target.mode !== 'create') return
     const nextSeason = /^\d+$/.test(nextSeasonText.trim()) ? Number(nextSeasonText.trim()) : NaN
     const nextEpisode = /^\d+$/.test(nextEpisodeText.trim()) ? Number(nextEpisodeText.trim()) : NaN
-    const matched = findMatchingAlert(target, existingAlerts, nextSeason, nextEpisode)
+    const matched = findAlert(ownAlerts, target.work, nextSeason, nextEpisode)
+    setEditingAlert(matched)
+    if (filtersEdited) return
     setChannelID(matched?.channel_id ?? '')
     setSelectedSources(matched?.filters?.providers ?? [])
     setLanguagePrefs(initialLanguagePrefs(matched?.filters))

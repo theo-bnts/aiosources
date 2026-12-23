@@ -5,6 +5,7 @@ import {
   alertCardMetric,
   alertCardSubtitle,
   alertCardSummary,
+  findAlert,
   formatAlertByteSize,
   formatAlertEpisode,
   formatAlertFiltersSummary,
@@ -14,6 +15,7 @@ import {
   notificationChannelTypeGroups,
   notificationChannelTypeLabel,
   notificationChannelTypes,
+  ownAlerts,
   parseAlertSizeInput,
   type ReleaseAlert,
 } from '../src/lib/notification-types.ts'
@@ -33,8 +35,36 @@ test('parseAlertSizeInput accepts human decimal/binary sizes and exact byte coun
 test('formatAlertSizeInput and formatAlertByteSize preserve clean round-trip units', () => {
   assert.equal(formatAlertSizeInput(1_000_000_000), '1 GB')
   assert.equal(formatAlertSizeInput(1024 ** 3), '1 GiB')
+  assert.equal(formatAlertSizeInput(2_000_000_000), '2 GB')
+  assert.equal(formatAlertSizeInput(1536 * 1024 ** 2), '1536 MiB')
+  assert.equal(formatAlertSizeInput(512_000_000), '512 MB')
   assert.equal(formatAlertByteSize(1_500_000_000), '1.5 GB')
   assert.equal(formatAlertByteSize(0), '')
+})
+
+test('an alert found outside the Alerts page is always the one of the person signed in', () => {
+  const alert = (id: string, fields: Partial<ReleaseAlert>) =>
+    ({ id, owner_type: 'admin', work_id: 1, ...fields }) as ReleaseAlert
+  const alerts = [
+    alert('reader-movie', { owner_type: 'trusted' }),
+    alert('reader-episode', { owner_type: 'trusted', work_id: 2, season: 1, episode: 1 }),
+    alert('episode', { work_id: 2, season: 2, episode: 1 }),
+    alert('movie', {}),
+  ]
+  const movie = { id: 1, type: 'movie' }
+  const series = { id: 2, type: 'tv' }
+
+  const administrator = ownAlerts(alerts, false)
+  assert.equal(findAlert(administrator, movie)?.id, 'movie')
+  assert.equal(findAlert(administrator, series, 1, 1), undefined)
+  assert.equal(findAlert(administrator, series, 2, 1)?.id, 'episode')
+  assert.equal(findAlert(administrator, series)?.id, 'episode')
+  assert.equal(findAlert(administrator, series, 2, NaN), undefined)
+  assert.equal(findAlert(administrator, { id: 3, type: 'movie' }), undefined)
+
+  // The server only sends trusted users their own alerts.
+  assert.equal(findAlert(ownAlerts(alerts.slice(0, 2), true), movie)?.id, 'reader-movie')
+  assert.deepEqual(ownAlerts(null, false), [])
 })
 
 test('alert episode and filter summaries format cleanly for display', () => {
