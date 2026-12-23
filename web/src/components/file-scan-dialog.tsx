@@ -136,7 +136,8 @@ export function FileScanDialog({
                 </DialogTitle>
                 {confirmCanScan && (
                   <InfoTip label="Antivirus scanning">
-                    Uploaded files are shared with the VirusTotal community.
+                    Uploaded files are shared with the VirusTotal community. A scanned download goes
+                    no faster than this server can upload the file.
                   </InfoTip>
                 )}
               </div>
@@ -168,10 +169,14 @@ export function FileScanDialog({
                 </p>
               ) : (
                 <p role="status" className="notice notice-warning notice-compact">
-                  {modal.options.scan.code === 'rate_limited' && confirmRemainingWait > 0
-                    ? `Antivirus per-minute limit reached. Scanning available again in ${confirmRemainingWait}s.`
-                    : modal.options.scan.reason ||
-                      'Antivirus scanning is unavailable for this file.'}
+                  {modal.options.scan.code === 'rate_limited' && confirmRemainingWait > 0 ? (
+                    <>
+                      Antivirus per-minute limit reached. Scanning will be available again shortly.{' '}
+                      <span aria-hidden="true">({confirmRemainingWait}s)</span>
+                    </>
+                  ) : (
+                    modal.options.scan.reason || 'Antivirus scanning is unavailable for this file.'
+                  )}
                 </p>
               )}
 

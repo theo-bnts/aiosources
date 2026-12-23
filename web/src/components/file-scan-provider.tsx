@@ -126,6 +126,8 @@ function scanPillPresentation(scan: VirusTotalScan): {
   }
 }
 
+const maxFloatingScans = 2
+
 export function FileScanProvider({ children }: { children: ReactNode }) {
   const notify = useNotification()
   const [modal, setModal] = useState<ActiveModal>(null)
@@ -486,11 +488,11 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
         createPortal(
           <div
             data-floating-scans
-            aria-live="polite"
+            role="region"
             aria-label="Antivirus scans"
             className="fixed bottom-[calc(1rem+var(--safe-bottom))] left-[calc(1rem+var(--safe-left))] z-(--layer-floating) flex max-w-[min(20rem,calc(100vw-2rem-var(--safe-left)-var(--safe-right)))] flex-col gap-2 lg:left-[calc(15rem+var(--shell-gap)+1rem+var(--safe-left))]"
           >
-            {floatingScans.slice(0, 2).map((entry) => {
+            {floatingScans.slice(0, maxFloatingScans).map((entry) => {
               const s = entry.scan
               const pill = scanPillPresentation(s)
               const PillIcon = pill.Icon
@@ -534,6 +536,11 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                 </div>
               )
             })}
+            {floatingScans.length > maxFloatingScans && (
+              <p className="w-fit rounded-full bg-chrome/94 px-3 py-1.5 text-xs text-muted-foreground shadow-chrome backdrop-blur-xl">
+                +{floatingScans.length - maxFloatingScans} more
+              </p>
+            )}
           </div>,
           document.body,
         )}

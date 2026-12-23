@@ -289,7 +289,7 @@ export function verdictPresentation(verdict: VirusTotalVerdict): {
 } {
   switch (verdict) {
     case 'clean':
-      return { label: 'Safe', headline: 'No threats detected', badgeVariant: 'success' }
+      return { label: 'Clean', headline: 'No threats detected', badgeVariant: 'success' }
     case 'suspicious':
       return {
         label: 'Suspicious',
@@ -298,7 +298,7 @@ export function verdictPresentation(verdict: VirusTotalVerdict): {
       }
     case 'malicious':
       return {
-        label: 'Unsafe',
+        label: 'Malicious',
         headline: 'Threats detected',
         badgeVariant: 'destructive',
       }
