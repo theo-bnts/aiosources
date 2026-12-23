@@ -130,7 +130,7 @@ func (s *softwareSync) streamSoftwareNVDDump(ctx context.Context, h *operationHi
 	})
 	switch {
 	case err == nil:
-		return stats, nil
+		return stats, s.DB.Metadata.Software.SaveSoftwareSourceBatch(ctx, gen, nil, stats.InvalidProducts, stats.InvalidProducts, false)
 	case batchErr != nil:
 		return stats, batchErr
 	case errors.Is(err, software.ErrNVDChecksumMismatch):
@@ -144,6 +144,7 @@ func (s *softwareSync) syncSoftwareNVDIncremental(ctx context.Context, h *operat
 	startIndex := 0
 	pages := 0
 	total := 0
+	invalid := 0
 	var entries []software.SourceEntry
 	startStr := since.UTC().Format("2006-01-02T15:04:05.000Z")
 	endStr := until.UTC().Format("2006-01-02T15:04:05.000Z")
@@ -206,6 +207,7 @@ func (s *softwareSync) syncSoftwareNVDIncremental(ctx context.Context, h *operat
 			return false, errSoftwareIncrementalFallback
 		}
 		entries = append(entries, page.Entries...)
+		invalid += page.InvalidProducts
 		pages++
 		startIndex += page.ProductCount
 		if startIndex == total {
@@ -228,5 +230,5 @@ func (s *softwareSync) syncSoftwareNVDIncremental(ctx context.Context, h *operat
 		h.run.Processed += int64(len(batch))
 		h.checkpoint(ctx, "software_nvd_incremental")
 	}
-	return true, nil
+	return true, s.DB.Metadata.Software.SaveSoftwareSourceBatch(ctx, gen, nil, int64(invalid), int64(invalid), true)
 }

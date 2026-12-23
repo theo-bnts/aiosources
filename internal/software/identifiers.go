@@ -76,7 +76,7 @@ func (s ImportSelection) Key() string {
 		platforms = slices.Clone(DefaultPlatforms)
 		slices.Sort(platforms)
 	}
-	return "v2:nvd=" + strconv.FormatBool(s.IncludeNVD) +
+	return "v3:nvd=" + strconv.FormatBool(s.IncludeNVD) +
 		";noplugins=" + strconv.FormatBool(s.ExcludePlugins) +
 		";os=" + strconv.FormatBool(s.IncludeOS) +
 		";icons=" + strconv.FormatBool(s.IncludeIcons) +
@@ -712,8 +712,10 @@ var vendorSuffixWords = map[string]struct{}{
 
 // VendorNorm normalizes a vendor or publisher name by stripping corporate and
 // organizational suffixes so cross-source vendors match deterministically.
+//
+// NVD spells the vendor "Sample++" as "sample-plus-plus".
 func VendorNorm(raw string) string {
-	words := strings.Fields(Normalize(unescapeCPE23(raw)))
+	words := strings.Fields(Normalize(strings.ReplaceAll(unescapeCPE23(raw), "-plus-plus", "++")))
 	if len(words) == 0 {
 		return ""
 	}

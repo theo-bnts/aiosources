@@ -18,6 +18,7 @@ type NVDAPIResponse struct {
 	Entries             []SourceEntry
 	SkippedDeprecated   int
 	SkippedHardware     int
+	InvalidProducts     int
 	LatestModified      *time.Time
 	LatestDeprecation   *time.Time
 	UndatedDeprecations bool
@@ -68,6 +69,7 @@ func ParseNVDAPIResponse(r io.Reader) (NVDAPIResponse, error) {
 			continue
 		}
 		if !ok {
+			out.InvalidProducts++
 			continue
 		}
 		if c.Part == "h" {
@@ -76,6 +78,7 @@ func ParseNVDAPIResponse(r io.Reader) (NVDAPIResponse, error) {
 		}
 		key := c.CanonicalID()
 		if key == "" {
+			out.InvalidProducts++
 			continue
 		}
 		item, exists := agg[key]

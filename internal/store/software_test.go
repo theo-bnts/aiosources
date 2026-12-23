@@ -103,7 +103,7 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 	if len(merged) != 1 || stats.IconsMatched != 1 {
 		t.Fatalf("unexpected merge output: len=%d stats=%+v", len(merged), stats)
 	}
-	if err = db.Metadata.Software.ProjectSoftwareCatalog(ctx, gen, merged, stats.Filtered, nil); err != nil {
+	if err = db.Metadata.Software.ProjectSoftwareCatalog(ctx, gen, merged, stats, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.Metadata.Software.SaveSoftwareCursors(ctx, SoftwareCursors{
@@ -150,6 +150,48 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 	})
 	if err != nil || len(byCPE) != 1 || byCPE[0].SoftwareKey != "winget:videolan.vlc" {
 		t.Fatalf("software CPE candidate search failed: works=%+v err=%v", byCPE, err)
+	}
+}
+
+func TestManualSoftwareChoicesFollowTheirProduct(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	sel := software.DefaultImportSelection()
+	nvd := software.SourceEntry{Source: "nvd", ExternalID: "cpe:2.3:a:example:pixelweave", Name: "Example Pixelweave", Vendor: "Example", VendorNorm: "example", ProductNorm: "pixelweave", LatestVersion: "1.0"}
+	winget := software.SourceEntry{Source: "winget", ExternalID: "Example.Pixelweave", Name: "Pixelweave", Vendor: "Example", VendorNorm: "example", ProductNorm: "pixelweave", LatestVersion: "1.0"}
+	publish := func(entries ...software.SourceEntry) {
+		t.Helper()
+		gen, _, err := db.Metadata.Software.BeginSoftwareSync(ctx, sel, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		merged, stats := software.MergeCatalog(entries, nil, sel)
+		if err = db.Metadata.Software.ProjectSoftwareCatalog(ctx, gen, merged, stats, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err = db.Metadata.Software.FinishSoftwareSync(ctx, gen, sel); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var key string
+	var works, revision int
+	publish(nvd)
+	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('alpha','chosen','{"title":"Opaque Synthetic Record"}');
+INSERT INTO aiosources.aio_match_reviews(provider_id,source_id,fingerprint,evidence_fingerprint,media_type,tmdb_id,software_key) VALUES('alpha','chosen','fixture','fixture','software','','cpe:a:example:pixelweave')`); err != nil {
+		t.Fatal(err)
+	}
+	nvd.LatestVersion = "1.1"
+	publish(nvd)
+	if err := db.pool.QueryRow(ctx, `SELECT revision FROM aiosources.aio_works WHERE software_key='cpe:a:example:pixelweave'`).Scan(&revision); err != nil || revision != 1 {
+		t.Fatalf("a new version number withdrew the matches: revision %d, %v", revision, err)
+	}
+	publish(nvd, winget)
+	if err := db.pool.QueryRow(ctx, `SELECT software_key,(SELECT count(*) FROM aiosources.aio_works WHERE media_type='software') FROM aiosources.aio_match_reviews WHERE source_id='chosen'`).Scan(&key, &works); err != nil || key != "winget:example.pixelweave" || works != 1 {
+		t.Fatalf("the manual choice stayed on %q with %d catalog entries: %v", key, works, err)
+	}
+	// A package that disappears keeps the entry that was chosen for it.
+	publish()
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_works WHERE software_key='winget:example.pixelweave'`).Scan(&works); err != nil || works != 1 {
+		t.Fatalf("the chosen entry was removed: %d %v", works, err)
 	}
 }
 

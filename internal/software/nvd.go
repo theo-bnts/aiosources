@@ -122,6 +122,7 @@ type NVDDumpStats struct {
 	EntriesEmitted    int64
 	SkippedDeprecated int64
 	SkippedHardware   int64
+	InvalidProducts   int64
 	LatestModified    *time.Time
 	ContentSHA256     string
 	TarSHA256         string
@@ -334,6 +335,7 @@ func StreamNVDDump(ctx context.Context, r io.Reader, expectedSHA256 string, batc
 				}
 				c, ok := ParseCPE23(p.CPEName)
 				if !ok {
+					stats.InvalidProducts++
 					return nil
 				}
 				if c.Part == "h" {
@@ -342,6 +344,7 @@ func StreamNVDDump(ctx context.Context, r io.Reader, expectedSHA256 string, batc
 				}
 				key := c.CanonicalID()
 				if key == "" {
+					stats.InvalidProducts++
 					return nil
 				}
 				item, exists := agg[key]
