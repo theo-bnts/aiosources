@@ -271,9 +271,3 @@ func (s *Store) AIOLock(ctx context.Context, name string) (func(), bool, error) 
 func (s *Store) Ping(ctx context.Context) error {
 	return postgres.Wrap("check database", s.pool.Ping(ctx))
 }
-
-func (s *Store) AIOCandidateGeneration(ctx context.Context) (int64, error) {
-	var n int64
-	err := s.workerPool().QueryRow(ctx, `SELECT metadata_generation FROM aiosources.aio_state`).Scan(&n)
-	return n, postgres.Wrap("read candidate generation", err)
-}

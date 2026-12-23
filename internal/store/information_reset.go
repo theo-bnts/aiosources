@@ -215,7 +215,7 @@ UPDATE aiosources.aio_state SET last_match=NULL;`); err != nil {
 			return postgres.Wrap("reset identification", err)
 		}
 	}
-	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_trending_snapshots;DELETE FROM aiosources.aio_trending_state;UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1,cache_generation=cache_generation+1;UPDATE aiosources.aio_cache_state SET cache_generation=cache_generation+1 WHERE singleton;`); err != nil {
+	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_trending_snapshots;DELETE FROM aiosources.aio_trending_state;UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1;UPDATE aiosources.aio_cache_state SET cache_generation=cache_generation+1 WHERE singleton;`); err != nil {
 		return postgres.Wrap("advance information generation", err)
 	}
 	if err = postgres.Notify(ctx, tx); err != nil {

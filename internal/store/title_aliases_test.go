@@ -17,9 +17,8 @@ func TestPlainTitleIsStoredAsAnAlias(t *testing.T) {
 	}
 	// The two spellings share too few letters for the fuzzy search.
 	for _, title := range []string{"bialy zolw", "biały zołw"} {
-		works, _, err := db.AIOCandidates(ctx, title, "", "", "")
-		if err != nil || len(works) != 1 || works[0].Revision != 1 {
-			t.Fatal(title, works, err)
+		if works := findVideoWorks(t, ctx, db, title); len(works) != 1 || works[0].Revision != 1 {
+			t.Fatal(title, works)
 		}
 	}
 }
