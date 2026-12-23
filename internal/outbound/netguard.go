@@ -59,6 +59,10 @@ func AllowPeerIP(ip net.IP) bool {
 	if !addr.IsValid() || addr.IsUnspecified() || addr.IsMulticast() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() {
 		return false
 	}
+	// The blocked ::/96 range also contains ::1, one of the addresses of localhost.
+	if addr.IsLoopback() {
+		return true
+	}
 	for _, blocked := range peerBlockedAddrs {
 		if addr == blocked {
 			return false
