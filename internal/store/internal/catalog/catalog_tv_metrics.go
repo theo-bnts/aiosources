@@ -2,6 +2,13 @@ package catalog
 
 import "math"
 
+// CurrentEpisodeReviewsSQL lists the numbers corrected by hand that still apply:
+// a correction stops counting once its source describes the torrent differently.
+const CurrentEpisodeReviewsSQL = `SELECT r.provider_id,r.source_id,r.season,r.episode
+  FROM aiosources.aio_match_reviews r
+  JOIN aiosources.torrents reviewed USING(provider_id,source_id)
+  WHERE r.active AND r.override_episode AND r.evidence_fingerprint=md5(aiosources.aio_review_evidence(reviewed.fields)::text)`
+
 func TVEpisodeKeySQL(revAlias, ekAlias string) string {
 	return `CASE
    WHEN ` + revAlias + `.provider_id IS NOT NULL THEN

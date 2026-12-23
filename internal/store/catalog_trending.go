@@ -178,21 +178,9 @@ func (s *Store) trendingSnapshotStatus(ctx context.Context, period string) (time
 	return computedAt, hasItems, nil
 }
 
-func (s *Store) computeAndStoreTrending(ctx context.Context, period string) error {
-	days, ok := model.TrendingPeriodDays(period)
-	if !ok {
-		return model.ErrInvalid
-	}
-	started := time.Now()
-	pool := s.workerPool()
-
-	readTx, err := beginBackgroundReadTx(ctx, pool, "trending snapshot computation")
-	if err != nil {
-		return err
-	}
-	defer postgres.Rollback(readTx)
-
-	query := `WITH matched_rows AS (
+// Recent releases are read from the index alone. A date later than tomorrow is a
+// misread one, which would otherwise count in every period until it is reached.
+var trendingPeriodCountsSQL = `WITH matched_rows AS (
  SELECT m.work_id,m.revision,
   COALESCE(t.search_published_at,t.first_seen_at) AS published_at,
   ` + catalog.TVEpisodeKeySQL("rev", "ek") + ` AS ep_key
@@ -209,12 +197,11 @@ func (s *Store) computeAndStoreTrending(ctx context.Context, period string) erro
  LEFT JOIN aiosources.torrent_episode_keys ek
   ON ek.provider_id=t.provider_id
   AND ek.source_id=t.source_id
- LEFT JOIN aiosources.aio_match_reviews rev
+ LEFT JOIN (` + catalog.CurrentEpisodeReviewsSQL + `) rev
   ON rev.provider_id=t.provider_id
   AND rev.source_id=t.source_id
-  AND rev.active
-  AND rev.override_episode
  WHERE COALESCE(t.search_published_at,t.first_seen_at)>=now()-make_interval(days=>$1)
+  AND COALESCE(t.search_published_at,t.first_seen_at)<=now()+interval '1 day'
   AND q.provider_id IS NULL
 ),
 per_key AS (
@@ -233,7 +220,23 @@ period_counts AS (
   max(latest_at) AS latest_at
  FROM per_key
  GROUP BY work_id,revision
-),
+)`
+
+func (s *Store) computeAndStoreTrending(ctx context.Context, period string) error {
+	days, ok := model.TrendingPeriodDays(period)
+	if !ok {
+		return model.ErrInvalid
+	}
+	started := time.Now()
+	pool := s.workerPool()
+
+	readTx, err := beginBackgroundReadTx(ctx, pool, "trending snapshot computation")
+	if err != nil {
+		return err
+	}
+	defer postgres.Rollback(readTx)
+
+	query := trendingPeriodCountsSQL + `,
 scored AS (
  SELECT w.id,w.revision,` + trendingCategoryCase + ` AS category,
   c.torrents,

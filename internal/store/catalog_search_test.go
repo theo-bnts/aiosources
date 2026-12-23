@@ -631,6 +631,14 @@ func TestCatalogSearchRanksTVSeriesByAverageTorrentsPerEpisodeAndFormatsRates(t 
 		}
 	}
 
+	// The source has described this torrent differently since its correction.
+	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_match_reviews(
+ provider_id,source_id,fingerprint,evidence_fingerprint,media_type,tmdb_id,override_episode,season,episode
+) SELECT m.provider_id,m.source_id,m.fingerprint,'outdated','tv',w.tmdb_id,TRUE,9,9
+ FROM aiosources.aio_matches m JOIN aiosources.aio_works w ON w.id=m.work_id WHERE w.id=$1 ORDER BY m.source_id LIMIT 1`, weekly); err != nil {
+		t.Fatal(err)
+	}
+
 	filtered, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: "example tv", Limit: 20}, "example tv", model.CatalogSearchFilters{Type: "movie,tv"})
 	if err != nil {
 		t.Fatal(err)

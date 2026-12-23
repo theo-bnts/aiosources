@@ -120,6 +120,7 @@ func TestCatalogTrendingRanksCategoriesByPeriodAndRespectsPublicationRules(t *te
 	addTorrent(movieDay, 2*time.Hour, true, "matched", false, true)   // queued -> ignored
 	addTorrent(movieDay, 2*time.Hour, true, "unmatched", false, false)
 	addTorrent(movieDay, 2*time.Hour, true, "matched", true, false)
+	addTorrent(movieDay, -30*24*time.Hour, true, "matched", false, false) // misread date -> ignored
 
 	// Adult work with 10 torrents today -> must never appear.
 	for range 10 {
@@ -482,6 +483,14 @@ func TestCatalogTrendingRanksTVSeriesByAverageTorrentsPerEpisode(t *testing.T) {
 		}
 	}
 
+	// The source has described this torrent differently since its correction.
+	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_match_reviews(
+ provider_id,source_id,fingerprint,evidence_fingerprint,media_type,tmdb_id,override_episode,season,episode
+) SELECT m.provider_id,m.source_id,m.fingerprint,'outdated','tv',w.tmdb_id,TRUE,9,9
+ FROM aiosources.aio_matches m JOIN aiosources.aio_works w ON w.id=m.work_id WHERE w.id=$1 ORDER BY m.source_id LIMIT 1`, weeklyHit); err != nil {
+		t.Fatal(err)
+	}
+
 	weekRes, err := db.CatalogTrending(ctx, model.CatalogTrendingOptions{Period: "week", Language: "en", Limit: 20})
 	if err != nil {
 		t.Fatal(err)
@@ -581,56 +590,7 @@ func TestCatalogTrendingUsesIndexOnlyScanOnTrendingIndex(t *testing.T) {
 	}
 
 	var planJSON string
-	explain := `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
-WITH matched_rows AS (
- SELECT m.work_id,m.revision,
-  COALESCE(t.search_published_at,t.first_seen_at) AS published_at,
-  CASE
-   WHEN rev.provider_id IS NOT NULL THEN
-    CASE
-     WHEN rev.season IS NOT NULL AND rev.episode IS NOT NULL THEN 'e:' || rev.season::text || ':' || rev.episode::text
-     WHEN rev.season IS NOT NULL THEN 's:' || rev.season::text
-     ELSE ''
-    END
-   ELSE COALESCE(ek.episode_key,'')
-  END AS ep_key
- FROM aiosources.torrents t
- JOIN aiosources.aio_matches m
-  ON m.provider_id=t.provider_id
-  AND m.source_id=t.source_id
-  AND m.status='matched'
-  AND m.work_id IS NOT NULL
-  AND COALESCE(m.fingerprint=t.fields_fingerprint,false)
- LEFT JOIN aiosources.aio_match_queue q
-  ON q.provider_id=t.provider_id
-  AND q.source_id=t.source_id
- LEFT JOIN aiosources.torrent_episode_keys ek
-  ON ek.provider_id=t.provider_id
-  AND ek.source_id=t.source_id
- LEFT JOIN aiosources.aio_match_reviews rev
-  ON rev.provider_id=t.provider_id
-  AND rev.source_id=t.source_id
-  AND rev.active
-  AND rev.override_episode
- WHERE COALESCE(t.search_published_at,t.first_seen_at)>=now()-make_interval(days=>$1)
-  AND q.provider_id IS NULL
-),
-per_key AS (
- SELECT work_id,revision,ep_key,count(*)::bigint AS torrents,max(published_at) AS latest_at
- FROM matched_rows
- GROUP BY work_id,revision,ep_key
-),
-period_counts AS (
- SELECT work_id,revision,
-  sum(torrents)::bigint AS torrents,
-  COALESCE(sum(torrents) FILTER (WHERE ep_key LIKE 'e:%'),0)::bigint AS episode_torrents,
-  count(*) FILTER (WHERE ep_key LIKE 'e:%')::bigint AS episode_count,
-  count(*) FILTER (WHERE ep_key LIKE 's:%')::bigint AS season_count,
-  max(latest_at) AS latest_at
- FROM per_key
- GROUP BY work_id,revision
-)
-SELECT * FROM period_counts`
+	explain := `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ` + trendingPeriodCountsSQL + ` SELECT * FROM period_counts`
 	if err := db.pool.QueryRow(ctx, explain, 7).Scan(&planJSON); err != nil {
 		t.Fatal(err)
 	}
