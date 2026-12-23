@@ -46,9 +46,16 @@ services:
       - aiosources_postgres_data:/var/lib/postgresql
     networks:
       - aiosources_postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    stop_grace_period: 1m
   aiosources:
     depends_on:
-      - aiosources_postgres
+      aiosources_postgres:
+        condition: service_healthy
     image: ghcr.io/theo-bnts/aiosources:stable
     restart: unless-stopped
     environment:
@@ -61,8 +68,16 @@ services:
       - 7000:7000
     networks:
       - aiosources_postgres
-    dns:
+    dns: # Remove these two lines to use the host's DNS, for example for local names.
       - 1.1.1.1
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 45s
 
 volumes:
   aiosources_postgres_data:
