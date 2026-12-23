@@ -107,28 +107,34 @@ func BookSourceHints(fields map[string]any) BookHints {
 			}
 		}
 	}
-	var categories func(any)
-	categories = func(value any) {
+	h.Categories = torznabCategories(fields["categories"])
+	if attrs := storageObject(fields["attributes"]); attrs != nil {
+		h.Categories = append(h.Categories, torznabCategories(attrs["category"], attrs["categories"])...)
+	}
+	return h
+}
+
+// torznabCategories reads standard category numbers. The top-level category
+// field holds the source's own label or number, which has no shared meaning.
+func torznabCategories(values ...any) []int {
+	var numbers []int
+	for _, value := range values {
 		switch v := value.(type) {
 		case []int:
-			h.Categories = append(h.Categories, v...)
+			numbers = append(numbers, v...)
 		case []string:
-			for _, c := range v {
-				categories(c)
+			for _, item := range v {
+				numbers = append(numbers, torznabCategories(item)...)
 			}
 		case []any:
-			for _, c := range v {
-				categories(c)
-			}
+			numbers = append(numbers, torznabCategories(v...)...)
 		default:
-			for _, raw := range strings.FieldsFunc(text(value), func(c rune) bool { return c == ',' || c == ';' }) {
-				if n, e := strconv.Atoi(strings.TrimSpace(raw)); e == nil {
-					h.Categories = append(h.Categories, n)
+			for _, raw := range strings.FieldsFunc(hintText(value), func(c rune) bool { return c == ',' || c == ';' }) {
+				if n, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil {
+					numbers = append(numbers, n)
 				}
 			}
 		}
 	}
-	categories(fields["categories"])
-	categories(fields["category"])
-	return h
+	return numbers
 }

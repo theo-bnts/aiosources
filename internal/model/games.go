@@ -1,8 +1,6 @@
 package model
 
 import (
-	"strconv"
-	"strings"
 	"time"
 )
 
@@ -52,34 +50,12 @@ type GameStatus struct {
 func GameSourceHints(fields map[string]any) GameHints {
 	b := BookSourceHints(fields)
 	h := GameHints{Kind: b.Kind, Categories: b.Categories, CategoryNames: b.CategoryNames}
-	var names func(any)
-	names = func(value any) {
-		if len(h.CategoryNames) >= 64 {
-			return
-		}
-		switch v := value.(type) {
-		case string:
-			if _, err := strconv.Atoi(strings.TrimSpace(v)); err != nil && len(v) <= 200 {
-				h.CategoryNames = append(h.CategoryNames, v)
-			}
-		case []any:
-			for _, item := range v[:min(64, len(v))] {
-				names(item)
-			}
-		case []string:
-			for _, item := range v[:min(64, len(v))] {
-				names(item)
-			}
-		}
-	}
-	names(fields["category"])
-	names(fields["categories"])
+	appendCategoryNames(&h.CategoryNames, fields["category"])
+	appendCategoryNames(&h.CategoryNames, fields["categories"])
 	attrs := storageObject(fields["attributes"])
 	if attrs != nil {
-		names(attrs["category"])
-		names(attrs["categories"])
-		extra := BookSourceHints(map[string]any{"category": attrs["category"], "categories": attrs["categories"]})
-		h.Categories = append(h.Categories, extra.Categories...)
+		appendCategoryNames(&h.CategoryNames, attrs["category"])
+		appendCategoryNames(&h.CategoryNames, attrs["categories"])
 	}
 	var appendPlatform func(any)
 	appendPlatform = func(value any) {
