@@ -178,7 +178,9 @@ func (s *catalogService) catalogReleases(ctx context.Context, workID int64, sele
 	if opts.Sort != "" && opts.Sort != "recent" && opts.Sort != "size_desc" && opts.Sort != "source" {
 		return result, model.ErrInvalid
 	}
-	title, err := s.DB.Catalog.CatalogTitle(ctx, workID)
+	// The last release can disappear while its title page is open: that is an
+	// empty list, not a missing title.
+	title, err := s.DB.Catalog.CatalogWork(ctx, workID)
 	if err != nil {
 		return result, err
 	}

@@ -736,7 +736,10 @@ test('releases explain once why they cannot be downloaded', async ({ page, serve
   } finally {
     await db.end()
   }
+  // The same message can show for an instant while the list loads: check the answer first.
+  const answered = page.waitForResponse((response) => response.url().includes('cached_only=false'))
   await page.getByRole('switch', { name: 'Cached results only', exact: true }).click()
+  expect((await answered).status()).toBe(200)
   await expect(page.getByText('No source has a version of this title at the moment.')).toBeVisible()
 })
 

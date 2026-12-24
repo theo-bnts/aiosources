@@ -400,3 +400,23 @@ func TestCatalogSeasonChoicesKeepEverySeasonInAnAnchoredPack(t *testing.T) {
 		t.Fatalf("pack unavailable for another season: %+v %v", releases, err)
 	}
 }
+
+func TestCatalogReleasesAreEmptyOnceTheLastVersionDisappears(t *testing.T) {
+	ctx, s, conn := testService(t)
+	seedMovie(t, ctx, s, conn, "source", "1", strings.Repeat("a", 40))
+	page, err := s.Catalog.CatalogSearch(ctx, model.ListOptions{Query: "Example Movie"}, model.CatalogSearchFilters{})
+	if err != nil || page.Total != 1 {
+		t.Fatalf("movie was not identified: %+v %v", page, err)
+	}
+	id := page.Items[0].ID
+	if _, err := conn.Exec(ctx, `DELETE FROM aiosources.torrents`); err != nil {
+		t.Fatal(err)
+	}
+	releases, err := s.Catalog.CatalogReleases(ctx, id, model.CatalogSelection{}, model.ListOptions{})
+	if err != nil || releases.Total != 0 || len(releases.Items) != 0 {
+		t.Fatalf("a title without versions is not an empty list: %+v %v", releases, err)
+	}
+	if _, err := s.Catalog.CatalogReleases(ctx, id+1, model.CatalogSelection{}, model.ListOptions{}); !errors.Is(err, model.ErrNotFound) {
+		t.Fatal("an unknown title was not refused", err)
+	}
+}

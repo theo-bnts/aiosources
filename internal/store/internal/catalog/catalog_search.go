@@ -563,7 +563,7 @@ func (s *Reader) CatalogTitle(ctx context.Context, id int64, locales ...string) 
 }
 
 // CatalogWork reads a non-adult local catalog work even when it has no matched
-// source releases yet (used for release alerts).
+// source releases, as release alerts and the release list of an open page need.
 func (s *Reader) CatalogWork(ctx context.Context, id int64, locales ...string) (model.CatalogTitle, error) {
 	return s.catalogTitleByID(ctx, id, false, locales...)
 }
