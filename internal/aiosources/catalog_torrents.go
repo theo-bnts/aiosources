@@ -76,7 +76,7 @@ func (s *catalogService) CatalogTorrents(ctx context.Context, opts model.ListOpt
 		}
 		defer seederAcc.close()
 		knownTTL, _ := seederTTLs(config)
-		policy.SeederScopes = dbSeederScopes(config, seederAcc)
+		policy.SeederScopes = dbSeederScopes(seederAcc)
 		policy.SeederAfter = time.Now().Add(-knownTTL)
 	}
 	page, err := s.DB.Catalog.CatalogTorrentRecords(ctx, opts, filters.StreamPreferences.Sorting, policy)

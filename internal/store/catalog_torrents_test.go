@@ -95,10 +95,11 @@ func TestDirectCatalogSeederSQLSortingAndScopeIsolation(t *testing.T) {
 	zero := 0
 	twenty := 20
 	ninety := 90
-	privScope := "private:priv:" + strings.Repeat("a", 64)
+	pubScope := "source:pub:" + strings.Repeat("b", 64)
+	privScope := "source:priv:" + strings.Repeat("a", 64)
 	if err := db.Availability.SaveTrackerSeedersBatch(ctx, []model.TrackerSeeder{
-		{Generation: gen, Scope: "public", Hash: hashPubLow, Seeders: &zero, CheckedAt: time.Now()},
-		{Generation: gen, Scope: "public", Hash: hashPubHigh, Seeders: &twenty, CheckedAt: time.Now()},
+		{Generation: gen, Scope: pubScope, Hash: hashPubLow, Seeders: &zero, CheckedAt: time.Now()},
+		{Generation: gen, Scope: pubScope, Hash: hashPubHigh, Seeders: &twenty, CheckedAt: time.Now()},
 		{Generation: gen, Scope: privScope, Hash: hashPrivTop, Seeders: &ninety, CheckedAt: time.Now()},
 	}); err != nil {
 		t.Fatal(err)
@@ -114,7 +115,7 @@ func TestDirectCatalogSeederSQLSortingAndScopeIsolation(t *testing.T) {
 	adminPolicy := CatalogTorrentPolicy{
 		CacheAfter:   time.Now().Add(-time.Hour),
 		SeederAfter:  time.Now().Add(-10 * time.Minute),
-		SeederScopes: map[string]string{"pub": "public", "priv": privScope},
+		SeederScopes: map[string]string{"pub": pubScope, "priv": privScope},
 	}
 	adminPage, err := db.Catalog.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Seeder Direct"}, []model.ResultSort{{Field: "seeders", Direction: "desc"}}, adminPolicy)
 	if err != nil || len(adminPage.Items) != 3 {
@@ -128,7 +129,7 @@ func TestDirectCatalogSeederSQLSortingAndScopeIsolation(t *testing.T) {
 	limitedPolicy := CatalogTorrentPolicy{
 		CacheAfter:   time.Now().Add(-time.Hour),
 		SeederAfter:  time.Now().Add(-10 * time.Minute),
-		SeederScopes: map[string]string{"pub": "public"},
+		SeederScopes: map[string]string{"pub": pubScope},
 	}
 	for _, dir := range []string{"desc", "asc"} {
 		page, err := db.Catalog.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Seeder Direct"}, []model.ResultSort{{Field: "seeders", Direction: dir}}, limitedPolicy)

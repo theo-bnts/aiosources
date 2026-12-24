@@ -56,21 +56,6 @@ type Entry struct {
 	HasLeechers bool
 }
 
-// DefaultPublic returns open BitTorrent trackers supporting BEP 48
-// HTTP/HTTPS or BEP 15 UDP scraping. HTTP/HTTPS trackers work even when traffic
-// is routed through an outbound HTTP/SOCKS5 proxy; UDP trackers accelerate
-// direct connections.
-func DefaultPublic() []string {
-	return []string{
-		"http://tracker-one.example:1337/announce",
-		"udp://tracker-one.example:1337/announce",
-		"udp://tracker-three.example:80/announce",
-		"udp://tracker-four.example:451/announce",
-		"udp://tracker-five.example:6969/announce",
-		"udp://tracker-six.example:1337/announce",
-	}
-}
-
 // trackerRedirectPolicy permits at most two redirects on the exact same
 // hostname without scheme downgrade (for example http -> https upgrades),
 // preventing passkeys from ever being forwarded to another host.
@@ -255,12 +240,7 @@ func appendScrapeHashes(baseScrapeURL string, hashes []string) (string, bool) {
 	return b.String(), true
 }
 
-func ScrapeHTTP(ctx context.Context, client *http.Client, target, announceURL string, hashes []string) (map[string]Entry, bool) {
-	entries, status := ScrapeHTTPDetailed(ctx, client, target, announceURL, hashes)
-	return entries, status == OK
-}
-
-func ScrapeHTTPDetailed(ctx context.Context, client *http.Client, target, announceURL string, hashes []string) (map[string]Entry, Status) {
+func ScrapeHTTP(ctx context.Context, client *http.Client, target, announceURL string, hashes []string) (map[string]Entry, Status) {
 	if client == nil || len(hashes) == 0 {
 		return nil, Transient
 	}

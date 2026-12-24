@@ -42,6 +42,8 @@ const sectionForms: Record<MainScope, FormScope[]> = {
   debrid: ['debrid', 'cache-availability'],
   search: ['search'],
 }
+// Unclassified sources are private, as on the server.
+export const defaultTracker: Tracker = { private: true, announce_secret: '' }
 type Changes = Partial<Omit<Config, 'revision' | 'trackers'>> & {
   trackers?: Record<string, Partial<Tracker>>
 }
@@ -61,7 +63,7 @@ export function applyChanges(base: Config, changes: Changes): Config {
   const value = { ...base, ...settings, trackers: { ...base.trackers } }
   for (const [id, patch] of Object.entries(trackers ?? {})) {
     value.trackers[id] = {
-      ...(value.trackers[id] ?? { private: true, announce_secret: '' }),
+      ...(value.trackers[id] ?? defaultTracker),
       ...patch,
     }
   }
@@ -197,7 +199,7 @@ export function useSourceSettings(section: MainScope | 'stremio') {
       JSON.stringify(applyChanges(trackersDraft.base, trackersDraft.changes)) !==
         JSON.stringify(trackersDraft.base),
     ),
-    'private source playback',
+    'announce URLs',
     save.isPending && save.variables?.scope === 'trackers',
   )
   const action = useMutation({

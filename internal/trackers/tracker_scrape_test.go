@@ -108,14 +108,14 @@ func TestHTTPTrackerScrapeAndSSRFGuard(t *testing.T) {
 
 	// Default production SSRF guard must reject loopback tracker addresses.
 	defaultClient := NewHTTPClient(nil, nil)
-	if _, ok := ScrapeHTTP(context.Background(), defaultClient, "", srv.URL+"/announce.php?passkey=my-secret", []string{hashA, hashB}); ok {
+	if _, status := ScrapeHTTP(context.Background(), defaultClient, "", srv.URL+"/announce.php?passkey=my-secret", []string{hashA, hashB}); status == OK {
 		t.Fatal("production SSRF guard allowed loopback HTTP tracker scrape")
 	}
 
 	// With test IP allowlist, scrape succeeds, preserves passkey, and leaves omitted hash absent.
 	testClient := NewHTTPClient(nil, func(netip.Addr) bool { return true })
-	entries, ok := ScrapeHTTP(context.Background(), testClient, "", srv.URL+"/announce.php?passkey=my-secret", []string{hashA, hashB})
-	if !ok {
+	entries, status := ScrapeHTTP(context.Background(), testClient, "", srv.URL+"/announce.php?passkey=my-secret", []string{hashA, hashB})
+	if status != OK {
 		t.Fatal("expected HTTP scrape to succeed")
 	}
 	if seenPasskey.Load() != "my-secret" || seenHashes.Load() != 2 {
@@ -133,7 +133,7 @@ func TestHTTPTrackerScrapeAndSSRFGuard(t *testing.T) {
 		http.Redirect(w, r, srv.URL+"/scrape.php", http.StatusFound)
 	}))
 	defer redirectSrv.Close()
-	if _, ok := ScrapeHTTP(context.Background(), testClient, "", redirectSrv.URL+"/announce.php?passkey=secret", []string{hashA}); ok {
+	if _, status := ScrapeHTTP(context.Background(), testClient, "", redirectSrv.URL+"/announce.php?passkey=secret", []string{hashA}); status == OK {
 		t.Fatal("expected cross-port redirect scrape to be rejected")
 	}
 
@@ -152,9 +152,9 @@ func TestHTTPTrackerScrapeAndSSRFGuard(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	defer sameHostRedirect.Close()
-	redirected, ok := ScrapeHTTP(context.Background(), testClient, "", sameHostRedirect.URL+"/old/announce?passkey=secret", []string{hashA})
-	if !ok || redirected[hashA].Seeders != 21 {
-		t.Fatalf("same-host redirect failed: ok=%v entries=%+v", ok, redirected)
+	redirected, status := ScrapeHTTP(context.Background(), testClient, "", sameHostRedirect.URL+"/old/announce?passkey=secret", []string{hashA})
+	if status != OK || redirected[hashA].Seeders != 21 {
+		t.Fatalf("same-host redirect failed: status=%v entries=%+v", status, redirected)
 	}
 
 	// Verify HTTPS downgrade is rejected while HTTP->HTTPS upgrade on standard ports is accepted.
@@ -210,7 +210,7 @@ func TestUDPTrackerScrapeBatchingSSRFAndProxyBypassGuard(t *testing.T) {
 			}, nil
 		},
 	}
-	if _, ok := ScrapeUDP(ctx, proxiedRouter, func(netip.Addr) bool { return true }, "source:public-trackers", announce, hashes[:3]); ok {
+	if _, ok := ScrapeUDP(ctx, proxiedRouter, func(netip.Addr) bool { return true }, "source:example", announce, hashes[:3]); ok {
 		t.Fatal("UDP scrape bypassed configured outbound proxy")
 	}
 
@@ -220,7 +220,7 @@ func TestUDPTrackerScrapeBatchingSSRFAndProxyBypassGuard(t *testing.T) {
 			return model.NetworkSettings{Revision: 1, Default: model.NetworkDirect}, nil
 		},
 	}
-	entries, ok := ScrapeUDP(ctx, directRouter, func(netip.Addr) bool { return true }, "source:public-trackers", announce, hashes)
+	entries, ok := ScrapeUDP(ctx, directRouter, func(netip.Addr) bool { return true }, "source:example", announce, hashes)
 	if !ok {
 		t.Fatal("expected UDP scrape to succeed")
 	}

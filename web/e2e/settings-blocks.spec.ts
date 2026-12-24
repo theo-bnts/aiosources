@@ -118,11 +118,9 @@ test('contextual help supports hover and keyboard without opening its settings b
       writes.push(new URL(request.url()).pathname)
   })
   await page.goto('/debrid/settings')
-  const playback = page.getByRole('form', { name: 'Private source playback', exact: true })
+  const playback = page.getByRole('form', { name: 'Announce URLs', exact: true })
   await expect(playback).toBeVisible()
-  await expect(
-    page.locator('details > summary', { hasText: /^Private source playback$/ }),
-  ).toHaveCount(0)
+  await expect(page.locator('details > summary', { hasText: /^Announce URLs$/ })).toHaveCount(0)
   const capacity = page
     .locator('details')
     .filter({ has: page.locator(':scope > summary', { hasText: /^Operation capacity$/ }) })
@@ -133,9 +131,9 @@ test('contextual help supports hover and keyboard without opening its settings b
   await capacityHelp.click()
   await expect(capacity).not.toHaveAttribute('open', '')
   await page.keyboard.press('Escape')
-  const help = playback.getByRole('button', { name: 'About Private source playback', exact: true })
+  const help = playback.getByRole('button', { name: 'About Announce URLs', exact: true })
   await help.hover()
-  const popup = page.getByRole('dialog', { name: 'About Private source playback', exact: true })
+  const popup = page.getByRole('dialog', { name: 'About Announce URLs', exact: true })
   await expect(popup).toContainText('complete announce URL')
   await expect(popup).toHaveCSS('pointer-events', 'none')
   await help.click()
@@ -176,13 +174,13 @@ test('contextual help opens on a real touch screen and its links never toggle th
       mobile.getByRole('dialog', { name: 'About Operation capacity', exact: true }),
     ).toBeVisible()
     await expect(capacity).not.toHaveAttribute('open', '')
-    const playback = mobile.getByRole('form', { name: 'Private source playback', exact: true })
+    const playback = mobile.getByRole('form', { name: 'Announce URLs', exact: true })
     const help = playback.getByRole('button', {
-      name: 'About Private source playback',
+      name: 'About Announce URLs',
       exact: true,
     })
     await help.tap()
-    const popup = mobile.getByRole('dialog', { name: 'About Private source playback', exact: true })
+    const popup = mobile.getByRole('dialog', { name: 'About Announce URLs', exact: true })
     await expect(popup).toBeVisible()
     const bounds = await popup.boundingBox()
     expect(bounds!.x).toBeGreaterThanOrEqual(8)
@@ -220,14 +218,12 @@ test('a hover preview lets controls underneath receive their clicks outside a mo
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/debrid/settings')
-  const playback = page.getByRole('form', { name: 'Private source playback', exact: true })
+  const playback = page.getByRole('form', { name: 'Announce URLs', exact: true })
   const capacity = page
     .locator('details')
     .filter({ has: page.locator(':scope > summary', { hasText: /^Operation capacity$/ }) })
-  await playback.getByRole('button', { name: 'About Private source playback', exact: true }).hover()
-  await expect(
-    page.getByRole('dialog', { name: 'About Private source playback', exact: true }),
-  ).toBeVisible()
+  await playback.getByRole('button', { name: 'About Announce URLs', exact: true }).hover()
+  await expect(page.getByRole('dialog', { name: 'About Announce URLs', exact: true })).toBeVisible()
   await capacity.locator(':scope > summary > span > span').click({ position: { x: 20, y: 10 } })
   await expect(capacity).toHaveAttribute('open', '')
 })

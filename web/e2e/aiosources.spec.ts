@@ -334,7 +334,7 @@ test('private playback saves independently and fields have space below their lab
   }
   await page.goto('/debrid/settings')
   const configuration = page.getByRole('form', { name: 'Cache availability', exact: true })
-  const playback = page.getByRole('form', { name: 'Private source playback', exact: true })
+  const playback = page.getByRole('form', { name: 'Announce URLs', exact: true })
   const source = page.locator('div.border-t').filter({
     has: page.getByRole('heading', { name: 'Synthetic private source', exact: true }),
   })
@@ -387,7 +387,12 @@ test('private playback saves independently and fields have space below their lab
     (await (await page.request.get('/api/aiosources')).json()).config.trackers['private-playback']
       .private,
   ).toBe(false)
+  // The private URL can hold a passkey: the public source starts without it.
+  await expect(selector).toBeEnabled()
+  await expect(selector).toHaveValue('')
   await source.getByRole('switch', { name: 'Private source' }).check()
+  await expect(selector).toHaveValue('')
+  await selector.selectOption('private_announce_url')
   await saveSettings(playback, '/api/aiosources/config')
   await page.reload()
   await expect(selector).toHaveValue('private_announce_url')

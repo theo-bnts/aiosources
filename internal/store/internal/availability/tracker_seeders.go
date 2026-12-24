@@ -13,10 +13,10 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
-var privateSeederScopeRE = regexp.MustCompile(`^private:[A-Za-z0-9][A-Za-z0-9_-]{0,127}:[0-9a-f]{64}$`)
+var seederScopeRE = regexp.MustCompile(`^source:[A-Za-z0-9][A-Za-z0-9_-]{0,127}:[0-9a-f]{64}$`)
 
 func ValidTrackerScope(scope string) bool {
-	return scope == "public" || privateSeederScopeRE.MatchString(scope)
+	return seederScopeRE.MatchString(scope)
 }
 
 // TrackerSeedersByScope reads cached observations for several authorized scopes

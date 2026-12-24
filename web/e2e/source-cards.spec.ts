@@ -238,7 +238,7 @@ test('deleting an edited source removes its data, retains secrets and returns to
   expect(server.sourceRequests()).toBe(0)
 })
 
-test('public classification disables announce editing without deleting the saved secret reference', async ({
+test('public sources take their own announce URL and never reuse the private one', async ({
   page,
   server,
 }) => {
@@ -283,7 +283,7 @@ test('public classification disables announce editing without deleting the saved
     ).status(),
   ).toBe(204)
   await page.goto('/debrid/settings')
-  const form = page.getByRole('form', { name: 'Private source playback', exact: true })
+  const form = page.getByRole('form', { name: 'Announce URLs', exact: true })
   const privateSource = form.getByRole('switch', { name: 'Private source', exact: true })
   const announce = form.getByLabel('Announce URL secret', { exact: true })
   await expect(announce).toBeEnabled()
@@ -291,18 +291,17 @@ test('public classification disables announce editing without deleting the saved
   const replaceAnnounce = form.getByRole('button', { name: 'Replace announce URL', exact: true })
   await expect(replaceAnnounce).toBeEnabled()
   await privateSource.uncheck()
-  await expect(announce).toBeDisabled()
-  await expect(replaceAnnounce).toBeDisabled()
-  await privateSource.check()
   await expect(announce).toBeEnabled()
-  await expect(replaceAnnounce).toBeEnabled()
+  await expect(announce).toHaveValue('')
+  await privateSource.check()
   await expect(announce).toHaveValue('example-announce')
   await privateSource.uncheck()
+  await announce.selectOption('example-announce')
   await form.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(form.getByText('Changes saved.', { exact: true })).toBeVisible()
   await page.reload()
   await expect(privateSource).not.toBeChecked()
-  await expect(announce).toBeDisabled()
-  await expect(replaceAnnounce).toBeDisabled()
+  await expect(announce).toBeEnabled()
+  await expect(replaceAnnounce).toBeEnabled()
   await expect(announce).toHaveValue('example-announce')
 })

@@ -305,12 +305,12 @@ export function buildAppSettings(): Setting[] {
   add(
     {
       route: routes.debrid.settings,
-      group: 'Debrid / Private source playback',
+      group: 'Debrid / Announce URLs',
       entity: 'tracker',
     },
     [
-      ['tracker.private', 'Private source', 'private tracker privee'],
-      ['tracker.announce', 'Announce URL secret', 'passkey tracker announce annonce'],
+      ['tracker.private', 'Private source', 'private public tracker privee publique'],
+      ['tracker.announce', 'Announce URL secret', 'passkey tracker announce annonce seeders'],
     ],
   )
   add(

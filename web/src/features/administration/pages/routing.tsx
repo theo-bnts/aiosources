@@ -267,10 +267,10 @@ export function NetworkRoutingPage() {
                   <h2 className="section-title">Default connection</h2>
                   <InfoTip label="Default connection">
                     Fallback route for all server-side outgoing requests unless overridden below —
-                    including newly added sources, unsaved Torznab checks and public tracker seeder
-                    scraping. “System connection” preserves host HTTP_PROXY / HTTPS_PROXY settings;
-                    “Direct from server” connects from the server while ignoring host proxy
-                    variables. UDP trackers are always contacted directly.
+                    including newly added sources and unsaved Torznab checks. “System connection”
+                    preserves host HTTP_PROXY / HTTPS_PROXY settings; “Direct from server” connects
+                    from the server while ignoring host proxy variables. UDP trackers are always
+                    contacted directly.
                   </InfoTip>
                 </div>
                 <ConnectionSelect

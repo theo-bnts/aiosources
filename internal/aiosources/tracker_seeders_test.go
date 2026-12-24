@@ -3,7 +3,6 @@ package aiosources
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -22,6 +21,22 @@ func configureLoopbackTrackerClient(s *Service) {
 	allowAll := func(netip.Addr) bool { return true }
 	s.Trackers.trackerAllowIP = allowAll
 	s.Trackers.TrackerHTTP = trackers.NewHTTPClient(s.Network, allowAll)
+}
+
+func setPublicAnnounce(t *testing.T, ctx context.Context, s *Service, source, announce string) {
+	t.Helper()
+	reference := source + "_announce"
+	if err := s.Vault.Put(ctx, reference, announce); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.DB.AIOConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Trackers[source] = model.AIOTracker{AnnounceSecret: reference}
+	if err := s.SaveConfig(ctx, c); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestCatalogSeedersDeferStreamCacheAndDistinguishZeroFromUnknown(t *testing.T) {
@@ -72,13 +87,25 @@ func TestCatalogSeedersDeferStreamCacheAndDistinguishZeroFromUnknown(t *testing.
 		}))
 	}))
 	defer trackerSrv.Close()
-	s.Trackers.PublicTrackers = []string{trackerSrv.URL + "/announce"}
 
 	titles, err := s.Catalog.CatalogSearch(ctx, model.ListOptions{Query: "Seeder Movie"}, model.CatalogSearchFilters{})
 	if err != nil || titles.Total != 1 {
 		t.Fatalf("search failed: %+v %v", titles, err)
 	}
 	workID := titles.Items[0].ID
+
+	// No tracker is bundled: a source without an announce URL, public or
+	// private, has nothing to check.
+	unconfigured, err := s.Catalog.CatalogReleases(ctx, workID, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{DeferCache: true})
+	if err != nil || len(unconfigured.Items) != 4 {
+		t.Fatalf("releases without announce URLs: %+v %v", unconfigured, err)
+	}
+	for _, item := range unconfigured.Items {
+		if item.Seeders == nil || item.Seeders.State != "unknown" {
+			t.Fatalf("expected unknown seeders without an announce URL, got %+v", item)
+		}
+	}
+	setPublicAnnounce(t, ctx, s, "pub", trackerSrv.URL+"/announce")
 
 	// Either the client or the server can disable checks. Both the initial
 	// search and the separate availability streams must honor that decision.
@@ -255,17 +282,12 @@ func TestCatalogReleasesAndDirectTorrentsSortGloballyBySeedersBeyondPageLimit(t 
 	if err := s.Identification.Match(ctx); err != nil {
 		t.Fatal(err)
 	}
-	c, _ := s.DB.AIOConfig(ctx)
-	c.Trackers["pub"] = model.AIOTracker{Private: false}
-	if err := s.SaveConfig(ctx, c); err != nil {
-		t.Fatal(err)
-	}
 	trackerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(trackertest.ScrapeResponse(scrapeMap))
 	}))
 	defer trackerSrv.Close()
-	s.Trackers.PublicTrackers = []string{trackerSrv.URL + "/announce"}
+	setPublicAnnounce(t, ctx, s, "pub", trackerSrv.URL+"/announce")
 
 	titles, err := s.Catalog.CatalogSearch(ctx, model.ListOptions{Query: "Sorted Seeder Film"}, model.CatalogSearchFilters{})
 	if err != nil || titles.Total != 1 {
@@ -380,13 +402,13 @@ func TestPrivateTrackerSeederPasskeyIsolation(t *testing.T) {
 		}))
 	}))
 	defer publicTracker.Close()
-	s.Trackers.PublicTrackers = []string{publicTracker.URL + "/announce"}
 
 	adminAnnounce := privateTracker.URL + "/admin-passkey-secret/announce"
 	visitorAnnounce := privateTracker.URL + "/visitor-own-passkey/announce"
 	if err := s.Vault.Put(ctx, "admin_announce", adminAnnounce); err != nil {
 		t.Fatal(err)
 	}
+	setPublicAnnounce(t, ctx, s, "public-one", publicTracker.URL+"/announce")
 
 	// Mark both hashes cached in shared availability so public visitors can see both rows.
 	generation, _ := s.DB.Availability.AIOCacheGeneration(ctx)
@@ -489,7 +511,7 @@ func TestPrivateTrackerSeederPasskeyIsolation(t *testing.T) {
 		t.Fatalf("visitor personal seeder cache missed: %d scrapes", visitorScrapes.Load())
 	}
 	// Verify ZERO rows in aio_tracker_seeders mention visitor's announce or fingerprint.
-	visitorScope := privateSeederScope("private-one", visitorAnnounce)
+	visitorScope := seederScope("private-one", visitorAnnounce)
 	var leaked int
 	if err := conn.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_tracker_seeders WHERE scope=$1 OR scope LIKE '%visitor%'`, visitorScope).Scan(&leaked); err != nil || leaked != 0 {
 		t.Fatalf("visitor personal seeder scope persisted in DB: count=%d err=%v", leaked, err)
@@ -604,16 +626,10 @@ func TestUDPSeedersIntegrationWithCatalogReleases(t *testing.T) {
 	if err := s.Identification.Match(ctx); err != nil {
 		t.Fatal(err)
 	}
-	c, _ := s.DB.AIOConfig(ctx)
-	c.Trackers["pub"] = model.AIOTracker{Private: false}
-	if err := s.SaveConfig(ctx, c); err != nil {
-		t.Fatal(err)
-	}
-	udpAnnounce := trackertest.StartUDP(t, map[string]trackertest.UDPCounts{
+	setPublicAnnounce(t, ctx, s, "pub", trackertest.StartUDP(t, map[string]trackertest.UDPCounts{
 		hashA: {Seeders: 5, Completed: 50, Leechers: 1},
 		hashB: {Seeders: 120, Completed: 900, Leechers: 18},
-	})
-	s.Trackers.PublicTrackers = []string{udpAnnounce}
+	}))
 
 	titles, err := s.Catalog.CatalogSearch(ctx, model.ListOptions{Query: "UDP Movie"}, model.CatalogSearchFilters{})
 	if err != nil || titles.Total != 1 {
@@ -815,19 +831,19 @@ func TestSharedSeederCheckSurvivesTheDepartureOfItsFirstCaller(t *testing.T) {
 	}))
 	defer tracker.Close()
 	configureLoopbackTrackerClient(s)
-	s.Trackers.PublicTrackers = []string{tracker.URL + "/announce"}
-	group := &seederScrapeGroup{scope: "public", public: true, hashes: []string{hash}}
+	announce := seederAnnounce{url: tracker.URL + "/announce", instance: true}
+	group := &seederScrapeGroup{scope: seederScope("source", announce.url), provider: "source", announce: announce, hashes: []string{hash}}
 	first, cancel := context.WithCancel(ctx)
 	left := make(chan struct{})
 	go func() {
 		defer close(left)
-		s.Trackers.scrapeSeederGroup(first, group, false, 0, time.Minute, func(map[string]model.CatalogSeeders) {})
+		s.Trackers.scrapeSeederGroup(first, group, 0, time.Minute, func(map[string]model.CatalogSeeders) {})
 	}()
 	<-received
 	time.AfterFunc(50*time.Millisecond, cancel)
 	var mu sync.Mutex
 	result := model.CatalogSeeders{}
-	s.Trackers.scrapeSeederGroup(ctx, group, false, 0, time.Minute, func(batch map[string]model.CatalogSeeders) {
+	s.Trackers.scrapeSeederGroup(ctx, group, 0, time.Minute, func(batch map[string]model.CatalogSeeders) {
 		mu.Lock()
 		defer mu.Unlock()
 		if item, ok := batch[hash]; ok {
@@ -837,51 +853,5 @@ func TestSharedSeederCheckSurvivesTheDepartureOfItsFirstCaller(t *testing.T) {
 	<-left
 	if result.State != "known" || result.Seeders == nil || *result.Seeders != 7 {
 		t.Fatal("a departure hid the seeders from another caller", result)
-	}
-}
-
-func TestSilentPublicTrackerDelaysOnlyTheFirstBatches(t *testing.T) {
-	ctx, s, _ := testService(t)
-	configureLoopbackTrackerClient(s)
-	hashes := make([]string, 6*trackers.HTTPBatchSize)
-	counts := make(map[string]trackertest.UDPCounts, len(hashes))
-	for i := range hashes {
-		hashes[i] = fmt.Sprintf("%040x", i+1)
-		counts[hashes[i]] = trackertest.UDPCounts{Seeders: 3}
-	}
-	silent, err := net.ListenPacket("udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer silent.Close()
-	silentURL := "udp://" + silent.LocalAddr().String() + "/announce"
-	s.Trackers.PublicTrackers = []string{silentURL, trackertest.StartUDP(t, counts)}
-
-	var mu sync.Mutex
-	known := 0
-	started := time.Now()
-	s.Trackers.scrapePublicHashes(ctx, hashes, func(batch map[string]model.CatalogSeeders, _ bool) {
-		mu.Lock()
-		defer mu.Unlock()
-		for _, item := range batch {
-			if item.State == "known" {
-				known++
-			}
-		}
-	})
-	if elapsed := time.Since(started); known != len(hashes) || elapsed >= 2*publicTrackerTimeout {
-		t.Fatalf("a silent tracker delayed every batch: %d known in %s", known, elapsed)
-	}
-
-	// It is asked again once the delay is over, or when no other tracker is left.
-	endpoints := s.Trackers.publicTrackers()
-	if got := s.Trackers.answeringTrackers(endpoints, time.Now()); len(got) != 1 || got[0] == silentURL {
-		t.Fatal("the silent tracker was kept", got)
-	}
-	if got := s.Trackers.answeringTrackers(endpoints, time.Now().Add(trackerSeederUnknownTTL)); len(got) != 2 {
-		t.Fatal("the silent tracker was not asked again", got)
-	}
-	if got := s.Trackers.answeringTrackers([]string{silentURL}, time.Now()); len(got) != 1 {
-		t.Fatal("no tracker left to ask", got)
 	}
 }

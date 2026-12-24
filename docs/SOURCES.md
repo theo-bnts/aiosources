@@ -35,8 +35,10 @@ Each source supports four run types:
 
 A new source becomes searchable only after its first complete import publishes. Long imports respect page and duration budgets: paused runs checkpoint progress and resume cleanly, and **Retry failed scheduled imports** (off by default) retries transient failures from the last committed page. Saving an updated source definition never mutates a run already in progress.
 
-## Private sources & raw browsing
+## Announce URLs, private sources & raw browsing
 
-Enable **Private source** when downloading requires a personal announce URL, and store that announce URL in **Secrets**. Without an authorized announce URL, uncached private-source records are omitted from direct downloads and Torznab magnets (cached debrid playback still depends on your debrid service).
+Classify each source and add its announce URL under **Debrid → Settings → Announce URLs**. Seeder checks contact only the tracker of that URL: no tracker is bundled, and a source without a URL shows unknown seeders. For a public source the URL is optional and never added to downloads.
+
+Enable **Private source** when downloading requires a personal announce URL, stored in **Secrets**. Without an authorized announce URL, uncached private-source records are omitted from direct downloads and Torznab magnets (cached debrid playback still depends on your debrid service).
 
 To inspect imported records directly—including releases not yet matched to a metadata catalog—use **Sources → Files**.

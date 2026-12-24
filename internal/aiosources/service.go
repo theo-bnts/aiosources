@@ -100,7 +100,6 @@ func New(db *store.Store, v *vault.Vault, sources *providers.Registry) (*Service
 	s.Debrid.probes = make(map[string]*adProbe)
 	s.Debrid.localLocks = make(map[string]chan struct{})
 	s.Trackers.seederSem = make(chan struct{}, trackerConcurrencyLimit)
-	s.Trackers.PublicTrackers = trackers.DefaultPublic()
 	s.Videos.TMDBBase, s.Videos.ExportBase = "https://api.themoviedb.org/3", "https://files.tmdb.org/p/exports"
 	s.Videos.MetadataHTTP = &http.Client{CheckRedirect: outbound.NoRedirect}
 	s.Network = &outbound.Router{Settings: db.Connections.NetworkSettingsCached, Secrets: v.Resolve}

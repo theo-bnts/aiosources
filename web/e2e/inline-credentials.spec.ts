@@ -126,7 +126,7 @@ test('full announce URLs added inline keep playback and debrid drafts independen
   )
   const reference = await page.getByLabel('Announce URL secret', { exact: true }).inputValue()
   expect((await configuration(page)).revision).toBe(original.revision)
-  const playback = page.getByRole('form', { name: 'Private source playback', exact: true })
+  const playback = page.getByRole('form', { name: 'Announce URLs', exact: true })
   await saveSettings(playback, '/api/aiosources/config')
   const saved = await configuration(page)
   expect(saved.trackers['inline-private'].announce_secret).toBe(reference)

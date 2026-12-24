@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -389,13 +390,14 @@ func TestConcurrentAvailabilityAndTrackerSeederBatches(t *testing.T) {
 	origAvailRev := slices.Clone(availRev)
 
 	s1, s2 := 10, 25
+	seederScope := "source:example:" + strings.Repeat("a", 64)
 	seederFwd := []model.TrackerSeeder{
-		{Scope: "public", Hash: hA, Seeders: &s1, CheckedAt: now, Generation: gen},
-		{Scope: "public", Hash: hB, Seeders: &s2, CheckedAt: now, Generation: gen},
+		{Scope: seederScope, Hash: hA, Seeders: &s1, CheckedAt: now, Generation: gen},
+		{Scope: seederScope, Hash: hB, Seeders: &s2, CheckedAt: now, Generation: gen},
 	}
 	seederRev := []model.TrackerSeeder{
-		{Scope: "public", Hash: hB, Seeders: &s2, CheckedAt: now, Generation: gen},
-		{Scope: "public", Hash: hA, Seeders: &s1, CheckedAt: now, Generation: gen},
+		{Scope: seederScope, Hash: hB, Seeders: &s2, CheckedAt: now, Generation: gen},
+		{Scope: seederScope, Hash: hA, Seeders: &s1, CheckedAt: now, Generation: gen},
 	}
 	origSeederRev := slices.Clone(seederRev)
 

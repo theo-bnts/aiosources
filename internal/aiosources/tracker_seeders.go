@@ -17,13 +17,11 @@ type trackerService struct {
 	*serviceRuntime
 	access           *installations
 	TrackerHTTP      *http.Client
-	PublicTrackers   []string
 	trackerAllowIP   func(netip.Addr) bool
 	visitorSeedersMu sync.Mutex
 	visitorSeeders   map[string]visitorSeederEntry
 	trackerCapsMu    sync.Mutex
 	trackerCaps      map[string]trackerCapability
-	silentTrackers   map[string]time.Time
 	seederFlightsMu  sync.Mutex
 	seederFlights    map[string]*seederWaiter
 	seederSem        chan struct{}
@@ -38,8 +36,7 @@ const (
 	maxSingleHashScrapeHashes     = 25
 	maxVisitorSeederEntries       = 4096
 	maxTrackerCapEntries          = 1024
-	publicTrackerTimeout          = 2500 * time.Millisecond
-	privateTrackerTimeout         = 4 * time.Second
+	trackerTimeout                = 4 * time.Second
 	trackerConcurrencyLimit       = 8
 )
 
@@ -99,40 +96,24 @@ func catalogSeedersFromCounts(seeders, leechers *int) model.CatalogSeeders {
 	}
 }
 
-func (s *trackerService) seederTargetForRow(ctx context.Context, c model.AIOConfig, row store.CatalogRecord, access *seederAccess, now time.Time) (scope string, public bool, announce string, scrapeable bool) {
-	if !model.ValidInfoHash(row.Hash) {
-		return "", false, "", false
-	}
-	tracker, configured := c.Trackers[row.Provider]
-	if configured && !tracker.Private {
-		if len(s.PublicTrackers) == 0 {
-			return "public", true, "", false
-		}
-		return "public", true, "", true
-	}
-	if access == nil {
-		return "", false, "", false
+func (s *trackerService) seederTargetForRow(ctx context.Context, row store.CatalogRecord, access *seederAccess, now time.Time) (scope string, announce seederAnnounce, scrapeable bool) {
+	if !model.ValidInfoHash(row.Hash) || access == nil {
+		return "", seederAnnounce{}, false
 	}
 	announce = access.announces[row.Provider]
-	if announce == "" {
-		return "", false, "", false
+	if announce.url == "" {
+		return "", seederAnnounce{}, false
 	}
-	scope = privateSeederScope(row.Provider, announce)
-	if !trackers.SupportsScrape(ctx, s.Network, "source:"+row.Provider, announce) {
-		return scope, false, announce, false
-	}
-	if s.isTrackerScopeUnsupported(scope, now) {
-		return scope, false, announce, false
-	}
-	return scope, false, announce, true
+	scope = seederScope(row.Provider, announce.url)
+	scrapeable = trackers.SupportsScrape(ctx, s.Network, "source:"+row.Provider, announce.url) && !s.isTrackerScopeUnsupported(scope, now)
+	return scope, announce, scrapeable
 }
 
 type seederRowPlan struct {
 	row        store.CatalogRecord
 	hash       string
 	scope      string
-	public     bool
-	announce   string
+	announce   seederAnnounce
 	scrapeable bool
 }
 
@@ -161,7 +142,7 @@ func (s *trackerService) savedCatalogSeeders(
 
 	for _, row := range rows {
 		hash := strings.ToLower(row.Hash)
-		scope, public, announce, scrapeable := s.seederTargetForRow(ctx, c, row, access, now)
+		scope, announce, scrapeable := s.seederTargetForRow(ctx, row, access, now)
 		if scope == "" {
 			states[row.OccurrenceID] = model.CatalogSeeders{State: "unknown"}
 			continue
@@ -170,12 +151,11 @@ func (s *trackerService) savedCatalogSeeders(
 			row:        row,
 			hash:       hash,
 			scope:      scope,
-			public:     public,
 			announce:   announce,
 			scrapeable: scrapeable,
 		}
 		plans = append(plans, plan)
-		if public || (access != nil && access.persistPrivateDB) {
+		if announce.instance {
 			if dbSeen[scope] == nil {
 				dbSeen[scope] = map[string]bool{}
 			}
@@ -206,7 +186,7 @@ func (s *trackerService) savedCatalogSeeders(
 
 	missing := make([]seederRowPlan, 0)
 	for _, plan := range plans {
-		if plan.public || (access != nil && access.persistPrivateDB) {
+		if plan.announce.instance {
 			if perScope := dbRows[plan.scope]; perScope != nil {
 				if obs, ok := perScope[plan.hash]; ok {
 					if obs.Seeders != nil || obs.CheckedAt.After(unknownAfter) {
@@ -234,8 +214,7 @@ func (s *trackerService) savedCatalogSeeders(
 type seederScrapeGroup struct {
 	scope    string
 	provider string
-	public   bool
-	announce string
+	announce seederAnnounce
 	hashes   []string
 	byHash   map[string][]string // hash -> occurrence IDs
 }
@@ -292,7 +271,6 @@ func (s *trackerService) resolveCatalogSeeders(
 			g = &seederScrapeGroup{
 				scope:    plan.scope,
 				provider: plan.row.Provider,
-				public:   plan.public,
 				announce: plan.announce,
 				byHash:   map[string][]string{},
 			}
@@ -359,7 +337,7 @@ func (s *trackerService) resolveCatalogSeeders(
 		wg.Add(1)
 		go func(g *seederScrapeGroup) {
 			defer wg.Done()
-			s.scrapeSeederGroup(workCtx, g, access != nil && access.persistPrivateDB, generation, knownTTL, func(batch map[string]model.CatalogSeeders) {
+			s.scrapeSeederGroup(workCtx, g, generation, knownTTL, func(batch map[string]model.CatalogSeeders) {
 				recordBatch(g, batch)
 			})
 		}(g)

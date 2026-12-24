@@ -24,6 +24,7 @@ import {
   type MainScope,
   type FormScope,
   applyChanges,
+  defaultTracker,
   useSourceSettings,
 } from '@/features/metadata/lib/use-source-settings'
 
@@ -670,7 +671,7 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
         <>
           {settingsForm}
           <form
-            aria-label="Private source playback"
+            aria-label="Announce URLs"
             onSubmit={(e) => {
               e.preventDefault()
               submit('trackers')
@@ -678,16 +679,22 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
           >
             <fieldset disabled={save.isPending} className="min-w-0 space-y-5">
               <Panel
-                title="Private source playback"
+                title="Announce URLs"
                 help={
                   <>
-                    For uncached private torrents, add the complete announce URL, including its
-                    passkey, in{' '}
-                    <Link className="data-link" to={routes.administration.security.secrets}>
-                      Secrets
-                    </Link>
-                    , or directly below, then save the playback settings. The URL is used exactly as
-                    supplied by the tracker, whatever the position of the passkey.
+                    <p>
+                      Add the complete announce URL of a source in{' '}
+                      <Link className="data-link" to={routes.administration.security.secrets}>
+                        Secrets
+                      </Link>
+                      , or directly below, then save. The URL is used exactly as supplied by the
+                      tracker, whatever the position of the passkey.
+                    </p>
+                    <p>
+                      Seeder checks contact this tracker only. Uncached torrents from a private
+                      source also need it. For a public source it is optional and never added to
+                      downloads.
+                    </p>
                   </>
                 }
               >
@@ -698,10 +705,8 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
                     </p>
                   )}
                   {providers.data?.items?.map((p) => {
-                    const tracker = trackersConfig?.trackers[p.id] ?? {
-                      private: true,
-                      announce_secret: '',
-                    }
+                    const saved = status.config.trackers[p.id] ?? defaultTracker
+                    const tracker = trackersConfig?.trackers[p.id] ?? defaultTracker
                     const change = (patch: Partial<Tracker>) =>
                       update('trackers', { trackers: { [p.id]: patch } })
                     return (
@@ -716,20 +721,31 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
                           <Switch
                             id={`tracker-private-${p.id}`}
                             checked={tracker.private}
-                            onCheckedChange={(checked) => change({ private: checked })}
+                            // A private URL can hold a passkey: never reuse it for a public source.
+                            onCheckedChange={(checked) =>
+                              change({
+                                private: checked,
+                                announce_secret:
+                                  checked === saved.private ? saved.announce_secret : '',
+                              })
+                            }
                           />
                         </div>
                         <SecretPicker
                           inputId={`announce-${p.id}`}
                           label="Announce URL secret"
                           value={tracker.announce_secret}
-                          savedValue={status.config.trackers[p.id]?.announce_secret ?? ''}
+                          savedValue={saved.announce_secret}
                           onChange={(reference) => change({ announce_secret: reference })}
                           prefix={`${p.id}_announce_url`}
                           addLabel="Add announce URL"
                           valueLabel="Complete announce URL"
-                          valuePlaceholder="https://tracker.example/announce?passkey=…"
-                          disabled={save.isPending || !tracker.private}
+                          valuePlaceholder={
+                            tracker.private
+                              ? 'https://tracker.example/announce?passkey=…'
+                              : 'https://tracker.example/announce'
+                          }
+                          disabled={save.isPending}
                         />
                       </div>
                     )

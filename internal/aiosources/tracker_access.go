@@ -3,20 +3,23 @@ package aiosources
 import (
 	"context"
 	"net/netip"
-	"slices"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 )
 
-// seederAccess captures which tracker announce credentials a request may use
-// and whether private scrape results may read/write the shared instance cache.
-// Personal visitor announces stay strictly in memory and never read or write
-// administrator-scoped rows in PostgreSQL.
+// seederAccess lists the announce URLs a request may use for seeder checks, by
+// source.
 type seederAccess struct {
-	announces        map[string]string
-	persistPrivateDB bool
+	announces map[string]seederAnnounce
+}
+
+// seederAnnounce tells the instance's own URLs, whose counts are shared through
+// PostgreSQL, from a visitor's personal URL, whose counts stay in memory.
+type seederAnnounce struct {
+	url      string
+	instance bool
 }
 
 func (a *seederAccess) close() {
@@ -25,8 +28,8 @@ func (a *seederAccess) close() {
 	}
 }
 
-func privateSeederScope(provider, announceURL string) string {
-	return "private:" + provider + ":" + fingerprint(announceURL)
+func seederScope(provider, announceURL string) string {
+	return "source:" + provider + ":" + fingerprint(announceURL)
 }
 
 func (s *trackerService) trackerIPAllowed(ip netip.Addr) bool {
@@ -36,14 +39,7 @@ func (s *trackerService) trackerIPAllowed(ip netip.Addr) bool {
 	return outbound.AllowPublicIP(ip)
 }
 
-func (s *trackerService) publicTrackers() []string {
-	if s == nil {
-		return nil
-	}
-	return slices.Clone(s.PublicTrackers)
-}
-
-// A nil access disables both cached counts and live lookups, including public trackers.
+// A nil access disables both cached counts and live lookups.
 func (s *trackerService) catalogSeederAccess(ctx context.Context, c model.AIOConfig, visitor *PublicInstallation, rows []store.CatalogRecord, skip bool) (*seederAccess, error) {
 	if skip || len(rows) == 0 {
 		return nil, nil
@@ -55,84 +51,52 @@ func (s *trackerService) catalogSeederAccess(ctx context.Context, c model.AIOCon
 	return s.resolveSeederAccess(ctx, c, visitor, providers)
 }
 
-// resolveSeederAccess resolves only the announce credentials permitted for the
-// caller. When providers is non-empty, only those private sources are resolved.
-// Invalid or rotated secrets skip that provider cleanly instead of failing Search.
+// resolveSeederAccess resolves only the announce URLs permitted for the caller:
+// those of public sources serve everyone, those of private sources follow the
+// credential policy. When providers is non-empty, only those sources are
+// resolved. Invalid or rotated secrets skip that provider cleanly instead of
+// failing Search.
 func (s *trackerService) resolveSeederAccess(ctx context.Context, c model.AIOConfig, visitor *PublicInstallation, providers map[string]bool) (*seederAccess, error) {
-	resolveInstance := func() *seederAccess {
-		announces := map[string]string{}
-		for id, tracker := range c.Trackers {
-			if !tracker.Private || tracker.AnnounceSecret == "" {
-				continue
-			}
-			if len(providers) > 0 && !providers[id] {
-				continue
-			}
-			value, err := s.access.trackerAnnounce(ctx, tracker)
-			if err != nil || value == "" {
-				continue
-			}
-			announces[id] = value
-		}
-		return &seederAccess{announces: announces, persistPrivateDB: true}
-	}
-	if visitor == nil {
-		return resolveInstance(), nil
-	}
-	var access model.PublicAccess
-	var err error
-	if visitor.Trusted == nil {
-		access, err = s.DB.PublicAccessCached(ctx)
+	requested := func(id string) bool { return len(providers) == 0 || providers[id] }
+	announces := map[string]seederAnnounce{}
+	instancePrivate := visitor == nil
+	if visitor != nil {
+		access, err := s.access.visitorCredentialAccess(ctx, visitor)
 		if err != nil {
 			return nil, err
 		}
-		if !access.Enabled || access.Generation != visitor.Generation {
-			return nil, outbound.ErrAuth
-		}
-	} else {
-		access, err = s.access.visitorCredentialAccess(ctx, visitor)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if access.UseInstanceAnnounces {
-		return resolveInstance(), nil
-	}
-	if len(visitor.Announces) == 0 {
-		return &seederAccess{announces: map[string]string{}, persistPrivateDB: false}, nil
-	}
-	if !validPublicAnnounces(visitor.Announces) {
-		return nil, outbound.ErrAuth
-	}
-	filtered := s.access.filterPersonalAnnounces(c, visitor.Announces)
-	if len(providers) > 0 {
-		for id := range filtered {
-			if !providers[id] {
-				delete(filtered, id)
+		instancePrivate = access.UseInstanceAnnounces
+		if !instancePrivate {
+			if !validPublicAnnounces(visitor.Announces) {
+				return nil, outbound.ErrAuth
+			}
+			for id, value := range s.access.filterPersonalAnnounces(c, visitor.Announces) {
+				if requested(id) {
+					announces[id] = seederAnnounce{url: value}
+				}
 			}
 		}
 	}
-	return &seederAccess{announces: filtered, persistPrivateDB: false}, nil
+	for id, tracker := range c.Trackers {
+		if !requested(id) || (tracker.Private && !instancePrivate) {
+			continue
+		}
+		value, err := s.access.announceURL(ctx, tracker)
+		if err != nil || value == "" {
+			continue
+		}
+		announces[id] = seederAnnounce{url: value, instance: true}
+	}
+	return &seederAccess{announces: announces}, nil
 }
 
 // dbSeederScopes builds the provider -> scope map safe to pass to SQL queries.
-// Private scopes are included ONLY when the caller is authorized for instance
-// announces; personal visitor announces are never queried from PostgreSQL.
-func dbSeederScopes(c model.AIOConfig, access *seederAccess) map[string]string {
+// Personal visitor announces are never queried from PostgreSQL.
+func dbSeederScopes(access *seederAccess) map[string]string {
 	scopes := map[string]string{}
-	for id, tracker := range c.Trackers {
-		if !tracker.Private {
-			scopes[id] = "public"
-		}
-	}
-	if access != nil && access.persistPrivateDB {
-		for id, announce := range access.announces {
-			if announce == "" {
-				continue
-			}
-			if tracker, configured := c.Trackers[id]; !configured || tracker.Private {
-				scopes[id] = privateSeederScope(id, announce)
-			}
+	for id, announce := range access.announces {
+		if announce.instance {
+			scopes[id] = seederScope(id, announce.url)
 		}
 	}
 	return scopes

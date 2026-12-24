@@ -32,10 +32,18 @@ func validateAnnounce(value string) error {
 	return nil
 }
 
+// trackerAnnounce returns the announce URL that downloads from a source need. A
+// public source needs none: its URL only serves seeder checks.
 func (s *installations) trackerAnnounce(ctx context.Context, t model.AIOTracker) (string, error) {
-	// Keep the selected secret for a later reactivation, but do not resolve or
-	// attach an inactive private-source credential to public torrent requests.
-	if !t.Private || t.AnnounceSecret == "" {
+	if !t.Private {
+		return "", nil
+	}
+	return s.announceURL(ctx, t)
+}
+
+// announceURL resolves the URL selected for a private or public source.
+func (s *installations) announceURL(ctx context.Context, t model.AIOTracker) (string, error) {
+	if t.AnnounceSecret == "" {
 		return "", nil
 	}
 	value, err := s.Vault.Resolve(ctx, t.AnnounceSecret)
@@ -114,7 +122,7 @@ func (s *Service) saveTrackerSecrets(ctx context.Context, c model.AIOConfig) err
 			}
 			encrypted[t.AnnounceSecret] = ciphertext
 			t.Announce, t.PasskeySecret = "", ""
-		} else if _, err := s.Access.trackerAnnounce(ctx, t); err != nil {
+		} else if _, err := s.Access.announceURL(ctx, t); err != nil {
 			return err
 		}
 		trackers[id] = t

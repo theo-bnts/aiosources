@@ -273,7 +273,7 @@ test('debrid drafts require review before adopting another writer after a separa
   ).toBe(204)
   await page.goto('/debrid/settings')
   const configuration = page.getByRole('form', { name: 'Cache availability', exact: true })
-  const playback = page.getByRole('form', { name: 'Private source playback', exact: true })
+  const playback = page.getByRole('form', { name: 'Announce URLs', exact: true })
   // The fixture has no enabled source; a private-playback draft changes only
   // this form's tracker map and never publishes the separate debrid draft.
   const privateSource = playback.getByRole('switch', { name: 'Private source' })

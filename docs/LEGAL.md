@@ -1,6 +1,6 @@
 # Usage and service terms
 
-AIOSources is provided under the [MIT license](../LICENSE). It includes no configured content sources, media files, source credentials, or private announce URLs, and stores index records and metadata references only—never media files or artwork.
+AIOSources is provided under the [MIT license](../LICENSE). It includes no configured content sources, trackers, media files, source credentials, or announce URLs, and stores index records and metadata references only—never media files or artwork.
 
 Use AIOSources strictly with content, sources, and accounts you are authorized to access (such as open-source software distributions, OS ISOs, public-domain or Creative Commons works, and authorized private archives or indexers). A successful search, identifier match, or cached result does not establish permission to use or redistribute that material. Instance administrators are solely responsible for the sources, credentials, and data they configure or share.
 

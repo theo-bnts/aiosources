@@ -241,8 +241,8 @@ type AIOAvailability struct {
 	Files      []AIOFile `json:"files,omitempty"`
 }
 
-// TrackerSeeder caches a tracker scrape observation scoped by either "public"
-// or an irreversible fingerprint of an authorized instance private announce.
+// TrackerSeeder caches a tracker scrape observation scoped by its source and an
+// irreversible fingerprint of the instance's announce URL for that source.
 // Raw announce URLs and passkeys are never stored.
 type TrackerSeeder struct {
 	Generation int64     `json:"-"`
