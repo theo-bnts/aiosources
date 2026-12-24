@@ -108,7 +108,7 @@ func TestScheduleResolutionAndDisabledRetention(t *testing.T) {
 	}
 }
 
-func TestContinuationRequiresPausedScheduledMatchingSnapshot(t *testing.T) {
+func TestContinuationRequiresAPausedScheduledRun(t *testing.T) {
 	plan, err := Parse(model.Schedule{Every: "1m"})
 	if err != nil {
 		t.Fatal(err)
@@ -138,13 +138,13 @@ func TestContinuationRequiresPausedScheduledMatchingSnapshot(t *testing.T) {
 			t.Fatalf("non-budget pause %q automatically continued: %s %+v", reason, state, resume)
 		}
 	}
-	for _, incompatible := range []model.Run{
+	for _, started := range []model.Run{
 		{ID: "older", Trigger: model.TriggerScheduled, Status: model.StatusPaused, PauseReason: model.PauseBudget, Revision: "older", Mode: model.ModeIncremental},
 		{ID: "full", Trigger: model.TriggerScheduled, Status: model.StatusPaused, PauseReason: model.PauseBudget, Revision: "current", Mode: model.ModeFull},
 	} {
-		state, resume, message := source.RunState([]model.Run{base, incompatible})
-		if state != "blocked" || resume != nil || message == "" {
-			t.Fatalf("incompatible paused work did not block automatic continuation: %s %+v", state, resume)
+		state, resume, message := source.RunState([]model.Run{started})
+		if state != "paused" || resume == nil || resume.ID != started.ID || message != "" {
+			t.Fatalf("a change of the source held its started import: %s %+v %q", state, resume, message)
 		}
 	}
 	active := base
@@ -170,7 +170,6 @@ func TestFullRoutineUsesBaseTicksAndRespectsContinuationHolds(t *testing.T) {
 		{Status: model.StatusFailed, PauseReason: model.PauseQuota},
 		{Status: model.StatusFailed, PauseReason: model.PauseNoProgress},
 		{Status: model.StatusFailed, PauseRequested: true},
-		{Status: model.StatusPaused, PauseReason: model.PauseBudget, Trigger: model.TriggerScheduled, Revision: "older", Mode: model.ModeFull},
 	} {
 		if state, resumed, _ := source.RunState([]model.Run{full, held}); state != "blocked" || resumed != nil {
 			t.Fatalf("Full eligibility bypassed an existing hold: %s %+v", state, resumed)
@@ -199,7 +198,7 @@ func TestSourceDetailsOnlyConcernMetadataSchedules(t *testing.T) {
 		{name: "budget", state: "paused", change: func(*model.Run) {}},
 		{name: "queued", state: "running", change: func(r *model.Run) { r.Status, r.PauseReason = model.StatusQueued, "" }},
 		{name: "running", state: "running", change: func(r *model.Run) { r.Status, r.PauseReason = model.StatusRunning, "" }},
-		{name: "changed revision", state: "blocked", change: func(r *model.Run) { r.Revision = "older" }},
+		{name: "changed revision", state: "paused", change: func(r *model.Run) { r.Revision = "older" }},
 		{name: "manual hold", state: "blocked", change: func(r *model.Run) { r.PauseReason = model.PauseManual }},
 		{name: "requested pause", state: "blocked", change: func(r *model.Run) { r.PauseRequested = true }},
 		{name: "quota hold", state: "blocked", change: func(r *model.Run) { r.PauseReason = model.PauseQuota }},

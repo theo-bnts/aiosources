@@ -6,7 +6,31 @@ import (
 	"io"
 	"strconv"
 	"strings"
+
+	"github.com/theo-bnts/aiosources/internal/model"
 )
+
+// SameSelection reports whether two definitions of a source read the same
+// records, so that an import can go on from its checkpoint. Only the name, the
+// pace, the schedule and the fetching of details are left out: a change of any
+// other field starts the import over.
+func SameSelection(a, b model.Provider) bool {
+	selection := func(p model.Provider) model.Provider {
+		if p.IsJSON() {
+			p.Adapter = "json"
+		}
+		p.Name, p.Enabled = "", false
+		p.RequestInterval, p.RequestLimits, p.RequestTimeout, p.RateLimitReset = "", nil, "", ""
+		p.Schedule, p.CatalogSync = model.Schedule{}, nil
+		if p.Traversal != nil {
+			traversal := *p.Traversal
+			traversal.EnrichFields, traversal.MetadataAfterIncremental = nil, false
+			p.Traversal = &traversal
+		}
+		return p
+	}
+	return equalSnapshotJSON(selection(a), selection(b))
+}
 
 // Marshal applies the same omitted-field rules as durable snapshots. Token
 // comparison also accepts PostgreSQL's exact numeric spelling (1e2 becomes 100)

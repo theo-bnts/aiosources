@@ -123,7 +123,7 @@ func TestRemoteMirrorAtomicBaselineDeltaScopeResetAndIsolation(t *testing.T) {
 		t.Fatal("paused delta changed the published copy")
 	}
 	mirrorCheckpoint(t, ctx, db, p, "baseline")
-	if _, err := db.Runs.ResumeRun(ctx, paused.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, paused.ID, paused.Config); err != nil {
 		t.Fatal(err)
 	}
 	resumed, err := db.ClaimNext(ctx)
@@ -238,7 +238,7 @@ func TestRemoteMirrorRefusesStaleResumedPublication(t *testing.T) {
 	newer := mirrorClaim(t, ctx, db, p, model.ModeIncremental)
 	newer = mirrorPage(t, ctx, db, newer, "incremental", "newer-checkpoint", true, mirrorItem("a", map[string]any{"title": "Newer"}, false))
 	mirrorFinish(t, ctx, db, newer, model.StatusSucceeded)
-	if _, err := db.Runs.ResumeRun(ctx, old.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, old.ID, old.Config); err != nil {
 		t.Fatal(err)
 	}
 	resumed, err := db.ClaimNext(ctx)
@@ -274,7 +274,7 @@ func TestRemoteMirrorUnrepresentablePageRetainsRawAndRetriesAtomically(t *testin
 	if err != nil || raw.Total != 2 {
 		t.Fatalf("rejected page lost original records: %+v %v", raw, err)
 	}
-	if _, err := db.Runs.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, run.ID, run.Config); err != nil {
 		t.Fatal(err)
 	}
 	resumed, err := db.ClaimNext(ctx)

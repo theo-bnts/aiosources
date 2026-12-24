@@ -14,7 +14,7 @@ function remediation(reason: string) {
     return 'Check that the indexer still exists at this URL, that it works and that its request limit is not reached. Resume retries the rejected page.'
   if (reason.startsWith('html_'))
     return 'Check the HTML selectors, authentication, page size and Preview before starting a new run.'
-  return 'Check the source pagination fields, ordering and total policy. If the upstream response is corrected, Resume retries the rejected page. If source JSON must change, start a new run. Resume keeps the original configuration.'
+  return 'Check the source pagination fields, ordering and total policy. If the upstream response is corrected, Resume retries the rejected page. If source JSON must change, save it, then Resume uses it.'
 }
 
 export function RunFailureDiagnostic({ data }: { data: Record<string, unknown> | undefined }) {

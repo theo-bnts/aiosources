@@ -422,7 +422,7 @@ func TestUsefulProgressGuardDoesNotPauseCompletedTraversal(t *testing.T) {
 	}
 }
 
-func TestRequestTimeoutInheritanceIsFrozenAtCreation(t *testing.T) {
+func TestRequestTimeoutOfTheSourceAppliesToItsNextAttempt(t *testing.T) {
 	var requests atomic.Int32
 	ctx, db, manager, provider := policyManager(t, func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -444,9 +444,13 @@ func TestRequestTimeoutInheritanceIsFrozenAtCreation(t *testing.T) {
 	if err := db.Runtime.UpdateRuntimeSection(ctx, "source_retries", settings); err != nil {
 		t.Fatal(err)
 	}
-	old, err := manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: model.ModeFull})
+	run, err := manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: model.ModeFull})
 	if err != nil {
 		t.Fatal(err)
+	}
+	failed := collectScheduledAttempt(t, ctx, manager, db, run.ID, model.StatusFailed)
+	if !strings.Contains(failed.Error, "timed out") || failed.Errors != 1 {
+		t.Fatalf("missing timeout diagnosis: %+v", failed)
 	}
 	doc, err := manager.registry.Get(provider.ID)
 	if err != nil {
@@ -454,27 +458,11 @@ func TestRequestTimeoutInheritanceIsFrozenAtCreation(t *testing.T) {
 	}
 	provider.RequestTimeout = "3s"
 	saveScheduledProvider(t, manager.registry, provider, doc.Revision)
-	failed := collectScheduledAttempt(t, ctx, manager, db, old.ID, model.StatusFailed)
-	if !strings.Contains(failed.Error, "timed out") || failed.Errors != 1 {
-		t.Fatalf("missing timeout diagnosis: %+v", failed)
-	}
-	fresh, err := manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: model.ModeFull})
-	if err != nil {
+	if _, err := manager.Resume(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
-	collectScheduledAttempt(t, ctx, manager, db, fresh.ID, model.StatusSucceeded)
-	doc, err = manager.registry.Get(provider.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	provider.RequestTimeout = "100ms"
-	saveScheduledProvider(t, manager.registry, provider, doc.Revision)
-	explicit, err := manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: model.ModeFull})
-	if err != nil {
-		t.Fatal(err)
-	}
-	collectScheduledAttempt(t, ctx, manager, db, explicit.ID, model.StatusFailed)
-	if requests.Load() != 3 {
+	collectScheduledAttempt(t, ctx, manager, db, run.ID, model.StatusSucceeded)
+	if requests.Load() != 2 {
 		t.Fatalf("timeout handling unexpectedly retried %d source requests", requests.Load())
 	}
 }
@@ -711,7 +699,7 @@ func TestJSONIncrementalOrderingAndBaselineSurviveResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	provider.HTTP.IncrementalQuery["order"] = "asc"
+	provider.Name = "Renamed source"
 	saveScheduledProvider(t, manager.registry, provider, doc.Revision)
 	for page := 1; page <= 5; page++ {
 		if page > 1 {

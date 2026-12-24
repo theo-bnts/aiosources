@@ -131,6 +131,8 @@ func (s Source) Profile() string {
 
 // RunState is used both by the scheduler transaction and the read API. Manual
 // holds and paused scheduled runs participate regardless of their creation order.
+// A started import ends before a new schedule mode applies, and its next attempt
+// takes the current settings of the source.
 func (s Source) RunState(runs []model.Run) (state string, resume *model.Run, message string) {
 	if !s.Valid {
 		return "invalid", nil, "Repair the source configuration before scheduling collections"
@@ -162,9 +164,6 @@ func (s Source) RunState(runs []model.Run) (state string, resume *model.Run, mes
 		if run.PauseReason != model.PauseBudget {
 			return "blocked", nil, "A paused scheduled collection requires explicit resume; only budget pauses continue on a scheduled tick"
 		}
-		if !s.matchesScheduledContinuation(run) {
-			return "blocked", nil, "A paused scheduled collection uses an older configuration or different mode; resume or cancel it manually in run history"
-		}
 		if resume == nil {
 			resume = &run
 		}
@@ -178,9 +177,6 @@ func (s Source) RunState(runs []model.Run) (state string, resume *model.Run, mes
 			if run.Status != model.StatusFailed || run.Trigger != model.TriggerScheduled || run.CancelRequested || !run.Config.Schedule.RetryFailed {
 				continue
 			}
-			if !s.matchesScheduledContinuation(run) {
-				return "blocked", nil, "A failed scheduled collection uses an older configuration or different mode; resume or cancel it manually in run history"
-			}
 			if retry == nil {
 				retry = &run
 			}
@@ -190,37 +186,6 @@ func (s Source) RunState(runs []model.Run) (state string, resume *model.Run, mes
 		}
 	}
 	return "waiting", nil, ""
-}
-
-func (s Source) matchesScheduledContinuation(run model.Run) bool {
-	initialFull := run.Mode == model.ModeFull && run.InitialFull && s.Plan.Mode == model.ModeIncremental
-	modeMatches := run.Mode == s.Plan.Mode || (s.Plan.FullEvery > 0 && run.Mode == model.ModeFull) || initialFull ||
-		(s.Provider.IsRemoteCatalog() && run.Mode == model.ModeFull)
-	return s.matchesSnapshot(run) && modeMatches
-}
-
-func (s Source) matchesSnapshot(run model.Run) bool {
-	if run.Revision == s.Revision {
-		return true
-	}
-	if s.Provider.Adapter != "json" || run.Config.Adapter != "http_json" {
-		return false
-	}
-	// Renaming the adapter changes the file revision, but must not strand
-	// a budgeted traversal. All functional settings still have to match; the
-	// original snapshot, revision and checkpoint continue to own that run.
-	normalize := func(p model.Provider) (model.Provider, error) {
-		p.Adapter = "json"
-		var err error
-		p.Schedule, err = Settings(p)
-		if p.RequestTimeout == "" {
-			p.RequestTimeout = model.DefaultRequestTimeout
-		}
-		return p, err
-	}
-	current, currentErr := normalize(s.Provider)
-	snapshot, snapshotErr := normalize(run.Config)
-	return currentErr == nil && snapshotErr == nil && equalSnapshotJSON(current, snapshot)
 }
 
 // Sources orders a complete registry snapshot for deterministic locking and

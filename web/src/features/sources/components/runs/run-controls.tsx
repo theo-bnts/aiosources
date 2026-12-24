@@ -66,7 +66,7 @@ export function RunControls({
                     ? ' The torrents left wait for the next import that fetches source details.'
                     : ''
                 }`
-              : 'The saved resume point and prepared catalog data are preserved. Cancelling releases this run’s hold, allowing future scheduled runs to use the current source configuration.'
+              : 'The saved resume point and prepared catalog data are preserved. Cancelling releases this run’s hold, allowing new scheduled runs.'
           }
           label={active ? 'Request cancellation' : 'Cancel run'}
           variant="destructive"
@@ -86,7 +86,7 @@ export function RunControls({
       {resumable && (
         <ConfirmAction
           title="Resume this run?"
-          description="Resuming clears any manual hold, starts from the last validated point and adds a new page budget. It uses the original source snapshot, not later JSON changes. The current source must still be valid and enabled."
+          description="Resuming clears any manual hold, starts from the last validated point and adds a new page budget. It uses the current settings of the source, and starts over when they select other data. The source must be valid and enabled."
           label="Resume run"
           trigger={
             <Button disabled={Boolean(pending)} loading={pending === 'resume'}>

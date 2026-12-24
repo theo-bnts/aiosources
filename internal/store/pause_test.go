@@ -31,7 +31,7 @@ func TestManualPauseQueuedIsIdempotentAndCancellationWins(t *testing.T) {
 	if err != nil || events.Total != 2 || events.Items[0].Kind != "paused" {
 		t.Fatalf("repeated pause produced duplicate transitions: %+v %v", events, err)
 	}
-	resumed, err := db.Runs.ResumeRun(ctx, run.ID)
+	resumed, err := db.Runs.ResumeRun(ctx, run.ID, run.Config)
 	if err != nil || resumed.PauseRequested || resumed.Status != model.StatusQueued || resumed.Config.Name != provider.Name {
 		t.Fatalf("explicit resume did not release immutable work: %+v %v", resumed, err)
 	}
@@ -100,7 +100,7 @@ func TestManualPauseFinalPagePreventsPublicationUntilResume(t *testing.T) {
 			if terminal != model.StatusSucceeded {
 				return
 			}
-			if _, err := db.Runs.ResumeRun(ctx, run.ID); err != nil {
+			if _, err := db.Runs.ResumeRun(ctx, run.ID, run.Config); err != nil {
 				t.Fatal(err)
 			}
 			claimed, err := db.ClaimNext(ctx)
@@ -239,7 +239,7 @@ func TestCoverageAttemptChangesOnlyAfterExplicitFailedRetry(t *testing.T) {
 	if _, err := db.FinishRun(ctx, run.ID, model.StatusFailed, "incomplete", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Runs.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, run.ID, run.Config); err != nil {
 		t.Fatal(err)
 	}
 	retry, err := db.Runs.CoverageAttempt(ctx, run.ID)
@@ -254,7 +254,7 @@ func TestCoverageAttemptChangesOnlyAfterExplicitFailedRetry(t *testing.T) {
 			t.Fatal(err)
 		}
 		if manual {
-			if _, err := db.Runs.ResumeRun(ctx, run.ID); err != nil {
+			if _, err := db.Runs.ResumeRun(ctx, run.ID, run.Config); err != nil {
 				t.Fatal(err)
 			}
 		} else if _, queued, err := db.Runs.AttemptSchedule(ctx, source, start.Add(2*time.Minute), nil); err != nil || queued == nil || queued.ID != run.ID {
@@ -270,7 +270,7 @@ func TestCoverageAttemptChangesOnlyAfterExplicitFailedRetry(t *testing.T) {
 	if _, err := db.FinishRun(ctx, run.ID, model.StatusFailed, "still incomplete", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Runs.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, run.ID, run.Config); err != nil {
 		t.Fatal(err)
 	}
 	if next, err := db.Runs.CoverageAttempt(ctx, run.ID); err != nil || next == "" || next == retry {
@@ -319,7 +319,7 @@ func TestManualPauseFailureBlocksScheduleUntilExplicitRelease(t *testing.T) {
 				t.Fatalf("failed held run was replaced automatically: %+v %v", next, err)
 			}
 			if action == "resume" {
-				resumed, err := db.Runs.ResumeRun(ctx, run.ID)
+				resumed, err := db.Runs.ResumeRun(ctx, run.ID, run.Config)
 				if err != nil || resumed.Status != model.StatusQueued || resumed.PauseRequested {
 					t.Fatalf("explicit failed resume did not clear hold: %+v %v", resumed, err)
 				}

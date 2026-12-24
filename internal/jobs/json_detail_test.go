@@ -22,6 +22,8 @@ func TestJSONCollectionModesKeepMetadataIndependentAcrossRuns(t *testing.T) {
 	var count atomic.Int32
 	count.Store(6)
 	var listRequests, detailRequests atomic.Int32
+	var details atomic.Value
+	details.Store("/detail/")
 	hash := func(id int) string {
 		if id == 1 {
 			id = 2
@@ -43,9 +45,9 @@ func TestJSONCollectionModesKeepMetadataIndependentAcrossRuns(t *testing.T) {
 				items = append(items, fmt.Sprintf(`{"id":%d,"title":"Listing %d","infoHash":%q,"category":1,"attributes":{"seeders":["5"]}}`, id, id, hash(id)))
 			}
 			_, _ = fmt.Fprintf(w, `{"items":[%s],"total":%d}`, strings.Join(items, ","), count.Load())
-		case strings.HasPrefix(r.URL.Path, "/detail/"):
+		case strings.HasPrefix(r.URL.Path, details.Load().(string)):
 			detailRequests.Add(1)
-			id, err := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, "/detail/"), 16, 64)
+			id, err := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, details.Load().(string)), 16, 64)
 			if err != nil {
 				t.Errorf("invalid fixture locator: %v", err)
 				http.Error(w, "invalid locator", http.StatusBadRequest)
@@ -120,8 +122,9 @@ func TestJSONCollectionModesKeepMetadataIndependentAcrossRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Editing the live definition cannot redirect an already queued metadata job.
+	// A queued metadata job takes the current settings of its source.
 	provider.Traversal.IDRecovery.DetailURL = "/changed/{value}"
+	details.Store("/changed/")
 	saveScheduledProvider(t, registry, provider, doc.Revision)
 	metadata = collectScheduledAttempt(t, ctx, manager, db, metadata.ID, model.StatusSucceeded)
 	if metadata.Errors != 0 || metadata.DistinctRecords != 5 || detailRequests.Load() != 8 || listRequests.Load() != 6 {

@@ -273,9 +273,8 @@ function RemoteForm({
               </p>
               {original && (
                 <p>
-                  Editing a source with a paused scheduled run can block automatic continuation.
-                  Resume or cancel the old run from history. Imported fields cannot be changed in
-                  this form.
+                  A started import continues with the new settings, or starts over when the URL
+                  changes. Imported fields cannot be changed in this form.
                 </p>
               )}
             </>

@@ -353,6 +353,7 @@ func TestDetailsStopWhenTheirSourceNoLongerFetchesThem(t *testing.T) {
 	for name, change := range map[string]func(*model.Provider){
 		"source disabled": func(p *model.Provider) { p.Enabled = false },
 		"option disabled": func(p *model.Provider) { p.Traversal.MetadataAfterIncremental = false },
+		"no details left": func(p *model.Provider) { p.Traversal.EnrichFields, p.Traversal.MetadataAfterIncremental = nil, false },
 	} {
 		t.Run(name, func(t *testing.T) {
 			source := newDetailSource(t, 3)

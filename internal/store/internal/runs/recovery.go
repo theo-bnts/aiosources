@@ -215,7 +215,9 @@ func LockRunInQueue(ctx context.Context, tx pgx.Tx, id, op string) (model.Run, e
 	return run, nil
 }
 
-func (s *Queue) ResumeRun(ctx context.Context, id string) (model.Run, error) {
+// ResumeRun queues a stopped run again. Its next attempt takes the current
+// settings of the source, whose secrets must exist.
+func (s *Queue) ResumeRun(ctx context.Context, id string, provider model.Provider) (model.Run, error) {
 	var resumed model.Run
 	err := postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
 		tx, err := s.pool.Begin(ctx)
@@ -233,7 +235,7 @@ func (s *Queue) ResumeRun(ctx context.Context, id string) (model.Run, error) {
 		if run.Status != model.StatusPaused && run.Status != model.StatusFailed && run.Status != model.StatusCancelled {
 			return model.ErrConflict
 		}
-		if err := LockProviderSecrets(ctx, tx, run.Config); err != nil {
+		if err := LockProviderSecrets(ctx, tx, provider); err != nil {
 			return err
 		}
 		previousStatus := run.Status

@@ -48,10 +48,10 @@ func TestRequestLimitsSurviveBudgetPauseAndManagerRestart(t *testing.T) {
 		t.Fatalf("quota wait did not preserve the first page at the duration boundary: run=%+v requests=%d", held, requests.Load())
 	}
 	checkpoint := bytes.Clone(held.Cursor)
-	// Editing the source cannot erase the saved run's stricter limit or the
-	// shared admission ledger when Resume constructs a fresh HTTP client.
-	provider.RequestLimits = &model.RequestLimits{PerMinute: 100}
-	saveScheduledProvider(t, registry, provider, document.Revision)
+	// Neither a restart nor an edit of the source erases the shared admission
+	// ledger when Resume constructs a fresh HTTP client.
+	provider.Name = "Renamed source"
+	document = saveScheduledProvider(t, registry, provider, document.Revision)
 	restarted := New(db, registry, nil, 1)
 	if _, err := restarted.Resume(ctx, run.ID); err != nil {
 		t.Fatal(err)
@@ -59,5 +59,13 @@ func TestRequestLimitsSurviveBudgetPauseAndManagerRestart(t *testing.T) {
 	again := collectScheduledAttempt(t, ctx, restarted, db, run.ID, model.StatusPaused)
 	if again.PauseReason != model.PauseBudget || again.Pages != 1 || again.DistinctRecords != 1 || again.Errors != 0 || requests.Load() != 1 || !bytes.Equal(checkpoint, again.Cursor) {
 		t.Fatalf("Resume bypassed quota history or changed the committed cursor: run=%+v requests=%d", again, requests.Load())
+	}
+	provider.RequestLimits = &model.RequestLimits{PerMinute: 100}
+	saveScheduledProvider(t, registry, provider, document.Revision)
+	if _, err := restarted.Resume(ctx, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if finished := collectScheduledAttempt(t, ctx, restarted, db, run.ID, model.StatusSucceeded); finished.Pages != 2 || requests.Load() != 2 {
+		t.Fatalf("the current limit of the source did not apply: run=%+v requests=%d", finished, requests.Load())
 	}
 }

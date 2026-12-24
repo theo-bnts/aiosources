@@ -33,7 +33,7 @@ Each source supports four run types:
 - **Update:** Fetches new torrents after the initial complete catalog is built.
 - **Fetch source details:** Fills fields missing from published records, newest first (optionally scoped to specific categories or unresolved items). With **Fetch source details after imports**, each successful import adds its new torrents to the list of the source, and details are fetched until the next import is due. Details always give way to imports and the page budget does not limit them, so keep the request spacing and limits the source allows. A detail that fails stays in the list, behind the others, and is tried again with the increasing delays of **Information retries**. The source card shows how many torrents are left.
 
-A new source becomes searchable only after its first complete import publishes. Long imports respect page and duration budgets: paused runs checkpoint progress and resume cleanly, and **Retry failed scheduled imports** (off by default) retries transient failures from the last committed page. Saving an updated source definition never mutates a run already in progress.
+A new source becomes searchable only after its first complete import publishes. Long imports respect page and duration budgets: paused runs checkpoint progress and resume cleanly, and **Retry failed scheduled imports** (off by default) retries transient failures from the last committed page. A saved change of the source applies to its import from the next page: the import continues with a new name, schedule or request pace, and starts over when the address, filters or fields change.
 
 ## Announce URLs, private sources & raw browsing
 

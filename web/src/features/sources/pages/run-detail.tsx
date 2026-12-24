@@ -149,9 +149,8 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
               </span>
             ) : run.trigger === 'scheduled' ? (
               <span>
-                This scheduled run can continue at the next scheduled tick if the source revision
-                and mode still match. Choose Keep paused to require an explicit Resume instead.
-                Otherwise, resolve the blocked run manually.{' '}
+                This scheduled run continues at the next scheduled tick, with the current settings
+                of the source. Choose Keep paused to require an explicit Resume instead.{' '}
                 <Link
                   className="data-link"
                   to={

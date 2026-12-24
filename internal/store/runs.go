@@ -154,8 +154,8 @@ WHERE id=$1 AND `+runs.AdmissibleRunSQL+` FOR UPDATE SKIP LOCKED`, candidateID))
 	}
 }
 
-// FinishRun ends an attempt. Only source details can go back to the queue, when
-// they give way to other work.
+// FinishRun ends an attempt. A run goes back to the queue when its details give
+// way to other work, or to take the new settings of its source.
 func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus, errorMessage string, reason model.PauseReason) (model.Run, error) {
 	lease, err := s.ownedLease(id)
 	if err != nil {
@@ -187,9 +187,6 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 			return model.ErrConflict
 		}
 		metadata := run.Mode == model.ModeMetadata
-		if attemptStatus == model.StatusQueued && !metadata {
-			return model.ErrConflict
-		}
 		// The list of the source keeps the details that a budget leaves.
 		if metadata && attemptReason == model.PauseBudget {
 			attemptStatus, attemptMsg, attemptReason = model.StatusSucceeded, "", ""

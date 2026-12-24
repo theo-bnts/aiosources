@@ -9,8 +9,8 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
-// Called under the provider queue lock, before inserting a new run. Existing
-// continuations keep their mode, cursor, budget and immutable provider snapshot.
+// Called under the provider queue lock, when a run starts or starts over.
+// Continuations keep their mode.
 func initialCollectionMode(ctx context.Context, tx pgx.Tx, provider model.Provider, requested model.RunMode) (model.RunMode, bool, error) {
 	if requested != model.ModeIncremental {
 		return requested, false, nil

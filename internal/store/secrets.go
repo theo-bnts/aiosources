@@ -92,7 +92,7 @@ func (s *Store) DeleteSecretAtRevision(ctx context.Context, name string, revisio
 	if current != revision {
 		return model.ErrConflict
 	}
-	// Admissions hold KEY SHARE until their immutable snapshot commits. This
+	// Admissions hold KEY SHARE until their run commits. This
 	// separate statement sees admissions that committed while the lock waited.
 	usedBy, err := secretUser(ctx, tx, name)
 	if err != nil {

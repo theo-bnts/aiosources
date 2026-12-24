@@ -58,7 +58,7 @@ func TestSourceTorrentStatsKeepFullProgressSeparateAcrossResumeAndPublication(t 
 	}
 	mirrorFinish(t, ctx, db, preview, model.StatusSucceeded)
 	assertProgress(2)
-	if _, err := db.Runs.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, run.ID, run.Config); err != nil {
 		t.Fatal(err)
 	}
 	resumed, err := db.ClaimNext(ctx)
@@ -105,7 +105,7 @@ func TestSourceTorrentStatsSupersedeRetainedFailedProgressAndExcludeRemoteDeleti
 	}
 	// Explicitly resuming an older retained attempt makes it the current import,
 	// without adding its overlapping records to the published catalogue.
-	if _, err := db.Runs.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, run.ID, run.Config); err != nil {
 		t.Fatal(err)
 	}
 	resumed, err := db.ClaimNext(ctx)

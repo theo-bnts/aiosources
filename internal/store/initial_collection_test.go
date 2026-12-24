@@ -111,7 +111,7 @@ func TestInitialFullManualResumeSurvivesRestartAndPublishesAtomically(t *testing
 		t.Fatal(err)
 	}
 	t.Cleanup(restarted.Close)
-	if _, err := restarted.Runs.ResumeRun(ctx, queued.ID); err != nil {
+	if _, err := restarted.Runs.ResumeRun(ctx, queued.ID, queued.Config); err != nil {
 		t.Fatal(err)
 	}
 	run, err = restarted.ClaimNext(ctx)

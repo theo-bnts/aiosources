@@ -136,8 +136,8 @@ func normalizeNewRun(run *model.Run) error {
 }
 
 // The caller holds the provider queue lock and has selected the execution mode.
-// Manual and scheduled collections freeze the same settings here. Continuations
-// always reuse their original snapshot and never go through this path.
+// Manual and scheduled collections save the same settings here. Continuations
+// go through ApplyDefinition instead.
 func insertNewRunTx(ctx context.Context, tx pgx.Tx, run model.Run, captureRetries bool) (model.Run, error) {
 	if err := LockProviderSecrets(ctx, tx, run.Config); err != nil {
 		return model.Run{}, err
@@ -313,17 +313,8 @@ func (s *Queue) DiscardRunPreparation(ctx context.Context, id string) (model.Run
 		if run.Status != model.StatusPaused && run.Status != model.StatusFailed && run.Status != model.StatusCancelled {
 			return model.ErrConflict
 		}
-		for _, table := range []string{"staged_torrents", "run_catalog_entities", "run_record_identities", "run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates", "run_progress_identities"} {
-			if _, err := tx.Exec(ctx, "DELETE FROM aiosources."+table+" WHERE run_id=$1", id); err != nil {
-				return postgres.Wrap("discard prepared run state", err)
-			}
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_filter_records
-WHERE page_id IN (SELECT id FROM aiosources.pages WHERE run_id=$1)`, id); err != nil {
-			return postgres.Wrap("discard prepared filter state", err)
-		}
-		if _, err := tx.Exec(ctx, `UPDATE aiosources.pages SET fingerprint=NULL WHERE run_id=$1 AND fingerprint IS NOT NULL`, id); err != nil {
-			return postgres.Wrap("clear discarded page fingerprints", err)
+		if err := discardPreparedState(ctx, tx, id); err != nil {
+			return err
 		}
 		run, err = Scan(tx.QueryRow(ctx, `UPDATE aiosources.runs
 SET status='cancelled',cancel_requested=FALSE,pause_requested=FALSE,pause_reason='',
@@ -349,6 +340,23 @@ WHERE id=$1 RETURNING `+Columns, id))
 		return model.Run{}, err
 	}
 	return discarded, nil
+}
+
+// discardPreparedState deletes what a run staged and tracked, so that it can only
+// start over. Its saved responses stay in the history.
+func discardPreparedState(ctx context.Context, tx pgx.Tx, id string) error {
+	for _, table := range []string{"staged_torrents", "run_catalog_entities", "run_record_identities", "run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates", "run_progress_identities"} {
+		if _, err := tx.Exec(ctx, "DELETE FROM aiosources."+table+" WHERE run_id=$1", id); err != nil {
+			return postgres.Wrap("discard prepared run state", err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_filter_records
+WHERE page_id IN (SELECT id FROM aiosources.pages WHERE run_id=$1)`, id); err != nil {
+		return postgres.Wrap("discard prepared filter state", err)
+	}
+	_, err := tx.Exec(ctx, `UPDATE aiosources.pages SET fingerprint=NULL,metadata=metadata-'fingerprint_scope'
+WHERE run_id=$1 AND (fingerprint IS NOT NULL OR metadata ? 'fingerprint_scope')`, id)
+	return postgres.Wrap("clear discarded page fingerprints", err)
 }
 
 func LifecycleEvent(ctx context.Context, tx pgx.Tx, id, kind, message string) error {

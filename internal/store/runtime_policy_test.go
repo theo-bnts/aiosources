@@ -181,7 +181,7 @@ func TestSourceRetrySettingsAreCapturedAndRemainStableAfterResume(t *testing.T) 
 	if err := db.Runtime.UpdateRuntimeSection(ctx, "source_retries", settings); err != nil {
 		t.Fatal(err)
 	}
-	resumed, err := db.Runs.ResumeRun(ctx, run.ID)
+	resumed, err := db.Runs.ResumeRun(ctx, run.ID, run.Config)
 	if err != nil || resumed.EffectivePolicy() != run.EffectivePolicy() || string(resumed.Cursor) != string(run.Cursor) {
 		t.Fatal("resume changed saved retries or checkpoint", err)
 	}

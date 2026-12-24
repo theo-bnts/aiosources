@@ -9,7 +9,7 @@ import (
 )
 
 // CatalogSynchronization reads the dedicated interval settings, or converts an
-// older definition without rewriting its JSON or changing saved run snapshots.
+// older definition without rewriting its JSON.
 func CatalogSynchronization(provider model.Provider) (model.CatalogSync, error) {
 	settings := model.CatalogSync{IntervalMinutes: model.DefaultCatalogSyncMinutes}
 	if !provider.IsRemoteCatalog() {

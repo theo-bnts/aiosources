@@ -210,7 +210,7 @@ func TestAutomaticRecoveryOptOutPreservesManualResumeAndCheckpoint(t *testing.T)
 	if err != nil || paused.Status != model.StatusPaused || string(paused.Cursor) != string(run.Cursor) {
 		t.Fatal("checkpoint not held for manual recovery", err)
 	}
-	resumed, err := restarted.Runs.ResumeRun(ctx, run.ID)
+	resumed, err := restarted.Runs.ResumeRun(ctx, run.ID, run.Config)
 	if err != nil || resumed.Status != model.StatusQueued || string(resumed.Cursor) != string(run.Cursor) {
 		t.Fatal("manual recovery was blocked", err)
 	}

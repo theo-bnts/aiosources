@@ -404,7 +404,7 @@ export function CollectionSettings() {
     <>
       <FieldSection
         title="Request pacing"
-        description="Source-level settings apply to future runs. Existing run snapshots keep their original configuration."
+        description="A started import takes new settings from its next page, without losing its progress."
       >
         <FieldGrid>
           <SourceDurationField

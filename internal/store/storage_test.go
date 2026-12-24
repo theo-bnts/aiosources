@@ -128,7 +128,7 @@ func TestCompactStorageRetainsErrorsAndFilterEvidenceWithoutSuccessObservations(
 		t.Fatalf("record error was not retained: %+v %v", raw, err)
 	}
 	mirrorFinish(t, ctx, db, run, model.StatusPaused)
-	if _, err := db.Runs.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, run.ID, run.Config); err != nil {
 		t.Fatal(err)
 	}
 	resumed, err := db.ClaimNext(ctx)
@@ -157,7 +157,7 @@ func TestStorageSnapshotSurvivesResumeAndChangesApplyOnlyToNewImports(t *testing
 	}
 	mirrorFinish(t, ctx, db, run, model.StatusPaused)
 	setStorageMode(t, ctx, db, model.StorageCompact)
-	if _, err := db.Runs.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, run.ID, run.Config); err != nil {
 		t.Fatal(err)
 	}
 	resumed, err := db.ClaimNext(ctx)

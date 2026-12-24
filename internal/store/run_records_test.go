@@ -68,7 +68,7 @@ func TestKnownIDsKeepRunCreationBaselineAcrossWritesAndResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(reopened.Close)
-	resumed, err := reopened.Runs.ResumeRun(ctx, run.ID)
+	resumed, err := reopened.Runs.ResumeRun(ctx, run.ID, run.Config)
 	if err != nil {
 		t.Fatal(err)
 	}

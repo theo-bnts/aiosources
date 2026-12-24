@@ -60,7 +60,7 @@ func TestScopeCoverageSurvivesResumeWithoutPublishingPreview(t *testing.T) {
 	}
 	t.Cleanup(reopened.Close)
 	assertCoverage(t, ctx, reopened, run.ID, map[string]int64{"root": 2}, []string{"2", "prior"}, map[string]bool{"2": true})
-	if _, err := reopened.Runs.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := reopened.Runs.ResumeRun(ctx, run.ID, run.Config); err != nil {
 		t.Fatal(err)
 	}
 	resumed, err := reopened.ClaimNext(ctx)
@@ -302,7 +302,7 @@ func TestScopeRefreshResumesAtomicallyWithoutPublishingOrLosingOtherScopes(t *te
 	if err != nil || published.Total != 1 || published.Items[0].SourceID != "published" {
 		t.Fatalf("interrupted refresh changed publication: %+v %v", published, err)
 	}
-	if _, err := reopened.Runs.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := reopened.Runs.ResumeRun(ctx, run.ID, run.Config); err != nil {
 		t.Fatal(err)
 	}
 	claimed, err := reopened.ClaimNext(ctx)
@@ -496,7 +496,7 @@ func TestRefreshCandidatesUseCanonicalNumericOrderAndCommittedEvidence(t *testin
 	if id, err := reopened.Runs.NextRefreshID(ctx, "another-run", 0, maximum); err != nil || id != 0 {
 		t.Fatalf("another run inherited refresh candidates: %d %v", id, err)
 	}
-	if _, err := reopened.Runs.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := reopened.Runs.ResumeRun(ctx, run.ID, run.Config); err != nil {
 		t.Fatal(err)
 	}
 	claimed, err := reopened.ClaimNext(ctx)
@@ -579,7 +579,7 @@ func TestFilterCoverageCountsOnlyCurrentDistinctNativeIdentities(t *testing.T) {
 	}
 	t.Cleanup(db.Close)
 	check(true, "base", "reverse", "other")
-	if _, err := db.Runs.ResumeRun(ctx, run.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, run.ID, run.Config); err != nil {
 		t.Fatal(err)
 	}
 	claimed, err := db.ClaimNext(ctx)

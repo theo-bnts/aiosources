@@ -44,8 +44,8 @@ type Provider struct {
 	Options         map[string]any  `json:"options,omitempty"`
 }
 
-// IsJSON accepts the original identifier so saved definitions and immutable run
-// snapshots remain usable. New definitions use the shorter canonical ID.
+// IsJSON accepts the original identifier so saved definitions and runs
+// remain usable. New definitions use the shorter canonical ID.
 func (p Provider) IsJSON() bool {
 	return p.Adapter == "json" || p.Adapter == "http_json"
 }
@@ -75,7 +75,7 @@ func (p Provider) SupportsMetadata() bool {
 }
 
 // MetadataFields excludes retired counters without changing saved definitions
-// or immutable run snapshots. Old counter-only jobs finish with no candidates.
+// or runs. Old counter-only jobs finish with no candidates.
 func (p Provider) MetadataFields() []string {
 	if p.Traversal == nil {
 		return nil
@@ -273,7 +273,7 @@ type Run struct {
 	Status                RunStatus         `json:"status"`
 	CancelRequested       bool              `json:"cancel_requested"`
 	PauseRequested        bool              `json:"pause_requested"`
-	RetryFailed           bool              `json:"retry_failed,omitempty"` // Derived from the scheduled run's immutable configuration.
+	RetryFailed           bool              `json:"retry_failed,omitempty"` // Derived from the configuration of the scheduled run.
 	PauseReason           PauseReason       `json:"pause_reason,omitempty"`
 	Policy                *CollectionPolicy `json:"policy,omitempty"`
 	StorageMode           StorageMode       `json:"storage_mode"`

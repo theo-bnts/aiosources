@@ -114,7 +114,7 @@ func TestSecretReferencesSurviveActiveRunTransitions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := db.Runs.ResumeRun(ctx, run.ID); !errors.Is(err, model.ErrInvalid) {
+	if _, err := db.Runs.ResumeRun(ctx, run.ID, run.Config); !errors.Is(err, model.ErrInvalid) {
 		t.Fatalf("resume admitted deleted credentials: %v", err)
 	}
 	stored, err := db.Runs.GetRun(ctx, run.ID)

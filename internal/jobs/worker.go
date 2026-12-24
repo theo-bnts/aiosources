@@ -213,6 +213,10 @@ func (m *Manager) runClaim(run model.Run, attempt *activeAttempt) {
 }
 
 func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunStatus, message string, reason model.PauseReason) {
+	run, err := m.applyDefinition(ctx, run)
+	if err != nil {
+		return stopReason(ctx, err)
+	}
 	attempt := &collectionAttempt{m: m, run: run, policy: run.EffectivePolicy()}
 	if attempt.policy.MaxDurationSeconds > 0 {
 		attempt.deadline = time.Now().Add(time.Duration(attempt.policy.MaxDurationSeconds) * time.Second)
@@ -421,13 +425,19 @@ func (m *Manager) checkControl(ctx context.Context, id string, pauseBoundary boo
 	if run.CancelRequested || run.Status != model.StatusRunning {
 		return errCancelled
 	}
-	if pauseBoundary && run.PauseRequested {
+	if !pauseBoundary {
+		return nil
+	}
+	if run.PauseRequested {
 		return errPaused
 	}
-	if pauseBoundary && run.Mode == model.ModeMetadata {
-		if !m.wantsMetadata(run) {
-			return errNotWanted
-		}
+	if run.Mode == model.ModeMetadata && !m.wantsMetadata(run) {
+		return errNotWanted
+	}
+	if _, changed := m.changedDefinition(run); changed {
+		return errYielded
+	}
+	if run.Mode == model.ModeMetadata {
 		yields, err := m.db.Runs.MetadataYields(ctx, run.ProviderID)
 		if err != nil {
 			return persistenceFailure(ctx, err, "run_id", id)
@@ -519,7 +529,7 @@ func (m *Manager) archiveFailure(ctx context.Context, run model.Run, page model.
 			data["coverage_incomplete"] = true
 			// These maps contain connector-produced counts only, not upstream
 			// messages or arbitrary metadata. Scope IDs came from the validated
-			// immutable source configuration.
+			// source configuration.
 			for _, key := range []string{"coverage_expected", "coverage_observed"} {
 				if counts, ok := page.Metadata[key].(map[string]int64); ok && run.Config.Traversal != nil {
 					safe := make(map[string]int64, len(counts))

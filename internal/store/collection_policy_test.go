@@ -54,7 +54,7 @@ func TestCollectionPolicySnapshotsSurviveSettingsChangesAndResume(t *testing.T) 
 	if err := db.Runs.UpdateCollectionSettings(ctx, original); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("stale revision overwrote settings: %v", err)
 	}
-	resumed, err := db.Runs.ResumeRun(ctx, run.ID)
+	resumed, err := db.Runs.ResumeRun(ctx, run.ID, run.Config)
 	if err != nil || resumed.EffectivePolicy().MaxQuotaRetries != 0 || resumed.Config.RequestTimeout != "71s" || resumed.EffectivePolicy().MaxDurationSeconds != 123 || !bytes.Equal(run.Cursor, resumed.Cursor) {
 		t.Fatalf("resume mutated the immutable snapshot: %+v %v", resumed, err)
 	}
@@ -176,7 +176,7 @@ func TestUsefulProgressPauseResumeRetainsIDsAndAllowsFinalResponse(t *testing.T)
 	if _, err := db.FinishRun(ctx, run.ID, model.StatusPaused, "", model.PauseNoProgress); err != nil {
 		t.Fatal(err)
 	}
-	resumed, err := db.Runs.ResumeRun(ctx, run.ID)
+	resumed, err := db.Runs.ResumeRun(ctx, run.ID, run.Config)
 	if err != nil || resumed.RequestsWithoutNewIDs != 0 || resumed.ProgressWarningSent || resumed.PauseReason != "" {
 		t.Fatalf("explicit resume did not grant allowance: %+v %v", resumed, err)
 	}

@@ -196,12 +196,11 @@ ORDER BY provider_id,created_at,id`, providerIDs)
 	return result, postgres.Wrap("list schedule collections", rows.Err())
 }
 
-// AttemptSchedule advances one due slot and queues or resumes its immutable run
+// AttemptSchedule advances one due slot and queues or resumes its run
 // in the SAME transaction. The row lock makes duplicate ticks across processes
 // harmless. Preparation failures consume the slot with a durable error instead
 // of a hot retry loop. Persistence failures roll back the entire slot.
-// Preparation must finish before this transaction begins. A continuation uses
-// its immutable snapshot, including after an adapter-only file rename.
+// Preparation must finish before this transaction begins.
 // ErrBusy leaves the slot due while another operation, such as a publication,
 // keeps the queue of this source.
 func (s *Queue) AttemptSchedule(ctx context.Context, source scheduling.Source, now time.Time, preparationErr error) (ScheduleClock, *model.Run, error) {
@@ -269,7 +268,7 @@ ORDER BY created_at,id FOR UPDATE`, source.ID)
 			case preparationErr != nil:
 				message = "Required secrets or saved source settings are unavailable; repair them before the next scheduled tick"
 			case resume != nil:
-				if err := LockProviderSecrets(ctx, tx, resume.Config); err != nil {
+				if err := LockProviderSecrets(ctx, tx, source.Provider); err != nil {
 					resultClock = clock
 					return err
 				}

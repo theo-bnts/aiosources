@@ -257,7 +257,7 @@ func TestImportQueuesDetailsOnlyAfterSuccessfulEligibleWork(t *testing.T) {
 				if finished.Status != model.StatusPaused || finished.PauseReason != model.PauseManual {
 					t.Fatalf("completion bypassed a pause request: %+v", finished)
 				}
-				if _, err := db.Runs.ResumeRun(ctx, parent.ID); err != nil {
+				if _, err := db.Runs.ResumeRun(ctx, parent.ID, parent.Config); err != nil {
 					t.Fatal(err)
 				}
 				resumed := claimRun(t, ctx, db, model.ModeIncremental)
@@ -502,9 +502,6 @@ func TestDeferredDetailWaitsBehindTheOthersForItsDelay(t *testing.T) {
 	if _, err := db.FinishRun(ctx, claimRun(t, ctx, db, model.ModeMetadata).ID, model.StatusSucceeded, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.FinishRun(ctx, mirrorClaim(t, ctx, db, provider, model.ModeIncremental).ID, model.StatusQueued, "", ""); !errors.Is(err, model.ErrConflict) {
-		t.Fatalf("an import went back to the queue: %v", err)
-	}
 }
 
 func TestDetailsOnlyUseTheSlotsImportsLeave(t *testing.T) {
@@ -570,7 +567,7 @@ func TestHeldDetailsNeverHoldImports(t *testing.T) {
 	if claimed, err := db.ClaimNext(ctx); err != nil || claimed != nil {
 		t.Fatalf("an import bypassed the hold on details: %+v %v", claimed, err)
 	}
-	if _, err := db.Runs.ResumeRun(ctx, details.ID); err != nil {
+	if _, err := db.Runs.ResumeRun(ctx, details.ID, details.Config); err != nil {
 		t.Fatal(err)
 	}
 	if resumed := claimRun(t, ctx, db, model.ModeMetadata); resumed.ID != details.ID || !reflect.DeepEqual(metadataWaiting(t, ctx, db, provider.ID), []string{"20", "10"}) {

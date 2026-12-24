@@ -6,7 +6,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
-func TestFailedRetryRespectsManualHoldsCancellationAndSnapshotChanges(t *testing.T) {
+func TestFailedRetryRespectsManualHoldsAndCancellation(t *testing.T) {
 	p := model.Provider{ID: "example", Enabled: true, Schedule: model.Schedule{Every: "1m", Mode: model.ModeIncremental, RetryFailed: true}}
 	plan, err := Parse(p.Schedule)
 	if err != nil {
@@ -27,8 +27,8 @@ func TestFailedRetryRespectsManualHoldsCancellationAndSnapshotChanges(t *testing
 		{"cancelled", func(r *model.Run) { r.Status = model.StatusCancelled }, "waiting", false},
 		{"cancellation requested", func(r *model.Run) { r.CancelRequested = true }, "waiting", false},
 		{"manual run", func(r *model.Run) { r.Trigger = model.TriggerManual }, "waiting", false},
-		{"old revision", func(r *model.Run) { r.Revision = "old" }, "blocked", false},
-		{"different mode", func(r *model.Run) { r.InitialFull = false }, "blocked", false},
+		{"old revision", func(r *model.Run) { r.Revision = "old" }, "waiting", true},
+		{"different mode", func(r *model.Run) { r.InitialFull = false }, "waiting", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			run := base

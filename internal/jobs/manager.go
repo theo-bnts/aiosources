@@ -29,7 +29,7 @@ var (
 	errSyncRetries   = errors.New("The next scheduled sync will retry from the saved checkpoint")
 	errQuotaRetries  = errors.New("source rate limit reached; automatic retry budget exhausted")
 	errNoProgress    = errors.New("collection useful-progress threshold reached")
-	errYielded       = errors.New("source details gave way to other work")
+	errYielded       = errors.New("collection returned to the queue")
 	errNotWanted     = errors.New("source no longer fetches these details")
 	errShutdown      = errors.New("collection manager is shutting down")
 	errNotifications = errors.New("collection change subscription was interrupted")
@@ -343,15 +343,12 @@ func (m *Manager) Resume(ctx context.Context, id string) (model.Run, error) {
 	if run.Status != model.StatusPaused && run.Status != model.StatusFailed && run.Status != model.StatusCancelled {
 		return model.Run{}, fmt.Errorf("%w: only paused, failed or cancelled collections can resume", model.ErrConflict)
 	}
-	err = m.withDefinition(run.ProviderID, func(model.ProviderDocument) error {
-		if err := connectors.Validate(run.Config); err != nil {
-			return fmt.Errorf("%w: saved provider configuration is not valid", model.ErrInvalid)
-		}
-		if _, err := m.secrets(ctx, run.Config); err != nil {
+	err = m.withDefinition(run.ProviderID, func(doc model.ProviderDocument) error {
+		if _, err := m.secrets(ctx, doc.Provider); err != nil {
 			return err
 		}
 		var err error
-		run, err = m.db.Runs.ResumeRun(ctx, id)
+		run, err = m.db.Runs.ResumeRun(ctx, id, doc.Provider)
 		if err != nil {
 			return publicStoreError(err)
 		}
@@ -568,11 +565,38 @@ func (m *Manager) withDefinition(id string, fn func(model.ProviderDocument) erro
 // continue. An import ends by itself, but details can last for days.
 func (m *Manager) wantsMetadata(run model.Run) bool {
 	return m.withDefinition(run.ProviderID, func(doc model.ProviderDocument) error {
-		if run.Config.Traversal.MetadataAfterIncremental && (doc.Provider.Traversal == nil || !doc.Provider.Traversal.MetadataAfterIncremental) {
+		if !doc.Provider.SupportsMetadata() || run.Config.Traversal.MetadataAfterIncremental && !doc.Provider.Traversal.MetadataAfterIncremental {
 			return errNotWanted
 		}
 		return nil
 	}) == nil
+}
+
+// changedDefinition returns the definition of the source when this run uses an
+// older one. A disabled or invalid source changes nothing: its import ends with
+// the settings that it has.
+func (m *Manager) changedDefinition(run model.Run) (model.ProviderDocument, bool) {
+	var changed model.ProviderDocument
+	err := m.withDefinition(run.ProviderID, func(doc model.ProviderDocument) error {
+		changed = doc
+		return nil
+	})
+	return changed, err == nil && changed.Revision != run.Revision
+}
+
+func (m *Manager) applyDefinition(ctx context.Context, run model.Run) (model.Run, error) {
+	if run.Mode == model.ModeMetadata && !m.wantsMetadata(run) {
+		return run, errNotWanted
+	}
+	doc, changed := m.changedDefinition(run)
+	if !changed {
+		return run, nil
+	}
+	applied, err := m.db.Runs.ApplyDefinition(ctx, run.ID, doc.Provider, doc.Revision)
+	if err != nil {
+		return run, persistenceFailure(ctx, err, "run_id", run.ID)
+	}
+	return applied, nil
 }
 
 func validateDefinition(id string, doc model.ProviderDocument) error {

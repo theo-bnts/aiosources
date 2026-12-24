@@ -82,16 +82,16 @@ func TestScheduleWaitFollowsTheSystemClock(t *testing.T) {
 	}
 }
 
-func TestScheduledBudgetContinuesSnapshotAfterRestart(t *testing.T) {
+func TestScheduledBudgetContinuesWithCurrentSettingsAfterRestart(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		edited  bool
 		routine bool
 	}{
 		{name: "automatic continuation"},
-		{name: "changed revision blocks until manual resume", edited: true},
+		{name: "continuation of an edited source", edited: true},
 		{name: "routine Full continuation", routine: true},
-		{name: "routine revision blocks Full continuation", edited: true, routine: true},
+		{name: "routine Full continuation of an edited source", edited: true, routine: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, url, db := schedulerDatabase(t)
@@ -121,6 +121,7 @@ func TestScheduledBudgetContinuesSnapshotAfterRestart(t *testing.T) {
 				p.Schedule.FullEvery = "1m"
 			}
 			doc := saveScheduledProvider(t, registry, p, "")
+			maxPages := 1
 			manager := New(db, registry, nil, 1)
 			start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 			firstDue, err := manager.scheduleDue(ctx, start)
@@ -160,21 +161,14 @@ func TestScheduledBudgetContinuesSnapshotAfterRestart(t *testing.T) {
 			manager = New(restarted, registry, nil, 1)
 			if tc.edited {
 				p.Name = "Edited source"
-				p.Schedule.MaxPages = 2
-				saveScheduledProvider(t, registry, p, doc.Revision)
+				p.Schedule.MaxPages, maxPages = 2, 2
+				doc = saveScheduledProvider(t, registry, p, doc.Revision)
 				summaries, err := manager.Schedules(ctx)
-				if err != nil || len(summaries) != 1 || summaries[0].State != "blocked" || summaries[0].NextRunAt == nil {
-					t.Fatalf("old paused snapshot was not actionable: %+v %v", summaries, err)
+				if err != nil || len(summaries) != 1 || summaries[0].State != "paused" || summaries[0].NextRunAt == nil {
+					t.Fatalf("an edited source held its started import: %+v %v", summaries, err)
 				}
 				if _, err := manager.scheduleDue(ctx, *summaries[0].NextRunAt); err != nil {
 					t.Fatal(err)
-				}
-				stillPaused, err := restarted.Runs.GetRun(ctx, first.ID)
-				if err != nil || stillPaused.Status != model.StatusPaused {
-					t.Fatalf("edited snapshot was automatically resumed: %+v %v", stillPaused, err)
-				}
-				if _, err := manager.Resume(ctx, first.ID); err != nil {
-					t.Fatalf("manual recovery of immutable old snapshot failed: %v", err)
 				}
 			} else {
 				next, err := manager.scheduleDue(ctx, firstDue.Add(30*time.Second))
@@ -186,8 +180,8 @@ func TestScheduledBudgetContinuesSnapshotAfterRestart(t *testing.T) {
 				}
 			}
 			finished := collectScheduledAttempt(t, ctx, manager, restarted, first.ID, model.StatusSucceeded)
-			if finished.Pages != 2 || finished.MaxPages != 1 || finished.Mode != model.ModeFull || finished.Config.Name != doc.Provider.Name || finished.Revision != doc.Revision || finished.EffectivePolicy() != paused.EffectivePolicy() {
-				t.Fatalf("continuation replaced its immutable snapshot or checkpoint: %+v", finished)
+			if finished.Pages != 2 || finished.MaxPages != maxPages || finished.Mode != model.ModeFull || finished.Config.Name != doc.Provider.Name || finished.Revision != doc.Revision || finished.EffectivePolicy() != paused.EffectivePolicy() {
+				t.Fatalf("continuation lost its checkpoint, its policy or the current settings: %+v", finished)
 			}
 			live, err = restarted.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
 			if err != nil || live.Total != 2 {

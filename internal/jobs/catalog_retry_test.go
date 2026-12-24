@@ -9,6 +9,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/connectors"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/providers"
 	"github.com/theo-bnts/aiosources/internal/scheduling"
 )
 
@@ -51,7 +52,12 @@ func TestRemoteCatalogExhaustedReadsKeepTheCommittedCheckpoint(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			a := collectionAttempt{m: New(db, nil, nil, 1), run: saved, policy: saved.EffectivePolicy()}
+			registry, err := providers.New(t.TempDir(), connectors.Validate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = registry.Close() })
+			a := collectionAttempt{m: New(db, registry, nil, 1), run: saved, policy: saved.EffectivePolicy()}
 			until := time.Now().UTC().Add(2 * time.Second)
 			err = a.onTransientFailure(ctx, connectors.Response{ReadFailure: "timeout"}, until, a.policy.SourceRetries.Retries+1, false)
 			status, message, reason := stopReason(ctx, err)

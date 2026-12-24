@@ -169,7 +169,7 @@ func TestHistoryRetentionPreservesOldFullRecoveryAndCoverage(t *testing.T) {
 				t.Fatal(e)
 			}
 			defer reopened.Close()
-			if _, err = reopened.Runs.ResumeRun(ctx, run.ID); err != nil {
+			if _, err = reopened.Runs.ResumeRun(ctx, run.ID, run.Config); err != nil {
 				t.Fatal(err)
 			}
 			resumed, e := reopened.ClaimNext(ctx)
@@ -256,7 +256,7 @@ func TestHistoryRetentionPreservesWaitingDetailsAndRetryGeneration(t *testing.T)
 	if _, err = db.FinishRun(ctx, child.ID, model.StatusFailed, "temporary failure", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Runs.ResumeRun(ctx, child.ID); err != nil {
+	if _, err = db.Runs.ResumeRun(ctx, child.ID, child.Config); err != nil {
 		t.Fatal(err)
 	}
 	attempt, err := db.Runs.CoverageAttempt(ctx, child.ID)
