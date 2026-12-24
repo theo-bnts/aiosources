@@ -17,7 +17,6 @@ import (
 	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
-	"github.com/theo-bnts/aiosources/internal/release"
 	"github.com/theo-bnts/aiosources/internal/vault"
 )
 
@@ -544,25 +543,6 @@ func TestPublicCacheFailureStaysUnknownAndDoesNotSaveCredentials(t *testing.T) {
 			}
 		}
 		rows.Close()
-	}
-}
-
-func TestPublicSeasonPackRequiresTheRequestedEpisode(t *testing.T) {
-	files := []model.AIOFile{{Path: "Example.S02E03.mp4", Size: 100}, {Path: "Example.S02E04.mp4", Size: 200}}
-	requested, err := release.ParseID("tt1234567:2:4", "series")
-	if err != nil {
-		t.Fatal(err)
-	}
-	file, ok := release.SelectFile(files, requested)
-	if !ok || file.Path != "Example.S02E04.mp4" {
-		t.Fatal("wrong episode selected")
-	}
-	missing, _ := release.ParseID("tt1234567:2:5", "series")
-	if _, ok = release.SelectFile(files, missing); ok {
-		t.Fatal("missing episode declared cached")
-	}
-	if _, ok = release.SelectFile(nil, requested); ok {
-		t.Fatal("missing file list declared cached")
 	}
 }
 

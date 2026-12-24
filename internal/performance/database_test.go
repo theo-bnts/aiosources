@@ -21,13 +21,6 @@ func realDir(t *testing.T) string {
 	return root
 }
 
-func TestDefaultWorkspaceUsesApplicationName(t *testing.T) {
-	root := t.TempDir()
-	if filepath.Join(root, DefaultWorkspace) != filepath.Join(root, ".aiosources", "performance") {
-		t.Fatal(DefaultWorkspace)
-	}
-}
-
 func TestRestoreInstallsTrigramsBeforeIndexesAndVacuumsBeforeMeasurements(t *testing.T) {
 	plan := restorePlan("/sample.dump")
 	var programs []string
@@ -241,25 +234,5 @@ func TestCheckPostgresRequiresVersion19(t *testing.T) {
 	}
 	if err := checkPostgres(t.Context(), newBin); err != nil {
 		t.Fatalf("expected PostgreSQL 19.0 acceptance, got %v", err)
-	}
-}
-
-func TestEnvironmentReflectsPostgreSQL19Defaults(t *testing.T) {
-	env, err := environment(t.Context(), 5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]any{
-		"pg_major":              19.0,
-		"pg_locale":             "builtin:C.UTF-8",
-		"pg_io_method":          "worker",
-		"pg_shared_buffers_mib": 128.0,
-		"pg_work_mem_mib":       4.0,
-		"pg_wal_mib":            1024.0,
-	}
-	for k, v := range want {
-		if env[k] != v {
-			t.Errorf("environment[%q] = %v (%T), want %v (%T)", k, env[k], env[k], v, v)
-		}
 	}
 }

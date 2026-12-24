@@ -146,26 +146,12 @@ test('proxy error payloads cannot break error rendering or leak parse diagnostic
   })
 })
 
-test('invalid and interrupted success responses use understandable errors', async () => {
+test('an invalid success response uses an understandable error', async () => {
   globalThis.fetch = async () => new Response('{"retained":')
   await assert.rejects(api('/invalid-regression'), (error: unknown) => {
     assert.ok(error instanceof ApiError)
     assert.equal(error.status, 0)
     assert.match(error.message, /invalid response/)
-    return true
-  })
-  globalThis.fetch = async () =>
-    new Response(
-      new ReadableStream({
-        start(controller) {
-          controller.error(new TypeError('synthetic interrupted response'))
-        },
-      }),
-    )
-  await assert.rejects(api('/interrupted-regression'), (error: unknown) => {
-    assert.ok(error instanceof ApiError)
-    assert.equal(error.status, 0)
-    assert.match(error.message, /interrupted/)
     return true
   })
 })

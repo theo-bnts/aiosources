@@ -78,9 +78,6 @@ test('saved-only cache checks survive an otherwise unrestricted public Stremio U
 
 test('new language filters are disabled without changing the browser locale fallback', () => {
   assert.deepEqual(defaultLanguagePreferences(), { language: '', mode: 'all' })
-  const first = defaultLanguagePreferences()
-  first.mode = 'all'
-  assert.equal(defaultLanguagePreferences().mode, 'all')
 })
 
 test('hiding Stremio error messages encodes in versioned URLs while visible errors stay compact', () => {

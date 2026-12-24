@@ -57,25 +57,7 @@ func TestErrorVideoManifestMatchesMP4Files(t *testing.T) {
 	}
 }
 
-func TestStremioErrorVideosEmbeddedAndAllowlisted(t *testing.T) {
-	expectedSlugs := []string{
-		"authentication",
-		"subscription",
-		"pending",
-		"not_cached",
-		"account_limit",
-		"rate_limit",
-		"no_matching_file",
-		"file_too_large",
-		"release_unavailable",
-		"provider_unavailable",
-	}
-	for _, slug := range expectedSlugs {
-		data, ok := ErrorVideo(slug)
-		if !ok || len(data) < 1024 || string(data[4:8]) != "ftyp" {
-			t.Fatalf("expected valid embedded MP4 for %q, ok=%v len=%d", slug, ok, len(data))
-		}
-	}
+func TestStremioErrorVideosRejectUnknownNames(t *testing.T) {
 	for _, bad := range []string{"", "unknown", "../authentication", "authentication.mp4", "..\\pending"} {
 		if data, ok := ErrorVideo(bad); ok || data != nil {
 			t.Fatalf("expected allowlist rejection for %q", bad)
@@ -119,6 +101,9 @@ func TestStremioPlaybackErrorInfoMapping(t *testing.T) {
 			code, slug, retryAfter, ok := PlaybackErrorInfo(tc.err)
 			if ok != tc.wantOK || code != tc.wantCode || slug != tc.wantSlug || retryAfter != tc.wantRetry {
 				t.Fatalf("got (%q, %q, %d, %v), want (%q, %q, %d, %v)", code, slug, retryAfter, ok, tc.wantCode, tc.wantSlug, tc.wantRetry, tc.wantOK)
+			}
+			if _, found := ErrorVideo(slug); found != ok {
+				t.Fatalf("error video %q available: %v, want %v", slug, found, ok)
 			}
 		})
 	}
