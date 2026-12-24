@@ -61,7 +61,11 @@ export function RunControls({
           }
           description={
             active
-              ? 'The current request will be interrupted. Validated pages and the resume point will be preserved. Cancellation becomes final when the worker confirms it.'
+              ? `The current request will be interrupted. Validated pages and the resume point will be preserved. Cancellation becomes final when the worker confirms it.${
+                  run.mode === 'metadata'
+                    ? ' The torrents left wait for the next import that fetches source details.'
+                    : ''
+                }`
               : 'The saved resume point and prepared catalog data are preserved. Cancelling releases this run’s hold, allowing future scheduled runs to use the current source configuration.'
           }
           label={active ? 'Request cancellation' : 'Cancel run'}

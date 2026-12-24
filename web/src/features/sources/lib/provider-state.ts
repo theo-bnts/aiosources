@@ -1,6 +1,6 @@
 import { api, ApiError } from '@/lib/api'
 import { parseProviderJSON } from './provider-json'
-import type { ProviderDocument } from '@/lib/types'
+import type { ProviderDocument, Run } from '@/lib/types'
 
 export const sourceStates = [
   { value: 'enabled', label: 'Enabled' },
@@ -10,6 +10,11 @@ export const sourceStates = [
 
 export function matchingSourceStates(source: { enabled: boolean; valid: boolean }) {
   return [source.enabled ? 'enabled' : 'disabled', ...(source.valid ? [] : ['invalid'])]
+}
+
+// Source details give way to imports, so their run never blocks one.
+export function importStatus(run?: Run) {
+  return run?.mode === 'metadata' ? undefined : run?.status
 }
 
 export async function toggleProvider(source: { id: string; revision: string; enabled: boolean }) {

@@ -65,7 +65,7 @@ func (m *Manager) worker() {
 		wake := m.work
 		m.mu.Unlock()
 		if release, ok := m.beginDBWork(); ok {
-			run, err := m.db.ClaimNext(m.ctx)
+			run, attempt, err := m.claimNext()
 			release()
 			if err != nil {
 				if m.ctx.Err() != nil {
@@ -94,7 +94,7 @@ func (m *Manager) worker() {
 				m.workers.Add(1)
 				go func() {
 					defer m.workers.Done()
-					m.runClaim(*run)
+					m.runClaim(*run, attempt)
 				}()
 				continue
 			}
@@ -107,22 +107,45 @@ func (m *Manager) worker() {
 	}
 }
 
-func (m *Manager) runClaim(run model.Run) {
+// claimNext registers the attempt at once: maintenance waits for this call, then
+// relies on the registered attempts.
+func (m *Manager) claimNext() (*model.Run, *activeAttempt, error) {
+	m.mu.Lock()
+	held := m.metadataHolds > 0
+	m.mu.Unlock()
+	claim := m.db.ClaimNext
+	if held {
+		claim = m.db.ClaimNextImport
+	}
+	run, err := claim(m.ctx)
+	if err != nil || run == nil {
+		return nil, nil, err
+	}
+	return run, m.register(*run), nil
+}
+
+func (m *Manager) register(run model.Run) *activeAttempt {
 	ctx, cancel := context.WithCancelCause(m.ctx)
-	attempt := &activeAttempt{cancel: cancel}
+	attempt := &activeAttempt{ctx: ctx, cancel: cancel, metadata: run.Mode == model.ModeMetadata, done: make(chan struct{})}
 	m.mu.Lock()
 	m.active[run.ID] = attempt
 	if !m.connected {
 		cancel(errNotifications)
 	}
 	m.mu.Unlock()
+	return attempt
+}
+
+func (m *Manager) runClaim(run model.Run, attempt *activeAttempt) {
+	ctx := attempt.ctx
 	defer func() {
-		cancel(nil)
+		attempt.cancel(nil)
 		m.mu.Lock()
 		if m.active[run.ID] == attempt {
 			delete(m.active, run.ID)
 		}
 		m.mu.Unlock()
+		close(attempt.done)
 	}()
 
 	status, message, reason := func() (status model.RunStatus, message string, reason model.PauseReason) {
@@ -194,6 +217,13 @@ func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunS
 	if attempt.policy.MaxDurationSeconds > 0 {
 		attempt.deadline = time.Now().Add(time.Duration(attempt.policy.MaxDurationSeconds) * time.Second)
 	}
+	defer func() {
+		// One failing detail must not end the enrichment of the torrents that
+		// follow it. An attempt that saved nothing means a wider problem.
+		if status == model.StatusFailed && run.Mode == model.ModeMetadata && attempt.pageSaved {
+			status = model.StatusQueued
+		}
+	}()
 	if err := m.checkControl(ctx, attempt.run.ID, true); err != nil {
 		return stopReason(ctx, err)
 	}
@@ -374,6 +404,18 @@ func (m *Manager) checkControl(ctx context.Context, id string, pauseBoundary boo
 	if pauseBoundary && run.PauseRequested {
 		return errPaused
 	}
+	if pauseBoundary && run.Mode == model.ModeMetadata {
+		if !m.wantsMetadata(run) {
+			return errNotWanted
+		}
+		yields, err := m.db.Runs.MetadataYields(ctx, run.ProviderID)
+		if err != nil {
+			return persistenceFailure(ctx, err, "run_id", id)
+		}
+		if yields {
+			return errYielded
+		}
+	}
 	return nil
 }
 
@@ -512,6 +554,8 @@ func interrupted(ctx context.Context) (model.RunStatus, string, model.PauseReaso
 	switch cause := context.Cause(ctx); {
 	case errors.Is(cause, errCancelled):
 		return model.StatusCancelled, "", ""
+	case errors.Is(cause, errYielded):
+		return model.StatusQueued, "", ""
 	case errors.Is(cause, errNotifications), errors.Is(cause, errPersistence):
 		return model.StatusPaused, "Collection persistence was interrupted", model.PauseInterrupted
 	default:
@@ -526,6 +570,10 @@ func stopReason(ctx context.Context, err error) (model.RunStatus, string, model.
 	switch {
 	case errors.Is(err, errCancelled):
 		return model.StatusCancelled, "", ""
+	case errors.Is(err, errYielded):
+		return model.StatusQueued, "", ""
+	case errors.Is(err, errNotWanted):
+		return model.StatusSucceeded, "", ""
 	case errors.Is(err, errPaused):
 		return model.StatusPaused, "Collection manually paused; resume from the last committed checkpoint", model.PauseManual
 	case errors.Is(err, errQuotaPaused):

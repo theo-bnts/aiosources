@@ -29,6 +29,8 @@ var (
 	errSyncRetries   = errors.New("The next scheduled sync will retry from the saved checkpoint")
 	errQuotaRetries  = errors.New("source rate limit reached; automatic retry budget exhausted")
 	errNoProgress    = errors.New("collection useful-progress threshold reached")
+	errYielded       = errors.New("source details gave way to other work")
+	errNotWanted     = errors.New("source no longer fetches these details")
 	errShutdown      = errors.New("collection manager is shutting down")
 	errNotifications = errors.New("collection change subscription was interrupted")
 )
@@ -40,7 +42,10 @@ type Notice struct {
 }
 
 type activeAttempt struct {
-	cancel context.CancelCauseFunc
+	ctx      context.Context
+	cancel   context.CancelCauseFunc
+	metadata bool
+	done     chan struct{}
 }
 
 type Manager struct {
@@ -57,6 +62,7 @@ type Manager struct {
 	closed          bool
 	connected       bool
 	paused          bool
+	metadataHolds   int
 	ctx             context.Context
 	cancel          context.CancelCauseFunc
 	failure         error
@@ -420,13 +426,54 @@ func (m *Manager) accepting() error {
 	return nil
 }
 
+// HoldMetadata sends the running source details back to the queue and claims
+// none until release, so that maintenance only refuses to interrupt an import.
+func (m *Manager) HoldMetadata(ctx context.Context) (func(), error) {
+	m.mu.Lock()
+	m.metadataHolds++
+	m.mu.Unlock()
+	release := sync.OnceFunc(func() {
+		m.mu.Lock()
+		m.metadataHolds--
+		m.mu.Unlock()
+		m.signalWork()
+	})
+	// Wait for a claim that started before this hold.
+	m.dbWork.Lock()
+	//lint:ignore SA2001 taking the lock is the wait
+	m.dbWork.Unlock()
+	m.mu.Lock()
+	stopping := []*activeAttempt{}
+	for _, attempt := range m.active {
+		if attempt.metadata {
+			attempt.cancel(errYielded)
+			stopping = append(stopping, attempt)
+		}
+	}
+	m.mu.Unlock()
+	for _, attempt := range stopping {
+		select {
+		case <-attempt.done:
+		case <-ctx.Done():
+			release()
+			return nil, ctx.Err()
+		}
+	}
+	return release, nil
+}
+
 // PauseForDatabaseMaintenance temporarily stops new collection claims,
 // scheduling ticks and cancellation reconciliation while a full database
-// restore runs. Returns ErrBusy if any collection attempt is active.
-func (m *Manager) PauseForDatabaseMaintenance() (func(ctx context.Context, restored bool), error) {
+// restore runs. Returns ErrBusy if any import is active.
+func (m *Manager) PauseForDatabaseMaintenance(ctx context.Context) (func(ctx context.Context, restored bool), error) {
+	releaseMetadata, err := m.HoldMetadata(ctx)
+	if err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	if m.closed || m.paused || len(m.active) > 0 {
 		m.mu.Unlock()
+		releaseMetadata()
 		return nil, model.ErrBusy
 	}
 	m.paused = true
@@ -441,7 +488,7 @@ func (m *Manager) PauseForDatabaseMaintenance() (func(ctx context.Context, resto
 	if len(m.active) > 0 {
 		m.paused = false
 		m.mu.Unlock()
-		m.signalWork()
+		releaseMetadata()
 		m.signalSchedule()
 		return nil, model.ErrBusy
 	}
@@ -462,7 +509,7 @@ func (m *Manager) PauseForDatabaseMaintenance() (func(ctx context.Context, resto
 			m.mu.Lock()
 			m.paused = false
 			m.mu.Unlock()
-			m.signalWork()
+			releaseMetadata()
 			m.signalSchedule()
 			if restored {
 				m.Notify("database", "restored")
@@ -515,6 +562,17 @@ func (m *Manager) withDefinition(id string, fn func(model.ProviderDocument) erro
 		return fmt.Errorf("%w: provider definition is unavailable", model.ErrInvalid)
 	}
 	return err
+}
+
+// wantsMetadata reports whether the current definition still lets these details
+// continue. An import ends by itself, but details can last for days.
+func (m *Manager) wantsMetadata(run model.Run) bool {
+	return m.withDefinition(run.ProviderID, func(doc model.ProviderDocument) error {
+		if run.Config.Traversal.MetadataAfterIncremental && (doc.Provider.Traversal == nil || !doc.Provider.Traversal.MetadataAfterIncremental) {
+			return errNotWanted
+		}
+		return nil
+	}) == nil
 }
 
 func validateDefinition(id string, doc model.ProviderDocument) error {

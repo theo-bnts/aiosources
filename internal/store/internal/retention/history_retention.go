@@ -20,13 +20,7 @@ var (
 		{Name: "staged_torrents", OrderBy: "w.source_id"},
 		{Name: "run_catalog_entities", OrderBy: "w.kind,w.identity"},
 	}
-	ephemeralRunWorkTables = []WorkTable{
-		{Name: "run_progress_identities", OrderBy: "w.source_id"},
-		{Name: "run_scope_memberships", OrderBy: "w.source_id"},
-		{Name: "run_scope_counts", OrderBy: "w.scope_id"},
-		{Name: "run_scope_refresh_candidates", OrderBy: "w.source_id"},
-	}
-	expiredRunWorkTables = []WorkTable{
+	runWorkTables = []WorkTable{
 		{Name: "run_record_identities", OrderBy: "w.source_id"},
 		{Name: "run_scope_memberships", OrderBy: "w.source_id"},
 		{Name: "run_scope_counts", OrderBy: "w.scope_id"},
@@ -89,14 +83,14 @@ func DeleteRunWorkBatchForIDsSQL(table WorkTable) string {
  LIMIT $2))`
 }
 
-func DeleteLegacySucceededWorkBatchSQL(table WorkTable, extraRunPredicate string) string {
+func DeleteLegacySucceededWorkBatchSQL(table WorkTable) string {
 	return `WITH RECURSIVE ` + DistinctRunIDsCTE("work_runs", table.Name) + `
 DELETE FROM aiosources.` + table.Name + ` WHERE ctid=ANY(ARRAY(
  SELECT t.ctid FROM (
   SELECT matched.id AS run_id FROM work_runs wr
   CROSS JOIN LATERAL (
    SELECT r.id FROM aiosources.runs r
-   WHERE r.id=wr.run_id AND r.status='succeeded' AND r.mode<>'preview'` + extraRunPredicate + `
+   WHERE r.id=wr.run_id AND r.status='succeeded' AND r.mode<>'preview'
    LIMIT 1
   ) matched
   LIMIT 64
@@ -176,13 +170,11 @@ func (s *Cleanup) PruneHistory(ctx context.Context) (int64, error) {
 		}
 		// Paused work, opted-in scheduled retries and unsuccessful full imports
 		// with staging are recoverable.
-		// A metadata child retains its parent's identity membership until it expires.
 		// Skip row locks held by workers or Resume, rather than blocking either.
 		rows, err := tx.Query(ctx, `SELECT r.id FROM aiosources.runs r
  WHERE r.finished_at<$1 AND r.status IN ('succeeded','failed','cancelled')
  AND NOT `+runs.RetryableScheduledFailureSQL("r")+`
  AND NOT (r.id=ANY($2::text[]))
- AND NOT EXISTS(SELECT 1 FROM aiosources.runs child WHERE child.metadata_parent_run_id=r.id)
  ORDER BY r.finished_at,r.id LIMIT 64 FOR UPDATE OF r SKIP LOCKED`, cutoff, preparedIDs)
 		if err != nil {
 			return postgres.Wrap("select expired collections", err)
@@ -311,7 +303,7 @@ func (s *Cleanup) PruneHistory(ctx context.Context) (int64, error) {
 			return err
 		}
 		if len(ids) > 0 {
-			for _, table := range expiredRunWorkTables {
+			for _, table := range runWorkTables {
 				if err = exec(DeleteRunWorkBatchForIDsSQL(table), ids, batchSize); err != nil {
 					return err
 				}
@@ -348,14 +340,10 @@ func (s *Cleanup) PruneHistory(ctx context.Context) (int64, error) {
 		// Retroactively drain ephemeral work-state rows left behind by already
 		// succeeded non-preview runs (for upgrades or runs completed before immediate cleanup)
 		// after regular expiration so large backlogs never starve scheduled retention.
-		for _, table := range ephemeralRunWorkTables {
-			if err = exec(DeleteLegacySucceededWorkBatchSQL(table, ""), batchSize); err != nil {
+		for _, table := range runWorkTables {
+			if err = exec(DeleteLegacySucceededWorkBatchSQL(table), batchSize); err != nil {
 				return err
 			}
-		}
-		const noPendingMetadataChild = ` AND NOT EXISTS(SELECT 1 FROM aiosources.runs child WHERE child.metadata_parent_run_id=r.id AND child.status<>'succeeded')`
-		if err = exec(DeleteLegacySucceededWorkBatchSQL(WorkTable{Name: "run_record_identities", OrderBy: "w.source_id"}, noPendingMetadataChild), batchSize); err != nil {
-			return err
 		}
 		if err = exec(`DELETE FROM aiosources.run_filter_records WHERE ctid IN (
  SELECT f.ctid FROM aiosources.run_filter_records f

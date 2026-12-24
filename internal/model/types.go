@@ -178,6 +178,7 @@ type ScheduleSummary struct {
 	NextRunAt       *time.Time `json:"next_run_at,omitempty"`
 	NextFullAt      *time.Time `json:"next_full_at,omitempty"`
 	LastRun         *Run       `json:"last_run,omitempty"`
+	PendingMetadata int64      `json:"pending_metadata,omitempty"` // Torrents that wait for their source details.
 	LastError       string     `json:"last_error,omitempty"`
 }
 
@@ -268,7 +269,6 @@ type Run struct {
 	Mode                  RunMode           `json:"mode"`
 	InitialFull           bool              `json:"initial_full,omitempty"`
 	Trigger               RunTrigger        `json:"trigger"`
-	MetadataParentRunID   string            `json:"metadata_parent_run_id,omitempty"`
 	MetadataFilters       *MetadataFilters  `json:"metadata_filters,omitempty"`
 	Status                RunStatus         `json:"status"`
 	CancelRequested       bool              `json:"cancel_requested"`

@@ -178,63 +178,43 @@ func TestFullRoutineUsesBaseTicksAndRespectsContinuationHolds(t *testing.T) {
 	}
 }
 
-func TestMetadataFollowupContinuationRequiresMatchingDiscoverySchedule(t *testing.T) {
-	plan, err := Parse(model.Schedule{Every: "1m", FullEvery: "1h"})
+func TestSourceDetailsOnlyConcernMetadataSchedules(t *testing.T) {
+	discovery, err := Parse(model.Schedule{Every: "1m", FullEvery: "1h"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := Source{ID: "source", Revision: "current", Provider: model.Provider{Enabled: true}, Valid: true, Plan: plan}
-	base := model.Run{
-		ID: "metadata", Mode: model.ModeMetadata, MetadataParentRunID: "incremental",
-		Trigger: model.TriggerScheduled, Status: model.StatusPaused, PauseReason: model.PauseBudget, Revision: "current",
+	details, err := Parse(model.Schedule{Every: "1m", Mode: model.ModeMetadata})
+	if err != nil {
+		t.Fatal(err)
 	}
-	cases := []struct {
+	base := model.Run{
+		ID: "metadata", Mode: model.ModeMetadata, Trigger: model.TriggerScheduled,
+		Status: model.StatusPaused, PauseReason: model.PauseBudget, Revision: "current",
+	}
+	for _, tc := range []struct {
 		name   string
-		change func(*Source, *model.Run)
+		change func(*model.Run)
 		state  string
 	}{
-		{name: "matching incremental follow-up", state: "paused"},
-		{name: "matching Full follow-up", state: "paused", change: func(s *Source, _ *model.Run) { s.Plan.Mode, s.Plan.FullEvery = model.ModeFull, 0 }},
-		{name: "changed revision", state: "blocked", change: func(s *Source, _ *model.Run) { s.Revision = "changed" }},
-		{name: "standalone Metadata on incremental schedule", state: "blocked", change: func(_ *Source, r *model.Run) { r.MetadataParentRunID = "" }},
-		{name: "standalone Metadata on Full schedule", state: "blocked", change: func(s *Source, r *model.Run) {
-			s.Plan.Mode, s.Plan.FullEvery = model.ModeFull, 0
-			r.MetadataParentRunID = ""
-		}},
-		{name: "follow-up on Metadata schedule", state: "blocked", change: func(s *Source, _ *model.Run) { s.Plan.Mode, s.Plan.FullEvery = model.ModeMetadata, 0 }},
-		{name: "manual budget", state: "waiting", change: func(_ *Source, r *model.Run) { r.Trigger = model.TriggerManual }},
-		{name: "manual hold", state: "blocked", change: func(_ *Source, r *model.Run) { r.PauseReason = model.PauseManual }},
-		{name: "requested pause", state: "blocked", change: func(_ *Source, r *model.Run) { r.PauseRequested = true }},
-		{name: "quota hold", state: "blocked", change: func(_ *Source, r *model.Run) { r.PauseReason = model.PauseQuota }},
-		{name: "no progress", state: "blocked", change: func(_ *Source, r *model.Run) { r.PauseReason = model.PauseNoProgress }},
-		{name: "interrupted", state: "blocked", change: func(_ *Source, r *model.Run) { r.PauseReason = model.PauseInterrupted }},
-		{name: "cancelled", state: "waiting", change: func(_ *Source, r *model.Run) { r.Status, r.PauseReason = model.StatusCancelled, "" }},
-		{name: "failed", state: "waiting", change: func(_ *Source, r *model.Run) { r.Status, r.PauseReason = model.StatusFailed, "" }},
-		{name: "completed", state: "waiting", change: func(_ *Source, r *model.Run) { r.Status, r.PauseReason = model.StatusSucceeded, "" }},
-		{name: "disabled", state: "disabled", change: func(s *Source, _ *model.Run) { s.Provider.Enabled = false }},
-	}
-	for _, tc := range cases {
+		{name: "budget", state: "paused", change: func(*model.Run) {}},
+		{name: "queued", state: "running", change: func(r *model.Run) { r.Status, r.PauseReason = model.StatusQueued, "" }},
+		{name: "running", state: "running", change: func(r *model.Run) { r.Status, r.PauseReason = model.StatusRunning, "" }},
+		{name: "changed revision", state: "blocked", change: func(r *model.Run) { r.Revision = "older" }},
+		{name: "manual hold", state: "blocked", change: func(r *model.Run) { r.PauseReason = model.PauseManual }},
+		{name: "requested pause", state: "blocked", change: func(r *model.Run) { r.PauseRequested = true }},
+		{name: "quota hold", state: "blocked", change: func(r *model.Run) { r.PauseReason = model.PauseQuota }},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
-			current, run := source, base
-			if tc.change != nil {
-				tc.change(&current, &run)
+			run := base
+			tc.change(&run)
+			source := Source{ID: "source", Revision: "current", Provider: model.Provider{Enabled: true}, Valid: true, Plan: discovery}
+			if state, resume, message := source.RunState([]model.Run{run}); state != "waiting" || resume != nil || message != "" {
+				t.Fatalf("details held an import schedule: %s %+v %q", state, resume, message)
 			}
-			state, resume, _ := current.RunState([]model.Run{run})
-			if state != tc.state || (resume != nil) != (tc.state == "paused") {
-				t.Fatalf("follow-up continuation bypassed eligibility: state=%s resume=%+v", state, resume)
-			}
-			if resume != nil && (resume.ID != base.ID || resume.MetadataParentRunID != base.MetadataParentRunID) {
-				t.Fatalf("continuation replaced the automatic traversal: %+v", resume)
+			source.Plan = details
+			if state, resume, _ := source.RunState([]model.Run{run}); state != tc.state || (resume != nil) != (tc.state == "paused") {
+				t.Fatalf("details schedule ignored its own run: %s %+v", state, resume)
 			}
 		})
-	}
-	for _, other := range []model.Run{
-		{ID: "older-hold", PauseReason: model.PauseManual, Status: model.StatusPaused},
-		{ID: "active", Status: model.StatusRunning},
-	} {
-		state, resume, _ := source.RunState([]model.Run{base, other})
-		if resume != nil || (state != "blocked" && state != "running") {
-			t.Fatalf("Metadata follow-up bypassed another source hold or active lease: %s %+v", state, resume)
-		}
 	}
 }

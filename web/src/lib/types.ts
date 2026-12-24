@@ -38,6 +38,7 @@ export interface ScheduleSummary {
   state: 'manual' | 'disabled' | 'waiting' | 'running' | 'paused' | 'blocked' | 'invalid'
   next_run_at?: string
   next_full_at?: string
+  pending_metadata?: number
   last_run?: Run
   last_error?: string
 }
@@ -244,7 +245,6 @@ export interface Run {
   mode: RunMode
   initial_full?: boolean
   trigger?: 'manual' | 'scheduled'
-  metadata_parent_run_id?: string
   metadata_filters?: MetadataFilters
   status: RunStatus
   cancel_requested: boolean

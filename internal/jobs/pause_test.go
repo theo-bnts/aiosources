@@ -81,7 +81,7 @@ func TestManualPauseCommitsInFlightResponseAndResumesWithoutRefetch(t *testing.T
 				t.Fatalf("claim: %+v %v", claimed, err)
 			}
 			finished := make(chan struct{})
-			go func() { manager.runClaim(*claimed); close(finished) }()
+			go func() { manager.runClaim(*claimed, manager.register(*claimed)); close(finished) }()
 			awaitJobSignal(t, ctx, entered)
 			for range 2 {
 				held, err := manager.Pause(ctx, run.ID)
@@ -125,7 +125,7 @@ func TestManualPauseCommitsInFlightResponseAndResumesWithoutRefetch(t *testing.T
 			if err != nil || claimed == nil {
 				t.Fatalf("resume claim: %+v %v", claimed, err)
 			}
-			manager.runClaim(*claimed)
+			manager.runClaim(*claimed, manager.register(*claimed))
 			completed, err := db.Runs.GetRun(ctx, run.ID)
 			wantPages := 2
 			if final {
@@ -183,7 +183,7 @@ func TestCancellationInterruptsHTTPAfterAcceptedManualPause(t *testing.T) {
 		t.Fatalf("claim: %+v %v", claimed, err)
 	}
 	finished := make(chan struct{})
-	go func() { manager.runClaim(*claimed); close(finished) }()
+	go func() { manager.runClaim(*claimed, manager.register(*claimed)); close(finished) }()
 	awaitJobSignal(t, ctx, entered)
 	if _, err := manager.Pause(ctx, run.ID); err != nil {
 		t.Fatal(err)
@@ -420,7 +420,7 @@ func TestNotificationRecoveryRequeuesAfterLateAttemptCleanup(t *testing.T) {
 	manager.workers.Add(1)
 	go func() {
 		defer manager.workers.Done()
-		manager.runClaim(*claimed)
+		manager.runClaim(*claimed, manager.register(*claimed))
 		close(finished)
 	}()
 	awaitJobSignal(t, ctx, entered)

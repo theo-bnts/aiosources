@@ -50,9 +50,9 @@ type Environment struct {
 	// Baseline membership predates this run; current-run writes cannot satisfy
 	// an incremental stopping boundary.
 	KnownIDs func(context.Context, []string) (map[string]bool, error)
-	// MetadataCandidates walks missing metadata in the published catalogue,
-	// ordered by native source ID after the committed cursor. Limit is at most 100.
-	MetadataCandidates func(ctx context.Context, after string, limit int) ([]model.MetadataCandidate, error)
+	// NextMetadata reads the next published identity that waits for its details,
+	// or nil. It returns the same one until its response is committed.
+	NextMetadata func(context.Context) (*model.MetadataCandidate, error)
 	// Traversals consult committed run-local evidence, never prior live rows.
 	// These callbacks are required only when Provider.Traversal is configured.
 	ScopeCounts func(context.Context) (map[string]int64, error)

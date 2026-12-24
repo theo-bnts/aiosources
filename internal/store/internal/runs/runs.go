@@ -13,12 +13,12 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
-const Columns = `id,provider_id,provider_name,mode,status,cancel_requested,max_pages,pages,records,errors,revision,cursor,config,created_at,started_at,finished_at,error,traversal_done,trigger,distinct_records,pause_requested,policy,pause_reason,requests_without_new_ids,progress_warning_sent,known_page_streak,COALESCE(metadata_parent_run_id,''),initial_full,storage_mode,storage_options,metadata_filters`
+const Columns = `id,provider_id,provider_name,mode,status,cancel_requested,max_pages,pages,records,errors,revision,cursor,config,created_at,started_at,finished_at,error,traversal_done,trigger,distinct_records,pause_requested,policy,pause_reason,requests_without_new_ids,progress_warning_sent,known_page_streak,initial_full,storage_mode,storage_options,metadata_filters`
 
 func Scan(row pgx.Row) (model.Run, error) {
 	var run model.Run
 	var config, cursor, policy, storage, metadataFilters []byte
-	err := row.Scan(&run.ID, &run.ProviderID, &run.ProviderName, &run.Mode, &run.Status, &run.CancelRequested, &run.MaxPages, &run.Pages, &run.Records, &run.Errors, &run.Revision, &cursor, &config, &run.CreatedAt, &run.StartedAt, &run.FinishedAt, &run.Error, &run.TraversalDone, &run.Trigger, &run.DistinctRecords, &run.PauseRequested, &policy, &run.PauseReason, &run.RequestsWithoutNewIDs, &run.ProgressWarningSent, &run.KnownPageStreak, &run.MetadataParentRunID, &run.InitialFull, &run.StorageMode, &storage, &metadataFilters)
+	err := row.Scan(&run.ID, &run.ProviderID, &run.ProviderName, &run.Mode, &run.Status, &run.CancelRequested, &run.MaxPages, &run.Pages, &run.Records, &run.Errors, &run.Revision, &cursor, &config, &run.CreatedAt, &run.StartedAt, &run.FinishedAt, &run.Error, &run.TraversalDone, &run.Trigger, &run.DistinctRecords, &run.PauseRequested, &policy, &run.PauseReason, &run.RequestsWithoutNewIDs, &run.ProgressWarningSent, &run.KnownPageStreak, &run.InitialFull, &run.StorageMode, &storage, &metadataFilters)
 	if err != nil {
 		return run, err
 	}
@@ -41,7 +41,7 @@ func Scan(row pgx.Row) (model.Run, error) {
 		return run, errors.New("stored provider snapshot is invalid")
 	}
 	run.RemoteCatalog = run.Config.IsRemoteCatalog()
-	run.RetryFailed = run.Trigger == model.TriggerScheduled && run.Config.Schedule.RetryFailed
+	run.RetryFailed = run.Trigger == model.TriggerScheduled && run.Mode != model.ModeMetadata && run.Config.Schedule.RetryFailed
 	if len(policy) != 0 {
 		if err := json.Unmarshal(policy, &run.Policy); err != nil || run.Policy == nil || !run.Policy.Valid() {
 			return run, errors.New("stored collection policy is invalid")
@@ -108,7 +108,7 @@ func (s *Queue) createRun(ctx context.Context, run model.Run, resolveInitial boo
 }
 
 func normalizeNewRun(run *model.Run) error {
-	if run.ProviderID == "" || run.Config.ID != run.ProviderID || run.InitialFull || run.MetadataParentRunID != "" ||
+	if run.ProviderID == "" || run.Config.ID != run.ProviderID || run.InitialFull ||
 		run.MaxPages < 0 || run.MaxPages > 10000 || (run.Policy != nil && !run.Policy.Valid()) {
 		return model.ErrInvalid
 	}
@@ -192,6 +192,11 @@ VALUES($1,$2,$3,$4,'queued',$5,$6,$7,$8,$9,$10,
 	}
 	if err := initialFullEvent(ctx, tx, created); err != nil {
 		return model.Run{}, err
+	}
+	if created.Mode == model.ModeMetadata {
+		if err := queueCatalogMetadata(ctx, tx, created); err != nil {
+			return model.Run{}, err
+		}
 	}
 	return created, nil
 }
@@ -308,7 +313,7 @@ func (s *Queue) DiscardRunPreparation(ctx context.Context, id string) (model.Run
 		if run.Status != model.StatusPaused && run.Status != model.StatusFailed && run.Status != model.StatusCancelled {
 			return model.ErrConflict
 		}
-		for _, table := range []string{"staged_torrents", "run_catalog_entities", "run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates", "run_progress_identities"} {
+		for _, table := range []string{"staged_torrents", "run_catalog_entities", "run_record_identities", "run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates", "run_progress_identities"} {
 			if _, err := tx.Exec(ctx, "DELETE FROM aiosources."+table+" WHERE run_id=$1", id); err != nil {
 				return postgres.Wrap("discard prepared run state", err)
 			}
@@ -316,13 +321,6 @@ func (s *Queue) DiscardRunPreparation(ctx context.Context, id string) (model.Run
 		if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_filter_records
 WHERE page_id IN (SELECT id FROM aiosources.pages WHERE run_id=$1)`, id); err != nil {
 			return postgres.Wrap("discard prepared filter state", err)
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_record_identities
-WHERE run_id=$1 AND NOT EXISTS(
-	SELECT 1 FROM aiosources.runs child
-	WHERE child.metadata_parent_run_id=$1 AND child.status<>'succeeded'
-)`, id); err != nil {
-			return postgres.Wrap("discard prepared run identities", err)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE aiosources.pages SET fingerprint=NULL WHERE run_id=$1 AND fingerprint IS NOT NULL`, id); err != nil {
 			return postgres.Wrap("clear discarded page fingerprints", err)

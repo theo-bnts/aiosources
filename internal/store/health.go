@@ -45,7 +45,7 @@ WHEN c.relname IN ('aio_public_access','secrets','security_attempts','trusted_us
 ELSE 'other' END AS category,
 CASE
  WHEN c.relname IN ('torrents','source_torrent_counts','torrent_episode_keys') THEN 'published'
- WHEN c.relname='staged_torrents' OR c.relname LIKE 'run\_%' ESCAPE '\' THEN 'imports'
+ WHEN c.relname IN ('metadata_queue','staged_torrents') OR c.relname LIKE 'run\_%' ESCAPE '\' THEN 'imports'
  WHEN c.relname IN ('raw_records','pages','events','torrent_history','torrent_history_baselines','torrent_history_metadata') THEN 'source-history'
  WHEN c.relname IN (`+statistics.CatalogInformationRelations+`) THEN 'information'
  WHEN c.relname IN (`+statistics.IdentificationRelations+`) THEN 'identification'

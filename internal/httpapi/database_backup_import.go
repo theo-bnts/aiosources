@@ -211,8 +211,10 @@ func (s *server) runDatabaseRestore(restoreCtx context.Context, cancel context.C
 
 	s.backup.setPhase("stopping")
 	if s.options.Jobs != nil {
+		pauseCtx, pauseCancel := context.WithTimeout(restoreCtx, 60*time.Second)
 		var err error
-		resumeJobs, err = s.options.Jobs.PauseForDatabaseMaintenance()
+		resumeJobs, err = s.options.Jobs.PauseForDatabaseMaintenance(pauseCtx)
+		pauseCancel()
 		if err != nil {
 			finish(err)
 			return

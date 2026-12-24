@@ -136,6 +136,12 @@ func (s *server) resetSourceData(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Confirm the source data reset with the current storage settings revision")
 		return
 	}
+	release, err := s.options.Jobs.HoldMetadata(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	defer release()
 	if err := s.options.Store.ResetSourceData(r.Context(), input.Revision); err != nil {
 		respondError(w, err)
 		return

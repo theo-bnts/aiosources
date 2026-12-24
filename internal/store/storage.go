@@ -16,7 +16,7 @@ import (
 func (s *Store) StorageOverview(ctx context.Context) (model.StorageOverview, error) {
 	var result model.StorageOverview
 	var options []byte
-	err := s.pool.QueryRow(ctx, `SELECT mode,revision,options,(SELECT count(*) FROM aiosources.runs WHERE status='running'),
+	err := s.pool.QueryRow(ctx, `SELECT mode,revision,options,(SELECT count(*) FROM aiosources.runs WHERE status='running' AND mode<>'metadata'),
  EXISTS(SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE l.locktype='advisory' AND l.classid=1768843109 AND l.objid=5 AND l.granted AND a.datname=current_database() AND a.application_name='aiosources-storage-indexes')
  FROM aiosources.storage_settings WHERE singleton`).Scan(&result.Settings.Mode, &result.Settings.Revision, &options, &result.Running, &result.Indexing)
 	if err == nil {
@@ -153,7 +153,7 @@ func (s *Store) resetSourceData(ctx context.Context, revision int64) error {
  SELECT aiosources.clear_catalog_tracking();
  SELECT set_config('aiosources.storage_reset','on',TRUE);
  SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE;
- TRUNCATE aiosources.torrents,aiosources.torrent_episode_keys,aiosources.staged_torrents,aiosources.raw_records,aiosources.pages,
+ TRUNCATE aiosources.torrents,aiosources.torrent_episode_keys,aiosources.metadata_queue,aiosources.staged_torrents,aiosources.raw_records,aiosources.pages,
  aiosources.aio_matches,aiosources.aio_match_queue,aiosources.aio_match_reviews,
  aiosources.aio_trending_snapshots,aiosources.aio_trending_state,
  aiosources.aio_release_groups,aiosources.aio_release_group_members,

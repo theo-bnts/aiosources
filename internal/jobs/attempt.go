@@ -247,8 +247,12 @@ func (a *collectionAttempt) buildEnvironment(ctx context.Context, resolved model
 		return a.onTransientFailure(ctx, response, retryAt, attempt, retry)
 	}
 	if a.run.Mode == model.ModeMetadata {
-		environment.MetadataCandidates = func(ctx context.Context, after string, limit int) ([]model.MetadataCandidate, error) {
-			return a.m.db.MetadataCandidates(ctx, a.run, after, limit)
+		environment.NextMetadata = func(ctx context.Context) (*model.MetadataCandidate, error) {
+			candidate, err := a.m.db.Runs.NextMetadata(ctx, a.run.ProviderID)
+			if err != nil {
+				a.boundaryErr = a.persistenceFailure(ctx, err)
+			}
+			return candidate, err
 		}
 	}
 	if a.run.Config.Traversal != nil && a.run.Mode != model.ModeMetadata {
@@ -332,9 +336,6 @@ func (a *collectionAttempt) postCommitDecision(ctx context.Context, pageDone boo
 			return true, model.StatusSucceeded, "", ""
 		}
 		if a.run.Trigger == model.TriggerScheduled {
-			if a.run.MetadataParentRunID != "" {
-				return true, model.StatusPaused, "Metadata page budget reached; new torrents will be collected before enrichment continues", model.PauseBudget
-			}
 			return true, model.StatusPaused, "Page budget reached; the next scheduled tick will continue this traversal", model.PauseBudget
 		}
 		return true, model.StatusPaused, "Page budget reached; resume to continue the traversal", model.PauseBudget

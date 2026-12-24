@@ -13,6 +13,15 @@ import (
 )
 
 func (s *Store) ClaimNext(ctx context.Context) (*model.Run, error) {
+	return s.claimNext(ctx, true)
+}
+
+// ClaimNextImport leaves source details queued.
+func (s *Store) ClaimNextImport(ctx context.Context) (*model.Run, error) {
+	return s.claimNext(ctx, false)
+}
+
+func (s *Store) claimNext(ctx context.Context, metadata bool) (*model.Run, error) {
 	s.mu.Lock()
 	closed := s.closed
 	s.mu.Unlock()
@@ -67,12 +76,14 @@ func (s *Store) ClaimNext(ctx context.Context) (*model.Run, error) {
 			return nil, nil
 		}
 		var candidateID, providerID string
+		// Source details only use the slots that no import needs, and wait for
+		// the import of their own source, even while it recovers.
 		err = tx.QueryRow(ctx, `SELECT id,provider_id FROM aiosources.runs AS candidate
-WHERE status='queued' AND NOT pause_requested AND NOT (id=ANY($1::text[]))
-AND (trigger<>'scheduled' OR NOT EXISTS (
-    SELECT 1 FROM aiosources.runs AS held WHERE held.provider_id=candidate.provider_id
-    AND (held.pause_requested OR held.pause_reason IN ('manual','quota','no_progress'))))
-ORDER BY created_at,id LIMIT 1`, excluded).Scan(&candidateID, &providerID)
+WHERE NOT (id=ANY($1::text[])) AND `+runs.AdmissibleRunSQL+`
+AND (mode<>'metadata' OR ($2 AND NOT EXISTS (
+    SELECT 1 FROM aiosources.runs AS import WHERE import.provider_id=candidate.provider_id AND import.mode<>'metadata'
+    AND (import.status='running' OR (import.status='paused' AND import.pause_reason='interrupted')))))
+ORDER BY mode='metadata',created_at,id LIMIT 1`, excluded, metadata).Scan(&candidateID, &providerID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			postgres.Rollback(tx)
 			return nil, nil
@@ -89,11 +100,7 @@ ORDER BY created_at,id LIMIT 1`, excluded).Scan(&candidateID, &providerID)
 			return nil, postgres.Wrap("lock collection queue", err)
 		}
 		run, err := runs.Scan(tx.QueryRow(ctx, "SELECT "+runs.Columns+` FROM aiosources.runs AS candidate
-WHERE id=$1 AND status='queued' AND NOT pause_requested
-AND (trigger<>'scheduled' OR NOT EXISTS (
-    SELECT 1 FROM aiosources.runs AS held WHERE held.provider_id=candidate.provider_id
-    AND (held.pause_requested OR held.pause_reason IN ('manual','quota','no_progress'))))
-FOR UPDATE SKIP LOCKED`, candidateID))
+WHERE id=$1 AND `+runs.AdmissibleRunSQL+` FOR UPDATE SKIP LOCKED`, candidateID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			excluded = append(excluded, candidateID)
 			postgres.Rollback(tx)
@@ -147,6 +154,8 @@ FOR UPDATE SKIP LOCKED`, candidateID))
 	}
 }
 
+// FinishRun ends an attempt. Only source details can go back to the queue; the
+// message then tells the error that made the attempt move on to other torrents.
 func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus, errorMessage string, reason model.PauseReason) (model.Run, error) {
 	lease, err := s.ownedLease(id)
 	if err != nil {
@@ -157,7 +166,7 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 	}
 	defer lease.mu.Unlock()
 	defer s.releaseLease(id, lease)
-	if status != model.StatusSucceeded && status != model.StatusPaused && status != model.StatusFailed && status != model.StatusCancelled {
+	if status != model.StatusSucceeded && status != model.StatusPaused && status != model.StatusFailed && status != model.StatusCancelled && status != model.StatusQueued {
 		return model.Run{}, model.ErrConflict
 	}
 	var finished model.Run
@@ -177,11 +186,24 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 		if run.Status != model.StatusRunning {
 			return model.ErrConflict
 		}
+		metadata := run.Mode == model.ModeMetadata
+		if attemptStatus == model.StatusQueued && !metadata {
+			return model.ErrConflict
+		}
+		if metadata && attemptMsg != "" && (attemptStatus == model.StatusFailed || attemptStatus == model.StatusQueued) {
+			if err := runs.PostponeMetadata(ctx, tx, run.ProviderID); err != nil {
+				return err
+			}
+		}
+		// The list of the source keeps the details that a budget leaves.
+		if metadata && attemptReason == model.PauseBudget {
+			attemptStatus, attemptMsg, attemptReason = model.StatusSucceeded, "", ""
+		}
 		if run.CancelRequested {
 			attemptStatus, attemptMsg, attemptReason = model.StatusCancelled, "", ""
 		} else if run.PauseRequested {
 			attemptReason = model.PauseManual
-			if attemptStatus == model.StatusSucceeded || attemptStatus == model.StatusPaused {
+			if attemptStatus == model.StatusSucceeded || attemptStatus == model.StatusPaused || attemptStatus == model.StatusQueued {
 				attemptStatus, attemptMsg = model.StatusPaused, "collection manually paused; resume from the last committed checkpoint"
 			}
 		} else if run.PauseReason == model.PauseNoProgress && !run.TraversalDone && (attemptStatus == model.StatusSucceeded || attemptStatus == model.StatusPaused) {
@@ -196,7 +218,7 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 		default:
 			return model.ErrInvalid
 		}
-		if attemptStatus == model.StatusSucceeded && run.Mode != model.ModePreview && !run.TraversalDone {
+		if attemptStatus == model.StatusSucceeded && run.Mode != model.ModePreview && !metadata && !run.TraversalDone {
 			return model.ErrConflict
 		}
 		if attemptStatus == model.StatusSucceeded && run.Mode != model.ModePreview && runs.IsRemoteCatalog(run.Config) {
@@ -254,7 +276,7 @@ AND NOT EXISTS(SELECT 1 FROM aiosources.staged_torrents WHERE run_id=$2 AND NOT 
 				return err
 			}
 		}
-		run, err = runs.Scan(tx.QueryRow(ctx, "UPDATE aiosources.runs SET status=$2,cancel_requested=FALSE,pause_requested=(pause_requested AND $2 IN ('paused','failed')),pause_reason=$4,finished_at=$5,error=$3 WHERE id=$1 RETURNING "+runs.Columns, id, attemptStatus, attemptMsg, attemptReason, finishedAt))
+		run, err = runs.Scan(tx.QueryRow(ctx, "UPDATE aiosources.runs SET status=$2,cancel_requested=FALSE,pause_requested=(pause_requested AND $2 IN ('paused','failed')),pause_reason=$4,finished_at=CASE WHEN $2='queued' THEN NULL ELSE $5::timestamptz END,error=CASE WHEN $2='queued' THEN '' ELSE $3 END WHERE id=$1 RETURNING "+runs.Columns, id, attemptStatus, attemptMsg, attemptReason, finishedAt))
 		if err != nil {
 			return postgres.Wrap("finish collection", err)
 		}
@@ -292,30 +314,14 @@ AND NOT EXISTS(SELECT 1 FROM aiosources.staged_torrents WHERE run_id=$2 AND NOT 
 }
 
 // cleanupSucceededRunWorkState releases ephemeral per-run tracking tables once
-// a run has succeeded and can no longer be resumed. If a discovery run queued
-// an unfinished metadata follow-up child, its run_record_identities rows remain
-// until that child succeeds.
+// a run has succeeded and can no longer be resumed.
 func cleanupSucceededRunWorkState(ctx context.Context, tx pgx.Tx, run model.Run) error {
-	for _, table := range []string{"run_progress_identities", "run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates"} {
+	for _, table := range []string{"run_record_identities", "run_progress_identities", "run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates"} {
 		if _, err := tx.Exec(ctx, "DELETE FROM aiosources."+table+" WHERE run_id=$1", run.ID); err != nil {
 			return postgres.Wrap("release completed run work state", err)
 		}
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_filter_records
-WHERE page_id IN (SELECT id FROM aiosources.pages WHERE run_id=$1)`, run.ID); err != nil {
-		return postgres.Wrap("release completed run filter state", err)
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_record_identities
-WHERE run_id=$1 AND NOT EXISTS(
-	SELECT 1 FROM aiosources.runs child
-	WHERE child.metadata_parent_run_id=$1 AND child.status<>'succeeded'
-)`, run.ID); err != nil {
-		return postgres.Wrap("release completed run identities", err)
-	}
-	if run.Mode == model.ModeMetadata && run.MetadataParentRunID != "" {
-		if _, err := tx.Exec(ctx, `DELETE FROM aiosources.run_record_identities WHERE run_id=$1`, run.MetadataParentRunID); err != nil {
-			return postgres.Wrap("release metadata parent identities", err)
-		}
-	}
-	return nil
+	_, err := tx.Exec(ctx, `DELETE FROM aiosources.run_filter_records
+WHERE page_id IN (SELECT id FROM aiosources.pages WHERE run_id=$1)`, run.ID)
+	return postgres.Wrap("release completed run filter state", err)
 }

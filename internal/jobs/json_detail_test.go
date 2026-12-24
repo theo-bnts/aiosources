@@ -17,7 +17,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/providers"
 )
 
-func TestJSONCollectionModesKeepMetadataIndependentAcrossResume(t *testing.T) {
+func TestJSONCollectionModesKeepMetadataIndependentAcrossRuns(t *testing.T) {
 	ctx, _, db := schedulerDatabase(t)
 	var count atomic.Int32
 	count.Store(6)
@@ -112,17 +112,19 @@ func TestJSONCollectionModesKeepMetadataIndependentAcrossResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	metadata = collectScheduledAttempt(t, ctx, manager, db, metadata.ID, model.StatusPaused)
+	collectScheduledAttempt(t, ctx, manager, db, metadata.ID, model.StatusSucceeded)
+	if detailRequests.Load() != 2 {
+		t.Fatalf("Metadata ignored its page budget: details=%d", detailRequests.Load())
+	}
+	metadata, err = manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: model.ModeMetadata})
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Editing the live definition cannot redirect an already queued metadata job.
 	provider.Traversal.IDRecovery.DetailURL = "/changed/{value}"
 	saveScheduledProvider(t, registry, provider, doc.Revision)
-	for _, status := range []model.RunStatus{model.StatusPaused, model.StatusPaused, model.StatusSucceeded} {
-		if _, err := manager.Resume(ctx, metadata.ID); err != nil {
-			t.Fatal(err)
-		}
-		metadata = collectScheduledAttempt(t, ctx, manager, db, metadata.ID, status)
-	}
-	if metadata.Errors != 0 || metadata.DistinctRecords != 7 || detailRequests.Load() != 8 || listRequests.Load() != 6 {
+	metadata = collectScheduledAttempt(t, ctx, manager, db, metadata.ID, model.StatusSucceeded)
+	if metadata.Errors != 0 || metadata.DistinctRecords != 5 || detailRequests.Load() != 8 || listRequests.Load() != 6 {
 		t.Fatalf("Metadata omitted old rows, repeated committed details, or crawled listings: run=%+v lists=%d details=%d", metadata, listRequests.Load(), detailRequests.Load())
 	}
 	published, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
@@ -149,7 +151,7 @@ func TestJSONCollectionModesKeepMetadataIndependentAcrossResume(t *testing.T) {
 	}
 }
 
-func TestMetadataDatabaseRejectionStopsAndResumesWithoutSkipping(t *testing.T) {
+func TestMetadataDatabaseRejectionWaitsForTheOtherTorrents(t *testing.T) {
 	for _, invalidID := range []bool{false, true} {
 		t.Run(fmt.Sprintf("invalid_id=%t", invalidID), func(t *testing.T) {
 			ctx, _, db := schedulerDatabase(t)
@@ -229,7 +231,7 @@ func TestMetadataDatabaseRejectionStopsAndResumesWithoutSkipping(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			metadata = collectScheduledAttempt(t, ctx, manager, db, metadata.ID, model.StatusFailed)
+			metadata = collectScheduledAttempt(t, ctx, manager, db, metadata.ID, model.StatusQueued)
 			if requests[1].Load() != 1 || requests[2].Load() != 1 || requests[3].Load() != 0 || metadata.Errors == 0 {
 				t.Fatalf("rejected Metadata was retried or skipped: requests=%d/%d/%d errors=%d", requests[1].Load(), requests[2].Load(), requests[3].Load(), metadata.Errors)
 			}
@@ -249,16 +251,13 @@ func TestMetadataDatabaseRejectionStopsAndResumesWithoutSkipping(t *testing.T) {
 				}
 			}
 			corrected.Store(true)
-			if _, err := manager.Resume(ctx, metadata.ID); err != nil {
-				t.Fatal(err)
-			}
 			collectScheduledAttempt(t, ctx, manager, db, metadata.ID, model.StatusSucceeded)
 			if requests[1].Load() != 1 || requests[2].Load() != 2 || requests[3].Load() != 1 {
-				t.Fatalf("Metadata resume replayed a committed identity or skipped the rejected one: requests=%d/%d/%d", requests[1].Load(), requests[2].Load(), requests[3].Load())
+				t.Fatalf("Metadata replayed a committed identity or skipped the rejected one: requests=%d/%d/%d", requests[1].Load(), requests[2].Load(), requests[3].Load())
 			}
 			published, err = db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
 			if err != nil || published.Total != 3 {
-				t.Fatalf("Metadata resume changed native membership: %+v %v", published, err)
+				t.Fatalf("Metadata retry changed native membership: %+v %v", published, err)
 			}
 			for _, record := range published.Items {
 				fields, ok := record.Fields["metadata"].(map[string]any)
@@ -276,7 +275,7 @@ func TestMetadataDatabaseRejectionStopsAndResumesWithoutSkipping(t *testing.T) {
 					}
 					decoded, err := base64.StdEncoding.DecodeString(data)
 					if err != nil || string(decoded) != "binary\x00NFO π\\u0000\r\n" {
-						t.Fatalf("Metadata resume changed the binary NFO: %q %v", decoded, err)
+						t.Fatalf("Metadata retry changed the binary NFO: %q %v", decoded, err)
 					}
 				} else if fields["nfoContent"] != "readable NFO" {
 					t.Fatalf("ordinary NFO text was changed: %+v", fields)
@@ -415,7 +414,7 @@ func TestIncrementalKnownPageBoundarySurvivesBudgetResume(t *testing.T) {
 	}
 }
 
-func TestFilteredMetadataRunAndExplicitFullFollowup(t *testing.T) {
+func TestFilteredMetadataRunAndDetailsAfterExplicitFull(t *testing.T) {
 	ctx, _, db := schedulerDatabase(t)
 	var detailIDs []int64
 	hash := func(id int) string { return fmt.Sprintf("%040x", id) }
@@ -509,7 +508,7 @@ func TestFilteredMetadataRunAndExplicitFullFollowup(t *testing.T) {
 	}
 
 	// Explicit first Full on a fresh source with metadata_after_incremental=true
-	// must automatically queue and execute a Metadata follow-up for newly inserted torrents.
+	// must automatically queue and fetch the details of the newly inserted torrents.
 	detailIDs = nil
 	autoProvider := provider
 	autoProvider.ID = "explicit-full-auto"
@@ -527,17 +526,11 @@ func TestFilteredMetadataRunAndExplicitFullFollowup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var followupID string
-	for _, run := range runs.Items {
-		if run.MetadataParentRunID == firstFull.ID {
-			followupID = run.ID
-		}
+	if len(runs.Items) != 2 || runs.Items[0].Mode != model.ModeMetadata {
+		t.Fatalf("explicit first Full did not queue its details: %+v", runs.Items)
 	}
-	if followupID == "" {
-		t.Fatalf("explicit first Full did not queue automatic Metadata follow-up: %+v", runs.Items)
-	}
-	collectScheduledAttempt(t, ctx, manager, db, followupID, model.StatusSucceeded)
+	collectScheduledAttempt(t, ctx, manager, db, runs.Items[0].ID, model.StatusSucceeded)
 	if len(detailIDs) != 4 {
-		t.Fatalf("explicit first Full follow-up did not enrich all 4 newly inserted records: fetched=%v", detailIDs)
+		t.Fatalf("details after the explicit first Full did not enrich all 4 newly inserted records: fetched=%v", detailIDs)
 	}
 }

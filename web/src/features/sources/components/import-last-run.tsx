@@ -1,8 +1,9 @@
 import { Link } from 'react-router'
 import type { Run } from '@/lib/types'
-import { messageText, useDate } from '@/lib/format'
+import { messageText, number, useDate } from '@/lib/format'
 import { runDetailPath } from '@/app/navigation/routes'
 import { RunStatusBadge } from '@/components/common'
+import { InfoTip } from '@/components/ui/info-tip'
 
 export function ImportLastRun({
   run,
@@ -10,12 +11,14 @@ export function ImportLastRun({
   next,
   state,
   hint,
+  pendingDetails,
 }: {
   run?: Run
   remote?: boolean
   next?: string
   state?: unknown
   hint?: string
+  pendingDetails?: number
 }) {
   const date = useDate()
   const error = run && ['failed', 'paused'].includes(run.status) ? run.error : undefined
@@ -40,6 +43,15 @@ export function ImportLastRun({
         </p>
       )}
       {hint && <p className="help mt-1">{hint}</p>}
+      {pendingDetails ? (
+        <div className="help mt-1 flex flex-wrap items-center gap-1.5">
+          <p>Source details · {number(pendingDetails)} left</p>
+          <InfoTip label="Source details">
+            Torrents whose details are still missing, fetched between imports from the newest to the
+            oldest.
+          </InfoTip>
+        </div>
+      ) : null}
     </div>
   )
 }

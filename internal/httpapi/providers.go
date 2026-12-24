@@ -132,7 +132,13 @@ func (s *server) deleteProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	err := s.options.Providers.DeleteWithCleanup(id, input.Revision, func(remove func() error) error {
+	release, err := s.options.Jobs.HoldMetadata(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	defer release()
+	err = s.options.Providers.DeleteWithCleanup(id, input.Revision, func(remove func() error) error {
 		return s.options.Store.DeleteSourceData(r.Context(), id, remove)
 	})
 	if err != nil {

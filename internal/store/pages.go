@@ -164,6 +164,11 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, run.ID, run.ProviderID, pageIn
 		}
 
 		if pageCopy.Error == "" {
+			if candidate, ok := pageCopy.Metadata["requested_id"].(string); ok && run.Mode == model.ModeMetadata {
+				if err := runs.CompleteMetadata(ctx, tx, run.ProviderID, candidate); err != nil {
+					return err
+				}
+			}
 			if err := applyPageStagingAndCoverage(ctx, tx, &run, pageCopy, remote, resetStaging, outcome); err != nil {
 				return err
 			}

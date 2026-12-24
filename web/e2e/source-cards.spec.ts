@@ -94,6 +94,83 @@ test.describe('source cards', () => {
       await db.end()
     }
   })
+
+  test('source details show what is left without blocking imports or deletion', async ({
+    page,
+    server,
+  }) => {
+    const session = await (await page.request.get('/api/session')).json()
+    const fields = { title: '/title', info_hash: '/infoHash', category: '/category' }
+    const source = {
+      version: 1,
+      id: 'example',
+      name: 'Example collection',
+      adapter: 'http_json',
+      enabled: true,
+      url: server.sourceURL,
+      pagination: { type: 'page', in: 'query', page_param: 'page', size_param: 'limit', start: 1 },
+      mapping: { id: '/id', fields },
+      traversal: {
+        window_pages: 10,
+        total_mode: 'at_least',
+        total_paths: ['/total'],
+        scopes: [{ id: 'all', match: { category: '2000' } }],
+        enrich_fields: ['external_ids'],
+        metadata_after_incremental: true,
+        id_recovery: {
+          first: 1,
+          discovery_query: { sort: 'desc' },
+          resolve_url: '/resolve/{id}',
+          resolve_pattern: '^[a-f0-9]{40}$',
+          detail_url: '/detail/{value}',
+          mapping: { id: '/id', fields: { ...fields, external_ids: '/externalIds' } },
+        },
+      },
+      schedule: { enabled: true, every: '1h' },
+    }
+    const response = await page.request.put('/api/providers/example', {
+      headers: { 'X-CSRF-Token': session.csrf_token },
+      data: { json: JSON.stringify(source), revision: '' },
+    })
+    expect(response.status(), await response.text()).toBe(200)
+    const revision = (await response.json()).revision
+    const db = new pg.Client({ connectionString: server.databaseURL })
+    await db.connect()
+    try {
+      await db.query(
+        `INSERT INTO aiosources.torrents(provider_id,source_id,fields)
+        SELECT 'example',n::text,jsonb_build_object('title','Synthetic release '||n) FROM generate_series(1,1234) n`,
+      )
+      await db.query(
+        `INSERT INTO aiosources.metadata_queue(provider_id,source_id,published_at)
+        SELECT provider_id,source_id,now() FROM aiosources.torrents`,
+      )
+      await db.query(
+        `INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config)
+        VALUES('details-run','example','Example collection','metadata','running',$1,$2)`,
+        [revision, source],
+      )
+      await page.reload()
+      const card = page.getByRole('region', { name: 'Source Example collection', exact: true })
+      await expect(card.getByText('Source details · 1,234 left', { exact: true })).toBeVisible()
+      await expect(card.getByText(/^Next:/)).toBeVisible()
+      await expect(
+        card.getByRole('button', { name: 'Run manual import', exact: true }),
+      ).toBeEnabled()
+      await expect(card.getByRole('button', { name: 'Delete', exact: true })).toBeEnabled()
+      await page.setViewportSize({ width: 320, height: 800 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+      await card.getByRole('link', { name: 'Running', exact: true }).click()
+      await expect(page).toHaveURL(/\/history\/details-run$/)
+      await page.getByRole('button', { name: 'About Fetch source details', exact: true }).click()
+      await expect(page.getByText(/^Fills the configured fields still missing/)).toBeVisible()
+      expect(server.sourceRequests()).toBe(0)
+    } finally {
+      await db.end()
+    }
+  })
 })
 
 test('deleting an edited source removes its data, retains secrets and returns to the original list', async ({

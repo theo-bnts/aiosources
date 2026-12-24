@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router'
 import { api, refreshData } from '@/lib/api'
 import type { ProviderDocument, Run, RunMode, StartRun } from '@/lib/types'
 import { supportsMetadata } from '@/features/sources/lib/collection-types'
+import { importStatus } from '@/features/sources/lib/provider-state'
 import { isWholeNumberString, modeLabels, remoteModeLabels } from '@/lib/format'
 import { runDetailPath } from '@/app/navigation/routes'
 import { useListViewState } from '@/app/navigation/detail-navigation'
@@ -71,7 +72,7 @@ export function CollectDialog({
     enabled: open && Boolean(provider),
   })
   const definitionReady = Boolean(definition.data) && !definition.isPending && !definition.isError
-  const metadataFollowup =
+  const fetchesDetails =
     !remote &&
     definitionReady &&
     supportsMetadata(definition.data?.provider) &&
@@ -115,7 +116,11 @@ export function CollectDialog({
       }
   const ineligible = selected
     ? importBlockedReason(
-        { valid: selected.valid, enabled: selected.enabled, status: selected.last_run?.status },
+        {
+          valid: selected.valid,
+          enabled: selected.enabled,
+          status: importStatus(selected.last_run),
+        },
         remote,
       )
     : ''
@@ -196,12 +201,11 @@ export function CollectDialog({
                       ? 'Preview inspects a sample without adding torrents to the catalog. Sync changes imports changes; the first sync downloads the complete catalog. Full sync replaces this remote catalog’s local copy only after successful completion. Other sources are preserved.'
                       : 'Preview inspects a sample without adding torrents to the catalog. Update imports new torrents; the first import builds a complete catalog. (Re)build builds or replaces this source’s published catalog only after successful completion. Other sources are preserved.'}
                   </p>
-                  {(mode === 'incremental' || mode === 'full') && metadataFollowup && (
+                  {(mode === 'incremental' || mode === 'full') && fetchesDetails && (
                     <p>
-                      After successful completion, a separate source-details import will fill
-                      configured missing fields only for newly inserted native torrents. Existing
-                      torrents encountered by this run are excluded. No eligible new torrents means
-                      no follow-up.
+                      After successful completion, a separate run fetches the configured fields
+                      still missing from its new torrents, newest first, until the next import. The
+                      limits below do not apply to it.
                     </p>
                   )}
                 </>

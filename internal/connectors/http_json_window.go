@@ -63,7 +63,7 @@ func newWindowJSON(ctx context.Context, p model.Provider, mode model.RunMode, en
 		return nil, err
 	}
 	ordered := mode == model.ModeIncremental && p.Traversal.IDRecovery != nil && p.Schedule.KnownPages > 0
-	if mode == model.ModeMetadata && env.MetadataCandidates == nil {
+	if mode == model.ModeMetadata && env.NextMetadata == nil {
 		return nil, errors.New("JSON metadata collection requires published catalogue candidates")
 	}
 	if ordered && env.KnownIDs == nil {

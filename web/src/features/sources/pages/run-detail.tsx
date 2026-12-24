@@ -11,15 +11,11 @@ import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { api, params, AUTO_REFRESH_INTERVAL, COLLECTION_REFRESH_INTERVAL } from '@/lib/api'
 import { useSourceNames } from '@/lib/source-names'
 import type { Run } from '@/lib/types'
-import { messageText, useDate, runModeLabel, number, percentage } from '@/lib/format'
+import { messageText, modeLabels, useDate, runModeLabel, number, percentage } from '@/lib/format'
 import { chartColors } from '@/lib/charts'
 import { ProgressMeter, TooltipMetric } from '@/components/charts'
-import {
-  formatIdentificationStatuses,
-  formatMetadataFiltersSummary,
-} from '@/features/sources/lib/metadata-filters'
+import { formatIdentificationStatuses } from '@/features/sources/lib/metadata-filters'
 import { useURLPagination } from '@/lib/pagination'
-import { useListViewState } from '@/app/navigation/detail-navigation'
 import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { Disclosure } from '@/components/ui/disclosure'
 import { Badge } from '@/components/ui/badge'
@@ -52,7 +48,6 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
   const activeTab = ['events', 'raw', 'changes'].includes(search.get('tab') ?? '')
     ? search.get('tab')!
     : 'events'
-  const listState = useListViewState()
   const runQuery = useQuery({
     queryKey: QUERY_KEYS.run(id),
     queryFn: ({ signal }) => api<Run>(`/runs/${encodeURIComponent(id)}`, { signal }),
@@ -154,11 +149,9 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
               </span>
             ) : run.trigger === 'scheduled' ? (
               <span>
-                {`This scheduled run can continue at the next scheduled tick if the source revision${
-                  run.metadata_parent_run_id
-                    ? ' and the originating Update schedule still match. '
-                    : ' and mode still match. '
-                }Choose Keep paused to require an explicit Resume instead. Otherwise, resolve the blocked run manually. `}
+                This scheduled run can continue at the next scheduled tick if the source revision
+                and mode still match. Choose Keep paused to require an explicit Resume instead.
+                Otherwise, resolve the blocked run manually.{' '}
                 <Link
                   className="data-link"
                   to={
@@ -214,32 +207,14 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
         </div>
       )}
       {run.mode === 'metadata' && (
-        <p className="notice text-muted-foreground">
-          {run.metadata_parent_run_id ? (
-            <>
-              Automatic source-details follow-up: fills configured missing fields only for native
-              torrents newly inserted by{' '}
-              <Link
-                className="data-link"
-                to={runDetailPath(run.metadata_parent_run_id)}
-                state={listState}
-              >
-                the parent collection
-              </Link>
-              . Existing torrents encountered by that run are excluded. No torrents are discovered
-              or removed.
-            </>
-          ) : (
-            <>
-              Fetch source details: fills missing configured fields throughout the native catalog
-              that existed before this run, including old records.
-              {formatMetadataFiltersSummary(run.metadata_filters).length > 0 && (
-                <> Filters: {formatMetadataFiltersSummary(run.metadata_filters).join(' · ')}.</>
-              )}{' '}
-              No torrents are discovered or removed.
-            </>
-          )}
-        </p>
+        <div className="flex items-center gap-1.5">
+          <Badge variant="secondary">{modeLabels.metadata}</Badge>
+          <InfoTip label={modeLabels.metadata}>
+            Fills the configured fields still missing from published torrents, newest first. It
+            gives way to imports, then continues with the torrents left. No torrents are discovered
+            or removed.
+          </InfoTip>
+        </div>
       )}
       <section className="space-y-3" aria-label="Collection progress">
         <dl className="grid gap-3 sm:grid-cols-3">

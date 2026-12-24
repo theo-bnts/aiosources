@@ -30,7 +30,7 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 		return err
 	}
 	var active bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.runs WHERE provider_id=$1 AND status IN ('queued','running'))`, providerID).Scan(&active); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.runs WHERE provider_id=$1 AND (status='running' OR (status='queued' AND mode<>'metadata')))`, providerID).Scan(&active); err != nil {
 		return postgres.Wrap("check source deletion safety", err)
 	}
 	if active {

@@ -3,6 +3,7 @@ package scheduling
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -115,6 +116,12 @@ type Source struct {
 
 func (s Source) Active() bool { return s.Valid && s.Provider.Enabled && s.Plan.Enabled }
 
+// FetchesMetadata reports whether imports or the schedule of this source empty
+// its list of missing details.
+func (s Source) FetchesMetadata() bool {
+	return s.Provider.SupportsMetadata() && (s.Provider.Traversal.MetadataAfterIncremental || s.Plan.Mode == model.ModeMetadata)
+}
+
 func (s Source) Profile() string {
 	if s.Provider.IsRemoteCatalog() {
 		return "catalog"
@@ -133,6 +140,10 @@ func (s Source) RunState(runs []model.Run) (state string, resume *model.Run, mes
 	}
 	if !s.Provider.Enabled || !s.Plan.Enabled {
 		return "disabled", nil, ""
+	}
+	if s.Plan.Mode != model.ModeMetadata {
+		// Source details give way to imports and never hold the schedule.
+		runs = slices.DeleteFunc(slices.Clone(runs), func(run model.Run) bool { return run.Mode == model.ModeMetadata })
 	}
 	for _, run := range runs {
 		if run.RequiresManualResume() {
@@ -154,7 +165,9 @@ func (s Source) RunState(runs []model.Run) (state string, resume *model.Run, mes
 		if !s.matchesScheduledContinuation(run) {
 			return "blocked", nil, "A paused scheduled collection uses an older configuration or different mode; resume or cancel it manually in run history"
 		}
-		resume = preferScheduledContinuation(resume, run)
+		if resume == nil {
+			resume = &run
+		}
 	}
 	if resume != nil {
 		return "paused", resume, ""
@@ -168,7 +181,9 @@ func (s Source) RunState(runs []model.Run) (state string, resume *model.Run, mes
 			if !s.matchesScheduledContinuation(run) {
 				return "blocked", nil, "A failed scheduled collection uses an older configuration or different mode; resume or cancel it manually in run history"
 			}
-			retry = preferScheduledContinuation(retry, run)
+			if retry == nil {
+				retry = &run
+			}
 		}
 		if retry != nil {
 			return "waiting", retry, ""
@@ -178,22 +193,10 @@ func (s Source) RunState(runs []model.Run) (state string, resume *model.Run, mes
 }
 
 func (s Source) matchesScheduledContinuation(run model.Run) bool {
-	metadataFollowup := run.Mode == model.ModeMetadata && run.MetadataParentRunID != "" && (s.Plan.Mode == model.ModeIncremental || s.Plan.Mode == model.ModeFull)
 	initialFull := run.Mode == model.ModeFull && run.InitialFull && s.Plan.Mode == model.ModeIncremental
-	directMode := run.Mode == s.Plan.Mode && (run.Mode != model.ModeMetadata || run.MetadataParentRunID == "")
-	modeMatches := directMode || (s.Plan.FullEvery > 0 && run.Mode == model.ModeFull) || initialFull || metadataFollowup ||
+	modeMatches := run.Mode == s.Plan.Mode || (s.Plan.FullEvery > 0 && run.Mode == model.ModeFull) || initialFull ||
 		(s.Provider.IsRemoteCatalog() && run.Mode == model.ModeFull)
 	return s.matchesSnapshot(run) && modeMatches
-}
-
-// Finish a budgeted discovery before optional enrichment. Otherwise an
-// older metadata child can strand a newer Incremental at every tick.
-func preferScheduledContinuation(selected *model.Run, candidate model.Run) *model.Run {
-	if selected == nil || (selected.MetadataParentRunID != "" && candidate.MetadataParentRunID == "") {
-		copy := candidate
-		return &copy
-	}
-	return selected
 }
 
 func (s Source) matchesSnapshot(run model.Run) bool {

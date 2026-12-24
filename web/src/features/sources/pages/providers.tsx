@@ -4,6 +4,7 @@ import { MagnifyingGlassIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from '@pho
 import { ImportLastRun } from '@/features/sources/components/import-last-run'
 import { DeleteSource } from '@/features/sources/components/delete-source'
 import {
+  importStatus,
   matchingSourceStates,
   sourceStates,
   toggleProvider,
@@ -137,7 +138,7 @@ function SourceCard({
   const name = source.name || source.id
   const run = schedule?.last_run ?? source.last_run
   const active =
-    schedule?.state === 'running' || run?.status === 'running' || run?.status === 'queued'
+    schedule?.state === 'running' || ['queued', 'running'].includes(importStatus(run) ?? '')
   const next =
     !active &&
     source.enabled &&
@@ -229,6 +230,7 @@ function SourceCard({
               ? 'Budget reached · continues on the next tick'
               : undefined
           }
+          pendingDetails={schedule?.pending_metadata}
         />
       </dl>
       <div className="card-actions mt-auto">

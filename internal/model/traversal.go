@@ -98,20 +98,6 @@ func (f *MetadataFilters) Valid() bool {
 		slices.Equal(f.IdentificationStatuses, normalized.IdentificationStatuses)
 }
 
-// DiagnosticStatusesOnly reports whether every selected identification status
-// is covered by the partial aio_matches_diagnostic_status index.
-func (f *MetadataFilters) DiagnosticStatusesOnly() bool {
-	if f == nil || len(f.IdentificationStatuses) == 0 {
-		return false
-	}
-	for _, status := range f.IdentificationStatuses {
-		if status != "unmatched" && status != "ambiguous" {
-			return false
-		}
-	}
-	return true
-}
-
 // JSONTraversal describes overlapping searches of a bounded listing API.
 // Completion compares committed unique source IDs in every selected scope with
 // its advertised total; a search-window boundary is not EOF.
@@ -134,8 +120,8 @@ type JSONTraversal struct {
 	IncrementalOrder string `json:"incremental_order,omitempty"`
 	// Metadata mode fills these missing fields; standalone runs cover the catalogue.
 	EnrichFields []string `json:"enrich_fields,omitempty"`
-	// MetadataAfterIncremental queues a separate Metadata run for new native IDs
-	// after successful Incremental or Full discovery completion. Existing snapshots default to off.
+	// MetadataAfterIncremental fills these fields of new native IDs after each
+	// successful Incremental or Full discovery. Existing snapshots default to off.
 	MetadataAfterIncremental bool `json:"metadata_after_incremental,omitempty"`
 }
 

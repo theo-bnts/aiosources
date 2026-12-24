@@ -71,9 +71,10 @@ const (
 // RetryableScheduledFailureSQL selects the failed collections, under the given
 // runs alias, that a scheduled tick continues from their checkpoint. A total
 // that changed or a refused publication would fail the same way forever, so the
-// next tick starts a new collection instead.
+// next tick starts a new collection instead. So it does for source details,
+// whose progress belongs to the list of the source.
 func RetryableScheduledFailureSQL(alias string) string {
-	return strings.ReplaceAll(`(run.status='failed' AND run.trigger='scheduled' AND NOT run.cancel_requested AND run.config @> '{"schedule":{"retry_failed":true}}'::jsonb
+	return strings.ReplaceAll(`(run.status='failed' AND run.trigger='scheduled' AND run.mode<>'metadata' AND NOT run.cancel_requested AND run.config @> '{"schedule":{"retry_failed":true}}'::jsonb
  AND run.error NOT IN ('`+EmptyFullRefusal+`','`+RemoteBaselineRefusal+`')
  AND COALESCE((SELECT p.metadata->>'failure_reason' FROM aiosources.pages p WHERE p.run_id=run.id ORDER BY p.id DESC LIMIT 1),'')<>'total_changed')`, "run.", alias+".")
 }
@@ -262,22 +263,6 @@ ORDER BY created_at,id FOR UPDATE`, source.ID)
 			runs[index] = recovered
 		}
 		state, resume, message := source.RunState(runs)
-		if state == "paused" && resume != nil && resume.MetadataParentRunID != "" && source.Plan.Mode == model.ModeIncremental && resume.FinishedAt != nil {
-			// Alternate a bounded automatic enrichment attempt with discovery. Its
-			// original snapshot/cursor stays paused; no second source worker runs.
-			var discovered *time.Time
-			if err := tx.QueryRow(ctx, `SELECT max(finished_at) FROM aiosources.runs WHERE provider_id=$1 AND status='succeeded' AND mode IN ('full','incremental')`, source.ID).Scan(&discovered); err != nil {
-				resultClock = clock
-				return postgres.Wrap("read last successful discovery", err)
-			}
-			if discovered != nil && !discovered.After(*resume.FinishedAt) {
-				if err := LifecycleEvent(ctx, tx, resume.ID, "discovery_due", "New torrents will be collected before this metadata enrichment continues"); err != nil {
-					resultClock = clock
-					return err
-				}
-				state, resume = "waiting", nil
-			}
-		}
 		var queued *model.Run
 		if state == "waiting" || state == "paused" {
 			switch {

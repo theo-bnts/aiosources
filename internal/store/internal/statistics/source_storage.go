@@ -11,7 +11,7 @@ import (
 
 // Keep source attribution aligned with the Storage page. Shared metadata and
 // provider caches belong to their own categories, not to an individual source.
-const SourceStorageRelations = `(c.relname IN ('torrents','source_torrent_counts','torrent_episode_keys','staged_torrents','raw_records','pages','events','runs','collection_state','schedule_clocks','torrent_history','torrent_history_baselines','torrent_history_metadata') OR c.relname LIKE 'run\_%' ESCAPE '\')`
+const SourceStorageRelations = `(c.relname IN ('torrents','source_torrent_counts','torrent_episode_keys','metadata_queue','staged_torrents','raw_records','pages','events','runs','collection_state','schedule_clocks','torrent_history','torrent_history_baselines','torrent_history_metadata') OR c.relname LIKE 'run\_%' ESCAPE '\')`
 
 // Expand only identifier distributions, shared by source and run estimates.
 const storageDistributionSQL = ` CROSS JOIN LATERAL (

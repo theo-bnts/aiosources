@@ -256,7 +256,7 @@ func TestInitialFullScheduledContinuationWithoutRoutine(t *testing.T) {
 	}
 }
 
-func TestInitialFullPreservesIncrementalMetadataFollowup(t *testing.T) {
+func TestInitialFullQueuesItsSourceDetails(t *testing.T) {
 	ctx, _, db := scheduleDatabase(t)
 	provider := metadataSource("initial-metadata")
 	provider.Traversal.MetadataAfterIncremental = true
@@ -268,17 +268,12 @@ func TestInitialFullPreservesIncrementalMetadataFollowup(t *testing.T) {
 	if err != nil || run == nil || run.ID != initial.ID {
 		t.Fatalf("claim initial Full: %+v %v", run, err)
 	}
-	saved, err := db.SavePage(ctx, *run, model.Page{Items: []model.Record{coverageRecord("10"), coverageRecord("20")}, Done: true}, "")
-	if err != nil {
-		t.Fatal(err)
+	saveImport(t, ctx, db, *run, "10", "20")
+	children := metadataRuns(t, ctx, db, provider.ID)
+	if len(children) != 1 || children[0].InitialFull || children[0].Revision != initial.Revision || !reflect.DeepEqual(children[0].Config, initial.Config) || !reflect.DeepEqual(children[0].Policy, initial.Policy) {
+		t.Fatalf("initial Full lost or duplicated the configured details: %+v", children)
 	}
-	mirrorFinish(t, ctx, db, saved, model.StatusSucceeded)
-	children := metadataFollowups(t, ctx, db, saved)
-	if len(children) != 1 || children[0].Mode != model.ModeMetadata || children[0].InitialFull || children[0].Revision != initial.Revision || children[0].MaxPages != initial.MaxPages || !reflect.DeepEqual(children[0].Config, initial.Config) || !reflect.DeepEqual(children[0].Policy, initial.Policy) {
-		t.Fatalf("initial Full lost or duplicated the configured follow-up: %+v", children)
-	}
-	candidates, err := db.MetadataCandidates(ctx, children[0], "", 100)
-	if err != nil || len(candidates) != 2 {
-		t.Fatalf("initial torrents omitted from enrichment: %+v %v", candidates, err)
+	if waiting := metadataWaiting(t, ctx, db, provider.ID); len(waiting) != 2 {
+		t.Fatalf("initial torrents omitted from enrichment: %v", waiting)
 	}
 }

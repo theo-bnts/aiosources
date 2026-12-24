@@ -234,9 +234,9 @@ func TestHistoryRetentionIsBoundedAndCancellationRollsBack(t *testing.T) {
 	drainHistory(t, ctx, db)
 }
 
-func TestHistoryRetentionPreservesMetadataParentAndRetryGeneration(t *testing.T) {
+func TestHistoryRetentionPreservesWaitingDetailsAndRetryGeneration(t *testing.T) {
 	ctx, _, db := activityDatabase(t)
-	provider := metadataSource("metadata-parent")
+	provider := metadataSource("metadata-import")
 	provider.Traversal.MetadataAfterIncremental = true
 	parent := mirrorClaim(t, ctx, db, provider, model.ModeIncremental)
 	parent, err := db.SavePage(ctx, parent, model.Page{Items: []model.Record{coverageRecord("new")}, Done: true}, "listing")
@@ -247,12 +247,11 @@ func TestHistoryRetentionPreservesMetadataParentAndRetryGeneration(t *testing.T)
 	ageCollectionHistory(t, ctx, db, parent.ID)
 	drainHistory(t, ctx, db)
 	child, err := db.ClaimNext(ctx)
-	if err != nil || child == nil || child.MetadataParentRunID != parent.ID {
-		t.Fatalf("follow-up was lost: %+v %v", child, err)
+	if err != nil || child == nil || child.Mode != model.ModeMetadata {
+		t.Fatalf("details were lost: %+v %v", child, err)
 	}
-	candidates, err := db.MetadataCandidates(ctx, *child, "", 10)
-	if err != nil || len(candidates) != 1 || candidates[0].SourceID != "new" {
-		t.Fatalf("expired parent lost follow-up membership: %+v %v", candidates, err)
+	if waiting := metadataWaiting(t, ctx, db, provider.ID); !reflect.DeepEqual(waiting, []string{"new"}) {
+		t.Fatalf("expired import lost its waiting details: %v", waiting)
 	}
 	if _, err = db.FinishRun(ctx, child.ID, model.StatusFailed, "temporary failure", ""); err != nil {
 		t.Fatal(err)
@@ -445,10 +444,10 @@ func TestHistoryRetentionRollsBackWhenDiagnosticRowIsBusy(t *testing.T) {
 	}
 }
 
-func TestSucceededRunReleasesEphemeralWorkStateAndMetadataParentIdentities(t *testing.T) {
+func TestSucceededRunReleasesEphemeralWorkState(t *testing.T) {
 	ctx, _, db := activityDatabase(t)
 
-	// 1. A succeeded run without metadata follow-up releases all run_* work tables immediately.
+	// 1. A succeeded run without waiting details releases all run_* work tables immediately.
 	plainProvider := model.Provider{ID: "plain-cleanup", Adapter: "http_json"}
 	plain := mirrorClaim(t, ctx, db, plainProvider, model.ModeFull)
 	page := model.Page{
@@ -473,8 +472,7 @@ func TestSucceededRunReleasesEphemeralWorkStateAndMetadataParentIdentities(t *te
 		t.Fatalf("succeeded run retained run_filter_records rows: %d %v", filterLeft, err)
 	}
 
-	// 2. A succeeded run with an unfinished metadata follow-up keeps ONLY its run_record_identities
-	//    until the metadata child succeeds, then clears both parent and child identities.
+	// 2. A succeeded run whose details still wait releases the same rows.
 	metaProvider := metadataSource("meta-cleanup")
 	metaProvider.Traversal.MetadataAfterIncremental = true
 	parent := mirrorClaim(t, ctx, db, metaProvider, model.ModeIncremental)
@@ -483,19 +481,15 @@ func TestSucceededRunReleasesEphemeralWorkStateAndMetadataParentIdentities(t *te
 		t.Fatal(err)
 	}
 	mirrorFinish(t, ctx, db, parent, model.StatusSucceeded)
-	var parentScopeLeft, parentProgressLeft, parentIdentitiesLeft int
+	var parentLeft int
 	if err = db.pool.QueryRow(ctx, `SELECT
-		(SELECT count(*) FROM aiosources.run_scope_memberships WHERE run_id=$1),
-		(SELECT count(*) FROM aiosources.run_progress_identities WHERE run_id=$1),
-		(SELECT count(*) FROM aiosources.run_record_identities WHERE run_id=$1)`, parent.ID).Scan(&parentScopeLeft, &parentProgressLeft, &parentIdentitiesLeft); err != nil {
-		t.Fatal(err)
-	}
-	if parentScopeLeft != 0 || parentProgressLeft != 0 || parentIdentitiesLeft != 1 {
-		t.Fatalf("unexpected parent work-state counts while metadata child is pending: scope=%d progress=%d identities=%d", parentScopeLeft, parentProgressLeft, parentIdentitiesLeft)
+		(SELECT count(*) FROM aiosources.run_scope_memberships WHERE run_id=$1)+
+		(SELECT count(*) FROM aiosources.run_progress_identities WHERE run_id=$1)+
+		(SELECT count(*) FROM aiosources.run_record_identities WHERE run_id=$1)`, parent.ID).Scan(&parentLeft); err != nil || parentLeft != 0 {
+		t.Fatalf("succeeded run retained work state for its waiting details: %d %v", parentLeft, err)
 	}
 
-	// Simulate pre-upgrade leftover rows on plain (succeeded, no child) and verify PruneHistory drains them
-	// while still preserving parent's identities for its pending metadata child.
+	// Simulate pre-upgrade leftover rows on plain and verify PruneHistory drains them.
 	for _, stmt := range []string{
 		`INSERT INTO aiosources.run_progress_identities(run_id,source_id) VALUES($1,'legacy')`,
 		`INSERT INTO aiosources.run_scope_memberships(run_id,scope_id,source_id) VALUES($1,'root','legacy')`,
@@ -512,22 +506,6 @@ func TestSucceededRunReleasesEphemeralWorkStateAndMetadataParentIdentities(t *te
 		(SELECT count(*) FROM aiosources.run_scope_memberships WHERE run_id=$1)+
 		(SELECT count(*) FROM aiosources.run_record_identities WHERE run_id=$1)`, plain.ID).Scan(&legacyLeft); err != nil || legacyLeft != 0 {
 		t.Fatalf("PruneHistory did not drain legacy succeeded run_* rows: %d %v", legacyLeft, err)
-	}
-	if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.run_record_identities WHERE run_id=$1`, parent.ID).Scan(&parentIdentitiesLeft); err != nil || parentIdentitiesLeft != 1 {
-		t.Fatalf("PruneHistory dropped parent identities needed by queued metadata child: %d %v", parentIdentitiesLeft, err)
-	}
-
-	child, err := db.ClaimNext(ctx)
-	if err != nil || child == nil || child.MetadataParentRunID != parent.ID {
-		t.Fatalf("claim metadata child: %+v %v", child, err)
-	}
-	savedChild, err := db.SavePage(ctx, *child, model.Page{Done: true}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	mirrorFinish(t, ctx, db, savedChild, model.StatusSucceeded)
-	if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.run_record_identities WHERE run_id IN ($1,$2)`, parent.ID, savedChild.ID).Scan(&parentIdentitiesLeft); err != nil || parentIdentitiesLeft != 0 {
-		t.Fatalf("completing metadata child did not release parent/child identities: %d %v", parentIdentitiesLeft, err)
 	}
 }
 
@@ -682,7 +660,7 @@ FROM generate_series(1,4000) i;`); err != nil {
 		t.Fatalf("distinctPreparedRunIDs fell back to Seq Scan on staged_torrents:\n%s", plan)
 	}
 	scopeTable := retention.WorkTable{Name: "run_scope_memberships", OrderBy: "w.source_id"}
-	if plan := explainText(t, ctx, db, retention.DeleteLegacySucceededWorkBatchSQL(scopeTable, ""), historyBatchSize); strings.Contains(plan, "Seq Scan on run_scope_memberships") {
+	if plan := explainText(t, ctx, db, retention.DeleteLegacySucceededWorkBatchSQL(scopeTable), historyBatchSize); strings.Contains(plan, "Seq Scan on run_scope_memberships") {
 		t.Fatalf("legacy succeeded drain fell back to Seq Scan on run_scope_memberships:\n%s", plan)
 	}
 	if plan := explainText(t, ctx, db, retention.DeleteRunWorkBatchForIDsSQL(scopeTable), []string{"failed-0001"}, historyBatchSize); strings.Contains(plan, "Seq Scan on run_scope_memberships") {

@@ -184,7 +184,7 @@ func TestStorageSnapshotSurvivesResumeAndChangesApplyOnlyToNewImports(t *testing
 	}
 }
 
-func TestCompactMetadataFollowupKeepsTheDiscoveryModeAndSkipsDiscardedRequirements(t *testing.T) {
+func TestCompactDetailsKeepTheDiscoveryModeAndSkipDiscardedRequirements(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	provider := metadataSource("compact-metadata")
 	provider.Traversal.EnrichFields = []string{"external_ids", "description"}
@@ -203,9 +203,8 @@ func TestCompactMetadataFollowupKeepsTheDiscoveryModeAndSkipsDiscardedRequiremen
 	if !reflect.DeepEqual(child.MetadataFields(), []string{"external_ids"}) {
 		t.Fatalf("discarded details remained required: %v", child.MetadataFields())
 	}
-	candidates, err := db.MetadataCandidates(ctx, *child, "", 10)
-	if err != nil || len(candidates) != 1 {
-		t.Fatalf("metadata identity ledger was lost: %+v %v", candidates, err)
+	if waiting := metadataWaiting(t, ctx, db, provider.ID); len(waiting) != 1 {
+		t.Fatalf("metadata list was lost: %v", waiting)
 	}
 	detail := coverageRecord("one")
 	detail.Fields["external_ids"] = map[string]any{"imdb": "tt1234567"}

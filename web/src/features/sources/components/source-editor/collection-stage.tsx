@@ -138,7 +138,7 @@ function TraversalSettings() {
               path={['traversal', 'enrich_fields']}
               label="Source detail fields"
               placeholder="imdb_id"
-              help="Fields filled by Fetch source details through ID recovery, not by discovery itself. An optional follow-up after an Update or (Re)build can fill these fields for newly inserted torrents only."
+              help="Fields filled by Fetch source details through ID recovery, not by discovery itself."
             />
             <BooleanField
               path={['traversal', 'metadata_after_incremental']}
@@ -146,7 +146,7 @@ function TraversalSettings() {
               allowEnabled={metadataSupported}
               help={
                 metadataSupported
-                  ? 'Off by default. After a successful Update or Rebuild, queue a separate Metadata run only for newly inserted native torrents still missing configured fields. Existing torrents are excluded; no eligible new torrents means no follow-up.'
+                  ? 'Off by default. After a successful Update or (Re)build, fetch the configured fields still missing from its new torrents, newest first, until the next import. The torrents left continue after that import.'
                   : 'Unavailable: requires a JSON source, ID recovery and configured metadata enrichment fields. Remote catalogs are not supported. Disable this option or configure these prerequisites; it will not enrich this source as configured.'
               }
             />

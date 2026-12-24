@@ -28,23 +28,25 @@ func metadataFixture(endpoint string) model.Provider {
 	return p
 }
 
-func metadataEnvironment(t *testing.T, candidates ...model.MetadataCandidate) Environment {
-	t.Helper()
-	return Environment{MetadataCandidates: func(_ context.Context, after string, limit int) ([]model.MetadataCandidate, error) {
-		if limit < 1 || limit > 100 {
-			t.Fatalf("unbounded metadata lookup: %d", limit)
+// metadataQueue is the list of a source: a candidate leaves it once its
+// response is committed.
+type metadataQueue struct {
+	waiting []model.MetadataCandidate
+}
+
+func (q *metadataQueue) environment() Environment {
+	return Environment{NextMetadata: func(context.Context) (*model.MetadataCandidate, error) {
+		if len(q.waiting) == 0 {
+			return nil, nil
 		}
-		var selected []model.MetadataCandidate
-		for _, candidate := range candidates {
-			if candidate.SourceID > after {
-				selected = append(selected, candidate)
-				if len(selected) == limit {
-					break
-				}
-			}
-		}
-		return selected, nil
+		return &q.waiting[0], nil
 	}}
+}
+
+func (q *metadataQueue) commit(page model.Page) {
+	if page.Metadata["requested_id"] == q.waiting[0].SourceID {
+		q.waiting = q.waiting[1:]
+	}
 }
 
 func metadataItem(id int, hash, external string) string {
@@ -86,7 +88,8 @@ func TestJSONMetadataVisitsHistoricalCandidatesAcrossRestartWithoutListing(t *te
 	p := metadataFixture(server.URL)
 	p.Traversal.EnrichFields = append(p.Traversal.EnrichFields, "seeders")
 	p.Traversal.IDRecovery.Mapping.Fields["seeders"] = "/seeders"
-	env := metadataEnvironment(t, model.MetadataCandidate{SourceID: "1", InfoHash: hashes[0]}, model.MetadataCandidate{SourceID: "2", InfoHash: hashes[1]})
+	queue := &metadataQueue{waiting: []model.MetadataCandidate{{SourceID: "1", InfoHash: hashes[0]}, {SourceID: "2", InfoHash: hashes[1]}}}
+	env := queue.environment()
 	var cursor json.RawMessage
 	for step := range 3 {
 		page, err := fetchConnectorPage(t, p, model.ModeMetadata, env, cursor)
@@ -97,11 +100,12 @@ func TestJSONMetadataVisitsHistoricalCandidatesAcrossRestartWithoutListing(t *te
 			if len(page.Items) != 1 || page.Items[0].SourceID != strconv.Itoa(step+1) || page.Items[0].Ignored || page.Items[0].Auxiliary || page.Items[0].CoverageScopes != nil || string(page.Items[0].Raw) != details[step] || string(page.Body) != details[step] {
 				t.Fatalf("historical metadata was filtered or changed identity/bytes: %#v", page)
 			}
+			queue.commit(page)
 		}
 		cursor = page.Next
 	}
 	// A terminal checkpoint is safe to resume without another catalogue query.
-	env.MetadataCandidates = func(context.Context, string, int) ([]model.MetadataCandidate, error) {
+	env.NextMetadata = func(context.Context) (*model.MetadataCandidate, error) {
 		t.Fatal("terminal metadata checkpoint queried candidates")
 		return nil, nil
 	}
@@ -128,7 +132,7 @@ func TestJSONDiscoveryModesDoNotFetchSupplementalMetadata(t *testing.T) {
 			p := metadataFixture(server.URL)
 			ledger := newWindowLedger()
 			env := baselineEnvironment(t, ledger, map[string]bool{"6": true, "5": true})
-			env.MetadataCandidates = func(context.Context, string, int) ([]model.MetadataCandidate, error) {
+			env.NextMetadata = func(context.Context) (*model.MetadataCandidate, error) {
 				t.Fatal("discovery queried metadata candidates")
 				return nil, nil
 			}
@@ -167,11 +171,13 @@ func TestJSONMetadataSharedHashNeverJoinsNativeIdentities(t *testing.T) {
 	}))
 	defer server.Close()
 	p := metadataFixture(server.URL)
-	env := metadataEnvironment(t, model.MetadataCandidate{SourceID: "249627", InfoHash: hash}, model.MetadataCandidate{SourceID: "249961", InfoHash: hash})
+	queue := &metadataQueue{waiting: []model.MetadataCandidate{{SourceID: "249627", InfoHash: hash}, {SourceID: "249961", InfoHash: hash}}}
+	env := queue.environment()
 	first, err := fetchConnectorPage(t, p, model.ModeMetadata, env, nil)
 	if err != nil || len(first.Items) != 1 || !first.Items[0].Auxiliary || !first.Items[0].Ignored || first.Items[0].SourceID != "249961" || first.Metadata["detail_skip_reason"] != "native_id_mismatch" || first.Metadata["requested_id"] != "249627" || first.Metadata["returned_id"] != "249961" {
 		t.Fatalf("hash collision published another native identity: page=%#v error=%v", first, err)
 	}
+	queue.commit(first)
 	second, err := fetchConnectorPage(t, p, model.ModeMetadata, env, first.Next)
 	if err != nil || requests != 2 || len(second.Items) != 1 || second.Items[0].SourceID != "249961" || second.Items[0].Auxiliary || second.Items[0].Ignored {
 		t.Fatalf("same-hash candidate was deduplicated or mismatch did not advance: page=%#v error=%v calls=%d", second, err, requests)
@@ -204,7 +210,8 @@ func TestJSONMetadataFailedDetailRetainsResponseAndContinuation(t *testing.T) {
 			}))
 			defer server.Close()
 			p := metadataFixture(server.URL)
-			env := metadataEnvironment(t, model.MetadataCandidate{SourceID: "9", InfoHash: hash})
+			queue := &metadataQueue{waiting: []model.MetadataCandidate{{SourceID: "9", InfoHash: hash}}}
+			env := queue.environment()
 			cursor := json.RawMessage(`{"metadata_version":1,"after":"8"}`)
 			failed, err := fetchConnectorPage(t, p, model.ModeMetadata, env, cursor)
 			if FailureCode(err) != tc.code || details != 1 || failed.Done || string(failed.Body) != tc.body || string(failed.Next) != string(cursor) || failed.Metadata["http_status"] != tc.status || failed.Metadata["auxiliary_response"] != true {
@@ -214,6 +221,7 @@ func TestJSONMetadataFailedDetailRetainsResponseAndContinuation(t *testing.T) {
 			if err != nil || len(resumed.Items) != 1 || resumed.Items[0].SourceID != "9" || details != 2 {
 				t.Fatalf("failed candidate could not resume: page=%#v error=%v", resumed, err)
 			}
+			queue.commit(resumed)
 			finished, err := fetchConnectorPage(t, p, model.ModeMetadata, env, resumed.Next)
 			if err != nil || !finished.Done || details != 2 {
 				t.Fatalf("successful candidate was refetched: page=%#v error=%v calls=%d", finished, err, details)
@@ -244,11 +252,13 @@ func TestJSONMetadataIncompleteDetailDoesNotBlockLaterCandidates(t *testing.T) {
 			}))
 			defer server.Close()
 			p := metadataFixture(server.URL)
-			env := metadataEnvironment(t, model.MetadataCandidate{SourceID: "1", InfoHash: hash}, model.MetadataCandidate{SourceID: "2", InfoHash: hash})
+			queue := &metadataQueue{waiting: []model.MetadataCandidate{{SourceID: "1", InfoHash: hash}, {SourceID: "2", InfoHash: hash}}}
+			env := queue.environment()
 			first, err := fetchConnectorPage(t, p, model.ModeMetadata, env, nil)
 			if err != nil || first.Metadata["detail_skip_reason"] != tc.reason || len(first.Items) != 1 || first.Items[0].Ignored == tc.published || first.Items[0].Auxiliary == tc.published {
 				t.Fatalf("incomplete detail was not skipped with its reason: page=%#v error=%v", first, err)
 			}
+			queue.commit(first)
 			second, err := fetchConnectorPage(t, p, model.ModeMetadata, env, first.Next)
 			if err != nil || requests != 2 || second.Items[0].SourceID != "2" || second.Metadata["detail_skip_reason"] != nil {
 				t.Fatalf("incomplete detail blocked the next candidate: page=%#v error=%v", second, err)
@@ -269,11 +279,13 @@ func TestJSONMetadataUnavailableDetailAdvancesWithExplicitReason(t *testing.T) {
 			}))
 			defer server.Close()
 			p := metadataFixture(server.URL)
-			env := metadataEnvironment(t, model.MetadataCandidate{SourceID: "1", InfoHash: strings.Repeat("a", 40)})
+			queue := &metadataQueue{waiting: []model.MetadataCandidate{{SourceID: "1", InfoHash: strings.Repeat("a", 40)}}}
+			env := queue.environment()
 			page, err := fetchConnectorPage(t, p, model.ModeMetadata, env, nil)
 			if err != nil || len(page.Items) != 0 || string(page.Body) != body || page.Metadata["detail_skip_reason"] != "unavailable" || page.Metadata["requested_id"] != "1" || page.Metadata["auxiliary_response"] != true {
 				t.Fatalf("unavailable detail lost evidence or changed identity: page=%#v error=%v", page, err)
 			}
+			queue.commit(page)
 			finished, err := fetchConnectorPage(t, p, model.ModeMetadata, env, page.Next)
 			if err != nil || !finished.Done || requests != 1 {
 				t.Fatalf("unavailable candidate did not advance: page=%#v error=%v calls=%d", finished, err, requests)
@@ -336,7 +348,7 @@ func TestJSONMetadataValidatesMappingsAndEligibilityBeforeIO(t *testing.T) {
 		t.Fatal("metadata accepted without published candidates")
 	}
 	for _, provider := range []model.Provider{orderedFixture("http://example.test"), protocolProvider("http_json", "http://example.test"), protocolProvider("torznab", "http://example.test")} {
-		if c, err := New(t.Context(), provider, model.ModeMetadata, metadataEnvironment(t)); err == nil {
+		if c, err := New(t.Context(), provider, model.ModeMetadata, new(metadataQueue).environment()); err == nil {
 			_ = c.Close()
 			t.Fatal("unsupported source accepted metadata mode")
 		}
@@ -359,7 +371,8 @@ func TestJSONMetadataSharesPreNetworkPauseAndResumesCandidate(t *testing.T) {
 	defer server.Close()
 	p := metadataFixture(server.URL)
 	p.RequestInterval = "1h"
-	env := metadataEnvironment(t, model.MetadataCandidate{SourceID: "1", InfoHash: hashes[0]}, model.MetadataCandidate{SourceID: "2", InfoHash: hashes[1]})
+	queue := &metadataQueue{waiting: []model.MetadataCandidate{{SourceID: "1", InfoHash: hashes[0]}, {SourceID: "2", InfoHash: hashes[1]}}}
+	env := queue.environment()
 	env.BeforeWait = func(context.Context, time.Time, bool) error { return context.Canceled }
 	c, err := New(t.Context(), p, model.ModeMetadata, env)
 	if err != nil {
@@ -370,6 +383,7 @@ func TestJSONMetadataSharesPreNetworkPauseAndResumesCandidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	queue.commit(first)
 	paused, err := c.Fetch(t.Context(), first.Next)
 	if err == nil || requests != 1 || len(paused.Body) != 0 || paused.Done || string(paused.Next) != string(first.Next) {
 		t.Fatalf("metadata escaped the shared pacing/pause boundary: page=%#v error=%v requests=%d", paused, err, requests)
@@ -384,7 +398,7 @@ func TestJSONMetadataSharesPreNetworkPauseAndResumesCandidate(t *testing.T) {
 func TestJSONMetadataCandidateLookupFailureDoesNotAdvance(t *testing.T) {
 	p := metadataFixture("http://example.test")
 	want := errors.New("catalogue unavailable")
-	env := Environment{MetadataCandidates: func(context.Context, string, int) ([]model.MetadataCandidate, error) {
+	env := Environment{NextMetadata: func(context.Context) (*model.MetadataCandidate, error) {
 		return nil, want
 	}}
 	cursor := json.RawMessage(`{"metadata_version":1,"after":"8"}`)
@@ -406,7 +420,7 @@ func TestJSONModesRejectIncompatibleInlineEnrichmentCheckpoint(t *testing.T) {
 			defer server.Close()
 			p := metadataFixture(server.URL)
 			env := baselineEnvironment(t, newWindowLedger(), nil)
-			env.MetadataCandidates = metadataEnvironment(t).MetadataCandidates
+			env.NextMetadata = new(metadataQueue).environment().NextMetadata
 			for _, cursor := range []json.RawMessage{
 				json.RawMessage(`{"enrichment_version":1,"child":{"version":1,"phase":"incremental","page":2},"pending":[{"id":"9","hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}`),
 				json.RawMessage(`{}`),
@@ -433,11 +447,13 @@ func TestJSONMetadataMissingLocatorSkipsWithoutBlockingLaterIdentity(t *testing.
 	}))
 	defer server.Close()
 	p := metadataFixture(server.URL)
-	env := metadataEnvironment(t, model.MetadataCandidate{SourceID: "1"}, model.MetadataCandidate{SourceID: "2", InfoHash: hash})
+	queue := &metadataQueue{waiting: []model.MetadataCandidate{{SourceID: "1"}, {SourceID: "2", InfoHash: hash}}}
+	env := queue.environment()
 	skipped, err := fetchConnectorPage(t, p, model.ModeMetadata, env, nil)
 	if err != nil || requests != 0 || len(skipped.Items) != 0 || skipped.Metadata["detail_skip_reason"] != "invalid_info_hash" || skipped.Metadata["requested_id"] != "1" {
 		t.Fatalf("missing locator blocked sweep or invented detail: page=%#v error=%v calls=%d", skipped, err, requests)
 	}
+	queue.commit(skipped)
 	next, err := fetchConnectorPage(t, p, model.ModeMetadata, env, skipped.Next)
 	if err != nil || requests != 1 || len(next.Items) != 1 || next.Items[0].SourceID != "2" {
 		t.Fatalf("missing locator prevented later metadata: page=%#v error=%v calls=%d", next, err, requests)

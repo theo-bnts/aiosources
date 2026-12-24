@@ -168,6 +168,10 @@ func (m *Manager) schedules(ctx context.Context, catalogs bool) ([]model.Schedul
 		if err != nil {
 			return publicStoreError(err)
 		}
+		pending, err := m.db.Runs.PendingMetadata(ctx, ids)
+		if err != nil {
+			return publicStoreError(err)
+		}
 		for _, source := range filtered {
 			clock := clocks[source.ID]
 			state, _, message := source.RunState(runs[source.ID])
@@ -183,6 +187,9 @@ func (m *Manager) schedules(ctx context.Context, catalogs bool) ([]model.Schedul
 				ProviderEnabled: source.Provider.Enabled, Valid: source.Valid, Revision: source.Revision,
 				Schedule: settings, Enabled: source.Plan.Enabled, State: state,
 				NextRunAt: clock.NextRunAt, NextFullAt: clock.FullDueAt, LastError: message}
+			if source.FetchesMetadata() {
+				item.PendingMetadata = pending[source.ID]
+			}
 			if last, ok := latest[source.ID]; ok {
 				item.LastRun = &last
 			}

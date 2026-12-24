@@ -10,9 +10,9 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
-// Metadata walks published native identities, independently of listing windows
-// and selected discovery scopes. Only committed progress enters its checkpoint;
-// candidates are read again after a restart or an uncommitted response.
+// Metadata walks the published native identities that wait for their details,
+// independently of listing windows and selected discovery scopes. An identity is
+// read again after a restart or an uncommitted response.
 type metadataJSONConnector struct {
 	*windowJSONConnector
 }
@@ -56,22 +56,13 @@ func (c *metadataJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMe
 		page.Done = true
 		return page, nil
 	}
-	// One candidate keeps both memory and membership work bounded without
-	// persisting a stale queue or consuming progress before SavePage commits.
-	candidates, err := c.env.MetadataCandidates(ctx, state.After, 1)
+	candidate, err := c.env.NextMetadata(ctx)
 	if err != nil {
 		return windowFail(page, err)
 	}
-	if len(candidates) == 0 {
+	if candidate == nil {
 		state.Done = true
 		return metadataNext(page, state)
-	}
-	if len(candidates) != 1 {
-		return windowFail(page, errors.New("JSON metadata candidates exceed the requested batch size"))
-	}
-	candidate := candidates[0]
-	if candidate.SourceID <= state.After {
-		return windowFail(page, errors.New("JSON metadata candidates are not ordered native identities"))
 	}
 	page.Position = "metadata:" + candidate.SourceID
 	page.Metadata["requested_id"] = candidate.SourceID
@@ -118,7 +109,7 @@ func (c *metadataJSONConnector) Fetch(ctx context.Context, checkpoint json.RawMe
 			record.Error = parseErr.Error()
 		}
 		page.Items = []model.Record{record}
-		if err := c.checkMetadataDetail(&page, candidate); err != nil {
+		if err := c.checkMetadataDetail(&page, *candidate); err != nil {
 			return windowFail(page, err)
 		}
 	}

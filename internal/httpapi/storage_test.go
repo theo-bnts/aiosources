@@ -6,12 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/theo-bnts/aiosources/internal/jobs"
 	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 func TestStorageSettingsAndResetRequireAdminCSRFValidInputAndCurrentRevision(t *testing.T) {
 	fixture := newSecurityFixture(t)
-	s := &server{options: Options{Store: fixture.db, Vault: fixture.vault}, auth: fixture.auth}
+	s := &server{options: Options{Store: fixture.db, Jobs: jobs.New(fixture.db, nil, fixture.vault.Resolve, 1), Vault: fixture.vault}, auth: fixture.auth}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", fixture.auth.loginHandler)
 	mux.HandleFunc("GET /api/session", fixture.auth.sessionHandler)
