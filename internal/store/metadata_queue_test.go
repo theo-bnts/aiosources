@@ -17,7 +17,7 @@ import (
 func metadataWaiting(t *testing.T, ctx context.Context, db *Store, providerID string) []string {
 	t.Helper()
 	var ids []string
-	if err := db.pool.QueryRow(ctx, `SELECT COALESCE(array_agg(source_id ORDER BY failures,published_at DESC,source_id),'{}') FROM aiosources.metadata_queue WHERE provider_id=$1`, providerID).Scan(&ids); err != nil {
+	if err := db.pool.QueryRow(ctx, `SELECT COALESCE(array_agg(source_id ORDER BY attempts,published_at DESC,source_id),'{}') FROM aiosources.metadata_queue WHERE provider_id=$1`, providerID).Scan(&ids); err != nil {
 		t.Fatal(err)
 	}
 	next, err := db.Runs.NextMetadata(ctx, providerID)
@@ -458,30 +458,50 @@ func TestExplicitFullQueuesDetailsOnlyForNewTorrents(t *testing.T) {
 	}
 }
 
-func TestFailingDetailWaitsForTheOthersThenLeavesTheList(t *testing.T) {
+func TestDeferredDetailWaitsBehindTheOthersForItsDelay(t *testing.T) {
 	ctx, _, db := scheduleDatabase(t)
-	provider := metadataSource("metadata-failures")
+	provider := metadataSource("metadata-deferred")
 	provider.Schedule = model.Schedule{Every: "1m", RetryFailed: true}
 	provider.Traversal.MetadataAfterIncremental = true
 	saveImport(t, ctx, db, mirrorClaim(t, ctx, db, provider, model.ModeIncremental), "10", "20")
-	finish := func(status model.RunStatus, message string, want ...string) {
+	next := func(want string, attempts int) {
 		t.Helper()
-		run := claimRun(t, ctx, db, model.ModeMetadata)
-		finished, err := db.FinishRun(ctx, run.ID, status, message, "")
-		if err != nil || finished.Status != status || finished.RetryFailed {
-			t.Fatalf("finish details: %+v %v", finished, err)
-		}
-		if waiting := metadataWaiting(t, ctx, db, provider.ID); !reflect.DeepEqual(waiting, append([]string{}, want...)) {
-			t.Fatalf("waiting after %s %q: %v, want %v", status, message, waiting, want)
+		candidate, err := db.Runs.NextMetadata(ctx, provider.ID)
+		if err != nil || (candidate == nil) != (want == "") || (candidate != nil && (candidate.SourceID != want || candidate.Attempts != attempts)) {
+			t.Fatalf("next detail: %+v %v, want %q after %d attempts", candidate, err, want, attempts)
 		}
 	}
-	finish(model.StatusQueued, "", "10", "20")
-	finish(model.StatusQueued, "synthetic failure", "20", "10")
-	finish(model.StatusQueued, "synthetic failure", "10", "20")
-	finish(model.StatusQueued, "synthetic failure", "20", "10")
-	finish(model.StatusQueued, "synthetic failure", "10", "20")
-	finish(model.StatusQueued, "synthetic failure", "20")
-	finish(model.StatusFailed, "synthetic failure")
+	deferDetail := func(id string, delay time.Duration) {
+		t.Helper()
+		if err := db.Runs.DeferMetadata(ctx, provider.ID, id, delay); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next("10", 0)
+	deferDetail("10", 0)
+	next("20", 0)
+	deferDetail("20", 0)
+	next("10", 1)
+	deferDetail("10", time.Hour)
+	next("20", 1)
+	deferDetail("20", time.Hour)
+	next("", 0)
+	if pending, err := db.Runs.PendingMetadata(ctx, []string{provider.ID}); err != nil || pending[provider.ID] != 2 {
+		t.Fatalf("deferred details left the list: %v %v", pending, err)
+	}
+	// Failed details are not retried as a failed import would be.
+	if failed, err := db.FinishRun(ctx, claimRun(t, ctx, db, model.ModeMetadata).ID, model.StatusFailed, "synthetic failure", ""); err != nil || failed.RetryFailed {
+		t.Fatalf("finish failed details: %+v %v", failed, err)
+	}
+	saveImport(t, ctx, db, mirrorClaim(t, ctx, db, provider, model.ModeIncremental), "10", "20")
+	if run, err := db.ClaimNext(ctx); err != nil || run != nil {
+		t.Fatalf("details that must wait started a run: %+v %v", run, err)
+	}
+	saveImport(t, ctx, db, mirrorClaim(t, ctx, db, provider, model.ModeIncremental), "30")
+	next("30", 0)
+	if _, err := db.FinishRun(ctx, claimRun(t, ctx, db, model.ModeMetadata).ID, model.StatusSucceeded, "", ""); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.FinishRun(ctx, mirrorClaim(t, ctx, db, provider, model.ModeIncremental).ID, model.StatusQueued, "", ""); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("an import went back to the queue: %v", err)
 	}
@@ -614,6 +634,13 @@ func TestScheduledDetailsFinishTheListBeforeFillingItAgain(t *testing.T) {
 	tick("10", "20", "30")
 	tick("20", "30")
 	tick("30")
+	tick("10", "20", "30")
+	// Details that failed do not keep the others from coming back.
+	for _, id := range []string{"20", "30"} {
+		if err := db.Runs.DeferMetadata(ctx, provider.ID, id, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
 	tick("10", "20", "30")
 	pending, err := db.Runs.PendingMetadata(ctx, []string{provider.ID, "other-source"})
 	if err != nil || !reflect.DeepEqual(pending, map[string]int64{provider.ID: 2}) {

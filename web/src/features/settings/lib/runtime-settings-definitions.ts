@@ -137,7 +137,7 @@ export const runtimeSections = {
   },
   metadata_retries: {
     title: 'Information retries',
-    help: 'Temporary provider errors use a limited number of immediate attempts, then a saved retry clock. Delays increase up to the configured maximum; provider quota deadlines are always respected. Authentication errors are not retried within the same request.',
+    help: 'Temporary provider errors use a limited number of immediate attempts, then a saved retry clock. Delays increase up to the configured maximum; provider quota deadlines are always respected. Authentication errors are not retried within the same request. Deferred-record delays also apply to source details.',
     fields: [
       [
         'request_attempts',

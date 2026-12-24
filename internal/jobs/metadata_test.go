@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -24,7 +25,8 @@ import (
 type detailSource struct {
 	*httptest.Server
 	count    atomic.Int32
-	rejected atomic.Int32
+	rejected atomic.Value
+	limited  atomic.Bool
 	requests chan string
 	permits  chan struct{}
 }
@@ -33,6 +35,7 @@ func newDetailSource(t *testing.T, count int32) *detailSource {
 	t.Helper()
 	source := &detailSource{requests: make(chan string, 100), permits: make(chan struct{}, 100)}
 	source.count.Store(count)
+	source.reject()
 	source.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		item := func(id int, extra string) string {
@@ -59,7 +62,12 @@ func newDetailSource(t *testing.T, count int32) *detailSource {
 		case <-r.Context().Done():
 			return
 		}
-		if id == int64(source.rejected.Load()) {
+		if source.limited.Load() {
+			w.Header().Set("Retry-After", "0")
+			http.Error(w, "{}", http.StatusTooManyRequests)
+			return
+		}
+		if slices.Contains(source.rejected.Load().([]int64), id) {
 			http.Error(w, "{}", http.StatusBadRequest)
 			return
 		}
@@ -106,6 +114,8 @@ func (s *detailSource) await(t *testing.T, ctx context.Context, want ...string) 
 		}
 	}
 }
+
+func (s *detailSource) reject(ids ...int64) { s.rejected.Store(ids) }
 
 func (s *detailSource) permit(count int) {
 	for range count {
@@ -239,34 +249,104 @@ func TestMaintenanceHoldsDetailsButNeverAnImport(t *testing.T) {
 	awaitRuns(t, ctx, db, provider.ID, model.StatusSucceeded, model.StatusSucceeded, model.StatusSucceeded, model.StatusSucceeded)
 }
 
-func TestFailingDetailLeavesTheOthersAndEndsAfterThreeAttempts(t *testing.T) {
-	source := newDetailSource(t, 3)
-	ctx, db, manager, provider := detailManager(t, source)
-	source.rejected.Store(2)
-	source.permit(5)
-	collectScheduledAttempt(t, ctx, manager, db, enqueueImport(t, ctx, manager, provider).ID, model.StatusSucceeded)
-	details := awaitRuns(t, ctx, db, provider.ID, model.StatusQueued, model.StatusSucceeded)[0]
-	source.await(t, ctx, "list")
-	collectScheduledAttempt(t, ctx, manager, db, details.ID, model.StatusQueued)
-	source.await(t, ctx, "3", "2")
-	collectScheduledAttempt(t, ctx, manager, db, details.ID, model.StatusQueued)
-	source.await(t, ctx, "1", "2")
-	failed := collectScheduledAttempt(t, ctx, manager, db, details.ID, model.StatusFailed)
-	source.await(t, ctx, "2")
-	if failed.Error == "" {
-		t.Fatal("details that made no progress did not explain their failure")
+// collectDetails runs the queued details, which must ask for these torrents only.
+func collectDetails(t *testing.T, ctx context.Context, db *store.Store, manager *Manager, source *detailSource, status model.RunStatus, requests ...string) model.Run {
+	t.Helper()
+	source.permit(len(requests))
+	details, err := db.ClaimNext(ctx)
+	if err != nil || details == nil || details.Mode != model.ModeMetadata {
+		t.Fatalf("claim details: %+v %v", details, err)
 	}
-	source.count.Store(4)
-	source.permit(1)
-	collectScheduledAttempt(t, ctx, manager, db, enqueueImport(t, ctx, manager, provider).ID, model.StatusSucceeded)
-	details = awaitRuns(t, ctx, db, provider.ID, model.StatusQueued, model.StatusSucceeded, model.StatusFailed, model.StatusSucceeded)[0]
-	collectScheduledAttempt(t, ctx, manager, db, details.ID, model.StatusSucceeded)
-	source.await(t, ctx, "list", "4")
+	result, message, reason := manager.collect(ctx, *details)
+	finished, err := db.FinishRun(ctx, details.ID, result, message, reason)
+	if err != nil || finished.Status != status {
+		t.Fatalf("details ended as %s, want %s: %s %v", finished.Status, status, message, err)
+	}
+	source.await(t, ctx, requests...)
 	select {
 	case request := <-source.requests:
-		t.Fatalf("a detail that failed three times was asked again: %s", request)
+		t.Fatalf("unexpected request after %v: %s", requests, request)
 	default:
 	}
+	return finished
+}
+
+func collectImport(t *testing.T, ctx context.Context, db *store.Store, manager *Manager, source *detailSource, provider model.Provider) {
+	t.Helper()
+	collectScheduledAttempt(t, ctx, manager, db, enqueueImport(t, ctx, manager, provider).ID, model.StatusSucceeded)
+	source.await(t, ctx, "list")
+}
+
+// enqueueDetails asks for every missing detail at once.
+func enqueueDetails(t *testing.T, ctx context.Context, manager *Manager, provider model.Provider) {
+	t.Helper()
+	if _, err := manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: model.ModeMetadata}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFailingDetailWaitsWithoutStoppingTheOthers(t *testing.T) {
+	source := newDetailSource(t, 3)
+	ctx, db, manager, provider := detailManager(t, source)
+	source.reject(3)
+	collectImport(t, ctx, db, manager, source, provider)
+	details := collectDetails(t, ctx, db, manager, source, model.StatusSucceeded, "3", "2", "1")
+	if details.Pages != 2 || details.Errors != 1 {
+		t.Fatalf("one failing detail stopped the others: %+v", details)
+	}
+	// Its delay is not over: the next imports only fetch other details.
+	collectImport(t, ctx, db, manager, source, provider)
+	if run, err := db.ClaimNext(ctx); err != nil || run != nil {
+		t.Fatalf("a detail that must wait started a run: %+v %v", run, err)
+	}
+	source.count.Store(4)
+	collectImport(t, ctx, db, manager, source, provider)
+	collectDetails(t, ctx, db, manager, source, model.StatusSucceeded, "4")
+	// It stays in the list, whatever the number of failures.
+	for range 5 {
+		enqueueDetails(t, ctx, manager, provider)
+		if failed := collectDetails(t, ctx, db, manager, source, model.StatusFailed, "3"); failed.Error == "" {
+			t.Fatal("details that saved nothing did not explain their failure")
+		}
+	}
+	source.reject()
+	enqueueDetails(t, ctx, manager, provider)
+	collectDetails(t, ctx, db, manager, source, model.StatusSucceeded, "3")
+	if pending, err := db.Runs.PendingMetadata(ctx, []string{provider.ID}); err != nil || len(pending) != 0 {
+		t.Fatalf("details still wait: %v %v", pending, err)
+	}
+}
+
+func TestDetailsStopDuringAnOutageAndLoseNothing(t *testing.T) {
+	source := newDetailSource(t, 5)
+	ctx, db, manager, provider := detailManager(t, source)
+	source.reject(1, 2, 3, 4, 5)
+	collectImport(t, ctx, db, manager, source, provider)
+	collectDetails(t, ctx, db, manager, source, model.StatusFailed, "5", "4", "3")
+	collectImport(t, ctx, db, manager, source, provider)
+	collectDetails(t, ctx, db, manager, source, model.StatusFailed, "2", "1")
+	source.reject()
+	enqueueDetails(t, ctx, manager, provider)
+	collectDetails(t, ctx, db, manager, source, model.StatusSucceeded, "5", "4", "3", "2", "1")
+}
+
+func TestRateLimitIsNotTheFailureOfADetail(t *testing.T) {
+	source := newDetailSource(t, 2)
+	ctx, db, manager, provider := detailManager(t, source)
+	settings, err := db.Runs.CollectionSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.MaxQuotaRetries = 0
+	if err := db.Runs.UpdateCollectionSettings(ctx, settings); err != nil {
+		t.Fatal(err)
+	}
+	source.limited.Store(true)
+	collectImport(t, ctx, db, manager, source, provider)
+	collectDetails(t, ctx, db, manager, source, model.StatusFailed, "2")
+	source.limited.Store(false)
+	collectImport(t, ctx, db, manager, source, provider)
+	collectDetails(t, ctx, db, manager, source, model.StatusSucceeded, "2", "1")
 }
 
 func TestDetailsStopWhenTheirSourceNoLongerFetchesThem(t *testing.T) {

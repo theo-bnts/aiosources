@@ -154,8 +154,8 @@ WHERE id=$1 AND `+runs.AdmissibleRunSQL+` FOR UPDATE SKIP LOCKED`, candidateID))
 	}
 }
 
-// FinishRun ends an attempt. Only source details can go back to the queue; the
-// message then tells the error that made the attempt move on to other torrents.
+// FinishRun ends an attempt. Only source details can go back to the queue, when
+// they give way to other work.
 func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus, errorMessage string, reason model.PauseReason) (model.Run, error) {
 	lease, err := s.ownedLease(id)
 	if err != nil {
@@ -189,11 +189,6 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 		metadata := run.Mode == model.ModeMetadata
 		if attemptStatus == model.StatusQueued && !metadata {
 			return model.ErrConflict
-		}
-		if metadata && attemptMsg != "" && (attemptStatus == model.StatusFailed || attemptStatus == model.StatusQueued) {
-			if err := runs.PostponeMetadata(ctx, tx, run.ProviderID); err != nil {
-				return err
-			}
 		}
 		// The list of the source keeps the details that a budget leaves.
 		if metadata && attemptReason == model.PauseBudget {
@@ -276,7 +271,7 @@ AND NOT EXISTS(SELECT 1 FROM aiosources.staged_torrents WHERE run_id=$2 AND NOT 
 				return err
 			}
 		}
-		run, err = runs.Scan(tx.QueryRow(ctx, "UPDATE aiosources.runs SET status=$2,cancel_requested=FALSE,pause_requested=(pause_requested AND $2 IN ('paused','failed')),pause_reason=$4,finished_at=CASE WHEN $2='queued' THEN NULL ELSE $5::timestamptz END,error=CASE WHEN $2='queued' THEN '' ELSE $3 END WHERE id=$1 RETURNING "+runs.Columns, id, attemptStatus, attemptMsg, attemptReason, finishedAt))
+		run, err = runs.Scan(tx.QueryRow(ctx, "UPDATE aiosources.runs SET status=$2,cancel_requested=FALSE,pause_requested=(pause_requested AND $2 IN ('paused','failed')),pause_reason=$4,finished_at=CASE WHEN $2='queued' THEN NULL ELSE $5::timestamptz END,error=$3 WHERE id=$1 RETURNING "+runs.Columns, id, attemptStatus, attemptMsg, attemptReason, finishedAt))
 		if err != nil {
 			return postgres.Wrap("finish collection", err)
 		}

@@ -129,6 +129,8 @@ type JSONTraversal struct {
 type MetadataCandidate struct {
 	SourceID string `json:"source_id"`
 	InfoHash string `json:"info_hash"`
+	// Attempts counts the earlier requests for these details that failed.
+	Attempts int `json:"attempts"`
 }
 
 // Match compares mapped scalar fields, not hashes or publication projections.

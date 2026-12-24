@@ -231,14 +231,14 @@ func TestMetadataDatabaseRejectionWaitsForTheOtherTorrents(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			metadata = collectScheduledAttempt(t, ctx, manager, db, metadata.ID, model.StatusQueued)
-			if requests[1].Load() != 1 || requests[2].Load() != 1 || requests[3].Load() != 0 || metadata.Errors == 0 {
-				t.Fatalf("rejected Metadata was retried or skipped: requests=%d/%d/%d errors=%d", requests[1].Load(), requests[2].Load(), requests[3].Load(), metadata.Errors)
+			metadata = collectScheduledAttempt(t, ctx, manager, db, metadata.ID, model.StatusSucceeded)
+			if requests[1].Load() != 1 || requests[2].Load() != 1 || requests[3].Load() != 1 || metadata.Errors == 0 {
+				t.Fatalf("rejected Metadata was retried or stopped the others: requests=%d/%d/%d errors=%d", requests[1].Load(), requests[2].Load(), requests[3].Load(), metadata.Errors)
 			}
 			var checkpoint struct {
 				After string `json:"after"`
 			}
-			if err := json.Unmarshal(metadata.Cursor, &checkpoint); err != nil || checkpoint.After != "1" || metadata.TraversalDone {
+			if err := json.Unmarshal(metadata.Cursor, &checkpoint); err != nil || checkpoint.After != "3" {
 				t.Fatalf("rejected Metadata changed the successful checkpoint: %s %v", metadata.Cursor, err)
 			}
 			published, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: provider.ID})
@@ -246,11 +246,15 @@ func TestMetadataDatabaseRejectionWaitsForTheOtherTorrents(t *testing.T) {
 				t.Fatalf("Metadata rejection changed native membership: %+v %v", published, err)
 			}
 			for _, record := range published.Items {
-				if record.SourceID != "1" && record.Fields["metadata"] != nil {
-					t.Fatalf("failed Metadata attempt updated an uncommitted identity: %+v", record)
+				if (record.Fields["metadata"] != nil) != (record.SourceID != "2") {
+					t.Fatalf("rejected Metadata updated its identity or skipped another: %+v", record)
 				}
 			}
 			corrected.Store(true)
+			metadata, err = manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: model.ModeMetadata})
+			if err != nil {
+				t.Fatal(err)
+			}
 			collectScheduledAttempt(t, ctx, manager, db, metadata.ID, model.StatusSucceeded)
 			if requests[1].Load() != 1 || requests[2].Load() != 2 || requests[3].Load() != 1 {
 				t.Fatalf("Metadata replayed a committed identity or skipped the rejected one: requests=%d/%d/%d", requests[1].Load(), requests[2].Load(), requests[3].Load())

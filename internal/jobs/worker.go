@@ -217,13 +217,6 @@ func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunS
 	if attempt.policy.MaxDurationSeconds > 0 {
 		attempt.deadline = time.Now().Add(time.Duration(attempt.policy.MaxDurationSeconds) * time.Second)
 	}
-	defer func() {
-		// One failing detail must not end the enrichment of the torrents that
-		// follow it. An attempt that saved nothing means a wider problem.
-		if status == model.StatusFailed && run.Mode == model.ModeMetadata && attempt.pageSaved {
-			status = model.StatusQueued
-		}
-	}()
 	if err := m.checkControl(ctx, attempt.run.ID, true); err != nil {
 		return stopReason(ctx, err)
 	}
@@ -291,7 +284,30 @@ func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunS
 		return stopReason(ctx, err)
 	}
 
-	attemptPages, knownPages := 0, attempt.run.KnownPageStreak
+	for {
+		status, message, reason = m.traverse(ctx, attempt, source)
+		if status != model.StatusFailed {
+			break
+		}
+		// One failing detail must not end the enrichment of the torrents that
+		// follow it.
+		more, err := attempt.deferDetail(ctx, message)
+		if err != nil {
+			return stopReason(ctx, err)
+		}
+		if !more {
+			return status, message, reason
+		}
+	}
+	if status == model.StatusSucceeded && attempt.detailFailure != "" && !attempt.detailSaved {
+		return model.StatusFailed, attempt.detailFailure, ""
+	}
+	return status, message, reason
+}
+
+// traverse fetches and commits pages until the attempt ends or a page fails.
+func (m *Manager) traverse(ctx context.Context, attempt *collectionAttempt, source connectors.Connector) (model.RunStatus, string, model.PauseReason) {
+	knownPages := attempt.run.KnownPageStreak
 	for {
 		if err := m.checkAttempt(ctx, attempt.run.ID, attempt.pageDeadline()); err != nil {
 			return stopReason(ctx, err)
@@ -342,6 +358,7 @@ func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunS
 		}
 
 		fingerprint, ids, completeIDs := pageFingerprint(page)
+		var err error
 		knownPages, err = attempt.updateKnownPageStreak(ctx, &page, ids, completeIDs, knownPages)
 		if err != nil {
 			return stopReason(ctx, err)
@@ -354,7 +371,7 @@ func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunS
 		}
 		// Persist preview completion with its last budgeted page. A crash
 		// between SavePage and FinishRun must not fetch a fourth page.
-		if attempt.run.Mode == model.ModePreview && attempt.run.MaxPages > 0 && attemptPages+1 >= attempt.run.MaxPages {
+		if attempt.run.Mode == model.ModePreview && attempt.run.MaxPages > 0 && attempt.pages+1 >= attempt.run.MaxPages {
 			for _, record := range page.Items {
 				if !record.Auxiliary {
 					page.Done = true
@@ -380,11 +397,14 @@ func (m *Manager) collect(ctx context.Context, run model.Run) (status model.RunS
 		if attempt.run.Mode == model.ModeFull && committed.Errors > attempt.run.Errors && (!attempt.run.Config.RejectsInvalidHTMLRecords() || committed.Pages == attempt.run.Pages) {
 			return model.StatusFailed, "Full catalogue records could not be retained faithfully; correct the source data before resuming", ""
 		}
-		attemptPages += committed.Pages - attempt.run.Pages
+		attempt.pages += committed.Pages - attempt.run.Pages
 		attempt.run, attempt.pageSaved = committed, true
+		if attempt.detail != nil {
+			attempt.detail, attempt.detailSaved, attempt.detailFailures = nil, true, 0
+		}
 		attempt.pendingResponse = connectors.Response{}
 		m.Notify("run", attempt.run.ID)
-		if done, s, msg, r := attempt.postCommitDecision(ctx, page.Done, attemptPages); done {
+		if done, s, msg, r := attempt.postCommitDecision(ctx, page.Done); done {
 			return s, msg, r
 		}
 	}

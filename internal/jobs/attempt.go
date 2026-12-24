@@ -3,6 +3,7 @@ package jobs
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -20,8 +21,17 @@ type collectionAttempt struct {
 	boundaryErr     error
 	pendingResponse connectors.Response
 	responseRetryAt time.Time
+	pages           int
 	pageSaved       bool
+	detail          *model.MetadataCandidate
+	detailSaved     bool
+	detailFailures  int
+	detailFailure   string
 }
+
+// maxDetailFailures ends an attempt after this many failures in a row, rather
+// than asking for every waiting torrent during an outage.
+const maxDetailFailures = 3
 
 // pageDeadline lifts the duration limit until this attempt has saved a page. A
 // listing and its details are only saved together, so a page longer than the
@@ -202,6 +212,32 @@ func (a *collectionAttempt) onTransientFailure(ctx context.Context, response con
 	return a.m.waitRateLimit(ctx, a.run.ID, retryAt, a.deadline)
 }
 
+// deferDetail makes the detail that just failed wait, longer each time, and
+// reports whether the attempt can go on with the next one. A rate limit is not
+// the failure of a detail.
+func (a *collectionAttempt) deferDetail(ctx context.Context, failure string) (bool, error) {
+	if a.detail == nil || errors.Is(a.responseErr, errQuotaRetries) {
+		return false, nil
+	}
+	policy, err := a.m.db.Runtime.RuntimeValues(ctx, "metadata_retries")
+	if err != nil {
+		return false, a.persistenceFailure(ctx, err)
+	}
+	delay := model.RetryBackoff(a.detail.Attempts, time.Duration(policy["detail_retry_seconds"])*time.Second, time.Duration(policy["detail_retry_max_seconds"])*time.Second)
+	if err := a.m.db.Runs.DeferMetadata(ctx, a.run.ProviderID, a.detail.SourceID, delay); err != nil {
+		return false, a.persistenceFailure(ctx, err)
+	}
+	// The archived failure changed the counters of the run.
+	if a.run, err = a.m.db.Runs.GetRun(ctx, a.run.ID); err != nil {
+		return false, a.persistenceFailure(ctx, err)
+	}
+	a.detail, a.responseErr, a.boundaryErr = nil, nil, nil
+	a.pendingResponse, a.responseRetryAt = connectors.Response{}, time.Time{}
+	a.detailFailures++
+	a.detailFailure = cmp.Or(a.detailFailure, failure)
+	return a.detailFailures < maxDetailFailures, nil
+}
+
 func (a *collectionAttempt) buildEnvironment(ctx context.Context, resolved model.SecretResolver) (connectors.Environment, error) {
 	environment := connectors.Environment{
 		Network:         a.m.network,
@@ -248,11 +284,12 @@ func (a *collectionAttempt) buildEnvironment(ctx context.Context, resolved model
 	}
 	if a.run.Mode == model.ModeMetadata {
 		environment.NextMetadata = func(ctx context.Context) (*model.MetadataCandidate, error) {
-			candidate, err := a.m.db.Runs.NextMetadata(ctx, a.run.ProviderID)
+			var err error
+			a.detail, err = a.m.db.Runs.NextMetadata(ctx, a.run.ProviderID)
 			if err != nil {
 				a.boundaryErr = a.persistenceFailure(ctx, err)
 			}
-			return candidate, err
+			return a.detail, err
 		}
 	}
 	if a.run.Config.Traversal != nil && a.run.Mode != model.ModeMetadata {
@@ -317,7 +354,7 @@ func (a *collectionAttempt) updateKnownPageStreak(ctx context.Context, page *mod
 	return knownPages, nil
 }
 
-func (a *collectionAttempt) postCommitDecision(ctx context.Context, pageDone bool, attemptPages int) (done bool, status model.RunStatus, message string, reason model.PauseReason) {
+func (a *collectionAttempt) postCommitDecision(ctx context.Context, pageDone bool) (done bool, status model.RunStatus, message string, reason model.PauseReason) {
 	if a.run.PauseRequested {
 		return true, model.StatusPaused, "Collection manually paused; resume from the last committed checkpoint", model.PauseManual
 	}
@@ -331,7 +368,7 @@ func (a *collectionAttempt) postCommitDecision(ctx context.Context, pageDone boo
 		status, message, reason = stopReason(ctx, err)
 		return true, status, message, reason
 	}
-	if a.run.MaxPages > 0 && attemptPages >= a.run.MaxPages {
+	if a.run.MaxPages > 0 && a.pages >= a.run.MaxPages {
 		if a.run.Mode == model.ModePreview {
 			return true, model.StatusSucceeded, "", ""
 		}

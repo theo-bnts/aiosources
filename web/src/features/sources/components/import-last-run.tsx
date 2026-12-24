@@ -48,7 +48,7 @@ export function ImportLastRun({
           <p>Source details · {number(pendingDetails)} left</p>
           <InfoTip label="Source details">
             Torrents whose details are still missing, fetched between imports from the newest to the
-            oldest.
+            oldest. Those that fail are tried again later.
           </InfoTip>
         </div>
       ) : null}

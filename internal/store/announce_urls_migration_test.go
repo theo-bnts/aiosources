@@ -33,7 +33,7 @@ func TestPublicSourcesForgetTheirFormerPrivateAnnounce(t *testing.T) {
 		if _, err := db.pool.Exec(ctx, `DELETE FROM aiosources.schema_migrations WHERE version>145`); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Migrate(ctx); err != nil {
+		if err := db.migrateThrough(ctx, 146); err != nil {
 			t.Fatal(err)
 		}
 		config, err := db.AIOConfig(ctx)

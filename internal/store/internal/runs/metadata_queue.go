@@ -3,6 +3,7 @@ package runs
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -10,12 +11,8 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
-// A detail that fails this many times leaves the list, so one broken page on a
-// source cannot fail its details after every import forever.
-const maxMetadataFailures = 3
-
 // Newest torrents come first, and a detail that failed waits for all the others.
-const metadataQueueOrder = `failures,published_at DESC,source_id`
+const metadataQueueOrder = `attempts,published_at DESC,source_id`
 
 const metadataMissingSQL = `EXISTS (SELECT 1 FROM unnest($2::text[]) AS required(name)
     WHERE COALESCE(record.fields->required.name,'null'::jsonb)='null'::jsonb)`
@@ -23,6 +20,7 @@ const metadataMissingSQL = `EXISTS (SELECT 1 FROM unnest($2::text[]) AS required
 // queueCatalogMetadata adds the published native torrents that miss a detail and
 // match the filters of this run. A scheduled run first empties the list, because
 // torrents whose details stay incomplete would otherwise come back before older ones.
+// Details that failed do not hold it, and only a manual run asks for them at once.
 func queueCatalogMetadata(ctx context.Context, tx pgx.Tx, run model.Run) error {
 	if !run.Config.Traversal.MetadataAfterIncremental {
 		// The list only serves these runs, so it starts again with other filters.
@@ -51,13 +49,13 @@ AND ($4::text[] IS NULL OR (CASE WHEN m.provider_id IS NULL OR q.provider_id IS 
     OR m.fingerprint IS DISTINCT FROM record.fields_fingerprint
     OR (m.status='matched' AND (w.id IS NULL OR m.revision IS DISTINCT FROM w.revision))
     THEN 'pending' ELSE m.status END)=ANY($4::text[]))
-AND ($5<>'scheduled' OR NOT EXISTS (SELECT 1 FROM aiosources.metadata_queue WHERE provider_id=$1))
-ON CONFLICT DO NOTHING`, run.ProviderID, run.MetadataFields(), categories, statuses, run.Trigger)
+AND ($5<>'scheduled' OR NOT EXISTS (SELECT 1 FROM aiosources.metadata_queue WHERE provider_id=$1 AND attempts=0))
+ON CONFLICT(provider_id,source_id) DO UPDATE SET next_attempt=now() WHERE $5='manual'`, run.ProviderID, run.MetadataFields(), categories, statuses, run.Trigger)
 	return postgres.Wrap("queue catalogue metadata", err)
 }
 
 // QueueImportMetadata adds the native torrents that this import discovered and
-// that miss a detail, and reports whether the source has details to fetch.
+// that miss a detail, and reports whether the source has details to fetch now.
 func QueueImportMetadata(ctx context.Context, tx pgx.Tx, run model.Run) (bool, error) {
 	fields := run.MetadataFields()
 	if len(fields) == 0 {
@@ -74,7 +72,7 @@ ON CONFLICT DO NOTHING`, run.ProviderID, fields, run.ID, run.CreatedAt); err != 
 		return false, postgres.Wrap("queue discovery metadata", err)
 	}
 	var waiting bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.metadata_queue WHERE provider_id=$1)`, run.ProviderID).Scan(&waiting)
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.metadata_queue WHERE provider_id=$1 AND next_attempt<=now())`, run.ProviderID).Scan(&waiting)
 	return waiting, postgres.Wrap("check metadata list", err)
 }
 
@@ -84,24 +82,21 @@ func CompleteMetadata(ctx context.Context, tx pgx.Tx, providerID, sourceID strin
 	return postgres.Wrap("complete metadata", err)
 }
 
-// PostponeMetadata moves the detail that ended an attempt behind all the others.
-func PostponeMetadata(ctx context.Context, tx pgx.Tx, providerID string) error {
-	if _, err := tx.Exec(ctx, `UPDATE aiosources.metadata_queue SET failures=failures+1
-WHERE provider_id=$1 AND source_id=(SELECT source_id FROM aiosources.metadata_queue
-    WHERE provider_id=$1 ORDER BY `+metadataQueueOrder+` LIMIT 1)`, providerID); err != nil {
-		return postgres.Wrap("postpone metadata", err)
-	}
-	_, err := tx.Exec(ctx, `DELETE FROM aiosources.metadata_queue WHERE provider_id=$1 AND failures>=$2`, providerID, maxMetadataFailures)
-	return postgres.Wrap("drop failing metadata", err)
+// DeferMetadata keeps a detail that failed in the list, behind all the others,
+// and does not ask for it again before this delay.
+func (s *Queue) DeferMetadata(ctx context.Context, providerID, sourceID string, delay time.Duration) error {
+	_, err := s.pool.Exec(ctx, `UPDATE aiosources.metadata_queue SET attempts=attempts+1,next_attempt=now()+make_interval(secs=>$3)
+WHERE provider_id=$1 AND source_id=$2`, providerID, sourceID, delay.Seconds())
+	return postgres.Wrap("defer metadata", err)
 }
 
-// NextMetadata reads the next torrent whose details are missing, or nil. It
-// stays in the list until its response is committed.
+// NextMetadata reads the next torrent whose details are missing and due, or nil.
+// It stays in the list until its response is committed.
 func (s *Queue) NextMetadata(ctx context.Context, providerID string) (*model.MetadataCandidate, error) {
 	var candidate model.MetadataCandidate
-	err := s.pool.QueryRow(ctx, `SELECT record.source_id,COALESCE(record.search_info_hash,'')
-FROM (SELECT source_id FROM aiosources.metadata_queue WHERE provider_id=$1 ORDER BY `+metadataQueueOrder+` LIMIT 1) AS waiting
-JOIN aiosources.torrents AS record ON record.provider_id=$1 AND record.source_id=waiting.source_id`, providerID).Scan(&candidate.SourceID, &candidate.InfoHash)
+	err := s.pool.QueryRow(ctx, `SELECT record.source_id,COALESCE(record.search_info_hash,''),waiting.attempts
+FROM (SELECT source_id,attempts FROM aiosources.metadata_queue WHERE provider_id=$1 AND next_attempt<=now() ORDER BY `+metadataQueueOrder+` LIMIT 1) AS waiting
+JOIN aiosources.torrents AS record ON record.provider_id=$1 AND record.source_id=waiting.source_id`, providerID).Scan(&candidate.SourceID, &candidate.InfoHash, &candidate.Attempts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
