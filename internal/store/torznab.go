@@ -365,7 +365,7 @@ func buildTorznabQueryPlan(q model.TorznabQuery, filters model.SearchFilters, sc
 	plan.countFrom = ` FROM aiosources.torrents t`
 	if plan.needsWorkJoin {
 		plan.countFrom += ` LEFT JOIN aiosources.aio_matches m ON m.provider_id=t.provider_id AND m.source_id=` + countSourceJoin + ` AND m.status='matched' AND COALESCE(m.fingerprint=t.fields_fingerprint,false)
-LEFT JOIN aiosources.aio_match_queue q ON q.provider_id=t.provider_id AND q.source_id=t.source_id
+LEFT JOIN aiosources.aio_pending_identifications q ON q.provider_id=t.provider_id AND q.source_id=t.source_id
 LEFT JOIN aiosources.aio_works w ON w.id=m.work_id AND w.revision=m.revision AND NOT w.adult AND q.provider_id IS NULL`
 	}
 	workJoin := `LEFT JOIN aiosources.aio_works w ON w.id=m.work_id AND w.revision=m.revision AND NOT w.adult`
@@ -376,7 +376,7 @@ LEFT JOIN aiosources.aio_works w ON w.id=m.work_id AND w.revision=m.revision AND
  WHERE id=m.work_id AND revision=m.revision AND NOT adult OFFSET 0) w ON true`
 	}
 	plan.from = ` FROM aiosources.torrents t LEFT JOIN aiosources.aio_matches m ON m.provider_id=t.provider_id AND m.source_id=t.source_id AND m.status='matched' AND COALESCE(m.fingerprint=t.fields_fingerprint,false)
-` + workJoin + ` AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_queue q WHERE q.provider_id=t.provider_id AND q.source_id=t.source_id)
+` + workJoin + ` AND NOT EXISTS(SELECT 1 FROM aiosources.aio_pending_identifications q WHERE q.provider_id=t.provider_id AND q.source_id=t.source_id)
 LEFT JOIN aiosources.aio_match_reviews review ON review.provider_id=t.provider_id AND review.source_id=t.source_id AND review.active AND review.override_episode AND review.media_type=w.media_type AND review.tmdb_id=w.tmdb_id AND review.evidence_fingerprint=md5(aiosources.aio_review_evidence(t.fields)::text)` + catalog.PropagatedJoin + `
 WHERE ` + strings.Join(plan.clauses, " AND ")
 	return plan, nil

@@ -40,7 +40,7 @@ ORDER BY previous.created_at DESC,previous.id DESC LIMIT 1)`, run.ProviderID, ru
 SELECT record.provider_id,record.source_id,COALESCE(record.search_published_at,record.first_seen_at)
 FROM aiosources.torrents AS record
 LEFT JOIN aiosources.aio_matches AS m ON m.provider_id=record.provider_id AND m.source_id=record.source_id
-LEFT JOIN aiosources.aio_match_queue AS q ON q.provider_id=record.provider_id AND q.source_id=record.source_id
+LEFT JOIN aiosources.aio_pending_identifications AS q ON q.provider_id=record.provider_id AND q.source_id=record.source_id
 LEFT JOIN aiosources.aio_works AS w ON w.id=m.work_id
 WHERE record.provider_id=$1 AND record.origin IS NULL AND `+metadataMissingSQL+`
 AND ($3::text[] IS NULL OR record.search_categories && ARRAY(

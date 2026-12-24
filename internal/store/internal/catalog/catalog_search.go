@@ -17,7 +17,7 @@ import (
 )
 
 const PublishedMatch = `m.status='matched' AND m.fingerprint=t.fields_fingerprint AND m.revision=w.revision
-AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_queue q WHERE q.provider_id=t.provider_id AND q.source_id=t.source_id) AND NOT w.adult`
+AND NOT EXISTS(SELECT 1 FROM aiosources.aio_pending_identifications q WHERE q.provider_id=t.provider_id AND q.source_id=t.source_id) AND NOT w.adult`
 const ReleaseSource = ` FROM aiosources.aio_matches m JOIN aiosources.torrents t USING(provider_id,source_id) WHERE m.work_id=w.id AND ` + PublishedMatch
 
 const catalogNonTVReleaseSummary = ` LEFT JOIN LATERAL (

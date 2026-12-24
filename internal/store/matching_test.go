@@ -23,6 +23,15 @@ func (r aioFakeRow) Scan(dest ...any) error {
 	*dest[3].(*string) = "fingerprint"
 	return nil
 }
+
+// aioFakeQueueRow also has the version of a queued record.
+type aioFakeQueueRow struct{ aioFakeRow }
+
+func (r aioFakeQueueRow) Scan(dest ...any) error {
+	*dest[4].(*int64) = 1
+	return r.aioFakeRow.Scan(dest...)
+}
+
 func TestAIOFieldExtractionAcceptsNativeAndTorznabIDs(t *testing.T) {
 	for _, fields := range []string{
 		`{"title":"Title","info_hash":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","size":5000000000,"imdb_id":1234567,"tmdb_id":55,"tvdb_id":77,"season":1,"episode":2}`,

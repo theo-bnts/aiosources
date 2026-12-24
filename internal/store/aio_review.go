@@ -51,7 +51,7 @@ func (s *Store) AIOReviewDetail(ctx context.Context, occurrence string, locales 
 		return detail, err
 	}
 	args := []any{detail.Record.Provider, detail.Record.SourceID, detail.Record.Fingerprint}
-	if detail.Work, err = readReviewWork(ctx, tx, `aiosources.aio_matches m JOIN aiosources.aio_works w ON w.id=m.work_id WHERE m.provider_id=$1 AND m.source_id=$2 AND NOT w.adult AND m.status='matched' AND m.fingerprint=$3 AND m.revision=w.revision AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_queue q WHERE q.provider_id=m.provider_id AND q.source_id=m.source_id)`, args, locales); err != nil {
+	if detail.Work, err = readReviewWork(ctx, tx, `aiosources.aio_matches m JOIN aiosources.aio_works w ON w.id=m.work_id WHERE m.provider_id=$1 AND m.source_id=$2 AND NOT w.adult AND m.status='matched' AND m.fingerprint=$3 AND m.revision=w.revision AND NOT EXISTS(SELECT 1 FROM aiosources.aio_pending_identifications q WHERE q.provider_id=m.provider_id AND q.source_id=m.source_id)`, args, locales); err != nil {
 		return detail, err
 	}
 	// A changed source suspends the manual choice: show what it was.

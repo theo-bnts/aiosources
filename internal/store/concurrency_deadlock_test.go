@@ -154,8 +154,8 @@ FROM aiosources.torrents WHERE search_info_hash=$2`, gid, h); err != nil {
 		return model.Provider{
 			Version: 1, ID: id, Name: id, Adapter: "http_json", URL: "https://source.example/" + id, Enabled: true,
 			Auth: model.Auth{Type: "none"}, HTTP: model.HTTPConfig{Method: "GET", ItemsPath: "/items"},
-			Mapping: model.Mapping{ID: "/id", Fields: map[string]string{"title": "/title", "info_hash": "/info_hash"}},
-			Output:  model.Output{Fields: []string{"title", "info_hash"}},
+			Mapping: model.Mapping{ID: "/id", Fields: map[string]string{"title": "/title", "info_hash": "/info_hash", "resolution": "/resolution"}},
+			Output:  model.Output{Fields: []string{"title", "info_hash", "resolution"}},
 		}
 	}
 
@@ -220,13 +220,16 @@ FROM aiosources.torrents WHERE search_info_hash=$2`, gid, h); err != nil {
 				var next func() error
 				if run.ProviderID == p1.ID {
 					iter := int(p1Done.Load())
+					// Even iterations only change a detail, which keeps the matches and
+					// updates the members of the groups that are being recomputed.
 					items := make([]model.Record, 0, len(hashes))
 					for idx := len(hashes) - 1; idx >= 0; idx-- {
 						items = append(items, model.Record{
 							SourceID: fmt.Sprintf("item-%d", idx),
 							Fields: map[string]any{
-								"title":     fmt.Sprintf("Shared Film %d v%d-%d", idx, iter, w),
-								"info_hash": hashes[idx],
+								"title":      fmt.Sprintf("Shared Film %d v%d", idx, iter/2),
+								"info_hash":  hashes[idx],
+								"resolution": fmt.Sprintf("%d-%d", iter, w),
 							},
 						})
 					}

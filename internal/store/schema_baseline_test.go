@@ -93,6 +93,7 @@ func baselineTableState(t *testing.T, ctx context.Context, db *Store) map[string
 	for name, prefix := range state {
 		var data string
 		if err = db.pool.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(j ORDER BY j::text),'[]'::jsonb)::text FROM (SELECT to_jsonb(t)`+map[string]string{
+			"aio_match_queue":         "-'kept_version'",
 			"aio_public_access":       "-'seeders_enabled'",
 			"aio_shared_availability": "-'has_download_file'",
 			"aio_state":               "-'matching_policy'-'cache_generation'",

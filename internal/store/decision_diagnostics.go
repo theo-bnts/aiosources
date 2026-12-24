@@ -21,7 +21,7 @@ const aioDiagnosticStatus = `CASE WHEN ` + aioDecisionPending + `
  OR (m.status='matched' AND (w.id IS NULL OR m.revision IS DISTINCT FROM w.revision))
  THEN 'pending' ELSE m.status END`
 const aioDiagnosticJoins = ` LEFT JOIN aiosources.aio_matches m USING(provider_id,source_id)
-LEFT JOIN aiosources.aio_match_queue q USING(provider_id,source_id)
+LEFT JOIN aiosources.aio_pending_identifications q USING(provider_id,source_id)
 LEFT JOIN aiosources.aio_works w ON w.id=m.work_id`
 
 const diagnosticColumns = `occurrence_id,provider_id,source_id,title,status,
@@ -134,7 +134,7 @@ ORDER BY provider_id,source_id` + fmt.Sprintf(` LIMIT $%d OFFSET $%d`, len(count
 			}
 			directFrom := ` FROM aiosources.aio_matches m
 JOIN aiosources.torrents t USING(provider_id,source_id)
-LEFT JOIN aiosources.aio_match_queue q USING(provider_id,source_id)
+LEFT JOIN aiosources.aio_pending_identifications q USING(provider_id,source_id)
 WHERE ` + where + ` AND COALESCE(m.fingerprint=t.fields_fingerprint,false) AND q.provider_id IS NULL`
 			countSQL = `SELECT count(*)` + directFrom
 			countArgs = directArgs
@@ -148,7 +148,7 @@ WHERE ` + where + ` AND COALESCE(m.fingerprint=t.fields_fingerprint,false) AND q
 			// its joins here can make PostgreSQL sort all rows before LIMIT.
 			current := fmt.Sprintf(` FROM selected t
 JOIN aiosources.aio_matches m USING(provider_id,source_id)
-LEFT JOIN aiosources.aio_match_queue q USING(provider_id,source_id)
+LEFT JOIN aiosources.aio_pending_identifications q USING(provider_id,source_id)
 WHERE m.status=$%d AND COALESCE(m.fingerprint=t.fields_fingerprint,false) AND q.provider_id IS NULL`, len(args)+1)
 			prefix := `WITH selected AS (` + selectedKeys + `)`
 			countSQL = prefix + ` SELECT count(*)` + current
@@ -159,7 +159,7 @@ WHERE m.status=$%d AND COALESCE(m.fingerprint=t.fields_fingerprint,false) AND q.
 		countSQL = `WITH selected AS (` + selectedKeys + `) SELECT count(*) FROM selected t
 JOIN aiosources.aio_matches m USING(provider_id,source_id)
 LEFT JOIN aiosources.aio_works w ON w.id=m.work_id
-LEFT JOIN aiosources.aio_match_queue q USING(provider_id,source_id)
+LEFT JOIN aiosources.aio_pending_identifications q USING(provider_id,source_id)
 WHERE m.status='matched' AND m.work_id IS NOT NULL AND q.provider_id IS NULL
 AND CASE WHEN w.id IS NULL OR m.fingerprint IS DISTINCT FROM t.fields_fingerprint OR m.revision IS DISTINCT FROM w.revision THEN false ELSE true END`
 		countArgs = args
@@ -176,7 +176,7 @@ AND CASE WHEN w.id IS NULL OR m.fingerprint IS DISTINCT FROM t.fields_fingerprin
 			directFrom := ` FROM aiosources.aio_matches m
 JOIN aiosources.torrents t ON t.provider_id=m.provider_id AND t.source_id=m.source_id AND COALESCE(m.fingerprint=t.fields_fingerprint,false)
 JOIN aiosources.aio_works w ON w.id=m.work_id AND COALESCE(w.revision=m.revision,false)
-LEFT JOIN aiosources.aio_match_queue q ON q.provider_id=t.provider_id AND q.source_id=t.source_id
+LEFT JOIN aiosources.aio_pending_identifications q ON q.provider_id=t.provider_id AND q.source_id=t.source_id
 WHERE ` + where + ` AND q.provider_id IS NULL`
 			listSQL = `SELECT t.occurrence_id,m.provider_id,m.source_id,COALESCE(t.fields->>'title',''),m.status,COALESCE(m.reason,''),COALESCE(w.imdb_id,''),m.updated_at` +
 				directFrom + fmt.Sprintf(` ORDER BY m.provider_id,m.source_id LIMIT $%d OFFSET $%d`, len(directArgs)+1, len(directArgs)+2)

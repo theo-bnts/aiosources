@@ -190,7 +190,7 @@ var trendingPeriodCountsSQL = `WITH matched_rows AS (
   AND m.status='matched'
   AND m.work_id IS NOT NULL
   AND COALESCE(m.fingerprint=t.fields_fingerprint,false)
- LEFT JOIN aiosources.aio_match_queue q
+ LEFT JOIN aiosources.aio_pending_identifications q
   ON q.provider_id=t.provider_id
   AND q.source_id=t.source_id
  LEFT JOIN aiosources.torrent_episode_keys ek

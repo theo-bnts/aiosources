@@ -152,11 +152,11 @@ func decisionRangeQuery(providers []string, lower, upper *decisionKeyBound) (str
 		subConds = append(subConds, `(provider_id,source_id)<`+uPair)
 	}
 	matchesJoin := ` LEFT JOIN aiosources.aio_matches m USING(provider_id,source_id)`
-	queueJoin := ` LEFT JOIN aiosources.aio_match_queue q USING(provider_id,source_id)`
+	queueJoin := ` LEFT JOIN aiosources.aio_pending_identifications q USING(provider_id,source_id)`
 	if len(subConds) > 0 {
 		subWhere := ` WHERE ` + strings.Join(subConds, " AND ")
 		matchesJoin = ` LEFT JOIN (SELECT provider_id,source_id,fingerprint,work_id,revision,status FROM aiosources.aio_matches` + subWhere + `) m USING(provider_id,source_id)`
-		queueJoin = ` LEFT JOIN (SELECT provider_id,source_id FROM aiosources.aio_match_queue` + subWhere + `) q USING(provider_id,source_id)`
+		queueJoin = ` LEFT JOIN (SELECT provider_id,source_id FROM aiosources.aio_pending_identifications` + subWhere + `) q USING(provider_id,source_id)`
 	}
 	tWhere := ""
 	if len(tConds) > 0 {
