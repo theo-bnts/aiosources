@@ -40,7 +40,7 @@ httpsTest('trusted users have no admin access', async ({ page, server, browser }
     })
     await page.setViewportSize({ width: 1440, height: 1100 })
   }
-  await dialog.getByLabel('Email', { exact: true }).fill('reader@example.invalid')
+  await dialog.getByLabel('Email', { exact: true }).fill('reader@mail.example')
   try {
     await dialog.getByLabel('Password', { exact: true }).fill('reader-' + server.password)
   } catch {
@@ -69,7 +69,7 @@ httpsTest('trusted users have no admin access', async ({ page, server, browser }
   await dialog.getByRole('button', { name: 'Create user', exact: true }).click()
   await expect(dialog).toBeHidden()
   await expect(
-    page.getByRole('heading', { name: 'reader@example.invalid', exact: true }),
+    page.getByRole('heading', { name: 'reader@mail.example', exact: true }),
   ).toBeVisible()
   if (process.env.QA_DIRECTORY)
     await page.screenshot({
@@ -84,7 +84,7 @@ httpsTest('trusted users have no admin access', async ({ page, server, browser }
     const email = visitor.getByLabel('Email', { exact: true })
     await expect(email).toHaveAttribute('type', 'email')
     await expect(email).toHaveAttribute('autocomplete', 'username')
-    await email.fill('reader@example.invalid')
+    await email.fill('reader@mail.example')
     try {
       await visitor.getByLabel('Password', { exact: true }).fill('reader-' + server.password)
     } catch {
@@ -159,7 +159,7 @@ httpsTest('trusted users have no admin access', async ({ page, server, browser }
     )
     await page
       .locator('section')
-      .filter({ has: page.getByRole('heading', { name: 'reader@example.invalid', exact: true }) })
+      .filter({ has: page.getByRole('heading', { name: 'reader@mail.example', exact: true }) })
       .getByRole('button', { name: 'Edit', exact: true })
       .click()
     const edit = page.getByRole('dialog', { name: 'Edit trusted user', exact: true })
@@ -182,7 +182,7 @@ test('trusted account controls fit on mobile and saved permissions remain explic
   await page.goto('/trusted-users')
   await page.getByRole('button', { name: 'Add user', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Add trusted user', exact: true })
-  await dialog.getByLabel('Email', { exact: true }).fill('mobile.reader@example.invalid')
+  await dialog.getByLabel('Email', { exact: true }).fill('mobile.reader@mail.example')
   try {
     await dialog.getByLabel('Password', { exact: true }).fill('reader-' + server.password)
   } catch {
@@ -213,7 +213,7 @@ test('trusted account controls fit on mobile and saved permissions remain explic
   await page
     .locator('section')
     .filter({
-      has: page.getByRole('heading', { name: 'mobile.reader@example.invalid', exact: true }),
+      has: page.getByRole('heading', { name: 'mobile.reader@mail.example', exact: true }),
     })
     .getByRole('button', { name: 'Edit', exact: true })
     .click()
@@ -268,7 +268,7 @@ test('trusted personal credentials reuse the public forms and remember announces
   await page.goto('/trusted-users')
   await page.getByRole('button', { name: 'Add user', exact: true }).click()
   const editor = page.getByRole('dialog', { name: 'Add trusted user', exact: true })
-  await editor.getByLabel('Email', { exact: true }).fill('personal.reader@example.invalid')
+  await editor.getByLabel('Email', { exact: true }).fill('personal.reader@mail.example')
   await editor.getByLabel('Password', { exact: true }).fill('synthetic personal password')
   await editor.getByRole('switch', { name: 'Enable account', exact: true }).check()
   await editor.locator('summary').getByText('Permissions', { exact: true }).click()
@@ -286,7 +286,7 @@ test('trusted personal credentials reuse the public forms and remember announces
   const visitor = await context.newPage()
   try {
     await visitor.goto('/user-login')
-    await visitor.getByLabel('Email', { exact: true }).fill('personal.reader@example.invalid')
+    await visitor.getByLabel('Email', { exact: true }).fill('personal.reader@mail.example')
     await visitor.getByLabel('Password', { exact: true }).fill('synthetic personal password')
     await visitor.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
@@ -297,16 +297,16 @@ test('trusted personal credentials reuse the public forms and remember announces
     await expect(visitor.getByLabel('API key', { exact: true })).not.toHaveValue('')
     await navigation.getByRole('link', { name: 'Debrid', exact: true }).click()
     const debridForm = visitor.getByRole('form', { name: 'Debrid configuration', exact: true })
-    const playbackForm = visitor.getByRole('form', { name: 'Private source playback', exact: true })
+    const playbackForm = visitor.getByRole('form', { name: 'Announce URLs', exact: true })
     await expect(visitor.locator('section.section-card')).toHaveCount(2)
     await expect(
       debridForm.getByRole('heading', { name: 'Debrid settings', exact: true, level: 2 }),
     ).toBeVisible()
     await expect(
-      playbackForm.getByRole('heading', { name: 'Private source playback', exact: true, level: 2 }),
+      playbackForm.getByRole('heading', { name: 'Announce URLs', exact: true, level: 2 }),
     ).toBeVisible()
     await expect(debridForm.getByLabel('TorBox API key', { exact: true })).toBeVisible()
-    const own = 'https://announce.example.invalid/synthetic-personal-passkey/announce'
+    const own = 'https://announce.example/synthetic-personal-passkey/announce'
     const announce = playbackForm.getByLabel('Example Library announce URL', { exact: true })
     await announce.fill(own)
     await playbackForm.getByRole('button', { name: 'Save', exact: true }).click()
@@ -424,9 +424,9 @@ test('Public offers instance credentials only after explicit administrator autho
       visitor.getByRole('heading', { name: 'Create installation link', exact: true }),
     ).toBeVisible()
     await expect(visitor.getByLabel('TorBox API key', { exact: true })).toHaveCount(0)
-    await expect(
-      visitor.getByRole('heading', { name: 'Private source playback', exact: true }),
-    ).toHaveCount(0)
+    await expect(visitor.getByRole('heading', { name: 'Announce URLs', exact: true })).toHaveCount(
+      0,
+    )
     await visitor.getByRole('button', { name: 'Create installation link', exact: true }).click()
     await expect(visitor.getByLabel('Manifest URL', { exact: true })).not.toHaveValue('')
     const manifest = await visitor.getByLabel('Manifest URL', { exact: true }).inputValue()
@@ -462,7 +462,7 @@ test('a failed third Search category preserves a trusted session and completed r
   const created = await page.request.post('/api/trusted-users', {
     headers: { 'X-CSRF-Token': session.csrf_token, Origin: server.origin },
     data: {
-      email: 'search.reader@example.invalid',
+      email: 'search.reader@mail.example',
       password: 'reader-' + server.password,
       enabled: true,
     },
@@ -521,7 +521,7 @@ test('a failed third Search category preserves a trusted session and completed r
   })
   try {
     await visitor.goto('/login')
-    await visitor.getByLabel('Email', { exact: true }).fill('search.reader@example.invalid')
+    await visitor.getByLabel('Email', { exact: true }).fill('search.reader@mail.example')
     try {
       await visitor.getByLabel('Password', { exact: true }).fill('reader-' + server.password)
     } catch {
@@ -569,7 +569,7 @@ test('turning access off warns and asks before revoking links', async ({ page })
   const created = await page.request.post('/api/trusted-users', {
     headers: await mutationHeaders(page),
     data: {
-      email: 'reader@example.invalid',
+      email: 'reader@mail.example',
       password: 'synthetic reader password',
       enabled: true,
       stremio_enabled: true,
@@ -582,7 +582,7 @@ test('turning access off warns and asks before revoking links', async ({ page })
   await page.reload()
   const confirmation = page.getByRole('alertdialog')
 
-  const account = page.getByRole('switch', { name: 'Enable reader@example.invalid', exact: true })
+  const account = page.getByRole('switch', { name: 'Enable reader@mail.example', exact: true })
   await account.click()
   await confirmation.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(account).toBeChecked()
@@ -595,9 +595,9 @@ test('turning access off warns and asks before revoking links', async ({ page })
     { exact: true },
   )
   await expect(warning).toHaveCount(0)
-  await editor.getByLabel('Email', { exact: true }).fill('renamed@example.invalid')
+  await editor.getByLabel('Email', { exact: true }).fill('renamed@mail.example')
   await expect(warning).toBeVisible()
-  await editor.getByLabel('Email', { exact: true }).fill('reader@example.invalid')
+  await editor.getByLabel('Email', { exact: true }).fill('reader@mail.example')
   await expect(warning).toHaveCount(0)
   await page.keyboard.press('Escape')
 
@@ -652,7 +652,7 @@ test('a new account keeps its form usable when a later step or the account itsel
   const editor = page.getByRole('dialog', { name: /^(Add|Edit) trusted user$/ })
   const save = editor.getByRole('button', { name: /^(Create user|Save)$/ })
   const conflict = editor.getByText('This account changed elsewhere.', { exact: false })
-  await editor.getByLabel('Email', { exact: true }).fill('reader@example.invalid')
+  await editor.getByLabel('Email', { exact: true }).fill('reader@mail.example')
   await editor.getByLabel('Password', { exact: true }).fill('synthetic reader password')
   await editor.locator('summary').getByText('Permissions', { exact: true }).click()
   await editor.getByRole('switch', { name: 'Allow antivirus scanning', exact: true }).click()
@@ -669,7 +669,7 @@ test('a new account keeps its form usable when a later step or the account itsel
   expect(users.items).toHaveLength(1)
 
   await page.getByRole('button', { name: 'Add user', exact: true }).click()
-  await editor.getByLabel('Email', { exact: true }).fill('reader@example.invalid')
+  await editor.getByLabel('Email', { exact: true }).fill('reader@mail.example')
   const password = editor.getByLabel('Password', { exact: true })
   await password.fill('synthetic second password')
   await save.click()

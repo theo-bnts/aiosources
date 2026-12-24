@@ -291,7 +291,7 @@ export function buildSourceAndVisitorSettings(): Setting[] {
   settings.push({
     id: 'visitor.debrid.announces',
     title: 'Private source announce URLs',
-    group: 'Debrid / Private source playback',
+    group: 'Debrid / Announce URLs',
     route: routes.public.debrid,
     control: 'public-announce-settings',
     public: 'debrid',

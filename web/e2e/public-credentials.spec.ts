@@ -25,7 +25,7 @@ test('personal announces follow encrypted services across public Search, Stremio
   const context = await browser.newContext({ baseURL: server.origin })
   const visitor = await context.newPage()
   const key = 'synthetic-personal-service-key'
-  const announce = 'https://announce.example.invalid/synthetic-personal-passkey/announce'
+  const announce = 'https://announce.example/synthetic-personal-passkey/announce'
   let current = 'synthetic-encrypted-personal-browser-configuration-012345'
   let installs = 0
   await context.route('**/*', async (route) => {
@@ -103,7 +103,7 @@ test('personal announces follow encrypted services across public Search, Stremio
     await expect(visitor.getByRole('link', { name: 'Configure Debrid', exact: true })).toBeVisible()
     await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
     const debridForm = visitor.getByRole('form', { name: 'Debrid configuration', exact: true })
-    const playbackForm = visitor.getByRole('form', { name: 'Private source playback', exact: true })
+    const playbackForm = visitor.getByRole('form', { name: 'Announce URLs', exact: true })
     await debridForm.getByLabel('TorBox API key', { exact: true }).fill(key)
     await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(debridForm.getByLabel('TorBox API key', { exact: true })).toHaveAttribute(

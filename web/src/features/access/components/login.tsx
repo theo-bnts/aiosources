@@ -128,7 +128,7 @@ function LoginForm({ trusted }: { trusted: boolean }) {
             id="login-email"
             name="email"
             type="email"
-            placeholder="user@example.com"
+            placeholder="user@mail.example"
             autoComplete="username"
             required
             autoFocus

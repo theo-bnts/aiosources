@@ -172,7 +172,7 @@ test('public debrid removal discards a pending replacement without clearing othe
       'https://announce.example/second-replacement/announce',
     )
     const debridForm = visitor.getByRole('form', { name: 'Debrid configuration', exact: true })
-    const playbackForm = visitor.getByRole('form', { name: 'Private source playback', exact: true })
+    const playbackForm = visitor.getByRole('form', { name: 'Announce URLs', exact: true })
     await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
     await expect.poll(() => writes).toBe(1)
     // Saving debrid keys preserves both the staged announce removal and pending replacement.

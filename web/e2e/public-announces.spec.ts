@@ -35,7 +35,7 @@ test('visitor announce fields are opt-in, use source names and clear personal in
   await savePublicAccessEditor(access)
   const context = await browser.newContext({ baseURL: server.origin })
   const visitor = await context.newPage()
-  const ownAnnounce = 'https://announce.example.invalid/visitor-private-passkey/announce?mode=own'
+  const ownAnnounce = 'https://announce.example/visitor-private-passkey/announce?mode=own'
   let submissions = 0
   await context.route('**/*', async (route) => {
     const url = new URL(route.request().url())
@@ -97,15 +97,15 @@ test('visitor announce fields are opt-in, use source names and clear personal in
     )
     await visitor.getByRole('link', { name: 'Configure Debrid', exact: true }).click()
     const debridForm = visitor.getByRole('form', { name: 'Debrid configuration', exact: true })
-    const playbackForm = visitor.getByRole('form', { name: 'Private source playback', exact: true })
+    const playbackForm = visitor.getByRole('form', { name: 'Announce URLs', exact: true })
     await expect(
       debridForm.getByRole('heading', { name: 'Debrid settings', exact: true, level: 2 }),
     ).toBeVisible()
     await expect(
-      playbackForm.getByRole('heading', { name: 'Private source playback', exact: true, level: 2 }),
+      playbackForm.getByRole('heading', { name: 'Announce URLs', exact: true, level: 2 }),
     ).toBeVisible()
     await expect(visitor.locator('section.section-card')).toHaveCount(2)
-    await expect(visitor.locator('summary', { hasText: 'Private source playback' })).toHaveCount(0)
+    await expect(visitor.locator('summary', { hasText: 'Announce URLs' })).toHaveCount(0)
     await expect(debridForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
     await expect(playbackForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
     const announce = playbackForm.getByLabel('Example Library announce URL', { exact: true })
@@ -117,7 +117,7 @@ test('visitor announce fields are opt-in, use source names and clear personal in
     await debridForm.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(debridForm.getByLabel('TorBox API key', { exact: true })).toHaveValue('')
     await expect(debridForm.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-    // Saving debrid keys must preserve the unsaved draft in Private source playback.
+    // Saving debrid keys must preserve the unsaved draft in Announce URLs.
     await expect(announce).toHaveValue(ownAnnounce)
     await playbackForm.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(announce).toHaveValue('')

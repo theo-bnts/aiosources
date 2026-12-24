@@ -334,7 +334,7 @@ export function ChannelEditorDialog({
                     id="channel-gotify-url"
                     type="url"
                     required
-                    placeholder="https://gotify.example.com"
+                    placeholder="https://gotify.example"
                     value={value.config.server_url ?? ''}
                     onChange={(event) =>
                       setValue({
@@ -467,7 +467,7 @@ export function ChannelEditorDialog({
                   prefix="webhook-url"
                   addLabel="Add webhook URL"
                   valueLabel="Webhook URL"
-                  valuePlaceholder="https://hooks.example.com/alerts"
+                  valuePlaceholder="https://hooks.example/alerts"
                   required
                   onChange={(secret_ref) => setValue({ ...value, secret_ref })}
                 />

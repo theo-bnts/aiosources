@@ -320,7 +320,7 @@ function UserEditor({
                 autoComplete="off"
                 required
                 maxLength={254}
-                placeholder="user@example.com"
+                placeholder="user@mail.example"
                 value={value.email}
                 onChange={(e) => {
                   if (error) setError(undefined)

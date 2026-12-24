@@ -100,8 +100,8 @@ test('public connections share the shell and encrypted Torznab filters without v
       'Full endpoint URL',
     ])
     await visitor.getByRole('link', { name: 'Manage in Debrid', exact: true }).click()
-    const own = 'https://announce.example.invalid/visitor-private-passkey/announce'
-    const playbackForm = visitor.getByRole('form', { name: 'Private source playback', exact: true })
+    const own = 'https://announce.example/visitor-private-passkey/announce'
+    const playbackForm = visitor.getByRole('form', { name: 'Announce URLs', exact: true })
     const announceField = playbackForm.getByLabel('Example Library announce URL', { exact: true })
     await announceField.fill(own)
     await announceField

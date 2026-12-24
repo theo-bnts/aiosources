@@ -391,8 +391,8 @@ export function VisitorPrivatePlaybackCard(
       {...props}
       mode="announces"
       sectionId="public-announce-settings"
-      formLabel="Private source playback"
-      title="Private source playback"
+      formLabel="Announce URLs"
+      title="Announce URLs"
       help={
         <>
           <p>
@@ -421,7 +421,7 @@ export function VisitorPrivatePlaybackCard(
       savedIDs={savedAnnounces}
       emptyError="Enter at least one announce URL."
       removalNotice="Save your changes to remove these saved announces."
-      unsavedLabel="private source playback"
+      unsavedLabel="announce URLs"
       renderField={(source, { retained, removed, onRemove }) => (
         <div className="field" key={source.id}>
           <Label htmlFor={`public-announce-${source.id}`}>{source.name} announce URL</Label>

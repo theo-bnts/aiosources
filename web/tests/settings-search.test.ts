@@ -78,7 +78,7 @@ test('public search only includes enabled public controls and browser preference
 
 test('entity destinations encode identifiers and keep configuration selection separate from field targets', () => {
   const source = settingByID('source.timeout')!
-  const url = new URL(settingURL(source, 'archive / one'), 'https://example.invalid')
+  const url = new URL(settingURL(source, 'archive / one'), 'https://site.example')
   assert.equal(url.pathname, '/sources/indexers/torrents/settings/archive%20%2F%20one')
   assert.equal(url.searchParams.get('configure'), 'archive / one')
   assert.equal(settingFromHash(url.hash), source)
@@ -170,7 +170,7 @@ test('instance credential settings do not offer personal keys while optional own
   assert.ok(entries.every((setting) => !setting.title.endsWith('API key')))
   assert.ok(entries.some((setting) => setting.id === 'visitor.debrid.announces'))
   assert.equal(settingByID('public.trending')?.title, 'Allow Trending')
-  assert.equal(settingByID('visitor.debrid.announces')?.group, 'Debrid / Private source playback')
+  assert.equal(settingByID('visitor.debrid.announces')?.group, 'Debrid / Announce URLs')
   const trendingOnly = visibleSettings({
     admin: false,
     trending: true,
