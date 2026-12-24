@@ -137,7 +137,7 @@ func TestScheduledBudgetContinuesWithCurrentSettingsAfterRestart(t *testing.T) {
 			}
 			first := latest[p.ID]
 			paused := collectScheduledAttempt(t, ctx, manager, db, first.ID, model.StatusPaused)
-			if paused.Pages != 1 || paused.TraversalDone || paused.Trigger != model.TriggerScheduled {
+			if paused.Pages != 1 || paused.SourceTotal != 2 || paused.TraversalDone || paused.Trigger != model.TriggerScheduled {
 				t.Fatalf("page budget was treated as traversal completion: %+v", paused)
 			}
 			live, err := db.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})
@@ -180,7 +180,7 @@ func TestScheduledBudgetContinuesWithCurrentSettingsAfterRestart(t *testing.T) {
 				}
 			}
 			finished := collectScheduledAttempt(t, ctx, manager, restarted, first.ID, model.StatusSucceeded)
-			if finished.Pages != 2 || finished.MaxPages != maxPages || finished.Mode != model.ModeFull || finished.Config.Name != doc.Provider.Name || finished.Revision != doc.Revision || finished.EffectivePolicy() != paused.EffectivePolicy() {
+			if finished.Pages != 2 || finished.SourceTotal != 0 || finished.MaxPages != maxPages || finished.Mode != model.ModeFull || finished.Config.Name != doc.Provider.Name || finished.Revision != doc.Revision || finished.EffectivePolicy() != paused.EffectivePolicy() {
 				t.Fatalf("continuation lost its checkpoint, its policy or the current settings: %+v", finished)
 			}
 			live, err = restarted.Catalog.ListTorrents(ctx, model.ListOptions{ProviderID: p.ID})

@@ -220,33 +220,33 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
           <Statistic
             label="Records"
             value={run.distinct_records}
+            detail={run.source_total ? `/ ${number(run.source_total)}` : undefined}
             help="Records count distinct source IDs. A (Re)build publishes only after successful completion."
-          />
-          <Statistic
-            label="Validated pages"
-            value={run.pages}
-            detail={run.max_pages > 0 ? `/ ${number(run.max_pages)}` : undefined}
             tooltip={
-              run.max_pages > 0 ? (
+              run.source_total ? (
                 <TooltipMetric
                   color={chartColors.accent}
-                  label="Page budget"
-                  value={`${number(run.pages)} / ${number(run.max_pages)}`}
-                  share={percentage(Math.min(run.pages, run.max_pages), run.max_pages)}
+                  label="Import progress"
+                  value={`${number(run.distinct_records)} / ${number(run.source_total)}`}
+                  share={percentage(
+                    Math.min(run.distinct_records, run.source_total),
+                    run.source_total,
+                  )}
                 />
               ) : undefined
             }
             footer={
-              run.max_pages > 0 ? (
+              run.source_total ? (
                 <ProgressMeter
-                  label="Validated pages against attempt budget"
-                  value={run.pages}
-                  total={run.max_pages}
+                  label="Records against the total of the source"
+                  value={run.distinct_records}
+                  total={run.source_total}
                   color={chartColors.accent}
                 />
               ) : undefined
             }
           />
+          <Statistic label="Validated pages" value={run.pages} />
           <Statistic
             label="Historical errors"
             value={run.errors}

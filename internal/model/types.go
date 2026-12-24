@@ -285,6 +285,7 @@ type Run struct {
 	Pages                 int               `json:"pages"`
 	Records               int               `json:"records"`
 	DistinctRecords       int64             `json:"distinct_records"`
+	SourceTotal           int64             `json:"source_total,omitempty"` // Derived from the cursor of an unfinished Full.
 	HasPreparedData       bool              `json:"has_prepared_data,omitempty"`
 	Errors                int               `json:"errors"`
 	Revision              string            `json:"revision"`
@@ -351,6 +352,29 @@ func TotalIncreased(cursor json.RawMessage) bool {
 		TotalIncreased bool `json:"total_increased"`
 	}
 	return json.Unmarshal(cursor, &state) == nil && state.TotalIncreased
+}
+
+// SourceTotal returns how many records the source announces for the whole
+// traversal described by this cursor, or 0 when it only announces a part.
+func SourceTotal(provider Provider, cursor json.RawMessage) int64 {
+	var state struct {
+		Total  int64             `json:"total"`
+		Totals []int64           `json:"totals"`
+		Scopes []json.RawMessage `json:"scopes"`
+	}
+	// Torznab announces the total of the current category and search only.
+	searches, _ := provider.Options["search_queries"].([]any)
+	if json.Unmarshal(cursor, &state) != nil || len(state.Scopes) > 1 || len(searches) > 1 {
+		return 0
+	}
+	total := state.Total
+	for _, scope := range state.Totals {
+		if scope < 0 {
+			return 0
+		}
+		total += scope
+	}
+	return total
 }
 
 type Event struct {

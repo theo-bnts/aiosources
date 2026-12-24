@@ -259,6 +259,7 @@ export interface Run {
   pages: number
   records: number
   distinct_records: number
+  source_total?: number
   has_prepared_data?: boolean
   errors: number
   revision: string

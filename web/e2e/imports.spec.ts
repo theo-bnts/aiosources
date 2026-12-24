@@ -16,6 +16,7 @@ test.describe('real local imports', () => {
       http: { items_path: '/items' },
       mapping: { id: '/id', fields: { title: '/title', info_hash: '/info_hash', size: '/size' } },
     })
+    let latestRun = ''
     for (const [index, action] of ['preview', 'incremental', 'incremental', 'full'].entries()) {
       await page.goto('/providers/settings')
       await page
@@ -57,6 +58,7 @@ test.describe('real local imports', () => {
         expect(request).toMatchObject({ max_pages: 1, max_duration_seconds: 30, known_pages: 1 })
       else expect(request.max_pages).toBeUndefined()
       const run = await created.json()
+      latestRun = run.id
       expect(run.mode).toBe(index === 1 ? 'full' : action)
       expect(Boolean(run.initial_full)).toBe(index === 1)
       await expect
@@ -76,6 +78,21 @@ test.describe('real local imports', () => {
       )
     }
     expect(server.sourceRequests()).toBe(4)
+
+    // An unfinished rebuild advances against the total of the source, not against
+    // the page budget of one attempt.
+    await page.route(`**/api/runs/${latestRun}`, async (route) => {
+      const run = await (await route.fetch()).json()
+      const progress = { distinct_records: 120, source_total: 320, pages: 40, max_pages: 5 }
+      await route.fulfill({ json: { ...run, status: 'paused', ...progress } })
+    })
+    await page.goto(`/runs/${latestRun}`)
+    await expect(page.getByRole('progressbar')).toHaveCount(1)
+    await expect(
+      page.getByRole('progressbar', { name: 'Records against the total of the source' }),
+    ).toHaveAttribute('aria-valuenow', '120')
+    await expect(page.getByText('/ 320', { exact: true })).toBeVisible()
+    await expect(page.getByText('/ 5', { exact: true })).toHaveCount(0)
   })
 })
 

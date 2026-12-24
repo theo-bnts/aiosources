@@ -48,6 +48,9 @@ func Scan(row pgx.Row) (model.Run, error) {
 		}
 	}
 	run.Cursor = cursor
+	if run.Mode == model.ModeFull && !run.TraversalDone {
+		run.SourceTotal = model.SourceTotal(run.Config, cursor)
+	}
 	return run, nil
 }
 
