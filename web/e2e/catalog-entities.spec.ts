@@ -43,6 +43,8 @@ test('new shares select all data, persist filters and fit on mobile', async ({ p
   await dialog.getByRole('button', { name: 'Published fields', exact: true }).click()
   await page.getByRole('menuitemcheckbox', { name: 'Info hash', exact: true }).check()
   await page.keyboard.press('Escape')
+  // Resizing can bring a help icon under the pointer and open its dialog.
+  await page.mouse.move(0, 0)
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
